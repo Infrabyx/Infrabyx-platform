@@ -1850,6 +1850,14 @@ A new data flow: checklist answers, reasons and evidence references, and two new
 - **I:** reasons and evidence references are CONFIDENTIAL; the tables are tenant-scoped with RLS enabled and forced (tested); inbox follow-ups carry the checklist code and item id only.
 - **R:** every start, mark and signature is ledgered with the run id as a business id.
 
+### 3.209 The KFS's loan terms (`KFSIssued.loan_terms`; PR-UDF-090, R1-D-332)
+
+An optional field on an existing regulated message; no new flow.
+
+- **T (terms that do not match the signed KFS):** `KFSIssued` stays a regulated message with a detached JWS over its payload, so the terms are signed with the rest; consumers verify before use.
+- **T (a misread term):** the object is strict and every value is typed (integer basis points, a fixed vocabulary, an ISO date), so a misspelt or extra term is refused rather than ignored.
+- **I:** loan terms carry no identifier of the borrower beyond the message's existing ids.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

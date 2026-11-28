@@ -2740,6 +2740,26 @@ From the next `@infrabyx/connectors` patch. No change on your side.
 - **Adopt:** move every `@infrabyx/*` pin together and run `pnpm install`. The warning goes, and if you added an override or `peerDependencyRules` entry for it, remove it.
 - **What remains:** pnpm 10's "Ignored build scripts" notice is yours to settle with `onlyBuiltDependencies`. The two deprecated subdependencies (`@opentelemetry/sdk-trace-base`, `node-abort-controller`) are upstream.
 
+## 7ft. The KFS's loan terms on `KFSIssued` (PR-UDF-090; R1-D-332)
+
+From the next `@infrabyx/contracts` minor. Additive and optional (Ecosystem §3.4): a payload without it validates exactly as before, so nothing changes for a producer that does not send it.
+
+```ts
+import { KfsIssuedData } from "@infrabyx/contracts/events";
+import { kfsFigures } from "@infrabyx/regcalc";
+
+const kfs = KfsIssuedData.parse(event.data);
+if (kfs.loan_terms) {
+  const { annual_rate_bp, rate_type, frequency, instalment_count, disbursal_date } = kfs.loan_terms;
+  // frequency is regcalc's own ("monthly", "fortnightly", "weekly", "quarterly"): recompute as is.
+}
+```
+
+- **Strict:** `annual_rate_bp` (integer basis points), `rate_type` (`FIXED`, `FLOATING`), `frequency` (`@infrabyx/regcalc` `FREQUENCIES`, lower case; not the offer's upper-case `INSTALMENT_FREQUENCIES`), `instalment_count` (1 to 1,200, regcalc's `MAX_INSTALMENTS`) and `disbursal_date` (ISO date). All five are required inside it, and an unknown key is refused.
+- **Charges:** a producer that sends `loan_terms` should give each `charges[]` entry its `recurrence` (`ONE_TIME`, `RECURRING`), so a consumer can recompute the APR.
+- **Consumers:** read it when present, never assume it. `KFSIssued` stays a regulated message: verify its JWS first (§ origination).
+- **Adopt:** move every `@infrabyx/*` pin together; producers may start sending it at once.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
