@@ -77,3 +77,14 @@ variable "compartment_key_ids" {
     error_message = "PR-LDC-60: every compartment location in storage_compartments needs its own key here."
   }
 }
+
+variable "quarantine_key_id" {
+  description = "PR-FBX-59: the key of the QUARANTINE bucket, a named tenant key in the primary region; empty for the platform key"
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.quarantine_key_id == "" || can(regex("^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$", var.quarantine_key_id))
+    error_message = "quarantine_key_id is empty (the platform key) or a Cloud KMS crypto key id."
+  }
+}
+

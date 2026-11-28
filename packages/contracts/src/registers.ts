@@ -5,7 +5,8 @@
 //
 // - A column has a `key` (unique in its sheet), a `label` (the filed header text; a sheet may
 //   repeat a label, as OUT-A01 does), a type, `required`, its 1-based `order`, an optional
-//   `source` (where the product's own data comes from) and a data class (never SECRET).
+//   `source` (where the product's own data comes from) and a data class (never SECRET). A
+//   REGULATED `text` or `integer` column may ask for a `lookup` (a blind index, PL1-C-05).
 // - `assertLayout` compares a sheet's headers with the definition: the same labels in the same
 //   order, nothing missing, nothing extra. Every problem is named; nothing is guessed.
 // - Retention is at least eight years (the filed templates' floor; owner answer 2, R1-D-301).
@@ -46,8 +47,17 @@ export const RegisterColumn = z
     /** The allowed values of an `enum` column; only there. */
     enum: z.array(z.string().min(1).max(REGISTER_LABEL_MAX)).min(1).max(200).optional(),
     dataClass: DataClass.exclude(["SECRET"]),
+    /**
+     * Keep a blind index of this column (PL1-C-05) so a list can filter on it by exact value. Only
+     * on a REGULATED `text` or `integer` column: the store keeps those sealed (PL1-C-04).
+     */
+    lookup: z.literal(true).optional(),
   })
   .strict()
+  .refine(
+    (c) => !c.lookup || (c.dataClass === "REGULATED" && ["text", "integer"].includes(c.type)),
+    { message: "lookup is only on a REGULATED text or integer column" },
+  )
   .refine((c) => (c.type === "enum") === (c.enum !== undefined), {
     message: "an enum column, and only an enum column, lists its values",
   })

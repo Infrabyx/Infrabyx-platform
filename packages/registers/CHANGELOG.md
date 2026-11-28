@@ -1,0 +1,5 @@
+# @infrabyx/registers
+
+## 1.0.0
+
+- First release (templates item (a), part 2, and REGULATED field encryption; ADR-0016; plan `docs/phases/regulatory-templates-platform-plan.md` §6a and §6c; the owner's word given in advance, R1-D-329; R1-D-323, R1-D-330, R1-D-335): `RegisterStore`, a versioned, tenant-scoped register row store driven by `@infrabyx/contracts/registers` `RegisterDefinition`, with RLS, a retention trigger (no row deleted before its date, no purge), maker-checker per change, lists with filters and a keyset cursor, row history, and REGULATED columns sealed with the tenant's field envelope (`reveal` under the product's rule, `lookup` columns by blind index). Migrations `0001_init.sql` and `0002_sealed.sql`, applied by `infrabyx-migrate` from this release.

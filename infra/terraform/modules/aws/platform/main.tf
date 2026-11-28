@@ -89,6 +89,8 @@ module "object_storage" {
   storage_compartments        = var.storage_compartments
   compartment_kms_key_arns    = module.kms.compartment_key_arns
   compartment_dr_kms_key_arns = module.kms.compartment_dr_key_arns
+  # PR-FBX-59 (R1-D-331): QUARANTINE under the platform key unless a named tenant key is given.
+  quarantine_kms_key_arn = var.quarantine_kms_key_arn
 }
 
 module "dns_cdn_edge" {

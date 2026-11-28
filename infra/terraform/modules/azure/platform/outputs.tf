@@ -26,6 +26,8 @@ output "storage" {
     buckets      = module.object_storage.buckets
     lock_mode    = module.object_storage.lock_mode
     compartments = module.object_storage.compartments
+    # PR-FBX-59: the QUARANTINE account, its key and the API and AV engine roles to assign.
+    quarantine = module.object_storage.quarantine
   }
 }
 

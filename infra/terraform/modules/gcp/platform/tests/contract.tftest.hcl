@@ -89,6 +89,10 @@ run "output_contract" {
     error_message = "storage.buckets maps every bucket class"
   }
   assert {
+    condition     = output.storage.quarantine.bucket == "infrabyx-fbx-prod-quarantine" && output.storage.quarantine.key_id == output.kms.platform_key_id
+    error_message = "PR-FBX-59: storage.quarantine names the QUARANTINE bucket, under the platform key by default"
+  }
+  assert {
     condition     = alltrue([for v in values(output.storage.buckets) : can(regex("^infrabyx-fbx-prod-", v))]) && output.storage.lock_mode == "compliance"
     error_message = "bucket names carry the name prefix and the lock mode is compliance"
   }
@@ -397,3 +401,101 @@ run "kms_unknown_compartment_refused" {
   }
   expect_failures = [var.compartments]
 }
+
+# PR-FBX-59 (R1-D-331): the QUARANTINE bucket's controls and its two roles, on the module.
+run "object_storage_quarantine" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-fbx-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-fbx-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+  }
+
+  assert {
+    condition     = output.quarantine.bucket == "infrabyx-fbx-prod-quarantine" && output.quarantine.key_id == var.key_id
+    error_message = "QUARANTINE is <name>-quarantine under the platform key by default"
+  }
+  assert {
+    condition = (
+      google_storage_bucket.this["QUARANTINE"].uniform_bucket_level_access &&
+      google_storage_bucket.this["QUARANTINE"].public_access_prevention == "enforced" &&
+      google_storage_bucket.this["QUARANTINE"].versioning[0].enabled &&
+      google_storage_bucket.this["QUARANTINE"].encryption[0].default_kms_key_name == var.key_id &&
+      google_storage_bucket.this["QUARANTINE"].location == "ASIA-SOUTH1"
+    )
+    error_message = "QUARANTINE is regional, uniform, private, versioned and under its key"
+  }
+  assert {
+    condition     = length(google_storage_bucket.this["QUARANTINE"].retention_policy) == 0 && length(google_storage_bucket.this["QUARANTINE"].custom_placement_config) == 0
+    error_message = "QUARANTINE has no retention policy and no DR placement: its copies are deleted once promoted"
+  }
+  assert {
+    condition = (
+      toset(output.quarantine.policies.api.permissions) == toset(["storage.objects.create", "storage.objects.delete", "storage.objects.get"]) &&
+      toset(output.quarantine.policies.av_engine.permissions) == toset(["storage.objects.get"])
+    )
+    error_message = "the API role creates, deletes and reads metadata; the AV engine role only reads"
+  }
+  assert {
+    condition     = toset(keys(output.buckets)) == toset(["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"])
+    error_message = "buckets still maps the five classes only"
+  }
+}
+
+run "object_storage_quarantine_named_key" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-fbx-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-fbx-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+    quarantine_key_id   = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-fbx-prod-primary/cryptoKeys/tenant-a"
+  }
+
+  assert {
+    condition     = output.quarantine.key_id == var.quarantine_key_id && google_storage_bucket.this["QUARANTINE"].encryption[0].default_kms_key_name == var.quarantine_key_id
+    error_message = "QUARANTINE uses the named tenant key when one is given"
+  }
+  assert {
+    condition     = google_storage_bucket.this["GENERAL"].encryption[0].default_kms_key_name == var.key_id && google_storage_bucket.this["AUDIT"].encryption[0].default_kms_key_name == var.multi_region_key_id
+    error_message = "the class buckets keep the platform keys"
+  }
+}
+
+run "object_storage_quarantine_bad_key_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-fbx-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-fbx-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+    quarantine_key_id   = "tenant-key"
+  }
+  expect_failures = [var.quarantine_key_id]
+}
+

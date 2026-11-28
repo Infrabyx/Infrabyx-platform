@@ -20,12 +20,19 @@ locals {
   cmp       = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
   cmp_names = { for s, p in local.cmp : s => "${local.compact}${local.abbrev[p.class]}${p.compartment == "SEALED" ? "s" : "b"}" }
 
-  # Every account, keyed by its location: the five classes, then the compartments. The class
-  # keys are unchanged, so adding compartments never moves an existing account.
-  names     = merge(local.class_names, local.cmp_names)
-  slot_tags = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
-  locked    = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
-  key_of    = merge({ for c in local.classes : c => var.key_id }, { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") })
+  # PR-FBX-59 (R1-D-331): the QUARANTINE account of `contracts` BUCKET_CLASSES, where an upload
+  # waits for its scan. Private, versioned, HTTPS and TLS 1.2 only like every account, ZRS with no
+  # immutability policy: its copies are deleted once promoted. Under the platform key, or a named
+  # tenant key (`quarantine_key_id`). The name ends in quar, for example ibxfbxprodquar.
+  quarantine_key = var.quarantine_key_id != "" ? var.quarantine_key_id : var.key_id
+
+  # Every account, keyed by its location: the five classes, QUARANTINE, then the compartments. The
+  # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing account.
+  names      = merge(local.class_names, { QUARANTINE = "${local.compact}quar" }, local.cmp_names)
+  slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
+  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
+  cmp_key_of = merge({ for c in local.classes : c => var.key_id }, { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") })
+  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
 }
 
 # A compartment's key is its own: never the platform key, never another compartment's (the
@@ -36,7 +43,7 @@ resource "terraform_data" "compartment_keys" {
   input    = each.key
   lifecycle {
     precondition {
-      condition     = length(distinct(values(local.key_of))) == length(local.key_of) - length(local.classes) + 1
+      condition     = length(distinct(values(local.cmp_key_of))) == length(local.cmp_key_of) - length(local.classes) + 1
       error_message = "PR-LDC-60: every compartment location has its own key, distinct from the platform key and from every other compartment's."
     }
   }
@@ -106,3 +113,41 @@ resource "azurerm_management_lock" "this" {
   lock_level = "CanNotDelete"
   notes      = "Deletion protection (IPB-01 §01.4.9.1); covers the containers"
 }
+
+# PR-FBX-59 (R1-D-331): the roles a product assigns on the QUARANTINE account
+# (`azurerm_role_assignment` with `role_definition_id`), so no identity gets more than its step of
+# the scan. The API's writes an upload and removes it once promoted or refused (the scanned-write
+# removal); the STORAGE adapter reads an object's properties before it deletes it, which needs
+# blob read (owner question #229). The AV engine only reads. The account encrypts with its key
+# through its own identity, so neither needs a Key Vault grant.
+locals {
+  blob_actions = "Microsoft.Storage/storageAccounts/blobServices/containers/blobs"
+}
+
+resource "azurerm_role_definition" "quarantine_api" {
+  name        = "${var.name} quarantine api"
+  scope       = azurerm_storage_account.this["QUARANTINE"].id
+  description = "PR-FBX-59: the API writes uploads to QUARANTINE and removes them once promoted"
+  permissions {
+    actions = []
+    data_actions = [
+      "${local.blob_actions}/write",
+      "${local.blob_actions}/add/action",
+      "${local.blob_actions}/delete",
+      "${local.blob_actions}/read",
+    ]
+  }
+  assignable_scopes = [azurerm_storage_account.this["QUARANTINE"].id]
+}
+
+resource "azurerm_role_definition" "quarantine_av" {
+  name        = "${var.name} quarantine av engine"
+  scope       = azurerm_storage_account.this["QUARANTINE"].id
+  description = "PR-FBX-59: the AV engine reads uploads in QUARANTINE"
+  permissions {
+    actions      = []
+    data_actions = ["${local.blob_actions}/read"]
+  }
+  assignable_scopes = [azurerm_storage_account.this["QUARANTINE"].id]
+}
+
