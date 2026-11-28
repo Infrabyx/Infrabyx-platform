@@ -5,5 +5,6 @@
   "0004_register_outbox.sql": "c68a5e19311baa3cfaefdd7c6dc2bb1255b02a48e9f913967fcb311f866cbab1",
   "0005_inbox_snooze.sql": "11903b5663003e4031bc7f464a9db2b971dd2861efebf5b7af73ea8ace00c2e9",
   "0006_document_issue.sql": "754f0b7cfa9733e4117e38adc5c5b74c0cb54675b04d262bc87e25f77a1a8e2a",
-  "0007_checklist.sql": "4a5a556343955e615aa9d49e561081e8a930c97f984c18e2a3cb40f143ccec65"
+  "0007_checklist.sql": "4a5a556343955e615aa9d49e561081e8a930c97f984c18e2a3cb40f143ccec65",
+  "0008_obligation.sql": "f01eaedbf664c93a7e0dc1929cd8a9ed6948fc0e1151f2c90ceb3cbfed27a024"
 }

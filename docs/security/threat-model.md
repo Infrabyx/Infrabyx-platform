@@ -1879,6 +1879,17 @@ An optional field on an existing regulated message; no new flow.
 - **T (a misread term):** the object is strict and every value is typed (integer basis points, a fixed vocabulary, an ISO date), so a misspelt or extra term is refused rather than ignored.
 - **I:** loan terms carry no identifier of the borrower beyond the message's existing ids.
 
+### 3.210 Obligation tasks (`ObligationLibrary`; templates item (e), LDC-71, R1-D-333)
+
+A new data flow: imported obligation lists, their tasks and evidence references, and two new tables.
+
+- **T (a wrong due date from a guessed frequency):** a filed frequency is mapped only through the product's reviewed table; anything missing refuses the import and is named (tested), and business days are refused without a calendar rather than counted as calendar days (tested).
+- **E (an agent or the wrong person closing a compliance task):** an agent never completes a task (IPB-SEC-004, tested); the inbox task goes to the role the reviewed table names.
+- **T (evidence swapped):** evidence is kept as STORAGE key and SHA-256 and, with STORAGE given, read back and hashed; a mismatch is refused (tested). A completed task never changes (`task_done`), and a check constraint requires evidence on every completed task.
+- **I:** filed rows, notes and evidence references are CONFIDENTIAL; both tables are tenant-scoped with RLS enabled and forced (tested); inbox titles carry the list code, `Sr.` and the filed action text only.
+- **R:** every import, schedule, event, raise and completion is ledgered. There is no delete grant.
+- **D:** at most 2,000 rows per import and 16 KiB per row; one open task per obligation (a unique index), so scheduling cannot flood the inbox.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.
