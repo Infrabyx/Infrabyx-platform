@@ -1,6 +1,8 @@
 # Regulatory templates: what the platform must provide (gap analysis)
 
 **Status: approved by the owner, 27 Nov 2026 15:45 IST (#212, R1-D-301), with the answers in §5a. Built item by item in the order (b), (c), (a), (d), (e), (f). Done: (b), (c) with `issueDocument`, (a) parts 1 and 2 (§6a), (d) (§6b) and (f) (§6e).**
+**Status: approved by the owner, 27 Nov 2026 15:45 IST (#212, R1-D-301), with the answers in §5a. Built item by item in the order (b), (c), (a), (d), (e), (f). Done: (b), (c) with `issueDocument`, (a) parts 1 and 2 (§6a), (d) (§6b) and (e) (§6d).**
+**Status: approved by the owner, 27 Nov 2026 15:45 IST (#212, R1-D-301), with the answers in §5a. Built item by item in the order (b), (c), (a), (d), (e), (f). Done: (b), (c) with `issueDocument`, (a) parts 1 and 2 (§6a) and (d) (§6b); REGULATED field encryption for registers is §6c.**
 
 Finbyx, Udofin and LawDocsComply will build the owner's 492 regulatory templates (`docs/regulatory-templates/`, merged as specifications, R1-D-297) into registers, documents, checklists, obligation tasks and calculators. This plan says, for each generic the three need, whether a published package already provides it, so that no product builds a generic itself.
 
@@ -163,6 +165,75 @@ One `cms` minor with migration `cms/0006_template_library.sql` (expand-only); it
 4. A filled form of an old version is flagged `stale`.
 5. Approval where marked: the submission is `pending`, the maker cannot approve it, and a checker can.
 6. RLS: a tenant's submissions are its own, and a tenant cannot publish.
+
+## 6d. Item (e): obligation tasks (plan section, 28 Nov 2026; owner answers 3 and 4, R1-D-301; LDC-71, R1-D-329 (4); R1-D-333)
+
+One `workflow` minor with migration `workflow/0008_obligation.sql` (expand-only), and help entries in `hlp`. It turns a filed obligation list (69 of the 70 lists share the 13-column layout; the advisories' list has 7 columns) into scheduled Work Inbox tasks, each with an owner, a due date and evidence.
+
+**The vocabulary (`Recurrence`, owner answer 3 and LDC-71).** Every filed `Frequency / timeline` is mapped to one of these by a reviewed table the product supplies; a value not in the table is refused (`frequency_unmapped`, every such value listed) for a person to map, never guessed. The 2,187 filed rows carry 879 distinct values, so the table is the product's reviewed data, not the platform's.
+
+- `once`: a date.
+- A named period: `daily`, `weekly`, `fortnightly`, `monthly`, `quarterly`, `half_yearly` or `annual`, due at the period's end plus an optional offset. Months, quarters, half-years and years follow the financial year (April by default); weekly and fortnightly periods count from an anchor date.
+- `event`: an event key (`AGM`, `board_meeting`, …) with an offset before or after it. The product records each occurrence with `recordEvent`.
+- `interval` (LDC-71): every `count` `unit`, from an anchor date, plus an optional due offset.
+- An offset or interval is a count and a unit: `hours`, `days`, `weeks`, `months` or `years`. `business_days` is in the vocabulary, but it is refused (`business_calendar_required`) until the product passes a `BusinessCalendar`. The platform has none yet; this is the hook LDC-71 asks for.
+- Due dates are kept as instants: a date-only due falls at the end of that day at the tenant's offset (`+05:30` by default).
+
+**Interfaces.**
+
+- `ObligationLibrary({ kernel, audit, inbox, storage?, calendar?, utcOffsetMinutes?, fiscalYearStartMonth? })` with these methods:
+  - `import(code, { rows, frequencies, responsible })`: the filed labels, a frequency table (filed text to `Recurrence`) and a responsible table (filed text to role). The layout is checked, and so is every value. Re-importing upserts by `Sr.` and keeps status and evidence.
+  - `schedule({ from? })`: keeps one open task per obligation, the next due one. It raises a Work Inbox task (`hlp.obligation.task_due`) for the mapped role, with `dueAt`.
+  - `recordEvent(event, { occurredAt, ref })`: one task per obligation tied to the event, idempotent on `ref`.
+  - `complete(taskId, { evidence, note? })`. Evidence is required and is verified against STORAGE when given. The inbox task is resolved, `Status` and `Evidence location` are written back, and the next occurrence is scheduled, all in one transaction. An agent never completes a task (IPB-SEC-004).
+  - `rows(code)`: the list in its filed layout with `Status` and `Evidence location`, for `registerExport`.
+- `nextDue(recurrence, after, options)` is pure and exported, so a product can show the schedule before it imports.
+
+**Data model.** Two tables, tenant-scoped with RLS enabled and forced, every column data-classed, and no delete grant:
+
+- `workflow.obligation`: the list code, `Sr.`, the filed row, the recurrence, the role, status and evidence location;
+- `workflow.obligation_task`: the obligation, the occurrence key (unique), the due instant, the inbox reference, the state, evidence by STORAGE key and SHA-256, and who completed it and when.
+
+**Contract cases** (integration, synthetic answers on the filed Companies Act list):
+
+1. The list imports with a reviewed table of its values.
+2. "Quarterly" gives the next quarter end, and "Within 30 days of the AGM" (an event with 30 days after) gives the AGM date plus 30 days once the AGM is recorded.
+3. A value missing from the table is refused, naming it, and nothing is written.
+4. Completing without evidence is refused. Completing with it resolves the inbox task, writes `Status` and `Evidence location` back, and schedules the next quarter.
+5. LDC-71: "Every two years" (an interval) and "Within 6 hours" (an event offset in hours); `business_days` is refused without a calendar and counted with one.
+6. RLS across tenants, and an agent refused.
+
+## 6c. Field encryption for REGULATED register columns (plan section, 28 Nov 2026; R1-D-328 (3), R1-D-329, R1-D-330)
+
+The filed KYC, CKYC and screening registers hold identity numbers (KYC-A20's `KYC Identifier`, the UCIC and PAN columns a product classes REGULATED). A `registers` minor with its migration and a `contracts` minor. **Cryptography: only the approved C-items, no new algorithm, mode, key type or library.** C-04 (AES-256-GCM field envelope, per-tenant data keys, AAD tenant ‖ table ‖ column ‖ row, stored as `<col>_enc`, `<col>_key_id`, `<col>_alg`) through `tenancy` `FieldCrypto`; C-14 (the KMS context `{ tenant_id, purpose: "field" }`, envelope v2); C-15 (one tenant key per tenant, `tenantFieldKeyId`); C-05 (the blind index: HMAC-SHA-256 under a tenant- and scope-specific key, never the encryption key) through `crypto` `BlindIndexer`. Nothing here needs a stop.
+
+**Interfaces.**
+
+- `contracts/registers`: `RegisterColumn.lookup?: true`, allowed only on a REGULATED `text` or `integer` column: the store keeps a blind index of it so a list can filter on it by exact value.
+- `RegisterStore` options: `fieldCrypto` (a `FieldCrypto` whose `keyIdFor` is the tenant key, for example `tenantFieldKeyId(kms, t)`), `blindIndex` (a `BlindIndexer` for the scope `registers`), `revealRule(ctx, { code, sheet, rowId, columns, purpose })`.
+- `define` accepts a REGULATED column only with `fieldCrypto`, and a `lookup` column only with `blindIndex` too; otherwise refused as now.
+- A row version's `data` never carries a REGULATED value; `sealed` lists the keys held encrypted.
+- `reveal(ctx, rowId, { columns, purpose, version? })` opens the named columns of one version. It is refused (`RegisterRevealRefused`, 403) without a `revealRule`, when it says no, and for platform roles; an agent gets `IPB-SEC-004`. Every reveal writes `registers.row.reveal` to the ledger in the same transaction, naming the columns and the purpose, never a value.
+- `list({ where })` on a `lookup` column matches the blind index of `<code>.<key>:<value>` (so indexes do not join across columns) (current and previous root during a rotation); on a REGULATED column without `lookup` it is refused.
+
+**Data model.** Migration `registers/0002_sealed.sql`, expand-only: a new table `registers.row_sealed` (`tenant_id`, `row_id`, `version`, `column_key`, `value_enc` REGULATED, `value_key_id`, `value_alg`, `lookup_index` and `lookup_version` CONFIDENTIAL, `retain_until`), a foreign key to its `row_version`, RLS enabled and forced. A trigger copies `retain_until` from the version on insert, refuses every update, a delete before `retain_until` and a truncate. Grants: select and insert only.
+
+- The AAD is tenant ‖ `registers.row_sealed` ‖ column key ‖ `<row id>/<version>`, so a ciphertext moved to another row, version, column or tenant does not open.
+- The plaintext sealed is the value's JSON, so a number comes back a number.
+- `data_sha256` of a version with sealed columns is the digest of `{ data, sealed: { key: SHA-256(value_enc) } }`, so the ledger and the approval bind the exact ciphertexts and never a digest of an identity number. A version without sealed columns keeps the digest of its data as before.
+
+**Tests (integration, synthetic data, KYC-A20's filed `CKYCR Log`).**
+
+1. A row with a REGULATED `KYC Identifier`: the value is nowhere in the database in clear (every table's text scanned); `get` omits it and lists it in `sealed`; `reveal` returns it and ledgers the reveal without the value; a refused reveal writes nothing and returns nothing.
+2. A correction re-seals under the new version; the old version still reveals its own value.
+3. A ciphertext copied onto another row, version or column fails to open; another tenant cannot read the row (RLS) and its key cannot open a copied ciphertext.
+4. `lookup`: a filter on the identifier finds the row, normalised (case, spaces); another tenant's same value is not found; a filter on a non-lookup REGULATED column is refused.
+5. Retention: a delete of a sealed value before `retain_until` and any update or truncate are refused.
+6. Migration: rows written under `0001` alone read back unchanged after `0002` (`sealed: []`, same digest).
+7. A definition with a REGULATED column is refused without `fieldCrypto`; a `lookup` column without `blindIndex`; `lookup` on a non-REGULATED column by the contract.
+8. Maker-checker: the approval binds the sealed digest; an approval of a pending sealed version makes it current.
+
+**Exit (owner's word for 1.0.0, R1-D-329):** the cases above green, the threat model (§3.204) updated, guide §7fr, then a separate PR publishes `@infrabyx/registers` 1.0.0 and adds it to `PLATFORM_MIGRATION_PACKAGES`. **Met (R1-D-330, #457); 1.0.0 set in R1-D-335.**
 
 ## 7. Item (b): ODS and ODT in `@infrabyx/export` (plan section, 28 Nov 2026; R1-D-313)
 

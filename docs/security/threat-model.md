@@ -1828,7 +1828,7 @@ New code over existing data flows: no new store, port or network call.
 
 A new package, schema and data flow: register rows a product writes and lists.
 
-- **I (cross-tenant reads):** the table is tenant-scoped with RLS enabled and forced, which the suite tests across tenants (list and get). Values are kept up to CONFIDENTIAL; a REGULATED column is refused at `define`. The ledger keeps digests and the row id only.
+- **I (cross-tenant reads):** the table is tenant-scoped with RLS enabled and forced, which the suite tests across tenants (list and get). `data` keeps values up to CONFIDENTIAL; a REGULATED column is sealed apart (§3.207) and refused at `define` without field encryption. The ledger keeps digests and the row id only.
 - **T (rewritten history):** a version's content is immutable and its state moves forward only, enforced by a trigger for every role; a correction is a new version with its own ledger entry. The approval binds the version's data SHA-256, so an approval cannot be replayed onto other data.
 - **R and E (deleted records):** a delete before `retain_until` and any truncate are refused by triggers, whoever runs them. The application role has no delete grant, and there is no purge job.
 - **E (self-approval):** the approvals engine refuses the maker as checker (tested).
@@ -1849,6 +1849,46 @@ A new data flow: checklist answers, reasons and evidence references, and two new
 - **T (evidence swapped after the fact):** evidence is kept as STORAGE key and SHA-256; with STORAGE given, the file is read and hashed when attached, and a mismatch is refused (tested). A signed run never changes.
 - **I:** reasons and evidence references are CONFIDENTIAL; the tables are tenant-scoped with RLS enabled and forced (tested); inbox follow-ups carry the checklist code and item id only.
 - **R:** every start, mark and signature is ledgered with the run id as a business id.
+
+### 3.207 Sealed REGULATED register values (`registers.row_sealed`; R1-D-330)
+
+A new data flow: identity numbers (KYC identifiers, UCICs, PANs as a product classes them) in register rows. Cryptography is only the approved C-items: the field envelope (PL1-C-04, AES-256-GCM, per-tenant data keys; C-14 KMS context; C-15 tenant key) through `FieldCrypto`, and the blind index (PL1-C-05) through `BlindIndexer`.
+
+- **I (a value in clear):** a REGULATED value never reaches `row_version.data`, the ledger or the approval payload. The suite scans every table's text for the synthetic identifiers after writing, correcting, approving and revealing, and finds none. A version's digest is over its CONFIDENTIAL data and the SHA-256 of each ciphertext, so no digest of a low-entropy identifier is stored.
+- **I (who sees it):** `reveal` opens named columns only when the product's `revealRule` says yes; without a rule it is refused. Platform roles and agents are always refused (IPB-SEC-004 for an agent). A refused reveal opens and records nothing; every reveal is ledgered with the columns and purpose, never a value (tested).
+- **T (a ciphertext moved):** the AAD binds tenant, table, column and `<row id>/<version>`, so a ciphertext copied to another row, column or version does not open (tested by a superuser copy past the trigger). Another tenant's key and context cannot open it (tested).
+- **I (cross-tenant reads and joins):** the sealed table is tenant-scoped with RLS enabled and forced (tested). Blind indexes are keyed per product, scope and tenant, over `<code>.<key>:<value>`, so they do not join across tenants or columns; only current versions are matched.
+- **R and E (deleted or rewritten values):** sealed values are immutable and kept until the version's `retain_until`, which a trigger copies from the version; a delete before it, any update and a truncate are refused, and the application role has no update or delete grant (tested).
+- **Residual:** equality of one column's values within a tenant is visible to whoever holds the blind-index key, by design of a lookup (IPB-02 §02.4.3.2); only `lookup` columns get one.
+
+### 3.208 The QUARANTINE bucket (`infra/terraform` object_storage; PR-FBX-59, R1-D-331)
+
+New infrastructure: the bucket where an upload waits for its scan, and the two policies that split who may touch it. No environment is applied by the platform; production configuration stays the owner's.
+
+- **E (an unscanned file read or served):** only the API's and the AV engine's workloads get a policy; the bucket is private (public access blocked, owner-enforced, Entra ID only, uniform access) and TLS only, as every bucket. The AV engine may only read. The API may write and remove; it also holds object read, because S3, Blob Storage and GCS authorise the metadata read the STORAGE adapter makes before a delete with the object read permission (owner question #229).
+- **T (the bucket's controls changed by a workload):** neither policy grants a bucket-level action (no policy, ACL, lifecycle, versioning or lock change) or a version delete, so a workload cannot erase the bucket's history (tested per cloud).
+- **I (copies left behind):** the bucket is versioned, so a removed upload leaves a non-current version (Azure: 30-day soft delete). No automatic expiry is configured: a lifecycle rule is a deletion policy and is the owner's decision (#229).
+- **I (keys):** the bucket uses the platform key or a named tenant key; on AWS the API may only generate data keys with it and the AV engine only decrypt, on that key alone (tested); on Azure and GCP the storage service encrypts through its own identity.
+- **D:** no Object Lock or retention policy, so a removal is never blocked by retention; nothing is replicated to DR, so a quarantined file never leaves the primary region.
+
+### 3.209 The KFS's loan terms (`KFSIssued.loan_terms`; PR-UDF-090, R1-D-332)
+
+An optional field on an existing regulated message; no new flow.
+
+- **T (terms that do not match the signed KFS):** `KFSIssued` stays a regulated message with a detached JWS over its payload, so the terms are signed with the rest; consumers verify before use.
+- **T (a misread term):** the object is strict and every value is typed (integer basis points, a fixed vocabulary, an ISO date), so a misspelt or extra term is refused rather than ignored.
+- **I:** loan terms carry no identifier of the borrower beyond the message's existing ids.
+
+### 3.210 Obligation tasks (`ObligationLibrary`; templates item (e), LDC-71, R1-D-333)
+
+A new data flow: imported obligation lists, their tasks and evidence references, and two new tables.
+
+- **T (a wrong due date from a guessed frequency):** a filed frequency is mapped only through the product's reviewed table; anything missing refuses the import and is named (tested), and business days are refused without a calendar rather than counted as calendar days (tested).
+- **E (an agent or the wrong person closing a compliance task):** an agent never completes a task (IPB-SEC-004, tested); the inbox task goes to the role the reviewed table names.
+- **T (evidence swapped):** evidence is kept as STORAGE key and SHA-256 and, with STORAGE given, read back and hashed; a mismatch is refused (tested). A completed task never changes (`task_done`), and a check constraint requires evidence on every completed task.
+- **I:** filed rows, notes and evidence references are CONFIDENTIAL; both tables are tenant-scoped with RLS enabled and forced (tested); inbox titles carry the list code, `Sr.` and the filed action text only.
+- **R:** every import, schedule, event, raise and completion is ledgered. There is no delete grant.
+- **D:** at most 2,000 rows per import and 16 KiB per row; one open task per obligation (a unique index), so scheduling cannot flood the inbox.
 
 ### 3.211 The template library (`TemplateLibrary`; templates item (f), R1-D-334)
 

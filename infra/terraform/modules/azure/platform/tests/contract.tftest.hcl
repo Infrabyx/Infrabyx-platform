@@ -103,6 +103,10 @@ run "output_contract" {
     error_message = "storage.buckets maps every bucket class"
   }
   assert {
+    condition     = output.storage.quarantine.bucket == "ibxfbxprodquar" && output.storage.quarantine.key_id == output.kms.platform_key_id
+    error_message = "PR-FBX-59: storage.quarantine names the QUARANTINE account, under the platform key by default"
+  }
+  assert {
     condition     = alltrue([for v in values(output.storage.buckets) : can(regex("^ibxfbxprod[a-z]+$", v)) && length(v) <= 24]) && output.storage.lock_mode == "compliance"
     error_message = "storage account names are valid and carry the prefix, and the lock mode is compliance"
   }
@@ -416,3 +420,117 @@ run "kms_compartment_keys" {
     error_message = "each compartment key is named after its location"
   }
 }
+
+# PR-FBX-59 (R1-D-331): the QUARANTINE account's controls and its two roles, on the module.
+run "object_storage_quarantine" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    resource_group_name = "infrabyx-fbx-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-fbx-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+  }
+
+  assert {
+    condition     = output.quarantine.bucket == "ibxfbxprodquar" && output.quarantine.key_id == var.key_id
+    error_message = "QUARANTINE is <compact name>quar under the platform key by default"
+  }
+  assert {
+    condition = (
+      azurerm_storage_account.this["QUARANTINE"].min_tls_version == "TLS1_2" &&
+      azurerm_storage_account.this["QUARANTINE"].https_traffic_only_enabled &&
+      !azurerm_storage_account.this["QUARANTINE"].allow_nested_items_to_be_public &&
+      !azurerm_storage_account.this["QUARANTINE"].shared_access_key_enabled &&
+      azurerm_storage_account.this["QUARANTINE"].blob_properties[0].versioning_enabled &&
+      azurerm_storage_account.this["QUARANTINE"].customer_managed_key[0].key_vault_key_id == var.key_id &&
+      azurerm_storage_container.objects["QUARANTINE"].container_access_type == "private"
+    )
+    error_message = "QUARANTINE is private, versioned, HTTPS and TLS 1.2 only, Entra ID only, under its key"
+  }
+  assert {
+    condition     = length(azurerm_storage_account.this["QUARANTINE"].immutability_policy) == 0 && azurerm_storage_account.this["QUARANTINE"].account_replication_type == "ZRS"
+    error_message = "QUARANTINE has no immutability policy and no geo copy: its copies are deleted once promoted"
+  }
+  assert {
+    condition = (
+      toset(output.quarantine.policies.api.data_actions) == toset([
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+      ]) &&
+      toset(output.quarantine.policies.av_engine.data_actions) == toset(["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"]) &&
+      length(azurerm_role_definition.quarantine_api.permissions[0].actions) == 0 && length(azurerm_role_definition.quarantine_av.permissions[0].actions) == 0 &&
+      toset(azurerm_role_definition.quarantine_api.assignable_scopes) == toset([azurerm_storage_account.this["QUARANTINE"].id]) &&
+      toset(azurerm_role_definition.quarantine_av.assignable_scopes) == toset([azurerm_storage_account.this["QUARANTINE"].id])
+    )
+    error_message = "the API role writes, deletes and reads blobs; the AV engine role only reads; both only on the QUARANTINE account"
+  }
+  assert {
+    condition     = toset(keys(output.buckets)) == toset(["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"])
+    error_message = "buckets still maps the five classes only"
+  }
+}
+
+run "object_storage_quarantine_named_key" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    resource_group_name = "infrabyx-fbx-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-fbx-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+    quarantine_key_id   = "https://ibx-fbx-prod-kv.vault.azure.net/keys/tenant-a"
+  }
+
+  assert {
+    condition     = output.quarantine.key_id == var.quarantine_key_id && azurerm_storage_account.this["QUARANTINE"].customer_managed_key[0].key_vault_key_id == var.quarantine_key_id
+    error_message = "QUARANTINE uses the named tenant key when one is given"
+  }
+  assert {
+    condition     = alltrue([for c in ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"] : azurerm_storage_account.this[c].customer_managed_key[0].key_vault_key_id == var.key_id])
+    error_message = "the class accounts keep the platform key"
+  }
+}
+
+run "object_storage_quarantine_bad_key_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    resource_group_name = "infrabyx-fbx-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-fbx-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+    quarantine_key_id   = "tenant-key"
+  }
+  expect_failures = [var.quarantine_key_id]
+}
+
