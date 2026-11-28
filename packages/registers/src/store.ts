@@ -5,6 +5,14 @@
 // as a `pending` version until a checker other than the maker approves it (the engine's rule);
 // the approval's executor makes it `current` in the same transaction. `history` reads the row's
 // versions and its ledger entries. Lists filter on column values with a keyset cursor (IPB-10).
+//
+// REGULATED columns (R1-D-330, plan §6c): with `fieldCrypto`, a REGULATED value never reaches
+// `data`. It is sealed with the tenant's field envelope (PL1-C-04; C-14, C-15) into
+// `registers.row_sealed`, bound by its AAD to tenant, table, column and `<row id>/<version>`, and
+// opened only by `reveal`, which a product rule allows and the ledger records (columns and purpose,
+// never a value). A `lookup` column also keeps a blind index (PL1-C-05) of `<code>.<key>:<value>`,
+// so a list can match it exactly. A version's digest then binds the ciphertexts, never the value.
+import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
   RegisterDefinition,
@@ -13,16 +21,48 @@ import {
   registerSheet,
   type RegisterColumn,
 } from "@infrabyx/contracts/registers";
-import { canonicalDigest, newId } from "@infrabyx/crypto";
+import { canonicalDigest, newId, sha256Hex, type BlindIndexer } from "@infrabyx/crypto";
 import {
   ConflictError,
   NotFoundError,
   type ActionPolicy,
   type ApprovalsEngine,
+  type FieldCrypto,
 } from "@infrabyx/tenancy";
 
 /** The approval action a register change is checked under; register its checkers on the engine. */
 export const REGISTER_ROW_ACTION = "registers.row.change";
+/** The ledger action of a reveal of sealed REGULATED values (R1-D-330). */
+export const REGISTER_REVEAL_ACTION = "registers.row.reveal";
+/** The table sealed values live in; part of each value's AAD (PL1-C-04). */
+export const REGISTER_SEALED_TABLE = "registers.row_sealed";
+/** The `BlindIndexer` scope the store's `lookup` columns are indexed under (PL1-C-05). */
+export const REGISTER_LOOKUP_SCOPE = "registers";
+
+/** What a reveal asks to open, as the product's rule sees it. */
+export interface RegisterRevealRequest {
+  code: string;
+  sheet: string;
+  rowId: string;
+  version: number;
+  columns: readonly string[];
+  purpose: string;
+}
+
+/** The product's rule for who may open which sealed columns, for what purpose. */
+export type RegisterRevealRule = (
+  ctx: KernelContext,
+  request: RegisterRevealRequest,
+) => boolean | Promise<boolean>;
+
+/** A reveal the product's rule (or the store) refuses (403). Nothing is opened or recorded. */
+export class RegisterRevealRefused extends Error {
+  readonly status = 403;
+  constructor(readonly reason: "no_rule" | "rule" | "platform_role") {
+    super(`reveal refused: ${reason}`);
+    this.name = "RegisterRevealRefused";
+  }
+}
 
 export type RegisterRowState = "pending" | "current" | "superseded" | "rejected";
 
@@ -34,6 +74,8 @@ export interface RegisterRowVersion {
   sheet: string;
   data: Record<string, unknown>;
   dataSha256: string;
+  /** The REGULATED keys this version holds sealed (their values are not in `data`; see `reveal`). */
+  sealed: string[];
   state: RegisterRowState;
   approvalId: string | null;
   retainUntil: Date;
@@ -56,7 +98,25 @@ export interface RegisterStoreOptions {
   approvals?: ApprovalsEngine;
   /** The ledger's business-id history (`@infrabyx/audit` `AuditService`), for `history`. */
   ledger?: { history(ctx: KernelContext, businessId: string): Promise<readonly unknown[]> };
+  /**
+   * Field encryption for REGULATED columns (PL1-C-04): a `FieldCrypto` whose `keyIdFor` gives the
+   * tenant's key (`tenantFieldKeyId(kms, tenantId)`). Without it a REGULATED column is refused.
+   */
+  fieldCrypto?: Pick<FieldCrypto, "encryptField" | "decryptFieldText">;
+  /** Blind indexes for `lookup` columns (PL1-C-05), scope `REGISTER_LOOKUP_SCOPE`. */
+  blindIndex?: Pick<BlindIndexer, "index" | "candidates">;
+  /** Who may open sealed values; without it every reveal is refused. */
+  revealRule?: RegisterRevealRule;
   now?: () => Date;
+}
+
+export interface RevealInput {
+  /** The sealed column keys to open (1 to 64). */
+  columns: readonly string[];
+  /** Why, recorded in the ledger (1 to 200 characters). */
+  purpose: string;
+  /** A version other than the current one. */
+  version?: number;
 }
 
 export interface RowChangeInput {
@@ -94,6 +154,14 @@ interface Row {
   retain_until: Date;
   created_by: string;
   created_at: Date;
+  sealed_keys?: string[] | null;
+}
+
+interface SealedRow {
+  column_key: string;
+  value_enc: Buffer;
+  value_key_id: string;
+  value_alg: string;
 }
 
 const toVersion = (r: Row): RegisterRowVersion => ({
@@ -104,6 +172,7 @@ const toVersion = (r: Row): RegisterRowVersion => ({
   sheet: r.sheet,
   data: r.data,
   dataSha256: r.data_sha256,
+  sealed: r.sealed_keys ?? [],
   state: r.state,
   approvalId: r.approval_id,
   retainUntil: r.retain_until,
@@ -113,6 +182,18 @@ const toVersion = (r: Row): RegisterRowVersion => ({
 
 /** Only the classes the store keeps in its CONFIDENTIAL `data` column (R1-D-323 (3)). */
 const STORABLE = new Set<RegisterColumn["dataClass"]>(["PUBLIC", "INTERNAL", "CONFIDENTIAL"]);
+/** A version's row with the keys it holds sealed. */
+const SELECT_VERSION = `select v.*, coalesce((select array_agg(s.column_key order by s.column_key)
+    from registers.row_sealed s
+   where s.tenant_id = v.tenant_id and s.row_id = v.row_id and s.version = v.version), '{}') as sealed_keys
+  from registers.row_version v`;
+const sealedAt = (rowId: string, version: number, key: string) => ({
+  table: REGISTER_SEALED_TABLE,
+  column: key,
+  rowId: `${rowId}/${version}`,
+});
+const lookupValue = (code: string, key: string, v: string | number) =>
+  `${code}.${key}:${String(v)}`;
 const YEAR_MS = 365.25 * 24 * 3_600_000;
 const ROW_ID = /^rrw_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const enc = (v: unknown) => Buffer.from(JSON.stringify(v), "utf8").toString("base64url");
@@ -124,17 +205,23 @@ const dec = (s: string): unknown => {
   }
 };
 
-/** Only the keys the sheet defines, empty values dropped, so the digest is of the row as stored. */
+/**
+ * Only the keys the sheet defines, empty values dropped, so the digest is of the row as stored;
+ * REGULATED values apart, to be sealed.
+ */
 function stored(
   cols: readonly RegisterColumn[],
   data: Record<string, unknown>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+): { plain: Record<string, unknown>; regulated: Map<RegisterColumn, unknown> } {
+  const plain: Record<string, unknown> = {};
+  const regulated = new Map<RegisterColumn, unknown>();
   for (const c of cols) {
     const v = data[c.key];
-    if (v !== undefined && v !== null && v !== "") out[c.key] = v;
+    if (v === undefined || v === null || v === "") continue;
+    if (c.dataClass === "REGULATED") regulated.set(c, v);
+    else plain[c.key] = v;
   }
-  return out;
+  return { plain, regulated };
 }
 
 export class RegisterStore {
@@ -146,13 +233,18 @@ export class RegisterStore {
   }
 
   /**
-   * Register a definition (the latest version per code is the one written with). A definition
-   * with a REGULATED column is refused: the store's `data` column is CONFIDENTIAL.
+   * Register a definition (the latest version per code is the one written with). A REGULATED
+   * column needs `fieldCrypto` (its values are sealed), and a `lookup` column `blindIndex` too;
+   * otherwise the definition is refused, as the store's `data` column is CONFIDENTIAL.
    */
   define(definition: RegisterDefinition): this {
     const d = RegisterDefinition.parse(definition);
+    const sealable = (c: RegisterColumn) =>
+      c.dataClass === "REGULATED" && !!this.o.fieldCrypto && (!c.lookup || !!this.o.blindIndex);
     const too = d.sheets.flatMap((s) =>
-      s.columns.filter((c) => !STORABLE.has(c.dataClass)).map((c) => `${s.name}.${c.key}`),
+      s.columns
+        .filter((c) => !STORABLE.has(c.dataClass) && !sealable(c))
+        .map((c) => `${s.name}.${c.key}`),
     );
     if (too.length)
       throw new RegisterError(
@@ -287,7 +379,7 @@ export class RegisterStore {
         );
         const row = r.rows[0] ?? (await this.lockVersion(tx, rowId, pending.version));
         await this.ledger(tx, "registers.row.reject", row, { approval_state: apr.state });
-        return toVersion(row);
+        return toVersion({ ...row, sealed_keys: pending.sealed });
       },
       { action: "registers.row.reject" },
     );
@@ -307,10 +399,9 @@ export class RegisterStore {
       ctx,
       async (tx) =>
         (
-          await tx.query<Row>(
-            "select * from registers.row_version where row_id = $1 order by version desc",
-            [rowId],
-          )
+          await tx.query<Row>(`${SELECT_VERSION} where v.row_id = $1 order by v.version desc`, [
+            rowId,
+          ])
         ).rows,
     );
     if (!rows.length) throw new NotFoundError("register row");
@@ -341,6 +432,8 @@ export class RegisterStore {
       if (!c) throw new RegisterError("row_invalid", [{ reason: "unknown_key", column: k }]);
       if (!["string", "number", "boolean"].includes(typeof v))
         throw new RegisterError("row_invalid", [{ reason: "type", column: k }]);
+      if (c.dataClass === "REGULATED" && (!c.lookup || typeof v === "boolean"))
+        throw new RangeError(`${k} is sealed and has no lookup`);
     }
     let after: string | null = null;
     if (q.cursor) {
@@ -352,16 +445,34 @@ export class RegisterStore {
     const rows = await this.o.kernel.read(ctx, async (tx) => {
       const params: unknown[] = [q.code, q.sheet, after, limit + 1];
       const filters = where.map(([k, v]) => {
+        const c = s.columns.find((x) => x.key === k)!;
+        if (c.dataClass === "REGULATED") {
+          const cands = this.o.blindIndex!.candidates(
+            ctx.tenantId,
+            lookupValue(d.code, k, v as string | number),
+          );
+          params.push(
+            k,
+            cands.map((x) => x.value),
+            cands.map((x) => x.version),
+          );
+          const n = params.length;
+          return `and exists (select 1 from registers.row_sealed s
+                   where s.tenant_id = v.tenant_id and s.row_id = v.row_id and s.version = v.version
+                     and s.column_key = $${n - 2}
+                     and (s.lookup_index, s.lookup_version) in
+                         (select * from unnest($${n - 1}::text[], $${n}::text[])))`;
+        }
         params.push(JSON.stringify({ [k]: v }));
-        return `and data @> $${params.length}::jsonb`;
+        return `and v.data @> $${params.length}::jsonb`;
       });
       return (
         await tx.query<Row>(
-          `select * from registers.row_version
-            where register_code = $1 and sheet = $2 and state = 'current'
-              and ($3::text is null or row_id > $3)
+          `${SELECT_VERSION}
+            where v.register_code = $1 and v.sheet = $2 and v.state = 'current'
+              and ($3::text is null or v.row_id > $3)
               ${filters.join(" ")}
-            order by row_id limit $4`,
+            order by v.row_id limit $4`,
           params,
         )
       ).rows;
@@ -376,6 +487,90 @@ export class RegisterStore {
     };
   }
 
+  /**
+   * Open sealed REGULATED values of one version (the current one unless `version` is given).
+   * Refused (`RegisterRevealRefused`) without a `revealRule`, when it says no, and for platform
+   * roles; an agent gets `IPB-SEC-004`. Each reveal writes `REGISTER_REVEAL_ACTION` to the ledger
+   * in the same transaction, naming the columns and the purpose, never a value. A requested
+   * column that this version holds no value for is absent from the result.
+   */
+  async reveal(
+    ctx: KernelContext,
+    rowId: string,
+    input: RevealInput,
+  ): Promise<Record<string, unknown>> {
+    const crypto = this.o.fieldCrypto;
+    if (!crypto) throw new ConflictError("this store has no field encryption");
+    const purpose = typeof input.purpose === "string" ? input.purpose.trim() : "";
+    if (purpose.length < 1 || purpose.length > 200)
+      throw new RangeError("purpose is 1 to 200 characters");
+    const columns = [...new Set(input.columns)];
+    if (columns.length < 1 || columns.length > 64) throw new RangeError("1 to 64 columns");
+    if (ctx.principal.type === "agent")
+      throw new IpbError("IPB-SEC-004", { detail: "an agent never opens sealed register values" });
+    if (ctx.principal.roles.some((r) => r.startsWith("PLT_")))
+      throw new RegisterRevealRefused("platform_role");
+    const all = await this.versions(ctx, rowId);
+    const v =
+      input.version === undefined
+        ? all.find((x) => x.state === "current")
+        : all.find((x) => x.version === input.version);
+    if (!v) throw new NotFoundError("register row");
+    const s = registerSheet(this.def(v.registerCode), v.sheet);
+    for (const k of columns) {
+      const c = s.columns.find((x) => x.key === k);
+      if (!c || c.dataClass !== "REGULATED") throw new RangeError(`${k} is not a sealed column`);
+    }
+    if (!this.o.revealRule) throw new RegisterRevealRefused("no_rule");
+    const request: RegisterRevealRequest = {
+      code: v.registerCode,
+      sheet: v.sheet,
+      rowId,
+      version: v.version,
+      columns,
+      purpose,
+    };
+    if ((await this.o.revealRule(ctx, request)) !== true) throw new RegisterRevealRefused("rule");
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<SealedRow>(
+          `select column_key, value_enc, value_key_id, value_alg from registers.row_sealed
+            where row_id = $1 and version = $2 and column_key = any($3::text[])`,
+          [rowId, v.version, columns],
+        );
+        const out: Record<string, unknown> = {};
+        for (const x of r.rows) {
+          const text = await crypto.decryptFieldText(
+            tx.ctx.tenantId,
+            {
+              enc: new Uint8Array(x.value_enc),
+              keyId: x.value_key_id,
+              alg: x.value_alg as "aes-256-gcm",
+            },
+            sealedAt(rowId, v.version, x.column_key),
+          );
+          out[x.column_key] = JSON.parse(text) as unknown;
+        }
+        await this.o.audit.record(tx, {
+          action: REGISTER_REVEAL_ACTION,
+          resourceType: "register_row",
+          resourceId: rowId,
+          after: {
+            register_code: v.registerCode,
+            sheet: v.sheet,
+            version: v.version,
+            columns: [...columns].sort(),
+            purpose,
+          },
+          businessIds: [rowId],
+        });
+        return out;
+      },
+      { action: REGISTER_REVEAL_ACTION },
+    );
+  }
+
   // ------------------------------------------------------------------ helpers
 
   private async write(
@@ -385,11 +580,27 @@ export class RegisterStore {
       version: number;
       def: RegisterDefinition;
       sheet: string;
-      data: Record<string, unknown>;
+      data: ReturnType<typeof stored>;
       retainUntil: Date;
       approval: RowChangeInput["approval"];
     },
   ): Promise<RegisterRowVersion> {
+    const sealed: Array<{ col: RegisterColumn; enc: Uint8Array; keyId: string; alg: string }> = [];
+    for (const [col, value] of w.data.regulated) {
+      const f = await this.o.fieldCrypto!.encryptField(
+        tx.ctx.tenantId,
+        "REGULATED",
+        JSON.stringify(value),
+        sealedAt(w.rowId, w.version, col.key),
+      );
+      sealed.push({ col, enc: f.enc, keyId: f.keyId, alg: f.alg });
+    }
+    const digest = sealed.length
+      ? canonicalDigest({
+          data: w.data.plain,
+          sealed: Object.fromEntries(sealed.map((x) => [x.col.key, sha256Hex(x.enc)])),
+        })
+      : canonicalDigest(w.data.plain);
     const ins = await tx.query<Row>(
       `insert into registers.row_version
          (tenant_id, row_id, version, register_code, definition_version, sheet, data, data_sha256,
@@ -403,13 +614,40 @@ export class RegisterStore {
         w.def.code,
         w.def.version,
         w.sheet,
-        JSON.stringify(w.data),
-        canonicalDigest(w.data),
+        JSON.stringify(w.data.plain),
+        digest,
         w.retainUntil,
         tx.ctx.principal.id,
       ],
     );
     let row = ins.rows[0]!;
+    for (const x of sealed) {
+      const idx = x.col.lookup
+        ? this.o.blindIndex!.index(
+            tx.ctx.tenantId,
+            lookupValue(w.def.code, x.col.key, w.data.regulated.get(x.col) as string | number),
+          )
+        : null;
+      await tx.query(
+        `insert into registers.row_sealed
+           (tenant_id, row_id, version, column_key, value_enc, value_key_id, value_alg,
+            lookup_index, lookup_version, retain_until)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          tx.ctx.tenantId,
+          w.rowId,
+          w.version,
+          x.col.key,
+          Buffer.from(x.enc),
+          x.keyId,
+          x.alg,
+          idx?.value ?? null,
+          idx?.version ?? null,
+          w.retainUntil,
+        ],
+      );
+    }
+    const keys = sealed.map((x) => x.col.key).sort();
     if (w.approval) {
       const { id } = await this.o.approvals!.request(tx, {
         action: REGISTER_ROW_ACTION,
@@ -425,9 +663,9 @@ export class RegisterStore {
       row = u.rows[0]!;
       await this.ledger(tx, "registers.row.request", row);
       // The engine may have executed it already (an auto-executed request); read the state back.
-      return toVersion(await this.lockVersion(tx, w.rowId, w.version));
+      return toVersion({ ...(await this.lockVersion(tx, w.rowId, w.version)), sealed_keys: keys });
     }
-    return toVersion(await this.promote(tx, row));
+    return toVersion({ ...(await this.promote(tx, row)), sealed_keys: keys });
   }
 
   /** Make a version current: the previous current one becomes superseded. */

@@ -149,7 +149,12 @@ describe("@infrabyx/registers: the row store (item (a), part 2)", () => {
         v1.rowId,
       ]),
     ).rejects.toThrow(/cannot become/);
+    // Since 0002 the sealed table's foreign key refuses a plain truncate too; with cascade, both
+    // tables' triggers refuse it.
     await expect(db.admin.query("truncate registers.row_version")).rejects.toThrow(
+      /never truncated|referenced in a foreign key/,
+    );
+    await expect(db.admin.query("truncate registers.row_version cascade")).rejects.toThrow(
       /never truncated/,
     );
     // The application role has no delete grant at all.
