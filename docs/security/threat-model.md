@@ -1850,6 +1850,17 @@ A new data flow: checklist answers, reasons and evidence references, and two new
 - **I:** reasons and evidence references are CONFIDENTIAL; the tables are tenant-scoped with RLS enabled and forced (tested); inbox follow-ups carry the checklist code and item id only.
 - **R:** every start, mark and signature is ledgered with the run id as a business id.
 
+### 3.211 The template library (`TemplateLibrary`; templates item (f), R1-D-334)
+
+A new data flow: files going to tenants and filled copies coming back, and two new tables.
+
+- **T (a changed or swapped template):** a template is published only at the SHA-256 its stored file has (read back, tested), a version is immutable (a trigger, tested), and each download returns the SHA-256 so the person can check the file.
+- **I/E (a link that lasts or leaks):** downloads are presigned GETs of at most 300 s (IPB-02-15, tested), served as attachments (R1-D-292), and ledgered.
+- **T/E (active content in a filled copy):** a submission must be the upload pipeline's released result (a CLEAN scan of exactly those bytes, the office checks; a macro document refused, tested), and the stored bytes must be the released ones (tested). It is kept CONFIDENTIAL under the tenant's own prefix only (tested).
+- **E (self-approval):** where a template needs approval, the approvals engine refuses the maker as checker (tested); the approval binds the submission's SHA-256 and key.
+- **I:** submissions are tenant-scoped with RLS enabled and forced (tested); only the platform context can publish. There is no delete grant.
+- **Residual:** the STORAGE write comes before the database insert; a failed insert leaves a retained, unreferenced object (no data exposed).
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

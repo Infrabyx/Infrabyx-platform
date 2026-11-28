@@ -1,6 +1,6 @@
 # Regulatory templates: what the platform must provide (gap analysis)
 
-**Status: approved by the owner, 27 Nov 2026 15:45 IST (#212, R1-D-301), with the answers in §5a. Built item by item in the order (b), (c), (a), (d), (e), (f). Done: (b), (c) with `issueDocument`, (a) parts 1 and 2 (§6a) and (d) (§6b).**
+**Status: approved by the owner, 27 Nov 2026 15:45 IST (#212, R1-D-301), with the answers in §5a. Built item by item in the order (b), (c), (a), (d), (e), (f). Done: (b), (c) with `issueDocument`, (a) parts 1 and 2 (§6a), (d) (§6b) and (f) (§6e).**
 
 Finbyx, Udofin and LawDocsComply will build the owner's 492 regulatory templates (`docs/regulatory-templates/`, merged as specifications, R1-D-297) into registers, documents, checklists, obligation tasks and calculators. This plan says, for each generic the three need, whether a published package already provides it, so that no product builds a generic itself.
 
@@ -130,6 +130,39 @@ One `workflow` minor with migration `workflow/0007_checklist.sql`, and help entr
   - An agent never signs, and a signed run never changes.
 - **Tables:** `workflow.checklist_run` and `workflow.checklist_item`, tenant-scoped with RLS enabled and forced, every column data-classed. Reasons and evidence references are CONFIDENTIAL. There is no delete grant.
 - **Contract cases** (integration, synthetic answers): AA-A01's seven filed checks, read from the filed `.docx`, are the definition. Each of the plan's refusals is tested, plus one inbox follow-up per `not_met` item and RLS.
+
+## 6e. Item (f): the template library (plan section, 28 Nov 2026; R1-D-334)
+
+One `cms` minor with migration `cms/0006_template_library.sql` (expand-only); it raises no inbox item, so it needs no help entry. 122 filed templates use this pattern: download, fill, upload back as evidence, with approval where noted.
+
+**Interfaces.** `TemplateLibrary({ kernel, audit, storage, approvals? })`:
+
+- `publish(code, { title, version, storageKey, sha256, contentType, approvalRequired })` runs in the platform context (`tnt_platform`), as the CMS's other platform content does. The owner's file must already be in STORAGE: it is read back and must have the SHA-256 given. A version is immutable, and a new one becomes current.
+- `versions(code)` and `current(code)` are readable from every tenant.
+- `download(code, { version? })` gives a presigned GET of at most 300 s (IPB-02-15), served as an attachment (R1-D-292). It returns the version and its SHA-256, so a person can check the file. Each download is ledgered in the tenant's ledger.
+- `submit(code, { version, release, storageKey, subjectRef? })`:
+  - `release` is the `UploadRelease` of the platform upload pipeline (`releaseUpload`). A refused release is refused, and so are bytes whose SHA-256 is not the release's.
+  - The record bytes are written to STORAGE under the tenant's prefix (CONFIDENTIAL, under its retention), and the submission is linked to the template version.
+  - A filled form of a version that is no longer current is accepted but flagged `stale`.
+  - Where the template needs approval, the submission waits as `pending` for a checker who is not the maker, through the approvals engine (`TEMPLATE_SUBMISSION_ACTION`). `refreshApproval` records a rejection.
+- `submissions({ code? })`: the tenant's submissions.
+
+**Where approval is "noted":** the index has no field for it. Eleven titles say "Approval Note" or "Approval Memo", but the index cannot tell a form to be approved from a note of an approval. So the product sets `approvalRequired` per template when it publishes; the default is no approval.
+
+**Data model.**
+
+- `cms.library_template_version` holds the code, version, title, STORAGE key, SHA-256, content type, `approvalRequired`, whether it is current, and who published it. It belongs to the platform tenant: every tenant may read it, and only the platform context writes it.
+- `cms.library_submission` holds the tenant, the code, the version, `stale`, the STORAGE key and SHA-256, the upload steps, the state (`accepted`, `pending`, `approved`, `rejected`), the approval id and the submitter. It is tenant-scoped.
+- Both tables have RLS enabled and forced, every column data-classed, and no delete grant.
+
+**Contract cases** (integration, synthetic data):
+
+1. ABAC-A01 (Gifts, Hospitality and Third-Party Due Diligence Forms) is published from its filed `.docx` at its filed SHA-256 (`SHA256SUMS`). A wrong SHA-256 is refused.
+2. It downloads as a 300 s attachment URL with its SHA-256.
+3. A filled copy passes the real upload pipeline (`releaseUpload`, a CLEAN scan) and links to the version. A refused release (a macro document) is refused, and so are bytes that differ from the release.
+4. A filled form of an old version is flagged `stale`.
+5. Approval where marked: the submission is `pending`, the maker cannot approve it, and a checker can.
+6. RLS: a tenant's submissions are its own, and a tenant cannot publish.
 
 ## 7. Item (b): ODS and ODT in `@infrabyx/export` (plan section, 28 Nov 2026; R1-D-313)
 

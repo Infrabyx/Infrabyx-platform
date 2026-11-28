@@ -2740,6 +2740,44 @@ From the next `@infrabyx/connectors` patch. No change on your side.
 - **Adopt:** move every `@infrabyx/*` pin together and run `pnpm install`. The warning goes, and if you added an override or `peerDependencyRules` entry for it, remove it.
 - **What remains:** pnpm 10's "Ignored build scripts" notice is yours to settle with `onlyBuiltDependencies`. The two deprecated subdependencies (`@opentelemetry/sdk-trace-base`, `node-abort-controller`) are upstream.
 
+## 7fv. The template library: download, fill, upload back (`TemplateLibrary`; templates item (f); R1-D-334)
+
+From the next `@infrabyx/cms` minor, with migration `cms/0006_template_library.sql` (expand-only).
+
+```ts
+import { TEMPLATE_SUBMISSION_ACTION, TemplateLibrary } from "@infrabyx/cms";
+import { releaseUpload } from "@infrabyx/connectors/upload";
+
+const library = new TemplateLibrary({ kernel, audit, storage, approvals });
+approvals.register(
+  TEMPLATE_SUBMISSION_ACTION,
+  library.approvalPolicy({ checkerRoles: ["LDC_CCO"] }),
+);
+
+// once, in the platform context: the owner's file, already in STORAGE
+await library.publish(platformCtx, "ABAC-A01", {
+  title,
+  version: "1.0.0",
+  storageKey,
+  sha256,
+  contentType: DOCX,
+  approvalRequired: false,
+});
+const { url, sha256 } = await library.download(ctx, "ABAC-A01"); // a 300 s attachment URL
+const release = await releaseUpload({ bytes, declaredType: DOCX, scan }, route, pipelineOptions);
+const s = await library.submit(ctx, "ABAC-A01", {
+  version: "1.0.0",
+  release,
+  storageKey: `tenant/${tenantId}/library/${ulid}.docx`,
+});
+// s.state: "accepted", or "pending" for a checker where the template needs approval; s.stale
+```
+
+- **Templates** are published in the platform context at their SHA-256, which is read back from STORAGE (`hash_mismatch` otherwise). Every tenant reads them. A version never changes; publish a new one.
+- **Approval:** set `approvalRequired` per template when you publish. The filed index has no field for it, so the choice is yours (owner question #230). A pending submission is approved by a checker who is not the maker; `refreshApproval` records a rejection.
+- **Submissions** must be what `releaseUpload` released (`upload_refused` otherwise), with the bytes it released (`hash_mismatch`). They are kept CONFIDENTIAL under your tenant's prefix (`storage_key_invalid` otherwise) and linked to the version. They are flagged `stale` if a newer version exists.
+- **Adopt:** move every `@infrabyx/*` pin together and run `infrabyx-migrate`. Put the owner's files in STORAGE and publish them with their SHA-256 from `SHA256SUMS`. Route the filled copies through your upload pipeline.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
