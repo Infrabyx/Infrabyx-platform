@@ -2740,6 +2740,38 @@ From the next `@infrabyx/connectors` patch. No change on your side.
 - **Adopt:** move every `@infrabyx/*` pin together and run `pnpm install`. The warning goes, and if you added an override or `peerDependencyRules` entry for it, remove it.
 - **What remains:** pnpm 10's "Ignored build scripts" notice is yours to settle with `onlyBuiltDependencies`. The two deprecated subdependencies (`@opentelemetry/sdk-trace-base`, `node-abort-controller`) are upstream.
 
+## 7fu. Obligation tasks from a filed list (`ObligationLibrary`; templates item (e); LDC-71; R1-D-333)
+
+From the next `@infrabyx/workflow` minor, with migration `workflow/0008_obligation.sql` (expand-only), and the next `@infrabyx/hlp` patch (two help entries).
+
+```ts
+import { ObligationLibrary, nextDue, type Recurrence } from "@infrabyx/workflow";
+
+const obligations = new ObligationLibrary({ kernel, audit, inbox, storage });
+await obligations.import(ctx, "CA-TODO", {
+  rows, // the filed rows, keyed by their labels (the 13-column or the advisories' 7-column layout)
+  frequencies: reviewed, // your reviewed table: filed text => Recurrence
+  responsible: { "Company Secretary": "LDC_COMPANY_SECRETARY" /* … */ },
+});
+await obligations.schedule(ctx); // one open Work Inbox task per row, the next due one
+await obligations.recordEvent(ctx, "AGM", { occurredAt, ref: agmId }); // event rows
+await obligations.complete(ctx, taskId, { evidence: [{ storageKey, sha256 }] });
+const rows = await obligations.rows(ctx, "CA-TODO"); // as filed, Status and Evidence location written back
+```
+
+- **The vocabulary (`Recurrence`):**
+  - `{ kind: "once", on }`;
+  - `{ kind: "period", period, due? }`, where the period is `daily` to `annual`. Months to years follow the financial year (April by default, `fiscalYearStartMonth`). `weekly` and `fortnightly` need an `anchor`, and `due` is a span after the period's end.
+  - `{ kind: "event", event, offset }`, where the offset is a span `before` or `after`;
+  - LDC-71: `{ kind: "interval", every, anchor, due? }`.
+  - A span is `{ count, unit }`, the unit `hours`, `days`, `weeks`, `months`, `years` or `business_days`.
+- **Business days** need a `BusinessCalendar` (`isBusinessDay(date)`); without one they are refused `business_calendar_required`. The platform has no calendar yet.
+- **Never guessed:** a filed `Frequency / timeline` or `Responsible` missing from your tables refuses the whole import (`frequency_unmapped`, `responsible_unmapped`), and `error.values` lists each one for a person to map. The 70 filed lists carry 879 distinct frequency texts, so the reviewed table is yours.
+- **Due dates:** a date-only due falls at the end of that day at the tenant's offset (`utcOffsetMinutes`, +05:30 by default). `nextDue` and `eventDue` are pure, so you can show a schedule before importing.
+- **Completing** needs evidence (STORAGE key and SHA-256, read back when `storage` is given). It resolves the inbox task, writes `Status` and `Evidence location` back, and raises the next occurrence. An agent never completes a task.
+- **Re-importing** updates rows by `Sr.` and keeps their status and evidence.
+- **Adopt:** move every `@infrabyx/*` pin together and run `infrabyx-migrate`. Review your lists' frequency texts into a table, then import, schedule on your own timer, and record your events.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

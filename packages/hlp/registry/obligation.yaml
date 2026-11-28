@@ -1,0 +1,18 @@
+# Platform help entries, module `obligation` (IPB-07 §07.4.3; regulatory templates item (e), R1-D-333).
+# Plain text of at most 40 words; no legal citations, so no reviewer of record is needed (IPB-HLP-003).
+module: obligation
+entries:
+  - key: hlp.obligation.list
+    term: "Obligation list"
+    plain: "A list of recurring compliance tasks, each with who is responsible, how often it falls due and where its evidence is kept."
+    effective_date: 2026-11-28
+    review_by: 2027-11-28
+    status: published
+    visibility: public
+  - key: hlp.obligation.task_due
+    term: "Obligation due"
+    plain: "A compliance task from an obligation list is due. Complete it and attach the evidence; the next one is then scheduled."
+    effective_date: 2026-11-28
+    review_by: 2027-11-28
+    status: published
+    visibility: public

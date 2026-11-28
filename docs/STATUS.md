@@ -59,6 +59,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Lock:** SESSION LOCK #262 was FREE at 21:12 IST and taken; heartbeats from the clock at every push.
 - **Session-start checks (28 Nov 21:12 IST): none fixed upstream.** Keycloak: newest release still `26.8.2-3` (19 Nov), only `nightly` since (Docker Hub). Node.js 24: nothing after 24.22.3 (10 Nov). The 1 Dec waiver check and the 12 Dec OWNER-WAIVER-CRIT-01 step are not yet due.
 - **Owner's answers and requests of 21:20 IST (R1-D-329):** `registers` 1.0.0 approved in advance once REGULATED field encryption ships within the C-items; PR-FBX-59, PR-UDF-090 and LDC-71 accepted; the regcalc dates in force stay deferred; the owner deletes `claude/session-37-handover`.
+- **Templates (e), obligation tasks (R1-D-333; plan §6d; guide §7fu):** `ObligationLibrary` and the `Recurrence` vocabulary with LDC-71's intervals and the business-calendar hook; `workflow/0008_obligation.sql`.
 - **Order:** (1) field encryption for REGULATED register columns (plan first), then `registers` 1.0.0; (2) PR-FBX-59; (3) PR-UDF-090; (4) templates (e) with LDC-71, then (f). A release per batch.
 
 ## Thirty-eighth session (28 Nov 11:34 IST to the evening, owner chat) — handover
