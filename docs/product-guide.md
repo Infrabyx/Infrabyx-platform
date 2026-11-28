@@ -2780,6 +2780,33 @@ const { kyc_identifier } = await store.reveal(ctx, v.rowId, {
 - **Kept as the row is:** a sealed value is never changed and never deleted before the version's `retain_until`.
 - **Adopt:** move every `@infrabyx/*` pin together, run `infrabyx-migrate`, class each identity column REGULATED (with `lookup` where you search by it), pass `fieldCrypto`, `blindIndex` and `revealRule`.
 
+## 7fs. The QUARANTINE bucket in the platform Terraform (PR-FBX-59; R1-D-331)
+
+`infra/terraform/modules/{aws,azure,gcp}/object_storage` (and `platform`) now create the QUARANTINE bucket of `contracts` `BUCKET_CLASSES` beside the five classes. The `buckets` output is unchanged; `storage.quarantine` is new. No environment is applied by the platform.
+
+```hcl
+module "platform" {
+  source = "…/modules/aws/platform"
+  # …
+  quarantine_kms_key_arn = "" # the platform key; or a named tenant key's ARN
+}
+
+resource "aws_iam_role_policy_attachment" "api_quarantine" {
+  role       = aws_iam_role.api.name # your API's service-account role
+  policy_arn = module.platform.storage.quarantine.policies.api.arn
+}
+resource "aws_iam_role_policy_attachment" "av_quarantine" {
+  role       = aws_iam_role.av_engine.name
+  policy_arn = module.platform.storage.quarantine.policies.av_engine.arn
+}
+```
+
+- **The bucket:** `<name>-quarantine` (Azure: the account `<compact>quar`, container `objects`). Private, versioned and TLS only; never locked and never copied to DR, because its copies are deleted once promoted. Set `int.storage.bucket.{class}` for QUARANTINE to `storage.quarantine.bucket`.
+- **The key:** the platform key, or a named tenant key (`quarantine_kms_key_arn` on AWS, `quarantine_key_id` on Azure and GCP). A named key's policy must also let the STORAGE role describe it for `keyRefStatus` (R1-D-239).
+- **The policies:** `api` for the API's service account (write, remove, and the object read the adapter makes before a remove); `av_engine` for the AV engine (read). AWS returns managed policy ARNs and their JSON; Azure custom role definition ids with their scope (`azurerm_role_assignment`); GCP custom role ids (`google_storage_bucket_iam_member` on the bucket).
+- **Removed uploads** leave a non-current version (Azure: 30-day soft delete); no lifecycle rule expires them yet (owner question #229).
+- **Adopt:** move your module pin, plan, attach the two policies to your own roles, and drop your own QUARANTINE bucket definition.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

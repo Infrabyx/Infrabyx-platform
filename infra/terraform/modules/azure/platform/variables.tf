@@ -97,3 +97,10 @@ variable "storage_compartments" {
     error_message = "each compartment location (class and compartment) is given once."
   }
 }
+
+variable "quarantine_key_id" {
+  description = "PR-FBX-59 (R1-D-331): a named tenant key for the QUARANTINE account; empty for the platform key"
+  type        = string
+  default     = ""
+}
+

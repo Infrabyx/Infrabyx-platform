@@ -14,14 +14,20 @@ locals {
   cmp        = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
   cmp_names  = { for s, p in local.cmp : s => "${var.name}-${local.cmp_abbrev[p.class]}-${local.cmp_abbrev[p.compartment]}" }
 
-  # Every bucket, keyed by its location: the five classes, then the compartments. The class keys
-  # are unchanged, so adding compartments never moves an existing bucket.
-  names  = merge(local.class_names, local.cmp_names)
+  # PR-FBX-59 (R1-D-331): the QUARANTINE bucket of `contracts` BUCKET_CLASSES, where an upload
+  # waits for its scan. Regional, private, versioned like every bucket, but with no retention
+  # policy: its copies are deleted once promoted. Under the platform key, or a named tenant key.
+  quarantine_key = var.quarantine_key_id != "" ? var.quarantine_key_id : var.key_id
+
+  # Every bucket, keyed by its location: the five classes, QUARANTINE, then the compartments. The
+  # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
+  names  = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
   locked = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
-  key_of = merge(
+  cmp_key_of = merge(
     { for c in local.classes : c => contains(keys(local.locked_classes), c) ? var.multi_region_key_id : var.key_id },
     { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") },
   )
+  key_of = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
   slot_labels = { for s in keys(local.names) : s => merge(
     { bucket_class = lower(split(".", s)[0]) },
     length(split(".", s)) > 1 ? { compartment = lower(replace(split(".", s)[1], "_", "-")) } : {},
@@ -35,7 +41,7 @@ resource "terraform_data" "compartment_keys" {
   input    = each.key
   lifecycle {
     precondition {
-      condition     = length(distinct(values(local.key_of))) == length(local.cmp) + length(distinct([var.key_id, var.multi_region_key_id]))
+      condition     = length(distinct(values(local.cmp_key_of))) == length(local.cmp) + length(distinct([var.key_id, var.multi_region_key_id]))
       error_message = "PR-LDC-60: every compartment location has its own key, distinct from the platform keys and from every other compartment's."
     }
   }
@@ -70,3 +76,24 @@ resource "google_storage_bucket" "this" {
   }
   labels = merge(var.tags, local.slot_labels[each.key])
 }
+
+# PR-FBX-59 (R1-D-331): the roles a product binds on the QUARANTINE bucket
+# (`google_storage_bucket_iam_member`), so no service account gets more than its step of the
+# scan. The API's writes an upload and removes it once promoted or refused (the scanned-write
+# removal); the STORAGE adapter reads an object's metadata before it deletes it, which needs
+# storage.objects.get (owner question #229). The AV engine only reads. GCS encrypts with the
+# bucket's key through its own service agent, so neither needs a KMS grant.
+resource "google_project_iam_custom_role" "quarantine_api" {
+  role_id     = "${replace(var.name, "-", "_")}_quarantine_api"
+  title       = "${var.name} QUARANTINE API"
+  description = "PR-FBX-59: the API writes uploads to QUARANTINE and removes them once promoted"
+  permissions = ["storage.objects.create", "storage.objects.delete", "storage.objects.get"]
+}
+
+resource "google_project_iam_custom_role" "quarantine_av" {
+  role_id     = "${replace(var.name, "-", "_")}_quarantine_av"
+  title       = "${var.name} QUARANTINE AV engine"
+  description = "PR-FBX-59: the AV engine reads uploads in QUARANTINE"
+  permissions = ["storage.objects.get"]
+}
+
