@@ -100,7 +100,9 @@ module "object_storage" {
   # PR-LDC-60 (R1-D-158): compartment buckets, each under its own key; none by default.
   storage_compartments = var.storage_compartments
   compartment_key_ids  = module.kms.compartment_key_ids
-  depends_on           = [module.kms]
+  # PR-FBX-59 (R1-D-331): QUARANTINE under the platform key unless a named tenant key is given.
+  quarantine_key_id = var.quarantine_key_id
+  depends_on        = [module.kms]
 }
 
 module "dns_cdn_edge" {

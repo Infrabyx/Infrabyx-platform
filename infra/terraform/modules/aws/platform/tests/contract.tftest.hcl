@@ -121,6 +121,14 @@ run "output_contract" {
     error_message = "storage.buckets maps every bucket class"
   }
   assert {
+    condition     = output.storage.quarantine.bucket == "infrabyx-fbx-prod-quarantine" && output.storage.quarantine.key_id == output.kms.platform_key_id
+    error_message = "PR-FBX-59: storage.quarantine names the QUARANTINE bucket, under the platform key by default"
+  }
+  assert {
+    condition     = can(tostring(output.storage.quarantine.policies.api.arn)) && can(tostring(output.storage.quarantine.policies.av_engine.arn))
+    error_message = "PR-FBX-59: storage.quarantine returns the API and AV engine policies to attach"
+  }
+  assert {
     condition     = alltrue([for v in values(output.storage.buckets) : can(regex("^infrabyx-fbx-prod-", v))]) && output.storage.lock_mode == "compliance"
     error_message = "bucket names carry the name prefix and the lock mode is compliance"
   }
@@ -481,3 +489,131 @@ run "kms_unknown_compartment_refused" {
   }
   expect_failures = [var.compartments]
 }
+
+# PR-FBX-59 (R1-D-331): the QUARANTINE bucket's controls and its two policies, on the module.
+run "object_storage_quarantine" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name            = "infrabyx-fbx-prod"
+    kms_key_arn     = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn  = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years = { REGULATED = 8 }
+  }
+
+  assert {
+    condition     = output.quarantine.bucket == "infrabyx-fbx-prod-quarantine" && output.quarantine.key_id == var.kms_key_arn
+    error_message = "QUARANTINE is <name>-quarantine under the platform key by default"
+  }
+  assert {
+    condition = (
+      aws_s3_bucket_public_access_block.this["QUARANTINE"].block_public_acls && aws_s3_bucket_public_access_block.this["QUARANTINE"].block_public_policy &&
+      aws_s3_bucket_public_access_block.this["QUARANTINE"].ignore_public_acls && aws_s3_bucket_public_access_block.this["QUARANTINE"].restrict_public_buckets &&
+      aws_s3_bucket_ownership_controls.this["QUARANTINE"].rule[0].object_ownership == "BucketOwnerEnforced" &&
+      aws_s3_bucket_versioning.this["QUARANTINE"].versioning_configuration[0].status == "Enabled" &&
+      jsondecode(aws_s3_bucket_policy.tls["QUARANTINE"].policy).Statement[0].Effect == "Deny" &&
+      jsondecode(aws_s3_bucket_policy.tls["QUARANTINE"].policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false"
+    )
+    error_message = "QUARANTINE is private, owner-enforced, versioned and TLS-only"
+  }
+  assert {
+    condition = alltrue([for r in aws_s3_bucket_server_side_encryption_configuration.this["QUARANTINE"].rule :
+    r.apply_server_side_encryption_by_default[0].sse_algorithm == "aws:kms" && r.apply_server_side_encryption_by_default[0].kms_master_key_id == var.kms_key_arn])
+    error_message = "QUARANTINE is encrypted by default with its key"
+  }
+  assert {
+    condition = (
+      !aws_s3_bucket.this["QUARANTINE"].object_lock_enabled &&
+      !contains(keys(aws_s3_bucket_object_lock_configuration.this), "QUARANTINE") &&
+      !contains(keys(aws_s3_bucket.dr), "QUARANTINE") &&
+      !contains(keys(aws_s3_bucket_replication_configuration.this), "QUARANTINE")
+    )
+    error_message = "QUARANTINE has no Object Lock and no DR copy: its copies are deleted once promoted"
+  }
+  assert {
+    condition = (
+      toset(flatten([for st in jsondecode(output.quarantine.policies.api.json).Statement : st.Action if st.Effect == "Allow"])) == toset(["s3:PutObject", "s3:DeleteObject", "s3:GetObject", "kms:GenerateDataKey"]) &&
+      alltrue([for st in jsondecode(output.quarantine.policies.api.json).Statement : alltrue([for r in st.Resource : r == "${aws_s3_bucket.this["QUARANTINE"].arn}/*" || r == var.kms_key_arn])])
+    )
+    error_message = "the API policy puts, deletes and heads objects in QUARANTINE only, and generates data keys with its key only"
+  }
+  assert {
+    condition = (
+      toset(flatten([for st in jsondecode(output.quarantine.policies.av_engine.json).Statement : st.Action if st.Effect == "Allow"])) == toset(["s3:GetObject", "kms:Decrypt"]) &&
+      alltrue([for st in jsondecode(output.quarantine.policies.av_engine.json).Statement : alltrue([for r in st.Resource : r == "${aws_s3_bucket.this["QUARANTINE"].arn}/*" || r == var.kms_key_arn])])
+    )
+    error_message = "the AV engine policy only reads QUARANTINE and decrypts with its key"
+  }
+  assert {
+    condition     = aws_iam_policy.quarantine_api.policy == output.quarantine.policies.api.json && aws_iam_policy.quarantine_av.policy == output.quarantine.policies.av_engine.json
+    error_message = "the managed policies are the JSON returned"
+  }
+  assert {
+    condition     = toset(keys(output.buckets)) == toset(["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"])
+    error_message = "buckets still maps the five classes only"
+  }
+}
+
+run "object_storage_quarantine_named_key" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name                   = "infrabyx-fbx-prod"
+    kms_key_arn            = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn         = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years        = { REGULATED = 8 }
+    quarantine_kms_key_arn = "arn:aws:kms:ap-south-1:111122223333:key/mrk-33333333333333333333333333333333"
+  }
+
+  assert {
+    condition = output.quarantine.key_id == var.quarantine_kms_key_arn && alltrue([for r in aws_s3_bucket_server_side_encryption_configuration.this["QUARANTINE"].rule :
+    r.apply_server_side_encryption_by_default[0].kms_master_key_id == var.quarantine_kms_key_arn])
+    error_message = "QUARANTINE uses the named tenant key when one is given"
+  }
+  assert {
+    condition = alltrue([for c in ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"] : alltrue([
+      for r in aws_s3_bucket_server_side_encryption_configuration.this[c].rule : r.apply_server_side_encryption_by_default[0].kms_master_key_id == var.kms_key_arn
+    ])])
+    error_message = "the class buckets keep the platform key"
+  }
+  assert {
+    condition = (
+      contains(flatten([for st in jsondecode(output.quarantine.policies.api.json).Statement : st.Resource]), var.quarantine_kms_key_arn) &&
+      contains(flatten([for st in jsondecode(output.quarantine.policies.av_engine.json).Statement : st.Resource]), var.quarantine_kms_key_arn) &&
+      !contains(flatten([for st in jsondecode(output.quarantine.policies.av_engine.json).Statement : st.Resource]), var.kms_key_arn)
+    )
+    error_message = "both policies name the named key, never the platform key"
+  }
+}
+
+run "object_storage_quarantine_bad_key_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name                   = "infrabyx-fbx-prod"
+    kms_key_arn            = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn         = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years        = { REGULATED = 8 }
+    quarantine_kms_key_arn = "tenant-key"
+  }
+  expect_failures = [var.quarantine_kms_key_arn]
+}
+

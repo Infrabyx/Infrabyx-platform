@@ -1,7 +1,6 @@
 // The register row store on PostgreSQL with every platform migration applied (templates item (a),
 // part 2; ADR-0016, R1-D-323). Synthetic rows on CA-A01's filed Calendar layout.
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import {
@@ -57,16 +56,8 @@ const code = (p: Promise<unknown>) =>
   );
 
 beforeAll(async () => {
-  // Private until 1.0.0, so not yet in PLATFORM_MIGRATION_PACKAGES (R1-D-323 (4)): its own
-  // migrations are passed here, after the platform's.
-  db = await startPostgres({
-    migrations: [
-      {
-        name: "@infrabyx/registers",
-        dir: fileURLToPath(new URL("../../migrations/", import.meta.url)),
-      },
-    ],
-  });
+  // In PLATFORM_MIGRATION_PACKAGES since its 1.0.0 (R1-D-335): resolved like every platform package.
+  db = await startPostgres({ requirePlatform: true });
   await db.admin.query(
     "insert into tenancy.tenant (id, product, name) values ('tnt_a', 'LD', 'A'), ('tnt_b', 'LD', 'B') on conflict do nothing",
   );
@@ -149,7 +140,12 @@ describe("@infrabyx/registers: the row store (item (a), part 2)", () => {
         v1.rowId,
       ]),
     ).rejects.toThrow(/cannot become/);
+    // Since 0002 the sealed table's foreign key refuses a plain truncate too; with cascade, both
+    // tables' triggers refuse it.
     await expect(db.admin.query("truncate registers.row_version")).rejects.toThrow(
+      /never truncated|referenced in a foreign key/,
+    );
+    await expect(db.admin.query("truncate registers.row_version cascade")).rejects.toThrow(
       /never truncated/,
     );
     // The application role has no delete grant at all.

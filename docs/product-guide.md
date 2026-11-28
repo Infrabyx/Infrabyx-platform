@@ -2663,7 +2663,7 @@ const xlsx = registerExport(def, { Calendar: rows }, "xlsx"); // also "csv", "pd
 
 ## 7fn. The register row store, `@infrabyx/registers` (templates item (a), part 2; R1-D-323)
 
-Not published yet: the package is private until its exit and the owner's 1.0.0 (ADR-0016). This section says what it will ask of you. Its migration `registers/0001_init.sql` joins `infrabyx-migrate`'s platform list with that 1.0.0.
+Published at **1.0.0** (R1-D-335; ADR-0016). Install `@infrabyx/registers`; `infrabyx-migrate` then applies `registers/0001_init.sql` and `0002_sealed.sql` (it is in the platform list), and skips them where the package is not installed.
 
 ```ts
 import { REGISTER_ROW_ACTION, RegisterStore } from "@infrabyx/registers";
@@ -2682,7 +2682,7 @@ const { versions, ledger } = await store.history(ctx, v1.rowId);
 ```
 
 - **Never deleted, never edited:** a correction is a new version. The database refuses a delete before `retain_until`, any change to a version's content, and a truncate. There is no purge.
-- **Checked on write:** every value is checked against the definition (§7fm). Values are kept up to CONFIDENTIAL, and a REGULATED column is refused for now (owner question #226).
+- **Checked on write:** every value is checked against the definition (§7fm). `data` keeps values up to CONFIDENTIAL; a REGULATED column is sealed apart with field encryption (§7fr).
 - **Maker-checker:** with `approval`, the change waits as `pending`, and a checker other than the maker approves it in the Work Inbox. `refreshApproval` records a rejection.
 - **Lists:** exact-match filters on up to 8 columns, 1 to 200 rows per page, and an opaque cursor.
 
@@ -2739,6 +2739,73 @@ From the next `@infrabyx/connectors` patch. No change on your side.
 - **Fix:** `connectors` now depends on `@napi-rs/wasm-runtime` 1.2.5, whose peer range accepts it, and pnpm resolves the rules engine's copy to the same version.
 - **Adopt:** move every `@infrabyx/*` pin together and run `pnpm install`. The warning goes, and if you added an override or `peerDependencyRules` entry for it, remove it.
 - **What remains:** pnpm 10's "Ignored build scripts" notice is yours to settle with `onlyBuiltDependencies`. The two deprecated subdependencies (`@opentelemetry/sdk-trace-base`, `node-abort-controller`) are upstream.
+
+## 7fr. REGULATED register columns, sealed (`@infrabyx/registers`; R1-D-330)
+
+With migration `registers/0002_sealed.sql` (expand-only) and the next `@infrabyx/contracts` minor (`RegisterColumn.lookup`). The filed KYC, CKYC and screening registers can now hold identity numbers.
+
+```ts
+import { BlindIndexer, loadBlindIndexRoot } from "@infrabyx/crypto";
+import { FieldCrypto, tenantFieldKeyId } from "@infrabyx/tenancy";
+import { REGISTER_LOOKUP_SCOPE, RegisterStore } from "@infrabyx/registers";
+
+const store = new RegisterStore({
+  kernel,
+  audit,
+  approvals,
+  fieldCrypto: new FieldCrypto({ kms, keyIdFor: (t) => tenantFieldKeyId(kms, t) }),
+  blindIndex: new BlindIndexer({
+    product: "fbx",
+    scope: REGISTER_LOOKUP_SCOPE,
+    current: await loadBlindIndexRoot(secrets, { appEnv, product: "fbx" }),
+  }),
+  revealRule: (ctx, r) => ctx.principal.roles.includes("FBX_KYC_OFFICER"), // yours
+}).define(kycA20); // "KYC Identifier": { dataClass: "REGULATED", lookup: true }
+
+const v = await store.create(ctx, "KYC-A20", "CKYCR Log", { data }); // v.sealed: ["kyc_identifier"]
+const page = await store.list(ctx, {
+  code: "KYC-A20",
+  sheet: "CKYCR Log",
+  where: { kyc_identifier: id },
+});
+const { kyc_identifier } = await store.reveal(ctx, v.rowId, {
+  columns: ["kyc_identifier"],
+  purpose: "CKYCR upload check",
+});
+```
+
+- **Sealed, not in `data`:** a REGULATED value is kept encrypted under the tenant's key in `registers.row_sealed`; `get` and `list` return the version without it and name it in `sealed`. The tenant's key must exist (`kms.createTenantKey` at provisioning).
+- **Reveal:** your `revealRule` decides; without one every reveal is refused. Platform roles and agents are always refused. Each reveal is in the ledger with its columns and purpose. Export what you reveal with `registerExport` as before.
+- **Lookup:** only a REGULATED `text` or `integer` column with `lookup: true` can be filtered, by exact value, normalised for case and spaces; any other REGULATED filter is refused. Keep the blind-index root in SECRETS (§ blind-index keys) and rotate it with `previous`.
+- **Kept as the row is:** a sealed value is never changed and never deleted before the version's `retain_until`.
+- **Adopt:** move every `@infrabyx/*` pin together, run `infrabyx-migrate`, class each identity column REGULATED (with `lookup` where you search by it), pass `fieldCrypto`, `blindIndex` and `revealRule`.
+
+## 7fs. The QUARANTINE bucket in the platform Terraform (PR-FBX-59; R1-D-331)
+
+`infra/terraform/modules/{aws,azure,gcp}/object_storage` (and `platform`) now create the QUARANTINE bucket of `contracts` `BUCKET_CLASSES` beside the five classes. The `buckets` output is unchanged; `storage.quarantine` is new. No environment is applied by the platform.
+
+```hcl
+module "platform" {
+  source = "…/modules/aws/platform"
+  # …
+  quarantine_kms_key_arn = "" # the platform key; or a named tenant key's ARN
+}
+
+resource "aws_iam_role_policy_attachment" "api_quarantine" {
+  role       = aws_iam_role.api.name # your API's service-account role
+  policy_arn = module.platform.storage.quarantine.policies.api.arn
+}
+resource "aws_iam_role_policy_attachment" "av_quarantine" {
+  role       = aws_iam_role.av_engine.name
+  policy_arn = module.platform.storage.quarantine.policies.av_engine.arn
+}
+```
+
+- **The bucket:** `<name>-quarantine` (Azure: the account `<compact>quar`, container `objects`). Private, versioned and TLS only; never locked and never copied to DR, because its copies are deleted once promoted. Set `int.storage.bucket.{class}` for QUARANTINE to `storage.quarantine.bucket`.
+- **The key:** the platform key, or a named tenant key (`quarantine_kms_key_arn` on AWS, `quarantine_key_id` on Azure and GCP). A named key's policy must also let the STORAGE role describe it for `keyRefStatus` (R1-D-239).
+- **The policies:** `api` for the API's service account (write, remove, and the object read the adapter makes before a remove); `av_engine` for the AV engine (read). AWS returns managed policy ARNs and their JSON; Azure custom role definition ids with their scope (`azurerm_role_assignment`); GCP custom role ids (`google_storage_bucket_iam_member` on the bucket).
+- **Removed uploads** leave a non-current version (Azure: 30-day soft delete); no lifecycle rule expires them yet (owner question #229).
+- **Adopt:** move your module pin, plan, attach the two policies to your own roles, and drop your own QUARANTINE bucket definition.
 
 ## 7ft. The KFS's loan terms on `KFSIssued` (PR-UDF-090; R1-D-332)
 

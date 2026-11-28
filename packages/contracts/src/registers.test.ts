@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   REGISTER_RETENTION_FLOOR_YEARS,
+  RegisterColumn,
   RegisterDefinition,
   RegisterError,
   assertLayout,
@@ -156,5 +157,24 @@ describe("register definitions (item (a), part 1)", () => {
     const gap = structuredClone(d);
     gap.sheets[0]!.columns[0]!.order = 9;
     expect(RegisterDefinition.safeParse(gap).success).toBe(false);
+  });
+
+  it("allows `lookup` only on a REGULATED text or integer column (R1-D-330)", () => {
+    const base = {
+      key: "kyc_identifier",
+      label: "KYC Identifier",
+      type: "text",
+      required: false,
+      order: 1,
+      dataClass: "REGULATED",
+    } as const;
+    expect(RegisterColumn.safeParse({ ...base, lookup: true }).success).toBe(true);
+    expect(RegisterColumn.safeParse({ ...base, type: "integer", lookup: true }).success).toBe(true);
+    expect(
+      RegisterColumn.safeParse({ ...base, dataClass: "CONFIDENTIAL", lookup: true }).success,
+    ).toBe(false);
+    expect(RegisterColumn.safeParse({ ...base, type: "date", lookup: true }).success).toBe(false);
+    expect(RegisterColumn.safeParse({ ...base, lookup: false }).success).toBe(false);
+    expect(RegisterColumn.safeParse(base).success).toBe(true);
   });
 });
