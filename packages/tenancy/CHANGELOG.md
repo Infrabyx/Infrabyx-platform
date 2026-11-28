@@ -1,5 +1,18 @@
 # @infrabyx/tenancy
 
+## 1.31.0
+
+### Minor Changes
+
+- 8393ebf: `PLATFORM_MIGRATION_PACKAGES` includes `@infrabyx/registers` (R1-D-335), now published at 1.0.0: `infrabyx-migrate` applies `registers/0001_init.sql` and `0002_sealed.sql` when the package is installed, and skips it otherwise.
+
+### Patch Changes
+
+- Updated dependencies [8c31007]
+  - @infrabyx/contracts@1.57.0
+  - @infrabyx/config@1.24.11
+  - @infrabyx/crypto@1.15.9
+
 ## 1.30.4
 
 ### Patch Changes

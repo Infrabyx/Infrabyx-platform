@@ -1,5 +1,12 @@
 # @infrabyx/crypto
 
+## 1.15.9
+
+### Patch Changes
+
+- Updated dependencies [8c31007]
+  - @infrabyx/contracts@1.57.0
+
 ## 1.15.8
 
 ### Patch Changes
