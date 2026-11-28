@@ -72,6 +72,15 @@ describe("@IPB-01-AT-14 output contract", () => {
       expect(readFileSync(join(dir, "kms", "variables.tf"), "utf8")).toContain(pattern);
     });
 
+    it(`${cloud}: object_storage returns the QUARANTINE bucket and its two policies (PR-FBX-59)`, () => {
+      expect(BUCKET_CLASSES).toContain(contract.quarantine_class);
+      expect(contract.bucket_classes).not.toContain(contract.quarantine_class);
+      const q = outputs(join(dir, "object_storage", "outputs.tf"))["quarantine"];
+      expect(q, cloud).toBeDefined();
+      for (const key of [...contract.quarantine_fields, ...contract.quarantine_policies])
+        expect(q, `${cloud} quarantine.${key}`).toMatch(new RegExp(`^\\s+${key}\\s+=`, "m"));
+    });
+
     const file = join(ROOT, "modules", cloud, "platform", "outputs.tf");
     it.skipIf(!existsSync(file))(`${cloud}: the platform module returns every contract key`, () => {
       const got = outputs(file);

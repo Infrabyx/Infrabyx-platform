@@ -87,3 +87,14 @@ variable "compartment_key_ids" {
     error_message = "PR-LDC-60: every compartment location in storage_compartments needs its own key here."
   }
 }
+
+variable "quarantine_key_id" {
+  description = "PR-FBX-59: the key of the QUARANTINE account, a named tenant key (versionless id); empty for the platform key"
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.quarantine_key_id == "" || can(regex("^https://[a-z0-9-]+\\.vault\\.azure\\.net/keys/[A-Za-z0-9-]+$", var.quarantine_key_id))
+    error_message = "quarantine_key_id is empty (the platform key) or a versionless Key Vault key id."
+  }
+}
+

@@ -11,12 +11,19 @@ locals {
   cmp        = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
   cmp_names  = { for s, p in local.cmp : s => "${var.name}-${local.cmp_abbrev[p.class]}-${local.cmp_abbrev[p.compartment]}" }
 
-  # Every bucket, keyed by its location: the five classes, then the compartments. The class keys
-  # are unchanged, so adding compartments never moves an existing bucket.
-  names     = merge(local.class_names, local.cmp_names)
-  slot_tags = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
-  locked    = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
-  key_of    = merge({ for c in local.classes : c => var.kms_key_arn }, { for s in keys(local.cmp) : s => lookup(var.compartment_kms_key_arns, s, "") })
+  # PR-FBX-59 (R1-D-331): the QUARANTINE bucket of `contracts` BUCKET_CLASSES, where an upload
+  # waits for its scan. Private, versioned and TLS only like every bucket, but never locked and
+  # never copied to DR: its copies are deleted once promoted. Under the platform key, or a named
+  # tenant key (`quarantine_kms_key_arn`).
+  quarantine_key = var.quarantine_kms_key_arn != "" ? var.quarantine_kms_key_arn : var.kms_key_arn
+
+  # Every bucket, keyed by its location: the five classes, QUARANTINE, then the compartments. The
+  # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
+  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
+  slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
+  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
+  cmp_key_of = merge({ for c in local.classes : c => var.kms_key_arn }, { for s in keys(local.cmp) : s => lookup(var.compartment_kms_key_arns, s, "") })
+  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
   dr_key_of = merge(
     { for c in keys(local.locked_classes) : c => var.dr_kms_key_arn },
     { for s in keys(local.cmp) : s => lookup(var.compartment_dr_kms_key_arns, s, "") },
@@ -31,7 +38,7 @@ resource "terraform_data" "compartment_keys" {
   lifecycle {
     precondition {
       condition = (
-        length(distinct(values(local.key_of))) == length(local.key_of) - length(local.classes) + 1 &&
+        length(distinct(values(local.cmp_key_of))) == length(local.cmp_key_of) - length(local.classes) + 1 &&
         length(distinct(values(local.dr_key_of))) == length(local.dr_key_of) - length(local.locked_classes) + 1
       )
       error_message = "PR-LDC-60: every compartment location has its own primary and DR key, distinct from the platform key and from every other compartment's."
@@ -234,3 +241,61 @@ resource "aws_s3_bucket_replication_configuration" "this" {
   }
   depends_on = [aws_s3_bucket_versioning.this, aws_s3_bucket_versioning.dr]
 }
+
+# PR-FBX-59 (R1-D-331): the policies a product attaches for QUARANTINE, so no role gets more than
+# its step of the scan. The API's service account writes an upload and removes it once promoted
+# or refused (the scanned-write removal); the STORAGE adapter heads an object before it deletes
+# it, and S3 authorises HeadObject by s3:GetObject, so the API also holds s3:GetObject (owner
+# question #229). The AV engine only reads. Neither may delete a version or change the bucket.
+locals {
+  quarantine_arn = aws_s3_bucket.this["QUARANTINE"].arn
+  quarantine_api_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "QuarantineWriteAndRemove"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:DeleteObject", "s3:GetObject"]
+        Resource = ["${local.quarantine_arn}/*"]
+      },
+      {
+        Sid      = "QuarantineKeyForWrites"
+        Effect   = "Allow"
+        Action   = ["kms:GenerateDataKey"]
+        Resource = [local.quarantine_key]
+      },
+    ]
+  })
+  quarantine_av_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "QuarantineRead"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = ["${local.quarantine_arn}/*"]
+      },
+      {
+        Sid      = "QuarantineKeyForReads"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = [local.quarantine_key]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_policy" "quarantine_api" {
+  name        = "${var.name}-quarantine-api"
+  description = "PR-FBX-59: the API writes uploads to QUARANTINE and removes them once promoted"
+  policy      = local.quarantine_api_policy
+  tags        = var.tags
+}
+
+resource "aws_iam_policy" "quarantine_av" {
+  name        = "${var.name}-quarantine-av"
+  description = "PR-FBX-59: the AV engine reads uploads in QUARANTINE"
+  policy      = local.quarantine_av_policy
+  tags        = var.tags
+}
+

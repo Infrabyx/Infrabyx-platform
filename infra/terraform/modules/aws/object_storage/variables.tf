@@ -72,3 +72,14 @@ variable "compartment_dr_kms_key_arns" {
     error_message = "PR-LDC-60: every compartment location in storage_compartments needs its own key here."
   }
 }
+
+variable "quarantine_kms_key_arn" {
+  description = "PR-FBX-59: the key of the QUARANTINE bucket, a named tenant key; empty for the platform key"
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.quarantine_kms_key_arn == "" || can(regex("^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:(key|alias)/.+$", var.quarantine_kms_key_arn))
+    error_message = "quarantine_kms_key_arn is empty (the platform key) or a KMS key or alias ARN."
+  }
+}
+

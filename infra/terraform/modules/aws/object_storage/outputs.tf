@@ -11,3 +11,18 @@ output "lock_mode" {
 output "compartments" {
   value = { for s in keys(local.cmp) : s => { bucket = aws_s3_bucket.this[s].bucket, key_id = local.key_of[s] } }
 }
+
+# PR-FBX-59: the QUARANTINE bucket, its key, and the policies a product attaches: `api` to the
+# API's service account (put, delete, and the get its delete heads with), `av_engine` to the AV
+# engine's (read). Each is a managed policy ARN and its JSON.
+output "quarantine" {
+  value = {
+    bucket = aws_s3_bucket.this["QUARANTINE"].bucket
+    key_id = local.quarantine_key
+    policies = {
+      api       = { arn = aws_iam_policy.quarantine_api.arn, json = local.quarantine_api_policy }
+      av_engine = { arn = aws_iam_policy.quarantine_av.arn, json = local.quarantine_av_policy }
+    }
+  }
+}
+

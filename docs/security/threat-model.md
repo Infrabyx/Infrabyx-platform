@@ -1850,6 +1850,16 @@ A new data flow: checklist answers, reasons and evidence references, and two new
 - **I:** reasons and evidence references are CONFIDENTIAL; the tables are tenant-scoped with RLS enabled and forced (tested); inbox follow-ups carry the checklist code and item id only.
 - **R:** every start, mark and signature is ledgered with the run id as a business id.
 
+### 3.208 The QUARANTINE bucket (`infra/terraform` object_storage; PR-FBX-59, R1-D-331)
+
+New infrastructure: the bucket where an upload waits for its scan, and the two policies that split who may touch it. No environment is applied by the platform; production configuration stays the owner's.
+
+- **E (an unscanned file read or served):** only the API's and the AV engine's workloads get a policy; the bucket is private (public access blocked, owner-enforced, Entra ID only, uniform access) and TLS only, as every bucket. The AV engine may only read. The API may write and remove; it also holds object read, because S3, Blob Storage and GCS authorise the metadata read the STORAGE adapter makes before a delete with the object read permission (owner question #229).
+- **T (the bucket's controls changed by a workload):** neither policy grants a bucket-level action (no policy, ACL, lifecycle, versioning or lock change) or a version delete, so a workload cannot erase the bucket's history (tested per cloud).
+- **I (copies left behind):** the bucket is versioned, so a removed upload leaves a non-current version (Azure: 30-day soft delete). No automatic expiry is configured: a lifecycle rule is a deletion policy and is the owner's decision (#229).
+- **I (keys):** the bucket uses the platform key or a named tenant key; on AWS the API may only generate data keys with it and the AV engine only decrypt, on that key alone (tested); on Azure and GCP the storage service encrypts through its own identity.
+- **D:** no Object Lock or retention policy, so a removal is never blocked by retention; nothing is replicated to DR, so a quarantined file never leaves the primary region.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.
