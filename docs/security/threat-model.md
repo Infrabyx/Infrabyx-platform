@@ -1871,6 +1871,14 @@ New infrastructure: the bucket where an upload waits for its scan, and the two p
 - **I (keys):** the bucket uses the platform key or a named tenant key; on AWS the API may only generate data keys with it and the AV engine only decrypt, on that key alone (tested); on Azure and GCP the storage service encrypts through its own identity.
 - **D:** no Object Lock or retention policy, so a removal is never blocked by retention; nothing is replicated to DR, so a quarantined file never leaves the primary region.
 
+### 3.209 The KFS's loan terms (`KFSIssued.loan_terms`; PR-UDF-090, R1-D-332)
+
+An optional field on an existing regulated message; no new flow.
+
+- **T (terms that do not match the signed KFS):** `KFSIssued` stays a regulated message with a detached JWS over its payload, so the terms are signed with the rest; consumers verify before use.
+- **T (a misread term):** the object is strict and every value is typed (integer basis points, a fixed vocabulary, an ISO date), so a misspelt or extra term is refused rather than ignored.
+- **I:** loan terms carry no identifier of the borrower beyond the message's existing ids.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

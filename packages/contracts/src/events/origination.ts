@@ -343,6 +343,36 @@ export const KFS_CHARGE_RECURRENCES = ["ONE_TIME", "RECURRING"] as const;
 /** The roles of `lsp_recovery_agent` entries (Annex A, Part 2). */
 export const KFS_AGENT_ROLES = ["LSP", "RECOVERY_AGENT"] as const;
 
+// ---- The KFS's loan terms (PR-UDF-090, R1-D-332; Ecosystem §3.4, an additive optional field) -----
+
+/** A KFS loan's rate type (PR-UDF-090). */
+export const KFS_RATE_TYPES = ["FIXED", "FLOATING"] as const;
+/**
+ * How often a KFS loan's instalments fall due (PR-UDF-090): exactly `@infrabyx/regcalc`'s
+ * `FREQUENCIES`, so the terms go to its schedule and APR as they are. Not `INSTALMENT_FREQUENCIES`
+ * (an offer's display frequency, upper case, with half-yearly and others).
+ */
+export const KFS_LOAN_TERM_FREQUENCIES = ["monthly", "fortnightly", "weekly", "quarterly"] as const;
+/** The most instalments `loan_terms` may name (`@infrabyx/regcalc` `MAX_INSTALMENTS`). */
+export const KFS_MAX_INSTALMENTS = 1200;
+
+/**
+ * The terms the KFS figures were computed from (PR-UDF-090): the annual rate in basis points, its
+ * type, the instalment frequency and count, and the disbursal date. Strict: an unknown key is
+ * refused, so a misspelt term never passes silently. Producers that send it should give each
+ * `charges[]` entry its `recurrence` too, so a consumer can recompute the APR.
+ */
+export const KfsLoanTerms = z
+  .object({
+    annual_rate_bp: bp,
+    rate_type: z.enum(KFS_RATE_TYPES),
+    frequency: z.enum(KFS_LOAN_TERM_FREQUENCIES),
+    instalment_count: z.number().int().min(1).max(KFS_MAX_INSTALMENTS),
+    disbursal_date: date,
+  })
+  .strict();
+export type KfsLoanTerms = z.infer<typeof KfsLoanTerms>;
+
 /** One instalment of the KFS repayment schedule (Annex B). */
 export const KfsInstalment = z
   .object({
@@ -463,6 +493,11 @@ export const KfsIssuedData = z
       )
       .optional(),
     /** The LSPs and recovery agents engaged (Annex A, Part 2), each with its role and functions. */
+    /**
+     * PR-UDF-090 (R1-D-332; owner, 28 Nov 2026; Ecosystem §3.4, additive and optional): the terms
+     * the KFS figures were computed from. Producers that predate it validate unchanged.
+     */
+    loan_terms: KfsLoanTerms.optional(),
     lsp_recovery_agent: z
       .array(
         z
