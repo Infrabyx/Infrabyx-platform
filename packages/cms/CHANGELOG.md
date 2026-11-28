@@ -1,5 +1,21 @@
 # @infrabyx/cms
 
+## 1.2.0
+
+### Minor Changes
+
+- 42f1075: Templates item (f), the template library (R1-D-334): `TemplateLibrary` (`publish`, `versions`, `current`, `download`, `submit`, `approvalPolicy`, `refreshApproval`, `submission`, `submissions`) with migration `0006_template_library.sql` (expand-only: `cms.library_template_version`, platform-published and readable by every tenant, immutable; `cms.library_submission`, tenant-scoped; RLS forced). Templates are published at their SHA-256 (read back from STORAGE); downloads are 300 s attachment URLs with the SHA-256; a filled copy is the upload pipeline's `UploadRelease`, kept under the tenant's prefix, linked to its version, flagged `stale` when that is no longer current, and approved by a checker who is not the maker where the template says so.
+
+### Patch Changes
+
+- Updated dependencies [7f5a2c3]
+  - @infrabyx/contracts@1.58.0
+  - @infrabyx/brand@1.2.32
+  - @infrabyx/config@1.24.12
+  - @infrabyx/crypto@1.15.10
+  - @infrabyx/tenancy@1.31.1
+  - @infrabyx/ui@1.3.29
+
 ## 1.1.68
 
 ### Patch Changes
