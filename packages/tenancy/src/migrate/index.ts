@@ -33,6 +33,8 @@ export const PLATFORM_MIGRATION_PACKAGES = [
   "@infrabyx/consent",
   "@infrabyx/feedback",
   "@infrabyx/trust",
+  // R1-D-335: from its 1.0.0 (R1-D-323 (4)); after tenancy and audit, which it uses.
+  "@infrabyx/registers",
 ] as const;
 
 export interface MigrationSource {

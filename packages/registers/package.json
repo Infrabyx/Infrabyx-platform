@@ -1,9 +1,9 @@
 {
   "name": "@infrabyx/registers",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Regulatory registers: a versioned, tenant-scoped row store with RLS, a retention trigger and maker-checker, driven by contracts RegisterDefinition (ADR-0016)",
   "license": "UNLICENSED",
-  "private": true,
+  "private": false,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

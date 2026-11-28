@@ -161,7 +161,7 @@ The filed KYC, CKYC and screening registers hold identity numbers (KYC-A20's `KY
 7. A definition with a REGULATED column is refused without `fieldCrypto`; a `lookup` column without `blindIndex`; `lookup` on a non-REGULATED column by the contract.
 8. Maker-checker: the approval binds the sealed digest; an approval of a pending sealed version makes it current.
 
-**Exit (owner's word for 1.0.0, R1-D-329):** the cases above green, the threat model (§3.204) updated, guide §7fr, then a separate PR publishes `@infrabyx/registers` 1.0.0 and adds it to `PLATFORM_MIGRATION_PACKAGES`.
+**Exit (owner's word for 1.0.0, R1-D-329):** the cases above green, the threat model (§3.204) updated, guide §7fr, then a separate PR publishes `@infrabyx/registers` 1.0.0 and adds it to `PLATFORM_MIGRATION_PACKAGES`. **Met (R1-D-330, #457); 1.0.0 set in R1-D-335.**
 
 ## 7. Item (b): ODS and ODT in `@infrabyx/export` (plan section, 28 Nov 2026; R1-D-313)
 

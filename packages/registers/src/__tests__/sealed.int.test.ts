@@ -16,6 +16,7 @@ import {
 import { AuditService } from "@infrabyx/audit";
 import { BlindIndexer, LocalKms, localBlindIndexRoot, localTenantKeyId } from "@infrabyx/crypto";
 import { ApprovalsEngine, FieldCrypto } from "@infrabyx/tenancy";
+import { PLATFORM_MIGRATION_PACKAGES, platformSources } from "@infrabyx/tenancy/migrate";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import {
   REGISTER_LOOKUP_SCOPE,
@@ -90,7 +91,7 @@ async function foundInClear(needle: string): Promise<string[]> {
 }
 
 beforeAll(async () => {
-  db = await startPostgres({ migrations: [{ name: "@infrabyx/registers", dir: MIGRATIONS }] });
+  db = await startPostgres({ requirePlatform: true });
   await db.admin.query(
     "insert into tenancy.tenant (id, product, name) values ('tnt_a', 'LD', 'A'), ('tnt_b', 'LD', 'B') on conflict do nothing",
   );
@@ -380,7 +381,16 @@ describe("@infrabyx/registers: migration 0002 over rows written under 0001", () 
       join(dir, "checksums.json"),
       JSON.stringify({ "0001_init.sql": sums["0001_init.sql"] }),
     );
-    old = await startPostgres({ migrations: [{ name: "@infrabyx/registers", dir }] });
+    // Every platform package's migrations but this one's, then its 0001 alone, from `dir`.
+    const others = platformSources(
+      process.cwd(),
+      PLATFORM_MIGRATION_PACKAGES.filter((n) => n !== "@infrabyx/registers"),
+    );
+    old = await startPostgres({
+      platform: false,
+      template: false,
+      migrations: [...others, { name: "@infrabyx/registers", dir }],
+    });
     await old.admin.query(
       "insert into tenancy.tenant (id, product, name) values ('tnt_a', 'LD', 'A') on conflict do nothing",
     );
