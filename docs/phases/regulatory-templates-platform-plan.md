@@ -133,38 +133,37 @@ One `workflow` minor with migration `workflow/0007_checklist.sql`, and help entr
 - **Tables:** `workflow.checklist_run` and `workflow.checklist_item`, tenant-scoped with RLS enabled and forced, every column data-classed. Reasons and evidence references are CONFIDENTIAL. There is no delete grant.
 - **Contract cases** (integration, synthetic answers): AA-A01's seven filed checks, read from the filed `.docx`, are the definition. Each of the plan's refusals is tested, plus one inbox follow-up per `not_met` item and RLS.
 
-## 6e. Item (f): the template library (plan section, 28 Nov 2026; R1-D-334)
+## 6c. Field encryption for REGULATED register columns (plan section, 28 Nov 2026; R1-D-328 (3), R1-D-329, R1-D-330)
 
-One `cms` minor with migration `cms/0006_template_library.sql` (expand-only); it raises no inbox item, so it needs no help entry. 122 filed templates use this pattern: download, fill, upload back as evidence, with approval where noted.
+The filed KYC, CKYC and screening registers hold identity numbers (KYC-A20's `KYC Identifier`, the UCIC and PAN columns a product classes REGULATED). A `registers` minor with its migration and a `contracts` minor. **Cryptography: only the approved C-items, no new algorithm, mode, key type or library.** C-04 (AES-256-GCM field envelope, per-tenant data keys, AAD tenant ‖ table ‖ column ‖ row, stored as `<col>_enc`, `<col>_key_id`, `<col>_alg`) through `tenancy` `FieldCrypto`; C-14 (the KMS context `{ tenant_id, purpose: "field" }`, envelope v2); C-15 (one tenant key per tenant, `tenantFieldKeyId`); C-05 (the blind index: HMAC-SHA-256 under a tenant- and scope-specific key, never the encryption key) through `crypto` `BlindIndexer`. Nothing here needs a stop.
 
-**Interfaces.** `TemplateLibrary({ kernel, audit, storage, approvals? })`:
+**Interfaces.**
 
-- `publish(code, { title, version, storageKey, sha256, contentType, approvalRequired })` runs in the platform context (`tnt_platform`), as the CMS's other platform content does. The owner's file must already be in STORAGE: it is read back and must have the SHA-256 given. A version is immutable, and a new one becomes current.
-- `versions(code)` and `current(code)` are readable from every tenant.
-- `download(code, { version? })` gives a presigned GET of at most 300 s (IPB-02-15), served as an attachment (R1-D-292). It returns the version and its SHA-256, so a person can check the file. Each download is ledgered in the tenant's ledger.
-- `submit(code, { version, release, storageKey, subjectRef? })`:
-  - `release` is the `UploadRelease` of the platform upload pipeline (`releaseUpload`). A refused release is refused, and so are bytes whose SHA-256 is not the release's.
-  - The record bytes are written to STORAGE under the tenant's prefix (CONFIDENTIAL, under its retention), and the submission is linked to the template version.
-  - A filled form of a version that is no longer current is accepted but flagged `stale`.
-  - Where the template needs approval, the submission waits as `pending` for a checker who is not the maker, through the approvals engine (`TEMPLATE_SUBMISSION_ACTION`). `refreshApproval` records a rejection.
-- `submissions({ code? })`: the tenant's submissions.
+- `contracts/registers`: `RegisterColumn.lookup?: true`, allowed only on a REGULATED `text` or `integer` column: the store keeps a blind index of it so a list can filter on it by exact value.
+- `RegisterStore` options: `fieldCrypto` (a `FieldCrypto` whose `keyIdFor` is the tenant key, for example `tenantFieldKeyId(kms, t)`), `blindIndex` (a `BlindIndexer` for the scope `registers`), `revealRule(ctx, { code, sheet, rowId, columns, purpose })`.
+- `define` accepts a REGULATED column only with `fieldCrypto`, and a `lookup` column only with `blindIndex` too; otherwise refused as now.
+- A row version's `data` never carries a REGULATED value; `sealed` lists the keys held encrypted.
+- `reveal(ctx, rowId, { columns, purpose, version? })` opens the named columns of one version. It is refused (`RegisterRevealRefused`, 403) without a `revealRule`, when it says no, and for platform roles; an agent gets `IPB-SEC-004`. Every reveal writes `registers.row.reveal` to the ledger in the same transaction, naming the columns and the purpose, never a value.
+- `list({ where })` on a `lookup` column matches the blind index of `<code>.<key>:<value>` (so indexes do not join across columns) (current and previous root during a rotation); on a REGULATED column without `lookup` it is refused.
 
-**Where approval is "noted":** the index has no field for it. Eleven titles say "Approval Note" or "Approval Memo", but the index cannot tell a form to be approved from a note of an approval. So the product sets `approvalRequired` per template when it publishes; the default is no approval.
+**Data model.** Migration `registers/0002_sealed.sql`, expand-only: a new table `registers.row_sealed` (`tenant_id`, `row_id`, `version`, `column_key`, `value_enc` REGULATED, `value_key_id`, `value_alg`, `lookup_index` and `lookup_version` CONFIDENTIAL, `retain_until`), a foreign key to its `row_version`, RLS enabled and forced. A trigger copies `retain_until` from the version on insert, refuses every update, a delete before `retain_until` and a truncate. Grants: select and insert only.
 
-**Data model.**
+- The AAD is tenant ‖ `registers.row_sealed` ‖ column key ‖ `<row id>/<version>`, so a ciphertext moved to another row, version, column or tenant does not open.
+- The plaintext sealed is the value's JSON, so a number comes back a number.
+- `data_sha256` of a version with sealed columns is the digest of `{ data, sealed: { key: SHA-256(value_enc) } }`, so the ledger and the approval bind the exact ciphertexts and never a digest of an identity number. A version without sealed columns keeps the digest of its data as before.
 
-- `cms.library_template_version` holds the code, version, title, STORAGE key, SHA-256, content type, `approvalRequired`, whether it is current, and who published it. It belongs to the platform tenant: every tenant may read it, and only the platform context writes it.
-- `cms.library_submission` holds the tenant, the code, the version, `stale`, the STORAGE key and SHA-256, the upload steps, the state (`accepted`, `pending`, `approved`, `rejected`), the approval id and the submitter. It is tenant-scoped.
-- Both tables have RLS enabled and forced, every column data-classed, and no delete grant.
+**Tests (integration, synthetic data, KYC-A20's filed `CKYCR Log`).**
 
-**Contract cases** (integration, synthetic data):
+1. A row with a REGULATED `KYC Identifier`: the value is nowhere in the database in clear (every table's text scanned); `get` omits it and lists it in `sealed`; `reveal` returns it and ledgers the reveal without the value; a refused reveal writes nothing and returns nothing.
+2. A correction re-seals under the new version; the old version still reveals its own value.
+3. A ciphertext copied onto another row, version or column fails to open; another tenant cannot read the row (RLS) and its key cannot open a copied ciphertext.
+4. `lookup`: a filter on the identifier finds the row, normalised (case, spaces); another tenant's same value is not found; a filter on a non-lookup REGULATED column is refused.
+5. Retention: a delete of a sealed value before `retain_until` and any update or truncate are refused.
+6. Migration: rows written under `0001` alone read back unchanged after `0002` (`sealed: []`, same digest).
+7. A definition with a REGULATED column is refused without `fieldCrypto`; a `lookup` column without `blindIndex`; `lookup` on a non-REGULATED column by the contract.
+8. Maker-checker: the approval binds the sealed digest; an approval of a pending sealed version makes it current.
 
-1. ABAC-A01 (Gifts, Hospitality and Third-Party Due Diligence Forms) is published from its filed `.docx` at its filed SHA-256 (`SHA256SUMS`). A wrong SHA-256 is refused.
-2. It downloads as a 300 s attachment URL with its SHA-256.
-3. A filled copy passes the real upload pipeline (`releaseUpload`, a CLEAN scan) and links to the version. A refused release (a macro document) is refused, and so are bytes that differ from the release.
-4. A filled form of an old version is flagged `stale`.
-5. Approval where marked: the submission is `pending`, the maker cannot approve it, and a checker can.
-6. RLS: a tenant's submissions are its own, and a tenant cannot publish.
+**Exit (owner's word for 1.0.0, R1-D-329):** the cases above green, the threat model (§3.204) updated, guide §7fr, then a separate PR publishes `@infrabyx/registers` 1.0.0 and adds it to `PLATFORM_MIGRATION_PACKAGES`. **Met (R1-D-330, #457); 1.0.0 set in R1-D-335.**
 
 ## 6d. Item (e): obligation tasks (plan section, 28 Nov 2026; owner answers 3 and 4, R1-D-301; LDC-71, R1-D-329 (4); R1-D-333)
 
@@ -203,37 +202,38 @@ One `workflow` minor with migration `workflow/0008_obligation.sql` (expand-only)
 5. LDC-71: "Every two years" (an interval) and "Within 6 hours" (an event offset in hours); `business_days` is refused without a calendar and counted with one.
 6. RLS across tenants, and an agent refused.
 
-## 6c. Field encryption for REGULATED register columns (plan section, 28 Nov 2026; R1-D-328 (3), R1-D-329, R1-D-330)
+## 6e. Item (f): the template library (plan section, 28 Nov 2026; R1-D-334)
 
-The filed KYC, CKYC and screening registers hold identity numbers (KYC-A20's `KYC Identifier`, the UCIC and PAN columns a product classes REGULATED). A `registers` minor with its migration and a `contracts` minor. **Cryptography: only the approved C-items, no new algorithm, mode, key type or library.** C-04 (AES-256-GCM field envelope, per-tenant data keys, AAD tenant ‖ table ‖ column ‖ row, stored as `<col>_enc`, `<col>_key_id`, `<col>_alg`) through `tenancy` `FieldCrypto`; C-14 (the KMS context `{ tenant_id, purpose: "field" }`, envelope v2); C-15 (one tenant key per tenant, `tenantFieldKeyId`); C-05 (the blind index: HMAC-SHA-256 under a tenant- and scope-specific key, never the encryption key) through `crypto` `BlindIndexer`. Nothing here needs a stop.
+One `cms` minor with migration `cms/0006_template_library.sql` (expand-only); it raises no inbox item, so it needs no help entry. 122 filed templates use this pattern: download, fill, upload back as evidence, with approval where noted.
 
-**Interfaces.**
+**Interfaces.** `TemplateLibrary({ kernel, audit, storage, approvals? })`:
 
-- `contracts/registers`: `RegisterColumn.lookup?: true`, allowed only on a REGULATED `text` or `integer` column: the store keeps a blind index of it so a list can filter on it by exact value.
-- `RegisterStore` options: `fieldCrypto` (a `FieldCrypto` whose `keyIdFor` is the tenant key, for example `tenantFieldKeyId(kms, t)`), `blindIndex` (a `BlindIndexer` for the scope `registers`), `revealRule(ctx, { code, sheet, rowId, columns, purpose })`.
-- `define` accepts a REGULATED column only with `fieldCrypto`, and a `lookup` column only with `blindIndex` too; otherwise refused as now.
-- A row version's `data` never carries a REGULATED value; `sealed` lists the keys held encrypted.
-- `reveal(ctx, rowId, { columns, purpose, version? })` opens the named columns of one version. It is refused (`RegisterRevealRefused`, 403) without a `revealRule`, when it says no, and for platform roles; an agent gets `IPB-SEC-004`. Every reveal writes `registers.row.reveal` to the ledger in the same transaction, naming the columns and the purpose, never a value.
-- `list({ where })` on a `lookup` column matches the blind index of `<code>.<key>:<value>` (so indexes do not join across columns) (current and previous root during a rotation); on a REGULATED column without `lookup` it is refused.
+- `publish(code, { title, version, storageKey, sha256, contentType, approvalRequired })` runs in the platform context (`tnt_platform`), as the CMS's other platform content does. The owner's file must already be in STORAGE: it is read back and must have the SHA-256 given. A version is immutable, and a new one becomes current.
+- `versions(code)` and `current(code)` are readable from every tenant.
+- `download(code, { version? })` gives a presigned GET of at most 300 s (IPB-02-15), served as an attachment (R1-D-292). It returns the version and its SHA-256, so a person can check the file. Each download is ledgered in the tenant's ledger.
+- `submit(code, { version, release, storageKey, subjectRef? })`:
+  - `release` is the `UploadRelease` of the platform upload pipeline (`releaseUpload`). A refused release is refused, and so are bytes whose SHA-256 is not the release's.
+  - The record bytes are written to STORAGE under the tenant's prefix (CONFIDENTIAL, under its retention), and the submission is linked to the template version.
+  - A filled form of a version that is no longer current is accepted but flagged `stale`.
+  - Where the template needs approval, the submission waits as `pending` for a checker who is not the maker, through the approvals engine (`TEMPLATE_SUBMISSION_ACTION`). `refreshApproval` records a rejection.
+- `submissions({ code? })`: the tenant's submissions.
 
-**Data model.** Migration `registers/0002_sealed.sql`, expand-only: a new table `registers.row_sealed` (`tenant_id`, `row_id`, `version`, `column_key`, `value_enc` REGULATED, `value_key_id`, `value_alg`, `lookup_index` and `lookup_version` CONFIDENTIAL, `retain_until`), a foreign key to its `row_version`, RLS enabled and forced. A trigger copies `retain_until` from the version on insert, refuses every update, a delete before `retain_until` and a truncate. Grants: select and insert only.
+**Where approval is "noted":** the index has no field for it. Eleven titles say "Approval Note" or "Approval Memo", but the index cannot tell a form to be approved from a note of an approval. So the product sets `approvalRequired` per template when it publishes; the default is no approval.
 
-- The AAD is tenant ‖ `registers.row_sealed` ‖ column key ‖ `<row id>/<version>`, so a ciphertext moved to another row, version, column or tenant does not open.
-- The plaintext sealed is the value's JSON, so a number comes back a number.
-- `data_sha256` of a version with sealed columns is the digest of `{ data, sealed: { key: SHA-256(value_enc) } }`, so the ledger and the approval bind the exact ciphertexts and never a digest of an identity number. A version without sealed columns keeps the digest of its data as before.
+**Data model.**
 
-**Tests (integration, synthetic data, KYC-A20's filed `CKYCR Log`).**
+- `cms.library_template_version` holds the code, version, title, STORAGE key, SHA-256, content type, `approvalRequired`, whether it is current, and who published it. It belongs to the platform tenant: every tenant may read it, and only the platform context writes it.
+- `cms.library_submission` holds the tenant, the code, the version, `stale`, the STORAGE key and SHA-256, the upload steps, the state (`accepted`, `pending`, `approved`, `rejected`), the approval id and the submitter. It is tenant-scoped.
+- Both tables have RLS enabled and forced, every column data-classed, and no delete grant.
 
-1. A row with a REGULATED `KYC Identifier`: the value is nowhere in the database in clear (every table's text scanned); `get` omits it and lists it in `sealed`; `reveal` returns it and ledgers the reveal without the value; a refused reveal writes nothing and returns nothing.
-2. A correction re-seals under the new version; the old version still reveals its own value.
-3. A ciphertext copied onto another row, version or column fails to open; another tenant cannot read the row (RLS) and its key cannot open a copied ciphertext.
-4. `lookup`: a filter on the identifier finds the row, normalised (case, spaces); another tenant's same value is not found; a filter on a non-lookup REGULATED column is refused.
-5. Retention: a delete of a sealed value before `retain_until` and any update or truncate are refused.
-6. Migration: rows written under `0001` alone read back unchanged after `0002` (`sealed: []`, same digest).
-7. A definition with a REGULATED column is refused without `fieldCrypto`; a `lookup` column without `blindIndex`; `lookup` on a non-REGULATED column by the contract.
-8. Maker-checker: the approval binds the sealed digest; an approval of a pending sealed version makes it current.
+**Contract cases** (integration, synthetic data):
 
-**Exit (owner's word for 1.0.0, R1-D-329):** the cases above green, the threat model (§3.204) updated, guide §7fr, then a separate PR publishes `@infrabyx/registers` 1.0.0 and adds it to `PLATFORM_MIGRATION_PACKAGES`. **Met (R1-D-330, #457); 1.0.0 set in R1-D-335.**
+1. ABAC-A01 (Gifts, Hospitality and Third-Party Due Diligence Forms) is published from its filed `.docx` at its filed SHA-256 (`SHA256SUMS`). A wrong SHA-256 is refused.
+2. It downloads as a 300 s attachment URL with its SHA-256.
+3. A filled copy passes the real upload pipeline (`releaseUpload`, a CLEAN scan) and links to the version. A refused release (a macro document) is refused, and so are bytes that differ from the release.
+4. A filled form of an old version is flagged `stale`.
+5. Approval where marked: the submission is `pending`, the maker cannot approve it, and a checker can.
+6. RLS: a tenant's submissions are its own, and a tenant cannot publish.
 
 ## 7. Item (b): ODS and ODT in `@infrabyx/export` (plan section, 28 Nov 2026; R1-D-313)
 
