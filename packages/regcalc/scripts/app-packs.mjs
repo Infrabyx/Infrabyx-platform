@@ -31,6 +31,8 @@ function filed(rel) {
 const json = (rel) => JSON.parse(filed(rel).toString("utf8"));
 
 const VERSION = "1.0.0";
+// APP-M01 carries the corrections below (PR-FBX-64), so its pack is a patch of 1.0.0.
+const VERSION_M01 = "1.0.1";
 // The day the owner filed the models in this repository (R1-D-297).
 const EFFECTIVE_FROM = "2026-11-27";
 
@@ -182,6 +184,31 @@ const RET = [
     "NBFCs using digital lending apps",
   ],
 ];
+// Corrections to the filed model's returns (PR-FBX-64; owner, R1-D-342; R1-D-343). Each replaces
+// one `RET` row's rule and "who"; the filed workbook keeps the old formula until the owner refiles
+// it, and src/__tests__/app.oracle.test.ts checks every other row against it and these rows against
+// the text they correct. Remove a row here when the refiled model carries it.
+const SR =
+  "RBI (Non-Banking Financial Companies – Supervisory Returns) Directions, 2026 (RBI/DoS/2026-27/466), para 21";
+const M01_RETURN_CORRECTIONS = {
+  DNBS13: {
+    rule: { const: true },
+    who: "All NBFCs, irrespective of category, business classification and asset size; a NIL return when there is no overseas investment",
+    citation: `${SR}, item 10`,
+  },
+  FMR: {
+    rule: { any: [{ not: eq("layer", LAYERS[0]) }, yes("A500")] },
+    who: "NBFC-UL and NBFC-ML, and NBFC-BL of asset size ₹500 crore and above (the Fraud Monitoring Return and the Fraud Update Application)",
+    citation: `${SR}, items 17 and 18`,
+  },
+};
+const RET_M01 = RET.map(([code, name, frequency, rule, who]) => {
+  const c = M01_RETURN_CORRECTIONS[code];
+  return c ? [code, name, frequency, c.rule, c.who] : [code, name, frequency, rule, who];
+});
+if (Object.keys(M01_RETURN_CORRECTIONS).some((k) => !RET.some(([code]) => code === k)))
+  throw new Error("a correction names a return the model does not have");
+
 // build_applicability.py `chk`, the first five (the last two count results and are built in).
 const CHECKS = [
   [
@@ -215,7 +242,7 @@ function appM01() {
   return {
     kind: "layered",
     id: "app-m01-nbfc",
-    version: VERSION,
+    version: VERSION_M01,
     effectiveFrom: EFFECTIVE_FROM,
     model: "APP-M01",
     title: "Applicability Engine for NBFCs",
@@ -247,7 +274,7 @@ function appM01() {
       answers: [r[3], r[4], r[5]],
       note: r[6] ?? "",
     })),
-    returns: RET.map(([code, name, frequency, rule, who]) => ({
+    returns: RET_M01.map(([code, name, frequency, rule, who]) => ({
       code,
       name,
       frequency,
@@ -395,5 +422,25 @@ const write = (name, typeName, pack) =>
   );
 
 write("app-m01", "LayeredPack", appM01());
+// The corrections, with the filed rows they replace, for the oracle test (not part of the API).
+const corrections = Object.fromEntries(
+  Object.entries(M01_RETURN_CORRECTIONS).map(([code, c]) => {
+    const [, , , rule, who] = RET.find(([k]) => k === code);
+    return [
+      code,
+      {
+        filed: { ...(rule ? { rule } : {}), who },
+        corrected: { rule: c.rule, who: c.who },
+        citation: c.citation,
+      },
+    ];
+  }),
+);
+writeFileSync(
+  `${OUT}app-m01.ts`,
+  readFileSync(`${OUT}app-m01.ts`, "utf8") +
+    `\n/** APP-M01's corrected returns (PR-FBX-64; R1-D-343): each filed row and what replaces it. */\n` +
+    `export const APP_M01_RETURN_CORRECTIONS = ${JSON.stringify(corrections, null, 2)} as const;\n`,
+);
 for (const s of SECTORS) write(s[1].toLowerCase(), "SectorPack", sector(s));
 console.log("applicability packs written:", ["APP-M01", ...SECTORS.map((s) => s[1])].join(", "));

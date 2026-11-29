@@ -5,7 +5,7 @@ import type { LayeredPack } from "../applicability.js";
 export const APP_M01: LayeredPack = {
   kind: "layered",
   id: "app-m01-nbfc",
-  version: "1.0.0",
+  version: "1.0.1",
   effectiveFrom: "2026-11-27",
   model: "APP-M01",
   title: "Applicability Engine for NBFCs",
@@ -2638,7 +2638,10 @@ export const APP_M01: LayeredPack = {
       code: "DNBS13",
       name: "Overseas Investment Details",
       frequency: "Quarterly",
-      who: "NBFCs with overseas investments",
+      rule: {
+        const: true,
+      },
+      who: "All NBFCs, irrespective of category, business classification and asset size; a NIL return when there is no overseas investment",
     },
     {
       code: "DNBS14",
@@ -2654,9 +2657,18 @@ export const APP_M01: LayeredPack = {
       name: "Fraud Monitoring Return and Fraud Update Application",
       frequency: "On occurrence",
       rule: {
-        const: true,
+        any: [
+          {
+            not: {
+              eq: ["layer", "Base Layer"],
+            },
+          },
+          {
+            yes: "A500",
+          },
+        ],
       },
-      who: "All NBFCs to which the fraud risk management directions apply",
+      who: "NBFC-UL and NBFC-ML, and NBFC-BL of asset size ₹500 crore and above (the Fraud Monitoring Return and the Fraud Update Application)",
     },
     {
       code: "FMR-4",
@@ -2759,3 +2771,45 @@ export const APP_M01: LayeredPack = {
     },
   ],
 };
+
+/** APP-M01's corrected returns (PR-FBX-64; R1-D-343): each filed row and what replaces it. */
+export const APP_M01_RETURN_CORRECTIONS = {
+  DNBS13: {
+    filed: {
+      who: "NBFCs with overseas investments",
+    },
+    corrected: {
+      rule: {
+        const: true,
+      },
+      who: "All NBFCs, irrespective of category, business classification and asset size; a NIL return when there is no overseas investment",
+    },
+    citation:
+      "RBI (Non-Banking Financial Companies – Supervisory Returns) Directions, 2026 (RBI/DoS/2026-27/466), para 21, item 10",
+  },
+  FMR: {
+    filed: {
+      rule: {
+        const: true,
+      },
+      who: "All NBFCs to which the fraud risk management directions apply",
+    },
+    corrected: {
+      rule: {
+        any: [
+          {
+            not: {
+              eq: ["layer", "Base Layer"],
+            },
+          },
+          {
+            yes: "A500",
+          },
+        ],
+      },
+      who: "NBFC-UL and NBFC-ML, and NBFC-BL of asset size ₹500 crore and above (the Fraud Monitoring Return and the Fraud Update Application)",
+    },
+    citation:
+      "RBI (Non-Banking Financial Companies – Supervisory Returns) Directions, 2026 (RBI/DoS/2026-27/466), para 21, items 17 and 18",
+  },
+} as const;

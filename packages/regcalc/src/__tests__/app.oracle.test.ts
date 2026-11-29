@@ -6,7 +6,9 @@
 //     asserted. Their inputs set no condition or override, so sector-paths.test.ts keeps those paths
 //     proved. A second, synthetic APP-M01 profile is made by scripts/app-fixtures.py;
 //   - every pack line checked against the filed workbook's own formula for it, rebuilt from the
-//     pack as the owner's builders write it, so a pack that drifts from the model fails.
+//     pack as the owner's builders write it, so a pack that drifts from the model fails;
+//   - APP-M01's corrected returns (PR-FBX-64; R1-D-343): the workbook cells are checked against the
+//     filed rows the corrections replace, and the shipped pack is shown to differ only there.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -25,11 +27,29 @@ import {
   type ApplicabilityResult,
   type GroupCount,
   type InPlace,
+  type LayeredPack,
   type Profile,
   type Rule,
   type SectorPack,
 } from "../index.js";
+import { APP_M01_RETURN_CORRECTIONS } from "../packs/app-m01.js";
 import { MODELS_ROOT, ORACLES, Oracle, filedHash, formulaText, openOracle } from "./oracle.js";
+
+type Row = { rule?: Rule; who: string };
+const CORRECTIONS = APP_M01_RETURN_CORRECTIONS as unknown as Record<
+  string,
+  { filed: Row; corrected: Row; citation: string }
+>;
+/** APP-M01 as the owner filed it: each corrected return restored to its filed row. */
+const FILED_M01: LayeredPack = {
+  ...APP_M01,
+  returns: APP_M01.returns.map((x) => {
+    const c = CORRECTIONS[x.code];
+    if (!c) return x;
+    const { rule: _corrected, who: _who, ...rest } = x;
+    return { ...rest, ...c.filed };
+  }),
+};
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
@@ -65,7 +85,7 @@ const LAYERED_RESULT: Record<ApplicabilityResult, string> = {
 function layeredOracle(title: string, open: () => Oracle) {
   describe(title, () => {
     const o = open();
-    const P = APP_M01;
+    const P = FILED_M01;
     const profile: Record<string, string> = {};
     P.questions.forEach((q, i) => {
       const v = o.value("Profile", `B${4 + i}`);
@@ -152,6 +172,22 @@ function layeredOracle(title: string, open: () => Oracle) {
     it("leaves no formula cell unchecked", () => {
       expect(o.uncovered()).toEqual([]);
     });
+
+    it("the shipped pack differs from the filed model only in the corrected returns (PR-FBX-64)", () => {
+      const got = applicability(APP_M01, profile as Profile, lines);
+      expect(got.policies).toEqual(out.policies);
+      expect(got.committees).toEqual(out.committees);
+      expect(got.checks).toEqual(out.checks);
+      let added = 0;
+      got.returns.forEach((x, j) => {
+        const was = out.returns[j]!;
+        if (!CORRECTIONS[x.code]) return expect(x, x.code).toEqual(was);
+        // Both oracles are a Middle or Upper Layer NBFC: DNBS13 and FMR apply to each.
+        expect(x.result, x.code).toBe("applies");
+        if (was.result !== "applies") added++;
+      });
+      expect(got.returnsApplying).toBe(out.returnsApplying + added);
+    });
   });
 }
 
@@ -167,7 +203,7 @@ describe("APP-M01 pack against the master model's formulas (build_applicability.
   const bytes = new Uint8Array(readFileSync(`${MODELS_ROOT}${rel}`));
   openOracle(rel, bytes); // the filed hash
   const f = formulaText(bytes);
-  const P = APP_M01;
+  const P = FILED_M01;
   const row = new Map<string, number>();
   P.questions.forEach((q, i) => row.set(q.code, 4 + i));
   P.derived.forEach((d, j) => row.set(d.code, 4 + P.questions.length + 2 + j));
@@ -212,6 +248,27 @@ describe("APP-M01 pack against the master model's formulas (build_applicability.
       const d = f.get("Returns")!.get(`D${7 + j}`)!;
       expect(d === '"Confirm"', x.code).toBe(x.rule === undefined);
     });
+  });
+
+  const FILED_FORMULA: Record<string, string> = {
+    DNBS13: '"Confirm"',
+    FMR: 'IF(TRUE,"Applies","Does not apply")',
+  };
+  it("the corrections replace rows the filed model still has, and nothing else", () => {
+    const codes = Object.keys(CORRECTIONS);
+    expect(codes.sort()).toEqual(["DNBS13", "FMR"]);
+    APP_M01.returns.forEach((x, j) => {
+      const c = CORRECTIONS[x.code];
+      const filed = FILED_M01.returns[j]!;
+      if (!c) return expect(x).toEqual(filed);
+      expect({ rule: x.rule, who: x.who }).toEqual(c.corrected);
+      expect(c.citation).toMatch(
+        /Supervisory Returns\) Directions, 2026 \(RBI\/DoS\/2026-27\/466\), para 21/,
+      );
+      // The filed workbook still has the row corrected: drop the correction once it is refiled.
+      expect(norm(f.get("Returns")!.get(`D${7 + j}`)!), x.code).toBe(FILED_FORMULA[x.code]);
+    });
+    expect(APP_M01.version).toBe("1.0.1");
   });
 });
 
