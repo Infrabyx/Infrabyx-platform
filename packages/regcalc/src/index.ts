@@ -210,3 +210,16 @@ export {
   type AlmReport,
   type AlmSetup,
 } from "./alm.js";
+export {
+  STRESS_RISKS,
+  capitalAfterStress,
+  lossToFloor,
+  reverseStress,
+  type CapitalAfterStress,
+  type LossToFloorOptions,
+  type ReverseStressInput,
+  type ReverseStressResult,
+  type StressBase,
+  type StressRag,
+  type StressSetup,
+} from "./stress.js";

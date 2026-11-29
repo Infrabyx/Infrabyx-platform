@@ -6,7 +6,10 @@ import {
   APP_M01,
   DEFAULT_LENDING_LIMITS,
   almModel,
+  capitalAfterStress,
   exposureMonitor,
+  reverseStress,
+  type StressSetup,
   type AlmInput,
   type Dec,
   type ExposureInput,
@@ -194,6 +197,30 @@ reference.almModel = (input) => {
     openChecks: r.openChecks,
   };
 };
+reference.capitalAfterStress = (b, losses, st) => {
+  const r = capitalAfterStress(b, losses, st as StressSetup);
+  return {
+    tier1: r.tier1.toString(),
+    rwa: r.rwa.toString(),
+    crar: r.crar.toString(),
+    crarResult: r.crarResult,
+    tier1Ratio: r.tier1Ratio.toString(),
+    tier1Result: r.tier1Result,
+    leverage: r.leverage.toString(),
+    shortfall: r.shortfall.toString(),
+  };
+};
+reference.reverseStress = (b, st, input) => {
+  const r = reverseStress(b, st as StressSetup, input);
+  return {
+    lossToMinimumCrar: r.lossToMinimumCrar.toString(),
+    lossToMinimumTier1: r.lossToMinimumTier1.toString(),
+    bindingLoss: r.bindingLoss.toString(),
+    lossAfterProfit: r.lossAfterProfit.toString(),
+    slippage: r.slippage.toString(),
+    largestBorrowers: r.largestBorrowers,
+  };
+};
 reference.ratioBreaches = (input) =>
   ratios(input as unknown as RatioInput, RATIO_M01).breaches.map((b) => ({
     no: b.no,
@@ -281,6 +308,16 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/bucket 2 share/);
+  });
+  it("Tier 2 left uncapped after a severe loss fails ST-M01", async () => {
+    await expect(
+      run({
+        capitalAfterStress: async (b, l, st) => {
+          const r = await reference.capitalAfterStress!(b, l, st);
+          return { ...r, crar: (Number(r.crar) + 0.001).toString() };
+        },
+      }),
+    ).rejects.toThrow(/crar/);
   });
   it("one paisa out on the instalment fails KFS-M01", async () => {
     await expect(

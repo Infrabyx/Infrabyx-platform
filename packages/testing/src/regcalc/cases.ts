@@ -208,6 +208,41 @@ export interface RegcalcCalculator {
     liquidAssetsResult: string | null;
     openChecks: number;
   }>;
+  /**
+   * ST-M01's capital after stress for one scenario's thirteen risk losses (PR-FBX-63): post-stress
+   * Tier 1, RWA, CRAR and its result, Tier 1 ratio and its result, leverage and the shortfall.
+   */
+  capitalAfterStress?(
+    base: typeof REGCALC_ORACLES.st.base,
+    losses: readonly string[],
+    setup: typeof REGCALC_ORACLES.st.setup,
+  ): Awaitable<{
+    tier1: string;
+    rwa: string;
+    crar: string;
+    crarResult: string;
+    tier1Ratio: string;
+    tier1Result: string;
+    leverage: string;
+    shortfall: string;
+  }>;
+  /**
+   * ST-M01's reverse stress test (PR-FBX-63): the losses that bring CRAR and Tier 1 to their
+   * minima, the binding one, it after a year's operating profit, the slippage it means, and how
+   * many of the largest borrowers' defaults would cause it (a number, `more than 20` or `n/a`).
+   */
+  reverseStress?(
+    base: typeof REGCALC_ORACLES.st.base,
+    setup: typeof REGCALC_ORACLES.st.setup,
+    input: typeof REGCALC_ORACLES.st.reverse.input,
+  ): Awaitable<{
+    lossToMinimumCrar: string;
+    lossToMinimumTier1: string;
+    bindingLoss: string;
+    lossAfterProfit: string;
+    slippage: string;
+    largestBorrowers: string | number;
+  }>;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
     portfolio: (typeof REGCALC_ORACLES.dlg.guarantees)[number]["portfolio"],
@@ -497,6 +532,41 @@ export function regcalcContractCases(
           w.liquidAssetsResult,
           w.openChecks,
         ]);
+      },
+    });
+  if (calc.capitalAfterStress)
+    cases.push({
+      name: "ST-M01: capital after stress in the worked example's Baseline, Adverse and Severe scenarios",
+      async run(c) {
+        for (const [k, sc] of Object.entries(O.st.scenarios)) {
+          const r = await c.capitalAfterStress!(O.st.base, sc.losses, O.st.setup);
+          const w = sc.expected;
+          for (const f of ["tier1", "rwa", "shortfall"] as const)
+            near(r[f], w[f], MONEY, `${k} ${f}`);
+          for (const f of ["crar", "tier1Ratio", "leverage"] as const)
+            near(r[f], w[f], RATE, `${k} ${f}`);
+          expect([r.crarResult, r.tier1Result], `${k} results`).toEqual([
+            w.crarResult,
+            w.tier1Result,
+          ]);
+        }
+      },
+    });
+  if (calc.reverseStress)
+    cases.push({
+      name: "ST-M01: the reverse stress test, the loss that breaks the minimum CRAR and its restatements",
+      async run(c) {
+        const r = await c.reverseStress!(O.st.base, O.st.setup, O.st.reverse.input);
+        const w = O.st.reverse.expected;
+        for (const f of [
+          "lossToMinimumCrar",
+          "lossToMinimumTier1",
+          "bindingLoss",
+          "lossAfterProfit",
+        ] as const)
+          near(r[f], w[f], MONEY, f);
+        near(r.slippage, w.slippage, RATE, "slippage");
+        expect(String(r.largestBorrowers)).toBe(w.largestBorrowers);
       },
     });
   if (calc.ratioBreaches)
