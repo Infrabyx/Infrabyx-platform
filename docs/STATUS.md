@@ -1,6 +1,6 @@
 # STATUS — infrabyx-platform
 
-Updated: 2026-11-29 (forty-first session, in progress)
+Updated: 2026-11-29 (forty-first session handover)
 
 | Item                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,16 +54,47 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
-## Forty-first session (29 Nov 14:58 IST onward, owner chat) — in progress
+## Forty-first session (29 Nov 14:58 IST to the evening, owner chat) — handover
 
-- **Lock:** SESSION LOCK #262 was FREE at 14:58 IST and taken (heartbeat 14:58 IST).
-- **Session-start checks (14:58 IST): none fixed upstream.** Keycloak's newest release is still `26.8.2-3` (19 Nov), only `nightly` since. The 1 Dec checks and the 12 Dec OWNER INBOX step are not yet due.
-- **Owner's answers and requests:** recorded in R1-D-342 (this session's first PR). The lock rule is tightened in `CLAUDE.md`: a session waiting for the owner hands over, sets the lock FREE and ends.
-- **Product repositories:** FinbyxCl and UdofinCl attached read-only (private, so not an anonymous clone) and cloned outside this tree to read the requests; nothing pushed.
-- **1. PR-FBX-64** (R1-D-343; guide §7fy): the `app-m01-nbfc` pack 1.0.1, a `regcalc` and `testing` patch. Owner question #231 (whether the ₹500 crore FMR threshold also limits the Middle Layer).
-- **2. PR-UDF-092** (R1-D-344; guide §7fz): `DisbursementFailedData` and its registry entry (`contracts` minor), `FakeLender.failDisbursement` (`fakes` minor), the contract case (`testing` minor); proposal PR-053 (the Spec change: signed, and a returned payout). Owner question #232.
-- **3. PR-FBX-61** (R1-D-345; guide §7ga): a working-day calendar for the share-loan cure (`shareLtv`, `addWorkingDays`, `holidayCalendar`, `cureDueOn`), `regcalc` and `testing` minors with five holiday contract cases. Owner question #233.
-- **4. PR-FBX-62** (R1-D-346; guide §7gb): `ratios` (RATIO-M01's 63 rules as data, with the PCA position), `securitisationPool` (SEC-M01) and the rule language, `regcalc` and `testing` minors, both worked examples as oracles and contract cases. Owner question #234. **PR-FBX-71** (EXP-M01, ALM-M01) not built this session: next.
+- **Lock:** SESSION LOCK #262 was FREE at 14:58 IST and taken. Heartbeats: 14:58, 15:08, 15:42, 16:17, 16:38 IST and at handover. The session never waited for the owner while holding it; it waited only for CI and release runs. The lock is set FREE at this handover.
+- **Session-start checks (14:58 IST): none fixed upstream.** Keycloak's newest release is still `26.8.2-3` (19 Nov), with only `nightly` since (Docker Hub). The 1 Dec checks and the 12 Dec OWNER INBOX step were not yet due.
+- **Owner's answers and requests:** recorded in R1-D-342 ([#472](https://github.com/Infrabyx/Infrabyx-platform/pull/472)). The lock rule is tightened in `CLAUDE.md`: a session that must wait for the owner writes its handover, sets the lock FREE and ends. The 17 requests each have a row in `docs/platform-requests.md`.
+- **Product repositories:** FinbyxCl and UdofinCl are private, so an anonymous clone failed. They were attached read-only and cloned outside this tree to read the requests, and nothing was pushed to either.
+- **Done, in the owner's order:**
+  1. **PR-FBX-64**, [#472](https://github.com/Infrabyx/Infrabyx-platform/pull/472) (R1-D-343; guide §7fy): the `app-m01-nbfc` pack 1.0.1. DNBS13 applies to every NBFC, with a NIL return when there is none. FMR and FUA apply to UL and ML, and to BL from ₹500 crore. The owner's filed model is not edited; the corrections are listed with citations and checked against it. Owner question #231.
+     - **Release:** version PR [#474](https://github.com/Infrabyx/Infrabyx-platform/pull/474), release run 437 (`2e19781`): regcalc 1.1.1 and testing 1.40.3. The BOM was signed (cosign keyless); consumer smoke, attestations and registry checksums are green.
+  2. **PR-UDF-092**, [#473](https://github.com/Infrabyx/Infrabyx-platform/pull/473) (R1-D-344; guide §7fz): `DisbursementFailedData` (strict, unsigned until §3.6 lists it), `FakeLender.failDisbursement` and the contract case.
+     - **Proposal PR-053** (`docs/phases/PR-053-ecosystem-disbursement-failed-draft.md`) asks the owner to list the event as signed and to tell a returned payout by `returned_utr` and `returned_at`. Owner question #232.
+     - **Release:** version PR [#476](https://github.com/Infrabyx/Infrabyx-platform/pull/476), release run 439: contracts 1.59.0, fakes and testing minors (see the run for its result).
+  3. **PR-FBX-61**, [#475](https://github.com/Infrabyx/Infrabyx-platform/pull/475) (R1-D-345; guide §7ga): a working-day calendar for the share-loan cure (`BusinessCalendar`, `holidayCalendar`, `addWorkingDays`, `cureDueOn`) and five holiday contract cases. Owner question #233.
+  4. **PR-FBX-62**, the PR after #475 (R1-D-346; guide §7gb): `ratios` (RATIO-M01's 63 rules as data, with the PCA position under the Miscellaneous Supervisory Directions, 2026, paras 16 and 17), `securitisationPool` (SEC-M01) and the safe rule language `parseExpr` / `evalExpr`. Both worked examples are oracles on every formula cell, the ratio pack is checked against the master's formulas, and both are contract cases. Owner question #234.
+- **Release state at handover:** each batch is released on its own, as ordered. #475 merges after release run 439 and is followed by its own version PR; PR-FBX-62's PR follows #475's release. Where the session ended before one of these steps, the next session completes it, in that order, when its checks are green.
+- **Products adopt:** guide §7fy (regcalc 1.1.1: pack 1.0.1), §7fz (contracts 1.59.0: `DisbursementFailedData`), §7ga (regcalc 1.2.0: the cure calendar), §7gb (regcalc 1.3.0: ratios and securitisation). Move `@infrabyx/testing` with regcalc each time.
+- **Owner questions opened:** #231 (FMR's reach), #232 (DisbursementFailed signed; the returned payout), #233 (whose working days), #234 (three readings in RATIO-M01 and SEC-M01).
+- **Next, in order:**
+  1. **On or after 1 Dec, the waiver checks:** the remaining Keycloak and zlib1g waivers ("Waived image findings"; the 1 Dec rows). Anything they require goes ahead of the rest. OWNER-WAIVER-CRIT-01 goes to the OWNER INBOX on 12 Dec if no fixed Keycloak exists.
+  2. Finish any release step left above.
+  3. **PR-FBX-71:** EXP-M01 (single party, group, sector, state, the top twenty, concentration) and ALM-M01 (buckets, gaps, LCR) as `regcalc` modules with both worked examples as oracles and contract cases. Microfinance indebtedness (LEND-M01 `microfinance`) and qualifying assets (RATIO-M01 P03) are already shipped.
+  4. **PR-FBX-63:** reverse stress by bisection and CRAR after loss (ICAAP-M01, ST-M01).
+  5. **The registers batch:** PR-FBX-65 (derived columns; `parseExpr` is the base), 66, 67, 72.
+  6. **The workflow and contracts batch:** PR-FBX-68 with PR-UDF-096 (built once), PR-UDF-095 (with cms 1.3.0's approval record), PR-FBX-69, PR-FBX-70, PR-UDF-093.
+  7. **PR-UDF-094:** `odt` as a DOCGEN render format.
+- **Owner tasks:**
+  - answer #231 to #234;
+  - decide proposal PR-053;
+  - delete `claude/session-37-handover` (as you said);
+  - refile APP-M01 with the DNBS13 and FMR rows corrected when convenient (the test then asks for the correction to be dropped).
+- **Slips:**
+  - The first commit was refused by commitlint (a header over 100 characters) and one later commit for sentence case; both were redone before any push.
+  - #472's first `verify` failed the PR checklist: a Claude branch's PR must name `docs/phases/R1-plan.md`. The body was fixed and CI re-run.
+  - One check-run read used `gh api`, which this environment reserves for search; the GitHub tools were used after that.
+  - #473's threat-model line first landed in §3.157 and was moved to §3.149 before CI.
+  - A force-push to restart the session branch was refused by the session's permission check; the branch was brought up to date by merging `main` instead, with no history rewritten.
+- **Environment notes:**
+  - Node 24.22.1 from nodejs.org with its checksum (`/opt/node-v24.22.1-linux-x64/bin`); pnpm 10.34.7 through corepack.
+  - No PostgreSQL or OpenTofu was needed this session.
+
+HANDOVER READY
 
 ## Fortieth session (29 Nov 01:00 IST to the morning, owner chat) — handover
 
