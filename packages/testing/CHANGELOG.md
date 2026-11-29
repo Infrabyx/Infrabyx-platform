@@ -1,5 +1,11 @@
 # @infrabyx/testing
 
+## 1.40.3
+
+### Patch Changes
+
+- c915088: `regcalcContractCases`' APP-M01 case expects DNBS13 `Applies` for the worked example's Middle Layer NBFC, as the corrected `app-m01-nbfc` pack 1.0.1 gives (PR-FBX-64; R1-D-343).
+
 ## 1.40.2
 
 ### Patch Changes
