@@ -1,5 +1,11 @@
 # @infrabyx/regcalc
 
+## 1.5.0
+
+### Minor Changes
+
+- 9d8a307: `capitalAfterStress` (ST-M01's capital after stress), `reverseStress` (the loss that breaks the minimum CRAR, and its restatements) and `lossToFloor` (the reverse stress by bisection to any floor); ST-M01's worked example as the oracle (PR-FBX-63; R1-D-352).
+
 ## 1.4.0
 
 ### Minor Changes
