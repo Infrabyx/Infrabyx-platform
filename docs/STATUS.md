@@ -61,6 +61,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Owner's answers and requests:** recorded in R1-D-342 (this session's first PR). The lock rule is tightened in `CLAUDE.md`: a session waiting for the owner hands over, sets the lock FREE and ends.
 - **Product repositories:** FinbyxCl and UdofinCl attached read-only (private, so not an anonymous clone) and cloned outside this tree to read the requests; nothing pushed.
 - **1. PR-FBX-64** (R1-D-343; guide §7fy): the `app-m01-nbfc` pack 1.0.1, a `regcalc` and `testing` patch. Owner question #231 (whether the ₹500 crore FMR threshold also limits the Middle Layer).
+- **2. PR-UDF-092** (R1-D-344; guide §7fz): `DisbursementFailedData` and its registry entry (`contracts` minor), `FakeLender.failDisbursement` (`fakes` minor), the contract case (`testing` minor); proposal PR-053 (the Spec change: signed, and a returned payout). Owner question #232.
 
 ## Fortieth session (29 Nov 01:00 IST to the morning, owner chat) — handover
 

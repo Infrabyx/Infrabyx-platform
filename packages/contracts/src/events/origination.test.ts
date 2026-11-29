@@ -6,6 +6,7 @@ import {
   ApplicationSubmittedData,
   CoolingOffExitAnsweredData,
   CoolingOffExitRequestedData,
+  DisbursementFailedData,
   PRODUCT_CODE_PATTERN,
   SanctionLetterIssuedData,
   BorrowerAcceptedData,
@@ -640,6 +641,7 @@ describe("PR-UDF-061 items 12 to 17 (owner, 20 Nov 2026 18:50; R1-D-236)", () =>
       CoolingOffExitRequested: "loan_id",
       CoolingOffExitAnswered: "loan_id",
       LoanDisbursed: "loan_id",
+      DisbursementFailed: "loan_id",
     });
     // Every lender-produced origination event that carries application_id is on it.
     for (const [n, e] of Object.entries(ORIGINATION_EVENTS))
@@ -691,5 +693,80 @@ describe("PR-UDF-061 items 12 to 17 (owner, 20 Nov 2026 18:50; R1-D-236)", () =>
       expect(KfsIssuedData.safeParse({ ...k, document_version: v }).success).toBe(false);
       expect(SanctionLetterIssuedData.safeParse({ ...s, document_version: v }).success).toBe(false);
     }
+  });
+});
+
+describe("DisbursementFailed (PR-UDF-092; R1-D-344)", () => {
+  const f = {
+    loan_id: "ln_01",
+    attempt: 1,
+    reason_code: "BENEFICIARY_ACCOUNT_CLOSED",
+    reason_text: "The bank account you gave is closed.",
+    next_step_code: "UPDATE_BANK_ACCOUNT",
+    next_step_text: "Add another bank account in your own name; we will pay it out again.",
+    failed_at: T,
+    application_id: "app_1",
+  };
+
+  it("registers a lender → LSP §6.3 event keyed (loan_id, attempt), unsigned until §3.6 lists it", () => {
+    expect(ORIGINATION_EVENTS.DisbursementFailed).toMatchObject({
+      type: "in.infrabyx.servicing.DisbursementFailed.v1",
+      idempotency: ["loan_id", "attempt"],
+      direction: "LENDER_TO_LSP",
+      regulated: false,
+      subject: "loan_id",
+    });
+    expect(originationIdempotencyKey("DisbursementFailed", f)).toBe("loan_id=ln_01|attempt=1");
+    expect(originationSubject("DisbursementFailed", f)).toBe("ln_01");
+  });
+
+  it("takes the Specification's fields with either application reference, or both", () => {
+    expect(DisbursementFailedData.safeParse(f).success).toBe(true);
+    const { reason_text: _r, ...noWords } = f;
+    expect(DisbursementFailedData.safeParse(noWords).success).toBe(true);
+    const { application_id: _a, ...lspOnly } = f;
+    expect(
+      DisbursementFailedData.safeParse({ ...lspOnly, lsp_application_ref: "lsp_1" }).success,
+    ).toBe(true);
+    expect(DisbursementFailedData.safeParse({ ...f, lsp_application_ref: "lsp_1" }).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses no application reference, an unknown field, a bad attempt and missing next step", () => {
+    const { application_id: _a, ...noRef } = f;
+    expect(DisbursementFailedData.safeParse(noRef).success).toBe(false);
+    expect(DisbursementFailedData.safeParse({ ...f, utr: "UTR000000000001" }).success).toBe(false);
+    expect(DisbursementFailedData.safeParse({ ...f, udf_ext: {} }).success).toBe(false);
+    for (const attempt of [0, -1, 1.5, 1000, "1"])
+      expect(DisbursementFailedData.safeParse({ ...f, attempt }).success, String(attempt)).toBe(
+        false,
+      );
+    const { next_step_text: _n, ...noStep } = f;
+    expect(DisbursementFailedData.safeParse(noStep).success).toBe(false);
+    expect(DisbursementFailedData.safeParse({ ...f, reason_code: "closed" }).success).toBe(false);
+    expect(DisbursementFailedData.safeParse({ ...f, failed_at: "2026-11-20" }).success).toBe(false);
+  });
+
+  it("refuses a link, a control character or an account-like number in the lender's words", () => {
+    for (const words of [
+      "Pay at https://pay.example.in/x",
+      "Visit www.example.com/help",
+      "Account 123456789 was closed",
+      "Line\u0007bell",
+      "",
+      "x".repeat(501),
+    ]) {
+      expect(DisbursementFailedData.safeParse({ ...f, next_step_text: words }).success, words).toBe(
+        false,
+      );
+      expect(DisbursementFailedData.safeParse({ ...f, reason_text: words }).success, words).toBe(
+        false,
+      );
+    }
+    // Eight digits (a date, a reference) are words, not an account number.
+    expect(
+      DisbursementFailedData.safeParse({ ...f, next_step_text: "We retry on 20261130." }).success,
+    ).toBe(true);
   });
 });

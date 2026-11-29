@@ -676,6 +676,42 @@ export const LoanDisbursedData = z
   })
   .loose();
 
+/**
+ * The lender's words about a failed or returned payout (PR-UDF-092; R1-D-344): plain text with no
+ * link and no run of nine digits, so no account number reaches the borrower's screen.
+ */
+const payoutWords = linkFreeText(500).refine((v) => !/\d{9}/.test(v), "no account-like number");
+
+/**
+ * `DisbursementFailed` (§6.3: FX → UD, "payout failed or returned"; attempt, reason, next step;
+ * idempotent on `(loan_id, attempt)`; PR-UDF-092, R1-D-344). The Specification's three fields, the
+ * time, and `LoanDisbursed`'s application references, at least one of them, so the LSP can tell
+ * which application's payout failed. Strict, as UdofinCl asked: a new event has no earlier payload
+ * to keep valid, and an unknown field is refused rather than shown. Not a regulated message: §3.6
+ * does not list it (proposal PR-053 asks the owner to). How a payout returned after `LoanDisbursed`
+ * is told is also in PR-053; until it is decided this schema carries no returned-payout field.
+ */
+export const DisbursementFailedData = z
+  .object({
+    loan_id: ref,
+    /** The payout attempt that failed, from 1; each retry is a new attempt. */
+    attempt: z.number().int().min(1).max(999),
+    reason_code: code,
+    /** The lender's words for the reason, when it gives them. */
+    reason_text: payoutWords.optional(),
+    next_step_code: code,
+    /** What the borrower is told happens next, in the lender's words. */
+    next_step_text: payoutWords,
+    failed_at: at,
+    application_id: ref.optional(),
+    lsp_application_ref: ref.optional(),
+  })
+  .strict()
+  .refine((d) => d.application_id !== undefined || d.lsp_application_ref !== undefined, {
+    message: "application_id or lsp_application_ref",
+    path: ["application_id"],
+  });
+
 // ---- The registry --------------------------------------------------------------------------------
 
 export interface OriginationEventSpec {
@@ -833,6 +869,14 @@ export const ORIGINATION_EVENTS = Object.freeze({
     "LoanDisbursed",
     LoanDisbursedData,
     ["loan_id", "utr"],
+    "LENDER_TO_LSP",
+    "loan_id",
+  ),
+  DisbursementFailed: spec(
+    "servicing",
+    "DisbursementFailed",
+    DisbursementFailedData,
+    ["loan_id", "attempt"],
     "LENDER_TO_LSP",
     "loan_id",
   ),
