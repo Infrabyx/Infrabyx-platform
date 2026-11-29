@@ -1,5 +1,11 @@
 # @infrabyx/testing
 
+## 1.43.0
+
+### Minor Changes
+
+- cd63dac: `regcalcContractCases` takes `securitisationPool` and `ratios`: SEC-M01's and RATIO-M01's worked examples, inputs and stored results (PR-FBX-62; R1-D-346).
+
 ## 1.42.0
 
 ### Minor Changes
