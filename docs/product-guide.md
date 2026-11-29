@@ -3095,6 +3095,34 @@ const a = almModel({
 - **Contract cases:** give your calculator `exposureMonitor` and `almModel`; `regcalcContractCases` runs each worked example. FinbyxCl moves its kernel here once its oracle tests pass on them.
 - **Adopt:** move to `@infrabyx/regcalc` 1.4.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
 
+## 7gg. Capital after stress and the reverse stress test (`@infrabyx/regcalc` 1.5.0; PR-FBX-63; R1-D-352)
+
+```ts
+import { capitalAfterStress, lossToFloor, reverseStress, STRESS_RISKS } from "@infrabyx/regcalc";
+
+const severe = capitalAfterStress(base, severeLosses /* 13, in STRESS_RISKS order */, setup);
+// severe.crar, crarResult, tier1Ratio, tier1Result, leverage, shortfall, ratioFall
+const r = reverseStress(base, setup, {
+  grossLoans,
+  stage3,
+  lgd,
+  severeLgdAddOn,
+  largestBorrowers,
+  largeBorrowerLgd,
+  severeLoss,
+});
+// r.lossToMinimumCrar, bindingLoss, lossAfterProfit, slippage, largestBorrowers
+const { loss } = lossToFloor(base, setup, { floor: "0.16", provisionShare: "0.6" }); // by bisection
+```
+
+- **Capital after stress (ST-M01 Combined Result):** your stress engine sizes each risk's loss; regcalc turns the thirteen losses into post-stress Tier 1, Tier 2 (capped at Tier 1), RWA (reduced by provisions only up to the fall in Tier 1), CRAR, Tier 1 ratio, leverage, their RAG and the shortfall.
+- **Reverse stress (ST-M01 Reverse Stress):** the closed form, L = (capital − minimum × RWA) / (1 − minimum), and its restatements.
+- **By bisection (`lossToFloor`):** the loss that takes post-stress CRAR or Tier 1 to any floor on the same mechanics, with the share of the loss that is a provision as an input. It equals the closed form where that holds.
+- **Minima:** at least 15 % CRAR and 10 % Tier 1; stricter is taken, lower refused.
+- **ICAAP-M01:** not a contract case yet (owner question #235); the stress figures ICAAP takes are these outputs.
+- **Contract cases:** give your calculator `capitalAfterStress` and `reverseStress`; `regcalcContractCases` runs ST-M01's three scenarios and its reverse stress.
+- **Adopt:** move to `@infrabyx/regcalc` 1.5.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
