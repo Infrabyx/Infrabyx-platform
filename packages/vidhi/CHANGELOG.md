@@ -1,5 +1,13 @@
 # @infrabyx/vidhi
 
+## 1.0.74
+
+### Patch Changes
+
+- Updated dependencies [42557f7]
+  - @infrabyx/tenancy@1.31.3
+  - @infrabyx/ai@1.2.26
+
 ## 1.0.73
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @infrabyx/testing
 
+## 1.44.0
+
+### Minor Changes
+
+- 42557f7: `regcalcContractCases` takes an optional `ratioBreaches` method: `RATIO_BLANK_TRIGGER_CASE`, a blank trigger on the breach list as `null` and `NOT_SET`, with the workbook's 0 recorded as a model difference (owner #234 (2); R1-D-349).
+
+### Patch Changes
+
+- Updated dependencies [42557f7]
+  - @infrabyx/tenancy@1.31.3
+  - @infrabyx/audit@1.13.9
+  - @infrabyx/seed@1.1.4
+
 ## 1.43.0
 
 ### Minor Changes
