@@ -1,5 +1,18 @@
 # @infrabyx/fakes
 
+## 1.14.0
+
+### Minor Changes
+
+- 443b02c: `FakeLender` signs `DisbursementFailed`, and `returnDisbursement(applicationId)` returns a settled payout (`returned_utr`, `returned_at`); `disburse` then pays the loan out again with a new UTR and its own cooling-off end (PR-053; R1-D-350).
+
+### Patch Changes
+
+- Updated dependencies [443b02c]
+  - @infrabyx/contracts@1.60.0
+  - @infrabyx/config@1.24.14
+  - @infrabyx/crypto@1.15.12
+
 ## 1.13.0
 
 ### Minor Changes
