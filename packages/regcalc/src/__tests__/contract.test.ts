@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   APP_M01,
   DEFAULT_LENDING_LIMITS,
+  almModel,
+  exposureMonitor,
+  type AlmInput,
+  type Dec,
+  type ExposureInput,
   RATIO_M01,
   ratios,
   securitisationPool,
@@ -137,6 +142,58 @@ reference.ratios = (input) => {
   };
 };
 
+reference.exposureMonitor = (input) => {
+  const r = exposureMonitor(input as unknown as ExposureInput);
+  const str = (v: Dec | null) => v?.toString() ?? null;
+  const area = (xs: typeof r.sectors) =>
+    xs.map((x) => ({ name: x.name, total: x.total.toString(), result: x.result }));
+  return {
+    borrowers: r.borrowers.map((b) => ({
+      name: b.name,
+      total: b.total.toString(),
+      shareOfTier1: str(b.shareOfTier1),
+      result: b.result,
+      ipoResult: b.ipoResult,
+      rank: b.rank,
+    })),
+    groups: r.groups.map((g) => ({ name: g.name, total: g.total.toString(), result: g.result })),
+    sectors: area(r.sectors),
+    states: area(r.states),
+    top20Share: r.top20.shareOfBook.toString(),
+    top20Result: r.top20.result,
+    concentration: {
+      borrower: r.concentration.borrower.toString(),
+      sector: r.concentration.sector.toString(),
+      state: r.concentration.state.toString(),
+    },
+    sensitive: r.sensitive.map((x) => ({ ratio: x.ratio.toString(), result: x.result })),
+    openChecks: r.openChecks,
+  };
+};
+reference.almModel = (input) => {
+  const r = almModel(input as unknown as AlmInput);
+  const c = r.coverage;
+  return {
+    structural: r.structural.map((b) => ({
+      cumulativeShare: b.cumulativeShare.toString(),
+      result: b.result,
+    })),
+    fundingNeeded: r.fundingNeeded.toString(),
+    earningsAtRiskShare: r.rate.earningsAtRiskShare.toString(),
+    earningsResult: r.rate.earningsResult,
+    eveFallShare: r.rate.eveFallShare.toString(),
+    eveResult: r.rate.eveResult,
+    lcr: c.lcr.toString(),
+    lcrResult: c.lcrResult,
+    top10Share: c.top10Share.toString(),
+    top10Result: c.top10Result,
+    shortTermShare: c.shortTermShare.toString(),
+    shortTermResult: c.shortTermResult,
+    liquidAssetsShare: c.liquidAssetsShare.toString(),
+    liquidAssetsResult: c.liquidAssetsResult,
+    openChecks: r.openChecks,
+  };
+};
 reference.ratioBreaches = (input) =>
   ratios(input as unknown as RatioInput, RATIO_M01).breaches.map((b) => ({
     no: b.no,
@@ -194,6 +251,36 @@ describe("the cases catch a wrong calculator", () => {
           ),
       }),
     ).rejects.toThrow();
+  });
+  it("an infrastructure borrower without the extra room fails EXP-M01", async () => {
+    await expect(
+      run({
+        exposureMonitor: async (x) => {
+          const r = await reference.exposureMonitor!(x);
+          return {
+            ...r,
+            borrowers: r.borrowers.map((b) =>
+              b.name === "Borrower 26" ? { ...b, result: "RED" } : b,
+            ),
+          };
+        },
+      }),
+    ).rejects.toThrow(/Borrower 26/);
+  });
+  it("a bucket's mismatch over the bucket's own outflows, not the cumulative ones, fails ALM-M01", async () => {
+    await expect(
+      run({
+        almModel: async (x) => {
+          const r = await reference.almModel!(x);
+          return {
+            ...r,
+            structural: r.structural.map((b, i) =>
+              i === 1 ? { ...b, cumulativeShare: "3.65625" } : b,
+            ),
+          };
+        },
+      }),
+    ).rejects.toThrow(/bucket 2 share/);
   });
   it("one paisa out on the instalment fails KFS-M01", async () => {
     await expect(

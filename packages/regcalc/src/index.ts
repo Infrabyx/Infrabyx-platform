@@ -180,3 +180,33 @@ export {
   type RatioThresholdStatus,
 } from "./ratios.js";
 export { RATIO_M01 } from "./packs/ratio-m01.js";
+export {
+  CONCENTRATION_DIRECTIONS,
+  excelThousands,
+  exposureMonitor,
+  type ExposureAreaResult,
+  type ExposureBorrower,
+  type ExposureBorrowerResult,
+  type ExposureGroupResult,
+  type ExposureInput,
+  type ExposureLayer,
+  type ExposurePortfolio,
+  type ExposureRag,
+  type ExposureReport,
+  type ExposureSensitiveResult,
+  type ExposureSetup,
+  type ExposureUnits,
+} from "./exposure.js";
+export {
+  ALM_BUCKETS,
+  ALM_BUCKET_MIDPOINTS,
+  ALM_DIRECTIONS,
+  ALM_HQLA_CLASSES,
+  ALM_INFLOW_LINES,
+  ALM_OUTFLOW_LINES,
+  almModel,
+  type AlmInput,
+  type AlmRag,
+  type AlmReport,
+  type AlmSetup,
+} from "./alm.js";

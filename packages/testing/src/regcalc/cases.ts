@@ -160,6 +160,54 @@ export interface RegcalcCalculator {
       triggerStatus: "SET" | "NOT_SET";
     }>
   >;
+  /**
+   * EXP-M01's exposure monitor (PR-FBX-71): each borrower's total exposure, share of Tier 1 and
+   * result (GREEN, AMBER, RED; null when Tier 1 is 0), IPO result and rank; each group's total and
+   * result; each sector's and state's total and result against the internal limit; the twenty
+   * largest borrowers' share of the book and result; the concentration indices; the sensitive
+   * sectors' ratios and results; the open checks. Decimal strings throughout.
+   */
+  exposureMonitor?(input: typeof REGCALC_ORACLES.exp.input): Awaitable<{
+    borrowers: ReadonlyArray<{
+      name: string;
+      total: string;
+      shareOfTier1: string | null;
+      result: string | null;
+      ipoResult: string | null;
+      rank: number;
+    }>;
+    groups: ReadonlyArray<{ name: string; total: string; result: string | null }>;
+    sectors: ReadonlyArray<{ name: string; total: string; result: string | null }>;
+    states: ReadonlyArray<{ name: string; total: string; result: string | null }>;
+    top20Share: string;
+    top20Result: string | null;
+    concentration: { borrower: string; sector: string; state: string };
+    sensitive: ReadonlyArray<{ ratio: string; result: string | null }>;
+    openChecks: number;
+  }>;
+  /**
+   * ALM-M01's model (PR-FBX-71): each bucket's cumulative mismatch over cumulative outflows and its
+   * result (GREEN, AMBER, RED, `No limit`; null with no outflows), the funding needed, the earnings
+   * and economic value shares of the shock and their results, the Liquidity Coverage Ratio and its
+   * result (`Not applicable` where Chapter III does not apply), the funding ratios and results.
+   */
+  almModel?(input: typeof REGCALC_ORACLES.alm.input): Awaitable<{
+    structural: ReadonlyArray<{ cumulativeShare: string; result: string | null }>;
+    fundingNeeded: string;
+    earningsAtRiskShare: string;
+    earningsResult: string | null;
+    eveFallShare: string;
+    eveResult: string | null;
+    lcr: string;
+    lcrResult: string | null;
+    top10Share: string;
+    top10Result: string | null;
+    shortTermShare: string;
+    shortTermResult: string | null;
+    liquidAssetsShare: string;
+    liquidAssetsResult: string | null;
+    openChecks: number;
+  }>;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
     portfolio: (typeof REGCALC_ORACLES.dlg.guarantees)[number]["portfolio"],
@@ -372,6 +420,83 @@ export function regcalcContractCases(
           expect(x.result, `${e.id} result`).toBe(e.result);
         });
         expect([r.overall, r.pcaHighest]).toEqual([w.overall, w.pcaHighest]);
+      },
+    });
+  if (calc.exposureMonitor)
+    cases.push({
+      name: `EXP-M01: the worked example's ${O.exp.expected.borrowers.length} borrowers, ${O.exp.expected.groups.length} groups, sectors, states, the twenty largest and the concentration indices`,
+      async run(c) {
+        const r = await c.exposureMonitor!(O.exp.input);
+        const w = O.exp.expected;
+        expect(r.borrowers.map((b) => b.name)).toEqual(w.borrowers.map((b) => b.name));
+        r.borrowers.forEach((b, i) => {
+          const e = w.borrowers[i]!;
+          near(b.total, e.total, MONEY, `${e.name} total exposure (Borrower Limits!C)`);
+          near(b.shareOfTier1, e.shareOfTier1, RATE, `${e.name} share of Tier 1`);
+          expect([b.result, b.ipoResult, b.rank], `${e.name} result, IPO result, rank`).toEqual([
+            e.result,
+            e.ipoResult,
+            e.rank,
+          ]);
+        });
+        for (const k of ["groups", "sectors", "states"] as const) {
+          expect(
+            r[k].map((x) => x.name),
+            k,
+          ).toEqual(w[k].map((x) => x.name));
+          r[k].forEach((x, i) => {
+            near(x.total, w[k][i]!.total, MONEY, `${x.name} total`);
+            expect(x.result, `${x.name} result`).toBe(w[k][i]!.result);
+          });
+        }
+        near(r.top20Share, w.top20Share, RATE, "twenty largest, share of the book");
+        expect(r.top20Result).toBe(w.top20Result);
+        for (const k of ["borrower", "sector", "state"] as const)
+          near(r.concentration[k], w.concentration[k], RATE, `${k} concentration index`);
+        r.sensitive.forEach((x, i) => {
+          near(x.ratio, w.sensitive[i]!.ratio, RATE, `sensitive sector ${i + 1} ratio`);
+          expect(x.result, `sensitive sector ${i + 1} result`).toBe(w.sensitive[i]!.result);
+        });
+        expect(r.openChecks).toBe(w.openChecks);
+      },
+    });
+  if (calc.almModel)
+    cases.push({
+      name: "ALM-M01: the worked example's cumulative mismatches and results, the rate shock's effects, the coverage and funding ratios",
+      async run(c) {
+        const r = await c.almModel!(O.alm.input);
+        const w = O.alm.expected;
+        r.structural.forEach((b, i) => {
+          near(b.cumulativeShare, w.structural[i]!.cumulativeShare, RATE, `bucket ${i + 1} share`);
+          expect(b.result, `bucket ${i + 1} result`).toBe(w.structural[i]!.result);
+        });
+        near(r.fundingNeeded, w.fundingNeeded, MONEY, "funding needed");
+        for (const k of [
+          "earningsAtRiskShare",
+          "eveFallShare",
+          "lcr",
+          "top10Share",
+          "shortTermShare",
+          "liquidAssetsShare",
+        ] as const)
+          near(r[k], w[k], RATE, k);
+        expect([
+          r.earningsResult,
+          r.eveResult,
+          r.lcrResult,
+          r.top10Result,
+          r.shortTermResult,
+          r.liquidAssetsResult,
+          r.openChecks,
+        ]).toEqual([
+          w.earningsResult,
+          w.eveResult,
+          w.lcrResult,
+          w.top10Result,
+          w.shortTermResult,
+          w.liquidAssetsResult,
+          w.openChecks,
+        ]);
       },
     });
   if (calc.ratioBreaches)
