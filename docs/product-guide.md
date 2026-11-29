@@ -3010,6 +3010,40 @@ const p = securitisationPool(
 - **Contract cases:** give your calculator `ratios` and `securitisationPool`; `regcalcContractCases` then runs each worked example. FinbyxCl moves its kernel functions here once its `ratio-m01` and `sec-m01` oracle tests pass on them.
 - **Adopt:** move to `@infrabyx/regcalc` 1.3.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
 
+## 7gc. `Retry-After` on every 429 from the rate limiter (`@infrabyx/tenancy` 1.31.3; PR-UDF-102; R1-D-348)
+
+```ts
+import { problemHeaders, toProblem } from "@infrabyx/contracts/errors";
+
+try {
+  await limiter.consume(ctx, "otp", phoneToken, { limit: 5, windowSeconds: 900 });
+} catch (e) {
+  const p = toProblem(e as IpbError, { productPrefix: "UDF" }); // p.retry_after_seconds 412
+  return Response.json(p, { status: p.status, headers: problemHeaders(p) }); // Retry-After: 412
+}
+```
+
+- **What changed:** `rateLimitError` (thrown by `RateLimiter.consume`) now sets `meta.retryAfterSeconds`, the field `toProblem` reads, so the problem carries `retry_after_seconds` and `problemHeaders` gives `Retry-After` (IPB-10-09). Before, it set only `meta.retry_after`, which `toProblem` does not read.
+- **Kept:** `meta.retry_after` (the same value), `limit` and `reset_at`. `rateLimitHeaders(r)` is unchanged and gives the same `Retry-After`.
+- **UdofinCl:** you may drop the `rateLimited` shim (`apps/api/src/http/rate-limit.ts`) and call `consume`.
+- **Adopt:** move to `@infrabyx/tenancy` 1.31.3. No migration, setting or environment variable.
+
+## 7gd. A blank limit or trigger on RATIO-M01's breach list is `null`, `NOT_SET` (`@infrabyx/regcalc` 1.3.1; owner #234 (2); R1-D-349)
+
+```ts
+const r = ratios(input, RATIO_M01);
+for (const b of r.breaches) {
+  // b.id "E06", b.result "RED", b.limit 0.2, b.trigger null,
+  // b.limitStatus "SET", b.triggerStatus "NOT_SET"
+}
+```
+
+- **What changed:** each breach-list entry (`RatioBreach`) now has `limit` and `trigger` as `Dec | null`, with `limitStatus` and `triggerStatus` (`SET` or `NOT_SET`) and the rule's `id`. A blank threshold was 0; a blank Board limit is not a limit of 0 (owner #234 (2)).
+- **No RAG from a blank:** a blank trigger gives no AMBER band (over the limit is RED, under it GREEN), and a blank limit makes the line `Information`, so it is never on the list. Show `NOT_SET` where the workbook shows 0.
+- **Model difference:** the workbook's Dashboard shows 0 for a blank; the platform does not. `RATIO_BLANK_TRIGGER_CASE` in `@infrabyx/testing` records it; give your calculator a `ratioBreaches` method and `regcalcContractCases` runs it. A calculator that shows 0 fails.
+- **Your code:** a `b.limit.toString()` or `b.trigger.toString()` must now handle `null` (TypeScript tells you). The worked example has no blank threshold on its list, so no figure in it changes.
+- **Adopt:** move to `@infrabyx/regcalc` 1.3.1 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

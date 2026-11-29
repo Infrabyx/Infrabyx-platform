@@ -154,7 +154,7 @@ export class RateLimiter {
     }
   }
 
-  /** As `hit`, but throws 429 `IPB-SEC-019` (with `retry_after`) when the hit is refused. */
+  /** As `hit`, but throws 429 `IPB-SEC-019` (`rateLimitError`) when the hit is refused. */
   async consume(
     ctx: Pick<KernelContext, "tenantId">,
     bucket: string,
@@ -167,11 +167,20 @@ export class RateLimiter {
   }
 }
 
-/** 429 `IPB-SEC-019`; send `Retry-After: meta.retry_after` (`rateLimitHeaders`). */
+/**
+ * 429 `IPB-SEC-019`. `meta.retryAfterSeconds` is the wait `toProblem` reads, so the problem carries
+ * `retry_after_seconds` and `problemHeaders` gives `Retry-After` (IPB-10-09; PR-UDF-102).
+ * `meta.retry_after` is kept, with the same value, for callers that read it.
+ */
 export function rateLimitError(r: RateLimitResult): IpbError {
   return new IpbError("IPB-SEC-019", {
     detail: "too many requests; retry after the window ends",
-    meta: { retry_after: r.retryAfterSeconds, limit: r.limit, reset_at: r.resetAt },
+    meta: {
+      retryAfterSeconds: r.retryAfterSeconds,
+      retry_after: r.retryAfterSeconds,
+      limit: r.limit,
+      reset_at: r.resetAt,
+    },
   });
 }
 
