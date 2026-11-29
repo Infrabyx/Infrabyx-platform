@@ -114,6 +114,35 @@ resource "azurerm_management_lock" "this" {
   notes      = "Deletion protection (IPB-01 §01.4.9.1); covers the containers"
 }
 
+# Owner answer #229 (2) and (3) (R1-D-338; the owner's approval of this deletion policy under #216,
+# DPDP Act s. 8(5) and 8(7); the Azure form chosen by the owner on 29 Nov): on QUARANTINE only, a
+# previous version (the leftover of a copy already removed after a CLEAN promotion, or an
+# overwritten one) is deleted 30 days after its data was written. Azure counts a version's age
+# from that write, not from when it became previous (Microsoft Learn, lifecycle policy
+# structure), so the account's 30-day blob soft delete keeps every deleted version recoverable
+# for 30 more days: nothing is erased before 30 days after it became previous. A promoted copy's
+# leftover goes after about 60 days. No `base_blob` action, so no rule deletes a current blob:
+# INFECTED and ERROR copies stay for the AV owner to review. The 30 days are fixed, not a variable.
+locals {
+  quarantine_version_days = 30
+}
+
+resource "azurerm_storage_management_policy" "quarantine" {
+  storage_account_id = azurerm_storage_account.this["QUARANTINE"].id
+  rule {
+    name    = "delete-previous-versions-30d"
+    enabled = true
+    filters {
+      blob_types = ["blockBlob"]
+    }
+    actions {
+      version {
+        delete_after_days_since_creation = local.quarantine_version_days
+      }
+    }
+  }
+}
+
 # PR-FBX-59 (R1-D-331): the roles a product assigns on the QUARANTINE account
 # (`azurerm_role_assignment` with `role_definition_id`), so no identity gets more than its step of
 # the scan. The API's writes an upload and removes it once promoted or refused (the scanned-write

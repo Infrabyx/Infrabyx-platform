@@ -28,6 +28,8 @@ locals {
     { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") },
   )
   key_of = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
+  # Owner answer #229 (R1-D-338): the days after which a noncurrent QUARANTINE version is deleted.
+  quarantine_noncurrent_days = 30
   slot_labels = { for s in keys(local.names) : s => merge(
     { bucket_class = lower(split(".", s)[0]) },
     length(split(".", s)) > 1 ? { compartment = lower(replace(split(".", s)[1], "_", "-")) } : {},
@@ -65,6 +67,25 @@ resource "google_storage_bucket" "this" {
     for_each = contains(keys(local.locked), each.key) ? [1] : []
     content {
       data_locations = [upper(var.region), upper(var.region_dr)]
+    }
+  }
+  # Owner answer #229 (2) and (3) (R1-D-338; the owner's approval of this deletion policy under
+  # #216, DPDP Act s. 8(5) and 8(7)): on QUARANTINE only, a noncurrent version (the leftover of a
+  # copy already removed after a CLEAN promotion, or an overwritten one; GCS has no delete
+  # markers) is deleted 30 days after it became noncurrent. The condition matches noncurrent
+  # versions only (`ARCHIVED`) and sends no age: no rule deletes a live object, so INFECTED and
+  # ERROR copies stay for the AV owner to review. The 30 days are fixed here, not a variable.
+  dynamic "lifecycle_rule" {
+    for_each = each.key == "QUARANTINE" ? [local.quarantine_noncurrent_days] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        with_state                 = "ARCHIVED"
+        days_since_noncurrent_time = lifecycle_rule.value
+        send_age_if_zero           = false
+      }
     }
   }
   dynamic "retention_policy" {

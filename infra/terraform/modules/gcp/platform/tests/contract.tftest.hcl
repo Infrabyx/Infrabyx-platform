@@ -499,3 +499,46 @@ run "object_storage_quarantine_bad_key_refused" {
   expect_failures = [var.quarantine_key_id]
 }
 
+
+# Owner answer #229 (R1-D-338): on QUARANTINE only, noncurrent versions are deleted 30 days after
+# they became noncurrent, and no rule ever deletes a live object.
+run "object_storage_quarantine_lifecycle" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-fbx-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-fbx-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+  }
+
+  assert {
+    condition = (
+      length(google_storage_bucket.this["QUARANTINE"].lifecycle_rule) == 1 &&
+      one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].action).type == "Delete" &&
+      one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).with_state == "ARCHIVED" &&
+      one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).days_since_noncurrent_time == 30
+    )
+    error_message = "one rule on QUARANTINE: noncurrent versions are deleted 30 days after they became noncurrent"
+  }
+  assert {
+    condition = (
+      one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).send_age_if_zero == false &&
+      coalesce(one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).age, 0) == 0 &&
+      contains([null, ""], one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).created_before) &&
+      coalesce(one(google_storage_bucket.this["QUARANTINE"].lifecycle_rule[0].condition).days_since_custom_time, 0) == 0
+    )
+    error_message = "the rule sends no age, date or custom time, so it never matches a live object"
+  }
+  assert {
+    condition     = alltrue([for k, b in google_storage_bucket.this : length(b.lifecycle_rule) == 0 if k != "QUARANTINE"])
+    error_message = "no other bucket has a lifecycle rule"
+  }
+}

@@ -1,6 +1,6 @@
 # Threat model — infrabyx-platform
 
-**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-11-28
+**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-11-29
 
 **Method:** STRIDE (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) per package and per IPB-01 port, against the IPB-02 controls. Each control links to where it is specified (plan section, decision ID) and how it is proven (test tag). "Built" means merged on `main`; "planned" means specified in a phase plan and not yet built.
 
@@ -1867,7 +1867,7 @@ New infrastructure: the bucket where an upload waits for its scan, and the two p
 
 - **E (an unscanned file read or served):** only the API's and the AV engine's workloads get a policy; the bucket is private (public access blocked, owner-enforced, Entra ID only, uniform access) and TLS only, as every bucket. The AV engine may only read. The API may write and remove; it also holds object read, because S3, Blob Storage and GCS authorise the metadata read the STORAGE adapter makes before a delete with the object read permission (owner question #229).
 - **T (the bucket's controls changed by a workload):** neither policy grants a bucket-level action (no policy, ACL, lifecycle, versioning or lock change) or a version delete, so a workload cannot erase the bucket's history (tested per cloud).
-- **I (copies left behind):** the bucket is versioned, so a removed upload leaves a non-current version (Azure: 30-day soft delete). No automatic expiry is configured: a lifecycle rule is a deletion policy and is the owner's decision (#229).
+- **I (copies left behind):** the bucket is versioned, so a removed upload leaves a non-current version; since R1-D-338 a lifecycle rule expires it after 30 days (§3.212).
 - **I (keys):** the bucket uses the platform key or a named tenant key; on AWS the API may only generate data keys with it and the AV engine only decrypt, on that key alone (tested); on Azure and GCP the storage service encrypts through its own identity.
 - **D:** no Object Lock or retention policy, so a removal is never blocked by retention; nothing is replicated to DR, so a quarantined file never leaves the primary region.
 
@@ -1900,6 +1900,15 @@ A new data flow: files going to tenants and filled copies coming back, and two n
 - **E (self-approval):** where a template needs approval, the approvals engine refuses the maker as checker (tested); the approval binds the submission's SHA-256 and key.
 - **I:** submissions are tenant-scoped with RLS enabled and forced (tested); only the platform context can publish. There is no delete grant.
 - **Residual:** the STORAGE write comes before the database insert; a failed insert leaves a retained, unreferenced object (no data exposed).
+
+### 3.212 The QUARANTINE lifecycle rule (`infra/terraform` object_storage; owner answer #229, R1-D-338)
+
+A change to a retention control: the leftovers of removed uploads are now deleted automatically. The owner approved the policy (#216; DPDP Act s. 8(5), 8(7)).
+
+- **I (personal data kept too long):** the noncurrent versions a removal leaves go 30 days after they became noncurrent on AWS and GCP. On Azure they go 30 days after their data was written, then stay in the 30-day soft delete. Before, every version was kept indefinitely.
+- **Repudiation and evidence (a file under review lost):** no rule has an action on a current object (AWS: no expiration days or date; GCP: noncurrent state only, no age sent; Azure: no `base_blob` action; tested per cloud). An INFECTED or ERROR copy stays until the AV owner deletes it, and a deleted one stays recoverable for at least 30 days on every cloud.
+- **T (the period shortened):** the 30 days are a fixed local in each module, not a variable a product can pass (tested at 30). Neither workload policy grants a lifecycle change (§3.208).
+- **Residual:** on Azure a version written more than 30 days before it became previous enters soft delete at the next daily run; it stays recoverable for 30 days. Incomplete multipart uploads on AWS are not aborted by the rule.
 
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 

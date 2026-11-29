@@ -299,3 +299,29 @@ resource "aws_iam_policy" "quarantine_av" {
   tags        = var.tags
 }
 
+# Owner answer #229 (2) and (3) (R1-D-338; the owner's approval of this deletion policy under #216,
+# DPDP Act s. 8(5) and 8(7)): on QUARANTINE only, a version that has become noncurrent (the
+# leftover of a copy already removed after a CLEAN promotion, or an overwritten one) and a
+# noncurrent delete marker expire 30 days after they became noncurrent; a delete marker left with
+# no version behind it is then removed. No rule expires a current object: INFECTED and ERROR
+# copies stay for the AV owner to review. No other bucket has a lifecycle rule. The 30 days are
+# the owner's and fixed here, not a variable: a product changes them only with the owner's word.
+locals {
+  quarantine_noncurrent_days = 30
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "quarantine" {
+  bucket = aws_s3_bucket.this["QUARANTINE"].id
+  rule {
+    id     = "expire-noncurrent-30d"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration {
+      noncurrent_days = local.quarantine_noncurrent_days
+    }
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+  depends_on = [aws_s3_bucket_versioning.this]
+}

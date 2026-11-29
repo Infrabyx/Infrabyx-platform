@@ -617,3 +617,53 @@ run "object_storage_quarantine_bad_key_refused" {
   expect_failures = [var.quarantine_kms_key_arn]
 }
 
+
+# Owner answer #229 (R1-D-338): on QUARANTINE only, noncurrent versions and noncurrent delete
+# markers expire 30 days after they became noncurrent, an orphaned delete marker is removed, and
+# no rule ever expires a current object.
+run "object_storage_quarantine_lifecycle" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name            = "infrabyx-fbx-prod"
+    kms_key_arn     = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn  = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years = { REGULATED = 8 }
+  }
+
+  assert {
+    condition     = aws_s3_bucket_lifecycle_configuration.quarantine.bucket == aws_s3_bucket.this["QUARANTINE"].id && length(aws_s3_bucket_lifecycle_configuration.quarantine.rule) == 1
+    error_message = "one lifecycle rule, on the QUARANTINE bucket"
+  }
+  assert {
+    condition = (
+      aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].status == "Enabled" &&
+      length(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].noncurrent_version_expiration) == 1 &&
+      aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].noncurrent_version_expiration[0].noncurrent_days == 30
+    )
+    error_message = "noncurrent versions and noncurrent delete markers expire 30 days after they became noncurrent"
+  }
+  assert {
+    condition = (
+      length(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].expiration) == 1 &&
+      aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].expiration[0].expired_object_delete_marker == true &&
+      coalesce(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].expiration[0].days, 0) == 0 &&
+      try(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].expiration[0].date, null) == null
+    )
+    error_message = "the rule removes orphaned delete markers only: no days (0, the provider's unset value, never sent) and no date, so no current object ever expires"
+  }
+  assert {
+    condition = (
+      length(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].transition) == 0 &&
+      length(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].noncurrent_version_transition) == 0 &&
+      length(aws_s3_bucket_lifecycle_configuration.quarantine.rule[0].abort_incomplete_multipart_upload) == 0
+    )
+    error_message = "the rule does nothing else"
+  }
+}
