@@ -41,7 +41,8 @@
 // summary, privacy policy), the agreement's e-stamp certificate, the signed `ExecutionPackIssued`
 // (the accepted KFS, enclosures, stamp evidence, not-stampable list, the covenant declared for a
 // business purpose) and, for consumers of the interim carrier, the `EXECUTION_PACK_MANIFEST`
-// document. `CoolingOffExitAnswered` is signed (v1.6).
+// document. `CoolingOffExitAnswered` is signed (v1.6). A payout can fail before it settles
+// (`failDisbursement`): `DisbursementFailed`, unsigned until §3.6 lists it (PR-UDF-092, R1-D-344).
 import {
   DOCUMENT_EVENTS,
   DOCUMENTS_SCHEMA_VERSION,
@@ -208,6 +209,8 @@ interface Application {
   coolingOffEnd?: Date;
   disbursedAt?: Date;
   exitRef?: string;
+  /** PR-UDF-092: the payout attempts that failed before the loan was disbursed. */
+  failedAttempts?: number;
   amountPaise: number;
   tenorMonths: number;
   aprBp: number;
@@ -602,7 +605,8 @@ export class FakeLender {
   async disburse(applicationId: string): Promise<{ loanId: string; utr: string }> {
     const app = [...this.applications.values()].find((a) => a.applicationId === applicationId);
     if (!app || app.state !== "ACCEPTED") throw new LenderRefusal("not_accepted");
-    const loanId = this.id("ln");
+    // A loan whose earlier payout failed keeps its id (PR-UDF-092: the failure names it).
+    const loanId = app.loanId ?? this.id("ln");
     const utr = `FAKE${hex(randomBytes(6)).toUpperCase()}`;
     const coolingOffEnd = new Date(this.now().getTime() + (this.o.coolingOffMs ?? 3 * 86_400_000));
     const disbursedAt = this.now();
@@ -625,6 +629,34 @@ export class FakeLender {
     });
     await this.move(app, "DISBURSED");
     return { loanId, utr };
+  }
+
+  /**
+   * A payout of an accepted application failed before it settled (§6.3; PR-UDF-092, R1-D-344):
+   * `DisbursementFailed` for the next attempt, the loan's id fixed by the first one. The
+   * application stays accepted, so `disburse` pays it out again. Synthetic words only.
+   */
+  async failDisbursement(
+    applicationId: string,
+    o: { reasonCode?: string; nextStepCode?: string } = {},
+  ): Promise<{ loanId: string; attempt: number }> {
+    const app = [...this.applications.values()].find((a) => a.applicationId === applicationId);
+    if (!app || app.state !== "ACCEPTED") throw new LenderRefusal("not_accepted");
+    app.loanId ??= this.id("ln");
+    const attempt = (app.failedAttempts ?? 0) + 1;
+    app.failedAttempts = attempt;
+    await this.emit("DisbursementFailed", {
+      loan_id: app.loanId,
+      attempt,
+      reason_code: o.reasonCode ?? "BENEFICIARY_ACCOUNT_CLOSED",
+      reason_text: "The bank account given for the payout is closed.",
+      next_step_code: o.nextStepCode ?? "RETRY_PAYOUT",
+      next_step_text: "We will pay the loan out again to your verified bank account.",
+      failed_at: this.now().toISOString(),
+      application_id: app.applicationId,
+      lsp_application_ref: app.lspRef,
+    });
+    return { loanId: app.loanId, attempt };
   }
 
   /**

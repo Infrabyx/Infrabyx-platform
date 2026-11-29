@@ -2950,6 +2950,24 @@ const k = kfsAprOnDates({ netAmount: "294000", paid: chargedFlows, unrounded: un
 - **Open point (owner question #231):** whether the ₹500 crore threshold also limits the Middle Layer. Only a deposit-taking Middle Layer NBFC under ₹500 crore would change.
 - **Adopt:** move to `@infrabyx/regcalc` 1.1.1 and `@infrabyx/testing` with it. No migration, setting or environment variable.
 
+## 7fz. `DisbursementFailed`, the shared schema (`@infrabyx/contracts` 1.59.0; PR-UDF-092; R1-D-344)
+
+```ts
+import { DisbursementFailedData, ORIGINATION_EVENTS } from "@infrabyx/contracts";
+
+const spec = ORIGINATION_EVENTS.DisbursementFailed; // in.infrabyx.servicing.DisbursementFailed.v1
+const d = DisbursementFailedData.parse(event.data); // strict: an unknown field is refused
+// d.loan_id, d.attempt (from 1), d.reason_code, d.reason_text?, d.next_step_code, d.next_step_text,
+// d.failed_at, and d.application_id and/or d.lsp_application_ref
+```
+
+- **Lender → LSP, keyed `(loan_id, attempt)`, subject `loan_id`** (§6.3). Each payout attempt has its own number; a retry that settles is a `LoanDisbursed` for the same `loan_id`.
+- **The lender's words** (`reason_text`, `next_step_text`) are plain text, at most 500 characters, with no link and no run of nine digits, so no account number reaches a borrower's screen.
+- **Not signed yet:** §3.6 does not list it, so `regulated` is false. Proposal PR-053 asks the owner to list it. UdofinCl may keep requiring the JWS (stricter).
+- **A payout returned after `LoanDisbursed`:** not sent as this event until the owner decides PR-053 §3 (owner question #232); the schema has no returned-payout field. Keep holding a failure after a disbursement, as UdofinCl does.
+- **Mock lender:** `FakeLender.failDisbursement(applicationId)` emits one; the origination contract cases cover it when your lender has the method.
+- **Adopt:** move to `@infrabyx/contracts` 1.59.0 and replace your interim carrier with `DisbursementFailedData`. UdofinCl: its `DisbursementFailedInterim` has the same fields. The differences: the shared attempt goes up to 999 (yours 99); a reference is 3 to 128 characters (the shared `ref`; yours 1 to 80), so a one- or two-character id is refused; a code may be 64 characters (yours 40).
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

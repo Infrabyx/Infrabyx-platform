@@ -24,6 +24,7 @@ import {
   INSTALMENT_FREQUENCIES,
   ApplicationStatusChangedData,
   CoolingOffExitAnsweredData,
+  DisbursementFailedData,
   DecisionMadeData,
   KfsIssuedData,
   LoanDisbursedData,
@@ -33,6 +34,7 @@ import {
   ORIGINATION_EVENTS,
   ORIGINATION_REGULATED,
   ORIGINATION_SCHEMA_VERSION,
+  originationIdempotencyKey,
   originationSubject,
   type OriginationEventName,
 } from "@infrabyx/contracts/events";
@@ -77,6 +79,7 @@ export type LenderUnderTest = Pick<
       | "executionPack"
       | "eSignCompleted"
       | "eStampCompleted"
+      | "failDisbursement"
     >
   >;
 
@@ -878,6 +881,47 @@ export function lenderContractCases(
         if (d.application_id !== undefined) expect(d.application_id).toBe(applicationId);
         if (d.lsp_application_ref !== undefined)
           expect(d.lsp_application_ref).toBe("lspapp_contract_doc_refs");
+      },
+    },
+    {
+      name: "a failed payout is told by DisbursementFailed: the loan, the attempt, the application, the next step; the retry pays the same loan (PR-UDF-092)",
+      async run(l) {
+        if (!l.failDisbursement) return;
+        const { applicationId } = await sanctioned(l, "lspapp_contract_payout_failed");
+        const kfs = byName(l.outbox(), "KFSIssued").at(-1)!;
+        await l.accept(
+          lspEvent("BorrowerAccepted", {
+            kfs_id: kfs.event.data.kfs_id,
+            accepted_at: new Date().toISOString(),
+            explanation_acknowledged: true,
+          }),
+        );
+        await l.failDisbursement(applicationId);
+        await l.failDisbursement(applicationId);
+        const failures = byName(l.outbox(), "DisbursementFailed");
+        expect(failures.length).toBe(2);
+        const spec = ORIGINATION_EVENTS.DisbursementFailed;
+        const keys = new Set<string>();
+        failures.forEach((m, i) => {
+          expect(m.event.type).toBe(spec.type);
+          const d = DisbursementFailedData.parse(m.event.data);
+          expect(d.attempt, "attempts count from 1").toBe(i + 1);
+          expect(m.event.subject).toBe(d.loan_id);
+          expect(
+            d.application_id === applicationId ||
+              d.lsp_application_ref === "lspapp_contract_payout_failed",
+            "names the application",
+          ).toBe(true);
+          // Not a regulated message until §3.6 lists it (proposal PR-053).
+          expect(m.jws, "unsigned").toBeUndefined();
+          keys.add(originationIdempotencyKey("DisbursementFailed", d));
+        });
+        expect(keys.size, "each attempt its own (loan_id, attempt)").toBe(2);
+        const { loanId } = await l.disburse(applicationId);
+        expect(loanId, "the retry pays out the same loan").toBe(failures[0]!.event.data.loan_id);
+        await expect(l.failDisbursement(applicationId)).rejects.toMatchObject({
+          reason: "not_accepted",
+        });
       },
     },
     {
