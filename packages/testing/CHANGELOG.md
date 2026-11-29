@@ -1,5 +1,11 @@
 # @infrabyx/testing
 
+## 1.47.0
+
+### Minor Changes
+
+- 9d8a307: `regcalcContractCases` takes optional `capitalAfterStress` and `reverseStress` methods: ST-M01's three scenarios and its reverse stress, inputs and stored results (PR-FBX-63; R1-D-352).
+
 ## 1.46.0
 
 ### Minor Changes
