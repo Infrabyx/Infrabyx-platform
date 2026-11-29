@@ -1,5 +1,23 @@
 # @infrabyx/testing
 
+## 1.41.0
+
+### Minor Changes
+
+- 15de6fb: The origination contract cases take an optional `failDisbursement`: a lender's `DisbursementFailed` validates, counts attempts from 1, names the application, is unsigned until §3.6 lists it, and the retry pays out the same loan (PR-UDF-092, R1-D-344).
+
+### Patch Changes
+
+- Updated dependencies [15de6fb]
+- Updated dependencies [15de6fb]
+  - @infrabyx/contracts@1.59.0
+  - @infrabyx/fakes@1.13.0
+  - @infrabyx/audit@1.13.9
+  - @infrabyx/config@1.24.13
+  - @infrabyx/crypto@1.15.11
+  - @infrabyx/seed@1.1.3
+  - @infrabyx/tenancy@1.31.2
+
 ## 1.40.3
 
 ### Patch Changes
