@@ -8,8 +8,10 @@ import {
   applicability,
   dlgMonitor,
   ewsScores,
+  holidayCalendar,
   kfsApr,
   kfsFigures,
+  shareLtv,
   type EwsAccount,
   type Frequency,
   type KfsLoan,
@@ -85,12 +87,31 @@ const reference: RegcalcCalculator = {
   },
 };
 
+reference.shareCure = ({ shortfallSince, positionOn, holidays }) => {
+  const [r] = shareLtv(
+    [{ loanId: "S", outstanding: "60", marketValue: "100", shortfallSince }],
+    positionOn,
+    undefined,
+    { calendar: holidayCalendar(holidays) },
+  );
+  return {
+    workingDaysSinceShortfall: r!.workingDaysSinceShortfall!,
+    cureDueOn: r!.cureDueOn!,
+    status: r!.status!,
+  };
+};
+
 defineRegcalcSuite("@infrabyx/regcalc", () => reference, regcalcContractCases(reference));
 
 describe("the cases catch a wrong calculator", () => {
   const run = async (calc: RegcalcCalculator) => {
     for (const c of regcalcContractCases(calc)) await c.run(calc);
   };
+  it("a cure counted Monday to Friday, ignoring the holidays, fails the calendar cases", async () => {
+    await expect(
+      run({ shareCure: (x) => reference.shareCure!({ ...x, holidays: [] }) }),
+    ).rejects.toThrow();
+  });
   it("one paisa out on the instalment fails KFS-M01", async () => {
     await expect(
       run({

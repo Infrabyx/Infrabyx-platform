@@ -3,12 +3,16 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LENDING_LIMITS,
+  RegcalcError,
+  addWorkingDays,
   dlgMonitor,
   goldLtv,
   lendingLimits,
+  holidayCalendar,
   microfinance,
   networkDays,
   shareLtv,
+  type BusinessCalendar,
   type GoldLoan,
   type LendingLimitsPack,
 } from "../index.js";
@@ -150,5 +154,72 @@ describe("parameter packs (owner answer 5)", () => {
     expect(() => lendingLimits({ ...DEFAULT_LENDING_LIMITS, version: "x" })).toThrow(
       expect.objectContaining({ reason: "rule_pack_invalid" }),
     );
+  });
+});
+
+describe("the cure of a loan against shares on a working-day calendar (PR-FBX-61; CF para 106(1))", () => {
+  const short = (since: string) => ({
+    loanId: "L",
+    outstanding: "60",
+    marketValue: "100",
+    shortfallSince: since,
+  });
+  // Synthetic holidays: Friday 2 Oct 2026 and Tuesday 20 Oct 2026.
+  const cal = holidayCalendar(["2026-10-02", "2026-10-20"]);
+
+  it("without a calendar a cure over a holiday ends a day early; with one it does not", () => {
+    // Shortfall on Thursday 1 Oct: the seventh weekday after it is Monday 12 Oct.
+    const [plain] = shareLtv([short("2026-10-01")], "2026-10-13");
+    expect(plain!.cureDueOn).toBe("2026-10-12");
+    expect(plain!.workingDaysSinceShortfall).toBe(8);
+    expect(plain!.status).toBe("RED");
+    // With 2 Oct a holiday, the seventh working day is Tuesday 13 Oct: still inside the cure.
+    const [held] = shareLtv([short("2026-10-01")], "2026-10-13", undefined, { calendar: cal });
+    expect(held!.cureDueOn).toBe("2026-10-13");
+    expect(held!.workingDaysSinceShortfall).toBe(7);
+    expect(held!.status).toBe("AMBER");
+    const [after] = shareLtv([short("2026-10-01")], "2026-10-14", undefined, { calendar: cal });
+    expect(after!.status).toBe("RED");
+  });
+
+  it("skips every holiday in the window, and a holiday position date adds no day", () => {
+    // From Friday 16 Oct: 19, 21, 22, 23, 26, 27, 28 (20 Oct a holiday).
+    expect(addWorkingDays("2026-10-16", 7, cal)).toBe("2026-10-28");
+    expect(addWorkingDays("2026-10-16", 7)).toBe("2026-10-27");
+    expect(networkDays("2026-10-19", "2026-10-20", cal)).toBe(1);
+    expect(networkDays("2026-10-01", "2026-10-09", cal)).toBe(6);
+    expect(networkDays("2026-10-01", "2026-10-09")).toBe(7);
+    expect(addWorkingDays("2026-10-16", 0, cal)).toBe("2026-10-16");
+  });
+
+  it("keeps the model's count without a calendar, and no due date within the limit", () => {
+    const [ok] = shareLtv(
+      [{ loanId: "G", outstanding: "40", marketValue: "100", shortfallSince: "2026-10-01" }],
+      "2026-10-13",
+      undefined,
+      { calendar: cal },
+    );
+    expect(ok!.status).toBe("GREEN");
+    expect(ok!.cureDueOn).toBeNull();
+    const [noDate] = shareLtv(
+      [{ loanId: "N", outstanding: "60", marketValue: "100" }],
+      "2026-10-13",
+    );
+    expect(noDate!.cureDueOn).toBeNull();
+    expect(noDate!.status).toBe("RED");
+  });
+
+  it("takes a calendar of any shape that answers true or false, and refuses one that does not", () => {
+    const exchange: BusinessCalendar = {
+      isBusinessDay: (d) => d !== "2026-10-02" && cal.isBusinessDay(d),
+    };
+    expect(addWorkingDays("2026-10-01", 1, exchange)).toBe("2026-10-05");
+    const bad = { isBusinessDay: () => "yes" } as unknown as BusinessCalendar;
+    expect(() => addWorkingDays("2026-10-01", 1, bad)).toThrow(RegcalcError);
+    const never: BusinessCalendar = { isBusinessDay: () => false };
+    expect(() => addWorkingDays("2026-10-01", 1, never)).toThrow(/10,000/);
+    expect(() => holidayCalendar(["2026-13-01"])).toThrow(RegcalcError);
+    expect(() => addWorkingDays("2026-10-01", -1)).toThrow(RegcalcError);
+    expect(() => addWorkingDays("2026-10-01", 1.5)).toThrow(RegcalcError);
   });
 });

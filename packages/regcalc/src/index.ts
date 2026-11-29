@@ -74,6 +74,8 @@ export {
   dlgMonitor,
   goldLtv,
   microfinance,
+  addWorkingDays,
+  holidayCalendar,
   networkDays,
   shareLtv,
   summarise,
@@ -84,7 +86,9 @@ export {
   type Household,
   type LimitsSummaryLine,
   type MicrofinanceResult,
+  type BusinessCalendar,
   type ShareLoan,
+  type ShareLtvOptions,
   type ShareLtvResult,
 } from "./lending.js";
 export {

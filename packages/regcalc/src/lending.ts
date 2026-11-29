@@ -152,6 +152,11 @@ export interface ShareLtvResult {
   ltv: Dec | null;
   shortfall: Dec | null;
   workingDaysSinceShortfall: number | null;
+  /**
+   * The last day to make the shortfall good: the cure's last working day after the shortfall arose
+   * (PR-FBX-61); null when the LTV is within the limit or no shortfall date is given.
+   */
+  cureDueOn: string | null;
   status: Rag | "NOT_APPLICABLE" | null;
   basis: Basis;
 }
@@ -162,17 +167,68 @@ const dayOf = (iso: string, field: string): number => {
   return Math.round(t / 86_400_000);
 };
 
-/** Excel's `NETWORKDAYS(from, to)`: weekdays from `from` to `to`, both counted; no holidays. */
-export function networkDays(from: string, to: string): number {
+/**
+ * Which dates (`YYYY-MM-DD`) are working days: the entity's calendar, or an exchange's trading days
+ * for a loan against shares (PR-FBX-61). The same shape as `@infrabyx/workflow`'s
+ * `BusinessCalendar`, so one object serves both. It must answer the same way every time it is asked.
+ */
+export interface BusinessCalendar {
+  isBusinessDay(date: string): boolean;
+}
+
+const isoOf = (day: number): string => new Date(day * 86_400_000).toISOString().slice(0, 10);
+const weekday = (day: number): boolean => {
+  const wd = (day + 4) % 7; // 1970-01-01 was a Thursday: 0 = Sunday
+  return wd !== 0 && wd !== 6;
+};
+
+/** Monday to Friday, with each of `holidays` (`YYYY-MM-DD`) excluded. */
+export function holidayCalendar(holidays: readonly string[]): BusinessCalendar {
+  const off = new Set(holidays.map((h, i) => dayOf(h, `holidays[${i}]`)));
+  return { isBusinessDay: (date) => weekday(dayOf(date, "date")) && !off.has(dayOf(date, "date")) };
+}
+
+function working(day: number, calendar: BusinessCalendar | undefined): boolean {
+  if (!calendar) return weekday(day);
+  const r: unknown = calendar.isBusinessDay(isoOf(day));
+  if (typeof r !== "boolean")
+    throw RegcalcError.input("calendar", "isBusinessDay must return a boolean");
+  return r;
+}
+
+/**
+ * Excel's `NETWORKDAYS(from, to, holidays)`: working days from `from` to `to`, both counted. Without
+ * a calendar, Monday to Friday with no holiday (the LEND-M01 model's formula).
+ */
+export function networkDays(from: string, to: string, calendar?: BusinessCalendar): number {
   const a = dayOf(from, "from");
   const b = dayOf(to, "to");
   const sign = b >= a ? 1 : -1;
   let n = 0;
-  for (let d = Math.min(a, b); d <= Math.max(a, b); d++) {
-    const wd = (d + 4) % 7; // 1970-01-01 was a Thursday: 0 = Sunday
-    if (wd !== 0 && wd !== 6) n++;
-  }
+  for (let d = Math.min(a, b); d <= Math.max(a, b); d++) if (working(d, calendar)) n++;
   return sign * n;
+}
+
+/** The date `n` working days after `from` (n ≥ 0; `from` itself when n is 0). */
+export function addWorkingDays(from: string, n: number, calendar?: BusinessCalendar): string {
+  if (!Number.isInteger(n) || n < 0)
+    throw RegcalcError.range("n", "a whole number of days, 0 or more");
+  let d = dayOf(from, "from");
+  for (let left = n, guard = 0; left > 0; guard++) {
+    if (guard > 10_000) throw RegcalcError.input("calendar", "no working day in 10,000 days");
+    d++;
+    if (working(d, calendar)) left--;
+  }
+  return isoOf(d);
+}
+
+export interface ShareLtvOptions {
+  /**
+   * The working days of the cure (CF para 106(1), "seven working days"): the entity's calendar, or
+   * the exchange's trading holidays. Without one, Monday to Friday with no holiday, as LEND-M01's
+   * Share Monitor counts; a cure that spans a holiday then ends a day early (PR-FBX-61).
+   */
+  calendar?: BusinessCalendar;
 }
 
 /** Each loan's LTV, the shortfall to be made good and the cure period, at `positionOn`. */
@@ -180,9 +236,11 @@ export function shareLtv(
   loans: readonly ShareLoan[],
   positionOn: string,
   pack: unknown = DEFAULT_LENDING_LIMITS,
+  o: ShareLtvOptions = {},
 ): ShareLtvResult[] {
   const l = lendingLimits(pack);
   const max = new D(l.pack.shares.maxLtv);
+  const cure = l.pack.shares.cureWorkingDays;
   dayOf(positionOn, "positionOn");
   return loans.map((x, i) => {
     const outstanding = decIn(x.outstanding, `loans[${i}].outstanding`, "0");
@@ -191,14 +249,15 @@ export function shareLtv(
     const days =
       ltv === null || !x.shortfallSince
         ? null
-        : Math.max(0, networkDays(x.shortfallSince, positionOn) - 1);
+        : Math.max(0, networkDays(x.shortfallSince, positionOn, o.calendar) - 1);
+    const above = ltv !== null && ltv.gt(max);
     let status: ShareLtvResult["status"] = null;
     if (ltv !== null)
       status = !l.pack.shares.apply
         ? "NOT_APPLICABLE"
-        : ltv.lte(max)
+        : !above
           ? "GREEN"
-          : days === null || days > l.pack.shares.cureWorkingDays
+          : days === null || days > cure
             ? "RED"
             : "AMBER";
     return {
@@ -207,6 +266,8 @@ export function shareLtv(
       ltv,
       shortfall: ltv === null ? null : D.max(0, outstanding.minus(max.times(value))),
       workingDaysSinceShortfall: days,
+      cureDueOn:
+        above && x.shortfallSince ? addWorkingDays(x.shortfallSince, cure, o.calendar) : null,
       status,
       basis: basis(l.pack.citations.shares ?? "", "LEND-M01", "Share Monitor"),
     };

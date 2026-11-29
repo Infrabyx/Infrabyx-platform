@@ -51,6 +51,16 @@ export interface RegcalcCalculator {
     aprDisclosedPercent: string;
     instalments: readonly string[];
   }>;
+  /**
+   * The cure of a loan against shares (CF para 106(1), seven working days; PR-FBX-61): outstanding
+   * 60 against a market value of 100, with the default limits; working days Monday to Friday with
+   * `holidays` excluded. The working days since the shortfall, the cure's last day and the status.
+   */
+  shareCure?(input: {
+    shortfallSince: string;
+    positionOn: string;
+    holidays: readonly string[];
+  }): Awaitable<{ workingDaysSinceShortfall: number; cureDueOn: string; status: string }>;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
     portfolio: (typeof REGCALC_ORACLES.dlg.guarantees)[number]["portfolio"],
@@ -96,6 +106,49 @@ function near(got: string | null, want: string | null, tol: number, what: string
     `${what}: got ${got}, the model has ${want}`,
   ).toBeLessThanOrEqual(tol);
 }
+
+/**
+ * A loan against shares out of its LTV (60 against 100, the limit 50 per cent), and the cure's
+ * clock on a working-day calendar (CF para 106(1), seven working days; PR-FBX-61). Synthetic dates
+ * and holidays; each result counted by hand on the calendar of 2026.
+ */
+export const SHARE_CURE_CASES = Object.freeze([
+  {
+    name: "a holiday on the cure's first day: Thu 1 Oct, 2 Oct off, seen on Tue 13 Oct, still inside the cure",
+    shortfallSince: "2026-10-01",
+    positionOn: "2026-10-13",
+    holidays: ["2026-10-02"],
+    expected: { workingDaysSinceShortfall: 7, cureDueOn: "2026-10-13", status: "AMBER" },
+  },
+  {
+    name: "the same loan with no holiday: the seventh weekday is Mon 12 Oct, so Tue 13 Oct is past the cure",
+    shortfallSince: "2026-10-01",
+    positionOn: "2026-10-13",
+    holidays: [],
+    expected: { workingDaysSinceShortfall: 8, cureDueOn: "2026-10-12", status: "RED" },
+  },
+  {
+    name: "a holiday inside the window: Fri 16 Oct, 20 Oct off, the cure's last day Wed 28 Oct",
+    shortfallSince: "2026-10-16",
+    positionOn: "2026-10-28",
+    holidays: ["2026-10-20"],
+    expected: { workingDaysSinceShortfall: 7, cureDueOn: "2026-10-28", status: "AMBER" },
+  },
+  {
+    name: "the day after that cure: Thu 29 Oct is past it",
+    shortfallSince: "2026-10-16",
+    positionOn: "2026-10-29",
+    holidays: ["2026-10-20"],
+    expected: { workingDaysSinceShortfall: 8, cureDueOn: "2026-10-28", status: "RED" },
+  },
+  {
+    name: "two holidays together: Fri 30 Oct, 2 and 3 Nov off, the cure's last day Thu 12 Nov",
+    shortfallSince: "2026-10-30",
+    positionOn: "2026-11-12",
+    holidays: ["2026-11-02", "2026-11-03"],
+    expected: { workingDaysSinceShortfall: 7, cureDueOn: "2026-11-12", status: "AMBER" },
+  },
+] as const);
 
 /** The RBC Annex illustration (RBI/DOR/2025-26/362 para 29(3)(i), (ii); figures only; R1-D-301 (7)). */
 export const RBC_ANNEX_LOAN: RegcalcLoan = Object.freeze({
@@ -170,6 +223,19 @@ export function regcalcContractCases(
         });
       },
     });
+  if (calc.shareCure)
+    for (const x of SHARE_CURE_CASES)
+      cases.push({
+        name: `CF para 106(1) cure on a working-day calendar: ${x.name}`,
+        async run(c) {
+          const r = await c.shareCure!({
+            shortfallSince: x.shortfallSince,
+            positionOn: x.positionOn,
+            holidays: x.holidays,
+          });
+          expect(r).toEqual(x.expected);
+        },
+      });
   if (calc.applicability)
     cases.push({
       name: `APP-M01: what applies to the worked example's NBFC, each of ${O.app.expected.policies.length} policies, committees and returns`,
