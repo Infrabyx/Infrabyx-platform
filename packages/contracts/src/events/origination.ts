@@ -687,9 +687,14 @@ const payoutWords = linkFreeText(500).refine((v) => !/\d{9}/.test(v), "no accoun
  * idempotent on `(loan_id, attempt)`; PR-UDF-092, R1-D-344). The Specification's three fields, the
  * time, and `LoanDisbursed`'s application references, at least one of them, so the LSP can tell
  * which application's payout failed. Strict, as UdofinCl asked: a new event has no earlier payload
- * to keep valid, and an unknown field is refused rather than shown. Not a regulated message: §3.6
- * does not list it (proposal PR-053 asks the owner to). How a payout returned after `LoanDisbursed`
- * is told is also in PR-053; until it is decided this schema carries no returned-payout field.
+ * to keep valid, and an unknown field is refused rather than shown.
+ *
+ * Proposal PR-053, approved by the owner on 29 Nov 2026 (R1-D-347 (5), R1-D-350): a regulated
+ * message (§3.6) from contracts 1.60.0, and a payout returned after `LoanDisbursed` is told by this
+ * event with `returned_utr` (the UTR of that `LoanDisbursed`, same `loan_id`) and `returned_at`
+ * (when the lender learnt of the return), both or neither; `attempt` continues the loan's count.
+ * Without them it is a payout that never settled. A re-payout is a new `LoanDisbursed` with a new
+ * UTR and its own `cooling_off_end` (the look-up period restarts; [VERIFY: the lender's counsel]).
  */
 export const DisbursementFailedData = z
   .object({
@@ -705,11 +710,22 @@ export const DisbursementFailedData = z
     failed_at: at,
     application_id: ref.optional(),
     lsp_application_ref: ref.optional(),
+    /** A returned payout (PR-053 §3): the UTR of the `LoanDisbursed` whose payout came back. */
+    returned_utr: z
+      .string()
+      .regex(/^[A-Z0-9]{12,22}$/)
+      .optional(),
+    /** When the lender learnt the payout came back; present exactly when `returned_utr` is. */
+    returned_at: at.optional(),
   })
   .strict()
   .refine((d) => d.application_id !== undefined || d.lsp_application_ref !== undefined, {
     message: "application_id or lsp_application_ref",
     path: ["application_id"],
+  })
+  .refine((d) => (d.returned_utr === undefined) === (d.returned_at === undefined), {
+    message: "returned_utr and returned_at together",
+    path: ["returned_at"],
   });
 
 // ---- The registry --------------------------------------------------------------------------------
@@ -885,8 +901,9 @@ export type OriginationEventName = keyof typeof ORIGINATION_EVENTS;
 
 /**
  * The regulated messages among them (§3.6): `DecisionMade`, `KFSIssued`, `SanctionLetterIssued`,
- * `ESignCompleted`, `EStampCompleted` and `LoanDisbursed`, and from v1.6 (PR-047, R1-D-236)
- * `ExecutionPackIssued` and `CoolingOffExitAnswered`.
+ * `ESignCompleted`, `EStampCompleted` and `LoanDisbursed`, from v1.6 (PR-047, R1-D-236)
+ * `ExecutionPackIssued` and `CoolingOffExitAnswered`, and from PR-053 (R1-D-350)
+ * `DisbursementFailed`.
  */
 export const ORIGINATION_REGULATED: readonly OriginationEventName[] = Object.freeze(
   (Object.keys(ORIGINATION_EVENTS) as OriginationEventName[]).filter(

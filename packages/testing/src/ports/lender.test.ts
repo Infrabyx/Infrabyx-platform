@@ -226,3 +226,46 @@ describe("FakeLender: the pack evidence additions in both carriers (R1-D-258)", 
     }
   });
 });
+
+// PR-053 §3 (owner-approved 29 Nov 2026; R1-D-347 (5), R1-D-350): a returned payout and its re-payout.
+describe("FakeLender: a payout returned after LoanDisbursed (PR-053 §3)", () => {
+  it("restarts the cooling-off period from the re-payout, with a new UTR", async () => {
+    let t = Date.parse("2026-11-30T10:00:00+05:30");
+    const l = new FakeLender({ now: () => new Date(t), coolingOffMs: 3 * 86_400_000 });
+    const { applicationId } = await l.submitApplication(submit("lspapp_fake_returned"));
+    await accept(l, applicationId);
+    const first = await l.disburse(applicationId);
+    t += 86_400_000;
+    const back = await l.returnDisbursement(applicationId);
+    expect(back).toMatchObject({ loanId: first.loanId, attempt: 1, returnedUtr: first.utr });
+    t += 86_400_000;
+    const again = await l.disburse(applicationId);
+    const paid = l
+      .outbox()
+      .filter((m) => m.name === "LoanDisbursed")
+      .map((m) => LoanDisbursedData.parse(m.event.data));
+    expect(paid.map((d) => d.utr)).toEqual([first.utr, again.utr]);
+    expect(paid[1]!.cooling_off_end).toBe(new Date(t + 3 * 86_400_000).toISOString());
+    // The status stays DISBURSED: only one DISBURSED change, no change of state for the re-payout.
+    const toDisbursed = l
+      .outbox()
+      .filter((m) => m.name === "ApplicationStatusChanged" && m.event.data.to === "DISBURSED");
+    expect(toDisbursed).toHaveLength(1);
+  });
+
+  it("refuses a return before any payout settled, and a second return of the same payout", async () => {
+    const l = new FakeLender();
+    const { applicationId } = await l.submitApplication(submit("lspapp_fake_returned_2"));
+    await accept(l, applicationId);
+    await expect(l.returnDisbursement(applicationId)).rejects.toMatchObject({
+      reason: "not_disbursed",
+    });
+    await l.disburse(applicationId);
+    await l.returnDisbursement(applicationId);
+    await expect(l.returnDisbursement(applicationId)).rejects.toMatchObject({
+      reason: "not_disbursed",
+    });
+    // The re-payout itself may fail before it settles: the count goes on.
+    expect(await l.failDisbursement(applicationId)).toMatchObject({ attempt: 2 });
+  });
+});

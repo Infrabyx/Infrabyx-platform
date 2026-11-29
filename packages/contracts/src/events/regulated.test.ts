@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { REGULATED_MESSAGE_EVENTS, isRegulatedMessage } from "./regulated.js";
 
 describe("regulated messages (Ecosystem Spec §3.6; G5)", () => {
-  it("lists the Spec's 19 + 25 + 11 + 2 + 2 names once each", () => {
-    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(59);
-    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(59);
+  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 names once each", () => {
+    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(60);
+    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(60);
+  });
+  it("R1-D-350 adds DisbursementFailed (PR-053, owner-approved 29 Nov 2026)", () => {
+    expect(REGULATED_MESSAGE_EVENTS.at(-1)).toBe("DisbursementFailed");
+    expect(isRegulatedMessage("in.infrabyx.servicing.DisbursementFailed.v1")).toBe(true);
   });
   it("R1-D-236 adds v1.6's execution pack and cooling-off exit answer (PR-047, owner-approved)", () => {
-    expect(REGULATED_MESSAGE_EVENTS.slice(-2)).toEqual([
+    expect(REGULATED_MESSAGE_EVENTS.slice(-3, -1)).toEqual([
       "ExecutionPackIssued",
       "CoolingOffExitAnswered",
     ]);

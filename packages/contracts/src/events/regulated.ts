@@ -1,8 +1,9 @@
 // Regulated messages (Ecosystem Spec v1.2 §3.6): events that carry RFC 9421 in transit and a
 // detached JWS over the CloudEvent, stored with it (`signRegulatedMessage` in @infrabyx/crypto,
-// G5, R1-D-08). The names are the Spec's, in its order: v1.0, then v1.1, v1.2 and v1.3, and the
-// two of v1.6 the owner approved in PR-047 (20 Nov 2026), signed from the next contracts minor
-// while the owner's process publishes the Specification text (R1-D-236).
+// G5, R1-D-08). The names are the Spec's, in its order: v1.0, then v1.1, v1.2 and v1.3, the two
+// of v1.6 the owner approved in PR-047 (20 Nov 2026), signed from the next contracts minor while
+// the owner's process publishes the Specification text (R1-D-236), and `DisbursementFailed`, which
+// the owner approved in PR-053 (29 Nov 2026; R1-D-347 (5)), signed from contracts 1.60.0.
 import { ECOSYSTEM_TYPE_REGEX } from "./envelope.js";
 
 export const REGULATED_MESSAGE_EVENTS = Object.freeze([
@@ -69,6 +70,8 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   // v1.6 (PR-047, owner-approved 20 Nov 2026; R1-D-233)
   "ExecutionPackIssued",
   "CoolingOffExitAnswered",
+  // PR-053 (owner-approved 29 Nov 2026; R1-D-347 (5), R1-D-350)
+  "DisbursementFailed",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 
