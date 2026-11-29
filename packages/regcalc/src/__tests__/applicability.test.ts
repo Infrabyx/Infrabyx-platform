@@ -173,3 +173,36 @@ describe("packs", () => {
     bad(q);
   });
 });
+
+describe("APP-M01's corrected returns (PR-FBX-64; SR Directions para 21 items 10, 17 and 18)", () => {
+  const ret = (p: Profile, code: string) =>
+    applicability(APP_M01, p).returns.find((x) => x.code === code)!.result;
+
+  it("DNBS13 applies to every NBFC, whatever its layer, category, assets or overseas investment", () => {
+    for (const layer of APP_M01.layers)
+      for (const assets of ["1", "499", "500", "75000"])
+        expect(ret(nbfc({ layer, assets, FEMA: "No" }), "DNBS13"), `${layer} ${assets}`).toBe(
+          "applies",
+        );
+    expect(ret(nbfc({ cat: "Core Investment Company", FEMA: undefined }), "DNBS13")).toBe(
+      "applies",
+    );
+    expect(APP_M01.returns.find((x) => x.code === "DNBS13")!.who).toMatch(/NIL return/);
+  });
+
+  it("FMR applies to the Upper and Middle Layers, and to the Base Layer from ₹500 crore", () => {
+    expect(ret(nbfc({ layer: "Base Layer", assets: "499.99" }), "FMR")).toBe("does_not_apply");
+    expect(ret(nbfc({ layer: "Base Layer", assets: "500" }), "FMR")).toBe("applies");
+    expect(ret(nbfc({ layer: "Base Layer", assets: "5000" }), "FMR")).toBe("applies");
+    expect(ret(nbfc({ layer: "Middle Layer", assets: "120", DEP: "Yes" }), "FMR")).toBe("applies");
+    expect(ret(nbfc({ layer: "Upper Layer", assets: "100" }), "FMR")).toBe("applies");
+    // A Base Layer NBFC without its assets answered is asked, never guessed.
+    expect(ret(nbfc({ layer: "Base Layer", assets: undefined }), "FMR")).toBe("needs_answer");
+    expect(ret(nbfc({ layer: "Middle Layer", assets: undefined }), "FMR")).toBe("applies");
+  });
+
+  it("the pack is 1.0.1 and still passes its own schema", () => {
+    expect(APP_M01.version).toBe("1.0.1");
+    expect(applicabilityPack(APP_M01)).toEqual(APP_M01);
+  });
+});

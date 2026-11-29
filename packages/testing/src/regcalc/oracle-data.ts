@@ -2678,7 +2678,7 @@ export const REGCALC_ORACLES = {
         },
         {
           code: "DNBS13",
-          label: "Confirm",
+          label: "Applies",
         },
         {
           code: "DNBS14",

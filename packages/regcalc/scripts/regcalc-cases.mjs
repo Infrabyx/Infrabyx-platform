@@ -198,6 +198,14 @@ APP_M01.policies.forEach((x, j) => {
   const v = a.s("Policies", `O${7 + j}`);
   if (v) inPlace[x.no] = v;
 });
+// The returns the pack corrects (PR-FBX-64; R1-D-343): the worked example's NBFC is in the Middle
+// Layer, so DNBS13 (every NBFC, NIL when none) and FMR (UL, ML, and BL of ₹500 crore and above) both
+// apply. The workbook still stores the filed results, checked here, until the owner refiles it.
+const CORRECTED = {
+  DNBS13: { filed: "Confirm", label: "Applies" },
+  FMR: { filed: "Applies", label: "Applies" },
+};
+if (a.s("Profile", "B6") !== "Middle Layer") throw new Error("the worked example's layer changed");
 const app = {
   model: "APP-M01",
   sha256: a.sha256,
@@ -213,10 +221,13 @@ const app = {
       no: a.s("Committees and Roles", `A${7 + j}`),
       answer: a.s("Committees and Roles", `D${7 + j}`),
     })),
-    returns: APP_M01.returns.map((x, j) => ({
-      code: a.s("Returns", `A${7 + j}`),
-      label: a.s("Returns", `D${7 + j}`),
-    })),
+    returns: APP_M01.returns.map((x, j) => {
+      const code = a.s("Returns", `A${7 + j}`);
+      const label = a.s("Returns", `D${7 + j}`);
+      const c = CORRECTED[code];
+      if (c && label !== c.filed) throw new Error(`${code}: the workbook no longer has ${c.filed}`);
+      return { code, label: c ? c.label : label };
+    }),
   },
 };
 

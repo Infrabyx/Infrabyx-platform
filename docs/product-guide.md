@@ -2934,6 +2934,22 @@ const k = kfsAprOnDates({ netAmount: "294000", paid: chargedFlows, unrounded: un
 - **Faster (PR-UDF-091):** every APR solve (`periodicIrr`, `aprEqualPeriods`, `aprActualDates`, `aprNominalOnDates`, and so `kfsFigures`, `kfsApr` and `kfsChecks`) returns the same Decimal as 1.0, to the last digit, about ten times faster on long loans: 240 instalments 377 ms → 37 ms for one solve; a 360-instalment `kfsApr` and `kfsChecks` about 120 ms.
 - **Adopt:** move to `@infrabyx/regcalc` 1.1.0. Nothing else changes; no migration, setting or environment variable. UdofinCl may move its `apr-check` test back to its own long loans.
 
+## 7fy. The `app-m01-nbfc` pack corrected: DNBS13, FMR and FUA (`@infrabyx/regcalc` 1.1.1; PR-FBX-64; R1-D-343)
+
+`APP_M01` is now pack **1.0.1** (effective from 27 Nov 2026, as before). Two returns of the filed model differed from the Supervisory Returns Directions (RBI/DoS/2026-27/466) para 21, and the pack now follows the Directions:
+
+| Return                     | 1.0.0 (the filed model)                     | 1.0.1                                                                                                                                                     |
+| -------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DNBS13 (item 10)           | Confirm ("NBFCs with overseas investments") | **Applies to every NBFC**, whatever its category, classification and asset size; a NIL return when there is none                                          |
+| FMR and FUA (items 17, 18) | Applies to every NBFC                       | Applies to the **Upper and Middle Layers**, and to the **Base Layer from ₹500 crore**; a Base Layer NBFC with no asset size answered gives `needs_answer` |
+
+- **Nothing else changes:** every other policy, committee, return and check gives the same result as 1.0.0, and the oracle test proves it on both APP-M01 oracles.
+- **Contract cases:** `regcalcContractCases`' APP-M01 case now expects DNBS13 `Applies` for the worked example's Middle Layer NBFC. Move `@infrabyx/regcalc` and `@infrabyx/testing` together.
+- **If you store results:** a profile evaluated on 1.0.0 shows DNBS13 as Confirm, and a Base Layer NBFC under ₹500 crore shows FMR as Applies. Re-run `applicability` on 1.0.1 and keep the pack's version with the result.
+- **FinbyxCl:** your SR resolver stays the source of what you file; show the pack's result beside it.
+- **Open point (owner question #231):** whether the ₹500 crore threshold also limits the Middle Layer. Only a deposit-taking Middle Layer NBFC under ₹500 crore would change.
+- **Adopt:** move to `@infrabyx/regcalc` 1.1.1 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

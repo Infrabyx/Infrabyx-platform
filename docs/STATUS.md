@@ -1,6 +1,6 @@
 # STATUS — infrabyx-platform
 
-Updated: 2026-11-29 (fortieth session handover)
+Updated: 2026-11-29 (forty-first session, in progress)
 
 | Item                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,6 +53,14 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 ## Platform backlog (owner-approved, not scheduled)
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
+
+## Forty-first session (29 Nov 14:58 IST onward, owner chat) — in progress
+
+- **Lock:** SESSION LOCK #262 was FREE at 14:58 IST and taken (heartbeat 14:58 IST).
+- **Session-start checks (14:58 IST): none fixed upstream.** Keycloak's newest release is still `26.8.2-3` (19 Nov), only `nightly` since. The 1 Dec checks and the 12 Dec OWNER INBOX step are not yet due.
+- **Owner's answers and requests:** recorded in R1-D-342 (this session's first PR). The lock rule is tightened in `CLAUDE.md`: a session waiting for the owner hands over, sets the lock FREE and ends.
+- **Product repositories:** FinbyxCl and UdofinCl attached read-only (private, so not an anonymous clone) and cloned outside this tree to read the requests; nothing pushed.
+- **1. PR-FBX-64** (R1-D-343; guide §7fy): the `app-m01-nbfc` pack 1.0.1, a `regcalc` and `testing` patch. Owner question #231 (whether the ₹500 crore FMR threshold also limits the Middle Layer).
 
 ## Fortieth session (29 Nov 01:00 IST to the morning, owner chat) — handover
 
