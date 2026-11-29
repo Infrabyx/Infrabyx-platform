@@ -63,6 +63,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **1. PR-FBX-64** (R1-D-343; guide §7fy): the `app-m01-nbfc` pack 1.0.1, a `regcalc` and `testing` patch. Owner question #231 (whether the ₹500 crore FMR threshold also limits the Middle Layer).
 - **2. PR-UDF-092** (R1-D-344; guide §7fz): `DisbursementFailedData` and its registry entry (`contracts` minor), `FakeLender.failDisbursement` (`fakes` minor), the contract case (`testing` minor); proposal PR-053 (the Spec change: signed, and a returned payout). Owner question #232.
 - **3. PR-FBX-61** (R1-D-345; guide §7ga): a working-day calendar for the share-loan cure (`shareLtv`, `addWorkingDays`, `holidayCalendar`, `cureDueOn`), `regcalc` and `testing` minors with five holiday contract cases. Owner question #233.
+- **4. PR-FBX-62** (R1-D-346; guide §7gb): `ratios` (RATIO-M01's 63 rules as data, with the PCA position), `securitisationPool` (SEC-M01) and the rule language, `regcalc` and `testing` minors, both worked examples as oracles and contract cases. Owner question #234. **PR-FBX-71** (EXP-M01, ALM-M01) not built this session: next.
 
 ## Fortieth session (29 Nov 01:00 IST to the morning, owner chat) — handover
 

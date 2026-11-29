@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   APP_M01,
   DEFAULT_LENDING_LIMITS,
+  RATIO_M01,
+  ratios,
+  securitisationPool,
+  type RatioInput,
+  type SecuritisationSetup,
   applicability,
   dlgMonitor,
   ewsScores,
@@ -101,6 +106,37 @@ reference.shareCure = ({ shortfallSince, positionOn, holidays }) => {
   };
 };
 
+reference.securitisationPool = ({ setup, loans, retained }) => {
+  const r = securitisationPool(loans, setup as SecuritisationSetup, retained);
+  return {
+    loans: r.loans.map((x) => ({
+      loanId: x.loanId,
+      eligibility: x.eligibility,
+      holdingEnds: x.holdingEnds,
+      holdingStatus: x.holdingStatus,
+      retentionRate: x.retentionRate?.toString() ?? null,
+      retentionRequired: x.retentionRequired?.toString() ?? null,
+    })),
+    requirement: r.retention.requirement.toString(),
+    counted: r.retention.counted.toString(),
+    amountTest: r.retention.amountTest,
+    formTest: r.retention.formTest,
+    ready: r.dashboard.ready,
+  };
+};
+reference.ratios = (input) => {
+  const r = ratios(input as unknown as RatioInput, RATIO_M01);
+  return {
+    ratios: r.ratios.map((x) => ({
+      id: x.id,
+      current: x.current?.toString() ?? null,
+      result: x.result,
+    })),
+    overall: r.overall,
+    pcaHighest: typeof r.pca.highest === "number" ? r.pca.highest : null,
+  };
+};
+
 defineRegcalcSuite("@infrabyx/regcalc", () => reference, regcalcContractCases(reference));
 
 describe("the cases catch a wrong calculator", () => {
@@ -111,6 +147,32 @@ describe("the cases catch a wrong calculator", () => {
     await expect(
       run({ shareCure: (x) => reference.shareCure!({ ...x, holidays: [] }) }),
     ).rejects.toThrow();
+  });
+  it("a retention rate read on residual maturity instead of original maturity fails SEC-M01", async () => {
+    await expect(
+      run({
+        securitisationPool: async (x) => {
+          const r = await reference.securitisationPool!(x);
+          return {
+            ...r,
+            loans: r.loans.map((l, i) => (i === 1 ? { ...l, retentionRate: "0.1" } : l)),
+          };
+        },
+      }),
+    ).rejects.toThrow(/retention rate/);
+  });
+  it("a ratio's result one step off fails RATIO-M01", async () => {
+    await expect(
+      run({
+        ratios: async (x) => {
+          const r = await reference.ratios!(x);
+          return {
+            ...r,
+            ratios: r.ratios.map((l) => (l.id === "A01" ? { ...l, result: "GREEN" } : l)),
+          };
+        },
+      }),
+    ).rejects.toThrow(/A01 result/);
   });
   it("one paisa out on the instalment fails KFS-M01", async () => {
     await expect(

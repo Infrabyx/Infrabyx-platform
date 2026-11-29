@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { sha256Hex } from "@infrabyx/crypto";
 import { readXlsx } from "@infrabyx/export";
-import { APP_M01 } from "../dist/index.js";
+import { APP_M01, RATIO_M01 } from "../dist/index.js";
 
 const ROOT = fileURLToPath(new URL("../../../docs/regulatory-models/", import.meta.url));
 const OUT = fileURLToPath(new URL("../../testing/src/regcalc/oracle-data.ts", import.meta.url));
@@ -18,6 +18,9 @@ const BOOKS = {
   kfs: "01 NBFC Models/Responsible Business Conduct/Loan Pricing Calculator/KFS-M01 APR Calculator – Worked Example (fictitious NBFC).xlsx",
   lend: "01 NBFC Models/Credit Facilities/Lending Limits Monitor/LEND-M01 Lending Limits Monitor – Worked Example (fictitious NBFC).xlsx",
   ews: "01 NBFC Models/Fraud Risk Management/Early Warning Model/EWS-M01 Fraud Early Warning Model – Worked Example (fictitious NBFC).xlsx",
+  sec: "01 NBFC Models/Securitisation Transactions/Retention Calculator/SEC-M01 Securitisation Retention Model – Worked Example (fictitious NBFC).xlsx",
+  ratio:
+    "01 NBFC Models/Supervisory Returns/Ratio Model/RATIO-M01 Ratio Model – Worked Example (fictitious NBFC).xlsx",
   app: "01 NBFC Models/Registration, Exemptions and Framework for Scale Based Regulation/Applicability Engine/APP-M01 Applicability Engine – Worked Example (fictitious NBFC).xlsx",
 };
 
@@ -231,12 +234,143 @@ const app = {
   },
 };
 
+// ---- SEC-M01: the pool test of the worked example's pool (PR-FBX-62) -----------------------------
+const c = open(BOOKS.sec);
+const secLoans = [];
+const secExpected = [];
+for (let r = 7; r <= 506 && c.s("Pool Input", `A${r}`) !== ""; r++) {
+  const v = (col) => c.s("Pool Input", `${col}${r}`);
+  const d = (col) => date(c, "Pool Input", `${col}${r}`) || undefined;
+  const yes = (col) => v(col) === "Yes";
+  secLoans.push({
+    loanId: v("A"),
+    bookValue: c.n("Pool Input", `C${r}`),
+    originalMaturityMonths: Number(c.n("Pool Input", `D${r}`)),
+    residualMaturityDays: Number(c.n("Pool Input", `E${r}`)),
+    classification: v("F"),
+    ineligibleType: v("G"),
+    bulletAtMaturity: yes("H"),
+    bulletProviso: yes("I"),
+    acquired: yes("J"),
+    bookedOn: d("K"),
+    projectLoan: yes("L"),
+    commercialOperationsOn: d("M"),
+    mortgage: yes("N"),
+    fullyDisbursedOn: d("O"),
+    cersaiRegistered: yes("P"),
+    cersaiOn: d("Q"),
+    firstRepaymentOn: d("R"),
+  });
+  secExpected.push({
+    loanId: c.s("Pool Test", `A${r}`),
+    eligibility: c.s("Pool Test", `C${r}`),
+    holdingEnds: date(c, "Pool Test", `H${r}`) || null,
+    holdingStatus: c.s("Pool Test", `I${r}`),
+    retentionRate: c.blank("Pool Test", `K${r}`) ? null : c.n("Pool Test", `K${r}`),
+    retentionRequired: c.blank("Pool Test", `L${r}`) ? null : c.n("Pool Test", `L${r}`),
+  });
+}
+const ync = (ref) => (c.s("Retention", ref) === "" ? undefined : c.s("Retention", ref) === "Yes");
+const sec = {
+  model: "SEC-M01",
+  sha256: c.sha256,
+  setup: {
+    transferOn: date(c, "Setup", "B5"),
+    rmbs: c.s("Setup", "B6") === "Yes",
+    basis:
+      c.s("Setup", "B7") === "Higher rate on the whole pool"
+        ? "higher_rate_on_pool"
+        : "loan_by_loan",
+  },
+  loans: secLoans,
+  retained: {
+    firstLoss: c.n("Retention", "B12"),
+    firstLossWhole: ync("B13"),
+    equity: c.n("Retention", "B14"),
+    equityWhole: ync("B15"),
+    otherTranches: c.n("Retention", "B16"),
+    interestOnlyStrip: c.n("Retention", "B17"),
+    heldByOriginator: ync("B24"),
+    notHedgedOrEncumbered: ync("B25"),
+    formUnchanged: ync("B26"),
+    disclosed: ync("B27"),
+  },
+  expected: {
+    loans: secExpected,
+    requirement: c.n("Retention", "B8"),
+    counted: c.n("Retention", "B18"),
+    amountTest: c.s("Retention", "B22") || null,
+    formTest: c.s("Retention", "B23") || null,
+    ready: c.s("Dashboard", "C16") || null,
+  },
+};
+
+// ---- RATIO-M01: every ratio of the worked example (PR-FBX-62) -------------------------------------
+const q = open(BOOKS.ratio);
+const itemRow = new Map();
+for (let r = 7; r < 200; r++)
+  if (q.s("Data Input", `B${r}`)) itemRow.set(q.s("Data Input", `B${r}`), r);
+const period = (col) => {
+  const out = {};
+  for (const it of RATIO_M01.items) {
+    const r = itemRow.get(it.label);
+    if (!q.blank("Data Input", `${col}${r}`)) out[it.code] = q.n("Data Input", `${col}${r}`);
+  }
+  return out;
+};
+const ratioLines = {};
+const ratioExpected = [];
+RATIO_M01.rules.forEach((x, j) => {
+  const r = 7 + j;
+  const own = { limitType: q.s("Ratios", `H${r}`) };
+  if (typeof x.limit === "string" || x.limit === null)
+    own.limit = q.blank("Ratios", `I${r}`) ? null : q.n("Ratios", `I${r}`);
+  own.trigger = q.blank("Ratios", `J${r}`) ? null : q.n("Ratios", `J${r}`);
+  if (q.s("Ratios", `K${r}`)) own.override = q.s("Ratios", `K${r}`) === "Yes";
+  ratioLines[x.id] = own;
+  ratioExpected.push({
+    id: q.s("Ratios", `A${r}`),
+    current: q.blank("Ratios", `E${r}`) ? null : q.n("Ratios", `E${r}`),
+    result: q.s("Ratios", `M${r}`),
+  });
+});
+const ratio = {
+  model: "RATIO-M01",
+  sha256: q.sha256,
+  input: {
+    profile: {
+      company: q.s("Setup", "B4"),
+      reportingOn: date(q, "Setup", "B5"),
+      units: q.s("Setup", "B6"),
+      layer: q.s("Setup", "B7"),
+      category: q.s("Setup", "B8"),
+      acceptsPublicDeposits: q.s("Setup", "B9") === "Yes",
+      goldLender: q.s("Setup", "B10") === "Yes",
+      lcrApplies: q.s("Setup", "B11") === "Yes",
+      pcaApplies: q.s("Setup", "B12") === "Yes",
+      accounting: q.s("Setup", "B13"),
+    },
+    months: {
+      current: Number(q.n("Setup", "B14")),
+      previous: Number(q.n("Setup", "B15")),
+      lastYear: Number(q.n("Setup", "B16")),
+    },
+    data: { current: period("E"), previous: period("F"), lastYear: period("G") },
+    lines: ratioLines,
+  },
+  expected: {
+    ratios: ratioExpected,
+    overall: q.s("Dashboard", "C14") || null,
+    pcaHighest: q.blank("Dashboard", "D21") ? null : Number(q.n("Dashboard", "D21")),
+  },
+};
+
 writeFileSync(
   OUT,
   "// GENERATED by packages/regcalc/scripts/regcalc-cases.mjs from the owner's worked examples in\n" +
     "// docs/regulatory-models (inputs and stored results, each workbook at its filed SHA-256); do not\n" +
     "// edit. Fictitious entities only.\n" +
-    `export const REGCALC_ORACLES = ${JSON.stringify({ kfs, dlg, ews, app }, null, 2)} as const;\n`,
+    `export const REGCALC_ORACLES = ${JSON.stringify({ kfs, dlg, ews, sec, ratio, app }, null, 2)} as const;\n`,
 );
 console.log(
   "regcalc oracle data written:",
