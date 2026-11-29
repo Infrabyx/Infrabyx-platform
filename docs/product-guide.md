@@ -2804,7 +2804,7 @@ resource "aws_iam_role_policy_attachment" "av_quarantine" {
 - **The bucket:** `<name>-quarantine` (Azure: the account `<compact>quar`, container `objects`). Private, versioned and TLS only; never locked and never copied to DR, because its copies are deleted once promoted. Set `int.storage.bucket.{class}` for QUARANTINE to `storage.quarantine.bucket`.
 - **The key:** the platform key, or a named tenant key (`quarantine_kms_key_arn` on AWS, `quarantine_key_id` on Azure and GCP). A named key's policy must also let the STORAGE role describe it for `keyRefStatus` (R1-D-239).
 - **The policies:** `api` for the API's service account (write, remove, and the object read the adapter makes before a remove); `av_engine` for the AV engine (read). AWS returns managed policy ARNs and their JSON; Azure custom role definition ids with their scope (`azurerm_role_assignment`); GCP custom role ids (`google_storage_bucket_iam_member` on the bucket).
-- **Removed uploads** leave a non-current version (Azure: 30-day soft delete); no lifecycle rule expires them yet (owner question #229).
+- **Removed uploads** leave a non-current version; a lifecycle rule now expires it after 30 days (§7fw; owner answer #229).
 - **Adopt:** move your module pin, plan, attach the two policies to your own roles, and drop your own QUARANTINE bucket definition.
 
 ## 7ft. The KFS's loan terms on `KFSIssued` (PR-UDF-090; R1-D-332)
@@ -2896,6 +2896,21 @@ const s = await library.submit(ctx, "ABAC-A01", {
 - **Approval:** set `approvalRequired` per template when you publish. The filed index has no field for it, so the choice is yours (owner question #230). A pending submission is approved by a checker who is not the maker; `refreshApproval` records a rejection.
 - **Submissions** must be what `releaseUpload` released (`upload_refused` otherwise), with the bytes it released (`hash_mismatch`). They are kept CONFIDENTIAL under your tenant's prefix (`storage_key_invalid` otherwise) and linked to the version. They are flagged `stale` if a newer version exists.
 - **Adopt:** move every `@infrabyx/*` pin together and run `infrabyx-migrate`. Put the owner's files in STORAGE and publish them with their SHA-256 from `SHA256SUMS`. Route the filled copies through your upload pipeline.
+
+## 7fw. QUARANTINE leftovers expire after 30 days (owner answer #229; R1-D-338)
+
+`infra/terraform/modules/{aws,azure,gcp}/object_storage` now put a lifecycle rule on the QUARANTINE bucket, and on no other. It is the owner's approved deletion policy (#216; DPDP Act s. 8(5) and 8(7)): the noncurrent versions a removal leaves behind go 30 days after they became noncurrent, and **no current object is ever expired**, so INFECTED and ERROR copies stay for your AV owner to review. No environment is applied by the platform.
+
+| Cloud | What the rule does                                                                                                                                                                                                    |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS   | Noncurrent versions and noncurrent delete markers expire 30 days after they became noncurrent; a delete marker with nothing behind it is then removed                                                                 |
+| GCP   | Noncurrent versions are deleted 30 days after they became noncurrent (GCS has no delete markers); the bucket's GCS soft delete (7 days, the service default) follows                                                  |
+| Azure | Previous versions are deleted 30 days after their data was written (Azure cannot count from when they became previous); the account's 30-day blob soft delete keeps them recoverable for 30 days more (owner, 29 Nov) |
+
+- **The 30 days are fixed** in the module, not a variable: changing them changes the owner's deletion policy, so ask through `docs/platform-requests.md`.
+- **INFECTED and ERROR copies:** the rule never touches them while they are current. Once your AV owner deletes one after review, its leftover follows the same rule. On Azure that leftover goes into soft delete at the next daily run if it was written more than 30 days earlier, and is erased 30 days later.
+- **Keep your QUARANTINE copies current only while they wait:** your scanned-write path removes a copy once it is promoted, as before (§7fs).
+- **Adopt:** move your module pin and plan. Expect one new resource on AWS (`aws_s3_bucket_lifecycle_configuration.quarantine`) and Azure (`azurerm_storage_management_policy.quarantine`), and an in-place change to the QUARANTINE bucket on GCP. Nothing else changes.
 
 ## 8. Adopting 1.0.0
 

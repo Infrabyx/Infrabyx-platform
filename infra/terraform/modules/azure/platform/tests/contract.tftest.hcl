@@ -534,3 +534,55 @@ run "object_storage_quarantine_bad_key_refused" {
   expect_failures = [var.quarantine_key_id]
 }
 
+
+# Owner answer #229 (R1-D-338; the Azure form the owner chose on 29 Nov): on QUARANTINE only,
+# previous versions are deleted 30 days after their data was written, the account's 30-day blob
+# soft delete keeps them recoverable for 30 days more, and no rule ever deletes a current blob.
+run "object_storage_quarantine_lifecycle" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-fbx-prod"
+    resource_group_name = "infrabyx-fbx-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-fbx-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-fbx-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+  }
+
+  assert {
+    condition = (
+      azurerm_storage_management_policy.quarantine.storage_account_id == azurerm_storage_account.this["QUARANTINE"].id &&
+      length(azurerm_storage_management_policy.quarantine.rule) == 1 &&
+      azurerm_storage_management_policy.quarantine.rule[0].enabled &&
+      azurerm_storage_management_policy.quarantine.rule[0].filters[0].blob_types == toset(["blockBlob"]) &&
+      length(coalesce(azurerm_storage_management_policy.quarantine.rule[0].filters[0].prefix_match, [])) == 0
+    )
+    error_message = "one enabled rule on the QUARANTINE account, over every block blob"
+  }
+  assert {
+    condition = (
+      length(azurerm_storage_management_policy.quarantine.rule[0].actions[0].version) == 1 &&
+      azurerm_storage_management_policy.quarantine.rule[0].actions[0].version[0].delete_after_days_since_creation == 30
+    )
+    error_message = "previous versions are deleted 30 days after their data was written"
+  }
+  assert {
+    condition = (
+      length(azurerm_storage_management_policy.quarantine.rule[0].actions[0].base_blob) == 0 &&
+      length(azurerm_storage_management_policy.quarantine.rule[0].actions[0].snapshot) == 0
+    )
+    error_message = "no action on the current blob (or snapshots): INFECTED and ERROR copies stay"
+  }
+  assert {
+    condition     = azurerm_storage_account.this["QUARANTINE"].blob_properties[0].delete_retention_policy[0].days >= 30 && azurerm_storage_account.this["QUARANTINE"].blob_properties[0].versioning_enabled
+    error_message = "the 30-day soft delete keeps a deleted version recoverable, so nothing is erased before 30 days after it became previous"
+  }
+}
