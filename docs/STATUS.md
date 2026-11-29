@@ -79,7 +79,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   - §7fv: the template library (`cms` migration 0006).
 - **Owner questions opened:** #229 (QUARANTINE: the API's object read; no lifecycle expiry of removed copies) and #230 (which library templates need approval).
 - **Next, in order:**
-  1. ~~The owner's answers to #229 and #230~~: answered 29 Nov (R1-D-337); the #229 lifecycle rule is built (R1-D-338, guide §7fw); #230's enforcement follows in the fortieth session.
+  1. ~~The owner's answers to #229 and #230~~: answered 29 Nov (R1-D-337); the #229 lifecycle rule is built (R1-D-338, guide §7fw); #230's enforcement is built (R1-D-339, guide §7fv).
   2. **regcalc dates in force:** only when the owner files the dated facts.
   3. **The waiver checks:** the 1 Dec check of the remaining Keycloak and zlib1g waivers; OWNER-WAIVER-CRIT-01 goes to the OWNER INBOX on 12 Dec if no fixed Keycloak exists.
   4. Business-day offsets in the obligation vocabulary once a business calendar exists (LDC-71); the hook is in place.

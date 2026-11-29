@@ -1897,7 +1897,8 @@ A new data flow: files going to tenants and filled copies coming back, and two n
 - **T (a changed or swapped template):** a template is published only at the SHA-256 its stored file has (read back, tested), a version is immutable (a trigger, tested), and each download returns the SHA-256 so the person can check the file.
 - **I/E (a link that lasts or leaks):** downloads are presigned GETs of at most 300 s (IPB-02-15, tested), served as attachments (R1-D-292), and ledgered.
 - **T/E (active content in a filled copy):** a submission must be the upload pipeline's released result (a CLEAN scan of exactly those bytes, the office checks; a macro document refused, tested), and the stored bytes must be the released ones (tested). It is kept CONFIDENTIAL under the tenant's own prefix only (tested).
-- **E (self-approval):** where a template needs approval, the approvals engine refuses the maker as checker (tested); the approval binds the submission's SHA-256 and key.
+- **E (self-approval):** the approvals engine refuses the maker as checker (tested); the approval binds the submission's SHA-256 and key.
+- **E (approval switched off by a product; owner answer #230, R1-D-339):** every template's filled copies need approval unless the owner has marked it exempt. `publish` refuses `approvalRequired: false` for any other code (tested). The exempt list is a frozen platform constant, empty, with no option a product can pass. A version stored without approval under 1.2.0 is read as needing it (tested).
 - **I:** submissions are tenant-scoped with RLS enabled and forced (tested); only the platform context can publish. There is no delete grant.
 - **Residual:** the STORAGE write comes before the database insert; a failed insert leaves a retained, unreferenced object (no data exposed).
 

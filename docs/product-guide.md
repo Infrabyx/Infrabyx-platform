@@ -2880,7 +2880,7 @@ await library.publish(platformCtx, "ABAC-A01", {
   storageKey,
   sha256,
   contentType: DOCX,
-  approvalRequired: false,
+  // approvalRequired: omit it. Every template needs approval unless the owner marked it exempt.
 });
 const { url, sha256 } = await library.download(ctx, "ABAC-A01"); // a 300 s attachment URL
 const release = await releaseUpload({ bytes, declaredType: DOCX, scan }, route, pipelineOptions);
@@ -2889,11 +2889,14 @@ const s = await library.submit(ctx, "ABAC-A01", {
   release,
   storageKey: `tenant/${tenantId}/library/${ulid}.docx`,
 });
-// s.state: "accepted", or "pending" for a checker where the template needs approval; s.stale
+// s.state: "pending" for a checker ("accepted" only for an exempt template); s.stale
 ```
 
 - **Templates** are published in the platform context at their SHA-256, which is read back from STORAGE (`hash_mismatch` otherwise). Every tenant reads them. A version never changes; publish a new one.
-- **Approval:** set `approvalRequired` per template when you publish. The filed index has no field for it, so the choice is yours (owner question #230). A pending submission is approved by a checker who is not the maker; `refreshApproval` records a rejection.
+- **Approval (owner answer #230; cms 1.3.0):** every template's filled copies need a reviewer's approval before their first use, unless the owner has marked the template exempt. Register `TEMPLATE_SUBMISSION_ACTION` with your checkers and pass `approvals`. Omit `approvalRequired` when you publish.
+  - `approvalRequired: false` is refused (`approval_exemption_refused`) unless the code is in `TEMPLATE_APPROVAL_EXEMPT`. That list is the owner's, held in the platform and empty today; you cannot add to it. Ask through `docs/platform-requests.md`.
+  - A version you published with `false` under cms 1.2.0 is now read as needing approval. Its new submissions wait for a checker.
+  - A pending submission is approved by a checker who is not the maker; `refreshApproval` records a rejection.
 - **Submissions** must be what `releaseUpload` released (`upload_refused` otherwise), with the bytes it released (`hash_mismatch`). They are kept CONFIDENTIAL under your tenant's prefix (`storage_key_invalid` otherwise) and linked to the version. They are flagged `stale` if a newer version exists.
 - **Adopt:** move every `@infrabyx/*` pin together and run `infrabyx-migrate`. Put the owner's files in STORAGE and publish them with their SHA-256 from `SHA256SUMS`. Route the filled copies through your upload pipeline.
 

@@ -218,7 +218,7 @@ One `cms` minor with migration `cms/0006_template_library.sql` (expand-only); it
   - Where the template needs approval, the submission waits as `pending` for a checker who is not the maker, through the approvals engine (`TEMPLATE_SUBMISSION_ACTION`). `refreshApproval` records a rejection.
 - `submissions({ code? })`: the tenant's submissions.
 
-**Where approval is "noted":** the index has no field for it. Eleven titles say "Approval Note" or "Approval Memo", but the index cannot tell a form to be approved from a note of an approval. So the product sets `approvalRequired` per template when it publishes; the default is no approval.
+**Where approval is "noted":** the index has no field for it. Eleven titles say "Approval Note" or "Approval Memo", but the index cannot tell a form to be approved from a note of an approval. So the product sets `approvalRequired` per template when it publishes; the default is no approval. **Superseded by owner answer #230 (R1-D-339, 29 Nov):** every template's filled copies need approval unless the owner marks it exempt (`TEMPLATE_APPROVAL_EXEMPT`, empty); `false` for any other template is refused, and a version stored without approval is read as needing it.
 
 **Data model.**
 

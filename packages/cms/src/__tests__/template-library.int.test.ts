@@ -1,7 +1,8 @@
 // The template library on PostgreSQL with every platform migration applied (regulatory templates
 // item (f); plan §6e; R1-D-334). The template is ABAC-A01 (Gifts, Hospitality and Third-Party Due
 // Diligence Forms), the filed .docx at its filed SHA-256; the filled copies are synthetic and pass
-// the real upload pipeline (`releaseUpload`, a CLEAN scan of exactly their bytes).
+// the real upload pipeline (`releaseUpload`, a CLEAN scan of exactly their bytes). Every template
+// needs approval of its filled copies unless the owner marks it exempt (#230, R1-D-339); none is.
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
@@ -26,6 +27,7 @@ import {
   type TestDatabase,
 } from "@infrabyx/testing";
 import {
+  TEMPLATE_APPROVAL_EXEMPT,
   TEMPLATE_DOWNLOAD_TTL_SECONDS,
   TEMPLATE_SUBMISSION_ACTION,
   TemplateLibrary,
@@ -110,7 +112,6 @@ describe("the template library (item (f)): ABAC-A01", () => {
           storageKey: V1,
           sha256: "0".repeat(64),
           contentType: DOCX,
-          approvalRequired: false,
         }),
       ),
     ).toBe("hash_mismatch");
@@ -120,9 +121,13 @@ describe("the template library (item (f)): ABAC-A01", () => {
       storageKey: V1,
       sha256: filedSha,
       contentType: DOCX,
-      approvalRequired: false,
     });
-    expect(v).toMatchObject({ version: "1.0.0", sha256: filedSha, current: true });
+    expect(v).toMatchObject({
+      version: "1.0.0",
+      sha256: filedSha,
+      current: true,
+      approvalRequired: true,
+    });
     // A tenant cannot publish (the platform context only).
     expect(
       await refusal(
@@ -132,10 +137,39 @@ describe("the template library (item (f)): ABAC-A01", () => {
           storageKey: V1,
           sha256: filedSha,
           contentType: DOCX,
-          approvalRequired: false,
         }),
       ),
     ).not.toBeNull();
+    expect((await lib.versions(maker, "ABAC-A01")).map((x) => x.version)).toEqual(["1.0.0"]);
+  });
+
+  it("refuses to publish a template without approval unless the owner marked it exempt (#230)", async () => {
+    expect(TEMPLATE_APPROVAL_EXEMPT).toEqual([]);
+    expect(Object.isFrozen(TEMPLATE_APPROVAL_EXEMPT)).toBe(true);
+    expect(
+      await refusal(
+        lib.publish(editor, "ABAC-A01", {
+          title: "Gifts, Hospitality and Third-Party Due Diligence Forms",
+          version: "1.0.1",
+          storageKey: V1,
+          sha256: filedSha,
+          contentType: DOCX,
+          approvalRequired: false,
+        }),
+      ),
+    ).toBe("approval_exemption_refused");
+    expect(
+      await refusal(
+        lib.publish(editor, "ABAC-A01", {
+          title: "Gifts, Hospitality and Third-Party Due Diligence Forms",
+          version: "1.0.1",
+          storageKey: V1,
+          sha256: filedSha,
+          contentType: DOCX,
+          approvalRequired: "no" as unknown as boolean,
+        }),
+      ),
+    ).toBe("template_invalid");
     expect((await lib.versions(maker, "ABAC-A01")).map((x) => x.version)).toEqual(["1.0.0"]);
   });
 
@@ -160,7 +194,7 @@ describe("the template library (item (f)): ABAC-A01", () => {
       subjectRef: "vendor_synthetic_01",
     });
     expect(s).toMatchObject({
-      state: "accepted",
+      state: "pending",
       stale: false,
       version: "1.0.0",
       templateId: (await lib.current(maker, "ABAC-A01")).id,
@@ -225,7 +259,7 @@ describe("the template library (item (f)): ABAC-A01", () => {
       release: await release(uploadCorpus.cleanDocx().bytes),
       storageKey: key("tnt_a"),
     });
-    expect(s).toMatchObject({ stale: true, state: "accepted" });
+    expect(s).toMatchObject({ stale: true, state: "pending" });
     // A version never changes.
     await expect(
       db.admin.query(
@@ -255,10 +289,30 @@ describe("the template library (item (f)): ABAC-A01", () => {
     expect((await lib.refreshApproval(maker, s2.id)).state).toBe("rejected");
   });
 
+  it("reads a version stored without approval (cms 1.2.0) as needing it", async () => {
+    await db.admin.query(
+      `insert into cms.library_template_version
+         (id, tenant_id, code, version, title, storage_key, sha256, content_type,
+          approval_required, is_current, published_by)
+       values ($1, 'tnt_platform', 'ABAC-A03', '1.0.0', 'A 1.2.0 row', $2, $3, $4, false, true,
+               'usr_editor')`,
+      [newId("ltv"), V1, filedSha, DOCX],
+    );
+    expect((await lib.current(maker, "ABAC-A03")).approvalRequired).toBe(true);
+    const s = await lib.submit(maker, "ABAC-A03", {
+      version: "1.0.0",
+      release: await release(uploadCorpus.cleanDocx().bytes),
+      storageKey: key("tnt_a"),
+    });
+    expect(s.state).toBe("pending");
+    expect(await refusal(approvals.decide(maker, s.approvalId!, "approve"))).toBe("IPB-SEC-007");
+  });
+
   it("keeps each tenant's submissions to itself (RLS); every tenant reads the library", async () => {
     const other = ctx("usr_b", ["ORG_ADMIN"], "tnt_b");
     expect(await lib.submissions(other)).toEqual([]);
     expect((await lib.submissions(maker, { code: "ABAC-A01" })).length).toBe(4);
+    expect((await lib.submissions(maker)).length).toBe(5);
     expect((await lib.current(other, "ABAC-A01")).version).toBe("1.1.0");
     const mine = (await lib.submissions(maker))[0]!;
     expect(await refusal(lib.submission(other, mine.id))).toBe("NotFoundError");
