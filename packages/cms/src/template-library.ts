@@ -10,6 +10,9 @@
 //   the tenant's prefix (CONFIDENTIAL, under its retention) and the submission is linked to the
 //   version it was filled from, flagged `stale` when that is no longer current. Where the template
 //   needs approval it waits for a checker who is not the maker (the approvals engine's rule).
+// - Every template needs that approval unless the owner has marked it exempt (owner answer #230,
+//   R1-D-339): `TEMPLATE_APPROVAL_EXEMPT`, empty today. A product cannot publish a template without
+//   it, and a version stored without it (cms 1.2.0) is read as needing it.
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { StoragePort, UploadRelease } from "@infrabyx/contracts/ports";
 import { canonicalDigest, newId, sha256Hex } from "@infrabyx/crypto";
@@ -19,6 +22,13 @@ import {
   type ActionPolicy,
   type ApprovalsEngine,
 } from "@infrabyx/tenancy";
+import { TEMPLATE_APPROVAL_EXEMPT } from "./template-exemptions.js";
+
+export { TEMPLATE_APPROVAL_EXEMPT };
+
+/** Whether the owner has marked a template exempt from approval of its filled copies (#230). */
+export const templateApprovalExempt = (code: string): boolean =>
+  TEMPLATE_APPROVAL_EXEMPT.includes(code);
 
 /** The approval action a library submission waits under; register its checkers on the engine. */
 export const TEMPLATE_SUBMISSION_ACTION = "cms.template.submission";
@@ -37,7 +47,8 @@ export type TemplateRefusal =
   | "hash_mismatch"
   | "upload_refused"
   | "storage_key_invalid"
-  | "approvals_missing";
+  | "approvals_missing"
+  | "approval_exemption_refused";
 
 export class TemplateLibraryError extends ConflictError {
   readonly code = "template_refused";
@@ -96,8 +107,12 @@ export interface PublishInput {
   storageKey: string;
   sha256: string;
   contentType: string;
-  /** Whether a filled copy waits for a checker (the product decides; the index has no field). */
-  approvalRequired: boolean;
+  /**
+   * Whether a filled copy waits for a checker. Required unless the owner has marked the template
+   * exempt (owner answer #230): omitted, it is `true`, or `false` for an exempt template; `false`
+   * for any other template is refused (`approval_exemption_refused`).
+   */
+  approvalRequired?: boolean;
 }
 
 export interface SubmitInput {
@@ -149,7 +164,8 @@ const toVersion = (r: VersionRow): TemplateVersion => ({
   storageKey: r.storage_key,
   sha256: r.sha256,
   contentType: r.content_type,
-  approvalRequired: r.approval_required,
+  // A version stored without approval (cms 1.2.0) still needs it unless the template is exempt.
+  approvalRequired: r.approval_required || !templateApprovalExempt(r.code),
   current: r.is_current,
   publishedAt: r.published_at,
 });
@@ -188,6 +204,15 @@ export class TemplateLibrary {
     if (!SHA.test(input.sha256)) throw new TemplateLibraryError("template_invalid", "a SHA-256");
     if (!input.contentType || input.contentType.length > 200)
       throw new TemplateLibraryError("template_invalid", "a content type");
+    if (input.approvalRequired !== undefined && typeof input.approvalRequired !== "boolean")
+      throw new TemplateLibraryError("template_invalid", "approvalRequired is a boolean");
+    const exempt = templateApprovalExempt(code);
+    const approvalRequired = input.approvalRequired ?? !exempt;
+    if (!approvalRequired && !exempt)
+      throw new TemplateLibraryError(
+        "approval_exemption_refused",
+        `${code}'s filled copies need a reviewer's approval; only the owner marks a template exempt`,
+      );
     const got = sha256Hex((await this.o.storage.get(input.storageKey)).body);
     if (got !== input.sha256)
       throw new TemplateLibraryError("hash_mismatch", "the stored file does not have its SHA-256");
@@ -214,7 +239,7 @@ export class TemplateLibrary {
             input.storageKey,
             input.sha256,
             input.contentType,
-            input.approvalRequired,
+            approvalRequired,
             ctx.principal.id,
           ],
         );
@@ -222,7 +247,7 @@ export class TemplateLibrary {
           code,
           version: input.version,
           sha256: input.sha256,
-          approval_required: input.approvalRequired,
+          approval_required: approvalRequired,
         });
       },
       { action: "cms.template.publish" },
