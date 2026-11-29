@@ -137,6 +137,17 @@ reference.ratios = (input) => {
   };
 };
 
+reference.ratioBreaches = (input) =>
+  ratios(input as unknown as RatioInput, RATIO_M01).breaches.map((b) => ({
+    no: b.no,
+    id: b.id,
+    result: b.result,
+    limit: b.limit?.toString() ?? null,
+    trigger: b.trigger?.toString() ?? null,
+    limitStatus: b.limitStatus,
+    triggerStatus: b.triggerStatus,
+  }));
+
 defineRegcalcSuite("@infrabyx/regcalc", () => reference, regcalcContractCases(reference));
 
 describe("the cases catch a wrong calculator", () => {
@@ -173,6 +184,16 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/A01 result/);
+  });
+  it("a blank trigger shown as 0, as the workbook does, fails the breach-list case", async () => {
+    await expect(
+      run({
+        ratioBreaches: async (x) =>
+          (await reference.ratioBreaches!(x)).map((b) =>
+            b.trigger === null ? { ...b, trigger: "0", triggerStatus: "SET" as const } : b,
+          ),
+      }),
+    ).rejects.toThrow();
   });
   it("one paisa out on the instalment fails KFS-M01", async () => {
     await expect(

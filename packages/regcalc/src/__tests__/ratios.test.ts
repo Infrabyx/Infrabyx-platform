@@ -153,6 +153,36 @@ describe("ratios: results and the PCA position", () => {
     );
   });
 
+  it("lists a blank trigger as null and NOT_SET, never 0 (owner #234 (2))", () => {
+    const r = run(
+      { unsec: "220", stdprov: "4" },
+      { lines: { E06: { limitType: "Maximum", limit: "0.2", trigger: null } } },
+    );
+    expect(line(r, "E06").result).toBe("RED");
+    const b = r.breaches.find((x) => x.id === "E06")!;
+    expect(b.limit!.toString()).toBe("0.2");
+    expect(b.limitStatus).toBe("SET");
+    expect(b.trigger).toBeNull();
+    expect(b.triggerStatus).toBe("NOT_SET");
+    // With the trigger blank there is no AMBER band: under the limit is GREEN.
+    const g = run(
+      { unsec: "220", stdprov: "4" },
+      { lines: { E06: { limitType: "Maximum", limit: "0.9", trigger: null } } },
+    );
+    expect(line(g, "E06").result).toBe("GREEN");
+    expect(g.breaches.some((x) => x.id === "E06")).toBe(false);
+  });
+
+  it("never lists a blank limit: the line is Information, not a breach of 0", () => {
+    const r = run(
+      { unsec: "220", stdprov: "4" },
+      { lines: { E06: { limitType: "Maximum", limit: null, trigger: null } } },
+    );
+    expect(line(r, "E06").result).toBe("Information");
+    expect(line(r, "E06").limit).toBeNull();
+    expect(r.breaches.some((x) => x.id === "E06")).toBe(false);
+  });
+
   it("words the trend: stable within 1 per cent, else improving or worsening against the limit", () => {
     const t = (cur: string, prev: string) =>
       line(

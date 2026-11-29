@@ -11,6 +11,57 @@ import { describe, expect, it } from "vitest";
 import type { ContractCase } from "../contract.js";
 import { REGCALC_ORACLES } from "./oracle-data.js";
 
+/** RATIO-M01's input: the worked example's shape, with any line's limit or trigger blank. */
+export type RatioCaseInput = Omit<typeof REGCALC_ORACLES.ratio.input, "lines"> & {
+  lines: Record<
+    string,
+    {
+      readonly limitType?: string;
+      readonly limit?: string | null;
+      readonly trigger?: string | null;
+      readonly override?: boolean;
+    }
+  >;
+};
+
+/**
+ * The worked example with E06 (unsecured loans to gross loans) given a Board limit of 0.2 and a
+ * blank trigger: its 0.245 is RED, and the breach list shows the trigger as null, `NOT_SET`. The
+ * workbook's Dashboard `INDEX` shows 0 there; that is a model difference the platform does not
+ * follow, as a blank Board limit or trigger is not a threshold of 0 (owner #234 (2)).
+ */
+export const RATIO_BLANK_TRIGGER_CASE = {
+  input: {
+    ...REGCALC_ORACLES.ratio.input,
+    lines: {
+      ...REGCALC_ORACLES.ratio.input.lines,
+      E06: { limitType: "Maximum", limit: "0.2", trigger: null },
+    },
+  } as RatioCaseInput,
+  expected: [
+    {
+      no: 1,
+      id: "A01",
+      result: "AMBER",
+      limit: "0.03",
+      trigger: "0.02",
+      limitStatus: "SET",
+      triggerStatus: "SET",
+    },
+    {
+      no: 2,
+      id: "E06",
+      result: "RED",
+      limit: "0.2",
+      trigger: null,
+      limitStatus: "SET",
+      triggerStatus: "NOT_SET",
+    },
+  ],
+  /** What the workbook's breach list shows for E06's blank trigger: 0 (not followed). */
+  modelDifference: { id: "E06", field: "trigger", workbook: "0", platform: null },
+} as const;
+
 type Awaitable<T> = T | Promise<T>;
 
 export interface RegcalcOneTimeCharge {
@@ -94,6 +145,21 @@ export interface RegcalcCalculator {
     overall: string | null;
     pcaHighest: number | null;
   }>;
+  /**
+   * RATIO-M01's breach list (owner #234 (2)): each entry's rule id, result, limit and trigger
+   * (decimal strings, or null when blank) and each threshold's status, `SET` or `NOT_SET`.
+   */
+  ratioBreaches?(input: RatioCaseInput): Awaitable<
+    ReadonlyArray<{
+      no: number;
+      id: string;
+      result: string;
+      limit: string | null;
+      trigger: string | null;
+      limitStatus: "SET" | "NOT_SET";
+      triggerStatus: "SET" | "NOT_SET";
+    }>
+  >;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
     portfolio: (typeof REGCALC_ORACLES.dlg.guarantees)[number]["portfolio"],
@@ -306,6 +372,14 @@ export function regcalcContractCases(
           expect(x.result, `${e.id} result`).toBe(e.result);
         });
         expect([r.overall, r.pcaHighest]).toEqual([w.overall, w.pcaHighest]);
+      },
+    });
+  if (calc.ratioBreaches)
+    cases.push({
+      name: "RATIO-M01: a blank trigger on the breach list is null and NOT_SET, never 0 (the workbook's 0 is a model difference)",
+      async run(c) {
+        const got = await c.ratioBreaches!(RATIO_BLANK_TRIGGER_CASE.input);
+        expect(got.map((b) => ({ ...b }))).toEqual(RATIO_BLANK_TRIGGER_CASE.expected);
       },
     });
   if (calc.applicability)
