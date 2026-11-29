@@ -75,7 +75,7 @@ jobs:
             "$RUNNER_TEMP/bom.cdx.json" >> "$GITHUB_STEP_SUMMARY"
       # cosign from the Go module proxy, checked by Go's checksum database like the infra tools
       # (scripts/ci/infra-tools.sh); v3.1.4 was published at least 7 days before it was pinned.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.detect.outputs.publishing == 'true'
         with:
           go-version: "1.24"
