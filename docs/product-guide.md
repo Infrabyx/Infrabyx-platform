@@ -2968,6 +2968,22 @@ const d = DisbursementFailedData.parse(event.data); // strict: an unknown field 
 - **Mock lender:** `FakeLender.failDisbursement(applicationId)` emits one; the origination contract cases cover it when your lender has the method.
 - **Adopt:** move to `@infrabyx/contracts` 1.59.0 and replace your interim carrier with `DisbursementFailedData`. UdofinCl: its `DisbursementFailedInterim` has the same fields. The differences: the shared attempt goes up to 999 (yours 99); a reference is 3 to 128 characters (the shared `ref`; yours 1 to 80), so a one- or two-character id is refused; a code may be 64 characters (yours 40).
 
+## 7ga. A working-day calendar for the share-loan cure (`@infrabyx/regcalc` 1.2.0; PR-FBX-61; R1-D-345)
+
+```ts
+import { holidayCalendar, shareLtv } from "@infrabyx/regcalc";
+
+const calendar = holidayCalendar(exchangeHolidays2026); // ["2026-10-02", …], your source
+const [r] = shareLtv(loans, "2026-10-13", undefined, { calendar });
+// r.workingDaysSinceShortfall 7, r.cureDueOn "2026-10-13", r.status "AMBER"
+```
+
+- **CF para 106(1) gives seven working days** to make good a shortfall. Without a calendar `shareLtv` counts Monday to Friday, as LEND-M01 does, so a cure that spans a holiday ends a day early. Pass your calendar.
+- **Any calendar of the shape `{ isBusinessDay(date): boolean }`** works, `@infrabyx/workflow`'s `BusinessCalendar` included. `holidayCalendar(dates)` gives Monday to Friday without the listed dates. regcalc ships no holiday list (owner question #233).
+- **`cureDueOn`** is the cure's last working day; RED starts the working day after it. `addWorkingDays` and `networkDays` take the same calendar.
+- **Contract cases:** give your calculator a `shareCure` method; `regcalcContractCases` then runs `SHARE_CURE_CASES` (five cures with holidays in the window).
+- **Adopt:** move to `@infrabyx/regcalc` 1.2.0 and `@infrabyx/testing` with it. FinbyxCl may pass its calendar instead of the due date it computes. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
