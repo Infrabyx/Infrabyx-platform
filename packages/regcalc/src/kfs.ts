@@ -5,7 +5,13 @@
 // (the rounded instalments by the product's rule, every recurring charge), net of the one-time
 // charges. The figure on the unrounded instalment is computed beside it, and the higher of the two
 // is the one disclosed: the lower is never shown ([VERIFY: counsel], R1-D-306).
-import { aprEqualPeriods, effectiveAnnualRate, type AprResult } from "./apr.js";
+import {
+  aprEqualPeriods,
+  aprNominalOnDates,
+  effectiveAnnualRate,
+  type AprResult,
+  type FractionFlow,
+} from "./apr.js";
 import { basis, type Basis } from "./basis.js";
 import { D, count, decIn, sum, type Dec, type DecimalInput } from "./decimal.js";
 import { RegcalcError } from "./errors.js";
@@ -146,6 +152,42 @@ export function kfsApr(l: KfsLoan, rounding: RoundingRule = DEFAULT_ROUNDING): K
     disclosed: paid.apr.gte(unrounded.apr) ? paid : unrounded,
     schedule,
     basis: basis(`${RBC} para 29(3)(i) and (ii)`, "KFS-M01", "APR!B13"),
+  };
+}
+
+export interface KfsAprOnDates {
+  /** The APR on the flows actually charged, each period by its share of a year. */
+  paid: AprResult;
+  /** The APR on the unrounded instalment on the same dates; null where none is given. */
+  unrounded: AprResult | null;
+  /** The figure disclosed: the higher of the two, so the lower is never shown (R1-D-306). */
+  disclosed: AprResult;
+  basis: Basis;
+}
+
+/**
+ * The KFS APR on actual dates (PR-FBX-60, R1-D-340): `aprNominalOnDates` on the flows actually
+ * charged and, where the product has one, on the unrounded instalment on the same dates; the
+ * higher is disclosed (R1-D-306). The product builds both from its own schedule, since the
+ * periods' shares of a year are its day count's.
+ */
+export function kfsAprOnDates(o: {
+  /** The loan less every one-time charge recovered at or before disbursement. */
+  netAmount: DecimalInput;
+  paid: readonly FractionFlow[];
+  unrounded?: readonly FractionFlow[] | null;
+}): KfsAprOnDates {
+  const paid = aprNominalOnDates(o.netAmount, o.paid);
+  const unrounded = o.unrounded?.length ? aprNominalOnDates(o.netAmount, o.unrounded) : null;
+  return {
+    paid,
+    unrounded,
+    disclosed: unrounded && unrounded.apr.gt(paid.apr) ? unrounded : paid,
+    basis: basis(
+      `${RBC} para 29(3)(i) and (ii); Annex illustration on actual dates`,
+      "KFS-M01",
+      "APR!B13",
+    ),
   };
 }
 
