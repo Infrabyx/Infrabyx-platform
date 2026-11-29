@@ -78,11 +78,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Next, in order:**
   1. **On or after 1 Dec, the waiver checks:** the remaining Keycloak and zlib1g waivers ("Waived image findings"; the 1 Dec rows). Anything they require goes ahead of the rest. OWNER-WAIVER-CRIT-01 goes to the OWNER INBOX on 12 Dec if no fixed Keycloak exists.
   2. Finish any release step left above.
-  3. **The registers batch:** PR-FBX-65 (derived columns; `parseExpr` is the base), PR-FBX-66 (`RegisterSource`), PR-FBX-67 (the period lock), PR-FBX-72 (the EXTERNAL masking profile) and PR-UDF-097 (a checker per register: levels or checker roles on `RowChangeInput.approval`).
-  4. **The workflow and contracts batch:** PR-FBX-68 with PR-UDF-096 (built once), PR-UDF-095, PR-FBX-69, PR-FBX-70, PR-UDF-093.
-  5. **The PR-054 draft** (PR-UDF-100: an additive optional `address_confirmation` on `ApplicationStatusChanged`, KYC Directions para 44), for the owner as PR-053 was. Its `contracts` minor waits for the owner's approval.
-  6. **PR-UDF-094:** `odt` as a DOCGEN render format.
-  7. **PR-UDF-101:** certificate pinning for Expo apps, a new mobile entry. Write a short plan in STATUS first, then build.
+  3. **Renovate:** [#486](https://github.com/Infrabyx/Infrabyx-platform/pull/486) (the Node 24.22.1 bookworm-slim image digest) and [#487](https://github.com/Infrabyx/Infrabyx-platform/pull/487) (the redis 7.4-alpine digest) opened on 30 Nov. Check each against the 7-day rule (PL2-D-32) and merge it when green.
+  4. **The registers batch:** PR-FBX-65 (derived columns; `parseExpr` is the base), PR-FBX-66 (`RegisterSource`), PR-FBX-67 (the period lock), PR-FBX-72 (the EXTERNAL masking profile) and PR-UDF-097 (a checker per register: levels or checker roles on `RowChangeInput.approval`).
+  5. **The workflow and contracts batch:** PR-FBX-68 with PR-UDF-096 (built once), PR-UDF-095, PR-FBX-69, PR-FBX-70, PR-UDF-093.
+  6. **The PR-054 draft** (PR-UDF-100: an additive optional `address_confirmation` on `ApplicationStatusChanged`, KYC Directions para 44), for the owner as PR-053 was. Its `contracts` minor waits for the owner's approval.
+  7. **PR-UDF-094:** `odt` as a DOCGEN render format.
+  8. **PR-UDF-101:** certificate pinning for Expo apps, a new mobile entry. Write a short plan in STATUS first, then build.
 - **Owner tasks:**
   - answer #235;
   - refile APP-M01 with the two corrected rows (R1-D-343);
