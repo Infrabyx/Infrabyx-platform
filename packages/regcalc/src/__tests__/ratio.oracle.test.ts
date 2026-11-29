@@ -14,7 +14,10 @@ import {
   type RatioPeriod,
   type RatioProfile,
 } from "../index.js";
+import { D } from "../decimal.js";
 import { MODELS_ROOT, ORACLES, formulaText, openOracle } from "./oracle.js";
+
+const ZERO = new D(0);
 
 const o = openOracle(ORACLES.ratio);
 const s = (sheet: string, ref: string) => {
@@ -135,8 +138,12 @@ describe("@infrabyx/regcalc reproduces RATIO-M01 (worked example)", () => {
       }
       o.exact("Dashboard", `B${r}`, b.ratio);
       o.rate("Dashboard", `C${r}`, b.current);
-      o.rate("Dashboard", `D${r}`, b.limit);
-      o.rate("Dashboard", `E${r}`, b.trigger);
+      // A blank limit or trigger is null and NOT_SET here; the workbook's INDEX shows 0 (a model
+      // difference, owner #234 (2)).
+      expect(b.limitStatus).toBe(b.limit === null ? "NOT_SET" : "SET");
+      expect(b.triggerStatus).toBe(b.trigger === null ? "NOT_SET" : "SET");
+      o.rate("Dashboard", `D${r}`, b.limit ?? ZERO);
+      o.rate("Dashboard", `E${r}`, b.trigger ?? ZERO);
       o.exact("Dashboard", `F${r}`, b.result);
       o.exact("Dashboard", `G${r}`, b.reference);
     }

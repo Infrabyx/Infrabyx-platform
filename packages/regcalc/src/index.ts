@@ -169,6 +169,7 @@ export {
   RatioPack,
   ratioPack,
   ratios,
+  type RatioBreach,
   type RatioInput,
   type RatioLimitType,
   type RatioLine,
@@ -176,5 +177,6 @@ export {
   type RatioProfile,
   type RatioReport,
   type RatioResult,
+  type RatioThresholdStatus,
 } from "./ratios.js";
 export { RATIO_M01 } from "./packs/ratio-m01.js";

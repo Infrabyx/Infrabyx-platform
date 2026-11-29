@@ -186,6 +186,28 @@ export interface RatioLine {
   basis: Basis;
 }
 
+/** `SET` when the line has the threshold; `NOT_SET` when it is blank (owner #234 (2)). */
+export type RatioThresholdStatus = "SET" | "NOT_SET";
+
+/**
+ * One entry of the Dashboard's breach list. A blank limit or trigger is `null` with status
+ * `NOT_SET`, and gives no RAG band: a blank Board limit is not a limit of 0 (owner #234 (2)). The
+ * workbook's `INDEX` shows 0 for it; that is a model difference, not followed here.
+ */
+export interface RatioBreach {
+  no: number;
+  /** The rule's id (`RATIO_M01.rules[].id`). */
+  id: string;
+  ratio: string;
+  current: Dec;
+  limit: Dec | null;
+  trigger: Dec | null;
+  limitStatus: RatioThresholdStatus;
+  triggerStatus: RatioThresholdStatus;
+  result: RatioResult;
+  reference: string;
+}
+
 export interface RatioReport {
   croreFactor: Dec;
   heading: string;
@@ -210,15 +232,7 @@ export interface RatioReport {
     highest: number | null | "Not applicable";
     status: "GREEN" | "AMBER" | "RED" | null;
   };
-  breaches: Array<{
-    no: number;
-    ratio: string;
-    current: Dec;
-    limit: Dec;
-    trigger: Dec;
-    result: RatioResult;
-    reference: string;
-  }>;
+  breaches: RatioBreach[];
   checks: Array<{ name: string; ok: boolean }>;
   openChecks: number;
 }
@@ -449,12 +463,16 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
   const zero = new D(0);
   const breachList = lines
     .filter((l) => l.breachNo !== null && l.breachNo <= 20)
-    .map((l) => ({
+    .map((l): RatioBreach => ({
       no: l.breachNo!,
+      id: l.id,
       ratio: l.ratio,
+      // On the list only when RED or AMBER, which needs a current value.
       current: l.current ?? zero,
-      limit: l.limit ?? zero,
-      trigger: l.trigger ?? zero,
+      limit: l.limit,
+      trigger: l.trigger,
+      limitStatus: l.limit === null ? "NOT_SET" : "SET",
+      triggerStatus: l.trigger === null ? "NOT_SET" : "SET",
       result: l.result,
       reference: l.reference,
     }));
