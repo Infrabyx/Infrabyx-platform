@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/regcalc",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pure decimal calculations for the regulated lending figures: APR, instalment schedules, default loss guarantee, LTV, early-warning scores and applicability (ADR-0015)",
   "license": "UNLICENSED",
   "private": false,
