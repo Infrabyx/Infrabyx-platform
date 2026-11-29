@@ -22,6 +22,8 @@ const BOOKS = {
   ratio:
     "01 NBFC Models/Supervisory Returns/Ratio Model/RATIO-M01 Ratio Model – Worked Example (fictitious NBFC).xlsx",
   app: "01 NBFC Models/Registration, Exemptions and Framework for Scale Based Regulation/Applicability Engine/APP-M01 Applicability Engine – Worked Example (fictitious NBFC).xlsx",
+  exp: "01 NBFC Models/Concentration Risk Management/Exposure Monitor/EXP-M01 Exposure Monitor – Worked Example (fictitious NBFC).xlsx",
+  alm: "01 NBFC Models/Asset Liability Management/ALM Model/ALM-M01 ALM Model – Worked Example (fictitious NBFC).xlsx",
 };
 
 function open(rel) {
@@ -365,14 +367,225 @@ const ratio = {
   },
 };
 
+// ---- EXP-M01: the worked example's exposures (PR-FBX-71) ------------------------------------------
+const x = open(BOOKS.exp);
+const optN = (o, sh, ref) => (o.blank(sh, ref) ? undefined : o.n(sh, ref));
+const yesNo = (o, sh, ref) => (o.blank(sh, ref) ? undefined : o.s(sh, ref) === "Yes");
+const expBorrowers = [];
+const expBorrowerResults = [];
+for (let r = 7; r <= 306; r++) {
+  if (x.blank("Borrower Input", `A${r}`)) continue;
+  const B = "Borrower Input";
+  const b = {
+    name: x.s(B, `A${r}`),
+    sector: x.s(B, `C${r}`),
+    funded: x.n(B, `E${r}`),
+  };
+  if (!x.blank(B, `B${r}`)) b.group = x.s(B, `B${r}`);
+  if (!x.blank(B, `D${r}`)) b.state = x.s(B, `D${r}`);
+  for (const [k, c] of [
+    ["nonFunded", "F"],
+    ["investment", "G"],
+    ["ipoLoan", "I"],
+  ])
+    if (!x.blank(B, `${c}${r}`)) b[k] = x.n(B, `${c}${r}`);
+  if (!x.blank(B, `H${r}`)) b.infrastructure = yesNo(x, B, `H${r}`);
+  if (!x.blank(B, `J${r}`)) b.secured = yesNo(x, B, `J${r}`);
+  expBorrowers.push(b);
+  const L = "Borrower Limits";
+  expBorrowerResults.push({
+    name: x.s(L, `A${r}`),
+    total: x.n(L, `C${r}`),
+    shareOfTier1: x.n(L, `D${r}`),
+    result: x.s(L, `G${r}`) || null,
+    ipoResult: x.s(L, `I${r}`) || null,
+    rank: Number(x.n(L, `J${r}`)),
+  });
+}
+const P = "Portfolio Input";
+const expGroups = [];
+const expGroupResults = [];
+for (let r = 7; r <= 46; r++) {
+  if (x.blank(P, `A${r}`)) continue;
+  const g = { name: x.s(P, `A${r}`) };
+  if (!x.blank(P, `B${r}`)) g.infrastructure = x.s(P, `B${r}`) === "Yes";
+  expGroups.push(g);
+  expGroupResults.push({
+    name: x.s("Group Limits", `A${r}`),
+    total: x.n("Group Limits", `C${r}`),
+    result: x.s("Group Limits", `G${r}`) || null,
+  });
+}
+const expArea = (nc, rc, lc, last) => {
+  const out = [];
+  for (let r = 7; r <= last; r++) {
+    if (x.blank(P, `${nc}${r}`)) continue;
+    const a = {
+      name: x.s(P, `${nc}${r}`),
+      limit: x.blank(P, `${lc}${r}`) ? null : x.n(P, `${lc}${r}`),
+    };
+    if (!x.blank(P, `${rc}${r}`)) a.retail = x.n(P, `${rc}${r}`);
+    out.push(a);
+  }
+  return out;
+};
+const expAreaResults = (cols, n) =>
+  Array.from({ length: n }, (_, i) => 7 + i)
+    .filter((r) => !x.blank("Sector and State", `${cols[0]}${r}`))
+    .map((r) => ({
+      name: x.s("Sector and State", `${cols[0]}${r}`),
+      total: x.n("Sector and State", `${cols[1]}${r}`),
+      result: x.s("Sector and State", `${cols[2]}${r}`) || null,
+    }));
+const XS = "Setup";
+const exp = {
+  model: "EXP-M01",
+  sha256: x.sha256,
+  input: {
+    setup: {
+      company: x.s(XS, "B4"),
+      positionOn: date(x, XS, "B5"),
+      units: x.s(XS, "B6"),
+      layer: x.s(XS, "B7"),
+      infrastructureFinanceCompany: x.s(XS, "B8") === "Yes",
+      tier1: x.n(XS, "B9"),
+      ownedFund: x.n(XS, "B10"),
+      netWorth: x.n(XS, "B11"),
+      book: x.n(XS, "B12"),
+      singlePartyLimit: x.blank(XS, "B14") ? null : x.n(XS, "B14"),
+      groupLimit: x.blank(XS, "B15") ? null : x.n(XS, "B15"),
+      infraSingleRoom: x.n(XS, "B16"),
+      infraGroupRoom: x.n(XS, "B17"),
+      trigger: x.n(XS, "B18"),
+      ipoCeilingCrore: x.n(XS, "B19"),
+      top20Limit: x.n(XS, "B20"),
+      unsecuredLimit: x.n(XS, "B21"),
+      capitalMarketLimit: x.n(XS, "B22"),
+      commercialRealEstateLimit: x.n(XS, "B23"),
+      groupCompaniesLimit: x.n(XS, "B24"),
+    },
+    borrowers: expBorrowers,
+    portfolio: Object.fromEntries(
+      Object.entries({
+        groups: expGroups,
+        sectors: expArea("D", "E", "F", 26),
+        states: expArea("H", "I", "J", 21),
+        capitalMarket: optN(x, P, "M7"),
+        commercialRealEstate: optN(x, P, "M8"),
+        groupCompanies: optN(x, P, "M9"),
+        loansAgainstShares: optN(x, P, "M10"),
+        loansAgainstGold: optN(x, P, "M11"),
+        unsecuredRetail: optN(x, P, "M12"),
+      }).filter(([, v]) => v !== undefined),
+    ),
+  },
+  expected: {
+    borrowers: expBorrowerResults,
+    groups: expGroupResults,
+    sectors: expAreaResults("ADG", 20),
+    states: expAreaResults("ILO", 15),
+    top20Share: x.n("Largest Borrowers", "F27"),
+    top20Result: x.s("Largest Borrowers", "D29") || null,
+    concentration: {
+      borrower: x.n("Largest Borrowers", "D30"),
+      sector: x.n("Largest Borrowers", "D31"),
+      state: x.n("Largest Borrowers", "D32"),
+    },
+    sensitive: [30, 31, 32, 33].map((r) => ({
+      ratio: x.n("Sector and State", `D${r}`),
+      result: x.s("Sector and State", `F${r}`) || null,
+    })),
+    openChecks: Number(x.n("Dashboard", "B18")),
+  },
+};
+
+// ---- ALM-M01: the worked example's liquidity and rate position (PR-FBX-71) ------------------------
+const am = open(BOOKS.alm);
+const AS = "Setup";
+const ACL = [..."BCDEFGHIJK"];
+const aLine = (sh, r) => ACL.map((c) => (am.blank(sh, `${c}${r}`) ? null : am.n(sh, `${c}${r}`)));
+const aOpt = (sh, ref) => (am.blank(sh, ref) ? null : am.n(sh, ref));
+const alm = {
+  model: "ALM-M01",
+  sha256: am.sha256,
+  input: {
+    setup: {
+      company: am.s(AS, "B4"),
+      statementOn: date(am, AS, "B5"),
+      units: am.s(AS, "B6"),
+      lcrApplies: am.s(AS, "B7") === "Yes",
+      lcrMinimum: am.n(AS, "B8"),
+      outflowFactor: am.n(AS, "B9"),
+      inflowFactor: am.n(AS, "B10"),
+      inflowCap: am.n(AS, "B11"),
+      shockBp: Number(am.n(AS, "B12")),
+      tier1: am.n(AS, "B13"),
+      netInterestIncome: am.n(AS, "B14"),
+      totalAssets: am.n(AS, "B15"),
+      regulatoryLimits: ACL.map((_, i) => aOpt(AS, `B${18 + i}`)),
+      internalTriggers: ACL.map((_, i) => aOpt(AS, `C${18 + i}`)),
+      thresholds: Object.fromEntries(
+        ["eve", "ear", "top10", "shortTerm", "liquidAssets", "lcr"].map((k, j) => [
+          k,
+          { amber: am.n(AS, `B${31 + j}`), red: am.n(AS, `C${31 + j}`) },
+        ]),
+      ),
+    },
+    outflows: Array.from({ length: 11 }, (_, j) => aLine("Liquidity Input", 6 + j)),
+    inflows: Array.from({ length: 9 }, (_, j) => aLine("Liquidity Input", 20 + j)),
+    rateSensitiveAssets: aLine("Rate Input", 6),
+    rateSensitiveLiabilities: aLine("Rate Input", 7),
+    coverage: {
+      hqla: [6, 7, 8, 9, 10].map((r) => aOpt("Coverage Input", `B${r}`)),
+      haircuts: [6, 7, 8, 9, 10].map((r) => aOpt("Coverage Input", `C${r}`)),
+      approvedHeld: aOpt("Coverage Input", "B11"),
+      approvedRequired: aOpt("Coverage Input", "C11"),
+      outflows30: aOpt("Coverage Input", "B14"),
+      inflows30: aOpt("Coverage Input", "B15"),
+    },
+    funding: Object.fromEntries(
+      [
+        "total",
+        "top10",
+        "dueIn12Months",
+        "commercialPaper",
+        "banks",
+        "liquidAssets",
+        "undrawnLines",
+        "repaymentsIn3Months",
+      ].map((k, j) => [k, am.n("Coverage Input", `B${19 + j}`)]),
+    ),
+  },
+  expected: {
+    structural: ACL.map((c) => ({
+      cumulativeShare: am.n("Structural Liquidity", `${c}11`),
+      result: am.s("Structural Liquidity", `${c}14`) || null,
+    })),
+    fundingNeeded: am.n("Structural Liquidity", "B16"),
+    earningsAtRiskShare: am.n("Rate Sensitivity", "B19"),
+    earningsResult: am.s("Rate Sensitivity", "C19") || null,
+    eveFallShare: am.n("Rate Sensitivity", "B22"),
+    eveResult: am.s("Rate Sensitivity", "C22") || null,
+    lcr: am.n("Coverage Ratio", "B10"),
+    lcrResult: am.s("Coverage Ratio", "C10") || null,
+    top10Share: am.n("Coverage Ratio", "B11"),
+    top10Result: am.s("Coverage Ratio", "C11") || null,
+    shortTermShare: am.n("Coverage Ratio", "B12"),
+    shortTermResult: am.s("Coverage Ratio", "C12") || null,
+    liquidAssetsShare: am.n("Coverage Ratio", "B15"),
+    liquidAssetsResult: am.s("Coverage Ratio", "C15") || null,
+    openChecks: Number(am.n("Dashboard", "B18")),
+  },
+};
+
 writeFileSync(
   OUT,
   "// GENERATED by packages/regcalc/scripts/regcalc-cases.mjs from the owner's worked examples in\n" +
     "// docs/regulatory-models (inputs and stored results, each workbook at its filed SHA-256); do not\n" +
     "// edit. Fictitious entities only.\n" +
-    `export const REGCALC_ORACLES = ${JSON.stringify({ kfs, dlg, ews, sec, ratio, app }, null, 2)} as const;\n`,
+    `export const REGCALC_ORACLES = ${JSON.stringify({ kfs, dlg, ews, sec, ratio, app, exp, alm }, null, 2)} as const;\n`,
 );
 console.log(
   "regcalc oracle data written:",
-  `KFS-M01, LEND-M01 (${guarantees.length} portfolios), EWS-M01 (${accounts.length} accounts), APP-M01 (${APP_M01.policies.length} policies)`,
+  `KFS-M01, LEND-M01 (${guarantees.length} portfolios), EWS-M01 (${accounts.length} accounts), APP-M01 (${APP_M01.policies.length} policies), EXP-M01 (${expBorrowers.length} borrowers), ALM-M01`,
 );

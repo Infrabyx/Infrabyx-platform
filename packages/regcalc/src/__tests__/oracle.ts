@@ -168,6 +168,8 @@ export function openOracle(
 
 /** The owner's worked examples this package reproduces (R1-regcalc plan §2). */
 export const ORACLES = {
+  exp: "01 NBFC Models/Concentration Risk Management/Exposure Monitor/EXP-M01 Exposure Monitor – Worked Example (fictitious NBFC).xlsx",
+  alm: "01 NBFC Models/Asset Liability Management/ALM Model/ALM-M01 ALM Model – Worked Example (fictitious NBFC).xlsx",
   kfs: "01 NBFC Models/Responsible Business Conduct/Loan Pricing Calculator/KFS-M01 APR Calculator – Worked Example (fictitious NBFC).xlsx",
   lend: "01 NBFC Models/Credit Facilities/Lending Limits Monitor/LEND-M01 Lending Limits Monitor – Worked Example (fictitious NBFC).xlsx",
   ews: "01 NBFC Models/Fraud Risk Management/Early Warning Model/EWS-M01 Fraud Early Warning Model – Worked Example (fictitious NBFC).xlsx",

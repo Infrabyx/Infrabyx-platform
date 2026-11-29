@@ -3065,6 +3065,36 @@ if (d.returned_utr) {
 - **UdofinCl:** you may now take a failure after `DISBURSED` when it carries `returned_utr` (your `U10-DSB-02` hold), and keep requiring the JWS (now the rule).
 - **Adopt:** move to `@infrabyx/contracts` 1.60.0 with `@infrabyx/fakes` and `@infrabyx/testing`. No migration, setting or environment variable.
 
+## 7gf. EXP-M01 and ALM-M01: exposure limits and liquidity (`@infrabyx/regcalc` 1.4.0; PR-FBX-71; R1-D-351)
+
+```ts
+import { almModel, exposureMonitor } from "@infrabyx/regcalc";
+
+const e = exposureMonitor({ setup, borrowers, portfolio });
+// e.borrowers[i]: total, shareOfTier1, limit, trigger, result, room, ipoResult, rank
+// e.groups, e.sectors, e.states, e.sensitive, e.largest, e.top20, e.concentration, e.dashboard
+
+const a = almModel({
+  setup,
+  outflows,
+  inflows,
+  rateSensitiveAssets,
+  rateSensitiveLiabilities,
+  coverage,
+  funding,
+});
+// a.structural[i]: cumulativeShare, result; a.fundingNeeded; a.rate (NII and EVE effects);
+// a.coverage.lcr and lcrResult ("Not applicable" where Chapter III does not apply)
+```
+
+- **EXP-M01:** each borrower against the single party limit of your layer and type (25 %; IFC 30 %; Upper Layer 20 %, or 25 % with the Board's approval under para 34), with the infrastructure room (not for the Upper Layer); groups against 40 % (IFC 50 %); the 85 % trigger as AMBER; the IPO ceiling; sectors, states and sensitive sectors against your Board's limits; the twenty largest and the concentration indices. Enter exposure net of the exemptions the Directions allow, as in the model.
+- **ALM-M01:** pass the DNBS04B statement as 11 outflow and 9 inflow lines of 10 buckets (`ALM_OUTFLOW_LINES`, `ALM_INFLOW_LINES`, `ALM_BUCKETS`), the repricing gaps and, where Chapter III applies, the HQLA by class and the 30-day flows.
+- **Stricter, never looser:** a limit, haircut or factor looser than the Directions is refused (`input_invalid`); a stricter one is taken.
+- **Names** (groups, sectors, states) match without case, as Excel does.
+- **Microfinance indebtedness and qualifying assets** are already in regcalc: LEND-M01's `microfinance` and RATIO-M01's P03.
+- **Contract cases:** give your calculator `exposureMonitor` and `almModel`; `regcalcContractCases` runs each worked example. FinbyxCl moves its kernel here once its oracle tests pass on them.
+- **Adopt:** move to `@infrabyx/regcalc` 1.4.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
