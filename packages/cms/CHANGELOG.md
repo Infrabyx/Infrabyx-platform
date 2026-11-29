@@ -1,5 +1,17 @@
 # @infrabyx/cms
 
+## 1.3.3
+
+### Patch Changes
+
+- Updated dependencies [443b02c]
+  - @infrabyx/contracts@1.60.0
+  - @infrabyx/brand@1.2.35
+  - @infrabyx/config@1.24.14
+  - @infrabyx/crypto@1.15.12
+  - @infrabyx/tenancy@1.31.4
+  - @infrabyx/ui@1.3.31
+
 ## 1.3.2
 
 ### Patch Changes

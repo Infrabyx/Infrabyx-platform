@@ -1,5 +1,23 @@
 # @infrabyx/testing
 
+## 1.45.0
+
+### Minor Changes
+
+- 443b02c: The origination contract cases verify `DisbursementFailed`'s signature and, when the lender has `returnDisbursement`, check a returned payout names its UTR and the re-payout has a new UTR and its own cooling-off end (PR-053; R1-D-350).
+
+### Patch Changes
+
+- Updated dependencies [443b02c]
+- Updated dependencies [443b02c]
+  - @infrabyx/contracts@1.60.0
+  - @infrabyx/fakes@1.14.0
+  - @infrabyx/audit@1.13.10
+  - @infrabyx/config@1.24.14
+  - @infrabyx/crypto@1.15.12
+  - @infrabyx/seed@1.1.5
+  - @infrabyx/tenancy@1.31.4
+
 ## 1.44.0
 
 ### Minor Changes
