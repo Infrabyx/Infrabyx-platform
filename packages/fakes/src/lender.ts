@@ -42,7 +42,8 @@
 // (the accepted KFS, enclosures, stamp evidence, not-stampable list, the covenant declared for a
 // business purpose) and, for consumers of the interim carrier, the `EXECUTION_PACK_MANIFEST`
 // document. `CoolingOffExitAnswered` is signed (v1.6). A payout can fail before it settles
-// (`failDisbursement`): `DisbursementFailed`, unsigned until §3.6 lists it (PR-UDF-092, R1-D-344).
+// (`failDisbursement`) or come back after it settled (`returnDisbursement`): `DisbursementFailed`,
+// signed since PR-053 (PR-UDF-092, R1-D-344, R1-D-350), the return naming the payout's UTR.
 import {
   DOCUMENT_EVENTS,
   DOCUMENTS_SCHEMA_VERSION,
@@ -209,8 +210,12 @@ interface Application {
   coolingOffEnd?: Date;
   disbursedAt?: Date;
   exitRef?: string;
-  /** PR-UDF-092: the payout attempts that failed before the loan was disbursed. */
+  /** PR-UDF-092: the payout attempts that failed, before or after (a return) a disbursement. */
   failedAttempts?: number;
+  /** The UTR of the last `LoanDisbursed`. */
+  utr?: string;
+  /** PR-053 §3: the last payout came back, so `disburse` may pay the loan out again. */
+  returned?: boolean;
   amountPaise: number;
   tenorMonths: number;
   aprBp: number;
@@ -604,15 +609,20 @@ export class FakeLender {
   /** Disburses an accepted application: `LoanDisbursed` with the cooling-off end (§6.3). */
   async disburse(applicationId: string): Promise<{ loanId: string; utr: string }> {
     const app = [...this.applications.values()].find((a) => a.applicationId === applicationId);
-    if (!app || app.state !== "ACCEPTED") throw new LenderRefusal("not_accepted");
+    const repayout = app?.state === "DISBURSED" && app.returned === true;
+    if (!app || (app.state !== "ACCEPTED" && !repayout)) throw new LenderRefusal("not_accepted");
     // A loan whose earlier payout failed keeps its id (PR-UDF-092: the failure names it).
     const loanId = app.loanId ?? this.id("ln");
     const utr = `FAKE${hex(randomBytes(6)).toUpperCase()}`;
     const coolingOffEnd = new Date(this.now().getTime() + (this.o.coolingOffMs ?? 3 * 86_400_000));
     const disbursedAt = this.now();
+    // A re-payout after a return has its own cooling-off end, from its own payout (owner, R1-D-347
+    // (5)(c): the look-up period restarts; [VERIFY: the lender's counsel]).
     app.loanId = loanId;
     app.coolingOffEnd = coolingOffEnd;
     app.disbursedAt = disbursedAt;
+    app.utr = utr;
+    app.returned = false;
     this.byLoan.set(loanId, app);
     await this.emit("LoanDisbursed", {
       loan_id: loanId,
@@ -627,7 +637,8 @@ export class FakeLender {
       // R1-D-256 (PR-UDF-061 finding (i)): both references, so the LSP can match its own.
       lsp_application_ref: app.lspRef,
     });
-    await this.move(app, "DISBURSED");
+    // A re-payout stays DISBURSED: the status does not change, only the payout (PR-053 §3).
+    if (!repayout) await this.move(app, "DISBURSED");
     return { loanId, utr };
   }
 
@@ -641,7 +652,9 @@ export class FakeLender {
     o: { reasonCode?: string; nextStepCode?: string } = {},
   ): Promise<{ loanId: string; attempt: number }> {
     const app = [...this.applications.values()].find((a) => a.applicationId === applicationId);
-    if (!app || app.state !== "ACCEPTED") throw new LenderRefusal("not_accepted");
+    // Before its first payout settles, or a re-payout after a return (PR-053 §3).
+    const repayout = app?.state === "DISBURSED" && app.returned === true;
+    if (!app || (app.state !== "ACCEPTED" && !repayout)) throw new LenderRefusal("not_accepted");
     app.loanId ??= this.id("ln");
     const attempt = (app.failedAttempts ?? 0) + 1;
     app.failedAttempts = attempt;
@@ -657,6 +670,39 @@ export class FakeLender {
       lsp_application_ref: app.lspRef,
     });
     return { loanId: app.loanId, attempt };
+  }
+
+  /**
+   * The payout of a disbursed loan came back (PR-053 §3, owner-approved; R1-D-350):
+   * `DisbursementFailed` for the loan's next attempt, naming the returned `LoanDisbursed` by
+   * `returned_utr`, with `returned_at`. `disburse` then pays the loan out again with a new UTR and
+   * its own `cooling_off_end`. Synthetic words only.
+   */
+  async returnDisbursement(
+    applicationId: string,
+    o: { reasonCode?: string; nextStepCode?: string } = {},
+  ): Promise<{ loanId: string; attempt: number; returnedUtr: string }> {
+    const app = [...this.applications.values()].find((a) => a.applicationId === applicationId);
+    if (!app || app.state !== "DISBURSED" || !app.utr || !app.loanId || app.returned)
+      throw new LenderRefusal("not_disbursed");
+    const attempt = (app.failedAttempts ?? 0) + 1;
+    app.failedAttempts = attempt;
+    app.returned = true;
+    const at = this.now().toISOString();
+    await this.emit("DisbursementFailed", {
+      loan_id: app.loanId,
+      attempt,
+      reason_code: o.reasonCode ?? "PAYOUT_RETURNED",
+      reason_text: "The bank returned the payout to us.",
+      next_step_code: o.nextStepCode ?? "RETRY_PAYOUT",
+      next_step_text: "We will pay the loan out again to your verified bank account.",
+      failed_at: at,
+      application_id: app.applicationId,
+      lsp_application_ref: app.lspRef,
+      returned_utr: app.utr,
+      returned_at: at,
+    });
+    return { loanId: app.loanId, attempt, returnedUtr: app.utr };
   }
 
   /**

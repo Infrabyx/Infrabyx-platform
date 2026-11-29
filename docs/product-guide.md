@@ -3044,6 +3044,27 @@ for (const b of r.breaches) {
 - **Your code:** a `b.limit.toString()` or `b.trigger.toString()` must now handle `null` (TypeScript tells you). The worked example has no blank threshold on its list, so no figure in it changes.
 - **Adopt:** move to `@infrabyx/regcalc` 1.3.1 and `@infrabyx/testing` with it. No migration, setting or environment variable.
 
+## 7ge. `DisbursementFailed` signed, and a returned payout (`@infrabyx/contracts` 1.60.0; PR-053; R1-D-350)
+
+```ts
+import { DisbursementFailedData, ORIGINATION_EVENTS } from "@infrabyx/contracts";
+
+ORIGINATION_EVENTS.DisbursementFailed.regulated; // true: verify X-Infrabyx-JWS, refuse it unsigned
+const d = DisbursementFailedData.parse(event.data);
+if (d.returned_utr) {
+  // A payout that settled came back: match d.returned_utr to your LoanDisbursed of d.loan_id,
+  // move that payout to returned, show the lender's reason and next step (UTR's last four only).
+}
+```
+
+- **Signed (PR-053 §1, owner-approved 29 Nov 2026):** `DisbursementFailed` is a regulated message. A lender signs it as it signs `LoanDisbursed`; a consumer refuses it unsigned or wrongly signed with `signature-invalid` and never acts on it.
+- **A returned payout (§3, option a):** the same event with `returned_utr` (the UTR of the `LoanDisbursed` whose payout came back) and `returned_at` (when the lender learnt of it), both or neither. `attempt` continues the loan's count. Without them it is a payout that never settled.
+- **The re-payout:** a new `LoanDisbursed` for the same `loan_id` with a new UTR and **its own `cooling_off_end`**, counted from the re-payout: the look-up period restarts (the owner's reading until counsel says otherwise; [VERIFY: the lender's counsel]). The application's status stays `DISBURSED`.
+- **Order of adoption:** the schema is strict, so a consumer on 1.59.0 refuses the two new fields. **Consumers (UdofinCl) move to 1.60.0 first**; a lender sends `returned_utr` and `returned_at` only after its LSPs have moved. Signing needs no wait: a 1.59.0 consumer ignores the JWS on a message it does not list.
+- **Mock lender:** `FakeLender.returnDisbursement(applicationId)` returns a settled payout; `disburse` then pays it out again. The origination contract cases verify the signature and run the return when your lender has `returnDisbursement`.
+- **UdofinCl:** you may now take a failure after `DISBURSED` when it carries `returned_utr` (your `U10-DSB-02` hold), and keep requiring the JWS (now the rule).
+- **Adopt:** move to `@infrabyx/contracts` 1.60.0 with `@infrabyx/fakes` and `@infrabyx/testing`. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

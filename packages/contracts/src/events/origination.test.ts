@@ -41,10 +41,11 @@ describe("origination schemas (PR-UDF-051)", () => {
     expect(ORIGINATION_EVENTS.KFSIssued.type).toBe("in.infrabyx.origination.KFSIssued.v1");
   });
 
-  it("lists the eight regulated messages, as the Specification's regulated list has them", () => {
+  it("lists the nine regulated messages, as the Specification's regulated list has them", () => {
     expect([...ORIGINATION_REGULATED].sort()).toEqual(
       [
         "CoolingOffExitAnswered",
+        "DisbursementFailed",
         "ExecutionPackIssued",
         "DecisionMade",
         "EStampCompleted",
@@ -696,7 +697,7 @@ describe("PR-UDF-061 items 12 to 17 (owner, 20 Nov 2026 18:50; R1-D-236)", () =>
   });
 });
 
-describe("DisbursementFailed (PR-UDF-092; R1-D-344)", () => {
+describe("DisbursementFailed (PR-UDF-092, PR-053; R1-D-344, R1-D-350)", () => {
   const f = {
     loan_id: "ln_01",
     attempt: 1,
@@ -708,12 +709,12 @@ describe("DisbursementFailed (PR-UDF-092; R1-D-344)", () => {
     application_id: "app_1",
   };
 
-  it("registers a lender → LSP §6.3 event keyed (loan_id, attempt), unsigned until §3.6 lists it", () => {
+  it("registers a lender → LSP §6.3 event keyed (loan_id, attempt), signed (PR-053 §1)", () => {
     expect(ORIGINATION_EVENTS.DisbursementFailed).toMatchObject({
       type: "in.infrabyx.servicing.DisbursementFailed.v1",
       idempotency: ["loan_id", "attempt"],
       direction: "LENDER_TO_LSP",
-      regulated: false,
+      regulated: true,
       subject: "loan_id",
     });
     expect(originationIdempotencyKey("DisbursementFailed", f)).toBe("loan_id=ln_01|attempt=1");
@@ -746,6 +747,23 @@ describe("DisbursementFailed (PR-UDF-092; R1-D-344)", () => {
     expect(DisbursementFailedData.safeParse(noStep).success).toBe(false);
     expect(DisbursementFailedData.safeParse({ ...f, reason_code: "closed" }).success).toBe(false);
     expect(DisbursementFailedData.safeParse({ ...f, failed_at: "2026-11-20" }).success).toBe(false);
+  });
+
+  it("tells a returned payout by returned_utr and returned_at, both or neither (PR-053 §3)", () => {
+    const back = { ...f, attempt: 2, returned_utr: "FAKE0A1B2C3D4E5F", returned_at: T };
+    expect(DisbursementFailedData.safeParse(back).success).toBe(true);
+    const { returned_at: _t, ...utrOnly } = back;
+    expect(DisbursementFailedData.safeParse(utrOnly).success).toBe(false);
+    const { returned_utr: _u, ...atOnly } = back;
+    expect(DisbursementFailedData.safeParse(atOnly).success).toBe(false);
+    for (const returned_utr of ["fake0a1b2c3d", "SHORT1", "X".repeat(23), "UTR 0001 0002"])
+      expect(
+        DisbursementFailedData.safeParse({ ...back, returned_utr }).success,
+        returned_utr,
+      ).toBe(false);
+    expect(DisbursementFailedData.safeParse({ ...back, returned_at: "2026-11-29" }).success).toBe(
+      false,
+    );
   });
 
   it("refuses a link, a control character or an account-like number in the lender's words", () => {

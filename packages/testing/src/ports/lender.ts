@@ -80,6 +80,7 @@ export type LenderUnderTest = Pick<
       | "eSignCompleted"
       | "eStampCompleted"
       | "failDisbursement"
+      | "returnDisbursement"
     >
   >;
 
@@ -884,7 +885,7 @@ export function lenderContractCases(
       },
     },
     {
-      name: "a failed payout is told by DisbursementFailed: the loan, the attempt, the application, the next step; the retry pays the same loan (PR-UDF-092)",
+      name: "a failed payout is told by a signed DisbursementFailed: the loan, the attempt, the application, the next step; the retry pays the same loan (PR-UDF-092, PR-053)",
       async run(l) {
         if (!l.failDisbursement) return;
         const { applicationId } = await sanctioned(l, "lspapp_contract_payout_failed");
@@ -912,16 +913,85 @@ export function lenderContractCases(
               d.lsp_application_ref === "lspapp_contract_payout_failed",
             "names the application",
           ).toBe(true);
-          // Not a regulated message until §3.6 lists it (proposal PR-053).
-          expect(m.jws, "unsigned").toBeUndefined();
+          // A payout that never settled names no returned payout.
+          expect(d.returned_utr, "not a return").toBeUndefined();
           keys.add(originationIdempotencyKey("DisbursementFailed", d));
         });
+        // A regulated message since PR-053 (§3.6; R1-D-350): signed with the lender's key.
+        expect(spec.regulated).toBe(true);
+        const replay = new MemoryReplayStore();
+        for (const m of failures)
+          expect(
+            (
+              await verifyRegulatedMessage(m.event as unknown as Record<string, unknown>, m.jws!, {
+                keys: l.keys,
+                replay,
+              })
+            ).ok,
+            "signed",
+          ).toBe(true);
         expect(keys.size, "each attempt its own (loan_id, attempt)").toBe(2);
         const { loanId } = await l.disburse(applicationId);
         expect(loanId, "the retry pays out the same loan").toBe(failures[0]!.event.data.loan_id);
         await expect(l.failDisbursement(applicationId)).rejects.toMatchObject({
           reason: "not_accepted",
         });
+      },
+    },
+    {
+      name: "a payout returned after LoanDisbursed is a signed DisbursementFailed naming its UTR; the re-payout has a new UTR and its own cooling-off end (PR-053 §3)",
+      async run(l) {
+        if (!l.returnDisbursement) return;
+        const { applicationId } = await sanctioned(l, "lspapp_contract_payout_returned");
+        const kfs = byName(l.outbox(), "KFSIssued").at(-1)!;
+        await l.accept(
+          lspEvent("BorrowerAccepted", {
+            kfs_id: kfs.event.data.kfs_id,
+            accepted_at: new Date().toISOString(),
+            explanation_acknowledged: true,
+          }),
+        );
+        const first = await l.disburse(applicationId);
+        const paid = LoanDisbursedData.parse(
+          byName(l.outbox(), "LoanDisbursed").at(-1)!.event.data,
+        );
+        await l.returnDisbursement(applicationId);
+        const m = byName(l.outbox(), "DisbursementFailed").at(-1)!;
+        const d = DisbursementFailedData.parse(m.event.data);
+        expect(d.loan_id).toBe(first.loanId);
+        expect(d.returned_utr, "names the returned payout").toBe(first.utr);
+        expect(d.returned_at, "with the time of the return").toBeDefined();
+        expect(d.attempt, "continues the loan's count").toBe(1);
+        expect(
+          (
+            await verifyRegulatedMessage(m.event as unknown as Record<string, unknown>, m.jws!, {
+              keys: l.keys,
+              replay: new MemoryReplayStore(),
+            })
+          ).ok,
+          "signed",
+        ).toBe(true);
+        await expect(
+          l.returnDisbursement(applicationId),
+          "one return per payout",
+        ).rejects.toThrow();
+        const again = await l.disburse(applicationId);
+        expect(again.loanId, "the same loan").toBe(first.loanId);
+        expect(again.utr, "a new UTR").not.toBe(first.utr);
+        const repaid = LoanDisbursedData.parse(
+          byName(l.outbox(), "LoanDisbursed").at(-1)!.event.data,
+        );
+        // Owner, R1-D-347 (5)(c): the re-payout carries its own cooling_off_end, so the look-up
+        // period restarts [VERIFY: the lender's counsel].
+        expect(
+          Date.parse(repaid.cooling_off_end),
+          "its own cooling-off end, from the re-payout",
+        ).toBeGreaterThanOrEqual(Date.parse(paid.cooling_off_end));
+        expect(repaid.disbursed_at, "its own payout time").toBeDefined();
+        expect(
+          Date.parse(repaid.cooling_off_end),
+          "the period runs from the re-payout",
+        ).toBeGreaterThan(Date.parse(repaid.disbursed_at!));
       },
     },
     {

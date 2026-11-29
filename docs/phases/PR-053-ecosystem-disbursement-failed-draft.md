@@ -1,5 +1,7 @@
 # PR-053: Ecosystem Specification change proposal: `DisbursementFailed` signed, and a payout returned after `LoanDisbursed`
 
+> **APPROVED by the owner, 29 Nov 2026 (R1-D-347 (5); owner question #232).** §1 (signed), §3 option a (`returned_utr`, `returned_at`), and a re-payout carrying its own `cooling_off_end` until counsel says otherwise [VERIFY: the lender's counsel]. Built in `@infrabyx/contracts` 1.60.0 (R1-D-350; guide §7ge). The owner applies the Specification text with the owner's pending Ecosystem filing.
+
 Raised on 29 Nov 2026 by the platform repository for Udofin's PR-UDF-092 (R1-D-344; UdofinCl's owner question #267), for the owner's decision (owner, R1-D-342 (5)). **This file is proposed amendment text only.** Nothing under `docs/ecosystem/` is edited here. If the owner approves, the owner applies it to the Specification (as for v1.3 to v1.5), and the platform follows in a `contracts` minor.
 
 **Version:** proposed for the next version after v1.5, together with PR-047's v1.6 if that is not yet published, else v1.7.
