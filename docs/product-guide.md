@@ -2915,6 +2915,25 @@ const s = await library.submit(ctx, "ABAC-A01", {
 - **Keep your QUARANTINE copies current only while they wait:** your scanned-write path removes a copy once it is promoted, as before (§7fs).
 - **Adopt:** move your module pin and plan. Expect one new resource on AWS (`aws_s3_bucket_lifecycle_configuration.quarantine`) and Azure (`azurerm_storage_management_policy.quarantine`), and an in-place change to the QUARANTINE bucket on GCP. Nothing else changes.
 
+## 7fx. The APR on actual dates, and a faster solve (`@infrabyx/regcalc` 1.1.0; PR-FBX-60, PR-UDF-091; R1-D-340, R1-D-341)
+
+```ts
+import { aprNominalOnDates, kfsAprOnDates } from "@infrabyx/regcalc";
+
+// Each flow with its period's share of a year by your own day count (15 days at Act/365: 15/365).
+const r = aprNominalOnDates("19600", [{ amount: "970", fraction: "0.0833…" } /* … */]);
+// r.method "nominal_on_dates", r.aprPercent "17.10"
+
+const k = kfsAprOnDates({ netAmount: "294000", paid: chargedFlows, unrounded: unroundedFlows });
+// k.disclosed: the higher of k.paid and k.unrounded (R1-D-306)
+```
+
+- **The method (PR-FBX-60):** the annual rate i with net = Σ amount_k ÷ Π_{j≤k} (1 + i × fraction_j), the RBC Annex illustration's annualisation on each period's actual share of a year. With every period a twelfth it equals `aprEqualPeriods` at 12 a year (RBI's 17.07 % on the Annex loan); with no charge it is the contract rate. It is not `aprActualDates`, which is an Act/365 XIRR compounded yearly.
+- **Your schedule, your fractions:** pass each period's share of a year as your day count computes it, the first period from disbursement. A zero fraction is refused (`input_out_of_range`). `kfsApr` is unchanged; use `kfsAprOnDates` when you disclose on actual dates.
+- **Contract cases:** FinbyxCl's APR-G1 to APR-G6 and its no-charge cases run in regcalc's own tests (`fixtures/fbx-apr-on-dates.json`). FinbyxCl switches when its oracle tests pass on this function.
+- **Faster (PR-UDF-091):** every APR solve (`periodicIrr`, `aprEqualPeriods`, `aprActualDates`, `aprNominalOnDates`, and so `kfsFigures`, `kfsApr` and `kfsChecks`) returns the same Decimal as 1.0, to the last digit, about ten times faster on long loans: 240 instalments 377 ms → 37 ms for one solve; a 360-instalment `kfsApr` and `kfsChecks` about 120 ms.
+- **Adopt:** move to `@infrabyx/regcalc` 1.1.0. Nothing else changes; no migration, setting or environment variable. UdofinCl may move its `apr-check` test back to its own long loans.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

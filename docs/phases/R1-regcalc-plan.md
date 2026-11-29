@@ -87,3 +87,10 @@ filed workbook's own formula for it (owner question #221).
 **Exit met, 28 Nov 2026 (R1-D-312):** `regcalcContractCases` in `testing`; `regcalc` published at 1.0.0 by the next release run.
 
 Exit: every output cell of the five oracle workbooks reproduced; `ipb-check`, lint, typecheck, unit; licence check for `decimal.js`; owner decisions recorded.
+
+## 6. After 1.0: the APR on actual dates and a faster solve (owner, 29 Nov 2026; R1-D-337 (4))
+
+One `regcalc` minor carries two product requests.
+
+- **PR-FBX-60 (FinbyxCl; R1-D-340):** `aprNominalOnDates(net, flows: { amount, fraction }[])`, the annual rate i with net = Σ amount_k ÷ Π_{j≤k} (1 + i × fraction_j), each fraction the period's share of a year by the product's day count (Finbyx owner answer #192 (d)). With every period a twelfth it is `aprEqualPeriods`; with no charge it is the contract rate. `kfsAprOnDates` applies the higher-of rule (R1-D-306) to the flows charged and the unrounded flows. Contract cases: FinbyxCl's APR-G1 to APR-G6 and its no-charge cases (flows from its own schedule engine, a hashed fixture), and UdofinCl's APR-check golden cases on the Annex loan (17.07, 17.10, 17.08).
+- **PR-UDF-091 (UdofinCl; R1-D-341):** the same bisection, every midpoint and decision as 1.0.0, but each decision read from the root (located once at 80 digits and checked) wherever the midpoint is further from it than f's 40-digit rounding error can reach; nearer, f is evaluated as before. Results identical to the last digit (an equivalence test against 1.0.0's solver, copied verbatim); a timing test.
