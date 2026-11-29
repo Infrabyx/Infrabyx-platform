@@ -1,5 +1,11 @@
 # @infrabyx/testing
 
+## 1.46.0
+
+### Minor Changes
+
+- 04fd7c7: `regcalcContractCases` takes optional `exposureMonitor` and `almModel` methods: EXP-M01's and ALM-M01's worked examples, inputs and stored results (PR-FBX-71; R1-D-351).
+
 ## 1.45.0
 
 ### Minor Changes
