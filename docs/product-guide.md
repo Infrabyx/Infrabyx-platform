@@ -2984,6 +2984,32 @@ const [r] = shareLtv(loans, "2026-10-13", undefined, { calendar });
 - **Contract cases:** give your calculator a `shareCure` method; `regcalcContractCases` then runs `SHARE_CURE_CASES` (five cures with holidays in the window).
 - **Adopt:** move to `@infrabyx/regcalc` 1.2.0 and `@infrabyx/testing` with it. FinbyxCl may pass its calendar instead of the due date it computes. No migration, setting or environment variable.
 
+## 7gb. RATIO-M01 and SEC-M01: the ratio rules and the securitisation pool test (`@infrabyx/regcalc` 1.3.0; PR-FBX-62; R1-D-346)
+
+```ts
+import { RATIO_M01, ratios, securitisationPool } from "@infrabyx/regcalc";
+
+const r = ratios(
+  { profile, months: { current: 12 }, data: { current, previous }, lines },
+  RATIO_M01,
+);
+// r.ratios[i]: current, limit, trigger, applies, result (GREEN | AMBER | RED | Information | No data |
+// Not applicable), headroom, trend; r.pca.highest; r.breaches; r.checks
+
+const p = securitisationPool(
+  loans,
+  { transferOn: "2026-11-30" },
+  { firstLoss: "3860000", equity: "4640000" },
+);
+// p.loans[i]: eligibility, holdingEnds, holdingStatus, retentionRate; p.retention.requirement, formTest
+```
+
+- **RATIO-M01:** the owner's 63 rules ship as data (`RATIO_M01`, generated from the filed rules). Pass each period's figures by item code (`RATIO_M01.items`) in the units of the profile; a blank figure is 0. `lines` carries your own limit type, limit, trigger or override per ratio, as the workbook's yellow cells do. The PCA position follows paras 16 and 17 of the Miscellaneous Supervisory Directions, 2026, from the limits in force.
+- **SEC-M01:** each loan's eligibility, holding period (MD 352 para 43, also for the TDCR transfer engine) and retention rate; the pool's minimum retention requirement and the amount and form of what you retain. A stricter pack is taken; a looser one is refused.
+- **Your own rules:** `parseExpr` and `evalExpr` evaluate the same language (figures, profile values, arithmetic, comparisons, IF, AND, OR, MIN, MAX, ABS) and refuse anything else.
+- **Contract cases:** give your calculator `ratios` and `securitisationPool`; `regcalcContractCases` then runs each worked example. FinbyxCl moves its kernel functions here once its `ratio-m01` and `sec-m01` oracle tests pass on them.
+- **Adopt:** move to `@infrabyx/regcalc` 1.3.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

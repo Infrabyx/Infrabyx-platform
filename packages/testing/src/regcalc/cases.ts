@@ -61,6 +61,39 @@ export interface RegcalcCalculator {
     positionOn: string;
     holidays: readonly string[];
   }): Awaitable<{ workingDaysSinceShortfall: number; cureDueOn: string; status: string }>;
+  /**
+   * SEC-M01's pool test (PR-FBX-62): each loan's eligibility in the model's words, the end of its
+   * holding period (`YYYY-MM-DD` or null), its status (GREEN, RED, CHECK, `Not applicable`), its
+   * retention rate and requirement (decimal strings or null); the pool's minimum retention
+   * requirement, the retention counted, the amount and form tests and whether it is ready.
+   */
+  securitisationPool?(
+    input: Pick<typeof REGCALC_ORACLES.sec, "setup" | "loans" | "retained">,
+  ): Awaitable<{
+    loans: ReadonlyArray<{
+      loanId: string;
+      eligibility: string;
+      holdingEnds: string | null;
+      holdingStatus: string;
+      retentionRate: string | null;
+      retentionRequired: string | null;
+    }>;
+    requirement: string;
+    counted: string;
+    amountTest: string | null;
+    formTest: string | null;
+    ready: string | null;
+  }>;
+  /**
+   * RATIO-M01's ratios (PR-FBX-62): each ratio's current value (a decimal string, or null where
+   * its denominator is zero) and result (GREEN, AMBER, RED, `Information`, `No data`,
+   * `Not applicable`), the overall position and the highest PCA risk threshold reached.
+   */
+  ratios?(input: typeof REGCALC_ORACLES.ratio.input): Awaitable<{
+    ratios: ReadonlyArray<{ id: string; current: string | null; result: string }>;
+    overall: string | null;
+    pcaHighest: number | null;
+  }>;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
     portfolio: (typeof REGCALC_ORACLES.dlg.guarantees)[number]["portfolio"],
@@ -236,6 +269,45 @@ export function regcalcContractCases(
           expect(r).toEqual(x.expected);
         },
       });
+  if (calc.securitisationPool)
+    cases.push({
+      name: `SEC-M01: eligibility, holding period and retention of each of the worked example's ${O.sec.loans.length} loans, and the pool's minimum retention requirement`,
+      async run(c) {
+        const r = await c.securitisationPool!({
+          setup: O.sec.setup,
+          loans: O.sec.loans,
+          retained: O.sec.retained,
+        });
+        const w = O.sec.expected;
+        expect(r.loans.map((x) => x.loanId)).toEqual(w.loans.map((x) => x.loanId));
+        r.loans.forEach((x, i) => {
+          const e = w.loans[i]!;
+          expect(x.eligibility, `${e.loanId} eligibility`).toBe(e.eligibility);
+          expect(x.holdingEnds, `${e.loanId} holding period ends`).toBe(e.holdingEnds);
+          expect(x.holdingStatus, `${e.loanId} holding period`).toBe(e.holdingStatus);
+          near(x.retentionRate, e.retentionRate, RATE, `${e.loanId} retention rate`);
+          near(x.retentionRequired, e.retentionRequired, MONEY, `${e.loanId} retention required`);
+        });
+        near(r.requirement, w.requirement, MONEY, "minimum retention requirement (Retention!B8)");
+        near(r.counted, w.counted, MONEY, "retention counted (Retention!B18)");
+        expect([r.amountTest, r.formTest, r.ready]).toEqual([w.amountTest, w.formTest, w.ready]);
+      },
+    });
+  if (calc.ratios)
+    cases.push({
+      name: `RATIO-M01: each of the worked example's ${O.ratio.expected.ratios.length} ratios, its result against its limit and trigger, the overall position and the PCA threshold`,
+      async run(c) {
+        const r = await c.ratios!(O.ratio.input);
+        const w = O.ratio.expected;
+        expect(r.ratios.map((x) => x.id)).toEqual(w.ratios.map((x) => x.id));
+        r.ratios.forEach((x, i) => {
+          const e = w.ratios[i]!;
+          near(x.current, e.current, RATE, `${e.id} current`);
+          expect(x.result, `${e.id} result`).toBe(e.result);
+        });
+        expect([r.overall, r.pcaHighest]).toEqual([w.overall, w.pcaHighest]);
+      },
+    });
   if (calc.applicability)
     cases.push({
       name: `APP-M01: what applies to the worked example's NBFC, each of ${O.app.expected.policies.length} policies, committees and returns`,

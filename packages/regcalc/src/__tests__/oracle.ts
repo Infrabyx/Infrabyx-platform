@@ -171,6 +171,11 @@ export const ORACLES = {
   kfs: "01 NBFC Models/Responsible Business Conduct/Loan Pricing Calculator/KFS-M01 APR Calculator – Worked Example (fictitious NBFC).xlsx",
   lend: "01 NBFC Models/Credit Facilities/Lending Limits Monitor/LEND-M01 Lending Limits Monitor – Worked Example (fictitious NBFC).xlsx",
   ews: "01 NBFC Models/Fraud Risk Management/Early Warning Model/EWS-M01 Fraud Early Warning Model – Worked Example (fictitious NBFC).xlsx",
+  sec: "01 NBFC Models/Securitisation Transactions/Retention Calculator/SEC-M01 Securitisation Retention Model – Worked Example (fictitious NBFC).xlsx",
+  ratio:
+    "01 NBFC Models/Supervisory Returns/Ratio Model/RATIO-M01 Ratio Model – Worked Example (fictitious NBFC).xlsx",
+  ratioMaster:
+    "01 NBFC Models/Supervisory Returns/Ratio Model/RATIO-M01 Regulatory and Financial Ratio Master Model.xlsx",
   app01:
     "01 NBFC Models/Registration, Exemptions and Framework for Scale Based Regulation/Applicability Engine/APP-M01 Applicability Engine – Worked Example (fictitious NBFC).xlsx",
   /** The APP-M01 master (no shared formulas): the pack-fidelity check reads its formula text. */

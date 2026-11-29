@@ -141,3 +141,40 @@ export {
   APP_M07,
   DEFAULT_APPLICABILITY_PACKS,
 } from "./packs/index.js";
+export {
+  DEFAULT_SECURITISATION_PACK,
+  SECURITISATION_DIRECTIONS,
+  SecuritisationPack,
+  TDCR_DIRECTIONS,
+  edate,
+  securitisationPack,
+  securitisationPool,
+  type SecRag,
+  type SecuritisationLoan,
+  type SecuritisationLoanResult,
+  type SecuritisationResult,
+  type SecuritisationRetained,
+  type SecuritisationSetup,
+} from "./securitisation.js";
+export {
+  evalExpr,
+  exprNames,
+  parseExpr,
+  type Expr,
+  type ExprScope,
+  type ExprValue,
+} from "./expr.js";
+export {
+  RATIO_CATEGORIES,
+  RatioPack,
+  ratioPack,
+  ratios,
+  type RatioInput,
+  type RatioLimitType,
+  type RatioLine,
+  type RatioPeriod,
+  type RatioProfile,
+  type RatioReport,
+  type RatioResult,
+} from "./ratios.js";
+export { RATIO_M01 } from "./packs/ratio-m01.js";

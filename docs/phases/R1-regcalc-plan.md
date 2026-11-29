@@ -94,3 +94,16 @@ One `regcalc` minor carries two product requests.
 
 - **PR-FBX-60 (FinbyxCl; R1-D-340):** `aprNominalOnDates(net, flows: { amount, fraction }[])`, the annual rate i with net = Σ amount_k ÷ Π_{j≤k} (1 + i × fraction_j), each fraction the period's share of a year by the product's day count (Finbyx owner answer #192 (d)). With every period a twelfth it is `aprEqualPeriods`; with no charge it is the contract rate. `kfsAprOnDates` applies the higher-of rule (R1-D-306) to the flows charged and the unrounded flows. Contract cases: FinbyxCl's APR-G1 to APR-G6 and its no-charge cases (flows from its own schedule engine, a hashed fixture), and UdofinCl's APR-check golden cases on the Annex loan (17.07, 17.10, 17.08).
 - **PR-UDF-091 (UdofinCl; R1-D-341):** the same bisection, every midpoint and decision as 1.0.0, but each decision read from the root (located once at 80 digits and checked) wherever the midpoint is further from it than f's 40-digit rounding error can reach; nearer, f is evaluated as before. Results identical to the last digit (an equivalence test against 1.0.0's solver, copied verbatim); a timing test.
+
+## 7. Addendum, 29 Nov 2026: the product requests of R1-D-342 (PR-FBX-61, PR-FBX-62, PR-FBX-71)
+
+The owner forwarded these in order and approved them as requests (R1-D-342 (5)); each is a `regcalc` minor with its contract cases in `testing`, under the rules of §1 (pure, decimal, coded refusals, the owner's worked examples as oracles).
+
+| Item      | Module                                                                          | Oracle                                                                                 | Status           |
+| --------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------- |
+| PR-FBX-61 | `lending`: `BusinessCalendar`, `addWorkingDays`, `holidayCalendar`, `cureDueOn` | LEND-M01 unchanged without a calendar; five hand-counted holiday cases                 | Built (R1-D-345) |
+| PR-FBX-62 | `securitisation` (SEC-M01), `ratios` and `expr` (RATIO-M01)                     | Both worked examples, every formula cell; the ratio pack against the master's formulas | Built (R1-D-346) |
+| PR-FBX-71 | `exposure` (EXP-M01), `alm` (ALM-M01)                                           | Both worked examples, every formula cell                                               | Next session     |
+| PR-FBX-63 | `stress` (reverse stress by bisection, CRAR after loss; ICAAP-M01, ST-M01)      | Both worked examples                                                                   | After PR-FBX-71  |
+
+Exit for each: the oracles and the contract cases green, the guide section, the threat model line, the changesets.
