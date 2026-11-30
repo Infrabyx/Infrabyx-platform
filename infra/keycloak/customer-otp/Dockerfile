@@ -8,7 +8,7 @@
 
 FROM keycloak/keycloak:26.8.2-0@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b AS keycloak
 
-FROM eclipse-temurin:21.0.12_8-jdk-noble@sha256:4d271cd5e0624598cf563342f47281b09cb364bc13acbbd7251f49f83470018d AS compile
+FROM eclipse-temurin:21.0.13_9-jdk-noble@sha256:bc12ebd88ffa6dda0092940e179365b05aef8d813b867f9df5a1f168c9a44feb AS compile
 WORKDIR /build
 COPY --from=keycloak /opt/keycloak/lib/lib/main/ /keycloak-lib/
 COPY src/ src/
