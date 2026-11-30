@@ -1,5 +1,12 @@
 # @infrabyx/workflow
 
+## 1.7.4
+
+### Patch Changes
+
+- Updated dependencies [a95c492]
+  - @infrabyx/tenancy@1.32.0
+
 ## 1.7.3
 
 ### Patch Changes

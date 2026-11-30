@@ -1,5 +1,12 @@
 # @infrabyx/notify
 
+## 1.7.8
+
+### Patch Changes
+
+- Updated dependencies [a95c492]
+  - @infrabyx/tenancy@1.32.0
+
 ## 1.7.7
 
 ### Patch Changes
