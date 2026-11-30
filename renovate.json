@@ -83,6 +83,11 @@
       "pinDigests": true
     },
     {
+      "description": "lefthook held at 2.2.1, the latest release with npm provenance, until a later release has it (PL2-D-32; owner answer #237, R1-D-363): 2.2.2 was published without provenance. Remove this rule once a release with provenance is 7 days old",
+      "matchPackageNames": ["lefthook"],
+      "allowedVersions": "2.2.1"
+    },
+    {
       "description": "Vendor SDKs live only in packages/connectors; review each one (IPB-01-14)",
       "matchFileNames": ["packages/connectors/**"],
       "labels": ["dependencies", "connectors"],

@@ -1,6 +1,6 @@
 # STATUS — infrabyx-platform
 
-Updated: 2026-11-30 (forty-third session handover)
+Updated: 2026-11-30 (forty-fourth session handover)
 
 | Item                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,8 +25,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | CVE-2026-91403 (accepted risk)                                     | Keycloak base (OpenJDK)                                                       | 2026-12-20                                                         | every re-scan; 15 Dec                          | R1-D-109           |
 | CVE-2026-102554                                                    | Keycloak jars (Guava 33.6.0)                                                  | 2026-12-20                                                         | 15 Dec                                         | R1-D-109           |
 | CVE-2026-119373, CVE-2026-119586                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-20                                                         | 15 Dec                                         | R1-D-109           |
-| CVE-2026-119374, CVE-2026-119379                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-10                                                         | 1 Dec (owner #236: align with 20 Dec?), 15 Dec | R1-D-115, R1-D-134 |
-| CVE-2026-76844                                                     | Debian 12 base (zlib1g)                                                       | 2026-12-05                                                         | 1 Dec; owner #236: extend?                     | R1-D-106, R1-D-108 |
+| CVE-2026-119374, CVE-2026-119379                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-20 (moved from 10 Dec, owner #236)                         | 15 Dec                                         | R1-D-115, R1-D-362 |
+| CVE-2026-76844                                                     | Debian 12 base (zlib1g)                                                       | 2027-01-04 (extended 30 days, owner #236)                          | weekly; removed the day Debian publishes a fix | R1-D-106, R1-D-362 |
 
 ## Wave 13 gate (16 Nov, #252)
 
@@ -55,12 +55,45 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
-## Forty-fourth session (30 Nov 10:34 IST, owner chat) — in progress
+## Forty-fourth session (30 Nov 10:34 IST to the late morning, owner chat) — handover
 
-- **Lock:** SESSION LOCK #262 was FREE at 10:34 IST and taken.
-- **Session-start checks (10:34 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since, Docker Hub). The 1 Dec checks are not yet due.
-- **Owner's answers and order of 30 Nov:** recorded in R1-D-359 (#236, #237 and #238 answered; the Renovate carrying rule; the order of eight batches).
-- **Batch 1 (this PR, no release):** the platform's own port block +1900 (R1-D-361; guide §7ez) and registry reads in Actions with `GITHUB_TOKEN` only (R1-D-360; guide §7gk; threat model §5).
+- **Lock:** SESSION LOCK #262 was FREE at 10:34 IST and taken. Heartbeats: 10:34, 10:58 and 11:24 IST, and at the later pushes; set FREE at this handover. The session waited only for CI, never for the owner.
+- **Session-start checks (10:34 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since, Docker Hub). The 1 Dec checks are not yet due (05:30 IST, 1 Dec).
+- **Owner's answers and order of 30 Nov:** recorded in R1-D-359 ([#499](https://github.com/Infrabyx/Infrabyx-platform/pull/499)): #495 to #498 accepted; the slips recorded; #236, #237 and #238 answered; #493 and #494; the Renovate carrying rule (R1-D-359 (7)); the platform's own port block; the order of eight batches, each released on its own.
+- **Done, in the owner's order:**
+  1. **Batch 1**, [#499](https://github.com/Infrabyx/Infrabyx-platform/pull/499) (no release): the platform's own port block +1900 (R1-D-361; guide §7ez), with CI reading the same block (`node scripts/dev-up.mjs ports`); registry reads in Actions with `GITHUB_TOKEN` only (R1-D-360; guide §7gk; threat model §5). CI run 1390 green, `compose` and `reference` on the new block included.
+  2. **Batch 2**, the PR carrying this handover (no release): #236's waivers (R1-D-362; guide §7gl), #237's Renovate rule holding `lefthook` at 2.2.1 with an `ipb:check` guard (R1-D-363; #490 closed with that reason once merged), #494's ollama 0.40.17 carried and #493 (Node.js 24.22.3, a security release) raised as owner question #239 with the draft ADR-0017 (R1-D-364).
+- **Not done, and why:**
+  - **Batch 3** is due from 05:30 IST on 1 Dec (below).
+  - **Batch 4, the registers batch:** not started. Its plan takes each Finbyx template formula named in PR-FBX-65 as a test case, and FinbyxCl could not be attached to read the request (the session's permission check refused `add_repo` for it; UdofinCl was attached read-only and not cloned). Its release would wait for batch 3 in any case, and each later batch waits for the release before it.
+- **Products adopt:**
+  - §7gk: no release. Once the owner has granted your repository Read in each package's "Manage Actions access", switch `actions/setup-node`'s `NODE_AUTH_TOKEN` to `GITHUB_TOKEN` with `permissions: packages: read`; keep `NPM_READ_TOKEN` for Renovate and local machines only.
+  - §7gl: no release. Copy `infra/docker/trivyignore.yaml` again at your next release (CVE-2026-76844 to 4 Jan 2027; the two `sqlite-libs` waivers to 20 Dec).
+  - §7ez: FinbyxCl and the platform's reference stack now run on one machine (the platform's block is +1900).
+- **Owner questions opened:** #239 (Node.js 24.22.3 and ADR-0017).
+- **Next, in order:**
+  1. **From 05:30 IST on 1 Dec (batch 3):** check that a package download from `npm.pkg.github.com` works (the data-transfer allowance resets on 1 Dec UTC); then re-run release run 455's failed job (it runs its own commit's workflow, so the attestation and registry checksums read with the publish token this once; Changesets skips the published versions); confirm every check green and record the attestations, BOM signature and registry checksums here as for earlier releases. Then the 1 Dec checks: Keycloak (OWNER-WAIVER-CRIT-01) and the base waivers; CVE-2026-76844 is re-checked weekly from now (next by 7 Dec). No version PR is merged before the re-run is green.
+  2. **Batch 4, the registers batch**, by `docs/phases/R1-registers-batch-plan.md`, once FinbyxCl can be read (owner: allow the session to attach FinbyxCl read-only, as earlier sessions did). Note for the build: `registers` already has `0002_sealed.sql`, so the plan's `registers/0002` migration is `0003`.
+  3. **Batch 5:** the workflow and contracts batch (PR-FBX-68 with PR-UDF-096, PR-UDF-095, PR-FBX-69, PR-FBX-70, PR-UDF-093), after batch 4's release.
+  4. **Batch 6:** the PR-054 draft (PR-UDF-100) for the owner.
+  5. **Batch 7:** PR-UDF-094, `odt` as a DOCGEN render format.
+  6. **Batch 8:** PR-UDF-101, certificate pinning for Expo apps, with a short plan in STATUS first.
+  7. **Renovate** as each comes due, carried in a session PR (R1-D-359 (7)). #493 stays open until the owner answers #239.
+  8. 12 Dec: OWNER-WAIVER-CRIT-01 to the OWNER INBOX if no fixed Keycloak exists; 15 Dec re-scan.
+- **Owner tasks:**
+  - **grant read access in each package's "Manage Actions access"** (guide §7gk: each product repository with Read, and keep `Infrabyx-platform` listed; the next release's attestation reads with `GITHUB_TOKEN`);
+  - the GitHub Packages budget decision (#238; nothing that costs money was done);
+  - answer #239 (Node.js 24.22.3, ADR-0017);
+  - allow the session to attach FinbyxCl read-only for the registers batch;
+  - refile APP-M01 with the two corrected rows (R1-D-343);
+  - apply PR-053's Specification text with your pending Ecosystem filing;
+  - delete `claude/session-37-handover`.
+- **Slips:**
+  - #499's first CI run failed `pr-checklist`: the body linked `docs/phases/R1-dev-local-01-plan.md`, which the check does not accept (it wants `PLn-plan.md` or `Rn-plan.md`); the body was corrected to `docs/phases/R1-plan.md` and CI re-run by relabelling.
+  - One check-run read used `gh api`, which this environment keeps for search; the GitHub tools were used after that.
+- **Environment notes:** Node 24.22.1 from nodejs.org with its checksum (`/opt/node-v24.22.1-linux-x64/bin`); pnpm 10.34.7 through corepack. No PostgreSQL or Docker was needed.
+
+HANDOVER READY
 
 ## Forty-third session (30 Nov 07:47 IST to the morning, owner chat) — handover
 

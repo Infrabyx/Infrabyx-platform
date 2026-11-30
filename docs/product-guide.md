@@ -3208,6 +3208,15 @@ For an image build, pass `GITHUB_TOKEN` as the build secret the Dockerfile reads
 
 **4. Claude Code sessions count too.** A session's container installs outside Actions, so its downloads count. A session installs only when `pnpm-lock.yaml` changed since its last install (or once, in a fresh container), with `pnpm install --frozen-lockfile --prefer-offline`, and reuses the pnpm store where the environment keeps one (`pnpm config set store-dir <a kept folder>`; a setup script that installs once per container). The platform repository installs nothing from the registry (every `@infrabyx/*` there is a workspace link), so its sessions add nothing.
 
+## 7gl. The base-image waivers moved: copy `trivyignore.yaml` again (owner answer #236; R1-D-362)
+
+No release. Copy `infra/docker/trivyignore.yaml` into your own image scan when you next take a release:
+
+- **CVE-2026-76844** (`zlib1g`, Debian 12 base): Debian has published no fix, so the waiver now ends on **4 Jan 2027** (was 5 Dec), on the same grounds: Node.js uses its own bundled zlib and the runtime runs no system tool on untrusted archives. It is removed the day Debian publishes a fix; drop it then too.
+- **CVE-2026-119374 and CVE-2026-119379** (Keycloak UBI 9 `sqlite-libs`): now end on **20 Dec** (was 10 Dec), with the other two `sqlite-libs` waivers and CVE-2026-91403; one fixed Keycloak image clears all of them.
+
+Your scan fails on these from 5 Dec (CVE-2026-76844) and 10 Dec (the two `sqlite-libs` findings) if you keep the old file.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

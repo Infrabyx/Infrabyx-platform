@@ -65,16 +65,18 @@ vulnerabilities:
     expired_at: 2026-12-20
   # Two more findings in the same UBI 9 sqlite-libs 3.34.1-11.el9_8 of the Keycloak 26.8.2-0 base
   # (published 30 Oct, first reported by the scanner on 10 Nov): no fixed build. Waived under the
-  # standing 30-day rule (R1-D-115); reviewed with the base waivers on 1 Dec and the Keycloak re-scan.
+  # standing 30-day rule (R1-D-115); moved by the owner from 10 Dec to 20 Dec, beside the other two
+  # sqlite-libs waivers and CVE-2026-91403 (#236, R1-D-362): the same fixed Keycloak image clears all
+  # four; reviewed with the Keycloak re-scan on 15 Dec.
   - id: CVE-2026-119374
-    statement: SQLite FTS5 secure-delete heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-0 base (no fixed build); Keycloak opens no SQLite database, builds no FTS5 index and never deletes from one. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134)
-    expired_at: 2026-12-10
+    statement: SQLite FTS5 secure-delete heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-0 base (no fixed build); Keycloak opens no SQLite database, builds no FTS5 index and never deletes from one. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134); moved to 20 Dec by the owner (#236, R1-D-362)
+    expired_at: 2026-12-20
   - id: CVE-2026-119379
-    statement: SQLite session-extension changeset heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-0 base (no fixed build); Keycloak opens no SQLite database and applies no changesets. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134)
-    expired_at: 2026-12-10
+    statement: SQLite session-extension changeset heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-0 base (no fixed build); Keycloak opens no SQLite database and applies no changesets. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134); moved to 20 Dec by the owner (#236, R1-D-362)
+    expired_at: 2026-12-20
   - id: CVE-2026-76844
-    statement: zlib1g 1:1.2.13.dfsg-1 in the Debian 12 base (Trivy status affected, no fixed version; Trivy's record titles it after webpack-dev-middleware, which looks misattributed and is re-checked when its database updates). Node.js uses its own bundled zlib, not the system library; the runtime decompresses no untrusted archives with system tools, runs as UID 10001 with a read-only root and no capabilities. Waived 2026-11-05 under the standing 30-day rule (R1-D-106); removed with the first fixed package or corrected advisory
-    expired_at: 2026-12-05
+    statement: zlib1g 1:1.2.13.dfsg-1 in the Debian 12 base (Trivy status affected, no fixed version; Trivy's record titles it after webpack-dev-middleware, which looks misattributed and is re-checked when its database updates). Node.js uses its own bundled zlib, not the system library; the runtime decompresses no untrusted archives with system tools, runs as UID 10001 with a read-only root and no capabilities. Waived 2026-11-05 under the standing 30-day rule (R1-D-106); not fixed by Debian's 28 Nov zlib1g upload (R1-D-354); extended by the standing 30 days to 4 Jan 2027 by the owner (#236, R1-D-362), re-checked weekly; removed the day Debian publishes a fix or the advisory is corrected
+    expired_at: 2027-01-04
   # Four HIGH findings in the same OpenJDK build of the Keycloak 26.8.2-0 base, from the OpenJDK
   # advisory of 17 Nov 2026 (first matched by the scanner's database of 19 Nov): no fixed build;
   # the 26.8.2-3 rebuild of 19 Nov (OpenJDK 21.0.13.1) is still reported affected. Waived under the

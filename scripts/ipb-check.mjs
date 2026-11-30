@@ -82,6 +82,15 @@ if (renovate.minimumReleaseAge !== "7 days")
   fail('renovate.json minimumReleaseAge must be "7 days" (PL2-D-32)');
 if (root.devDependencies?.lefthook !== "2.2.1")
   fail("lefthook must stay pinned to 2.2.1, the latest release with npm provenance (PL2-D-32)");
+// Renovate holds it there too, so its dev-tool group reopens without lefthook (#237, R1-D-363).
+if (
+  !(renovate.packageRules ?? []).some(
+    (r) => r.matchPackageNames?.includes("lefthook") && r.allowedVersions === "2.2.1",
+  )
+)
+  fail(
+    'renovate.json must hold lefthook at "2.2.1" until a release with npm provenance (PL2-D-32)',
+  );
 
 // ---- .npmrc (IPB-01 §01.4.1.1) -----------------------------------------------------------
 const npmrc = read(".npmrc");

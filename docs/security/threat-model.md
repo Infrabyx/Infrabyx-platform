@@ -1100,6 +1100,7 @@ The first vendor adapters for the ports of §3.10's BUREAU and AA_FIU entry. Dat
 ### 3.108 Base image: zlib1g CVE-2026-76844 (waived 30 days; R1-D-106)
 
 - **T and D (crafted compressed input):** `zlib1g` is in the Debian 12 base of both platform images, with no fixed package. Node.js uses its own bundled zlib for every compression the app does, and the runtime runs no system tool on untrusted archives (UID 10001, no capabilities, read-only root). Waived until 2026-12-05 (`infra/docker/trivyignore.yaml`); Trivy's record looks misattributed and is re-checked when its database updates.
+- **Extended 30 Nov 2026 (owner answer #236, R1-D-362):** Debian 12's 28 Nov `zlib1g` upload does not fix it (R1-D-354), so the owner extended the waiver by the standing 30 days to 2027-01-04 on the same exposure analysis; re-checked weekly and removed the day Debian publishes a fix or the record is corrected.
 
 ### 3.110 Base image: zlib1g CVE-2026-85091 (waived 30 days; R1-D-111; cleared 30 Nov 2026, R1-D-354)
 
@@ -1117,6 +1118,7 @@ The first vendor adapters for the ports of §3.10's BUREAU and AA_FIU entry. Dat
 
 - **T and D (a crafted SQLite file or changeset):** CVE-2026-119374 (FTS5 secure-delete) and CVE-2026-119379 (session changeset apply) are in UBI 9 `sqlite-libs` of the Keycloak 26.8.1-2 image, with no fixed build. Keycloak keeps its state in PostgreSQL, opens no SQLite database, builds no FTS5 index and applies no changesets, so no input reaches either path. Waived until 2026-12-10 (`infra/docker/trivyignore.yaml`), with the two earlier `sqlite-libs` findings (R1-D-109).
 - **Reassessed 12 Nov (R1-D-134):** the move to Keycloak 26.8.2-0 leaves both findings (and the four 20 Dec waivers) unchanged; the later 26.8.2 rebuilds (-1, -2) carry the same `sqlite-libs` build. The exposure analysis above stands.
+- **Aligned 30 Nov 2026 (owner answer #236, R1-D-362):** both waivers now end on 2026-12-20 with the other two `sqlite-libs` findings and CVE-2026-91403, since one fixed Keycloak image clears all of them; the exposure analysis above stands and the 15 Dec re-scan reviews them.
 
 ### 3.113 The AV port and the ClamAV adapter (`contracts`, `connectors/av`; PR-LDC-41, R1-D-117)
 
