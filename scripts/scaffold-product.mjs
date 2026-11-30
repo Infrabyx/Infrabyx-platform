@@ -209,8 +209,9 @@ const npmrc = (registry) =>
     "auto-install-peers=true",
     "node-linker=isolated",
     "# Registry credentials are not set here: pnpm 10 refuses to expand ${...} in a committed",
-    "# project .npmrc (ADR-0002 of the platform). CI writes the token from NPM_READ_TOKEN through",
-    "# actions/setup-node (registry-url + NODE_AUTH_TOKEN); developers run",
+    "# project .npmrc (ADR-0002 of the platform). CI writes GITHUB_TOKEN (packages: read) through",
+    "# actions/setup-node (registry-url + NODE_AUTH_TOKEN), so its downloads are free (platform",
+    "# guide §7gk); developers and Renovate use a read:packages token:",
     '#   pnpm config set "//npm.pkg.github.com/:_authToken" <token>',
     "",
   ].join("\n");
@@ -266,10 +267,13 @@ jobs:
           cache: pnpm
           registry-url: ${GITHUB_PACKAGES}
           scope: "@infrabyx"
+      # GITHUB_TOKEN, never a personal token: registry downloads in Actions are free only with
+      # it. Grant this repository read access in each @infrabyx package's "Manage Actions access"
+      # (platform guide §7gk).
       - name: Install
         run: pnpm install --frozen-lockfile
         env:
-          NODE_AUTH_TOKEN: \${{ secrets.NPM_READ_TOKEN }}
+          NODE_AUTH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
       - name: lint
         run: pnpm lint && pnpm format:check
       - name: typecheck

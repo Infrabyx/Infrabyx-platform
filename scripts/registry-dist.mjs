@@ -6,13 +6,21 @@
 // so the release record says which packages are public and which private, and no product is
 // surprised. The visibility is read from the REST API ("Get a package for an organization",
 // `GET /orgs/{org}/packages/npm/{name}`, field `visibility`) with GH_TOKEN, then with the
-// publishing token (NODE_AUTH_TOKEN, which needs `read:packages`) if the first is refused; when it
+// publishing token (VISIBILITY_TOKEN, which needs `read:packages`) if the first is refused; when it
 // cannot be read the column says why, and the step does not fail (it is evidence, not a gate).
+// The registry itself is read with NODE_AUTH_TOKEN, which the workflows set to GITHUB_TOKEN: a
+// registry read in Actions is free only with it (#238, R1-D-360).
 import { execFileSync } from "node:child_process";
 
 const published = JSON.parse(process.env.PUBLISHED ?? "[]");
 const owner = process.env.GITHUB_REPOSITORY_OWNER ?? "";
-const tokens = [process.env.GH_TOKEN, process.env.NODE_AUTH_TOKEN].filter(Boolean);
+const tokens = [
+  ...new Set(
+    [process.env.GH_TOKEN, process.env.VISIBILITY_TOKEN ?? process.env.NODE_AUTH_TOKEN].filter(
+      Boolean,
+    ),
+  ),
+];
 
 /** `public`, `private` or `internal`, or a short reason it could not be read. */
 async function visibility(name) {

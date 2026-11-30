@@ -5,7 +5,7 @@ For the teams of LawDocs, LawDocsComply, Equator, Finbyx, Udofin and Operations 
 ## 1. Start the repository
 
 1. From this repository at a release commit, after `pnpm install --frozen-lockfile` here (the scaffold refuses to start without it): `pnpm scaffold --product <code> --name "<name>" --out <dir>` (PL6-D-14). It writes the five apps with your product code in place of the reference default (`LD`), the toolchain, CI, CLAUDE.md, STATUS, DECISIONS, the local stack, the chart values and the OpenTofu stacks; each `.env.example` is already what `infrabyx-env example --product <code>` writes (R1-D-07).
-2. Create the GitHub repository from that folder, add the secret `NPM_READ_TOKEN` (read:packages) and apply your ruleset (the shape of `infra/policy/github/rulesets.json`: squash merges only, signed commits, linear history).
+2. Create the GitHub repository from that folder, ask the owner to grant it read access to every `@infrabyx` package (§7gk; CI installs with `GITHUB_TOKEN`), keep a `read:packages` token for Renovate and developer machines only, and apply your ruleset (the shape of `infra/policy/github/rulesets.json`: squash merges only, signed commits, linear history).
 3. Copy from this repository on day one: the git hooks (`lefthook.yml`, `infra/policy/hooks/`, `.gitleaks.toml`, `commitlint.config.mjs`), the secret scan, and the integration, NN, container, compose and a11y CI legs as your code grows.
 
 ## 2. Install and upgrade the packages
@@ -2220,17 +2220,17 @@ From the next `@infrabyx/connectors` minor and the scaffold of the same platform
 
 **Port blocks** (every service's default port plus the offset; no two blocks share a port, and a test holds it):
 
-| Product                     | Offset                          | PostgreSQL | Keycloak | Apps (slots 0 to 19) |
-| --------------------------- | ------------------------------- | ---------- | -------- | -------------------- |
-| Finbyx (`FBX`)              | 0                               | 55432      | 58080    | 53120 to 53139       |
-| Udofin (`UDF`)              | 100                             | 55532      | 58180    | 53220 to 53239       |
-| LawDocsComply (`LDC`)       | 500                             | 55932      | 58580    | 53620 to 53639       |
-| Equator (`EQ`)              | 600                             | 56032      | 58680    | 53720 to 53739       |
-| LawDocs (`LD`)              | 1200                            | 56632      | 59280    | 54320 to 54339       |
-| Operations Hub (`OH`)       | 1300                            | 56732      | 59380    | 54420 to 54439       |
-| The platform's own checkout | 0 (project `infrabyx-platform`) | 55432      | 58080    | 53120 to 53139       |
+| Product                     | Offset                             | PostgreSQL | Keycloak | Apps (slots 0 to 19) |
+| --------------------------- | ---------------------------------- | ---------- | -------- | -------------------- |
+| Finbyx (`FBX`)              | 0                                  | 55432      | 58080    | 53120 to 53139       |
+| Udofin (`UDF`)              | 100                                | 55532      | 58180    | 53220 to 53239       |
+| LawDocsComply (`LDC`)       | 500                                | 55932      | 58580    | 53620 to 53639       |
+| Equator (`EQ`)              | 600                                | 56032      | 58680    | 53720 to 53739       |
+| LawDocs (`LD`)              | 1200                               | 56632      | 59280    | 54320 to 54339       |
+| Operations Hub (`OH`)       | 1300                               | 56732      | 59380    | 54420 to 54439       |
+| The platform's own checkout | 1900 (project `infrabyx-platform`) | 57332      | 59980    | 55020 to 55039       |
 
-The platform's checkout shares Finbyx's ports (its CI and tests use them) but never its project or volumes: run one of the two at a time.
+The platform's checkout has a block of its own (+1900, R1-D-361), clear of every product's, so its reference stack and any product's run on one machine. Its CI reads the same block (`node scripts/dev-up.mjs ports`, which prints the block's ports as `KEY=value`) instead of fixed numbers; `pnpm dev:up` prints the block it uses.
 
 **What `dev:up` and `dev:down` now do:**
 
@@ -3170,6 +3170,43 @@ regcalcContractCases({
 - **Not tested:** Pillar 2 aggregation, the scorecards and the capital plan; they stay with the products until FinbyxCl files a request. Leverage is not compared: the two worked examples carry different owned funds (400 and 380; `REGCALC_ORACLES.icaap.ownedFundDifference`).
 - **Types:** the stress methods take `RegcalcStressBase` and `RegcalcReverseStressInput` (strings); an implementation typed with ST-M01's literal types still compiles.
 - **Adopt:** move to the new `@infrabyx/testing` minor. No migration, setting or environment variable.
+
+## 7gk. Install `@infrabyx/*` in Actions with `GITHUB_TOKEN`, not a personal token (owner answer #238; R1-D-360)
+
+No release and no migration: a change to your workflows, and one setting per package that the owner changes. **Why:** GitHub Packages counts every download against the organisation's monthly data-transfer allowance (1 GB on the current plan), except a download inside GitHub Actions that authenticates with `GITHUB_TOKEN` (GitHub Docs, "How use of GitHub Packages is measured"). In November the allowance ran out and every download answered `403 … Account has reached its billing limit`, release run 455's attestations included; storage was not the cause. A download with a personal token (`NPM_READ_TOKEN`) counts even inside Actions.
+
+**1. The owner grants each product repository read access (once per package; the owner's setting):**
+
+1. Open `https://github.com/orgs/Infrabyx/packages`, choose the package (for example `tenancy`), then **Package settings** (bottom of the right-hand column).
+2. Under **Manage Actions access**, choose **Add Repository**, type the product repository's name (for example `UdofinCl`), select it, and set its role to **Read**.
+3. Repeat for each product repository that installs it, and for each of the 25 packages: `a11y`, `ai`, `audit`, `brand`, `cms`, `config`, `connectors`, `consent`, `contracts`, `crypto`, `export`, `fakes`, `feedback`, `hlp`, `notify`, `regcalc`, `registers`, `rules`, `seed`, `tenancy`, `testing`, `trust`, `ui`, `vidhi`, `workflow`.
+4. `Infrabyx-platform` itself must stay listed (it publishes them and reads them back to attest each release). If the section says the package inherits access from its source repository, that covers the platform repository only; product repositories are added as above.
+
+A repository not granted gets `403` (or `404`) from `npm.pkg.github.com` with `GITHUB_TOKEN`: grant first, then switch the workflows.
+
+**2. Your workflows** (every one that installs `@infrabyx/*`: `ci`, `platform-compat`, any smoke install, and any image build that installs inside `docker build`):
+
+```yaml
+permissions:
+  contents: read
+  packages: read # also inside any job that has its own `permissions:` block (it replaces the workflow's)
+# …
+- uses: actions/setup-node@<the pinned digest>
+  with:
+    node-version-file: .nvmrc
+    cache: pnpm
+    registry-url: https://npm.pkg.github.com
+    scope: "@infrabyx"
+- run: pnpm install --frozen-lockfile
+  env:
+    NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+For an image build, pass `GITHUB_TOKEN` as the build secret the Dockerfile reads, not the personal token. The platform's own workflows do this from this commit (the release's attestation and registry-checksum steps, `registry-dist`, `port-contract` and CI); the scaffold writes it for a new product.
+
+**3. Keep `NPM_READ_TOKEN` only for Renovate and local machines.** Renovate runs outside your Actions and needs a `read:packages` token to see new versions; a developer machine needs one for `pnpm install`. Both downloads count against the allowance, so install only when needed.
+
+**4. Claude Code sessions count too.** A session's container installs outside Actions, so its downloads count. A session installs only when `pnpm-lock.yaml` changed since its last install (or once, in a fresh container), with `pnpm install --frozen-lockfile --prefer-offline`, and reuses the pnpm store where the environment keeps one (`pnpm config set store-dir <a kept folder>`; a setup script that installs once per container). The platform repository installs nothing from the registry (every `@infrabyx/*` there is a workspace link), so its sessions add nothing.
 
 ## 8. Adopting 1.0.0
 

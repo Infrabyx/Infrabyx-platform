@@ -32,6 +32,19 @@ export const PRODUCT_PORT_OFFSETS = Object.freeze({
   OH: 1300,
 });
 
+/**
+ * The platform repository's own stack (project `infrabyx-platform`, R1-D-361): a block of its own,
+ * apart from every product's, so its reference stack and a product's run on one machine. Set as
+ * `infrabyx.local.portOffset` in the platform's root package.json; CI reads the same block.
+ */
+export const PLATFORM_PORT_OFFSET = 1900;
+
+/** Every reserved block: the products' and the platform's own (no two share a port, a test holds it). */
+export const RESERVED_PORT_BLOCKS = Object.freeze({
+  ...PRODUCT_PORT_OFFSETS,
+  PLATFORM: PLATFORM_PORT_OFFSET,
+});
+
 /** The services' host ports at offset 0, by the variable that moves each one in .env.local. */
 export const PORT_DEFAULTS = Object.freeze({
   PG_PORT: 55432,
@@ -136,7 +149,7 @@ export function readLocalSetting(root) {
 }
 
 /** Every port two blocks share, as `A/B:port` (empty when the blocks are apart). */
-export function portBlocksOverlap(offsets = PRODUCT_PORT_OFFSETS) {
+export function portBlocksOverlap(offsets = RESERVED_PORT_BLOCKS) {
   const base = [
     ...Object.values(PORT_DEFAULTS),
     ...Array.from({ length: APP_SLOTS }, (_, i) => APP_PORT_BASE + i),
@@ -248,6 +261,20 @@ export function localStack(setting, overrides = {}) {
     }
   }
   return { product, project, offset, ports, apps };
+}
+
+/**
+ * The stack's host ports as `KEY=value` lines (`node scripts/dev-up.mjs ports`): every service's
+ * port variable, each app's (`WEB_PORT`, …), and `LOCAL_APP_PORTS`, the app range `first-last` of
+ * the block, so CI reads the block dev:up uses instead of fixed numbers (R1-D-361).
+ */
+export function stackPortLines(stack) {
+  const first = APP_PORT_BASE + stack.offset;
+  return [
+    ...Object.entries(stack.ports).map(([k, v]) => `${k}=${v}`),
+    ...stack.apps.map((a) => `${a.portKey}=${a.port}`),
+    `LOCAL_APP_PORTS=${first}-${first + APP_SLOTS - 1}`,
+  ];
 }
 
 /** The realm's lists for the declared apps: every web (and api) callback and post-logout URI. */

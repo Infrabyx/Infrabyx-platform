@@ -9,7 +9,7 @@
     "product": "LD",
     "local": {
       "project": "infrabyx-platform",
-      "portOffset": 0,
+      "portOffset": 1900,
       "apps": [
         {
           "name": "public",
