@@ -213,7 +213,7 @@ export interface RegcalcCalculator {
    * Tier 1, RWA, CRAR and its result, Tier 1 ratio and its result, leverage and the shortfall.
    */
   capitalAfterStress?(
-    base: typeof REGCALC_ORACLES.st.base,
+    base: RegcalcStressBase,
     losses: readonly string[],
     setup: typeof REGCALC_ORACLES.st.setup,
   ): Awaitable<{
@@ -232,9 +232,9 @@ export interface RegcalcCalculator {
    * many of the largest borrowers' defaults would cause it (a number, `more than 20` or `n/a`).
    */
   reverseStress?(
-    base: typeof REGCALC_ORACLES.st.base,
+    base: RegcalcStressBase,
     setup: typeof REGCALC_ORACLES.st.setup,
-    input: typeof REGCALC_ORACLES.st.reverse.input,
+    input: RegcalcReverseStressInput,
   ): Awaitable<{
     lossToMinimumCrar: string;
     lossToMinimumTier1: string;
@@ -242,6 +242,21 @@ export interface RegcalcCalculator {
     lossAfterProfit: string;
     slippage: string;
     largestBorrowers: string | number;
+  }>;
+  /**
+   * The totals of capital after stress that ICAAP-M01 reads from ST-M01 (owner answer #235;
+   * R1-D-356): the pre-stress CRAR and Tier 1 ratio, the scenario's total loss and the change in
+   * Tier 1 (negative for a fall; the stress capital buffer is the fall).
+   */
+  capitalAfterStressTotals?(
+    base: RegcalcStressBase,
+    losses: readonly string[],
+    setup: typeof REGCALC_ORACLES.st.setup,
+  ): Awaitable<{
+    preStressCrar: string;
+    preStressTier1: string;
+    totalLoss: string;
+    tier1Change: string;
   }>;
   /** LEND-M01's guarantee monitor for one portfolio (statuses GREEN, AMBER or RED; null for none). */
   dlgMonitor?(
@@ -276,6 +291,23 @@ export interface RegcalcCalculator {
     returns: ReadonlyArray<{ code: string; label: string }>;
   }>;
 }
+
+/**
+ * A stress test's starting position as decimal strings (ST-M01's Base Data Input; ICAAP-M01's
+ * Capital Input with ST-M01's budget, R1-D-356).
+ */
+export type RegcalcStressBase = {
+  readonly [K in keyof typeof REGCALC_ORACLES.st.base]: string;
+};
+
+/** The reverse stress test's inputs as decimal strings (ST-M01's Base Data Input and Scenarios). */
+export type RegcalcReverseStressInput = {
+  readonly [
+    K in keyof typeof REGCALC_ORACLES.st.reverse.input
+  ]: (typeof REGCALC_ORACLES.st.reverse.input)[K] extends readonly unknown[]
+    ? readonly string[]
+    : string;
+};
 
 const MONEY = 0.005;
 const RATE = 1e-10;
@@ -567,6 +599,53 @@ export function regcalcContractCases(
           near(r[f], w[f], MONEY, f);
         near(r.slippage, w.slippage, RATE, "slippage");
         expect(String(r.largestBorrowers)).toBe(w.largestBorrowers);
+      },
+    });
+  // ICAAP-M01 (owner answer #235; R1-D-356): the figures it reads from ST-M01 for the same
+  // fictitious NBFC, with ICAAP's own capital position. FinbyxCl's Phase 14d and LawDocsComply's
+  // ICAAP model agree on these; Pillar 2 aggregation and the capital plan are not cases.
+  const I = O.icaap;
+  const planningKey = (I.planning as string) === "Adverse" ? "adverse" : "severe";
+  if (calc.capitalAfterStress)
+    cases.push({
+      name: "ICAAP-M01: the post-stress CRAR of each scenario, and the planning scenario's Tier 1 ratio and shortfall, as ICAAP reads them from ST-M01",
+      async run(c) {
+        for (const [k, sc] of Object.entries(O.st.scenarios)) {
+          const losses = k === planningKey ? I.handover.losses : sc.losses;
+          const r = await c.capitalAfterStress!(I.base, losses, O.st.setup);
+          near(r.crar, I.handover.crar[k as keyof typeof I.handover.crar], RATE, `${k} crar`);
+          if (k === planningKey) {
+            near(r.tier1Ratio, I.handover.tier1Ratio, RATE, "planning tier1Ratio");
+            near(r.shortfall, I.handover.shortfall, MONEY, "planning shortfall");
+          }
+        }
+      },
+    });
+  if (calc.reverseStress)
+    cases.push({
+      name: "ICAAP-M01: the reverse stress loss that breaks the minimum, as ICAAP reads it from ST-M01",
+      async run(c) {
+        const r = await c.reverseStress!(I.base, O.st.setup, {
+          ...O.st.reverse.input,
+          severeLoss: I.handover.totalLoss,
+        });
+        near(r.lossAfterProfit, I.handover.reverseLoss, MONEY, "reverse stress loss");
+      },
+    });
+  if (calc.capitalAfterStressTotals)
+    cases.push({
+      name: "ICAAP-M01: Capital Adequacy's CRAR and Tier 1 ratio, and the planning scenario's total loss and stress capital buffer",
+      async run(c) {
+        const r = await c.capitalAfterStressTotals!(I.base, I.handover.losses, O.st.setup);
+        near(r.preStressCrar, I.capitalAdequacy.crar, RATE, "Capital Adequacy CRAR");
+        near(r.preStressCrar, I.handover.preStressCrar, RATE, "pre-stress CRAR");
+        near(r.preStressTier1, I.capitalAdequacy.tier1Ratio, RATE, "Capital Adequacy Tier 1 ratio");
+        near(r.totalLoss, I.handover.totalLoss, MONEY, "total stress loss");
+        const fall = Math.max(0, -Number(r.tier1Change));
+        expect(
+          Math.abs(fall - Number(I.handover.stressCapitalBuffer)),
+          `stress capital buffer: got ${fall}, the model has ${I.handover.stressCapitalBuffer}`,
+        ).toBeLessThanOrEqual(MONEY);
       },
     });
   if (calc.ratioBreaches)

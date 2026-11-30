@@ -60,6 +60,9 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // The tenant's own decision on a scoped break-glass grant (tenancy/0031, R1-D-284): the scoped
   // grants of the transaction's own tenant that are requested or active, nothing outside a tenant.
   "tenancy.breakglass_tenant_pending",
+  // The scoped grants the transaction's own tenant has decided on (tenancy/0034, R1-D-355): joined
+  // to that tenant's own decision rows, nothing outside a tenant context or for the platform side.
+  "tenancy.breakglass_tenant_decided",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 

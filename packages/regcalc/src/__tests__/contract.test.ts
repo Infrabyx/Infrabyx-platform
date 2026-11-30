@@ -210,6 +210,15 @@ reference.capitalAfterStress = (b, losses, st) => {
     shortfall: r.shortfall.toString(),
   };
 };
+reference.capitalAfterStressTotals = (b, losses, st) => {
+  const r = capitalAfterStress(b, losses, st as StressSetup);
+  return {
+    preStressCrar: r.preStressCrar.toString(),
+    preStressTier1: r.preStressTier1.toString(),
+    totalLoss: r.totalLoss.toString(),
+    tier1Change: r.tier1Change.toString(),
+  };
+};
 reference.reverseStress = (b, st, input) => {
   const r = reverseStress(b, st as StressSetup, input);
   return {
@@ -308,6 +317,43 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/bucket 2 share/);
+  });
+  it("ICAAP-M01's planning losses taken from the Adverse column fail the ICAAP case", async () => {
+    const cases = regcalcContractCases({ capitalAfterStress: reference.capitalAfterStress! });
+    const icaap = cases.find((c) => c.name.startsWith("ICAAP-M01: the post-stress CRAR"));
+    expect(icaap).toBeDefined();
+    await expect(
+      icaap!.run({
+        capitalAfterStress: (b, l, st) =>
+          reference.capitalAfterStress!(
+            b,
+            l === REGCALC_ORACLES.icaap.handover.losses
+              ? REGCALC_ORACLES.st.scenarios.adverse.losses
+              : l,
+            st,
+          ),
+      }),
+    ).rejects.toThrow(/severe crar/);
+  });
+  it("a stress capital buffer that counts the year's profit twice fails the ICAAP totals case", async () => {
+    await expect(
+      run({
+        capitalAfterStressTotals: async (b, l, st) => {
+          const r = await reference.capitalAfterStressTotals!(b, l, st);
+          return { ...r, tier1Change: (Number(r.tier1Change) + 150).toString() };
+        },
+      }),
+    ).rejects.toThrow(/stress capital buffer/);
+  });
+  it("a reverse stress loss before the year's profit fails the ICAAP reverse case", async () => {
+    await expect(
+      run({
+        reverseStress: async (b, st, i) => {
+          const r = await reference.reverseStress!(b, st, i);
+          return { ...r, lossAfterProfit: r.lossToMinimumCrar };
+        },
+      }),
+    ).rejects.toThrow(/reverse stress loss|lossAfterProfit/);
   });
   it("Tier 2 left uncapped after a severe loss fails ST-M01", async () => {
     await expect(
