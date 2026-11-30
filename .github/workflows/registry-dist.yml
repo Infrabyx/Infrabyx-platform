@@ -1,7 +1,8 @@
 name: registry-dist
 # Prints the registry's own `dist` (shasum, integrity, tarball) for published versions, so a gate
 # report can be checked against GitHub Packages (OWNER-QUESTIONS #17, PL3-D-03). Manual only; reads,
-# never publishes.
+# never publishes. Every registry read uses GITHUB_TOKEN, never a personal token: downloads in Actions
+# are free only with it (#238, R1-D-360).
 on:
   workflow_dispatch:
     inputs:
@@ -32,7 +33,7 @@ jobs:
           scope: "@infrabyx"
       - name: npm view <name>@<version> dist
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_READ_TOKEN || secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGES: ${{ inputs.packages }}
         run: |
           for p in $PACKAGES; do
@@ -44,7 +45,7 @@ jobs:
       - name: Reproducibility diff (rebuild at compare_ref, pack, diff against the registry tarball)
         if: inputs.compare_ref != ''
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_READ_TOKEN || secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGES: ${{ inputs.packages }}
           COMPARE_REF: ${{ inputs.compare_ref }}
         run: |

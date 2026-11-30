@@ -55,6 +55,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Forty-fourth session (30 Nov 10:34 IST, owner chat) — in progress
+
+- **Lock:** SESSION LOCK #262 was FREE at 10:34 IST and taken.
+- **Session-start checks (10:34 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since, Docker Hub). The 1 Dec checks are not yet due.
+- **Owner's answers and order of 30 Nov:** recorded in R1-D-359 (#236, #237 and #238 answered; the Renovate carrying rule; the order of eight batches).
+- **Batch 1 (this PR, no release):** the platform's own port block +1900 (R1-D-361; guide §7ez) and registry reads in Actions with `GITHUB_TOKEN` only (R1-D-360; guide §7gk; threat model §5).
+
 ## Forty-third session (30 Nov 07:47 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE at 07:47 IST and taken. Heartbeats: 07:47, 08:13, 08:37 and 08:58 IST, and at the later pushes; set FREE at this handover. The session waited only for CI and release runs, never for the owner.

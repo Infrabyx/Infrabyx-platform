@@ -14,6 +14,8 @@ on:
   workflow_call:
 permissions:
   contents: read
+  # Registry reads in Actions are free only with GITHUB_TOKEN (#238, R1-D-360).
+  packages: read
 # The event is part of the group: a release calls this workflow (workflow_call, the caller's event
 # `push` on main), and a late nightly (`schedule` on main) must not cancel the release's matrix as it
 # did release run 282 on 20 Nov 2026 (R1-D-223). Superseded runs of the same event still cancel.
@@ -66,7 +68,7 @@ jobs:
           scope: "@infrabyx"
       - run: pnpm install --frozen-lockfile
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm build --filter @infrabyx/connectors...
       # MinIO-server leg (PL2-D-61): MinIO's last community release, built from source at a
       # pinned commit (no pinnable image exists any more) and kept in the Actions cache.

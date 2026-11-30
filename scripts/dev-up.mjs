@@ -11,6 +11,7 @@
 // down: stops this project's stack and keeps its volumes; `pnpm dev:down --volumes` also removes
 //       this project's volumes (local data only). Another project's volumes are never touched.
 // logs: this project's logs (`--tail <n>`).
+// ports: the block's host ports as KEY=value lines (CI appends them to $GITHUB_ENV).
 // Needs Docker and a built workspace (`pnpm build`).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,6 +26,7 @@ import {
   readLocalSetting,
   realmRedirects,
   SEED_REFUSED_ENVS,
+  stackPortLines,
 } from "./local-stack.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -431,9 +433,10 @@ if (cmd === "up") await up(rest);
 else if (cmd === "down") down(rest);
 else if (cmd === "logs") logs(rest);
 else if (cmd === "project") console.log(stack.project);
+else if (cmd === "ports") console.log(stackPortLines(stack).join("\n"));
 else {
   console.error(
-    "usage: node scripts/dev-up.mjs up [--profile <name>]... | down [--volumes] | logs [--tail <n>] | project",
+    "usage: node scripts/dev-up.mjs up [--profile <name>]... | down [--volumes] | logs [--tail <n>] | project | ports",
   );
   process.exit(2);
 }

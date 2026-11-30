@@ -7,12 +7,15 @@ import {
   LOCAL_ENV_KEYS,
   LOCAL_PRODUCTS,
   localStack,
+  PLATFORM_PORT_OFFSET,
   PORT_DEFAULTS,
   PRODUCT_PORT_OFFSETS,
   portBlocksOverlap,
   readLocalSetting,
+  RESERVED_PORT_BLOCKS,
   realmRedirects,
   SEED_REFUSED_ENVS,
+  stackPortLines,
 } from "./local-stack.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -44,26 +47,50 @@ describe("local stack: project and port blocks", () => {
     expect(localStack({ product: "FBX" }).project).toBe("infrabyx-fbx");
   });
 
-  it("no two product blocks share a port, and every product has a block", () => {
+  it("no two reserved blocks share a port, and every product and the platform have one", () => {
     expect(portBlocksOverlap()).toEqual([]);
+    expect(portBlocksOverlap(PRODUCT_PORT_OFFSETS)).toEqual([]);
+    expect(portBlocksOverlap(RESERVED_PORT_BLOCKS)).toEqual([]);
     expect(Object.keys(PRODUCT_PORT_OFFSETS).sort()).toEqual([...LOCAL_PRODUCTS].sort());
-    // The check itself catches a clash (MinIO + 200 is OpenSearch).
+    expect(RESERVED_PORT_BLOCKS).toEqual({ ...PRODUCT_PORT_OFFSETS, PLATFORM: 1900 });
+    // The platform's block is clear of each product's on its own, too (R1-D-361).
+    for (const [code, off] of Object.entries(PRODUCT_PORT_OFFSETS))
+      expect(portBlocksOverlap({ [code]: off, PLATFORM: PLATFORM_PORT_OFFSET })).toEqual([]);
+    // The check itself catches a clash (MinIO + 200 is OpenSearch), the platform's block included.
     expect(portBlocksOverlap({ FBX: 0, X: 200 })).toContain("FBX/X:59200");
-    for (const off of Object.values(PRODUCT_PORT_OFFSETS))
+    expect(portBlocksOverlap({ PLATFORM: 1900, X: 2100 })).toContain("PLATFORM/X:61100");
+    for (const off of Object.values(RESERVED_PORT_BLOCKS))
       for (const p of Object.values(PORT_DEFAULTS)) expect(p + off).toBeLessThan(65536);
   });
 
-  it("the platform repository keeps today's ports under its own project", () => {
-    const s = localStack(readLocalSetting(ROOT));
+  it("the platform repository runs in its own block (+1900) under its own project", () => {
+    const setting = readLocalSetting(ROOT);
+    expect(setting.local.portOffset).toBe(PLATFORM_PORT_OFFSET);
+    const s = localStack(setting);
     expect(s.project).toBe("infrabyx-platform");
-    expect(s.ports.PG_PORT).toBe(55432);
+    expect(s.offset).toBe(1900);
+    expect(s.ports.PG_PORT).toBe(57332);
+    expect(s.ports.KEYCLOAK_PORT).toBe(59980);
+    expect(s.ports.TEMPORAL_PORT).toBe(59133);
     expect(s.apps.map((a) => [a.name, a.port, a.product])).toEqual([
-      ["public", 53123, "OH"],
-      ["console", 53124, "OH"],
-      ["api", 53125, "LD"],
-      ["worker", 53126, "LD"],
-      ["web", 53127, "LD"],
+      ["public", 55023, "OH"],
+      ["console", 55024, "OH"],
+      ["api", 55025, "LD"],
+      ["worker", 55026, "LD"],
+      ["web", 55027, "LD"],
     ]);
+  });
+
+  it("prints the block's ports as KEY=value lines for CI (`dev-up.mjs ports`)", () => {
+    const lines = stackPortLines(localStack(readLocalSetting(ROOT)));
+    expect(lines).toContain("PG_PORT=57332");
+    expect(lines).toContain("KEYCLOAK_PORT=59980");
+    expect(lines).toContain("WEB_PORT=55027");
+    expect(lines).toContain("API_PORT=55025");
+    expect(lines.at(-1)).toBe("LOCAL_APP_PORTS=55020-55039");
+    for (const l of lines) expect(l).toMatch(/^[A-Z][A-Z0-9_]*=[0-9-]+$/);
+    // A product's block: Udofin's apps 53220 to 53239.
+    expect(stackPortLines(localStack(udofin)).at(-1)).toBe("LOCAL_APP_PORTS=53220-53239");
   });
 
   it("a port set in .env.local wins; a bad one is refused", () => {
@@ -188,14 +215,14 @@ describe("local stack: apps and the realm", () => {
     expect(localStack(udofin).apps.find((a) => a.name === "api").migrationName).toBe("reference");
   });
 
-  it("the platform's own apps file matches what the old compose file ran", () => {
+  it("the platform's own apps file matches what the old compose file ran, in its own block", () => {
     const { services } = composeApps(localStack(readLocalSetting(ROOT)));
     expect(services.api.build.args.APP).toBe("reference/api");
     expect(services.web.build.args.APP).toBe("reference/web");
     expect(services.public.build.args.APP).toBe("public");
-    expect(services.public.ports).toEqual(["127.0.0.1:53123:3000"]);
-    expect(services.console.environment.APP_SITE_URL).toBe("http://localhost:53123");
-    expect(services.api.environment.APP_WEB_URL).toBe("http://localhost:53127");
+    expect(services.public.ports).toEqual(["127.0.0.1:55023:3000"]);
+    expect(services.console.environment.APP_SITE_URL).toBe("http://localhost:55023");
+    expect(services.api.environment.APP_WEB_URL).toBe("http://localhost:55027");
     expect(services.api.environment.APP_PRODUCT).toBe("LD");
     expect(services.web.depends_on).toEqual({ api: { condition: "service_healthy" } });
   });
