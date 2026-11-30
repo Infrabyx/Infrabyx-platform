@@ -1,6 +1,6 @@
 # ADR-0017 — Move the Node.js runtime from 24.22.1 to 24.22.3 (security release)
 
-- **Status:** proposed (draft for the owner; owner question #239). Nothing is changed until it is accepted.
+- **Status:** Accepted — owner answer #239, 30 Nov 2026 (R1-D-365 (1)). Until the owner files IPB-D-01's new text (`docs/platform-requests.md` PR-055), this ADR and R1-D-365 govern the runtime pin.
 - **Date:** 2026-11-30
 - **Deciders:** owner (`@infrabyx/platform-owners`)
 - **IPB sections:** IPB-D-01 and IPB-01-01 (Node.js 24.22.1 pinned; a change only through a dated ADR), IPB-02 patch SLA (high: 7 days), PL2-D-32 (7-day rule)
@@ -14,15 +14,17 @@
 - **Images:** `node:24.22.3-bookworm-slim` was pushed on 24 Nov 2026 11:40 UTC (index `sha256:873f586f…`); it passes the 7-day rule on 1 Dec 2026 11:40 UTC.
 - **Why an ADR:** IPB-D-01 names 24.22.1 exactly; `.nvmrc`, `engines`, the Dockerfiles, CI's pin-check, `ipb:check` (`NODE_PIN`), the settings tree default and the BOM all carry it. The IPB text itself names 24.22.1, so the IPB needs the owner's revision too (a `docs/platform-requests.md` entry, written once this is accepted).
 
-## Decision (proposed)
+## Decision
 
 Move to **Node.js 24.22.3** in one platform PR, then a release, then each product:
 
 1. **Platform PR:** `.nvmrc`, root `engines.node`, `ipb:check`'s `NODE_PIN`, `packages/config/settings-tree.yaml`'s runtime default, and the Node base images (`infra/docker/{node,next}/Dockerfile`, the tally agent, Compose MinIO) to `24.22.3-bookworm-slim` by digest; `BASE_IMAGES.md` records it. The Renovate rule already allows 24.22.x.
-2. **Every package's `engines.node`** (25 packages, today exactly `"24.22.1"`): products install with `engine-strict=true`, so a package that names only 24.22.1 is refused on 24.22.3 and the reverse. The release in step 1 sets `engines.node` to `"24.22.1 || 24.22.3"` for one transition release (a widening, so a minor), and a later release drops 24.22.1 once every product has moved. Dropping a supported runtime is the owner's call on whether it is a major.
-3. **Products** move their own `.nvmrc`, `engines`, images and CI pin-check after that release, in the order they take releases.
+2. **Every package's `engines.node`** (25 packages, today exactly `"24.22.1"`): products install with `engine-strict=true`, so a package that names only 24.22.1 is refused on 24.22.3 and the reverse. The release in step 1 sets `engines.node` to `"24.22.1 || 24.22.3"` for one transition release (a widening, so a minor), and a later release drops 24.22.1 once every product has moved. **Dropping 24.22.1 is a minor, not 2.0.0** (owner, 30 Nov 2026), and it happens only after all five products show 24.22.3 on `main` (STATUS records each).
+3. **Products** move their own `.nvmrc`, `engines`, images and CI pin-check after that release, in the order they take releases (guide §7gm).
+4. **Order and timing (owner, 30 Nov 2026):** the platform PR is the first version-bearing work after release run 455's attestations and checksums are recorded, ahead of the registers batch. Its base images move by digest only after `node:24.22.3-bookworm-slim` passes the 7-day rule (1 Dec 2026 11:40 UTC). The verification list below runs in full before it merges. Plan: `docs/phases/R1-node-24.22.3-plan.md`.
+5. **CI's required check** is `verify (24.22.1)`; the matrix keeps that leg and adds 24.22.3 for the transition, and the owner makes `verify (24.22.3)` required before 24.22.1 is dropped (a repository setting).
 
-## Verification to run before accepting
+## Verification to run before merging the platform PR
 
 The IPB-01 §01.4.1.3 runtime matrix on 24.22.3: build, lint, typecheck, unit, integration on PostgreSQL 18, `consumer-smoke` with plain Node 24.22.3, the `compose`, `reference`, `containers` and `a11y` jobs, the full port-contract matrix, and a Trivy scan of the new base images.
 
