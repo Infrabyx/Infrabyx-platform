@@ -3133,6 +3133,44 @@ No package release is needed for this: it is an image change, the same as §7fj.
   2. Remove the CVE-2026-85091 waiver from your copy of `infra/docker/trivyignore.yaml`, and run your image scan as CI does.
 - **Keep** the CVE-2026-76844 waiver until the owner answers #236; it ends on 5 Dec otherwise.
 
+## 7gi. A reason on a refused support request, and the decided break-glass grants (`@infrabyx/tenancy` minor; PR-FBX-73; R1-D-355)
+
+```ts
+await support.refuse(ctx, grantId, "we will fix it ourselves"); // 1 to 500 characters, one line
+(await support.list(ctx)).map((g) => g.refusalReason); // null unless refused with a reason
+const decided = await breakGlassTenant.decided(ctx, { limit: 100 }); // newest decision first
+// each: the pending fields, grantState (requested | active | expired | revoked), approval, tenantState, decidedAt
+```
+
+- **Migration:** run tenancy/0034 (expand-only: a nullable column and a definer function). No setting or environment variable.
+- **The reason** is kept on the grant and in the `security.support_access.refuse` entry (the ledger's digest covers it). It is optional in 1.x: if your screen requires one, check before calling. FinbyxCl may drop its own `access.vendor_access.decided` entry for support refusals.
+- **The decided list** is for the tenant's own ORG_OWNER and ORG_ADMIN, as `pending`; a grant awaiting a second approver stays in `pending`. FinbyxCl may list these instead of reading its ledger.
+- **Tests:** `src/support-breakglass-decided.int.test.ts` shows the cases.
+
+## 7gj. ICAAP-M01's contract cases (`@infrabyx/testing` minor; owner answer #235; R1-D-356)
+
+```ts
+regcalcContractCases({
+  capitalAfterStress, // as for ST-M01
+  reverseStress,
+  capitalAfterStressTotals: (base, losses, setup) => {
+    const r = capitalAfterStress(base, losses, setup);
+    return {
+      preStressCrar: r.preStressCrar.toString(),
+      preStressTier1: r.preStressTier1.toString(),
+      totalLoss: r.totalLoss.toString(),
+      tier1Change: r.tier1Change.toString(),
+    };
+  },
+});
+```
+
+- **What is tested:** the figures ICAAP-M01 reads from ST-M01 for the same fictitious NBFC: Capital Adequacy's CRAR and Tier 1 ratio, the post-stress CRAR of each scenario, the planning scenario's total loss, stress capital buffer, shortfall and Tier 1 ratio, and the reverse stress loss.
+- **FinbyxCl (Phase 14d) and LawDocsComply (its ICAAP model)** run these cases against their own figures, so both agree with regcalc.
+- **Not tested:** Pillar 2 aggregation, the scorecards and the capital plan; they stay with the products until FinbyxCl files a request. Leverage is not compared: the two worked examples carry different owned funds (400 and 380; `REGCALC_ORACLES.icaap.ownedFundDifference`).
+- **Types:** the stress methods take `RegcalcStressBase` and `RegcalcReverseStressInput` (strings); an implementation typed with ST-M01's literal types still compiles.
+- **Adopt:** move to the new `@infrabyx/testing` minor. No migration, setting or environment variable.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

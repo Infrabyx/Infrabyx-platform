@@ -1917,6 +1917,14 @@ A change to a retention control: the leftovers of removed uploads are now delete
 - **T (the period shortened):** the 30 days are a fixed local in each module, not a variable a product can pass (tested at 30). Neither workload policy grants a lifecycle change (§3.208).
 - **Residual:** on Azure a version written more than 30 days before it became previous enters soft delete at the next daily run; it stays recoverable for 30 days. Incomplete multipart uploads on AWS are not aborted by the rule.
 
+### 3.213 A support refusal's reason and the decided break-glass grants (`tenancy`; PR-FBX-73, R1-D-355)
+
+A new field on an existing data flow and a new read; no new port.
+
+- **I (the reason shown to someone else):** the reason is CONFIDENTIAL, on the tenant's own row under RLS, as the request's reason; the support principal sees its own grants only (`list`), and the ledger keeps its digest, not its text. `decided` is for the tenant's own managers only; its definer function returns only grants scoped to the transaction's own tenant that the tenant decided, nothing outside a tenant context or for the platform side (tested for `app_ro` and `app_rw`).
+- **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
+- **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

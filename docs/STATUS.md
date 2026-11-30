@@ -55,6 +55,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Forty-third session (30 Nov 07:47 IST, owner chat) — in progress
+
+- **Lock:** SESSION LOCK #262 was FREE at 07:47 IST and taken.
+- **Session-start checks (07:47 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since). The 1 Dec checks were read ahead: Debian 12's `zlib1g` 1:1.2.13.dfsg-1+deb12u1 fixes CVE-2026-85091, taken at once; CVE-2026-76844 and the Keycloak `sqlite-libs` dates are owner question #236.
+- **Done:** (1) [#495](https://github.com/Infrabyx/Infrabyx-platform/pull/495) (R1-D-353, R1-D-354): the owner's answers of 30 Nov, the zlib1g pin and the waiver removed; no package release. (2) The PR after it: PR-FBX-73 (R1-D-355, tenancy/0034) and #235's ICAAP-M01 cases (R1-D-356), and the registers batch plan (`docs/phases/R1-registers-batch-plan.md`).
+
 ## Forty-second session (29 Nov 21:29 IST to the night, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE at 21:29 IST and taken. Heartbeats: 21:29, 21:44, 22:20, 22:30, 22:57, 23:22, 23:42 and 00:06 IST, and at each later push; set FREE at this handover. The session waited only for CI and release runs, never for the owner.
