@@ -13,7 +13,7 @@ RUN git -c advice.detachedHead=false clone --depth 1 --branch "$TAG" https://git
 
 # The pinned Node base doubles as the runtime (bookworm-slim, no new base image) and gives the
 # health check a client.
-FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205
+FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c
 COPY --from=build /out/minio /usr/local/bin/minio
 # The data directory belongs to the runtime user, so a fresh named volume inherits that owner.
 # Debian 12's fixed packages, pinned exactly (infra/docker/debian-fixes.sh, R1-D-319; the `docker`
