@@ -2515,11 +2515,12 @@ const r = await docgen.render({
 
 No package release is needed for this: it is an image change. **Why:** Debian 12 now publishes fixes for `libzstd1`, the pam packages and apt, but no `node:24.22.1-bookworm-slim` image carries them yet. Each version below was confirmed in Debian's own archive (the bookworm-security Packages index, amd64 and arm64, 28 Nov 2026), not only in the scanner's database.
 
-| Package                                                              | Fixed version           | Finding         | Waiver it replaces |
-| -------------------------------------------------------------------- | ----------------------- | --------------- | ------------------ |
-| `libzstd1`                                                           | `1.5.4+dfsg2-5+deb12u1` | CVE-2026-124851 | R1-D-291, R1-D-294 |
-| `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`       | CVE-2025-6020   | R1-D-162           |
-| `apt`, `libapt-pkg6.0`                                               | `2.6.2`                 | CVE-2026-109518 | R1-D-99            |
+| Package                                                              | Fixed version             | Finding         | Waiver it replaces |
+| -------------------------------------------------------------------- | ------------------------- | --------------- | ------------------ |
+| `libzstd1`                                                           | `1.5.4+dfsg2-5+deb12u1`   | CVE-2026-124851 | R1-D-291, R1-D-294 |
+| `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`         | CVE-2025-6020   | R1-D-162           |
+| `apt`, `libapt-pkg6.0`                                               | `2.6.2`                   | CVE-2026-109518 | R1-D-99            |
+| `zlib1g` (added 30 Nov 2026, §7gh)                                   | `1:1.2.13.dfsg-1+deb12u1` | CVE-2026-85091  | R1-D-111           |
 
 - **Do:**
   1. Copy `infra/docker/debian-fixes.sh` into your repository (same path). It installs exactly these versions, fails the build if any other version lands, and clears apt's lists.
@@ -3122,6 +3123,15 @@ const { loss } = lossToFloor(base, setup, { floor: "0.16", provisionShare: "0.6"
 - **ICAAP-M01:** not a contract case yet (owner question #235); the stress figures ICAAP takes are these outputs.
 - **Contract cases:** give your calculator `capitalAfterStress` and `reverseStress`; `regcalcContractCases` runs ST-M01's three scenarios and its reverse stress.
 - **Adopt:** move to `@infrabyx/regcalc` 1.5.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
+## 7gh. Debian 12's fixed `zlib1g` in your runtime images (CVE-2026-85091; R1-D-354)
+
+No package release is needed for this: it is an image change, the same as §7fj. **Why:** Debian 12's LTS team published `zlib1g` 1:1.2.13.dfsg-1+deb12u1 on 28 Nov 2026 (confirmed in the bookworm-security Packages index for amd64 and arm64 on 30 Nov). It fixes CVE-2026-85091 and CVE-2026-27171. CVE-2026-76844 is not fixed and stays waived (owner question #236).
+
+- **Do:**
+  1. Copy `infra/docker/debian-fixes.sh` again: it now also pins `zlib1g=1:1.2.13.dfsg-1+deb12u1`.
+  2. Remove the CVE-2026-85091 waiver from your copy of `infra/docker/trivyignore.yaml`, and run your image scan as CI does.
+- **Keep** the CVE-2026-76844 waiver until the owner answers #236; it ends on 5 Dec otherwise.
 
 ## 8. Adopting 1.0.0
 

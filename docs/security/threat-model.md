@@ -1100,7 +1100,9 @@ The first vendor adapters for the ports of §3.10's BUREAU and AA_FIU entry. Dat
 
 - **T and D (crafted compressed input):** `zlib1g` is in the Debian 12 base of both platform images, with no fixed package. Node.js uses its own bundled zlib for every compression the app does, and the runtime runs no system tool on untrusted archives (UID 10001, no capabilities, read-only root). Waived until 2026-12-05 (`infra/docker/trivyignore.yaml`); Trivy's record looks misattributed and is re-checked when its database updates.
 
-### 3.110 Base image: zlib1g CVE-2026-85091 (waived 30 days; R1-D-111)
+### 3.110 Base image: zlib1g CVE-2026-85091 (waived 30 days; R1-D-111; cleared 30 Nov 2026, R1-D-354)
+
+- **Cleared:** Debian 12's `zlib1g` 1:1.2.13.dfsg-1+deb12u1 (28 Nov 2026) fixes it and is installed by `debian-fixes.sh` (§3.200); the waiver is removed. The text below is the record of the waiver.
 
 - **T and D (a gzprintf after a write stall):** `zlib1g` 1.2.13 in the Debian 12 base of both platform images, with no fixed package; the advisory names zlib 1.3.1.2 to 1.3.2, so Trivy's match on 1.2.13 may be wrong. The overflow needs a program calling the system zlib's `gzwrite`/`gzprintf` on a non-blocking descriptor: Node.js uses its own bundled zlib, and the runtime runs no system tool that does (UID 10001, no capabilities, read-only root). Waived until 2026-12-07 (`infra/docker/trivyignore.yaml`) and reviewed with the other base waivers on 1 Dec.
 
@@ -1797,7 +1799,8 @@ A change to the build supply chain: each runtime stage now runs apt once at buil
 - **T (a substituted package):** apt verifies the archive's signed `InRelease` with the base image's Debian keyring, over plain HTTP in CI as Debian publishes it, or over HTTPS through a session proxy whose CA is passed as a build secret. Every version is pinned exactly and checked after install; another version fails the build. The versions were confirmed in Debian's own Packages index (amd64 and arm64), not only in the scanner's database.
 - **I (a CA or token left in the image):** the script and the CA are bind or secret mounts, and the script's temporary copy of the CA is removed in the same layer; apt's lists and caches are cleared.
 - **E:** nothing changes at run time: UID 10001, no capabilities, a read-only root; apt is still never run there.
-- **Residual:** Node.js 24.22.1's bundled zstd 1.5.7 is unchanged, so `refuseZstdBodies` and `refuseZstdFetch` (§3.194) stay. The zlib1g, util-linux and other base findings without a Debian 12 fix stay waived as before.
+- **Residual:** Node.js 24.22.1's bundled zstd 1.5.7 is unchanged, so `refuseZstdBodies` and `refuseZstdFetch` (§3.194) stay. The base findings without a Debian 12 fix (zlib1g CVE-2026-76844, util-linux and others) stay waived as before.
+- **30 Nov 2026 (R1-D-354):** `zlib1g` 1:1.2.13.dfsg-1+deb12u1 joins the pinned set on the same controls (CVE-2026-85091, CVE-2026-27171).
 
 ### 3.201 zstd refused in a Next.js 16 proxy (`refuseZstdInNextProxy`, `nextProxyZstdContractCases`; PR-UDF-089, R1-D-320)
 
