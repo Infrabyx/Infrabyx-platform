@@ -3217,6 +3217,27 @@ No release. Copy `infra/docker/trivyignore.yaml` into your own image scan when y
 
 Your scan fails on these from 5 Dec (CVE-2026-76844) and 10 Dec (the two `sqlite-libs` findings) if you keep the old file.
 
+## 7gm. Moving to Node.js 24.22.3 (ADR-0017; owner answer #239; R1-D-365)
+
+Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes (http2, the `tls,http` parser, TLS resumption and SNI, a TLS server crash). The owner accepted ADR-0017: the platform moves first, publishes one **transition release**, and then each product moves. Nothing changes for you until that release is published; STATUS announces it.
+
+**The release to take first: the transition release.** It is the first release whose packages all declare `engines.node` `"24.22.1 || 24.22.3"`: every `@infrabyx/*` package at its next minor. Expected versions (STATUS records the published ones; if another release lands first, take the one STATUS names): a11y 1.2.0, ai 1.3.0, audit 1.14.0, brand 1.3.0, cms 1.4.0, config 1.25.0, connectors 1.41.0, consent 1.4.0, contracts 1.61.0, crypto 1.16.0, export 1.13.0, fakes 1.15.0, feedback 1.1.0, hlp 1.2.0, notify 1.8.0, regcalc 1.6.0, registers 1.1.0, rules 1.7.0, seed 1.2.0, tenancy 1.33.0, testing 1.49.0, trust 1.1.0, ui 1.4.0, vidhi 1.1.0, workflow 1.8.0. Every package you use must be at or above its transition version before you switch Node: with `engine-strict=true`, an older `@infrabyx/*` release (which names only 24.22.1) is refused on 24.22.3.
+
+**The order:**
+
+1. **Take the transition release on Node 24.22.1** (a normal minor upgrade; no migration from this change). Your CI stays green on 24.22.1.
+2. **Switch Node in one PR:**
+   - `.nvmrc`: `24.22.3`.
+   - `engines.node` in your root and app `package.json` files: `"24.22.3"` (or `"24.22.1 || 24.22.3"` while you keep a 24.22.1 leg).
+   - **Images:** every `FROM node:24.22.1-bookworm-slim@sha256:…` to `node:24.22.3-bookworm-slim@sha256:<digest>`, copied from the platform's `infra/docker/BASE_IMAGES.md` (the platform checks the 7-day rule, PL2-D-32; the image passes it on 1 Dec 2026 11:40 UTC). Keep `debian-fixes.sh` and copy it again if the platform changed it.
+   - **Pin-check:** your CI pin-check (or `ipb:check`'s `NODE_PIN`) to 24.22.3, and the `node` matrix of your CI. If a required status check carries the version in its name (for example `verify (24.22.1)`), run both legs until your owner changes the required check; renaming it is a repository setting.
+   - Your settings tree's runtime default, if you copied the platform's.
+3. **Run your full CI** on the PR (build, unit, integration, images and their scan, any consumer smoke) and merge when green. Record the move in your STATUS: the platform drops 24.22.1 only after all five products show 24.22.3 on `main`.
+
+**Later:** a platform minor sets `engines.node` back to `"24.22.3"` (owner, 30 Nov 2026: a minor, not 2.0.0). After it, a product still on 24.22.1 cannot install new releases, so move before then; STATUS gives notice.
+
+**Unchanged:** zstd is not among 24.22.3's fixes, so keep `refuseZstdBodies` and `refuseZstdFetch` (§7fb, §7fk). IPB-D-01 still names 24.22.1 until the owner files its new text; ADR-0017 governs meanwhile.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

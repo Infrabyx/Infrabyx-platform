@@ -1,6 +1,6 @@
 # STATUS — infrabyx-platform
 
-Updated: 2026-11-30 (forty-fourth session handover)
+Updated: 2026-11-30 (forty-fifth session handover)
 
 | Item                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,6 +54,41 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 ## Platform backlog (owner-approved, not scheduled)
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
+
+## Forty-fifth session (30 Nov 12:13 IST to the early afternoon, owner chat) — handover
+
+- **Lock:** SESSION LOCK #262 was FREE at 12:13 IST and taken; heartbeat at each push; set FREE at this handover. The session waited only for CI, never for the owner.
+- **Session-start check (12:13 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since, 29 Nov; Docker Hub). The 1 Dec checks are not yet due (05:30 IST, 1 Dec).
+- **Owner's answers of 30 Nov:** recorded in R1-D-365 (this PR, docs only, no release):
+  - **#239 accepted:** ADR-0017 is Accepted (30 Nov 2026). Plan `docs/phases/R1-node-24.22.3-plan.md`; guide §7gm (the product move and the transition release to take first); `docs/platform-requests.md` PR-055 (IPB-D-01's text, which the owner files). Dropping 24.22.1 later is a minor, after all five products show 24.22.3 on `main`.
+  - **Finding for that PR:** the ruleset's required check is `verify (24.22.1)` (`infra/policy/github/rulesets.json`), so CI keeps that leg and adds `verify (24.22.3)` for the transition; making 24.22.3's leg required before 24.22.1 is dropped is the owner's repository setting.
+  - #238, the Actions-access grant and FinbyxCl: as the owner wrote (R1-D-365 (2) to (4)). A `GITHUB_TOKEN` 403 on a download or the attestation step stops that step and goes to the owner; no personal token.
+  - **New rule:** each squash title is checked against commitlint's 100-character limit before merging (`CLAUDE.md`).
+- **Forwarded requests received** (R1-D-366; rows in `docs/platform-requests.md`): read read-only in each product repository (sparse `docs/` clones outside this tree; nothing pushed): UdofinCl `main` at `4f8eed5` (PR-UDF-104 to 108, 110, 111, 112 to 115) and its branch `claude/portal-lender-offers-plan` at `99eff0d` (PR-UDF-116, 117); FinbyxCl at `5bf18db` (PR-FBX-74); EquatorCl at `2e9a3f4` (PR-EQ-001); OperationsHub at `e819a92` (PR-OH-12, its `product_scope` request, which had appeared). FinbyxCl attached without a refusal this time.
+- **Products adopt:** nothing yet. §7gm applies once the transition release is published (STATUS will name its versions).
+- **Owner questions opened:** #240 (PR-FBX-74 (d): a keep-until date for recordings, retention), #241 (PR-UDF-110 (1): a production Standard Webhooks sender, a new cryptography use), #242 (PR-UDF-111: the Pact library's tracker and native binaries), #243 (PR-UDF-112, 114, 115: payments on a lender's accounts, a locked-list item).
+- **Next, in order (owner, 30 Nov):**
+  1. **From 05:30 IST on 1 Dec:** check that a package download from `npm.pkg.github.com` works (the allowance resets on 1 Dec UTC). If a download or the attestation step fails on `GITHUB_TOKEN` with 403, stop that step, record it and tell the owner (R1-D-365 (3)).
+  2. Re-run release run 455's failed job (it runs its own commit's workflow; Changesets skips the published versions), confirm every check green, and record the attestations, BOM signature and registry checksums here as for earlier releases.
+  3. **The 1 Dec checks:** Keycloak (OWNER-WAIVER-CRIT-01) and the base waivers; CVE-2026-76844 weekly (next by 7 Dec).
+  4. **ADR-0017's PR** by `docs/phases/R1-node-24.22.3-plan.md`: the base images by digest only after **1 Dec 11:40 UTC (17:10 IST)**; the ADR's full verification list (including the full port-contract matrix) before merging; then its version PR, the **transition release**; record the published versions here and in guide §7gm. Close Renovate #493 as carried.
+  5. **Batch 4, the registers batch** (`docs/phases/R1-registers-batch-plan.md`; FinbyxCl may be attached read-only for PR-FBX-65's formulas; `registers/0003`).
+  6. Batches 5 to 8 as before: the workflow and contracts batch; the PR-054 draft (PR-UDF-100); PR-UDF-094 (`odt`); PR-UDF-101 (certificate pinning, with a short plan here first).
+  7. **The new batches (R1-D-366):** 9, PR-FBX-74 (a) to (c) (RBC para 100P from 1 Jan 2027); 10, PR-OH-12 (`product_scope`, its own plan); 11, PR-EQ-001 (the ODR wire contract draft, Specification proposal PR-056); 12, PR-UDF-104, 117 and 116; 13, PR-UDF-105 and 108; 14, PR-UDF-106 and 113; 15, PR-UDF-110 (3) and (4) with PR-UDF-107, and PR-UDF-110 (2) as proposal PR-057. Parked until answered: #240 to #243.
+  8. **Renovate** as each comes due, carried in a session PR (R1-D-359 (7)).
+  9. **Five products on 24.22.3:** track UdofinCl, FinbyxCl, ComplyCl, EquatorCl and OperationsHub here once the transition release is out; then the minor that drops 24.22.1.
+  10. 12 Dec: OWNER-WAIVER-CRIT-01 to the OWNER INBOX if no fixed Keycloak exists; 15 Dec re-scan.
+- **Owner tasks:**
+  - grant Read in each package's "Manage Actions access" and say so (guide §7gk);
+  - the GitHub Packages budget (#238; nothing that costs money was done);
+  - answer #240 to #243;
+  - file IPB-D-01's new text (PR-055);
+  - before 24.22.1 is dropped: make `verify (24.22.3)` a required check;
+  - refile APP-M01 with the two corrected rows (R1-D-343); apply PR-053's Specification text with your pending Ecosystem filing; delete `claude/session-37-handover`.
+- **Slips:** #500's squash title was 120 characters, over commitlint's 100 (`fix(infra): #236's waiver dates, #237's lefthook hold, ollama 0.40.17, ADR-0017 draft and the session 44 handover (#500)`); the rule above now prevents it. This PR's squash title was checked before merging.
+- **Environment notes:** no install, build or database was needed (docs only).
+
+HANDOVER READY
 
 ## Forty-fourth session (30 Nov 10:34 IST to the late morning, owner chat) — handover
 
