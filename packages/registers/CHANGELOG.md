@@ -1,5 +1,12 @@
 # @infrabyx/registers
 
+## 1.0.6
+
+### Patch Changes
+
+- Updated dependencies [a95c492]
+  - @infrabyx/tenancy@1.32.0
+
 ## 1.0.5
 
 ### Patch Changes

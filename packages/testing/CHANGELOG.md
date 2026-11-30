@@ -1,5 +1,18 @@
 # @infrabyx/testing
 
+## 1.48.0
+
+### Minor Changes
+
+- a95c492: `regcalcContractCases` adds ICAAP-M01's cases (owner answer #235): the post-stress CRARs, Tier 1 ratio, shortfall and reverse stress loss ICAAP reads from ST-M01, and with the new optional `capitalAfterStressTotals` the pre-stress CRAR and Tier 1 ratio, the total loss and the stress capital buffer; `REGCALC_ORACLES.icaap`; the stress methods take `RegcalcStressBase` and `RegcalcReverseStressInput` (R1-D-356).
+
+### Patch Changes
+
+- Updated dependencies [a95c492]
+  - @infrabyx/tenancy@1.32.0
+  - @infrabyx/audit@1.13.10
+  - @infrabyx/seed@1.1.6
+
 ## 1.47.0
 
 ### Minor Changes
