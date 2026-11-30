@@ -87,6 +87,22 @@ export interface PendingBreakGlassGrant {
   tenantState: BreakGlassTenantState;
 }
 
+/**
+ * A scoped grant this tenant has decided on (Finbyx PR-FBX-73; R1-D-355; tenancy/0034): approved,
+ * refused or revoked (`expired` is read from approved), whatever its platform state now. The same
+ * fields as a pending grant, with the platform side's state as read now and the decision's time.
+ */
+export interface DecidedBreakGlassGrant extends Omit<
+  PendingBreakGlassGrant,
+  "grantState" | "approval"
+> {
+  /** The platform side's state as read now: `expired` is an active grant past its expiry. */
+  grantState: "requested" | "active" | "expired" | "revoked";
+  approval: BreakGlassTenantApprovalRecord;
+  /** The time of the tenant's last step on it: the refusal or revocation, else the approval. */
+  decidedAt: Date;
+}
+
 /** What a product's guard tests: whether the tenant's approval of the grant is live now. */
 export interface BreakGlassTenantStatus {
   tenantApproved: boolean;
@@ -140,6 +156,11 @@ const toRecord = (r: Row): BreakGlassTenantApprovalRecord => ({
   reason: r.reason,
   createdAt: r.created_at,
 });
+
+interface DecidedGrantRow extends Omit<GrantRow, "state"> {
+  state: "requested" | "active" | "revoked";
+  decided_at: Date;
+}
 
 interface GrantRow {
   id: string;
@@ -251,6 +272,64 @@ export class BreakGlassTenantApproval {
           approval: r ? toRecord(r) : null,
           tenantState: this.stateNow(r, now),
         };
+      });
+    });
+  }
+
+  /**
+   * The scoped grants this tenant has decided on, newest decision first (Finbyx PR-FBX-73;
+   * R1-D-355): approved (live or `expired`), refused and revoked, with the same fields as
+   * `pending`, for the tenant's managers. `limit` is 1 to 5000 (default 500).
+   */
+  async decided(
+    ctx: KernelContext,
+    opts: { limit?: number } = {},
+  ): Promise<DecidedBreakGlassGrant[]> {
+    assertManager(ctx);
+    const limit = opts.limit ?? 500;
+    if (!(Number.isInteger(limit) && limit >= 1 && limit <= 5000))
+      throw new RangeError("limit is 1 to 5000");
+    return this.o.kernel.read(ctx, async (tx) => {
+      const grants = (
+        await tx.query<DecidedGrantRow>(
+          "select * from tenancy.breakglass_tenant_decided() limit $1",
+          [limit],
+        )
+      ).rows;
+      if (!grants.length) return [];
+      const rows = (
+        await tx.query<Row>(
+          `select * from tenancy.breakglass_tenant_approval
+            where tenant_id = $1 and grant_id = any($2::text[])`,
+          [ctx.tenantId, grants.map((g) => g.id)],
+        )
+      ).rows;
+      const now = await this.now(tx);
+      const by = new Map(rows.map((r) => [r.grant_id, r]));
+      return grants.flatMap((g) => {
+        const r = by.get(g.id);
+        // Read under RLS: a row the tenant cannot see is not its decision.
+        if (!r) return [];
+        const expired =
+          g.state === "active" &&
+          (g.expires_at === null || g.expires_at.getTime() <= now.getTime());
+        return [
+          {
+            grantId: g.id,
+            requesterId: g.requester_id,
+            approverId: g.approver_id,
+            reason: g.reason,
+            durationMinutes: g.duration_minutes,
+            modules: g.scope_modules,
+            access: g.scope_access,
+            grantState: expired ? "expired" : g.state,
+            requestedAt: g.requested_at,
+            grantExpiresAt: g.expires_at,
+            approval: toRecord(r),
+            tenantState: this.stateNow(r, now),
+            decidedAt: g.decided_at,
+          },
+        ];
       });
     });
   }

@@ -34,6 +34,11 @@ export const SUPPORT_READ_ONLY_MODULES = ["tenancy", "audit"] as const;
 const MANAGER_ROLES = ["ORG_OWNER", "ORG_ADMIN"];
 const TABLE = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
 const TICKET = /^[A-Za-z0-9_.:/#-]{1,120}$/;
+// C0 controls and DEL: a refusal reason is one line of text, as a break-glass refusal (R1-D-355).
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+/** The longest reason a tenant gives for refusing a support request (PR-FBX-73). */
+export const SUPPORT_ACCESS_REFUSAL_MAX = 500;
 
 export type SupportAccessMode = "read" | "read_write";
 
@@ -69,6 +74,11 @@ export interface SupportGrant {
   expiresAt: Date | null;
   endedBy: string | null;
   endedAt: Date | null;
+  /**
+   * The tenant's reason for refusing the request (Finbyx PR-FBX-73; R1-D-355; tenancy/0034): set
+   * only on a `refused` request that was refused with one; null otherwise.
+   */
+  refusalReason: string | null;
   /**
    * Whether the tenant's approval is complete and stands, as read (Finbyx PR-FBX-55; R1-D-284):
    * consented, second-approved for `read_write`, not refused or revoked, and unexpired. The same
@@ -106,6 +116,7 @@ interface Row {
   expires_at: Date | null;
   ended_by: string | null;
   ended_at: Date | null;
+  refusal_reason: string | null;
 }
 const toGrant = (r: Row): SupportGrant => ({
   id: r.id,
@@ -126,6 +137,7 @@ const toGrant = (r: Row): SupportGrant => ({
   expiresAt: r.expires_at,
   endedBy: r.ended_by,
   endedAt: r.ended_at,
+  refusalReason: r.refusal_reason ?? null,
   tenantApproved:
     r.state === "active" &&
     r.consented_by !== null &&
@@ -352,14 +364,29 @@ export class SupportAccess {
     );
   }
 
-  /** The tenant declines a request still waiting for consent or for the second approval. */
-  async refuse(ctx: KernelContext, id: string): Promise<SupportGrant> {
-    return this.end(ctx, id, "refused");
+  /**
+   * The tenant declines a request still waiting for consent or for the second approval. The
+   * `reason` (1 to 500 characters on one line, as `BreakGlassTenantApproval.refuse`; Finbyx
+   * PR-FBX-73, R1-D-355) is kept on the grant as `refusalReason` and in the
+   * `security.support_access.refuse` entry. Optional in 1.x; a product may require it.
+   */
+  async refuse(ctx: KernelContext, id: string, reason?: string): Promise<SupportGrant> {
+    if (
+      reason !== undefined &&
+      (typeof reason !== "string" ||
+        reason.length < 1 ||
+        reason.length > SUPPORT_ACCESS_REFUSAL_MAX ||
+        CONTROL.test(reason))
+    )
+      throw new RangeError(
+        `a refusal reason has 1 to ${SUPPORT_ACCESS_REFUSAL_MAX} characters on one line`,
+      );
+    return this.end(ctx, id, "refused", reason ?? null);
   }
 
   /** Revocation is immediate: the support principal's next transaction sees nothing. */
   async revoke(ctx: KernelContext, id: string): Promise<SupportGrant> {
-    return this.end(ctx, id, "revoked");
+    return this.end(ctx, id, "revoked", null);
   }
 
   /** The tenant's ORG_OWNER or ORG_ADMIN sees every grant; a support principal sees its own. */
@@ -410,6 +437,7 @@ export class SupportAccess {
     ctx: KernelContext,
     id: string,
     to: "refused" | "revoked",
+    reason: string | null,
   ): Promise<SupportGrant> {
     assertManager(ctx);
     const action = `security.support_access.${to === "refused" ? "refuse" : "revoke"}`;
@@ -421,9 +449,10 @@ export class SupportAccess {
         if (to === "refused" ? !open : !(open || row.state === "active"))
           throw new ConflictError(`support access ${id} is ${row.state}`);
         const r = await tx.query<Row>(
-          `update tenancy.support_grant set state = $2, ended_by = $3, ended_at = now()
+          `update tenancy.support_grant
+              set state = $2, ended_by = $3, ended_at = now(), refusal_reason = $4
             where id = $1 returning *`,
-          [id, to, ctx.principal.id],
+          [id, to, ctx.principal.id, reason],
         );
         const g = toGrant(r.rows[0] as Row);
         await this.o.audit.record(tx, {
@@ -431,7 +460,8 @@ export class SupportAccess {
           resourceType: "support_grant",
           resourceId: id,
           before: { state: row.state },
-          after: { state: to },
+          // The reason is kept on the grant; the entry's digest covers it (R1-D-355).
+          after: reason === null ? { state: to } : { state: to, reason },
         });
         await this.emit(tx, "SupportAccessRevoked", {
           grant_id: id,
