@@ -25,8 +25,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | CVE-2026-91403 (accepted risk)                                     | Keycloak base (OpenJDK)                                                       | 2026-12-20                                                         | every re-scan; 15 Dec                          | R1-D-109           |
 | CVE-2026-102554                                                    | Keycloak jars (Guava 33.6.0)                                                  | 2026-12-20                                                         | 15 Dec                                         | R1-D-109           |
 | CVE-2026-119373, CVE-2026-119586                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-20                                                         | 15 Dec                                         | R1-D-109           |
-| CVE-2026-119374, CVE-2026-119379                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-10                                                         | 1 Dec (owner #236: align with 20 Dec?), 15 Dec | R1-D-115, R1-D-134 |
-| CVE-2026-76844                                                     | Debian 12 base (zlib1g)                                                       | 2026-12-05                                                         | 1 Dec; owner #236: extend?                     | R1-D-106, R1-D-108 |
+| CVE-2026-119374, CVE-2026-119379                                   | Keycloak base (`sqlite-libs`)                                                 | 2026-12-20 (moved from 10 Dec, owner #236)                         | 15 Dec                                         | R1-D-115, R1-D-362 |
+| CVE-2026-76844                                                     | Debian 12 base (zlib1g)                                                       | 2027-01-04 (extended 30 days, owner #236)                          | weekly; removed the day Debian publishes a fix | R1-D-106, R1-D-362 |
 
 ## Wave 13 gate (16 Nov, #252)
 
@@ -60,7 +60,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Lock:** SESSION LOCK #262 was FREE at 10:34 IST and taken.
 - **Session-start checks (10:34 IST):** OWNER-WAIVER-CRIT-01: none fixed upstream (Keycloak's newest release is still `26.8.2-3`, 19 Nov; only `nightly` since, Docker Hub). The 1 Dec checks are not yet due.
 - **Owner's answers and order of 30 Nov:** recorded in R1-D-359 (#236, #237 and #238 answered; the Renovate carrying rule; the order of eight batches).
-- **Batch 1 (this PR, no release):** the platform's own port block +1900 (R1-D-361; guide §7ez) and registry reads in Actions with `GITHUB_TOKEN` only (R1-D-360; guide §7gk; threat model §5).
+- **Batch 2 (no release):** #236's waivers (R1-D-362; guide §7gl), #237's Renovate rule holding `lefthook` at 2.2.1 (R1-D-363; #490 closed), #494's ollama 0.40.17 carried and #493 (Node.js 24.22.3) raised as owner question #239 with the draft ADR-0017 (R1-D-364).
+- **Batch 1 (no release):** the platform's own port block +1900 (R1-D-361; guide §7ez) and registry reads in Actions with `GITHUB_TOKEN` only (R1-D-360; guide §7gk; threat model §5).
 
 ## Forty-third session (30 Nov 07:47 IST to the morning, owner chat) — handover
 
