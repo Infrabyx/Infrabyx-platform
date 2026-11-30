@@ -36,7 +36,7 @@ services:
   redis:
     profiles: [core]
     <<: *hardened
-    image: redis:7.4-alpine@sha256:57e4255cc971b1c8d6f8a6ca283ac01bc3ecdd914273ef6bfaede87aaecd6541
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # Runs as the image's redis user directly: with every capability dropped, the entrypoint
     # cannot switch users itself.
     user: "999:999"

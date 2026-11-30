@@ -6,7 +6,7 @@
 # The runtime runs as UID 10001 on a read-only root filesystem; the chart and Compose mount the only
 # writable paths (/tmp and .next/cache) as empty volumes.
 
-FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS base
+FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_HOME=/corepack \
@@ -45,7 +45,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 
 # The runtime starts again from the pinned Node image: no corepack shims, and the package managers
 # the image bundles (npm, npx, corepack, yarn) are removed, since the app never installs anything.
-FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS runtime
+FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
