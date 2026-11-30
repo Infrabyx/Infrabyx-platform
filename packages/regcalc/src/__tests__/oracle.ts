@@ -169,6 +169,8 @@ export function openOracle(
 /** The owner's worked examples this package reproduces (R1-regcalc plan §2). */
 export const ORACLES = {
   st: "01 NBFC Models/Prudential Norms on Capital Adequacy/Stress Testing/ST-M01 Stress Testing Model – Worked Example (fictitious NBFC).xlsx",
+  icaap:
+    "01 NBFC Models/Prudential Norms on Capital Adequacy/ICAAP Model/ICAAP-M01 ICAAP Model – Worked Example (fictitious NBFC).xlsx",
   exp: "01 NBFC Models/Concentration Risk Management/Exposure Monitor/EXP-M01 Exposure Monitor – Worked Example (fictitious NBFC).xlsx",
   alm: "01 NBFC Models/Asset Liability Management/ALM Model/ALM-M01 ALM Model – Worked Example (fictitious NBFC).xlsx",
   kfs: "01 NBFC Models/Responsible Business Conduct/Loan Pricing Calculator/KFS-M01 APR Calculator – Worked Example (fictitious NBFC).xlsx",
