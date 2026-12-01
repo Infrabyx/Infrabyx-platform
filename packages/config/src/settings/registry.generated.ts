@@ -283,7 +283,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "key": "ipb.runtime.node_version",
     "tier": "PLATFORM",
     "type": "string",
-    "default": "24.22.1",
+    "default": "24.22.3",
     "locked": false,
     "userOverride": false,
     "change": [
