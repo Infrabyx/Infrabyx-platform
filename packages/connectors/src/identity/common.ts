@@ -43,6 +43,7 @@ export function toVerifiedClaims(raw: Record<string, unknown>): VerifiedClaims {
   const act = raw.act as { sub?: unknown; sid?: unknown } | undefined;
   const candidate = {
     sub: raw.sub,
+    ...(raw.uid !== undefined ? { uid: raw.uid } : {}),
     tid: raw.tid,
     ...(typeof raw.ent === "string" ? { ent: raw.ent } : {}),
     typ: typeof raw.ptyp === "string" ? raw.ptyp : "user",

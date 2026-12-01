@@ -1,5 +1,11 @@
 # @infrabyx/contracts
 
+## 1.62.0
+
+### Minor Changes
+
+- 3a935df: `VerifiedClaims.uid` (optional, `usr_<ULID>`), `ProvisionUserSpec.userId` and `Principal.subject`: the context can carry the principal's `tenancy.user` id (PR-EQ-010; R1-D-378; guide §7gr).
+
 ## 1.61.0
 
 ### Minor Changes

@@ -27,7 +27,8 @@ import { internalEvent } from "@infrabyx/config/events";
 import { PgAuditSink } from "@infrabyx/audit";
 import { newId } from "@infrabyx/crypto";
 import { PgKernel, PgOutbox } from "@infrabyx/tenancy";
-import { generateCredentials } from "./credentials.js";
+import { generateCredentials, type SeedSubjectLink } from "./credentials.js";
+import { linkSeedSubjects } from "./link-subjects.js";
 import { SEED_PRINCIPAL, SEED_TENANT_IDS, runSeed, type SeedModule } from "./framework.js";
 import { SEED_PROFILES, assertSeedAllowed, type SeedProfile } from "./guard.js";
 import type { PersonaRoles } from "./personas/index.js";
@@ -246,6 +247,26 @@ export async function main(
       noFile: values["no-file"],
       rotate: values.rotate,
       repoRoot: process.cwd(),
+      // PR-EQ-010 (R1-D-378): each seeded tenancy.user's idp_subject becomes its IdP user's id.
+      ...(connectionString
+        ? {
+            onProvisioned: async (links: readonly SeedSubjectLink[]) => {
+              const pool = new pg.Pool(connectionConfig(connectionString, env.DB_PASSWORD));
+              try {
+                const r = await linkSeedSubjects({
+                  kernel: new PgKernel({ pool }),
+                  audit: new PgAuditSink(),
+                  links,
+                });
+                process.stdout.write(
+                  `Linked ${r.linked} seeded users to their IdP subjects (${r.unchanged} already linked, ${r.skipped} left alone)\n`,
+                );
+              } finally {
+                await pool.end();
+              }
+            },
+          }
+        : {}),
     });
     return 0;
   }
