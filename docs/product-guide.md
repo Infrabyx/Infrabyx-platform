@@ -3285,3 +3285,10 @@ From the next release (`@infrabyx/testing` patch; versions in the STATUS release
 2. **Remove** OWNER-WAIVER-CRIT-01 (CVE-2026-114938) and the CVE-2026-114939 to 114942 entries from your copy of `infra/docker/trivyignore.yaml`. Keep the four other Keycloak entries (CVE-2026-91403, CVE-2026-102554 and the `sqlite-libs` ones) to 20 Dec: 26.8.2-3 still carries them.
 3. **Keep the JVM flag.** `-XX:-UseBASE64Intrinsics` and the image's entrypoint stay (defence in depth; owner question #244 asks whether to drop them later). It costs Base64 throughput only.
 4. **Your other JVM images** (Gotenberg's pdftk, OpenSearch, LocalStack) are unchanged by this: keep their flags as §7cp says until each carries a fixed OpenJDK.
+
+## 7gq. `ldScript` escapes all five script-unsafe characters (`@infrabyx/cms` patch; PR-EQ-005; R1-D-377)
+
+From the next release (version in the STATUS release record) `ldScript(ld, nonce?)` writes `<`, `>`, `&`, U+2028 and U+2029 in the JSON-LD as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`. Until now it escaped only `<`. The JSON a crawler parses is unchanged.
+
+- **What to do:** take the release. If you wrote your own serializer for this (EquatorCl's `serializeJsonLd`), call `ldScript` instead and drop it. A test that compares your page's HTML byte for byte now sees the escapes.
+- **If you build the script element yourself,** escape the same five characters in the same way; never put `JSON.stringify` output into a script element unescaped.
