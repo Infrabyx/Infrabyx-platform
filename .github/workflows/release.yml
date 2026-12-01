@@ -3,6 +3,18 @@ name: release
 on:
   push:
     branches: [main]
+  # Attest an already-published release whose attestation step did not run (release run 455:
+  # its tarballs could not be downloaded, #238; a re-run publishes nothing, so Changesets reports
+  # nothing published and the step is skipped). Runs this workflow, so the signatures carry the
+  # same identity products verify (`release.yml@refs/heads/main`, guide §6); publishes nothing.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The release commit (the version PR's merge commit) the BOM is built from"
+        required: true
+      packages:
+        description: "Space-separated name@version list, exactly as that release published them"
+        required: true
 permissions:
   contents: write
   packages: write
@@ -18,6 +30,7 @@ env:
 jobs:
   detect:
     # A push with no pending changesets is the merge of the version PR, i.e. a publish.
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     outputs:
       publishing: ${{ steps.d.outputs.publishing }}
@@ -161,3 +174,92 @@ jobs:
           VISIBILITY_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
         run: node scripts/registry-dist.mjs >> "$GITHUB_STEP_SUMMARY"
+  attest-published:
+    # workflow_dispatch only: the BOM at the release commit, signed, and each listed tarball as the
+    # registry serves it (downloaded with GITHUB_TOKEN, #238, R1-D-360) attested and verified, then
+    # the registry checksums. The same steps as the release job's, without Changesets.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: The ref is a commit on main
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$REF" origin/main
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: "@infrabyx"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build
+        run: pnpm build
+      - name: BOM (CycloneDX 1.6)
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          node scripts/bom.mjs --release "${REF::12}" --out "$RUNNER_TEMP/bom.cdx.json"
+          echo "BOM for ${REF::12}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: cosign
+        env:
+          GOTOOLCHAIN: auto
+          GOFLAGS: -trimpath
+          CGO_ENABLED: "0"
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.4
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Sign the BOM (cosign keyless)
+        run: |
+          ID="https://github.com/${GITHUB_WORKFLOW_REF}"
+          cd "$RUNNER_TEMP"
+          cosign sign-blob --yes --bundle bom.cdx.json.sigstore.json bom.cdx.json
+          cosign verify-blob --bundle bom.cdx.json.sigstore.json --certificate-identity "$ID" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com bom.cdx.json
+          echo "BOM signed by $ID" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest the published packages (cosign keyless)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          ID="https://github.com/${GITHUB_WORKFLOW_REF}"
+          mkdir -p "$RUNNER_TEMP/attest" && cd "$RUNNER_TEMP/attest"
+          for p in $PACKAGES; do
+            case "$p" in @infrabyx/*@*) ;; *) echo "not an @infrabyx name@version: $p"; exit 1 ;; esac
+            npm pack "$p" --registry https://npm.pkg.github.com --json > pack.json
+            tgz="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("pack.json", "utf8"))[0].filename)')"
+            cosign attest-blob --yes --type cyclonedx --predicate "$RUNNER_TEMP/bom.cdx.json" \
+              --bundle "$tgz.cdx.sigstore.json" "$tgz"
+            cosign verify-blob-attestation --type cyclonedx --bundle "$tgz.cdx.sigstore.json" \
+              --certificate-identity "$ID" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$tgz"
+            gh release upload "$p" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/bom.cdx.json" \
+              "$RUNNER_TEMP/bom.cdx.json.sigstore.json" "$tgz.cdx.sigstore.json"
+            echo "- $p: $tgz attested" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Registry checksums
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          node -e 'console.log(JSON.stringify(process.env.PACKAGES.trim().split(/\s+/).map((s) => { const i = s.lastIndexOf("@"); return { name: s.slice(0, i), version: s.slice(i + 1) }; })))' > "$RUNNER_TEMP/published.json"
+          PUBLISHED="$(cat "$RUNNER_TEMP/published.json")" node scripts/registry-dist.mjs >> "$GITHUB_STEP_SUMMARY"
