@@ -3238,6 +3238,18 @@ Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes
 
 **Unchanged:** zstd is not among 24.22.3's fixes, so keep `refuseZstdBodies` and `refuseZstdFetch` (§7fb, §7fk). IPB-D-01 still names 24.22.1 until the owner files its new text; ADR-0017 governs meanwhile.
 
+## 7gn. Seed credentials are idempotent: drop your persona-keeping shim (PR-FBX-75; R1-D-368, R1-D-370)
+
+From the next `@infrabyx/seed` minor (no migration, no setting, no environment variable). **Why:** `infrabyx-seed credentials` made a new password for every persona on every run, so a second run against the same IdP stopped at the first existing user (IPB-PORT-004 on Keycloak's 409), and `--rotate` failed the same way.
+
+**What changes:**
+
+- **Without `--rotate`:** a current `SEED_CREDENTIALS.md` (one `checkCredentialsFile` accepts, with a password for every persona) is kept as it is, with its users; only a missing user is created, with the file's password. With `--no-file`, the seed vault's entries are kept the same way when every persona has one. The console prints `Kept n credentials in <path>; created m missing users (run …)`.
+- **With `--rotate`, or without a current file:** every persona gets a new password; a user the IdP already holds has its password reset through `IdentityProvisioning.setPassword` instead of failing. The file's rotation log keeps its earlier rows.
+- `generateCredentials` returns `{ count, path, kept, created }` (`CredentialsResult`), and `onGenerated` also receives `kept` and `created`.
+
+**What to do:** take the release, then remove your own shim: Finbyx `apps/api/src/seed/personas-keep.ts` (`rotatingIdentity`), and the equivalents UdofinCl and ComplyCl carry. Your `dev:up` may then run the credentials step on every run; the platform's `scripts/dev-up.mjs` does, and passes `--rotate` through (`pnpm dev:up -- --rotate`). Your IDENTITY adapter must answer an existing user with `IPB-PORT-004` (the platform's Keycloak and Zitadel adapters do); a custom adapter that overwrites an existing user silently keeps working, but then a keeping run does not reset that user's password.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).

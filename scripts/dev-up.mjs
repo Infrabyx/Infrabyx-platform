@@ -212,31 +212,6 @@ async function bootstrap(env) {
   }
 }
 
-/** Whether the local realm has any user yet (service accounts aside), through the Admin API. */
-async function realmHasUsers(env) {
-  const base = `http://127.0.0.1:${stack.ports.KEYCLOAK_PORT}`;
-  const tr = await fetch(`${base}/realms/master/protocol/openid-connect/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "password",
-      client_id: "admin-cli",
-      username: "ipb-bootstrap",
-      password: env.KEYCLOAK_ADMIN_PASSWORD,
-    }),
-  });
-  if (!tr.ok) throw new Error(`dev:up: the Keycloak admin token answered ${tr.status}`);
-  const { access_token: token } = await tr.json();
-  const r = await fetch(
-    `${base}/admin/realms/${LOCAL_REALM.realm}/users?first=0&max=1&briefRepresentation=true`,
-    {
-      headers: { authorization: `Bearer ${token}` },
-    },
-  );
-  if (!r.ok) throw new Error(`dev:up: the realm's user list answered ${r.status}`);
-  return (await r.json()).length > 0;
-}
-
 /** Every Compose call names this project and carries its ports (a port set in .env.local is already in them). */
 const compose = (args, opts = {}) => {
   const files = ["-f", COMPOSE, ...(existsSync(APPS_FILE) ? ["-f", APPS_FILE] : [])];
@@ -349,16 +324,12 @@ async function up(argv) {
         },
       );
   // Each api's seeds (its built `dist/seed/index.js`) and then its personas into Keycloak
-  // (passwords to SEED_CREDENTIALS.md, never committed). The personas are provisioned once, on a
-  // realm with no users: a second dev:up keeps them and their passwords (PR-UDF-087).
+  // (passwords to SEED_CREDENTIALS.md, never committed). The credentials step is idempotent
+  // (@infrabyx/seed, PR-FBX-75): a second dev:up keeps a current file and its users and creates
+  // only a missing one with the file's password; without a current file the personas get new
+  // passwords, an existing user's reset. `--rotate` is passed through from `dev:up -- --rotate`.
   const current = readEnv();
-  const personasExist = await realmHasUsers(env);
-  if (personasExist)
-    console.log(
-      existsSync(join(ROOT, "SEED_CREDENTIALS.md"))
-        ? "dev:up: the seed personas exist; their passwords are in SEED_CREDENTIALS.md"
-        : "dev:up: the seed personas exist but SEED_CREDENTIALS.md is gone; pnpm dev:down --volumes starts afresh",
-    );
+  const rotate = argv.includes("--rotate");
   for (const a of present("api")) {
     const seeds = `${a.dir}/dist/seed/index.js`;
     if (existsSync(join(ROOT, seeds)))
@@ -368,30 +339,40 @@ async function up(argv) {
         env: seedEnv(env, db, a.product),
       });
     const adapters = `${a.dir}/dist/seed/adapters.js`;
-    if (!personasExist && existsSync(join(ROOT, adapters)))
-      execFileSync("node", ["packages/seed/dist/cli.js", "credentials", "--adapters", adapters], {
-        stdio: "inherit",
-        cwd: ROOT,
-        env: {
-          ...seedEnv(env, db, a.product),
-          APP_BASE_URL: a.url,
-          APP_FIXTURE_ADAPTERS: "false",
-          AUTH_BASE_URL: `http://127.0.0.1:${p.KEYCLOAK_PORT}`,
-          AUTH_REALM: LOCAL_REALM.realm,
-          AUTH_CLIENT_ID: LOCAL_REALM.apiClientId,
-          AUTH_CLIENT_SECRET: current.AUTH_CLIENT_SECRET,
-          AUTH_ADMIN_CLIENT_ID: LOCAL_REALM.adminClientId,
-          AUTH_ADMIN_CLIENT_SECRET: current.AUTH_ADMIN_CLIENT_SECRET,
-          AUTH_AUDIENCE: LOCAL_REALM.apiClientId,
-          AUTHZ_CERBOS_URL: `http://127.0.0.1:${p.CERBOS_PORT}`,
-          STORAGE_ENDPOINT: `http://127.0.0.1:${p.MINIO_PORT}`,
-          STORAGE_BUCKET_PREFIX: "ipb-local",
-          STORAGE_ACCESS_KEY: env.MINIO_ROOT_USER,
-          STORAGE_SECRET_KEY: env.MINIO_ROOT_PASSWORD,
-          QUEUE_REDIS_URL: `redis://:${env.REDIS_PASSWORD}@127.0.0.1:${p.REDIS_PORT}`,
-          WORKFLOW_TEMPORAL_ADDRESS: `127.0.0.1:${p.TEMPORAL_PORT}`,
+    if (existsSync(join(ROOT, adapters)))
+      execFileSync(
+        "node",
+        [
+          "packages/seed/dist/cli.js",
+          "credentials",
+          "--adapters",
+          adapters,
+          ...(rotate ? ["--rotate"] : []),
+        ],
+        {
+          stdio: "inherit",
+          cwd: ROOT,
+          env: {
+            ...seedEnv(env, db, a.product),
+            APP_BASE_URL: a.url,
+            APP_FIXTURE_ADAPTERS: "false",
+            AUTH_BASE_URL: `http://127.0.0.1:${p.KEYCLOAK_PORT}`,
+            AUTH_REALM: LOCAL_REALM.realm,
+            AUTH_CLIENT_ID: LOCAL_REALM.apiClientId,
+            AUTH_CLIENT_SECRET: current.AUTH_CLIENT_SECRET,
+            AUTH_ADMIN_CLIENT_ID: LOCAL_REALM.adminClientId,
+            AUTH_ADMIN_CLIENT_SECRET: current.AUTH_ADMIN_CLIENT_SECRET,
+            AUTH_AUDIENCE: LOCAL_REALM.apiClientId,
+            AUTHZ_CERBOS_URL: `http://127.0.0.1:${p.CERBOS_PORT}`,
+            STORAGE_ENDPOINT: `http://127.0.0.1:${p.MINIO_PORT}`,
+            STORAGE_BUCKET_PREFIX: "ipb-local",
+            STORAGE_ACCESS_KEY: env.MINIO_ROOT_USER,
+            STORAGE_SECRET_KEY: env.MINIO_ROOT_PASSWORD,
+            QUEUE_REDIS_URL: `redis://:${env.REDIS_PASSWORD}@127.0.0.1:${p.REDIS_PORT}`,
+            WORKFLOW_TEMPORAL_ADDRESS: `127.0.0.1:${p.TEMPORAL_PORT}`,
+          },
         },
-      });
+      );
   }
   // The remaining profiles, with core again so their dependencies resolve (the apps read the
   // realm's secrets from .env.local).

@@ -1928,6 +1928,15 @@ A new field on an existing data flow and a new read; no new port.
 - **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
 - **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
 
+### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-370)
+
+An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
+
+- **I (a kept password reaching a log):** the console still prints counts only (`Kept n credentials in <path>; created m missing users`); a test checks no password reaches the output or `onGenerated`.
+- **T (a hand-edited file trusted):** a file is kept only when `checkCredentialsFile` accepts it (exactly the product's personas, roles and tenants) and every persona has a password; anything else regenerates every password and resets each existing user, so an edited file cannot add a persona or a role. The file's passwords are only ever sent to the local IdP for users it creates.
+- **E (a reset of someone else's user):** `setPassword` is called only for the product's own seed personas, only after the IdP answered IPB-PORT-004 for that email, and only in the seed environments.
+- **Residual:** a password changed on the IdP by hand is not detected by a keeping run; `--rotate` resets it.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

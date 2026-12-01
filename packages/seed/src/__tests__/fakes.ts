@@ -1,3 +1,4 @@
+import { PortError } from "@infrabyx/contracts/errors";
 // In-memory SECRETS and IDENTITY fakes for seed tests (the shared fakes live in @infrabyx/testing).
 import type {
   IdentityProvisioning,
@@ -56,5 +57,22 @@ export class MemoryIdentity implements IdentityProvisioning {
   async setPassword(email: string, password: string, temporary: boolean): Promise<void> {
     const u = this.users.get(email);
     if (u) u.password = { value: password, temporary };
+  }
+}
+
+/** Answers IPB-PORT-004 on an existing user, as the Keycloak and Zitadel adapters do on 409 (PR-FBX-75). */
+export class ConflictingIdentity extends MemoryIdentity {
+  readonly resets: string[] = [];
+  override async provisionUser(spec: ProvisionUserSpec): Promise<{ id: string }> {
+    if (this.users.has(spec.email))
+      throw new PortError("IPB-PORT-004", "IDENTITY", {
+        adapter: "memory",
+        detail: "the user or link already exists",
+      });
+    return super.provisionUser(spec);
+  }
+  override async setPassword(email: string, password: string, temporary: boolean): Promise<void> {
+    this.resets.push(email);
+    return super.setPassword(email, password, temporary);
   }
 }
