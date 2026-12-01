@@ -36,7 +36,7 @@
     "directory": "packages/trust"
   },
   "engines": {
-    "node": "24.22.1"
+    "node": "24.22.1 || 24.22.3"
   },
   "dependencies": {
     "@infrabyx/ai": "workspace:*",

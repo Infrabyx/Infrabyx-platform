@@ -156,7 +156,8 @@ const rootPackage = (slug, name, pkgs, product) => {
     // code gives the Compose project and the port block; `local.apps` the apps the `apps` profile
     // builds and runs and the callbacks the realm registers (DEV-LOCAL-01, R1-D-290).
     infrabyx: { product, local: { apps: PRODUCT_LOCAL_APPS } },
-    engines: platform.engines,
+    // A new product starts on the pinned Node (.nvmrc), not the platform's transition range (ADR-0017).
+    engines: { ...platform.engines, node: read(".nvmrc").trim() },
     packageManager: platform.packageManager,
     scripts: {
       build: "turbo run build",
