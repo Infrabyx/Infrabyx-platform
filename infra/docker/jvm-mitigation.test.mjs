@@ -95,20 +95,25 @@ describe("@IPB-01-AT-15 JVM mitigation for CVE-2026-114938 (R1-D-192): definitio
     expect(sh).toContain("set -euo pipefail");
   });
 
-  it("the CRITICAL waiver is OWNER-WAIVER-CRIT-01 only: one CVE, one package build, to 15 Dec 2026 at the latest", () => {
+  it("no CRITICAL is waived: OWNER-WAIVER-CRIT-01 ended with the fixed Keycloak 26.8.2-3 (R1-D-375)", () => {
     const ignore = parse(read("infra/docker/trivyignore.yaml"));
-    const entries = ignore.vulnerabilities.filter((v) => v.id === "CVE-2026-114938");
-    expect(entries).toHaveLength(1);
-    const [w] = entries;
-    expect(w.purls).toEqual([
-      "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?epoch=1",
-    ]);
-    expect(String(w.expired_at)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(String(w.expired_at) <= "2026-12-15").toBe(true);
-    expect(w.statement).toContain("OWNER-WAIVER-CRIT-01");
-    // The waived package is the one in the pinned Keycloak base.
+    // CVE-2026-114938 and the four HIGH findings of the same OpenJDK build are fixed in 26.8.2-3's
+    // java-21-openjdk-headless 1:21.0.13.1.2-1.2.el9 (RHSA-2026:100567); their waivers are gone and
+    // any return of them fails the `containers` job.
+    const openjdk = [
+      "CVE-2026-114938",
+      "CVE-2026-114939",
+      "CVE-2026-114940",
+      "CVE-2026-114941",
+      "CVE-2026-114942",
+    ];
+    expect(ignore.vulnerabilities.filter((v) => openjdk.includes(v.id))).toEqual([]);
+    expect(
+      ignore.vulnerabilities.some((v) => String(v.statement).includes("OWNER-WAIVER-CRIT-01")),
+    ).toBe(false);
+    // The mitigation stays (defence in depth, the owner's order of 19 Nov) on the fixed base.
     expect(read(KC, "Dockerfile")).toContain(
-      "keycloak/keycloak:26.8.2-0@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b",
+      "keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3",
     );
   });
 });

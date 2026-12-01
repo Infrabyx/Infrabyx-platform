@@ -8,7 +8,8 @@
 //   IPB_JVM_IMAGES=1    the third-party JVM images, started as infra/compose/docker-compose.yml and
 //                       the test harness define them: stock Keycloak and OpenSearch (`jcmd`), the
 //                       pdftk JVM that Gotenberg starts for a merge, LocalStack's JVM and veraPDF's.
-// The waiver in trivyignore.yaml is valid only while this file passes (the same required job).
+// OWNER-WAIVER-CRIT-01 ended on 1 Dec 2026 with the fixed Keycloak 26.8.2-3 (R1-D-375); the flag
+// stays on every JVM as defence in depth, and this file keeps proving it (the same required job).
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
