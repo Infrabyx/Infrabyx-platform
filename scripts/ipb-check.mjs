@@ -3,7 +3,15 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dockerfilePinProblems } from "./dockerfile-pins.mjs";
 
-const NODE_PIN = "24.22.1";
+const NODE_PIN = "24.22.3";
+// ADR-0017's transition window (owner answer #239; R1-D-365 (1)): packages, apps and the root
+// declare both versions and CI runs a `verify` leg on each, until all five products show 24.22.3 on
+// `main`; a later minor sets NODE_PREVIOUS to null, NODE_ENGINES back to NODE_PIN and drops the leg.
+const NODE_PREVIOUS = "24.22.1";
+const NODE_ENGINES = NODE_PREVIOUS ? `${NODE_PREVIOUS} || ${NODE_PIN}` : NODE_PIN;
+const NODE_MATRIX = NODE_PREVIOUS
+  ? `node: ["${NODE_PREVIOUS}", "${NODE_PIN}"]`
+  : `node: ["${NODE_PIN}"]`;
 let failures = 0;
 const fail = (m) => {
   console.error("IPB-CHECK FAIL:", m);
@@ -15,8 +23,8 @@ const json = (p) => JSON.parse(read(p));
 // ---- pin-check (IPB-01-01 / IPB-D-01): the five locations must agree -----------------
 if (read(".nvmrc").trim() !== NODE_PIN) fail(`.nvmrc must be ${NODE_PIN} (IPB-D-01)`);
 const root = json("package.json");
-if (root.engines?.node !== NODE_PIN)
-  fail(`package.json engines.node must be exactly "${NODE_PIN}"`);
+if (root.engines?.node !== NODE_ENGINES)
+  fail(`package.json engines.node must be exactly "${NODE_ENGINES}"`);
 // pnpm major per ADR-0002 / IPB-DEV-02 (IPB-01-05 names pnpm 9; deviation recorded in docs/DECISIONS.md).
 const PNPM_MAJOR = "10";
 if (root.engines?.pnpm !== PNPM_MAJOR)
@@ -24,8 +32,8 @@ if (root.engines?.pnpm !== PNPM_MAJOR)
 if (!new RegExp(`^pnpm@${PNPM_MAJOR}\\.\\d+\\.\\d+$`).test(root.packageManager ?? ""))
   fail(`package.json packageManager must pin an exact pnpm@${PNPM_MAJOR}.x.y (ADR-0002)`);
 const ci = read(".github/workflows/ci.yml");
-if (!ci.includes(`node: ["${NODE_PIN}"]`) && !ci.includes(`node: ['${NODE_PIN}']`)) {
-  fail(`ci.yml must have a single-entry matrix node: ["${NODE_PIN}"] (IPB-01-01)`);
+if (!ci.includes(NODE_MATRIX)) {
+  fail(`ci.yml's verify matrix must be ${NODE_MATRIX} (IPB-01-01; ADR-0017)`);
 }
 if (!ci.includes("node-version-file: .nvmrc"))
   fail("ci.yml setup-node must use node-version-file: .nvmrc");
@@ -215,7 +223,7 @@ for (const p of readdirSync("packages")) {
   if (pj.name !== `@infrabyx/${p}`) fail(`${p}: name must be @infrabyx/${p}`);
   if (pj.publishConfig?.registry !== "https://npm.pkg.github.com")
     fail(`${p}: publishConfig.registry must be GitHub Packages`);
-  if (pj.engines?.node !== NODE_PIN) fail(`${p}: engines.node must be ${NODE_PIN}`);
+  if (pj.engines?.node !== NODE_ENGINES) fail(`${p}: engines.node must be "${NODE_ENGINES}"`);
   if (typeof pj.private !== "boolean")
     fail(`${p}: "private" must be set explicitly (true or false)`);
   if (pj.type !== "module") fail(`${p}: type must be "module" (ESM)`);

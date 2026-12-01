@@ -3184,6 +3184,8 @@ No release and no migration: a change to your workflows, and one setting per pac
 
 A repository not granted gets `403` (or `404`) from `npm.pkg.github.com` with `GITHUB_TOKEN`: grant first, then switch the workflows.
 
+**Done on 30 Nov 2026 (afternoon; owner, R1-D-367 (8)):** each of the 25 packages gives **Read** to UdofinCl, FinbyxCl, ComplyCl, EquatorCl and OperationsHub, and Infrabyx-platform stays **Admin**. LawDocsCl is not added (it installs nothing yet; it asks the owner before its first install). These five repositories now switch their own workflows as in step 2.
+
 **2. Your workflows** (every one that installs `@infrabyx/*`: `ci`, `platform-compat`, any smoke install, and any image build that installs inside `docker build`):
 
 ```yaml

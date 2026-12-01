@@ -277,7 +277,7 @@ describe("toPdf PDF/A-2b, tagged (PR-FBX-52, R1-D-248; IPB-06-26)", () => {
   };
 
   it("leaves the default output byte for byte as @infrabyx/export 1.8.5 wrote it", () => {
-    // SHA-256 of 1.8.5's output on Node 24.22.1 (its zlib): products' PDFs do not change unless
+    // SHA-256 of 1.8.5's output on Node 24.22.1 and 24.22.3 (the same bundled zlib): products' PDFs do not change unless
     // they ask for PDF/A.
     expect(sha256Hex(toPdf(DOC, { created: T, creator: "Infrabyx" }))).toBe(
       "26318a0549d7c6744d5eb256284182f1aa7fcbc2f7f9b371122549c5effa138f",
