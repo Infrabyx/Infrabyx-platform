@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/ui",
-  "version": "1.3.31",
+  "version": "1.4.0",
   "description": "Shared server-rendered React components, design tokens per product and theme, i18n formatters and accessibility primitives (IPB-06, IPB-07)",
   "license": "UNLICENSED",
   "private": false,
@@ -52,7 +52,7 @@
     "directory": "packages/ui"
   },
   "engines": {
-    "node": "24.22.1"
+    "node": "24.22.1 || 24.22.3"
   },
   "peerDependencies": {
     "react": "^19.3.1",

@@ -5,15 +5,19 @@ import { describe, expect, it } from "vitest";
 import { dockerfilePinProblems, dockerfiles, fromLineProblems } from "./dockerfile-pins.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const PIN = "24.22.1";
+const PIN = "24.22.3";
+// ADR-0017's transition window: packages, apps and the root declare both versions.
+const ENGINES = "24.22.1 || 24.22.3";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
 describe("@IPB-01-AT-01 Node version pin consistency", () => {
   it("every location resolves to the pin at HEAD", () => {
     const pkg = JSON.parse(readFileSync(`${ROOT}/package.json`, "utf8"));
     expect(readFileSync(`${ROOT}/.nvmrc`, "utf8").trim()).toBe(PIN);
-    expect(pkg.engines.node).toBe(PIN);
-    expect(readFileSync(`${ROOT}/.github/workflows/ci.yml`, "utf8")).toContain(`node: ["${PIN}"]`);
+    expect(pkg.engines.node).toBe(ENGINES);
+    expect(readFileSync(`${ROOT}/.github/workflows/ci.yml`, "utf8")).toContain(
+      `node: ["24.22.1", "${PIN}"]`,
+    );
     const renovate = JSON.parse(readFileSync(`${ROOT}/renovate.json`, "utf8"));
     expect(
       renovate.packageRules.some(

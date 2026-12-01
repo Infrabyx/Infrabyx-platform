@@ -3,7 +3,7 @@
 # waiver fails the `containers` job again, and a waiver is removed as soon as a fixed package or a
 # new base digest is available (Renovate updates the Node base by digest).
 #
-# All of these are in the Debian 12 packages of the pinned base node:24.22.1-bookworm-slim, with no
+# All of these are in the Debian 12 packages of the pinned base node:24.22.3-bookworm-slim, with no
 # fixed package in Debian 12 when waived (Trivy status affected, fix_deferred or will_not_fix). The
 # app runs as UID 10001 with every capability dropped, no-new-privileges and a read-only root, and
 # never runs the affected tools itself.

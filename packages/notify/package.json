@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/notify",
-  "version": "1.7.8",
+  "version": "1.8.0",
   "description": "NOTIFY fan-out to in-app, email, SMS, WhatsApp and push: catalogue, routing, quiet hours and digest, resend classes, suppression, marketing consent, kill switches",
   "license": "UNLICENSED",
   "private": false,
@@ -38,7 +38,7 @@
     "directory": "packages/notify"
   },
   "engines": {
-    "node": "24.22.1"
+    "node": "24.22.1 || 24.22.3"
   },
   "bin": {
     "infrabyx-notify-lint": "./dist/lint-cli.js"

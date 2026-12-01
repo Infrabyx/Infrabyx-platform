@@ -9,7 +9,7 @@ import { buildBom, main, npmPurl, validateBom } from "./bom.mjs";
 const ROOT = new URL("..", import.meta.url).pathname;
 
 describe("@IPB-01-AT-18 BOM generation (signed in the release job)", () => {
-  it("writes docs/bom/<release>.cdx.json as valid CycloneDX 1.6 listing Node 24.22.1 and PostgreSQL 18", async () => {
+  it("writes docs/bom/<release>.cdx.json as valid CycloneDX 1.6 listing Node 24.22.3 and PostgreSQL 18", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "bom-")), "rc-1.cdx.json");
     const log = console.log;
     console.log = () => {};
@@ -24,7 +24,7 @@ describe("@IPB-01-AT-18 BOM generation (signed in the release job)", () => {
     expect(bom.metadata.component.version).toBe("rc-1");
     const node = bom.components.find((c) => c.type === "platform" && c.name === "node");
     expect(node.version).toBe(readFileSync(join(ROOT, ".nvmrc"), "utf8").trim());
-    expect(node.version).toBe("24.22.1");
+    expect(node.version).toBe("24.22.3");
     expect(bom.components.find((c) => c["bom-ref"] === "database:postgresql@18")?.version).toBe(
       "18",
     );
@@ -47,7 +47,7 @@ describe("@IPB-01-AT-18 BOM generation (signed in the release job)", () => {
     expect(images.length).toBeGreaterThan(5);
     for (const i of images.filter((x) => x.purl.includes("@sha256:")))
       expect(i.hashes[0].content).toMatch(/^[a-f0-9]{64}$/);
-    expect(images.some((i) => i.name === "node" && i.version === "24.22.1-bookworm-slim")).toBe(
+    expect(images.some((i) => i.name === "node" && i.version === "24.22.3-bookworm-slim")).toBe(
       true,
     );
   }, 30_000); // reads and validates the whole lockfile; slow on a loaded runner
