@@ -1,5 +1,18 @@
 # @infrabyx/feedback
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+  - @infrabyx/contracts@1.62.0
+  - @infrabyx/tenancy@1.34.0
+  - @infrabyx/ai@1.3.1
+  - @infrabyx/config@1.25.1
+  - @infrabyx/crypto@1.16.1
+  - @infrabyx/ui@1.4.1
+
 ## 1.1.0
 
 ### Minor Changes
