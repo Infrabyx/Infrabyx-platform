@@ -1928,7 +1928,7 @@ A new field on an existing data flow and a new read; no new port.
 - **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
 - **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
 
-### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-370)
+### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 
 An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
 
