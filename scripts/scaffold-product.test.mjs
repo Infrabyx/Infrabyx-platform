@@ -45,7 +45,7 @@ describe("scaffold-product", () => {
     expect(read(".nvmrc")).toBe(readFileSync(new URL("../.nvmrc", import.meta.url), "utf8"));
     const root = json("package.json");
     expect(root.packageManager).toMatch(/^pnpm@10\./);
-    expect(root.engines.node).toBe("24.22.1");
+    expect(root.engines.node).toBe("24.22.3");
     expect(root.infrabyx.product).toBe("UDF");
     expect(root.infrabyx.local.project).toBeUndefined();
     expect(root.infrabyx.local.apps.map((a) => [a.name, a.dir, a.kind, a.slot])).toEqual([
