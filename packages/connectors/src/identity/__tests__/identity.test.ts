@@ -76,6 +76,14 @@ describe("toVerifiedClaims", () => {
     expect(toVerifiedClaims({ ...base, ptyp: "service" }).typ).toBe("service");
   });
 
+  it("PR-EQ-010: carries the uid claim, and refuses a malformed one", () => {
+    expect(toVerifiedClaims({ ...base, uid: "usr_01JZ8Q2V7N0000000000000000" }).uid).toBe(
+      "usr_01JZ8Q2V7N0000000000000000",
+    );
+    expect(toVerifiedClaims(base).uid).toBeUndefined();
+    expect(() => toVerifiedClaims({ ...base, uid: "not-a-user" })).toThrow();
+  });
+
   it("refuses a token without a tenant or with an unknown principal type (IPB-IDN-001)", () => {
     const { tid: _t, ...noTenant } = base;
     expect(() => toVerifiedClaims(noTenant)).toThrow(

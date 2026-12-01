@@ -53,6 +53,17 @@ export interface CredentialsOptions {
   now?: Date;
   out?: (line: string) => void;
   onGenerated?: (data: { run_id: string; count: number; rotated: boolean }) => void;
+  /**
+   * Each persona's `tenancy.user` id and the IdP user `provisionUser` created for it, so the caller
+   * links `tenancy.user.idp_subject` (PR-EQ-010, R1-D-378; `linkSeedSubjects`).
+   */
+  onProvisioned?: (links: readonly SeedSubjectLink[]) => Promise<void>;
+}
+
+/** A persona's platform user id and its IdP subject (PR-EQ-010). */
+export interface SeedSubjectLink {
+  userId: string;
+  idpSubject: string;
 }
 
 const ENV_LIST = "local, dev, test, demo, staging";
@@ -181,16 +192,21 @@ export async function generateCredentials(
       detail: "seed vault write failed; no credentials file written",
     });
   }
+  const links: SeedSubjectLink[] = [];
   for (const { p, password } of rows) {
-    await o.identity.provisionUser({
+    const { id } = await o.identity.provisionUser({
       email: p.email,
       displayName: p.label,
       tenantId: SEED_TENANT_IDS[p.tenant],
       roles: personaRolesOf(p),
       password: { value: password, temporary: FORCE_CHANGE_ENVS.includes(o.env.APP_ENV) },
       mfaRequired: p.mfaAlways === true || MFA_ENVS.includes(o.env.APP_ENV),
+      // The `uid` claim: the context's principal id is this persona's tenancy.user id (PR-EQ-010).
+      userId: p.userId,
     });
+    links.push({ userId: p.userId, idpSubject: id });
   }
+  if (o.onProvisioned) await o.onProvisioned(links);
   const runShort = o.runId;
   const onGenerated = { run_id: o.runId, count: rows.length, rotated: o.rotate === true };
   if (o.noFile) {
