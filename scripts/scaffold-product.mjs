@@ -168,6 +168,9 @@ const rootPackage = (slug, name, pkgs, product) => {
       "format:check": "prettier --check .",
       "dev:up": "node scripts/dev-up.mjs up",
       "dev:down": "node scripts/dev-up.mjs down",
+      // As the platform's (PR-OH-13 (d)): hooks only in a git checkout with a lefthook.yml, never
+      // in an image build or with LEFTHOOK=0.
+      prepare: "node scripts/prepare-hooks.mjs",
     },
     devDependencies: {
       ...pick(
@@ -519,6 +522,7 @@ export async function scaffold({
   write("docs/platform-requests.md", requestsMd());
   write("scripts/dev-up.mjs", devUp(pairs));
   write("scripts/local-stack.mjs", read("scripts/local-stack.mjs"));
+  write("scripts/prepare-hooks.mjs", read("scripts/prepare-hooks.mjs"));
 
   for (const dir of ["infra/compose", "infra/docker"]) {
     cpSync(join(ROOT, dir), join(out, dir), {

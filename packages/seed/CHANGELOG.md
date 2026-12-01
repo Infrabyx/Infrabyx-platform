@@ -1,5 +1,40 @@
 # @infrabyx/seed
 
+## 1.3.0
+
+### Minor Changes
+
+- 3a935df: `infrabyx-seed credentials` gives each persona's IdP user its `tenancy.user` id (the `uid` claim) and, with a database URL, links `tenancy.user.idp_subject` to the IdP user it created (`linkSeedSubjects`, ledgered `seed.user.link`); `generateCredentials` takes `onProvisioned` (PR-EQ-010; R1-D-378; guide §7gr).
+
+### Patch Changes
+
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+  - @infrabyx/contracts@1.62.0
+  - @infrabyx/tenancy@1.34.0
+  - @infrabyx/audit@1.14.1
+  - @infrabyx/config@1.25.1
+  - @infrabyx/crypto@1.16.1
+
+## 1.2.0
+
+### Minor Changes
+
+- 6787371: ADR-0017's transition release (Node.js 24.22.3; owner answer #239): `engines.node` widens to `"24.22.1 || 24.22.3"`, so a product installs on either version with `engine-strict` while it moves to 24.22.3 (guide §7gm). Nothing else changes for this package unless its own entry says so.
+
+### Patch Changes
+
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+  - @infrabyx/audit@1.14.0
+  - @infrabyx/config@1.25.0
+  - @infrabyx/contracts@1.61.0
+  - @infrabyx/crypto@1.16.0
+  - @infrabyx/tenancy@1.33.0
+
 ## 1.1.6
 
 ### Patch Changes

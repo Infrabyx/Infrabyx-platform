@@ -299,8 +299,15 @@ const HARDENED = { cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] }
  * The `apps` profile's services for the declared apps (infra/compose/.apps.local, JSON, which
  * Compose reads as YAML). Paths are relative to infra/compose, as in docker-compose.yml.
  * `existing(dir)` says whether an app's folder exists; an app whose folder is missing is left out.
+ * `buildSecrets` maps a Dockerfile build secret id (`npmrc`, `ca`) to its Compose source (`{ file }`
+ * or `{ environment }`): a product's images fetch `@infrabyx/*` from GitHub Packages with a read
+ * token (`npmrc`), and behind a TLS-inspecting proxy trust its CA (`ca`); no layer keeps either
+ * (PR-FBX-08). Without the token a product's image build answers 401 (PR-OH-13 (c)). With none, the
+ * file is exactly as before.
  */
-export function composeApps(stack, existing = () => true) {
+export function composeApps(stack, existing = () => true, buildSecrets = {}) {
+  const secretIds = Object.keys(buildSecrets);
+  const withSecrets = (build) => (secretIds.length ? { ...build, secrets: secretIds } : build);
   const p = stack.ports;
   const byName = new Map(stack.apps.map((a) => [a.name, a]));
   const services = {};
@@ -346,16 +353,16 @@ export function composeApps(stack, existing = () => true) {
   };
   for (const a of stack.apps) {
     if (!existing(a.dir)) continue;
-    const node = {
+    const node = withSecrets({
       context: "../..",
       dockerfile: "infra/docker/node/Dockerfile",
       args: { APP: appArg(a.dir) },
-    };
-    const next = {
+    });
+    const next = withSecrets({
       context: "../..",
       dockerfile: "infra/docker/next/Dockerfile",
       args: { APP: appArg(a.dir) },
-    };
+    });
     const image = `${stack.project}/${a.name}:local`;
     const nextTmp = ["/tmp", "/app/.next/cache:uid=10001"];
     if (a.kind === "api" || a.kind === "worker") {
@@ -429,7 +436,12 @@ export function composeApps(stack, existing = () => true) {
       };
     }
   }
-  return { services };
+  return secretIds.length
+    ? {
+        services,
+        secrets: Object.fromEntries(secretIds.map((id) => [id, buildSecrets[id]])),
+      }
+    : { services };
 }
 
 /** The declared app of a kind whose folder exists (`existsSync` under the repository root). */

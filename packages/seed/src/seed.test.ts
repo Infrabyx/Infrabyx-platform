@@ -224,6 +224,17 @@ describe("@IPB-11-AT-04 seed credentials never reach logs or git", () => {
     });
     return { dir, secrets, identity, out, generated, filePath, res };
   }
+  it("PR-EQ-010: each persona's IdP user carries its tenancy.user id, and the links are reported", async () => {
+    let links: readonly { userId: string; idpSubject: string }[] = [];
+    const r = await run({ onProvisioned: async (l) => void (links = l) });
+    const personas = personasFor("FBX");
+    expect(links).toHaveLength(personas.length);
+    for (const l of links) {
+      expect(l.userId).toMatch(/^usr_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+      // MemoryIdentity returns the email as the IdP id.
+      expect(r.identity.users.get(l.idpSubject)?.userId).toBe(l.userId);
+    }
+  });
   it("writes a 0600 file, one vault entry per persona, one stdout line and no password anywhere else", async () => {
     const r = await run();
     const personas = personasFor("FBX");

@@ -67,6 +67,17 @@ export interface CredentialsOptions {
     /** Users created on this run (the rest already existed). */
     created?: number;
   }) => void;
+  /**
+   * Each persona's `tenancy.user` id and the IdP user `provisionUser` created for it, so the caller
+   * links `tenancy.user.idp_subject` (PR-EQ-010, R1-D-378; `linkSeedSubjects`).
+   */
+  onProvisioned?: (links: readonly SeedSubjectLink[]) => Promise<void>;
+}
+
+/** A persona's platform user id and its IdP subject (PR-EQ-010). */
+export interface SeedSubjectLink {
+  userId: string;
+  idpSubject: string;
 }
 
 export interface CredentialsResult {
@@ -204,6 +215,8 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
     roles: personaRolesOf(p),
     password: { value: password, temporary },
     mfaRequired: p.mfaAlways === true || MFA_ENVS.includes(o.env.APP_ENV),
+    // The `uid` claim: the context's principal id is this persona's tenancy.user id (PR-EQ-010).
+    userId: p.userId,
   });
 
   // 1. The current record, kept unless `rotate` (PR-FBX-75 (a)).
@@ -251,14 +264,18 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
       }
     }
     let created = 0;
+    const kept: SeedSubjectLink[] = [];
     for (const p of personas) {
       try {
-        await o.identity.provisionUser(spec(p, current.get(p.email) ?? ""));
+        const { id } = await o.identity.provisionUser(spec(p, current.get(p.email) ?? ""));
+        kept.push({ userId: p.userId, idpSubject: id });
         created++;
       } catch (e) {
         if (!isConflict(e)) throw e;
       }
     }
+    // Only the users created now are linked; an existing user's link was made when it was created.
+    if (o.onProvisioned) await o.onProvisioned(kept);
     const where = o.noFile ? `the seed vault at ${o.vaultPrefix}` : o.filePath;
     out(
       `Kept ${personas.length} credentials in ${where}; created ${created} missing users (run ${o.runId})`,
@@ -319,9 +336,11 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
     });
   }
   let created = 0;
+  const links: SeedSubjectLink[] = [];
   for (const { p, password } of rows) {
     try {
-      await o.identity.provisionUser(spec(p, password));
+      const { id } = await o.identity.provisionUser(spec(p, password));
+      links.push({ userId: p.userId, idpSubject: id });
       created++;
     } catch (e) {
       if (!isConflict(e)) throw e;
@@ -329,6 +348,7 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
       await o.identity.setPassword(p.email, password, temporary);
     }
   }
+  if (o.onProvisioned) await o.onProvisioned(links);
   const runShort = o.runId;
   const onGenerated = {
     run_id: o.runId,

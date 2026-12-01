@@ -189,6 +189,25 @@ export const KEYCLOAK_BROKER_LINK_EXECUTIONS = [
 ] as const;
 
 /** The access-token claim naming the broker a session signed in with (session note mapper). */
+/**
+ * The `uid` claim (PR-EQ-010, R1-D-378): the admin-only `user_id` attribute, the user's
+ * `tenancy.user` id, on the API client's tokens. `applyRealm` adds it to a realm applied before.
+ */
+export const KEYCLOAK_UID_CLAIM_MAPPER = {
+  name: "uid",
+  protocol: "openid-connect",
+  protocolMapper: "oidc-usermodel-attribute-mapper",
+  config: {
+    "access.token.claim": "true",
+    "id.token.claim": "true",
+    "user.attribute": "user_id",
+    "claim.name": "uid",
+    "jsonType.label": "String",
+    multivalued: "false",
+    "userinfo.token.claim": "false",
+  },
+} as const;
+
 export const KEYCLOAK_BROKER_CLAIM_MAPPER = {
   name: "idp",
   protocol: "openid-connect",
@@ -375,6 +394,7 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
         },
         protocolMappers: [
           attr("tid", "tenant_id"),
+          attr("uid", "user_id"),
           attr("ptyp", "principal_type"),
           attr("product_scope", "product_scope", true),
           mapper("roles", "oidc-usermodel-realm-role-mapper", {
@@ -727,6 +747,7 @@ export class KeycloakIdentity implements IdentityPort {
         tenant_id: [spec.tenantId],
         principal_type: ["user"],
         display_name: [spec.displayName],
+        ...(spec.userId ? { user_id: [spec.userId] } : {}),
         ...(spec.externalId ? { external_id: [spec.externalId] } : {}),
       },
       requiredActions: required,
@@ -1408,6 +1429,14 @@ export class KeycloakIdentity implements IdentityPort {
     // The admin service account gets user management only (and brokers, when turned on).
     const clients = await call<Array<{ id: string; clientId: string }>>("GET", `/${realm}/clients`);
     const id = (cid: string) => clients.find((c) => c.clientId === cid)!.id;
+
+    // The `uid` claim on a realm applied before PR-EQ-010 (R1-D-378).
+    {
+      const uidModels = `/${realm}/clients/${id(o.spec.apiClient.clientId)}/protocol-mappers/models`;
+      const have = await call<Array<{ name: string }>>("GET", uidModels);
+      if (!have.some((m) => m.name === KEYCLOAK_UID_CLAIM_MAPPER.name))
+        await call("POST", uidModels, KEYCLOAK_UID_CLAIM_MAPPER);
+    }
     const adminCid = id(o.spec.adminClientId);
     const rm = id("realm-management");
     const sa = await call<{ id: string }>(

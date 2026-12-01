@@ -70,6 +70,22 @@ describe("@IPB-02-AT-04 @NN-01 context comes from verified claims only (IPB-02-1
       /Unauthorized/,
     );
   });
+  it("PR-EQ-010: the principal id is the uid claim's tenancy.user id, and the subject stays", () => {
+    expect(
+      contextFromClaims(claims({ sub: "kc-1f2e", uid: "usr_01JZ8Q2V7N0000000000000000" }))
+        .principal,
+    ).toMatchObject({
+      id: "usr_01JZ8Q2V7N0000000000000000",
+      subject: "kc-1f2e",
+    });
+    // Without uid (a realm not yet re-applied) the principal id is the subject, as before.
+    expect(contextFromClaims(claims({ sub: "kc-1f2e" })).principal).toMatchObject({
+      id: "kc-1f2e",
+      subject: "kc-1f2e",
+    });
+    // A malformed uid refuses the claims, never falls back silently.
+    expect(() => contextFromClaims(claims({ uid: "usr_bogus" }))).toThrow();
+  });
   it("maps act and bg claims and refuses a platform scope without a PLT_* role", () => {
     const c = contextFromClaims(claims({ act: { sub: "usr_staff", sid: "imp_1" }, bg: "bgr_1" }));
     expect(c).toMatchObject({

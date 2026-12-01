@@ -7,8 +7,13 @@ import type { DataClass } from "./data-class.js";
 import { TENANT_ID_REGEX } from "./ids.js";
 
 export interface Principal {
-  /** usr_…, or a service/agent identity id. */
+  /**
+   * usr_…, or a service/agent identity id. From a token, the `uid` claim when the IdP sends it, else
+   * the token's `sub` (PR-EQ-010, R1-D-378).
+   */
   id: string;
+  /** The IdP's subject (`sub`) of the token the context was built from, when built from one. */
+  subject?: string;
   type: PrincipalType;
   roles: readonly string[];
   /** Product scope for group staff (IPB-D-12). */

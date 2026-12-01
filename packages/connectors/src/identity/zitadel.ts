@@ -105,8 +105,10 @@ export function zitadelClaims(raw: Record<string, unknown>): Record<string, unkn
     .filter(([k]) => k === ROLES || /^urn:zitadel:iam:org:project:[^:]+:roles$/.test(k))
     .flatMap(([, v]) => (v && typeof v === "object" ? Object.keys(v) : []));
   const scope = unb64(meta.product_scope);
+  const uid = unb64(meta.user_id);
   return {
     ...raw,
+    ...(uid ? { uid } : {}),
     tid: unb64(meta.tenant_id),
     ptyp: unb64(meta.principal_type) ?? "user",
     ...(scope ? { product_scope: scope.split(",").filter(Boolean) } : {}),
@@ -363,6 +365,7 @@ export class ZitadelIdentity implements IdentityPort {
     await this.setMetadata(r.userId, {
       tenant_id: spec.tenantId,
       principal_type: "user",
+      ...(spec.userId ? { user_id: spec.userId } : {}),
       ...(spec.externalId ? { external_id: spec.externalId } : {}),
     });
     await this.setRoles(r.userId, spec.roles);

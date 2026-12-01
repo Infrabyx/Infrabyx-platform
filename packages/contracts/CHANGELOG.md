@@ -1,5 +1,17 @@
 # @infrabyx/contracts
 
+## 1.62.0
+
+### Minor Changes
+
+- 3a935df: `VerifiedClaims.uid` (optional, `usr_<ULID>`), `ProvisionUserSpec.userId` and `Principal.subject`: the context can carry the principal's `tenancy.user` id (PR-EQ-010; R1-D-378; guide §7gr).
+
+## 1.61.0
+
+### Minor Changes
+
+- 6787371: ADR-0017's transition release (Node.js 24.22.3; owner answer #239): `engines.node` widens to `"24.22.1 || 24.22.3"`, so a product installs on either version with `engine-strict` while it moves to 24.22.3 (guide §7gm). Nothing else changes for this package unless its own entry says so.
+
 ## 1.60.0
 
 ### Minor Changes
