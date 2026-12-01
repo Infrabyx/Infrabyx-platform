@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/audit",
-  "version": "1.13.10",
+  "version": "1.14.0",
   "description": "Hash-chained audit ledger, correction entries, nightly anchor",
   "license": "UNLICENSED",
   "private": false,
@@ -46,6 +46,6 @@
     "directory": "packages/audit"
   },
   "engines": {
-    "node": "24.22.1"
+    "node": "24.22.1 || 24.22.3"
   }
 }

@@ -20,8 +20,13 @@ let db: TestDatabase;
 let svc: NotifyService;
 const sent: EmailMessage[] = [];
 const drops: string[] = [];
-// Behind the database clock: `deliver` picks rows whose `send_after <= now()`.
-let now = new Date("2026-11-01T06:00:00Z");
+// Behind the database clock: `deliver` picks rows whose `send_after <= now()`. Relative to the
+// real date, because a token minted at `now` expires 30 days later by the database's own now(): a
+// fixed date expired every token from 1 Dec 2026 06:00 UTC on (R1-D-376).
+const DAY = 86_400_000;
+const T0 = new Date(Math.floor(Date.now() / DAY) * DAY - DAY + 6 * 3_600_000);
+const at = (days: number) => new Date(T0.getTime() + days * DAY);
+let now = T0;
 const storage = new MemoryStorage();
 const av = new FakeFileScan(storage);
 const settings: Record<string, Record<string, unknown>> = {
@@ -125,7 +130,7 @@ afterAll(async () => {
   await db?.end();
 });
 beforeEach(() => {
-  now = new Date("2026-11-01T06:00:00Z");
+  now = T0;
   settings.tnt_a = { "ntf.reply.enabled": true, "ntf.reply.domain": "reply.a.example" };
 });
 
@@ -148,7 +153,7 @@ describe("@IPB-01-15 reply addresses are minted at email delivery (PR-LDC-50)", 
       uses: 0,
       max_uses: 50,
     });
-    expect((row.expires_at as Date).toISOString()).toBe("2026-12-01T06:00:00.000Z");
+    expect((row.expires_at as Date).toISOString()).toBe(at(30).toISOString());
     expect(row.address_hash).toMatch(/^[0-9a-f]{64}$/);
     // The token itself is stored nowhere and ledgered nowhere.
     const everything = JSON.stringify([
@@ -184,7 +189,7 @@ describe("@IPB-01-15 reply addresses are minted at email delivery (PR-LDC-50)", 
       "select expires_at from notify.reply_token where token_hash = $1",
       [t],
     );
-    expect(r.rows[0]!.expires_at.toISOString()).toBe("2027-01-30T06:00:00.000Z");
+    expect(r.rows[0]!.expires_at.toISOString()).toBe(at(90).toISOString());
   });
 });
 
@@ -307,9 +312,9 @@ describe("@IPB-01-15 everything else is dropped and counted, never stored (PR-LD
     settings.tnt_a!["ntf.reply.enabled"] = false;
     expect(await dropped(inbound(to))).toEqual(["off"]);
     settings.tnt_a!["ntf.reply.enabled"] = true;
-    now = new Date("2026-12-02T06:00:00Z");
+    now = at(31);
     expect(await dropped(inbound(to))).toEqual(["expired"]);
-    now = new Date("2026-11-01T06:00:00Z");
+    now = T0;
     await db.admin.query("update notify.reply_token set uses = max_uses where token_hash = $1", [
       sha256Hex(/reply\+([a-z2-7]{32})@/.exec(to)![1]!),
     ]);
@@ -405,14 +410,17 @@ describe("@IPB-01-15 everything else is dropped and counted, never stored (PR-LD
   it("a drop is recorded and ledgered once a day per sender and reason, and counted every time", async () => {
     const to = await invite();
     const m = () => inbound(to, { auth: { spf: "fail", dkimAligned: "fail", dmarc: "fail" } });
-    now = new Date("2026-11-10T06:00:00Z");
+    now = at(9);
+    const day = at(9).toISOString().slice(0, 10);
     await svc.receiveReplies([m(), m(), m()]);
     const c = await db.admin.query(
-      "select 1 from notify.reply_drop_daily where tenant_id = 'tnt_a' and day = '2026-11-10' and reason = 'auth'",
+      "select 1 from notify.reply_drop_daily where tenant_id = 'tnt_a' and day = $1 and reason = 'auth'",
+      [day],
     );
     expect(c.rowCount).toBe(1);
     const led = await db.admin.query(
-      "select 1 from audit.ledger where action = 'notify.reply.drop' and resource_id = '2026-11-10:auth'",
+      "select 1 from audit.ledger where action = 'notify.reply.drop' and resource_id = $1",
+      [`${day}:auth`],
     );
     expect(led.rowCount).toBe(1);
     expect(drops.filter((d) => d === "auth").length).toBeGreaterThanOrEqual(3);
