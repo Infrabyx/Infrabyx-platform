@@ -1928,6 +1928,16 @@ A new field on an existing data flow and a new read; no new port.
 - **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
 - **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
 
+### 3.215 Inbound calls and keep-until dates on TELEPHONY (`contracts`, `fakes`, `testing`; PR-FBX-74, R1-D-372)
+
+A new data flow on the TELEPHONY port: a vendor's delivery about an inbound call to a conveyed line, and its recording into the tenant's STORAGE. No vendor adapter exists yet; the rules below bind the first one.
+
+- **S (a forged delivery):** an adapter verifies the vendor's signature on the raw body before it parses anything (`IPB-API-018` on failure) and refuses a line it was not configured for (`IPB-PORT-003`). The fake checks its own marker so the contract cases exercise both refusals.
+- **I (the caller's number):** `InboundCall.from` is CONFIDENTIAL and handed to the product only; the port never stores it, and a contract case checks it is not in the stored recording's key.
+- **I (recording without notice):** as for outbound calls, nothing is kept unless the line's disclosure played (contract case).
+- **T/R (retention shortened):** `recordingLock` refuses a keep-until date before the call plus the class floor (at least 1 day, or the tenant's `minRetentionDays`) or more than 3650 days after the call; the object is written once with a compliance-mode lock to the end of that day (IPB-01-29), so it cannot be deleted earlier.
+- **Residual:** the floor comes from the request or line configuration, i.e. from the product's retention schedule; a product that sets no `minRetentionDays` gets the port's 1-day floor.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

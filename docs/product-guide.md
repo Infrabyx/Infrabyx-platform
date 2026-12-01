@@ -3240,6 +3240,16 @@ Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes
 
 **Unchanged:** zstd is not among 24.22.3's fixes, so keep `refuseZstdBodies` and `refuseZstdFetch` (§7fb, §7fk). IPB-D-01 still names 24.22.1 until the owner files its new text; ADR-0017 governs meanwhile.
 
+## 7go. Inbound calls and keep-until dates on TELEPHONY (PR-FBX-74; RBC para 100P; R1-D-372)
+
+From the next `contracts`, `fakes` and `testing` minors (no migration, no setting). **Why:** from 1 Jan 2027 calls to the number the lender conveyed must be recorded and logged like outbound calls (RBC para 100P), and Finbyx keeps recordings to a date six calendar months after the call.
+
+- **Inbound:** configure each conveyed line on your TELEPHONY adapter (`InboundLineConfig`: `line`, `purpose`, `recording`). Pass the vendor's delivery to `receiveInbound({ headers, body })` with the raw body; it returns an `InboundCall` (`callId`, `line`, `from`, times, `talkSeconds`, `recording`), the same for a repeated delivery. Deduplicate on `callId`, match `from` against your contacts under your own data class, and log the call. Store its recording with `storeRecording(callId)` once it has finished; it is refused (`IPB-PORT-003`) if the disclosure did not play. `receiveInbound` is optional on the port: check for it before you turn inbound recording on.
+- **Keep-until date (owner answer #240):** in `CallRecording`, give `retainUntil: "YYYY-MM-DD"` instead of `retentionDays` (exactly one of the two). It must be at least the day after the call and at most 3650 days after it, and not before the call plus `minRetentionDays` when you give one. The recording is locked to the end of that day (UTC); `StoredRecording` carries `retainUntil`, and `retentionDays` is the whole days from the call's date to it.
+- **Type change:** `CallRecording`'s `retentionDays` is now optional in the type. Code that reads it from a request must handle `undefined`.
+- **Tests:** `FakeTelephony.configureInbound` and `inbound(line, from, { outcome, disclosurePlayed })` produce deliveries; `telephonyContractCases` runs the inbound cases when your script offers both controls.
+- **Finbyx:** remove `portRetentionDays` and pass `retainUntil`. Keep `col.inbound.recording.enabled` off until the owner turns it on with a vendor adapter.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
