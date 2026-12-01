@@ -169,7 +169,7 @@ keys:
       key: ipb.runtime.node_version,
       tier: PLATFORM,
       type: string,
-      default: "24.22.1",
+      default: "24.22.3",
       change: [PLT_RELEASE_MANAGER],
       mc: R4,
       note: "ADR + PR only",
