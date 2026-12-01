@@ -3276,3 +3276,10 @@ The release after version PR "chore: version packages" of 3 November 2026 carrie
    - LawDocsComply, which installs for the first time: `docs/adoption/lawdocscomply.md`.
 
 New settings keys, all off by default: `int.captcha.under_attack`, `int.captcha.turnstile.enabled`, `int.captcha.hcaptcha.enabled`, `int.kyc.idfy.enabled` and `int.video_meet.livekit.enabled`. No new environment variable.
+
+## 7gq. `ldScript` escapes all five script-unsafe characters (`@infrabyx/cms` patch; PR-EQ-005; R1-D-377)
+
+From the next release (version in the STATUS release record) `ldScript(ld, nonce?)` writes `<`, `>`, `&`, U+2028 and U+2029 in the JSON-LD as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`. Until now it escaped only `<`. The JSON a crawler parses is unchanged.
+
+- **What to do:** take the release. If you wrote your own serializer for this (EquatorCl's `serializeJsonLd`), call `ldScript` instead and drop it. A test that compares your page's HTML byte for byte now sees the escapes.
+- **If you build the script element yourself,** escape the same five characters in the same way; never put `JSON.stringify` output into a script element unescaped.
