@@ -1937,6 +1937,10 @@ A new field on an existing data flow and a new read; no new port.
 - **I (a lookup across tenants):** `principalUserId` reads `tenancy.user` under the caller's RLS. It finds only a user with a membership in the context's tenant (any user in a platform context), only an active one, and only for a `user` principal (`principal-user.int.test.ts`).
 - **R (who did it):** from a token with `uid`, the ledger's actor is the `usr_` id, which joins to `tenancy.user`. Earlier entries keep the Keycloak id, which `idp_subject` maps once linked.
 
+### 3.217 `pnpm dev:up`'s build secrets (scaffold; PR-OH-13, R1-D-379)
+
+- **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

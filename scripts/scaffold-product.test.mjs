@@ -88,8 +88,16 @@ describe("scaffold-product", () => {
     const devUp = read("scripts/dev-up.mjs");
     // DEV-LOCAL-01: no product constant and no fixed APP_PRODUCT; the setting decides both.
     expect(devUp).not.toMatch(/const PRODUCT = |APP_PRODUCT: "[A-Z]+"/);
-    expect(devUp).toContain("node_modules/@infrabyx/tenancy/dist/migrate/cli.js");
+    // PR-OH-13 (a): in the product the migrator runs through `pnpm exec`, refusing a missing package.
+    expect(devUp).toContain('["pnpm", ["exec", "infrabyx-migrate"]]');
+    expect(devUp).toContain('"--require-all"');
     expect(devUp).not.toMatch(/"packages\/|apps\/reference/);
+    // (b) the api's persona roles reach the realm; (c) the build secrets reach the app images.
+    expect(devUp).toContain("dist/seed/persona-roles.js");
+    expect(devUp).toContain("composeApps(stack, exists, BUILD.secrets)");
+    // (d) prepare as the platform's.
+    expect(JSON.parse(read("package.json")).scripts.prepare).toBe("node scripts/prepare-hooks.mjs");
+    expect(read("scripts/prepare-hooks.mjs")).toContain('existsSync("lefthook.yml")');
     expect(read("scripts/local-stack.mjs")).toBe(
       readFileSync(new URL("./local-stack.mjs", import.meta.url), "utf8"),
     );
