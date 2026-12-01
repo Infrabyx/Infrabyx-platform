@@ -1928,6 +1928,13 @@ A new field on an existing data flow and a new read; no new port.
 - **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
 - **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
 
+### 3.216 The principal's `tenancy.user` id (`uid` claim, `principalUserId`, `linkSeedSubjects`; PR-EQ-010, R1-D-378)
+
+- **S/E (acting as another user):** a token's `uid` makes `principal.id` that `tenancy.user` id, so whoever controls the claim acts as that user, with their memberships and roles in a product's own checks. Controls: the claim comes from the IdP user attribute `user_id`, which only an administrator can set. Keycloak's unmanaged-attribute policy is `ADMIN_EDIT`, as for `tenant_id` (IPB-02-13); Zitadel takes it from user metadata written by the management API, as for `tenant_id`. The claim is inside the signed token, and `uid` must be `usr_<ULID>` or the token is refused. Revocation, logout and impersonation still key on `sub`.
+- **T (a seed relinking a real user):** `linkSeedSubjects` changes `idp_subject` only on a row that still holds the seed's `seed:<usr_id>` placeholder (or already the same subject). Seeds never run in `prod`, `dr` or `pre-prod` (PL1-D-06). Each change is ledgered (`seed.user.link`) with its before and after.
+- **I (a lookup across tenants):** `principalUserId` reads `tenancy.user` under the caller's RLS. It finds only a user with a membership in the context's tenant (any user in a platform context), only an active one, and only for a `user` principal (`principal-user.int.test.ts`).
+- **R (who did it):** from a token with `uid`, the ledger's actor is the `usr_` id, which joins to `tenancy.user`. Earlier entries keep the Keycloak id, which `idp_subject` maps once linked.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

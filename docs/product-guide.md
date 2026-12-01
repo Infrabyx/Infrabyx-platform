@@ -3276,3 +3276,15 @@ The release after version PR "chore: version packages" of 3 November 2026 carrie
    - LawDocsComply, which installs for the first time: `docs/adoption/lawdocscomply.md`.
 
 New settings keys, all off by default: `int.captcha.under_attack`, `int.captcha.turnstile.enabled`, `int.captcha.hcaptcha.enabled`, `int.kyc.idfy.enabled` and `int.video_meet.livekit.enabled`. No new environment variable.
+
+## 7gr. The principal is the `tenancy.user` id (`contracts`, `tenancy`, `connectors`, `seed` minors; PR-EQ-010; R1-D-378)
+
+Until now `ctx.principal.id` was the IdP's `sub` (a Keycloak user id), while your tables reference `tenancy.user(id)` (`usr_…`), so a signed-in user's context did not join to their `tenancy.user` or `tenancy.membership` row. From the next release (versions in the STATUS release record):
+
+1. **Re-apply your staff realm** (`KeycloakIdentity.applyRealm`). It adds the `uid` claim mapper (the admin-only `user_id` attribute) to the API client.
+2. **Give each user the attribute.** `provisionUser({ …, userId })` sets it for new users. For existing users, set `user_id` to their `tenancy.user` id in your provisioning job, or re-run `infrabyx-seed credentials --rotate` in dev with `DB_URL` set. The seed passes each persona's id and links `tenancy.user.idp_subject` to the Keycloak user it creates.
+3. **Then `ctx.principal.id` is the `usr_` id.** Join `tenancy.user` and `tenancy.membership` on it. `ctx.principal.subject` keeps the IdP's `sub`.
+4. **Tokens without `uid`** (a user whose attribute is not set yet): `principalUserId(tx)` from `@infrabyx/tenancy` returns the active user whose `idp_subject` is the token's subject, or `null`. Use it where you cannot rely on the claim.
+5. **Dev data keyed by the old principal id** (the Keycloak id) is keyed by `principal.subject` from now on. Re-seed, or map it once through `idp_subject`.
+
+**Who works around it today** (read-only check, 1 Dec 2026): EquatorCl has `principal-user.ts` and a seed relink, which it retires. FinbyxCl, UdofinCl and OperationsHub read `tenancy.membership` by the principal id, which matched only in tests that insert a user whose id equals the subject; they need steps 1 to 3. ComplyCl compares the principal id with its own stored user ids; check what you stored.
