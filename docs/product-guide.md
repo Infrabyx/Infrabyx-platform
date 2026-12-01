@@ -3240,6 +3240,8 @@ Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes
 
 **Unchanged:** zstd is not among 24.22.3's fixes, so keep `refuseZstdBodies` and `refuseZstdFetch` (§7fb, §7fk). IPB-D-01 still names 24.22.1 until the owner files its new text; ADR-0017 governs meanwhile.
 
+**Published (1 Dec 2026, release run 46652643050 at `a007665`; R1-D-380): the transition release.** a11y 1.2.0, ai 1.3.0, audit 1.14.0, brand 1.3.0, cms 1.4.0, config 1.25.0, connectors 1.41.0, consent 1.4.0, contracts 1.61.0, crypto 1.16.0, export 1.13.0, fakes 1.15.0, feedback 1.1.0, hlp 1.2.0, notify 1.8.0, regcalc 1.6.0, registers 1.1.0, rules 1.7.0, seed 1.2.0, tenancy 1.33.0, testing 1.49.0, trust 1.1.0, ui 1.4.0, vidhi 1.1.0, workflow 1.8.0. Take these (or any later release) first, then switch Node. The platform's own images are on `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530`.
+
 ## 7gn. Seed credentials are idempotent: drop your persona-keeping shim (PR-FBX-75; R1-D-368, R1-D-371)
 
 From the next `@infrabyx/seed` minor (no migration, no setting, no environment variable). **Why:** `infrabyx-seed credentials` made a new password for every persona on every run, so a second run against the same IdP stopped at the first existing user (IPB-PORT-004 on Keycloak's 409), and `--rotate` failed the same way.
