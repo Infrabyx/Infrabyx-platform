@@ -3240,6 +3240,18 @@ Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes
 
 **Unchanged:** zstd is not among 24.22.3's fixes, so keep `refuseZstdBodies` and `refuseZstdFetch` (§7fb, §7fk). IPB-D-01 still names 24.22.1 until the owner files its new text; ADR-0017 governs meanwhile.
 
+## 7gn. Seed credentials are idempotent: drop your persona-keeping shim (PR-FBX-75; R1-D-368, R1-D-371)
+
+From the next `@infrabyx/seed` minor (no migration, no setting, no environment variable). **Why:** `infrabyx-seed credentials` made a new password for every persona on every run, so a second run against the same IdP stopped at the first existing user (IPB-PORT-004 on Keycloak's 409), and `--rotate` failed the same way.
+
+**What changes:**
+
+- **Without `--rotate`:** a current `SEED_CREDENTIALS.md` (one `checkCredentialsFile` accepts, with a password for every persona) is kept as it is, with its users; only a missing user is created, with the file's password. With `--no-file`, the seed vault's entries are kept the same way when every persona has one. The console prints `Kept n credentials in <path>; created m missing users (run …)`.
+- **With `--rotate`, or without a current file:** every persona gets a new password; a user the IdP already holds has its password reset through `IdentityProvisioning.setPassword` instead of failing. The file's rotation log keeps its earlier rows.
+- `generateCredentials` returns `{ count, path, kept, created }` (`CredentialsResult`), and `onGenerated` also receives `kept` and `created`.
+
+**What to do:** take the release, then remove your own shim: Finbyx `apps/api/src/seed/personas-keep.ts` (`rotatingIdentity`), and the equivalents UdofinCl and ComplyCl carry. Your `dev:up` may then run the credentials step on every run; the platform's `scripts/dev-up.mjs` does, and passes `--rotate` through (`pnpm dev:up -- --rotate`). Your IDENTITY adapter must answer an existing user with `IPB-PORT-004` (the platform's Keycloak and Zitadel adapters do); a custom adapter that overwrites an existing user silently keeps working, but then a keeping run does not reset that user's password.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
@@ -3298,7 +3310,7 @@ From the next release (version in the STATUS release record) `ldScript(ld, nonce
 Until now `ctx.principal.id` was the IdP's `sub` (a Keycloak user id), while your tables reference `tenancy.user(id)` (`usr_…`), so a signed-in user's context did not join to their `tenancy.user` or `tenancy.membership` row. From the next release (versions in the STATUS release record):
 
 1. **Re-apply your staff realm** (`KeycloakIdentity.applyRealm`). It adds the `uid` claim mapper (the admin-only `user_id` attribute) to the API client.
-2. **Give each user the attribute.** `provisionUser({ …, userId })` sets it for new users. For existing users, set `user_id` to their `tenancy.user` id in your provisioning job, or re-run `infrabyx-seed credentials --rotate` in dev with `DB_URL` set. The seed passes each persona's id and links `tenancy.user.idp_subject` to the Keycloak user it creates.
+2. **Give each user the attribute.** `provisionUser({ …, userId })` sets it for new users. For existing users, set `user_id` to their `tenancy.user` id in your provisioning job. For dev personas, start the realm afresh (`pnpm dev:down --volumes`, then `pnpm dev:up`): the credentials step creates each persona with its id and, with `DB_URL` set, links `tenancy.user.idp_subject` to the Keycloak user. Neither keeping the users nor `--rotate` (which only resets passwords, PR-FBX-75) sets the attribute on a user that already exists.
 3. **Then `ctx.principal.id` is the `usr_` id.** Join `tenancy.user` and `tenancy.membership` on it. `ctx.principal.subject` keeps the IdP's `sub`.
 4. **Tokens without `uid`** (a user whose attribute is not set yet): `principalUserId(tx)` from `@infrabyx/tenancy` returns the active user whose `idp_subject` is the token's subject, or `null`. Use it where you cannot rely on the claim.
 5. **Dev data keyed by the old principal id** (the Keycloak id) is keyed by `principal.subject` from now on. Re-seed, or map it once through `idp_subject`.

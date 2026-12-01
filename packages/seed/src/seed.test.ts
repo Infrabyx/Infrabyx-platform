@@ -11,7 +11,7 @@ import { assertSeedAllowed } from "./guard.js";
 import { COMMON_PERSONAS, SUPER_ADMIN_EMAIL, personaEmail, personasFor } from "./personas/index.js";
 import { findRealIdentifiers, gstinCheckChar, synthetic, verhoeffValid } from "./synthetic.js";
 import { connectionConfig, main, scaffoldedProduct } from "./cli.js";
-import { MemoryIdentity, MemorySecrets } from "./__tests__/fakes.js";
+import { ConflictingIdentity, MemoryIdentity, MemorySecrets } from "./__tests__/fakes.js";
 
 const code = (fn: () => unknown) => {
   try {
@@ -264,7 +264,13 @@ describe("@IPB-11-AT-04 seed credentials never reach logs or git", () => {
     expect(r.identity.users.get(SUPER_ADMIN_EMAIL)?.mfaRequired).toBe(true);
     expect(r.identity.users.get("test.member@finbyx.test")?.mfaRequired).toBe(false);
     expect(r.generated).toEqual([
-      { run_id: "run_01JTEST0000000000000000000", count: 20, rotated: false },
+      {
+        run_id: "run_01JTEST0000000000000000000",
+        count: 20,
+        rotated: false,
+        kept: false,
+        created: 20,
+      },
     ]);
   });
   it("--no-file stores only in the vault; rotation produces new unique passwords", async () => {
@@ -325,5 +331,106 @@ describe("@IPB-11-AT-04 seed credentials never reach logs or git", () => {
     );
     expect(c).toBe("IPB-SEED-006");
     await expect(stat(join(dir, "S.md"))).rejects.toThrow();
+  });
+});
+
+describe("@IPB-11-AT-04 seed credentials are idempotent (PR-FBX-75)", () => {
+  const base = (dir: string, secrets: MemorySecrets, identity: MemoryIdentity) => ({
+    env: { APP_ENV: "dev" as const, SEED_ENABLED: true },
+    product: "FBX" as const,
+    secrets,
+    identity,
+    vaultPrefix: "secret://env/infrabyx/fbx/dev/seed",
+    hashListPath: "infrabyx/_seed/password-hashes",
+    filePath: join(dir, "SEED_CREDENTIALS.md"),
+    repoRoot: dir,
+  });
+  async function first() {
+    const dir = await mkdtemp(join(tmpdir(), "seedkeep-"));
+    const secrets = new MemorySecrets();
+    const identity = new ConflictingIdentity();
+    const o = base(dir, secrets, identity);
+    await generateCredentials({ ...o, runId: "run_1", out: () => undefined });
+    return { dir, secrets, identity, o, text: await readFile(o.filePath, "utf8") };
+  }
+
+  it("(a) a second run keeps a current file and its users, and creates only a missing user with the file's password", async () => {
+    const f = await first();
+    const vaultBefore = JSON.stringify([...f.secrets.store.entries()]);
+    f.identity.users.delete("test.member@finbyx.test");
+    const out: string[] = [];
+    const generated: unknown[] = [];
+    const res = await generateCredentials({
+      ...f.o,
+      runId: "run_2",
+      out: (l) => out.push(l),
+      onGenerated: (d) => generated.push(d),
+    });
+    expect(res).toEqual({ count: 20, path: f.o.filePath, kept: true, created: 1 });
+    expect(await readFile(f.o.filePath, "utf8")).toBe(f.text);
+    expect(JSON.stringify([...f.secrets.store.entries()])).toBe(vaultBefore);
+    expect(f.identity.resets).toEqual([]);
+    const row = f.text.split("\n").find((l) => l.includes("| test.member@finbyx.test |"));
+    const filePassword = row?.split("|")[4]?.trim();
+    expect(f.identity.users.get("test.member@finbyx.test")?.password?.value).toBe(filePassword);
+    expect(out).toEqual([
+      `Kept 20 credentials in ${f.o.filePath}; created 1 missing users (run run_2)`,
+    ]);
+    expect(out[0]?.includes(filePassword ?? "x")).toBe(false);
+    expect(generated).toEqual([
+      { run_id: "run_2", count: 20, rotated: false, kept: true, created: 1 },
+    ]);
+  });
+
+  it("(b) --rotate resets each existing user's password and keeps the rotation log", async () => {
+    const f = await first();
+    const res = await generateCredentials({
+      ...f.o,
+      runId: "run_3",
+      rotate: true,
+      out: () => undefined,
+    });
+    expect(res).toMatchObject({ count: 20, kept: false, created: 0 });
+    expect(f.identity.resets.length).toBe(20);
+    const text = await readFile(f.o.filePath, "utf8");
+    expect(text).not.toBe(f.text);
+    expect(checkCredentialsFile(text, "FBX")).toEqual([]);
+    const row = text.split("\n").find((l) => l.includes("| test.admin@finbyx.test |"));
+    expect(f.identity.users.get("test.admin@finbyx.test")?.password?.value).toBe(
+      row?.split("|")[4]?.trim(),
+    );
+    expect(text).toMatch(/\| run_1 \| pnpm seed:credentials \| initial generation \|/);
+    expect(text).toMatch(/\| run_3 \| pnpm seed:credentials \| rotation \|/);
+  });
+
+  it("a file that is not current is regenerated, and existing users are reset to the new passwords", async () => {
+    const f = await first();
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(
+      f.o.filePath,
+      f.text.replace(/^\| [^|]+ \| [^|]+ \| test\.member@finbyx\.test \|.*$\n/m, ""),
+    );
+    const res = await generateCredentials({ ...f.o, runId: "run_4", out: () => undefined });
+    expect(res).toMatchObject({ kept: false, created: 0 });
+    expect(f.identity.resets.length).toBe(20);
+    const text = await readFile(f.o.filePath, "utf8");
+    expect(checkCredentialsFile(text, "FBX")).toEqual([]);
+    expect(text).toMatch(/\| run_4 \| pnpm seed:credentials \| regenerated \(no current file\) \|/);
+  });
+
+  it("--no-file keeps the vault's passwords when every persona has one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "seedkeep-"));
+    const secrets = new MemorySecrets();
+    const identity = new ConflictingIdentity();
+    const o = { ...base(dir, secrets, identity), noFile: true };
+    await generateCredentials({ ...o, runId: "run_5", out: () => undefined });
+    const before = JSON.stringify([...secrets.store.entries()]);
+    const out: string[] = [];
+    const res = await generateCredentials({ ...o, runId: "run_6", out: (l) => out.push(l) });
+    expect(res).toEqual({ count: 20, path: null, kept: true, created: 0 });
+    expect(JSON.stringify([...secrets.store.entries()])).toBe(before);
+    expect(out[0]).toMatch(
+      /^Kept 20 credentials in the seed vault at secret:\/\/env\/infrabyx\/fbx\/dev\/seed; created 0 missing users \(run run_6\)$/,
+    );
   });
 });

@@ -1941,6 +1941,15 @@ A new field on an existing data flow and a new read; no new port.
 
 - **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
 
+### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
+
+An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
+
+- **I (a kept password reaching a log):** the console still prints counts only (`Kept n credentials in <path>; created m missing users`); a test checks no password reaches the output or `onGenerated`.
+- **T (a hand-edited file trusted):** a file is kept only when `checkCredentialsFile` accepts it (exactly the product's personas, roles and tenants) and every persona has a password; anything else regenerates every password and resets each existing user, so an edited file cannot add a persona or a role. The file's passwords are only ever sent to the local IdP for users it creates.
+- **E (a reset of someone else's user):** `setPassword` is called only for the product's own seed personas, only after the IdP answered IPB-PORT-004 for that email, and only in the seed environments.
+- **Residual:** a password changed on the IdP by hand is not detected by a keeping run; `--rotate` resets it.
+
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 
 - **T/E (active content or a formula in an exported file):** no macro, script, field, image or embedded object is written, and ODS writes no formula at all (a formula cell is refused). Every string passes `neutraliseFormula`, so a cell never starts with `=`, `+`, `-` or `@` (contract case). Caller text is XML-escaped and stripped of characters XML 1.0 cannot carry, so it can never add an element or an attribute.

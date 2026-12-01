@@ -2,6 +2,12 @@
 // stores it in the seed vault (SECRETS) and on the IdP (IDENTITY), writes SEED_CREDENTIALS.md with
 // mode 0600 and registers it in .git/info/exclude, and prints exactly one line. A password is never
 // printed, logged or returned. Agents and services get no password (IPB-11-39).
+//
+// Idempotent (PR-FBX-75, R1-D-368): without `rotate`, a current credentials file (one
+// `checkCredentialsFile` accepts; with `noFile`, a vault entry per persona) is kept with its users,
+// and only a missing user is created, with the recorded password. With `rotate`, or without a current
+// record, every persona gets a new password, and a user the IdP already holds (IPB-PORT-004 on create)
+// has its password reset through `IdentityProvisioning.setPassword`.
 import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
@@ -52,7 +58,15 @@ export interface CredentialsOptions {
   repoRoot?: string;
   now?: Date;
   out?: (line: string) => void;
-  onGenerated?: (data: { run_id: string; count: number; rotated: boolean }) => void;
+  onGenerated?: (data: {
+    run_id: string;
+    count: number;
+    rotated: boolean;
+    /** True when a current record was kept (no new password); PR-FBX-75. */
+    kept?: boolean;
+    /** Users created on this run (the rest already existed). */
+    created?: number;
+  }) => void;
   /**
    * Each persona's `tenancy.user` id and the IdP user `provisionUser` created for it, so the caller
    * links `tenancy.user.idp_subject` (PR-EQ-010, R1-D-378; `linkSeedSubjects`).
@@ -64,6 +78,15 @@ export interface CredentialsOptions {
 export interface SeedSubjectLink {
   userId: string;
   idpSubject: string;
+}
+
+export interface CredentialsResult {
+  count: number;
+  path: string | null;
+  /** True when a current record was kept and no password changed (PR-FBX-75). */
+  kept: boolean;
+  /** Users created on this run; the others already existed on the IdP. */
+  created: number;
 }
 
 const ENV_LIST = "local, dev, test, demo, staging";
@@ -92,6 +115,7 @@ function render(
   o: CredentialsOptions,
   rows: Array<{ p: Persona & { email: string }; password: string }>,
   at: string,
+  earlierLog: readonly string[] = [],
 ): string {
   const label = PRODUCT_EMAIL_LABEL[o.product];
   const tenant = (p: Persona) => p.tenant;
@@ -122,7 +146,8 @@ function render(
     "## Rotation log",
     "| Date | Run id | Rotated by | Reason |",
     "|---|---|---|---|",
-    `| ${at} | ${o.runId} | pnpm seed:credentials | ${o.rotate ? "rotation" : "initial generation"} |`,
+    ...earlierLog,
+    `| ${at} | ${o.runId} | pnpm seed:credentials | ${o.rotate ? "rotation" : earlierLog.length ? "regenerated (no current file)" : "initial generation"} |`,
     "",
   ];
   return lines.join("\n");
@@ -141,9 +166,38 @@ async function excludeFromGit(repoRoot: string, filePath: string): Promise<void>
     await appendFile(exclude, `${current.endsWith("\n") || current === "" ? "" : "\n"}${entry}\n`);
 }
 
-export async function generateCredentials(
-  o: CredentialsOptions,
-): Promise<{ count: number; path: string | null }> {
+/** The persona table's passwords by email, and the rotation log's rows, of a credentials file. */
+function parseFile(text: string): { passwords: Map<string, string>; log: string[] } {
+  const passwords = new Map<string, string>();
+  const lines = text.split("\n");
+  for (const l of lines) {
+    if (!/^\| [^|]+ \| [A-Z][A-Z0-9_]+(, [A-Z][A-Z0-9_]+)* \| [^|]+@[^|]+ \|/.test(l)) continue;
+    const c = l.split("|").map((x) => x.trim());
+    if (c[3] && c[4]) passwords.set(c[3], c[4]);
+  }
+  const at = lines.indexOf("## Rotation log");
+  const log =
+    at < 0
+      ? []
+      : lines
+          .slice(at + 3)
+          .filter((l) => /^\| \d{4}-\d{2}-\d{2}T[^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/.test(l));
+  return { passwords, log };
+}
+
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function isConflict(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === "IPB-PORT-004";
+}
+
+export async function generateCredentials(o: CredentialsOptions): Promise<CredentialsResult> {
   if (SEED_REFUSED_ENVS.includes(o.env.APP_ENV) || o.env.SEED_ENABLED !== true) {
     throw new IpbError("IPB-SEED-001", {
       detail: `seed credentials are refused in ${o.env.APP_ENV} or without SEED_ENABLED=true`,
@@ -152,6 +206,96 @@ export async function generateCredentials(
   const out = o.out ?? ((l: string) => process.stdout.write(`${l}\n`));
   const label = PRODUCT_EMAIL_LABEL[o.product];
   const personas = seedPersonas(o);
+  const prefix = vaultPath(o.vaultPrefix);
+  const temporary = FORCE_CHANGE_ENVS.includes(o.env.APP_ENV);
+  const spec = (p: (typeof personas)[number], password: string) => ({
+    email: p.email,
+    displayName: p.label,
+    tenantId: SEED_TENANT_IDS[p.tenant],
+    roles: personaRolesOf(p),
+    password: { value: password, temporary },
+    mfaRequired: p.mfaAlways === true || MFA_ENVS.includes(o.env.APP_ENV),
+    // The `uid` claim: the context's principal id is this persona's tenancy.user id (PR-EQ-010).
+    userId: p.userId,
+  });
+
+  // 1. The current record, kept unless `rotate` (PR-FBX-75 (a)).
+  const existingText = o.noFile ? null : await readText(o.filePath);
+  const earlier = existingText === null ? null : parseFile(existingText);
+  let current: Map<string, string> | null = null;
+  if (!o.rotate) {
+    if (o.noFile) {
+      const fromVault = new Map<string, string>();
+      for (const p of personas) {
+        try {
+          fromVault.set(p.email, (await o.secrets.get(`${prefix}/${p.key}`)).value);
+        } catch {
+          break;
+        }
+      }
+      if (fromVault.size === personas.length) current = fromVault;
+    } else if (
+      existingText !== null &&
+      earlier !== null &&
+      checkCredentialsFile(existingText, o.product, o.superAdminEmail, o.personaRoles).length ===
+        0 &&
+      personas.every((p) => (earlier.passwords.get(p.email) ?? "").length > 0)
+    ) {
+      current = earlier.passwords;
+    }
+  }
+  if (current) {
+    if (!o.noFile) {
+      try {
+        for (const p of personas) {
+          const path = `${prefix}/${p.key}`;
+          const has = await o.secrets.get(path).then(
+            () => true,
+            () => false,
+          );
+          if (!has)
+            await o.secrets.put(path, current.get(p.email) ?? "", {
+              owner: "seed",
+              dataClass: "SECRET",
+            });
+        }
+      } catch {
+        throw new IpbError("IPB-SEED-006", { detail: "seed vault write failed" });
+      }
+    }
+    let created = 0;
+    const kept: SeedSubjectLink[] = [];
+    for (const p of personas) {
+      try {
+        const { id } = await o.identity.provisionUser(spec(p, current.get(p.email) ?? ""));
+        kept.push({ userId: p.userId, idpSubject: id });
+        created++;
+      } catch (e) {
+        if (!isConflict(e)) throw e;
+      }
+    }
+    // Only the users created now are linked; an existing user's link was made when it was created.
+    if (o.onProvisioned) await o.onProvisioned(kept);
+    const where = o.noFile ? `the seed vault at ${o.vaultPrefix}` : o.filePath;
+    out(
+      `Kept ${personas.length} credentials in ${where}; created ${created} missing users (run ${o.runId})`,
+    );
+    o.onGenerated?.({
+      run_id: o.runId,
+      count: personas.length,
+      rotated: false,
+      kept: true,
+      created,
+    });
+    return {
+      count: personas.length,
+      path: o.noFile ? null : o.filePath,
+      kept: true,
+      created,
+    };
+  }
+
+  // 2. New passwords: a first run, no current record, or `rotate` (PR-FBX-75 (b)).
   const list = await loadHashList(o.secrets, o.hashListPath);
   const salt = new SecretKey("seed-password-salt", "hmac-sha-256", fromHex(list.salt));
   const known = new Set(list.hashes);
@@ -177,7 +321,6 @@ export async function generateCredentials(
       });
     rows.push({ p, password });
   }
-  const prefix = vaultPath(o.vaultPrefix);
   try {
     for (const { p, password } of rows) {
       await o.secrets.put(`${prefix}/${p.key}`, password, { owner: "seed", dataClass: "SECRET" });
@@ -192,37 +335,42 @@ export async function generateCredentials(
       detail: "seed vault write failed; no credentials file written",
     });
   }
+  let created = 0;
   const links: SeedSubjectLink[] = [];
   for (const { p, password } of rows) {
-    const { id } = await o.identity.provisionUser({
-      email: p.email,
-      displayName: p.label,
-      tenantId: SEED_TENANT_IDS[p.tenant],
-      roles: personaRolesOf(p),
-      password: { value: password, temporary: FORCE_CHANGE_ENVS.includes(o.env.APP_ENV) },
-      mfaRequired: p.mfaAlways === true || MFA_ENVS.includes(o.env.APP_ENV),
-      // The `uid` claim: the context's principal id is this persona's tenancy.user id (PR-EQ-010).
-      userId: p.userId,
-    });
-    links.push({ userId: p.userId, idpSubject: id });
+    try {
+      const { id } = await o.identity.provisionUser(spec(p, password));
+      links.push({ userId: p.userId, idpSubject: id });
+      created++;
+    } catch (e) {
+      if (!isConflict(e)) throw e;
+      // The user exists already: its old password is no longer recorded, so it is reset.
+      await o.identity.setPassword(p.email, password, temporary);
+    }
   }
   if (o.onProvisioned) await o.onProvisioned(links);
   const runShort = o.runId;
-  const onGenerated = { run_id: o.runId, count: rows.length, rotated: o.rotate === true };
+  const onGenerated = {
+    run_id: o.runId,
+    count: rows.length,
+    rotated: o.rotate === true,
+    kept: false,
+    created,
+  };
   if (o.noFile) {
     out(
       `Stored ${rows.length} credentials in the seed vault at ${o.vaultPrefix} (run ${runShort})`,
     );
     o.onGenerated?.(onGenerated);
-    return { count: rows.length, path: null };
+    return { count: rows.length, path: null, kept: false, created };
   }
   const at = (o.now ?? new Date()).toISOString();
-  await writeFile(o.filePath, render(o, rows, at), { mode: 0o600 });
+  await writeFile(o.filePath, render(o, rows, at, earlier?.log ?? []), { mode: 0o600 });
   await chmod(o.filePath, 0o600);
   if (o.repoRoot) await excludeFromGit(o.repoRoot, o.filePath);
   out(`Wrote ${rows.length} credentials to ${o.filePath} (run ${runShort})`);
   o.onGenerated?.(onGenerated);
-  return { count: rows.length, path: o.filePath };
+  return { count: rows.length, path: o.filePath, kept: false, created };
 }
 
 /**
