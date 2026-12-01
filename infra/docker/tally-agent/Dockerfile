@@ -10,7 +10,7 @@
 # It listens on no port (no EXPOSE). It runs as UID 10001 on a read-only root filesystem; /data
 # (the key and identity, mode 0600) and /tmp (the heartbeat) are the only writable paths.
 
-FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS base
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_HOME=/corepack
@@ -46,7 +46,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 
 # The runtime starts again from the pinned Node image: no corepack shims, and the package managers
 # the image bundles (npm, npx, corepack, yarn) are removed, since the agent never installs anything.
-FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS runtime
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
 ENV NODE_ENV=production
 # Debian 12's fixed packages first, pinned exactly (infra/docker/debian-fixes.sh, R1-D-319), while
 # apt is still there; then the package managers go.

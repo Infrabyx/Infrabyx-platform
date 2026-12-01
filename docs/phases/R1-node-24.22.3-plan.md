@@ -28,6 +28,12 @@ All on the PR's CI, each recorded in the PR body and in STATUS:
 - [ ] `ipb:check`, the pin check, the registry, licence and migration lints
 - [ ] the squash title within commitlint's 100 characters (R1-D-365 (5))
 
+## Deviations from this plan (recorded in ADR-0017's PR)
+
+- **Root `engines.node` is `"24.22.1 || 24.22.3"`, not `"24.22.3"`** (item 1): pnpm refuses to install a workspace whose root range excludes the running Node, so the required `verify (24.22.1)` leg could not install with the plan's value (R1-D-370 (2)). **Accepted by the owner on 1 Dec 2026** (R1-D-373 (2)). The root returns to `"24.22.3"` with the minor that drops 24.22.1.
+- **`infra/policy/github/rulesets.json` unchanged** (item 5) until the owner makes `verify (24.22.3)` required; the nightly reconcile fails on any drift (R1-D-370 (4)). **Confirmed by the owner on 1 Dec 2026** (R1-D-373 (3)).
+- **Images** (item 2): the index digest re-read at 17:35 IST on 1 Dec is the expected `sha256:873f586f…`. Renovate #493 proposed 24.22.2 (`sha256:01d566e8…`), not 24.22.3, so it is closed as carried rather than compared digest for digest.
+
 ## Later: dropping 24.22.1
 
 A **minor**, not 2.0.0 (owner decision, 30 Nov 2026; R1-D-365 (1)). Only after all five products show 24.22.3 on `main` (STATUS keeps the list: UdofinCl, FinbyxCl, ComplyCl, EquatorCl, OperationsHub). It sets `engines.node` back to `"24.22.3"`, drops the 24.22.1 matrix leg, and needs the owner to make `verify (24.22.3)` the required check first.
