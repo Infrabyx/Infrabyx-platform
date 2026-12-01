@@ -8,3 +8,4 @@ export * from "./personas/index.js";
 export * from "./platform.js";
 export * from "./purge.js";
 export * from "./credentials.js";
+export * from "./link-subjects.js";

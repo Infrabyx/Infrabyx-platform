@@ -352,6 +352,7 @@ The shared components render on the server with no client script. The accessibil
 - **E/T (publish):** one person publishes, or a legal page skips counsel. Control: the checker and the legal reviewer are never the maker and never each other (service checks and table constraints on `cms.approval` and `cms.redirect`); legal-review types and lint flags route to `legal_review`, and approve or publish without the legal sign-off is `IPB-CMS-005` (`@IPB-04-AT-03`). Any edit voids the approval; the scheduler publishes only the approved revision, otherwise it skips and ledgers the skip (`@IPB-04-AT-101`).
 - **T (stored content):** a revision rewritten after approval. Control: an update trigger refuses any change to `cms.revision`; rollback is a new revision (`@IPB-04-AT-01`).
 - **T/I (XSS):** script, event handlers, `javascript:`/`data:` URLs, inline SVG or iframes in rich text or links. Control: rich text is portable-text JSON, never HTML; one allow-list sanitiser runs on import, at save and again at render, and every text node is escaped (`@IPB-04-AT-20`); block links and CTAs accept only site paths, anchors, `https:`, `mailto:` and `tel:`.
+- **T/I (XSS through JSON-LD; PR-EQ-005, R1-D-377):** a headline or name that carries `</script>`, `<!--`, an entity or a U+2028/U+2029 line terminator breaks out of the JSON-LD script element. Control: `ldScript` writes `<`, `>`, `&`, U+2028 and U+2029 as `\u` escapes, so the element's text cannot end or start markup and `JSON.parse` reads the same object back (`ld-script.test.ts`). Until 1 Dec 2026 only `<` was escaped, which already stopped `</script>`. `>` and `&` mattered only to parsers that treat the text as markup, and the line terminators only to older JavaScript engines.
 - **T (uploads):** a hostile SVG or metadata in images. Control: SVGs go through the brand sanitiser and only the result is stored; JPEG APP1/APP13 and PNG text and EXIF chunks are stripped; files are keyed by SHA-256. Raster re-encoding is off (#43, #53).
 - **S/I (preview):** a guessed or leaked preview link. Control: a random 32-byte token stored only as its SHA-256, at most 24 hours (database check), revocable; the page is `noindex` and `no-store` (`@IPB-04-AT-05`).
 - **T (claims):** an unsupported figure, certification or category claim reaches the site. Control: the claims lint at submit (`IPB-CMS-010`, `-012`, `-014`, `IPB-TRUST-006`), with failures ledgered and emitted as `ClaimsLintFailed`; only a legal reviewer other than the proposer activates a claim.
@@ -1928,6 +1929,26 @@ A new field on an existing data flow and a new read; no new port.
 - **I (the reason shown to someone else):** the reason is CONFIDENTIAL, on the tenant's own row under RLS, as the request's reason; the support principal sees its own grants only (`list`), and the ledger keeps its digest, not its text. `decided` is for the tenant's own managers only; its definer function returns only grants scoped to the transaction's own tenant that the tenant decided, nothing outside a tenant context or for the platform side (tested for `app_ro` and `app_rw`).
 - **T (a reason rewritten or put on another state):** a check keeps a reason to `refused` rows; a refused grant cannot change state again. The reason is one line of at most 500 characters.
 - **R:** the reason is covered by the refusal's ledger digest, so a later change to the row shows against the entry.
+
+### 3.216 The principal's `tenancy.user` id (`uid` claim, `principalUserId`, `linkSeedSubjects`; PR-EQ-010, R1-D-378)
+
+- **S/E (acting as another user):** a token's `uid` makes `principal.id` that `tenancy.user` id, so whoever controls the claim acts as that user, with their memberships and roles in a product's own checks. Controls: the claim comes from the IdP user attribute `user_id`, which only an administrator can set. Keycloak's unmanaged-attribute policy is `ADMIN_EDIT`, as for `tenant_id` (IPB-02-13); Zitadel takes it from user metadata written by the management API, as for `tenant_id`. The claim is inside the signed token, and `uid` must be `usr_<ULID>` or the token is refused. Revocation, logout and impersonation still key on `sub`.
+- **T (a seed relinking a real user):** `linkSeedSubjects` changes `idp_subject` only on a row that still holds the seed's `seed:<usr_id>` placeholder (or already the same subject). Seeds never run in `prod`, `dr` or `pre-prod` (PL1-D-06). Each change is ledgered (`seed.user.link`) with its before and after.
+- **I (a lookup across tenants):** `principalUserId` reads `tenancy.user` under the caller's RLS. It finds only a user with a membership in the context's tenant (any user in a platform context), only an active one, and only for a `user` principal (`principal-user.int.test.ts`).
+- **R (who did it):** from a token with `uid`, the ledger's actor is the `usr_` id, which joins to `tenancy.user`. Earlier entries keep the Keycloak id, which `idp_subject` maps once linked.
+
+### 3.217 `pnpm dev:up`'s build secrets (scaffold; PR-OH-13, R1-D-379)
+
+- **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
+
+### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
+
+An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
+
+- **I (a kept password reaching a log):** the console still prints counts only (`Kept n credentials in <path>; created m missing users`); a test checks no password reaches the output or `onGenerated`.
+- **T (a hand-edited file trusted):** a file is kept only when `checkCredentialsFile` accepts it (exactly the product's personas, roles and tenants) and every persona has a password; anything else regenerates every password and resets each existing user, so an edited file cannot add a persona or a role. The file's passwords are only ever sent to the local IdP for users it creates.
+- **E (a reset of someone else's user):** `setPassword` is called only for the product's own seed personas, only after the IdP answered IPB-PORT-004 for that email, and only in the seed environments.
+- **Residual:** a password changed on the IdP by hand is not detected by a keeping run; `--rotate` resets it.
 
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 

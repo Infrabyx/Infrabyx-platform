@@ -1,5 +1,20 @@
 # @infrabyx/connectors
 
+## 1.42.0
+
+### Minor Changes
+
+- 3a935df: IDENTITY: the `uid` claim. Keycloak maps the admin-only `user_id` attribute to `uid` (`KEYCLOAK_UID_CLAIM_MAPPER`, added by `applyRealm` to existing realms) and `provisionUser({ userId })` sets it; Zitadel reads `user_id` metadata (PR-EQ-010; R1-D-378; guide §7gr).
+
+### Patch Changes
+
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+  - @infrabyx/contracts@1.62.0
+  - @infrabyx/tenancy@1.34.0
+  - @infrabyx/config@1.25.1
+  - @infrabyx/crypto@1.16.1
+
 ## 1.41.0
 
 ### Minor Changes

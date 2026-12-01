@@ -45,7 +45,9 @@ export function contextFromClaims(
   const ctx: TenantContext = {
     tenantId: c.tid,
     principal: {
-      id: c.sub,
+      // The `tenancy.user` id when the IdP sends it (PR-EQ-010, R1-D-378); the subject stays.
+      id: c.uid ?? c.sub,
+      subject: c.sub,
       type: c.typ,
       roles: c.roles,
       ...(c.product_scope ? { productScope: c.product_scope } : {}),

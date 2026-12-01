@@ -15,6 +15,7 @@
 // Needs Docker and a built workspace (`pnpm build`).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   appExists,
@@ -132,8 +133,84 @@ function setEnv(values) {
 async function productRoles() {
   const { PRODUCT_PERSONAS } = await import(join(ROOT, "packages/seed/dist/index.js"));
   const codes = new Set([stack.product, ...present("api").map((a) => a.product)]);
-  return [...new Set([...codes].flatMap((c) => (PRODUCT_PERSONAS[c] ?? []).map((p) => p.role)))];
+  const roles = [...codes].flatMap((c) => (PRODUCT_PERSONAS[c] ?? []).map((p) => p.role));
+  // And the roles each api gives its personas through the seed adapters' `personaRoles`: the
+  // credentials step assigns them, so the realm must hold them, or it stops at `not found: /roles`
+  // (PR-OH-13 (b)). Read from the side-effect-free `dist/seed/persona-roles.js`, which the api's
+  // `adapters.js` re-exports; `adapters.js` itself validates the environment on import.
+  for (const a of present("api")) {
+    const file = join(ROOT, a.dir, "dist/seed/persona-roles.js");
+    if (!existsSync(file)) continue;
+    const { personaRoles } = await import(file);
+    roles.push(...Object.values(personaRoles ?? {}).flat());
+  }
+  return [...new Set(roles)];
 }
+
+/** The environment variable that carries the expanded npm config to Compose (PR-OH-13 (c)). */
+const BUILD_NPMRC_VAR = "INFRABYX_BUILD_NPMRC";
+
+/**
+ * The app images' build secrets (PR-OH-13 (c), (f)). `npmrc`: the user-level npm config that holds
+ * the GitHub Packages read token (NPM_CONFIG_USERCONFIG, which `actions/setup-node` writes in CI,
+ * else `~/.npmrc`), with its `${VAR}` references expanded from this process's environment
+ * (setup-node writes `${NODE_AUTH_TOKEN}`, which a build secret file would carry unexpanded). It
+ * reaches Compose through an environment variable of the compose child only, and is never written
+ * to disk. `ca`: only when `CA_FILE` names a file (a session behind a TLS-inspecting proxy). Without
+ * `CA_FILE` no `ca` secret is declared, so the build stays exactly as before (a CI builder refuses a
+ * secret whose source does not exist). The repository's own .npmrc never holds a token.
+ */
+function buildSecrets() {
+  const secrets = {};
+  const env = {};
+  const npmrc = process.env.NPM_CONFIG_USERCONFIG || join(homedir(), ".npmrc");
+  if (existsSync(npmrc)) {
+    env[BUILD_NPMRC_VAR] = readFileSync(npmrc, "utf8").replace(
+      /\$\{([A-Z0-9_]+)\}/g,
+      (_, name) => process.env[name] ?? "",
+    );
+    secrets.npmrc = { environment: BUILD_NPMRC_VAR };
+  }
+  const ca = process.env.CA_FILE;
+  if (ca && existsSync(ca)) secrets.ca = { file: ca };
+  return { secrets, env };
+}
+const BUILD = buildSecrets();
+
+/**
+ * Behind a TLS-inspecting proxy only (`CA_FILE` set, PR-OH-13 (f)): the MinIO image build gets the
+ * proxy's CA as its `ca` build secret, the host network (to reach a proxy on the host's loopback)
+ * and the proxy variables, through the generated `.apps.local`. Without `CA_FILE` nothing is added.
+ */
+function withProxyBuild(apps) {
+  if (!BUILD.secrets.ca) return apps;
+  const args = Object.fromEntries(
+    ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"]
+      .filter((k) => process.env[k])
+      .map((k) => [k, process.env[k]]),
+  );
+  return {
+    ...apps,
+    services: { ...apps.services, minio: { build: { secrets: ["ca"], network: "host", args } } },
+    secrets: { ...(apps.secrets ?? {}), ca: BUILD.secrets.ca },
+  };
+}
+
+/**
+ * The migrator (PR-OH-13 (a)). In this repository, the built `@infrabyx/tenancy` finds every
+ * platform package beside it. In a product (the scaffold's copy, where `packages/` does not exist)
+ * it runs through `pnpm exec`, as a product's CI runs it, so every installed platform package's
+ * migrations are found: only a few `@infrabyx` packages are the root's own dependencies, and plain
+ * `node` found those alone. `--require-all` refuses instead of skipping a package.
+ */
+const MIGRATE = existsSync(join(ROOT, "packages", "tenancy", "dist", "migrate", "cli.js"))
+  ? ["node", [join("packages", "tenancy", "dist", "migrate", "cli.js")]]
+  : ["pnpm", ["exec", "infrabyx-migrate"]];
+const migrate = (args) =>
+  execFileSync(MIGRATE[0], [...MIGRATE[1], ...args, "--require-all"], {
+    stdio: "inherit",
+    cwd: ROOT,
+  });
 
 /**
  * The stack's real adapters, made ready for the declared apps (PL6-D-10): the Keycloak realm with
@@ -212,31 +289,6 @@ async function bootstrap(env) {
   }
 }
 
-/** Whether the local realm has any user yet (service accounts aside), through the Admin API. */
-async function realmHasUsers(env) {
-  const base = `http://127.0.0.1:${stack.ports.KEYCLOAK_PORT}`;
-  const tr = await fetch(`${base}/realms/master/protocol/openid-connect/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "password",
-      client_id: "admin-cli",
-      username: "ipb-bootstrap",
-      password: env.KEYCLOAK_ADMIN_PASSWORD,
-    }),
-  });
-  if (!tr.ok) throw new Error(`dev:up: the Keycloak admin token answered ${tr.status}`);
-  const { access_token: token } = await tr.json();
-  const r = await fetch(
-    `${base}/admin/realms/${LOCAL_REALM.realm}/users?first=0&max=1&briefRepresentation=true`,
-    {
-      headers: { authorization: `Bearer ${token}` },
-    },
-  );
-  if (!r.ok) throw new Error(`dev:up: the realm's user list answered ${r.status}`);
-  return (await r.json()).length > 0;
-}
-
 /** Every Compose call names this project and carries its ports (a port set in .env.local is already in them). */
 const compose = (args, opts = {}) => {
   const files = ["-f", COMPOSE, ...(existsSync(APPS_FILE) ? ["-f", APPS_FILE] : [])];
@@ -247,7 +299,7 @@ const compose = (args, opts = {}) => {
   return execFileSync(
     "docker",
     ["compose", "-p", stack.project, ...files, "--env-file", ENV_FILE, ...args],
-    { stdio: "inherit", cwd: ROOT, env: { ...process.env, ...ports }, ...opts },
+    { stdio: "inherit", cwd: ROOT, env: { ...process.env, ...ports, ...BUILD.env }, ...opts },
   );
 };
 
@@ -284,7 +336,10 @@ async function up(argv) {
     }
   const env = await ensureEnv();
   const p = stack.ports;
-  writeFileSync(APPS_FILE, `${JSON.stringify(composeApps(stack, exists), null, 2)}\n`);
+  writeFileSync(
+    APPS_FILE,
+    `${JSON.stringify(withProxyBuild(composeApps(stack, exists, BUILD.secrets)), null, 2)}\n`,
+  );
   // The seed's file storage, mounted into the apps; created here so Docker does not create it as root.
   mkdirSync(join(ROOT, ".storage"), { recursive: true });
   // The Cerbos policy bundle: the platform policies and each declared api's own, in one directory
@@ -305,26 +360,11 @@ async function up(argv) {
   compose(["--profile", "core", "up", "-d", "--build", "--wait"]);
   await bootstrap(env);
   const db = `postgres://postgres:${env.POSTGRES_PASSWORD}@127.0.0.1:${p.PG_PORT}/infrabyx`;
-  execFileSync("node", ["packages/tenancy/dist/migrate/cli.js", "--db", db], {
-    stdio: "inherit",
-    cwd: ROOT,
-  });
+  migrate(["--db", db]);
   // Each declared api's own migrations (the product pattern: `--dir` and `--name` after the platform).
   for (const a of present("api"))
     if (existsSync(join(ROOT, a.dir, "migrations")))
-      execFileSync(
-        "node",
-        [
-          "packages/tenancy/dist/migrate/cli.js",
-          "--db",
-          db,
-          "--dir",
-          `${a.dir}/migrations`,
-          "--name",
-          a.migrationName,
-        ],
-        { stdio: "inherit", cwd: ROOT },
-      );
+      migrate(["--db", db, "--dir", `${a.dir}/migrations`, "--name", a.migrationName]);
   // The public site's seed, only where the product has a public site.
   for (const s of present("public"))
     if (existsSync(join(ROOT, s.dir, "src/seed/public-site.ts")))
@@ -349,16 +389,12 @@ async function up(argv) {
         },
       );
   // Each api's seeds (its built `dist/seed/index.js`) and then its personas into Keycloak
-  // (passwords to SEED_CREDENTIALS.md, never committed). The personas are provisioned once, on a
-  // realm with no users: a second dev:up keeps them and their passwords (PR-UDF-087).
+  // (passwords to SEED_CREDENTIALS.md, never committed). The credentials step is idempotent
+  // (@infrabyx/seed, PR-FBX-75): a second dev:up keeps a current file and its users and creates
+  // only a missing one with the file's password; without a current file the personas get new
+  // passwords, an existing user's reset. `--rotate` is passed through from `dev:up -- --rotate`.
   const current = readEnv();
-  const personasExist = await realmHasUsers(env);
-  if (personasExist)
-    console.log(
-      existsSync(join(ROOT, "SEED_CREDENTIALS.md"))
-        ? "dev:up: the seed personas exist; their passwords are in SEED_CREDENTIALS.md"
-        : "dev:up: the seed personas exist but SEED_CREDENTIALS.md is gone; pnpm dev:down --volumes starts afresh",
-    );
+  const rotate = argv.includes("--rotate");
   for (const a of present("api")) {
     const seeds = `${a.dir}/dist/seed/index.js`;
     if (existsSync(join(ROOT, seeds)))
@@ -368,30 +404,40 @@ async function up(argv) {
         env: seedEnv(env, db, a.product),
       });
     const adapters = `${a.dir}/dist/seed/adapters.js`;
-    if (!personasExist && existsSync(join(ROOT, adapters)))
-      execFileSync("node", ["packages/seed/dist/cli.js", "credentials", "--adapters", adapters], {
-        stdio: "inherit",
-        cwd: ROOT,
-        env: {
-          ...seedEnv(env, db, a.product),
-          APP_BASE_URL: a.url,
-          APP_FIXTURE_ADAPTERS: "false",
-          AUTH_BASE_URL: `http://127.0.0.1:${p.KEYCLOAK_PORT}`,
-          AUTH_REALM: LOCAL_REALM.realm,
-          AUTH_CLIENT_ID: LOCAL_REALM.apiClientId,
-          AUTH_CLIENT_SECRET: current.AUTH_CLIENT_SECRET,
-          AUTH_ADMIN_CLIENT_ID: LOCAL_REALM.adminClientId,
-          AUTH_ADMIN_CLIENT_SECRET: current.AUTH_ADMIN_CLIENT_SECRET,
-          AUTH_AUDIENCE: LOCAL_REALM.apiClientId,
-          AUTHZ_CERBOS_URL: `http://127.0.0.1:${p.CERBOS_PORT}`,
-          STORAGE_ENDPOINT: `http://127.0.0.1:${p.MINIO_PORT}`,
-          STORAGE_BUCKET_PREFIX: "ipb-local",
-          STORAGE_ACCESS_KEY: env.MINIO_ROOT_USER,
-          STORAGE_SECRET_KEY: env.MINIO_ROOT_PASSWORD,
-          QUEUE_REDIS_URL: `redis://:${env.REDIS_PASSWORD}@127.0.0.1:${p.REDIS_PORT}`,
-          WORKFLOW_TEMPORAL_ADDRESS: `127.0.0.1:${p.TEMPORAL_PORT}`,
+    if (existsSync(join(ROOT, adapters)))
+      execFileSync(
+        "node",
+        [
+          "packages/seed/dist/cli.js",
+          "credentials",
+          "--adapters",
+          adapters,
+          ...(rotate ? ["--rotate"] : []),
+        ],
+        {
+          stdio: "inherit",
+          cwd: ROOT,
+          env: {
+            ...seedEnv(env, db, a.product),
+            APP_BASE_URL: a.url,
+            APP_FIXTURE_ADAPTERS: "false",
+            AUTH_BASE_URL: `http://127.0.0.1:${p.KEYCLOAK_PORT}`,
+            AUTH_REALM: LOCAL_REALM.realm,
+            AUTH_CLIENT_ID: LOCAL_REALM.apiClientId,
+            AUTH_CLIENT_SECRET: current.AUTH_CLIENT_SECRET,
+            AUTH_ADMIN_CLIENT_ID: LOCAL_REALM.adminClientId,
+            AUTH_ADMIN_CLIENT_SECRET: current.AUTH_ADMIN_CLIENT_SECRET,
+            AUTH_AUDIENCE: LOCAL_REALM.apiClientId,
+            AUTHZ_CERBOS_URL: `http://127.0.0.1:${p.CERBOS_PORT}`,
+            STORAGE_ENDPOINT: `http://127.0.0.1:${p.MINIO_PORT}`,
+            STORAGE_BUCKET_PREFIX: "ipb-local",
+            STORAGE_ACCESS_KEY: env.MINIO_ROOT_USER,
+            STORAGE_SECRET_KEY: env.MINIO_ROOT_PASSWORD,
+            QUEUE_REDIS_URL: `redis://:${env.REDIS_PASSWORD}@127.0.0.1:${p.REDIS_PORT}`,
+            WORKFLOW_TEMPORAL_ADDRESS: `127.0.0.1:${p.TEMPORAL_PORT}`,
+          },
         },
-      });
+      );
   }
   // The remaining profiles, with core again so their dependencies resolve (the apps read the
   // realm's secrets from .env.local).

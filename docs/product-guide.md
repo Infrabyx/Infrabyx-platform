@@ -3242,6 +3242,18 @@ Node.js 24.22.3 (11 Nov 2026) is a security release of 24.x with nine High fixes
 
 **Published (1 Dec 2026, release run 46652643050 at `a007665`; R1-D-380): the transition release.** a11y 1.2.0, ai 1.3.0, audit 1.14.0, brand 1.3.0, cms 1.4.0, config 1.25.0, connectors 1.41.0, consent 1.4.0, contracts 1.61.0, crypto 1.16.0, export 1.13.0, fakes 1.15.0, feedback 1.1.0, hlp 1.2.0, notify 1.8.0, regcalc 1.6.0, registers 1.1.0, rules 1.7.0, seed 1.2.0, tenancy 1.33.0, testing 1.49.0, trust 1.1.0, ui 1.4.0, vidhi 1.1.0, workflow 1.8.0. Take these (or any later release) first, then switch Node. The platform's own images are on `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530`.
 
+## 7gn. Seed credentials are idempotent: drop your persona-keeping shim (PR-FBX-75; R1-D-368, R1-D-371)
+
+From the next `@infrabyx/seed` minor (no migration, no setting, no environment variable). **Why:** `infrabyx-seed credentials` made a new password for every persona on every run, so a second run against the same IdP stopped at the first existing user (IPB-PORT-004 on Keycloak's 409), and `--rotate` failed the same way.
+
+**What changes:**
+
+- **Without `--rotate`:** a current `SEED_CREDENTIALS.md` (one `checkCredentialsFile` accepts, with a password for every persona) is kept as it is, with its users; only a missing user is created, with the file's password. With `--no-file`, the seed vault's entries are kept the same way when every persona has one. The console prints `Kept n credentials in <path>; created m missing users (run …)`.
+- **With `--rotate`, or without a current file:** every persona gets a new password; a user the IdP already holds has its password reset through `IdentityProvisioning.setPassword` instead of failing. The file's rotation log keeps its earlier rows.
+- `generateCredentials` returns `{ count, path, kept, created }` (`CredentialsResult`), and `onGenerated` also receives `kept` and `created`.
+
+**What to do:** take the release, then remove your own shim: Finbyx `apps/api/src/seed/personas-keep.ts` (`rotatingIdentity`), and the equivalents UdofinCl and ComplyCl carry. Your `dev:up` may then run the credentials step on every run; the platform's `scripts/dev-up.mjs` does, and passes `--rotate` through (`pnpm dev:up -- --rotate`). Your IDENTITY adapter must answer an existing user with `IPB-PORT-004` (the platform's Keycloak and Zitadel adapters do); a custom adapter that overwrites an existing user silently keeps working, but then a keeping run does not reset that user's password.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
@@ -3287,3 +3299,41 @@ From the next release (`@infrabyx/testing` patch; versions in the STATUS release
 2. **Remove** OWNER-WAIVER-CRIT-01 (CVE-2026-114938) and the CVE-2026-114939 to 114942 entries from your copy of `infra/docker/trivyignore.yaml`. Keep the four other Keycloak entries (CVE-2026-91403, CVE-2026-102554 and the `sqlite-libs` ones) to 20 Dec: 26.8.2-3 still carries them.
 3. **Keep the JVM flag.** `-XX:-UseBASE64Intrinsics` and the image's entrypoint stay (defence in depth; owner question #244 asks whether to drop them later). It costs Base64 throughput only.
 4. **Your other JVM images** (Gotenberg's pdftk, OpenSearch, LocalStack) are unchanged by this: keep their flags as §7cp says until each carries a fixed OpenJDK.
+
+## 7gq. `ldScript` escapes all five script-unsafe characters (`@infrabyx/cms` patch; PR-EQ-005; R1-D-377)
+
+From the next release (version in the STATUS release record) `ldScript(ld, nonce?)` writes `<`, `>`, `&`, U+2028 and U+2029 in the JSON-LD as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`. Until now it escaped only `<`. The JSON a crawler parses is unchanged.
+
+- **What to do:** take the release. If you wrote your own serializer for this (EquatorCl's `serializeJsonLd`), call `ldScript` instead and drop it. A test that compares your page's HTML byte for byte now sees the escapes.
+- **If you build the script element yourself,** escape the same five characters in the same way; never put `JSON.stringify` output into a script element unescaped.
+
+## 7gr. The principal is the `tenancy.user` id (`contracts`, `tenancy`, `connectors`, `seed` minors; PR-EQ-010; R1-D-378)
+
+Until now `ctx.principal.id` was the IdP's `sub` (a Keycloak user id), while your tables reference `tenancy.user(id)` (`usr_…`), so a signed-in user's context did not join to their `tenancy.user` or `tenancy.membership` row. From the next release (versions in the STATUS release record):
+
+1. **Re-apply your staff realm** (`KeycloakIdentity.applyRealm`). It adds the `uid` claim mapper (the admin-only `user_id` attribute) to the API client.
+2. **Give each user the attribute.** `provisionUser({ …, userId })` sets it for new users. For existing users, set `user_id` to their `tenancy.user` id in your provisioning job. For dev personas, start the realm afresh (`pnpm dev:down --volumes`, then `pnpm dev:up`): the credentials step creates each persona with its id and, with `DB_URL` set, links `tenancy.user.idp_subject` to the Keycloak user. Neither keeping the users nor `--rotate` (which only resets passwords, PR-FBX-75) sets the attribute on a user that already exists.
+3. **Then `ctx.principal.id` is the `usr_` id.** Join `tenancy.user` and `tenancy.membership` on it. `ctx.principal.subject` keeps the IdP's `sub`.
+4. **Tokens without `uid`** (a user whose attribute is not set yet): `principalUserId(tx)` from `@infrabyx/tenancy` returns the active user whose `idp_subject` is the token's subject, or `null`. Use it where you cannot rely on the claim.
+5. **Dev data keyed by the old principal id** (the Keycloak id) is keyed by `principal.subject` from now on. Re-seed, or map it once through `idp_subject`.
+
+**Who works around it today** (read-only check, 1 Dec 2026): EquatorCl has `principal-user.ts` and a seed relink, which it retires. FinbyxCl, UdofinCl and OperationsHub read `tenancy.membership` by the principal id, which matched only in tests that insert a user whose id equals the subject; they need steps 1 to 3. ComplyCl compares the principal id with its own stored user ids; check what you stored.
+
+## 7gs. `pnpm dev:up` in a product: six scaffold fixes (PR-OH-13; R1-D-379)
+
+OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these in the scaffold's `scripts/dev-up.mjs`, `scripts/local-stack.mjs` and root `package.json`. A product scaffolded from now on gets the fixes. **If you copied the scaffold earlier**, apply them yourself; OperationsHub already has.
+
+1. **(a) Every platform migration.** Run the migrator as `pnpm exec infrabyx-migrate --db <url> --require-all` (and the same with `--dir apps/api/migrations --name <yours>`), not `node node_modules/@infrabyx/tenancy/dist/migrate/cli.js`. Plain `node` resolved only the root's own `@infrabyx` dependencies and silently skipped the rest (13 packages in the Hub). `--require-all` refuses instead of skipping.
+2. **(b) Your persona roles in the realm.** Put the `personaRoles` your seed adapters give in a side-effect-free `apps/api/src/seed/persona-roles.ts` (`export const personaRoles: PersonaRoles = { … }`), and re-export it from `adapters.ts`. `dev:up` reads the built `dist/seed/persona-roles.js` and creates those roles in the local realm, so the credentials step no longer stops at `not found: /roles`.
+3. **(c) The registry token in app image builds.** `dev:up` passes a `npmrc` build secret to every app image. It is your user-level npm config (`NPM_CONFIG_USERCONFIG`, which `actions/setup-node` writes, else `~/.npmrc`) with its `${VAR}` references expanded (setup-node writes `${NODE_AUTH_TOKEN}`). It reaches Compose through an environment variable of the compose process only, never a file. Without it an app image answers 401 on `@infrabyx/*`. `composeApps(stack, exists, secrets)` takes the secrets.
+4. **(d) `prepare`** is `node scripts/prepare-hooks.mjs`, as the platform's. It installs hooks only in a git checkout that has a `lefthook.yml`, and never with `LEFTHOOK=0` or in an image build.
+5. **(e) A CI job that builds the app images** (the whole stack needs about 23.5 GB) frees the runner's disk first, as the platform's `containers` job does:
+
+   ```yaml
+   - name: free runner disk (unused preinstalled toolchains)
+     run: |
+       sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+       df -h /
+   ```
+
+6. **(f) Behind a TLS-inspecting proxy** (a session container), set `CA_FILE` to the proxy's CA. `dev:up` then adds it as the `ca` build secret (and gives the MinIO build the host network and the proxy variables). **With no `CA_FILE`, nothing is added**, and the build is exactly as before; a CI builder refuses a secret whose source does not exist.

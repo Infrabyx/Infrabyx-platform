@@ -211,6 +211,19 @@ describe("local stack: apps and the realm", () => {
     expect(Object.keys(composeApps(s, (d) => d !== "apps/public").services)).toEqual(["api"]);
   });
 
+  it("PR-OH-13 (c), (f): build secrets go to every app image, and none leaves the file as before", () => {
+    const s = localStack(udofin);
+    const plain = composeApps(s);
+    expect(plain.secrets).toBeUndefined();
+    for (const svc of Object.values(plain.services)) expect(svc.build.secrets).toBeUndefined();
+    const withToken = composeApps(s, () => true, {
+      npmrc: { environment: "INFRABYX_BUILD_NPMRC" },
+    });
+    expect(withToken.secrets).toEqual({ npmrc: { environment: "INFRABYX_BUILD_NPMRC" } });
+    for (const svc of Object.values(withToken.services))
+      expect(svc.build.secrets).toEqual(["npmrc"]);
+  });
+
   it("keeps the migrations' recorded name of every earlier copy for a single api", () => {
     expect(localStack(udofin).apps.find((a) => a.name === "api").migrationName).toBe("reference");
   });

@@ -8,6 +8,7 @@ import { defineContractSuite, identityBrokerContractCases } from "@infrabyx/test
 import { MemoryRevocationStore } from "../common.js";
 import {
   KEYCLOAK_BROKER_CLAIM_MAPPER,
+  KEYCLOAK_UID_CLAIM_MAPPER,
   KEYCLOAK_BROKER_KEYS,
   KEYCLOAK_BROKER_LINK_EXECUTIONS,
   KEYCLOAK_BROKER_LINK_FLOW,
@@ -599,7 +600,8 @@ describe("KeycloakIdentity.applyRealm with identityBrokers (recorded Keycloak 26
     expect(a.execs().map((e) => [e.providerId, e.requirement])).toEqual(
       KEYCLOAK_BROKER_LINK_EXECUTIONS.map((p) => [p, "REQUIRED"]),
     );
-    expect(a.mappers).toEqual([KEYCLOAK_BROKER_CLAIM_MAPPER]);
+    // The uid claim (PR-EQ-010) on every applied realm, then the broker's idp claim.
+    expect(a.mappers).toEqual([KEYCLOAK_UID_CLAIM_MAPPER, KEYCLOAK_BROKER_CLAIM_MAPPER]);
     expect(a.granted).toEqual(
       expect.arrayContaining(["manage-identity-providers", "view-identity-providers"]),
     );
@@ -620,11 +622,14 @@ describe("KeycloakIdentity.applyRealm with identityBrokers (recorded Keycloak 26
     ).toEqual([]);
   });
 
-  it("without identityBrokers: no flow, no claim, no broker grant", async () => {
+  it("without identityBrokers: no flow, no idp claim, no broker grant (the uid claim only)", async () => {
     const a = realmAdmin();
     await apply(a, false);
     expect(a.rec.calls.some((c) => c.path.includes(KEYCLOAK_BROKER_LINK_FLOW))).toBe(false);
-    expect(a.mappers).toEqual([]);
+    expect(a.mappers).toEqual([KEYCLOAK_UID_CLAIM_MAPPER]);
+    // Applying again adds nothing.
+    await apply(a, false);
+    expect(a.mappers).toEqual([KEYCLOAK_UID_CLAIM_MAPPER]);
     expect(a.granted).not.toContain("manage-identity-providers");
   });
 });
