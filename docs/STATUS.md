@@ -1,6 +1,6 @@
 # STATUS — infrabyx-platform
 
-Updated: 2026-12-01 (forty-sixth session handover)
+Updated: 2026-12-01 (forty-seventh session, in progress)
 
 | Item                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,6 +54,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 ## Platform backlog (owner-approved, not scheduled)
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
+
+## Forty-seventh session (1 Dec 17:33 IST to the night, owner chat), in progress
+
+- **Lock:** SESSION LOCK #262 was FREE at 17:33 IST and taken.
+- **Owner's answers of 1 Dec (evening)** (R1-D-373; this docs PR, no release): batch 9 ahead of 4 to 8; the root's `engines.node` range (recorded in ADR-0017's PR as a deviation from the plan); `rulesets.json` unchanged until the owner makes `verify (24.22.3)` required; release run 455's manual attestation (#503, run 462) accepted; a deterministic `package.json` in the publish step (its own small PR after the transition release); add labels one at a time.
+- **Forwarded requests received** (R1-D-374; rows in `docs/platform-requests.md`), each read read-only in its product (EquatorCl `16f8e58`, OperationsHub `c6eb58c`, ComplyCl `6cf10bf`, UdofinCl `3e87af3` and its branch at `90051df`, FinbyxCl `44eb09d`): PR-EQ-004 to 013, PR-OH-13 to 20, PR-LDC-64 (widened), PR-LDC-72 and PR-UDF-121. Security and defects first, each in its own PR: PR-EQ-004 (Keycloak, #508), PR-EQ-005, PR-EQ-010 and PR-OH-13.
+- **Not forwarded, so waiting for the owner:** EquatorCl PR-EQ-002 and 003; UdofinCl PR-UDF-118 to 120; OperationsHub's 1 Dec rows on `app.entity_id` (with PRC-02) and on `@infrabyx/a11y`'s browser-safe subpath.
 
 ## Forty-sixth session (1 Dec 06:06 IST to the morning, owner chat) — handover
 
