@@ -3276,3 +3276,22 @@ The release after version PR "chore: version packages" of 3 November 2026 carrie
    - LawDocsComply, which installs for the first time: `docs/adoption/lawdocscomply.md`.
 
 New settings keys, all off by default: `int.captcha.under_attack`, `int.captcha.turnstile.enabled`, `int.captcha.hcaptcha.enabled`, `int.kyc.idfy.enabled` and `int.video_meet.livekit.enabled`. No new environment variable.
+
+## 7gs. `pnpm dev:up` in a product: six scaffold fixes (PR-OH-13; R1-D-379)
+
+OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these in the scaffold's `scripts/dev-up.mjs`, `scripts/local-stack.mjs` and root `package.json`. A product scaffolded from now on gets the fixes. **If you copied the scaffold earlier**, apply them yourself; OperationsHub already has.
+
+1. **(a) Every platform migration.** Run the migrator as `pnpm exec infrabyx-migrate --db <url> --require-all` (and the same with `--dir apps/api/migrations --name <yours>`), not `node node_modules/@infrabyx/tenancy/dist/migrate/cli.js`. Plain `node` resolved only the root's own `@infrabyx` dependencies and silently skipped the rest (13 packages in the Hub). `--require-all` refuses instead of skipping.
+2. **(b) Your persona roles in the realm.** Put the `personaRoles` your seed adapters give in a side-effect-free `apps/api/src/seed/persona-roles.ts` (`export const personaRoles: PersonaRoles = { … }`), and re-export it from `adapters.ts`. `dev:up` reads the built `dist/seed/persona-roles.js` and creates those roles in the local realm, so the credentials step no longer stops at `not found: /roles`.
+3. **(c) The registry token in app image builds.** `dev:up` passes a `npmrc` build secret to every app image. It is your user-level npm config (`NPM_CONFIG_USERCONFIG`, which `actions/setup-node` writes, else `~/.npmrc`) with its `${VAR}` references expanded (setup-node writes `${NODE_AUTH_TOKEN}`). It reaches Compose through an environment variable of the compose process only, never a file. Without it an app image answers 401 on `@infrabyx/*`. `composeApps(stack, exists, secrets)` takes the secrets.
+4. **(d) `prepare`** is `node scripts/prepare-hooks.mjs`, as the platform's. It installs hooks only in a git checkout that has a `lefthook.yml`, and never with `LEFTHOOK=0` or in an image build.
+5. **(e) A CI job that builds the app images** (the whole stack needs about 23.5 GB) frees the runner's disk first, as the platform's `containers` job does:
+
+   ```yaml
+   - name: free runner disk (unused preinstalled toolchains)
+     run: |
+       sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+       df -h /
+   ```
+
+6. **(f) Behind a TLS-inspecting proxy** (a session container), set `CA_FILE` to the proxy's CA. `dev:up` then adds it as the `ca` build secret (and gives the MinIO build the host network and the proxy variables). **With no `CA_FILE`, nothing is added**, and the build is exactly as before; a CI builder refuses a secret whose source does not exist.

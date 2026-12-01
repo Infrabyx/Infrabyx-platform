@@ -10,6 +10,7 @@ import { KeycloakIdentity, MemoryRevocationStore } from "@infrabyx/connectors/id
 import { LOCAL_SECRETS_ENVS, LocalFileSecrets } from "@infrabyx/connectors/secrets";
 import { MemorySecrets } from "@infrabyx/fakes";
 import { apiEnvSchema, checkApiEnv, FIXTURE_ENVS } from "../env.js";
+import { personaRoles } from "./persona-roles.js";
 
 const r = await validateEnv(apiEnvSchema, { guards: [] });
 if (!r.ok)
@@ -35,4 +36,6 @@ export const seedAdapters = {
     revocations: new MemoryRevocationStore(),
     allowLoopbackHttp: (FIXTURE_ENVS as readonly string[]).includes(env.APP_ENV),
   }),
+  // The product roles of its personas; `pnpm dev:up` reads the same file to create them in the realm.
+  personaRoles,
 };
