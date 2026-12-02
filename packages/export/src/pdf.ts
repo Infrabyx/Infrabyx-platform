@@ -21,6 +21,10 @@
 // paragraphs, lists, tables and links in reading order, marked content with MCIDs, rules and the
 // repeated table headers as artifacts. `pdfua: true` adds the PDF/UA-1 identification for
 // documents whose title and heading order allow it. Without `pdfa` the output is unchanged.
+// Running headers and footers (PR-LDC-72, R1-D-391), opt-in with `header` and `footer`, changed
+// for the pages after a `pageBreak` that names new ones: one line of up to three parts in the top
+// and bottom margins, `{page}` and `{pages}` filled in once the pages are known, drawn as
+// pagination artifacts (Header, Footer) when tagged. Without them the output is unchanged.
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { sha256Hex } from "@infrabyx/crypto";
@@ -30,7 +34,6 @@ import {
   DOCX_MAX_TABLE_COLUMNS,
   assertHttpsUrl,
   type DocxBlock,
-  type DocxDocument,
   type DocxListItem,
   type DocxRun,
 } from "./docx.js";
@@ -44,9 +47,32 @@ import {
 } from "./ooxml.js";
 import { bundledFont, type TrueTypeFont } from "./ttf.js";
 
-/** The block model is the DOCX one. */
-export type PdfBlock = DocxBlock;
-export type PdfDocument = DocxDocument;
+/**
+ * A running header or footer (PR-LDC-72): one line of up to three parts, at the left edge, the
+ * centre and the right edge of the text area. `{page}` and `{pages}` stand for the page's number
+ * and the document's page count. Each part is text of at most `PDF_RUNNING_MAX` characters with no
+ * line break or other control character; an empty part is left out. Parts that would overlap on a
+ * page are refused (`block_invalid`).
+ */
+export interface PdfRunningText {
+  left?: string;
+  center?: string;
+  right?: string;
+}
+export const PDF_RUNNING_MAX = 200;
+
+/**
+ * The block model is the DOCX one, but a `pageBreak` may change the running header or footer: the
+ * one it names applies from the page it starts (`{}` removes it; omitted keeps the current one).
+ * `toDocx` and `toOdt` take the same document and do not write running texts.
+ */
+export type PdfBlock =
+  | Exclude<DocxBlock, { type: "pageBreak" }>
+  | { type: "pageBreak"; header?: PdfRunningText; footer?: PdfRunningText };
+export interface PdfDocument {
+  title?: string;
+  blocks: readonly PdfBlock[];
+}
 /** Options: `creator`, a fixed `created` time, the `maxBytes` cap (default 64 MiB), PDF/A. */
 export interface PdfOptions extends Omit<OfficeProperties, "title"> {
   /**
@@ -65,6 +91,10 @@ export interface PdfOptions extends Omit<OfficeProperties, "title"> {
    * title, and headings that start at level 1 and never skip a level (`block_invalid` otherwise).
    */
   pdfua?: boolean;
+  /** The running header from the first page (PR-LDC-72); a `pageBreak` may change it. */
+  header?: PdfRunningText;
+  /** The running footer from the first page (PR-LDC-72); a `pageBreak` may change it. */
+  footer?: PdfRunningText;
 }
 
 /** A BCP 47 language tag, as /Lang and `lang` take it. */
@@ -82,6 +112,11 @@ const HEADING_SIZES = [20, 16, 14, 12, 12, 12] as const;
 const INDENT = 18;
 const CELL_PAD = 4;
 const STYLES = ["Regular", "Bold", "Italic", "BoldItalic"] as const;
+/** Running texts: their size, the gap kept between two parts, and their baselines. */
+const RUNNING_SIZE = 8.5;
+const RUNNING_GAP = 12;
+const HEADER_BASE = PAGE_H - MARGIN / 2;
+const FOOTER_BASE = MARGIN / 2 - RUNNING_SIZE * 0.3;
 
 /** Unicode blocks of the Indic scripts, which need shaping (DOCGEN). */
 const INDIC: ReadonlyArray<readonly [number, number]> = [
@@ -190,8 +225,8 @@ interface Elem {
   kids: Array<Elem | { page: number; mcid: number } | { page: number; link: number }>;
 }
 /** Where drawn content belongs: a structure element, or an artifact (a table header repeated on a
- * later page, or a rule: an underline or a cell border). */
-type Mark = Elem | "pagination" | "layout";
+ * later page, a running header or footer, or a rule: an underline or a cell border). */
+type Mark = Elem | "pagination" | "layout" | "header" | "footer";
 const isElem = (k: Elem["kids"][number]): k is Elem => "type" in k;
 
 interface Page {
@@ -201,6 +236,9 @@ interface Page {
   mcids: Elem[];
   /** The marked-content sequence open on the page (tagged only). */
   open?: Mark | undefined;
+  /** The running texts in force on the page (PR-LDC-72). */
+  header?: PdfRunningText | undefined;
+  footer?: PdfRunningText | undefined;
 }
 
 class Layout {
@@ -216,14 +254,19 @@ class Layout {
   private readonly stack: Elem[] = [this.root];
   private override: Mark | undefined;
   private lastLink: { style: Style; elem: Elem; parent: Elem } | undefined;
+  /** The running texts that a new page takes, and the page drawn on instead of the last one. */
+  private running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined };
+  private onPage: number | undefined;
   constructor(
     private readonly max: number,
     private readonly tagged = false,
+    running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined } = {},
   ) {
+    this.running = running;
     this.newPage();
   }
   private get page(): Page {
-    return this.pages.at(-1)!;
+    return this.onPage === undefined ? this.pages.at(-1)! : this.pages[this.onPage]!;
   }
   private op(s: string): void {
     this.bytes += s.length + 1;
@@ -237,6 +280,8 @@ class Layout {
       this.close();
       if (m === "layout") this.op("/Artifact BMC");
       else if (m === "pagination") this.op("/Artifact << /Type /Pagination >> BDC");
+      else if (m === "header") this.op("/Artifact << /Type /Pagination /Subtype /Header >> BDC");
+      else if (m === "footer") this.op("/Artifact << /Type /Pagination /Subtype /Footer >> BDC");
       else {
         const mcid = this.page.mcids.length;
         this.page.mcids.push(m);
@@ -287,8 +332,60 @@ class Layout {
     if (this.pages.length >= PDF_MAX_PAGES)
       throw new OfficeExportError("too_many_pages", `at most ${PDF_MAX_PAGES} pages`);
     if (this.pages.length) this.close();
-    this.pages.push({ ops: [], links: [], mcids: [] });
+    this.pages.push({ ops: [], links: [], mcids: [], ...this.running });
     this.y = PAGE_H - MARGIN;
+  }
+  /** New running texts from here on: for this page if nothing is drawn on it yet, else the next. */
+  setRunning(header: PdfRunningText | undefined, footer: PdfRunningText | undefined): void {
+    if (header !== undefined) this.running.header = header;
+    if (footer !== undefined) this.running.footer = footer;
+    if (this.atTop) Object.assign(this.page, this.running);
+  }
+  /** Draw each page's running header and footer, now that the page count is known. */
+  drawRunning(): void {
+    const total = this.pages.length;
+    this.pages.forEach((p, pi) => {
+      this.onPage = pi;
+      for (const [which, text, base] of [
+        ["header", p.header, HEADER_BASE],
+        ["footer", p.footer, FOOTER_BASE],
+      ] as const) {
+        if (!text || (!text.left && !text.center && !text.right)) continue;
+        const fill = (s: string | undefined) =>
+          s
+            ? piecesOf(
+                [
+                  {
+                    text: s
+                      .replace(/\{page\}/g, String(pi + 1))
+                      .replace(/\{pages\}/g, String(total)),
+                  },
+                ],
+                RUNNING_SIZE,
+              )
+            : [];
+        const parts = [fill(text.left), fill(text.center), fill(text.right)];
+        const w = parts.map((ps) => ps.reduce((a, q) => a + q.width, 0));
+        const [wl, wc, wr] = w as [number, number, number];
+        const side = wc ? (TEXT_W - wc) / 2 - RUNNING_GAP : TEXT_W;
+        const fits = wc
+          ? wc <= TEXT_W && (!wl || wl <= side) && (!wr || wr <= side)
+          : (wl && wr ? wl + wr + RUNNING_GAP : wl + wr) <= TEXT_W;
+        if (!fits) throw bad(`the running ${which} on page ${pi + 1} does not fit on one line`);
+        const xs = [MARGIN, MARGIN + (TEXT_W - wc) / 2, MARGIN + TEXT_W - wr];
+        this.as(which, () =>
+          parts.forEach((ps, i) => {
+            let cx = xs[i]!;
+            for (const q of ps) {
+              this.draw(q, cx, base, RUNNING_SIZE);
+              cx += q.width;
+            }
+          }),
+        );
+        this.close();
+      }
+    });
+    this.onPage = undefined;
   }
   get atTop(): boolean {
     return this.y === PAGE_H - MARGIN;
@@ -561,12 +658,39 @@ function block(layout: Layout, b: PdfBlock): void {
       layout.gap(BODY * 0.5);
       return;
     }
-    case "pageBreak":
+    case "pageBreak": {
+      const header = runningOf(b.header, "a page break's header");
+      const footer = runningOf(b.footer, "a page break's footer");
       if (!layout.atTop) layout.newPage();
+      layout.setRunning(header, footer);
       return;
+    }
     default:
       throw bad(`unknown block type ${JSON.stringify((b as { type?: unknown }).type)}`);
   }
+}
+
+/**
+ * A running text, checked: an object of `left`, `center` and `right` texts, each at most
+ * `PDF_RUNNING_MAX` characters with no control character; empty parts are dropped.
+ */
+export function runningOf(r: unknown, what: string): PdfRunningText | undefined {
+  if (r === undefined) return undefined;
+  if (typeof r !== "object" || r === null || Array.isArray(r))
+    throw bad(`${what} is an object of left, center and right texts`);
+  const out: PdfRunningText = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (k !== "left" && k !== "center" && k !== "right")
+      throw bad(`${what} has only left, center and right`);
+    if (typeof v !== "string") throw bad(`${what}'s ${k} is text`);
+    if ([...v].length > PDF_RUNNING_MAX)
+      throw bad(`${what}'s ${k} is at most ${PDF_RUNNING_MAX} characters`);
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v))
+      throw bad(`${what}'s ${k} is one line with no control character`);
+    if (v.trim()) out[k] = v.trim();
+  }
+  return out;
 }
 
 /** A Flate-compressed stream object. */
@@ -746,9 +870,15 @@ export function toPdf(doc: PdfDocument, o: PdfOptions = {}): Buffer {
   const created = createdOf(o);
   const max = maxBytesOf(o);
   const pdfa = pdfaOf(doc, o);
-  const layout = new Layout(max, pdfa !== undefined);
+  const header = runningOf(o.header, "the header");
+  const footer = runningOf(o.footer, "the footer");
+  const layout = new Layout(max, pdfa !== undefined, {
+    ...(header ? { header } : {}),
+    ...(footer ? { footer } : {}),
+  });
   for (const b of doc.blocks) block(layout, b);
   layout.close();
+  layout.drawRunning();
 
   // Objects: 1 catalog, 2 pages, then the info, the fonts used, and per page its page, contents
   // and links. PDF/A then adds the structure tree, the output intent and, last, the metadata.

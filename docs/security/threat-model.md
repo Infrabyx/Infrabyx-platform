@@ -1,6 +1,6 @@
 # Threat model — infrabyx-platform
 
-**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-11-29
+**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-02
 
 **Method:** STRIDE (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) per package and per IPB-01 port, against the IPB-02 controls. Each control links to where it is specified (plan section, decision ID) and how it is proven (test tag). "Built" means merged on `main`; "planned" means specified in a phase plan and not yet built.
 
@@ -1947,6 +1947,15 @@ Test harness only; nothing runs in production. `startService` can now start an i
 
 - **T (a mutable or substituted image):** the reference must be pinned by digest (`isPinnedImage`: `repository[:tag]@sha256:<64 lower-case hex>`, at most 512 characters, nothing after the digest), so a re-pushed tag cannot change what runs; a reference with extra text cannot smuggle arguments.
 - **E (an image the platform has not scanned):** the product owns that pin and its seven-day age (PL2-D-32), as it owns its local stack's. The JVM mitigation still applies by name, and the override cannot be combined with `build`.
+
+### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
+
+A product's text (for example a reader's name or a print time) now also reaches every page's margin, in the in-process writer and in the HTML that DOCGEN prints.
+
+- **T (CSS or HTML injection in the DOCGEN route):** a running text is written into a CSS `content` string with every character other than a letter, a digit or a space as a CSS escape, so it cannot end the string, the rule or the `<style>` element; the page's CSP still forbids every fetch and script. Tested with `"}</style><script>`.
+- **D (a page the text cannot fit, or a very long text):** each part is at most 200 characters on one line with no control character; parts that would overlap are refused (`block_invalid`); the writer's byte and page caps still apply.
+- **I (personal data on every page):** what a product puts in a running text is its own choice and data class, as with the body; the platform adds nothing to it.
+- **Accessibility (IPB-06-26):** tagged output marks them as pagination artifacts, so assistive technology does not read them in the body's order; veraPDF's PDF/A-2b and PDF/UA-1 profiles pass in CI.
 
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 

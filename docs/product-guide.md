@@ -3346,3 +3346,21 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
 - **Your seven days:** the platform does not check the age of an image you pass. Apply your own `minimumReleaseAge` rule (PL2-D-32) before you pin it.
 - **The JVM mitigation** still applies by the service's name (R1-D-192). Not with `build`, whose Dockerfile names its own base.
 - **ClamAV 1.5.5:** for example, `IPB_TEST_CLAMAV_IMAGE=clamav/clamav-debian:1.5.5@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf` in `integration`. This is the multi-arch Debian build (amd64, arm64 and ppc64le), pushed on 30 Nov 2026 07:03 UTC. The platform moves its own `clamav` pin to that digest once it is seven days old (7 Dec 2026 07:03 UTC), in a further `testing` release.
+
+## 7gv. Running headers and footers in the PDF export (`@infrabyx/export` minor; PR-LDC-72; R1-D-391)
+
+`toPdf` and `renderPdf` take `header` and `footer`: one line each, of up to three parts (`left`, `center`, `right`), in the top and bottom margins of every page. `{page}` and `{pages}` stand for the page's number and the document's page count.
+
+```ts
+toPdf(cards, {
+  header: { right: `Reader: ${readerName}` },
+  footer: { left: "Q-001 v1", center: "Printed 2 Dec 2026 14:05 IST", right: "{page}/{pages}" },
+});
+```
+
+- **Changing them part way:** a `pageBreak` block may carry `header` or `footer`; it applies from the page that break starts (to the first page if nothing is drawn yet). `{}` removes it; leaving it out keeps the current one. One card to a page with its own CompID in the footer is a `pageBreak` with that card's footer before each card; a card longer than a page carries its footer on every page.
+- **Limits:** each part is text of at most 200 characters (`PDF_RUNNING_MAX`), with no line break or other control character; empty parts are left out. Parts that would overlap on a page (with `{page}` and `{pages}` filled in) are refused with `block_invalid`; text the bundled fonts cannot show is refused as in the body (`shaping_required`, `char_unsupported`).
+- **Accessible output:** with `pdfa: "2b"` (and `pdfua`) they are pagination artifacts (`/Subtype /Header`, `/Footer`), so screen readers skip them; veraPDF passes both profiles.
+- **Indic text** (in the body or in a running text) goes through DOCGEN as before: `blocksToHtml` writes the running texts as CSS page-margin boxes of named pages, with `counter(page)` and `counter(pages)` and every character of the text escaped. The pinned Gotenberg's Chromium prints them.
+- **Unchanged without them:** a document with no running text gives the same bytes and the same HTML as before. `toDocx` and `toOdt` take the same blocks and do not write running texts yet.
+- **ComplyCl:** remove the footer paragraph `QuestionCards` adds at the end of each card.
