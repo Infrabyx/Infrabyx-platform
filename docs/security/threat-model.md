@@ -1952,6 +1952,11 @@ Test harness only; nothing runs in production. `startService` can now start an i
 
 - **E (a new operations role signing in with SMS alone):** with `smsExcludeOps`, an `OPS_*` role a product adds later is SMS-excluded without being listed; the option only tightens (`mfaFloor` still never removes a role), and without it the behaviour is as before. A value that is not a boolean is refused at boot.
 
+### 3.221 The inbox's break and repositioning entries (`tenancy`; PR-UDF-131, R1-D-394)
+
+- **R (a gap that is never recorded):** a gap still open after the replay now becomes a ledgered break in the same transaction as the parked events' state; before, the ledger refused the entry and the whole transaction rolled back, so nothing showed the gap. An integration test runs it against the real ledger.
+- **I (identifiers in the ledger):** the `resource_id` is a SHA-256 of the source and subject; the subject is in the entry, as before, under the ledger's own controls.
+
 ### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
 
 A product's text (for example a reader's name or a print time) now also reaches every page's margin, in the in-process writer and in the HTML that DOCGEN prints.

@@ -71,7 +71,7 @@
     "version-packages": "changeset version && node scripts/decisions.mjs assemble",
     "decisions:check": "node scripts/decisions.mjs check",
     "decisions:assemble": "node scripts/decisions.mjs assemble",
-    "release": "pnpm build && changeset publish",
+    "release": "pnpm build && node scripts/publish-manifests.mjs && changeset publish",
     "ipb:check": "node scripts/ipb-check.mjs",
     "commitlint": "commitlint",
     "licence:check": "node scripts/licence-check.mjs",

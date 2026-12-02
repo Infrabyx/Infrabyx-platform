@@ -53,6 +53,9 @@ jobs:
           cd /tmp/rd/src
           pnpm install --frozen-lockfile
           pnpm build
+          # The release resolves workspace ranges before it packs (R1-D-385); do the same, with this
+          # workflow's script, so a release from that change on is rebuilt byte for byte.
+          node "$GITHUB_WORKSPACE/scripts/publish-manifests.mjs" --root /tmp/rd/src
           mkdir -p /tmp/rd/local /tmp/rd/registry
           for p in $PACKAGES; do
             name="${p%@*}"; dir="/tmp/rd/src/packages/${name#@infrabyx/}"

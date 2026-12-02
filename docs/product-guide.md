@@ -3362,6 +3362,12 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
 - **`mfaFloor({ smsExcludeOps: true })`:** SMS no longer counts as the second factor for any `OPS_*` role, including one you add later, without listing each in `smsExcludedRoles` (`OPS_*` roles are on the platform floor already). `smsExcludedBy(floor, roles)` answers the question for your own checks; `assertMfaForRoles` and the Keycloak adapter's enrolment action use it. Without the option nothing changes. **OperationsHub:** set it and you may drop `HUB_OPS_ROLES` from `smsExcludedRoles` (keep the unit test that every persona's `OPS_*` role is known, if you want it for other reasons).
 - **`fixtureTrustDocuments(product)` and `new FakeTrustFeed({ product })`:** each fixture document targets `OH` and your product code (`EQ`, …), so your `TrustMirror` shows them in seeds and tests. `new FakeTrustFeed()` and an array argument are unchanged. **EquatorCl:** retire `fixtureTrustDocumentsFor` and `productTrustDocuments` once you take the release.
 
+## 7gw. The inbox's gap sweep marks breaks; the lender cases no longer fail at random (`tenancy`, `testing` patches; PR-UDF-131, PR-UDF-132; R1-D-394)
+
+- **`EcosystemInbox.sweep` now marks a stale gap a reconciliation break.** Before this patch, `markBreak` and `setPosition` wrote `${source}#${subject}` as the audit entry's `resource_id`, which the ledger refuses, so `sweep` threw with a real `PgAuditSink` and no break was ever marked. Both now use `inboxSubjectResourceId(source, subject)` (`sha256:` and 64 hex digits); the entry keeps the source and subject. To find a subject's ledger entries, compute the same id. Nothing to migrate: no such entry was ever written.
+- **`lenderContractCases`** scans a message's payload for Aadhaar-like numbers without its detached `jws`, so your gate no longer fails at random on a signature.
+- **Udofin:** remove any workaround around `sweep`; your `EVENT_GAP` mirror now sees breaks.
+
 ## 7gv. Running headers and footers in the PDF export (`@infrabyx/export` minor; PR-LDC-72; R1-D-391)
 
 `toPdf` and `renderPdf` take `header` and `footer`: one line each, of up to three parts (`left`, `center`, `right`), in the top and bottom margins of every page. `{page}` and `{pages}` stand for the page's number and the document's page count.
