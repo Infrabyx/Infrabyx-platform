@@ -1,5 +1,18 @@
 # @infrabyx/fakes
 
+## 1.17.0
+
+### Minor Changes
+
+- 436b854: `fixtureTrustDocuments(product?)` and `new FakeTrustFeed({ product })` add the product as a publication target of each fixture document, so its `TrustMirror` shows them (PR-EQ-009; guide §7gu).
+
+### Patch Changes
+
+- Updated dependencies [436b854]
+  - @infrabyx/contracts@1.64.0
+  - @infrabyx/config@1.25.3
+  - @infrabyx/crypto@1.16.3
+
 ## 1.16.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @infrabyx/contracts
 
+## 1.64.0
+
+### Minor Changes
+
+- 436b854: `mfaFloor({ smsExcludeOps: true })` SMS-excludes every `OPS_*` role by pattern, and `smsExcludedBy(floor, roles)` reads it (PR-OH-20; guide §7gu).
+
 ## 1.63.0
 
 ### Minor Changes
