@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
+import { resolvePdfTextLimits } from "@infrabyx/contracts/ports";
 import {
   defineContractSuite,
   docgenContractCases,
@@ -17,6 +18,7 @@ import {
 } from "@infrabyx/testing";
 import { DocxtemplaterDocgen } from "../docxtemplater.js";
 import { GotenbergDocgen } from "../gotenberg.js";
+import { extractPdfText } from "../../pdf/parse.js";
 
 let gb: StartedService;
 const storage = new MemoryStorage();
@@ -58,6 +60,36 @@ describe("DOCGEN gotenberg: vernacular documents (#120)", () => {
     expect(pdf).toMatch(/NotoSansDevanagari/);
     expect(pdf).toMatch(/NotoSansGurmukhi/);
     expect(r.pageCount).toBe(1);
+  }, 120_000);
+});
+
+// Running headers and footers (PR-LDC-72, R1-D-391): `export`'s `blocksToHtml` writes them as CSS
+// page-margin boxes of named pages, with `counter(page)` and `counter(pages)` and escaped text. The
+// pinned Chromium must print them: each stretch its own footer, the counters filled in.
+describe("DOCGEN gotenberg: page-margin boxes of named pages (PR-LDC-72)", () => {
+  it("prints each named page's header and footer with the page number and count", async () => {
+    const box = (where: string, content: string) =>
+      `@${where}{content:${content};font-family:'Noto Sans',sans-serif;font-size:8.5pt}`;
+    const html =
+      `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">` +
+      `<style>@page{size:A4;margin:2.54cm}body{font-family:'Noto Sans',sans-serif}` +
+      `@page r0{${box("top-right", '"Reader\\3a  A\\2e  Reviewer"')}${box("bottom-left", '"Q\\2d 001"')}${box("bottom-right", 'counter(page) "\\2f " counter(pages)')}}` +
+      `@page r1{${box("bottom-left", '"Q\\2d 002"')}${box("bottom-right", 'counter(page) "\\2f " counter(pages)')}}` +
+      `</style></head><body>` +
+      `<div style="page:r0"><h1>Card Q-001</h1><p>First.</p></div>` +
+      `<div style="page:r1"><h1>Card Q-002</h1><p>Second.</p></div></body></html>`;
+    const r = await adapter.renderHtml({ html, format: "pdf", outputPrefix: "tenant/tnt_a/cards" });
+    expect(r.pageCount).toBe(2);
+    const bytes = new Uint8Array((await storage.get(r.file.storageKey)).body);
+    const { timeoutMs: _t, ...limits } = resolvePdfTextLimits();
+    const pages = extractPdfText(bytes, limits).pages.map((p) => p.text.replace(/\s+/g, " "));
+    expect(pages[0]).toContain("Reader: A. Reviewer");
+    expect(pages[0]).toContain("Q-001");
+    expect(pages[0]).toContain("1/2");
+    expect(pages[1]).toContain("Q-002");
+    expect(pages[1]).toContain("2/2");
+    expect(pages[1]).not.toContain("Reader");
   }, 120_000);
 });
 

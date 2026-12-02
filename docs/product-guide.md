@@ -3367,3 +3367,21 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
 - **`EcosystemInbox.sweep` now marks a stale gap a reconciliation break.** Before this patch, `markBreak` and `setPosition` wrote `${source}#${subject}` as the audit entry's `resource_id`, which the ledger refuses, so `sweep` threw with a real `PgAuditSink` and no break was ever marked. Both now use `inboxSubjectResourceId(source, subject)` (`sha256:` and 64 hex digits); the entry keeps the source and subject. To find a subject's ledger entries, compute the same id. Nothing to migrate: no such entry was ever written.
 - **`lenderContractCases`** scans a message's payload for Aadhaar-like numbers without its detached `jws`, so your gate no longer fails at random on a signature.
 - **Udofin:** remove any workaround around `sweep`; your `EVENT_GAP` mirror now sees breaks.
+
+## 7gv. Running headers and footers in the PDF export (`@infrabyx/export` minor; PR-LDC-72; R1-D-391)
+
+`toPdf` and `renderPdf` take `header` and `footer`: one line each, of up to three parts (`left`, `center`, `right`), in the top and bottom margins of every page. `{page}` and `{pages}` stand for the page's number and the document's page count.
+
+```ts
+toPdf(cards, {
+  header: { right: `Reader: ${readerName}` },
+  footer: { left: "Q-001 v1", center: "Printed 2 Dec 2026 14:05 IST", right: "{page}/{pages}" },
+});
+```
+
+- **Changing them part way:** a `pageBreak` block may carry `header` or `footer`; it applies from the page that break starts (to the first page if nothing is drawn yet). `{}` removes it; leaving it out keeps the current one. One card to a page with its own CompID in the footer is a `pageBreak` with that card's footer before each card; a card longer than a page carries its footer on every page.
+- **Limits:** each part is text of at most 200 characters (`PDF_RUNNING_MAX`), with no line break or other control character; empty parts are left out. Parts that would overlap on a page (with `{page}` and `{pages}` filled in) are refused with `block_invalid`; text the bundled fonts cannot show is refused as in the body (`shaping_required`, `char_unsupported`).
+- **Accessible output:** with `pdfa: "2b"` (and `pdfua`) they are pagination artifacts (`/Subtype /Header`, `/Footer`), so screen readers skip them; veraPDF passes both profiles.
+- **Indic text** (in the body or in a running text) goes through DOCGEN as before: `blocksToHtml` writes the running texts as CSS page-margin boxes of named pages, with `counter(page)` and `counter(pages)` and every character of the text escaped. The pinned Gotenberg's Chromium prints them.
+- **Unchanged without them:** a document with no running text gives the same bytes and the same HTML as before. `toDocx` and `toOdt` take the same blocks and do not write running texts yet.
+- **ComplyCl:** remove the footer paragraph `QuestionCards` adds at the end of each card.

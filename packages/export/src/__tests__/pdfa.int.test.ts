@@ -151,6 +151,17 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
     expectPass("ua1", { "statement-ua.pdf": toPdf(STATEMENT, UA) });
   });
 
+  it("passes both profiles with running headers and footers as pagination artifacts (PR-LDC-72)", () => {
+    const running: PdfOptions = {
+      ...UA,
+      header: { left: "Statement of account", right: "Loan 0001" },
+      footer: { left: "Printed 2 Dec 2026 14:05 IST", right: "Page {page} of {pages}" },
+    };
+    const files = { "statement-running.pdf": toPdf(STATEMENT, running) };
+    expectPass("2b", files);
+    expectPass("ua1", files);
+  });
+
   it("and veraPDF does reject the plain PDF 1.7 output (no metadata, no output intent)", () => {
     const r = verapdf("2b", { "plain.pdf": toPdf(STATEMENT, { created: T }) });
     expect(r.out, r.out).toContain("FAIL /data/plain.pdf 2b");

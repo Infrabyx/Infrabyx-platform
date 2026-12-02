@@ -1957,6 +1957,15 @@ Test harness only; nothing runs in production. `startService` can now start an i
 - **R (a gap that is never recorded):** a gap still open after the replay now becomes a ledgered break in the same transaction as the parked events' state; before, the ledger refused the entry and the whole transaction rolled back, so nothing showed the gap. An integration test runs it against the real ledger.
 - **I (identifiers in the ledger):** the `resource_id` is a SHA-256 of the source and subject; the subject is in the entry, as before, under the ledger's own controls.
 
+### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
+
+A product's text (for example a reader's name or a print time) now also reaches every page's margin, in the in-process writer and in the HTML that DOCGEN prints.
+
+- **T (CSS or HTML injection in the DOCGEN route):** a running text is written into a CSS `content` string with every character other than a letter, a digit or a space as a CSS escape, so it cannot end the string, the rule or the `<style>` element; the page's CSP still forbids every fetch and script. Tested with `"}</style><script>`.
+- **D (a page the text cannot fit, or a very long text):** each part is at most 200 characters on one line with no control character; parts that would overlap are refused (`block_invalid`); the writer's byte and page caps still apply.
+- **I (personal data on every page):** what a product puts in a running text is its own choice and data class, as with the body; the platform adds nothing to it.
+- **Accessibility (IPB-06-26):** tagged output marks them as pagination artifacts, so assistive technology does not read them in the body's order; veraPDF's PDF/A-2b and PDF/UA-1 profiles pass in CI.
+
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 
 An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
