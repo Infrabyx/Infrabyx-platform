@@ -1,5 +1,12 @@
 # @infrabyx/testing
 
+## 1.49.3
+
+### Patch Changes
+
+- Updated dependencies [d65f5a4]
+  - @infrabyx/seed@1.4.0
+
 ## 1.49.2
 
 ### Patch Changes
