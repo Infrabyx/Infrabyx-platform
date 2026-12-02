@@ -1948,6 +1948,10 @@ Test harness only; nothing runs in production. `startService` can now start an i
 - **T (a mutable or substituted image):** the reference must be pinned by digest (`isPinnedImage`: `repository[:tag]@sha256:<64 lower-case hex>`, at most 512 characters, nothing after the digest), so a re-pushed tag cannot change what runs; a reference with extra text cannot smuggle arguments.
 - **E (an image the platform has not scanned):** the product owns that pin and its seven-day age (PL2-D-32), as it owns its local stack's. The JVM mitigation still applies by name, and the override cannot be combined with `build`.
 
+### 3.219 SMS exclusion of `OPS_*` roles by pattern (`contracts`, `connectors`; PR-OH-20, R1-D-386)
+
+- **E (a new operations role signing in with SMS alone):** with `smsExcludeOps`, an `OPS_*` role a product adds later is SMS-excluded without being listed; the option only tightens (`mfaFloor` still never removes a role), and without it the behaviour is as before. A value that is not a boolean is refused at boot.
+
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 
 An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
