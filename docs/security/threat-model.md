@@ -1941,6 +1941,13 @@ A new field on an existing data flow and a new read; no new port.
 
 - **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
 
+### 3.218 A product's own test image for a named service (`testing`; PR-FBX-76, R1-D-384)
+
+Test harness only; nothing runs in production. `startService` can now start an image the caller names (`image`) or the environment names (`IPB_TEST_<NAME>_IMAGE`) instead of the platform's pin.
+
+- **T (a mutable or substituted image):** the reference must be pinned by digest (`isPinnedImage`: `repository[:tag]@sha256:<64 lower-case hex>`, at most 512 characters, nothing after the digest), so a re-pushed tag cannot change what runs; a reference with extra text cannot smuggle arguments.
+- **E (an image the platform has not scanned):** the product owns that pin and its seven-day age (PL2-D-32), as it owns its local stack's. The JVM mitigation still applies by name, and the override cannot be combined with `build`.
+
 ### 3.219 SMS exclusion of `OPS_*` roles by pattern (`contracts`, `connectors`; PR-OH-20, R1-D-386)
 
 - **E (a new operations role signing in with SMS alone):** with `smsExcludeOps`, an `OPS_*` role a product adds later is SMS-excluded without being listed; the option only tightens (`mfaFloor` still never removes a role), and without it the behaviour is as before. A value that is not a boolean is refused at boot.
@@ -1953,6 +1960,16 @@ An existing data flow, now read back: `generateCredentials` reads the git-ignore
 - **T (a hand-edited file trusted):** a file is kept only when `checkCredentialsFile` accepts it (exactly the product's personas, roles and tenants) and every persona has a password; anything else regenerates every password and resets each existing user, so an edited file cannot add a persona or a role. The file's passwords are only ever sent to the local IdP for users it creates.
 - **E (a reset of someone else's user):** `setPassword` is called only for the product's own seed personas, only after the IdP answered IPB-PORT-004 for that email, and only in the seed environments.
 - **Residual:** a password changed on the IdP by hand is not detected by a keeping run; `--rotate` resets it.
+
+### 3.215 Inbound calls and keep-until dates on TELEPHONY (`contracts`, `fakes`, `testing`; PR-FBX-74, R1-D-372)
+
+A new data flow on the TELEPHONY port: a vendor's delivery about an inbound call to a conveyed line, and its recording into the tenant's STORAGE. No vendor adapter exists yet; the rules below bind the first one.
+
+- **S (a forged delivery):** an adapter verifies the vendor's signature on the raw body before it parses anything (`IPB-API-018` on failure) and refuses a line it was not configured for (`IPB-PORT-003`). The fake checks its own marker so the contract cases exercise both refusals.
+- **I (the caller's number):** `InboundCall.from` is CONFIDENTIAL and handed to the product only; the port never stores it, and a contract case checks it is not in the stored recording's key.
+- **I (recording without notice):** as for outbound calls, nothing is kept unless the line's disclosure played (contract case).
+- **T/R (retention shortened):** `recordingLock` refuses a keep-until date before the call plus the class floor (at least 1 day, or the tenant's `minRetentionDays`) or more than 3650 days after the call; the object is written once with a compliance-mode lock to the end of that day (IPB-01-29), so it cannot be deleted earlier.
+- **Residual:** the floor comes from the request or line configuration, i.e. from the product's retention schedule. Each product must pass its retention class's minimum as `minRetentionDays` (owner answer #245, guide §7go); one that sets none gets the port's 1-day floor.
 
 ### 3.198 The OpenDocument writers (`toOds`, `toOdt`; regulatory templates item (b), R1-D-313)
 

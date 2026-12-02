@@ -3254,6 +3254,16 @@ From the next `@infrabyx/seed` minor (no migration, no setting, no environment v
 
 **What to do:** take the release, then remove your own shim: Finbyx `apps/api/src/seed/personas-keep.ts` (`rotatingIdentity`), and the equivalents UdofinCl and ComplyCl carry. Your `dev:up` may then run the credentials step on every run; the platform's `scripts/dev-up.mjs` does, and passes `--rotate` through (`pnpm dev:up -- --rotate`). Your IDENTITY adapter must answer an existing user with `IPB-PORT-004` (the platform's Keycloak and Zitadel adapters do); a custom adapter that overwrites an existing user silently keeps working, but then a keeping run does not reset that user's password.
 
+## 7go. Inbound calls and keep-until dates on TELEPHONY (PR-FBX-74; RBC para 100P; R1-D-372)
+
+From the next `contracts`, `fakes` and `testing` minors (no migration, no setting). **Why:** from 1 Jan 2027 calls to the number the lender conveyed must be recorded and logged like outbound calls (RBC para 100P), and Finbyx keeps recordings to a date six calendar months after the call.
+
+- **Inbound:** configure each conveyed line on your TELEPHONY adapter (`InboundLineConfig`: `line`, `purpose`, `recording`). Pass the vendor's delivery to `receiveInbound({ headers, body })` with the raw body; it returns an `InboundCall` (`callId`, `line`, `from`, times, `talkSeconds`, `recording`), the same for a repeated delivery. Deduplicate on `callId`, match `from` against your contacts under your own data class, and log the call. Store its recording with `storeRecording(callId)` once it has finished; it is refused (`IPB-PORT-003`) if the disclosure did not play. `receiveInbound` is optional on the port: check for it before you turn inbound recording on.
+- **Keep-until date (owner answer #240):** in `CallRecording`, give `retainUntil: "YYYY-MM-DD"` instead of `retentionDays` (exactly one of the two). It must be at least the day after the call and at most 3650 days after it, and not before the call plus `minRetentionDays`. **Always pass your retention class's minimum as `minRetentionDays`** (owner answer #245): the floor is the larger of 1 day and that minimum, counted from the call's start in UTC, and an earlier date is refused (`IPB-PORT-003`; a contract case). The recording is locked to the end of that day (UTC); `StoredRecording` carries `retainUntil`, and `retentionDays` is the whole days from the call's date to it.
+- **Type change:** `CallRecording`'s `retentionDays` is now optional in the type. Code that reads it from a request must handle `undefined`.
+- **Tests:** `FakeTelephony.configureInbound` and `inbound(line, from, { outcome, disclosurePlayed })` produce deliveries; `telephonyContractCases` runs the inbound cases when your script offers both controls.
+- **Finbyx:** remove `portRetentionDays` and pass `retainUntil`. Keep `col.inbound.recording.enabled` off until the owner turns it on with a vendor adapter.
+
 ## 8. Adopting 1.0.0
 
 1.0.0 is the platform baseline (IPB-14 §14.5 item 1; owner answer #67(4)). Every package moved to 1.0.0 together, and the public API is the same as the PL6 0.x set (`docs/phases/PL6-gate.md` §6). From 1.0.0 on, semantic versioning holds: a breaking change to an export, a migration or a setting comes only in a major release with an ADR (IPB-09-34/35).
@@ -3337,6 +3347,15 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
    ```
 
 6. **(f) Behind a TLS-inspecting proxy** (a session container), set `CA_FILE` to the proxy's CA. `dev:up` then adds it as the `ca` build secret (and gives the MinIO build the host network and the proxy variables). **With no `CA_FILE`, nothing is added**, and the build is exactly as before; a CI builder refuses a secret whose source does not exist.
+
+## 7gt. Your own digest-pinned image for a test service (`@infrabyx/testing` minor; PR-FBX-76; R1-D-384)
+
+`startService(name, opts)` takes `image`, and reads `IPB_TEST_<NAME>_IMAGE`, so that your tests run the same digest-pinned image your local stack runs, for any named service. The order is: `IPB_TEST_<NAME>_URL` (reuse a running service, as before), then `opts.image`, then `IPB_TEST_<NAME>_IMAGE`, then the platform's `TEST_IMAGES[name]`.
+
+- **Pinned by digest or refused:** `repository[:tag]@sha256:<64 hex>` (a registry host and port may lead). A tag alone, an upper-case or short digest, or any extra text throws before a container starts. `isPinnedImage(ref)` is exported for your own checks.
+- **Your seven days:** the platform does not check the age of an image you pass. Apply your own `minimumReleaseAge` rule (PL2-D-32) before you pin it.
+- **The JVM mitigation** still applies by the service's name (R1-D-192). Not with `build`, whose Dockerfile names its own base.
+- **ClamAV 1.5.5:** for example, `IPB_TEST_CLAMAV_IMAGE=clamav/clamav-debian:1.5.5@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf` in `integration`. This is the multi-arch Debian build (amd64, arm64 and ppc64le), pushed on 30 Nov 2026 07:03 UTC. The platform moves its own `clamav` pin to that digest once it is seven days old (7 Dec 2026 07:03 UTC), in a further `testing` release.
 
 ## 7gu. `OPS_*` roles SMS-excluded by pattern, and trust fixtures for your product (`contracts`, `fakes` minors, `connectors` patch; PR-OH-20, PR-EQ-009; R1-D-386)
 
