@@ -175,6 +175,12 @@ export const mfaRequired = (roles: readonly string[]): boolean =>
 export interface MfaFloor {
   readonly roles: readonly string[];
   readonly smsExcludedRoles: readonly string[];
+  /**
+   * Every `OPS_*` role is SMS-excluded by pattern, including one added later (OperationsHub
+   * PR-OH-20; R1-D-386). `OPS_*` roles are on the platform floor already. Read it through
+   * `smsExcludedBy`.
+   */
+  readonly smsExcludeOps?: boolean;
 }
 
 /** The platform's floor, as `mfaRequired` applies it. */
@@ -189,7 +195,12 @@ export const PLATFORM_MFA_FLOOR: MfaFloor = Object.freeze({
  * name that is not a role (`RoleSchema`), so a typo fails at boot instead of silently leaving a role unguarded.
  */
 export function mfaFloor(
-  o: { roles?: readonly string[]; smsExcludedRoles?: readonly string[] } = {},
+  o: {
+    roles?: readonly string[];
+    smsExcludedRoles?: readonly string[];
+    /** SMS-exclude every `OPS_*` role by pattern (PR-OH-20). */
+    smsExcludeOps?: boolean;
+  } = {},
 ): MfaFloor {
   const check = (r: unknown, what: string): string => {
     if (typeof r !== "string" || !RoleSchema.safeParse(r).success)
@@ -203,8 +214,23 @@ export function mfaFloor(
   for (const r of sms)
     if (!roles.includes(r) && !isOpsRole(r))
       throw new TypeError(`mfaFloor: SMS-excluded role ${r} is not on the floor; add it to roles`);
-  return Object.freeze({ roles: Object.freeze(roles), smsExcludedRoles: Object.freeze(sms) });
+  if (o.smsExcludeOps !== undefined && typeof o.smsExcludeOps !== "boolean")
+    throw new TypeError("mfaFloor: smsExcludeOps must be a boolean");
+  return Object.freeze({
+    roles: Object.freeze(roles),
+    smsExcludedRoles: Object.freeze(sms),
+    ...(o.smsExcludeOps ? { smsExcludeOps: true } : {}),
+  });
 }
+
+/**
+ * Whether SMS does not count as the second factor for someone holding `roles` under `floor`: one
+ * of them is listed in `smsExcludedRoles`, or is an `OPS_*` role and `smsExcludeOps` is set.
+ */
+export const smsExcludedBy = (floor: MfaFloor, roles: readonly string[]): boolean =>
+  roles.some(
+    (r) => floor.smsExcludedRoles.includes(r) || (floor.smsExcludeOps === true && isOpsRole(r)),
+  );
 
 /** Whether `roles` need MFA under `floor`; the platform floor applies whatever `floor` holds. */
 export const mfaRequiredBy = (floor: MfaFloor, roles: readonly string[]): boolean =>

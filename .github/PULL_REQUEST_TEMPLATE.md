@@ -33,7 +33,7 @@ Tick every item. Write `n/a — <reason>` after an item that does not apply and 
 - [ ] Threat model `docs/security/threat-model.md` updated for any new port, adapter, package or data flow, and whenever CONFIDENTIAL+ data is touched (IPB-02 §02.4.10, PL2-D-43)
 - [ ] No secrets, `.env` values or `SEED_CREDENTIALS.md` in the diff
 - [ ] Public repository: no customer, pilot-lender or prospect names, prices, commercial terms, internal URLs or exploitable security detail (PL2-D-62)
-- [ ] `docs/STATUS.md` updated; assumptions logged in `docs/DECISIONS.md`
+- [ ] `docs/STATUS.md` updated; assumptions logged as fragments in `docs/decisions/pending/` (R1-D-390)
 
 ## Tests
 
