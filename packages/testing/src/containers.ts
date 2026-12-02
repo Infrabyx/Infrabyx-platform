@@ -3,12 +3,13 @@
 // (the PL2 spike found ECR Public anonymous pulls capped; GHCR and quay.io unreachable from the
 // build sandbox), except Zitadel (GHCR), which runs in CI only. MinIO has no pinnable image any
 // more; CI builds its last community release from source (scripts/ci/minio-server.sh, PL2-D-61).
-// Set IPB_TEST_<NAME>_URL to reuse a running service instead of starting one.
+// Set IPB_TEST_<NAME>_URL to reuse a running service instead of starting one, or
+// IPB_TEST_<NAME>_IMAGE (or the `image` option) to start a product's own digest-pinned image.
 import { z } from "zod";
 import type { GenericContainer } from "testcontainers";
 import { envVar, validateEnv } from "@infrabyx/config/env";
 
-import { TEST_IMAGES, withJvmMitigation, type TestImageName } from "./images.js";
+import { TEST_IMAGES, isPinnedImage, withJvmMitigation, type TestImageName } from "./images.js";
 
 export * from "./images.js";
 
@@ -40,6 +41,45 @@ export interface StartServiceOptions {
    * `name`; the build is cached by Docker between runs.
    */
   build?: { context: string; dockerfile?: string };
+  /**
+   * Start this image instead of `TEST_IMAGES[name]`: a product's own pin for the service (for
+   * example a multi-arch build its local stack uses; PR-FBX-76). It must be pinned by digest
+   * (`isPinnedImage`), or the call is refused. Wins over IPB_TEST_<NAME>_IMAGE. The JVM mitigation
+   * still applies by `name`. Not with `build`, whose Dockerfile names its own base.
+   */
+  image?: string;
+}
+
+/**
+ * The image `startService` runs for `name`: `opts.image`, else IPB_TEST_<NAME>_IMAGE, else the
+ * pinned `TEST_IMAGES[name]`. An override that is not pinned by digest is refused (R1-D-384).
+ */
+export async function serviceImage(
+  name: TestImageName,
+  opts: Pick<StartServiceOptions, "image" | "build"> = {},
+): Promise<string> {
+  const varName = `IPB_TEST_${name.toUpperCase()}_IMAGE`;
+  const schema = z.object({
+    [varName]: envVar(z.string().min(1), {
+      desc: `A product's own digest-pinned ${name} image for tests`,
+      example: "registry.example/repo:1.0@sha256:<64 hex>",
+      required: "opt",
+      sens: "C",
+      port: "IPB",
+    }),
+  });
+  const r = await validateEnv(schema, { guards: [], defaultAppEnv: "test" });
+  const fromEnv = r.ok ? (r.values as Record<string, string | undefined>)[varName] : undefined;
+  const override = opts.image ?? fromEnv;
+  if (override === undefined) return TEST_IMAGES[name].image;
+  const source = opts.image !== undefined ? "the image option" : varName;
+  if (opts.build)
+    throw new Error(`startService("${name}"): ${source} cannot be combined with build`);
+  if (!isPinnedImage(override))
+    throw new Error(
+      `startService("${name}"): ${source} must be pinned by digest (repository[:tag]@sha256:<64 hex>)`,
+    );
+  return override;
 }
 
 /** Start a pinned image, or reuse the service named by IPB_TEST_<NAME>_URL. */
@@ -87,6 +127,7 @@ export async function startService(
       stop: async () => {},
     };
   }
+  const image = await serviceImage(name, opts);
   const { GenericContainer, Wait } = await import("testcontainers");
   let c = (
     opts.build
@@ -97,7 +138,7 @@ export async function startService(
           .withBuildkit()
           .withCache(true)
           .build(`ipb-test-${name}-built:local`, { deleteOnExit: false })
-      : new GenericContainer(TEST_IMAGES[name].image)
+      : new GenericContainer(image)
   ).withExposedPorts(...opts.ports);
   // Every start carries the JVM mitigation, built images included (R1-D-192).
   const env = withJvmMitigation(name, opts.env);
