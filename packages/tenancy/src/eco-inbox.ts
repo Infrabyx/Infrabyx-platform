@@ -246,12 +246,13 @@ export const INBOX_JWS_REFUSED = "IPB-UX-011";
 
 /**
  * The audit ledger's `resource_id` for one subject of one source (PR-UDF-131): `sha256:` and the
- * SHA-256 of the source, a newline and the subject, so it always meets the ledger's CHECK
- * (`^[A-Za-z0-9_.:@/+=-]{1,255}$`) whatever characters the subject holds. The entry keeps the
+ * SHA-256 of the JSON array `[source, subject]`, so it always meets the ledger's CHECK
+ * (`^[A-Za-z0-9_.:@/+=-]{1,255}$`) whatever characters the subject holds, and two different pairs
+ * never hash the same input (a separator character could be part of either). The entry keeps the
  * source and the subject themselves; an operator finds a subject's entries by this id.
  */
 export function inboxSubjectResourceId(source: string, subject: string): string {
-  return `sha256:${sha256Hex(`${source}\n${subject}`)}`;
+  return `sha256:${sha256Hex(JSON.stringify([source, subject]))}`;
 }
 
 export class EcosystemInbox {
