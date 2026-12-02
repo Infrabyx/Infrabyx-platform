@@ -1,6 +1,6 @@
 # Threat model — infrabyx-platform
 
-**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-11-29
+**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-02
 
 **Method:** STRIDE (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) per package and per IPB-01 port, against the IPB-02 controls. Each control links to where it is specified (plan section, decision ID) and how it is proven (test tag). "Built" means merged on `main`; "planned" means specified in a phase plan and not yet built.
 
@@ -1947,6 +1947,11 @@ Test harness only; nothing runs in production. `startService` can now start an i
 
 - **T (a mutable or substituted image):** the reference must be pinned by digest (`isPinnedImage`: `repository[:tag]@sha256:<64 lower-case hex>`, at most 512 characters, nothing after the digest), so a re-pushed tag cannot change what runs; a reference with extra text cannot smuggle arguments.
 - **E (an image the platform has not scanned):** the product owns that pin and its seven-day age (PL2-D-32), as it owns its local stack's. The JVM mitigation still applies by name, and the override cannot be combined with `build`.
+
+### 3.221 The inbox's break and repositioning entries (`tenancy`; PR-UDF-131, R1-D-394)
+
+- **R (a gap that is never recorded):** a gap still open after the replay now becomes a ledgered break in the same transaction as the parked events' state; before, the ledger refused the entry and the whole transaction rolled back, so nothing showed the gap. An integration test runs it against the real ledger.
+- **I (identifiers in the ledger):** the `resource_id` is a SHA-256 of the source and subject; the subject is in the entry, as before, under the ledger's own controls.
 
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 

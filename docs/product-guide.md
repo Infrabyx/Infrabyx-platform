@@ -3356,3 +3356,9 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
 - **Your seven days:** the platform does not check the age of an image you pass. Apply your own `minimumReleaseAge` rule (PL2-D-32) before you pin it.
 - **The JVM mitigation** still applies by the service's name (R1-D-192). Not with `build`, whose Dockerfile names its own base.
 - **ClamAV 1.5.5:** for example, `IPB_TEST_CLAMAV_IMAGE=clamav/clamav-debian:1.5.5@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf` in `integration`. This is the multi-arch Debian build (amd64, arm64 and ppc64le), pushed on 30 Nov 2026 07:03 UTC. The platform moves its own `clamav` pin to that digest once it is seven days old (7 Dec 2026 07:03 UTC), in a further `testing` release.
+
+## 7gw. The inbox's gap sweep marks breaks; the lender cases no longer fail at random (`tenancy`, `testing` patches; PR-UDF-131, PR-UDF-132; R1-D-394)
+
+- **`EcosystemInbox.sweep` now marks a stale gap a reconciliation break.** Before this patch, `markBreak` and `setPosition` wrote `${source}#${subject}` as the audit entry's `resource_id`, which the ledger refuses, so `sweep` threw with a real `PgAuditSink` and no break was ever marked. Both now use `inboxSubjectResourceId(source, subject)` (`sha256:` and 64 hex digits); the entry keeps the source and subject. To find a subject's ledger entries, compute the same id. Nothing to migrate: no such entry was ever written.
+- **`lenderContractCases`** scans a message's payload for Aadhaar-like numbers without its detached `jws`, so your gate no longer fails at random on a signature.
+- **Udofin:** remove any workaround around `sweep`; your `EVENT_GAP` mirror now sees breaks.

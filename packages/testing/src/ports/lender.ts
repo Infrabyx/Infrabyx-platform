@@ -214,9 +214,12 @@ const byName = (m: readonly LenderMessage[], name: OriginationEventName) =>
  * (the envelope `id`, RFC 9562) are identifiers and blanked first, and letters join a run (hashes,
  * base64, ULIDs). Without the blanking, a random UUID whose middle groups are all digits reads as
  * a grouped twelve-digit number about once in two thousand, and the case failed at random.
+ * The payload only (PR-UDF-132, R1-D-394): a message's (or document's) detached `jws` is a
+ * random ES256 signature, not data, and with letters joined it formed a Verhoeff-valid run once.
  */
 function expectNoAadhaarLike(v: unknown): void {
-  expect(scanTextForAadhaar(JSON.stringify(v), { letters: "join" })).toEqual([]);
+  const payload = JSON.stringify(v, (k, x: unknown) => (k === "jws" ? undefined : x));
+  expect(scanTextForAadhaar(payload, { letters: "join" })).toEqual([]);
 }
 
 const sanctioned = async (l: LenderUnderTest, ref: string) => {
