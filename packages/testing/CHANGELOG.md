@@ -1,5 +1,11 @@
 # @infrabyx/testing
 
+## 1.50.0
+
+### Minor Changes
+
+- addf38d: `startService(name, { image })` and `IPB_TEST_<NAME>_IMAGE` start a product's own digest-pinned image for a named service (refused unless pinned by digest); `isPinnedImage` and `serviceImage` are exported (PR-FBX-76; guide §7gt).
+
 ## 1.49.3
 
 ### Patch Changes
