@@ -165,3 +165,32 @@ describe("assertStepUpReachable", () => {
     expect(STEP_UP_ROUTE_PATTERNS.length).toBeGreaterThan(0);
   });
 });
+
+describe("smsExcludeOps (OperationsHub PR-OH-20; R1-D-386)", () => {
+  it("SMS-excludes every OPS_* role by pattern, including one the product never listed", async () => {
+    const { smsExcludedBy } = await import("@infrabyx/contracts");
+    const f = mfaFloor({ smsExcludeOps: true });
+    expect(f.smsExcludeOps).toBe(true);
+    expect(smsExcludedBy(f, ["OPS_NEW_DESK"])).toBe(true);
+    expect(smsExcludedBy(f, ["PRD_PARTNER"])).toBe(false);
+    expect(smsExcludedBy(mfaFloor(), ["OPS_NEW_DESK"])).toBe(false);
+    expect(smsExcludedBy(mfaFloor({ smsExcludedRoles: ["OPS_SUPPORT"] }), ["OPS_SUPPORT"])).toBe(
+      true,
+    );
+    // SMS alone is refused for an OPS_* role; a non-SMS factor passes.
+    expect(caught(() => assertMfaForRoles(claims(["OPS_NEW_DESK"], ["sms", "mfa"]), f))?.code).toBe(
+      "IPB-SEC-001",
+    );
+    expect(() => assertMfaForRoles(claims(["OPS_NEW_DESK"], ["otp", "mfa"]), f)).not.toThrow();
+    // Without the option, SMS still counts for an unlisted OPS_* role, as before.
+    expect(() =>
+      assertMfaForRoles(claims(["OPS_NEW_DESK"], ["sms", "mfa"]), mfaFloor()),
+    ).not.toThrow();
+  });
+
+  it("is off unless set, and refuses a value that is not a boolean", () => {
+    expect(mfaFloor()).not.toHaveProperty("smsExcludeOps");
+    expect(mfaFloor({ smsExcludeOps: false })).not.toHaveProperty("smsExcludeOps");
+    expect(() => mfaFloor({ smsExcludeOps: "yes" as unknown as boolean })).toThrow(TypeError);
+  });
+});

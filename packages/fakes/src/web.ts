@@ -210,21 +210,33 @@ const fixtureDoc = (
   ...o,
 });
 
-/** The fixture trust feed: no certification is claimed, because none is held. */
-export function fixtureTrustDocuments(): VadDocument[] {
+const PRODUCT_TARGET = /^[A-Z]{2,8}$/;
+
+/**
+ * The fixture trust feed: no certification is claimed, because none is held. With `product`
+ * (a publication target code, `OH`, `EQ`, …), each document also targets that product, so the
+ * product's `TrustMirror` shows them (EquatorCl PR-EQ-009; R1-D-386).
+ */
+export function fixtureTrustDocuments(product?: string): VadDocument[] {
+  if (product !== undefined && !PRODUCT_TARGET.test(product))
+    throw new TypeError(`fixtureTrustDocuments: ${JSON.stringify(product)} is not a target code`);
+  const targets = product && product !== "OH" ? ["OH", product] : ["OH"];
   return [
     fixtureDoc({
+      publication_targets: [...targets],
       vad_id: "vad_01JB00000000000000000SUBP1",
       title: "Sub-processor list",
       summary: "The organisations that process data on our behalf, their purpose and location.",
     }),
     fixtureDoc({
+      publication_targets: [...targets],
       vad_id: "vad_01JB00000000000000000A11Y1",
       title: "Accessibility statement",
       category: "ACCESSIBILITY_STATEMENT",
       summary: "How we test against WCAG 2.2 AA and the known issues we are fixing.",
     }),
     fixtureDoc({
+      publication_targets: [...targets],
       vad_id: "vad_01JB00000000000000000SOC21",
       title: "SOC 2 Type II report",
       category: "AUDIT_REPORT",
@@ -239,8 +251,12 @@ export class FakeTrustFeed implements TrustPort {
   readonly descriptor = desc("TRUST", "fixture");
   docs: VadDocument[];
   reachable = true;
-  constructor(docs: VadDocument[] = fixtureTrustDocuments()) {
-    this.docs = docs;
+  /**
+   * `new FakeTrustFeed()` serves the fixtures as they are; `{ product }` adds that product as a
+   * target of each (PR-EQ-009); an array (or `{ docs }`) serves those documents.
+   */
+  constructor(o: VadDocument[] | { product?: string; docs?: VadDocument[] } = {}) {
+    this.docs = Array.isArray(o) ? o : (o.docs ?? fixtureTrustDocuments(o.product));
   }
   health = up;
   async listDocuments(): Promise<VadDocument[]> {

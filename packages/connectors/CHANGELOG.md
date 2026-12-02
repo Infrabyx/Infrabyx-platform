@@ -1,5 +1,26 @@
 # @infrabyx/connectors
 
+## 1.42.2
+
+### Patch Changes
+
+- 436b854: `assertMfaForRoles` and the Keycloak enrolment action read SMS exclusion through `smsExcludedBy`, so `mfaFloor({ smsExcludeOps: true })` applies to every `OPS_*` role (PR-OH-20).
+- Updated dependencies [436b854]
+  - @infrabyx/contracts@1.64.0
+  - @infrabyx/config@1.25.3
+  - @infrabyx/crypto@1.16.3
+  - @infrabyx/tenancy@1.34.2
+
+## 1.42.1
+
+### Patch Changes
+
+- Updated dependencies [96abda0]
+  - @infrabyx/contracts@1.63.0
+  - @infrabyx/config@1.25.2
+  - @infrabyx/crypto@1.16.2
+  - @infrabyx/tenancy@1.34.1
+
 ## 1.42.0
 
 ### Minor Changes

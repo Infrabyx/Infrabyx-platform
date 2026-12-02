@@ -1,5 +1,31 @@
 # @infrabyx/fakes
 
+## 1.17.0
+
+### Minor Changes
+
+- 436b854: `fixtureTrustDocuments(product?)` and `new FakeTrustFeed({ product })` add the product as a publication target of each fixture document, so its `TrustMirror` shows them (PR-EQ-009; guide §7gu).
+
+### Patch Changes
+
+- Updated dependencies [436b854]
+  - @infrabyx/contracts@1.64.0
+  - @infrabyx/config@1.25.3
+  - @infrabyx/crypto@1.16.3
+
+## 1.16.0
+
+### Minor Changes
+
+- 96abda0: `FakeTelephony` answers inbound calls (`configureInbound`, `inbound`, `receiveInbound`) and locks a stored recording with `recordingLock`, honouring `retainUntil` (PR-FBX-74; guide §7go).
+
+### Patch Changes
+
+- Updated dependencies [96abda0]
+  - @infrabyx/contracts@1.63.0
+  - @infrabyx/config@1.25.2
+  - @infrabyx/crypto@1.16.2
+
 ## 1.15.1
 
 ### Patch Changes

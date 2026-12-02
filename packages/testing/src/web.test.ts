@@ -78,6 +78,23 @@ describe("website fakes", () => {
     expect(await feed.publicationDigest()).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("trust fixtures can target a product, so its mirror shows them (PR-EQ-009)", async () => {
+    expect(fixtureTrustDocuments().every((d) => d.publication_targets.join() === "OH")).toBe(true);
+    const eq = fixtureTrustDocuments("EQ");
+    for (const d of eq) expect(VadDocument.parse(d).publication_targets).toEqual(["OH", "EQ"]);
+    expect(fixtureTrustDocuments("OH")[0]!.publication_targets).toEqual(["OH"]);
+    expect(() => fixtureTrustDocuments("eq")).toThrow(TypeError);
+    expect(() => fixtureTrustDocuments("EQUATORXX")).toThrow(TypeError);
+    const feed = new FakeTrustFeed({ product: "EQ" });
+    expect((await feed.listDocuments()).every((d) => d.publication_targets.includes("EQ"))).toBe(
+      true,
+    );
+    // The digest covers the documents, not their targets, so it is the same for every product.
+    expect(await feed.publicationDigest()).toBe(await new FakeTrustFeed().publicationDigest());
+    expect(await new FakeTrustFeed(eq.slice(0, 1)).listDocuments()).toHaveLength(1);
+    expect(await new FakeTrustFeed({ docs: [] }).listDocuments()).toEqual([]);
+  });
+
   it("the CRM fixture fails on request; the launch tag manager loads nothing", async () => {
     const crm = new FakeCrm();
     crm.failNext = true;

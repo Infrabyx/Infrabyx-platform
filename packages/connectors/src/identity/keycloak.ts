@@ -13,6 +13,7 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   IdpAlias,
   mfaRequiredBy,
+  smsExcludedBy,
   PLATFORM_MFA_FLOOR,
   PLATFORM_ROLES,
   RoleSchema,
@@ -722,7 +723,7 @@ export class KeycloakIdentity implements IdentityPort {
    */
   private mfaAction(roles: readonly string[] = []): string {
     const configured = this.o.mfaEnrolmentAction ?? "CONFIGURE_TOTP";
-    const smsExcluded = roles.some((r) => this.floor.smsExcludedRoles.includes(r));
+    const smsExcluded = smsExcludedBy(this.floor, roles);
     if (smsExcluded && !KEYCLOAK_NON_SMS_ENROLMENT_ACTIONS.includes(configured))
       return "CONFIGURE_TOTP";
     return configured;

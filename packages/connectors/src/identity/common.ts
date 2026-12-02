@@ -10,6 +10,7 @@ import {
   IdentityProviderSpec,
   idpUrlAllowed,
   mfaRequiredBy,
+  smsExcludedBy,
   parseSecretRef,
   PLATFORM_MFA_FLOOR,
   type MfaFloor,
@@ -111,7 +112,7 @@ export function assertMfaForRoles(
   if (o.stepUp !== undefined && !ACR_VALUES.test(o.stepUp.acrValues))
     throw new TypeError("assertMfaForRoles: stepUp.acrValues must be one to eight acr values");
   if (!mfaRequiredBy(floor, claims.roles)) return;
-  const smsExcluded = floor.smsExcludedRoles.some((r) => claims.roles.includes(r));
+  const smsExcluded = smsExcludedBy(floor, claims.roles);
   const strong = (claims.amr ?? []).some((a) => NON_SMS_FACTORS.has(a.toLowerCase()));
   if (claims.mfa === true && (!smsExcluded || strong)) return;
   const detail =

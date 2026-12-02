@@ -1,5 +1,17 @@
 # @infrabyx/contracts
 
+## 1.64.0
+
+### Minor Changes
+
+- 436b854: `mfaFloor({ smsExcludeOps: true })` SMS-excludes every `OPS_*` role by pattern, and `smsExcludedBy(floor, roles)` reads it (PR-OH-20; guide §7gu).
+
+## 1.63.0
+
+### Minor Changes
+
+- 96abda0: TELEPHONY inbound calls and keep-until dates (PR-FBX-74; guide §7go). `CallRecording` accepts `retainUntil` (a date) as an alternative to `retentionDays`, with an optional `minRetentionDays` floor; `retentionDays` is now optional in the type (exactly one of the two). New: `RECORDING_MAX_DAYS`, `recordingLock`, `InboundLineConfig`, `InboundDelivery`, `InboundCall`, the optional `TelephonyPort.receiveInbound`, and `StoredRecording.retainUntil`.
+
 ## 1.62.0
 
 ### Minor Changes
