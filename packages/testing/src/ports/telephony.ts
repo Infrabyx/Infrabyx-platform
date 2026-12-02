@@ -129,6 +129,24 @@ export function telephonyContractCases(s: TelephonyScript): ContractCase<Telepho
   return [
     ...inboundCases,
     {
+      name: "a call with a class minimum cannot be given an earlier keep-until date: the floor is the larger of 1 day and minRetentionDays from the call's start in UTC (owner answer #245)",
+      async run(p) {
+        for (const [to, until, floor, stored] of [
+          ["+919800000020", day(89), 90, false],
+          ["+919800000021", day(1), 2, false],
+          ["+919800000022", day(90), 90, true],
+          ["+919800000023", day(1), undefined, true],
+        ] as const) {
+          s.script(to, "answer");
+          const h = await p.clickToCall({ ...request(to), recording: keepUntil(until, floor) });
+          s.finish(h.callId);
+          if (stored)
+            expect(await p.storeRecording(h.callId)).toMatchObject({ retainUntil: until });
+          else expect(await code(p.storeRecording(h.callId))).toBe("IPB-PORT-003");
+        }
+      },
+    },
+    {
       name: "a keep-until date locks the recording to the end of that day; never before the floor, never past 3650 days (owner answer #240)",
       async run(p) {
         s.script("+919800000010", "answer");

@@ -1,5 +1,49 @@
 # @infrabyx/testing
 
+## 1.49.2
+
+### Patch Changes
+
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+  - @infrabyx/contracts@1.62.0
+  - @infrabyx/seed@1.3.0
+  - @infrabyx/tenancy@1.34.0
+  - @infrabyx/audit@1.14.1
+  - @infrabyx/config@1.25.1
+  - @infrabyx/crypto@1.16.1
+  - @infrabyx/fakes@1.15.1
+
+## 1.49.1
+
+### Patch Changes
+
+- 402b708: The IDENTITY test image moves to Keycloak's 26.8.2-3 rebuild (`keycloak/keycloak@sha256:7e66a96e…`, pushed 19 Nov 2026), whose OpenJDK `java-21-openjdk-headless` 1:21.0.13.1.2-1.2.el9 is Red Hat's fix for CVE-2026-114938 (CRITICAL) and CVE-2026-114939 to 114942 (RHSA-2026:100567). Trivy 0.76.0 with the database of 1 Dec 2026 finds no CRITICAL in it (PR-EQ-004; R1-D-375; guide §7gp). The `-XX:-UseBASE64Intrinsics` flag stays on every JVM.
+
+## 1.49.0
+
+### Minor Changes
+
+- 6787371: ADR-0017's transition release (Node.js 24.22.3; owner answer #239): `engines.node` widens to `"24.22.1 || 24.22.3"`, so a product installs on either version with `engine-strict` while it moves to 24.22.3 (guide §7gm). Nothing else changes for this package unless its own entry says so.
+
+### Patch Changes
+
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+  - @infrabyx/audit@1.14.0
+  - @infrabyx/config@1.25.0
+  - @infrabyx/contracts@1.61.0
+  - @infrabyx/crypto@1.16.0
+  - @infrabyx/fakes@1.15.0
+  - @infrabyx/seed@1.2.0
+  - @infrabyx/tenancy@1.33.0
+
 ## 1.48.0
 
 ### Minor Changes

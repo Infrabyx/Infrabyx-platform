@@ -8,6 +8,7 @@ import { assertMfaForRoles, MemoryRevocationStore, toVerifiedClaims } from "../c
 import {
   ipbRealm,
   KEYCLOAK_MFA_MARKER_ROLE,
+  KEYCLOAK_UID_CLAIM_MAPPER,
   KeycloakIdentity,
   type KeycloakRealmSpec,
 } from "../keycloak.js";
@@ -34,6 +35,16 @@ const marked = (rep: Record<string, unknown>, name: string) =>
   realmRoles(rep)
     .find((r) => r.name === name)
     ?.composites?.realm.includes(KEYCLOAK_MFA_MARKER_ROLE) === true;
+
+describe("ipbRealm: the uid claim (PR-EQ-010, R1-D-378)", () => {
+  it("maps the admin-only user_id attribute to uid on the API client, as applyRealm adds it", () => {
+    const rep = ipbRealm(spec()) as {
+      clients: Array<{ protocolMappers?: Array<{ name: string }> }>;
+    };
+    const uid = rep.clients.flatMap((c) => c.protocolMappers ?? []).find((m) => m.name === "uid");
+    expect(uid).toEqual(KEYCLOAK_UID_CLAIM_MAPPER);
+  });
+});
 
 describe("ipbRealm with a product MFA floor (PR-FBX-49)", () => {
   it("marks the floor's product roles and the platform floor, and nothing else", () => {

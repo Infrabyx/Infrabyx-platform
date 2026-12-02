@@ -2,11 +2,11 @@
 # Keycloak with the Infrabyx customer one-time-code step (`ipb-customer-otp`; OWNER-QUESTIONS #84,
 # R1-D-19). The extension is compiled against the jars of the very Keycloak image it ships in, so
 # nothing is downloaded at build time and the SPI version cannot drift. Build from this folder:
-#   docker build -t infrabyx/keycloak-customer:26.8.2-0 infra/keycloak/customer-otp
+#   docker build -t infrabyx/keycloak-customer:26.8.2-3 infra/keycloak/customer-otp
 # The image runs as Keycloak's own non-root user. Products set their database and hostname options
 # at `start` as for the stock image (`--db=postgres` is built in).
 
-FROM keycloak/keycloak:26.8.2-0@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b AS keycloak
+FROM keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 AS keycloak
 
 FROM eclipse-temurin:21.0.13_9-jdk-noble@sha256:bc12ebd88ffa6dda0092940e179365b05aef8d813b867f9df5a1f168c9a44feb AS compile
 WORKDIR /build

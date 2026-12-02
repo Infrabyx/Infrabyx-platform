@@ -203,9 +203,17 @@ export const videoObjectLd = (o: {
   ...o,
 });
 
-/** A JSON-LD object as a script element; `<` is escaped so the payload cannot close the tag. */
+// The five characters that must never appear raw inside a script element (IPB-02, XSS; PR-EQ-005):
+// `<` and `>` (`</script>`, `<!--`), `&` (an HTML parser's entities) and U+2028 and U+2029 (line
+// terminators for older JavaScript parsers). Each becomes its `\u` escape, which JSON.parse reads
+// back as the same character, so the JSON-LD a search engine reads is unchanged.
+const JSON_LD_UNSAFE = /[<>&\u2028\u2029]/g;
+const jsonLdEscape = (c: string) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+
+/** A JSON-LD object as a script element; `<`, `>`, `&`, U+2028 and U+2029 are `\u` escapes, so the
+ * payload cannot close the tag or open a comment (PR-EQ-005). */
 export const ldScript = (ld: unknown, nonce?: string) =>
-  `<script type="application/ld+json"${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`;
+  `<script type="application/ld+json"${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${JSON.stringify(ld).replace(JSON_LD_UNSAFE, jsonLdEscape)}</script>`;
 
 // --- Generated files ----------------------------------------------------------------------
 

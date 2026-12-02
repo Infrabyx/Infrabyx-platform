@@ -53,8 +53,8 @@ export const TEST_IMAGES = {
   },
   keycloak: {
     image:
-      "keycloak/keycloak@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b",
-    version: "26.8.2-0",
+      "keycloak/keycloak@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3",
+    version: "26.8.2-3",
     role: "Keycloak, dev mode with in-memory H2 (IDENTITY)",
   },
   localstack: {

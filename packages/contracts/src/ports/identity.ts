@@ -1,6 +1,7 @@
 // IDENTITY port (IPB-01 §01.4.4.2, IPB-02 §02.3.A). PL1 defined the verified claims and the
 // provisioning calls seeds need; PL2 adds the full interface (plan §6.5).
 import { z } from "zod";
+import { idSchema } from "../ids.js";
 import { PrincipalType, RoleSchema } from "../roles.js";
 import type { Port } from "./common.js";
 import { isSecretRef } from "./secrets.js";
@@ -8,6 +9,12 @@ import { isSecretRef } from "./secrets.js";
 /** Claims of a token already verified by the IDENTITY adapter. The tenancy context is built only from these. */
 export const VerifiedClaims = z.object({
   sub: z.string().min(1),
+  /**
+   * The principal's `tenancy.user` id (`usr_…`), from an admin-only IdP attribute (PR-EQ-010,
+   * R1-D-378). When present, the context's `principal.id` is this id and `principal.subject` the
+   * `sub`. A malformed value refuses the token.
+   */
+  uid: idSchema("usr").optional(),
   /** Tenant id (`tid`). */
   tid: z.string().min(1),
   /** Legal entity id, when the session is entity-scoped. */
@@ -39,6 +46,11 @@ export interface ProvisionUserSpec {
   /** Initial password; `temporary` forces a change on first login (IPB-11-37). */
   password?: { value: string; temporary: boolean };
   mfaRequired: boolean;
+  /**
+   * The user's `tenancy.user` id (`usr_…`): stored as the admin-only `user_id` attribute and sent
+   * as the `uid` claim, so the context's principal id joins to `tenancy.user` (PR-EQ-010).
+   */
+  userId?: string;
 }
 
 export interface IdentityProvisioning {

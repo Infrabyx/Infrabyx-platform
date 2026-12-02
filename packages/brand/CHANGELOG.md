@@ -1,5 +1,36 @@
 # @infrabyx/brand
 
+## 1.3.1
+
+### Patch Changes
+
+- Updated dependencies [3a935df]
+- Updated dependencies [3a935df]
+  - @infrabyx/contracts@1.62.0
+  - @infrabyx/tenancy@1.34.0
+  - @infrabyx/config@1.25.1
+  - @infrabyx/crypto@1.16.1
+  - @infrabyx/ui@1.4.1
+
+## 1.3.0
+
+### Minor Changes
+
+- 6787371: ADR-0017's transition release (Node.js 24.22.3; owner answer #239): `engines.node` widens to `"24.22.1 || 24.22.3"`, so a product installs on either version with `engine-strict` while it moves to 24.22.3 (guide §7gm). Nothing else changes for this package unless its own entry says so.
+
+### Patch Changes
+
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+- Updated dependencies [6787371]
+  - @infrabyx/config@1.25.0
+  - @infrabyx/contracts@1.61.0
+  - @infrabyx/crypto@1.16.0
+  - @infrabyx/tenancy@1.33.0
+  - @infrabyx/ui@1.4.0
+
 ## 1.2.36
 
 ### Patch Changes
