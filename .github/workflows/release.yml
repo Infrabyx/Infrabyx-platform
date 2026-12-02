@@ -251,6 +251,19 @@ jobs:
             cosign verify-blob-attestation --type cyclonedx --bundle "$tgz.cdx.sigstore.json" \
               --certificate-identity "$ID" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "$tgz"
+            # The release job can publish and then fail creating a GitHub release (a GitHub 500 in
+            # release run 46672865697, R1-D-383): create it here on its existing tag, with the
+            # package's CHANGELOG section as Changesets writes it. --verify-tag never makes a tag.
+            if ! gh release view "$p" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              v="${p##*@}"
+              d="packages/${p#@infrabyx/}"
+              d="${d%@*}"
+              awk -v v="## $v" '$0 == v { on = 1; next } on && /^## / { exit } on' \
+                "$GITHUB_WORKSPACE/$d/CHANGELOG.md" > notes.md
+              gh release create "$p" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$p" \
+                --notes-file notes.md
+              echo "- $p: GitHub release created on its tag" >> "$GITHUB_STEP_SUMMARY"
+            fi
             gh release upload "$p" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/bom.cdx.json" \
               "$RUNNER_TEMP/bom.cdx.json.sigstore.json" "$tgz.cdx.sigstore.json"
             echo "- $p: $tgz attested" >> "$GITHUB_STEP_SUMMARY"
