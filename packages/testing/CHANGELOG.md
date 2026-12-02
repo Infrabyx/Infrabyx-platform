@@ -1,5 +1,15 @@
 # @infrabyx/testing
 
+## 1.51.2
+
+### Patch Changes
+
+- 842d745: `lenderContractCases` scans a message's payload for Aadhaar-like numbers without its detached `jws`, so a random ES256 signature can no longer fail the case at random (Udofin PR-UDF-132; guide §7gw).
+- Updated dependencies [842d745]
+  - @infrabyx/tenancy@1.34.3
+  - @infrabyx/audit@1.14.3
+  - @infrabyx/seed@1.4.3
+
 ## 1.51.1
 
 ### Patch Changes
