@@ -1941,6 +1941,10 @@ A new field on an existing data flow and a new read; no new port.
 
 - **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
 
+### 3.219 SMS exclusion of `OPS_*` roles by pattern (`contracts`, `connectors`; PR-OH-20, R1-D-386)
+
+- **E (a new operations role signing in with SMS alone):** with `smsExcludeOps`, an `OPS_*` role a product adds later is SMS-excluded without being listed; the option only tightens (`mfaFloor` still never removes a role), and without it the behaviour is as before. A value that is not a boolean is refused at boot.
+
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 
 An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.

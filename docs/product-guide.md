@@ -3337,3 +3337,8 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
    ```
 
 6. **(f) Behind a TLS-inspecting proxy** (a session container), set `CA_FILE` to the proxy's CA. `dev:up` then adds it as the `ca` build secret (and gives the MinIO build the host network and the proxy variables). **With no `CA_FILE`, nothing is added**, and the build is exactly as before; a CI builder refuses a secret whose source does not exist.
+
+## 7gu. `OPS_*` roles SMS-excluded by pattern, and trust fixtures for your product (`contracts`, `fakes` minors, `connectors` patch; PR-OH-20, PR-EQ-009; R1-D-386)
+
+- **`mfaFloor({ smsExcludeOps: true })`:** SMS no longer counts as the second factor for any `OPS_*` role, including one you add later, without listing each in `smsExcludedRoles` (`OPS_*` roles are on the platform floor already). `smsExcludedBy(floor, roles)` answers the question for your own checks; `assertMfaForRoles` and the Keycloak adapter's enrolment action use it. Without the option nothing changes. **OperationsHub:** set it and you may drop `HUB_OPS_ROLES` from `smsExcludedRoles` (keep the unit test that every persona's `OPS_*` role is known, if you want it for other reasons).
+- **`fixtureTrustDocuments(product)` and `new FakeTrustFeed({ product })`:** each fixture document targets `OH` and your product code (`EQ`, …), so your `TrustMirror` shows them in seeds and tests. `new FakeTrustFeed()` and an array argument are unchanged. **EquatorCl:** retire `fixtureTrustDocumentsFor` and `productTrustDocuments` once you take the release.
