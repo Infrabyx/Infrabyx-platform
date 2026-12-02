@@ -14,7 +14,12 @@ import {
   signRegulatedMessage,
   toHex,
 } from "@infrabyx/crypto";
-import { EcosystemInbox, type InboxEvent, type ReconciliationBreak } from "./eco-inbox.js";
+import {
+  EcosystemInbox,
+  inboxSubjectResourceId,
+  type InboxEvent,
+  type ReconciliationBreak,
+} from "./eco-inbox.js";
 import { PgKernel } from "./kernel.js";
 import { TENANCY_SOURCE, freshDb, type TestDb } from "./__tests__/pg.js";
 
@@ -205,6 +210,15 @@ describe("G2 Ecosystem inbox (Spec §3.5)", () => {
     // An operator reconciles from the owner's snapshot (last seq 3): the parked event is skipped.
     await i.setPosition(ctx("tnt_gap"), SOURCE, "loan_gap", 3);
     expect(await i.drain(ctx("tnt_gap"), handle)).toMatchObject({ skipped: 1 });
+    // PR-UDF-131: both entries carry a resource id the audit ledger's CHECK accepts.
+    const ledgered = audit.entries.filter(
+      (a) => a.tenantId === "tnt_gap" && /eco_inbox\.(break|reposition)$/.test(a.action),
+    );
+    expect(ledgered.map((a) => a.resourceId)).toEqual([
+      inboxSubjectResourceId(SOURCE, "loan_gap"),
+      inboxSubjectResourceId(SOURCE, "loan_gap"),
+    ]);
+    for (const a of ledgered) expect(a.resourceId).toMatch(/^[A-Za-z0-9_.:@/+=-]{1,255}$/);
   });
 
   it("a replay that fills the gap clears it without a break", async () => {
