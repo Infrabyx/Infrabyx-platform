@@ -3347,3 +3347,12 @@ OperationsHub's gate (its P0B-14 to P0B-18 and O1-19) and FinbyxCl found these i
    ```
 
 6. **(f) Behind a TLS-inspecting proxy** (a session container), set `CA_FILE` to the proxy's CA. `dev:up` then adds it as the `ca` build secret (and gives the MinIO build the host network and the proxy variables). **With no `CA_FILE`, nothing is added**, and the build is exactly as before; a CI builder refuses a secret whose source does not exist.
+
+## 7gt. Your own digest-pinned image for a test service (`@infrabyx/testing` minor; PR-FBX-76; R1-D-384)
+
+`startService(name, opts)` takes `image`, and reads `IPB_TEST_<NAME>_IMAGE`, so that your tests run the same digest-pinned image your local stack runs, for any named service. The order is: `IPB_TEST_<NAME>_URL` (reuse a running service, as before), then `opts.image`, then `IPB_TEST_<NAME>_IMAGE`, then the platform's `TEST_IMAGES[name]`.
+
+- **Pinned by digest or refused:** `repository[:tag]@sha256:<64 hex>` (a registry host and port may lead). A tag alone, an upper-case or short digest, or any extra text throws before a container starts. `isPinnedImage(ref)` is exported for your own checks.
+- **Your seven days:** the platform does not check the age of an image you pass. Apply your own `minimumReleaseAge` rule (PL2-D-32) before you pin it.
+- **The JVM mitigation** still applies by the service's name (R1-D-192). Not with `build`, whose Dockerfile names its own base.
+- **ClamAV 1.5.5:** for example, `IPB_TEST_CLAMAV_IMAGE=clamav/clamav-debian:1.5.5@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf` in `integration`. This is the multi-arch Debian build (amd64, arm64 and ppc64le), pushed on 30 Nov 2026 07:03 UTC. The platform moves its own `clamav` pin to that digest once it is seven days old (7 Dec 2026 07:03 UTC), in a further `testing` release.

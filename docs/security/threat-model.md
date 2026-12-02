@@ -1941,6 +1941,13 @@ A new field on an existing data flow and a new read; no new port.
 
 - **I (the registry token in an image or on disk):** the `npmrc` build secret is the user's npm config with its `${VAR}` references expanded in memory. It reaches Compose only through an environment variable of the compose child process, is mounted at build time (`--mount=type=secret`), and is never written to a file or kept in a layer, as PR-FBX-08 requires. The `ca` secret is a CA certificate, not a secret, and is declared only when `CA_FILE` names a file. Local development only: production images are built in the products' CI with their own secret handling.
 
+### 3.218 A product's own test image for a named service (`testing`; PR-FBX-76, R1-D-384)
+
+Test harness only; nothing runs in production. `startService` can now start an image the caller names (`image`) or the environment names (`IPB_TEST_<NAME>_IMAGE`) instead of the platform's pin.
+
+- **T (a mutable or substituted image):** the reference must be pinned by digest (`isPinnedImage`: `repository[:tag]@sha256:<64 lower-case hex>`, at most 512 characters, nothing after the digest), so a re-pushed tag cannot change what runs; a reference with extra text cannot smuggle arguments.
+- **E (an image the platform has not scanned):** the product owns that pin and its seven-day age (PL2-D-32), as it owns its local stack's. The JVM mitigation still applies by name, and the override cannot be combined with `build`.
+
 ### 3.214 Idempotent seed credentials (`seed`; PR-FBX-75, R1-D-368, R1-D-371)
 
 An existing data flow, now read back: `generateCredentials` reads the git-ignored `SEED_CREDENTIALS.md` (0600), or with `--no-file` the seed vault, to keep a current record instead of writing new passwords. No new port; refused in `prod`, `dr` and `pre-prod` and without `SEED_ENABLED`, as before.
