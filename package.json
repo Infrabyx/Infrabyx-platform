@@ -69,7 +69,7 @@
     "format:check": "prettier --check .",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "pnpm build && changeset publish",
+    "release": "pnpm build && node scripts/publish-manifests.mjs && changeset publish",
     "ipb:check": "node scripts/ipb-check.mjs",
     "commitlint": "commitlint",
     "licence:check": "node scripts/licence-check.mjs",
