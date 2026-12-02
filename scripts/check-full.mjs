@@ -286,6 +286,12 @@ export function plan(o, ci = readCi()) {
     cmd: "pnpm ipb:check",
   });
   add({
+    id: "decisions-check",
+    name: ciName("decisions-check"),
+    est: 5,
+    cmd: `node scripts/decisions.mjs check --base "${base}"`,
+  });
+  add({
     id: "scripts-test",
     name: ciName("scripts-test"),
     deps: afterBuild,

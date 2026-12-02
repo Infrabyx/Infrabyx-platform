@@ -1,6 +1,7 @@
 // IPB structural checks (grows with the IPB-09 required checks).
 // Runs in CI as `pnpm ipb:check`. Exit code 1 on any failure.
 import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { checkTree, readFragments, renderRow, PENDING, TABLE } from "./decisions.mjs";
 import { dockerfilePinProblems } from "./dockerfile-pins.mjs";
 
 const NODE_PIN = "24.22.3";
@@ -161,10 +162,21 @@ if (existsSync(".github/dependabot.yml"))
 for (const d of ["docs/DECISIONS.md", "docs/platform-requests.md"]) {
   if (/^>\s*\|/m.test(read(d))) fail(`${d}: table rows must not start with "> " (PL2-D-04)`);
 }
-// Every working-mode default taken for the owner is listed for review (PL2-D-41).
+// Decision fragments (R1-D-390): the table and the pending fragments assemble exactly; CI's
+// decisions-check also compares a pull request with its base.
+for (const p of checkTree(
+  read(TABLE),
+  readFragments(() => (existsSync(PENDING) ? readdirSync(PENDING) : []), read),
+))
+  fail(`decisions: ${p} (R1-D-390)`);
+// Every working-mode default taken for the owner is listed for review (PL2-D-41), in the table or
+// in a pending fragment.
 if (existsSync("docs/OWNER-QUESTIONS.md")) {
   const questions = read("docs/OWNER-QUESTIONS.md");
-  for (const line of read("docs/DECISIONS.md").split("\n")) {
+  const pending = readFragments(() => (existsSync(PENDING) ? readdirSync(PENDING) : []), read).map(
+    renderRow,
+  );
+  for (const line of [...read("docs/DECISIONS.md").split("\n"), ...pending]) {
     if (!/\[ASSUMED – owner review\]/.test(line)) continue;
     const id = line.split("|")[2]?.trim();
     if (id && !questions.includes(id))

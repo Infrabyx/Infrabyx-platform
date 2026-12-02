@@ -1,5 +1,36 @@
 # @infrabyx/testing
 
+## 1.51.0
+
+### Minor Changes
+
+- 96abda0: `telephonyContractCases` checks keep-until dates and, where the script offers inbound controls, inbound calls: one report per call id, no recording without the disclosure, the caller's number never in the stored key, and unsigned or unconfigured deliveries refused (PR-FBX-74; guide §7go).
+
+### Patch Changes
+
+- Updated dependencies [96abda0]
+- Updated dependencies [96abda0]
+  - @infrabyx/contracts@1.63.0
+  - @infrabyx/fakes@1.16.0
+  - @infrabyx/audit@1.14.2
+  - @infrabyx/config@1.25.2
+  - @infrabyx/crypto@1.16.2
+  - @infrabyx/seed@1.4.1
+  - @infrabyx/tenancy@1.34.1
+
+## 1.50.0
+
+### Minor Changes
+
+- addf38d: `startService(name, { image })` and `IPB_TEST_<NAME>_IMAGE` start a product's own digest-pinned image for a named service (refused unless pinned by digest); `isPinnedImage` and `serviceImage` are exported (PR-FBX-76; guide §7gt).
+
+## 1.49.3
+
+### Patch Changes
+
+- Updated dependencies [d65f5a4]
+  - @infrabyx/seed@1.4.0
+
 ## 1.49.2
 
 ### Patch Changes

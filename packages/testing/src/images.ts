@@ -156,6 +156,19 @@ export const TEST_IMAGE_JVM_OPTIONS_VAR: Readonly<Partial<Record<TestImageName, 
 };
 
 /**
+ * A digest-pinned image reference, `[registry[:port]/]repository[:tag]@sha256:<64 hex>`: the rule
+ * every TEST_IMAGES entry follows, and the one a product's own image for a service must meet
+ * (`startService`'s `image` option or IPB_TEST_<NAME>_IMAGE; PR-FBX-76, R1-D-384).
+ */
+export const PINNED_IMAGE_RE =
+  /^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[a-f0-9]{64}$/;
+
+/** True when `ref` is pinned by digest (PINNED_IMAGE_RE). A tag alone is never enough. */
+export function isPinnedImage(ref: string): boolean {
+  return ref.length <= 512 && PINNED_IMAGE_RE.test(ref);
+}
+
+/**
  * `env` with {@link JVM_BASE64_INTRINSIC_OFF} appended last to the image's JVM options variable (a
  * caller's own value is kept in front of it; HotSpot takes the last value of a repeated flag).
  * Images without a JVM get `env` unchanged.
