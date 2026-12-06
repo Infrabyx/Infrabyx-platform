@@ -43,8 +43,8 @@
     "@infrabyx/a11y": "workspace:*",
     "@infrabyx/testing": "workspace:*",
     "@types/pg": "8.23.1",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "playwright-core": "1.64.1"
+    "playwright-core": "1.65.1"
   }
 }
