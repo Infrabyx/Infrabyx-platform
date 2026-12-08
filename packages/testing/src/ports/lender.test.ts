@@ -37,11 +37,13 @@ const submit = (ref: string, purpose?: string) =>
   });
 const kfsOf = (l: FakeLender, applicationId: string): LenderMessage =>
   l.outbox().find((m) => m.name === "KFSIssued" && m.event.data.application_id === applicationId)!;
-const accept = (l: FakeLender, applicationId: string) =>
+// `at` is the borrower's acceptance time: a test with a fixed lender clock passes its own, so the
+// acceptance never falls after the KFS's validity as the wall clock moves on (R1-D-398).
+const accept = (l: FakeLender, applicationId: string, at: Date = new Date()) =>
   l.accept(
     lspEvent("BorrowerAccepted", {
       kfs_id: kfsOf(l, applicationId).event.data.kfs_id,
-      accepted_at: new Date().toISOString(),
+      accepted_at: at.toISOString(),
       explanation_acknowledged: true,
     }),
   );
@@ -233,7 +235,7 @@ describe("FakeLender: a payout returned after LoanDisbursed (PR-053 §3)", () =>
     let t = Date.parse("2026-11-30T10:00:00+05:30");
     const l = new FakeLender({ now: () => new Date(t), coolingOffMs: 3 * 86_400_000 });
     const { applicationId } = await l.submitApplication(submit("lspapp_fake_returned"));
-    await accept(l, applicationId);
+    await accept(l, applicationId, new Date(t));
     const first = await l.disburse(applicationId);
     t += 86_400_000;
     const back = await l.returnDisbursement(applicationId);
