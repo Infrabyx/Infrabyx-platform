@@ -3385,3 +3385,12 @@ toPdf(cards, {
 - **Indic text** (in the body or in a running text) goes through DOCGEN as before: `blocksToHtml` writes the running texts as CSS page-margin boxes of named pages, with `counter(page)` and `counter(pages)` and every character of the text escaped. The pinned Gotenberg's Chromium prints them.
 - **Unchanged without them:** a document with no running text gives the same bytes and the same HTML as before. `toDocx` and `toOdt` take the same blocks and do not write running texts yet.
 - **ComplyCl:** remove the footer paragraph `QuestionCards` adds at the end of each card.
+
+## 7gx. `TEST_IMAGES.clamav` is ClamAV 1.5.5 on Debian 13, the 7 Dec 2026 digest (`@infrabyx/testing` patch; PR-FBX-76; R1-D-397)
+
+`startService("clamav")` now runs `clamav/clamav-debian:1.5.5@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd` instead of `clamav/clamav:1.5.4`. It is the multi-arch Debian 13 build (amd64, arm64 and ppc64le), rebuilt on 7 Dec 2026 with Debian's OpenSSL 3.5.10 (DSA-6682-1, 13 CVEs).
+
+- **An exception to the seven-day rule, for this digest only:** the owner approved pinning it on 8 Dec, before it is seven days old, because it is a Debian security rebuild, after three checks: the same publisher and build job as the 30 Nov digest, OpenSSL 3.5.10 from Debian's signed security archive as the only package change, and the ClamAV suite and `containers` passing on it (R1-D-397). Every later digest waits its seven days as before (PL2-D-32).
+- **The same port, the same behaviour:** clamd on TCP 3310 with its signature databases. Signatures are as old as the image unless freshclam updates them at start, so keep your hermetic leg's freshness allowance (the platform's AV leg allows 30 days).
+- **`IPB_TEST_CLAMAV_IMAGE`** (§7gt) still overrides the pin. A product that set it to this digest (FinbyxCl) may keep it or drop it; both run the same image.
+- **No JVM** in the image (all layers scanned), so it is listed with the images that need no mitigation flag.

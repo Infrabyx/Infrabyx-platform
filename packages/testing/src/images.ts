@@ -105,10 +105,12 @@ export const TEST_IMAGES = {
     version: "8.39.0",
     role: "Gotenberg (Chromium and LibreOffice, fonts-noto-core) for DOCGEN renderHtml (#120)",
   },
+  // Debian 13 (multi-arch). The 7 Dec 2026 rebuild (OpenSSL 3.5.10, DSA-6682-1), pinned on 8 Dec as
+  // the owner's recorded exception to the seven-day rule, for this digest only (R1-D-397).
   clamav: {
     image:
-      "clamav/clamav:1.5.4@sha256:45fe5149fbee5a46509c9848ef20d0c354b7b2323c9369f285939a37cf33422a",
-    version: "1.5.4",
+      "clamav/clamav-debian:1.5.5@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd",
+    version: "1.5.5",
     role: "ClamAV clamd with its signature databases, TCP 3310 (AV; PR-LDC-41)",
   },
   unleash: {
