@@ -377,6 +377,78 @@ HALF_ROWS = [
 ]
 
 
+# Fictitious rows that reach every validation rule and cleaning branch of the oracle (PR 3). Each row
+# varies one thing from the first; the comment names the rule it reaches.
+RULE_HEAD = ['Loan Account No', 'Role', 'Customer Name', 'Date of Birth', 'Gender', 'PAN', 'Passport', 'Voter ID', 'Driving Licence', 'Ration Card',
+             'Aadhaar', 'CKYC', 'Mobile No', 'Telephone', 'Email', 'Address', 'Address Line 2', 'City', 'State', 'PIN Code', 'Address Category',
+             'Product', 'Disbursement Date', 'Last Payment Date', 'Date Closed', 'Sanctioned Amount', 'Outstanding Balance', 'Overdue Amount', 'DPD',
+             'Asset Classification', 'Status', 'Suit Filed', 'Written Off Amount', 'Written Off Principal', 'Settlement Amount', 'Collateral Value',
+             'Collateral Type', 'EMI', 'Tenure', 'ROI', 'Payment Frequency', 'Actual Payment', 'Income', 'Occupation']
+RULE_BASE = ['RL0001', 'Borrower', 'Asha Kulkarni', '01-01-1990', 'F', 'AKLPK1234A', '', '', '', '', '', '', '9876543210', '', 'asha@example.com',
+             '1 Park Street', '', 'Pune', 'Maharashtra', '411001', '', 'Personal Loan', '01-01-2025', '01-11-2026', '', '100000', '50000', '0', '0',
+             'Standard', '', '', '', '', '', '', '', '5000', '24', '12', 'Monthly', '5000', '600000', 'Salaried']
+
+
+def rule_row(acct, **change):
+    r = list(RULE_BASE)
+    r[0] = acct
+    for k, v in change.items():
+        r[RULE_HEAD.index(k.replace('_', ' '))] = v
+    return r
+
+
+RULE_ROWS = [
+    rule_row('RL0001'),                                                                  # a clean record
+    rule_row('RL0002', Customer_Name='123 .'),                                           # name_missing
+    rule_row('RL0003', **{'Date of Birth': '31-12-2026'}),                               # dob not before the date reported
+    rule_row('RL0004', **{'Date of Birth': '31-02-1990'}),                               # dob not a date
+    rule_row('RL0005', Gender='X'),                                                      # gender left blank, invalid
+    rule_row('RL0006', PAN='', **{'Mobile No': ''}),                                     # no identifier, no telephone
+    rule_row('RL0007', PAN=''),                                                          # the telephone alone
+    rule_row('RL0008', PAN='AAACA1234B'),                                                # a company's PAN
+    rule_row('RL0009', Aadhaar='1234 5678', CKYC='ck-123'),                              # UID not 12 digits; identifiers cleaned
+    rule_row('RL0010', Passport='P' * 31, Voter_ID='abc/123', Driving_Licence='MH-12 2011', Ration_Card='R 1'),  # an identifier over 30
+    rule_row('RL0011', **{'Mobile No': '12345', 'Telephone': '1111111'}),                # mobile invalid; telephone unusable
+    rule_row('RL0012', Email='not-an-email'),                                            # e-mail invalid
+    rule_row('RL0013', Address='', City=''),                                             # address missing
+    rule_row('RL0014', State='Atlantis'),                                                # State not recognised
+    rule_row('RL0015', **{'PIN Code': '4110'}),                                          # PIN not six digits
+    rule_row('RL0016', **{'PIN Code': '110001'}),                                        # PIN of another State
+    rule_row('RL0017' + '0' * 20),                                                       # account number over 25
+    rule_row(''),                                                                        # account number missing
+    rule_row('RL0019', Product='Spaceship'),                                             # product not recognised
+    rule_row('RL0020', Role='9'),                                                        # ownership not in the catalogue
+    rule_row('RL0021', **{'Disbursement Date': 'abc'}),                                  # date opened not a date
+    rule_row('RL0022', **{'Disbursement Date': '01-12-2026'}),                           # date opened after the date reported
+    rule_row('RL0023', **{'Date Closed': '01-12-2024', 'Outstanding Balance': '50000'}), # closed before opened; nil balance
+    rule_row('RL0024', **{'Date Closed': '15-12-2026'}),                                 # closed after the date reported
+    rule_row('RL0025', **{'Last Payment Date': '01-12-2024'}),                           # last payment before opened
+    rule_row('RL0026', **{'Sanctioned Amount': '0'}),                                    # sanctioned missing
+    rule_row('RL0027', **{'Outstanding Balance': 'abc'}),                                # balance not understood
+    rule_row('RL0028', DPD='', **{'Asset Classification': ''}),                          # neither days past due nor asset class
+    rule_row('RL0029', **{'Overdue Amount': '500'}),                                     # overdue without days past due
+    rule_row('RL0030', DPD='30'),                                                        # days past due without overdue
+    rule_row('RL0031', Product='Credit Card', **{'Overdue Amount': '500'}),              # a card: the pair rule does not apply
+    rule_row('RL0032', **{'Asset Classification': '09'}),                                # asset class not in the catalogue
+    rule_row('RL0033', Status='98'),                                                     # facility status not in the catalogue
+    rule_row('RL0034', Status='Written Off'),                                            # written off without the amount
+    rule_row('RL0035', Status='Settled', **{'Written Off Amount': '1,000'}),             # settled without the settlement amount
+    rule_row('RL0036', **{'Collateral Value': '5,00,000'}),                              # collateral value without its type
+    rule_row('RL0037', **{'Sanctioned Amount': '100000000000000000000'}),                # an amount over 20 digits
+    rule_row('RL0038', **{'Date Closed': '20-11-2026', 'Overdue Amount': '700', 'DPD': '45'}),  # closed: nil overdue and days past due
+    rule_row('RL0039', Role='Co-Applicant', Gender='female', **{'Customer Name': 'Dr. A.B. Rao S/O Late Shri K. Rao', 'Suit Filed': 'Yes'}),
+    rule_row('RL0039', Role='Guarantor', Gender='T', **{'Customer Name': 'Shri Venkataramanan Subramaniam Iyengar Ramaswamy'}),
+    rule_row('RL0039', Role='Joint', Gender='2', **{'Customer Name': 'Ravi Kumar'}),
+    rule_row('rl 0040', Product='Two-Wheeler', State='UP', **{'PIN Code': '226001', 'Payment Frequency': 'Half-Yearly', 'Collateral Type': 'Gold',
+             'Collateral Value': '₹ 1,000.50', 'Address Category': '1', 'Mobile No': '+91 98765 43210', 'Telephone': '022-2345 6789'}),
+    rule_row('RL0041', Product='LAP', State='7', **{'PIN Code': '110001', 'Sanctioned Amount': 'Rs. 2,000', 'Outstanding Balance': 'INR 1,500.49',
+             'Disbursement Date': '15-JANUARY-2026', 'Last Payment Date': '20261101', 'ROI': '12.345%', 'Address': 'Flat 12, Very Long Residency Name Tower B, Near Old Temple', 'Address Line 2': 'Sector 21 #4 (East)'}),
+    rule_row('RL0042', Product='5', State='J&K', **{'PIN Code': '180001', 'Date of Birth': '1.6.79', 'Mobile No': '09876543210', 'ROI': '0.125', 'DPD': '1,250', 'Overdue Amount': '900', 'Asset Classification': 'Loss'}),
+    rule_row('RL0043', Product='Business Loan Secured', Status='Post Write Off Settled', **{'Written Off Principal': '2000', 'Settlement Amount': '1500', 'ROI': 'abc', 'Suit Filed': 'Wilful Default'}),
+    rule_row('RL0001'),                                                                  # the first row again: written once
+]
+
+
 def consumer(T, test_cic_path, out, scratch):
     import importlib.util
     spec = importlib.util.spec_from_file_location("test_cic_rows", test_cic_path)
@@ -388,10 +460,11 @@ def consumer(T, test_cic_path, out, scratch):
     res = {}
     for name, rows, when, per_line in (("test-cic", ROWS, dt.datetime(2026, 12, 3, 10, 15, 0), False),
                                        ("half-up", ROWS + HALF_ROWS, dt.datetime(2026, 12, 3, 10, 16, 30), False),
-                                       ("record-per-line", ROWS, dt.datetime(2026, 12, 3, 10, 17, 0), True)):
+                                       ("record-per-line", ROWS, dt.datetime(2026, 12, 3, 10, 17, 0), True),
+                                       ("rules", RULE_ROWS, dt.datetime(2026, 12, 3, 10, 18, 0), False)):
         raw = out.path("cic/consumer/%s/input.csv" % name)
         with open(raw, "w", newline="", encoding="utf-8-sig") as f:
-            csv.writer(f).writerows([HEAD] + rows)
+            csv.writer(f).writerows([RULE_HEAD if name == "rules" else HEAD] + rows)
         d = os.path.join(scratch, "consumer-" + name)
         r = T.run_consumer(raw, "NB12345671", "ILLUSTRATIVE FIN", "30-11-2026", "ME", d, when=when, record_per_line=per_line)
         out.copy("cic/consumer/%s/%s" % (name, os.path.basename(r["file"])), r["file"])
@@ -423,6 +496,22 @@ def consumer(T, test_cic_path, out, scratch):
     head, back = T.parse_consumer(text)
     out.json("cic/consumer/check/findings.json", {"header": head, "findings": [[i, x.get("account_no", ""), s, fld, msg] for i, x in enumerate(back, 1) for s, fld, msg in T.validate_consumer(x, head["date_reported"])],
                                                    "records": len(back)})
+    # the rules rows with the rejected ones, and two records the writer cannot make (an ID type and a
+    # phone type outside the catalogues), written and read back as the oracle's `check` reads them
+    _, rows_ = T.read_table(out.root + "/cic/consumer/rules/input.csv")
+    recs, _ = T.clean_consumer(rows_, "NB12345671", T.d8("30-11-2026"))
+    allrecs, _ = T.sort_dedupe(recs)
+    odd = dict(allrecs[0])
+    odd["account_no"] = "RL0099"
+    odd["ids"] = [("07", "X1"), ("01", "AKLPK1234A")]
+    odd["collateral_value"] = "100"
+    text = T.consumer_file(allrecs + [odd], "NB12345671", "ILLUSTRATIVE FIN", "30-11-2026", "ME", record_per_line=True)
+    p = out.path("cic/consumer/rules-check/unchecked.txt")
+    with open(p, "w", encoding="ascii", errors="replace", newline="") as f:
+        f.write(text)
+    head, back = T.parse_consumer(text)
+    out.json("cic/consumer/rules-check/findings.json", {"header": head, "findings": [[i, x.get("account_no", ""), s, fld, msg] for i, x in enumerate(back, 1) for s, fld, msg in T.validate_consumer(x, head["date_reported"])],
+                                                         "records": len(back)})
     # the cleaning helpers, value by value
     helpers = {
         "amount": [[cell(v), neg, T.amount(v, neg)] for v, neg in [("1,25,000.49", False), ("\u20b9 5,000", False), (-12.6, True), ("x", False), ("100.50", False), ("101.50", False), ("-100.5", True), ("-100.5", False), (0.5, False), (1.5, False), (2.5, False), ("Rs. 1,000.5", False), ("INR 2,000.5", False), ("", False), ("12.345", False)]],

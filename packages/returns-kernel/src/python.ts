@@ -11,6 +11,17 @@ const PY_SPACE = new Set(
   ].join(""),
 );
 
+/**
+ * A regular expression character class of Python's whitespace (`\s` in a `str` pattern, and what
+ * `str.split()` splits on), for building patterns: JavaScript's `\s` differs from it.
+ */
+export const PY_WS = `[${[...PY_SPACE].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("")}]`;
+
+/** Python's `str.split()` with no separator: runs of whitespace split, empty parts dropped. */
+export function pySplit(s: string): string[] {
+  return s.split(new RegExp(`${PY_WS}+`, "u")).filter((x) => x !== "");
+}
+
 /** Python's `str.strip()`. */
 export function pyStrip(s: string): string {
   const cps = Array.from(s);

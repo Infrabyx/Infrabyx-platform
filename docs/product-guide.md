@@ -3394,3 +3394,30 @@ toPdf(cards, {
 - **The same port, the same behaviour:** clamd on TCP 3310 with its signature databases. Signatures are as old as the image unless freshclam updates them at start, so keep your hermetic leg's freshness allowance (the platform's AV leg allows 30 days).
 - **`IPB_TEST_CLAMAV_IMAGE`** (§7gt) still overrides the pin. A product that set it to this digest (FinbyxCl) may keep it or drop it; both run the same image.
 - **No JVM** in the image (all layers scanned), so it is listed with the images that need no mitigation flag.
+
+## 7gy. The CIC returns kernel: commercial and consumer files, named fields and contract cases (`@infrabyx/returns-kernel`, `@infrabyx/returns-packs` 1.0.0, `@infrabyx/testing` minor; PR-LDC-64; ADR-0018; R1-D-401 to R1-D-406)
+
+Pure writers and checkers for the CIC files, byte-identical to the Returns Desk tools on their golden inputs (rounding half-up to the whole rupee). Usable once the version PR publishes 1.0.0 (STATUS names the release).
+
+```ts
+import { canonicalDigest } from "@infrabyx/crypto";
+import {
+  loadFormatPacks,
+  selectFormatPack,
+  commercialFanOut,
+  commercialIncremental,
+  commercialRecordFromFields,
+  consumerFanOut,
+  checkConsumerFile,
+} from "@infrabyx/returns-kernel";
+import { defineReturnsKernelSuite, returnsKernelContractCases } from "@infrabyx/testing";
+
+const packs = loadFormatPacks(canonicalDigest);
+const pack = selectFormatPack(packs, "commercial", "2026-11-30"); // the one in force, or pack_not_in_force
+```
+
+- **Commercial:** build segment rows from your workbook (`{ accountKey, segment, fields }`), or from your loan book with `commercialRecordFromFields({ pack, accountKey, segment, fields })`, keyed by the pack's own field names (`commercialFieldNames(pack, segment)`). Pass amounts as `Decimal` or text and dates as `{ date: "YYYY-MM-DD" }`; a JavaScript `number` is refused. `commercialFanOut` writes the four CIC files; `commercialIncremental` writes W1 to W3 against the previous cycle's file, with each account's reason and the accounts that went missing.
+- **Block approval on any error finding.** A borrower without a facility stays in the file with a `borrower_segment_missing` error (R1-D-405); an account missing from an incremental file is an `account_missing` error. Show the finding with the value from your own data (findings never carry a value) and let the file be approved only once it is fixed at source.
+- **Consumer:** `consumerFanOut({ pack, members, referenceDate, createdAt, cycle, records })` writes the TUDF file for each CIC named. Records with an error are left out and listed in `rejected`, duplicates written once, and each cleaning step listed in `corrections`. Every result says `liveUse: "unproven"`: until each CIC accepts a test upload of your file, keep the CIC's own conversion utility for live files (R1-D-401 (7)). Pass the account type as its code: as in the tools, the product text "Credit Card" reads as an auto loan (owner question #256). Consumer 3.75 is in force from 1 March 2027; Consumer 3.74 follows as a packs patch, so earlier dates are refused `pack_not_in_force` until then. Pass no Aadhaar number (PR-UDF-042).
+- **Contract cases in your CI:** write an adapter over what you file with (any of `commercialFanOut`, `commercialIncremental`, `commercialFields`, `consumerFile`, `checkConsumerFile`) and run `defineReturnsKernelSuite("<product>", () => adapter, returnsKernelContractCases(adapter))`. A kernel or pack upgrade that changes a golden output then fails in your CI until the fixture change is approved. The package's own adapter (`packages/returns-kernel/src/__tests__/contract.test.ts`) is the reference.
+- **What stays yours:** the mapping from your data, storage, the audit ledger, approval, transmission, rejections and disputes. The kernel never sees a tenant identifier.

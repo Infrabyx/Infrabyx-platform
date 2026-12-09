@@ -96,6 +96,12 @@
     "rejected": 3,
     "written": 8
    },
+   "rules": {
+    "duplicates": 1,
+    "read": 46,
+    "rejected": 21,
+    "written": 24
+   },
    "test-cic": {
     "duplicates": 1,
     "read": 12,

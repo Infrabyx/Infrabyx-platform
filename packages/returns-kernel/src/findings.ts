@@ -10,8 +10,13 @@ export interface Finding {
   readonly severity: FindingSeverity;
   /** The file's line, from 1, where there is one. */
   readonly line?: number;
-  /** The segment identifier (`BS`, `CR`, …) the finding is about. */
+  /** A consumer record's position, from 1: in the input (writer) or in the file (checker). */
+  readonly record?: number;
+  /** The segment identifier (`BS`, `CR`, `PN`, `TL`, …) the finding is about. */
   readonly segment?: string;
-  /** The field's number in the format pack (1 is the segment identifier). */
+  /**
+   * The field: in a commercial segment its number in the format pack (1 is the segment
+   * identifier); in a consumer segment its tag as a number (TL `13` is the current balance).
+   */
   readonly field?: number;
 }

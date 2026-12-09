@@ -21,4 +21,4 @@ IPB-09.
 - **Generated:** `scripts/format-packs.py` writes the packs and the manifest from the guides'
   field tables; a pack is never edited by hand.
 
-The package stays `"private": true` until slice 1's exit, then publishes 1.0.0 with the kernel.
+Slice 1's exit is met (R1-D-406): the package publishes 1.0.0 with the kernel.
