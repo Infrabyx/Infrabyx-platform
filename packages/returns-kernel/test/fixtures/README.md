@@ -61,6 +61,8 @@ where it has none (`check_lines`, `read_file`, `_excel_key`, `_s`, `cic_tools.no
 | `cic/consumer/half-up/`                    | The same rows and two more whose amounts end in fifty paise                                                                                | PR 3: rounding                                   |
 | `cic/consumer/record-per-line/`            | The `record_per_line` file                                                                                                                 | PR 3                                             |
 | `cic/consumer/check/`                      | A file holding the rejected records too, read back and validated as the oracle's `check` does                                              | PR 3: consumer checker                           |
+| `cic/consumer/rules/`                      | `run_consumer` on 46 fictitious rows (accounts RL0001 to RL0043; RL0039 three times, as co-applicant, guarantor and joint holder; RL0001 twice), built so that every validation rule and cleaning step fires, created 3 Dec 2026 10:18:00 | PR 3: every consumer rule, by code and position |
+| `cic/consumer/rules-check/`                | Every rules row, the rejected ones too, plus one with an unknown ID type, written one record per line (`unchecked.txt`) and validated as the oracle's `check` does (`findings.json`) | PR 3: consumer checker, every rule |
 | `cic/consumer/helpers.json`                | The cleaning helpers (`amount`, `d8`, `clean_name`, `phone`, `state_code`, `split_words`, `tlv`, the header)                               | PR 3                                             |
 
 Workbook cells are written as JSON: text as a string, a number as `{"n": "<Python repr>"}`, a date
@@ -72,7 +74,7 @@ address and amount are fictitious.
 
 ## Outputs the half-up change alters
 
-Compared with the unchanged oracle (half to even), these five outputs differ; every other file is
+Compared with the unchanged oracle (half to even), these eight outputs differ; every other file is
 byte-identical in both sets. No commercial upload file changes: `cic_commercial.py` writes the
 workbook's amounts as they are and rounds nothing.
 
@@ -82,7 +84,10 @@ workbook's amounts as they are and rounds nothing.
 | `cic/consumer/half-up/NB12345671-03122026-101630.txt` | `5506c9989a062e4cce272413486ca928ef72efd060880bba2fab1c229d6eea36` | `58e3758f94ed9049ef21dcd6105991f99274675cd28f5965c8ee97dbfdc245d3` | HU0001: sanctioned 100001, balance 80001, EMI 4601 (were 100000, 80000, 4600); HU0002: overdue 2001 (was 2000)                                                              |
 | `cic/consumer/half-up/result.json`                    | `25f41a195c84353ba5cde43a0910ba8809ce8ddb4d55483569a2139a7ed68b1c` | `8a22d6c8102329ee7909c432e9e3e97dbf0da7468dac2599b4d97acaa7f6a663` | The same records and their corrections log                                                                                                                                 |
 | `cic/consumer/helpers.json`                           | `5975188cb6717e9c1b144aecbd075f69099f0360fe756f2b7b85eb4d2db866b7` | `1c876046f2d8fa96444944cd334093f341f6047db970ae6554c6828c3954f65d` | `amount`: 100.50, 0.5, 2.5, Rs. 1,000.5 and INR 2,000.5 round up; -100.5 gives -101 (signed) and 101 (unsigned)                                                            |
-| `cic/oracle.json`                                     | `b77274454aaa261addeaf52986eaa9ea29a39c758be0e875fc3f687c878a7dbb` | `a2d99f9f191f7e67858ed4c4ce2c22a71992a80d495ec46b58be5c8dd9404c5c` | The rounding mode and the copy's `cic_tools.py` hash                                                                                                                       |
+| `cic/consumer/rules/NB12345671-03122026-101800.txt`  | `e66e870315f3c0345f150d93891555afa3ccd051c995094733caa2f28a70ea2f` | `d85568cb7d3f0cc6a70d3347e3f0a2010657f61c2aa1a192d703f698cb44ae15` | RL0040: written-off amount ₹1,000.50 gives 1001 (was 1000) |
+| `cic/consumer/rules/result.json`                      | `7bbfc0663f8c883c4d9e3eb1d96de13cf62e14fda9c847850cc004535480b9c9` | `e345c9f1eadfc6e1bc70c259f1ae397ea2317b61bc81578686f4985c741678a8` | The same record and its corrections log |
+| `cic/consumer/rules-check/unchecked.txt`              | `d46ec593822769989b69770ae5b5e0b33b232541f25b60dc7f09e72c70d3a96a` | `077e9794c60146d77ded431562530b611c163ece52905aec05f31ae30b363eb6` | RL0040, as in the rules file |
+| `cic/oracle.json`                                     | `30b39ab595ad36b4c00be100d4b1a0f360a5717f73b15391a3952d2ca9201301` | `14e02e9afbdc1b2f8d96d910e8ab4ebf0ead25305650891551b3b3d59a56d353` | The rounding mode and the copy's `cic_tools.py` hash                                                                                                                       |
 
 Half up rounds a half away from zero (as Python's `ROUND_HALF_UP` and decimal.js's `ROUND_HALF_UP`
 do). The copy converts a float through its shortest decimal form (`str`), so an amount given as a

@@ -1,0 +1,5548 @@
+{
+ "corrections": [
+  [
+   "2",
+   "RL0001",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "2",
+   "RL0001",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "RL0001",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "RL0001",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "RL0001",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "RL0001",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "RL0001",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "RL0001",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "RL0001",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "2",
+   "RL0001",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "Name",
+   "123 .",
+   "",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "3",
+   "RL0002",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "3",
+   "RL0002",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "3",
+   "RL0002",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "3",
+   "RL0002",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "3",
+   "RL0002",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "4",
+   "RL0003",
+   "dob",
+   "31-12-2026",
+   "31122026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "4",
+   "RL0003",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "4",
+   "RL0003",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "4",
+   "RL0003",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "4",
+   "RL0003",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "5",
+   "RL0004",
+   "dob",
+   "31-02-1990",
+   "",
+   "Date not understood \u2013 left blank"
+  ],
+  [
+   "5",
+   "RL0004",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "5",
+   "RL0004",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "5",
+   "RL0004",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "5",
+   "RL0004",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "6",
+   "RL0005",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "6",
+   "RL0005",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "RL0005",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "RL0005",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "RL0005",
+   "gender",
+   "X",
+   "",
+   "Value not in the catalogue \u2013 left blank"
+  ],
+  [
+   "6",
+   "RL0005",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "RL0005",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "RL0005",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "RL0005",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "6",
+   "RL0005",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "7",
+   "RL0006",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "RL0006",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "RL0006",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "RL0006",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "7",
+   "RL0006",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "8",
+   "RL0007",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "8",
+   "RL0007",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "8",
+   "RL0007",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "8",
+   "RL0007",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "8",
+   "RL0007",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "9",
+   "RL0008",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "9",
+   "RL0008",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "9",
+   "RL0008",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "9",
+   "RL0008",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "9",
+   "RL0008",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "10",
+   "RL0009",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "10",
+   "RL0009",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "10",
+   "RL0009",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "10",
+   "RL0009",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "10",
+   "RL0009",
+   "UID",
+   "1234 5678",
+   "12345678",
+   "Spaces and punctuation removed; upper case"
+  ],
+  [
+   "10",
+   "RL0009",
+   "CKYC",
+   "ck-123",
+   "CK123",
+   "Spaces and punctuation removed; upper case"
+  ],
+  [
+   "10",
+   "RL0009",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "11",
+   "RL0010",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "RL0010",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "RL0010",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "RL0010",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "11",
+   "RL0010",
+   "VOTER",
+   "abc/123",
+   "ABC123",
+   "Spaces and punctuation removed; upper case"
+  ],
+  [
+   "11",
+   "RL0010",
+   "DL",
+   "MH-12 2011",
+   "MH122011",
+   "Spaces and punctuation removed; upper case"
+  ],
+  [
+   "11",
+   "RL0010",
+   "RATION",
+   "R 1",
+   "R1",
+   "Spaces and punctuation removed; upper case"
+  ],
+  [
+   "11",
+   "RL0010",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "12",
+   "RL0011",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "RL0011",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "RL0011",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "RL0011",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "12",
+   "RL0011",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "13",
+   "RL0012",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "RL0012",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "RL0012",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "RL0012",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "13",
+   "RL0012",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "14",
+   "RL0013",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "RL0013",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "RL0013",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "RL0013",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "14",
+   "RL0013",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "15",
+   "RL0014",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "15",
+   "RL0014",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "15",
+   "RL0014",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "15",
+   "RL0014",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "15",
+   "RL0014",
+   "State",
+   "Atlantis",
+   "",
+   "State not recognised \u2013 left blank"
+  ],
+  [
+   "16",
+   "RL0015",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "16",
+   "RL0015",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "16",
+   "RL0015",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "16",
+   "RL0015",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "16",
+   "RL0015",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "16",
+   "RL0015",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "16",
+   "RL0015",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "16",
+   "RL0015",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "16",
+   "RL0015",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "16",
+   "RL0015",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "17",
+   "RL0016",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "17",
+   "RL0016",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "17",
+   "RL0016",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "17",
+   "RL0016",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "17",
+   "RL0016",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "18",
+   "RL001700000000000000000000",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "19",
+   "",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "19",
+   "",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "19",
+   "",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "19",
+   "",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "19",
+   "",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "19",
+   "",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "19",
+   "",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "19",
+   "",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "19",
+   "",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "19",
+   "",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "20",
+   "RL0019",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "20",
+   "RL0019",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "20",
+   "RL0019",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "20",
+   "RL0019",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "20",
+   "RL0019",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "20",
+   "RL0019",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "20",
+   "RL0019",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "20",
+   "RL0019",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "20",
+   "RL0019",
+   "Account type",
+   "Spaceship",
+   "",
+   "Product not recognised \u2013 left blank"
+  ],
+  [
+   "20",
+   "RL0019",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "21",
+   "RL0020",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "21",
+   "RL0020",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "21",
+   "RL0020",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "21",
+   "RL0020",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "21",
+   "RL0020",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "21",
+   "RL0020",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "21",
+   "RL0020",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "21",
+   "RL0020",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "21",
+   "RL0020",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "22",
+   "RL0021",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "22",
+   "RL0021",
+   "date_opened",
+   "abc",
+   "",
+   "Date not understood \u2013 left blank"
+  ],
+  [
+   "22",
+   "RL0021",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "22",
+   "RL0021",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "22",
+   "RL0021",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "23",
+   "RL0022",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "23",
+   "RL0022",
+   "date_opened",
+   "01-12-2026",
+   "01122026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "23",
+   "RL0022",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "23",
+   "RL0022",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "23",
+   "RL0022",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "24",
+   "RL0023",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "24",
+   "RL0023",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "24",
+   "RL0023",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "24",
+   "RL0023",
+   "date_closed",
+   "01-12-2024",
+   "01122024",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "24",
+   "RL0023",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "24",
+   "RL0023",
+   "Current balance",
+   "50000",
+   "0",
+   "Closed account reported with nil balance"
+  ],
+  [
+   "25",
+   "RL0024",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "25",
+   "RL0024",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "25",
+   "RL0024",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "25",
+   "RL0024",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "25",
+   "RL0024",
+   "date_closed",
+   "15-12-2026",
+   "15122026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "25",
+   "RL0024",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "25",
+   "RL0024",
+   "Current balance",
+   "50000",
+   "0",
+   "Closed account reported with nil balance"
+  ],
+  [
+   "26",
+   "RL0025",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "26",
+   "RL0025",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "26",
+   "RL0025",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "26",
+   "RL0025",
+   "date_last_payment",
+   "01-12-2024",
+   "01122024",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "26",
+   "RL0025",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "26",
+   "RL0025",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "26",
+   "RL0025",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "26",
+   "RL0025",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "26",
+   "RL0025",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "26",
+   "RL0025",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "27",
+   "RL0026",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "27",
+   "RL0026",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "27",
+   "RL0026",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "27",
+   "RL0026",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "27",
+   "RL0026",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "28",
+   "RL0027",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "28",
+   "RL0027",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "28",
+   "RL0027",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "28",
+   "RL0027",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "28",
+   "RL0027",
+   "balance",
+   "abc",
+   "",
+   "Amount not understood \u2013 left blank"
+  ],
+  [
+   "29",
+   "RL0028",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "29",
+   "RL0028",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "29",
+   "RL0028",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "29",
+   "RL0028",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "29",
+   "RL0028",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "29",
+   "RL0028",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "29",
+   "RL0028",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "29",
+   "RL0028",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "29",
+   "RL0028",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "30",
+   "RL0029",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "30",
+   "RL0029",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "30",
+   "RL0029",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "30",
+   "RL0029",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "30",
+   "RL0029",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "31",
+   "RL0030",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "31",
+   "RL0030",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "31",
+   "RL0030",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "31",
+   "RL0030",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "31",
+   "RL0030",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "32",
+   "RL0031",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "32",
+   "RL0031",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "32",
+   "RL0031",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "32",
+   "RL0031",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "Account type",
+   "Credit Card",
+   "01",
+   "Mapped to the account type code"
+  ],
+  [
+   "32",
+   "RL0031",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "33",
+   "RL0032",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "33",
+   "RL0032",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "33",
+   "RL0032",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "33",
+   "RL0032",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "33",
+   "RL0032",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "33",
+   "RL0032",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "33",
+   "RL0032",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "33",
+   "RL0032",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "33",
+   "RL0032",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "34",
+   "RL0033",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "34",
+   "RL0033",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "34",
+   "RL0033",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "34",
+   "RL0033",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "34",
+   "RL0033",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "35",
+   "RL0034",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "35",
+   "RL0034",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "35",
+   "RL0034",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "35",
+   "RL0034",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "facility_status",
+   "Written Off",
+   "02",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "35",
+   "RL0034",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "36",
+   "RL0035",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "36",
+   "RL0035",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "36",
+   "RL0035",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "36",
+   "RL0035",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "facility_status",
+   "Settled",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "36",
+   "RL0035",
+   "written_off_total",
+   "1,000",
+   "1000",
+   "Whole rupees"
+  ],
+  [
+   "37",
+   "RL0036",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "37",
+   "RL0036",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "37",
+   "RL0036",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "37",
+   "RL0036",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "37",
+   "RL0036",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "37",
+   "RL0036",
+   "collateral_value",
+   "5,00,000",
+   "500000",
+   "Whole rupees"
+  ],
+  [
+   "38",
+   "RL0037",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "38",
+   "RL0037",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "38",
+   "RL0037",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "38",
+   "RL0037",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "38",
+   "RL0037",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "38",
+   "RL0037",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "38",
+   "RL0037",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "38",
+   "RL0037",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "38",
+   "RL0037",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "38",
+   "RL0037",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "39",
+   "RL0038",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "39",
+   "RL0038",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "39",
+   "RL0038",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "39",
+   "RL0038",
+   "date_closed",
+   "20-11-2026",
+   "20112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "39",
+   "RL0038",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "39",
+   "RL0038",
+   "Current balance",
+   "50000",
+   "0",
+   "Closed account reported with nil balance"
+  ],
+  [
+   "39",
+   "RL0038",
+   "Amount overdue",
+   "700",
+   "0",
+   "Closed account reported with nil overdue"
+  ],
+  [
+   "40",
+   "RL0039",
+   "Name",
+   "Dr. A.B. Rao S/O Late Shri K. Rao",
+   "A B RAO S/O K RAO",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "40",
+   "RL0039",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "40",
+   "RL0039",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "40",
+   "RL0039",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "40",
+   "RL0039",
+   "gender",
+   "female",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "ownership",
+   "Co-Applicant",
+   "4",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "suit_filed",
+   "Yes",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "40",
+   "RL0039",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "Name",
+   "Shri Venkataramanan Subramaniam Iyengar Ramaswamy",
+   "VENKATARAMANAN SUBRAMANIAM IYENGAR RAMASWAMY",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "41",
+   "RL0039",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "41",
+   "RL0039",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "41",
+   "RL0039",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "41",
+   "RL0039",
+   "gender",
+   "T",
+   "3",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "ownership",
+   "Guarantor",
+   "3",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "41",
+   "RL0039",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "42",
+   "RL0039",
+   "Name",
+   "Ravi Kumar",
+   "RAVI KUMAR",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "42",
+   "RL0039",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "42",
+   "RL0039",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "42",
+   "RL0039",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "42",
+   "RL0039",
+   "ownership",
+   "Joint",
+   "4",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "42",
+   "RL0039",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "42",
+   "RL0039",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "42",
+   "RL0039",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "42",
+   "RL0039",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "payment_frequency",
+   "Half-Yearly",
+   "07",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "collateral_type",
+   "Gold",
+   "02",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "Account type",
+   "Two-Wheeler",
+   "13",
+   "Mapped to the account type code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "Mobile",
+   "+91 98765 43210",
+   "9876543210",
+   "Digits only; country code and leading zero removed"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "State",
+   "UP",
+   "09",
+   "State name mapped to the State code"
+  ],
+  [
+   "43",
+   "rl 0040",
+   "collateral_value",
+   "\u20b9 1,000.50",
+   "1001",
+   "Whole rupees"
+  ],
+  [
+   "44",
+   "RL0041",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "44",
+   "RL0041",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "44",
+   "RL0041",
+   "date_opened",
+   "15-JANUARY-2026",
+   "15012026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "44",
+   "RL0041",
+   "date_last_payment",
+   "20261101",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "44",
+   "RL0041",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "Account type",
+   "LAP",
+   "03",
+   "Mapped to the account type code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "State",
+   "7",
+   "07",
+   "State name mapped to the State code"
+  ],
+  [
+   "44",
+   "RL0041",
+   "sanctioned",
+   "Rs. 2,000",
+   "2000",
+   "Whole rupees"
+  ],
+  [
+   "44",
+   "RL0041",
+   "balance",
+   "INR 1,500.49",
+   "1500",
+   "Whole rupees"
+  ],
+  [
+   "45",
+   "RL0042",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "45",
+   "RL0042",
+   "dob",
+   "1.6.79",
+   "01061979",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "45",
+   "RL0042",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "45",
+   "RL0042",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "45",
+   "RL0042",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "asset_class",
+   "Loss",
+   "04",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "Account type",
+   "5",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "Mobile",
+   "09876543210",
+   "9876543210",
+   "Digits only; country code and leading zero removed"
+  ],
+  [
+   "45",
+   "RL0042",
+   "State",
+   "J&K",
+   "01",
+   "State name mapped to the State code"
+  ],
+  [
+   "45",
+   "RL0042",
+   "Days past due",
+   "1,250",
+   "900",
+   "More than 900 days is reported as 900"
+  ],
+  [
+   "46",
+   "RL0043",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "46",
+   "RL0043",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "46",
+   "RL0043",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "46",
+   "RL0043",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "46",
+   "RL0043",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "facility_status",
+   "Post Write Off Settled",
+   "04",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "suit_filed",
+   "Wilful Default",
+   "02",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "Account type",
+   "Business Loan Secured",
+   "50",
+   "Mapped to the account type code"
+  ],
+  [
+   "46",
+   "RL0043",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "Name",
+   "Asha Kulkarni",
+   "ASHA KULKARNI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "47",
+   "RL0001",
+   "dob",
+   "01-01-1990",
+   "01011990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "47",
+   "RL0001",
+   "date_opened",
+   "01-01-2025",
+   "01012025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "47",
+   "RL0001",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "47",
+   "RL0001",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "payment_frequency",
+   "Monthly",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "47",
+   "RL0001",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ]
+ ],
+ "duplicates": [
+  [
+   47,
+   "RL0001"
+  ]
+ ],
+ "file": "NB12345671-03122026-101800.txt",
+ "findings": [
+  [
+   3,
+   "RL0002",
+   "REJECT",
+   "Name",
+   "Consumer name is required"
+  ],
+  [
+   4,
+   "RL0003",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is not before the date reported"
+  ],
+  [
+   5,
+   "RL0004",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is required as a valid date"
+  ],
+  [
+   6,
+   "RL0005",
+   "REJECT",
+   "Gender",
+   "Gender is required (1 female, 2 male, 3 transgender)"
+  ],
+  [
+   7,
+   "RL0006",
+   "REJECT",
+   "Identification",
+   "No identifier and no telephone number"
+  ],
+  [
+   8,
+   "RL0007",
+   "WARN",
+   "Identification",
+   "No identity document; the record rests on the telephone number alone"
+  ],
+  [
+   9,
+   "RL0008",
+   "WARN",
+   "PAN",
+   "PAN AAACA1234B is not in the form of an individual's PAN"
+  ],
+  [
+   10,
+   "RL0009",
+   "WARN",
+   "UID",
+   "UID is not 12 digits"
+  ],
+  [
+   11,
+   "RL0010",
+   "WARN",
+   "Identification",
+   "ID number is longer than 30 characters"
+  ],
+  [
+   12,
+   "RL0011",
+   "WARN",
+   "Mobile",
+   "Mobile number 12345 is not a ten-digit number starting with 6 to 9"
+  ],
+  [
+   12,
+   "RL0011",
+   "WARN",
+   "Telephone",
+   "Telephone number 1111111 is not usable"
+  ],
+  [
+   13,
+   "RL0012",
+   "WARN",
+   "E-mail",
+   "E-mail address is not in a valid form"
+  ],
+  [
+   14,
+   "RL0013",
+   "REJECT",
+   "Address",
+   "Address is required"
+  ],
+  [
+   15,
+   "RL0014",
+   "REJECT",
+   "State code",
+   "State code is required and must be in the catalogue"
+  ],
+  [
+   16,
+   "RL0015",
+   "REJECT",
+   "PIN code",
+   "PIN code is required as six digits"
+  ],
+  [
+   17,
+   "RL0016",
+   "WARN",
+   "PIN code",
+   "PIN code 110001 does not belong to State code 27"
+  ],
+  [
+   18,
+   "RL001700000000000000000000",
+   "REJECT",
+   "Account number",
+   "Account number is longer than 25 characters"
+  ],
+  [
+   19,
+   "",
+   "REJECT",
+   "Account number",
+   "Account number is required"
+  ],
+  [
+   20,
+   "RL0019",
+   "REJECT",
+   "Account type",
+   "Account type is required and must be in the catalogue"
+  ],
+  [
+   21,
+   "RL0020",
+   "REJECT",
+   "Ownership indicator",
+   "Ownership indicator is required and must be in the catalogue"
+  ],
+  [
+   22,
+   "RL0021",
+   "REJECT",
+   "Date opened",
+   "Date opened / disbursed is required as a valid date"
+  ],
+  [
+   23,
+   "RL0022",
+   "REJECT",
+   "Date opened",
+   "Date opened is after the date reported"
+  ],
+  [
+   23,
+   "RL0022",
+   "WARN",
+   "Date of last payment",
+   "Date of last payment is before the date opened"
+  ],
+  [
+   24,
+   "RL0023",
+   "WARN",
+   "Date closed",
+   "Date closed is before the date opened"
+  ],
+  [
+   25,
+   "RL0024",
+   "WARN",
+   "Date closed",
+   "Date closed is after the date reported"
+  ],
+  [
+   26,
+   "RL0025",
+   "WARN",
+   "Date of last payment",
+   "Date of last payment is before the date opened"
+  ],
+  [
+   27,
+   "RL0026",
+   "REJECT",
+   "Sanctioned amount",
+   "High credit / sanctioned amount is required"
+  ],
+  [
+   28,
+   "RL0027",
+   "REJECT",
+   "Current balance",
+   "Current balance is required"
+  ],
+  [
+   29,
+   "RL0028",
+   "REJECT",
+   "Days past due",
+   "Either the number of days past due or the asset classification is required"
+  ],
+  [
+   30,
+   "RL0029",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   31,
+   "RL0030",
+   "REJECT",
+   "Amount overdue",
+   "Days past due is more than zero but amount overdue is zero"
+  ],
+  [
+   32,
+   "RL0031",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   33,
+   "RL0032",
+   "WARN",
+   "Asset classification",
+   "Value is not in the catalogue"
+  ],
+  [
+   34,
+   "RL0033",
+   "WARN",
+   "Credit facility status",
+   "Value is not in the catalogue"
+  ],
+  [
+   35,
+   "RL0034",
+   "REJECT",
+   "Written-off amount",
+   "Written-off amount is required for credit facility status 02"
+  ],
+  [
+   36,
+   "RL0035",
+   "WARN",
+   "Settlement amount",
+   "Settlement amount is expected for a settled account"
+  ],
+  [
+   37,
+   "RL0036",
+   "WARN",
+   "Type of collateral",
+   "Value of collateral is reported without the type of collateral"
+  ],
+  [
+   38,
+   "RL0037",
+   "WARN",
+   "sanctioned",
+   "Amount is longer than 20 digits"
+  ]
+ ],
+ "records": [
+  {
+   "account_no": "RL0001",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 2,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0007",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 8,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0008",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AAACA1234B"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 9,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0009",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ],
+    [
+     "06",
+     "12345678"
+    ],
+    [
+     "09",
+     "CK123"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 10,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0010",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ],
+    [
+     "02",
+     "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+    ],
+    [
+     "03",
+     "ABC123"
+    ],
+    [
+     "04",
+     "MH122011"
+    ],
+    [
+     "05",
+     "R1"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 11,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0011",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "12345",
+     "01"
+    ],
+    [
+     "1111111",
+     "02"
+    ]
+   ],
+   "pin": "411001",
+   "row": 12,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0012",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "not-an-email",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 13,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0016",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "110001",
+   "row": 17,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0023",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "0",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "01122024",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 24,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0024",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "0",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "15122026",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 25,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0025",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01122024",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 26,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0032",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "09",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 33,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0033",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "98",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 34,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0035",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "03",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 36,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": "1000"
+  },
+  {
+   "account_no": "RL0036",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "500000",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 37,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0037",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 38,
+   "sanctioned": "100000000000000000000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0038",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "0",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "20112026",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 39,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0039",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "A B RAO S/O K RAO",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "4",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 40,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "01",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0039",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "RAVI KUMAR",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "4",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 42,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0039",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "3",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "VENKATARAMANAN SUBRAMANIAM",
+   "name2": "IYENGAR RAMASWAMY",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "3",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 41,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0040",
+   "account_type": "13",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "01",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "02",
+   "collateral_value": "1001",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "07",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ],
+    [
+     "2223456789",
+     "02"
+    ]
+   ],
+   "pin": "226001",
+   "row": 43,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "09",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0041",
+   "account_type": "03",
+   "actual_payment": "5000",
+   "addr1": "FLAT 12, VERY LONG RESIDENCY NAME TOWER",
+   "addr2": "B, NEAR OLD TEMPLE SECTOR 21 #4 (EAST)",
+   "addr3": "PUNE",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "1500",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "15012026",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.35",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "110001",
+   "row": 44,
+   "sanctioned": "2000",
+   "settlement_amount": "",
+   "state": "07",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0042",
+   "account_type": "05",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "04",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01061979",
+   "dpd": "900",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "0.12",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "900",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "180001",
+   "row": 45,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "01",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0043",
+   "account_type": "50",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "04",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 46,
+   "sanctioned": "100000",
+   "settlement_amount": "1500",
+   "state": "27",
+   "suit_filed": "02",
+   "tenure": "24",
+   "written_off_principal": "2000",
+   "written_off_total": ""
+  }
+ ],
+ "summary": {
+  "corrections": 483,
+  "duplicates": 1,
+  "read": 46,
+  "rejected": 21,
+  "warnings": 17,
+  "written": 24
+ }
+}

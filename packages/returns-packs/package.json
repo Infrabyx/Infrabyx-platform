@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "Effective-dated format packs for the credit information files (Commercial and Consumer UCRF), versioned data with a SHA-256 manifest, read by @infrabyx/returns-kernel (ADR-0018)",
   "license": "UNLICENSED",
-  "private": true,
+  "private": false,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,0 +1,272 @@
+{
+ "findings": [
+  [
+   1,
+   "",
+   "REJECT",
+   "Account number",
+   "Account number is required"
+  ],
+  [
+   3,
+   "RL0002",
+   "REJECT",
+   "Name",
+   "Consumer name is required"
+  ],
+  [
+   4,
+   "RL0003",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is not before the date reported"
+  ],
+  [
+   5,
+   "RL0004",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is required as a valid date"
+  ],
+  [
+   6,
+   "RL0005",
+   "REJECT",
+   "Gender",
+   "Gender is required (1 female, 2 male, 3 transgender)"
+  ],
+  [
+   7,
+   "RL0006",
+   "REJECT",
+   "Identification",
+   "No identifier and no telephone number"
+  ],
+  [
+   8,
+   "RL0007",
+   "WARN",
+   "Identification",
+   "No identity document; the record rests on the telephone number alone"
+  ],
+  [
+   9,
+   "RL0008",
+   "WARN",
+   "PAN",
+   "PAN AAACA1234B is not in the form of an individual's PAN"
+  ],
+  [
+   10,
+   "RL0009",
+   "WARN",
+   "UID",
+   "UID is not 12 digits"
+  ],
+  [
+   12,
+   "RL0011",
+   "WARN",
+   "Mobile",
+   "Mobile number 12345 is not a ten-digit number starting with 6 to 9"
+  ],
+  [
+   12,
+   "RL0011",
+   "WARN",
+   "Telephone",
+   "Telephone number 1111111 is not usable"
+  ],
+  [
+   13,
+   "RL0012",
+   "WARN",
+   "E-mail",
+   "E-mail address is not in a valid form"
+  ],
+  [
+   14,
+   "RL0013",
+   "REJECT",
+   "Address",
+   "Address is required"
+  ],
+  [
+   15,
+   "RL0014",
+   "REJECT",
+   "State code",
+   "State code is required and must be in the catalogue"
+  ],
+  [
+   16,
+   "RL0015",
+   "REJECT",
+   "PIN code",
+   "PIN code is required as six digits"
+  ],
+  [
+   17,
+   "RL0016",
+   "WARN",
+   "PIN code",
+   "PIN code 110001 does not belong to State code 27"
+  ],
+  [
+   18,
+   "RL001700000000000000000000",
+   "REJECT",
+   "Account number",
+   "Account number is longer than 25 characters"
+  ],
+  [
+   19,
+   "RL0019",
+   "REJECT",
+   "Account type",
+   "Account type is required and must be in the catalogue"
+  ],
+  [
+   20,
+   "RL0020",
+   "REJECT",
+   "Ownership indicator",
+   "Ownership indicator is required and must be in the catalogue"
+  ],
+  [
+   21,
+   "RL0021",
+   "REJECT",
+   "Date opened",
+   "Date opened / disbursed is required as a valid date"
+  ],
+  [
+   22,
+   "RL0022",
+   "REJECT",
+   "Date opened",
+   "Date opened is after the date reported"
+  ],
+  [
+   22,
+   "RL0022",
+   "WARN",
+   "Date of last payment",
+   "Date of last payment is before the date opened"
+  ],
+  [
+   23,
+   "RL0023",
+   "WARN",
+   "Date closed",
+   "Date closed is before the date opened"
+  ],
+  [
+   24,
+   "RL0024",
+   "WARN",
+   "Date closed",
+   "Date closed is after the date reported"
+  ],
+  [
+   25,
+   "RL0025",
+   "WARN",
+   "Date of last payment",
+   "Date of last payment is before the date opened"
+  ],
+  [
+   26,
+   "RL0026",
+   "REJECT",
+   "Sanctioned amount",
+   "High credit / sanctioned amount is required"
+  ],
+  [
+   27,
+   "RL0027",
+   "REJECT",
+   "Current balance",
+   "Current balance is required"
+  ],
+  [
+   28,
+   "RL0028",
+   "REJECT",
+   "Days past due",
+   "Either the number of days past due or the asset classification is required"
+  ],
+  [
+   29,
+   "RL0029",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   30,
+   "RL0030",
+   "REJECT",
+   "Amount overdue",
+   "Days past due is more than zero but amount overdue is zero"
+  ],
+  [
+   31,
+   "RL0031",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   32,
+   "RL0032",
+   "WARN",
+   "Asset classification",
+   "Value is not in the catalogue"
+  ],
+  [
+   33,
+   "RL0033",
+   "WARN",
+   "Credit facility status",
+   "Value is not in the catalogue"
+  ],
+  [
+   34,
+   "RL0034",
+   "REJECT",
+   "Written-off amount",
+   "Written-off amount is required for credit facility status 02"
+  ],
+  [
+   35,
+   "RL0035",
+   "WARN",
+   "Settlement amount",
+   "Settlement amount is expected for a settled account"
+  ],
+  [
+   37,
+   "RL0037",
+   "WARN",
+   "sanctioned",
+   "Amount is longer than 20 digits"
+  ],
+  [
+   46,
+   "RL0099",
+   "WARN",
+   "Identification",
+   "ID type 07 is not in the catalogue"
+  ]
+ ],
+ "header": {
+  "cycle": "ME",
+  "date_reported": "30112026",
+  "member_id": "NB12345671",
+  "short_name": "ILLUSTRATIVE FIN",
+  "tag": "TUDF",
+  "version": "12"
+ },
+ "records": 46
+}
