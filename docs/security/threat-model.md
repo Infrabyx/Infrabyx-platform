@@ -1965,6 +1965,7 @@ Two pure packages: no I/O, no clock, no randomness, no settings, no logging. The
 - **T (the digest function):** the kernel imports no cryptography (IPB-12-05); the caller passes `@infrabyx/crypto`'s `canonicalDigest`, and the kernel checks it against a known answer before trusting it, so a stub that returns a constant cannot pass a changed pack.
 - **T (a wrong file byte):** the writers are tested byte for byte against golden fixtures produced by the owner's tools on fictitious inputs, from a copy changed only in its rounding (half-up, R1-D-401 (2)); the fixtures are checked against their `SHA256SUMS`, and their README gives the SHA-256 of the original and changed tool. The owner's tools are not committed to this public repository.
 - **I (findings):** a finding carries the code, line, segment and field, never the value (R1-D-401 (5)), so a findings report stored or logged by a product holds no borrower data. The fixtures use fictitious members and borrowers only.
+- **T (an incremental file drops an account; R1-D-404):** an account open in the previous file and absent now is an `account_missing` error, never a silent drop, and the month-end cycle is refused for an incremental file (para 10(2)(ii)). A row with data and no account number is refused rather than skipped.
 - **D:** every loop is bounded by the input rows; the kernel holds one file in memory, as the product's upload limit allows.
 - **Supply chain:** no new runtime dependency: `decimal.js` 10.6.0 and `zod` are already pinned in `regcalc` and `contracts`.
 
