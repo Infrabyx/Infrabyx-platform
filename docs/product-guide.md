@@ -2521,6 +2521,7 @@ No package release is needed for this: it is an image change. **Why:** Debian 12
 | `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`         | CVE-2025-6020   | R1-D-162           |
 | `apt`, `libapt-pkg6.0`                                               | `2.6.2`                   | CVE-2026-109518 | R1-D-99            |
 | `zlib1g` (added 30 Nov 2026, §7gh)                                   | `1:1.2.13.dfsg-1+deb12u1` | CVE-2026-85091  | R1-D-111           |
+| `libc6`, `libc-bin` (added 9 Dec 2026, §7gz)                         | `2.36-9+deb12u15`         | CVE-2026-136270 | none (new finding) |
 
 - **Do:**
   1. Copy `infra/docker/debian-fixes.sh` into your repository (same path). It installs exactly these versions, fails the build if any other version lands, and clears apt's lists.
@@ -3394,3 +3395,12 @@ toPdf(cards, {
 - **The same port, the same behaviour:** clamd on TCP 3310 with its signature databases. Signatures are as old as the image unless freshclam updates them at start, so keep your hermetic leg's freshness allowance (the platform's AV leg allows 30 days).
 - **`IPB_TEST_CLAMAV_IMAGE`** (§7gt) still overrides the pin. A product that set it to this digest (FinbyxCl) may keep it or drop it; both run the same image.
 - **No JVM** in the image (all layers scanned), so it is listed with the images that need no mitigation flag.
+
+## 7gz. Debian 12's fixed glibc in your runtime images (CVE-2026-136270; R1-D-407)
+
+No package release is needed for this: it is an image change, the same as §7fj and §7gh. **Why:** on 9 Dec 2026 the image scan started to report CVE-2026-136270 (HIGH) in the Debian 12 base's `libc6` and `libc-bin` 2.36-9+deb12u14: a privilege escalation in set-user-ID programs through the `OUTPUT_CHARSET` environment variable. Debian's security upload `2.36-9+deb12u15` (6 Dec 2026, confirmed in the bookworm-security Packages index for amd64 and arm64 on 9 Dec) fixes it, with CVE-2026-115819, CVE-2026-121758 and CVE-2026-126765.
+
+- **Do:**
+  1. Copy `infra/docker/debian-fixes.sh` again: it now also pins `libc6=2.36-9+deb12u15` and `libc-bin=2.36-9+deb12u15`.
+  2. Rebuild your runtime images and run your image scan as CI does. No waiver is needed.
+- **Risk in the meantime:** low where you run the images as the platform does (UID 10001, every capability dropped, `allowPrivilegeEscalation: false` or `no-new-privileges`), because a set-user-ID program then gains nothing; the scan still fails your build until you copy the script.
