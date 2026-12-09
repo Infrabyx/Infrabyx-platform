@@ -243,7 +243,7 @@ export function calendarDate(value: string, field: string): string {
   return value;
 }
 
-function inForce(w: { from: string | null; until: string | null }, date: string): boolean {
+export function inForce(w: { from: string | null; until: string | null }, date: string): boolean {
   return (w.from === null || w.from <= date) && (w.until === null || date <= w.until);
 }
 

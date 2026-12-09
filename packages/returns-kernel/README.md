@@ -23,6 +23,12 @@ rule of IPB-12-05 and the supply-chain rules of IPB-09.
 - **Rounding:** amounts are rounded half-up to the whole rupee (R1-D-401 (2),
   `[VERIFY: the guides' rule]`).
 
+**Commercial files (PR 2):** `commercialFile` (one CIC), `commercialFanOut` (the four, differing
+only in the HD member ID, the name and the extension) and `commercialIncremental` (W1 to W3 against
+the previous cycle's file, para 10(2)(iii), with each account's reason and the missing accounts;
+`incrementalReasonsCsv` writes the reasons file). `checkCommercialFile` checks any file. Records are
+segment rows (`{ accountKey, segment, fields }`); a cell is text, a `Decimal`, `{ date }` or `null`.
+
 Slice 1 arrives in three PRs: the packs and the loader (PR 1), the commercial writer, checker,
 fan-out and incremental files (PR 2), then the consumer writer and checker (PR 3). The consumer
 writer is unproven for live use until each CIC accepts a test upload of a Finbyx file
