@@ -311,7 +311,11 @@ export function phone(v: CellValue | undefined): string {
   return s;
 }
 
+// "CREDIT CARD" is tested first, so "Credit Card" is not read as "CAR" (01, auto loan) and a
+// "Gold" or "Personal" credit card stays a card (owner, 9 Dec 2026, #256 (b), R1-D-408). The
+// oracle as filed tests it after "CAR"; the fixtures come from a copy with the same order as here.
 const PRODUCT: readonly (readonly [string, string])[] = [
+  ["CREDIT CARD", "10"],
   ["SHORT TERM PERSONAL", "69"],
   ["PERSONAL", "05"],
   ["GOLD", "07"],
@@ -332,7 +336,6 @@ const PRODUCT: readonly (readonly [string, string])[] = [
   ["AGAINST SHARES", "04"],
   ["SECURITIES", "04"],
   ["PROFESSIONAL", "09"],
-  ["CREDIT CARD", "10"],
   ["BUSINESS LOAN UNSECURED", "61"],
   ["UNSECURED BUSINESS", "61"],
   ["BUSINESS LOAN SECURED", "50"],

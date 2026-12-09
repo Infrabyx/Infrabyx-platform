@@ -44,8 +44,9 @@ record is written once and listed in `duplicates`; each cleaning step is a `corr
 reported in its header. Every result carries **`liveUse: "unproven"`**: the writer is
 byte-identical to the oracle, but no CIC has yet accepted a test upload of a Finbyx file
 (R1-D-401 (7)); until then a product may use the CIC's own conversion utility. As in the oracle,
-`occupation` is accepted and not written, and the product text "Credit Card" maps to account type
-01 (owner question #256; pass the account type as a code to avoid it).
+`occupation` is accepted and not written. The product text is mapped to an account type by the
+first entry it contains, with "CREDIT CARD" tested first, so "Credit Card" (or "Gold Credit Card")
+is 10, never 01 (auto loan), unlike the oracle as filed (owner, #256 (b), R1-D-408; 1.0.1).
 
 **Contract cases:** `@infrabyx/testing` exports `returnsKernelContractCases(adapter)` and
 `defineReturnsKernelSuite`, the golden outputs as named cases a product runs in its own CI against

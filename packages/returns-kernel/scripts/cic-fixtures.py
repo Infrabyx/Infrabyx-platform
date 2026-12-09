@@ -6,7 +6,10 @@ ComplyCl at 311fedc, identical; read only, never copied into this public reposit
 1. checks every file of the pack against the pack's own SHA256SUMS;
 2. copies `tools/cic_commercial.py`, `tools/cic_tools.py` and `tools/ucrf_spec.json` to a scratch
    folder and, with `--rounding half-up` (the default, owner's answer 2, R1-D-401), changes the one
-   line of `cic_tools.amount` that rounds (Python's `round()`, half to even) to round half up;
+   line of `cic_tools.amount` that rounds (Python's `round()`, half to even) to round half up, and,
+   with `--product-order credit-card-first` (the default, owner's answer to #256 (b), R1-D-408),
+   moves `('CREDIT CARD', '10')` to the head of `cic_tools.PRODUCT`, so that "Credit Card" is not
+   read as "CAR" (01, auto loan);
 3. runs the oracle's own tests (`tools/test_cic.py`) against the copy;
 4. builds fictitious workbooks from the pack's commercial master, runs the oracle on them and on
    fictitious consumer rows, and writes the outputs, with SHA256SUMS, to the output folder.
@@ -14,14 +17,19 @@ ComplyCl at 311fedc, identical; read only, never copied into this public reposit
 Every name, identifier, address and amount below is fictitious. Nothing here is a real client's data.
 
 Run from the repository root (Python 3.13 with openpyxl, as the pack's tools/requirements.txt says):
-    python3 -I packages/returns-kernel/scripts/cic-fixtures.py <pack folder> <output folder> [--rounding half-up|half-even]
-The fixtures in packages/returns-kernel/test/fixtures/cic were written with --rounding half-up;
-fixtures/README.md gives the commands, both copies' SHA-256 and the outputs the rounding changes.
+    python3 -I packages/returns-kernel/scripts/cic-fixtures.py <pack folder> <output folder> \
+        [--rounding half-up|half-even] [--product-order credit-card-first|as-filed]
+The fixtures in packages/returns-kernel/test/fixtures/cic were written with the defaults;
+fixtures/README.md gives the commands, both copies' SHA-256 and the outputs each change alters.
 """
 import argparse, base64, csv, datetime as dt, hashlib, importlib, io, json, os, shutil, subprocess, sys, tempfile
 
 ROUND_LINE = "    n = int(round(n))\n"
 HALF_UP_LINE = "    n = int(__import__('decimal').Decimal(str(n)).to_integral_value(rounding='ROUND_HALF_UP'))\n"
+# Owner, 9 Dec 2026, #256 (b), R1-D-408: "CREDIT CARD" is tested first, so "Credit Card" is no longer
+# read as "CAR" (01, auto loan); the oracle as filed lists it after "CAR".
+CARD_ENTRY = " ('CREDIT CARD', '10'),"
+PRODUCT_HEAD = "PRODUCT = ["
 TOOLS = ["cic_commercial.py", "cic_tools.py", "ucrf_spec.json", "test_cic.py"]
 MASTER = "masters/Commercial Segment Workbook MASTER.xlsx"
 MEMBERS = {"cibil": "NB12345671", "crif": "HM00012345", "equifax": "EQ00012345", "experian": "EX00012345"}
@@ -46,15 +54,20 @@ def check_pack(pack):
     return sums
 
 
-def oracle_copy(pack, rounding, where):
+def oracle_copy(pack, rounding, product_order, where):
     for t in TOOLS:
         shutil.copyfile(os.path.join(pack, "tools", t), os.path.join(where, t))
+    p = os.path.join(where, "cic_tools.py")
+    src = open(p, encoding="utf-8").read()
     if rounding == "half-up":
-        p = os.path.join(where, "cic_tools.py")
-        src = open(p, encoding="utf-8").read()
         if src.count(ROUND_LINE) != 1:
             sys.exit("cic_tools.py: the rounding line was not found exactly once")
-        open(p, "w", encoding="utf-8", newline="").write(src.replace(ROUND_LINE, HALF_UP_LINE))
+        src = src.replace(ROUND_LINE, HALF_UP_LINE)
+    if product_order == "credit-card-first":
+        if src.count(CARD_ENTRY) != 1 or src.count(PRODUCT_HEAD) != 1:
+            sys.exit("cic_tools.py: the product list or its credit card entry was not found exactly once")
+        src = src.replace(CARD_ENTRY, "").replace(PRODUCT_HEAD, PRODUCT_HEAD + CARD_ENTRY.strip() + " ")
+    open(p, "w", encoding="utf-8", newline="").write(src)
     return {t: sha(os.path.join(where, t)) for t in TOOLS}
 
 
@@ -532,13 +545,14 @@ def main():
     ap.add_argument("pack")
     ap.add_argument("out")
     ap.add_argument("--rounding", choices=["half-up", "half-even"], default="half-up")
+    ap.add_argument("--product-order", choices=["credit-card-first", "as-filed"], default="credit-card-first")
     a = ap.parse_args()
     sums = check_pack(a.pack)
     os.makedirs(a.out, exist_ok=True)
     scratch = tempfile.mkdtemp()
     copy = os.path.join(scratch, "oracle")
     os.makedirs(copy)
-    copied = oracle_copy(a.pack, a.rounding, copy)
+    copied = oracle_copy(a.pack, a.rounding, a.product_order, copy)
     # `-I` leaves the script's folder off sys.path, so the copy's folder is put first explicitly
     boot = "import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
     t = subprocess.run([sys.executable, "-I", "-c", boot, copy, os.path.join(copy, "test_cic.py"), os.path.join(scratch, "test_cic")], capture_output=True, text=True, cwd=copy)
@@ -551,7 +565,7 @@ def main():
     res["consumer"] = consumer(T, os.path.join(copy, "test_cic.py"), out, scratch)
     out.json("cic/oracle.json", {
         "copy": copied, "pack": {n: sums["tools/" + n] for n in TOOLS} | {MASTER: sums[MASTER]}, "python": sys.version.split()[0],
-        "rounding": a.rounding, "runs": res, "test_cic": (t.stdout.strip().splitlines() or [""])[-1].split(" \u2013 ")[0] if t.returncode == 0 else "FAILED: " + (t.stdout + t.stderr).strip()[-200:],
+        "product_order": a.product_order, "rounding": a.rounding, "runs": res, "test_cic": (t.stdout.strip().splitlines() or [""])[-1].split(" \u2013 ")[0] if t.returncode == 0 else "FAILED: " + (t.stdout + t.stderr).strip()[-200:],
     })
     out.sums()
     shutil.rmtree(scratch)

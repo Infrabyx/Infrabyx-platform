@@ -2533,7 +2533,7 @@
    "RL0031",
    "Account type",
    "Credit Card",
-   "01",
+   "10",
    "Mapped to the account type code"
   ],
   [
@@ -4091,13 +4091,6 @@
    "Days past due is more than zero but amount overdue is zero"
   ],
   [
-   32,
-   "RL0031",
-   "REJECT",
-   "Days past due",
-   "Amount overdue is more than zero but days past due is zero"
-  ],
-  [
    33,
    "RL0032",
    "WARN",
@@ -4783,6 +4776,63 @@
    ],
    "pin": "411001",
    "row": 26,
+   "sanctioned": "100000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "RL0031",
+   "account_type": "10",
+   "actual_payment": "5000",
+   "addr1": "1 PARK STREET PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "50000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "01012025",
+   "date_reported": "30112026",
+   "dob": "01011990",
+   "dpd": "0",
+   "email": "asha@example.com",
+   "emi": "5000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AKLPK1234A"
+    ]
+   ],
+   "income": "600000",
+   "interest_rate": "12.00",
+   "member_code": "NB12345671",
+   "name1": "ASHA KULKARNI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "500",
+   "ownership": "1",
+   "payment_frequency": "03",
+   "phones": [
+    [
+     "9876543210",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 32,
    "sanctioned": "100000",
    "settlement_amount": "",
    "state": "27",
@@ -5541,8 +5591,8 @@
   "corrections": 483,
   "duplicates": 1,
   "read": 46,
-  "rejected": 21,
+  "rejected": 20,
   "warnings": 17,
-  "written": 24
+  "written": 25
  }
 }
