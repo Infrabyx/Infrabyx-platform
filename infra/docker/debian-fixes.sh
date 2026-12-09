@@ -2,12 +2,13 @@
 # Debian 12 security fixes that the pinned base node:24.22.3-bookworm-slim does not carry yet,
 # installed in every runtime stage before its package managers are removed (owner, 28 Nov 2026;
 # R1-D-319). Each version is pinned exactly and was confirmed in Debian's own archive (the
-# bookworm-security Packages index for amd64 and arm64: 28 Nov 2026, and 30 Nov 2026 for zlib1g,
-# R1-D-353), not only in the scanner's database:
+# bookworm-security Packages index for amd64 and arm64: 28 Nov 2026, 30 Nov 2026 for zlib1g,
+# R1-D-353, and 9 Dec 2026 for glibc, R1-D-407), not only in the scanner's database:
 #   libzstd1 1.5.4+dfsg2-5+deb12u1          CVE-2026-124851
 #   libpam0g, libpam-modules, libpam-modules-bin, libpam-runtime 1.5.2-6+deb12u3   CVE-2025-6020
 #   apt, libapt-pkg6.0 2.6.2                 CVE-2026-109518
 #   zlib1g 1:1.2.13.dfsg-1+deb12u1           CVE-2026-85091 (and CVE-2026-27171)
+#   libc6, libc-bin 2.36-9+deb12u15          CVE-2026-136270 (and CVE-2026-115819, -121758, -126765)
 # Node.js 24.22.3 bundles its own zstd 1.5.7, which this does not touch: refuseZstdBodies and
 # refuseZstdFetch (@infrabyx/connectors/content-coding) stay.
 #
@@ -31,7 +32,9 @@ libpam-modules-bin=1.5.2-6+deb12u3
 libpam-runtime=1.5.2-6+deb12u3
 apt=2.6.2
 libapt-pkg6.0=2.6.2
-zlib1g=1:1.2.13.dfsg-1+deb12u1"
+zlib1g=1:1.2.13.dfsg-1+deb12u1
+libc6=2.36-9+deb12u15
+libc-bin=2.36-9+deb12u15"
 
 if [ -s /run/secrets/ca ]; then
   mkdir -p /tmp/apt-https/sources.list.d
