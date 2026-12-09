@@ -14,6 +14,8 @@ Updated: 2026-12-09 (fifty-second session: returns kernel slice 1, PR 3; #255 an
 
 Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below expire this quarter and are reviewed on the dates shown; the file holds the longer-standing ones too.
 
+**Fixed on 9 Dec 2026 (R1-D-407; guide §7gz):** CVE-2026-136270 (HIGH, glibc `libc6` and `libc-bin` in the Debian 12 base), new on 9 Dec, by Debian's `2.36-9+deb12u15` (6 Dec), now pinned in `infra/docker/debian-fixes.sh`; no waiver was taken. Copy the script again and rebuild your images.
+
 **Cleared on 1 Dec 2026 (R1-D-375; guide §7gp):** CVE-2026-114938 (**CRITICAL**, OWNER-WAIVER-CRIT-01) and CVE-2026-114939 to 114942, by Keycloak's 26.8.2-3 rebuild (Red Hat's fixed OpenJDK 1:21.0.13.1.2-1.2.el9, RHSA-2026:100567); its waivers are gone, and no CRITICAL is waived. Rebuild your Keycloak image and drop those five entries; the JVM flag stays.
 
 **Cleared on 30 Nov 2026 (R1-D-354; guide §7gh):** CVE-2026-85091 (`zlib1g`), by Debian 12's `zlib1g` 1:1.2.13.dfsg-1+deb12u1, now pinned in `infra/docker/debian-fixes.sh`; its waiver is gone. CVE-2026-76844 is not fixed (owner question #236).

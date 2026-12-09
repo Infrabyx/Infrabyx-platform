@@ -1806,6 +1806,7 @@ A change to the build supply chain: each runtime stage now runs apt once at buil
 - **E:** nothing changes at run time: UID 10001, no capabilities, a read-only root; apt is still never run there.
 - **Residual:** Node.js 24.22.1's bundled zstd 1.5.7 is unchanged, so `refuseZstdBodies` and `refuseZstdFetch` (§3.194) stay. The base findings without a Debian 12 fix (zlib1g CVE-2026-76844, util-linux and others) stay waived as before.
 - **30 Nov 2026 (R1-D-354):** `zlib1g` 1:1.2.13.dfsg-1+deb12u1 joins the pinned set on the same controls (CVE-2026-85091, CVE-2026-27171).
+- **9 Dec 2026 (R1-D-407):** `libc6` and `libc-bin` 2.36-9+deb12u15 join the pinned set on the same controls (CVE-2026-136270, a privilege escalation through `OUTPUT_CHARSET` in set-user-ID programs; also CVE-2026-115819, CVE-2026-121758, CVE-2026-126765). Before the fix the exposure was low: the images run as UID 10001 with every capability dropped and `allowPrivilegeEscalation: false` (Helm) or `no-new-privileges`, so a set-user-ID program cannot raise privileges; no waiver was taken.
 
 ### 3.201 zstd refused in a Next.js 16 proxy (`refuseZstdInNextProxy`, `nextProxyZstdContractCases`; PR-UDF-089, R1-D-320)
 

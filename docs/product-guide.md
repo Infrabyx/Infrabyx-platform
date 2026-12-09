@@ -2521,6 +2521,7 @@ No package release is needed for this: it is an image change. **Why:** Debian 12
 | `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`         | CVE-2025-6020   | R1-D-162           |
 | `apt`, `libapt-pkg6.0`                                               | `2.6.2`                   | CVE-2026-109518 | R1-D-99            |
 | `zlib1g` (added 30 Nov 2026, §7gh)                                   | `1:1.2.13.dfsg-1+deb12u1` | CVE-2026-85091  | R1-D-111           |
+| `libc6`, `libc-bin` (added 9 Dec 2026, §7gz)                         | `2.36-9+deb12u15`         | CVE-2026-136270 | none (new finding) |
 
 - **Do:**
   1. Copy `infra/docker/debian-fixes.sh` into your repository (same path). It installs exactly these versions, fails the build if any other version lands, and clears apt's lists.
@@ -3421,3 +3422,12 @@ const pack = selectFormatPack(packs, "commercial", "2026-11-30"); // the one in 
 - **Consumer:** `consumerFanOut({ pack, members, referenceDate, createdAt, cycle, records })` writes the TUDF file for each CIC named. Records with an error are left out and listed in `rejected`, duplicates written once, and each cleaning step listed in `corrections`. Every result says `liveUse: "unproven"`: until each CIC accepts a test upload of your file, keep the CIC's own conversion utility for live files (R1-D-401 (7)). Pass the account type as its code: as in the tools, the product text "Credit Card" reads as an auto loan (owner question #256). Consumer 3.75 is in force from 1 March 2027; Consumer 3.74 follows as a packs patch, so earlier dates are refused `pack_not_in_force` until then. Pass no Aadhaar number (PR-UDF-042).
 - **Contract cases in your CI:** write an adapter over what you file with (any of `commercialFanOut`, `commercialIncremental`, `commercialFields`, `consumerFile`, `checkConsumerFile`) and run `defineReturnsKernelSuite("<product>", () => adapter, returnsKernelContractCases(adapter))`. A kernel or pack upgrade that changes a golden output then fails in your CI until the fixture change is approved. The package's own adapter (`packages/returns-kernel/src/__tests__/contract.test.ts`) is the reference.
 - **What stays yours:** the mapping from your data, storage, the audit ledger, approval, transmission, rejections and disputes. The kernel never sees a tenant identifier.
+
+## 7gz. Debian 12's fixed glibc in your runtime images (CVE-2026-136270; R1-D-407)
+
+No package release is needed for this: it is an image change, the same as §7fj and §7gh. **Why:** on 9 Dec 2026 the image scan started to report CVE-2026-136270 (HIGH) in the Debian 12 base's `libc6` and `libc-bin` 2.36-9+deb12u14: a privilege escalation in set-user-ID programs through the `OUTPUT_CHARSET` environment variable. Debian's security upload `2.36-9+deb12u15` (6 Dec 2026, confirmed in the bookworm-security Packages index for amd64 and arm64 on 9 Dec) fixes it, with CVE-2026-115819, CVE-2026-121758 and CVE-2026-126765.
+
+- **Do:**
+  1. Copy `infra/docker/debian-fixes.sh` again: it now also pins `libc6=2.36-9+deb12u15` and `libc-bin=2.36-9+deb12u15`.
+  2. Rebuild your runtime images and run your image scan as CI does. No waiver is needed.
+- **Risk in the meantime:** low where you run the images as the platform does (UID 10001, every capability dropped, `allowPrivilegeEscalation: false` or `no-new-privileges`), because a set-user-ID program then gains nothing; the scan still fails your build until you copy the script.

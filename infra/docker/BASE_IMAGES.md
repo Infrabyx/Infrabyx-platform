@@ -10,7 +10,7 @@ Every `apps/*/Dockerfile` stage uses the pinned Node image **by tag and digest**
 FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS base
 ```
 
-**Fixed packages on top of the base (R1-D-319):** until a base digest carries them, every runtime stage installs Debian 12's fixed `libzstd1`, pam, apt and `zlib1g` packages, pinned exactly, with `debian-fixes.sh` (guide §7fj, §7gh; R1-D-354). Move to the first base digest that carries them (7 days old, PL2-D-32) and remove the script then.
+**Fixed packages on top of the base (R1-D-319):** until a base digest carries them, every runtime stage installs Debian 12's fixed `libzstd1`, pam, apt, `zlib1g` and glibc (`libc6`, `libc-bin`) packages, pinned exactly, with `debian-fixes.sh` (guide §7fj, §7gh, §7gz; R1-D-354, R1-D-407). Move to the first base digest that carries them (7 days old, PL2-D-32) and remove the script then.
 
 Rules (IPB-01-31): multi-stage, non-root UID 10001, read-only root filesystem, `HEALTHCHECK`; `hadolint`, `trivy config` and `trivy image` gate in the `containers` CI job (PL6, `README.md`).
 
