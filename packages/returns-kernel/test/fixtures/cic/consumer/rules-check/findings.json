@@ -211,13 +211,6 @@
    "Days past due is more than zero but amount overdue is zero"
   ],
   [
-   31,
-   "RL0031",
-   "REJECT",
-   "Days past due",
-   "Amount overdue is more than zero but days past due is zero"
-  ],
-  [
    32,
    "RL0032",
    "WARN",

@@ -1,7 +1,7 @@
 {
  "copy": {
   "cic_commercial.py": "494c9feb25f83925e91d5efc36a657ee8561541974110a22312219d559645f31",
-  "cic_tools.py": "a283433a1af8b13cb0575d3bcb2a35c16339b4a3d0dbbc1be70f41ea35718745",
+  "cic_tools.py": "741f3f027073314f39975d00a49ff23c1a44d498e6bbec302a13de58f409d6f5",
   "test_cic.py": "72f741c86d02577f1beefc9c9e345f99a8e71b0ab95212f53db618fa3f59e8f8",
   "ucrf_spec.json": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
  },
@@ -12,6 +12,7 @@
   "test_cic.py": "72f741c86d02577f1beefc9c9e345f99a8e71b0ab95212f53db618fa3f59e8f8",
   "ucrf_spec.json": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
  },
+ "product_order": "credit-card-first",
  "python": "3.13.18",
  "rounding": "half-up",
  "runs": {
@@ -99,8 +100,8 @@
    "rules": {
     "duplicates": 1,
     "read": 46,
-    "rejected": 21,
-    "written": 24
+    "rejected": 20,
+    "written": 25
    },
    "test-cic": {
     "duplicates": 1,

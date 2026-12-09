@@ -11,6 +11,7 @@ import {
   ReturnsKernelError,
   amount,
   checkConsumerFile,
+  cleanConsumerRecord,
   cleanName,
   commercialFieldNames,
   commercialFile,
@@ -250,6 +251,18 @@ describe("the consumer file, as the oracle's run_consumer", () => {
       records: [{ ...row, email: "sür@example.com" }],
     });
     expect(Buffer.from(got.bytes).toString("latin1")).toContain("EC03C010115s?r@example.com");
+  });
+
+  it("reads a credit card as a card (10), never as a car (01), whatever else its name holds (#256 (b))", () => {
+    const [row] = recordsOf("test-cic");
+    const typeOf = (product: string) =>
+      cleanConsumerRecord(PACK, { ...row, account_type: product }, 1, "NB12345671", "30112026")
+        .record.account_type;
+    for (const p of ["Credit Card", "GOLD CREDIT CARD", "Personal Credit Card", "credit card"])
+      expect(typeOf(p), p).toBe("10");
+    expect(typeOf("Car Loan")).toBe("01");
+    expect(typeOf("Used Car Loan")).toBe("32");
+    expect(typeOf("Gold Loan")).toBe("07");
   });
 });
 
