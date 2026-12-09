@@ -1,0 +1,48 @@
+{
+  "name": "@infrabyx/returns-kernel",
+  "version": "0.0.0",
+  "description": "Pure writers and checkers for regulatory returns files: the CIC commercial and consumer files, their fan-out and the weekly incremental files, driven by @infrabyx/returns-packs (ADR-0018)",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --passWithNoTests",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@infrabyx/returns-packs": "workspace:*",
+    "decimal.js": "10.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@infrabyx/crypto": "workspace:*",
+    "vitest": "4.1.12"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/infrabyx/infrabyx-platform.git",
+    "directory": "packages/returns-kernel"
+  },
+  "engines": {
+    "node": "24.22.1 || 24.22.3"
+  }
+}

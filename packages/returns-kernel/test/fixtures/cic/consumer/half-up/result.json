@@ -1,0 +1,1745 @@
+{
+ "corrections": [
+  [
+   "2",
+   "PL0003",
+   "Name",
+   "Mr. Suresh Kumar Iyer",
+   "SURESH KUMAR IYER",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "2",
+   "PL0003",
+   "dob",
+   "12/08/1985",
+   "12081985",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "PL0003",
+   "date_opened",
+   "2025-04-10",
+   "10042025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "PL0003",
+   "date_last_payment",
+   "05-11-2026",
+   "05112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "2",
+   "PL0003",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "PL0003",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "PL0003",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "2",
+   "PL0003",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "2",
+   "PL0003",
+   "Mobile",
+   "+91 98200 11111",
+   "9820011111",
+   "Digits only; country code and leading zero removed"
+  ],
+  [
+   "2",
+   "PL0003",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "2",
+   "PL0003",
+   "sanctioned",
+   "3,00,000",
+   "300000",
+   "Whole rupees"
+  ],
+  [
+   "2",
+   "PL0003",
+   "balance",
+   "1,82,450.60",
+   "182451",
+   "Whole rupees"
+  ],
+  [
+   "2",
+   "PL0003",
+   "emi",
+   "9,800",
+   "9800",
+   "Whole rupees"
+  ],
+  [
+   "3",
+   "PL0001",
+   "Name",
+   "Smt. Lakshmi Devi",
+   "LAKSHMI DEVI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "3",
+   "PL0001",
+   "dob",
+   "03-Feb-1979",
+   "03021979",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "3",
+   "PL0001",
+   "date_opened",
+   "15/01/2026",
+   "15012026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "3",
+   "PL0001",
+   "gender",
+   "Female",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "PL0001",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "PL0001",
+   "asset_class",
+   "SMA",
+   "05",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "3",
+   "PL0001",
+   "Account type",
+   "Gold Loan",
+   "07",
+   "Mapped to the account type code"
+  ],
+  [
+   "3",
+   "PL0001",
+   "State",
+   "Tamil Nadu",
+   "33",
+   "State name mapped to the State code"
+  ],
+  [
+   "4",
+   "PL0001",
+   "Name",
+   "Shri Mohan Das",
+   "MOHAN DAS",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "4",
+   "PL0001",
+   "dob",
+   "21.06.1970",
+   "21061970",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "4",
+   "PL0001",
+   "date_opened",
+   "15/01/2026",
+   "15012026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "4",
+   "PL0001",
+   "gender",
+   "Male",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "PL0001",
+   "ownership",
+   "Guarantor",
+   "3",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "PL0001",
+   "asset_class",
+   "SMA",
+   "05",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "4",
+   "PL0001",
+   "Account type",
+   "Gold Loan",
+   "07",
+   "Mapped to the account type code"
+  ],
+  [
+   "4",
+   "PL0001",
+   "State",
+   "Tamil Nadu",
+   "33",
+   "State name mapped to the State code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "Name",
+   "Anita R. Sharma",
+   "ANITA R SHARMA",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "5",
+   "BL0002",
+   "dob",
+   "1990-11-30",
+   "30111990",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "5",
+   "BL0002",
+   "date_opened",
+   "01-06-2024",
+   "01062024",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "5",
+   "BL0002",
+   "date_last_payment",
+   "10-10-2026",
+   "10102026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "5",
+   "BL0002",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "asset_class",
+   "Doubtful",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "Account type",
+   "Business Loan Unsecured",
+   "61",
+   "Mapped to the account type code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "State",
+   "Rajasthan",
+   "08",
+   "State name mapped to the State code"
+  ],
+  [
+   "5",
+   "BL0002",
+   "Days past due",
+   "1250",
+   "900",
+   "More than 900 days is reported as 900"
+  ],
+  [
+   "6",
+   "BL0002",
+   "Name",
+   "Rakesh Sharma",
+   "RAKESH SHARMA",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "6",
+   "BL0002",
+   "dob",
+   "14-07-1988",
+   "14071988",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "BL0002",
+   "date_opened",
+   "01-06-2024",
+   "01062024",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "BL0002",
+   "date_last_payment",
+   "10-10-2026",
+   "10102026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "6",
+   "BL0002",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "BL0002",
+   "ownership",
+   "Co-Borrower",
+   "4",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "BL0002",
+   "asset_class",
+   "Doubtful",
+   "03",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "6",
+   "BL0002",
+   "Account type",
+   "Business Loan Unsecured",
+   "61",
+   "Mapped to the account type code"
+  ],
+  [
+   "6",
+   "BL0002",
+   "State",
+   "Rajasthan",
+   "08",
+   "State name mapped to the State code"
+  ],
+  [
+   "6",
+   "BL0002",
+   "Days past due",
+   "1250",
+   "900",
+   "More than 900 days is reported as 900"
+  ],
+  [
+   "7",
+   "PL0004",
+   "Name",
+   "Deepak Verma",
+   "DEEPAK VERMA",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "7",
+   "PL0004",
+   "dob",
+   "09-09-1992",
+   "09091992",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "PL0004",
+   "date_opened",
+   "20-02-2025",
+   "20022025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "PL0004",
+   "date_last_payment",
+   "20-08-2026",
+   "20082026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "PL0004",
+   "date_closed",
+   "25-08-2026",
+   "25082026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "7",
+   "PL0004",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "PL0004",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "PL0004",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "7",
+   "PL0004",
+   "Account type",
+   "Two Wheeler Loan",
+   "13",
+   "Mapped to the account type code"
+  ],
+  [
+   "7",
+   "PL0004",
+   "State",
+   "UP",
+   "09",
+   "State name mapped to the State code"
+  ],
+  [
+   "7",
+   "PL0004",
+   "Current balance",
+   "1500",
+   "0",
+   "Closed account reported with nil balance"
+  ],
+  [
+   "8",
+   "PL0005",
+   "Name",
+   "Farida Begum",
+   "FARIDA BEGUM",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "8",
+   "PL0005",
+   "date_opened",
+   "05-05-2026",
+   "05052026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "8",
+   "PL0005",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "PL0005",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "PL0005",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "8",
+   "PL0005",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "8",
+   "PL0005",
+   "State",
+   "Madhya Pradesh",
+   "23",
+   "State name mapped to the State code"
+  ],
+  [
+   "9",
+   "PL0006",
+   "Name",
+   "George Thomas",
+   "GEORGE THOMAS",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "9",
+   "PL0006",
+   "dob",
+   "17-03-1983",
+   "17031983",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "9",
+   "PL0006",
+   "date_opened",
+   "11-03-2026",
+   "11032026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "9",
+   "PL0006",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "PL0006",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "PL0006",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "9",
+   "PL0006",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "9",
+   "PL0006",
+   "State",
+   "Kerala",
+   "32",
+   "State name mapped to the State code"
+  ],
+  [
+   "10",
+   "PL0007",
+   "Name",
+   "Harpreet Kaur",
+   "HARPREET KAUR",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "10",
+   "PL0007",
+   "dob",
+   "25-12-1991",
+   "25121991",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "10",
+   "PL0007",
+   "date_opened",
+   "02-09-2026",
+   "02092026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "10",
+   "PL0007",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "PL0007",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "PL0007",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "10",
+   "PL0007",
+   "Account type",
+   "Consumer Loan",
+   "06",
+   "Mapped to the account type code"
+  ],
+  [
+   "10",
+   "PL0007",
+   "State",
+   "Punjab",
+   "03",
+   "State name mapped to the State code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "Name",
+   "Imran Khan",
+   "IMRAN KHAN",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "11",
+   "PL0008",
+   "dob",
+   "02-02-1980",
+   "02021980",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "PL0008",
+   "date_opened",
+   "01-01-2023",
+   "01012023",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "PL0008",
+   "date_last_payment",
+   "15-03-2025",
+   "15032025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "11",
+   "PL0008",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "asset_class",
+   "Loss",
+   "04",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "facility_status",
+   "Written Off",
+   "02",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "11",
+   "PL0008",
+   "State",
+   "Madhya Pradesh",
+   "23",
+   "State name mapped to the State code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "Name",
+   "Mr. Suresh Kumar Iyer",
+   "SURESH KUMAR IYER",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "12",
+   "PL0003",
+   "dob",
+   "12/08/1985",
+   "12081985",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "PL0003",
+   "date_opened",
+   "2025-04-10",
+   "10042025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "PL0003",
+   "date_last_payment",
+   "05-11-2026",
+   "05112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "12",
+   "PL0003",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "Mobile",
+   "+91 98200 11111",
+   "9820011111",
+   "Digits only; country code and leading zero removed"
+  ],
+  [
+   "12",
+   "PL0003",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "12",
+   "PL0003",
+   "sanctioned",
+   "3,00,000",
+   "300000",
+   "Whole rupees"
+  ],
+  [
+   "12",
+   "PL0003",
+   "balance",
+   "1,82,450.60",
+   "182451",
+   "Whole rupees"
+  ],
+  [
+   "12",
+   "PL0003",
+   "emi",
+   "9,800",
+   "9800",
+   "Whole rupees"
+  ],
+  [
+   "13",
+   "PL0009",
+   "Name",
+   "Jaya Menon",
+   "JAYA MENON",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "13",
+   "PL0009",
+   "dob",
+   "08-08-1995",
+   "08081995",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "PL0009",
+   "date_opened",
+   "10-10-2025",
+   "10102025",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "PL0009",
+   "date_last_payment",
+   "01-11-2026",
+   "01112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "13",
+   "PL0009",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "PL0009",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "PL0009",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "13",
+   "PL0009",
+   "Account type",
+   "Home Loan",
+   "02",
+   "Mapped to the account type code"
+  ],
+  [
+   "13",
+   "PL0009",
+   "State",
+   "Maharashtra",
+   "27",
+   "State name mapped to the State code"
+  ],
+  [
+   "13",
+   "PL0009",
+   "sanctioned",
+   "25,00,000",
+   "2500000",
+   "Whole rupees"
+  ],
+  [
+   "13",
+   "PL0009",
+   "balance",
+   "24,10,000",
+   "2410000",
+   "Whole rupees"
+  ],
+  [
+   "14",
+   "HU0001",
+   "Name",
+   "Nisha Rao",
+   "NISHA RAO",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "14",
+   "HU0001",
+   "dob",
+   "04-04-1988",
+   "04041988",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "HU0001",
+   "date_opened",
+   "01-02-2026",
+   "01022026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "HU0001",
+   "date_last_payment",
+   "05-11-2026",
+   "05112026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "14",
+   "HU0001",
+   "gender",
+   "F",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "HU0001",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "HU0001",
+   "asset_class",
+   "Standard",
+   "01",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "14",
+   "HU0001",
+   "Account type",
+   "Personal Loan",
+   "05",
+   "Mapped to the account type code"
+  ],
+  [
+   "14",
+   "HU0001",
+   "State",
+   "Telangana",
+   "36",
+   "State name mapped to the State code"
+  ],
+  [
+   "14",
+   "HU0001",
+   "sanctioned",
+   "1,00,000.50",
+   "100001",
+   "Whole rupees"
+  ],
+  [
+   "14",
+   "HU0001",
+   "balance",
+   "80,000.50",
+   "80001",
+   "Whole rupees"
+  ],
+  [
+   "14",
+   "HU0001",
+   "emi",
+   "4,600.50",
+   "4601",
+   "Whole rupees"
+  ],
+  [
+   "15",
+   "HU0002",
+   "Name",
+   "Omar Siddiqui",
+   "OMAR SIDDIQUI",
+   "Upper case; titles, digits and punctuation removed"
+  ],
+  [
+   "15",
+   "HU0002",
+   "dob",
+   "11-11-1984",
+   "11111984",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "15",
+   "HU0002",
+   "date_opened",
+   "10-03-2026",
+   "10032026",
+   "Date written as DDMMYYYY"
+  ],
+  [
+   "15",
+   "HU0002",
+   "gender",
+   "M",
+   "2",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "HU0002",
+   "ownership",
+   "Borrower",
+   "1",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "HU0002",
+   "asset_class",
+   "SMA",
+   "05",
+   "Mapped to the catalogue code"
+  ],
+  [
+   "15",
+   "HU0002",
+   "Account type",
+   "Gold Loan",
+   "07",
+   "Mapped to the account type code"
+  ],
+  [
+   "15",
+   "HU0002",
+   "State",
+   "West Bengal",
+   "19",
+   "State name mapped to the State code"
+  ],
+  [
+   "15",
+   "HU0002",
+   "sanctioned",
+   "1,00,001.50",
+   "100002",
+   "Whole rupees"
+  ],
+  [
+   "15",
+   "HU0002",
+   "balance",
+   "80,001.50",
+   "80002",
+   "Whole rupees"
+  ],
+  [
+   "15",
+   "HU0002",
+   "overdue",
+   "2,000.50",
+   "2001",
+   "Whole rupees"
+  ]
+ ],
+ "duplicates": [
+  [
+   12,
+   "PL0003"
+  ]
+ ],
+ "file": "NB12345671-03122026-101630.txt",
+ "findings": [
+  [
+   8,
+   "PL0005",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is required as a valid date"
+  ],
+  [
+   9,
+   "PL0006",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   10,
+   "PL0007",
+   "WARN",
+   "PIN code",
+   "PIN code 400001 does not belong to State code 03"
+  ],
+  [
+   11,
+   "PL0008",
+   "REJECT",
+   "Written-off amount",
+   "Written-off amount is required for credit facility status 02"
+  ]
+ ],
+ "records": [
+  {
+   "account_no": "BL0002",
+   "account_type": "61",
+   "actual_payment": "",
+   "addr1": "SHOP 7, MAIN BAZAAR JAIPUR",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "03",
+   "balance": "210000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "10102026",
+   "date_opened": "01062024",
+   "date_reported": "30112026",
+   "dob": "30111990",
+   "dpd": "900",
+   "email": "anita.sharma@example.com",
+   "emi": "21000",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "BQRPS9876L"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "22.00",
+   "member_code": "NB12345671",
+   "name1": "ANITA R SHARMA",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "55000",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820044444",
+     "01"
+    ]
+   ],
+   "pin": "302001",
+   "row": 5,
+   "sanctioned": "500000",
+   "settlement_amount": "",
+   "state": "08",
+   "suit_filed": "",
+   "tenure": "30",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "BL0002",
+   "account_type": "61",
+   "actual_payment": "",
+   "addr1": "SHOP 7, MAIN BAZAAR JAIPUR",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "03",
+   "balance": "210000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "10102026",
+   "date_opened": "01062024",
+   "date_reported": "30112026",
+   "dob": "14071988",
+   "dpd": "900",
+   "email": "",
+   "emi": "21000",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "01",
+     "CKTPS1111A"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "22.00",
+   "member_code": "NB12345671",
+   "name1": "RAKESH SHARMA",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "55000",
+   "ownership": "4",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820055555",
+     "01"
+    ]
+   ],
+   "pin": "302001",
+   "row": 6,
+   "sanctioned": "500000",
+   "settlement_amount": "",
+   "state": "08",
+   "suit_filed": "",
+   "tenure": "30",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "HU0001",
+   "account_type": "05",
+   "actual_payment": "",
+   "addr1": "7 LAKE VIEW HYDERABAD",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "80001",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "05112026",
+   "date_opened": "01022026",
+   "date_reported": "30112026",
+   "dob": "04041988",
+   "dpd": "0",
+   "email": "",
+   "emi": "4601",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "NRAPR1111H"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "15.12",
+   "member_code": "NB12345671",
+   "name1": "NISHA RAO",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820030303",
+     "01"
+    ]
+   ],
+   "pin": "500001",
+   "row": 14,
+   "sanctioned": "100001",
+   "settlement_amount": "",
+   "state": "36",
+   "suit_filed": "",
+   "tenure": "24",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "HU0002",
+   "account_type": "07",
+   "actual_payment": "",
+   "addr1": "3 FORT ROAD KOLKATA",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "05",
+   "balance": "80002",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "",
+   "date_opened": "10032026",
+   "date_reported": "30112026",
+   "dob": "11111984",
+   "dpd": "35",
+   "email": "",
+   "emi": "",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "01",
+     "OSDPS2222J"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "17.38",
+   "member_code": "NB12345671",
+   "name1": "OMAR SIDDIQUI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "2001",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820040404",
+     "01"
+    ]
+   ],
+   "pin": "700001",
+   "row": 15,
+   "sanctioned": "100002",
+   "settlement_amount": "",
+   "state": "19",
+   "suit_filed": "",
+   "tenure": "12",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0001",
+   "account_type": "07",
+   "actual_payment": "",
+   "addr1": "12 TEMPLE ROAD CHENNAI",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "05",
+   "balance": "85000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "",
+   "date_opened": "15012026",
+   "date_reported": "30112026",
+   "dob": "03021979",
+   "dpd": "45",
+   "email": "",
+   "emi": "",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "AAEPD4321M"
+    ],
+    [
+     "03",
+     "XYZ1234567"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "14.00",
+   "member_code": "NB12345671",
+   "name1": "LAKSHMI DEVI",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "4200",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820022222",
+     "01"
+    ]
+   ],
+   "pin": "600004",
+   "row": 3,
+   "sanctioned": "85000",
+   "settlement_amount": "",
+   "state": "33",
+   "suit_filed": "",
+   "tenure": "12",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0001",
+   "account_type": "07",
+   "actual_payment": "",
+   "addr1": "12 TEMPLE ROAD CHENNAI",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "05",
+   "balance": "85000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "",
+   "date_opened": "15012026",
+   "date_reported": "30112026",
+   "dob": "21061970",
+   "dpd": "45",
+   "email": "",
+   "emi": "",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "03",
+     "TNV7654321"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "14.00",
+   "member_code": "NB12345671",
+   "name1": "MOHAN DAS",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "4200",
+   "ownership": "3",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820033333",
+     "01"
+    ]
+   ],
+   "pin": "600004",
+   "row": 4,
+   "sanctioned": "85000",
+   "settlement_amount": "",
+   "state": "33",
+   "suit_filed": "",
+   "tenure": "12",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0003",
+   "account_type": "05",
+   "actual_payment": "",
+   "addr1": "FLAT 4, SEA VIEW, MARINE LINES MUMBAI",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "182451",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "05112026",
+   "date_opened": "10042025",
+   "date_reported": "30112026",
+   "dob": "12081985",
+   "dpd": "0",
+   "email": "suresh@example.com",
+   "emi": "9800",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "01",
+     "ABCPI1234K"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "18.50",
+   "member_code": "NB12345671",
+   "name1": "SURESH KUMAR IYER",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820011111",
+     "01"
+    ]
+   ],
+   "pin": "400002",
+   "row": 2,
+   "sanctioned": "300000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "36",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0004",
+   "account_type": "13",
+   "actual_payment": "",
+   "addr1": "45 CIVIL LINES LUCKNOW",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "0",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "25082026",
+   "date_last_payment": "20082026",
+   "date_opened": "20022025",
+   "date_reported": "30112026",
+   "dob": "09091992",
+   "dpd": "0",
+   "email": "",
+   "emi": "3400",
+   "facility_status": "",
+   "gender": "2",
+   "ids": [
+    [
+     "01",
+     "DVRPV2222B"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "16.00",
+   "member_code": "NB12345671",
+   "name1": "DEEPAK VERMA",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820066666",
+     "01"
+    ]
+   ],
+   "pin": "226001",
+   "row": 7,
+   "sanctioned": "70000",
+   "settlement_amount": "",
+   "state": "09",
+   "suit_filed": "",
+   "tenure": "18",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0007",
+   "account_type": "06",
+   "actual_payment": "",
+   "addr1": "21 MODEL TOWN LUDHIANA",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "36000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "",
+   "date_opened": "02092026",
+   "date_reported": "30112026",
+   "dob": "25121991",
+   "dpd": "0",
+   "email": "",
+   "emi": "3700",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "HKRPK5555E"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "24.00",
+   "member_code": "NB12345671",
+   "name1": "HARPREET KAUR",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820099999",
+     "01"
+    ]
+   ],
+   "pin": "400001",
+   "row": 10,
+   "sanctioned": "40000",
+   "settlement_amount": "",
+   "state": "03",
+   "suit_filed": "",
+   "tenure": "12",
+   "written_off_principal": "",
+   "written_off_total": ""
+  },
+  {
+   "account_no": "PL0009",
+   "account_type": "02",
+   "actual_payment": "",
+   "addr1": "5 HILL VIEW PUNE",
+   "addr2": "",
+   "addr3": "",
+   "addr4": "",
+   "addr5": "",
+   "addr_category": "02",
+   "asset_class": "01",
+   "balance": "2410000",
+   "collateral_type": "",
+   "collateral_value": "",
+   "date_closed": "",
+   "date_last_payment": "01112026",
+   "date_opened": "10102025",
+   "date_reported": "30112026",
+   "dob": "08081995",
+   "dpd": "0",
+   "email": "",
+   "emi": "24500",
+   "facility_status": "",
+   "gender": "1",
+   "ids": [
+    [
+     "01",
+     "JMNPM7777G"
+    ]
+   ],
+   "income": "",
+   "interest_rate": "9.25",
+   "member_code": "NB12345671",
+   "name1": "JAYA MENON",
+   "name2": "",
+   "name3": "",
+   "name4": "",
+   "name5": "",
+   "overdue": "0",
+   "ownership": "1",
+   "payment_frequency": "",
+   "phones": [
+    [
+     "9820020202",
+     "01"
+    ]
+   ],
+   "pin": "411001",
+   "row": 13,
+   "sanctioned": "2500000",
+   "settlement_amount": "",
+   "state": "27",
+   "suit_filed": "",
+   "tenure": "240",
+   "written_off_principal": "",
+   "written_off_total": ""
+  }
+ ],
+ "summary": {
+  "corrections": 140,
+  "duplicates": 1,
+  "read": 14,
+  "rejected": 3,
+  "warnings": 1,
+  "written": 10
+ }
+}

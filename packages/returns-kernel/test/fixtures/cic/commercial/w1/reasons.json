@@ -1,0 +1,13 @@
+{
+ "missing": [
+  "TL-0005"
+ ],
+ "reasons": {
+  "1002": "(c) changed since the last reference date: balance; segments CR",
+  "CC-0004": "(b) relationship ended since the last reference date",
+  "TL-0006": "(a) opened since the last reference date",
+  "TL-0007": "(c) changed since the last reference date: segments AS",
+  "cc-0003": "(d) overdue"
+ },
+ "total": 6
+}

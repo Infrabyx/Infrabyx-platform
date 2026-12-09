@@ -26,3 +26,6 @@ infra/helm/*/templates/
 # their SHA256SUMS (R1-D-297): never reformatted
 docs/regulatory-templates/
 docs/regulatory-models/
+# The returns kernel's golden fixtures are compared byte for byte against the kernel's output and
+# checked against their SHA256SUMS (R1-D-403): never reformatted
+packages/returns-kernel/test/fixtures/

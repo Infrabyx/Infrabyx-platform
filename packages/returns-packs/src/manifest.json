@@ -1,0 +1,23 @@
+{
+  "packs": [
+    {
+      "file": "packs/ucrf-commercial-3.10.json",
+      "id": "ucrf-commercial-3.10",
+      "packVersion": "1.0.0",
+      "sha256": "4d20a1dc4630cd01ffcf3aae6fef723a6b848d40f28e5f72a5c6e5a7c495eddb"
+    },
+    {
+      "file": "packs/ucrf-commercial-3.11.json",
+      "id": "ucrf-commercial-3.11",
+      "packVersion": "1.0.0",
+      "sha256": "18a670350439f41adeb9d2019e2b2dab2f498fab3485b160715edc2d5a90f6ac"
+    },
+    {
+      "file": "packs/ucrf-consumer-3.75.json",
+      "id": "ucrf-consumer-3.75",
+      "packVersion": "1.0.0",
+      "sha256": "4cb5fea4543ec8816b71783f0fa68fa998d50fd3f79bc076e315e0fc1b193b61"
+    }
+  ],
+  "schema": "infrabyx.returns-packs.manifest/1"
+}

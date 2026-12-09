@@ -934,6 +934,34 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
+  packages/returns-kernel:
+    dependencies:
+      '@infrabyx/returns-packs':
+        specifier: workspace:*
+        version: link:../returns-packs
+      decimal.js:
+        specifier: 10.6.0
+        version: 10.6.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@infrabyx/crypto':
+        specifier: workspace:*
+        version: link:../crypto
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(vite@7.3.7(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+
+  packages/returns-packs:
+    devDependencies:
+      '@infrabyx/crypto':
+        specifier: workspace:*
+        version: link:../crypto
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(vite@7.3.7(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+
   packages/rules:
     dependencies:
       '@infrabyx/config':
