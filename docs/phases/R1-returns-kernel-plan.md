@@ -1,6 +1,6 @@
 # R1 — The shared returns kernel: `@infrabyx/returns-kernel` and `@infrabyx/returns-packs` (batch 33; PR-LDC-64 widened)
 
-**Status: written 8 Dec 2026 (session 50) for the owner's approval. No code before it.**
+**Status: approved by the owner on 9 Dec 2026 (R1-D-401), with the answers to §6 in §8, which prevail over §6's defaults. Written 8 Dec 2026 (session 50).**
 
 One request from two products: ComplyCl's LDC-64, widened by its OQ118-01 on 1 Dec 2026 (the kernel lives here, named as its decision D-05 names it), and FinbyxCl's Phase 14c (credit bureau submissions from the loan book), which uses the same kernel. The owner's order of 8 Dec 2026 moves this batch ahead of batches 44, 49 and `FakeCustomerIdentity`, because Finbyx's Phase 14c (on its Lane A, before its pilot phase) builds on it and ComplyCl's R1 and R4 wait for it.
 
@@ -119,3 +119,17 @@ Each pack records, per CIC, the date it accepts the version (Finbyx's 14c rule),
 Exit for slice 1: every golden fixture byte-identical; the unit tests; `ipb:check`, lint, typecheck; the licence check; the contract cases green in this repository's CI; the owner's answers recorded.
 
 **31 December 2026 is feasible on two conditions**: this plan is approved, with question 3 (a) answered, by **15 December**, and a session is opened about every second working day until then (three build sessions and one release session). If the 3.74 field table cannot be had by then, slice 1 releases on 31 December with Commercial 3.10 and 3.11 and Consumer 3.75, and Consumer 3.74 follows as a packs patch within a session of the answer; Finbyx's first live consumer file falls before 1 March 2027 only if its pilot starts reporting before then. **Earlier** (about 22 December) if the plan and question 3 are answered by 10 December and sessions run daily: the three build PRs are independent of everything else in the queue.
+
+## 8. The owner's answers (9 Dec 2026; R1-D-401)
+
+The plan is approved. Where an answer differs from §1 to §7, the answer prevails.
+
+1. **Publication:** yes. `@infrabyx/returns-kernel` and `@infrabyx/returns-packs` publish at **1.0.0** once slice 1's exit is met, with ADR-0018 and the platform request adding both to IPB-14 §14.2. This approval covers the 1.0.0 publication.
+2. **Rounding: half-up to the whole rupee** (₹100.50 to ₹101), the usual Indian accounting convention and Finbyx's books', marked `[VERIFY: the guides' rule]`. The owner's pack files are not edited. The fixtures are regenerated from a **copy** of the oracle with the one-line rounding change, and the fixtures README gives both SHA-256s (the pack's file and the copy). PR 1 lists every golden output whose bytes change because of it.
+3. **Field lists:** (a) the owner supplies the Consumer 3.74 field table by 12 Dec 2026. Until then slice 1 is built with 3.75 as planned, and 3.74 follows as a packs patch as soon as it arrives. (b) 37 GS fields in the 3.10 pack (as filed and accepted), 38 in the 3.11 pack.
+4. **Commercial 3.11's date:** 1 March 2027 at each CIC, marked `[VERIFY]`, corrected by a packs patch as each CIC's circular is read.
+5. **Findings:** the code, line, segment and field, never the value.
+6. **Pack integrity:** a SHA-256 manifest only, no signing. The packages' own release attestation covers distribution. Signing stays a separate, later decision.
+7. **The consumer writer:** byte-identical to the oracle, and marked unproven for live use until each CIC accepts a test upload of a Finbyx file. Until then a product may use the CIC's utility.
+
+**Pace:** the earlier target, slice 1 released and attested by about **22 December 2026**, with a platform session every day. PR 1, PR 2 and PR 3 in order (§7), then the gate and the version PR; one release at a time, every package attested and verified.
