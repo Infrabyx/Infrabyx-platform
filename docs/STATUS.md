@@ -22,7 +22,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 | Finding                          | Where                         | Expires                                   | Review                                         | Decision           |
 | -------------------------------- | ----------------------------- | ----------------------------------------- | ---------------------------------------------- | ------------------ |
-| CVE-2026-91403 (accepted risk)   | Keycloak base (OpenJDK)       | 2026-12-20 (owner question #253)          | every re-scan; 15 Dec                          | R1-D-109, R1-D-399 |
+| CVE-2026-91403 (accepted risk)   | Keycloak base (OpenJDK)       | 2027-01-15 (owner #253 (a))               | every re-scan; 15 Dec (eMudhra brokers)        | R1-D-109, R1-D-402 |
 | CVE-2026-102554                  | Keycloak jars (Guava 33.6.0)  | 2027-01-15 (owner #252)                   | 15 Dec; each session                           | R1-D-109, R1-D-399 |
 | CVE-2026-119373, CVE-2026-119586 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #252)                   | 15 Dec; each session                           | R1-D-109, R1-D-399 |
 | CVE-2026-119374, CVE-2026-119379 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #236, then #252)        | 15 Dec; each session                           | R1-D-362, R1-D-399 |
