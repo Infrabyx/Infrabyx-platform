@@ -53,8 +53,8 @@ vulnerabilities:
   # 26.8.2-0 (R1-D-134) changed none of them: 26.8.2-0, -1 and -2 carry the same six findings, and
   # the 1 Dec move to 26.8.2-3 (R1-D-375) leaves these four (the OpenJDK fix does not touch them).
   - id: CVE-2026-91403
-    statement: OpenJDK eMudhra distrust in the Keycloak 26.8.2-3 base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan
-    expired_at: 2026-12-20
+    statement: OpenJDK eMudhra distrust in the Keycloak 26.8.2-3 base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan; moved to 15 Jan 2027 with the five other Keycloak waivers by the owner (#253 option (a), R1-D-402), never past it without the owner's yes
+    expired_at: 2027-01-15
   - id: CVE-2026-102554
     statement: Guava 33.6.0 deserialisation DoS in the Keycloak 26.8.2-3 jars (fixed in 33.7.2, not yet in a Keycloak release); Keycloak deserialises no Guava data from requests. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); dropped once a Keycloak image carries Guava 33.7.2; moved to 15 Jan 2027 with the products' waivers by the owner (#252, R1-D-399), never past it without the owner's yes
     expired_at: 2027-01-15
