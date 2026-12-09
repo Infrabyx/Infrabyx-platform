@@ -1,2 +1,4 @@
 # Golden archives are compared byte for byte (IPB-09-35): no line-ending conversion
 packages/export/golden/** -text
+# The returns kernel's golden fixtures carry CRLF upload files compared byte for byte (R1-D-403)
+packages/returns-kernel/test/fixtures/** -text

@@ -1,0 +1,13 @@
+﻿Loan Account No,Role,Customer Name,Date of Birth,Gender,PAN,Voter ID,Mobile No,Email,Address,City,State,PIN Code,Product,Disbursement Date,Last Payment Date,Date Closed,Sanctioned Amount (₹),Outstanding Balance,Overdue Amount,DPD,Asset Classification,Status,Written Off Amount,EMI,Tenure,ROI
+PL0003,Borrower,Mr. Suresh Kumar Iyer,12/08/1985,M,ABCPI1234K,,+91 98200 11111,suresh@example.com,"Flat 4, Sea View, Marine Lines",Mumbai,Maharashtra,400002,Personal Loan,2025-04-10,05-11-2026,,"3,00,000","1,82,450.60",0,0,Standard,,,"9,800",36,18.5%
+PL0001,Borrower,Smt. Lakshmi Devi,03-Feb-1979,Female,AAEPD4321M,XYZ1234567,9820022222,,12 Temple Road,Chennai,Tamil Nadu,600004,Gold Loan,15/01/2026,,,85000,85000,4200,45,SMA,,,,12,14
+PL0001,Guarantor,Shri Mohan Das,21.06.1970,Male,,TNV7654321,9820033333,,12 Temple Road,Chennai,Tamil Nadu,600004,Gold Loan,15/01/2026,,,85000,85000,4200,45,SMA,,,,12,14
+BL0002,Borrower,Anita R. Sharma,1990-11-30,F,BQRPS9876L,,9820044444,anita.sharma@example.com,"Shop 7, Main Bazaar",Jaipur,Rajasthan,302001,Business Loan Unsecured,01-06-2024,10-10-2026,,500000,210000,55000,1250,Doubtful,,,21000,30,22
+BL0002,Co-Borrower,Rakesh Sharma,14-07-1988,M,CKTPS1111A,,9820055555,,"Shop 7, Main Bazaar",Jaipur,Rajasthan,302001,Business Loan Unsecured,01-06-2024,10-10-2026,,500000,210000,55000,1250,Doubtful,,,21000,30,22
+PL0004,Borrower,Deepak Verma,09-09-1992,M,DVRPV2222B,,9820066666,,45 Civil Lines,Lucknow,UP,226001,Two Wheeler Loan,20-02-2025,20-08-2026,25-08-2026,70000,1500,0,0,Standard,,,3400,18,16
+PL0005,Borrower,Farida Begum,,F,FBGPB3333C,,9820077777,,8 Lake Road,Bhopal,Madhya Pradesh,462001,Personal Loan,05-05-2026,,,50000,50000,0,0,Standard,,,2500,24,20
+PL0006,Borrower,George Thomas,17-03-1983,M,GTHPT4444D,,9820088888,,3 Church Street,Kochi,Kerala,682001,Personal Loan,11-03-2026,,,120000,98000,6000,0,Standard,,,5600,24,19
+PL0007,Borrower,Harpreet Kaur,25-12-1991,F,HKRPK5555E,,9820099999,,21 Model Town,Ludhiana,Punjab,400001,Consumer Loan,02-09-2026,,,40000,36000,0,0,Standard,,,3700,12,24
+PL0008,Borrower,Imran Khan,02-02-1980,M,IKHPK6666F,,9820010101,,9 Ring Road,Indore,Madhya Pradesh,452001,Personal Loan,01-01-2023,15-03-2025,,200000,140000,140000,600,Loss,Written Off,,8000,36,21
+PL0003,Borrower,Mr. Suresh Kumar Iyer,12/08/1985,M,ABCPI1234K,,+91 98200 11111,suresh@example.com,"Flat 4, Sea View, Marine Lines",Mumbai,Maharashtra,400002,Personal Loan,2025-04-10,05-11-2026,,"3,00,000","1,82,450.60",0,0,Standard,,,"9,800",36,18.5%
+PL0009,Borrower,Jaya Menon,08-08-1995,F,JMNPM7777G,,9820020202,,5 Hill View,Pune,Maharashtra,411001,Home Loan,10-10-2025,01-11-2026,,"25,00,000","24,10,000",0,0,Standard,,,24500,240,9.25

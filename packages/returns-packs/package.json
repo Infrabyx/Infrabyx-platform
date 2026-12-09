@@ -1,0 +1,43 @@
+{
+  "name": "@infrabyx/returns-packs",
+  "version": "0.0.0",
+  "description": "Effective-dated format packs for the credit information files (Commercial and Consumer UCRF), versioned data with a SHA-256 manifest, read by @infrabyx/returns-kernel (ADR-0018)",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --passWithNoTests",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@infrabyx/crypto": "workspace:*",
+    "vitest": "4.1.12"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/infrabyx/infrabyx-platform.git",
+    "directory": "packages/returns-packs"
+  },
+  "engines": {
+    "node": "24.22.1 || 24.22.3"
+  }
+}

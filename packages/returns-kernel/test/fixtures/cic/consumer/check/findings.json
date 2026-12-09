@@ -1,0 +1,41 @@
+{
+ "findings": [
+  [
+   7,
+   "PL0005",
+   "REJECT",
+   "Date of birth",
+   "Date of birth is required as a valid date"
+  ],
+  [
+   8,
+   "PL0006",
+   "REJECT",
+   "Days past due",
+   "Amount overdue is more than zero but days past due is zero"
+  ],
+  [
+   9,
+   "PL0007",
+   "WARN",
+   "PIN code",
+   "PIN code 400001 does not belong to State code 03"
+  ],
+  [
+   10,
+   "PL0008",
+   "REJECT",
+   "Written-off amount",
+   "Written-off amount is required for credit facility status 02"
+  ]
+ ],
+ "header": {
+  "cycle": "ME",
+  "date_reported": "30112026",
+  "member_id": "NB12345671",
+  "short_name": "ILLUSTRATIVE FIN",
+  "tag": "TUDF",
+  "version": "12"
+ },
+ "records": 11
+}

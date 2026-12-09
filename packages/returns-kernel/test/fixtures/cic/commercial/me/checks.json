@@ -1,0 +1,26 @@
+{
+ "Commercial-ME-30112026-EQ00012345.txt": {
+  "errors": [],
+  "warnings": [
+   "line 19 (BS): non-ASCII character(s) ['\u00e9'] - replace before upload"
+  ]
+ },
+ "Commercial-ME-30112026-EX00012345.txt": {
+  "errors": [],
+  "warnings": [
+   "line 19 (BS): non-ASCII character(s) ['\u00e9'] - replace before upload"
+  ]
+ },
+ "Commercial-ME-30112026-HM00012345.txt": {
+  "errors": [],
+  "warnings": [
+   "line 19 (BS): non-ASCII character(s) ['\u00e9'] - replace before upload"
+  ]
+ },
+ "Commercial-ME-30112026-NB12345671.tap": {
+  "errors": [],
+  "warnings": [
+   "line 19 (BS): non-ASCII character(s) ['\u00e9'] - replace before upload"
+  ]
+ }
+}

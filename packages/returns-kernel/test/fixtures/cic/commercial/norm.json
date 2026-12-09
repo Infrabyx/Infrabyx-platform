@@ -1,0 +1,470 @@
+[
+ {
+  "findings": [],
+  "in": [
+   "CR",
+   "TL0001",
+   "",
+   "31-03-2026",
+   "41,20,500.50",
+   "INR",
+   "0100",
+   "60",
+   "03",
+   "",
+   "1,00,000.50",
+   "",
+   "",
+   "",
+   "0030",
+   "2026-11-30",
+   "2,500.49",
+   "100.5",
+   "101.5",
+   "-0.5",
+   "-1.5",
+   "0123",
+   "",
+   "",
+   "",
+   "01",
+   "30 Nov 2026",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "0",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "out": [
+   "CR",
+   "TL0001",
+   "",
+   "31032026",
+   "4120501",
+   "INR",
+   "0100",
+   "60",
+   "03",
+   "",
+   "100001",
+   "",
+   "",
+   "",
+   "0030",
+   "30112026",
+   "2500",
+   "101",
+   "102",
+   "-1",
+   "-2",
+   "0123",
+   "",
+   "",
+   "",
+   "01",
+   "30112026",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "0",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "segment": "CR"
+ },
+ {
+  "findings": [
+   [
+    "REJECT",
+    "Account Number",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Facility / Loan Activation / Sanction Date",
+    "Date not understood: not a date"
+   ],
+   [
+    "REJECT",
+    "Facility / Loan Activation / Sanction Date",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Sanctioned Amount/ Notional Amount of Contract",
+    "Number not understood: abc"
+   ],
+   [
+    "REJECT",
+    "Sanctioned Amount/ Notional Amount of Contract",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Currency Code",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Credit Type",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Asset Classification/Day s Past Due (DPD)",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Amount Overdue / Limit Overdue",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Account Status",
+    "Required field is blank"
+   ],
+   [
+    "REJECT",
+    "Wilful Default Status",
+    "Required field is blank"
+   ]
+  ],
+  "in": [
+   "CR",
+   "",
+   "",
+   "not a date",
+   "abc",
+   "",
+   "",
+   "",
+   "",
+   "",
+   {
+    "n": "250000.0"
+   },
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   {
+    "n": "99.5"
+   },
+   {
+    "n": "100.5"
+   },
+   {
+    "n": "0.5"
+   },
+   {
+    "n": "1.5"
+   },
+   {
+    "n": "2.5"
+   }
+  ],
+  "out": [
+   "CR",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "250000",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "100",
+   "101",
+   "1",
+   "2",
+   "3",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "segment": "CR"
+ },
+ {
+  "findings": [
+   [
+    "WARN",
+    "Financial Year",
+    "Date not understood: 2026"
+   ]
+  ],
+  "in": [
+   "BS",
+   "HO1",
+   "",
+   "A | B ~ C ^ D\tE",
+   "",
+   "",
+   {
+    "d": "2015-06-01"
+   },
+   "AAACI1234F",
+   "",
+   "",
+   "",
+   "",
+   "11",
+   "01",
+   "01",
+   "01111",
+   "",
+   "",
+   "",
+   "1,25,00,000.5",
+   "2026",
+   {
+    "n": "42.0"
+   },
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "out": [
+   "BS",
+   "HO1",
+   "",
+   "A B C D E",
+   "",
+   "",
+   "01062015",
+   "AAACI1234F",
+   "",
+   "",
+   "",
+   "",
+   "11",
+   "01",
+   "01",
+   "01111",
+   "",
+   "",
+   "",
+   "12500001",
+   "",
+   "42",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "segment": "BS"
+ },
+ {
+  "findings": [
+   [
+    "WARN",
+    "Address Line 1",
+    "Longer than 200 characters"
+   ]
+  ],
+  "in": [
+   "AS",
+   "01",
+   "",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "",
+   "",
+   "PUNE",
+   "",
+   "27",
+   {
+    "n": "411001.0"
+   },
+   "079"
+  ],
+  "out": [
+   "AS",
+   "01",
+   "",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "",
+   "",
+   "PUNE",
+   "",
+   "27",
+   "411001",
+   "079",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "segment": "AS"
+ },
+ {
+  "findings": [],
+  "in": [
+   "GS",
+   "",
+   "2",
+   "",
+   "",
+   "",
+   "",
+   "Meena Patil",
+   "01",
+   "",
+   "",
+   "03-03-1978",
+   "ABCPP5678M",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "27",
+   "411001",
+   "079",
+   "",
+   "",
+   "",
+   "0030",
+   "5,00,000.5",
+   "01-12-2026",
+   ""
+  ],
+  "out": [
+   "GS",
+   "",
+   "2",
+   "",
+   "",
+   "",
+   "",
+   "Meena Patil",
+   "01",
+   "",
+   "",
+   "03031978",
+   "ABCPP5678M",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "27",
+   "411001",
+   "079",
+   "",
+   "",
+   "",
+   "0030",
+   "500001",
+   "01122026",
+   ""
+  ],
+  "segment": "GS"
+ },
+ {
+  "findings": [
+   [
+    "REJECT",
+    "Value of Security",
+    "Required field is blank"
+   ]
+  ],
+  "in": [
+   "SS",
+   "",
+   "INR",
+   "001",
+   "01",
+   "31/03/26"
+  ],
+  "out": [
+   "SS",
+   "",
+   "INR",
+   "001",
+   "01",
+   "31032026",
+   ""
+  ],
+  "segment": "SS"
+ }
+]

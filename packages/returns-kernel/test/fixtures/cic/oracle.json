@@ -1,0 +1,108 @@
+{
+ "copy": {
+  "cic_commercial.py": "494c9feb25f83925e91d5efc36a657ee8561541974110a22312219d559645f31",
+  "cic_tools.py": "a283433a1af8b13cb0575d3bcb2a35c16339b4a3d0dbbc1be70f41ea35718745",
+  "test_cic.py": "72f741c86d02577f1beefc9c9e345f99a8e71b0ab95212f53db618fa3f59e8f8",
+  "ucrf_spec.json": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
+ },
+ "pack": {
+  "cic_commercial.py": "494c9feb25f83925e91d5efc36a657ee8561541974110a22312219d559645f31",
+  "cic_tools.py": "5d7f9f5106cf1717b80be0a860efb26dc3d32f2069ad57ac6461b1617d7aa63e",
+  "masters/Commercial Segment Workbook MASTER.xlsx": "390713c54b2b9e7f4ac3bc38e03a0813595b11a429db25b9dcb1d3573ca91a0c",
+  "test_cic.py": "72f741c86d02577f1beefc9c9e345f99a8e71b0ab95212f53db618fa3f59e8f8",
+  "ucrf_spec.json": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
+ },
+ "python": "3.13.18",
+ "rounding": "half-up",
+ "runs": {
+  "commercial": {
+   "build": {
+    "args": [
+     "build",
+     "Commercial-ME-30112026-NB12345671.xlsx",
+     "--out",
+     "build.tap",
+     "--member",
+     "NB12345671"
+    ],
+    "exit": 0,
+    "stderr": []
+   },
+   "fanout": {
+    "args": [
+     "fanout",
+     "Commercial-ME-30112026-NB12345671.xlsx",
+     "--outdir",
+     "fanout",
+     "--cibil",
+     "NB12345671",
+     "--crif",
+     "HM00012345",
+     "--equifax",
+     "EQ00012345",
+     "--experian",
+     "EX00012345"
+    ],
+    "exit": 0,
+    "stderr": []
+   },
+   "incremental": {
+    "args": [
+     "incremental",
+     "Commercial-W1-09122026-NB12345671.xlsx",
+     "--previous",
+     "Commercial-ME-30112026-NB12345671.tap",
+     "--outdir",
+     "incremental",
+     "--cibil",
+     "NB12345671",
+     "--crif",
+     "HM00012345",
+     "--equifax",
+     "EQ00012345",
+     "--experian",
+     "EX00012345"
+    ],
+    "exit": 1,
+    "stderr": []
+   },
+   "incremental_me": {
+    "args": [
+     "incremental",
+     "Commercial-ME-30112026-NB12345671.xlsx",
+     "--previous",
+     "Commercial-ME-30112026-NB12345671.tap",
+     "--outdir",
+     "inc-me",
+     "--cibil",
+     "NB12345671"
+    ],
+    "exit": 1,
+    "stderr": [
+     "The header cycle is ME. The month-end file is the full file: use fanout."
+    ]
+   }
+  },
+  "consumer": {
+   "half-up": {
+    "duplicates": 1,
+    "read": 14,
+    "rejected": 3,
+    "written": 10
+   },
+   "record-per-line": {
+    "duplicates": 1,
+    "read": 12,
+    "rejected": 3,
+    "written": 8
+   },
+   "test-cic": {
+    "duplicates": 1,
+    "read": 12,
+    "rejected": 3,
+    "written": 8
+   }
+  }
+ },
+ "test_cic": "ALL 35 CHECKS PASSED"
+}

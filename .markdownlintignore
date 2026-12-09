@@ -2,3 +2,5 @@
 # their SHA256SUMS (R1-D-297): never linted or rewritten
 docs/regulatory-templates/
 docs/regulatory-models/
+# The returns kernel's golden fixtures (README included) are hash-checked (R1-D-403)
+packages/returns-kernel/test/fixtures/

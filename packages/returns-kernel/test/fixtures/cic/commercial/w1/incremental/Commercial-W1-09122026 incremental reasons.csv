@@ -1,0 +1,8 @@
+﻿Account number,Reported,Reason (para 10(2)(iii))
+201,No,No change and not overdue
+1002,Yes,(c) changed since the last reference date: balance; segments CR
+cc-0003,Yes,(d) overdue
+CC-0004,Yes,(b) relationship ended since the last reference date
+TL-0006,Yes,(a) opened since the last reference date
+TL-0007,Yes,(c) changed since the last reference date: segments AS
+TL-0005,MISSING,"In the previous file as an open account, absent from this workbook: report it with its closing status, do not drop it"

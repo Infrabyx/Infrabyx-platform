@@ -1,0 +1,1820 @@
+{
+  "citation": {
+    "basis": "The 3.10 guide is not held. The fields are those of version 3.11 as read from its guide (tools/ucrf_spec.json), GS without field 38, with the three renames the 3.11 guide's revision list names (CR 34, GS 35 and 36); the 399 filed and accepted 3.10 files and the commercial segment workbook (37 GS fields) agree on the counts. [VERIFY: against the 3.10 guide]",
+    "guide": "Uniform Credit Reporting Format - Commercial Repository, Version 3.10",
+    "guideDate": null,
+    "guideFile": null,
+    "guideSha256": null,
+    "sources": [
+      {
+        "file": "tools/ucrf_spec.json",
+        "sha256": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
+      },
+      {
+        "file": "masters/Commercial Segment Workbook MASTER.xlsx",
+        "sha256": "390713c54b2b9e7f4ac3bc38e03a0813595b11a429db25b9dcb1d3573ca91a0c"
+      },
+      {
+        "file": "tools/cic_commercial.py",
+        "sha256": "494c9feb25f83925e91d5efc36a657ee8561541974110a22312219d559645f31"
+      }
+    ]
+  },
+  "cycles": ["DL", "W1", "W2", "W3", "ME", "DC", "AH", "RR"],
+  "delimiter": "|",
+  "effective": {
+    "cics": {
+      "cibil": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "crif": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "equifax": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "experian": {
+        "from": null,
+        "until": "2027-02-28"
+      }
+    },
+    "verify": "The last day of 3.10 at each CIC is the day before that CIC's 3.11 date, taken as 1 March 2027 until each CIC's circular to its members is read (owner, R1-D-401 (4)). [VERIFY]"
+  },
+  "fileExtensions": {
+    "cibil": "tap",
+    "crif": "txt",
+    "equifax": "txt",
+    "experian": "txt"
+  },
+  "formatVersion": "3.10",
+  "id": "ucrf-commercial-3.10",
+  "kind": "commercial",
+  "lineEnd": "\r\n",
+  "packVersion": "1.0.0",
+  "schema": "infrabyx.returns-packs.format/1",
+  "segmentOrder": ["HD", "BS", "AS", "RS", "CR", "GS", "SS", "CD", "TS"],
+  "segments": {
+    "AS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 2,
+          "name": "Borrower Office Location Type",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Borrower Office Location Type"
+        },
+        {
+          "max": 13,
+          "name": "Filler",
+          "no": 3,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Borrower Office DUNS Number"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 1",
+          "no": 4,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 1"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 2",
+          "no": 5,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 2"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 3",
+          "no": 6,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 3"
+        },
+        {
+          "max": 40,
+          "name": "City/Town",
+          "no": 7,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "City/Town"
+        },
+        {
+          "max": 40,
+          "name": "District",
+          "no": 8,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "District"
+        },
+        {
+          "max": 2,
+          "name": "State/Union Territory",
+          "no": 9,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "State/Union Territory"
+        },
+        {
+          "max": 6,
+          "name": "Pin Code",
+          "no": 10,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Pin Code"
+        },
+        {
+          "max": 3,
+          "name": "Country",
+          "no": 11,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Country"
+        },
+        {
+          "max": 55,
+          "name": "Mobile Number(s)",
+          "no": 12,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Mobile Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Telephone Area Code",
+          "no": 13,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Area Code"
+        },
+        {
+          "max": 55,
+          "name": "Telephone Number(s)",
+          "no": 14,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Filler",
+          "no": 15,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Area Code"
+        },
+        {
+          "max": 55,
+          "name": "Email ID",
+          "no": 16,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Number(s)"
+        },
+        {
+          "max": 31,
+          "name": "Filler",
+          "no": 17,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 2
+    },
+    "BS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 15,
+          "name": "Member Branch Code",
+          "no": 2,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Member Branch Code"
+        },
+        {
+          "max": 15,
+          "name": "Previous Member Branch Code",
+          "no": 3,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Previous Member Branch Code"
+        },
+        {
+          "max": 125,
+          "name": "Borrower’s Name",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Borrower's Name"
+        },
+        {
+          "max": 20,
+          "name": "Borrower Short Name",
+          "no": 5,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Borrower Short Name"
+        },
+        {
+          "max": 30,
+          "name": "Company Registration Number",
+          "no": 6,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Company Registration Number"
+        },
+        {
+          "max": 8,
+          "name": "Date of Incorporation",
+          "no": 7,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Incorporation"
+        },
+        {
+          "max": 15,
+          "name": "PAN",
+          "no": 8,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "PAN"
+        },
+        {
+          "max": 30,
+          "name": "CIN",
+          "no": 9,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "CIN"
+        },
+        {
+          "max": 30,
+          "name": "TIN",
+          "no": 10,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "TIN"
+        },
+        {
+          "max": 30,
+          "name": "Service Tax #",
+          "no": 11,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Service Tax #"
+        },
+        {
+          "max": 30,
+          "name": "Udhyam Registration Number",
+          "no": 12,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Other ID"
+        },
+        {
+          "max": 2,
+          "name": "Borrower’s Legal Constitution",
+          "no": 13,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Borrowers Legal Constitution"
+        },
+        {
+          "max": 2,
+          "name": "Business Category",
+          "no": 14,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Business Category"
+        },
+        {
+          "max": 2,
+          "name": "Business/ Industry Type",
+          "no": 15,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Business/ Industry Type"
+        },
+        {
+          "max": 5,
+          "name": "Class of Activity 1",
+          "no": 16,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Class of Activity 1"
+        },
+        {
+          "max": 5,
+          "name": "Class of Activity 2",
+          "no": 17,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Class of Activity 2"
+        },
+        {
+          "max": 5,
+          "name": "Class of Activity 3",
+          "no": 18,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Class of Activity 3"
+        },
+        {
+          "max": 20,
+          "name": "HSN",
+          "no": 19,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "SIC Code"
+        },
+        {
+          "max": 20,
+          "name": "Sales Figure",
+          "no": 20,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Sales Figure"
+        },
+        {
+          "max": 8,
+          "name": "Financial Year",
+          "no": 21,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Financial Year"
+        },
+        {
+          "max": 8,
+          "name": "Number of Employees",
+          "no": 22,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Number of Employees"
+        },
+        {
+          "max": 10,
+          "name": "Credit Rating",
+          "no": 23,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Credit Rating"
+        },
+        {
+          "max": 2,
+          "name": "Assessment Agency / Authority",
+          "no": 24,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Assessment Agency / Authority"
+        },
+        {
+          "max": 8,
+          "name": "Credit Rating As On",
+          "no": 25,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Credit Rating As On"
+        },
+        {
+          "max": 8,
+          "name": "Credit Rating Expiry Date",
+          "no": 26,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Credit Rating Expiry Date"
+        },
+        {
+          "max": 30,
+          "name": "CYKC",
+          "no": 27,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 1
+    },
+    "CD": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 8,
+          "name": "Date of Dishonour",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "date",
+          "workbookLabel": "Date of Dishonour"
+        },
+        {
+          "max": 20,
+          "name": "Amount",
+          "no": 3,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Amount"
+        },
+        {
+          "max": 30,
+          "name": "Instrument / Cheque Number",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Instrument / Cheque Number"
+        },
+        {
+          "max": 10,
+          "name": "Number of times dishonoured",
+          "no": 5,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Number of times dishonoured"
+        },
+        {
+          "max": 8,
+          "name": "Cheque Issue Date",
+          "no": 6,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Cheque Issue Date"
+        },
+        {
+          "max": 2,
+          "name": "Reason for Dishonour",
+          "no": 7,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Reason for Dishonour"
+        },
+        {
+          "max": 18,
+          "name": "Filler",
+          "no": 8,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 7
+    },
+    "CR": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 25,
+          "name": "Account Number",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Account Number"
+        },
+        {
+          "max": 25,
+          "name": "Previous Account Number",
+          "no": 3,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Previous Account Number"
+        },
+        {
+          "max": 8,
+          "name": "Facility / Loan Activation / Sanction Date",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "date",
+          "workbookLabel": "Facility / Loan Activation / Sanction Date"
+        },
+        {
+          "max": 20,
+          "name": "Sanctioned Amount/ Notional Amount of Contract",
+          "no": 5,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Sanctioned Amount/ Notional Amount of Contract"
+        },
+        {
+          "max": 3,
+          "name": "Currency Code",
+          "no": 6,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Currency Code"
+        },
+        {
+          "max": 4,
+          "name": "Credit Type",
+          "no": 7,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Credit Type"
+        },
+        {
+          "max": 3,
+          "name": "Tenure / Weighted Average maturity period of Contracts",
+          "no": 8,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Tenure / Weighted Average maturity period of Contracts"
+        },
+        {
+          "max": 2,
+          "name": "Repayment Frequency",
+          "no": 9,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Repayment Frequency"
+        },
+        {
+          "max": 20,
+          "name": "Drawing Power",
+          "no": 10,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Drawing Power"
+        },
+        {
+          "max": 20,
+          "name": "Current Balance / Limit Utilized /Mark to Market",
+          "no": 11,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Current Balance / Limit Utilized /Mark to Market"
+        },
+        {
+          "max": 20,
+          "name": "Notional Amount of Out-standing Restructured Contracts",
+          "no": 12,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Notional Amount of Out-standing Restructured Contracts"
+        },
+        {
+          "max": 8,
+          "name": "Loan or Limit Expiry / Maturity Date",
+          "no": 13,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Loan Expiry / Maturity Date"
+        },
+        {
+          "max": 8,
+          "name": "Loan Renewal Date",
+          "no": 14,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Loan Renewal Date"
+        },
+        {
+          "max": 4,
+          "name": "Asset Classification/Day s Past Due (DPD)",
+          "no": 15,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Asset Classification/Number of days past due NDPD"
+        },
+        {
+          "max": 8,
+          "name": "Asset Classification Date",
+          "no": 16,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Asset Classification Date"
+        },
+        {
+          "max": 20,
+          "name": "Amount Overdue / Limit Overdue",
+          "no": 17,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Amount Overdue / Limit Overdue"
+        },
+        {
+          "max": 20,
+          "name": "Overdue Bucket 01 ( 1 – 30 days)",
+          "no": 18,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Overdue Bucket 01 ( 1 – 30 days)"
+        },
+        {
+          "max": 20,
+          "name": "Overdue Bucket 02 ( 31 – 60 days)",
+          "no": 19,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Overdue Bucket 02 ( 31 – 60 days)"
+        },
+        {
+          "max": 20,
+          "name": "Overdue Bucket 03 ( 61 – 90 days)",
+          "no": 20,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Overdue Bucket 03 ( 61 – 90 days)"
+        },
+        {
+          "max": 20,
+          "name": "Overdue Bucket 04 (91 – 180 days)",
+          "no": 21,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Overdue Bucket 04 (91 – 180 days)"
+        },
+        {
+          "max": 20,
+          "name": "Overdue Bucket 05 (Above 180 days)",
+          "no": 22,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Overdue Bucket 05 (Above 180 days)"
+        },
+        {
+          "max": 20,
+          "name": "High Credit",
+          "no": 23,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "High Credit"
+        },
+        {
+          "max": 20,
+          "name": "Installment Amount",
+          "no": 24,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Installment Amount"
+        },
+        {
+          "max": 20,
+          "name": "Last Repaid Amount",
+          "no": 25,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Last Repaid Amount"
+        },
+        {
+          "max": 2,
+          "name": "Account Status",
+          "no": 26,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Account Status"
+        },
+        {
+          "max": 8,
+          "name": "Account Status Date",
+          "no": 27,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Account Status Date"
+        },
+        {
+          "max": 20,
+          "name": "Written Off Amount",
+          "no": 28,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Written Off Amount"
+        },
+        {
+          "max": 20,
+          "name": "Settled Amount",
+          "no": 29,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Settled Amount"
+        },
+        {
+          "max": 2,
+          "name": "Major reasons for Restructuring",
+          "no": 30,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Major reasons for Restructuring"
+        },
+        {
+          "max": 20,
+          "name": "Amount of Contracts Classified as NPA",
+          "no": 31,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Amount of Contracts Classified as NPA"
+        },
+        {
+          "max": 2,
+          "name": "Asset based Security coverage",
+          "no": 32,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Asset based Security coverage"
+        },
+        {
+          "max": 2,
+          "name": "Guarantee Coverage",
+          "no": 33,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Guarantee Coverage"
+        },
+        {
+          "max": 100,
+          "name": "Bank Remark Code",
+          "no": 34,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Bank Remark Code"
+        },
+        {
+          "max": 1,
+          "name": "Wilful Default Status",
+          "no": 35,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Wilful Default Status"
+        },
+        {
+          "max": 8,
+          "name": "Date Classified as Wilful Default",
+          "no": 36,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date Classified as Wilful Default"
+        },
+        {
+          "max": 2,
+          "name": "Suit Filed Status",
+          "no": 37,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Suit Filed Status"
+        },
+        {
+          "max": 25,
+          "name": "Suit Reference Number",
+          "no": 38,
+          "option": "Required Conditional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Suit Reference Number"
+        },
+        {
+          "max": 20,
+          "name": "Suit Amount in Rupees",
+          "no": 39,
+          "option": "Required Conditional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "Suit Amount in Rupees"
+        },
+        {
+          "max": 8,
+          "name": "Date of Suit",
+          "no": 40,
+          "option": "Required Conditional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Suit"
+        },
+        {
+          "max": 20,
+          "name": "Dispute ID No.",
+          "no": 41,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Dispute ID No."
+        },
+        {
+          "max": 2,
+          "name": "Transaction Type Code",
+          "no": 42,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Transaction Type Code"
+        },
+        {
+          "max": 42,
+          "name": "OTHER_BK",
+          "no": 43,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "OTHER_BK"
+        },
+        {
+          "max": 20,
+          "name": "UFCE (Amount)",
+          "no": 44,
+          "option": "Optional",
+          "required": false,
+          "type": "numeric",
+          "workbookLabel": "UFCE (Amount)"
+        },
+        {
+          "max": 8,
+          "name": "UFCE Date",
+          "no": 45,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "UFCE Date"
+        }
+      ],
+      "flag": 4
+    },
+    "GS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 13,
+          "name": "Filler",
+          "no": 2,
+          "option": "See Description",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Guarantor DUNS Number"
+        },
+        {
+          "max": 1,
+          "name": "Guarantor Type",
+          "no": 3,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Guarantor Type"
+        },
+        {
+          "max": 2,
+          "name": "Business Category",
+          "no": 4,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Business Category"
+        },
+        {
+          "max": 2,
+          "name": "Business / Industry Type",
+          "no": 5,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Business / Industry Type"
+        },
+        {
+          "max": 125,
+          "name": "Guarantor Entity Name",
+          "no": 6,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Guarantor Entity Name"
+        },
+        {
+          "max": 15,
+          "name": "Individual Name Prefix",
+          "no": 7,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Individual Name Prefix"
+        },
+        {
+          "max": 150,
+          "name": "Full Name",
+          "no": 8,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Full Name"
+        },
+        {
+          "max": 2,
+          "name": "Gender",
+          "no": 9,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Gender"
+        },
+        {
+          "max": 30,
+          "name": "Company Registration Number",
+          "no": 10,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Company Registration Number"
+        },
+        {
+          "max": 8,
+          "name": "Date of Incorporation",
+          "no": 11,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Incorporation"
+        },
+        {
+          "max": 8,
+          "name": "Date of Birth",
+          "no": 12,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Birth"
+        },
+        {
+          "max": 10,
+          "name": "PAN",
+          "no": 13,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "PAN"
+        },
+        {
+          "max": 30,
+          "name": "Voter ID",
+          "no": 14,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Voter ID"
+        },
+        {
+          "max": 30,
+          "name": "Passport Number",
+          "no": 15,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Passport Number"
+        },
+        {
+          "max": 30,
+          "name": "Driving Licence ID",
+          "no": 16,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Driving Licence ID"
+        },
+        {
+          "max": 30,
+          "name": "UID",
+          "no": 17,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "UID"
+        },
+        {
+          "max": 30,
+          "name": "Ration Card No",
+          "no": 18,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Ration Card No"
+        },
+        {
+          "max": 30,
+          "name": "CIN",
+          "no": 19,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "CIN"
+        },
+        {
+          "max": 12,
+          "name": "DIN",
+          "no": 20,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "DIN"
+        },
+        {
+          "max": 30,
+          "name": "TIN",
+          "no": 21,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "TIN"
+        },
+        {
+          "max": 30,
+          "name": "Service Tax #",
+          "no": 22,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Service Tax #"
+        },
+        {
+          "max": 30,
+          "name": "CKYC",
+          "no": 23,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Other ID"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 1",
+          "no": 24,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 1"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 2",
+          "no": 25,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 2"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 3",
+          "no": 26,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 3"
+        },
+        {
+          "max": 40,
+          "name": "City/Town",
+          "no": 27,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "City/Town"
+        },
+        {
+          "max": 40,
+          "name": "District",
+          "no": 28,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "District"
+        },
+        {
+          "max": 2,
+          "name": "State/Union Territory",
+          "no": 29,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "State/Union Territory"
+        },
+        {
+          "max": 6,
+          "name": "Pin Code",
+          "no": 30,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Pin Code"
+        },
+        {
+          "max": 3,
+          "name": "Country",
+          "no": 31,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Country"
+        },
+        {
+          "max": 55,
+          "name": "Mobile Number(s)",
+          "no": 32,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Mobile Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Telephone Area Code",
+          "no": 33,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Area Code"
+        },
+        {
+          "max": 55,
+          "name": "Telephone Number(s)",
+          "no": 34,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Fax Area Code",
+          "no": 35,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Area Code"
+        },
+        {
+          "max": 55,
+          "name": "Fax Number(s)",
+          "no": 36,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Number(s)"
+        },
+        {
+          "max": 58,
+          "name": "Guarantee Invocation Date",
+          "no": 37,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 5
+    },
+    "HD": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifer"
+        },
+        {
+          "max": 10,
+          "name": "Member ID",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Member ID"
+        },
+        {
+          "max": 10,
+          "name": "Previous Member ID",
+          "no": 3,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Previous Member ID"
+        },
+        {
+          "max": 8,
+          "name": "Date of Creation & Certification of Input File",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "date",
+          "workbookLabel": "Date of Creation & Certification of Input File"
+        },
+        {
+          "max": 8,
+          "name": "Reporting / Cycle Date",
+          "no": 5,
+          "option": "Required",
+          "required": true,
+          "type": "date",
+          "workbookLabel": "Reporting / Cycle Date"
+        },
+        {
+          "max": 2,
+          "name": "Reporting Cycle",
+          "no": 6,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Reporting Cycle"
+        },
+        {
+          "max": 225,
+          "name": "Filler",
+          "no": 7,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ]
+    },
+    "RS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 13,
+          "name": "Filler",
+          "no": 2,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Relationship DUNS Number"
+        },
+        {
+          "max": 1,
+          "name": "Related Type",
+          "no": 3,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Related Type"
+        },
+        {
+          "max": 2,
+          "name": "Relationship",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Relationship"
+        },
+        {
+          "max": 125,
+          "name": "Business Entity Name",
+          "no": 5,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Business Entity Name"
+        },
+        {
+          "max": 2,
+          "name": "Business Category",
+          "no": 6,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Business Category"
+        },
+        {
+          "max": 2,
+          "name": "Business / Industry Type",
+          "no": 7,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Business / Industry Type"
+        },
+        {
+          "max": 15,
+          "name": "Individual Name Prefix",
+          "no": 8,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Individual Name Prefix"
+        },
+        {
+          "max": 150,
+          "name": "Full Name",
+          "no": 9,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Full Name"
+        },
+        {
+          "max": 2,
+          "name": "Gender",
+          "no": 10,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Gender"
+        },
+        {
+          "max": 30,
+          "name": "Company Registration Number",
+          "no": 11,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Company Registration Number"
+        },
+        {
+          "max": 8,
+          "name": "Date of Incorporation",
+          "no": 12,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Incorporation"
+        },
+        {
+          "max": 8,
+          "name": "Date of Birth",
+          "no": 13,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Birth"
+        },
+        {
+          "max": 10,
+          "name": "PAN",
+          "no": 14,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "PAN"
+        },
+        {
+          "max": 30,
+          "name": "Voter ID",
+          "no": 15,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Voter ID"
+        },
+        {
+          "max": 30,
+          "name": "Passport Number",
+          "no": 16,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Passport Number"
+        },
+        {
+          "max": 30,
+          "name": "Driving Licence ID",
+          "no": 17,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Driving Licence ID"
+        },
+        {
+          "max": 30,
+          "name": "UID",
+          "no": 18,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "UID"
+        },
+        {
+          "max": 30,
+          "name": "Ration Card No",
+          "no": 19,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Ration Card No"
+        },
+        {
+          "max": 30,
+          "name": "CIN",
+          "no": 20,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "CIN"
+        },
+        {
+          "max": 12,
+          "name": "DIN",
+          "no": 21,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "DIN"
+        },
+        {
+          "max": 30,
+          "name": "TIN",
+          "no": 22,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "TIN"
+        },
+        {
+          "max": 30,
+          "name": "Service Tax #",
+          "no": 23,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Service Tax #"
+        },
+        {
+          "max": 30,
+          "name": "CKYC",
+          "no": 24,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Other ID"
+        },
+        {
+          "max": 6,
+          "name": "Percentage of Control",
+          "no": 25,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Percentage of Control"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 1",
+          "no": 26,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 1"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 2",
+          "no": 27,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 2"
+        },
+        {
+          "max": 200,
+          "name": "Address Line 3",
+          "no": 28,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Address Line 3"
+        },
+        {
+          "max": 40,
+          "name": "City/Town",
+          "no": 29,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "City/Town"
+        },
+        {
+          "max": 40,
+          "name": "District",
+          "no": 30,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "District"
+        },
+        {
+          "max": 2,
+          "name": "State/Union Territory",
+          "no": 31,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "State/Union Territory"
+        },
+        {
+          "max": 6,
+          "name": "Pin Code",
+          "no": 32,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Pin Code"
+        },
+        {
+          "max": 3,
+          "name": "Country",
+          "no": 33,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Country"
+        },
+        {
+          "max": 55,
+          "name": "Mobile Number(s)",
+          "no": 34,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Mobile Number(s)"
+        },
+        {
+          "max": 55,
+          "name": "Telephone Number(s)",
+          "no": 35,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Telephone Area Code",
+          "no": 36,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Telephone Area Code"
+        },
+        {
+          "max": 55,
+          "name": "Fax Number(s)",
+          "no": 37,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Number(s)"
+        },
+        {
+          "max": 6,
+          "name": "Fax Area Code",
+          "no": 38,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Fax Area Code"
+        },
+        {
+          "max": 30,
+          "name": "Udyam Registration Number",
+          "no": 39,
+          "option": "Required Conditionally",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 3
+    },
+    "SS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment Identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Segment Identifier"
+        },
+        {
+          "max": 20,
+          "name": "Value of Security",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "numeric",
+          "workbookLabel": "Value of Security"
+        },
+        {
+          "max": 3,
+          "name": "Currency Type",
+          "no": 3,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Currency Type"
+        },
+        {
+          "max": 3,
+          "name": "Type of Security",
+          "no": 4,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Type of Security"
+        },
+        {
+          "max": 2,
+          "name": "Security Classification",
+          "no": 5,
+          "option": "Required",
+          "required": true,
+          "type": "text",
+          "workbookLabel": "Security Classification"
+        },
+        {
+          "max": 8,
+          "name": "Date of Valuation",
+          "no": 6,
+          "option": "Optional",
+          "required": false,
+          "type": "date",
+          "workbookLabel": "Date of Valuation"
+        },
+        {
+          "max": 38,
+          "name": "Filler",
+          "no": 7,
+          "option": "Optional",
+          "required": false,
+          "type": "text",
+          "workbookLabel": "Filler"
+        }
+      ],
+      "flag": 6
+    },
+    "TS": {
+      "fields": [
+        {
+          "max": 2,
+          "name": "Segment identifier",
+          "no": 1,
+          "option": "Required",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "max": 10,
+          "name": "Number of Borrower Segments",
+          "no": 2,
+          "option": "Required",
+          "required": true,
+          "type": "numeric"
+        },
+        {
+          "max": 15,
+          "name": "Number of Credit Facility Segments",
+          "no": 3,
+          "option": "Required",
+          "required": true,
+          "type": "numeric"
+        },
+        {
+          "max": 65,
+          "name": "Filler",
+          "no": 4,
+          "option": "Optional",
+          "required": false,
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "title": "Commercial UCRF 3.10"
+}
