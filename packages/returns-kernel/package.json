@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/returns-kernel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pure writers and checkers for regulatory returns files: the CIC commercial and consumer files, their fan-out and the weekly incremental files, driven by @infrabyx/returns-packs (ADR-0018)",
   "license": "UNLICENSED",
   "private": false,
