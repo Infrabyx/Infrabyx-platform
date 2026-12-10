@@ -13,6 +13,24 @@ import { evalExpr, exprNames, parseExpr, type Expr, type ExprValue } from "./exp
 
 const LIMIT_TYPES = ["Minimum", "Maximum", "Information"] as const;
 export type RatioLimitType = (typeof LIMIT_TYPES)[number];
+/**
+ * What a ratio must be against its limit (PR-FBX-84; R1-D-415): `gt` or `gte` for a `Minimum`, `lt`
+ * or `lte` for a `Maximum`, as the text says. A rule without one keeps the workbook's reading: a
+ * `Minimum` is RED only below its limit (`gte`), a `Maximum` only above it (`lte`).
+ */
+export const RATIO_COMPARISONS = ["lt", "lte", "gt", "gte"] as const;
+export type RatioComparison = (typeof RATIO_COMPARISONS)[number];
+
+/** The workbook's reading for a limit type, or null for `Information`. */
+export function defaultRatioComparison(t: RatioLimitType): RatioComparison | null {
+  return t === "Minimum" ? "gte" : t === "Maximum" ? "lte" : null;
+}
+
+function comparisonFits(t: RatioLimitType, c: RatioComparison): boolean {
+  return t === "Minimum"
+    ? c === "gt" || c === "gte"
+    : t === "Maximum" && (c === "lt" || c === "lte");
+}
 const decStr = z.string().regex(/^-?[0-9]+(\.[0-9]+)?$/);
 
 export const RatioPack = z
@@ -40,6 +58,8 @@ export const RatioPack = z
             /** Null: the numerator is an amount, not a ratio. */
             denominator: z.string().min(1).max(2000).nullable(),
             limitType: z.enum(LIMIT_TYPES),
+            /** What the ratio must be against its limit; absent, the limit type's default. */
+            comparison: z.enum(RATIO_COMPARISONS).optional(),
             /** A figure, a formula over the profile, or none. */
             limit: z
               .union([decStr, z.object({ expr: z.string().min(1).max(2000) }).strict()])
@@ -88,6 +108,12 @@ export function ratioPack(raw: unknown): { pack: RatioPack; parsed: Parsed[] } {
     if (ids.has(rule.id))
       throw new RegcalcError("rule_pack_invalid", `${rule.id} repeated`, "pack");
     ids.add(rule.id);
+    if (rule.comparison !== undefined && !comparisonFits(rule.limitType, rule.comparison))
+      throw new RegcalcError(
+        "rule_pack_invalid",
+        `${rule.id}: comparison ${rule.comparison} does not fit a ${rule.limitType} limit`,
+        "pack",
+      );
     const num = parseExpr(rule.numerator);
     const den = rule.denominator === null ? null : parseExpr(rule.denominator);
     const limit =
@@ -157,12 +183,36 @@ export interface RatioInput {
       string,
       {
         limitType?: RatioLimitType;
+        /** Fits the line's limit type; absent, the pack's (when the type is the pack's) or the default. */
+        comparison?: RatioComparison;
         limit?: DecimalInput | null;
         trigger?: DecimalInput | null;
         override?: boolean;
       }
     >
   >;
+  /** The Prompt Corrective Action position's own inputs (PR-FBX-89 (1); R1-D-415). */
+  pca?: RatioPcaInput;
+}
+
+/** The PCA indicators of MSD para 17, by key. */
+export const PCA_INDICATOR_KEYS = ["CRAR", "TIER1", "ANW_RWA", "LEVERAGE", "NNPA"] as const;
+export type PcaIndicatorKey = (typeof PCA_INDICATOR_KEYS)[number];
+
+export interface RatioPcaInput {
+  /**
+   * A band before risk threshold 1, in basis points of the indicator (for the leverage ratio, ten
+   * thousandths of a time), within which an indicator still at threshold 0 is reported as near it
+   * (FinbyxCl's FBX-B09: 150). One figure for every indicator or one per key; absent, none.
+   */
+  proximityBps?: number | Partial<Record<PcaIndicatorKey, number>>;
+  /**
+   * Non-performing investments for the NNPA indicator, which MSD para 17 reads "including
+   * non-performing investments" without a formula: `net` (net of provisions) is added to the net
+   * NPAs, and `base` (default `net`) to the net advances `[VERIFY: CA]` (owner question #261).
+   * Absent, the indicator is RATIO-M01's A02.
+   */
+  nonPerformingInvestments?: { net: DecimalInput; base?: DecimalInput };
 }
 
 export type RatioResult = "GREEN" | "AMBER" | "RED" | "Information" | "No data" | "Not applicable";
@@ -174,6 +224,8 @@ export interface RatioLine {
   previous: Dec | null;
   lastYear: Dec | null;
   limitType: RatioLimitType;
+  /** What the ratio must be against the limit (null for `Information`). */
+  comparison: RatioComparison | null;
   limit: Dec | null;
   trigger: Dec | null;
   applies: boolean;
@@ -224,11 +276,18 @@ export interface RatioReport {
   overall: "GREEN" | "AMBER" | "RED" | null;
   pca: {
     indicators: Array<{
+      key: PcaIndicatorKey;
       indicator: string;
       value: Dec | null;
       threshold: number | null | "Not applicable";
       thresholds: string;
+      /** Basis points on the safe side of risk threshold 1 (negative once past it); null if unknown. */
+      proximityBps: Dec | null;
+      /** At threshold 0 and within the band; null when no band is set or PCA does not apply. */
+      nearThreshold1: boolean | null;
     }>;
+    /** True when the NNPA indicator took the non-performing investments given. */
+    nnpaIncludesNpi: boolean;
     highest: number | null | "Not applicable";
     status: "GREEN" | "AMBER" | "RED" | null;
   };
@@ -300,6 +359,18 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
   const lines = parsed.map((x): RatioLine => {
     const own = input.lines?.[x.rule.id] ?? {};
     const limitType = own.limitType ?? x.rule.limitType;
+    const comparison =
+      limitType === "Information"
+        ? null
+        : (own.comparison ??
+          (limitType === x.rule.limitType ? x.rule.comparison : undefined) ??
+          defaultRatioComparison(limitType));
+    if (comparison !== null && !comparisonFits(limitType, comparison))
+      throw new RegcalcError(
+        "input_invalid",
+        `comparison ${comparison} does not fit a ${limitType} limit`,
+        `lines.${x.rule.id}.comparison`,
+      );
     const limit =
       own.limit !== undefined
         ? opt(own.limit, `lines.${x.rule.id}.limit`)
@@ -324,8 +395,17 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
     else if (cur === null || info || limit === null)
       result = !info && limit !== null && cur === null ? "No data" : "Information";
     else if (limitType === "Minimum")
-      result = cur.lt(limit) ? "RED" : trigger !== null && cur.lt(trigger) ? "AMBER" : "GREEN";
-    else result = cur.gt(limit) ? "RED" : trigger !== null && cur.gt(trigger) ? "AMBER" : "GREEN";
+      result = (comparison === "gt" ? cur.lte(limit) : cur.lt(limit))
+        ? "RED"
+        : trigger !== null && cur.lt(trigger)
+          ? "AMBER"
+          : "GREEN";
+    else
+      result = (comparison === "lt" ? cur.gte(limit) : cur.gt(limit))
+        ? "RED"
+        : trigger !== null && cur.gt(trigger)
+          ? "AMBER"
+          : "GREEN";
     const headroom =
       !applies || cur === null || limit === null || info
         ? null
@@ -351,6 +431,7 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
       previous: prev,
       lastYear: ly,
       limitType,
+      comparison,
       limit,
       trigger,
       applies,
@@ -408,19 +489,61 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
             ? 1
             : 0;
   const pcaOn = pr.pcaApplies;
+  const pcaIn = input.pca ?? {};
+  const band = (k: PcaIndicatorKey): number | null => {
+    const b = pcaIn.proximityBps;
+    const v = b === undefined ? undefined : typeof b === "number" ? b : b[k];
+    if (v === undefined) return null;
+    if (!Number.isInteger(v) || v < 0 || v > 10_000)
+      throw RegcalcError.input(
+        typeof b === "number" ? "pca.proximityBps" : `pca.proximityBps.${k}`,
+        "a whole number of basis points from 0 to 10000",
+      );
+    return v;
+  };
+  const npi = pcaIn.nonPerformingInvestments;
+  let nnpa = L("A02").current;
+  if (npi !== undefined) {
+    const net = decIn(npi.net, "pca.nonPerformingInvestments.net", "0", "1e15");
+    const base =
+      npi.base === undefined
+        ? net
+        : decIn(npi.base, "pca.nonPerformingInvestments.base", "0", "1e15");
+    const f = (k: string) => F.current.get(k) ?? new D(0);
+    const den = f("loans").minus(f("npaprov")).plus(base);
+    nnpa = den.isZero() ? null : f("gnpa").minus(f("npaprov")).plus(net).div(den);
+  }
+  const BP = new D(10_000);
   const ind = (
+    key: PcaIndicatorKey,
     indicator: string,
     v: Dec | null,
     t: (v: Dec) => number | null,
     thresholds: string,
-  ) => ({
-    indicator,
-    value: v,
-    threshold: !pcaOn ? ("Not applicable" as const) : v === null ? null : t(v),
-    thresholds,
-  });
+    /** The safe side of threshold 1 in basis points, from the value. */
+    toThreshold1: (v: Dec) => Dec | null,
+  ) => {
+    const threshold = !pcaOn ? ("Not applicable" as const) : v === null ? null : t(v);
+    const proximityBps = !pcaOn || v === null ? null : toThreshold1(v);
+    const b = band(key);
+    return {
+      key,
+      indicator,
+      value: v,
+      threshold,
+      thresholds,
+      proximityBps,
+      nearThreshold1:
+        b === null || typeof threshold !== "number" || proximityBps === null
+          ? null
+          : threshold === 0 && proximityBps.lte(b),
+    };
+  };
+  const above = (min: Dec | null) => (v: Dec) => (min === null ? null : v.minus(min).times(BP));
+  const under = (max: string) => (v: Dec) => new D(max).minus(v).times(BP);
   const indicators = [
     ind(
+      cic ? "ANW_RWA" : "CRAR",
       cic ? "Adjusted net worth to risk-weighted assets" : "Capital to risk-weighted assets ratio",
       cic ? L("C08").current : L("C01").current,
       (v) =>
@@ -430,8 +553,10 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
       cic
         ? "Threshold 1: up to 6 points below the minimum ANW / RWA; 2: up to 12 points below; 3: more than 12 points below"
         : "Threshold 1: up to 3 points below the minimum CRAR; 2: up to 6 points below; 3: more than 6 points below",
+      above(cic ? L("C08").limit : L("C01").limit),
     ),
     ind(
+      cic ? "LEVERAGE" : "TIER1",
       cic ? "Leverage ratio (outside liabilities / adjusted net worth)" : "Tier 1 capital ratio",
       cic ? L("C07").current : L("C02").current,
       (v) =>
@@ -447,12 +572,15 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
       cic
         ? "Threshold 1: 2.5 times or more but below 3; 2: 3 times or more but below 3.5; 3: 3.5 times or more"
         : "Threshold 1: up to 2 points below the minimum Tier 1 ratio; 2: up to 4 points below; 3: more than 4 points below",
+      cic ? under("2.5") : above(L("C02").limit),
     ),
     ind(
+      "NNPA",
       "Net NPA ratio (including non-performing investments)",
-      L("A02").current,
+      nnpa,
       (v) => (v.gt("0.12") ? 3 : v.gt("0.09") ? 2 : v.gt("0.06") ? 1 : 0),
       "Threshold 1: above 6 up to 9 per cent; 2: above 9 up to 12 per cent; 3: above 12 per cent",
+      under("0.06"),
     ),
   ];
   const nums = indicators.flatMap((x) => (typeof x.threshold === "number" ? [x.threshold] : []));
@@ -521,7 +649,7 @@ export function ratios(input: RatioInput, pack: unknown): RatioReport {
     families,
     total,
     overall,
-    pca: { indicators, highest, status: pcaStatus },
+    pca: { indicators, nnpaIncludesNpi: npi !== undefined, highest, status: pcaStatus },
     breaches: breachList,
     checks,
     openChecks: checks.filter((c) => !c.ok).length,
