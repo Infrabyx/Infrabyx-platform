@@ -47,6 +47,9 @@
                 "context": "verify (24.22.1)"
               },
               {
+                "context": "verify (24.22.3)"
+              },
+              {
                 "context": "consumer-smoke"
               },
               {
