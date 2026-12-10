@@ -49,6 +49,20 @@ export interface ExposureSetup {
   capitalMarketLimit?: DecimalInput | undefined;
   commercialRealEstateLimit?: DecimalInput | undefined;
   groupCompaniesLimit?: DecimalInput | undefined;
+  /**
+   * `exposureMonitorDirections` only, and only for an Upper Layer IFC (owner #259; R1-D-417): off
+   * unless `true`. On, the second provisos to CON 34 and 35 give an Upper Layer IFC their
+   * infrastructure room, as their text reads ("an NBFC may exceed the exposure limit by five per
+   * cent of its Tier 1 capital for exposure to a single counterparty, if the additional exposure is
+   * on account of infrastructure 'loan and / or investment'. However, single counterparty limit
+   * shall not exceed 25 per cent in any case for NBFC (other than IFC) and 30 per cent for
+   * NBFC-IFC", para 34; "by 10 per cent of its Tier 1 capital for exposure to a group of connected
+   * counterparties", para 35): 5 points for a single counterparty within a 30 per cent cap, and 10
+   * points for a group, on the infrastructure part only `[VERIFY: counsel]`. Off, an IFC has none,
+   * as the para 39 table shows. It changes nothing for a Middle Layer IFC (CON 14 has no proviso)
+   * or for any other company.
+   */
+  upperLayerIfcInfrastructureRoom?: boolean | undefined;
 }
 
 /** One large borrower (EXP-M01 Borrower Input). */
@@ -308,6 +322,8 @@ export interface ExposureDirectionsReport extends Omit<
   dashboard: DashboardDirections;
   /** The settings left blank that the Directions leave to the Board (`setup.trigger`, ...). */
   notSet: string[];
+  /** Whether an Upper Layer IFC was given the infrastructure room (`setup.upperLayerIfcInfrastructureRoom`). */
+  upperLayerIfcInfrastructureRoom: boolean;
 }
 
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -362,6 +378,11 @@ function monitor(input: ExposureInput, dir: boolean): ExposureDirectionsReport {
   const upper = st.layer === "Upper Layer";
   const baseLayer = st.layer === "Base Layer";
   const ifc = st.infrastructureFinanceCompany === true;
+  const ifcRoomIn = st.upperLayerIfcInfrastructureRoom;
+  if (ifcRoomIn !== undefined && typeof ifcRoomIn !== "boolean")
+    throw RegcalcError.input("setup.upperLayerIfcInfrastructureRoom", "true or false");
+  // Owner #259 (R1-D-417): the second provisos to CON 34 and 35 for an Upper Layer IFC, off by default.
+  const ifcRoom = dir && upper && ifc && ifcRoomIn === true;
   const blank = (v: unknown) => v === undefined || v === null || v === "";
   const money = (v: DecimalInput | undefined, f: string) =>
     blank(v) ? new D(0) : decIn(v, f, "0", MONEY_HI);
@@ -412,21 +433,24 @@ function monitor(input: ExposureInput, dir: boolean): ExposureDirectionsReport {
     L1 = share(st.singlePartyLimit, "setup.singlePartyLimit", single, singleMax);
     LG = share(st.groupLimit, "setup.groupLimit", group, group);
     // The infrastructure room (proviso to CON 13; second provisos to 34 and 35): 5 and 10
-    // points. None for an IFC: CON 14 has no proviso and the para 39 table gives an IFC none
-    // (owner #353 (a) in FinbyxCl) `[VERIFY: counsel]`.
+    // points. None for an IFC by default: CON 14 has no proviso, and the para 39 table gives an
+    // IFC none (owner #353 (a) in FinbyxCl). An Upper Layer IFC gets the second provisos' room
+    // only with `setup.upperLayerIfcInfrastructureRoom` (owner #259): CON 34's second proviso caps
+    // its single counterparty limit at 30 per cent; CON 35's names no cap `[VERIFY: counsel]`.
+    const noRoom = ifc && !ifcRoom;
     infra1 = share(
       st.infraSingleRoom,
       "setup.infraSingleRoom",
-      ifc ? "0" : "0.05",
-      ifc ? "0" : "0.05",
+      noRoom ? "0" : "0.05",
+      noRoom ? "0" : "0.05",
     );
     infraG = share(
       st.infraGroupRoom,
       "setup.infraGroupRoom",
-      ifc ? "0" : "0.10",
-      ifc ? "0" : "0.10",
+      noRoom ? "0" : "0.10",
+      noRoom ? "0" : "0.10",
     );
-    if (upper && !ifc) cap1 = new D("0.25");
+    if (upper) cap1 = new D(ifc ? "0.30" : "0.25");
   }
   const TRG = board(st.trigger, "setup.trigger", "0.85", "1");
   const ipoCeiling =
@@ -822,7 +846,7 @@ function monitor(input: ExposureInput, dir: boolean): ExposureDirectionsReport {
     },
     checks,
     openChecks,
-    ...(dir ? { notSet } : {}),
+    ...(dir ? { notSet, upperLayerIfcInfrastructureRoom: ifcRoom } : {}),
     basis: basis(
       dir
         ? `${CONCENTRATION_DIRECTIONS}, paras 6, 8, 9, 11, 12, 13, 14, 33 to 35 and 39`

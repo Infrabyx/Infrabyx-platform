@@ -18,8 +18,11 @@ export interface MfiProvisionFloorInput {
   /** Aggregate instalments overdue for 180 days or more. */
   overdue180Plus: DecimalInput;
   /**
-   * The CRGFTLIH-guaranteed portion of each overdue figure (para 26: no provision need be made
-   * towards it once the advance is non-performing). Absent, none.
+   * The CRGFTLIH-guaranteed portion of each overdue figure. MFI para 26: "If the advance covered
+   * by Credit Risk Guarantee Fund Trust for Low Income Housing (CRGFTLIH) guarantee becomes
+   * non-performing, no provision need be made towards the guaranteed portion." It is left out of
+   * para 25(1)(ii)'s overdue limb only; para 25(1)(i)'s 1 per cent stays on the whole outstanding
+   * portfolio `[VERIFY: CA]` (owner #261 (b), 10 Dec 2026: default kept). Absent, none.
    */
   guaranteed?: { overdue91To179?: DecimalInput; overdue180Plus?: DecimalInput };
   /** The aggregate loan provision held; absent, no shortfall is worked out. */

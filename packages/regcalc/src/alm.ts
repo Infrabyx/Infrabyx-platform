@@ -100,8 +100,20 @@ export interface AlmSetup {
   regulatoryLimits?: Row | undefined;
   internalTriggers?: Row | undefined;
   /**
+   * Para 40: the Board's internal prudential limits on the net cumulative negative mismatch in the
+   * buckets after the first three, measured as para 39's are, over the cumulative cash outflows to
+   * the end of the bucket (owner #262 (b); R1-D-417). The first three must be blank: para 39 sets
+   * them (a stricter figure goes in `regulatoryLimits`). A blank limit is not set, never a default
+   * and never 0; one left blank up to one year (buckets 4 to 7) is listed in
+   * `mismatchLimits.notSet`. Where blank, a figure entered in `regulatoryLimits` for the bucket is
+   * taken as the Board's.
+   */
+  boardMismatchLimits?: Row | undefined;
+  /**
    * Para 52: the Board's prudential limits on individual rate gaps, each a share of the base it
-   * chose (PR-FBX-80). Per bucket, a limit on a positive or a negative gap applies where set for the
+   * chose (PR-FBX-80). Para 52 relates them to total assets, earning assets or equity, which the
+   * statements do not carry, so the product gives the base's amount; the liquidity mismatch limits
+   * of paras 39 and 40, whose base the model works out, are `mismatchLimits` (owner #262 (b)). Per bucket, a limit on a positive or a negative gap applies where set for the
    * gap's sign (a zero gap counts as positive), else the limit on the gap's size; a blank limit is
    * no limit, never a limit of 0 (owner #234 (2)).
    */
@@ -166,6 +178,26 @@ export interface AlmInput {
 
 export type AlmRag = "GREEN" | "AMBER" | "RED";
 /** The bases para 52 names for the gap limits. */
+/**
+ * One bucket of paras 39 and 40's limits on the net cumulative negative mismatch (owner #262 (b)).
+ * The base is always the statement's own cumulative cash outflows to the end of the bucket.
+ */
+export interface AlmMismatchLimitLine {
+  bucket: string;
+  cumulativeOutflows: Dec;
+  cumulativeMismatch: Dec;
+  /** The cumulative mismatch over the cumulative outflows; 0 when they are 0. */
+  cumulativeShare: Dec;
+  limit: Dec | null;
+  /** `PARA_39` for the first three buckets, `BOARD` (para 40) after; null with no limit. */
+  source: "PARA_39" | "BOARD" | null;
+  /**
+   * `RED` where the negative mismatch is beyond the limit; `NOT_SET` for a blank Board limit up to
+   * one year; `NO_LIMIT` for a blank one after; `NO_DATA` when no outflow is entered at all.
+   */
+  result: "GREEN" | "RED" | "NOT_SET" | "NO_LIMIT" | "NO_DATA";
+}
+
 export const ALM_GAP_BASES = ["TOTAL_ASSETS", "EARNING_ASSETS", "EQUITY"] as const;
 export type AlmGapBase = (typeof ALM_GAP_BASES)[number];
 export interface AlmGapLimitLine {
@@ -203,6 +235,18 @@ export interface AlmReport {
   }>;
   /** The funding that brings each regulated bucket within its limit. */
   fundingNeeded: Dec;
+  /**
+   * Paras 39 and 40 (owner #262 (b); R1-D-417), always worked out from the statement: the first
+   * three buckets against para 39's 10, 10 and 20 per cent of cumulative cash outflows (or a
+   * stricter `regulatoryLimits`), the others against the Board's `boardMismatchLimits`.
+   */
+  mismatchLimits: {
+    base: "CUMULATIVE_OUTFLOWS";
+    buckets: AlmMismatchLimitLine[];
+    breaches: number;
+    /** The Board limits left blank that para 40 asks for (buckets 4 to 7, up to one year). */
+    notSet: string[];
+  };
   rate: {
     buckets: Array<{
       bucket: string;
@@ -285,8 +329,17 @@ const ragLo = (v: Dec, amber: Dec, red: Dec): AlmRag =>
   v.lt(red) ? "RED" : v.lt(amber) ? "AMBER" : "GREEN";
 const blank = (v: unknown) => v === undefined || v === null || v === "";
 
-/** The Directions' regulatory limits per bucket (para 39) and the model's internal triggers. */
+/**
+ * The Directions' regulatory limits per bucket and the model's internal triggers. ALM para 39: "The
+ * net cumulative negative mismatches in the Structural Liquidity Statement (SLS) (refer Annex IV)
+ * in the maturity buckets shall not exceed 10 per cent in the 1-7 days bucket, 10 per cent in 8-14
+ * days bucket, and 20 per cent in 15-30 days bucket, measured as percentage of cumulative cash
+ * outflows in the respective time buckets." Para 40 leaves the other buckets up to one year to the
+ * Board's internal prudential limits.
+ */
 const REG_LIMITS = ["0.10", "0.10", "0.20", null, null, null, null, null, null, null] as const;
+/** The buckets up to one year (1-7 days to over 6 months to 1 year), for para 40. */
+const WITHIN_YEAR = 7;
 const INT_TRIGGERS = ["0.07", "0.07", "0.15", "0.20", "0.20", "0.20", "0.25", null, null, null];
 const THRESHOLDS = {
   eve: ["0.10", "0.15"],
@@ -356,6 +409,19 @@ export function almModel(input: AlmInput): AlmReport {
     });
   };
   const regLimits = limitRow(st.regulatoryLimits, REG_LIMITS, "setup.regulatoryLimits", true);
+  const bml = st.boardMismatchLimits;
+  if (bml !== undefined && (!Array.isArray(bml) || bml.length > NBK))
+    throw RegcalcError.input("setup.boardMismatchLimits", `at most ${NBK} limits`);
+  const boardLimits = ALM_BUCKETS.map((_, i) => {
+    const v = bml?.[i];
+    if (blank(v)) return null;
+    if (REG_LIMITS[i] !== null)
+      throw RegcalcError.input(
+        `setup.boardMismatchLimits[${i}]`,
+        "blank: para 39 sets this limit (a stricter one goes in regulatoryLimits)",
+      );
+    return decIn(v as DecimalInput, `setup.boardMismatchLimits[${i}]`, "0", "10");
+  });
   const intTriggers = limitRow(st.internalTriggers, INT_TRIGGERS, "setup.internalTriggers", false);
   const th = (k: keyof typeof THRESHOLDS) => {
     const t = st.thresholds?.[k];
@@ -417,6 +483,38 @@ export function almModel(input: AlmInput): AlmReport {
           : s.cumulativeMismatch.neg().minus(s.regulatoryLimit.times(s.cumulativeOutflows)),
       ),
   );
+
+  // Paras 39 and 40 (owner #262 (b)): the base is the statement's cumulative cash outflows.
+  const mismatchNotSet: string[] = [];
+  const mismatchBuckets = structural.map((s, i): AlmMismatchLimitLine => {
+    const para39 = REG_LIMITS[i] !== null;
+    const limit = para39 ? s.regulatoryLimit : (boardLimits[i] ?? regLimits[i]!);
+    if (!para39 && limit === null && i < WITHIN_YEAR)
+      mismatchNotSet.push(`setup.boardMismatchLimits[${i}]`);
+    return {
+      bucket: s.bucket,
+      cumulativeOutflows: s.cumulativeOutflows,
+      cumulativeMismatch: s.cumulativeMismatch,
+      cumulativeShare: s.cumulativeShare,
+      limit,
+      source: limit === null ? null : para39 ? "PARA_39" : "BOARD",
+      result: noData
+        ? "NO_DATA"
+        : limit === null
+          ? i < WITHIN_YEAR
+            ? "NOT_SET"
+            : "NO_LIMIT"
+          : s.cumulativeShare.lt(limit.neg())
+            ? "RED"
+            : "GREEN",
+    };
+  });
+  const mismatchLimits: AlmReport["mismatchLimits"] = {
+    base: "CUMULATIVE_OUTFLOWS",
+    buckets: mismatchBuckets,
+    breaches: mismatchBuckets.filter((b) => b.result === "RED").length,
+    notSet: mismatchNotSet,
+  };
 
   const rsa = row(input.rateSensitiveAssets, "rateSensitiveAssets");
   const rsl = row(input.rateSensitiveLiabilities, "rateSensitiveLiabilities");
@@ -585,6 +683,7 @@ export function almModel(input: AlmInput): AlmReport {
     totalInflows,
     structural,
     fundingNeeded,
+    mismatchLimits,
     rate: {
       buckets: rateBuckets,
       totalAssets: totalRsa,

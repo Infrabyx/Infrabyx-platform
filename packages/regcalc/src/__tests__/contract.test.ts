@@ -204,6 +204,19 @@ reference.exposureMonitor = (input) => {
     openChecks: r.openChecks,
   };
 };
+reference.almMismatchLimits = (input) => {
+  const m = almModel(input as unknown as AlmInput).mismatchLimits;
+  return {
+    buckets: m.buckets.map((b) => ({
+      limit: b.limit?.toString() ?? null,
+      source: b.source,
+      result: b.result,
+    })),
+    breaches: m.breaches,
+    notSet: m.notSet,
+  };
+};
+
 reference.almModel = (input) => {
   const r = almModel(input as unknown as AlmInput);
   const c = r.coverage;
@@ -378,6 +391,33 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/bucket 2 share/);
+  });
+  it("a model default for a blank Board limit, or a product-given base, fails the mismatch cases", async () => {
+    await expect(
+      run({
+        almMismatchLimits: async (x) => {
+          const r = await reference.almMismatchLimits!(x);
+          return {
+            ...r,
+            buckets: r.buckets.map((b) =>
+              b.result === "NOT_SET" ? { limit: "0.2", source: "BOARD", result: "GREEN" } : b,
+            ),
+          };
+        },
+      }),
+    ).rejects.toThrow(/no limit/);
+    await expect(
+      run({
+        almMismatchLimits: async (x) => {
+          const r = await reference.almMismatchLimits!(x);
+          // Over bucket 2's own outflows (-10 / 50) rather than the cumulative ones (-15 / 150).
+          return {
+            ...r,
+            buckets: r.buckets.map((b, i) => (i === 1 ? { ...b, result: "RED" } : b)),
+          };
+        },
+      }),
+    ).rejects.toThrow(/bucket 2 source and result/);
   });
   it("ICAAP-M01's planning losses taken from the Adverse column fail the ICAAP case", async () => {
     const cases = regcalcContractCases({ capitalAfterStress: reference.capitalAfterStress! });

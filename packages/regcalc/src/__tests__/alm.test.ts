@@ -177,3 +177,68 @@ describe("ALM-M01: para 52's prudential gap limits (PR-FBX-80; R1-D-416)", () =>
     );
   });
 });
+
+describe("ALM-M01: paras 39 and 40's mismatch limits over cumulative outflows (owner #262 (b))", () => {
+  // Mismatches -5, -10, -30, -40, 0, 0, 50: cumulative outflows 100, 150, 200, 300, 400, 500, 600;
+  // cumulative mismatches -5, -15, -45, -85, -85, -85, -35 (then -35 to the end).
+  const statement = {
+    outflows: [["100", "50", "50", "100", "100", "100", "100"]],
+    inflows: [["95", "40", "20", "60", "100", "100", "150"]],
+  };
+  const run = (setup: Partial<AlmInput["setup"]> = {}) =>
+    almModel(base(statement, setup)).mismatchLimits;
+
+  it("works out para 39's base itself: 10, 10 and 20 per cent of cumulative outflows", () => {
+    const m = run();
+    expect(m.base).toBe("CUMULATIVE_OUTFLOWS");
+    expect(m.buckets.slice(0, 3).map((b) => [String(b.limit), b.source, b.result])).toEqual([
+      ["0.1", "PARA_39", "GREEN"], // -5 / 100
+      ["0.1", "PARA_39", "GREEN"], // -15 / 150, exactly at the limit
+      ["0.2", "PARA_39", "RED"], // -45 / 200
+    ]);
+    expect(String(m.buckets[2]!.cumulativeOutflows)).toBe("200");
+    expect(String(m.buckets[2]!.cumulativeShare)).toBe("-0.225");
+    expect(m.breaches).toBe(1);
+  });
+
+  it("leaves the Board's para 40 limits not set when blank, never a default", () => {
+    const m = run();
+    expect(m.buckets.slice(3).map((b) => [b.limit, b.result])).toEqual([
+      [null, "NOT_SET"],
+      [null, "NOT_SET"],
+      [null, "NOT_SET"],
+      [null, "NOT_SET"],
+      [null, "NO_LIMIT"],
+      [null, "NO_LIMIT"],
+      [null, "NO_LIMIT"],
+    ]);
+    expect(m.notSet).toEqual([3, 4, 5, 6].map((i) => `setup.boardMismatchLimits[${i}]`));
+  });
+
+  it("takes the Board's limits for the other buckets from the settings", () => {
+    const m = run({ boardMismatchLimits: [null, null, null, "0.3", "0.2", "", null, "0.05"] });
+    expect(m.buckets.slice(3, 8).map((b) => [b.limit && String(b.limit), b.result])).toEqual([
+      ["0.3", "GREEN"], // -85 / 300
+      ["0.2", "RED"], // -85 / 400
+      [null, "NOT_SET"],
+      [null, "NOT_SET"],
+      ["0.05", "RED"], // -35 / 600, after one year
+    ]);
+    expect(m.buckets[3]!.source).toBe("BOARD");
+    expect(m.notSet).toEqual(["setup.boardMismatchLimits[5]", "setup.boardMismatchLimits[6]"]);
+    expect(m.breaches).toBe(3);
+    // A limit entered in regulatoryLimits for the bucket stands as the Board's where none is given.
+    const r = run({ regulatoryLimits: ["0.1", "0.1", "0.2", "0.25"] });
+    expect([String(r.buckets[3]!.limit), r.buckets[3]!.result]).toEqual(["0.25", "RED"]);
+  });
+
+  it("refuses a Board limit for a para 39 bucket, and gives NO_DATA with no outflows", () => {
+    expect(() => run({ boardMismatchLimits: ["0.1"] })).toThrow(/boardMismatchLimits\[0\]/);
+    expect(() => run({ boardMismatchLimits: [null, null, null, "-0.1"] })).toThrow(
+      /boardMismatchLimits\[3\]/,
+    );
+    const none = almModel(base({ outflows: [], inflows: [] })).mismatchLimits;
+    expect(none.buckets.every((b) => b.result === "NO_DATA")).toBe(true);
+    expect(none.breaches).toBe(0);
+  });
+});

@@ -207,10 +207,11 @@ export interface RatioPcaInput {
    */
   proximityBps?: number | Partial<Record<PcaIndicatorKey, number>>;
   /**
-   * Non-performing investments for the NNPA indicator, which MSD para 17 reads "including
-   * non-performing investments" without a formula: `net` (net of provisions) is added to the net
-   * NPAs, and `base` (default `net`) to the net advances `[VERIFY: CA]` (owner question #261).
-   * Absent, the indicator is RATIO-M01's A02.
+   * Non-performing investments for the NNPA indicator. MSD para 17's table names the indicator
+   * "NNPA Ratio (including Non-Performing Investments)" and gives no formula: `net` (net of
+   * provisions) is added to the net NPAs, and `base` (default `net`) to the net advances
+   * `[VERIFY: CA]` (owner #261 (a), 10 Dec 2026: NPIs count in the indicator; this default kept).
+   * Absent, the company has none to count and the indicator is RATIO-M01's A02.
    */
   nonPerformingInvestments?: { net: DecimalInput; base?: DecimalInput };
 }
