@@ -1,5 +1,13 @@
 # @infrabyx/regcalc
 
+## 1.7.0
+
+### Minor Changes
+
+- 1a2a2c1: The ALM stock ratios, the gap limits and DNBS04A (PR-FBX-80, PR-FBX-81; R1-D-416). New `RATIO_M01_ALM`: RATIO-M01 with para 43's six stock ratios as L11 to L16 (`Information` until a Board sets a limit) and the items they need; `RATIO_M01` is unchanged. `almModel`'s `setup.gapLimits` checks each rate bucket's gap against para 52's prudential limits (size, positive or negative, over total assets, earning assets or equity); a blank limit is `NOT_SET`. New `stdlStatement`: the short-term dynamic liquidity statement (DNBS04A) by line and bucket, with A, B, C, D and E.
+- b7c2ea6: `exposureMonitorDirections`: EXP-M01 as the Concentration Directions read. A Board setting left blank is `NOT_SET` and listed, never a default; a Base Layer Board's own limits; the infrastructure room only on the infrastructure part (`infrastructureAmount`) and none for an IFC; the Upper Layer's paras 33 to 35 and 39; a whole book in one call. `exposureMonitor` is unchanged. `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` when the calculator has `exposureMonitorDirections` (PR-FBX-85; R1-D-411).
+- 9796037: Strict limits, the PCA proximity band and the MFI monitors (PR-FBX-84, PR-FBX-89; R1-D-415). A ratio rule may say what the ratio must be against its limit (`comparison`); RATIO-M01 1.1.0 reads P01 and P02 as "more than 50 per cent" and V02 as "below 6 per cent", so a ratio exactly on those limits is RED. Each PCA indicator reports its distance to risk threshold 1 and, with `pca.proximityBps`, whether it is near it; `pca.nonPerformingInvestments` includes NPIs in the NNPA indicator. New `mfiProvisionFloor` (MFI 25(1), 26) and `mfiQualifyingAssets` (MFI 12).
+
 ## 1.6.0
 
 ### Minor Changes

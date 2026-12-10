@@ -1,5 +1,24 @@
 # @infrabyx/testing
 
+## 1.53.0
+
+### Minor Changes
+
+- b7c2ea6: `exposureMonitorDirections`: EXP-M01 as the Concentration Directions read. A Board setting left blank is `NOT_SET` and listed, never a default; a Base Layer Board's own limits; the infrastructure room only on the infrastructure part (`infrastructureAmount`) and none for an IFC; the Upper Layer's paras 33 to 35 and 39; a whole book in one call. `exposureMonitor` is unchanged. `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` when the calculator has `exposureMonitorDirections` (PR-FBX-85; R1-D-411).
+- 1a2a2c1: A `stdlStatement` contract case in `regcalcContractCases` (PR-FBX-81; R1-D-416): a synthetic DNBS04A whose totals, mismatches and percentages were worked by hand, with `StdlCaseInput` and `STDL_CASE`.
+
+### Patch Changes
+
+- Updated dependencies [9796037]
+- Updated dependencies [b7c2ea6]
+  - @infrabyx/contracts@1.65.0
+  - @infrabyx/tenancy@1.35.0
+  - @infrabyx/audit@1.14.4
+  - @infrabyx/config@1.25.4
+  - @infrabyx/crypto@1.16.4
+  - @infrabyx/fakes@1.17.1
+  - @infrabyx/seed@1.4.4
+
 ## 1.52.1
 
 ### Patch Changes

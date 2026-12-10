@@ -1,5 +1,20 @@
 # @infrabyx/connectors
 
+## 1.43.0
+
+### Minor Changes
+
+- b7c2ea6: Rules: the time limit bounds the engine's own work (PR-FBX-900; R1-D-412). `compiled()` takes a match result `{ rows, workMs }` and `{ reportsWork: true }`; the `zen` adapter reports ZEN's own evaluation time, so a wait for a pool thread or an event-loop stall no longer makes a valid decision `UNDETERMINED`. A real overrun, an error and a hung engine (past `waitCeilingMs`, ten budgets, at least 1 s) stay `UNDETERMINED`. `json-rules` and `memory` are timed as before.
+
+### Patch Changes
+
+- Updated dependencies [9796037]
+- Updated dependencies [b7c2ea6]
+  - @infrabyx/contracts@1.65.0
+  - @infrabyx/tenancy@1.35.0
+  - @infrabyx/config@1.25.4
+  - @infrabyx/crypto@1.16.4
+
 ## 1.42.3
 
 ### Patch Changes
