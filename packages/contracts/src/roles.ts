@@ -111,8 +111,18 @@ export const PRODUCT_ROLE_REGEX = /^[A-Z]{2,4}_[A-Z][A-Z0-9_]*$/;
  * by the tenant under maker-checker and added to the session's roles by `TenantFunctions`.
  */
 export const FUNCTION_ROLE_REGEX = /^FN:[A-Z][A-Z0-9_]{1,31}$/;
-/** The platform's three regulated functions; products add their own (`FN:PRINCIPAL_OFFICER`, …). */
-export const PLATFORM_FUNCTIONS = ["FN:CRO", "FN:CCO", "FN:COMPLIANCE_OFFICER"] as const;
+/**
+ * The platform's regulated functions; products add their own (`FN:PRINCIPAL_OFFICER`, …). The
+ * Board-designated whole-time director (Companies Act, 2013, s. 2(94)) and the managing director
+ * or chief executive officer joined in PR-FBX-77 (R1-D-413).
+ */
+export const PLATFORM_FUNCTIONS = [
+  "FN:CRO",
+  "FN:CCO",
+  "FN:COMPLIANCE_OFFICER",
+  "FN:WHOLE_TIME_DIRECTOR",
+  "FN:MD_CEO",
+] as const;
 export const isFunctionRole = (r: string): boolean => FUNCTION_ROLE_REGEX.test(r);
 
 export type Role =

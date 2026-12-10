@@ -3475,3 +3475,27 @@ const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposur
 - **Your own engine:** an adapter built on `compiled()` may return `{ rows, workMs }` with `{ reportsWork: true }` to be timed by its own work.
 - **FinbyxCl:** you may remove the test-only `testRuleEngine` shim of FLAKY-04 and keep `zen` in every suite.
 - **Adopt:** move to the new `@infrabyx/connectors` minor. No migration, setting or environment variable.
+
+## 7he. Officer functions: the whole-time director, the MD or CEO, and assignment in your executor (`@infrabyx/contracts`, `@infrabyx/tenancy` minors; PR-FBX-77 to 79; R1-D-413)
+
+```ts
+// Inside your own approved maker-checker executor, in its transaction:
+const { assignmentId } = await functions.assignIn(tx, {
+  userId,
+  function: "FN:WHOLE_TIME_DIRECTOR",
+  reason: "Board resolution 7/2026",
+  entityRef: "ent_1",
+  registerRef: "org.entity_officer/eo_9",
+  approval: { requestRef: request.id, makerId: request.makerId, approvedBy: checkerId },
+  // assignedAt: new Date("2026-01-05"), for a backfill
+});
+await functions.revokeIn(tx, assignmentId, {
+  reason: "Resigned",
+  approval: { requestRef, approvedBy },
+});
+```
+
+- **New platform functions:** `FN:WHOLE_TIME_DIRECTOR` (the Board-designated whole-time director, s. 2(94)) and `FN:MD_CEO`, under `OFFICER_POLICY` (per entity, one holder, register row, checked revocation) unless you pass your own policy for them.
+- **`assignIn` and `revokeIn`:** call them only from the executor of a request your own maker-checker approved. The checks and ledger entries are those of an approved `tenancy.function.assign` request. The approver is neither the maker nor the assignee. `via: "product"` marks the route. Backfill dates may not be in the future.
+- **Two entities, one person:** a per-entity function may now be held by one person for two legal entities of a tenant (once per entity). FinbyxCl: re-run your backfill and drop the shim and `HELD_ELSEWHERE` once on this release.
+- **Adopt:** move to the new `@infrabyx/contracts` and `@infrabyx/tenancy` minors and run migrations (0035 builds an index concurrently, then drops 0011's). No setting or environment variable.
