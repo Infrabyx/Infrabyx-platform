@@ -231,6 +231,7 @@ export {
   type AlmGapBase,
   type AlmGapLimitLine,
   type AlmInput,
+  type AlmMismatchLimitLine,
   type AlmRag,
   type AlmReport,
   type AlmSetup,

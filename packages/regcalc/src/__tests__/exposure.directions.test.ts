@@ -246,6 +246,70 @@ describe("R4: the Upper Layer (CON 33 to 35, 39)", () => {
   });
 });
 
+describe("Owner #259: an Upper Layer IFC's infrastructure room, a setting off by default", () => {
+  const ul = { layer: "Upper Layer" as const, trigger: "1", infrastructureFinanceCompany: true };
+  const run = (over = {}, funded = "29", groupFunded = "54") =>
+    directions(
+      input(
+        { ...ul, ...over },
+        [
+          { name: "I", sector: "Trade", funded, infrastructure: true },
+          { name: "J", group: "G", sector: "Trade", funded: groupFunded, infrastructure: true },
+        ],
+        { groups: [{ name: "G" }] },
+      ),
+    );
+  it("off (absent or false): no room; the second provisos to CON 34 and 35 are not applied", () => {
+    for (const r of [run(), run({ upperLayerIfcInfrastructureRoom: false })]) {
+      expect(r.upperLayerIfcInfrastructureRoom).toBe(false);
+      expect(r.borrowers[0]!.limit!.toString()).toBe("0.25");
+      expect(r.borrowers[0]!.result).toBe("RED");
+      expect(r.groups[0]!.limit!.toString()).toBe("0.45");
+      expect(r.groups[0]!.result).toBe("RED");
+    }
+    expect(() => run({ infraSingleRoom: "0.05" })).toThrow(/infraSingleRoom/);
+  });
+  it("on: 5 points single within CON 34's 30 % cap, 10 points group, on the infrastructure part", () => {
+    const r = run({ upperLayerIfcInfrastructureRoom: true });
+    expect(r.upperLayerIfcInfrastructureRoom).toBe(true);
+    expect(r.borrowers[0]!.limit!.toString()).toBe("0.3");
+    expect(r.borrowers[0]!.result).toBe("GREEN");
+    expect(r.groups[0]!.limit!.toString()).toBe("0.55");
+    expect(r.groups[0]!.result).toBe("GREEN");
+    // The Board's 30 % and the room together never pass 30 % (para 34, second proviso).
+    const capped = run({ upperLayerIfcInfrastructureRoom: true, singlePartyLimit: "0.3" }, "31");
+    expect(capped.borrowers[0]!.limit!.toString()).toBe("0.3");
+    expect(capped.borrowers[0]!.result).toBe("RED");
+    // Only the infrastructure part carries room: 29 with 2 of infrastructure is 25 + 2.
+    const mixed = directions(
+      input({ ...ul, upperLayerIfcInfrastructureRoom: true }, [
+        { name: "M", sector: "Trade", funded: "29", infrastructureAmount: "2" },
+      ]),
+    );
+    expect(mixed.borrowers[0]!.limit!.toString()).toBe("0.27");
+    expect(mixed.borrowers[0]!.result).toBe("RED");
+  });
+  it("changes nothing for a Middle Layer IFC (CON 14) or a company that is not an IFC", () => {
+    const mid = directions(
+      input({ infrastructureFinanceCompany: true, upperLayerIfcInfrastructureRoom: true }, [
+        { name: "I", sector: "Trade", funded: "31", infrastructure: true },
+      ]),
+    );
+    expect(mid.upperLayerIfcInfrastructureRoom).toBe(false);
+    expect(mid.borrowers[0]!.limit!.toString()).toBe("0.3");
+    const plain = directions(
+      input({ layer: "Upper Layer", upperLayerIfcInfrastructureRoom: true }, [
+        { name: "P", sector: "Trade", funded: "21", infrastructure: true },
+      ]),
+    );
+    expect(plain.upperLayerIfcInfrastructureRoom).toBe(false);
+    expect(plain.borrowers[0]!.limit!.toString()).toBe("0.25");
+    expect(() =>
+      directions(input({ upperLayerIfcInfrastructureRoom: "yes" as unknown as boolean })),
+    ).toThrow(/upperLayerIfcInfrastructureRoom/);
+  });
+});
+
 describe("R5: a whole book in one call", () => {
   const book = Array.from({ length: 5000 }, (_, i) => ({
     name: `B${i}`,

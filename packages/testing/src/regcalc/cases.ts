@@ -186,12 +186,6 @@ export interface RegcalcCalculator {
     openChecks: number;
   }>;
   /**
-   * EXP-M01 as the Concentration Directions read (PR-FBX-85; R1-D-411): a Board setting left blank
-   * is `NOT_SET` (limit null) and listed in `notSet`, never a default; a Base Layer Board's own
-   * limits; the infrastructure room only on the infrastructure part and none for an IFC; the
-   * Upper Layer's paras 33 to 35 and 39; a whole book in one call. Decimal strings throughout.
-   */
-  /**
    * DNBS04A, the short-term dynamic liquidity statement (PR-FBX-81; R1-D-416): the entered figures
    * by line code (`A.1.i`, `B.3.x.1`, …; a line with sub-items is their sum), five buckets each;
    * the totals A and B, C = B − A, D cumulative and E = C as a percentage of A (null where A is 0),
@@ -204,6 +198,12 @@ export interface RegcalcCalculator {
     cumulativeMismatch: readonly string[];
     mismatchPercent: ReadonlyArray<string | null>;
   }>;
+  /**
+   * EXP-M01 as the Concentration Directions read (PR-FBX-85; R1-D-411): a Board setting left blank
+   * is `NOT_SET` (limit null) and listed in `notSet`, never a default; a Base Layer Board's own
+   * limits; the infrastructure room only on the infrastructure part and none for an IFC; the
+   * Upper Layer's paras 33 to 35 and 39; a whole book in one call. Decimal strings throughout.
+   */
   exposureMonitorDirections?(input: ExposureDirectionsCaseInput): Awaitable<{
     borrowers: ReadonlyArray<{ name: string; limit: string | null; result: string | null }>;
     groups: ReadonlyArray<{
@@ -221,6 +221,17 @@ export interface RegcalcCalculator {
    * and economic value shares of the shock and their results, the Liquidity Coverage Ratio and its
    * result (`Not applicable` where Chapter III does not apply), the funding ratios and results.
    */
+  /**
+   * ALM paras 39 and 40's limits on the net cumulative negative mismatch (owner #262 (b);
+   * R1-D-417), as `almModel`'s `mismatchLimits`: per bucket the limit (decimal string, null when
+   * none), its source (`PARA_39`, `BOARD`, null) and result (`GREEN`, `RED`, `NOT_SET`,
+   * `NO_LIMIT`, `NO_DATA`); the breaches; the Board limits not set up to one year.
+   */
+  almMismatchLimits?(input: AlmMismatchCaseInput): Awaitable<{
+    buckets: ReadonlyArray<{ limit: string | null; source: string | null; result: string }>;
+    breaches: number;
+    notSet: readonly string[];
+  }>;
   almModel?(input: typeof REGCALC_ORACLES.alm.input): Awaitable<{
     structural: ReadonlyArray<{ cumulativeShare: string; result: string | null }>;
     fundingNeeded: string;
@@ -447,6 +458,87 @@ export const STDL_CASE: {
     mismatchPercent: ["-23.333333333333333333", "-37.5", "-30", "-32.258064516129032258", "-2.5"],
   },
 });
+
+/** `almModel`'s input for the mismatch limits: Setup, and Liquidity Input's flows as strings. */
+export interface AlmMismatchCaseInput {
+  readonly setup: Readonly<Record<string, string | ReadonlyArray<string | null>>>;
+  readonly outflows: ReadonlyArray<ReadonlyArray<string>>;
+  readonly inflows: ReadonlyArray<ReadonlyArray<string>>;
+}
+
+const ALM_MISMATCH_SETUP = {
+  company: "Synthetic NBFC",
+  statementOn: "2026-03-31",
+  units: "₹ crore",
+} as const;
+/**
+ * Mismatches -5, -10, -30, -40, 0, 0, 50: cumulative outflows 100, 150, 200, 300, 400, 500, 600,
+ * cumulative mismatches -5, -15, -45, -85, -85, -85, -35 and -35 to the end.
+ */
+const ALM_MISMATCH_FLOWS = {
+  outflows: [["100", "50", "50", "100", "100", "100", "100"]],
+  inflows: [["95", "40", "20", "60", "100", "100", "150"]],
+} as const;
+
+/**
+ * Owner #262 (b)'s two readings as cases (R1-D-417), synthetic and worked by hand: the first three
+ * buckets against para 39's figures over the statement's own cumulative outflows, with nothing
+ * from the product; the others against the Board's limits from its settings, a blank one not set.
+ */
+export const ALM_MISMATCH_CASES: ReadonlyArray<{
+  readonly name: string;
+  readonly input: AlmMismatchCaseInput;
+  readonly expected: {
+    readonly buckets: ReadonlyArray<{
+      limit: string | null;
+      source: string | null;
+      result: string;
+    }>;
+    readonly breaches: number;
+    readonly notSet: readonly string[];
+  };
+}> = Object.freeze([
+  {
+    name: "para 39's 10, 10 and 20 per cent over cumulative outflows the model works out; para 40's limits not set",
+    input: { setup: ALM_MISMATCH_SETUP, ...ALM_MISMATCH_FLOWS },
+    expected: {
+      buckets: [
+        { limit: "0.1", source: "PARA_39", result: "GREEN" }, // -5 / 100
+        { limit: "0.1", source: "PARA_39", result: "GREEN" }, // -15 / 150, at the limit
+        { limit: "0.2", source: "PARA_39", result: "RED" }, // -45 / 200
+        ...Array.from({ length: 4 }, () => ({ limit: null, source: null, result: "NOT_SET" })),
+        ...Array.from({ length: 3 }, () => ({ limit: null, source: null, result: "NO_LIMIT" })),
+      ],
+      breaches: 1,
+      notSet: [3, 4, 5, 6].map((i) => `setup.boardMismatchLimits[${i}]`),
+    },
+  },
+  {
+    name: "the Board's para 40 limits for the other buckets from the product's settings",
+    input: {
+      setup: {
+        ...ALM_MISMATCH_SETUP,
+        boardMismatchLimits: [null, null, null, "0.3", "0.2", "0.2", "0.1", "0.05"],
+      },
+      ...ALM_MISMATCH_FLOWS,
+    },
+    expected: {
+      buckets: [
+        { limit: "0.1", source: "PARA_39", result: "GREEN" },
+        { limit: "0.1", source: "PARA_39", result: "GREEN" },
+        { limit: "0.2", source: "PARA_39", result: "RED" },
+        { limit: "0.3", source: "BOARD", result: "GREEN" }, // -85 / 300
+        { limit: "0.2", source: "BOARD", result: "RED" }, // -85 / 400
+        { limit: "0.2", source: "BOARD", result: "GREEN" }, // -85 / 500, at the limit
+        { limit: "0.1", source: "BOARD", result: "GREEN" }, // -35 / 600
+        { limit: "0.05", source: "BOARD", result: "RED" }, // -35 / 600
+        ...Array.from({ length: 2 }, () => ({ limit: null, source: null, result: "NO_LIMIT" })),
+      ],
+      breaches: 3,
+      notSet: [],
+    },
+  },
+]);
 
 /** `exposureMonitorDirections`' input: EXP-M01's Setup, Borrower and Portfolio Input as strings. */
 export interface ExposureDirectionsCaseInput {
@@ -818,6 +910,27 @@ export function regcalcContractCases(
         );
       },
     });
+  if (calc.almMismatchLimits)
+    for (const k of ALM_MISMATCH_CASES)
+      cases.push({
+        name: `ALM paras 39 and 40's mismatch limits, ${k.name}`,
+        async run(c) {
+          const r = await c.almMismatchLimits!(k.input);
+          const w = k.expected;
+          expect(r.buckets).toHaveLength(w.buckets.length);
+          r.buckets.forEach((b, i) => {
+            const e = w.buckets[i]!;
+            if (e.limit === null) expect(b.limit, `bucket ${i + 1}: no limit`).toBeNull();
+            else near(b.limit, e.limit, RATE, `bucket ${i + 1} limit`);
+            expect([b.source, b.result], `bucket ${i + 1} source and result`).toEqual([
+              e.source,
+              e.result,
+            ]);
+          });
+          expect(r.breaches, "breaches").toBe(w.breaches);
+          expect([...r.notSet]).toEqual(w.notSet);
+        },
+      });
   if (calc.almModel)
     cases.push({
       name: "ALM-M01: the worked example's cumulative mismatches and results, the rate shock's effects, the coverage and funding ratios",
