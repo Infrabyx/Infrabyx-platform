@@ -232,6 +232,20 @@ export interface RegcalcCalculator {
     breaches: number;
     notSet: readonly string[];
   }>;
+  /**
+   * SEC-ERBA for one securitisation exposure (CAP 29 to 51; PR-FBX-87, R1-D-420): the final risk
+   * weight in per cent and the RWA, exact decimal strings (null when unrated, CAP 29).
+   */
+  secErba?(input: ErbaCaseInput): Awaitable<{ riskWeightPct: string | null; rwa: string | null }>;
+  /**
+   * CAP 18's risk-weighted assets over a book (PR-FBX-87, R1-D-420): each line's exposure, RWA and
+   * capital deduction; the RWA by kind and in total; the deductions. Exact decimal strings.
+   */
+  capitalRiskWeights?(input: CapitalCaseInput): Awaitable<{
+    lines: ReadonlyArray<{ id: string; exposure: string; rwa: string; deduction: string }>;
+    rwa: { onBalance: string; offBalance: string; market: string; total: string };
+    deductions: string;
+  }>;
   almModel?(input: typeof REGCALC_ORACLES.alm.input): Awaitable<{
     structural: ReadonlyArray<{ cumulativeShare: string; result: string | null }>;
     fundingNeeded: string;
@@ -352,6 +366,8 @@ export type RegcalcReverseStressInput = {
 
 const MONEY = 0.005;
 const RATE = 1e-10;
+/** CAP's capital figures are exact (owner decision 1, R1-D-420); 1e-9 tells 790.315 from 790.3125. */
+const EXACT = 1e-9;
 function near(got: string | null, want: string | null, tol: number, what: string) {
   if (want === null) return expect(got, what).toBeNull();
   expect(typeof got, `${what} is a decimal string`).toBe("string");
@@ -539,6 +555,282 @@ export const ALM_MISMATCH_CASES: ReadonlyArray<{
     },
   },
 ]);
+
+/** SEC-ERBA's input for one exposure (CAP 29 to 51): decimal strings; `rating` null when unrated. */
+export interface ErbaCaseInput {
+  readonly exposure: string;
+  readonly rating: { readonly term: "LONG" | "SHORT"; readonly grade: string } | null;
+  readonly senior: boolean;
+  readonly attachment: string;
+  readonly detachment: string;
+  readonly maturityYears: string;
+  readonly stc?: boolean;
+}
+
+/** CAP 18's input: `capitalRiskWeights`' shape, decimal strings throughout. */
+export interface CapitalCaseInput {
+  readonly asOf: string;
+  readonly crarMinPct?: string;
+  readonly lines: ReadonlyArray<Readonly<Record<string, unknown>>>;
+}
+
+const tranche = (
+  name: string,
+  input: ErbaCaseInput,
+  riskWeightPct: string | null,
+  rwa: string | null,
+) => ({ name, input, riskWeightPct, rwa });
+const LONG = (grade: string) => ({ term: "LONG" as const, grade });
+
+/**
+ * CAP's capital cases (PR-FBX-87; R1-D-420), worked by hand from the filed text: para 48's
+ * illustration (the rows sum to 790.3125; the printed 790.315 is the text's own sum with Note C
+ * printed at 255.94, owner decision 2), the floors of paras 47 and 51 (with para 47's senior floor
+ * for STC, owner decision 3 `[VERIFY: CA]`), a CAP 18 book with a line of each kind, and the scheme
+ * examples of 18(2)(iv)(e) with ECLGS 5.0 (the product supplies the claim, owner decision 4).
+ * Figures are exact and compared to 1e-9.
+ */
+export const CAPITAL_CASES = Object.freeze({
+  erba: [
+    {
+      name: "para 48's illustration (pool 2,000, M 3 years, non-STC)",
+      tranches: [
+        tranche(
+          "Note A (AA+, senior, A 0.25, D 1)",
+          {
+            exposure: "1500",
+            rating: LONG("AA+"),
+            senior: true,
+            attachment: "0.25",
+            detachment: "1",
+            maturityYears: "3",
+          },
+          "22.5",
+          "337.5",
+        ),
+        tranche(
+          "Note B (AA−, A 0.125, D 0.25)",
+          {
+            exposure: "250",
+            rating: LONG("AA-"),
+            senior: false,
+            attachment: "0.125",
+            detachment: "0.25",
+            maturityYears: "3",
+          },
+          "78.75",
+          "196.875",
+        ),
+        tranche(
+          "Note C (BB+, A 0.1, D 0.125)",
+          {
+            exposure: "50",
+            rating: LONG("BB+"),
+            senior: false,
+            attachment: "0.1",
+            detachment: "0.125",
+            maturityYears: "3",
+          },
+          "511.875",
+          "255.9375",
+        ),
+      ],
+      total: "790.3125",
+      printedTotal: "790.315",
+    },
+    {
+      name: "the floors of paras 47 and 51",
+      tranches: [
+        // AA+ non-senior at one year, T 0.9: 15 % × 0.5 = 7.5 %, raised to the senior 15 % (47).
+        tranche(
+          "a thick AA+ non-senior tranche (47)",
+          {
+            exposure: "100",
+            rating: LONG("AA+"),
+            senior: false,
+            attachment: "0",
+            detachment: "0.9",
+            maturityYears: "1",
+          },
+          "15",
+          "15",
+        ),
+        // STC A+ non-senior at one year, T 0.9: 35 % × 0.5 = 17.5 %, raised to the STC senior 20 %.
+        tranche(
+          "a thick STC A+ non-senior tranche (47 applied to STC)",
+          {
+            exposure: "100",
+            rating: LONG("A+"),
+            senior: false,
+            attachment: "0",
+            detachment: "0.9",
+            maturityYears: "1",
+            stc: true,
+          },
+          "20",
+          "20",
+        ),
+        // STC short-term A1+ non-senior: 10 %, floored at 15 % (51).
+        tranche(
+          "an STC A1+ non-senior exposure (51)",
+          {
+            exposure: "100",
+            rating: { term: "SHORT", grade: "A1+" },
+            senior: false,
+            attachment: "0.1",
+            detachment: "0.2",
+            maturityYears: "1",
+            stc: true,
+          },
+          "15",
+          "15",
+        ),
+        tranche(
+          "an unrated exposure (29)",
+          {
+            exposure: "80",
+            rating: null,
+            senior: true,
+            attachment: "0",
+            detachment: "1",
+            maturityYears: "2",
+          },
+          null,
+          null,
+        ),
+      ],
+      total: undefined,
+      printedTotal: undefined,
+    },
+  ],
+  capital: [
+    {
+      name: "a book with a line of each kind (18(1), 18(2)(i) to (iii), the 2(e) proviso, 18(3) to (5), 18(8) gross and netted)",
+      input: {
+        asOf: "2026-09-30",
+        lines: [
+          {
+            kind: "ON_BALANCE",
+            id: "A",
+            row: "3(e)",
+            amount: "1000",
+            provisions: "50",
+            setOff: "100",
+          },
+          { kind: "ON_BALANCE", id: "B", row: "3(e)(i)", amount: "400" },
+          {
+            kind: "ON_BALANCE",
+            id: "C",
+            row: "2(e)(i)",
+            amount: "200",
+            extant: { weightPct: "50", nextReviewOn: "2026-12-31" },
+          },
+          { kind: "ON_BALANCE", id: "D", row: "6(d)", amount: "100" },
+          {
+            kind: "OFF_BALANCE",
+            id: "E",
+            instrument: "1",
+            amount: "300",
+            cashMargin: "50",
+            counterparty: "OTHER",
+          },
+          {
+            kind: "OFF_BALANCE",
+            id: "F",
+            instrument: "9(ii)",
+            amount: "200",
+            counterparty: "BANK",
+          },
+          {
+            kind: "MARKET",
+            id: "G",
+            counterparty: "BANK",
+            contracts: [
+              { type: "INTEREST_RATE", notional: "1000", markToMarket: "10", residualYears: "3" },
+              { type: "FX_GOLD", notional: "500", markToMarket: "-5", residualYears: "0.5" },
+            ],
+          },
+          {
+            kind: "MARKET",
+            id: "H",
+            counterparty: "OTHER",
+            netting: true,
+            contracts: [
+              { type: "INTEREST_RATE", notional: "1000", markToMarket: "30", residualYears: "3" },
+              { type: "INTEREST_RATE", notional: "1000", markToMarket: "-20", residualYears: "7" },
+            ],
+          },
+        ],
+      },
+      expected: {
+        lines: [
+          { id: "A", exposure: "850", rwa: "850", deduction: "0" },
+          { id: "B", exposure: "400", rwa: "500", deduction: "0" },
+          { id: "C", exposure: "200", rwa: "100", deduction: "0" },
+          { id: "D", exposure: "100", rwa: "20", deduction: "0" },
+          { id: "E", exposure: "250", rwa: "250", deduction: "0" },
+          { id: "F", exposure: "100", rwa: "20", deduction: "0" },
+          { id: "G", exposure: "30", rwa: "6", deduction: "0" }, // 10 + (10 + 10), at 20 %
+          { id: "H", exposure: "34", rwa: "34", deduction: "0" }, // 10 + 0.4 × 40 + 0.6 × (10 ÷ 30) × 40
+        ],
+        rwa: { onBalance: "1470", offBalance: "270", market: "40", total: "1780" },
+        deductions: "0",
+      },
+    },
+    {
+      name: "credit-guarantee cover, CAP 18(2)(iv)(e)'s schemes and ECLGS 5.0 (the product supplies the claim)",
+      input: {
+        asOf: "2026-09-30",
+        crarMinPct: "15",
+        lines: [
+          // CGFSF: first loss 10 % deducted, 60 % at 0 %, 30 % at 100 %; 145 against 150, not capped.
+          {
+            kind: "ON_BALANCE",
+            id: "CGFSF",
+            row: "3(e)",
+            amount: "1000",
+            guarantee: { maxPermissibleClaim: "600", firstLoss: "100" },
+          },
+          // CGFMU: first loss 3; claim (15 % × 10,000 − 1,000) × 100 ÷ 10,000 = 5; 3 + 92 × 15 % = 16.8
+          // above 15, so taken as unguaranteed (18(2)(iv)(c)'s cap).
+          {
+            kind: "ON_BALANCE",
+            id: "CGFMU",
+            row: "3(e)",
+            amount: "100",
+            guarantee: { maxPermissibleClaim: "5", firstLoss: "3" },
+          },
+          // ECLGS 5.0: 75 % of the guaranteed portion at 0 %.
+          {
+            kind: "ON_BALANCE",
+            id: "ECLGS",
+            row: "3(e)",
+            amount: "1000",
+            guarantee: { maxPermissibleClaim: "750" },
+          },
+          // CGTMSE, up to ₹5 lakh: 85 % of the amount in default.
+          {
+            kind: "ON_BALANCE",
+            id: "CGTMSE",
+            row: "3(e)",
+            amount: "400000",
+            guarantee: { maxPermissibleClaim: "340000" },
+          },
+        ],
+      },
+      expected: {
+        lines: [
+          { id: "CGFSF", exposure: "1000", rwa: "300", deduction: "100" },
+          { id: "CGFMU", exposure: "100", rwa: "100", deduction: "0" },
+          { id: "ECLGS", exposure: "1000", rwa: "250", deduction: "0" },
+          { id: "CGTMSE", exposure: "400000", rwa: "60000", deduction: "0" },
+        ],
+        rwa: { onBalance: "60650", offBalance: "0", market: "0", total: "60650" },
+        deductions: "100",
+      },
+    },
+  ],
+});
 
 /** `exposureMonitorDirections`' input: EXP-M01's Setup, Borrower and Portfolio Input as strings. */
 export interface ExposureDirectionsCaseInput {
@@ -929,6 +1221,46 @@ export function regcalcContractCases(
           });
           expect(r.breaches, "breaches").toBe(w.breaches);
           expect([...r.notSet]).toEqual(w.notSet);
+        },
+      });
+  if (calc.secErba)
+    for (const k of CAPITAL_CASES.erba)
+      cases.push({
+        name: `CAP SEC-ERBA, ${k.name}`,
+        async run(c) {
+          const got: Array<string | null> = [];
+          for (const t of k.tranches) {
+            const r = await c.secErba!(t.input);
+            near(r.riskWeightPct, t.riskWeightPct, EXACT, `${t.name} risk weight`);
+            near(r.rwa, t.rwa, EXACT, `${t.name} RWA`);
+            got.push(r.rwa);
+          }
+          if (k.total !== undefined) {
+            const total = got.reduce((a, x) => a + Number(x ?? 0), 0);
+            expect(
+              Math.abs(total - Number(k.total)),
+              `the total RWA: got ${total}, CAP's rows sum to ${k.total} (the printed ${k.printedTotal} is Note C at 255.94)`,
+            ).toBeLessThanOrEqual(EXACT);
+          }
+        },
+      });
+  if (calc.capitalRiskWeights)
+    for (const k of CAPITAL_CASES.capital)
+      cases.push({
+        name: `CAP 18, ${k.name}`,
+        async run(c) {
+          const r = await c.capitalRiskWeights!(k.input);
+          const w = k.expected;
+          expect(r.lines.map((l) => l.id)).toEqual(w.lines.map((l) => l.id));
+          r.lines.forEach((l, i) => {
+            const e = w.lines[i]!;
+            near(l.exposure, e.exposure, EXACT, `${e.id} exposure`);
+            near(l.rwa, e.rwa, EXACT, `${e.id} RWA`);
+            near(l.deduction, e.deduction, EXACT, `${e.id} deduction`);
+          });
+          for (const f of ["onBalance", "offBalance", "market", "total"] as const)
+            near(r.rwa[f], w.rwa[f], EXACT, `RWA ${f}`);
+          near(r.deductions, w.deductions, EXACT, "deductions");
         },
       });
   if (calc.almModel)

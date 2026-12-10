@@ -3619,3 +3619,67 @@ exposureMonitorDirections({
 - **Contract cases:** `@infrabyx/testing` adds `ALM_MISMATCH_CASES`, which run when a calculator has `almMismatchLimits` (para 39's base worked out with no setting; the Board's limits from settings, a blank one not set).
 - **FinbyxCl:** your `risk/rules.ts` gap-limit results can read `mismatchLimits` for the liquidity limits. A Base Layer tenant is unaffected by the IFC setting.
 - **Adopt:** move to the new minors. No migration or environment variable; two optional inputs, which you hold as settings with no default.
+
+## 7hj. CAP's risk-weighted assets and SEC-ERBA (`@infrabyx/regcalc` and `@infrabyx/testing` minors; PR-FBX-87; R1-D-420)
+
+```ts
+import {
+  CAP_RW_PACK,
+  capitalRiskWeights,
+  secErba,
+  tightenCapitalPack,
+  tranchePoints,
+} from "@infrabyx/regcalc";
+
+// SEC-ERBA on the interface of FinbyxCl's kernel: the same names and fields, exact Decs.
+const r = secErba({
+  exposure: "1500",
+  rating: { term: "LONG", grade: "AA+" },
+  senior: true,
+  ...tranchePoints("2000", "1500", "0"),
+  maturityYears: "3",
+}); // riskWeightPct 22.5, rwa 337.5 (CAP 48, Note A)
+
+// CAP 18 over a book: on-balance rows, guarantee cover, CCFs and the current exposure method.
+const report = capitalRiskWeights(
+  {
+    asOf: "2026-09-30",
+    crarMinPct: "15", // only needed where a guarantee has a first-loss part
+    lines: [
+      { kind: "ON_BALANCE", id: "L1", row: "3(e)", amount: "1000", provisions: "50" },
+      {
+        kind: "ON_BALANCE",
+        id: "L2",
+        row: "3(e)",
+        amount: "1000",
+        guarantee: { scheme: "CGTMSE", maxPermissibleClaim: "850" },
+      },
+      { kind: "OFF_BALANCE", id: "O1", instrument: "9(ii)", amount: "200", counterparty: "BANK" },
+      {
+        kind: "MARKET",
+        id: "M1",
+        counterparty: "BANK",
+        netting: true,
+        contracts: [
+          { type: "INTEREST_RATE", notional: "1000", markToMarket: "30", residualYears: "3" },
+        ],
+      },
+    ],
+  },
+  tightenCapitalPack(CAP_RW_PACK, { onBalance: { "3(e)": { weightPct: "110" } } }), // optional
+);
+// report.lines[i]: exposure, weightPct, ccfPct, rwa, deduction, guarantee, cem, citations
+// report.rwa: { onBalance, offBalance, market, total }; report.deductions
+```
+
+- **Exact figures (owner decision 1):** every weight, exposure and RWA is an exact `Dec`. Round for display yourself; FinbyxCl's kernel rounded the weight to six decimals of a per cent and the RWA to four decimals of a rupee.
+- **SEC-ERBA:** `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES` and the grade lists take FinbyxCl's names and fields; results are `Dec` instead of strings, and refusals are `RegcalcError` (422, `field` named) instead of `RangeError`. `securitisationCapital`'s options are `originatorPoolCharge` and `implicitSupportPoolCharge` (no `Inr` suffix). Para 47's senior floor also applies to STC `[VERIFY: CA]`.
+- **On-balance lines:** `row` is the 18(1) serial number (`"1"` to `"6(e)"`, as `CAP_ON_BALANCE_ROWS` lists). `provisions` (18(2)(i)), `setOff` (18(2)(iii)) and `deductedFromOwnedFund` (18(2)(ii), 0 %) are optional. For rows 2(e)(i) and (ii), `extant: { weightPct, nextReviewOn }` keeps the lower weight under the third proviso until the next review or renewal, or 31 Mar 2027, whichever is earlier; after that it is refused, so stop passing it.
+- **Guarantee cover (18(2)(iv)):** pass the scheme's `maxPermissibleClaim` (0 % up to it, the rest at the row's weight) and any `firstLoss` (deducted in full; then `crarMinPct` is required, and a line whose charge would exceed the unguaranteed one is taken as unguaranteed, (c)). You work out the claim from the scheme's terms (owner decision 4). CAP's examples (CGFSF, CGFSD, CGFMU, CGTMSE) and ECLGS 5.0 (75 % of the guaranteed portion) are in `CAPITAL_CASES`.
+- **Off-balance lines:** `instrument` is the 18(4) serial number (`"9(i)"` up to one year, `"9(ii)"` over); `cashMargin` is deducted first (18(5)(i)); for an undrawn facility pass the most that could still be drawn (18(5)(ii)). The counterparty is `GOVERNMENT` (0 %), `BANK` (20 %) or `OTHER` (100 %).
+- **Market lines:** one per counterparty or netting set. Each contract is `INTEREST_RATE` or `FX_GOLD`, with its effective notional, signed mark-to-market and residual maturity; `remainingPayments`, `nextResetYears`, `floatingFloating` and `exchangeTraded` cover 18(8)(iv) and 18(7)(iv). `netting: true` applies 18(8)(v) (net replacement cost and ANet); `centralCounterparty: true` gives zero exposure (18(7)(v)).
+- **Not modelled:** CDS, partial credit enhancement, repo in corporate debt and securities posted with CCPs are refused by name (`input_invalid`). Raise a platform request when you need one.
+- **The pack:** `CAP_RW_PACK` is in force from 1 Apr 2026; an earlier `asOf` is `rule_pack_not_in_force`. A tenant may raise a weight, CCF, add-on factor or ERBA floor through `tightenCapitalPack`, never lower one (`rule_pack_invalid` with the path). Keep the overrides as tenant settings; `report.pack.overridden` lists what was raised.
+- **Contract cases:** `@infrabyx/testing` adds `CAPITAL_CASES`, which run when a `RegcalcCalculator` has `secErba` or `capitalRiskWeights` (decimal strings in and out, compared to 1e-9).
+- **FinbyxCl:** replace `packages/domain-kernel/src/capital/sec-erba.ts` with these and run `CAPITAL_CASES` against your adapter; `report.rwa.total` feeds `CapitalRatioComputed` and `capitalAfterStress`.
+- **Adopt:** move to the new minors. No migration, setting or environment variable.
