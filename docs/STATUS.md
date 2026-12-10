@@ -81,6 +81,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   - **Phase 15:** PR-FBX-902 (batch 54 above).
   - **Phase 15b:** PR-FBX-905 (batch 54); PR-FBX-903 and 904 (batch 59) wait for owner questions **#257** (encrypted inner archives and a second approver) and **#258** (a new `StorageTarget` port).
   - **After the pilot:** PR-FBX-83 (securitisation; Finbyx's Phase 16/17d), in the platform's own queue.
+- **Batches 52, 53 and 35 built (one PR under OWNER-BATCH-01, branch `claude/fbx-pre-pilot-52-53-35`):**
+  - **52, PR-FBX-85 (R1-D-411; guide §7hc):** `regcalc` `exposureMonitorDirections`, the Concentration Directions read beside the unchanged workbook read (`exposureMonitor` byte for byte 1.6.0's); a blank Board setting is `NOT_SET`, not a default; bounds 1,000,000 borrowers and 100,000 groups. Owner question **#259** (non-blocking: an Upper Layer IFC's infrastructure room; default none).
+  - **53, PR-FBX-900 (R1-D-412; guide §7hd; threat model §3.223):** the rules budget is judged on the engine's own reported work time where it reports one (ZEN), wall-clock otherwise; a starved process waits up to `max(1 s, 10 × budget)`.
+  - **35, PR-FBX-77 to 79 (R1-D-413; guide §7he; threat model §3.224):** `FN:WHOLE_TIME_DIRECTOR` and `FN:MD_CEO` (officer policy by default); `assignIn`/`revokeIn` for a product's own approved request in its transaction; migration 0035 (concurrent; one active assignment per person, function and entity).
 - **(4) Returns kernel slices 2 to 4** (status engine, RBI return registry and rule packs, DNBS-13 NIL roll-forward) are placed **right after this list and before the platform's own queue**: FinbyxCl expects none of them before its pilot (it files DNBS returns itself in Phase 14 WP5, builds its RR1 registry in 14b, and the NIL roll-forward is ComplyCl's scope).
 
 ## Fifty-third session (9 Dec 20:47 IST to 21:55 IST, owner chat) — handover

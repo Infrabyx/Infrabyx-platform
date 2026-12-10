@@ -24,6 +24,12 @@ figures right for the whole book.
 
 ## 2. Approach: one option, the workbook stays the default
 
+**As built (R1-D-411):** a second entry point, `exposureMonitorDirections(input)`, takes the place of the
+`setup.reading` option below, because the option would have widened `ExposureReport`'s types (nullable limits,
+`NOT_SET`) for every TypeScript caller in a 1.x minor. `exposureMonitor` is byte for byte 1.6.0's; `notSet` and the
+infrastructure shares are on the new report only. R4's figures were checked against CON 33 to 35 and 39 and all hold;
+an IFC gets no infrastructure room in either layer (owner question #259).
+
 The workbook is the oracle the owner approved (R1-D-351), and FinbyxCl's readings are the owner's with
 `[VERIFY: counsel]`. So the change is **additive**: a new `setup.reading` option.
 
