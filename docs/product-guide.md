@@ -3563,3 +3563,31 @@ mfiQualifyingAssets(quarters); // consecutiveShortfalls, remediationPlanDue
 - **MFI (PR-FBX-89 (2), (3)):** `mfiProvisionFloor` (MFI 25(1), 26) and `mfiQualifyingAssets` (MFI 12), pure functions over your figures, each with its `basis`.
 - **FinbyxCl:** replace `risk`'s PCA band, MFI floor and counter with these; a ratio report pinned at P01 = 0.5 or V02 = 0.06 changes from AMBER to RED.
 - **Adopt:** move to the new `@infrabyx/regcalc` minor. No migration, setting or environment variable.
+
+## 7hh. The ALM stock ratios, the gap limits and DNBS04A (`@infrabyx/regcalc` and `@infrabyx/testing` minors; PR-FBX-80, PR-FBX-81; R1-D-416)
+
+```ts
+import { almModel, ratios, RATIO_M01_ALM, stdlStatement } from "@infrabyx/regcalc";
+
+// Para 43: L11 to L16, Information until your Board sets a limit (enter it as the line's own).
+ratios({ profile, data, lines: { L11: { limitType: "Maximum", limit: "0.25" } } }, RATIO_M01_ALM);
+
+// Para 52: per-bucket limits on the rate gaps, as a share of the base your Board chose.
+almModel({
+  ...input,
+  setup: {
+    ...input.setup,
+    gapLimits: { base: "EARNING_ASSETS", baseAmount: "870", size: ["0.05", "0.05"], negative: [] },
+  },
+}).rate.gapLimits; // { base, baseAmount, buckets: [{ gap, share, limit, limitApplied, result }], breaches }
+
+// Para 42, Annex IV: DNBS04A from the entered figures by line code.
+stdlStatement({ lines: { "A.1.i": ["100", "50"], "B.6": ["40", "40"] } });
+// outflows and inflows by line, A, B, C, D and E by bucket and in total
+```
+
+- **Stock ratios (PR-FBX-80 (1)):** `RATIO_M01_ALM` is RATIO-M01 with para 43's six ratios after L10 (short-term liabilities to total assets, to long-term assets and to total liabilities; commercial paper, short-term NCDs and long-term assets to total assets) and four new items (`stl`, `lta`, `ncdst`, `tl`). `RATIO_M01` is unchanged: it stays the filed workbook's pack.
+- **Gap limits (PR-FBX-80 (2)):** a limit on a positive or negative gap applies where set for the gap's sign (a zero gap counts as positive), else the size limit. A blank limit is `NOT_SET`, never 0; a base of 0 gives `NO_DATA`. You supply the base amount (owner question #262).
+- **DNBS04A (PR-FBX-81):** the filed return format's lines and sub-items (including A.5's and B.7's). A line with sub-items is their sum, or is entered itself when none of them is. E is null where A is 0. The off-balance sheet details table is not modelled: enter A.7 and B.9 as totals. `@infrabyx/testing` adds a `stdlStatement` contract case.
+- **FinbyxCl:** replace `risk/rules.ts` `stockRatios` and `gapLimitResults`, and `risk/stdl.ts` `stdlStatement`, with these.
+- **Adopt:** move to the new minors. No migration, setting or environment variable.

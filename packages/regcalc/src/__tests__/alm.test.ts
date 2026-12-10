@@ -128,3 +128,52 @@ describe("ALM-M01: structural liquidity", () => {
     expect(() => almModel(base({ outflows: [[10 as unknown as string]] }))).toThrow();
   });
 });
+
+describe("ALM-M01: para 52's prudential gap limits (PR-FBX-80; R1-D-416)", () => {
+  // Gaps (RSA less RSL): -10, -10, -10, 0, 0, 10, 50, 50, 20, 10.
+  const gl = (g: NonNullable<AlmInput["setup"]["gapLimits"]>) =>
+    almModel(base({}, { gapLimits: g })).rate.gapLimits!;
+
+  it("takes the signed limit for the gap's sign, else the size limit; a blank limit is no limit", () => {
+    const r = gl({
+      base: "TOTAL_ASSETS",
+      baseAmount: "1000",
+      size: ["0.02", "0.005", null, "0"],
+      negative: [null, null, "0.005"],
+      positive: [null, null, null, null, null, "0.01"],
+    });
+    expect(r.base).toBe("TOTAL_ASSETS");
+    expect(String(r.baseAmount)).toBe("1000");
+    const b = r.buckets;
+    expect(b[0]).toMatchObject({ limitApplied: "SIZE", result: "GREEN" });
+    expect(String(b[0]!.share)).toBe("0.01");
+    expect(b[1]).toMatchObject({ limitApplied: "SIZE", result: "RED" });
+    expect(b[2]).toMatchObject({ limitApplied: "NEGATIVE", result: "RED" });
+    // A zero gap counts as positive; with no positive limit its size limit of 0 holds.
+    expect(b[3]).toMatchObject({ limitApplied: "SIZE", result: "GREEN" });
+    expect(b[4]).toMatchObject({ limit: null, limitApplied: null, result: "NOT_SET" });
+    // At the limit is within it.
+    expect(b[5]).toMatchObject({ limitApplied: "POSITIVE", result: "GREEN" });
+    expect(b.slice(6).every((x) => x.result === "NOT_SET")).toBe(true);
+    expect(r.breaches).toBe(2);
+  });
+
+  it("gives no share on a base of 0, and none at all when no limits are set up", () => {
+    const r = gl({ base: "EQUITY", baseAmount: "0", size: ["0.1"] });
+    expect(r.buckets[0]).toMatchObject({ share: null, result: "NO_DATA" });
+    expect(r.buckets[1]!.result).toBe("NOT_SET");
+    expect(almModel(base()).rate.gapLimits).toBeNull();
+  });
+
+  it("refuses a base it does not know, a missing amount or a limit out of range", () => {
+    const bad = (g: unknown) => () =>
+      almModel(base({}, { gapLimits: g as AlmInput["setup"]["gapLimits"] }));
+    expect(bad({ base: "NET_WORTH", baseAmount: "1" })).toThrow(/gapLimits.base/);
+    expect(bad({ base: "EQUITY" })).toThrow(/gapLimits.baseAmount/);
+    expect(bad({ base: "EQUITY", baseAmount: "-1" })).toThrow(/gapLimits.baseAmount/);
+    expect(bad({ base: "EQUITY", baseAmount: "1", size: ["-0.1"] })).toThrow(/gapLimits.size/);
+    expect(bad({ base: "EQUITY", baseAmount: "1", positive: Array(11).fill("0.1") })).toThrow(
+      /gapLimits.positive/,
+    );
+  });
+});

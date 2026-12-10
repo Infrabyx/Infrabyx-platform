@@ -5,7 +5,9 @@
 import { describe, expect, it } from "vitest";
 import {
   D,
+  ALM_STOCK_RULES,
   RATIO_M01,
+  RATIO_M01_ALM,
   RegcalcError,
   evalExpr,
   parseExpr,
@@ -320,5 +322,45 @@ describe("the PCA proximity band and NNPA with non-performing investments (PR-FB
     expect(p.indicators.every((i) => i.proximityBps === null && i.nearThreshold1 === null)).toBe(
       true,
     );
+  });
+});
+
+describe("RATIO_M01_ALM: para 43's stock ratios (PR-FBX-80; R1-D-416)", () => {
+  it("is RATIO-M01 with L11 to L16 after L10, each Information with no limit", () => {
+    expect(() => ratioPack(RATIO_M01_ALM)).not.toThrow();
+    const ids = RATIO_M01_ALM.rules.map((r) => r.id);
+    expect(ids.length).toBe(RATIO_M01.rules.length + 6);
+    expect(ids.slice(ids.indexOf("L10"), ids.indexOf("L10") + 8)).toEqual([
+      "L10",
+      ...ALM_STOCK_RULES.map((r) => r.id),
+      "E01",
+    ]);
+    for (const r of ALM_STOCK_RULES)
+      expect(r).toMatchObject({
+        family: "Liquidity and funding",
+        limitType: "Information",
+        limit: null,
+        trigger: null,
+      });
+    expect(RATIO_M01.rules.some((r) => r.id === "L11")).toBe(false);
+  });
+
+  it("computes the six ratios, and checks a Board's limit entered as the line's own", () => {
+    const r = ratios(
+      {
+        profile: profile(),
+        data: {
+          current: { ta: "1000", stl: "300", lta: "600", cp: "50", ncdst: "20", tl: "850" },
+        },
+        lines: { L11: { limitType: "Maximum", limit: "0.25" } },
+      },
+      RATIO_M01_ALM,
+    );
+    const v = (id: string) => r.ratios.find((x) => x.id === id)!;
+    expect(
+      ["L11", "L12", "L13", "L14", "L15", "L16"].map((id) => v(id).current!.toFixed(4)),
+    ).toEqual(["0.3000", "0.5000", "0.0500", "0.0200", "0.3529", "0.6000"]);
+    expect(v("L11").result).toBe("RED");
+    expect(v("L12").result).toBe("Information");
   });
 });
