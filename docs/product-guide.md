@@ -3536,3 +3536,30 @@ const key = riskIdempotencyKey("LimitBreached", data); // limit_id=…|episode_i
 - **`portability` (§6.26):** `StorageTargetConnected` (never `WELLNESS`), `BackupCompleted`, `RestoreTested`, listed with the existing `ExportRequested` and `ExportCompleted`.
 - **FinbyxCl:** replace the local schemas in `risk` and `grv` and Phase 15b's with these. Where a field's form is the platform's choice (owner question #260), map yours to it.
 - **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.
+
+## 7hg. Ratio limits read strictly, the PCA proximity band, NNPA with NPIs, and the MFI monitors (`@infrabyx/regcalc` minor; PR-FBX-84, PR-FBX-89; R1-D-415)
+
+```ts
+import { ratios, RATIO_M01, mfiProvisionFloor, mfiQualifyingAssets } from "@infrabyx/regcalc";
+
+const report = ratios(
+  {
+    profile,
+    data,
+    pca: { proximityBps: 150, nonPerformingInvestments: { net: "2.5" } },
+    lines: { A02: { comparison: "lt" } }, // your own reading at the limit, if you take one
+  },
+  RATIO_M01, // 1.1.0: P01 and P02 "gt", V02 "lt"
+);
+report.ratios.find((l) => l.id === "P01")?.comparison; // "gt": exactly 50 % is RED
+report.pca.indicators.find((i) => i.key === "NNPA"); // { proximityBps, nearThreshold1, … }
+
+mfiProvisionFloor({ portfolio, overdue91To179, overdue180Plus, guaranteed, held }); // floor, shortfall
+mfiQualifyingAssets(quarters); // consecutiveShortfalls, remediationPlanDue
+```
+
+- **Strict limits (PR-FBX-84):** a rule's `comparison` says what the ratio must be against its limit. RATIO-M01 1.1.0 reads P01 and P02 as "more than 50 per cent" and V02 as "below 6 per cent", so a ratio exactly on those limits is now RED (it was AMBER). Every other rule is read as before. Each line reports `comparison`.
+- **PCA (PR-FBX-89 (1)):** each indicator has a `key`, `proximityBps` (negative once past threshold 1) and, with a band, `nearThreshold1`. Near is not a breach; publish it as a `KriBreached`, as §6.22 says. Pass `nonPerformingInvestments` to include NPIs in the NNPA indicator (owner question #261 on the formula); the A02 line is unchanged.
+- **MFI (PR-FBX-89 (2), (3)):** `mfiProvisionFloor` (MFI 25(1), 26) and `mfiQualifyingAssets` (MFI 12), pure functions over your figures, each with its `basis`.
+- **FinbyxCl:** replace `risk`'s PCA band, MFI floor and counter with these; a ratio report pinned at P01 = 0.5 or V02 = 0.06 changes from AMBER to RED.
+- **Adopt:** move to the new `@infrabyx/regcalc` minor. No migration, setting or environment variable.
