@@ -4,6 +4,7 @@
 // by @infrabyx/returns-kernel (`loadFormatPacks`), never used unchecked: this package holds no code.
 import commercial310 from "./packs/ucrf-commercial-3.10.json" with { type: "json" };
 import commercial311 from "./packs/ucrf-commercial-3.11.json" with { type: "json" };
+import consumer374 from "./packs/ucrf-consumer-3.74.json" with { type: "json" };
 import consumer375 from "./packs/ucrf-consumer-3.75.json" with { type: "json" };
 import manifest from "./manifest.json" with { type: "json" };
 
@@ -29,6 +30,7 @@ export interface PackManifest {
 const FILES: Readonly<Record<string, unknown>> = {
   "packs/ucrf-commercial-3.10.json": commercial310,
   "packs/ucrf-commercial-3.11.json": commercial311,
+  "packs/ucrf-consumer-3.74.json": consumer374,
   "packs/ucrf-consumer-3.75.json": consumer375,
 };
 

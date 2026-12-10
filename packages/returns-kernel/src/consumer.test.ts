@@ -34,6 +34,7 @@ import {
   type ConsumerFormatPack,
   type ConsumerRecord,
   type Finding,
+  validateConsumerRecord,
 } from "./index.js";
 
 const FIX = new URL("../test/fixtures/cic/", import.meta.url);
@@ -62,7 +63,7 @@ const consumer375 = packs.find((p) => p.id === "ucrf-consumer-3.75") as Consumer
 const commercial311 = packs.find((p) => p.id === "ucrf-commercial-3.11") as CommercialFormatPack;
 /**
  * The fixtures were made with the 3.75 field list on a date reported of 30 Nov 2026, before 3.75 is
- * in force (Consumer 3.74's table is the owner's to give, R1-D-401 (3)); the test lifts the dates.
+ * in force (3.74 is then; R1-D-409); the test lifts the dates to keep the oracle's catalogues.
  */
 const always = { from: null, until: null };
 const PACK: ConsumerFormatPack = {
@@ -453,5 +454,43 @@ describe("the commercial named-fields level, as the oracle's norm (norm.json)", 
     });
     expect(file.lines.length).toBe(5);
     expect(file.lines[3]).toBe(`${c.out.join("|")}|`);
+  });
+});
+
+describe("Consumer 3.74: the catalogues before 3.75 (R1-D-409)", () => {
+  const consumer374 = packs.find((p) => p.id === "ucrf-consumer-3.74") as ConsumerFormatPack;
+  const CATALOGUE = ["account_type_invalid", "ownership_invalid", "facility_status_unknown"];
+  const findings = (
+    pack: ConsumerFormatPack,
+    account_type: string,
+    ownership: string,
+    fs: string,
+  ) =>
+    validateConsumerRecord(pack, { account_type, ownership, facility_status: fs }, 1, "30112026")
+      .filter((f) => CATALOGUE.includes(f.code))
+      .map((f) => [f.code, f.severity]);
+
+  it("accepts account types 40 to 43 and ownership 2, refuses 83, 6 and 7, warns on 18 and 19", () => {
+    for (const t of ["40", "41", "42", "43"]) {
+      expect(findings(consumer374, t, "2", "17")).toEqual([]);
+      expect(findings(consumer375, t, "1", "")).toEqual([["account_type_invalid", "error"]]);
+    }
+    expect(findings(consumer375, "05", "2", "")).toEqual([["ownership_invalid", "error"]]);
+    expect(findings(consumer374, "83", "6", "18")).toEqual([
+      ["account_type_invalid", "error"],
+      ["ownership_invalid", "error"],
+      ["facility_status_unknown", "warning"],
+    ]);
+    expect(findings(consumer374, "05", "7", "19")).toEqual([
+      ["ownership_invalid", "error"],
+      ["facility_status_unknown", "warning"],
+    ]);
+    expect(findings(consumer375, "83", "7", "19")).toEqual([]);
+  });
+
+  it("is the pack the kernel chooses for a date reported before 1 March 2027", () => {
+    expect(selectFormatPack(packs, "consumer", "2027-02-28").id).toBe("ucrf-consumer-3.74");
+    expect(consumer374.headerLength).toBe(consumer375.headerLength);
+    expect(consumer374.segments).toEqual(consumer375.segments);
   });
 });
