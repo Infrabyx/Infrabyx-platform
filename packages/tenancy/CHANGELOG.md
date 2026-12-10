@@ -1,5 +1,19 @@
 # @infrabyx/tenancy
 
+## 1.35.0
+
+### Minor Changes
+
+- b7c2ea6: Officer functions (PR-FBX-77, 78, 79; R1-D-413). `PLATFORM_FUNCTIONS` adds `FN:WHOLE_TIME_DIRECTOR` and `FN:MD_CEO`, which `TenantFunctions` holds under `OFFICER_POLICY` unless the product passes its own policy. `TenantFunctions.assignIn` and `revokeIn` assign and end a function inside a product's own approved maker-checker executor, with the same checks and ledger entries, and with backfill dates. Migration 0035 allows one active assignment per person, function **and entity**, so one person may hold a per-entity function for two legal entities.
+
+### Patch Changes
+
+- Updated dependencies [9796037]
+- Updated dependencies [b7c2ea6]
+  - @infrabyx/contracts@1.65.0
+  - @infrabyx/config@1.25.4
+  - @infrabyx/crypto@1.16.4
+
 ## 1.34.3
 
 ### Patch Changes

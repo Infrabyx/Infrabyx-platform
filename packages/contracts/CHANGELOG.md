@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.65.0
+
+### Minor Changes
+
+- 9796037: Data schemas for three Ecosystem domains (PR-FBX-86, 88, 902, 905; R1-D-414). `risk` (§6.22): `LimitBreachedData` and `CapitalRatioComputedData`, regulated, with the risk-feed rules (`legal_entity_id`, `ps_` pseudonyms, no raw PII; `riskPersonalDataProblems`). `grievance` (§6.12): the six grievance events. `portability` (§6.26): `StorageTargetConnectedData`, `BackupCompletedData`, `RestoreTestedData`. Each domain has a registry (`RISK_EVENTS`, `GRIEVANCE_EVENTS`, `PORTABILITY_EVENTS`) with the Specification's idempotency keys and an idempotency-key helper.
+- b7c2ea6: Officer functions (PR-FBX-77, 78, 79; R1-D-413). `PLATFORM_FUNCTIONS` adds `FN:WHOLE_TIME_DIRECTOR` and `FN:MD_CEO`, which `TenantFunctions` holds under `OFFICER_POLICY` unless the product passes its own policy. `TenantFunctions.assignIn` and `revokeIn` assign and end a function inside a product's own approved maker-checker executor, with the same checks and ledger entries, and with backfill dates. Migration 0035 allows one active assignment per person, function **and entity**, so one person may hold a per-entity function for two legal entities.
+
 ## 1.64.0
 
 ### Minor Changes
