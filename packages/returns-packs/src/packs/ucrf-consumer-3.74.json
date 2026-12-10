@@ -1,0 +1,634 @@
+{
+  "citation": {
+    "basis": "The 3.74 guide is not held. Derived from Consumer 3.75 (tools/ucrf_spec.json) with the changes the 3.75 guide's Document History lists for version 3.75 (22 Oct 2026) reversed; it lists only catalogue values: account type 83, ownership indicators 6 and 7 and credit facility statuses 18 and 19 removed here, ownership indicator 2 and account types 40 to 43 restored with the history's labels. Segments, tags, lengths and the header are those of 3.75. The 3.74 date is that history's (4 Feb 2026). The consumer writer is unproven for live use until each CIC accepts a test upload (owner, R1-D-401 (7)). [VERIFY: an original 3.74 guide]",
+    "guide": "Uniform Credit Reporting Format - Consumer Repository, Version 3.74",
+    "guideDate": "2026-02-04",
+    "guideFile": null,
+    "guideSha256": null,
+    "sources": [
+      {
+        "file": "tools/ucrf_spec.json",
+        "sha256": "c99bcef4589aa880f33734142aae104748c2a4df179c2d1e1f419365f878240d"
+      },
+      {
+        "file": "Updated-Consumer-UCRF_Version-3.75.pdf",
+        "sha256": "857c17d8d7daa4a69ec60743a9886a8f1d2cb9a4f8f5b20fabacd66feb8731c7"
+      }
+    ]
+  },
+  "codes": {
+    "account_types": {
+      "00": "Other",
+      "01": "Auto Loan (Personal)",
+      "02": "Housing Loan",
+      "03": "Property Loan",
+      "04": "Loan Against Shares / Securities",
+      "05": "Personal Loan",
+      "06": "Consumer Loan",
+      "07": "Gold Loan",
+      "08": "Education Loan",
+      "09": "Loan to Professional",
+      "10": "Credit Card",
+      "11": "Leasing",
+      "12": "Overdraft",
+      "13": "Two-Wheeler Loan",
+      "14": "Non-Funded Credit Facility",
+      "15": "Loan Against Bank Deposits",
+      "16": "Fleet Card",
+      "17": "Commercial Vehicle Loan",
+      "21": "Seller Financing",
+      "23": "GECL Loan Secured",
+      "24": "GECL Loan Unsecured",
+      "25": "Working Capital Loan",
+      "26": "Commercial Equipment Loan",
+      "27": "Agriculture Loan",
+      "28": "Overdraft against FD",
+      "29": "Overdraft against Shares / Securities",
+      "30": "Overdraft against Collateral",
+      "31": "Secured Credit Card",
+      "32": "Used Car Loan",
+      "33": "Construction Equipment Loan",
+      "34": "Tractor Loan",
+      "35": "Corporate Credit Card",
+      "36": "Kisan Credit Card",
+      "37": "Loan on Credit Card",
+      "38": "Prime Minister Jaan Dhan Yojana – Overdraft",
+      "39": "Mudra Loans – Shishu / Kishor / Tarun",
+      "40": "Microfinance – Business Loan",
+      "41": "Microfinance – Personal Loan",
+      "42": "Microfinance – Housing Loan",
+      "43": "Microfinance – Others",
+      "44": "Pradhan Mantri Awas Yojana - Credit Link Subsidy Scheme MAY",
+      "45": "P2P Personal Loan",
+      "46": "P2P Auto Loan",
+      "47": "P2P Education Loan",
+      "50": "Business Loan – Secured",
+      "51": "Business Loan – General",
+      "52": "Business Loan – Priority Sector – Small Business",
+      "53": "Business Loan – Priority Sector – Agriculture",
+      "54": "Business Loan – Priority Sector – Others",
+      "55": "Business Non-Funded Credit Facility – General",
+      "56": "Business Non-Funded Credit Facility-Priority Sector- Small Business",
+      "57": "Business Non-Funded Credit Facility-Priority Sector-Agriculture",
+      "58": "Business Non-Funded Credit Facility-Priority Sector-Others",
+      "59": "Business Loan Against Bank Deposits",
+      "61": "Business Loan – Unsecured",
+      "69": "Short Term Personal Loan",
+      "70": "Priority Sector- Gold Loan",
+      "71": "Temporary Overdraft"
+    },
+    "address_category": {
+      "01": "Permanent",
+      "02": "Residence",
+      "03": "Office",
+      "04": "Not categorised",
+      "05": "Mortgage property"
+    },
+    "asset_class": {
+      "01": "Standard",
+      "02": "Substandard",
+      "03": "Doubtful",
+      "04": "Loss",
+      "05": "Special Mention Account"
+    },
+    "facility_status": {
+      "00": "Restructured Loan",
+      "01": "Restructured Loan (Govt. Mandated)",
+      "02": "Written-off",
+      "03": "Settled",
+      "04": "Post (WO) Settled",
+      "05": "Account Sold",
+      "06": "Written Off and Account Sold",
+      "07": "Account Purchased",
+      "08": "Account Purchased and Written Off",
+      "09": "Account Purchased and Settled",
+      "10": "Account Purchased and Restructured",
+      "11": "Restructured due to Natural Calamity",
+      "12": "Restructured due to COVID-19",
+      "13": "Post Write Off Closed",
+      "14": "Restructured & Closed",
+      "15": "Auctioned & Settled",
+      "16": "Repossessed & Settled",
+      "17": "Guarantee Invoked",
+      "99": "Clear existing status"
+    },
+    "id_types": {
+      "01": "PAN",
+      "02": "Passport",
+      "03": "Voter ID",
+      "04": "Driving Licence",
+      "05": "Ration Card",
+      "06": "UID",
+      "09": "CKYC",
+      "10": "G RAM G"
+    },
+    "ownership": {
+      "1": "Individual",
+      "2": "Authorized User (refers to supplementary card holder)",
+      "3": "Guarantor",
+      "4": "Joint",
+      "5": "Deceased"
+    },
+    "phone_types": {
+      "00": "Not classified",
+      "01": "Mobile",
+      "02": "Home",
+      "03": "Office"
+    },
+    "states": {
+      "01": "Jammu & Kashmir",
+      "02": "Himachal Pradesh",
+      "03": "Punjab",
+      "04": "Chandigarh",
+      "05": "Uttarakhand",
+      "06": "Haryana",
+      "07": "Delhi",
+      "08": "Rajasthan",
+      "09": "Uttar Pradesh",
+      "10": "Bihar",
+      "11": "Sikkim",
+      "12": "Arunachal Pradesh",
+      "13": "Nagaland",
+      "14": "Manipur",
+      "15": "Mizoram",
+      "16": "Tripura",
+      "17": "Meghalaya",
+      "18": "Assam",
+      "19": "West Bengal",
+      "20": "Jharkhand",
+      "21": "Orissa",
+      "22": "Chhattisgarh",
+      "23": "Madhya Pradesh",
+      "24": "Gujarat",
+      "25": "Dadra & Nagar Haveli and",
+      "27": "Maharashtra",
+      "28": "Andhra Pradesh",
+      "29": "Karnataka",
+      "30": "Goa",
+      "31": "Lakshadweep",
+      "32": "Kerala",
+      "33": "Tamil Nadu",
+      "34": "Pondicherry",
+      "35": "Andaman & Nicobar Islands",
+      "36": "Telangana",
+      "37": "Ladakh",
+      "77": "Foreign Address",
+      "99": "APO Address"
+    },
+    "suit_filed": {
+      "00": "No suit filed",
+      "01": "Suit filed",
+      "02": "Wilful default",
+      "03": "Suit filed (wilful default)"
+    }
+  },
+  "cycles": ["DL", "W1", "W2", "W3", "ME", "DC", "AH", "RR"],
+  "effective": {
+    "cics": {
+      "cibil": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "crif": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "equifax": {
+        "from": null,
+        "until": "2027-02-28"
+      },
+      "experian": {
+        "from": null,
+        "until": "2027-02-28"
+      }
+    },
+    "verify": "3.74 is in force until the day before 3.75, which the 3.75 guide's cover makes effective from 1 March 2027; the day 3.74 took effect at each CIC is not held. [VERIFY]"
+  },
+  "formatVersion": "3.74",
+  "headerLength": 146,
+  "id": "ucrf-consumer-3.74",
+  "kind": "consumer",
+  "packVersion": "1.0.0",
+  "pinPrefix": {
+    "01": [18, 19],
+    "02": [17, 17],
+    "03": [14, 16],
+    "04": [14, 16],
+    "05": [24, 26],
+    "06": [12, 13],
+    "07": [11, 11],
+    "08": [30, 34],
+    "09": [20, 28],
+    "10": [80, 85],
+    "11": [73, 73],
+    "12": [78, 79],
+    "13": [79, 79],
+    "14": [79, 79],
+    "15": [79, 79],
+    "16": [72, 79],
+    "17": [79, 79],
+    "18": [78, 79],
+    "19": [70, 74],
+    "20": [81, 83],
+    "21": [75, 77],
+    "22": [46, 49],
+    "23": [45, 48],
+    "24": [36, 39],
+    "25": [36, 39],
+    "27": [40, 44],
+    "28": [50, 56],
+    "29": [53, 59],
+    "30": [40, 40],
+    "31": [67, 68],
+    "32": [67, 69],
+    "33": [53, 67],
+    "34": [53, 67],
+    "35": [74, 74],
+    "36": [50, 56],
+    "37": [18, 19],
+    "99": [90, 99]
+  },
+  "schema": "infrabyx.returns-packs.format/1",
+  "segmentOrder": ["PN", "ID", "PT", "EC", "PA", "TL"],
+  "segments": {
+    "EC": [
+      {
+        "fixed": false,
+        "key": "email",
+        "max": 70,
+        "tag": "01"
+      }
+    ],
+    "ID": [
+      {
+        "fixed": true,
+        "key": "id_type",
+        "max": 2,
+        "tag": "01"
+      },
+      {
+        "fixed": false,
+        "key": "id_number",
+        "max": 30,
+        "tag": "02"
+      },
+      {
+        "fixed": true,
+        "key": "id_issue",
+        "max": 8,
+        "tag": "03"
+      },
+      {
+        "fixed": true,
+        "key": "id_expiry",
+        "max": 8,
+        "tag": "04"
+      }
+    ],
+    "PA": [
+      {
+        "fixed": false,
+        "key": "addr1",
+        "max": 40,
+        "tag": "01"
+      },
+      {
+        "fixed": false,
+        "key": "addr2",
+        "max": 40,
+        "tag": "02"
+      },
+      {
+        "fixed": false,
+        "key": "addr3",
+        "max": 40,
+        "tag": "03"
+      },
+      {
+        "fixed": false,
+        "key": "addr4",
+        "max": 40,
+        "tag": "04"
+      },
+      {
+        "fixed": false,
+        "key": "addr5",
+        "max": 40,
+        "tag": "05"
+      },
+      {
+        "fixed": true,
+        "key": "state",
+        "max": 2,
+        "tag": "06"
+      },
+      {
+        "fixed": false,
+        "key": "pin",
+        "max": 7,
+        "tag": "07"
+      },
+      {
+        "fixed": true,
+        "key": "addr_category",
+        "max": 2,
+        "tag": "08"
+      },
+      {
+        "fixed": true,
+        "key": "residence",
+        "max": 2,
+        "tag": "09"
+      }
+    ],
+    "PN": [
+      {
+        "fixed": false,
+        "key": "name1",
+        "max": 26,
+        "tag": "01"
+      },
+      {
+        "fixed": false,
+        "key": "name2",
+        "max": 26,
+        "tag": "02"
+      },
+      {
+        "fixed": false,
+        "key": "name3",
+        "max": 26,
+        "tag": "03"
+      },
+      {
+        "fixed": false,
+        "key": "name4",
+        "max": 26,
+        "tag": "04"
+      },
+      {
+        "fixed": false,
+        "key": "name5",
+        "max": 26,
+        "tag": "05"
+      },
+      {
+        "fixed": true,
+        "key": "dob",
+        "max": 8,
+        "tag": "07"
+      },
+      {
+        "fixed": true,
+        "key": "gender",
+        "max": 1,
+        "tag": "08"
+      }
+    ],
+    "PT": [
+      {
+        "fixed": false,
+        "key": "phone",
+        "max": 20,
+        "tag": "01"
+      },
+      {
+        "fixed": false,
+        "key": "phone_ext",
+        "max": 10,
+        "tag": "02"
+      },
+      {
+        "fixed": true,
+        "key": "phone_type",
+        "max": 2,
+        "tag": "03"
+      }
+    ],
+    "TL": [
+      {
+        "fixed": true,
+        "key": "member_code",
+        "max": 10,
+        "tag": "01"
+      },
+      {
+        "fixed": false,
+        "key": "member_short",
+        "max": 16,
+        "tag": "02"
+      },
+      {
+        "fixed": false,
+        "key": "account_no",
+        "max": 25,
+        "tag": "03"
+      },
+      {
+        "fixed": true,
+        "key": "account_type",
+        "max": 2,
+        "tag": "04"
+      },
+      {
+        "fixed": true,
+        "key": "ownership",
+        "max": 1,
+        "tag": "05"
+      },
+      {
+        "fixed": true,
+        "key": "date_opened",
+        "max": 8,
+        "tag": "08"
+      },
+      {
+        "fixed": true,
+        "key": "date_last_payment",
+        "max": 8,
+        "tag": "09"
+      },
+      {
+        "fixed": true,
+        "key": "date_closed",
+        "max": 8,
+        "tag": "10"
+      },
+      {
+        "fixed": true,
+        "key": "date_reported",
+        "max": 8,
+        "tag": "11"
+      },
+      {
+        "fixed": false,
+        "key": "sanctioned",
+        "max": 20,
+        "tag": "12"
+      },
+      {
+        "fixed": false,
+        "key": "balance",
+        "max": 20,
+        "tag": "13"
+      },
+      {
+        "fixed": false,
+        "key": "overdue",
+        "max": 20,
+        "tag": "14"
+      },
+      {
+        "fixed": false,
+        "key": "dpd",
+        "max": 3,
+        "tag": "15"
+      },
+      {
+        "fixed": true,
+        "key": "old_member_code",
+        "max": 10,
+        "tag": "16"
+      },
+      {
+        "fixed": false,
+        "key": "old_member_short",
+        "max": 16,
+        "tag": "17"
+      },
+      {
+        "fixed": false,
+        "key": "old_account_no",
+        "max": 25,
+        "tag": "18"
+      },
+      {
+        "fixed": true,
+        "key": "old_account_type",
+        "max": 2,
+        "tag": "19"
+      },
+      {
+        "fixed": true,
+        "key": "old_ownership",
+        "max": 1,
+        "tag": "20"
+      },
+      {
+        "fixed": true,
+        "key": "suit_filed",
+        "max": 2,
+        "tag": "21"
+      },
+      {
+        "fixed": true,
+        "key": "facility_status",
+        "max": 2,
+        "tag": "22"
+      },
+      {
+        "fixed": true,
+        "key": "asset_class",
+        "max": 2,
+        "tag": "26"
+      },
+      {
+        "fixed": false,
+        "key": "collateral_value",
+        "max": 20,
+        "tag": "34"
+      },
+      {
+        "fixed": true,
+        "key": "collateral_type",
+        "max": 2,
+        "tag": "35"
+      },
+      {
+        "fixed": false,
+        "key": "credit_limit",
+        "max": 20,
+        "tag": "36"
+      },
+      {
+        "fixed": false,
+        "key": "cash_limit",
+        "max": 20,
+        "tag": "37"
+      },
+      {
+        "fixed": false,
+        "key": "interest_rate",
+        "max": 8,
+        "tag": "38"
+      },
+      {
+        "fixed": false,
+        "key": "tenure",
+        "max": 3,
+        "tag": "39"
+      },
+      {
+        "fixed": false,
+        "key": "emi",
+        "max": 20,
+        "tag": "40"
+      },
+      {
+        "fixed": false,
+        "key": "written_off_total",
+        "max": 20,
+        "tag": "41"
+      },
+      {
+        "fixed": false,
+        "key": "written_off_principal",
+        "max": 20,
+        "tag": "42"
+      },
+      {
+        "fixed": false,
+        "key": "settlement_amount",
+        "max": 20,
+        "tag": "43"
+      },
+      {
+        "fixed": true,
+        "key": "payment_frequency",
+        "max": 2,
+        "tag": "44"
+      },
+      {
+        "fixed": false,
+        "key": "actual_payment",
+        "max": 20,
+        "tag": "45"
+      },
+      {
+        "fixed": true,
+        "key": "occupation",
+        "max": 2,
+        "tag": "46"
+      },
+      {
+        "fixed": false,
+        "key": "income",
+        "max": 20,
+        "tag": "47"
+      },
+      {
+        "fixed": true,
+        "key": "income_basis",
+        "max": 1,
+        "tag": "48"
+      },
+      {
+        "fixed": true,
+        "key": "income_period",
+        "max": 1,
+        "tag": "49"
+      }
+    ]
+  },
+  "title": "Consumer UCRF 3.74"
+}

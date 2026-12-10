@@ -34,6 +34,20 @@ RENAMED_310 = {
 }
 
 
+# Consumer 3.74: the 3.75 pack with the changes of 3.75 reversed. The 3.75 guide's Document History (version 3.75,
+# 22 Oct 2026; the guide as Experian's Bureau Membership page serves it, SHA-256 below, read 10 Dec 2026) lists only
+# catalogue values: account type 83 and ownership indicators 6 and 7 and credit facility statuses 18 and 19 added;
+# ownership indicator 2 and account types 40 to 43 removed. The labels restored are the history's own. The 3.74 guide
+# itself is not held (owner, 10 Dec 2026): [VERIFY: an original 3.74 guide].
+GUIDE_375_SHA256 = "857c17d8d7daa4a69ec60743a9886a8f1d2cb9a4f8f5b20fabacd66feb8731c7"
+REVERSED_375 = {
+    "account_types": {"remove": ["83"], "add": {"40": "Microfinance – Business Loan", "41": "Microfinance – Personal Loan",
+                                               "42": "Microfinance – Housing Loan", "43": "Microfinance – Others"}},
+    "ownership": {"remove": ["6", "7"], "add": {"2": "Authorized User (refers to supplementary card holder)"}},
+    "facility_status": {"remove": ["18", "19"], "add": {}},
+}
+
+
 def sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
@@ -143,12 +157,38 @@ def consumer(spec, sums):
     }
 
 
+def consumer_374(c375):
+    """Consumer 3.74 from the 3.75 pack: the same segments, tags, lengths and header, the catalogues as before 3.75."""
+    p = json.loads(json.dumps(c375))
+    for name, change in REVERSED_375.items():
+        codes = p["codes"][name]
+        for k in change["remove"]:
+            assert k in codes, (name, k)
+            del codes[k]
+        for k, label in change["add"].items():
+            assert k not in codes, (name, k)
+            codes[k] = label
+    p["citation"] = {
+        "guide": "Uniform Credit Reporting Format - Consumer Repository, Version 3.74",
+        "guideFile": None, "guideDate": "2026-02-04", "guideSha256": None,
+        "basis": "The 3.74 guide is not held. Derived from Consumer 3.75 (tools/ucrf_spec.json) with the changes the 3.75 guide's Document History lists for version 3.75 (22 Oct 2026) reversed; it lists only catalogue values: account type 83, ownership indicators 6 and 7 and credit facility statuses 18 and 19 removed here, ownership indicator 2 and account types 40 to 43 restored with the history's labels. Segments, tags, lengths and the header are those of 3.75. The 3.74 date is that history's (4 Feb 2026). The consumer writer is unproven for live use until each CIC accepts a test upload (owner, R1-D-401 (7)). [VERIFY: an original 3.74 guide]",
+        "sources": c375["citation"]["sources"] + [{"file": "Updated-Consumer-UCRF_Version-3.75.pdf", "sha256": GUIDE_375_SHA256}],
+    }
+    p["effective"] = {"cics": {c: {"from": None, "until": "2027-02-28"} for c in CICS},
+                      "verify": "3.74 is in force until the day before 3.75, which the 3.75 guide's cover makes effective from 1 March 2027; the day 3.74 took effect at each CIC is not held. [VERIFY]"}
+    p["formatVersion"] = "3.74"
+    p["id"] = "ucrf-consumer-3.74"
+    p["title"] = "Consumer UCRF 3.74"
+    return p
+
+
 def main():
     pack = sys.argv[1]
     sums = check_pack(pack)
     spec = json.load(open(os.path.join(pack, "tools", "ucrf_spec.json"), encoding="utf-8"))
     assert spec["commercial"]["version"] == "3.11" and spec["consumer"]["version"] == "3.75"
-    packs = [commercial(spec["commercial"], sums, pack, "3.10"), commercial(spec["commercial"], sums, pack, "3.11"), consumer(spec["consumer"], sums)]
+    c375 = consumer(spec["consumer"], sums)
+    packs = [commercial(spec["commercial"], sums, pack, "3.10"), commercial(spec["commercial"], sums, pack, "3.11"), consumer_374(c375), c375]
     os.makedirs(os.path.join(OUT, "packs"), exist_ok=True)
     manifest = {"packs": [], "schema": "infrabyx.returns-packs.manifest/1"}
     for p in packs:

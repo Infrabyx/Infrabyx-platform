@@ -13,6 +13,12 @@
       "sha256": "18a670350439f41adeb9d2019e2b2dab2f498fab3485b160715edc2d5a90f6ac"
     },
     {
+      "file": "packs/ucrf-consumer-3.74.json",
+      "id": "ucrf-consumer-3.74",
+      "packVersion": "1.0.0",
+      "sha256": "94baf262ea4112019ac541464877e2c72ea5a68dadfcd5f37ba2a34570d4ed63"
+    },
+    {
       "file": "packs/ucrf-consumer-3.75.json",
       "id": "ucrf-consumer-3.75",
       "packVersion": "1.0.0",

@@ -29,6 +29,7 @@ describe("format packs", () => {
     expect(packs.map((p) => p.id).sort()).toEqual([
       "ucrf-commercial-3.10",
       "ucrf-commercial-3.11",
+      "ucrf-consumer-3.74",
       "ucrf-consumer-3.75",
     ]);
     for (const p of packs) {
@@ -109,11 +110,17 @@ describe("format packs", () => {
     );
     expect(selectFormatPack(packs, "commercial", "2027-03-01").id).toBe("ucrf-commercial-3.11");
     expect(selectFormatPack(packs, "consumer", "2027-03-01", "crif").formatVersion).toBe("3.75");
+    expect(selectFormatPack(packs, "consumer", "2026-11-30").id).toBe("ucrf-consumer-3.74");
+    expect(selectFormatPack(packs, "consumer", "2027-02-28", "experian").formatVersion).toBe(
+      "3.74",
+    );
   });
 
-  it("refuses when no pack is in force (Consumer 3.74 is not shipped yet) or more than one is", () => {
+  it("refuses when no pack is in force or more than one is", () => {
+    const without374 = packs.filter((p) => p.id !== "ucrf-consumer-3.74");
     expect(
-      refused(() => selectFormatPack(packs, "consumer", "2026-11-30"), "pack_not_in_force").message,
+      refused(() => selectFormatPack(without374, "consumer", "2026-11-30"), "pack_not_in_force")
+        .message,
     ).toMatch(/no consumer pack/);
     const twice = [
       ...packs,
