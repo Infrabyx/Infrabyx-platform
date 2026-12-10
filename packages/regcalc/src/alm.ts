@@ -111,9 +111,12 @@ export interface AlmSetup {
   boardMismatchLimits?: Row | undefined;
   /**
    * Para 52: the Board's prudential limits on individual rate gaps, each a share of the base it
-   * chose (PR-FBX-80). Para 52 relates them to total assets, earning assets or equity, which the
-   * statements do not carry, so the product gives the base's amount; the liquidity mismatch limits
-   * of paras 39 and 40, whose base the model works out, are `mismatchLimits` (owner #262 (b)). Per bucket, a limit on a positive or a negative gap applies where set for the
+   * chose (PR-FBX-80). Para 52 reads: "An NBFC shall set prudential limits on individual gaps with
+   * the approval of the Board / Management Committee. The prudential limits shall have a
+   * relationship with the Total Assets, Earning Assets, or Equity." The statements carry none of
+   * those three, so the product supplies the base's amount (owner, 10 Dec 2026; R1-D-422; ADR-0015).
+   * The liquidity mismatch limits of paras 39 and 40, whose base the model works out, are
+   * `mismatchLimits` (owner #262 (b)). Per bucket, a limit on a positive or a negative gap applies where set for the
    * gap's sign (a zero gap counts as positive), else the limit on the gap's size; a blank limit is
    * no limit, never a limit of 0 (owner #234 (2)).
    */
