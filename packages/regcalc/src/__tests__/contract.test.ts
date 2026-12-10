@@ -9,6 +9,8 @@ import {
   capitalAfterStress,
   exposureMonitor,
   exposureMonitorDirections,
+  stdlStatement,
+  type StdlInput,
   reverseStress,
   type StressSetup,
   type AlmInput,
@@ -143,6 +145,18 @@ reference.ratios = (input) => {
     })),
     overall: r.overall,
     pcaHighest: typeof r.pca.highest === "number" ? r.pca.highest : null,
+  };
+};
+
+reference.stdlStatement = (input) => {
+  const r = stdlStatement(input as unknown as StdlInput);
+  const str = (xs: readonly (Dec | null)[]) => xs.map((v) => v?.toString() ?? null);
+  return {
+    totalOutflows: str(r.totalOutflows.amounts) as string[],
+    totalInflows: str(r.totalInflows.amounts) as string[],
+    mismatch: str(r.mismatch.amounts) as string[],
+    cumulativeMismatch: str(r.cumulativeMismatch.amounts) as string[],
+    mismatchPercent: str(r.mismatchPercent.amounts),
   };
 };
 
@@ -334,6 +348,21 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/not set/);
+  });
+  it("E over the inflows rather than the outflows fails DNBS04A", async () => {
+    await expect(
+      run({
+        stdlStatement: async (x) => {
+          const r = await reference.stdlStatement!(x);
+          return {
+            ...r,
+            mismatchPercent: r.mismatch.map((c, i) =>
+              String((Number(c) / Number(r.totalInflows[i])) * 100),
+            ),
+          };
+        },
+      }),
+    ).rejects.toThrow(/E, bucket 1/);
   });
   it("a bucket's mismatch over the bucket's own outflows, not the cumulative ones, fails ALM-M01", async () => {
     await expect(

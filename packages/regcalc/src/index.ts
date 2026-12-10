@@ -186,6 +186,7 @@ export {
   type RatioThresholdStatus,
 } from "./ratios.js";
 export { RATIO_M01 } from "./packs/ratio-m01.js";
+export { ALM_STOCK_ITEMS, ALM_STOCK_RULES, RATIO_M01_ALM } from "./packs/ratio-m01-alm.js";
 export {
   mfiProvisionFloor,
   mfiQualifyingAssets,
@@ -222,15 +223,28 @@ export {
   ALM_BUCKETS,
   ALM_BUCKET_MIDPOINTS,
   ALM_DIRECTIONS,
+  ALM_GAP_BASES,
   ALM_HQLA_CLASSES,
   ALM_INFLOW_LINES,
   ALM_OUTFLOW_LINES,
   almModel,
+  type AlmGapBase,
+  type AlmGapLimitLine,
   type AlmInput,
   type AlmRag,
   type AlmReport,
   type AlmSetup,
 } from "./alm.js";
+export {
+  STDL_BUCKETS,
+  STDL_INFLOWS,
+  STDL_OUTFLOWS,
+  stdlStatement,
+  type StdlInput,
+  type StdlLine,
+  type StdlLineDef,
+  type StdlStatement,
+} from "./stdl.js";
 export {
   STRESS_RISKS,
   capitalAfterStress,

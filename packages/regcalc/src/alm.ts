@@ -99,6 +99,22 @@ export interface AlmSetup {
   /** Per bucket: the regulatory limit on the negative cumulative mismatch and the trigger. */
   regulatoryLimits?: Row | undefined;
   internalTriggers?: Row | undefined;
+  /**
+   * Para 52: the Board's prudential limits on individual rate gaps, each a share of the base it
+   * chose (PR-FBX-80). Per bucket, a limit on a positive or a negative gap applies where set for the
+   * gap's sign (a zero gap counts as positive), else the limit on the gap's size; a blank limit is
+   * no limit, never a limit of 0 (owner #234 (2)).
+   */
+  gapLimits?:
+    | {
+        base: AlmGapBase;
+        /** The base's amount, in the statement's units. */
+        baseAmount: DecimalInput;
+        size?: Row | undefined;
+        positive?: Row | undefined;
+        negative?: Row | undefined;
+      }
+    | undefined;
   /** Amber and red thresholds (the risk appetite statement). */
   thresholds?:
     | Partial<
@@ -149,6 +165,18 @@ export interface AlmInput {
 }
 
 export type AlmRag = "GREEN" | "AMBER" | "RED";
+/** The bases para 52 names for the gap limits. */
+export const ALM_GAP_BASES = ["TOTAL_ASSETS", "EARNING_ASSETS", "EQUITY"] as const;
+export type AlmGapBase = (typeof ALM_GAP_BASES)[number];
+export interface AlmGapLimitLine {
+  bucket: string;
+  gap: Dec;
+  /** The gap's size (either sign) over the base; null when the base is 0. */
+  share: Dec | null;
+  limit: Dec | null;
+  limitApplied: "POSITIVE" | "NEGATIVE" | "SIZE" | null;
+  result: "GREEN" | "RED" | "NOT_SET" | "NO_DATA";
+}
 
 export interface AlmReport {
   heading: string;
@@ -200,6 +228,13 @@ export interface AlmReport {
     eveDirection: "Rise in rates" | "Fall in rates" | "None";
     eveFallShare: Dec;
     eveResult: AlmRag | null;
+    /** Para 52's gap limits; null when none are set up. */
+    gapLimits: {
+      base: AlmGapBase;
+      baseAmount: Dec;
+      buckets: AlmGapLimitLine[];
+      breaches: number;
+    } | null;
   };
   coverage: {
     hqlaCounted: Dec[];
@@ -416,6 +451,53 @@ export function almModel(input: AlmInput): AlmReport {
   const eveShare = div(eveFall, T1);
   const tEar = th("ear");
   const tEve = th("eve");
+  const gl = st.gapLimits;
+  let gapLimits: AlmReport["rate"]["gapLimits"] = null;
+  if (gl !== undefined) {
+    if (!gl || typeof gl !== "object") throw RegcalcError.input("setup.gapLimits", "an object");
+    if (!(ALM_GAP_BASES as readonly string[]).includes(gl.base))
+      throw RegcalcError.input("setup.gapLimits.base", ALM_GAP_BASES.join(", "));
+    if (blank(gl.baseAmount)) throw RegcalcError.input("setup.gapLimits.baseAmount", "required");
+    const baseAmount = decIn(gl.baseAmount, "setup.gapLimits.baseAmount", "0", "1e15");
+    const lim = (r: Row | undefined, f: string) => {
+      if (r !== undefined && (!Array.isArray(r) || r.length > NBK))
+        throw RegcalcError.input(f, `at most ${NBK} limits`);
+      return ALM_BUCKETS.map((_, i) =>
+        blank(r?.[i]) ? null : decIn(r![i] as DecimalInput, `${f}[${i}]`, "0", "10"),
+      );
+    };
+    const size = lim(gl.size, "setup.gapLimits.size");
+    const positive = lim(gl.positive, "setup.gapLimits.positive");
+    const negative = lim(gl.negative, "setup.gapLimits.negative");
+    const buckets = rateBuckets.map((b, i): AlmGapLimitLine => {
+      const neg = b.gap.isNegative() && !b.gap.isZero();
+      const signed = neg ? negative[i]! : positive[i]!;
+      const limit = signed ?? size[i]!;
+      const share = baseAmount.isZero() ? null : b.gap.abs().div(baseAmount);
+      return {
+        bucket: b.bucket,
+        gap: b.gap,
+        share,
+        limit,
+        limitApplied:
+          limit === null ? null : signed !== null ? (neg ? "NEGATIVE" : "POSITIVE") : "SIZE",
+        result:
+          limit === null
+            ? "NOT_SET"
+            : share === null
+              ? "NO_DATA"
+              : share.lte(limit)
+                ? "GREEN"
+                : "RED",
+      };
+    });
+    gapLimits = {
+      base: gl.base,
+      baseAmount,
+      buckets,
+      breaches: buckets.filter((b) => b.result === "RED").length,
+    };
+  }
 
   const cov = input.coverage ?? {};
   const hqlaIn = row(cov.hqla, "coverage.hqla").slice(0, ALM_HQLA_CLASSES.length);
@@ -518,6 +600,7 @@ export function almModel(input: AlmInput): AlmReport {
       eveDirection: dir(eve),
       eveFallShare: eveShare,
       eveResult: noRate ? null : ragHi(eveShare, tEve.amber, tEve.red),
+      gapLimits,
     },
     coverage: {
       hqlaCounted,
@@ -558,6 +641,6 @@ export function almModel(input: AlmInput): AlmReport {
     },
     checks,
     openChecks,
-    basis: basis(`${ALM_DIRECTIONS}, paras 39, 62 and 67 to 77`, "ALM-M01"),
+    basis: basis(`${ALM_DIRECTIONS}, paras 39, 52, 62 and 67 to 77`, "ALM-M01"),
   };
 }

@@ -191,6 +191,19 @@ export interface RegcalcCalculator {
    * limits; the infrastructure room only on the infrastructure part and none for an IFC; the
    * Upper Layer's paras 33 to 35 and 39; a whole book in one call. Decimal strings throughout.
    */
+  /**
+   * DNBS04A, the short-term dynamic liquidity statement (PR-FBX-81; R1-D-416): the entered figures
+   * by line code (`A.1.i`, `B.3.x.1`, …; a line with sub-items is their sum), five buckets each;
+   * the totals A and B, C = B − A, D cumulative and E = C as a percentage of A (null where A is 0),
+   * by bucket. Decimal strings throughout.
+   */
+  stdlStatement?(input: StdlCaseInput): Awaitable<{
+    totalOutflows: readonly string[];
+    totalInflows: readonly string[];
+    mismatch: readonly string[];
+    cumulativeMismatch: readonly string[];
+    mismatchPercent: ReadonlyArray<string | null>;
+  }>;
   exposureMonitorDirections?(input: ExposureDirectionsCaseInput): Awaitable<{
     borrowers: ReadonlyArray<{ name: string; limit: string | null; result: string | null }>;
     groups: ReadonlyArray<{
@@ -391,6 +404,48 @@ export const RBC_ANNEX_LOAN: RegcalcLoan = Object.freeze({
     { kind: "processing_fee", amount: "240" },
     { kind: "other_third_party", amount: "160" },
   ]) as readonly RegcalcOneTimeCharge[],
+});
+
+/** `stdlStatement`'s input: DNBS04A's entered figures by line code, five buckets each. */
+export interface StdlCaseInput {
+  readonly lines: Readonly<Record<string, ReadonlyArray<string | null>>>;
+}
+
+/**
+ * A synthetic DNBS04A (PR-FBX-81; R1-D-416): sub-items at two depths, a negative entry, blanks;
+ * each total, mismatch and percentage worked by hand.
+ */
+export const STDL_CASE: {
+  readonly input: StdlCaseInput;
+  readonly expected: {
+    readonly totalOutflows: readonly string[];
+    readonly totalInflows: readonly string[];
+    readonly mismatch: readonly string[];
+    readonly cumulativeMismatch: readonly string[];
+    readonly mismatchPercent: ReadonlyArray<string | null>;
+  };
+} = Object.freeze({
+  input: {
+    lines: {
+      "A.1.i": ["100", "50", "50", "200", "300"],
+      "A.1.iii": ["20", "", null, "10"],
+      "A.4": ["30", "30", "40", "100", "100"],
+      "A.5.a": ["0", "0", "10"],
+      "B.1": ["60"],
+      "B.3.x.1": ["5"],
+      "B.3.xiii": ["10", "10", "10", "30", "40"],
+      "B.6": ["40", "40", "60", "200", "350"],
+      "B.7.xiii.b": ["0", "0", "0", "-20"],
+    },
+  },
+  expected: {
+    totalOutflows: ["150", "80", "100", "310", "400"],
+    totalInflows: ["115", "50", "70", "210", "390"],
+    mismatch: ["-35", "-30", "-30", "-100", "-10"],
+    cumulativeMismatch: ["-35", "-65", "-95", "-195", "-205"],
+    // C / A x 100: -35/150, -30/80, -30/100, -100/310, -10/400.
+    mismatchPercent: ["-23.333333333333333333", "-37.5", "-30", "-32.258064516129032258", "-2.5"],
+  },
 });
 
 /** `exposureMonitorDirections`' input: EXP-M01's Setup, Borrower and Portfolio Input as strings. */
@@ -745,6 +800,24 @@ export function regcalcContractCases(
           expect([...r.notSet]).toEqual(w.notSet);
         },
       });
+  if (calc.stdlStatement)
+    cases.push({
+      name: "DNBS04A: the short-term dynamic liquidity statement's totals, mismatches and percentages",
+      async run(c) {
+        const r = await c.stdlStatement!(STDL_CASE.input);
+        const w = STDL_CASE.expected;
+        for (const k of [
+          "totalOutflows",
+          "totalInflows",
+          "mismatch",
+          "cumulativeMismatch",
+        ] as const)
+          w[k].forEach((v, i) => near(r[k][i] ?? null, v, MONEY, `${k}, bucket ${i + 1}`));
+        w.mismatchPercent.forEach((v, i) =>
+          near(r.mismatchPercent[i] ?? null, v, 1e-8, `E, bucket ${i + 1}`),
+        );
+      },
+    });
   if (calc.almModel)
     cases.push({
       name: "ALM-M01: the worked example's cumulative mismatches and results, the rate shock's effects, the coverage and funding ratios",
