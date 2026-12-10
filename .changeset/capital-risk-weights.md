@@ -1,0 +1,5 @@
+---
+"@infrabyx/regcalc": minor
+---
+
+CAP's capital module (PR-FBX-87; R1-D-420). SEC-ERBA (CAP 29 to 51) on FinbyxCl's interface, so its kernel can be swapped: `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES`, `ERBA_LONG_GRADES`, `ERBA_SHORT_GRADES`, with exact `Dec` figures (the product rounds for display) and para 47's senior floor applied to STC as well `[VERIFY: CA]`. New `capitalRiskWeights` for CAP 18's risk-weighted assets over a book: the 18(1) rows with 18(2)(i) to (iii), the 2(e) rows' transitional proviso, credit-guarantee cover under 18(2)(iv) with the product's claim figures and (c)'s cap, the 18(4) CCFs with 18(5)'s cash margin, and the current exposure method of 18(7) to (9), gross, netted and exempt. The masters are `CAP_RW_PACK` (in force from 1 Apr 2026); `tightenCapitalPack` lets a tenant raise a weight, CCF, add-on or floor, never lower one. CDS, partial credit enhancement, repo in corporate debt and CCP collateral are refused by name.

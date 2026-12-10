@@ -22,6 +22,10 @@ import {
   type RatioInput,
   type SecuritisationSetup,
   applicability,
+  capitalRiskWeights,
+  secErba,
+  type CapitalInput,
+  type ErbaInput,
   dlgMonitor,
   ewsScores,
   holidayCalendar,
@@ -217,6 +221,29 @@ reference.almMismatchLimits = (input) => {
   };
 };
 
+reference.secErba = (input) => {
+  const r = secErba(input as unknown as ErbaInput);
+  return { riskWeightPct: r.riskWeightPct?.toString() ?? null, rwa: r.rwa?.toString() ?? null };
+};
+reference.capitalRiskWeights = (input) => {
+  const r = capitalRiskWeights(input as unknown as CapitalInput);
+  return {
+    lines: r.lines.map((l) => ({
+      id: l.id,
+      exposure: l.exposure.toString(),
+      rwa: l.rwa.toString(),
+      deduction: l.deduction.toString(),
+    })),
+    rwa: {
+      onBalance: r.rwa.onBalance.toString(),
+      offBalance: r.rwa.offBalance.toString(),
+      market: r.rwa.market.toString(),
+      total: r.rwa.total.toString(),
+    },
+    deductions: r.deductions.toString(),
+  };
+};
+
 reference.almModel = (input) => {
   const r = almModel(input as unknown as AlmInput);
   const c = r.coverage;
@@ -391,6 +418,54 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/bucket 2 share/);
+  });
+  it("para 48's printed 790.315 taken as the total (Note C at 255.94) fails the SEC-ERBA case", async () => {
+    await expect(
+      run({
+        secErba: async (x) => {
+          const r = await reference.secErba!(x);
+          return r.rwa === "255.9375" ? { ...r, rwa: "255.94" } : r;
+        },
+      }),
+    ).rejects.toThrow(/Note C .*RWA/);
+  });
+  it("interpolating over five years rather than four fails the SEC-ERBA case", async () => {
+    await expect(
+      run({
+        secErba: async (x) => {
+          // RW1 + (M − 1) × (RW5 − RW1) ÷ 5: Note A at 15 + 2 × 15 ÷ 5 = 21 %.
+          const r = await reference.secErba!(x);
+          if (x.exposure !== "1500") return r;
+          return { riskWeightPct: "21", rwa: "315" };
+        },
+      }),
+    ).rejects.toThrow(/Note A .*risk weight/);
+  });
+  it("skipping para 47's senior floor fails the floors case", async () => {
+    await expect(
+      run({
+        secErba: async (x) => {
+          const r = await reference.secErba!(x);
+          // The thick AA+ non-senior tranche left at 15 % × (1 − 0.5) = 7.5 %.
+          return x.rating?.grade === "AA+" && !x.senior && !x.stc
+            ? { riskWeightPct: "7.5", rwa: "7.5" }
+            : r;
+        },
+      }),
+    ).rejects.toThrow(/thick AA\+ non-senior tranche \(47\) risk weight/);
+  });
+  it("a first-loss part not capped at the unguaranteed charge fails the guarantee case", async () => {
+    await expect(
+      run({
+        capitalRiskWeights: async (x) => {
+          const r = await reference.capitalRiskWeights!(x);
+          return {
+            ...r,
+            lines: r.lines.map((l) => (l.id === "CGFMU" ? { ...l, rwa: "92", deduction: "3" } : l)),
+          };
+        },
+      }),
+    ).rejects.toThrow(/CGFMU RWA/);
   });
   it("a model default for a blank Board limit, or a product-given base, fails the mismatch cases", async () => {
     await expect(
