@@ -80,6 +80,8 @@ describe("named tenant functions (PR-FBX-20)", () => {
       "FN:CRO",
       "FN:CCO",
       "FN:COMPLIANCE_OFFICER",
+      "FN:WHOLE_TIME_DIRECTOR",
+      "FN:MD_CEO",
       "FN:PRINCIPAL_OFFICER",
     ]);
     expect(

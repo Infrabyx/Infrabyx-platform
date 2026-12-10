@@ -3447,3 +3447,55 @@ No package release is needed for this: it is an image change, the same as §7fj 
 - **What it is:** the 3.75 pack with exactly the changes the 3.75 guide's Document History lists for version 3.75 (22 Oct 2026) reversed. That history lists only catalogue values, so the segments, tags, lengths and 146-character header are 3.75's. Under 3.74: account types 40 to 43 (Microfinance – Business Loan, Personal Loan, Housing Loan, Others) and ownership indicator 2 (Authorized User, the supplementary card holder) are valid; account type 83 (Floater Credit Card) and ownership indicators 6 and 7 (Guarantor Withdrawn, Joint-Withdrawn) are refused (`account_type_invalid`, `ownership_invalid`); credit facility statuses 18 and 19 (Cancelled, Post Settled Closed) give the `facility_status_unknown` warning.
 - **`[VERIFY]`:** the 3.74 guide itself is not held; the pack cites the 3.75 guide (its SHA-256 is in the pack's sources) and is to be checked against an original 3.74 guide. The day 3.74 took effect at each CIC is not held either (`from: null`).
 - **Do:** install `@infrabyx/returns-packs` 1.0.1; no kernel change, migration, setting or environment variable. A file for a reference date up to 28 February 2027 now gets the 3.74 pack; from 1 March 2027, 3.75. Map accounts you hold as 83, or as ownership 6 or 7, to their pre-3.75 codes for files before 1 March 2027, and move 40 to 43 and ownership 2 off before 1 March 2027. The consumer writer stays unproven for live use until each CIC accepts a test upload (R1-D-401 (7)).
+
+## 7hc. EXP-M01 under the Concentration Directions: `exposureMonitorDirections` (`@infrabyx/regcalc` 1.7.0, `@infrabyx/testing` minor; PR-FBX-85; R1-D-411)
+
+```ts
+import { exposureMonitorDirections } from "@infrabyx/regcalc";
+
+const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposureMonitor's input
+// e.borrowers[i]: limit (null when not set), result ("NOT_SET" | "GREEN" | "AMBER" | "RED" | null),
+//   infrastructureAmount, nonInfrastructureShare, and everything exposureMonitor gives
+// e.notSet: ["setup.singlePartyLimit", "setup.trigger", ...], the Board settings left blank
+```
+
+- **`exposureMonitor` is unchanged** (the EXP-M01 workbook, byte for byte 1.6.0). Use `exposureMonitorDirections` where the Directions differ from the workbook. FinbyxCl drops the shims of its WP7 plan §2.
+- **No default for a Board setting:** a blank Base Layer single or group limit, trigger, internal limit (twenty largest, unsecured, capital market, commercial real estate, group companies) or sector or state limit is `NOT_SET`, listed in `notSet`. Show it as "Board limit not recorded". A blank trigger means no AMBER. Middle and Upper Layer single and group limits keep the Directions' figures.
+- **Base Layer:** the Board's single and group limits from 0 to 100 %; infrastructure room only if the Board sets one.
+- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[VERIFY: counsel]` for the Upper Layer IFC).
+- **Upper Layer** (paras 33 to 35, 39): single 20 % (Board 25 %), IFC 25 % (Board 30 %), infrastructure +5 within 25 %; groups 25 %, IFC 45 %, infrastructure +10.
+- **A whole book:** up to 1,000,000 borrowers and 100,000 groups in one call; no chunking.
+- **Contract cases:** give your calculator `exposureMonitorDirections`; `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` (R1 to R5).
+- **Adopt:** move to `@infrabyx/regcalc` 1.7.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
+## 7hd. The rules time limit bounds the engine's work (`@infrabyx/connectors` minor; PR-FBX-900; R1-D-412)
+
+- **What changes for you:** with the `zen` engine, a load spike in your API process (a long synchronous task, a GC pause, a busy libuv pool) no longer turns a valid decision into `UNDETERMINED` (`timeout`). The budget (`rules.eval.timeout_ms`, the `timeoutMs` you pass) is compared with ZEN's own evaluation time.
+- **Unchanged:** a rule that overruns its budget, an engine error and an invalid input are still `UNDETERMINED`, routed to the human queue, never allowed. A ZEN call that never answers is `UNDETERMINED` after `waitCeilingMs(budget)`: ten budgets, at least 1 s, so 2 s for 200 ms. `json-rules` and `memory` are timed by the clock as before.
+- **Your own engine:** an adapter built on `compiled()` may return `{ rows, workMs }` with `{ reportsWork: true }` to be timed by its own work.
+- **FinbyxCl:** you may remove the test-only `testRuleEngine` shim of FLAKY-04 and keep `zen` in every suite.
+- **Adopt:** move to the new `@infrabyx/connectors` minor. No migration, setting or environment variable.
+
+## 7he. Officer functions: the whole-time director, the MD or CEO, and assignment in your executor (`@infrabyx/contracts`, `@infrabyx/tenancy` minors; PR-FBX-77 to 79; R1-D-413)
+
+```ts
+// Inside your own approved maker-checker executor, in its transaction:
+const { assignmentId } = await functions.assignIn(tx, {
+  userId,
+  function: "FN:WHOLE_TIME_DIRECTOR",
+  reason: "Board resolution 7/2026",
+  entityRef: "ent_1",
+  registerRef: "org.entity_officer/eo_9",
+  approval: { requestRef: request.id, makerId: request.makerId, approvedBy: checkerId },
+  // assignedAt: new Date("2026-01-05"), for a backfill
+});
+await functions.revokeIn(tx, assignmentId, {
+  reason: "Resigned",
+  approval: { requestRef, approvedBy },
+});
+```
+
+- **New platform functions:** `FN:WHOLE_TIME_DIRECTOR` (the Board-designated whole-time director, s. 2(94)) and `FN:MD_CEO`, under `OFFICER_POLICY` (per entity, one holder, register row, checked revocation) unless you pass your own policy for them.
+- **`assignIn` and `revokeIn`:** call them only from the executor of a request your own maker-checker approved. The checks and ledger entries are those of an approved `tenancy.function.assign` request. The approver is neither the maker nor the assignee. `via: "product"` marks the route. Backfill dates may not be in the future.
+- **Two entities, one person:** a per-entity function may now be held by one person for two legal entities of a tenant (once per entity). FinbyxCl: re-run your backfill and drop the shim and `HELD_ELSEWHERE` once on this release.
+- **Adopt:** move to the new `@infrabyx/contracts` and `@infrabyx/tenancy` minors and run migrations (0035 builds an index concurrently, then drops 0011's). No setting or environment variable.

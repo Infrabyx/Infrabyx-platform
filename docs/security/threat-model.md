@@ -1974,6 +1974,37 @@ Two pure packages: no I/O, no clock, no randomness, no settings, no logging. The
 - **D:** every loop is bounded by the input rows; the kernel holds one file in memory, as the product's upload limit allows.
 - **Supply chain:** no new runtime dependency: `decimal.js` 10.6.0 and `zod` are already pinned in `regcalc` and `contracts`.
 
+### 3.223 The rules time limit measures the engine's work (`connectors` `rules`; PR-FBX-900, R1-D-412)
+
+No new data flow: the change is to how §3.13's time limit is measured. ZEN reports the time its native evaluation took
+(its `performance` figure); `compiled()` compares that with `rules.eval.timeout_ms`, not the wall clock from the call,
+which counted the wait for a libuv pool thread and event-loop stalls.
+
+- **T (a decision defaults to allow):** unchanged. A work figure over the budget, an engine error and no answer within
+  the wait ceiling (ten budgets, at least 1 s) are all `UNDETERMINED`. An engine that gives no figure (`json-rules`, or
+  a ZEN figure that does not parse) is timed by the clock as before.
+- **D (a runaway rule, or a loaded host):** a runaway rule still overruns its own work and is refused. A stalled host
+  no longer refuses valid actions, but a caller may now wait up to the ceiling for an answer (2 s for a 200 ms budget)
+  where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
+  would be decided late, bounded by the ceiling.
+
+### 3.224 Officer functions assigned inside a product's executor (`tenancy`; PR-FBX-77 to 79, R1-D-413)
+
+A new entry to an existing data flow: `assignIn` and `revokeIn` write `tenancy.function_assignment` in a product's
+transaction instead of through a `tenancy.function.assign` request.
+
+- **E (an assignment no checker approved):** the platform cannot see the product's approval, so a product calling
+  `assignIn` outside an approved executor would bypass its own maker-checker. Control: the call needs a tenant
+  transaction (never platform), a well-formed request reference, a maker and an approver who differ, and an approver
+  who is not the assignee (`IPB-SEC-006` and 0011's check constraint). **Residual:** the product's approval route is
+  trusted, as it is for any `ApprovalsEngine` executor.
+- **R:** the same ledger actions as an approved request, with `via: "product"` and the product's request reference,
+  so an auditor can tell which route approved a designation. A backfilled time is recorded as given and cannot be in
+  the future; an end cannot come before its start.
+- **T (two holders of one officer post):** the single-holder index (0014) is unchanged. 0035 lets one person hold a
+  per-entity function for two entities, still once per entity. A tenant-wide function stays once per person.
+- **I:** none new. The two new functions (`FN:WHOLE_TIME_DIRECTOR`, `FN:MD_CEO`) are names, INTERNAL like the others.
+
 ### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
 
 A product's text (for example a reader's name or a print time) now also reaches every page's margin, in the in-process writer and in the HTML that DOCGEN prints.

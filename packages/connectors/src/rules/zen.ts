@@ -29,26 +29,34 @@ export class ZenRuleEngine extends InProcessRuleEngine {
       field: m.field,
       re: linearPattern(m.pattern),
     }));
-    return compiled(t, async (values) => {
-      const input: Record<string, unknown> = { ...values };
-      for (const d of dates) input[d] = epochDay(values[d] as string);
-      for (const m of matches) input[m.name] = m.re.test(values[m.field] as string);
-      const { result } = (await decision.evaluate(input)) as { result: unknown };
-      const hits = Array.isArray(result)
-        ? result
-        : result && typeof result === "object"
-          ? [result]
-          : [];
-      const out: number[] = [];
-      for (const h of hits) {
-        // `first` with no match returns `{}`.
-        if (!h || typeof h !== "object" || Object.keys(h).length === 0) continue;
-        const i = (h as { _row?: unknown })._row;
-        if (!Number.isInteger(i)) throw new Error("zen returned a row without its index");
-        out.push(i as number);
-      }
-      return out;
-    });
+    return compiled(
+      t,
+      async (values) => {
+        const input: Record<string, unknown> = { ...values };
+        for (const d of dates) input[d] = epochDay(values[d] as string);
+        for (const m of matches) input[m.name] = m.re.test(values[m.field] as string);
+        const { result, performance } = (await decision.evaluate(input)) as {
+          result: unknown;
+          performance?: unknown;
+        };
+        const hits = Array.isArray(result)
+          ? result
+          : result && typeof result === "object"
+            ? [result]
+            : [];
+        const out: number[] = [];
+        for (const h of hits) {
+          // `first` with no match returns `{}`.
+          if (!h || typeof h !== "object" || Object.keys(h).length === 0) continue;
+          const i = (h as { _row?: unknown })._row;
+          if (!Number.isInteger(i)) throw new Error("zen returned a row without its index");
+          out.push(i as number);
+        }
+        // ZEN times its native evaluation itself, without the wait for a pool thread (PR-FBX-900).
+        return { rows: out, workMs: zenWorkMs(performance) };
+      },
+      { reportsWork: true },
+    );
   }
 
   dispose(): void {
@@ -58,6 +66,19 @@ export class ZenRuleEngine extends InProcessRuleEngine {
 }
 
 const matchVar = (i: number): string => `_m${i}`;
+
+const ZEN_UNITS: Readonly<Record<string, number>> = {
+  ns: 1e-6,
+  µs: 1e-3,
+  us: 1e-3,
+  ms: 1,
+  s: 1000,
+};
+/** ZEN's `performance` ("9.3µs", "1.3ms") in milliseconds; null when it is not one. */
+export function zenWorkMs(p: unknown): number | null {
+  const m = typeof p === "string" ? /^\s*(\d+(?:\.\d+)?)\s*(ns|µs|us|ms|s)\s*$/.exec(p) : null;
+  return m ? Number(m[1]) * ZEN_UNITS[m[2]!]! : null;
+}
 
 /** The boolean input that carries each `matches` node of a table, by `matchesKey`. */
 export function zenMatchInputs(t: Pick<PreparedTable, "rows">): Map<string, string> {

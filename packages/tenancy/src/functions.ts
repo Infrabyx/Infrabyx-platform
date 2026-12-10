@@ -46,6 +46,26 @@ export const OFFICER_POLICY: Readonly<FunctionPolicy> = Object.freeze({
   registerRequired: true,
 });
 
+/**
+ * The policies the platform gives its officer functions when the product passes none for them
+ * (PR-FBX-77; R1-D-413). The first three platform functions have no default, as before.
+ */
+export const DEFAULT_FUNCTION_POLICIES: Readonly<Record<string, Readonly<FunctionPolicy>>> =
+  Object.freeze({
+    "FN:WHOLE_TIME_DIRECTOR": OFFICER_POLICY,
+    "FN:MD_CEO": OFFICER_POLICY,
+  });
+
+/**
+ * A product's approved maker-checker request, for `assignIn` and `revokeIn` (PR-FBX-78): its
+ * reference (stored as the assignment's request id), its maker and the checker who approved it.
+ */
+export interface ProductApproval {
+  requestRef: string;
+  makerId: string;
+  approvedBy: string;
+}
+
 export interface FunctionAssignment {
   id: string;
   userId: string;
@@ -119,6 +139,7 @@ export class TenantFunctions {
       if (!FUNCTION_ROLE_REGEX.test(f)) throw new RangeError(`function ${f} must match FN:<CODE>`);
     this.known = new Set([...PLATFORM_FUNCTIONS, ...(o.functions ?? [])]);
     const policies = new Map<string, FunctionPolicy>();
+    for (const [f, p] of Object.entries(DEFAULT_FUNCTION_POLICIES)) policies.set(f, { ...p });
     for (const [f, p] of Object.entries(o.policies ?? {})) {
       if (!this.known.has(f)) throw new RangeError(`policy for unknown function ${f}`);
       policies.set(f, { ...p });
@@ -218,7 +239,6 @@ export class TenantFunctions {
       fn,
       typeof payload.register_ref === "string" ? payload.register_ref : undefined,
     );
-    await this.checkFree(tx, request.tenantId, userId, fn, policy, entityRef);
     const checkers = await tx.query<{ checker_id: string }>(
       `select checker_id from tenancy.approval_decision
         where request_id = $1 and decision = 'approve' order by decided_at desc`,
@@ -231,24 +251,130 @@ export class TenantFunctions {
       });
     const approvedBy = ids[0];
     if (!approvedBy) throw new ConflictError("the request has no approving checker");
+    await this.insert(tx, request.tenantId, {
+      userId,
+      fn,
+      policy,
+      entityRef,
+      registerRef,
+      reason: String(payload.reason),
+      requestId: request.id,
+      makerId: request.makerId,
+      approvedBy,
+      assignedAt: null,
+      via: null,
+    });
+  }
+
+  /**
+   * Assign a function inside a product's own approved maker-checker executor (PR-FBX-78;
+   * R1-D-413), in its transaction: the same checks and ledger entries as an approved
+   * `tenancy.function.assign` request. The approver is neither the maker nor the assignee.
+   * `assignedAt` backfills a past designation (never in the future).
+   *
+   * Call it only from an executor of an approved request: the platform cannot see the
+   * product's approval, so a call outside one bypasses the product's maker-checker.
+   */
+  async assignIn(
+    tx: Tx,
+    d: {
+      userId: string;
+      function: string;
+      reason: string;
+      entityRef?: string;
+      registerRef?: string;
+      approval: ProductApproval;
+      assignedAt?: Date;
+    },
+  ): Promise<{ assignmentId: string }> {
+    const tenantId = tenantOf(tx);
+    if (!this.known.has(d.function)) throw new RangeError(`unknown function ${d.function}`);
+    if (d.reason.trim().length < 5) throw new RangeError("a reason of at least 5 characters");
+    const a = checkApproval(d.approval);
+    if (a.approvedBy === a.makerId || a.approvedBy === d.userId)
+      throw new IpbError("IPB-SEC-006", {
+        detail: "the approver is neither the maker nor the person assigned",
+      });
+    const policy = this.policyOf(d.function);
+    const entityRef = this.checkEntity(policy, d.function, d.entityRef);
+    const registerRef = checkRegister(policy, d.function, d.registerRef);
+    const member = await tx.query(
+      "select 1 from tenancy.membership where tenant_id = $1 and user_id = $2",
+      [tenantId, d.userId],
+    );
+    if (!member.rows.length) throw new NotFoundError("member");
+    const assignmentId = await this.insert(tx, tenantId, {
+      userId: d.userId,
+      fn: d.function,
+      policy,
+      entityRef,
+      registerRef,
+      reason: d.reason.trim(),
+      requestId: a.requestRef,
+      makerId: a.makerId,
+      approvedBy: a.approvedBy,
+      assignedAt: pastOrNow(d.assignedAt, "assignedAt"),
+      via: "product",
+    });
+    return { assignmentId };
+  }
+
+  /**
+   * End an assignment inside a product's own approved executor (PR-FBX-78; R1-D-413), any
+   * policy's (the product's request is the check). `revokedAt` backfills a past end: not in
+   * the future, not before the assignment began. Call it only from an approved executor.
+   */
+  async revokeIn(
+    tx: Tx,
+    assignmentId: string,
+    d: { reason: string; approval: Omit<ProductApproval, "makerId">; revokedAt?: Date },
+  ): Promise<void> {
+    if (d.reason.trim().length < 5) throw new RangeError("a reason of at least 5 characters");
+    const a = checkApproval({ ...d.approval, makerId: "-" });
+    const cur = await this.active(tx, assignmentId);
+    const at = pastOrNow(d.revokedAt, "revokedAt");
+    if (at && at < new Date(cur.assigned_at))
+      throw new RangeError("revokedAt is before the assignment began");
+    await this.end(tx, cur, a.approvedBy, d.reason.trim(), a.requestRef, at, "product");
+  }
+
+  private async insert(
+    tx: Tx,
+    tenantId: string,
+    r: {
+      userId: string;
+      fn: string;
+      policy: FunctionPolicy;
+      entityRef: string | null;
+      registerRef: string | null;
+      reason: string;
+      requestId: string;
+      makerId: string;
+      approvedBy: string;
+      assignedAt: Date | null;
+      via: "product" | null;
+    },
+  ): Promise<string> {
+    await this.checkFree(tx, tenantId, r.userId, r.fn, r.policy, r.entityRef);
     const id = newId("fna");
     await tx.query(
       `insert into tenancy.function_assignment
          (id, tenant_id, user_id, function, request_id, maker_id, approved_by, reason,
-          entity_ref, register_ref, single_holder)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          entity_ref, register_ref, single_holder, assigned_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::timestamptz, now()))`,
       [
         id,
-        request.tenantId,
-        userId,
-        fn,
-        request.id,
-        request.makerId,
-        approvedBy,
-        payload.reason,
-        entityRef,
-        registerRef,
-        policy.singleHolder === true,
+        tenantId,
+        r.userId,
+        r.fn,
+        r.requestId,
+        r.makerId,
+        r.approvedBy,
+        r.reason,
+        r.entityRef,
+        r.registerRef,
+        r.policy.singleHolder === true,
+        r.assignedAt,
       ],
     );
     await this.o.audit.record(tx, {
@@ -256,14 +382,17 @@ export class TenantFunctions {
       resourceType: "function_assignment",
       resourceId: id,
       after: {
-        user_id: userId,
-        function: fn,
-        entity_ref: entityRef,
-        register_ref: registerRef,
-        request_id: request.id,
-        approved_by: approvedBy,
+        user_id: r.userId,
+        function: r.fn,
+        entity_ref: r.entityRef,
+        register_ref: r.registerRef,
+        request_id: r.requestId,
+        approved_by: r.approvedBy,
+        ...(r.via ? { via: r.via } : {}),
+        ...(r.assignedAt ? { assigned_at: r.assignedAt.toISOString() } : {}),
       },
     });
+    return id;
   }
 
   /** A `perEntity` function names a valid entity; any other names none. */
@@ -298,10 +427,14 @@ export class TenantFunctions {
     }
     const held = await tx.query(
       `select 1 from tenancy.function_assignment
-        where tenant_id = $1 and user_id = $2 and function = $3 and revoked_at is null`,
-      [tenantId, userId, fn],
+        where tenant_id = $1 and user_id = $2 and function = $3
+          and coalesce(entity_ref, '') = $4 and revoked_at is null`,
+      [tenantId, userId, fn, entityRef ?? ""],
     );
-    if (held.rows.length) throw new ConflictError("the person already holds this function");
+    if (held.rows.length)
+      throw new ConflictError(
+        `the person already holds this function${entityRef ? ` for ${entityRef}` : ""}`,
+      );
     if (policy.singleHolder) {
       const taken = await tx.query(
         `select 1 from tenancy.function_assignment
@@ -408,12 +541,15 @@ export class TenantFunctions {
     by: string,
     reason: string,
     requestId: string | null,
+    at: Date | null = null,
+    via: "product" | null = null,
   ): Promise<void> {
     const r = await tx.query(
       `update tenancy.function_assignment
-          set revoked_at = now(), revoked_by = $2, revoke_reason = $3, revoke_request_id = $4
+          set revoked_at = coalesce($5::timestamptz, now()), revoked_by = $2, revoke_reason = $3,
+              revoke_request_id = $4
         where id = $1 and revoked_at is null`,
-      [cur.id, by, reason, requestId],
+      [cur.id, by, reason, requestId, at],
     );
     if (!r.rowCount) throw new NotFoundError("active function assignment");
     await this.o.audit.record(tx, {
@@ -427,6 +563,8 @@ export class TenantFunctions {
         function: cur.function,
         entity_ref: cur.entity_ref,
         request_id: requestId,
+        ...(via ? { via } : {}),
+        ...(at ? { revoked_at: at.toISOString() } : {}),
       },
     });
   }
@@ -504,4 +642,34 @@ function checkRegister(policy: FunctionPolicy, fn: string, registerRef?: string)
   }
   if (!REGISTER_REF.test(registerRef)) throw new RangeError("registerRef is not a valid reference");
   return registerRef;
+}
+
+const REQUEST_REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+function checkApproval(a: ProductApproval): ProductApproval {
+  if (!a || typeof a !== "object") throw new RangeError("the product's approval is required");
+  if (typeof a.requestRef !== "string" || !REQUEST_REF.test(a.requestRef))
+    throw new RangeError("approval.requestRef is not a valid reference");
+  for (const k of ["makerId", "approvedBy"] as const)
+    if (typeof a[k] !== "string" || a[k].trim() === "")
+      throw new RangeError(`approval.${k} is required`);
+  return a;
+}
+
+/** A backfill time: a valid date not in the future (null: now). */
+function pastOrNow(at: Date | undefined, field: string): Date | null {
+  if (at === undefined) return null;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime()))
+    throw new RangeError(`${field} is not a date`);
+  if (at.getTime() > Date.now()) throw new RangeError(`${field} is in the future`);
+  return at;
+}
+
+/** The tenant of the caller's transaction (an executor's), never a platform context. */
+function tenantOf(tx: Tx): string {
+  const t = tx.ctx?.tenantId;
+  if (!t || tx.ctx.scope === "platform")
+    throw new IpbError("IPB-UX-011", {
+      detail: "assignIn and revokeIn run in a tenant's transaction",
+    });
+  return t;
 }

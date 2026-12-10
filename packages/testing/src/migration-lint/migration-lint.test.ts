@@ -158,6 +158,10 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
   tenancy: [
     ["0016_grantee_kinds_breakglass_scope.sql", 1],
     ["0032_breakglass_tenant_read_two_approvers.sql", 2],
+    // PR-FBX-79 (R1-D-413): not a widened check but the same kind of reviewed drop: 0035 builds
+    // the per-entity unique index concurrently, then drops 0011's narrower one; no data and no
+    // row's validity is lost (the PR carries `migration:contract`).
+    ["0035_function_assignment_per_entity.sql", 1],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
   config: [["0005_unit_tier.sql", 4]],

@@ -8,6 +8,7 @@ import {
   almModel,
   capitalAfterStress,
   exposureMonitor,
+  exposureMonitorDirections,
   reverseStress,
   type StressSetup,
   type AlmInput,
@@ -142,6 +143,22 @@ reference.ratios = (input) => {
     })),
     overall: r.overall,
     pcaHighest: typeof r.pca.highest === "number" ? r.pca.highest : null,
+  };
+};
+
+reference.exposureMonitorDirections = (input) => {
+  const r = exposureMonitorDirections(input as unknown as ExposureInput);
+  const str = (v: Dec | null) => v?.toString() ?? null;
+  return {
+    borrowers: r.borrowers.map((b) => ({ name: b.name, limit: str(b.limit), result: b.result })),
+    groups: r.groups.map((g) => ({
+      name: g.name,
+      borrowers: g.borrowers,
+      total: g.total.toString(),
+      limit: str(g.limit),
+      result: g.result,
+    })),
+    notSet: r.notSet,
   };
 };
 
@@ -302,6 +319,21 @@ describe("the cases catch a wrong calculator", () => {
         },
       }),
     ).rejects.toThrow(/Borrower 26/);
+  });
+  it("the workbook's default for a blank Board limit fails EXP-M01 under the Directions", async () => {
+    await expect(
+      run({
+        exposureMonitorDirections: async (x) => {
+          const r = await reference.exposureMonitorDirections!(x);
+          return {
+            ...r,
+            borrowers: r.borrowers.map((b) =>
+              b.limit === null ? { ...b, limit: "0.25", result: "AMBER" } : b,
+            ),
+          };
+        },
+      }),
+    ).rejects.toThrow(/not set/);
   });
   it("a bucket's mismatch over the bucket's own outflows, not the cumulative ones, fails ALM-M01", async () => {
     await expect(
