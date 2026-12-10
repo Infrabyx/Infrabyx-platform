@@ -3591,3 +3591,31 @@ stdlStatement({ lines: { "A.1.i": ["100", "50"], "B.6": ["40", "40"] } });
 - **DNBS04A (PR-FBX-81):** the filed return format's lines and sub-items (including A.5's and B.7's). A line with sub-items is their sum, or is entered itself when none of them is. E is null where A is 0. The off-balance sheet details table is not modelled: enter A.7 and B.9 as totals. `@infrabyx/testing` adds a `stdlStatement` contract case.
 - **FinbyxCl:** replace `risk/rules.ts` `stockRatios` and `gapLimitResults`, and `risk/stdl.ts` `stdlStatement`, with these.
 - **Adopt:** move to the new minors. No migration, setting or environment variable.
+
+## 7hi. The ALM mismatch limits over cumulative outflows, and an Upper Layer IFC's infrastructure room (`@infrabyx/regcalc` and `@infrabyx/testing` minors; owner #259, #262 (b); R1-D-417)
+
+```ts
+import { almModel, exposureMonitorDirections } from "@infrabyx/regcalc";
+
+// ALM paras 39 and 40: always worked out from the statement, nothing to pass for the first three
+// buckets; your Board's limits for the others come from your settings (blank: NOT_SET).
+almModel({
+  ...input,
+  setup: { ...input.setup, boardMismatchLimits: [null, null, null, "0.25", "0.25", "0.3", "0.3"] },
+}).mismatchLimits;
+// { base: "CUMULATIVE_OUTFLOWS", buckets: [{ cumulativeOutflows, cumulativeMismatch,
+//   cumulativeShare, limit, source: "PARA_39" | "BOARD" | null, result }], breaches, notSet }
+
+// CON 34 and 35's second provisos for an Upper Layer IFC: off unless you set it.
+exposureMonitorDirections({
+  ...exposure,
+  setup: { ...exposure.setup, upperLayerIfcInfrastructureRoom: true },
+}).upperLayerIfcInfrastructureRoom; // true only for an Upper Layer IFC
+```
+
+- **Mismatch limits (owner #262 (b)):** the base is the statement's cumulative cash outflows to the end of each bucket, which the model works out. The 1–7, 8–14 and 15–30 day buckets are held to para 39's 10, 10 and 20 per cent (a stricter figure still goes in `regulatoryLimits`); `boardMismatchLimits` must be blank there. The other buckets take your Board's internal prudential limits (para 40), measured the same way, from your settings: a blank one up to one year (buckets 4 to 7) is `NOT_SET` and listed in `notSet`; after one year it is `NO_LIMIT`. Where `boardMismatchLimits` is blank, a figure you already entered in `regulatoryLimits` for that bucket stands as the Board's. `NO_DATA` when no outflow is entered at all. `structural`, `dashboard` and the ALM-M01 worked example are unchanged.
+- **Para 52's rate gap limits** (`setup.gapLimits`, §7hh) are a different limit: para 52 relates them to total assets, earning assets or equity, which the statements do not carry, so you still give that base's amount.
+- **Upper Layer IFC (owner #259):** `setup.upperLayerIfcInfrastructureRoom` (default off). On, an Upper Layer IFC's infrastructure part gets 5 points of room for a single counterparty, the limit never above 30 per cent (CON para 34, second proviso), and 10 points for a group (CON para 35, second proviso; no cap stated) `[VERIFY: counsel]`. Off, it gets none, as the para 39 table shows. It does nothing for a Middle Layer IFC (CON 14) or any other company, and the report says whether it applied. Keep it as a tenant setting with no default.
+- **Contract cases:** `@infrabyx/testing` adds `ALM_MISMATCH_CASES`, which run when a calculator has `almMismatchLimits` (para 39's base worked out with no setting; the Board's limits from settings, a blank one not set).
+- **FinbyxCl:** your `risk/rules.ts` gap-limit results can read `mismatchLimits` for the liquidity limits. A Base Layer tenant is unaffected by the IFC setting.
+- **Adopt:** move to the new minors. No migration or environment variable; two optional inputs, which you hold as settings with no default.

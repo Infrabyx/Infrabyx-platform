@@ -19,7 +19,7 @@ owner read them (its answers #353 and #359, both "default kept", `[VERIFY: couns
 | R4  | Upper Layer: group default 40 %; no IFC or infrastructure provisos                                           | CON 35: group 25 % of the eligible capital base; IFC +20 points; infrastructure +10; single 20 %, provisos and caps (CON 33 to 35, 39; #353 (b)) | Passes 25 %; refuses a proviso it cannot express                     |
 | R5  | At most 300 borrowers and 40 groups per call                                                                 | A whole book                                                                                                                                     | Calls chunked by whole groups; portfolio figures on the 300 largest  |
 
-For BCL, a Base Layer tenant, R1 and R2 decide whether its Board limits can be tested at all; R3 to R5 make the
+For the pilot tenant (Base Layer), R1 and R2 decide whether its Board limits can be tested at all; R3 to R5 make the
 figures right for the whole book.
 
 ## 2. Approach: one option, the workbook stays the default
