@@ -1,6 +1,6 @@
 # R1 plan: PR-FBX-87, `regcalc` capital (CAP 18 and SEC-ERBA, batch 56), and PR-FBX-82, a declared attribute on a function assignment (batch 57)
 
-Status: written 10 Dec 2026 (fifty-fifth session) under the owner's instruction of 10 Dec (reply to the fifty-fourth
+Status: **approved by the owner on 10 Dec 2026 with all eight defaults of §6 as proposed (R1-D-422).** Written 10 Dec 2026 (fifty-fifth session) under the owner's instruction of 10 Dec (reply to the fifty-fourth
 handover, item 1: "write the plan, post it and stop for my approval"; R1-D-419). **No code is written until the owner
 approves.** Both batches are covered so that one approval covers them. Neither is on the locked list: batch 56 is a pure
 calculation (no money movement, no cryptography, no data deletion, no approval policy); batch 57 adds a label to an
