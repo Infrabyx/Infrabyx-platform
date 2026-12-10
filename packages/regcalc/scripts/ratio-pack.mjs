@@ -43,6 +43,11 @@ const expr = (s) =>
       return `@${n}`;
     })
     .replace(/\{m\}/g, "@months");
+// The comparison at the limit where the pack's own reference states it strictly (PR-FBX-84;
+// R1-D-415): "more than 50 per cent" (SBR para 38) and "below 6 per cent" (DIV para 8). A02 cites
+// both "below 6 per cent" (dividend) and "above 6 per cent" (PCA), which disagree at 6 per cent, so
+// it keeps the limit type's default; so does every other rule.
+const STRICT = { P01: "gt", P02: "gt", V02: "lt" };
 const dflt = (key) => map.find((x) => x.key === key)?.default ?? null;
 const str = (v) => (v === null || v === undefined ? null : String(v));
 
@@ -53,7 +58,7 @@ for (const x of map)
 
 const pack = {
   id: "ratio-m01",
-  version: "1.0.0",
+  version: "1.1.0",
   // The day the owner filed the models in this repository (R1-D-297).
   effectiveFrom: "2026-11-27",
   model: "RATIO-M01",
@@ -66,6 +71,7 @@ const pack = {
     numerator: expr(r.numerator),
     denominator: r.denominator === null ? null : expr(r.denominator),
     limitType: r.limit_type,
+    ...(STRICT[r.id] ? { comparison: STRICT[r.id] } : {}),
     limit: typeof r.limit === "string" ? { expr: expr(r.limit) } : str(r.limit),
     trigger: str(dflt(`rule.trigger.${r.id}`)),
     appliesWhen: expr(r.applies_when),

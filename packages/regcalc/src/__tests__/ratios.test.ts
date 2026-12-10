@@ -209,3 +209,116 @@ describe("ratios: results and the PCA position", () => {
     expect(() => run({}, {}, profile({ reportingOn: "31-03-2026" }))).toThrow(RegcalcError);
   });
 });
+
+describe("the comparison at the limit, per rule (PR-FBX-84; R1-D-415)", () => {
+  const run = (cur: Record<string, string>, lines?: RatioInput["lines"]) =>
+    ratios({ profile: profile(), data: { current: cur }, ...(lines ? { lines } : {}) }, RATIO_M01);
+  const line = (r: ReturnType<typeof run>, id: string) => r.ratios.find((l) => l.id === id)!;
+
+  it("P01 at exactly 50 per cent is RED: SBR 38 says more than 50 per cent", () => {
+    const r = run({ fa: "50", ta: "100", intang: "0" });
+    expect(line(r, "P01")).toMatchObject({ comparison: "gt", result: "RED" });
+    expect(String(line(r, "P01").current)).toBe("0.5");
+    expect(line(run({ fa: "50.01", ta: "100", intang: "0" }), "P01").result).toBe("AMBER");
+  });
+
+  it("V02 at exactly 6 per cent is RED: DIV 8 says below 6 per cent", () => {
+    const r = run({ nn1: "0.06", nn2: "0.01", loans: "100", npaprov: "0", gnpa: "1" });
+    expect(line(r, "V02")).toMatchObject({ comparison: "lt", result: "RED" });
+    expect(
+      line(run({ nn1: "0.0599", nn2: "0", loans: "100", npaprov: "0", gnpa: "1" }), "V02").result,
+    ).toBe("AMBER");
+  });
+
+  it("a rule without one keeps the workbook's reading; a company's own line may set one", () => {
+    const r = run({ nn1: "0.06", nn2: "0", loans: "100", npaprov: "0", gnpa: "6" });
+    expect(line(r, "A02")).toMatchObject({ comparison: "lte" });
+    expect(line(r, "A02").result).not.toBe("RED");
+    const own = run(
+      { nn1: "0.06", nn2: "0", loans: "100", npaprov: "0", gnpa: "6" },
+      {
+        A02: { comparison: "lt" },
+      },
+    );
+    expect(line(own, "A02").result).toBe("RED");
+    // A company that turns a Maximum into a Minimum gets the Minimum's default, not the pack's lt.
+    expect(line(run({ nn1: "0.06" }, { V02: { limitType: "Minimum" } }), "V02").comparison).toBe(
+      "gte",
+    );
+    expect(line(run({}, { V02: { limitType: "Information" } }), "V02").comparison).toBeNull();
+  });
+
+  it("refuses a comparison that does not fit the limit type, in the pack or a line", () => {
+    const r0 = RATIO_M01.rules.find((r) => r.id === "P01")!;
+    expect(() => ratioPack({ ...RATIO_M01, rules: [{ ...r0, comparison: "lt" }] })).toThrow(
+      /does not fit a Minimum/,
+    );
+    expect(() => run({}, { V02: { comparison: "gt" } })).toThrow(RegcalcError);
+  });
+});
+
+describe("the PCA proximity band and NNPA with non-performing investments (PR-FBX-89 (1); R1-D-415)", () => {
+  const base = { t1: "12.2", t2: "3", rwa: "100", gnpa: "5", npaprov: "0", loans: "100" };
+  const run = (cur: Record<string, string>, pca?: RatioInput["pca"]) =>
+    ratios({ profile: profile(), data: { current: cur }, ...(pca ? { pca } : {}) }, RATIO_M01).pca;
+  const at = (p: ReturnType<typeof run>, k: string) => p.indicators.find((i) => i.key === k)!;
+
+  it("reports each indicator's distance to threshold 1 in basis points", () => {
+    const p = run(base);
+    expect(p.indicators.map((i) => i.key)).toEqual(["CRAR", "TIER1", "NNPA"]);
+    expect(String(at(p, "NNPA").proximityBps)).toBe("100"); // 6 % − 5 %
+    expect(at(p, "NNPA").nearThreshold1).toBeNull(); // no band set
+    expect(p.nnpaIncludesNpi).toBe(false);
+  });
+
+  it("with a 150 bps band, an indicator still at threshold 0 inside it is near; one past it is not", () => {
+    const p = run(base, { proximityBps: 150 });
+    expect(at(p, "NNPA")).toMatchObject({ threshold: 0, nearThreshold1: true });
+    const far = run({ ...base, gnpa: "4" }, { proximityBps: { NNPA: 150 } });
+    expect(at(far, "NNPA").nearThreshold1).toBe(false); // 200 bps away
+    expect(at(far, "CRAR").nearThreshold1).toBeNull(); // no band for CRAR
+    const past = run({ ...base, gnpa: "7" }, { proximityBps: 150 });
+    expect(at(past, "NNPA")).toMatchObject({ threshold: 1, nearThreshold1: false });
+    expect(String(at(past, "NNPA").proximityBps)).toBe("-100");
+    // Exactly at 6 per cent is not yet threshold 1 (MSD 17: "> 6 per cent"), and is near.
+    expect(at(run({ ...base, gnpa: "6" }, { proximityBps: 150 }), "NNPA")).toMatchObject({
+      threshold: 0,
+      nearThreshold1: true,
+    });
+    expect(() => run(base, { proximityBps: -1 })).toThrow(RegcalcError);
+    expect(() => run(base, { proximityBps: { CRAR: 1.5 } })).toThrow(RegcalcError);
+  });
+
+  it("adds net non-performing investments to the NNPA indicator only", () => {
+    const p = run(base, { nonPerformingInvestments: { net: "2" } });
+    expect(String(at(p, "NNPA").value)).toBe(String(new D(7).div(102)));
+    expect(at(p, "NNPA").threshold).toBe(1);
+    expect(p.nnpaIncludesNpi).toBe(true);
+    const withBase = run(base, { nonPerformingInvestments: { net: "2", base: "40" } });
+    expect(String(at(withBase, "NNPA").value)).toBe("0.05");
+    // RATIO-M01's own A02 line is unchanged.
+    const r = ratios(
+      {
+        profile: profile(),
+        data: { current: base },
+        pca: { nonPerformingInvestments: { net: "2" } },
+      },
+      RATIO_M01,
+    );
+    expect(String(r.ratios.find((l) => l.id === "A02")!.current)).toBe("0.05");
+  });
+
+  it("is not applicable when PCA does not apply", () => {
+    const p = ratios(
+      {
+        profile: profile({ pcaApplies: false }),
+        data: { current: base },
+        pca: { proximityBps: 150 },
+      },
+      RATIO_M01,
+    ).pca;
+    expect(p.indicators.every((i) => i.proximityBps === null && i.nearThreshold1 === null)).toBe(
+      true,
+    );
+  });
+});

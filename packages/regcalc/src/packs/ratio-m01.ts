@@ -4,7 +4,7 @@ import type { RatioPack } from "../ratios.js";
 
 export const RATIO_M01: RatioPack = {
   id: "ratio-m01",
-  version: "1.0.0",
+  version: "1.1.0",
   effectiveFrom: "2026-11-27",
   model: "RATIO-M01",
   items: [
@@ -480,6 +480,7 @@ export const RATIO_M01: RatioPack = {
       numerator: "{fa}",
       denominator: "{ta}-{intang}",
       limitType: "Minimum",
+      comparison: "gt",
       limit: "0.5",
       trigger: "0.55",
       appliesWhen: "TRUE",
@@ -494,6 +495,7 @@ export const RATIO_M01: RatioPack = {
       numerator: "{finc}",
       denominator: "{inc}",
       limitType: "Minimum",
+      comparison: "gt",
       limit: "0.5",
       trigger: "0.55",
       appliesWhen: "TRUE",
@@ -1088,6 +1090,7 @@ export const RATIO_M01: RatioPack = {
         "MAX({nn1},{nn2},IF(({loans}-{npaprov})=0,0,({gnpa}-{npaprov})/({loans}-{npaprov})))",
       denominator: null,
       limitType: "Maximum",
+      comparison: "lt",
       limit: "0.06",
       trigger: "0.054",
       appliesWhen: "TRUE",

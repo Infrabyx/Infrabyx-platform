@@ -3447,6 +3447,7 @@ No package release is needed for this: it is an image change, the same as §7fj 
 - **What it is:** the 3.75 pack with exactly the changes the 3.75 guide's Document History lists for version 3.75 (22 Oct 2026) reversed. That history lists only catalogue values, so the segments, tags, lengths and 146-character header are 3.75's. Under 3.74: account types 40 to 43 (Microfinance – Business Loan, Personal Loan, Housing Loan, Others) and ownership indicator 2 (Authorized User, the supplementary card holder) are valid; account type 83 (Floater Credit Card) and ownership indicators 6 and 7 (Guarantor Withdrawn, Joint-Withdrawn) are refused (`account_type_invalid`, `ownership_invalid`); credit facility statuses 18 and 19 (Cancelled, Post Settled Closed) give the `facility_status_unknown` warning.
 - **`[VERIFY]`:** the 3.74 guide itself is not held; the pack cites the 3.75 guide (its SHA-256 is in the pack's sources) and is to be checked against an original 3.74 guide. The day 3.74 took effect at each CIC is not held either (`from: null`).
 - **Do:** install `@infrabyx/returns-packs` 1.0.1; no kernel change, migration, setting or environment variable. A file for a reference date up to 28 February 2027 now gets the 3.74 pack; from 1 March 2027, 3.75. Map accounts you hold as 83, or as ownership 6 or 7, to their pre-3.75 codes for files before 1 March 2027, and move 40 to 43 and ownership 2 off before 1 March 2027. The consumer writer stays unproven for live use until each CIC accepts a test upload (R1-D-401 (7)).
+- **`@infrabyx/returns-kernel` 1.0.2** was released with it as a dependency bump only (its `returns-packs` dependency); no code change, nothing to do beyond installing it with 1.0.1.
 
 ## 7hc. EXP-M01 under the Concentration Directions: `exposureMonitorDirections` (`@infrabyx/regcalc` 1.7.0, `@infrabyx/testing` minor; PR-FBX-85; R1-D-411)
 
@@ -3499,3 +3500,66 @@ await functions.revokeIn(tx, assignmentId, {
 - **`assignIn` and `revokeIn`:** call them only from the executor of a request your own maker-checker approved. The checks and ledger entries are those of an approved `tenancy.function.assign` request. The approver is neither the maker nor the assignee. `via: "product"` marks the route. Backfill dates may not be in the future.
 - **Two entities, one person:** a per-entity function may now be held by one person for two legal entities of a tenant (once per entity). FinbyxCl: re-run your backfill and drop the shim and `HELD_ELSEWHERE` once on this release.
 - **Adopt:** move to the new `@infrabyx/contracts` and `@infrabyx/tenancy` minors and run migrations (0035 builds an index concurrently, then drops 0011's). No setting or environment variable.
+
+## 7hf. Ecosystem data schemas for risk, grievance and portability (`@infrabyx/contracts` minor; PR-FBX-86, 88, 902, 905; R1-D-414)
+
+```ts
+import {
+  LimitBreachedData,
+  RISK_EVENTS,
+  riskIdempotencyKey,
+  GRIEVANCE_EVENTS,
+  PORTABILITY_EVENTS,
+} from "@infrabyx/contracts";
+
+const data = LimitBreachedData.parse({
+  legal_entity_id,
+  limit_id,
+  episode_id,
+  update_seq: 1,
+  limit_type: "REGULATORY",
+  status: "OPEN",
+  unit: "RATIO",
+  value: "0.2134",
+  limit: "0.2",
+  first_breach_at,
+  projected: false,
+  citation: "CON 33",
+  counterparty_ref: "ps_2026_…",
+});
+const type = RISK_EVENTS.LimitBreached.type; // in.infrabyx.risk.LimitBreached.v1, regulated
+const key = riskIdempotencyKey("LimitBreached", data); // limit_id=…|episode_id=…|update_seq=1
+```
+
+- **`risk` (§6.22):** `LimitBreachedData` and `CapitalRatioComputedData`, both signed. Amounts in integer paise, ratios as decimal fractions in strings (0.25 is 25 %), a `unit` on `LimitBreached`. Counterparty and group references are `ps_<epoch>_<HMAC>` pseudonyms; any Aadhaar number, PAN, e-mail or phone in a string is refused.
+- **`grievance` (§6.12):** `GrievanceRaised`, `GrievanceUpdated`, `GrievanceEscalated`, `OmbudsmanReferralRecorded`, `GrievanceReopened`, `GrievanceRated`, with §6.12's keys, forums, stages and the 1 to 5 rating.
+- **`portability` (§6.26):** `StorageTargetConnected` (never `WELLNESS`), `BackupCompleted`, `RestoreTested`, listed with the existing `ExportRequested` and `ExportCompleted`.
+- **FinbyxCl:** replace the local schemas in `risk` and `grv` and Phase 15b's with these. Where a field's form is the platform's choice (owner question #260), map yours to it.
+- **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.
+
+## 7hg. Ratio limits read strictly, the PCA proximity band, NNPA with NPIs, and the MFI monitors (`@infrabyx/regcalc` minor; PR-FBX-84, PR-FBX-89; R1-D-415)
+
+```ts
+import { ratios, RATIO_M01, mfiProvisionFloor, mfiQualifyingAssets } from "@infrabyx/regcalc";
+
+const report = ratios(
+  {
+    profile,
+    data,
+    pca: { proximityBps: 150, nonPerformingInvestments: { net: "2.5" } },
+    lines: { A02: { comparison: "lt" } }, // your own reading at the limit, if you take one
+  },
+  RATIO_M01, // 1.1.0: P01 and P02 "gt", V02 "lt"
+);
+report.ratios.find((l) => l.id === "P01")?.comparison; // "gt": exactly 50 % is RED
+report.pca.indicators.find((i) => i.key === "NNPA"); // { proximityBps, nearThreshold1, … }
+
+mfiProvisionFloor({ portfolio, overdue91To179, overdue180Plus, guaranteed, held }); // floor, shortfall
+mfiQualifyingAssets(quarters); // consecutiveShortfalls, remediationPlanDue
+```
+
+- **Strict limits (PR-FBX-84):** a rule's `comparison` says what the ratio must be against its limit. RATIO-M01 1.1.0 reads P01 and P02 as "more than 50 per cent" and V02 as "below 6 per cent", so a ratio exactly on those limits is now RED (it was AMBER). Every other rule is read as before. Each line reports `comparison`.
+- **PCA (PR-FBX-89 (1)):** each indicator has a `key`, `proximityBps` (negative once past threshold 1) and, with a band, `nearThreshold1`. Near is not a breach; publish it as a `KriBreached`, as §6.22 says. Pass `nonPerformingInvestments` to include NPIs in the NNPA indicator (owner question #261 on the formula); the A02 line is unchanged.
+- **MFI (PR-FBX-89 (2), (3)):** `mfiProvisionFloor` (MFI 25(1), 26) and `mfiQualifyingAssets` (MFI 12), pure functions over your figures, each with its `basis`.
+- **FinbyxCl:** replace `risk`'s PCA band, MFI floor and counter with these; a ratio report pinned at P01 = 0.5 or V02 = 0.06 changes from AMBER to RED.
+- **Adopt:** move to the new `@infrabyx/regcalc` minor. No migration, setting or environment variable.

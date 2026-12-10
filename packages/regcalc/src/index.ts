@@ -165,10 +165,16 @@ export {
   type ExprValue,
 } from "./expr.js";
 export {
+  PCA_INDICATOR_KEYS,
   RATIO_CATEGORIES,
+  RATIO_COMPARISONS,
   RatioPack,
+  defaultRatioComparison,
   ratioPack,
   ratios,
+  type PcaIndicatorKey,
+  type RatioComparison,
+  type RatioPcaInput,
   type RatioBreach,
   type RatioInput,
   type RatioLimitType,
@@ -180,6 +186,14 @@ export {
   type RatioThresholdStatus,
 } from "./ratios.js";
 export { RATIO_M01 } from "./packs/ratio-m01.js";
+export {
+  mfiProvisionFloor,
+  mfiQualifyingAssets,
+  type MfiProvisionFloorInput,
+  type MfiProvisionFloorResult,
+  type MfiQualifyingAssetsResult,
+  type MfiQualifyingQuarter,
+} from "./mfi.js";
 export {
   CONCENTRATION_DIRECTIONS,
   excelThousands,
