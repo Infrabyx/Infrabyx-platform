@@ -65,6 +65,24 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Owner instructions of 10 Dec (after #556):** the 9 Dec restriction is lifted. In order: (1) Consumer 3.74 as a `returns-packs` patch derived from 3.75, released, attested and verified; (2) the FinbyxCl requests its Phase 14, 14b, 14c, 15, 13b and Phase P work needs before the pilot (mid to late January 2027), listed here in that order and built first; (3) the platform's own queue, one release at a time; (4) returns kernel slices 2 to 4 where they fit after (2); (5) the 14 and 15 Dec checks and `verify (24.22.3)` once the two old branches are gone.
 - **(1) Consumer 3.74 (R1-D-409):** `www.experian.in` allowed in this repository's environment by the owner at 06:52 IST; the 3.75 guide read from Experian's Bureau Membership page. Its Document History for 3.75 lists only catalogue values, as the owner said, so no stop. `ucrf-consumer-3.74` is the 3.75 pack with those changes reversed (labels from the history), in force until 28 Feb 2027, `[VERIFY: an original 3.74 guide]`; the three existing packs regenerate byte for byte. Guide §7hb.
 
+- **(5) `verify (24.22.3)` on `main` is green:** the two old branches were gone at the session start; the failed jobs of `main`'s push run 48350776751 (`0cacbd8`) were re-run and both `verify (24.22.3)` and `verify (24.22.1)` passed (10 Dec, 01:46 UTC). **Owner:** you can now make `verify (24.22.3)` a required check.
+- **(2) FinbyxCl's pre-pilot requests (R1-D-410; FinbyxCl read read-only at `4b6e624`).** Sixteen not yet received (PR-FBX-80 to 89, 900 to 905) are now in `docs/platform-requests.md`. Every one has a Finbyx shim; the nearest to blocking are PR-FBX-85 and PR-FBX-900. **In the owner's phase order, each phase by how blocking:**
+  - **Phase 14:**
+    1. **Batch 52, PR-FBX-85:** `regcalc` `exposureMonitor` as the Concentration Directions read (no default Base Layer limit, a Base Layer Board's own limit, infrastructure room on the infrastructure part and none for an IFC, Upper Layer group 25 %, a whole book). Plan `docs/phases/R1-fbx-85-plan.md`: a `reading: "directions"` option, the workbook staying the default.
+    2. **Batch 53, PR-FBX-900:** `connectors` rules: time the engine's own work, not wall-clock (a starved API process refuses valid actions fail-closed).
+    3. **Batch 35, PR-FBX-77 to 79:** `tenancy` functions (`FN:WHOLE_TIME_DIRECTOR`, `FN:MD_CEO`; `assignIn`/`revokeIn`; one active per-entity function per person and entity).
+    4. **Batch 54, `contracts` data schemas from the Spec's payloads:** PR-FBX-86 `LimitBreached` and 88 `CapitalRatioComputed` (§6.22), built once with 902 (Phase 15, §6.12 grievance events) and 905 (Phase 15b, §6.26).
+    5. **Batch 55, `regcalc`:** PR-FBX-80 (stock ratios, gap limits), 81 (DNBS04A), 84 (per-rule comparison at the limit), 89 (PCA band, NNPA with non-performing investments, MFI floor and counter).
+    6. **Batch 56, PR-FBX-87:** `regcalc` capital (CAP 18, SEC-ERBA, CAP 48 as a contract case); its own plan.
+    7. **Batch 57, PR-FBX-82:** `tenancy`, a declared attribute on an assignment (the ALCO's head).
+    8. **Batch 4, PR-FBX-65 to 67 and 72** (registers; with PR-UDF-097 and batch 41), then **batch 5, PR-FBX-68 to 70** (workflow; with PR-UDF-093, 095, 096).
+    9. **Batch 58, PR-FBX-901:** `testing`, the Keycloak login driver.
+  - **Phase 14b, 14c, 13b, P:** none open (14c needs only `returns-kernel`; slice 1 and `returns-packs` 1.0.1 meet it).
+  - **Phase 15:** PR-FBX-902 (batch 54 above).
+  - **Phase 15b:** PR-FBX-905 (batch 54); PR-FBX-903 and 904 (batch 59) wait for owner questions **#257** (encrypted inner archives and a second approver) and **#258** (a new `StorageTarget` port).
+  - **After the pilot:** PR-FBX-83 (securitisation; Finbyx's Phase 16/17d), in the platform's own queue.
+- **(4) Returns kernel slices 2 to 4** (status engine, RBI return registry and rule packs, DNBS-13 NIL roll-forward) are placed **right after this list and before the platform's own queue**: FinbyxCl expects none of them before its pilot (it files DNBS returns itself in Phase 14 WP5, builds its RR1 registry in 14b, and the NIL roll-forward is ComplyCl's scope).
+
 ## Fifty-third session (9 Dec 20:47 IST to 21:55 IST, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 52 ended 14:24 UTC) and taken at 20:47 IST; heartbeats at each push. Set FREE at this handover.
