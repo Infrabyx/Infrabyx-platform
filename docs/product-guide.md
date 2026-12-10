@@ -3467,3 +3467,11 @@ const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposur
 - **A whole book:** up to 1,000,000 borrowers and 100,000 groups in one call; no chunking.
 - **Contract cases:** give your calculator `exposureMonitorDirections`; `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` (R1 to R5).
 - **Adopt:** move to `@infrabyx/regcalc` 1.7.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.
+
+## 7hd. The rules time limit bounds the engine's work (`@infrabyx/connectors` minor; PR-FBX-900; R1-D-412)
+
+- **What changes for you:** with the `zen` engine, a load spike in your API process (a long synchronous task, a GC pause, a busy libuv pool) no longer turns a valid decision into `UNDETERMINED` (`timeout`). The budget (`rules.eval.timeout_ms`, the `timeoutMs` you pass) is compared with ZEN's own evaluation time.
+- **Unchanged:** a rule that overruns its budget, an engine error and an invalid input are still `UNDETERMINED`, routed to the human queue, never allowed. A ZEN call that never answers is `UNDETERMINED` after `waitCeilingMs(budget)`: ten budgets, at least 1 s, so 2 s for 200 ms. `json-rules` and `memory` are timed by the clock as before.
+- **Your own engine:** an adapter built on `compiled()` may return `{ rows, workMs }` with `{ reportsWork: true }` to be timed by its own work.
+- **FinbyxCl:** you may remove the test-only `testRuleEngine` shim of FLAKY-04 and keep `zen` in every suite.
+- **Adopt:** move to the new `@infrabyx/connectors` minor. No migration, setting or environment variable.

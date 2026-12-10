@@ -1974,6 +1974,20 @@ Two pure packages: no I/O, no clock, no randomness, no settings, no logging. The
 - **D:** every loop is bounded by the input rows; the kernel holds one file in memory, as the product's upload limit allows.
 - **Supply chain:** no new runtime dependency: `decimal.js` 10.6.0 and `zod` are already pinned in `regcalc` and `contracts`.
 
+### 3.223 The rules time limit measures the engine's work (`connectors` `rules`; PR-FBX-900, R1-D-412)
+
+No new data flow: the change is to how §3.13's time limit is measured. ZEN reports the time its native evaluation took
+(its `performance` figure); `compiled()` compares that with `rules.eval.timeout_ms`, not the wall clock from the call,
+which counted the wait for a libuv pool thread and event-loop stalls.
+
+- **T (a decision defaults to allow):** unchanged. A work figure over the budget, an engine error and no answer within
+  the wait ceiling (ten budgets, at least 1 s) are all `UNDETERMINED`. An engine that gives no figure (`json-rules`, or
+  a ZEN figure that does not parse) is timed by the clock as before.
+- **D (a runaway rule, or a loaded host):** a runaway rule still overruns its own work and is refused. A stalled host
+  no longer refuses valid actions, but a caller may now wait up to the ceiling for an answer (2 s for a 200 ms budget)
+  where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
+  would be decided late, bounded by the ceiling.
+
 ### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
 
 A product's text (for example a reader's name or a print time) now also reaches every page's margin, in the in-process writer and in the HTML that DOCGEN prints.

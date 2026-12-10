@@ -198,25 +198,54 @@ export const undetermined = (reason: string): EvalResult => ({
 });
 
 /**
+ * An engine's match step: the matched rows, or the rows with the time the engine itself spent on
+ * them (`workMs`; null when it could not say). An engine that reports its own work is timed by it.
+ */
+export type MatchResult = number[] | { rows: number[]; workMs: number | null };
+
+/**
+ * For an engine that reports its own work, how long to wait for it at most: ten budgets, at least
+ * a second. Only a hung engine reaches it; the budget itself is checked against the work.
+ */
+export const waitCeilingMs = (budgetMs: number): number => Math.max(1000, 10 * budgetMs);
+
+/**
  * Run an engine's match step under the input check and the time limit. Any engine error or
  * timeout is `UNDETERMINED`: a decision never defaults to allow (IPB-01 RULES).
+ *
+ * The time limit bounds the engine's own work (PR-FBX-900; R1-D-412). An engine that reports it
+ * (`reportsWork`; ZEN, whose native evaluation runs on the libuv pool) is decided when that work
+ * is within the budget, however long the wait for a pool thread or a stalled event loop, and
+ * `UNDETERMINED` (`timeout`) when it is over the budget or the engine has not answered within
+ * `waitCeilingMs`. An engine that does not report it is timed by the clock from the call, as
+ * before.
  */
 export function compiled(
   t: PreparedTable,
-  match: (values: Record<string, unknown>) => Promise<number[]> | number[],
+  match: (values: Record<string, unknown>) => Promise<MatchResult> | MatchResult,
+  opts: { reportsWork?: boolean } = {},
 ): CompiledRuleSet {
   return {
     async evaluate(input, { timeoutMs }) {
       const c = checkRuleInput(t, input);
       if (!c.ok) return undetermined("input_invalid");
+      const budget = Math.max(1, timeoutMs);
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => resolve("timeout"), Math.max(1, timeoutMs));
+        timer = setTimeout(
+          () => resolve("timeout"),
+          opts.reportsWork ? waitCeilingMs(budget) : budget,
+        );
       });
       try {
+        const started = performance.now();
         const r = await Promise.race([Promise.resolve().then(() => match(c.values)), timeout]);
         if (r === "timeout") return undetermined("timeout");
-        return assemble(t, r);
+        if (Array.isArray(r)) return assemble(t, r);
+        // The engine's own work when it gave it, else the clock (as an engine that does not).
+        const work = r.workMs ?? performance.now() - started;
+        if (work > budget) return undetermined("timeout");
+        return assemble(t, r.rows);
       } catch {
         return undetermined("engine_error");
       } finally {
