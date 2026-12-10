@@ -1,0 +1,177 @@
+// The grievance domain of Ecosystem Specification §6.12 (PR-FBX-902; R1-D-414): `GrievanceRaised`,
+// `GrievanceUpdated`, `GrievanceEscalated` and the N11 events `OmbudsmanReferralRecorded`,
+// `GrievanceReopened` and `GrievanceRated`, with §6.12's key payload fields (snake case) and
+// idempotency keys. None is a regulated message (§3.6). Unknown fields pass through, as for the
+// other Ecosystem schemas.
+//
+// These events travel between the borrower's product and the grievance host and carry the
+// complaint itself (its description, the borrower's reason or rating text), so unlike the `risk`
+// and `grc` payloads they are not refused for personal data: the host treats them as the
+// complaint record it is. Where §6.12 gives a closed list (forum, stage, rating 1 to 5) it is
+// enforced; where it names a field without its values (channel, category, status, level) the
+// value is a code from the host's published list (R1-D-414, owner question #260).
+import { z } from "zod";
+import { domainEventSpec, domainIdempotencyKey, type DomainEventSpec } from "./domain-events.js";
+
+/** The schema version every type below starts at (the envelope's `schemaver`). */
+export const GRIEVANCE_SCHEMA_VERSION = "1.0.0";
+
+const ref = z.string().regex(/^[A-Za-z0-9_.:-]{3,128}$/, "a reference, never a name");
+const code = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/, "an upper-case code");
+const at = z.iso.datetime({ offset: true });
+const seq = z.number().int().min(1).max(1e9);
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+/** An attachment by reference and SHA-256, never its bytes. */
+const Attachment = z
+  .object({
+    document_id: ref.optional(),
+    uri: z
+      .string()
+      .max(2048)
+      .regex(/^(https:\/\/|storage:)/, "an https URI or a storage: key"),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    media_type: z
+      .string()
+      .regex(/^[a-z]+\/[a-z0-9.+-]+$/)
+      .optional(),
+  })
+  .strict();
+
+/** Idempotency key `grievance_id`. Acknowledged the same day (§6.12). */
+export const GrievanceRaisedData = z
+  .object({
+    grievance_id: ref,
+    channel: code,
+    category: code,
+    description: text(8000),
+    attachments: z.array(Attachment).max(20),
+    raised_at: at.optional(),
+  })
+  .loose();
+export type GrievanceRaisedData = z.infer<typeof GrievanceRaisedData>;
+
+/** Idempotency key (grievance_id, seq): one update per status or response. */
+export const GrievanceUpdatedData = z
+  .object({
+    grievance_id: ref,
+    seq,
+    status: code,
+    response: text(8000).optional(),
+  })
+  .loose();
+export type GrievanceUpdatedData = z.infer<typeof GrievanceUpdatedData>;
+
+/**
+ * Idempotency key (grievance_id, level). `adr_suggested` is a suggestion only: only the RE refers
+ * a grievance to ADR (§6.12).
+ */
+export const GrievanceEscalatedData = z
+  .object({
+    grievance_id: ref,
+    level: code,
+    reason: text(2000),
+    adr_suggested: z.boolean(),
+  })
+  .loose();
+export type GrievanceEscalatedData = z.infer<typeof GrievanceEscalatedData>;
+
+/** §6.12's forums, in its order. */
+export const OMBUDSMAN_FORUMS = [
+  "RBIOS_2026",
+  "COOP_OMBUDSMAN",
+  "REGISTRAR",
+  "CONSUMER_COMMISSION",
+  "OTHER",
+] as const;
+/** §6.12's stages, in its order: the borrower declares the filing; the RE reports later stages. */
+export const OMBUDSMAN_STAGES = [
+  "FILED",
+  "FACILITATION",
+  "CONCILIATION",
+  "ADVISORY",
+  "AWARD",
+  "CLOSED",
+] as const;
+
+/**
+ * Idempotency key (grievance_id, forum, external_ref, stage). The borrower files with the forum,
+ * never a product; the record says that a filing was declared or a stage reported.
+ */
+export const OmbudsmanReferralRecordedData = z
+  .object({
+    grievance_id: ref,
+    forum: z.enum(OMBUDSMAN_FORUMS),
+    external_ref: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[\x21-\x7e]+( [\x21-\x7e]+)*$/, "printable, single spaces"),
+    declared_at: at,
+    stage: z.enum(OMBUDSMAN_STAGES),
+  })
+  .loose();
+export type OmbudsmanReferralRecordedData = z.infer<typeof OmbudsmanReferralRecordedData>;
+
+/** Idempotency key (grievance_id, reopen_seq). The RE treats a reopening as a fresh receipt. */
+export const GrievanceReopenedData = z
+  .object({
+    grievance_id: ref,
+    reopen_seq: seq,
+    reason: text(2000),
+    reopened_at: at,
+  })
+  .loose();
+export type GrievanceReopenedData = z.infer<typeof GrievanceReopenedData>;
+
+/**
+ * Idempotency key (grievance_id, rating_seq). Never shown to the handling agent before closure; a
+ * low rating offers escalation, never a retention offer (§6.12; the host's rules, not the schema's).
+ */
+export const GrievanceRatedData = z
+  .object({
+    grievance_id: ref,
+    rating_seq: seq,
+    rating: z.number().int().min(1).max(5),
+    text: text(2000).optional(),
+  })
+  .loose();
+export type GrievanceRatedData = z.infer<typeof GrievanceRatedData>;
+
+/** Every §6.12 event, by its Specification name, in its order. */
+export const GRIEVANCE_EVENTS = Object.freeze({
+  GrievanceRaised: domainEventSpec("grievance", "GrievanceRaised", GrievanceRaisedData, [
+    "grievance_id",
+  ]),
+  GrievanceUpdated: domainEventSpec("grievance", "GrievanceUpdated", GrievanceUpdatedData, [
+    "grievance_id",
+    "seq",
+  ]),
+  GrievanceEscalated: domainEventSpec("grievance", "GrievanceEscalated", GrievanceEscalatedData, [
+    "grievance_id",
+    "level",
+  ]),
+  OmbudsmanReferralRecorded: domainEventSpec(
+    "grievance",
+    "OmbudsmanReferralRecorded",
+    OmbudsmanReferralRecordedData,
+    ["grievance_id", "forum", "external_ref", "stage"],
+  ),
+  GrievanceReopened: domainEventSpec("grievance", "GrievanceReopened", GrievanceReopenedData, [
+    "grievance_id",
+    "reopen_seq",
+  ]),
+  GrievanceRated: domainEventSpec("grievance", "GrievanceRated", GrievanceRatedData, [
+    "grievance_id",
+    "rating_seq",
+  ]),
+} satisfies Record<string, DomainEventSpec>);
+export type GrievanceEventName = keyof typeof GRIEVANCE_EVENTS;
+
+/** The idempotency key of one event's data, as `field=value` pairs joined by `|`. */
+export function grievanceIdempotencyKey(
+  name: GrievanceEventName,
+  data: Record<string, unknown>,
+): string {
+  return domainIdempotencyKey(GRIEVANCE_EVENTS[name], data);
+}

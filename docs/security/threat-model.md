@@ -1988,6 +1988,22 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, R1-D-414)
+
+No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
+holds their data schemas.
+
+- **I (personal data in the risk feed to LawDocsComply):** §6.22 allows aggregates and pseudonymised references only.
+  Control: every `risk` schema refuses an Aadhaar number or VID, a PAN, an e-mail address or a phone number in any
+  string, unknown fields included, and takes a counterparty or group only as a `ps_` pseudonym. **Residual:** a name
+  cannot be recognised in general; the reference patterns keep names out of the schema's own fields, and a producer's
+  unknown text field is its own responsibility.
+- **I (grievance text):** the grievance events carry the complaint, its attachments by reference and a rating text,
+  between the borrower's product and the host. They are not scanned for personal data; the host stores them as the
+  complaint record (CONFIDENTIAL and above).
+- **T, R:** `LimitBreached` and `CapitalRatioComputed` are regulated (signed); the schemas do not change signing. A
+  storage target can never allow the `WELLNESS` class (§6.26).
+
 ### 3.224 Officer functions assigned inside a product's executor (`tenancy`; PR-FBX-77 to 79, R1-D-413)
 
 A new entry to an existing data flow: `assignIn` and `revokeIn` write `tenancy.function_assignment` in a product's

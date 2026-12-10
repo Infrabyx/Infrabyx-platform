@@ -11,3 +11,7 @@ export * from "./origination.js";
 export * from "./documents.js";
 export * from "./grc-events.js";
 export * from "./job-name.js";
+export * from "./domain-events.js";
+export * from "./risk-events.js";
+export * from "./grievance-events.js";
+export * from "./portability-events.js";

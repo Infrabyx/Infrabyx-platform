@@ -3499,3 +3499,39 @@ await functions.revokeIn(tx, assignmentId, {
 - **`assignIn` and `revokeIn`:** call them only from the executor of a request your own maker-checker approved. The checks and ledger entries are those of an approved `tenancy.function.assign` request. The approver is neither the maker nor the assignee. `via: "product"` marks the route. Backfill dates may not be in the future.
 - **Two entities, one person:** a per-entity function may now be held by one person for two legal entities of a tenant (once per entity). FinbyxCl: re-run your backfill and drop the shim and `HELD_ELSEWHERE` once on this release.
 - **Adopt:** move to the new `@infrabyx/contracts` and `@infrabyx/tenancy` minors and run migrations (0035 builds an index concurrently, then drops 0011's). No setting or environment variable.
+
+## 7hf. Ecosystem data schemas for risk, grievance and portability (`@infrabyx/contracts` minor; PR-FBX-86, 88, 902, 905; R1-D-414)
+
+```ts
+import {
+  LimitBreachedData,
+  RISK_EVENTS,
+  riskIdempotencyKey,
+  GRIEVANCE_EVENTS,
+  PORTABILITY_EVENTS,
+} from "@infrabyx/contracts";
+
+const data = LimitBreachedData.parse({
+  legal_entity_id,
+  limit_id,
+  episode_id,
+  update_seq: 1,
+  limit_type: "REGULATORY",
+  status: "OPEN",
+  unit: "RATIO",
+  value: "0.2134",
+  limit: "0.2",
+  first_breach_at,
+  projected: false,
+  citation: "CON 33",
+  counterparty_ref: "ps_2026_…",
+});
+const type = RISK_EVENTS.LimitBreached.type; // in.infrabyx.risk.LimitBreached.v1, regulated
+const key = riskIdempotencyKey("LimitBreached", data); // limit_id=…|episode_id=…|update_seq=1
+```
+
+- **`risk` (§6.22):** `LimitBreachedData` and `CapitalRatioComputedData`, both signed. Amounts in integer paise, ratios as decimal fractions in strings (0.25 is 25 %), a `unit` on `LimitBreached`. Counterparty and group references are `ps_<epoch>_<HMAC>` pseudonyms; any Aadhaar number, PAN, e-mail or phone in a string is refused.
+- **`grievance` (§6.12):** `GrievanceRaised`, `GrievanceUpdated`, `GrievanceEscalated`, `OmbudsmanReferralRecorded`, `GrievanceReopened`, `GrievanceRated`, with §6.12's keys, forums, stages and the 1 to 5 rating.
+- **`portability` (§6.26):** `StorageTargetConnected` (never `WELLNESS`), `BackupCompleted`, `RestoreTested`, listed with the existing `ExportRequested` and `ExportCompleted`.
+- **FinbyxCl:** replace the local schemas in `risk` and `grv` and Phase 15b's with these. Where a field's form is the platform's choice (owner question #260), map yours to it.
+- **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.
