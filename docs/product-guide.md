@@ -3447,3 +3447,23 @@ No package release is needed for this: it is an image change, the same as §7fj 
 - **What it is:** the 3.75 pack with exactly the changes the 3.75 guide's Document History lists for version 3.75 (22 Oct 2026) reversed. That history lists only catalogue values, so the segments, tags, lengths and 146-character header are 3.75's. Under 3.74: account types 40 to 43 (Microfinance – Business Loan, Personal Loan, Housing Loan, Others) and ownership indicator 2 (Authorized User, the supplementary card holder) are valid; account type 83 (Floater Credit Card) and ownership indicators 6 and 7 (Guarantor Withdrawn, Joint-Withdrawn) are refused (`account_type_invalid`, `ownership_invalid`); credit facility statuses 18 and 19 (Cancelled, Post Settled Closed) give the `facility_status_unknown` warning.
 - **`[VERIFY]`:** the 3.74 guide itself is not held; the pack cites the 3.75 guide (its SHA-256 is in the pack's sources) and is to be checked against an original 3.74 guide. The day 3.74 took effect at each CIC is not held either (`from: null`).
 - **Do:** install `@infrabyx/returns-packs` 1.0.1; no kernel change, migration, setting or environment variable. A file for a reference date up to 28 February 2027 now gets the 3.74 pack; from 1 March 2027, 3.75. Map accounts you hold as 83, or as ownership 6 or 7, to their pre-3.75 codes for files before 1 March 2027, and move 40 to 43 and ownership 2 off before 1 March 2027. The consumer writer stays unproven for live use until each CIC accepts a test upload (R1-D-401 (7)).
+
+## 7hc. EXP-M01 under the Concentration Directions: `exposureMonitorDirections` (`@infrabyx/regcalc` 1.7.0, `@infrabyx/testing` minor; PR-FBX-85; R1-D-411)
+
+```ts
+import { exposureMonitorDirections } from "@infrabyx/regcalc";
+
+const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposureMonitor's input
+// e.borrowers[i]: limit (null when not set), result ("NOT_SET" | "GREEN" | "AMBER" | "RED" | null),
+//   infrastructureAmount, nonInfrastructureShare, and everything exposureMonitor gives
+// e.notSet: ["setup.singlePartyLimit", "setup.trigger", ...], the Board settings left blank
+```
+
+- **`exposureMonitor` is unchanged** (the EXP-M01 workbook, byte for byte 1.6.0). Use `exposureMonitorDirections` where the Directions differ from the workbook. FinbyxCl drops the shims of its WP7 plan §2.
+- **No default for a Board setting:** a blank Base Layer single or group limit, trigger, internal limit (twenty largest, unsecured, capital market, commercial real estate, group companies) or sector or state limit is `NOT_SET`, listed in `notSet`. Show it as "Board limit not recorded". A blank trigger means no AMBER. Middle and Upper Layer single and group limits keep the Directions' figures.
+- **Base Layer:** the Board's single and group limits from 0 to 100 %; infrastructure room only if the Board sets one.
+- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[VERIFY: counsel]` for the Upper Layer IFC).
+- **Upper Layer** (paras 33 to 35, 39): single 20 % (Board 25 %), IFC 25 % (Board 30 %), infrastructure +5 within 25 %; groups 25 %, IFC 45 %, infrastructure +10.
+- **A whole book:** up to 1,000,000 borrowers and 100,000 groups in one call; no chunking.
+- **Contract cases:** give your calculator `exposureMonitorDirections`; `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` (R1 to R5).
+- **Adopt:** move to `@infrabyx/regcalc` 1.7.0 and `@infrabyx/testing` with it. No migration, setting or environment variable.

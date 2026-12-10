@@ -186,6 +186,23 @@ export interface RegcalcCalculator {
     openChecks: number;
   }>;
   /**
+   * EXP-M01 as the Concentration Directions read (PR-FBX-85; R1-D-411): a Board setting left blank
+   * is `NOT_SET` (limit null) and listed in `notSet`, never a default; a Base Layer Board's own
+   * limits; the infrastructure room only on the infrastructure part and none for an IFC; the
+   * Upper Layer's paras 33 to 35 and 39; a whole book in one call. Decimal strings throughout.
+   */
+  exposureMonitorDirections?(input: ExposureDirectionsCaseInput): Awaitable<{
+    borrowers: ReadonlyArray<{ name: string; limit: string | null; result: string | null }>;
+    groups: ReadonlyArray<{
+      name: string;
+      borrowers: number;
+      total: string;
+      limit: string | null;
+      result: string | null;
+    }>;
+    notSet: readonly string[];
+  }>;
+  /**
    * ALM-M01's model (PR-FBX-71): each bucket's cumulative mismatch over cumulative outflows and its
    * result (GREEN, AMBER, RED, `No limit`; null with no outflows), the funding needed, the earnings
    * and economic value shares of the shock and their results, the Liquidity Coverage Ratio and its
@@ -376,6 +393,178 @@ export const RBC_ANNEX_LOAN: RegcalcLoan = Object.freeze({
   ]) as readonly RegcalcOneTimeCharge[],
 });
 
+/** `exposureMonitorDirections`' input: EXP-M01's Setup, Borrower and Portfolio Input as strings. */
+export interface ExposureDirectionsCaseInput {
+  readonly setup: Readonly<Record<string, string | boolean>>;
+  readonly borrowers: ReadonlyArray<Readonly<Record<string, string | boolean>>>;
+  readonly portfolio?: {
+    readonly groups?: ReadonlyArray<Readonly<Record<string, string | boolean>>>;
+    readonly sectors?: ReadonlyArray<Readonly<Record<string, string>>>;
+  };
+}
+
+const EXP_SETUP = {
+  company: "Synthetic NBFC",
+  positionOn: "2026-03-31",
+  units: "₹ crore",
+  tier1: "100",
+  ownedFund: "100",
+  netWorth: "110",
+  book: "1000",
+} as const;
+const EXP_BOARD = {
+  trigger: "1",
+  top20Limit: "0.3",
+  unsecuredLimit: "0.5",
+  capitalMarketLimit: "0.4",
+  commercialRealEstateLimit: "0.1",
+  groupCompaniesLimit: "0.1",
+} as const;
+const EXP_PAIR = [
+  { name: "A", group: "North", sector: "Trade", funded: "24" },
+  { name: "B", group: "north", sector: "Trade", funded: "20" },
+] as const;
+const EXP_BOOK = Array.from({ length: 1000 }, (_, i) => ({
+  name: `B${i}`,
+  group: `G${i % 120}`,
+  sector: "Trade",
+  funded: "1",
+}));
+
+/**
+ * PR-FBX-85's five readings as cases (R1-D-411), synthetic: each input with the result the
+ * Directions give (amounts in ₹ crore against Tier 1 of 100 unless stated).
+ */
+export const EXPOSURE_DIRECTIONS_CASES: ReadonlyArray<{
+  readonly name: string;
+  readonly input: ExposureDirectionsCaseInput;
+  readonly expected: {
+    readonly borrowers?: ReadonlyArray<{
+      name: string;
+      limit: string | null;
+      result: string | null;
+    }>;
+    readonly groups: ReadonlyArray<{
+      name: string;
+      borrowers: number;
+      total: string;
+      limit: string | null;
+      result: string | null;
+    }>;
+    readonly notSet: readonly string[];
+  };
+}> = Object.freeze([
+  {
+    name: "R1: a Base Layer with no Board limits gives NOT_SET, never a default (CON 6, 8)",
+    input: {
+      setup: { ...EXP_SETUP, layer: "Base Layer" },
+      borrowers: EXP_PAIR,
+      portfolio: { groups: [{ name: "North" }] },
+    },
+    expected: {
+      borrowers: [
+        { name: "A", limit: null, result: "NOT_SET" },
+        { name: "B", limit: null, result: "NOT_SET" },
+      ],
+      groups: [{ name: "North", borrowers: 2, total: "44", limit: null, result: "NOT_SET" }],
+      notSet: [
+        "setup.singlePartyLimit",
+        "setup.groupLimit",
+        "setup.trigger",
+        "setup.top20Limit",
+        "setup.unsecuredLimit",
+        "setup.capitalMarketLimit",
+        "setup.commercialRealEstateLimit",
+        "setup.groupCompaniesLimit",
+      ],
+    },
+  },
+  {
+    name: "R2: a Base Layer Board's own 30 % single and 45 % group limits (CON 6, 8)",
+    input: {
+      setup: {
+        ...EXP_SETUP,
+        ...EXP_BOARD,
+        layer: "Base Layer",
+        singlePartyLimit: "0.3",
+        groupLimit: "0.45",
+      },
+      borrowers: EXP_PAIR,
+      portfolio: { groups: [{ name: "North" }] },
+    },
+    expected: {
+      borrowers: [
+        { name: "A", limit: "0.3", result: "GREEN" },
+        { name: "B", limit: "0.3", result: "GREEN" },
+      ],
+      groups: [{ name: "North", borrowers: 2, total: "44", limit: "0.45", result: "GREEN" }],
+      notSet: [],
+    },
+  },
+  {
+    name: "R3: the infrastructure room only on the infrastructure part, none for an IFC (CON 13, 14)",
+    input: {
+      setup: { ...EXP_SETUP, ...EXP_BOARD, layer: "Middle Layer" },
+      borrowers: [
+        {
+          name: "Mixed",
+          sector: "Trade",
+          funded: "28",
+          infrastructure: true,
+          infrastructureAmount: "2",
+        },
+        { name: "Whole", group: "Infra", sector: "Trade", funded: "28", infrastructure: true },
+      ],
+      portfolio: { groups: [{ name: "Infra", infrastructure: true }] },
+    },
+    expected: {
+      borrowers: [
+        { name: "Mixed", limit: "0.27", result: "RED" },
+        { name: "Whole", limit: "0.3", result: "GREEN" },
+      ],
+      groups: [{ name: "Infra", borrowers: 1, total: "28", limit: "0.5", result: "GREEN" }],
+      notSet: [],
+    },
+  },
+  {
+    name: "R4: the Upper Layer's 20 % single and 25 % group limits (CON 33, 35, 39)",
+    input: {
+      setup: { ...EXP_SETUP, ...EXP_BOARD, layer: "Upper Layer" },
+      borrowers: [
+        { name: "A", group: "G", sector: "Trade", funded: "13" },
+        { name: "B", group: "G", sector: "Trade", funded: "13" },
+      ],
+      portfolio: { groups: [{ name: "G" }] },
+    },
+    expected: {
+      borrowers: [
+        { name: "A", limit: "0.2", result: "GREEN" },
+        { name: "B", limit: "0.2", result: "GREEN" },
+      ],
+      groups: [{ name: "G", borrowers: 2, total: "26", limit: "0.25", result: "RED" }],
+      notSet: [],
+    },
+  },
+  {
+    name: "R5: a whole book of 1,000 borrowers in 120 groups in one call",
+    input: {
+      setup: { ...EXP_SETUP, ...EXP_BOARD, layer: "Middle Layer", tier1: "1000" },
+      borrowers: EXP_BOOK,
+      portfolio: { groups: Array.from({ length: 120 }, (_, i) => ({ name: `G${i}` })) },
+    },
+    expected: {
+      groups: Array.from({ length: 120 }, (_, i) => ({
+        name: `G${i}`,
+        borrowers: i < 40 ? 9 : 8,
+        total: i < 40 ? "9" : "8",
+        limit: "0.4",
+        result: "GREEN",
+      })),
+      notSet: [],
+    },
+  },
+]);
+
 /** The cases for the methods `calc` has (all five oracles for a full calculator). */
 export function regcalcContractCases(
   calc: RegcalcCalculator,
@@ -527,6 +716,35 @@ export function regcalcContractCases(
         expect(r.openChecks).toBe(w.openChecks);
       },
     });
+  if (calc.exposureMonitorDirections)
+    for (const k of EXPOSURE_DIRECTIONS_CASES)
+      cases.push({
+        name: `EXP-M01 under the Concentration Directions, ${k.name}`,
+        async run(c) {
+          const r = await c.exposureMonitorDirections!(k.input);
+          const w = k.expected;
+          const limit = (got: string | null, want: string | null, what: string) =>
+            want === null
+              ? expect(got, `${what}: not set`).toBeNull()
+              : near(got, want, RATE, `${what} limit`);
+          if (w.borrowers) {
+            expect(r.borrowers.map((b) => b.name)).toEqual(w.borrowers.map((b) => b.name));
+            r.borrowers.forEach((b, i) => {
+              limit(b.limit, w.borrowers![i]!.limit, b.name);
+              expect(b.result, `${b.name} result`).toBe(w.borrowers![i]!.result);
+            });
+          } else expect(r.borrowers).toHaveLength(k.input.borrowers.length);
+          expect(r.groups.map((g) => [g.name, g.borrowers])).toEqual(
+            w.groups.map((g) => [g.name, g.borrowers]),
+          );
+          r.groups.forEach((g, i) => {
+            near(g.total, w.groups[i]!.total, MONEY, `${g.name} total`);
+            limit(g.limit, w.groups[i]!.limit, g.name);
+            expect(g.result, `${g.name} result`).toBe(w.groups[i]!.result);
+          });
+          expect([...r.notSet]).toEqual(w.notSet);
+        },
+      });
   if (calc.almModel)
     cases.push({
       name: "ALM-M01: the worked example's cumulative mismatches and results, the rate shock's effects, the coverage and funding ratios",
