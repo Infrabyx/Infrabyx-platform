@@ -80,7 +80,9 @@ const PATTERNS: ReadonlyArray<[RegExp, (m: string, ...groups: string[]) => strin
     (_m, label = "") => `${label}[REDACTED]`,
   ],
   [new RegExp(String.raw`\b\d{4,8}\b(?=[^\d\n]{0,24}?\b${OTP_LABEL}\b)`, "gi"), () => "[REDACTED]"],
-  [/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, (m) => mask("email", m)],
+  // Starts only at the first word character of a run (the lookbehind): linear on a long run with
+  // no `@`, the same matches (R1-D-429).
+  [/\b(?<!\w[.+-]*)[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, (m) => mask("email", m)],
   [/\b[A-Z]{5}\d{4}[A-Z]\b/g, (m) => mask("pan", m)],
   // Indian passport numbers (IPB-02-22), the form the AI scrubber detects.
   [/\b[A-PR-WY][1-9]\d\s?\d{4}[1-9]\b/g, (m) => mask("passport", m)],

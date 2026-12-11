@@ -151,4 +151,15 @@ describe("@IPB-01 §6.22 risk events (PR-FBX-86, PR-FBX-88)", () => {
     expect(riskPersonalDataProblems({ owned_fund_paise: Number(uid) })).toEqual([]);
     expect(riskPersonalDataProblems(breach)).toEqual([]);
   });
+
+  it("scans a long value with no address in linear time and still finds an address (R1-D-429)", () => {
+    const long = "a".repeat(1024 * 1024);
+    const t0 = performance.now();
+    expect(riskPersonalDataProblems({ x: long })).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(riskPersonalDataProblems({ x: `${"a".repeat(4096)} someone@example.com` })).toHaveLength(
+      1,
+    );
+    expect(riskPersonalDataProblems({ x: `"someone@example.com"` })).toHaveLength(1);
+  });
 });

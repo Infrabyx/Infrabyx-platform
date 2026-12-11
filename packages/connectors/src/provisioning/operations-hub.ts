@@ -172,7 +172,8 @@ export function uuidv7(ms = Date.now()): string {
  * which the Hub resends without the detail.
  */
 const PERSONAL_DATA = [
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/,
+  // Starts only where a run of address characters starts: linear on a long run (R1-D-429).
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/,
   /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/,
   /\b[A-Z]{5}[0-9]{4}[A-Z]\b/i,
   /(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)/,

@@ -17,6 +17,7 @@ import type {
 import { newId } from "@infrabyx/crypto";
 import { NotFoundError } from "@infrabyx/tenancy";
 import { BODY_SCHEMAS } from "./bodies.js";
+import { isFormEmail } from "./email-shape.js";
 import { publicReadContext } from "./public.js";
 import { cmsServiceContext, emit, type Deps } from "./repo.js";
 
@@ -49,7 +50,6 @@ export interface FormResult {
   consentReceiptId: string;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE = /^\+?[0-9 ()-]{6,20}$/;
 
 export class FormService {
@@ -98,7 +98,7 @@ export class FormService {
       const v = s.fields[f.name]?.trim() ?? "";
       if (f.required && !v)
         errors.push({ path: f.name, code: "IPB-CMS-001", message: `${f.label} is required` });
-      else if (v && f.kind === "email" && !EMAIL.test(v))
+      else if (v && f.kind === "email" && !isFormEmail(v))
         errors.push({ path: f.name, code: "IPB-CMS-001", message: "enter an email address" });
       else if (v && f.kind === "tel" && !PHONE.test(v))
         errors.push({ path: f.name, code: "IPB-CMS-001", message: "enter a phone number" });

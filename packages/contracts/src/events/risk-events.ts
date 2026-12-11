@@ -24,7 +24,9 @@ import { domainEventSpec, domainIdempotencyKey, type DomainEventSpec } from "./d
 export const RISK_SCHEMA_VERSION = "1.0.0";
 
 const PAN_LIKE = /(?<![A-Za-z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Za-z0-9])/;
-const EMAIL_LIKE = /[^\s@"]+@[^\s@"]+\.[A-Za-z]{2,}/;
+// A match starts only where a run of address characters starts (the lookbehind), so a long run
+// with no `@` is read once, not once per character (quadratic before R1-D-429).
+const EMAIL_LIKE = /(?<![^\s@"])[^\s@"]+@[^\s@"]+\.[A-Za-z]{2,}/;
 const PHONE_LIKE = /(?<![A-Za-z0-9])(?:\+?91[-\s]?)?[6-9][0-9]{9}(?![A-Za-z0-9])/;
 
 function strings(v: unknown, out: string[]): string[] {

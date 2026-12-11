@@ -20,7 +20,9 @@ export const staffSubjectVariables = (
   cls: Pick<NotificationClass, "audience" | "subject_variables">,
 ): readonly string[] | undefined => (isStaffClass(cls) ? (cls.subject_variables ?? []) : undefined);
 
-const EMAIL = /[^\s@<>()[\]]+@[^\s@<>()[\]]+\.[A-Za-z]{2,}/;
+// Starts only at the start of a run of address characters: linear on a long run with no `@`
+// (R1-D-429).
+const EMAIL = /(?<![^\s@<>()[\]])[^\s@<>()[\]]+@[^\s@<>()[\]]+\.[A-Za-z]{2,}/;
 /** An Indian mobile number (with or without +91 or 0) or any `+` number of 8 to 15 digits. */
 const PHONE =
   /(?<![0-9A-Za-z])(?:(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}|\+\d(?:[\s-]?\d){7,14})(?![0-9])/;

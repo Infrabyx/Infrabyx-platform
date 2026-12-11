@@ -132,7 +132,12 @@ const BUILT_IN: readonly Detector[] = [
     re: /\b(?:api[_-]?key|secret|access[_-]?token|auth[_-]?token|password|passwd)\b\s*[:=]\s*["']?([A-Za-z0-9_\-./+=]{12,})/gi,
     group: 1,
   },
-  { kind: "EMAIL", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g },
+  // Starts only at the start of a run of local-part characters: linear on a long run with no `@`
+  // (R1-D-429); the addresses found are the same.
+  {
+    kind: "EMAIL",
+    re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g,
+  },
   { kind: "UPI", re: /\b[A-Za-z0-9._-]{2,256}@[A-Za-z]{2,64}\b(?![@\w]|\.[A-Za-z0-9])/g },
   {
     kind: "GSTIN",

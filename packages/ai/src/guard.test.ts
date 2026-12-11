@@ -35,6 +35,17 @@ describe("scrubber (IPB-03-27)", () => {
       expect(s.restore(out)).toBe(c.text);
     });
 
+  it("scans a long run with no address in linear time and still finds addresses (R1-D-429)", () => {
+    const long = "a".repeat(1024 * 1024);
+    const t0 = performance.now();
+    expect(scrubber.session().scrub(long)).toBe(long);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    const s = scrubber.session();
+    expect(s.scrub(`${"a".repeat(4096)} mail asha.k+1@mail.example.co.in now`)).toContain(
+      "<PII:EMAIL:1>",
+    );
+  });
+
   it("leaves text without PII unchanged", () => {
     for (const t of PII_NEGATIVE_CORPUS) expect(scrubber.session().scrub(t)).toBe(t);
   });

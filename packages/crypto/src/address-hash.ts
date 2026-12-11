@@ -7,7 +7,9 @@ import type { SecretKey } from "./keys.js";
 export type AddressKind = "email" | "phone";
 
 const E164 = /^\+[1-9]\d{7,14}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The lookahead checks the domain once, so a long domain that fails is read in linear time
+// (R1-D-429); the addresses accepted are the same.
+const EMAIL = /^[^\s@]+@(?=[^\s@]+$)[^\s@]+\.[^\s@]+$/;
 
 /** Normalise an address for hashing; throws on a value that is not an address of that kind. */
 export function normaliseAddress(kind: AddressKind, address: string): string {
