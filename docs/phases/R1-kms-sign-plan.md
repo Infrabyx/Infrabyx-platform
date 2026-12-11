@@ -1,6 +1,6 @@
 # R1 plan: KMS signing for regulated events and approvals above staging (OWNER-KMS-SIGN-01)
 
-**Status: waiting for the owner's approval. No code is written until it is given.**
+**Status: approved by the owner on 11 Dec 2026 with all six §6 defaults (R1-D-426; owner question #264). Built in the KMS signing build PR.**
 
 The owner's request, 10 Dec 2026 (R1-D-422, item 5): above staging, Finbyx must sign `CapitalRatioComputed` and `LimitBreached` events, and approvals, with a key held in KMS, and must fail closed when it has none. The platform first checks what the KMS port and connectors already provide, then plans only what is missing: a signing operation on the port, the reference adapter plus one alternative, and contract cases. This build goes ahead of batch 57. Decision R1-D-423. Spec of record: IPB-01 §01.4 KMS (reference AWS KMS, alternative Vault Transit; `IPB-KMS-001`, fail closed), IPB-02-20 and C-14 (approved algorithms), C-22 and R1-D-08 (the regulated-message JWS profile), Ecosystem Spec §3.6 (regulated messages are signed). Nothing under `docs/ipb/` or `docs/ecosystem/` is edited.
 
