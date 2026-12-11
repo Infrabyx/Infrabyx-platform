@@ -12,9 +12,11 @@ import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
   checkSignAlg,
+  checkSignLength,
   decryptRefused,
   pemToDer,
   requireDataKeyContext,
+  signingKeyRefused,
 } from "./common.js";
 
 export interface VaultTransitOptions {
@@ -30,6 +32,8 @@ export interface VaultTransitOptions {
 }
 
 const TENANT = /^[A-Za-z0-9_]{1,64}$/;
+/** A key name, or a version-pinned signing key id `<name>:v<n>` (R1-D-426 (b)). */
+const KEY_REF = /^([A-Za-z0-9_-]{1,128})(?::v([1-9][0-9]{0,8}))?$/;
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 const unb64 = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
 
@@ -95,6 +99,17 @@ export class VaultTransit implements KmsPort {
     return encodeURIComponent(keyId);
   }
 
+  /** A signing key reference: the key name, and the pinned version when the id has one. */
+  private signingRef(keyId: string): { name: string; version?: number } {
+    const m = KEY_REF.exec(keyId);
+    if (!m)
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "vault-transit",
+        detail: "invalid key id",
+      });
+    return { name: m[1] as string, ...(m[2] ? { version: Number(m[2]) } : {}) };
+  }
+
   async encrypt(keyId: string, plaintext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array> {
     const r = await this.call<{ ciphertext: string }>("POST", `encrypt/${this.key(keyId)}`, {
       plaintext: b64(plaintext),
@@ -137,29 +152,108 @@ export class VaultTransit implements KmsPort {
     };
   }
 
+  /**
+   * Signs with the key's newest version, or with the pinned version of a `<name>:v<n>` id
+   * (`key_version`). Fails closed: an unknown key, a key that is not `ecdsa-p256` or a pinned
+   * version that is not there is refused with IPB-PORT-001 and its reason.
+   */
   async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
     checkSignAlg("vault-transit", alg);
-    const r = await this.call<{ signature: string }>("POST", `sign/${this.key(keyId)}/sha2-256`, {
-      input: b64(message),
-      marshaling_algorithm: "asn1",
-    });
-    if (r.status !== 200) this.fail(r.status, "sign");
-    return unb64(r.data.signature.replace(/^vault:v\d+:/, ""));
+    checkSignLength("vault-transit", message);
+    const ref = this.signingRef(keyId);
+    // Diagnose only on the error path, so the refusal says which key problem it is. Transit answers
+    // 400 for an unknown or symmetric key and 500 for a version above the newest (the egress client
+    // throws on a 5xx), so both paths ask the key itself.
+    const diagnose = async (): Promise<void> => {
+      const key = await this.readKey(ref.name);
+      if (!key) throw signingKeyRefused("vault-transit", "key_unknown");
+      if (key.type !== "ecdsa-p256") throw signingKeyRefused("vault-transit", "not_a_signing_key");
+      if (ref.version !== undefined && !key.versions.some((v) => v.version === ref.version))
+        throw signingKeyRefused("vault-transit", "key_version_unknown");
+    };
+    let r: { status: number; data: { signature: string } };
+    try {
+      r = await this.call<{ signature: string }>("POST", `sign/${this.key(ref.name)}/sha2-256`, {
+        input: b64(message),
+        marshaling_algorithm: "asn1",
+        ...(ref.version === undefined ? {} : { key_version: ref.version }),
+      });
+    } catch (e) {
+      await diagnose();
+      throw e;
+    }
+    if (r.status !== 200) {
+      await diagnose();
+      this.fail(r.status, "sign");
+    }
+    const sig = /^vault:v\d+:(.+)$/.exec(r.data?.signature ?? "");
+    if (!sig?.[1])
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "vault-transit",
+        meta: { reason: "unavailable" },
+      });
+    return unb64(sig[1]);
   }
 
-  private async publicKeys(keyId: string): Promise<Array<{ version: number; spki: Uint8Array }>> {
+  /**
+   * `<name>:v<n>` for the newest version of an `ecdsa-p256` key (R1-D-426 (b)); an id already
+   * pinned is answered unchanged once its version is found.
+   */
+  async pinSigningKey(keyId: string): Promise<string> {
+    const { name, version } = this.signingRef(keyId);
+    const key = await this.readKey(name);
+    if (!key) throw signingKeyRefused("vault-transit", "key_unknown");
+    if (key.type !== "ecdsa-p256" || key.versions.length === 0)
+      throw signingKeyRefused("vault-transit", "not_a_signing_key");
+    if (version === undefined) return `${name}:v${key.latest}`;
+    if (!key.versions.some((v) => v.version === version))
+      throw signingKeyRefused("vault-transit", "key_version_unknown");
+    return keyId;
+  }
+
+  /** The key's type, newest version and public keys (newest first); undefined when not found. */
+  private async readKey(name: string): Promise<
+    | {
+        type: string;
+        latest: number;
+        versions: Array<{ version: number; spki: Uint8Array }>;
+      }
+    | undefined
+  > {
     const r = await this.call<{
+      type?: string;
       latest_version: number;
-      keys: Record<string, { public_key?: string }>;
-    }>("GET", `keys/${this.key(keyId)}`);
+      keys: Record<string, { public_key?: string } | number>;
+    }>("GET", `keys/${this.key(name)}`);
+    if (r.status === 404) return undefined;
     if (r.status !== 200) this.fail(r.status, "read key");
-    return Object.entries(r.data.keys)
-      .filter(([, k]) => typeof k.public_key === "string" && k.public_key.length > 0)
-      .map(([v, k]) => ({ version: Number(v), spki: pemToDer(k.public_key as string) }))
+    const versions = Object.entries(r.data.keys)
+      .filter(
+        (e): e is [string, { public_key: string }] =>
+          typeof e[1] === "object" &&
+          typeof e[1].public_key === "string" &&
+          e[1].public_key.length > 0,
+      )
+      .map(([v, k]) => ({ version: Number(v), spki: pemToDer(k.public_key) }))
       .sort((a, b) => b.version - a.version);
+    return { type: r.data.type ?? "", latest: r.data.latest_version, versions };
   }
 
-  /** Verified locally against each key version's public key, so rotated versions still verify. */
+  /** The public keys a key id may verify with: the pinned version only, or every version. */
+  private async publicKeys(keyId: string): Promise<Array<{ version: number; spki: Uint8Array }>> {
+    const ref = this.signingRef(keyId);
+    const key = await this.readKey(ref.name);
+    if (!key) throw signingKeyRefused("vault-transit", "key_unknown");
+    if (ref.version === undefined) return key.versions;
+    const pinned = key.versions.filter((v) => v.version === ref.version);
+    if (pinned.length === 0) throw signingKeyRefused("vault-transit", "key_version_unknown");
+    return pinned;
+  }
+
+  /**
+   * Verified locally against each key version's public key, so rotated versions still verify; a
+   * pinned id verifies against its own version only.
+   */
   async verify(
     keyId: string,
     message: Uint8Array,
@@ -185,6 +279,7 @@ export class VaultTransit implements KmsPort {
     return false;
   }
 
+  /** The newest version's key, or the pinned version's for a `<name>:v<n>` id. */
   async getPublicKey(keyId: string): Promise<Uint8Array> {
     const [latest] = await this.publicKeys(keyId);
     if (!latest)

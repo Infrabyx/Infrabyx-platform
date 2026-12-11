@@ -2,7 +2,11 @@
 // a JCS-encoded flat string map (`kmsContext({ tenant_id, purpose })`) is passed as that map, and any
 // other AAD under the single key `ipb:aad` (base64url), so AAD always binds the ciphertext.
 import { PortError } from "@infrabyx/contracts/errors";
-import { PLATFORM_KMS_TENANT, type KmsEncryptionContext } from "@infrabyx/contracts/ports";
+import {
+  KMS_SIGN_MAX_BYTES,
+  PLATFORM_KMS_TENANT,
+  type KmsEncryptionContext,
+} from "@infrabyx/contracts/ports";
 import { assertKmsContext, canonicalize, encodeKmsContext, toBase64Url } from "@infrabyx/crypto";
 
 /** AAD for KMS calls: the C-14 encryption context `{ tenant_id, purpose }` (PL2-D-50). */
@@ -58,6 +62,26 @@ export function checkSignAlg(adapter: string, alg: string): void {
       meta: { reason: "unsupported" },
     });
 }
+
+/** `sign` refuses a message over `KMS_SIGN_MAX_BYTES` instead of truncating it (R1-D-426 (a)). */
+export function checkSignLength(adapter: string, message: Uint8Array): void {
+  if (message.byteLength > KMS_SIGN_MAX_BYTES)
+    throw new PortError("IPB-PORT-003", "KMS", {
+      adapter,
+      detail: `a message to sign is at most ${KMS_SIGN_MAX_BYTES} bytes`,
+      meta: { reason: "message_too_large" },
+    });
+}
+
+/** Why a signing key cannot sign (OWNER-KMS-SIGN-01): every adapter fails closed with one of these. */
+export type SigningKeyRefusal = "key_unknown" | "not_a_signing_key" | "key_version_unknown";
+
+export const signingKeyRefused = (adapter: string, reason: SigningKeyRefusal, detail?: string) =>
+  new PortError("IPB-PORT-001", "KMS", {
+    adapter,
+    ...(detail ? { detail } : {}),
+    meta: { reason },
+  });
 
 /** Deletion is scheduled, never immediate, and only with 30 days (C-15, IPB-02-20). */
 export function checkDeletionDays(adapter: string, days: number): void {

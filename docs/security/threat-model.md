@@ -1988,6 +1988,32 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.226 KMS signing of regulated events and approvals (`contracts`, `connectors`, `crypto`, `testing`; OWNER-KMS-SIGN-01, R1-D-426, R1-D-427)
+
+No new algorithm, port or data flow: ES256 through KMS (C-14, C-22) and the regulated-message JWS already existed. The
+change adds a version-pinned key id, a length bound on `sign`, a startup check and the cases that prove both adapters.
+
+- **S, T (a verifier that trusts a key name across a rotation):** before this change a Vault Transit signature named
+  only the key, and `getPublicKey` returned the newest version, so a message signed before a rotation failed for a
+  product's verifier, and a verifier holding a key by name could be handed a different public key after a rotation.
+  Control: `KmsPort.pinSigningKey` answers an id that always names one public key (AWS the key ARN, Vault
+  `<name>:v<n>`), the product uses it as the JWS `kid` (`kmsRegulatedSigner`), and the adapters sign, verify and give
+  the public key of that version only; an unknown version is refused (`key_version_unknown`). **Residual:** a
+  verifier must still keep the old pinned key in its ring for the overlap (`notAfter`), as C-22 already requires.
+- **D, T (an oversized message):** `sign` accepts up to 1 MiB (`KMS_SIGN_MAX_BYTES`) and refuses a longer one with
+  `IPB-PORT-003` `message_too_large`; no adapter truncates. Both real adapters hash a long message (AWS locally,
+  `MessageType: DIGEST`; Vault the input).
+- **E (signing without a production key):** every adapter fails closed: an unknown, symmetric or disabled key, or a
+  missing pinned version, throws a `PortError` and never answers an empty or unsigned value. `assertSigningKey` lets a
+  product refuse to become ready at boot above staging when its key is missing, not P-256 or cannot round-trip a
+  fixed message; `LocalKms` stays refused by `@infrabyx/config` in staging and above. **Residual:** where the product
+  calls the check is the product's (R1-D-426 (d)); without it the first signature is still refused.
+- **R (approvals):** an approval is made durable by the signed event it publishes; a product that also signs the
+  approval record uses `signRecord` with the same pinned key over the record's JCS form, verifiable with the public
+  key alone (contract case 4).
+- **Infrastructure:** the Terraform `signing_keys` are optional and empty by default; the key policy stays with the
+  deployer. AWS does not rotate an asymmetric key, so a rotation is a new key and a new `kid`.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, R1-D-414)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

@@ -133,6 +133,13 @@ export {
   type RegulatedJwsResult,
 } from "./regulated-jws.js";
 export {
+  kmsRegulatedSigner,
+  kmsVerifyKey,
+  assertSigningKey,
+  pinnedSigningKeyId,
+  type SigningKeyProblem,
+} from "./kms-signing.js";
+export {
   verifyDpopProof,
   jwkThumbprint,
   accessTokenHash,

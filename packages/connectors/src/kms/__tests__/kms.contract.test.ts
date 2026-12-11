@@ -1,6 +1,7 @@
 // KMS contract legs (PL2 plan §6.2). Hermetic: LocalStack 4.12.0 for AWS KMS (it signs
 // MessageType DIGEST correctly, PL2-D-29) and OpenBao 2.7.1 Transit. Re-runs the PL1 field
-// envelope and the @IPB-02-AT-15 anchor signature path against both adapters.
+// envelope and the @IPB-02-AT-15 anchor signature path against both adapters, and the C-22 signing
+// cases for regulated events and approvals (OWNER-KMS-SIGN-01, R1-D-426; `kmsSigningContractCases`).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditService, verifyAnchorFile, type AnchorFile } from "@infrabyx/audit";
 import type { KmsPort, StoragePort } from "@infrabyx/contracts/ports";
@@ -9,6 +10,7 @@ import { FieldCrypto } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
   defineContractSuite,
+  kmsSigningContractCases,
   startPostgres,
   startService,
   withTenant,
@@ -28,6 +30,23 @@ const keys: Record<"aws" | "vault", { symmetric: string; signing: string }> = {
   aws: { symmetric: "", signing: "" },
   vault: { symmetric: "platform", signing: "anchor-signing" },
 };
+
+/** LocalStack's account; a key id in it that does not exist. */
+const NO_AWS_KEY = "arn:aws:kms:ap-south-1:000000000000:key/00000000-0000-4000-8000-000000000000";
+
+async function awsSigningKey(): Promise<string> {
+  const { KMSClient, CreateKeyCommand } = await import("@aws-sdk/client-kms");
+  const kms = new KMSClient({ region: "ap-south-1", endpoint: lsUrl(), credentials: creds });
+  return (
+    await kms.send(new CreateKeyCommand({ KeySpec: "ECC_NIST_P256", KeyUsage: "SIGN_VERIFY" }))
+  ).KeyMetadata!.KeyId!;
+}
+
+async function vaultSigningKey(): Promise<string> {
+  const name = `sign-rot-${toHex(randomBytes(4))}`;
+  await vaultApi("POST", `/v1/transit/keys/${name}`, { type: "ecdsa-p256" });
+  return name;
+}
 
 const lsUrl = () => `http://${ls.host}:${ls.ports[4566]}`;
 const baoUrl = () => `http://${bao.host}:${bao.ports[8200]}`;
@@ -238,9 +257,32 @@ describe("@IPB-01-15 KMS hermetic leg: aws-kms on LocalStack 4.12.0", () => {
   defineContractSuite(
     "KMS",
     aws,
-    cases(() => keys.aws, "tnt_ka"),
+    [
+      ...cases(() => keys.aws, "tnt_ka"),
+      ...kmsSigningContractCases(() => ({
+        ...keys.aws,
+        unknown: [NO_AWS_KEY, "alias/ipb-no-such-signing-key"],
+        // AWS asymmetric keys never rotate in place: a rotation is a new key and a new kid.
+        rotation: { key: awsSigningKey, rotate: () => awsSigningKey() },
+      })),
+    ],
     { leg: "hermetic" },
   );
+
+  it("pins a signing key to its ARN and refuses a symmetric key (not_a_signing_key)", async () => {
+    const p = await aws();
+    expect(await p.pinSigningKey(keys.aws.signing)).toMatch(
+      new RegExp(`^arn:aws:kms:ap-south-1:\\d{12}:key/${keys.aws.signing}$`),
+    );
+    await expect(p.pinSigningKey(keys.aws.symmetric)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "not_a_signing_key" },
+    });
+    await expect(p.pinSigningKey(NO_AWS_KEY)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "key_unknown" },
+    });
+  });
 
   it("refuses a region outside India at creation", async () => {
     await expect(AwsKms.create({ region: "eu-west-1" })).rejects.toMatchObject({
@@ -266,9 +308,46 @@ describe("@IPB-01-15 KMS hermetic leg: vault-transit on OpenBao 2.7.1", () => {
   defineContractSuite(
     "KMS",
     vault,
-    cases(() => keys.vault, "tnt_kv"),
+    [
+      ...cases(() => keys.vault, "tnt_kv"),
+      ...kmsSigningContractCases(() => ({
+        ...keys.vault,
+        unknown: ["no-such-signing-key", "anchor-signing:v99"],
+        rotation: {
+          key: vaultSigningKey,
+          rotate: async (name) => {
+            await vaultApi("POST", `/v1/transit/keys/${name}/rotate`);
+            return name;
+          },
+        },
+      })),
+    ],
     { leg: "hermetic" },
   );
+
+  it("a pinned id signs with its own version after a rotation, and only that version verifies", async () => {
+    const v = await vault();
+    const name = await vaultSigningKey();
+    const v1 = await v.pinSigningKey(name);
+    expect(v1).toBe(`${name}:v1`);
+    await vaultApi("POST", `/v1/transit/keys/${name}/rotate`);
+    expect(await v.pinSigningKey(name)).toBe(`${name}:v2`);
+    expect(await v.pinSigningKey(v1)).toBe(v1);
+    const msg = new TextEncoder().encode("pinned");
+    const sig = await v.sign(v1, msg, "ecdsa-p256-sha256");
+    expect(await v.verify(v1, msg, sig, "ecdsa-p256-sha256")).toBe(true);
+    expect(await v.verify(`${name}:v2`, msg, sig, "ecdsa-p256-sha256")).toBe(false);
+    expect(await v.verify(name, msg, sig, "ecdsa-p256-sha256")).toBe(true);
+    expect(toHex(await v.getPublicKey(v1))).not.toBe(toHex(await v.getPublicKey(`${name}:v2`)));
+    await expect(v.getPublicKey(`${name}:v3`)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "key_version_unknown" },
+    });
+    await expect(v.sign(`${name}:v3`, msg, "ecdsa-p256-sha256")).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "key_version_unknown" },
+    });
+  });
 
   it("signatures from a rotated key version still verify", async () => {
     const v = await vault();

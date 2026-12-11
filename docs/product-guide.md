@@ -3683,3 +3683,51 @@ const report = capitalRiskWeights(
 - **Contract cases:** `@infrabyx/testing` adds `CAPITAL_CASES`, which run when a `RegcalcCalculator` has `secErba` or `capitalRiskWeights` (decimal strings in and out, compared to 1e-9).
 - **FinbyxCl:** replace `packages/domain-kernel/src/capital/sec-erba.ts` with these and run `CAPITAL_CASES` against your adapter; `report.rwa.total` feeds `CapitalRatioComputed` and `capitalAfterStress`.
 - **Adopt:** move to the new minors. No migration, setting or environment variable.
+
+## 7hl. Signing regulated events and approvals with a KMS key (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/crypto` and `@infrabyx/testing` minors; OWNER-KMS-SIGN-01; R1-D-426, R1-D-427)
+
+Above staging, sign every regulated event (`CapitalRatioComputed`, `LimitBreached` and the others of §3.6) and, where you
+want it, the approval record, with a KMS-held ES256 key, and fail closed without one.
+
+```ts
+import {
+  assertSigningKey,
+  kmsRegulatedSigner,
+  kmsVerifyKey,
+  RegulatedKeyRing,
+  signRecord,
+  signRegulatedMessage,
+  canonicalize,
+} from "@infrabyx/crypto";
+
+// At boot, above staging: stay not-ready until the key passes (IPB-KMS-001 with
+// meta.reason signing_key_missing | signing_key_not_p256 | signing_key_round_trip_failed).
+const { kid } = await assertSigningKey(kms, settings.regulatedSigningKeyId);
+
+// Publishing: the kid is the version-pinned id (AWS the key ARN, Vault "<name>:v<n>").
+const signer = await kmsRegulatedSigner(kms, settings.regulatedSigningKeyId);
+const jws = await signRegulatedMessage({ event, kid: signer.kid, sign: signer.sign });
+
+// The approval record itself, when you want it signed too (verifiable with the public key alone).
+const record = await signRecord(kms, signer.kid, new TextEncoder().encode(canonicalize(approval)));
+
+// Verifying (the consuming product): a ring entry per pinned kid, with the overlap window.
+const ring = new RegulatedKeyRing([await kmsVerifyKey(kms, kid, { notAfter })]);
+```
+
+- **`KmsPort.sign`** now promises any message up to 1 MiB (`KMS_SIGN_MAX_BYTES`) and refuses a longer one with
+  `IPB-PORT-003` `message_too_large`. Every adapter fails closed with `IPB-PORT-001` and `meta.reason` `key_unknown`,
+  `not_a_signing_key` or `key_version_unknown`, or `IPB-KMS-001` when the KMS will not use the key now.
+- **`KmsPort.pinSigningKey`** (optional on the port; `AwsKms`, `VaultTransit` and `LocalKms` have it) answers the
+  pinned id. Use it as the `kid`, never the key name: after a Vault `rotate`, a message signed under `<name>:v1` still
+  verifies with the `v1` public key. AWS asymmetric keys never rotate in place: rotate by creating a new key and keep
+  the old one in your verifiers' ring until the overlap ends.
+- **Contract cases:** `@infrabyx/testing` exports `kmsSigningContractCases(() => ({ signing, symmetric, unknown?,
+rotation? }))` and the synthetic `capitalRatioComputedEvent()` and `limitBreachedEvent()`. The platform runs them
+  against `AwsKms` (LocalStack), `VaultTransit` (OpenBao) and `LocalKms`; run them against any KMS adapter of your own.
+- **Terraform (optional):** `infra/terraform/modules/aws/kms` takes `signing_keys = ["regulated"]` and answers
+  `signing_key_arns`, `signing_dr_key_arns` and `signing_aliases` (`alias/<name>-sign-<key>`). Empty by default; the
+  key policy is yours.
+- **FinbyxCl:** replace the product-local KMS signing shim with `kmsRegulatedSigner` and `kmsVerifyKey`, call
+  `assertSigningKey` at boot above staging next to `KmsPort.health()`, and keep failing closed when it throws.
+- **Adopt:** move to the new minors. No migration, setting or environment variable; the key id is your own setting.

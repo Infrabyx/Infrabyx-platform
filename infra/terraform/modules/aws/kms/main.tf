@@ -51,3 +51,32 @@ resource "aws_kms_replica_key" "compartment_dr" {
   deletion_window_in_days = var.deletion_window_days
   tags                    = merge(var.tags, { compartment = each.key })
 }
+
+# OWNER-KMS-SIGN-01 (R1-D-426 (e)): ECDSA P-256 signing keys for the regulated-message JWS (C-22)
+# and approval records, multi-region with a DR replica. AWS does not rotate asymmetric keys: a
+# rotation is a new name and a new kid, with the old key kept for verification. The key policy
+# stays with the deployer, as for the other keys. Off by default (no names, no keys).
+resource "aws_kms_key" "signing" {
+  for_each                 = var.signing_keys
+  description              = "${var.name} ${each.key} signing key (ES256, C-22)"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P256"
+  multi_region             = true
+  deletion_window_in_days  = var.deletion_window_days
+  tags                     = merge(var.tags, { purpose = "signing" })
+}
+
+resource "aws_kms_alias" "signing" {
+  for_each      = var.signing_keys
+  name          = "alias/${var.name}-sign-${each.key}"
+  target_key_id = aws_kms_key.signing[each.key].key_id
+}
+
+resource "aws_kms_replica_key" "signing_dr" {
+  for_each                = var.signing_keys
+  provider                = aws.dr
+  description             = "${var.name} ${each.key} signing key (DR replica)"
+  primary_key_arn         = aws_kms_key.signing[each.key].arn
+  deletion_window_in_days = var.deletion_window_days
+  tags                    = merge(var.tags, { purpose = "signing" })
+}

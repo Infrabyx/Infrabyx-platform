@@ -47,6 +47,15 @@ Shared platform packages for the Infrabyx product ecosystem (LawDocs, LawDocsCom
 
 Credentials never go in the committed `.npmrc`: pnpm 10 does not expand `${NODE_AUTH_TOKEN}` there (ADR-0002). In CI, `actions/setup-node` with `registry-url: https://npm.pkg.github.com`, `scope: '@infrabyx'` and `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` (with `permissions: packages: read`) writes a user-level `.npmrc`: downloads in Actions are free only with `GITHUB_TOKEN`, and the owner grants each product repository read access per package (`docs/product-guide.md` §7gk). A `read:packages` token (`NPM_READ_TOKEN`) stays for Renovate and developer machines only. On a developer machine run `pnpm config set "//npm.pkg.github.com/:_authToken" <token>` once. Then `pnpm add @infrabyx/tenancy@1.0.0` etc. Each product repository documents its side in `docs/platform/README.md` and proves installs with its `platform-compat` workflow (installs every released version with the product's own `.npmrc`). Products pin exact versions; Renovate proposes bumps.
 
+## KMS
+
+`KmsPort` (`@infrabyx/contracts/ports`) has a reference adapter (`AwsKms`, tested on LocalStack), an alternative
+(`VaultTransit`, tested on OpenBao) and `LocalKms` for development (`@infrabyx/crypto`; refused in staging and above).
+Regulated events and approval records are signed with ES256 under a version-pinned key id (`pinSigningKey`: the AWS key
+ARN or Vault `<name>:v<n>`), so a signature stays verifiable after a rotation; `sign` takes up to 1 MiB and every adapter
+fails closed. Products call `assertSigningKey` at boot above staging. See the product guide §7hl and
+`infra/terraform/modules/aws/kms` (`signing_keys`, empty by default).
+
 ## How to run a build session (Claude Code)
 
 1. Read `CLAUDE.md`, `docs/STATUS.md`, `docs/ipb/00_README.md`.
