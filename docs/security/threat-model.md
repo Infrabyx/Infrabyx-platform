@@ -2028,7 +2028,7 @@ change adds a version-pinned key id, a length bound on `sign`, a startup check a
 - **Infrastructure:** the Terraform `signing_keys` are optional and empty by default; the key policy stays with the
   deployer. AWS does not rotate an asymmetric key, so a rotation is a new key and a new `kid`.
 
-### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, R1-D-414)
+### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
 holds their data schemas.
@@ -2043,6 +2043,14 @@ holds their data schemas.
   complaint record (CONFIDENTIAL and above).
 - **T, R:** `LimitBreached` and `CapitalRatioComputed` are regulated (signed); the schemas do not change signing. A
   storage target can never allow the `WELLNESS` class (§6.26).
+- **I (the four unsigned risk events, PR-FBX-911):** `KriBreached`, `LossEventRecorded`, `StressTestCompleted` and
+  `RiskSnapshotPublished` keep the same rule: every string read for raw personal data, unknown top-level fields
+  included, and references by pattern, never names. An individual borrower's loss is a band, never an amount, so a
+  small loss cannot point to one borrower's account. A snapshot's metric item is closed, so no free text rides in it.
+  Metric figures are not read (a long amount is not a phone number); they are numbers by pattern, not text.
+  **Residual:** a producer's own unknown top-level text field is its responsibility, as before.
+- **T (unsigned):** the four are not regulated messages (§6.22); their integrity on the feed is the envelope's
+  `contenthash` and `prevhash` chain, built in PR-FBX-912. No new data flow: the products already planned these events.
 
 ### 3.224 Officer functions assigned inside a product's executor (`tenancy`; PR-FBX-77 to 79, R1-D-413)
 
