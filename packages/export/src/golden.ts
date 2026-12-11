@@ -34,5 +34,14 @@ export async function goldenArchive(o: {
     relationships: snap.relationships,
     signer: o.signer,
     normalise: true,
+    // Standard 1.1, as the export service writes it (PR-FBX-913): a full archive starting a chain.
+    chain: {
+      kind: "FULL",
+      since: null,
+      snapshotAt: snap.snapshotAt,
+      chainSeq: 0,
+      predecessorPackSha256: null,
+      windowOverlapSeconds: 0,
+    },
   });
 }

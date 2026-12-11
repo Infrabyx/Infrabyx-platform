@@ -246,6 +246,15 @@ export function exportMapGate(i: GateInput): GateResult {
       for (const f of e.fields)
         if (!cols.has(f))
           findings.push(`${map.map_version} ${name}: ${e.source}.${f} does not exist`);
+      // The cut and reversal columns too (PR-FBX-913).
+      for (const [key, c] of [
+        ["asOf", e.asOf?.column],
+        ["reversalOf", e.reversalOf?.column],
+      ] as const)
+        if (c !== undefined && !cols.has(c))
+          findings.push(
+            `${map.map_version} ${name}: ${key} column ${e.source}.${c} does not exist`,
+          );
     }
 
   // 2. What in the PR touches the export.

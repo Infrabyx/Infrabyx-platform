@@ -4,6 +4,8 @@
 //            [--migrations <dir>]...                      export-map-gate (IPB-09-34, IPB-ENG-006)
 //   diff <archive.zip | folder> --golden <folder>           golden-archive-diff (IPB-09-35, IPB-ENG-007)
 //   verify <archive.zip>                                    hashes, signature, totals, audit chain
+//   verify --chain <full.zip> <daily.zip> ...               each archive, and that they form one
+//                                                           chain, oldest first (PR-FBX-913)
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -122,19 +124,35 @@ export function diff(argv: string[]): number {
   return d.length ? 1 : 0;
 }
 
-/** Extract an archive to a temporary folder and run its own offline verifier. */
+/** Extract an archive into `dir` and return its root folder. */
+function extract(zip: string, dir: string): string {
+  let root = "";
+  for (const [p, b] of readZip(readFileSync(zip))) {
+    root = p.slice(0, p.indexOf("/"));
+    mkdirSync(join(dir, dirname(p)), { recursive: true });
+    writeFileSync(join(dir, p), b);
+  }
+  return join(dir, root);
+}
+
+/**
+ * Extract archives to a temporary folder and run the offline verifier: an archive's own, or with
+ * `--chain` the newest archive's over every archive named, oldest first.
+ */
 export function verify(argv: string[]): number {
-  const zip = argv[0];
-  if (!zip) throw new Error("verify needs <archive.zip>");
+  const chain = argv[0] === "--chain";
+  const zips = chain ? argv.slice(1) : argv.slice(0, 1);
+  if (!zips.length) throw new Error("verify needs <archive.zip> or --chain <archive.zip>...");
   const dir = mkdtempSync(join(tmpdir(), "ipb-archive-"));
   try {
-    let root = "";
-    for (const [p, b] of readZip(readFileSync(zip))) {
-      root = p.slice(0, p.indexOf("/"));
-      mkdirSync(join(dir, dirname(p)), { recursive: true });
-      writeFileSync(join(dir, p), b);
-    }
-    execFileSync(process.execPath, [join(dir, root, "00 Start Here", "verify", "verify.mjs")], {
+    const roots = zips.map((z, i) => extract(z, join(dir, String(i))));
+    const verifier = join(
+      roots[roots.length - 1] as string,
+      "00 Start Here",
+      "verify",
+      "verify.mjs",
+    );
+    execFileSync(process.execPath, [verifier, ...(chain ? ["--chain", ...roots] : roots)], {
       stdio: "inherit",
     });
     return 0;
