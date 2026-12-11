@@ -160,8 +160,8 @@
     },
     {
       "path": "00 Start Here/verify/verify.mjs",
-      "bytes": 11906,
-      "sha256": "8698704fccdeba81e62e95a04e541c8ed78734fe786267a60b9b33e4420fa362"
+      "bytes": 11943,
+      "sha256": "b94ec8ddacec1d462ae34f284518831f07132799c8e345a75efbf89a24518f41"
     },
     {
       "path": "01 Data/ai_runs.csv",
@@ -279,7 +279,7 @@
       "sha256": "2fe8e47690c5f890929ba59cad4bb4bf2be41f240173e17949c4c512ca83c0f6"
     }
   ],
-  "pack_sha256": "e798e9f82a0546dfb3b4a80a9be2c8f2804cfdfe5f2a5aebe0aeed4926a31f13",
+  "pack_sha256": "2561ba96589b5c589964f33fdea875b477b2be30436bcd2a9764dad5fb7464ca",
   "signature": {
     "file": "manifest.json.jws",
     "alg": "ES256",

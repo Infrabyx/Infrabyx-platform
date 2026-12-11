@@ -157,7 +157,9 @@ function verifyArchive(root) {
       .split("\n")
       .filter(Boolean).length;
     if (total === undefined || lines !== total)
-      fail(`row count differs from control totals: ${m[1]}/${m[2]} (export_control_total_mismatch)`);
+      fail(
+        `row count differs from control totals: ${m[1]}/${m[2]} (export_control_total_mismatch)`,
+      );
   }
 
   // 5. Audit chain.
@@ -234,7 +236,8 @@ function chainFailures(list) {
   list.forEach(({ root, manifest: m }, i) => {
     const name = `${root}`;
     if (i === 0) {
-      if (kind(m) !== "FULL") out.push(`${name}: the chain does not start with a FULL archive (export_chain_broken)`);
+      if (kind(m) !== "FULL")
+        out.push(`${name}: the chain does not start with a FULL archive (export_chain_broken)`);
       return;
     }
     const p = list[i - 1].manifest;
@@ -243,8 +246,10 @@ function chainFailures(list) {
     if (m.tenant_id !== p.tenant_id) broken("another tenant than its predecessor");
     if (m.scope?.type !== p.scope?.type || (m.scope?.ref ?? null) !== (p.scope?.ref ?? null))
       broken("another scope than its predecessor");
-    if (m.predecessor_archive_id !== p.archive_id) broken("its predecessor is not the archive before it");
-    if (m.predecessor_pack_sha256 !== p.pack_sha256) broken("its predecessor's pack SHA-256 differs");
+    if (m.predecessor_archive_id !== p.archive_id)
+      broken("its predecessor is not the archive before it");
+    if (m.predecessor_pack_sha256 !== p.pack_sha256)
+      broken("its predecessor's pack SHA-256 differs");
     if (m.since !== p.as_of) broken("its window does not start where the predecessor ended");
     if (seq(m) !== seq(p) + 1) broken(`chain_seq ${seq(m)} does not follow ${seq(p)}`);
   });

@@ -23,7 +23,7 @@
 00 Start Here/verify/LICENSE.txt,2f5267944d5e19d53a4d68e3a0866e1b17eb10b027b66e5b90a6ee0c381ab7b5,641,text/plain,,,,,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
 00 Start Here/verify/README.txt,f4575de4f90d5b6c97d32bd220029586d6df72bc18b2c186e39140f54c98bca6,672,text/plain,,,,,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
 00 Start Here/verify/export-signing-key.jwk.json,dd9fec0116eb842dc4b3e6a9a7c3838bfc2613f44ec0dbe7ac21894f7ed88bc8,208,application/json,,,,,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
-00 Start Here/verify/verify.mjs,8698704fccdeba81e62e95a04e541c8ed78734fe786267a60b9b33e4420fa362,11906,text/javascript,,,,,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
+00 Start Here/verify/verify.mjs,b94ec8ddacec1d462ae34f284518831f07132799c8e345a75efbf89a24518f41,11943,text/javascript,,,,,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
 01 Data/ai_runs.csv,41eee4f7f06e9f147bf650a34c5f909a1134fc5abaeefd6e1ecb72a76da3e432,262,text/csv,0,,ai_runs,REF-EXPORT-1.8,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
 01 Data/ai_runs.jsonl,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,0,application/jsonl,0,,ai_runs,REF-EXPORT-1.8,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N
 01 Data/approval_decision.csv,9e2cf39e89177df50950fbc79e39955b2cef6b3f6307908fd50165446d3f3fa1,65,text/csv,0,,approval_decision,REF-EXPORT-1.8,2000-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,,N,audit,N,N

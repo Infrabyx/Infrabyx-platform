@@ -2,14 +2,13 @@
 // exports, the daily and weekly incremental chain, resumable jobs, the second ORG_OWNER with MFA
 // for a full-tenant export, and single-use download links.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ExportMap } from "@infrabyx/contracts/export";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
-import { LocalKms, SecretKey } from "@infrabyx/crypto";
+import { LocalKms, SecretKey, sha256Hex } from "@infrabyx/crypto";
 import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
 import { platformSeedModule, runSeed } from "@infrabyx/seed";
 import { MemoryStorage, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
@@ -527,7 +526,7 @@ describe("single-use download links and confirmation (PR-FBX-913 decision 5)", (
       "select * from export.download_link where id = $1",
       [link.linkId],
     );
-    expect(row.rows[0]!.token_sha256).toBe(createHash("sha256").update(link.token).digest("hex"));
+    expect(row.rows[0]!.token_sha256).toBe(sha256Hex(link.token));
     expect(JSON.stringify(row.rows[0])).not.toContain(link.token);
     const got = await svc.redeem(owner2, link.token);
     expect(got.url).toMatch(/^memory:/);

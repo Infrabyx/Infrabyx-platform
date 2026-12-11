@@ -1991,6 +1991,37 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.230 Export jobs as of an instant, the incremental chain, the second approver and single-use links (`export`, `contracts`; PR-FBX-913, R1-D-435)
+
+New data flows: a job's parts staged in STORAGE between steps; incremental archives that hold only what changed after
+their predecessor; download links handed to another person in the tenant.
+
+- **S (an approver who is not who they say):** a `FULL_TENANT` export runs only after a second ORG_OWNER, never its
+  maker (`IPB-EXP-011`), approves it with an MFA step-up of at most 300 seconds from their verified session
+  (`IPB-EXP-010`). The step-up is recorded per checker (`export.approval_step_up`) and the approval's executor checks it
+  again inside the approving transaction, so a caller who goes to the approvals engine directly is refused and the
+  approval rolled back. No one exports the whole tenant alone any more. **Residual:** the step-up is as strong as the
+  identity provider's MFA claim and its `iat`, which the product passes from the verified token.
+- **T (archives and chains):** every archive stays signed (C-22), and a 1.1 manifest also signs its kind, window
+  (`since`, `as_of`, `snapshot_at`), position (`chain_seq`) and its predecessor's archive id and pack SHA-256. The offline
+  verifier's `--chain` refuses a gap, a reorder, a mixed tenant or scope, or a changed predecessor
+  (`export_chain_broken`), and the row counts of `changes/` and `reversals/` must match the signed control totals
+  (`export_control_total_mismatch`). Staged parts are written once under fresh keys and read back only by the job that
+  wrote them; the archive is built from them and signed afterwards, so a changed staged part would be signed into the
+  archive. **Residual:** staged parts rely on STORAGE's own access control and SHA-256 check while a job runs.
+- **R:** each step of a job, each part's completion and failure, each approval step-up, link creation, redemption and
+  download is in the ledger.
+- **I (who can read an archive):** a download link's token is 32 random bytes, shown once and stored only as its SHA-256;
+  it works once, for 7 days and never past the archive's own 30 days, only for a signed-in user of the same tenant
+  (another tenant's user is answered not found), and each redemption is ledgered with the archive's SHA-256. Staged parts
+  are CONFIDENTIAL objects in the tenant's own prefix, deleted when the job ends (delivered, failed, cancelled).
+  **Residual:** anyone in the tenant who is given a token can redeem it once; the link is meant to be handed on.
+- **D:** a part failing three times ends the job (`IPB-EXP-009`), which then does not run again; jobs hold a 600-second
+  lease, so a dead worker's job is taken over by the sweep and never run twice at once; an approved job not started in
+  24 hours expires. The per-requester limits (5 open, 20 a day) are unchanged.
+- **E:** no new role; incrementals and as-of exports are open to the same roles as before, and a past as-of over a table
+  that changes in place is refused (`IPB-EXP-007`), so no archive claims a past state it cannot show.
+
 ### 3.229 The pledge, lien and price-feed ports (`contracts`, `connectors`, `fakes`, `testing`; PR-FBX-909, R1-D-433, ADR-0019)
 
 Three new ports and eight adapters, all off (`int.<port>.<adapter>.enabled` false) and unproven: no call leaves CI, and

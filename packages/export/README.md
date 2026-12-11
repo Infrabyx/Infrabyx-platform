@@ -1,8 +1,8 @@
 # @infrabyx/export
 
-Tenant exports to the Ecosystem §12.1 archive standard (`archive_standard_version` 1.0), export maps, and the `export-map-gate` and `golden-archive-diff` checks (IPB-09-34 to 09-37; PL3 plan §7; PL3-D-22).
+Tenant exports to the Ecosystem §12.1 archive standard (`archive_standard_version` 1.1 since PR-FBX-913, 1.0 still verified), export maps, and the `export-map-gate` and `golden-archive-diff` checks (IPB-09-34 to 09-37; PL3 plan §7; PL3-D-22).
 
-**Specified by:** IPB-09 §09.4.7, rows 09-34 to 09-38, `@IPB-09-AT-14` and `@IPB-09-AT-15`; Ecosystem spec §12.1. Migrations `export/0001_init.sql` and `0002_owner_answers.sql` are applied by `infrabyx-migrate` when the package is installed.
+**Specified by:** IPB-09 §09.4.7, rows 09-34 to 09-38, `@IPB-09-AT-14` and `@IPB-09-AT-15`; Ecosystem spec §12.1. Migrations `export/0001_init.sql` to `0005_dp2_parts_links.sql` are applied by `infrabyx-migrate` when the package is installed.
 
 ## What it does
 
@@ -13,11 +13,14 @@ Tenant exports to the Ecosystem §12.1 archive standard (`archive_standard_versi
   - `02 Audit Trail/` holds `audit-events-YYYY-MM.jsonl`, with the hash chain the verifier recomputes.
 - **Signing (C-22).** The manifest is signed with a detached JWS (RFC 7515 Appendix F, ES256), made by KMS `sign` with the platform export-signing key (`kmsArchiveSigner`). The signed `ExportCompleted` is a detached JWS over the JCS form of the event.
 - **Jobs** (`ExportService`):
-  - `request` is R0 for `ORG_OWNER` and limited to 5 concurrent and 20 a day per principal (`IPB-SEC-019`);
-  - `submit` is for `ORG_ADMIN`: an R2 approval (`export.job.request`) that only an `ORG_OWNER` may check; the job is recorded when it is approved. No other role exports (PL3-D-25);
-  - `run` takes one REPEATABLE READ snapshot and reconciles the control totals against it (`IPB-EXP-003`), then writes the ZIP to STORAGE (`CONFIDENTIAL`) and records `export.archive`;
-  - `download` returns a presigned URL and ledgers `<archive id>:<sha256>`; an ORG_ADMIN downloads only the archive of their own approved job;
-  - `sweep` enqueues approved jobs not yet started and deletes archives 30 days after they were made, ledgering each deletion (`export.archive.delete`); after that a download is refused (`IPB-EXP-006`).
+  - `request` is R0 for `ORG_OWNER` and limited to 5 concurrent and 20 a day per principal (`IPB-SEC-019`); it takes `asOf` (every dataset cut at that instant; `IPB-EXP-007` in the future, before the first audit event or over a dataset with no `asOf` column) and `kind` (`FULL`, or `DAILY`/`WEEKLY` after the scope's latest archive, `IPB-EXP-008` without one). It refuses `FULL_TENANT` (`IPB-EXP-010`);
+  - `submit` is for `ORG_ADMIN` (any scope) and for `ORG_OWNER` (`FULL_TENANT`): an R2 approval that only an `ORG_OWNER` may check; the job is recorded at once as `requested`. No other role exports (PL3-D-25);
+  - `decide` approves or rejects. The maker never decides (`IPB-EXP-011`); a full-tenant approver passes the MFA step-up of their verified token, at most 300 s old (`IPB-EXP-010`), which the approval's executor checks again (PR-FBX-913, decision 4);
+  - `run` goes through `snapshot`, `render`, `package`, `sign` and `deliver`, each per dataset part (`export.job_part`, staged in STORAGE and deleted at the end) and ledgered, so a re-run resumes; three failures of a part end the job `IPB-EXP-009` with the dataset and step. The snapshot is one REPEATABLE READ transaction, reconciled against its control totals (`IPB-EXP-003`); the ZIP goes to STORAGE (`CONFIDENTIAL`) and `export.archive`;
+  - `cancel` before the snapshot (the requester or an `ORG_OWNER`); `download` returns a presigned URL and ledgers `<archive id>:<sha256>` (the requester's first download sets the job `confirmed`); an ORG_ADMIN downloads only the archive of their own approved job;
+  - `createLink` and `redeem`: a single-use token, 7 days and never past the archive, stored as its SHA-256 (`IPB-EXP-012` when used or expired);
+  - `sweep` enqueues approved jobs and jobs whose worker's 600 s lease lapsed, expires approved jobs not started in 24 hours, and deletes archives 30 days after they were made, ledgering each deletion (`export.archive.delete`); after that a download is refused (`IPB-EXP-006`).
+- **Incremental archives** (standard 1.1): rows in the window under `changes/<dataset>.jsonl`, reversal entries (`reversalOf`) under `reversals/<dataset>.jsonl`, datasets without an `asOf` column whole under `01 Data/`, and the audit entries after the predecessor's per-lane heads. The manifest states `kind`, `since`, `snapshot_at`, `chain_seq`, the predecessor's id and pack SHA-256, and the 600 s overlap.
 - **Spreadsheets and documents** (PR-LDC-28). `toXlsx(sheets, options)` writes an XLSX workbook (typed columns, inline strings, a bold frozen header, dates as Excel serials in UTC) and `toDocx({ title, blocks }, options)` a DOCX document (headings 1 to 6, paragraphs with bold, italic, underline and https links, bullet and numbered lists with one nested level, plain-text tables, page breaks). Both are Office Open XML over this package's ZIP writer, deterministic for a fixed `created` time, XML-escaped, and capped (Excel's grid, 32 767 characters a cell, 64 MiB uncompressed by default; `OfficeExportError` past them). Text starting with `=`, `+`, `-`, `@`, tab or CR gets a leading apostrophe (`neutraliseFormula`), so no text cell is ever a formula; `toCsv(columns, rows, { neutraliseFormulas: true })` does the same for a CSV meant for a spreadsheet. Layout (PR-LDC-52): `freezeColumns`, `autoFilter`, row outline levels and fills (`rowLayout`, `outlineSummary`), column and header fills, `page` (paper, orientation, fit to width, repeated header, print area) and typed `conditionalFormats` whose expressions the writer builds. A formula cell is only an `xlsxFormula(formula, { result })` value, recognised by identity, never by shape; external references, DDE and `XLSX_BLOCKED_FUNCTIONS` are refused.
 - **Times.** Every time in the data is UTC in ISO 8601 with its offset; the README also gives the export time in IST.
 - **Refused for now:**
@@ -32,4 +35,4 @@ Tenant exports to the Ecosystem §12.1 archive standard (`archive_standard_versi
 3. In CI:
    - run `infrabyx-export map-gate --base origin/<base> --maps maps --export-dir <dir>` (add `--unchanged-label` when the PR carries `export:unchanged`);
    - keep a golden archive of your demo tenant (`goldenArchive`) and diff each PR against it with `infrabyx-export diff <archive> --golden <folder>`.
-4. `infrabyx-export verify <archive.zip>` runs an archive's own verifier.
+4. `infrabyx-export verify <archive.zip>` runs an archive's own verifier; `infrabyx-export verify --chain <full.zip> <daily.zip>…` checks a chain, oldest first (`export_chain_broken`).

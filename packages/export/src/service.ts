@@ -19,7 +19,6 @@
 // - a FULL_TENANT export is always a request that a second ORG_OWNER, never its maker, approves
 //   with an MFA step-up of at most 300 seconds (locked list, approval policy; decision 4);
 // - single-use download links, valid 7 days and never past the archive, stored as a hash only.
-import { randomBytes } from "node:crypto";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { ARCHIVE_KINDS, type ArchiveKind, type ExportMap } from "@infrabyx/contracts/export";
 import { ExportCompletedData, ExportRequestedData } from "@infrabyx/contracts/events";
@@ -36,6 +35,7 @@ import {
   cloudEventSigningPayload,
   hashedActorId,
   newId,
+  randomBytes,
   sha256Hex,
   signDetachedJws,
   spkiToEs256Jwk,
@@ -1390,7 +1390,7 @@ export class ExportService {
   ): Promise<{ linkId: string; token: string; expiresAt: string }> {
     if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
       throw new IpbError("IPB-EXP-005");
-    const token = randomBytes(32).toString("base64url");
+    const token = Buffer.from(randomBytes(32)).toString("base64url");
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
