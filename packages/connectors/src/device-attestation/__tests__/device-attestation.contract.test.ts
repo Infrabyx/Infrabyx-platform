@@ -3,6 +3,7 @@
 // C-27 against a test authority) and the fake run the same cases; then what only `native` promises:
 // both halves off until their flags, a stale token or a foreign signing certificate refused, a
 // development key refused unless allowed, and production refusing any root but Apple's.
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MemoryReplayStore } from "@infrabyx/crypto";
 import {
@@ -49,9 +50,11 @@ const native = (over: Partial<NativeDeviceAttestationOptions> = {}) => {
     ...over,
   });
 };
+// Always 26 characters: `Math.random().toString(36)` is sometimes short, and the contract's
+// binding needs at least 16, which made this leg fail now and then.
 const nonce = () => ({
   kind: "nonce" as const,
-  value: `n-${Math.random().toString(36).slice(2)}-0000`,
+  value: `n-${randomBytes(8).toString("hex")}-0000`,
 });
 
 describe("DEVICE_ATTESTATION hermetic legs", () => {
