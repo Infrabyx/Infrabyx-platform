@@ -18,3 +18,17 @@ output "compartment_dr_key_arns" {
 output "compartment_aliases" {
   value = { for s, a in aws_kms_alias.compartment : s => a.name }
 }
+
+# Signing key name => key ARN, its DR replica's ARN and its alias (empty when none is configured).
+# The ARN is the version-pinned key id the AwsKms adapter answers from pinSigningKey (R1-D-426 (b)).
+output "signing_key_arns" {
+  value = { for k, v in aws_kms_key.signing : k => v.arn }
+}
+
+output "signing_dr_key_arns" {
+  value = { for k, v in aws_kms_replica_key.signing_dr : k => v.arn }
+}
+
+output "signing_aliases" {
+  value = { for k, a in aws_kms_alias.signing : k => a.name }
+}

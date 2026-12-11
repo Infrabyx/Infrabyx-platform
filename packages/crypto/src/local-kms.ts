@@ -12,7 +12,13 @@ import {
   verify as nodeVerify,
   type KeyObject,
 } from "node:crypto";
-import type { DataKey, KmsPort, PortHealth } from "@infrabyx/contracts/ports";
+import { PortError } from "@infrabyx/contracts/errors";
+import {
+  KMS_SIGN_MAX_BYTES,
+  type DataKey,
+  type KmsPort,
+  type PortHealth,
+} from "@infrabyx/contracts/ports";
 import { aesGcmDecrypt, aesGcmEncrypt } from "./aead.js";
 import { sha256Hex } from "./hash.js";
 import { randomBytes } from "./random.js";
@@ -134,7 +140,18 @@ export class LocalKms implements KmsPort {
 
   async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
     if (alg !== "ecdsa-p256-sha256") throw new Error(`LocalKms does not support ${alg}`);
-    if (!isSigningKey(keyId)) throw new Error(`${keyId} is not a signing key`);
+    if (message.byteLength > KMS_SIGN_MAX_BYTES)
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "local",
+        detail: `a message to sign is at most ${KMS_SIGN_MAX_BYTES} bytes`,
+        meta: { reason: "message_too_large" },
+      });
+    if (!isSigningKey(keyId))
+      throw new PortError("IPB-PORT-001", "KMS", {
+        adapter: "local",
+        detail: `${keyId} is not a signing key`,
+        meta: { reason: "not_a_signing_key" },
+      });
     return new Uint8Array(
       nodeSign("sha256", message, { key: signingKey(keyId).priv, dsaEncoding: "der" }),
     );
@@ -156,8 +173,24 @@ export class LocalKms implements KmsPort {
   }
 
   async getPublicKey(keyId: string): Promise<Uint8Array> {
-    if (!isSigningKey(keyId)) throw new Error(`${keyId} is not an asymmetric key`);
+    if (!isSigningKey(keyId))
+      throw new PortError("IPB-PORT-001", "KMS", {
+        adapter: "local",
+        detail: `${keyId} is not an asymmetric key`,
+        meta: { reason: "not_a_signing_key" },
+      });
     return signingKey(keyId).spki;
+  }
+
+  /** Local signing keys are fixed, so the key id is already pinned (R1-D-426 (b)). */
+  async pinSigningKey(keyId: string): Promise<string> {
+    if (!isSigningKey(keyId))
+      throw new PortError("IPB-PORT-001", "KMS", {
+        adapter: "local",
+        detail: `${keyId} is not a signing key`,
+        meta: { reason: "not_a_signing_key" },
+      });
+    return keyId;
   }
 
   async createTenantKey(tenantId: string): Promise<{ keyId: string }> {

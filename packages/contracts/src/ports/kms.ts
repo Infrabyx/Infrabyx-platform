@@ -44,6 +44,13 @@ export interface DataKey {
   keyId: string;
 }
 
+/**
+ * The longest message `KmsPort.sign` accepts: 1 MiB (OWNER-KMS-SIGN-01, R1-D-426 (a)). A longer one
+ * is refused with IPB-PORT-003 `message_too_large`, never truncated. The signing input of a
+ * regulated JWS (C-22) is the whole event in JCS form, so the bound is set well above any event.
+ */
+export const KMS_SIGN_MAX_BYTES = 1_048_576;
+
 export interface KmsPort extends Port {
   encrypt(keyId: string, plaintext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
   decrypt(keyId: string, ciphertext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
@@ -53,8 +60,21 @@ export interface KmsPort extends Port {
    * unwrapping it later needs the same context.
    */
   generateDataKey(keyId: string, aad?: Uint8Array): Promise<DataKey>;
-  /** Sign a message of at most 4096 bytes (adapters may pre-hash; PL1-D-09); returns a DER-encoded signature. */
+  /**
+   * Sign a message of any length up to `KMS_SIGN_MAX_BYTES` (the adapter or the KMS hashes it;
+   * PL1-D-09); returns a DER-encoded signature. A longer message is refused with IPB-PORT-003
+   * (`meta.reason` `message_too_large`). Fails closed: a key that is unknown, symmetric, disabled
+   * or not there in the pinned version throws a `PortError`, never an empty result.
+   */
   sign(keyId: string, message: Uint8Array, alg: KmsSignAlgorithm): Promise<Uint8Array>;
+  /**
+   * A version-pinned key id for a signing key: an id that always names one public key, accepted by
+   * `sign`, `verify` and `getPublicKey`. Use it as the JWS `kid` so a verifier resolves the exact
+   * key after a rotation (OWNER-KMS-SIGN-01, R1-D-426 (b)): AWS KMS answers the key ARN, Vault
+   * Transit `<name>:v<n>` for the newest version. Refuses a key that is not an ECDSA P-256 signing
+   * key (IPB-PORT-001, `not_a_signing_key`). Optional: without it, the key id is the pinned id.
+   */
+  pinSigningKey?(keyId: string): Promise<string>;
   verify(
     keyId: string,
     message: Uint8Array,

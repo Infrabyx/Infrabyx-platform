@@ -28,3 +28,13 @@ variable "compartments" {
     error_message = "a compartment location is REGULATED or CONFIDENTIAL, then BOARD_CONFIDENTIAL or SEALED, such as CONFIDENTIAL.SEALED."
   }
 }
+
+variable "signing_keys" {
+  description = "OWNER-KMS-SIGN-01 (R1-D-426 (e)): names of ECDSA P-256 signing keys for regulated events and approvals (C-22), each with a DR replica. AWS cannot rotate an asymmetric key: rotating means a new name (a new kid), keeping the old key for verification. Off by default."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for k in var.signing_keys : can(regex("^[a-z][a-z0-9-]{1,30}$", k))])
+    error_message = "a signing key name is lower-case letters, digits and hyphens, 2 to 31 characters, starting with a letter."
+  }
+}

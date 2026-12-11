@@ -12,7 +12,9 @@ import {
   requireDataKeyContext,
   checkDeletionDays,
   checkSignAlg,
+  checkSignLength,
   decryptRefused,
+  signingKeyRefused,
   toEncryptionContext,
 } from "./common.js";
 
@@ -117,18 +119,78 @@ export class AwsKms implements KmsPort {
     };
   }
 
+  /**
+   * A signing call refused by AWS, mapped so that it fails closed with a reason: an unknown key, a
+   * key that is not an ECDSA P-256 signing key, or (IPB-KMS-001) a key AWS will not use now.
+   */
+  private signingRefused(e: unknown): PortError {
+    if (e instanceof PortError) return e;
+    const n = this.name(e);
+    if (n === "NotFoundException") return signingKeyRefused("aws-kms", "key_unknown");
+    if (n === "InvalidKeyUsageException" || n === "UnsupportedOperationException")
+      return signingKeyRefused("aws-kms", "not_a_signing_key");
+    return new PortError("IPB-KMS-001", "KMS", {
+      adapter: "aws-kms",
+      meta: {
+        reason:
+          n === "KMSInvalidStateException" || n === "DisabledException"
+            ? "disabled"
+            : "unavailable",
+      },
+    });
+  }
+
   /** The digest is computed here and signed with MessageType DIGEST (C-14, PL1-D-09). */
   async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
     checkSignAlg("aws-kms", alg);
-    const r = await this.client.send(
-      new this.k.SignCommand({
-        KeyId: keyId,
-        Message: sha256(message),
-        MessageType: "DIGEST",
-        SigningAlgorithm: "ECDSA_SHA_256",
-      }),
-    );
-    return r.Signature as Uint8Array;
+    checkSignLength("aws-kms", message);
+    let r: { Signature?: Uint8Array | undefined };
+    try {
+      r = await this.client.send(
+        new this.k.SignCommand({
+          KeyId: keyId,
+          Message: sha256(message),
+          MessageType: "DIGEST",
+          SigningAlgorithm: "ECDSA_SHA_256",
+        }),
+      );
+    } catch (e) {
+      throw this.signingRefused(e);
+    }
+    if (!(r.Signature instanceof Uint8Array) || r.Signature.byteLength === 0)
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: { reason: "unavailable" },
+      });
+    return r.Signature;
+  }
+
+  /**
+   * The key ARN: AWS KMS asymmetric keys never rotate in place, so the ARN always names one public
+   * key (R1-D-426 (b)). Refuses a key that is not an enabled ECC_NIST_P256 SIGN_VERIFY key.
+   */
+  async pinSigningKey(keyId: string): Promise<string> {
+    let m: {
+      Arn?: string | undefined;
+      KeyUsage?: string | undefined;
+      KeySpec?: string | undefined;
+      KeyState?: string | undefined;
+    };
+    try {
+      m =
+        (await this.client.send(new this.k.DescribeKeyCommand({ KeyId: keyId }))).KeyMetadata ?? {};
+    } catch (e) {
+      throw this.signingRefused(e);
+    }
+    if (m.KeyUsage !== "SIGN_VERIFY" || m.KeySpec !== "ECC_NIST_P256")
+      throw signingKeyRefused("aws-kms", "not_a_signing_key");
+    if (m.KeyState !== "Enabled")
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: { reason: "disabled" },
+      });
+    if (!m.Arn) throw signingKeyRefused("aws-kms", "key_unknown");
+    return m.Arn;
   }
 
   async verify(
@@ -156,8 +218,15 @@ export class AwsKms implements KmsPort {
   }
 
   async getPublicKey(keyId: string): Promise<Uint8Array> {
-    const r = await this.client.send(new this.k.GetPublicKeyCommand({ KeyId: keyId }));
-    return r.PublicKey as Uint8Array;
+    let r: { PublicKey?: Uint8Array | undefined };
+    try {
+      r = await this.client.send(new this.k.GetPublicKeyCommand({ KeyId: keyId }));
+    } catch (e) {
+      throw this.signingRefused(e);
+    }
+    if (!(r.PublicKey instanceof Uint8Array))
+      throw signingKeyRefused("aws-kms", "not_a_signing_key");
+    return r.PublicKey;
   }
 
   /** One CMK per tenant holding REGULATED fields (C-15); idempotent through its alias. */
