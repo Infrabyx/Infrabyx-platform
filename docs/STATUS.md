@@ -76,7 +76,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   7. PR-FBX-903 and 904 (batch 59; plans first, per #257 and #258); batches 4, 5 and 58; returns kernel slices 2 to 4.
   8. **After the pilot:** batch 64, PR-FBX-912 (the LawDocsComply risk-feed publish and the KRI and obligation pulls, with a fake); batch 65, PR-FBX-910 (valuation, title search, CERSAI, land records and RERA ports with fakes); then the platform's own queue.
   9. Dated checks: CVE-2026-76844 on 14 Dec; the Keycloak re-scan with the eMudhra broker list on 15 Dec.
-- **Branch and PR state:** `claude/pensive-babbage-y2kn2b` carries this record (docs only; no changeset). No changeset pending in `main`.
+- **Branch and PR state:** `claude/pensive-babbage-y2kn2b` carries this record in [#572](https://github.com/Infrabyx/Infrabyx-platform/pull/572) (docs only; no changeset). No changeset pending in `main`.
 
 ## Fifty-sixth session (10 Dec 14:42 IST to the afternoon, owner chat) — handover
 
