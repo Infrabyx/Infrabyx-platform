@@ -1,8 +1,8 @@
 # R1 plan: PR-FBX-913, DP2 export jobs: an as-of instant, incremental archives and their chain, job states, the full-tenant second approver and single-use links (batch 62)
 
-Status: **for the owner's approval** (owner question #266, with the plans for batches 60, 61 and 63). Queued by the
+Status: **approved by the owner on 12 Dec 2026 with all its defaults** (R1-D-430; owner question #266, with the plans for batches 60, 61 and 63). Queued by the
 owner on 11 Dec 2026 (R1-D-424; placement R1-D-426). **Locked list: approval policy** (decision 4, a second approver
-with MFA for a full-tenant export). No code is written until the owner approves this plan.
+with MFA for a full-tenant export). The owner approved it on 12 Dec 2026, so it is built in its batch PR.
 
 ## 1. The request
 

@@ -1,8 +1,8 @@
 # R1 plan: PR-FBX-91 and PR-FBX-90, a legal-entity scope for checklists and obligations, and a KMS-held tenant feed key for pseudonyms (batch 63)
 
-Status: **for the owner's approval** (owner question #266, with the plans for batches 60 to 62). Queued by the owner on
+Status: **approved by the owner on 12 Dec 2026 with all its defaults** (R1-D-430; owner question #266, with the plans for batches 60 to 62). Queued by the owner on
 11 Dec 2026 (R1-D-424; placement R1-D-426). **Locked list: cryptography** (PR-FBX-90: key custody, a new KMS operation,
-rotation and epochs, decisions 4 to 8). No code is written until the owner approves this plan.
+rotation and epochs, decisions 4 to 8). The owner approved it on 12 Dec 2026, so it is built in its batch PR.
 
 ## 1. The requests
 

@@ -1,7 +1,7 @@
 # R1 plan: PR-FBX-911, the four missing §6.22 risk events (batch 60)
 
-Status: **for the owner's approval** (owner question #266, with the plans for batches 61 to 63). Queued by the owner on
-11 Dec 2026 (R1-D-424; placement R1-D-426). No code is written until the owner approves this plan.
+Status: **approved by the owner on 12 Dec 2026 with all its defaults** (R1-D-430; owner question #266, with the plans for batches 61 to 63). Queued by the owner on
+11 Dec 2026 (R1-D-424; placement R1-D-426). The owner approved it on 12 Dec 2026, so it is built in its batch PR.
 
 ## 1. The request
 
