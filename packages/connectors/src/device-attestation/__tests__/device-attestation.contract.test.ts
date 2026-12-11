@@ -3,9 +3,8 @@
 // C-27 against a test authority) and the fake run the same cases; then what only `native` promises:
 // both halves off until their flags, a stale token or a foreign signing certificate refused, a
 // development key refused unless allowed, and production refusing any root but Apple's.
-import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MemoryReplayStore } from "@infrabyx/crypto";
+import { MemoryReplayStore, randomBytes } from "@infrabyx/crypto";
 import {
   defineContractSuite,
   deviceAttestationContractCases,
@@ -54,7 +53,7 @@ const native = (over: Partial<NativeDeviceAttestationOptions> = {}) => {
 // binding needs at least 16, which made this leg fail now and then.
 const nonce = () => ({
   kind: "nonce" as const,
-  value: `n-${randomBytes(8).toString("hex")}-0000`,
+  value: `n-${Buffer.from(randomBytes(8)).toString("hex")}-0000`,
 });
 
 describe("DEVICE_ATTESTATION hermetic legs", () => {
