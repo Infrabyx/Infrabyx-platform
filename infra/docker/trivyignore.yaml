@@ -75,6 +75,13 @@ vulnerabilities:
   - id: CVE-2026-119379
     statement: SQLite session-extension changeset heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-3 base (no fixed build); Keycloak opens no SQLite database and applies no changesets. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134); moved to 20 Dec by the owner (#236, R1-D-362); moved to 15 Jan 2027 with the products' waivers by the owner (#252, R1-D-399), never past it without the owner's yes
     expired_at: 2027-01-15
+  # A glibc finding in the same UBI 9 base, first reported by the scanner on 11 Dec 2026 (#581's
+  # `containers` run, not caused by the PR). Red Hat's fixed build (glibc 2.34-290.el9_9.2) is in no
+  # Keycloak image yet, and the runtime image has no package manager to take it; the first Keycloak
+  # rebuild that carries it is pinned once 7 days old (PL2-D-32), checked at the 15 Dec re-scan.
+  - id: CVE-2026-136270
+    statement: glibc privilege escalation in AT_SECURE (setuid) programs through OUTPUT_CHARSET (glibc, glibc-common, glibc-langpack-en 2.34-290.el9_9 in the Keycloak 26.8.2-3 base; fixed in 2.34-290.el9_9.2, in no Keycloak image yet). Keycloak runs one JVM as UID 1000 and runs no setuid program; Compose sets no-new-privileges and the chart allowPrivilegeEscalation false, so no exec gains AT_SECURE privileges. Waived 2026-12-12 under the standing 30-day rule (R1-D-434); removed with the first fixed Keycloak image once 7 days old
+    expired_at: 2027-01-10
   - id: CVE-2026-76844
     statement: zlib1g 1:1.2.13.dfsg-1 in the Debian 12 base (Trivy status affected, no fixed version; Trivy's record titles it after webpack-dev-middleware, which looks misattributed and is re-checked when its database updates). Node.js uses its own bundled zlib, not the system library; the runtime decompresses no untrusted archives with system tools, runs as UID 10001 with a read-only root and no capabilities. Waived 2026-11-05 under the standing 30-day rule (R1-D-106); not fixed by Debian's 28 Nov zlib1g upload (R1-D-354); extended by the standing 30 days to 4 Jan 2027 by the owner (#236, R1-D-362), re-checked weekly; removed the day Debian publishes a fix or the advisory is corrected
     expired_at: 2027-01-04

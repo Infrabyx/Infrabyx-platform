@@ -6,15 +6,31 @@ import { verhoeffValid } from "../aadhaar.js";
 import { ECOSYSTEM_TYPE_REGEX } from "./envelope.js";
 import { isRegulatedMessage } from "./regulated.js";
 import {
+  BASEL_EVENT_TYPES,
   CAPITAL_RATIO_COMPUTED_TYPE,
   CapitalRatioComputedData,
+  KRI_BREACHED_TYPE,
+  KRI_RAG,
+  KriBreachedData,
   LIMIT_BREACHED_TYPE,
   LIMIT_TYPES,
   LimitBreachedData,
+  LOSS_AMOUNT_BANDS,
+  LOSS_EVENT_KINDS,
+  LOSS_EVENT_RECORDED_TYPE,
+  LossEventRecordedData,
+  RISK_CERTIFICATION_STATES,
   RISK_EVENTS,
   RISK_PSEUDONYM,
+  RISK_SNAPSHOT_GRAINS,
+  RISK_SNAPSHOT_MAX_METRICS,
+  RISK_SNAPSHOT_PUBLISHED_TYPE,
+  RISK_SNAPSHOT_SCOPES,
+  RiskSnapshotPublishedData,
   riskIdempotencyKey,
   riskPersonalDataProblems,
+  STRESS_TEST_COMPLETED_TYPE,
+  StressTestCompletedData,
 } from "./risk-events.js";
 
 const withCheck = (stem: string): string => {
@@ -69,7 +85,7 @@ describe("@IPB-01 §6.22 risk events (PR-FBX-86, PR-FBX-88)", () => {
   it("names both as regulated Ecosystem types in the risk domain, with §6.22's keys", () => {
     expect(RISK_EVENTS.LimitBreached.type).toBe(LIMIT_BREACHED_TYPE);
     expect(RISK_EVENTS.CapitalRatioComputed.type).toBe(CAPITAL_RATIO_COMPUTED_TYPE);
-    for (const s of Object.values(RISK_EVENTS)) {
+    for (const s of [RISK_EVENTS.LimitBreached, RISK_EVENTS.CapitalRatioComputed]) {
       expect(s.type).toMatch(ECOSYSTEM_TYPE_REGEX);
       expect(s.regulated).toBe(true);
       expect(isRegulatedMessage(s.type)).toBe(true);
@@ -161,5 +177,385 @@ describe("@IPB-01 §6.22 risk events (PR-FBX-86, PR-FBX-88)", () => {
       1,
     );
     expect(riskPersonalDataProblems({ x: `"someone@example.com"` })).toHaveLength(1);
+  });
+});
+
+// PR-FBX-911 (R1-D-430, R1-D-431): the four unsigned §6.22 events. Synthetic figures and references.
+const LE = "le_01JA0000000000000000000001";
+
+const kri = {
+  legal_entity_id: LE,
+  kri_id: "kri_pca_proximity",
+  metric_id: "met_crar_pca_proximity",
+  metric_version: "3",
+  unit: "RATIO",
+  value: "0.0120",
+  threshold_version: "2026.12",
+  rag: "RED",
+  episode_id: "ep_kri_01",
+  update_seq: 1,
+  status: "OPEN",
+  observed_at: T,
+  threshold: "0.015",
+  ldc_approval_ref: "ldc_appr_01JA",
+  citation: "MSD para 17",
+};
+
+const loss = {
+  legal_entity_id: LE,
+  loss_event_id: "loss_01JA",
+  version: 1,
+  kind: "LOSS",
+  taxonomy: { event_type: "EXTERNAL_FRAUD", level2: "EF.THEFT", level3: "EF.THEFT.CHEQUE" },
+  occurred_on: "2026-11-02",
+  discovered_on: "2026-11-20",
+  accounted_on: "2026-11-30",
+  gross_paise: 12_500_000,
+  recoveries_paise: 2_500_000,
+  net_paise: 10_000_000,
+  root_cause: "RC.PROCESS.VERIFY",
+  controls_failed: ["ctl.cheque_verification"],
+  approved_at: T,
+};
+
+const stress = {
+  legal_entity_id: LE,
+  scenario_id: "scn_rate_shock_200",
+  scenario_version: "2",
+  run_id: "run_stress_2026_12",
+  reverse: false,
+  horizon_months: 12,
+  snapshot_sha256: "c".repeat(64),
+  model_versions: [
+    { model: "mdl_pd_retail", version: "4.1" },
+    { model: "mdl_alm_cashflow", version: "2026.11" },
+  ],
+  periods: [
+    {
+      period_end: "2027-03-31",
+      crar: "0.181",
+      tier1_ratio: "0.17",
+      lcr: "1.12",
+      sls_gap_ratio: "-0.08",
+    },
+    { period_end: "2027-06-30", crar: "0.164", tier1_ratio: "0.152", pca_proximity_bps: 140 },
+  ],
+  approved_at: T,
+};
+
+const snapshot = {
+  producer: "FX",
+  scope: "ENTITY",
+  legal_entity_id: LE,
+  as_of: "2026-12-11",
+  run_no: 1,
+  grain: "DAILY",
+  certification: "COMPUTED",
+  lineage_ref: "lin_2026_12_11_01",
+  schema: "risk_snapshot_v1",
+  metrics: [
+    {
+      metric_id: "met_crar",
+      metric_version: "3",
+      unit: "RATIO",
+      value: "0.204",
+      threshold_version: "2026.12",
+      threshold: "0.15",
+      rag: "GREEN",
+    },
+    { metric_id: "met_gnpa_amount", metric_version: "1", unit: "PAISE", value: "9876543210" },
+    { metric_id: "met_smA_count", metric_version: "1", unit: "COUNT", value: "412" },
+  ],
+};
+
+describe("@IPB-01 §6.22 the four unsigned risk events (PR-FBX-911)", () => {
+  it("registers the four as unsigned Ecosystem types with §6.22's keys", () => {
+    expect(RISK_EVENTS.KriBreached.type).toBe(KRI_BREACHED_TYPE);
+    expect(RISK_EVENTS.LossEventRecorded.type).toBe(LOSS_EVENT_RECORDED_TYPE);
+    expect(RISK_EVENTS.StressTestCompleted.type).toBe(STRESS_TEST_COMPLETED_TYPE);
+    expect(RISK_EVENTS.RiskSnapshotPublished.type).toBe(RISK_SNAPSHOT_PUBLISHED_TYPE);
+    for (const n of [
+      "KriBreached",
+      "LossEventRecorded",
+      "StressTestCompleted",
+      "RiskSnapshotPublished",
+    ] as const) {
+      const s = RISK_EVENTS[n];
+      expect(s.type).toMatch(ECOSYSTEM_TYPE_REGEX);
+      expect(s.type).toBe(`in.infrabyx.risk.${n}.v1`);
+      expect(s.regulated).toBe(false);
+      expect(isRegulatedMessage(s.type)).toBe(false);
+    }
+    expect(riskIdempotencyKey("KriBreached", kri)).toBe(
+      "kri_id=kri_pca_proximity|episode_id=ep_kri_01|update_seq=1",
+    );
+    expect(riskIdempotencyKey("LossEventRecorded", loss)).toBe("loss_event_id=loss_01JA|version=1");
+    expect(riskIdempotencyKey("StressTestCompleted", stress)).toBe(
+      "scenario_id=scn_rate_shock_200|run_id=run_stress_2026_12",
+    );
+    expect(riskIdempotencyKey("RiskSnapshotPublished", snapshot)).toBe(
+      "producer=FX|scope=ENTITY|as_of=2026-12-11|run_no=1",
+    );
+  });
+
+  it("names the enums as the plan states them", () => {
+    expect(KRI_RAG).toEqual(["GREEN", "AMBER", "RED"]);
+    expect(LOSS_EVENT_KINDS).toEqual(["LOSS", "NEAR_MISS", "GAIN"]);
+    expect(BASEL_EVENT_TYPES).toHaveLength(7);
+    expect(LOSS_AMOUNT_BANDS).toEqual(["UP_TO_10K", "10K_1L", "1L_10L", "10L_1CR", "ABOVE_1CR"]);
+    expect(RISK_SNAPSHOT_GRAINS).toEqual(["DAILY", "MONTH_END", "QUARTERLY"]);
+    expect(RISK_SNAPSHOT_SCOPES).toEqual(["ENTITY", "RE_PACK"]);
+    expect(RISK_CERTIFICATION_STATES).toEqual(["COMPUTED", "CERTIFIED"]);
+  });
+
+  it("each event parses in full and keeps an unknown field", () => {
+    for (const [schema, data] of [
+      [KriBreachedData, kri],
+      [LossEventRecordedData, loss],
+      [StressTestCompletedData, stress],
+      [RiskSnapshotPublishedData, snapshot],
+    ] as const) {
+      expect(schema.parse(data)).toMatchObject(data);
+      expect(schema.parse({ ...data, x_note: "kept" })).toMatchObject({ x_note: "kept" });
+    }
+  });
+
+  it("refuses each required field missing", () => {
+    const required: [
+      { safeParse: (d: unknown) => { success: boolean } },
+      Record<string, unknown>,
+      string[],
+    ][] = [
+      [
+        KriBreachedData,
+        kri,
+        [
+          "legal_entity_id",
+          "kri_id",
+          "metric_id",
+          "metric_version",
+          "unit",
+          "value",
+          "threshold_version",
+          "rag",
+          "episode_id",
+          "update_seq",
+          "status",
+          "observed_at",
+        ],
+      ],
+      [
+        LossEventRecordedData,
+        loss,
+        [
+          "legal_entity_id",
+          "loss_event_id",
+          "version",
+          "kind",
+          "taxonomy",
+          "occurred_on",
+          "discovered_on",
+          "accounted_on",
+          "gross_paise",
+          "recoveries_paise",
+          "net_paise",
+          "root_cause",
+          "controls_failed",
+          "approved_at",
+        ],
+      ],
+      [
+        StressTestCompletedData,
+        stress,
+        [
+          "legal_entity_id",
+          "scenario_id",
+          "scenario_version",
+          "run_id",
+          "reverse",
+          "horizon_months",
+          "snapshot_sha256",
+          "model_versions",
+          "periods",
+          "approved_at",
+        ],
+      ],
+      [
+        RiskSnapshotPublishedData,
+        snapshot,
+        [
+          "producer",
+          "scope",
+          "legal_entity_id",
+          "as_of",
+          "run_no",
+          "grain",
+          "certification",
+          "lineage_ref",
+          "schema",
+          "metrics",
+        ],
+      ],
+    ];
+    for (const [schema, data, fields] of required)
+      for (const f of fields) {
+        const { [f]: _, ...rest } = data;
+        expect(schema.safeParse(rest).success, f).toBe(false);
+      }
+  });
+
+  it("KriBreached: a cure is a higher update; figures whole unless a ratio; RAG and status enums", () => {
+    const cure = { ...kri, status: "CURED", update_seq: 2, rag: "GREEN", value: "0.019" };
+    expect(KriBreachedData.safeParse(cure).success).toBe(true);
+    expect(KriBreachedData.safeParse({ ...kri, rag: "BLACK" }).success).toBe(false);
+    expect(KriBreachedData.safeParse({ ...kri, status: "CLOSED" }).success).toBe(false);
+    const count = { ...kri, unit: "COUNT", value: "17", threshold: "10" };
+    expect(KriBreachedData.safeParse(count).success).toBe(true);
+    expect(KriBreachedData.safeParse({ ...count, threshold: "10.5" }).success).toBe(false);
+    expect(KriBreachedData.safeParse({ ...kri, value: "1.2%" }).success).toBe(false);
+    // A ten-digit amount starting 9 is a figure, not a phone number.
+    expect(
+      KriBreachedData.safeParse({
+        ...kri,
+        unit: "PAISE",
+        value: "9876543210",
+        threshold: "9000000000",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("LossEventRecorded: net is gross less recoveries; no date before the occurrence", () => {
+    expect(LossEventRecordedData.safeParse({ ...loss, net_paise: 10_000_001 }).success).toBe(false);
+    expect(LossEventRecordedData.safeParse({ ...loss, discovered_on: "2026-11-01" }).success).toBe(
+      false,
+    );
+    expect(LossEventRecordedData.safeParse({ ...loss, accounted_on: "2026-11-01" }).success).toBe(
+      false,
+    );
+    expect(LossEventRecordedData.safeParse({ ...loss, kind: "GAIN" }).success).toBe(true);
+    const { accounted_on: _, ...unbooked } = loss;
+    expect(LossEventRecordedData.safeParse({ ...unbooked, kind: "NEAR_MISS" }).success).toBe(true);
+    expect(LossEventRecordedData.safeParse(unbooked).success).toBe(false);
+    expect(
+      LossEventRecordedData.safeParse({
+        ...loss,
+        taxonomy: { ...loss.taxonomy, event_type: "FRAUD" },
+      }).success,
+    ).toBe(false);
+    expect(
+      LossEventRecordedData.safeParse({
+        ...loss,
+        taxonomy: { ...loss.taxonomy, level2: "Cheque theft" },
+      }).success,
+    ).toBe(false);
+    for (const event_type of BASEL_EVENT_TYPES)
+      expect(
+        LossEventRecordedData.safeParse({ ...loss, taxonomy: { ...loss.taxonomy, event_type } })
+          .success,
+      ).toBe(true);
+  });
+
+  it("LossEventRecorded: an individual borrower's loss is banded, never an amount", () => {
+    const { gross_paise: _g, recoveries_paise: _r, net_paise: _n, ...noAmounts } = loss;
+    const banded = { ...noAmounts, individual_borrower: true, amount_band: "1L_10L" };
+    expect(LossEventRecordedData.safeParse(banded).success).toBe(true);
+    expect(LossEventRecordedData.safeParse({ ...banded, net_paise: 10_000_000 }).success).toBe(
+      false,
+    );
+    expect(LossEventRecordedData.safeParse({ ...banded, amount_band: undefined }).success).toBe(
+      false,
+    );
+    expect(LossEventRecordedData.safeParse({ ...banded, amount_band: "1L_TO_5L" }).success).toBe(
+      false,
+    );
+    expect(LossEventRecordedData.safeParse({ ...loss, amount_band: "1L_10L" }).success).toBe(false);
+    expect(LossEventRecordedData.safeParse({ ...loss, individual_borrower: false }).success).toBe(
+      true,
+    );
+  });
+
+  it("StressTestCompleted: periods in order, none twice, within the horizon; each model once", () => {
+    const [p1, p2] = stress.periods;
+    expect(StressTestCompletedData.safeParse({ ...stress, periods: [p2, p1] }).success).toBe(false);
+    expect(StressTestCompletedData.safeParse({ ...stress, periods: [p1, p1] }).success).toBe(false);
+    expect(StressTestCompletedData.safeParse({ ...stress, horizon_months: 1 }).success).toBe(false);
+    expect(StressTestCompletedData.safeParse({ ...stress, reverse: true }).success).toBe(true);
+    const twice = [stress.model_versions[0], { ...stress.model_versions[0], version: "5" }];
+    expect(StressTestCompletedData.safeParse({ ...stress, model_versions: twice }).success).toBe(
+      false,
+    );
+    expect(StressTestCompletedData.safeParse({ ...stress, model_versions: [] }).success).toBe(
+      false,
+    );
+    expect(
+      StressTestCompletedData.safeParse({ ...stress, snapshot_sha256: "C".repeat(64) }).success,
+    ).toBe(false);
+    expect(
+      StressTestCompletedData.safeParse({ ...stress, periods: [{ ...p1, crar: "18.1%" }] }).success,
+    ).toBe(false);
+  });
+
+  it("RiskSnapshotPublished: a metric once, an RE pack names its RE, 1 to 2,000 metrics", () => {
+    const [m1] = snapshot.metrics;
+    expect(RiskSnapshotPublishedData.safeParse({ ...snapshot, metrics: [m1, m1] }).success).toBe(
+      false,
+    );
+    expect(RiskSnapshotPublishedData.safeParse({ ...snapshot, metrics: [] }).success).toBe(false);
+    const many = Array.from({ length: RISK_SNAPSHOT_MAX_METRICS + 1 }, (_, i) => ({
+      ...m1,
+      metric_id: `met_${i}`,
+    }));
+    expect(RiskSnapshotPublishedData.safeParse({ ...snapshot, metrics: many }).success).toBe(false);
+    expect(
+      RiskSnapshotPublishedData.safeParse({ ...snapshot, metrics: many.slice(1) }).success,
+    ).toBe(true);
+    const pack = {
+      ...snapshot,
+      producer: "UD",
+      scope: "RE_PACK",
+      grain: "QUARTERLY",
+      as_of: "2026-12-31",
+      certification: "CERTIFIED",
+    };
+    expect(RiskSnapshotPublishedData.safeParse(pack).success).toBe(false);
+    expect(RiskSnapshotPublishedData.safeParse({ ...pack, re_ref: "re_01JA" }).success).toBe(true);
+    expect(RiskSnapshotPublishedData.safeParse({ ...snapshot, re_ref: "re_01JA" }).success).toBe(
+      false,
+    );
+    expect(RiskSnapshotPublishedData.safeParse({ ...snapshot, producer: "LD" }).success).toBe(
+      false,
+    );
+    expect(
+      RiskSnapshotPublishedData.safeParse({ ...snapshot, schema: "risk_snapshot_v2" }).success,
+    ).toBe(false);
+    expect(
+      RiskSnapshotPublishedData.safeParse({
+        ...snapshot,
+        metrics: [{ ...m1, unit: "COUNT", value: "1.5" }],
+      }).success,
+    ).toBe(false);
+    // A metric item is closed: an unknown field there could carry text the rules do not read.
+    expect(
+      RiskSnapshotPublishedData.safeParse({ ...snapshot, metrics: [{ ...m1, note: "x" }] }).success,
+    ).toBe(false);
+  });
+
+  it("refuses raw PII anywhere in the four payloads and a name for a reference", () => {
+    const uid = withCheck("23456789012");
+    for (const bad of [uid, "ABCPE1234F", "someone@example.com", "+91 9876543210"])
+      for (const [schema, data] of [
+        [KriBreachedData, kri],
+        [LossEventRecordedData, loss],
+        [StressTestCompletedData, stress],
+        [RiskSnapshotPublishedData, snapshot],
+      ] as const)
+        expect(schema.safeParse({ ...data, x_note: `see ${bad}` }).success, bad).toBe(false);
+    expect(KriBreachedData.safeParse({ ...kri, kri_id: "Ravi Kumar" }).success).toBe(false);
+    expect(
+      LossEventRecordedData.safeParse({ ...loss, controls_failed: ["Cheque check by A. Shah"] })
+        .success,
+    ).toBe(false);
+    expect(KriBreachedData.safeParse({ ...kri, counterparty_ref: PS }).success).toBe(true);
+    expect(riskPersonalDataProblems(snapshot)).toHaveLength(1); // the PAISE figure, read raw
   });
 });

@@ -3772,3 +3772,56 @@ rotation? }))` and the synthetic `capitalRatioComputedEvent()` and `limitBreache
 - **FinbyxCl:** replace the product-local KMS signing shim with `kmsRegulatedSigner` and `kmsVerifyKey`, call
   `assertSigningKey` at boot above staging next to `KmsPort.health()`, and keep failing closed when it throws.
 - **Adopt:** move to the new minors. No migration, setting or environment variable; the key id is your own setting.
+
+## 7hm. The four unsigned §6.22 risk events (`@infrabyx/contracts` minor; PR-FBX-911; R1-D-430, R1-D-431)
+
+```ts
+import {
+  KriBreachedData,
+  LossEventRecordedData,
+  RiskSnapshotPublishedData,
+  RISK_EVENTS,
+  riskIdempotencyKey,
+} from "@infrabyx/contracts";
+
+const kri = KriBreachedData.parse({
+  legal_entity_id,
+  kri_id: "kri_pca_proximity",
+  metric_id: "met_crar_pca_proximity",
+  metric_version: "3",
+  unit: "RATIO",
+  value: "0.012",
+  threshold_version: "2026.12",
+  rag: "RED",
+  episode_id,
+  update_seq: 1,
+  status: "OPEN",
+  observed_at,
+});
+const type = RISK_EVENTS.KriBreached.type; // in.infrabyx.risk.KriBreached.v1, not signed
+const key = riskIdempotencyKey("KriBreached", kri); // kri_id=…|episode_id=…|update_seq=1
+```
+
+- **`KriBreachedData`:** key (`kri_id`, `episode_id`, `update_seq`); a cure is an update with a higher `update_seq` and
+  `status: CURED`. `value` and the optional crossed `threshold` are figures in `unit` (`RATIO`, `PAISE`, `COUNT`).
+  `ldc_approval_ref` carries the LawDocsComply approval of a threshold version that came from there. The PCA-proximity
+  KRI (§6.22 "PCA") is a `KriBreached`, never a `LimitBreached`.
+- **`LossEventRecordedData`:** key (`loss_event_id`, `version`). `taxonomy.event_type` is one of the seven Basel
+  level-1 types (`BASEL_EVENT_TYPES`); `level2` and `level3` are your codes (`^[A-Z0-9_.]{1,32}$`). The ORM para 42
+  dates: `occurred_on`, `discovered_on`, `accounted_on` (absent only for a `NEAR_MISS`), never before the occurrence.
+  `net_paise` = `gross_paise` − `recoveries_paise`. For an individual borrower set `individual_borrower: true` and send
+  `amount_band` (`LOSS_AMOUNT_BANDS`, rupee bands up to ₹10,000, ₹1 lakh, ₹10 lakh, ₹1 crore and above) instead of the
+  three amounts, which are then refused.
+- **`StressTestCompletedData`:** key (`scenario_id`, `run_id`); `reverse` for a reverse-stress run;
+  `snapshot_sha256`, `model_versions` (each model once) and `periods` in order of `period_end`, at most one per month
+  of `horizon_months`, each with `crar` and `tier1_ratio` and, where the run computes them, `cet1_ratio`, `lcr`,
+  `sls_gap_ratio` and `pca_proximity_bps`.
+- **`RiskSnapshotPublishedData`:** key (`producer`, `scope`, `as_of`, `run_no`). `producer` is `FX` or `UD`; `scope`
+  is `ENTITY` (Finbyx daily and month-end) or `RE_PACK` (Udofin's quarterly pack, with `re_ref`). The key names no
+  entity, so **number your runs per tenant and `as_of` across all your entities**: two entities' snapshots of one day
+  never share a `run_no`. `schema` is `risk_snapshot_v1`; 1 to 2,000 metrics, each once, each item closed.
+- **Personal data:** every string is read, unknown top-level fields included; an Aadhaar number, PAN, e-mail or phone
+  is refused. Metric figures are not read, so a ten-digit amount is never taken for a phone number.
+- **FinbyxCl:** replace the product-local schemas under the same names with these before Phase 14d. The publish itself
+  (`contenthash`, `prevhash`, acknowledgement) is PR-FBX-912, after the pilot.
+- **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.

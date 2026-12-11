@@ -1,8 +1,8 @@
-// The two signed events of Ecosystem Specification §6.22 (Risk and capital) that FinbyxCl publishes
-// before its pilot and that had no data schema (PR-FBX-86, PR-FBX-88; R1-D-414): `LimitBreached`
-// and `CapitalRatioComputed`. Both are regulated messages (§3.6, `REGULATED_MESSAGE_EVENTS`).
-// The other §6.22 events (`KriBreached`, `LossEventRecorded`, `StressTestCompleted`,
-// `RiskSnapshotPublished`) follow when a product asks for them.
+// The events of Ecosystem Specification §6.22 (Risk and capital) that FinbyxCl publishes before its
+// pilot: the two signed ones, `LimitBreached` and `CapitalRatioComputed` (PR-FBX-86, PR-FBX-88;
+// R1-D-414), both regulated messages (§3.6, `REGULATED_MESSAGE_EVENTS`), and the four unsigned
+// ones, `KriBreached`, `LossEventRecorded`, `StressTestCompleted` and `RiskSnapshotPublished`
+// (PR-FBX-911; R1-D-430, R1-D-431), whose integrity on the feed is its `contenthash` and `prevhash`.
 //
 // The field names are §6.22's key payload fields in snake case. Where §6.22 names a field without
 // its form, the form is this file's (R1-D-414, owner question #260): amounts are integer paise
@@ -244,6 +244,308 @@ export const CapitalRatioComputedData = z
   });
 export type CapitalRatioComputedData = z.infer<typeof CapitalRatioComputedData>;
 
+// ---- KriBreached ---------------------------------------------------------------------------------
+
+/** A KRI observation's RAG status (§6.22 "RAG"). */
+export const KRI_RAG = ["GREEN", "AMBER", "RED"] as const;
+
+export const KRI_BREACHED_TYPE = "in.infrabyx.risk.KriBreached.v1";
+
+/** A metric or threshold version: the producer's own label (`3`, `2026.12`, `v4.1`). */
+const version = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, "a version label");
+
+/** A figure in its unit: a whole number unless the unit is `RATIO` (as `LimitBreached`). */
+function wholeUnlessRatio(
+  unit: (typeof LIMIT_UNITS)[number],
+  figure: string | undefined,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  if (unit !== "RATIO" && figure !== undefined && !/^-?(0|[1-9][0-9]*)$/.test(figure))
+    ctx.addIssue({ code: "custom", path, message: `a whole number in ${unit}` });
+}
+
+/**
+ * Idempotency key (kri_id, episode_id, update_seq). An episode runs from the observation that
+ * turns red to its cure; a cure is an update with a higher `update_seq` and `status: CURED`, as for
+ * `LimitBreached`. `value` and the crossed `threshold` are figures in `unit`. `ldc_approval_ref` is
+ * the LawDocsComply approval of the threshold version where the threshold came from there (§6.22
+ * "Inbound"). The PCA-proximity KRI (§6.22 "PCA") is one of these, not a `LimitBreached`.
+ */
+export const KriBreachedData = z
+  .object({
+    legal_entity_id: ref,
+    kri_id: ref,
+    metric_id: ref,
+    metric_version: version,
+    unit: z.enum(LIMIT_UNITS),
+    value: decimal,
+    threshold_version: version,
+    rag: z.enum(KRI_RAG),
+    episode_id: ref,
+    update_seq: seq,
+    status: z.enum(LIMIT_BREACH_STATUSES),
+    observed_at: at,
+    threshold: decimal.optional(),
+    ldc_approval_ref: ref.optional(),
+    citation: citation.optional(),
+  })
+  .loose()
+  .superRefine((d, ctx) => {
+    wholeUnlessRatio(d.unit, d.value, ["value"], ctx);
+    wholeUnlessRatio(d.unit, d.threshold, ["threshold"], ctx);
+    // The figures are not text: a long amount is never read as a phone or an Aadhaar number.
+    const { value: _v, threshold: _t, ...rest } = d;
+    noPersonalData(rest, ctx);
+  });
+export type KriBreachedData = z.infer<typeof KriBreachedData>;
+
+// ---- LossEventRecorded ---------------------------------------------------------------------------
+
+/** §6.22 "Loss, near-miss or gain event". */
+export const LOSS_EVENT_KINDS = ["LOSS", "NEAR_MISS", "GAIN"] as const;
+/** The seven Basel level-1 operational-risk event types (§6.22 "Basel event type"). */
+export const BASEL_EVENT_TYPES = [
+  "INTERNAL_FRAUD",
+  "EXTERNAL_FRAUD",
+  "EMPLOYMENT_PRACTICES_WORKPLACE_SAFETY",
+  "CLIENTS_PRODUCTS_BUSINESS_PRACTICES",
+  "DAMAGE_TO_PHYSICAL_ASSETS",
+  "BUSINESS_DISRUPTION_SYSTEM_FAILURES",
+  "EXECUTION_DELIVERY_PROCESS_MANAGEMENT",
+] as const;
+/**
+ * The bands of an individual borrower's loss, in rupees (§6.22 "net (banded for individual
+ * borrowers)"; R1-D-430, plan decision 2): up to ₹10,000; to ₹1 lakh; to ₹10 lakh; to ₹1 crore;
+ * above ₹1 crore. Each band includes its upper bound.
+ */
+export const LOSS_AMOUNT_BANDS = ["UP_TO_10K", "10K_1L", "1L_10L", "10L_1CR", "ABOVE_1CR"] as const;
+
+export const LOSS_EVENT_RECORDED_TYPE = "in.infrabyx.risk.LossEventRecorded.v1";
+
+/** A code of the producer's own taxonomy (Basel levels 2 and 3, root causes). */
+const taxonomyCode = z.string().regex(/^[A-Z0-9_.]{1,32}$/, "a taxonomy code");
+
+const LossTaxonomy = z
+  .object({
+    event_type: z.enum(BASEL_EVENT_TYPES),
+    level2: taxonomyCode,
+    level3: taxonomyCode,
+  })
+  .strict();
+
+/**
+ * Idempotency key (loss_event_id, version); a corrected event is a higher `version`. The three ORM
+ * para 42 dates: occurrence, discovery and accounting, neither of the later two before the first;
+ * a near miss is not booked, so its `accounted_on` may be absent. The amounts are integer paise,
+ * `net_paise` = `gross_paise` − `recoveries_paise`; for an individual borrower
+ * (`individual_borrower: true`) the three amounts are refused and `amount_band` says the net loss's
+ * band instead (§6.22).
+ */
+export const LossEventRecordedData = z
+  .object({
+    legal_entity_id: ref,
+    loss_event_id: ref,
+    version: seq,
+    kind: z.enum(LOSS_EVENT_KINDS),
+    taxonomy: LossTaxonomy,
+    occurred_on: date,
+    discovered_on: date,
+    accounted_on: date.optional(),
+    individual_borrower: z.boolean().optional(),
+    gross_paise: paiseNonNegative.optional(),
+    recoveries_paise: paiseNonNegative.optional(),
+    net_paise: paise.optional(),
+    amount_band: z.enum(LOSS_AMOUNT_BANDS).optional(),
+    root_cause: taxonomyCode,
+    controls_failed: z.array(ref).max(100),
+    approved_at: at,
+  })
+  .loose()
+  .superRefine((d, ctx) => {
+    if (d.discovered_on < d.occurred_on)
+      ctx.addIssue({ code: "custom", path: ["discovered_on"], message: "before the occurrence" });
+    if (d.accounted_on !== undefined && d.accounted_on < d.occurred_on)
+      ctx.addIssue({ code: "custom", path: ["accounted_on"], message: "before the occurrence" });
+    if (d.accounted_on === undefined && d.kind !== "NEAR_MISS")
+      ctx.addIssue({
+        code: "custom",
+        path: ["accounted_on"],
+        message: "a loss or a gain has an accounting date (ORM para 42)",
+      });
+    const amounts = ["gross_paise", "recoveries_paise", "net_paise"] as const;
+    if (d.individual_borrower === true) {
+      for (const k of amounts)
+        if (d[k] !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: [k],
+            message: "an individual borrower's loss is banded, never an amount (§6.22)",
+          });
+      if (d.amount_band === undefined)
+        ctx.addIssue({ code: "custom", path: ["amount_band"], message: "the band is required" });
+    } else {
+      if (d.amount_band !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["amount_band"],
+          message: "a band only for an individual borrower",
+        });
+      for (const k of amounts)
+        if (d[k] === undefined)
+          ctx.addIssue({ code: "custom", path: [k], message: "required unless banded" });
+      if (
+        d.gross_paise !== undefined &&
+        d.recoveries_paise !== undefined &&
+        d.net_paise !== undefined &&
+        d.net_paise !== d.gross_paise - d.recoveries_paise
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["net_paise"],
+          message: `not gross less recoveries (${d.gross_paise - d.recoveries_paise})`,
+        });
+    }
+    noPersonalData(d, ctx);
+  });
+export type LossEventRecordedData = z.infer<typeof LossEventRecordedData>;
+
+// ---- StressTestCompleted -------------------------------------------------------------------------
+
+export const STRESS_TEST_COMPLETED_TYPE = "in.infrabyx.risk.StressTestCompleted.v1";
+
+const ModelVersion = z.object({ model: ref, version }).strict();
+
+/**
+ * One period of the run's summary (§6.22 "summary per period"): CRAR and Tier 1 always; CET1, LCR,
+ * the structural-liquidity (SLS) gap ratio and the PCA proximity where the run computes them. The
+ * ratios are decimal fractions; the proximity is in basis points above PCA risk threshold 1.
+ */
+const StressPeriod = z
+  .object({
+    period_end: date,
+    crar: ratio,
+    tier1_ratio: ratio,
+    cet1_ratio: ratio.optional(),
+    lcr: ratio.optional(),
+    sls_gap_ratio: ratio.optional(),
+    pca_proximity_bps: z.number().int().min(-100_000).max(100_000).optional(),
+  })
+  .strict();
+
+/**
+ * Idempotency key (scenario_id, run_id). `reverse` marks a reverse-stress run. `snapshot_sha256`
+ * is the hash of the data snapshot the run read; `model_versions` the models it ran, each once.
+ * `periods` are in order of period end, none twice, at most one per month of the horizon.
+ */
+export const StressTestCompletedData = z
+  .object({
+    legal_entity_id: ref,
+    scenario_id: ref,
+    scenario_version: version,
+    run_id: ref,
+    reverse: z.boolean(),
+    horizon_months: z.number().int().min(1).max(120),
+    snapshot_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    model_versions: z.array(ModelVersion).min(1).max(50),
+    periods: z.array(StressPeriod).min(1).max(120),
+    approved_at: at,
+  })
+  .loose()
+  .superRefine((d, ctx) => {
+    for (let i = 1; i < d.periods.length; i++)
+      if (d.periods[i]!.period_end <= d.periods[i - 1]!.period_end)
+        ctx.addIssue({
+          code: "custom",
+          path: ["periods", i, "period_end"],
+          message: "not after the period before it",
+        });
+    if (d.periods.length > d.horizon_months)
+      ctx.addIssue({
+        code: "custom",
+        path: ["periods"],
+        message: "more periods than months in the horizon",
+      });
+    const models = new Set<string>();
+    for (const [i, m] of d.model_versions.entries()) {
+      if (models.has(m.model))
+        ctx.addIssue({ code: "custom", path: ["model_versions", i, "model"], message: "twice" });
+      models.add(m.model);
+    }
+    noPersonalData(d, ctx);
+  });
+export type StressTestCompletedData = z.infer<typeof StressTestCompletedData>;
+
+// ---- RiskSnapshotPublished -----------------------------------------------------------------------
+
+/** §6.22's two producers of snapshots: Finbyx (`FX`) and Udofin (`UD`). */
+export const RISK_SNAPSHOT_PRODUCERS = ["FX", "UD"] as const;
+/**
+ * What a snapshot covers (R1-D-430, plan decision 4): a legal entity's own metrics (`ENTITY`, Finbyx
+ * daily and month-end) or a regulated entity's quarterly pack (`RE_PACK`, Udofin RA1.6, with
+ * `re_ref`).
+ */
+export const RISK_SNAPSHOT_SCOPES = ["ENTITY", "RE_PACK"] as const;
+export const RISK_SNAPSHOT_GRAINS = ["DAILY", "MONTH_END", "QUARTERLY"] as const;
+/** §6.22 "certification state". */
+export const RISK_CERTIFICATION_STATES = ["COMPUTED", "CERTIFIED"] as const;
+/** The most metrics one snapshot may hold. */
+export const RISK_SNAPSHOT_MAX_METRICS = 2000;
+
+export const RISK_SNAPSHOT_PUBLISHED_TYPE = "in.infrabyx.risk.RiskSnapshotPublished.v1";
+
+const SnapshotMetric = z
+  .object({
+    metric_id: ref,
+    metric_version: version,
+    unit: z.enum(LIMIT_UNITS),
+    value: decimal,
+    threshold_version: version.optional(),
+    threshold: decimal.optional(),
+    rag: z.enum(KRI_RAG).optional(),
+  })
+  .strict();
+
+/**
+ * Idempotency key (producer, scope, as_of, run_no), §6.22's. The key names no entity, so a producer
+ * numbers its runs per tenant and `as_of` across all its scopes: two entities' snapshots of one day
+ * never share a `run_no`. A metric appears once; its `value` and `threshold` are figures in its
+ * `unit`. `schema` is §6.22's `risk_snapshot_v1`.
+ */
+export const RiskSnapshotPublishedData = z
+  .object({
+    producer: z.enum(RISK_SNAPSHOT_PRODUCERS),
+    scope: z.enum(RISK_SNAPSHOT_SCOPES),
+    legal_entity_id: ref,
+    re_ref: ref.optional(),
+    as_of: date,
+    run_no: seq,
+    grain: z.enum(RISK_SNAPSHOT_GRAINS),
+    certification: z.enum(RISK_CERTIFICATION_STATES),
+    lineage_ref: ref,
+    schema: z.literal("risk_snapshot_v1"),
+    metrics: z.array(SnapshotMetric).min(1).max(RISK_SNAPSHOT_MAX_METRICS),
+  })
+  .loose()
+  .superRefine((d, ctx) => {
+    if (d.scope === "RE_PACK" && d.re_ref === undefined)
+      ctx.addIssue({ code: "custom", path: ["re_ref"], message: "an RE pack names its RE" });
+    if (d.scope === "ENTITY" && d.re_ref !== undefined)
+      ctx.addIssue({ code: "custom", path: ["re_ref"], message: "only an RE pack names an RE" });
+    const seen = new Set<string>();
+    for (const [i, m] of d.metrics.entries()) {
+      if (seen.has(m.metric_id))
+        ctx.addIssue({ code: "custom", path: ["metrics", i, "metric_id"], message: "twice" });
+      seen.add(m.metric_id);
+      wholeUnlessRatio(m.unit, m.value, ["metrics", i, "value"], ctx);
+      wholeUnlessRatio(m.unit, m.threshold, ["metrics", i, "threshold"], ctx);
+    }
+    // The figures are not text (as `KriBreached`); every other string is read.
+    const metrics = d.metrics.map(({ value: _v, threshold: _t, ...m }) => m);
+    noPersonalData({ ...d, metrics }, ctx);
+  });
+export type RiskSnapshotPublishedData = z.infer<typeof RiskSnapshotPublishedData>;
+
 // ---- The registry --------------------------------------------------------------------------------
 
 /** The §6.22 events with a schema, by their Specification name. */
@@ -259,6 +561,25 @@ export const RISK_EVENTS = Object.freeze({
     "run_type",
     "run_no",
   ]),
+  KriBreached: domainEventSpec("risk", "KriBreached", KriBreachedData, [
+    "kri_id",
+    "episode_id",
+    "update_seq",
+  ]),
+  LossEventRecorded: domainEventSpec("risk", "LossEventRecorded", LossEventRecordedData, [
+    "loss_event_id",
+    "version",
+  ]),
+  StressTestCompleted: domainEventSpec("risk", "StressTestCompleted", StressTestCompletedData, [
+    "scenario_id",
+    "run_id",
+  ]),
+  RiskSnapshotPublished: domainEventSpec(
+    "risk",
+    "RiskSnapshotPublished",
+    RiskSnapshotPublishedData,
+    ["producer", "scope", "as_of", "run_no"],
+  ),
 } satisfies Record<string, DomainEventSpec>);
 export type RiskEventName = keyof typeof RISK_EVENTS;
 
