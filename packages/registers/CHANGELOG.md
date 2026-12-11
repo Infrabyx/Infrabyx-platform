@@ -1,5 +1,18 @@
 # @infrabyx/registers
 
+## 1.1.6
+
+### Patch Changes
+
+- Updated dependencies [591cfb0]
+- Updated dependencies [6777f9d]
+- Updated dependencies [6777f9d]
+- Updated dependencies [71610a8]
+- Updated dependencies [71610a8]
+  - @infrabyx/tenancy@1.36.0
+  - @infrabyx/contracts@1.66.0
+  - @infrabyx/crypto@1.17.0
+
 ## 1.1.5
 
 ### Patch Changes

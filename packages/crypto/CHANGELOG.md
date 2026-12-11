@@ -1,5 +1,18 @@
 # @infrabyx/crypto
 
+## 1.17.0
+
+### Minor Changes
+
+- 6777f9d: KMS signing for regulated messages (OWNER-KMS-SIGN-01; R1-D-427): `kmsRegulatedSigner`, `kmsVerifyKey`, `pinnedSigningKeyId` and `assertSigningKey` (a boot check that the key exists, is P-256 and round-trips a fixed message, else `IPB-KMS-001` with `signing_key_missing`, `signing_key_not_p256` or `signing_key_round_trip_failed`). `LocalKms` refuses a message over 1 MiB and a key that cannot sign, and gains `pinSigningKey`.
+
+### Patch Changes
+
+- 71610a8: Security (R1-D-429): the e-mail pattern now reads a long value in linear time; the addresses found and the values accepted are unchanged.
+- Updated dependencies [6777f9d]
+- Updated dependencies [71610a8]
+  - @infrabyx/contracts@1.66.0
+
 ## 1.16.4
 
 ### Patch Changes
