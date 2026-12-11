@@ -12,7 +12,9 @@
 // A function's policy (Finbyx PR-FBX-31; R1-D-46) can make it held per legal entity (an entity
 // reference and the product's officer-register row), by one person at a time for the tenant or
 // entity (a unique index, 0014), and ended only through an approved R3 `tenancy.function.revoke`
-// request. Without a policy a function behaves as in R1-D-39.
+// request. Without a policy a function behaves as in R1-D-39. A policy may also declare the
+// attributes an assignment can carry (Finbyx PR-FBX-82; R1-D-421), for example HEAD for the
+// ALCO's head, each optionally unique per tenant or entity (the partial unique index of 0036).
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { FUNCTION_ROLE_REGEX, PLATFORM_FUNCTIONS } from "@infrabyx/contracts/roles";
@@ -25,6 +27,7 @@ export const FUNCTION_REVOKE_ACTION = "tenancy.function.revoke";
 const MANAGERS = ["ORG_OWNER", "ORG_ADMIN"];
 const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 const REGISTER_REF = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
+const ATTRIBUTE = /^[A-Z][A-Z0-9_]{0,31}$/;
 
 /** How a function is held and ended (PR-FBX-31; R1-D-46). Every flag defaults to false. */
 export interface FunctionPolicy {
@@ -36,6 +39,12 @@ export interface FunctionPolicy {
   checkedRevocation?: boolean;
   /** An assignment must name the product's officer-register row (`registerRef`). */
   registerRequired?: boolean;
+  /**
+   * The attributes an assignment may carry (PR-FBX-82), by name (`^[A-Z][A-Z0-9_]{0,31}$`). A
+   * `unique` one is carried by at most one active holder per tenant (or per entity when
+   * `perEntity`). An attribute the policy does not declare is refused.
+   */
+  attributes?: Readonly<Record<string, { unique?: boolean }>>;
 }
 
 /** The officer policy Finbyx asked for (PR-FBX-31): per entity, one holder, checked both ways. */
@@ -75,6 +84,8 @@ export interface FunctionAssignment {
   /** The product's officer-register row. */
   registerRef: string | null;
   singleHolder: boolean;
+  /** The declared attribute it carries (PR-FBX-82), or null. */
+  attribute: string | null;
   requestId: string;
   makerId: string;
   approvedBy: string;
@@ -89,6 +100,7 @@ interface Row {
   entity_ref: string | null;
   register_ref: string | null;
   single_holder: boolean;
+  attribute: string | null;
   request_id: string;
   maker_id: string;
   approved_by: string;
@@ -97,7 +109,7 @@ interface Row {
 }
 
 const COLUMNS =
-  "id, user_id, function, entity_ref, register_ref, single_holder, request_id, maker_id, approved_by, assigned_at, revoked_at";
+  "id, user_id, function, entity_ref, register_ref, single_holder, attribute, request_id, maker_id, approved_by, assigned_at, revoked_at";
 
 const toAssignment = (r: Row): FunctionAssignment => ({
   id: r.id,
@@ -106,6 +118,7 @@ const toAssignment = (r: Row): FunctionAssignment => ({
   entityRef: r.entity_ref,
   registerRef: r.register_ref,
   singleHolder: r.single_holder,
+  attribute: r.attribute,
   requestId: r.request_id,
   makerId: r.maker_id,
   approvedBy: r.approved_by,
@@ -142,6 +155,9 @@ export class TenantFunctions {
     for (const [f, p] of Object.entries(DEFAULT_FUNCTION_POLICIES)) policies.set(f, { ...p });
     for (const [f, p] of Object.entries(o.policies ?? {})) {
       if (!this.known.has(f)) throw new RangeError(`policy for unknown function ${f}`);
+      for (const a of Object.keys(p.attributes ?? {}))
+        if (!ATTRIBUTE.test(a))
+          throw new RangeError(`attribute ${a} of ${f} must match ${ATTRIBUTE}`);
       policies.set(f, { ...p });
     }
     this.policies = policies;
@@ -181,6 +197,8 @@ export class TenantFunctions {
       entityRef?: string;
       /** The product's officer-register row (required by `registerRequired`). */
       registerRef?: string;
+      /** An attribute the function's policy declares (PR-FBX-82). */
+      attribute?: string;
     },
   ): Promise<{ requestId: string }> {
     assertManager(ctx, "assigning a function");
@@ -189,6 +207,7 @@ export class TenantFunctions {
     const policy = this.policyOf(d.function);
     const entityRef = this.checkEntity(policy, d.function, d.entityRef);
     const registerRef = checkRegister(policy, d.function, d.registerRef);
+    const attr = checkAttribute(policy, d.function, d.attribute);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -197,14 +216,19 @@ export class TenantFunctions {
           [ctx.tenantId, d.userId],
         );
         if (!member.rows.length) throw new NotFoundError("member");
-        await this.checkFree(tx, ctx.tenantId, d.userId, d.function, policy, entityRef);
-        const target = { user_id: d.userId, function: d.function, entity_ref: entityRef };
+        await this.checkFree(tx, ctx.tenantId, d.userId, d.function, policy, entityRef, attr);
+        const target = {
+          user_id: d.userId,
+          function: d.function,
+          entity_ref: entityRef,
+          ...(attr.attribute ? { attribute: attr.attribute } : {}),
+        };
         const { id } = await this.o.approvals.request(tx, {
           action: FUNCTION_ASSIGN_ACTION,
           riskClass: "R3",
           payload: { ...target, register_ref: registerRef, reason: d.reason.trim() },
           payloadDataClass: "INTERNAL",
-          summary: `Assign ${d.function} to ${d.userId}${entityRef ? ` for ${entityRef}` : ""}`,
+          summary: `Assign ${d.function}${attr.attribute ? ` (${attr.attribute})` : ""} to ${d.userId}${entityRef ? ` for ${entityRef}` : ""}`,
           diff: { before: null, after: target },
         });
         await this.o.audit.record(tx, {
@@ -239,6 +263,11 @@ export class TenantFunctions {
       fn,
       typeof payload.register_ref === "string" ? payload.register_ref : undefined,
     );
+    const attr = checkAttribute(
+      policy,
+      fn,
+      typeof payload.attribute === "string" ? payload.attribute : undefined,
+    );
     const checkers = await tx.query<{ checker_id: string }>(
       `select checker_id from tenancy.approval_decision
         where request_id = $1 and decision = 'approve' order by decided_at desc`,
@@ -257,6 +286,7 @@ export class TenantFunctions {
       policy,
       entityRef,
       registerRef,
+      attr,
       reason: String(payload.reason),
       requestId: request.id,
       makerId: request.makerId,
@@ -283,6 +313,8 @@ export class TenantFunctions {
       reason: string;
       entityRef?: string;
       registerRef?: string;
+      /** An attribute the function's policy declares (PR-FBX-82). */
+      attribute?: string;
       approval: ProductApproval;
       assignedAt?: Date;
     },
@@ -298,6 +330,7 @@ export class TenantFunctions {
     const policy = this.policyOf(d.function);
     const entityRef = this.checkEntity(policy, d.function, d.entityRef);
     const registerRef = checkRegister(policy, d.function, d.registerRef);
+    const attr = checkAttribute(policy, d.function, d.attribute);
     const member = await tx.query(
       "select 1 from tenancy.membership where tenant_id = $1 and user_id = $2",
       [tenantId, d.userId],
@@ -309,6 +342,7 @@ export class TenantFunctions {
       policy,
       entityRef,
       registerRef,
+      attr,
       reason: d.reason.trim(),
       requestId: a.requestRef,
       makerId: a.makerId,
@@ -347,6 +381,7 @@ export class TenantFunctions {
       policy: FunctionPolicy;
       entityRef: string | null;
       registerRef: string | null;
+      attr: Attr;
       reason: string;
       requestId: string;
       makerId: string;
@@ -355,13 +390,14 @@ export class TenantFunctions {
       via: "product" | null;
     },
   ): Promise<string> {
-    await this.checkFree(tx, tenantId, r.userId, r.fn, r.policy, r.entityRef);
+    await this.checkFree(tx, tenantId, r.userId, r.fn, r.policy, r.entityRef, r.attr);
     const id = newId("fna");
     await tx.query(
       `insert into tenancy.function_assignment
          (id, tenant_id, user_id, function, request_id, maker_id, approved_by, reason,
-          entity_ref, register_ref, single_holder, assigned_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::timestamptz, now()))`,
+          entity_ref, register_ref, single_holder, attribute, attribute_unique, assigned_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+               coalesce($14::timestamptz, now()))`,
       [
         id,
         tenantId,
@@ -374,6 +410,8 @@ export class TenantFunctions {
         r.entityRef,
         r.registerRef,
         r.policy.singleHolder === true,
+        r.attr.attribute,
+        r.attr.unique,
         r.assignedAt,
       ],
     );
@@ -386,6 +424,7 @@ export class TenantFunctions {
         function: r.fn,
         entity_ref: r.entityRef,
         register_ref: r.registerRef,
+        ...(r.attr.attribute ? { attribute: r.attr.attribute } : {}),
         request_id: r.requestId,
         approved_by: r.approvedBy,
         ...(r.via ? { via: r.via } : {}),
@@ -407,7 +446,10 @@ export class TenantFunctions {
     return entityRef;
   }
 
-  /** The person does not hold it already, the entity is theirs, and a single holder is free. */
+  /**
+   * The person does not hold it already, the entity is theirs, a single holder is free, and a
+   * unique attribute is not carried by another active holder.
+   */
   private async checkFree(
     tx: Tx,
     tenantId: string,
@@ -415,6 +457,7 @@ export class TenantFunctions {
     fn: string,
     policy: FunctionPolicy,
     entityRef: string | null,
+    attr: Attr = NO_ATTRIBUTE,
   ): Promise<void> {
     if (entityRef !== null) {
       const m = await tx.query<{ entity_ids: string[] }>(
@@ -445,6 +488,18 @@ export class TenantFunctions {
       if (taken.rows.length)
         throw new ConflictError(
           `${fn} already has a holder${entityRef ? ` for ${entityRef}` : ""}; end that assignment first`,
+        );
+    }
+    if (attr.attribute && attr.unique) {
+      const taken = await tx.query(
+        `select 1 from tenancy.function_assignment
+          where tenant_id = $1 and function = $2 and coalesce(entity_ref, '') = $3
+            and attribute = $4 and revoked_at is null and attribute_unique`,
+        [tenantId, fn, entityRef ?? "", attr.attribute],
+      );
+      if (taken.rows.length)
+        throw new ConflictError(
+          `${fn} already has a ${attr.attribute}${entityRef ? ` for ${entityRef}` : ""}; end that assignment first`,
         );
     }
   }
@@ -586,6 +641,26 @@ export class TenantFunctions {
   }
 
   /**
+   * The active holders of a function in the caller's transaction (PR-FBX-82), for one entity when
+   * `entityRef` is given (a per-entity function), in the order they were assigned, each with its
+   * attribute. For a product's executor or read model; `assignments` reads through the kernel.
+   */
+  async holdersIn(tx: Tx, fn: string, entityRef?: string): Promise<FunctionAssignment[]> {
+    const tenantId = tenantOf(tx, "holdersIn");
+    if (!this.known.has(fn)) throw new RangeError(`unknown function ${fn}`);
+    if (entityRef !== undefined && !REF.test(entityRef))
+      throw new RangeError("entityRef is not a valid reference");
+    const r = await tx.query<Row>(
+      `select ${COLUMNS} from tenancy.function_assignment
+        where tenant_id = $1 and function = $2 and revoked_at is null
+          ${entityRef === undefined ? "" : "and entity_ref = $3"}
+        order by assigned_at, id`,
+      entityRef === undefined ? [tenantId, fn] : [tenantId, fn, entityRef],
+    );
+    return r.rows.map(toAssignment);
+  }
+
+  /**
    * The active functions of the context's person in its tenant. A per-entity assignment counts
    * only when the context's `entityId` is its entity.
    */
@@ -635,6 +710,19 @@ export class TenantFunctions {
   }
 }
 
+type Attr = { attribute: string | null; unique: boolean };
+const NO_ATTRIBUTE: Attr = Object.freeze({ attribute: null, unique: false }) as Attr;
+
+/** An attribute the function's policy declares, with whether it is unique; none when not given. */
+function checkAttribute(policy: FunctionPolicy, fn: string, attribute?: string): Attr {
+  if (attribute === undefined || attribute === "") return NO_ATTRIBUTE;
+  const declared = Object.hasOwn(policy.attributes ?? {}, attribute)
+    ? policy.attributes?.[attribute]
+    : undefined;
+  if (!declared) throw new RangeError(`${fn} does not declare the attribute ${attribute}`);
+  return { attribute, unique: declared.unique === true };
+}
+
 function checkRegister(policy: FunctionPolicy, fn: string, registerRef?: string): string | null {
   if (registerRef === undefined || registerRef === "") {
     if (policy.registerRequired) throw new RangeError(`${fn} needs the officer-register row`);
@@ -665,11 +753,11 @@ function pastOrNow(at: Date | undefined, field: string): Date | null {
 }
 
 /** The tenant of the caller's transaction (an executor's), never a platform context. */
-function tenantOf(tx: Tx): string {
+function tenantOf(tx: Tx, what = "assignIn and revokeIn"): string {
   const t = tx.ctx?.tenantId;
   if (!t || tx.ctx.scope === "platform")
     throw new IpbError("IPB-UX-011", {
-      detail: "assignIn and revokeIn run in a tenant's transaction",
+      detail: `${what}: only in a tenant's transaction`,
     });
   return t;
 }
