@@ -2000,8 +2000,10 @@ their predecessor; download links handed to another person in the tenant.
   maker (`IPB-EXP-011`), approves it with an MFA step-up of at most 300 seconds from their verified session
   (`IPB-EXP-010`). The step-up is recorded per checker (`export.approval_step_up`) and the approval's executor checks it
   again inside the approving transaction, so a caller who goes to the approvals engine directly is refused and the
-  approval rolled back. No one exports the whole tenant alone any more. **Residual:** the step-up is as strong as the
-  identity provider's MFA claim and its `iat`, which the product passes from the verified token.
+  approval rolled back. A DATASET scope naming every dataset of the map is refused the same way. No one exports the
+  whole tenant alone any more. **Residual:** the step-up is as strong as the identity provider's MFA claim and its
+  `iat`, which the product passes from the verified token; a DATASET scope of all but one dataset is not a full-tenant
+  export and needs no second approver.
 - **T (archives and chains):** every archive stays signed (C-22), and a 1.1 manifest also signs its kind, window
   (`since`, `as_of`, `snapshot_at`), position (`chain_seq`) and its predecessor's archive id and pack SHA-256. The offline
   verifier's `--chain` refuses a gap, a reorder, a mixed tenant or scope, or a changed predecessor

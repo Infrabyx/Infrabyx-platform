@@ -461,8 +461,12 @@ describe("resumable jobs (PR-FBX-913 §3.3)", () => {
 });
 
 describe("full-tenant exports need a second ORG_OWNER with MFA (PR-FBX-913 decision 4)", () => {
-  it("is never requested directly", async () => {
+  it("is never requested directly, nor as a DATASET scope naming every dataset", async () => {
     expect(await code(svc.request(owner, { scope: { type: "FULL_TENANT" } }))).toBe("IPB-EXP-010");
+    const all = Object.keys(MAP.entities).join(",");
+    expect(await code(svc.request(owner, { scope: { type: "DATASET", ref: all } }))).toBe(
+      "IPB-EXP-010",
+    );
   });
 
   it("the maker never approves it, and an approver without a fresh MFA step-up is refused", async () => {

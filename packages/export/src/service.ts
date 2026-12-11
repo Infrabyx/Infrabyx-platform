@@ -515,7 +515,11 @@ export class ExportService {
         detail: "only ORG_OWNER exports directly; ORG_ADMIN submits a request for approval",
       });
     const scope = this.scopeOf(req);
-    if (scope.type === "FULL_TENANT")
+    // A DATASET scope naming every dataset of the map is the whole tenant by another name.
+    const everything =
+      scope.type === "DATASET" &&
+      entitiesFor(this.o.map, scope).length === Object.keys(this.o.map.entities).length;
+    if (scope.type === "FULL_TENANT" || everything)
       throw new IpbError("IPB-EXP-010", {
         detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
         meta: { reason: "export_second_approver_required" },
