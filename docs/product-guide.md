@@ -3684,6 +3684,47 @@ const report = capitalRiskWeights(
 - **FinbyxCl:** replace `packages/domain-kernel/src/capital/sec-erba.ts` with these and run `CAPITAL_CASES` against your adapter; `report.rwa.total` feeds `CapitalRatioComputed` and `capitalAfterStress`.
 - **Adopt:** move to the new minors. No migration, setting or environment variable.
 
+## 7hk. A declared attribute on a function assignment: the ALCO's head (`@infrabyx/tenancy` minor; PR-FBX-82; R1-D-421)
+
+A function's policy can now declare attributes an assignment carries, for example `HEAD` for the head of the ALCO (ALM
+Directions Chapter II para 8), unique per entity.
+
+```ts
+const fns = new TenantFunctions({
+  kernel,
+  audit,
+  approvals,
+  functions: ["FN:ALCO_MEMBER"],
+  policies: { "FN:ALCO_MEMBER": { perEntity: true, attributes: { HEAD: { unique: true } } } },
+}).register();
+
+// Inside your approved executor (or through requestAssign, which carries it to the approval):
+await fns.assignIn(tx, {
+  userId,
+  function: "FN:ALCO_MEMBER",
+  entityRef,
+  attribute: "HEAD",
+  reason,
+  approval,
+});
+
+// Reading, in your transaction: the active holders, each with `attribute` (null when none).
+const holders = await fns.holdersIn(tx, "FN:ALCO_MEMBER", entityRef);
+const head = holders.find((h) => h.attribute === "HEAD");
+```
+
+- **Declared only:** an attribute name matches `^[A-Z][A-Z0-9_]{0,31}$`; one the function's policy does not declare
+  is refused. A `unique` attribute is carried by at most one active holder per tenant, or per entity when the function
+  is `perEntity`; a second is refused with `ConflictError` ("… already has a HEAD for ent_1; end that assignment
+  first"), and the partial unique index of migration 0036 backs it.
+- **Changing it:** revoke the assignment and assign again; the attribute is never updated in place.
+- **`holdersIn(tx, fn, entityRef?)`** reads in your transaction (an executor or a read model); `assignments(ctx)` also
+  returns `attribute`. The attribute is a label: it grants nothing; rights come from roles and functions as before.
+- **FinbyxCl:** drop `risk.alco_member.head` in favour of `attribute: "HEAD"` (your own migration) and replace your
+  product-local `holdersIn` with this one.
+- **Adopt:** run `@infrabyx/tenancy` migration 0036 (no transaction; concurrent index). No setting or environment
+  variable.
+
 ## 7hl. Signing regulated events and approvals with a KMS key (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/crypto` and `@infrabyx/testing` minors; OWNER-KMS-SIGN-01; R1-D-426, R1-D-427)
 
 Above staging, sign every regulated event (`CapitalRatioComputed`, `LimitBreached` and the others of §3.6) and, where you

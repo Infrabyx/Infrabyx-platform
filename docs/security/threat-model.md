@@ -2060,6 +2060,12 @@ transaction instead of through a `tenancy.function.assign` request.
 - **T (two holders of one officer post):** the single-holder index (0014) is unchanged. 0035 lets one person hold a
   per-entity function for two entities, still once per entity. A tenant-wide function stays once per person.
 - **I:** none new. The two new functions (`FN:WHOLE_TIME_DIRECTOR`, `FN:MD_CEO`) are names, INTERNAL like the others.
+- **T, E (an attribute read as a permission; two heads) (PR-FBX-82, R1-D-421, 0036):** an assignment may carry one
+  attribute its function's policy declares (for example `HEAD` on the ALCO). It is a label, not a permission: rights
+  still come only from roles and functions (`withFunctions` adds the function, never the attribute). An undeclared
+  attribute is refused; a `unique` one is carried by at most one active holder per tenant or entity, checked in the
+  application and backed by a partial unique index; both columns are written once (the 0013 guard, replaced by 0036),
+  so a head moves only by a revocation and a new assignment, each ledgered with its attribute. **Residual:** none new.
 
 ### 3.220 Running headers and footers in the PDF export (`export`; PR-LDC-72, R1-D-391)
 
