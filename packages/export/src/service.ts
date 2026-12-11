@@ -121,8 +121,10 @@ export interface ExportRequest {
 /** The step-up a full-tenant approver passes from the verified session token (`mfa`, `iat`). */
 export interface ExportStepUp {
   mfa?: boolean;
-  /** Token issue time, seconds since the epoch. */
+  /** Token issue time, seconds since the epoch; the MFA time when `authTime` is absent. */
   iat: number;
+  /** When the user last authenticated (`auth_time`), seconds since the epoch; preferred to `iat`. */
+  authTime?: number;
 }
 
 export type ExportJobState =
@@ -220,7 +222,18 @@ interface JobRow {
   failed_step: string | null;
   confirmed_at: Date | null;
   start_by: Date | null;
+  lease_token: string | null;
   created_at: Date;
+}
+
+/**
+ * The worker no longer holds the job: its lease lapsed and another worker took the job over, or the
+ * job ended. Nothing the worker would write is written; `run` returns the job as it is.
+ */
+class LeaseLost extends Error {
+  constructor() {
+    super("export job lease lost");
+  }
 }
 const toJob = (r: JobRow): ExportJob => ({
   id: r.id,
@@ -316,10 +329,11 @@ function stageDecode<T>(b: Uint8Array): T {
   }) as T;
 }
 
-/** A code of the IPB form, or the generic one. */
 /**
  * Whether a job that is not `approved` may run: one mid-way through its steps, or `requested`
- * with no approval to wait for (a job made before export 0004) or an approved one.
+ * with no approval to wait for (a job made before export 0004) or an executed one. An approval
+ * that is `approved` but not yet `executed` (a delay) has not passed its executor, which holds the
+ * full-tenant step-up check, so its job waits.
  */
 function runnableState(j: {
   state: string;
@@ -329,13 +343,11 @@ function runnableState(j: {
   return (
     j.state === "running" ||
     (EXPORT_STEPS as readonly string[]).includes(j.state) ||
-    (j.state === "requested" &&
-      (j.approval_id === null ||
-        j.approval_state === "approved" ||
-        j.approval_state === "executed"))
+    (j.state === "requested" && (j.approval_id === null || j.approval_state === "executed"))
   );
 }
 
+/** A code of the IPB form, or the generic one. */
 function codeOf(e: unknown): string {
   const code = (e as { code?: unknown }).code;
   return typeof code === "string" && /^[A-Z]{2,5}-[A-Z]{2,6}-\d{3}$/.test(code)
@@ -368,6 +380,18 @@ export class ExportService {
 
   private isUser(ctx: KernelContext, role: string): boolean {
     return ctx.principal.type === "user" && ctx.principal.roles.includes(role);
+  }
+
+  /**
+   * A full-tenant export, which needs the second ORG_OWNER (decision 4): `FULL_TENANT`, or a
+   * DATASET scope naming every dataset of the map (the whole tenant by another name).
+   */
+  private isWholeTenant(scope: { type: string; ref: string | null }): boolean {
+    return (
+      scope.type === "FULL_TENANT" ||
+      (scope.type === "DATASET" &&
+        entitiesFor(this.o.map, scope).length === Object.keys(this.o.map.entities).length)
+    );
   }
 
   private scopeOf(req: ExportRequest): { type: string; ref: string | null } {
@@ -515,11 +539,7 @@ export class ExportService {
         detail: "only ORG_OWNER exports directly; ORG_ADMIN submits a request for approval",
       });
     const scope = this.scopeOf(req);
-    // A DATASET scope naming every dataset of the map is the whole tenant by another name.
-    const everything =
-      scope.type === "DATASET" &&
-      entitiesFor(this.o.map, scope).length === Object.keys(this.o.map.entities).length;
-    if (scope.type === "FULL_TENANT" || everything)
+    if (this.isWholeTenant(scope))
       throw new IpbError("IPB-EXP-010", {
         detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
         meta: { reason: "export_second_approver_required" },
@@ -553,7 +573,7 @@ export class ExportService {
     req: ExportRequest,
   ): Promise<{ approvalId: string; jobId: string }> {
     const scope = this.scopeOf(req);
-    const full = scope.type === "FULL_TENANT";
+    const full = this.isWholeTenant(scope);
     const role = this.isUser(ctx, EXPORT_REQUEST_ROLE)
       ? EXPORT_REQUEST_ROLE
       : full && this.isUser(ctx, EXPORT_DIRECT_ROLE)
@@ -616,13 +636,15 @@ export class ExportService {
     if (rec.makerId === ctx.principal.id)
       throw new IpbError("IPB-EXP-011", { meta: { reason: "export_self_approval" } });
     if (rec.action === EXPORT_FULL_TENANT_ACTION && decision === "approve") {
-      const age = this.now().getTime() / 1000 - (stepUp?.iat ?? Number.NaN);
-      if (stepUp?.mfa !== true || !(age >= 0 && age <= EXPORT_STEP_UP_MAX_AGE_SECONDS))
+      const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
+      // Up to 30 s ahead is the identity provider's clock, not a future step-up.
+      const age = this.now().getTime() / 1000 - mfaAt;
+      if (stepUp?.mfa !== true || !(age >= -30 && age <= EXPORT_STEP_UP_MAX_AGE_SECONDS))
         throw new IpbError("IPB-EXP-010", {
           detail: "approving a full-tenant export needs an MFA step-up within 300 seconds",
           meta: { reason: "export_step_up_required", step_up: true, required_acr: "mfa" },
         });
-      const iat = stepUp.iat;
+      const iat = Math.min(mfaAt, this.now().getTime() / 1000);
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
@@ -686,7 +708,8 @@ export class ExportService {
     if (full) {
       const r = await tx.query<{ checker_id: string; fresh: boolean | null }>(
         `select d.checker_id,
-                s.mfa_at >= now() - make_interval(secs => $2) and s.mfa_at <= now() as fresh
+                s.mfa_at >= now() - make_interval(secs => $2)
+                  and s.mfa_at <= now() + interval '30 seconds' as fresh
            from tenancy.approval_decision d
            left join export.approval_step_up s
              on s.approval_id = d.request_id and s.checker_id = d.checker_id
@@ -829,9 +852,10 @@ export class ExportService {
               set state = case when state in ('requested', 'approved', 'running') then 'snapshot'
                                else state end,
                   started_at = coalesce(started_at, now()),
-                  lease_until = now() + make_interval(secs => $2)
+                  lease_until = now() + make_interval(secs => $2),
+                  lease_token = $3
             where id = $1 and (lease_until is null or lease_until < now()) returning *`,
-          [jobId, EXPORT_LEASE_SECONDS],
+          [jobId, EXPORT_LEASE_SECONDS, Buffer.from(randomBytes(16)).toString("hex")],
         );
         await this.o.audit.record(tx, {
           action: "export.job.start",
@@ -844,6 +868,16 @@ export class ExportService {
       { action: "export.job.start" },
     );
     if (!job) return this.get(ctx, jobId);
+    try {
+      await this.runSteps(ctx, job);
+    } catch (e) {
+      if (!(e instanceof LeaseLost)) throw e;
+    }
+    return this.get(ctx, jobId);
+  }
+
+  private async runSteps(ctx: KernelContext, job: JobRow): Promise<void> {
+    const jobId = job.id;
     let state = job.state as Step;
     while ((EXPORT_STEPS as readonly string[]).includes(state)) {
       await this.runStep(ctx, job, state);
@@ -852,12 +886,13 @@ export class ExportService {
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
-          await tx.query(
+          const u = await tx.query(
             `update export.export_job set state = $2,
                     lease_until = now() + make_interval(secs => $3)
-              where id = $1 and state = $4`,
-            [jobId, next, EXPORT_LEASE_SECONDS, state],
+              where id = $1 and state = $4 and lease_token = $5`,
+            [jobId, next, EXPORT_LEASE_SECONDS, state, job.lease_token],
           );
+          if (!u.rowCount) throw new LeaseLost();
           await this.o.audit.record(tx, {
             action: "export.job.step",
             resourceType: "export_job",
@@ -870,7 +905,19 @@ export class ExportService {
       );
       state = next;
     }
-    return this.get(ctx, jobId);
+  }
+
+  /**
+   * Inside a job's write: renew the worker's lease, or throw `LeaseLost` (rolling the write back)
+   * when another worker holds the job or it has ended.
+   */
+  private async fence(tx: Tx, job: JobRow): Promise<void> {
+    const r = await tx.query(
+      `update export.export_job set lease_until = now() + make_interval(secs => $3)
+        where id = $1 and lease_token = $2 and state = any($4::text[])`,
+      [job.id, job.lease_token, EXPORT_LEASE_SECONDS, EXPORT_STEPS],
+    );
+    if (!r.rowCount) throw new LeaseLost();
   }
 
   private async parts(
@@ -895,7 +942,7 @@ export class ExportService {
   /** Stage a part's output and mark it done, in one transaction after the object is stored. */
   private async finishPart(
     ctx: KernelContext,
-    jobId: string,
+    job: JobRow,
     dataset: string,
     step: Step,
     body: Buffer | null,
@@ -909,32 +956,40 @@ export class ExportService {
         sha256: sha256Hex(body),
       });
     }
-    const replaced = await this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        const prior = await tx.query<{ stage_key: string | null }>(
-          `select stage_key from export.job_part
+    const jobId = job.id;
+    const replaced = await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          await this.fence(tx, job);
+          const prior = await tx.query<{ stage_key: string | null }>(
+            `select stage_key from export.job_part
             where job_id = $1 and dataset = $2 and step = $3 for update`,
-          [jobId, dataset, step],
-        );
-        await tx.query(
-          `insert into export.job_part (job_id, tenant_id, dataset, step, state, attempts, stage_key)
+            [jobId, dataset, step],
+          );
+          await tx.query(
+            `insert into export.job_part (job_id, tenant_id, dataset, step, state, attempts, stage_key)
            values ($1, $2, $3, $4, 'done', 1, $5)
            on conflict (job_id, dataset, step) do update
              set state = 'done', attempts = export.job_part.attempts + 1,
                  stage_key = excluded.stage_key, last_error = null, updated_at = now()`,
-          [jobId, ctx.tenantId, dataset, step, key],
-        );
-        await this.o.audit.record(tx, {
-          action: "export.job.part",
-          resourceType: "export_job",
-          resourceId: jobId,
-          after: { dataset, step, state: "done" },
-        });
-        return prior.rows[0]?.stage_key ?? null;
-      },
-      { action: "export.job.part" },
-    );
+            [jobId, ctx.tenantId, dataset, step, key],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.job.part",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { dataset, step, state: "done" },
+          });
+          return prior.rows[0]?.stage_key ?? null;
+        },
+        { action: "export.job.part" },
+      )
+      .catch(async (e: unknown) => {
+        // Not recorded: the staged object is nobody's.
+        if (key) await this.o.storage.delete(key).catch(() => undefined);
+        throw e;
+      });
     // A part staged again (its step was retried) replaces its earlier object.
     if (replaced && replaced !== key) await this.o.storage.delete(replaced).catch(() => undefined);
   }
@@ -942,15 +997,18 @@ export class ExportService {
   /** Record a part's failure; its third, or one no retry can change, ends the job. */
   private async failPart(
     ctx: KernelContext,
-    jobId: string,
+    job: JobRow,
     dataset: string,
     step: Step,
     e: unknown,
   ): Promise<void> {
+    if (e instanceof LeaseLost) return;
+    const jobId = job.id;
     const code = codeOf(e);
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        await this.fence(tx, job);
         const r = await tx.query<{ attempts: number }>(
           `insert into export.job_part (job_id, tenant_id, dataset, step, state, attempts, last_error)
            values ($1, $2, $3, $4, 'pending', 1, $5)
@@ -970,7 +1028,10 @@ export class ExportService {
         });
         if (!final) {
           // Let another attempt take the job over at once.
-          await tx.query("update export.export_job set lease_until = null where id = $1", [jobId]);
+          await tx.query(
+            "update export.export_job set lease_until = null where id = $1 and lease_token = $2",
+            [jobId, job.lease_token],
+          );
           return;
         }
         const label = FINAL_CODES.has(code) || code === "IPB-EXP-003" ? code : "IPB-EXP-009";
@@ -981,8 +1042,8 @@ export class ExportService {
         await tx.query(
           `update export.export_job set state = 'failed', finished_at = now(), error_code = $2,
                   failed_dataset = $3, failed_step = $4, lease_until = null
-            where id = $1`,
-          [jobId, label, dataset, step],
+            where id = $1 and lease_token = $5`,
+          [jobId, label, dataset, step, job.lease_token],
         );
         await this.o.audit.record(tx, {
           action: "export.job.fail",
@@ -1003,7 +1064,7 @@ export class ExportService {
   }
 
   /** Delete a job's staged outputs (best effort; the archive itself is what is kept). */
-  private async dropStage(ctx: KernelContext, jobId: string): Promise<void> {
+  private async dropStage(ctx: KernelContext, jobId: string): Promise<number> {
     const keys = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{ stage_key: string }>(
         "select stage_key from export.job_part where job_id = $1 and stage_key is not null",
@@ -1011,7 +1072,25 @@ export class ExportService {
       );
       return r.rows.map((x) => x.stage_key);
     });
+    if (!keys.length) return 0;
     for (const k of keys) await this.o.storage.delete(k).catch(() => undefined);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          "update export.job_part set stage_key = null where job_id = $1 and stage_key = any($2::text[])",
+          [jobId, keys],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.job.stage_drop",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { parts: keys.length },
+        });
+      },
+      { action: "export.job.stage_drop" },
+    );
+    return keys.length;
   }
 
   private async runStep(ctx: KernelContext, job: JobRow, step: Step): Promise<void> {
@@ -1031,7 +1110,7 @@ export class ExportService {
         });
         for (const d of snap.datasets) {
           failing = d.name;
-          await this.finishPart(ctx, job.id, d.name, "snapshot", stageEncode(d));
+          await this.finishPart(ctx, job, d.name, "snapshot", stageEncode(d));
         }
         failing = "*";
         const staged: StagedHead = {
@@ -1042,10 +1121,10 @@ export class ExportService {
           relationships: snap.relationships,
           auditHeads: snap.auditHeads,
         };
-        await this.finishPart(ctx, job.id, "*", "snapshot", stageEncode(staged));
+        await this.finishPart(ctx, job, "*", "snapshot", stageEncode(staged));
       } catch (e) {
         const ds = (e as { meta?: { dataset?: unknown } }).meta?.dataset;
-        await this.failPart(ctx, job.id, typeof ds === "string" ? ds : failing, "snapshot", e);
+        await this.failPart(ctx, job, typeof ds === "string" ? ds : failing, "snapshot", e);
         throw e;
       }
       return;
@@ -1060,9 +1139,9 @@ export class ExportService {
         try {
           const d = await this.stageOf<DatasetInput>(snapParts.get(name)?.stage_key);
           const i = input([d]);
-          await this.finishPart(ctx, job.id, name, "render", stageEncode(renderDataset(i, d)));
+          await this.finishPart(ctx, job, name, "render", stageEncode(renderDataset(i, d)));
         } catch (e) {
-          await this.failPart(ctx, job.id, name, "render", e);
+          await this.failPart(ctx, job, name, "render", e);
           throw e;
         }
       }
@@ -1076,13 +1155,7 @@ export class ExportService {
         rendered.push(await this.stageOf<RenderedPart>(renderParts.get(name)?.stage_key));
       const i = input([]);
       if (step === "package") {
-        await this.finishPart(
-          ctx,
-          job.id,
-          "*",
-          "package",
-          stageEncode(packageArchive(i, rendered)),
-        );
+        await this.finishPart(ctx, job, "*", "package", stageEncode(packageArchive(i, rendered)));
         return;
       }
       const pkgParts = await this.parts(ctx, job.id, "package");
@@ -1090,7 +1163,7 @@ export class ExportService {
       if (step === "sign") {
         await this.finishPart(
           ctx,
-          job.id,
+          job,
           "*",
           "sign",
           stageEncode({ jws: await signPackage(i, pkg) }),
@@ -1100,10 +1173,9 @@ export class ExportService {
       const signParts = await this.parts(ctx, job.id, "sign");
       const { jws } = await this.stageOf<{ jws: string }>(signParts.get("*")?.stage_key);
       await this.deliver(ctx, job, head, zipArchive(i, rendered, pkg, jws));
-      await this.finishPart(ctx, job.id, "*", "deliver", null);
       await this.dropStage(ctx, job.id);
     } catch (e) {
-      await this.failPart(ctx, job.id, "*", step, e);
+      await this.failPart(ctx, job, "*", step, e);
       throw e;
     }
   }
@@ -1218,8 +1290,10 @@ export class ExportService {
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        await this.fence(tx, job);
+        // Delivered already: another worker finished the job under its own lease.
         const exists = await tx.query("select 1 from export.archive where id = $1", [archiveId]);
-        if (exists.rows.length) return;
+        if (exists.rows.length) throw new LeaseLost();
         const standard = built.manifest.archive_standard_version;
         const completed = ExportCompletedData.parse({
           archive_id: archiveId,
@@ -1270,12 +1344,20 @@ export class ExportService {
             JSON.stringify(head.auditHeads),
           ],
         );
-        await tx.query(
+        const done = await tx.query(
           `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
                   bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null
-            where id = $1`,
-          [job.id, archiveId, built.zip.length, built.files.size, built.manifestHash],
+            where id = $1 and state = 'deliver' and lease_token = $6`,
+          [
+            job.id,
+            archiveId,
+            built.zip.length,
+            built.files.size,
+            built.manifestHash,
+            job.lease_token,
+          ],
         );
+        if (!done.rowCount) throw new LeaseLost();
         await this.o.audit.record(tx, {
           action: "export.archive.create",
           resourceType: "archive",
@@ -1525,7 +1607,7 @@ export class ExportService {
         where (state in ('approved', 'requested') and created_at < now() - make_interval(secs => $1))
            or (state in ('snapshot', 'render', 'package', 'sign', 'deliver', 'running')
                and (lease_until is null or lease_until < now()))
-        order by created_at limit $2`,
+        order by state = 'requested', created_at limit $2`,
       [SWEEP_GRACE_MS / 1000, limit],
     );
     for (const j of due) {
@@ -1556,6 +1638,16 @@ export class ExportService {
     );
     let deleted = 0;
     for (const a of old) if (await this.deleteExpired(a.tenant_id, a.id)) deleted++;
+    // Staged parts a worker left behind when it stopped between ending a job and deleting them.
+    const ended = await this.sweeper.read<{ id: string; tenant_id: string }>(
+      "export.export_job",
+      `select id, tenant_id from export.export_job
+        where state in ('completed', 'confirmed', 'failed')
+          and created_at > now() - interval '2 days'
+        order by created_at desc limit $1`,
+      [limit],
+    );
+    for (const j of ended) await this.dropStage(exportWorkerContext(j.tenant_id), j.id);
     return { enqueued, deleted, expired, settled };
   }
 
@@ -1589,31 +1681,45 @@ export class ExportService {
     tenantId: string,
     jobId: string,
   ): Promise<"run" | "settled" | "waiting"> {
-    return this.o.kernel.mutate(
-      exportWorkerContext(tenantId),
-      async (tx) => {
-        const r = await tx.query<{
-          approval_id: string | null;
-          state: string | null;
-          lapsed: boolean | null;
-        }>(
+    const ctx = exportWorkerContext(tenantId);
+    const look = (tx: Tx) =>
+      tx
+        .query<{ approval_id: string | null; state: string | null; lapsed: boolean | null }>(
           `select j.approval_id, a.state, a.expires_at <= now() as lapsed
              from export.export_job j left join tenancy.approval_request a on a.id = j.approval_id
             where j.id = $1 and j.state = 'requested'`,
           [jobId],
-        );
-        const x = r.rows[0];
-        if (!x) return "settled";
-        if (!x.approval_id || x.state === "approved" || x.state === "executed") return "run";
-        if (x.state === "rejected" || x.state === "cancelled" || x.state === "expired") {
-          await this.endRequested(tx, x.approval_id, x.state);
-          return "settled";
+        )
+        .then((r) => r.rows[0]);
+    const ending = (x: Awaited<ReturnType<typeof look>>) =>
+      !x || !x.approval_id
+        ? null
+        : x.state === "rejected" || x.state === "cancelled" || x.state === "expired"
+          ? x.state
+          : x.lapsed
+            ? "expired"
+            : null;
+    // Read first: only a request that has ended is written to (and ledgered).
+    const x = await this.o.kernel.read(ctx, look);
+    if (!x) return "settled";
+    if (!x.approval_id || x.state === "executed") return "run";
+    if (!ending(x)) return "waiting";
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const y = await look(tx);
+        const end = ending(y);
+        if (!y?.approval_id || !end) {
+          await this.o.audit.record(tx, {
+            action: "export.job.settle",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { settled: false },
+          });
+          return "waiting";
         }
-        if (x.lapsed) {
-          await this.endRequested(tx, x.approval_id, "expired");
-          return "settled";
-        }
-        return "waiting";
+        await this.endRequested(tx, y.approval_id, end);
+        return "settled";
       },
       { action: "export.job.settle" },
     );

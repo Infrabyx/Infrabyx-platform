@@ -1,7 +1,8 @@
 -- @infrabyx/export 0005: DP2 export jobs, second half (Finbyx PR-FBX-913; R1-D-435). Expand-only.
 -- (1) A job asks for an as-of instant (`as_of`, null: the snapshot time) and a kind (FULL,
 --     DAILY or WEEKLY); `start_by` is when an approved job not yet started expires; `lease_until`
---     keeps two workers off one job; `failed_dataset` and `failed_step` name a part that failed three
+--     and `lease_token` keep two workers off one job (every write of a running job names its token,
+--     renewed with each part); `failed_dataset` and `failed_step` name a part that failed three
 --     times; `confirmed_at` is the requester's first download.
 -- (2) `export.job_part`: one row per job, dataset (or `*` for a whole-archive step) and step, with
 --     its attempts and the STORAGE key of its staged output (CONFIDENTIAL bucket, deleted when the
@@ -21,6 +22,7 @@ alter table export.export_job
   add column as_of timestamptz,
   add column start_by timestamptz,
   add column lease_until timestamptz,
+  add column lease_token text,
   add column failed_dataset text,
   add column failed_step text,
   add column confirmed_at timestamptz;
@@ -28,6 +30,7 @@ comment on column export.export_job.kind is 'dataclass:INTERNAL';
 comment on column export.export_job.as_of is 'dataclass:INTERNAL';
 comment on column export.export_job.start_by is 'dataclass:INTERNAL';
 comment on column export.export_job.lease_until is 'dataclass:INTERNAL';
+comment on column export.export_job.lease_token is 'dataclass:INTERNAL';
 comment on column export.export_job.failed_dataset is 'dataclass:INTERNAL';
 comment on column export.export_job.failed_step is 'dataclass:INTERNAL';
 comment on column export.export_job.confirmed_at is 'dataclass:INTERNAL';

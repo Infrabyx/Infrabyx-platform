@@ -131,7 +131,8 @@ describe("export jobs and downloads (PL3 plan §7.3)", () => {
     expect(events.map((e) => e.event)).toEqual(["ExportRequested", "ExportCompleted"]);
     const ledger = await db.admin.query<{ action: string }>(
       `select action from audit.ledger where tenant_id = 'tnt_demo' and action like 'export.%'
-          and action not in ('export.job.step', 'export.job.part') order by seq`,
+          and action not in ('export.job.step', 'export.job.part', 'export.job.stage_drop')
+          order by seq`,
     );
     expect(ledger.rows.map((r) => r.action)).toEqual([
       "export.job.submit",

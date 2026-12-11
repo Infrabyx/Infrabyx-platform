@@ -2000,9 +2000,10 @@ their predecessor; download links handed to another person in the tenant.
   maker (`IPB-EXP-011`), approves it with an MFA step-up of at most 300 seconds from their verified session
   (`IPB-EXP-010`). The step-up is recorded per checker (`export.approval_step_up`) and the approval's executor checks it
   again inside the approving transaction, so a caller who goes to the approvals engine directly is refused and the
-  approval rolled back. A DATASET scope naming every dataset of the map is refused the same way. No one exports the
+  approval rolled back. A DATASET scope naming every dataset of the map is treated as `FULL_TENANT`, at request and
+  at submission. A job held for an approval runs only once the approval is executed, not while it waits out a delay. No one exports the
   whole tenant alone any more. **Residual:** the step-up is as strong as the identity provider's MFA claim and its
-  `iat`, which the product passes from the verified token; a DATASET scope of all but one dataset is not a full-tenant
+  `auth_time` (or `iat` where it has none), which the product passes from the verified token; a DATASET scope of all but one dataset is not a full-tenant
   export and needs no second approver.
 - **T (archives and chains):** every archive stays signed (C-22), and a 1.1 manifest also signs its kind, window
   (`since`, `as_of`, `snapshot_at`), position (`chain_seq`) and its predecessor's archive id and pack SHA-256. The offline
@@ -2016,10 +2017,11 @@ their predecessor; download links handed to another person in the tenant.
 - **I (who can read an archive):** a download link's token is 32 random bytes, shown once and stored only as its SHA-256;
   it works once, for 7 days and never past the archive's own 30 days, only for a signed-in user of the same tenant
   (another tenant's user is answered not found), and each redemption is ledgered with the archive's SHA-256. Staged parts
-  are CONFIDENTIAL objects in the tenant's own prefix, deleted when the job ends (delivered, failed, cancelled).
+  are CONFIDENTIAL objects in the tenant's own prefix, deleted when the job ends (delivered, failed, cancelled), and by the sweep if a crash left one behind.
   **Residual:** anyone in the tenant who is given a token can redeem it once; the link is meant to be handed on.
 - **D:** a part failing three times ends the job (`IPB-EXP-009`), which then does not run again; jobs hold a 600-second
-  lease, so a dead worker's job is taken over by the sweep and never run twice at once; an approved job not started in
+  lease with a fresh token per claim, checked by every step, part and delivery in its own transaction, so a dead or
+  stalled worker's job is taken over by the sweep and its late writes are refused; an approved job not started in
   24 hours expires. The per-requester limits (5 open, 20 a day) are unchanged.
 - **E:** no new role; incrementals and as-of exports are open to the same roles as before, and a past as-of over a table
   that changes in place is refused (`IPB-EXP-007`), so no archive claims a past state it cannot show.

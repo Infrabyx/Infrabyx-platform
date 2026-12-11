@@ -3906,6 +3906,7 @@ const { approvalId, jobId } = await exports.submit(owner, { scope: { type: "FULL
 await exports.decide(secondOwner, approvalId, "approve", {
   mfa: token.amr.includes("mfa"),
   iat: token.iat,
+  authTime: token.auth_time, // preferred where the provider gives it
 });
 await exports.run(tenantId, jobId); // from your queue consumer; resumes where it stopped
 
@@ -3941,8 +3942,9 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   `failedDataset` and `failedStep`), `rejected`, `cancelled` (`cancel` before the snapshot) or `expired` (not started
   within 24 hours of approval). Keep calling `sweep()` from your scheduler: it re-enqueues jobs whose worker died.
 - **Full tenant:** `request` refuses it (`IPB-EXP-010`); `submit` it, and an ORG_OWNER who is not the maker approves
-  through `decide` with the step-up from their verified token (`mfa` true, `iat` within 300 s). The maker is refused
-  `IPB-EXP-011`. A tenant with one ORG_OWNER must name a second first.
+  through `decide` with the step-up from their verified token (`mfa` true, `authTime` or else `iat` within 300 s). The
+  maker is refused `IPB-EXP-011`. A DATASET scope naming every dataset counts as the full tenant. A job held for an
+  approval with a delay runs only once the approval is executed. A tenant with one ORG_OWNER must name a second first.
 - **Links:** 7 days, never past the archive's 30; single use; stored as a hash; any signed-in user of the tenant holding
   the token may redeem it, and every redemption is ledgered.
 - **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant

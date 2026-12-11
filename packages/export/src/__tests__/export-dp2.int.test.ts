@@ -408,6 +408,57 @@ describe("resumable jobs (PR-FBX-913 §3.3)", () => {
     expect((await svc.run("tnt_demo", job.id)).state).toBe("completed");
   });
 
+  it("a worker whose lease was taken over writes nothing more and leaves the job to the new holder", async () => {
+    const job = await svc.request(owner, { scope: { type: "DATASET", ref: "tenant" } });
+    const orig = mem.put.bind(mem);
+    let stolen = false;
+    (mem as unknown as { put: typeof mem.put }).put = async (k, b, o) => {
+      // While rendering, another worker takes the job over.
+      if (!stolen && k.includes("export_stage")) {
+        const st = await db.admin.query<{ state: string }>(
+          "select state from export.export_job where id = $1",
+          [job.id],
+        );
+        if (st.rows[0]!.state === "render") {
+          stolen = true;
+          await db.admin.query(
+            "update export.export_job set lease_token = 'thief', lease_until = now() + interval '10 minutes' where id = $1",
+            [job.id],
+          );
+        }
+      }
+      return orig(k, b, o);
+    };
+    try {
+      const r = await svc.run("tnt_demo", job.id);
+      expect(stolen).toBe(true);
+      expect(r.state).toBe("render");
+    } finally {
+      (mem as unknown as { put: typeof mem.put }).put = orig;
+    }
+    const render = await db.admin.query(
+      "select 1 from export.job_part where job_id = $1 and step = 'render'",
+      [job.id],
+    );
+    expect(render.rowCount).toBe(0);
+    // While the thief holds it, nobody else runs it; once its lease lapses the job completes.
+    expect((await svc.run("tnt_demo", job.id)).state).toBe("render");
+    await db.admin.query(
+      "update export.export_job set lease_until = now() - interval '1 second' where id = $1",
+      [job.id],
+    );
+    expect((await svc.run("tnt_demo", job.id)).state).toBe("completed");
+  });
+
+  it("a job whose approval is approved but not yet executed (a delay) waits", async () => {
+    const s = await svc.submit(admin, { scope: { type: "DATASET", ref: "tenant" } });
+    await db.admin.query("update tenancy.approval_request set state = 'approved' where id = $1", [
+      s.approvalId,
+    ]);
+    expect((await svc.run("tnt_demo", s.jobId)).state).toBe("requested");
+    await svc.cancel(admin, s.jobId);
+  });
+
   it("a part failing three times fails the job with IPB-EXP-009, naming the dataset and step", async () => {
     const fresh = await svc.request(owner, { scope: { type: "DATASET", ref: "tenant" } });
     // The snapshot stages two parts (`tenant` and its head); the render part of `tenant` then
@@ -493,6 +544,26 @@ describe("full-tenant exports need a second ORG_OWNER with MFA (PR-FBX-913 decis
       [approvalId],
     );
     expect(steps.rows).toEqual([{ checker_id: owner2.principal.id }]);
+  });
+
+  it("an ORG_ADMIN's request naming every dataset is a full-tenant one", async () => {
+    const all = Object.keys(MAP.entities).join(",");
+    const { approvalId, jobId } = await svc.submit(admin, { scope: { type: "DATASET", ref: all } });
+    expect(await code(svc.decide(owner, approvalId, "approve"))).toBe("IPB-EXP-010");
+    expect(await code(approvals.decide(owner, approvalId, "approve"))).toBe("IPB-EXP-010");
+    expect((await svc.decide(owner, approvalId, "approve", mfa())).state).toBe("approved");
+    await svc.cancel(owner, jobId);
+  });
+
+  it("an approver's auth_time is preferred to the token's iat", async () => {
+    const { approvalId, jobId } = await svc.submit(owner, { scope: { type: "FULL_TENANT" } });
+    const stale = {
+      mfa: true,
+      iat: Math.floor(Date.now() / 1000),
+      authTime: Math.floor(Date.now() / 1000) - 900,
+    };
+    expect(await code(svc.decide(owner2, approvalId, "approve", stale))).toBe("IPB-EXP-010");
+    await svc.cancel(owner, jobId);
   });
 
   it("an ORG_ADMIN's full-tenant request is checked the same way; a rejection ends the job", async () => {
