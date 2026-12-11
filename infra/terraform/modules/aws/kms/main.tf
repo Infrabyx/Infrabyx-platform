@@ -62,8 +62,10 @@ resource "aws_kms_key" "signing" {
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = "ECC_NIST_P256"
   multi_region             = true
-  deletion_window_in_days  = var.deletion_window_days
-  tags                     = merge(var.tags, { purpose = "signing" })
+  # AWS does not rotate an asymmetric key in place: a rotation is a new key and a new kid (R1-D-427).
+  enable_key_rotation     = false
+  deletion_window_in_days = var.deletion_window_days
+  tags                    = merge(var.tags, { purpose = "signing" })
 }
 
 resource "aws_kms_alias" "signing" {
