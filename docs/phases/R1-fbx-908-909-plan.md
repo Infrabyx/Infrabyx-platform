@@ -1,8 +1,7 @@
 # R1 plan: PR-FBX-908 and PR-FBX-909, the §6.5 collateral domain and the pledge, lien and price-feed ports (batch 61)
 
-Status: **for the owner's approval** (owner question #266, with the plans for batches 60, 62 and 63). Queued by the
-owner on 11 Dec 2026 (R1-D-424; placement R1-D-426): the pilot goes live with LAS. No code is written until the owner
-approves this plan. **No account is opened and no provider is chosen**: the adapters are built unproven and off, and
+Status: **approved by the owner on 12 Dec 2026 with all its defaults** (R1-D-430; owner question #266, with the plans for batches 60, 62 and 63). Queued by the
+owner on 11 Dec 2026 (R1-D-424; placement R1-D-426): the pilot goes live with LAS. The owner approved it on 12 Dec 2026, so it is built in its batch PR. **No account is opened and no provider is chosen**: the adapters are built unproven and off, and
 the fakes are the CI-green alternative.
 
 ## 1. The requests
