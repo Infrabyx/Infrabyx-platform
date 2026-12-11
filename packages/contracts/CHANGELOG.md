@@ -1,5 +1,15 @@
 # @infrabyx/contracts
 
+## 1.66.0
+
+### Minor Changes
+
+- 6777f9d: `KmsPort` signing (OWNER-KMS-SIGN-01; R1-D-426, R1-D-427): `KMS_SIGN_MAX_BYTES` (1 MiB); `sign` promises any message up to it and refuses a longer one with `IPB-PORT-003` `message_too_large`; the new optional `pinSigningKey(keyId)` answers a version-pinned key id (AWS the key ARN, Vault `<name>:v<n>`) to use as the JWS `kid`, and refuses a key that cannot sign with `IPB-PORT-001` `not_a_signing_key`.
+
+### Patch Changes
+
+- 71610a8: Security (R1-D-429): the e-mail pattern now reads a long value in linear time; the addresses found and the values accepted are unchanged.
+
 ## 1.65.0
 
 ### Minor Changes

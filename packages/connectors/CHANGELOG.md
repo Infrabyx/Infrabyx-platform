@@ -1,5 +1,24 @@
 # @infrabyx/connectors
 
+## 1.44.0
+
+### Minor Changes
+
+- 6777f9d: KMS signing (OWNER-KMS-SIGN-01; R1-D-427): `AwsKms` and `VaultTransit` gain `pinSigningKey`, refuse a message over 1 MiB, and fail closed with `IPB-PORT-001` and `meta.reason` `key_unknown`, `not_a_signing_key` or `key_version_unknown` (or `IPB-KMS-001` when the KMS will not use the key now). `VaultTransit` signs, verifies and answers the public key of a pinned `<name>:v<n>` only, so a signature made before a rotation still verifies. Both run the new `kmsSigningContractCases` (LocalStack, OpenBao).
+
+### Patch Changes
+
+- 71610a8: Security (R1-D-429): the e-mail pattern now reads a long value in linear time; the addresses found and the values accepted are unchanged.
+- Updated dependencies [591cfb0]
+- Updated dependencies [6777f9d]
+- Updated dependencies [6777f9d]
+- Updated dependencies [71610a8]
+- Updated dependencies [71610a8]
+  - @infrabyx/tenancy@1.36.0
+  - @infrabyx/contracts@1.66.0
+  - @infrabyx/crypto@1.17.0
+  - @infrabyx/config@1.25.5
+
 ## 1.43.0
 
 ### Minor Changes

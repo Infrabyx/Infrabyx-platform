@@ -1,5 +1,21 @@
 # @infrabyx/ai
 
+## 1.3.6
+
+### Patch Changes
+
+- 71610a8: Security (R1-D-429): the e-mail pattern now reads a long value in linear time; the addresses found and the values accepted are unchanged.
+- Updated dependencies [591cfb0]
+- Updated dependencies [6777f9d]
+- Updated dependencies [6777f9d]
+- Updated dependencies [71610a8]
+- Updated dependencies [71610a8]
+  - @infrabyx/tenancy@1.36.0
+  - @infrabyx/contracts@1.66.0
+  - @infrabyx/crypto@1.17.0
+  - @infrabyx/audit@1.14.5
+  - @infrabyx/config@1.25.5
+
 ## 1.3.5
 
 ### Patch Changes
