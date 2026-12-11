@@ -18,6 +18,7 @@ import type { ConsentPort, ConsentRegion, CrmPort, StoragePort } from "@infrabyx
 import { CMS_EVENTS } from "@infrabyx/contracts";
 import { newId } from "@infrabyx/crypto";
 import { NotFoundError } from "@infrabyx/tenancy";
+import { isLeadEmail } from "./email-shape.js";
 import { publicReadContext } from "./public.js";
 import { cmsServiceContext, emit, type Deps } from "./repo.js";
 
@@ -196,7 +197,7 @@ export class ResourceService {
       });
     if (gating === "email_gate") {
       const lead = req.lead;
-      if (!lead?.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email))
+      if (!lead?.name.trim() || !isLeadEmail(lead.email))
         throw new IpbError("IPB-CMS-040", { detail: "name and work email are needed" });
       if (!lead.consent) throw new IpbError("IPB-WEB-002");
       const noticeVersion = (await this.o.noticeVersion?.(req.packId)) ?? "1.0";

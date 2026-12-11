@@ -30,6 +30,13 @@ describe("C-23 address hash (PL3-D-05)", () => {
     expect(() => normaliseAddress("email", "nobody")).toThrow();
     expect(() => normaliseAddress("phone", "9812345678")).toThrow();
   });
+  it("refuses a long value that is not an address in linear time (R1-D-429)", () => {
+    const t0 = performance.now();
+    expect(() => normaliseAddress("email", `a@${".".repeat(1024 * 1024)}@`)).toThrow();
+    expect(() => normaliseAddress("email", `a@${"a.".repeat(512 * 1024)}@`)).toThrow();
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(normaliseAddress("email", "a@b..c")).toBe("a@b..c");
+  });
 });
 
 describe("C-24 service-account assertion (PL3-C-01)", () => {

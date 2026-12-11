@@ -52,6 +52,12 @@ describe("personal data in a value (R1-D-222)", () => {
     for (const v of ["app_01JD8X", "LN-2026-000123", "3 applications", "UDF/RE/42", "1500000"])
       expect(personalDataIn(v)).toBeNull();
   });
+  it("reads a long value with no address in linear time (R1-D-429)", () => {
+    const t0 = performance.now();
+    expect(personalDataIn("a".repeat(1024 * 1024))).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(personalDataIn(`${"a".repeat(4096)} <asha@example.test>`)).toBe("email");
+  });
 });
 
 describe("staff variables (R1-D-222)", () => {

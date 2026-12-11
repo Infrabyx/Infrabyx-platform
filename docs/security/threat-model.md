@@ -1988,6 +1988,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.227 E-mail patterns read a long value in linear time (`ai`, `cms`, `connectors`, `contracts`, `crypto`, `notify`; R1-D-429)
+
+No new data flow. Found while building OWNER-KMS-SIGN-01: a contract case with a 64 KiB field timed out in CI.
+
+- **D (a crafted value that stalls a check):** seven e-mail patterns (the AI scrubber, the telemetry scrubber, the
+  staff-notification and risk-payload personal-data checks, the provisioning detail check, the C-23 address
+  normaliser and the CMS form and gated-download checks) took time quadratic in the length of a value that held no
+  address, about three seconds for 64 KiB on one core. Each runs before any audit write, on text a caller or a
+  producer controls, so one request could hold a worker. Control: each pattern now starts a match only where a run of
+  address characters starts, or checks the domain once with a lookahead; a 1 MiB value is read in milliseconds. The
+  addresses found and the values accepted are unchanged (a fuzz comparison of the old and new patterns found no
+  difference), and each package has a 1 MiB case. **Residual:** the request body limits still bound the input; other
+  patterns are reviewed as they change.
+
 ### 3.226 KMS signing of regulated events and approvals (`contracts`, `connectors`, `crypto`, `testing`; OWNER-KMS-SIGN-01, R1-D-426, R1-D-427)
 
 No new algorithm, port or data flow: ES256 through KMS (C-14, C-22) and the regulated-message JWS already existed. The
