@@ -39,6 +39,9 @@ export const PORTS = [
   "STATEMENT_ANALYSIS",
   "GRC",
   "FILE_TRANSFER",
+  "PLEDGE_DEP",
+  "LIEN_RTA",
+  "PRICE_FEED",
 ];
 
 export const portDir = (port) => port.toLowerCase().replace(/_/g, "-");
@@ -94,6 +97,17 @@ const EXTRA_PATHS = {
     "packages/fakes/src/ports/file-transfer.ts",
     "packages/contracts/src/ports/file-exchange.ts",
   ],
+  // PR-FBX-909: the three fakes share one file in @infrabyx/fakes (their cases are under the shared
+  // packages/testing/src/ports/), and the pledge and lien bodies check the §6.5 securities.
+  PLEDGE_DEP: [
+    "packages/fakes/src/ports/collateral.ts",
+    "packages/contracts/src/events/collateral-events.ts",
+  ],
+  LIEN_RTA: [
+    "packages/fakes/src/ports/collateral.ts",
+    "packages/contracts/src/events/collateral-events.ts",
+  ],
+  PRICE_FEED: ["packages/fakes/src/ports/collateral.ts"],
 };
 
 export const portPaths = (port) => [

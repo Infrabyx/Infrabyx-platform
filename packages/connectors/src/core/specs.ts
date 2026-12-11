@@ -167,6 +167,27 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     get: { kind: "read", callArg: 1, noFailover: true },
     put: { kind: "write", callArg: 2, noFailover: true },
   },
+  // At most CONFIDENTIAL and kept in India (PR-FBX-909, R1-D-433): a pledge or a lien lives at the
+  // depository or registrar that took it (its request id and state machine are there), so nothing
+  // moves to a secondary; a price file may be read from another source.
+  PLEDGE_DEP: {
+    requestPledge: { kind: "write", callArg: 1, noFailover: true },
+    pledgeStatus: { kind: "read", callArg: 1, noFailover: true },
+    cancelPledge: { kind: "write", callArg: 1, noFailover: true },
+    requestClosure: { kind: "write", callArg: 2, noFailover: true },
+    invokePledge: { kind: "write", callArg: 2, noFailover: true },
+    holdingsStatement: { kind: "read", callArg: 1, noFailover: true },
+  },
+  LIEN_RTA: {
+    markLien: { kind: "write", callArg: 1, noFailover: true },
+    lienStatus: { kind: "read", callArg: 1, noFailover: true },
+    revokeLien: { kind: "write", callArg: 2, noFailover: true },
+    invokeByRedemption: { kind: "write", callArg: 2, noFailover: true },
+    statement: { kind: "read", callArg: 1, noFailover: true },
+  },
+  PRICE_FEED: {
+    snapshot: { kind: "read", callArg: 2 },
+  },
   // Provisional until PL4 (`ai`) defines the LLM interface; lets @IPB-01-AT-06 run at the router.
   LLM: {
     complete: { kind: "write", callArg: 1 },

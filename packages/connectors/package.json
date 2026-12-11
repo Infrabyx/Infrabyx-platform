@@ -114,6 +114,18 @@
       "types": "./dist/grc/index.d.ts",
       "default": "./dist/grc/index.js"
     },
+    "./pledge-dep": {
+      "types": "./dist/pledge-dep/index.d.ts",
+      "default": "./dist/pledge-dep/index.js"
+    },
+    "./lien-rta": {
+      "types": "./dist/lien-rta/index.d.ts",
+      "default": "./dist/lien-rta/index.js"
+    },
+    "./price-feed": {
+      "types": "./dist/price-feed/index.d.ts",
+      "default": "./dist/price-feed/index.js"
+    },
     "./file-transfer": {
       "types": "./dist/file-transfer/index.d.ts",
       "default": "./dist/file-transfer/index.js"

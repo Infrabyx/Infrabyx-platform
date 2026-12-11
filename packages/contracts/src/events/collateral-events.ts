@@ -101,13 +101,13 @@ const FIGURES = new Set([
   "post_cure_ltv",
   "permitted_ltv",
 ]);
-function withoutFigures(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(withoutFigures);
+function withoutKeys(v: unknown, skip: ReadonlySet<string>): unknown {
+  if (Array.isArray(v)) return v.map((x) => withoutKeys(x, skip));
   if (v !== null && typeof v === "object")
     return Object.fromEntries(
       Object.entries(v)
-        .filter(([k]) => !FIGURES.has(k))
-        .map(([k, x]) => [k, withoutFigures(x)]),
+        .filter(([k]) => !FIGURES.has(k) && !skip.has(k))
+        .map(([k, x]) => [k, withoutKeys(x, skip)]),
     );
   return v;
 }
@@ -115,10 +115,15 @@ function withoutFigures(v: unknown): unknown {
 /**
  * The personal data a `collateral` payload may never hold, as a list of problems (empty when
  * clean): an Aadhaar number or VID, a PAN, an e-mail address or a phone number in any string, unknown
- * fields included. The figure fields (units, weights, prices, ratios) are not read.
+ * fields included. The figure fields (units, weights, prices, ratios) are not read, nor the
+ * `identifiers` a port names: fields its schema holds to an identifier's exact shape (a 16-digit
+ * demat account id holds 12-digit runs a checksum alone cannot tell from an Aadhaar number).
  */
-export function collateralPersonalDataProblems(data: unknown): string[] {
-  return riskPersonalDataProblems(withoutFigures(data)).map((m) =>
+export function collateralPersonalDataProblems(
+  data: unknown,
+  identifiers: ReadonlySet<string> = new Set(),
+): string[] {
+  return riskPersonalDataProblems(withoutKeys(data, identifiers)).map((m) =>
     m.replace("in a risk payload, §6.22", "in a collateral payload"),
   );
 }

@@ -3859,3 +3859,41 @@ const fragment = collateralOpenApi(); // OpenAPI 3.1: both POST paths and their 
 - **FinbyxCl:** replace the `las` module's local schemas with these. The pledge, lien and price-feed ports
   (PR-FBX-909) follow in the same release.
 - **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.
+
+## 7ho. The pledge, lien and price-feed ports (`contracts`, `connectors`, `fakes`, `testing`, `config` minors; PR-FBX-909; R1-D-430, R1-D-433, ADR-0019)
+
+```ts
+import { FakePledgeDepository, FakeLienRta, FakePriceFeed } from "@infrabyx/fakes";
+import { priceSnapshotAge } from "@infrabyx/contracts/ports";
+
+const depository = new FakePledgeDepository(); // a PledgeDepPort, below staging
+const pledge = await depository.requestPledge({
+  pledgeRequestId: "plr_…", // your key: a resend answers the same pledge
+  pledgorAccount: "1208…", // 16-digit CDSL or IN + 14 digits NSDL
+  pledgeeAccount: "IN30…",
+  agreementNo: "LAS-…",
+  securities: [{ isin: "INE002A01018", units: "100" }],
+  expiresAt: "2026-12-19T18:00:00+05:30",
+});
+const prices = await new FakePriceFeed({ files }).snapshot("EQUITY_BHAVCOPY", "2026-12-14");
+if (priceSnapshotAge(prices, "2026-12-14", holidays) > 1) freezeNewDrawdowns(); // your rule (Part 7.3)
+```
+
+- **`PLEDGE_DEP`:** `requestPledge`, `pledgeStatus`, `cancelPledge` (only before the pledgee accepts:
+  `not_cancellable` after), `requestClosure`, `invokePledge` (all or part), `holdingsStatement`; Part 7.3's states,
+  moved only along `PLEDGE_TRANSITIONS`. Adapters `cdsl-las` (reference) and `nsdl-epledge`.
+- **`LIEN_RTA`:** `markLien`, `lienStatus`, `revokeLien`, `invokeByRedemption` (all or part), `statement` for SOA units
+  by AMFI scheme code. Adapters `mf-central` (reference), `cams`, `kfintech`.
+- **`PRICE_FEED`:** `snapshot(kind, asOf)` for `EQUITY_BHAVCOPY`, `MF_NAV` or `BOND_VALUATION`: the newest file on or
+  before `asOf`, with `fileAsOf` (the file's own date) and `sourceFileSha256` (of the bytes read); never a price that
+  was not in the file. `priceSnapshotAge` counts business days; the freeze is yours. Adapters `nse-bhavcopy`,
+  `amfi-nav` (public files) and `bond-valuer`.
+- **Rules:** at most CONFIDENTIAL, `IN`; any PAN, Aadhaar number, e-mail or phone in a body is refused before it is
+  sent (account and folio ids are not read as text); each request is keyed by its id, the id with another body is
+  `IPB-PORT-004`. The OTP is entered at the depository or registrar; pass a consent reference, never the OTP.
+- **Not live yet:** every adapter is stub-shaped, off (`int.<port>.<adapter>.enabled` false) and unproven until the owner
+  opens an account or names a source. Use the fakes, or the stubs in `@infrabyx/testing`
+  (`startPledgeDepStub`, `startLienRtaStub`, `startPriceFileStub`), and the contract cases to test your own code.
+- **Adopt:** move to the new minors; FinbyxCl replaces its `las` shims. New settings (all off or empty):
+  `int.pledge_dep.{cdsl_las,nsdl_epledge}.{enabled,host}`, `int.lien_rta.{mf_central,cams,kfintech}.{enabled,host}`,
+  `int.price_feed.{nse_bhavcopy,amfi_nav,bond_valuer}.{enabled,host}`. No migration or environment variable.
