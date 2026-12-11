@@ -13,5 +13,6 @@ export * from "./grc-events.js";
 export * from "./job-name.js";
 export * from "./domain-events.js";
 export * from "./risk-events.js";
+export * from "./collateral-events.js";
 export * from "./grievance-events.js";
 export * from "./portability-events.js";

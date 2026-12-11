@@ -1,6 +1,6 @@
 # Threat model — infrabyx-platform
 
-**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-02
+**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-12
 
 **Method:** STRIDE (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) per package and per IPB-01 port, against the IPB-02 controls. Each control links to where it is specified (plan section, decision ID) and how it is proven (test tag). "Built" means merged on `main`; "planned" means specified in a phase plan and not yet built.
 
@@ -1987,6 +1987,22 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   no longer refuses valid actions, but a caller may now wait up to the ceiling for an answer (2 s for a 200 ms budget)
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
+
+### 3.228 Schemas for the §6.5 collateral events and APIs (`contracts`; PR-FBX-908, R1-D-432)
+
+No new data flow: FinbyxCl and Udofin already exchange these events and calls under §6.5; the platform now holds their
+data schemas and an OpenAPI fragment generated from them.
+
+- **I (personal data in collateral payloads):** holdings, pledges and valuations are CONFIDENTIAL. Every schema refuses
+  an Aadhaar number or VID, a PAN, an e-mail address or a phone number in any string, unknown fields included, and takes
+  parties only as references; a security list item is closed (no folio or holder name rides in it). The figure fields
+  (units, weights, prices, ratios) are not read as text. **Residual:** a producer's own unknown top-level text field is
+  its responsibility.
+- **T, R:** `CollateralPledgeCreated`, `MarginCallRaised`, `CollateralInvoked` and `CollateralReleased` stay regulated
+  (signed); the schemas do not change signing. An ISIN's check digit is verified, so a mistyped security is refused
+  before it reaches a pledge or a valuation.
+- **T (the OpenAPI fragment):** generated from the zod schemas, so the shapes a Pact suite checks cannot drift from the
+  producer's; the cross-field rules are enforced by the zod schemas only, which the producer runs.
 
 ### 3.227 E-mail patterns read a long value in linear time (`ai`, `cms`, `connectors`, `contracts`, `crypto`, `notify`; R1-D-429)
 

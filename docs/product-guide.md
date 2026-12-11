@@ -3825,3 +3825,37 @@ const key = riskIdempotencyKey("KriBreached", kri); // kri_id=…|episode_id=…
 - **FinbyxCl:** replace the product-local schemas under the same names with these before Phase 14d. The publish itself
   (`contenthash`, `prevhash`, acknowledgement) is PR-FBX-912, after the pilot.
 - **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.
+
+## 7hn. The §6.5 collateral events and APIs (`@infrabyx/contracts` minor; PR-FBX-908; R1-D-430, R1-D-432)
+
+```ts
+import {
+  COLLATERAL_EVENTS,
+  CollateralValuationUpdatedData,
+  collateralIdempotencyKey,
+  collateralOpenApi,
+  EligibilityQuoteResponse,
+} from "@infrabyx/contracts";
+
+const data = CollateralValuationUpdatedData.parse(valuation);
+const type = COLLATERAL_EVENTS.CollateralValuationUpdated.type; // in.infrabyx.collateral.….v1
+const key = collateralIdempotencyKey("CollateralValuationUpdated", data); // loan_id=…|valuation_run_id=…
+const fragment = collateralOpenApi(); // OpenAPI 3.1: both POST paths and their schemas
+```
+
+- **Events:** all eleven §6.5 events, with §6.5's idempotency keys. The four signed ones (`CollateralPledgeCreated`,
+  `MarginCallRaised`, `CollateralInvoked`, `CollateralReleased`) are regulated messages; the other seven are not.
+- **Forms:** amounts in integer paise; `units` (up to four places), `weight_grams` (three), prices, haircuts and LTVs as
+  decimal strings; a security is an ISIN (with its check digit, `isinValid`) or an AMFI `scheme_code`, never both, and
+  appears once per list. References only, never names; any Aadhaar number, PAN, e-mail or phone in a string is
+  refused, unknown fields included; the figure fields are not read as text.
+- **Rules worth knowing:** a sealed gold packet's pledge states `weight_grams`, every other provider its
+  `securities`; DP is never above the value; `MarginCallRaised` states `permitted_ltv`, below the `ltv`; a release
+  with compensation has a delay, and a CERSAI satisfaction or Vahan NOC states its `registry_ref`.
+- **APIs:** `POST /v1/collateral/eligibility-quotes` (`EligibilityQuoteRequest`, `EligibilityQuoteResponse`, always
+  `indicative: true`) and `POST /v1/margin-calls/{id}/cure-intents` (`CureIntentRequest`, `CureIntentResponse`), each
+  with a required `Idempotency-Key`, budget 2 s. `collateralOpenApi()` is the fragment Udofin's Pact suite reads; the
+  cross-field rules live in the zod schemas, so check them there too.
+- **FinbyxCl:** replace the `las` module's local schemas with these. The pledge, lien and price-feed ports
+  (PR-FBX-909) follow in the same release.
+- **Adopt:** move to the new `@infrabyx/contracts` minor. No migration, setting or environment variable.

@@ -28,6 +28,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | CVE-2026-102554                  | Keycloak jars (Guava 33.6.0)  | 2027-01-15 (owner #252)                   | 15 Dec; each session                           | R1-D-109, R1-D-399 |
 | CVE-2026-119373, CVE-2026-119586 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #252)                   | 15 Dec; each session                           | R1-D-109, R1-D-399 |
 | CVE-2026-119374, CVE-2026-119379 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #236, then #252)        | 15 Dec; each session                           | R1-D-362, R1-D-399 |
+| CVE-2026-136270                  | Keycloak base (glibc, UBI 9)  | 2027-01-10 (standing 30-day rule)         | 15 Dec; each session                           | R1-D-434           |
 | CVE-2026-76844                   | Debian 12 base (zlib1g)       | 2027-01-04 (extended 30 days, owner #236) | weekly; removed the day Debian publishes a fix | R1-D-106, R1-D-362 |
 
 ## Wave 13 gate (16 Nov, #252)
@@ -69,6 +70,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Merged [#580](https://github.com/Infrabyx/Infrabyx-platform/pull/580) (`6733996`):** the owner's approval of #266 recorded (R1-D-430).
 - **Batch 60, PR-FBX-911 (R1-D-431, guide §7hm, threat model §3.225):** `contracts` `KriBreachedData`, `LossEventRecordedData`, `StressTestCompletedData` and `RiskSnapshotPublishedData` in `RISK_EVENTS` with §6.22's keys; none signed; every string read for raw personal data except the metric figures; an individual borrower's loss banded. Locally: `contracts` 497 tests, typecheck and lint green.
 - **New HIGH waived (R1-D-434), in #581 as a separate commit:** #581's `containers` run failed on CVE-2026-136270 (glibc AT_SECURE privilege escalation, HIGH) in the Keycloak 26.8.2-3 base, not caused by the PR. Red Hat's fix (glibc 2.34-290.el9_9.2) is in no Keycloak image yet and the image has no package manager; not reachable as shipped (UID 1000, no setuid program, no-new-privileges). Waived to 10 Jan 2027 under the standing 30-day rule; checked at the 15 Dec re-scan; removed with the first fixed Keycloak image once 7 days old. It went into #581 because this session pushes to one branch only (owner review: OWNER-BATCH-01 asks for its own PR). Products using the platform's Keycloak image carry the same waiver.
+- **Merged [#581](https://github.com/Infrabyx/Infrabyx-platform/pull/581) (`81fe197`):** batch 60 with the R1-D-434 waiver; every required check green. Version PR [#582](https://github.com/Infrabyx/Infrabyx-platform/pull/582) opened (`contracts` 1.67.0).
+- **Batch 61, first PR, PR-FBX-908 (R1-D-432, guide §7hn):** `contracts` `COLLATERAL_EVENTS`, the eleven §6.5 event schemas with §6.5's keys, the eligibility-quote and cure-intent request and response schemas, and `collateralOpenApi()` (an OpenAPI 3.1 fragment generated from them). Locally: `contracts` typecheck, lint and tests green.
 
 ## Fifty-seventh session (11 Dec 15:03 IST, owner chat) — handover
 
