@@ -188,8 +188,12 @@ export function kmsSigningContractCases(k: () => KmsSigningCaseKeys): Array<Cont
       name: "C-22: a 64 KiB event signs and verifies; a message over 1 MiB is refused, not truncated",
       async run(p) {
         const signer = await kmsRegulatedSigner(p, k().signing);
-        // An unknown field travels with the event (the schemas are loose); 64 KiB of plain text.
-        const event = capitalRatioComputedEvent({ notes: "a".repeat(64 * 1024) });
+        // An unknown field travels with the event (the schemas are loose); 64 KiB of plain text,
+        // added after the schema check: the case is about the message's size, and the schema's
+        // personal-data scan over 64 KiB takes seconds on a busy runner.
+        const base = capitalRatioComputedEvent();
+        const data = { ...(base.data as Record<string, unknown>), notes: "a".repeat(64 * 1024) };
+        const event = { ...base, data };
         const jws = await signRegulatedMessage({ event, kid: signer.kid, sign: signer.sign });
         const r = await verifyRegulatedMessage(event, jws, {
           keys: await ringFor(p, [signer.kid]),
