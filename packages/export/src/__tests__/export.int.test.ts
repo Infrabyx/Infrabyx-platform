@@ -26,6 +26,9 @@ const tmp = mkdtempSync(join(tmpdir(), "ipb-export-int-"));
 const ctx = (id: string, roles: string[], tenantId = "tnt_demo"): KernelContext =>
   withTenant(tenantId, roles, { principal: { id, type: "user" } });
 const owner = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTA61", ["ORG_OWNER"]);
+// The second ORG_OWNER who checks a full-tenant export, with a fresh MFA step-up (PR-FBX-913).
+const owner2 = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTA69", ["ORG_OWNER"]);
+const mfa = () => ({ mfa: true, iat: Math.floor(Date.now() / 1000) });
 const code = (p: Promise<unknown>) =>
   p.then(
     () => null,
@@ -94,11 +97,12 @@ afterAll(async () => {
 });
 
 describe("export jobs and downloads (PL3 plan §7.3)", () => {
-  it("ORG_OWNER exports the tenant (R0); the archive is signed, reconciled and ledgered", async () => {
-    const job = await svc.request(owner, { scope: { type: "FULL_TENANT" } });
-    expect(job.state).toBe("requested");
+  it("a full-tenant export, checked by a second ORG_OWNER with MFA, is signed, reconciled and ledgered", async () => {
+    const { approvalId, jobId } = await svc.submit(owner, { scope: { type: "FULL_TENANT" } });
+    const job = await svc.decide(owner2, approvalId, "approve", mfa());
+    expect(job).toMatchObject({ id: jobId, state: "approved" });
     const done = await svc.run("tnt_demo", job.id);
-    expect(done).toMatchObject({ state: "completed", mapVersion: "REF-EXPORT-1.7" });
+    expect(done).toMatchObject({ state: "completed", mapVersion: "REF-EXPORT-1.8" });
     const arc = (
       await db.admin.query<{
         id: string;
@@ -122,15 +126,27 @@ describe("export jobs and downloads (PL3 plan §7.3)", () => {
     expect(m.control_totals.membership).toBeGreaterThan(0);
     expect(m.control_totals.audit_event).toBeGreaterThan(0);
     expect(m.requester).toMatch(/^sha256:/);
+    expect(m.approvers).toHaveLength(1);
+    expect(m).toMatchObject({ archive_standard_version: "1.1", kind: "FULL", chain_seq: 0 });
     expect(events.map((e) => e.event)).toEqual(["ExportRequested", "ExportCompleted"]);
     const ledger = await db.admin.query<{ action: string }>(
-      "select action from audit.ledger where tenant_id = 'tnt_demo' and action like 'export.%' order by seq",
+      `select action from audit.ledger where tenant_id = 'tnt_demo' and action like 'export.%'
+          and action not in ('export.job.step', 'export.job.part', 'export.job.stage_drop')
+          order by seq`,
     );
     expect(ledger.rows.map((r) => r.action)).toEqual([
+      "export.job.submit",
       "export.job.request",
+      "export.approval.step_up",
+      "export.job.approve",
       "export.job.start",
       "export.archive.create",
     ]);
+    const steps = await db.admin.query<{ n: number }>(
+      "select count(*)::int as n from audit.ledger where action = 'export.job.step' and resource_id = $1",
+      [job.id],
+    );
+    expect(steps.rows[0]!.n).toBe(4);
   });
 
   it("the archive passes its own offline verifier, with a real audit chain", async () => {
@@ -254,10 +270,14 @@ describe("export jobs and downloads (PL3 plan §7.3)", () => {
     const otherAdmin = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTA67", ["ORG_ADMIN"]);
     expect(await code(svc.request(admin, { scope: { type: "FULL_TENANT" } }))).toBe("IPB-EXP-005");
     const { approvalId } = await svc.submit(admin, { scope: { type: "DATASET", ref: "tenant" } });
+    // The job is recorded at once, waiting for its approval (PR-FBX-913).
     expect(
-      (await db.admin.query("select 1 from export.export_job where approval_id = $1", [approvalId]))
-        .rowCount,
-    ).toBe(0);
+      (
+        await db.admin.query("select state from export.export_job where approval_id = $1", [
+          approvalId,
+        ])
+      ).rows,
+    ).toEqual([{ state: "requested" }]);
     // Only an ORG_OWNER checks it; another ORG_ADMIN may not.
     expect(await code(approvals.decide(otherAdmin, approvalId, "approve"))).not.toBeNull();
     await approvals.decide(owner, approvalId, "approve");

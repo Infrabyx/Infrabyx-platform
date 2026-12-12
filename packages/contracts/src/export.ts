@@ -16,8 +16,30 @@ export const ExportMapEntity = z
     fields: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).min(1),
     /** Manifest-only projections; changes never bump. */
     views: z.array(z.string()).default([]),
+    /**
+     * The column an archive cuts this dataset at (PR-FBX-913, R1-D-435): a time column of an
+     * append-only or effective-dated table, rows after the as-of instant left out, and the column an
+     * incremental's window reads. Without it the dataset changes in place: a past as-of over it is
+     * refused, and an incremental carries it whole. Adding or changing it is a minor bump.
+     */
+    asOf: z
+      .object({ column: z.string().regex(/^[a-z][a-z0-9_]*$/) })
+      .strict()
+      .optional(),
+    /**
+     * The column that marks a row as the reversal of another (its id), for an incremental's
+     * `reversals/` (PR-FBX-913): a posting is reversed by a new entry, never deleted. Needs `asOf`.
+     */
+    reversalOf: z
+      .object({ column: z.string().regex(/^[a-z][a-z0-9_]*$/) })
+      .strict()
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((e) => !e.reversalOf || e.asOf, {
+    message: "reversalOf needs asOf: reversals are read from an incremental's window",
+    path: ["reversalOf"],
+  });
 export type ExportMapEntity = z.infer<typeof ExportMapEntity>;
 
 export const EXPORT_NORMALISERS = [
@@ -69,16 +91,33 @@ export function requiredMapBump(before: ExportMap, after: ExportMap): "none" | "
       if ([...now].some((x) => !was.has(x))) bump = "minor";
     }
     if (a.source !== b.source || a.id !== b.id) return "major";
+    // The cut and reversal columns change what an as-of or incremental archive holds (PR-FBX-913).
+    if (a.asOf?.column !== b.asOf?.column || a.reversalOf?.column !== b.reversalOf?.column)
+      bump = "minor";
   }
   return bump;
 }
 
 const SHA256_HEX = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** `manifest.json` of an archive (Ecosystem §12.1, archive standard 1.0). */
+/** Archive kinds (PR-FBX-913): a full archive, or a daily or weekly incremental on a chain. */
+export const ARCHIVE_KINDS = ["FULL", "DAILY", "WEEKLY"] as const;
+export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
+
+/** The archive standard versions this schema reads; 1.1 adds the chain fields (PR-FBX-913). */
+export const ARCHIVE_STANDARD_VERSIONS = ["1.0", "1.1"] as const;
+
+const ISO_INSTANT = z.iso.datetime({ offset: true });
+
+/**
+ * `manifest.json` of an archive (Ecosystem §12.1, archive standard 1.0 and 1.1). Standard 1.1
+ * (PR-FBX-913, R1-D-435) is additive: `kind`, `since`, `snapshot_at`, `chain_seq`,
+ * `predecessor_pack_sha256` and `window_overlap_seconds`, required in 1.1 and absent in 1.0, so a
+ * 1.0 reader that ignores unknown fields reads a 1.1 manifest.
+ */
 export const ArchiveManifestV1 = z
   .object({
-    archive_standard_version: z.literal("1.0"),
+    archive_standard_version: z.enum(ARCHIVE_STANDARD_VERSIONS),
     archive_id: z.string().regex(/^arc_[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
     folder_profile: z.string().min(1),
     map_version: z.string().regex(MAP_VERSION_REGEX),
@@ -101,9 +140,24 @@ export const ArchiveManifestV1 = z
     /** Hashed principal ids, never names (`ids_only`). */
     requester: z.string(),
     approvers: z.array(z.string()),
-    as_of: z.iso.datetime({ offset: true }),
+    as_of: ISO_INSTANT,
     control_totals: z.record(z.string(), z.number().int().nonnegative()),
     predecessor_archive_id: z.string().nullable(),
+    /** 1.1: FULL, DAILY or WEEKLY. */
+    kind: z.enum(ARCHIVE_KINDS).optional(),
+    /** 1.1: an incremental's lower bound, its predecessor's `as_of`; null for a full archive. */
+    since: ISO_INSTANT.nullable().optional(),
+    /** 1.1: when the snapshot transaction ran (`as_of` is the instant asked, at or before it). */
+    snapshot_at: ISO_INSTANT.optional(),
+    /** 1.1: 0 for a full archive, the predecessor's plus one for an incremental. */
+    chain_seq: z.number().int().nonnegative().optional(),
+    /** 1.1: the predecessor's `pack_sha256`; null for a full archive. */
+    predecessor_pack_sha256: SHA256_HEX.nullable().optional(),
+    /**
+     * 1.1: seconds before `since` an incremental's window also reads, so that a row written by a
+     * transaction still open at the predecessor's snapshot is not lost; 0 for a full archive.
+     */
+    window_overlap_seconds: z.number().int().nonnegative().optional(),
     files: z
       .array(
         z
@@ -122,5 +176,41 @@ export const ArchiveManifestV1 = z
       .object({ file: z.literal("manifest.json.jws"), alg: z.literal("ES256"), kid: z.string() })
       .strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((m, ctx) => {
+    const added = [
+      "kind",
+      "since",
+      "snapshot_at",
+      "chain_seq",
+      "predecessor_pack_sha256",
+      "window_overlap_seconds",
+    ] as const;
+    const issue = (message: string, path: string) =>
+      ctx.addIssue({ code: "custom", message, path: [path] });
+    if (m.archive_standard_version === "1.0") {
+      for (const k of added) if (m[k] !== undefined) issue(`${k} is a 1.1 field`, k);
+      return;
+    }
+    for (const k of added) if (m[k] === undefined) issue(`${k} is required in 1.1`, k);
+    if (m.kind === undefined || m.snapshot_at === undefined || m.chain_seq === undefined) return;
+    if (Date.parse(m.snapshot_at) < Date.parse(m.as_of))
+      issue("snapshot_at is before as_of", "snapshot_at");
+    if (m.kind === "FULL") {
+      if (m.since !== null) issue("a full archive has no since", "since");
+      if (m.chain_seq !== 0) issue("a full archive starts a chain at 0", "chain_seq");
+      if (m.predecessor_pack_sha256 !== null)
+        issue("a full archive has no predecessor pack", "predecessor_pack_sha256");
+      if (m.window_overlap_seconds !== 0)
+        issue("a full archive has no window", "window_overlap_seconds");
+      return;
+    }
+    if (!m.since || Date.parse(m.since) >= Date.parse(m.as_of))
+      issue("an incremental's since is before its as_of", "since");
+    if (m.chain_seq < 1) issue("an incremental follows its predecessor", "chain_seq");
+    if (!m.predecessor_archive_id)
+      issue("an incremental names its predecessor", "predecessor_archive_id");
+    if (!m.predecessor_pack_sha256)
+      issue("an incremental names its predecessor's pack", "predecessor_pack_sha256");
+  });
 export type ArchiveManifestV1 = z.infer<typeof ArchiveManifestV1>;

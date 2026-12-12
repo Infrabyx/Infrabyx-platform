@@ -176,6 +176,71 @@ describe("export map (IPB-09 §09.4.7.1)", () => {
     expect(ArchiveManifestV1.safeParse(m).success).toBe(true);
     expect(ArchiveManifestV1.safeParse({ ...m, signature: undefined }).success).toBe(false);
   });
+  it("PR-FBX-913: an as-of column, and a reversal column only with one, bump the map minor", () => {
+    expect(requiredMapBump(base, withEntity({ asOf: { column: "updated_at" } }))).toBe("minor");
+    expect(
+      requiredMapBump(
+        withEntity({ asOf: { column: "updated_at" } }),
+        withEntity({ asOf: { column: "updated_at" }, reversalOf: { column: "reverses" } }),
+      ),
+    ).toBe("minor");
+    expect(() => withEntity({ reversalOf: { column: "reverses" } })).toThrow();
+    expect(() => withEntity({ asOf: { column: "updated_at", extra: 1 } })).toThrow();
+  });
+  it("PR-FBX-913: a 1.1 manifest states its kind and its place in the chain", () => {
+    const m10 = {
+      archive_standard_version: "1.0",
+      archive_id: "arc_01J9ZC9Q2K7M8N3P4R5S6T7V8W",
+      folder_profile: "standard",
+      map_version: "REF-EXPORT-1.8",
+      producer: { product: "REF", release: "0.1.0" },
+      tenant_id: "tnt_demo",
+      scope: { type: "DATASET", ref: "ledger_line" },
+      requester: "sha256:" + "0".repeat(64),
+      approvers: [],
+      as_of: "2026-12-11T00:00:00.000Z",
+      control_totals: { ledger_line: 1 },
+      predecessor_archive_id: null,
+      files: [{ path: "00 Start Here/README.txt", bytes: 10, sha256: "b".repeat(64) }],
+      pack_sha256: "c".repeat(64),
+      signature: { file: "manifest.json.jws", alg: "ES256", kid: "alias/export-signing" },
+    };
+    const full = {
+      ...m10,
+      archive_standard_version: "1.1",
+      kind: "FULL",
+      since: null,
+      snapshot_at: "2026-12-11T00:00:01.000Z",
+      chain_seq: 0,
+      predecessor_pack_sha256: null,
+      window_overlap_seconds: 0,
+    };
+    const daily = {
+      ...full,
+      kind: "DAILY",
+      since: "2026-12-10T00:00:00.000Z",
+      chain_seq: 1,
+      predecessor_archive_id: "arc_01J9ZC9Q2K7M8N3P4R5S6T7V8X",
+      predecessor_pack_sha256: "d".repeat(64),
+      window_overlap_seconds: 600,
+    };
+    const ok = (x: object) => ArchiveManifestV1.safeParse(x).success;
+    expect([ok(m10), ok(full), ok(daily)]).toEqual([true, true, true]);
+    // 1.0 never carries the chain fields; 1.1 always does.
+    expect(ok({ ...m10, kind: "FULL" })).toBe(false);
+    expect(ok({ ...full, kind: undefined })).toBe(false);
+    expect(ok({ ...full, archive_standard_version: "1.2" })).toBe(false);
+    // The snapshot is never before the as-of instant.
+    expect(ok({ ...full, snapshot_at: "2026-12-10T23:59:59.000Z" })).toBe(false);
+    // A FULL archive starts a chain; an incremental follows one.
+    expect(ok({ ...full, chain_seq: 1 })).toBe(false);
+    expect(ok({ ...full, since: "2026-12-10T00:00:00.000Z" })).toBe(false);
+    expect(ok({ ...daily, chain_seq: 0 })).toBe(false);
+    expect(ok({ ...daily, since: null })).toBe(false);
+    expect(ok({ ...daily, since: "2026-12-11T00:00:00.000Z" })).toBe(false);
+    expect(ok({ ...daily, predecessor_archive_id: null })).toBe(false);
+    expect(ok({ ...daily, predecessor_pack_sha256: null })).toBe(false);
+  });
 });
 
 describe("Ecosystem payloads", () => {

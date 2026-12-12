@@ -3897,3 +3897,56 @@ if (priceSnapshotAge(prices, "2026-12-14", holidays) > 1) freezeNewDrawdowns(); 
 - **Adopt:** move to the new minors; FinbyxCl replaces its `las` shims. New settings (all off or empty):
   `int.pledge_dep.{cdsl_las,nsdl_epledge}.{enabled,host}`, `int.lien_rta.{mf_central,cams,kfintech}.{enabled,host}`,
   `int.price_feed.{nse_bhavcopy,amfi_nav,bond_valuer}.{enabled,host}`. No migration or environment variable.
+
+## 7hp. Export jobs as of an instant, incremental archives, the second approver and single-use links (`@infrabyx/export`, `@infrabyx/contracts` minors; PR-FBX-913; R1-D-430, R1-D-435)
+
+```ts
+// A full-tenant export: one ORG_OWNER submits, another approves with a fresh MFA step-up.
+const { approvalId, jobId } = await exports.submit(owner, { scope: { type: "FULL_TENANT" } });
+await exports.decide(secondOwner, approvalId, "approve", {
+  mfa: token.amr.includes("mfa"),
+  iat: token.iat,
+  authTime: token.auth_time, // preferred where the provider gives it
+});
+await exports.run(tenantId, jobId); // from your queue consumer; resumes where it stopped
+
+// As of an instant, and the daily incremental after it.
+await exports.request(owner, {
+  scope: { type: "AUDIT_PACK" },
+  asOf: new Date("2026-12-31T18:29:59Z"),
+});
+await exports.request(owner, {
+  scope: { type: "DATASET", ref: "loan_ledger,audit_event" },
+  kind: "DAILY",
+});
+
+// A single-use link for someone else in the tenant.
+const { token, expiresAt } = await exports.createLink(owner, archiveId); // shown once
+const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-012 link_used
+```
+
+- **As of:** `asOf` cuts every dataset at that instant; the manifest states `as_of` and `snapshot_at`. Refused
+  `IPB-EXP-007` in the future, before the tenant's first audit event, or over a dataset that changes in place
+  (`meta.dataset`, `export_as_of_not_cuttable`). Give a dataset a cut column in your export map: `"asOf": { "column":
+"posted_at" }` (a minor map bump).
+- **Incrementals:** `kind` `DAILY` or `WEEKLY` follows the latest archive of the same scope (`IPB-EXP-008` without one).
+  Rows in the window go to `changes/<dataset>.jsonl`, rows whose `reversalOf` column is set to
+  `reversals/<dataset>.jsonl`, datasets without a cut column whole under `01 Data/`, and the audit entries after the
+  predecessor's. The window starts 600 s early: load by id. Check a chain with
+  `infrabyx-export verify --chain full.zip daily-1.zip daily-2.zip` (oldest first): a gap, a reorder or a changed
+  archive is `export_chain_broken`.
+- **Archive standard 1.1:** a 1.0 manifest plus `kind`, `since`, `snapshot_at`, `chain_seq`,
+  `predecessor_pack_sha256`, `window_overlap_seconds`. Accept 1.0 and 1.1 when you read archives.
+- **Job states:** `requested` → `approved` → `snapshot`, `render`, `package`, `sign`, `deliver` → `completed` →
+  `confirmed` (the requester's first download); or `failed` (`IPB-EXP-009` after three failures of one part, with
+  `failedDataset` and `failedStep`), `rejected`, `cancelled` (`cancel` before the snapshot) or `expired` (not started
+  within 24 hours of approval). Keep calling `sweep()` from your scheduler: it re-enqueues jobs whose worker died.
+- **Full tenant:** `request` refuses it (`IPB-EXP-010`); `submit` it, and an ORG_OWNER who is not the maker approves
+  through `decide` with the step-up from their verified token (`mfa` true, `authTime` or else `iat` within 300 s). The
+  maker is refused `IPB-EXP-011`. A DATASET scope naming every dataset counts as the full tenant. A job held for an
+  approval with a delay runs only once the approval is executed. A tenant with one ORG_OWNER must name a second first.
+- **Links:** 7 days, never past the archive's 30; single use; stored as a hash; any signed-in user of the tenant holding
+  the token may redeem it, and every redemption is ledgered.
+- **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant
+  exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
+  wait for `requested`, wait for either. No setting or environment variable.

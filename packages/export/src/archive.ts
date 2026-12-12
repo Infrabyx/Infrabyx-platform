@@ -1,9 +1,13 @@
-// Archive writer (Ecosystem §12.1, archive standard 1.0; PL3 plan §7.2, PL3-D-22). Pure: rows, column
-// metadata and run-time values come in, a folder tree, its signed manifest and a deterministic ZIP
-// come out. The same input always gives the same bytes (except the ECDSA signature), which is what
-// the golden-archive diff (IPB-09-35) and download-hash stability (IPB-09-37) rely on.
+// Archive writer (Ecosystem §12.1, archive standard 1.0 and 1.1; PL3 plan §7.2, PL3-D-22). Pure: rows,
+// column metadata and run-time values come in, a folder tree, its signed manifest and a deterministic
+// ZIP come out. The same input always gives the same bytes (except the ECDSA signature), which is
+// what the golden-archive diff (IPB-09-35) and download-hash stability (IPB-09-37) rely on.
+// PR-FBX-913 (R1-D-435): the writer runs in stages a job can resume part by part (`renderDataset`
+// per dataset, then `packageArchive`, `signPackage` and `zipArchive`); `buildArchive` runs them all.
+// With `chain` the archive is standard 1.1: a full archive or a daily or weekly incremental, whose
+// windowed datasets go to `changes/` and their reversal entries to `reversals/`.
 import { readFileSync } from "node:fs";
-import { ArchiveManifestV1, type ExportMap } from "@infrabyx/contracts/export";
+import { ArchiveManifestV1, type ArchiveKind, type ExportMap } from "@infrabyx/contracts/export";
 import {
   canonicalize,
   sha256Hex,
@@ -15,11 +19,18 @@ import { CODE_TABLES, labelColumn } from "./code-tables.js";
 import { toCsv, toJsonl } from "./csv.js";
 import { writeZip } from "./zip.js";
 
-export const ARCHIVE_STANDARD_VERSION = "1.0";
+/** The standard an archive with `chain` is written to (PR-FBX-913); without it, 1.0. */
+export const ARCHIVE_STANDARD_VERSION = "1.1";
+/** The standard of an archive built without `chain` (the 1.0 layout, unchanged). */
+export const ARCHIVE_STANDARD_VERSION_1_0 = "1.0";
 export const FOLDER_PROFILE = "platform_reference_v1";
 export const START = "00 Start Here";
 export const DATA = "01 Data";
 export const AUDIT = "02 Audit Trail";
+/** An incremental's windowed rows (PR-FBX-913), one JSONL file per dataset. */
+export const CHANGES = "changes";
+/** An incremental's reversal entries (PR-FBX-913), one JSONL file per dataset. */
+export const REVERSALS = "reversals";
 /** The run-time values a normalised (golden) archive uses instead of real ones (IPB-09-35). */
 export const NORMALISED = {
   archiveId: "arc_00000000000000000000000000",
@@ -43,6 +54,13 @@ export interface DatasetInput {
   source: string;
   columns: readonly ColumnInfo[];
   rows: ReadonlyArray<Record<string, unknown>>;
+  /**
+   * An incremental's windowed dataset (PR-FBX-913): its rows go to `changes/<name>.jsonl`, and those
+   * whose `reversalColumn` is set to `reversals/<name>.jsonl`, instead of `01 Data/`.
+   */
+  windowed?: boolean;
+  /** The column that marks a reversal entry (the export map's `reversalOf`). */
+  reversalColumn?: string;
 }
 
 export interface Relationship {
@@ -78,6 +96,22 @@ export interface ArchiveInput {
   signer: ArchiveSigner;
   /** Replace run-time timestamps, ids and hashes (the golden-archive normalisers). */
   normalise?: boolean;
+  /** Standard 1.1 (PR-FBX-913): the archive's kind and place in its chain. Absent: standard 1.0. */
+  chain?: ArchiveChain;
+}
+
+/** An archive's kind and place in its chain (archive standard 1.1, PR-FBX-913). */
+export interface ArchiveChain {
+  kind: ArchiveKind;
+  /** The predecessor's as-of instant; null for a full archive. */
+  since: Date | null;
+  /** When the snapshot transaction ran; the archive's `asOf` is at or before it. */
+  snapshotAt: Date;
+  /** 0 for a full archive; the predecessor's plus one for an incremental. */
+  chainSeq: number;
+  predecessorPackSha256: string | null;
+  /** Seconds before `since` an incremental's window also reads; 0 for a full archive. */
+  windowOverlapSeconds: number;
 }
 
 export interface BuiltArchive {
@@ -194,6 +228,35 @@ export function istTime(d: Date): string {
   return new Date(d.getTime() + 330 * 60_000).toISOString().replace("Z", "+05:30");
 }
 
+/** The standard an input is written to: 1.1 with `chain`, else 1.0 (PR-FBX-913). */
+export function standardOf(i: Pick<ArchiveInput, "chain">): "1.0" | "1.1" {
+  return i.chain ? ARCHIVE_STANDARD_VERSION : ARCHIVE_STANDARD_VERSION_1_0;
+}
+
+/** The README's kind and chain section (standard 1.1 only). */
+function chainSection(i: ArchiveInput): Array<[string, string[]]> {
+  const c = i.chain;
+  if (!c) return [];
+  const full = c.kind === "FULL";
+  return [
+    [
+      "Kind and chain",
+      [
+        full
+          ? "Kind: FULL. This archive holds every record in scope as of the instant above and starts a chain (position 0); daily or weekly incrementals that follow it hold only what changed after it."
+          : `Kind: ${c.kind}, position ${c.chainSeq} in its chain. It holds what changed after its predecessor's as-of instant (${c.since?.toISOString() ?? "none"}) up to this archive's: added rows under \`changes/\`, reversal entries under \`reversals/\`, the audit entries of the window, and datasets whose rows change in place in full under \`01 Data/\`.`,
+        ...(full
+          ? []
+          : [
+              `The window also reads the ${c.windowOverlapSeconds} seconds before that instant, so a record written while the predecessor was being made is never lost; a record can therefore appear in both. Load by id.`,
+              `Predecessor: ${i.predecessorArchiveId ?? "none"} (pack SHA-256 ${c.predecessorPackSha256 ?? "none"}). Check a chain, oldest first, with \`node "00 Start Here/verify/verify.mjs" --chain <archive folder> <archive folder> …\`.`,
+            ]),
+        `The snapshot was read at ${c.snapshotAt.toISOString()} (UTC).`,
+      ],
+    ],
+  ];
+}
+
 function readme(
   i: ArchiveInput,
   root: string,
@@ -209,17 +272,18 @@ function readme(
     [
       "Purpose and scope",
       [
-        `This archive holds the ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} export of tenant ${i.tenantId} from ${i.product}, release ${i.release}, under export map ${i.map.map_version} and archive standard ${ARCHIVE_STANDARD_VERSION} (folder profile ${FOLDER_PROFILE}).`,
+        `This archive holds the ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} export of tenant ${i.tenantId} from ${i.product}, release ${i.release}, under export map ${i.map.map_version} and archive standard ${standardOf(i)} (folder profile ${FOLDER_PROFILE}).`,
         `Archive id: ${i.archiveId}. Predecessor: ${i.predecessorArchiveId ?? "none"}.`,
       ],
     ],
     [
       "As of",
       [
-        `This archive was exported at ${asOf} (UTC), which is ${istTime(i.asOf)} in India Standard Time (IST, UTC+05:30). Every dataset shows the records as they were at that moment.`,
+        `${i.chain ? "This archive is as of" : "This archive was exported at"} ${asOf} (UTC), which is ${istTime(i.asOf)} in India Standard Time (IST, UTC+05:30). Every dataset shows the records as they were at that moment.`,
         "Every time inside the data files, manifests and audit trail is in UTC, written in ISO 8601 with its offset (`Z` means UTC). To read a time in IST, add 5 hours 30 minutes.",
       ],
     ],
+    ...chainSection(i),
     [
       "Requester and approvers",
       [
@@ -233,7 +297,11 @@ function readme(
           ? `${f}: this README, the manifests and signature, the data dictionary, relationships, code tables, JSON Schemas and the offline verifier.`
           : f === DATA
             ? `${f}: one CSV (and one JSONL) per dataset: ${datasets.join(", ")}.`
-            : `${f}: the audit trail, one JSONL file per month, hash-chained.`,
+            : f === CHANGES
+              ? `${f}: one JSONL file per dataset of the rows added in this incremental's window.`
+              : f === REVERSALS
+                ? `${f}: one JSONL file per dataset of the entries in the window that reverse an earlier entry; nothing is deleted.`
+                : `${f}: the audit trail, one JSONL file per month, hash-chained.`,
       ),
     ],
     [
@@ -294,111 +362,219 @@ function readme(
   return { txt, md };
 }
 
-export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
-  const i: ArchiveInput = input.normalise
-    ? {
-        ...input,
-        archiveId: NORMALISED.archiveId,
-        asOf: NORMALISED.instant,
-        release: "normalised",
-        requester: NORMALISED.requester,
-        approvers: input.approvers.map(() => NORMALISED.requester),
-      }
-    : input;
+/** What one dataset adds to an archive (`renderDataset`): its files and its manifest entries. */
+export interface RenderedPart {
+  dataset: string;
+  /** Files below the root, in the order written. */
+  files: Array<[string, Buffer]>;
+  /** Data-dictionary rows. */
+  dict: Array<Record<string, unknown>>;
+  /** Control totals this dataset contributes. */
+  totals: Record<string, number>;
+  /** Record counts per file, for export-manifest.csv. */
+  records: Array<[string, number]>;
+  /** Whether it is listed among the `01 Data` datasets in the README. */
+  listed: boolean;
+  /** Folders it writes besides `00 Start Here`. */
+  folders: string[];
+}
+
+/** An archive packaged but not yet signed (`packageArchive`). */
+export interface PackagedArchive {
+  root: string;
+  /** The files `packageArchive` adds besides the rendered parts, manifest.json last. */
+  files: Array<[string, Buffer]>;
+  manifest: ArchiveManifestV1;
+  manifestBytes: Buffer;
+}
+
+/** The input with the golden normalisers applied to its run-time values. */
+export function normalisedInput(input: ArchiveInput): ArchiveInput {
+  if (!input.normalise) return input;
+  return {
+    ...input,
+    archiveId: NORMALISED.archiveId,
+    asOf: NORMALISED.instant,
+    release: "normalised",
+    requester: NORMALISED.requester,
+    approvers: input.approvers.map(() => NORMALISED.requester),
+    ...(input.predecessorArchiveId ? { predecessorArchiveId: NORMALISED.archiveId } : {}),
+    ...(input.chain
+      ? {
+          chain: {
+            ...input.chain,
+            since: input.chain.since ? NORMALISED.instant : null,
+            snapshotAt: NORMALISED.instant,
+            predecessorPackSha256: input.chain.predecessorPackSha256 ? NORMALISED.hash : null,
+          },
+        }
+      : {}),
+  };
+}
+
+function rootName(i: ArchiveInput): string {
   const ymd = i.asOf.toISOString().slice(0, 10);
-  const root = safeName(
-    `${safeName(i.ownerName, 60)} - ${safeName(i.product, 20)} Archive - ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} - as of ${ymd}`,
+  const kind =
+    i.chain && i.chain.kind !== "FULL" ? ` ${i.chain.kind === "DAILY" ? "Daily" : "Weekly"}` : "";
+  return safeName(
+    `${safeName(i.ownerName, 60)} - ${safeName(i.product, 20)} Archive - ${SCOPE_LABEL[i.scope.type] ?? i.scope.type}${kind} - as of ${ymd}`,
     150,
   );
-  const files = new Map<string, Buffer>();
-  const put = (path: string, b: Buffer | string) => {
-    if (`${root}/${path}`.length > 240) throw new Error(`path too long: ${path}`);
-    files.set(path, typeof b === "string" ? Buffer.from(b, "utf8") : b);
-  };
-  const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
-  const totals: Record<string, number> = {};
-  const datasetNames: string[] = [];
-  const records = new Map<string, number>();
-  const dict: Array<Record<string, unknown>> = [];
+}
 
-  for (const d of [...i.datasets].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const entity = i.map.entities[d.name];
-    if (!entity) throw new Error(`dataset ${d.name} is not in map ${i.map.map_version}`);
-    let rows = sortRows(d, entity.id);
-    if (i.normalise) rows = normaliseRows(d, rows);
-    const cols = outputColumns(d);
-    const labelled = withLabels(d, rows);
-    totals[d.name] = rows.length;
-    for (const c of d.columns) {
+function pathGuard(root: string) {
+  return (path: string) => {
+    if (`${root}/${path}`.length > 240) throw new Error(`path too long: ${path}`);
+  };
+}
+
+const jsonText = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+
+/**
+ * Render one dataset (a job's `render` step, PR-FBX-913): its JSON Schema, its data files and its
+ * data-dictionary rows. `input` must already be normalised (`normalisedInput`) when `normalise` is set.
+ */
+export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
+  const root = rootName(i);
+  const guard = pathGuard(root);
+  const files: Array<[string, Buffer]> = [];
+  const put = (path: string, b: Buffer | string) => {
+    guard(path);
+    files.push([path, typeof b === "string" ? Buffer.from(b, "utf8") : b]);
+  };
+  const entity = i.map.entities[d.name];
+  if (!entity) throw new Error(`dataset ${d.name} is not in map ${i.map.map_version}`);
+  let rows = sortRows(d, entity.id);
+  if (i.normalise) rows = normaliseRows(d, rows);
+  const cols = outputColumns(d);
+  const labelled = withLabels(d, rows);
+  const totals: Record<string, number> = {};
+  const records: Array<[string, number]> = [];
+  const dict: Array<Record<string, unknown>> = [];
+  const folders: string[] = [];
+  for (const c of d.columns) {
+    dict.push({
+      dataset: d.name,
+      field: c.name,
+      type: c.pgType,
+      nullable: c.nullable ? "Y" : "N",
+      data_class: c.dataClass,
+      code_table: CODE_TABLES[c.name] ? `code-tables/${c.name}.csv` : "",
+      source: `${d.source}.${c.name}`,
+    });
+    if (CODE_TABLES[c.name])
       dict.push({
         dataset: d.name,
-        field: c.name,
-        type: c.pgType,
-        nullable: c.nullable ? "Y" : "N",
-        data_class: c.dataClass,
-        code_table: CODE_TABLES[c.name] ? `code-tables/${c.name}.csv` : "",
-        source: `${d.source}.${c.name}`,
+        field: labelColumn(c.name),
+        type: "text",
+        nullable: "Y",
+        data_class: "PUBLIC",
+        code_table: `code-tables/${c.name}.csv`,
+        source: "label of the code",
       });
-      if (CODE_TABLES[c.name])
-        dict.push({
-          dataset: d.name,
-          field: labelColumn(c.name),
-          type: "text",
-          nullable: "Y",
-          data_class: "PUBLIC",
-          code_table: `code-tables/${c.name}.csv`,
-          source: "label of the code",
-        });
-    }
-    const props: Record<string, unknown> = {};
-    for (const c of d.columns) {
-      props[c.name] = jsonType(c);
-      if (CODE_TABLES[c.name])
-        props[labelColumn(c.name)] = { type: ["string", "null"], "x-dataclass": "PUBLIC" };
-    }
-    put(
-      `${START}/schemas/${d.name}.schema.json`,
-      json({
-        $schema: "https://json-schema.org/draft/2020-12/schema",
-        $id: `urn:infrabyx:export:${i.map.map_version}:${d.name}`,
-        title: d.name,
-        description: `Rows of ${d.source} exported under ${i.map.map_version}`,
-        type: "object",
-        properties: props,
-        required: d.columns.filter((c) => !c.nullable).map((c) => c.name),
-        additionalProperties: false,
-      }),
-    );
-    if (d.name === AUDIT_ENTITY) {
-      const byMonth = new Map<string, Array<Record<string, unknown>>>();
-      for (const r of labelled) {
-        const at = r.occurred_at instanceof Date ? r.occurred_at : new Date(String(r.occurred_at));
-        const m = at.toISOString().slice(0, 7);
-        byMonth.set(m, [...(byMonth.get(m) ?? []), r]);
-      }
-      if (!byMonth.size) byMonth.set(ymd.slice(0, 7), []);
-      for (const [m, rs] of byMonth) {
-        const path = `${AUDIT}/audit-events-${m}.jsonl`;
-        put(
-          path,
-          toJsonl(
-            d.columns.map((c) => c.name),
-            rs,
-          ),
-        );
-        records.set(path, rs.length);
-      }
-      const last = rows.at(-1);
-      totals["audit_event.last_seq"] = last ? Number(last.seq) : 0;
-      continue;
-    }
-    datasetNames.push(d.name);
-    put(`${DATA}/${d.name}.csv`, toCsv(cols, labelled));
-    put(`${DATA}/${d.name}.jsonl`, toJsonl(cols, labelled));
-    records.set(`${DATA}/${d.name}.csv`, rows.length);
-    records.set(`${DATA}/${d.name}.jsonl`, rows.length);
   }
+  const props: Record<string, unknown> = {};
+  for (const c of d.columns) {
+    props[c.name] = jsonType(c);
+    if (CODE_TABLES[c.name])
+      props[labelColumn(c.name)] = { type: ["string", "null"], "x-dataclass": "PUBLIC" };
+  }
+  put(
+    `${START}/schemas/${d.name}.schema.json`,
+    jsonText({
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $id: `urn:infrabyx:export:${i.map.map_version}:${d.name}`,
+      title: d.name,
+      description: `Rows of ${d.source} exported under ${i.map.map_version}`,
+      type: "object",
+      properties: props,
+      required: d.columns.filter((c) => !c.nullable).map((c) => c.name),
+      additionalProperties: false,
+    }),
+  );
+  if (d.name === AUDIT_ENTITY) {
+    const ymd = i.asOf.toISOString().slice(0, 10);
+    const byMonth = new Map<string, Array<Record<string, unknown>>>();
+    for (const r of labelled) {
+      const at = r.occurred_at instanceof Date ? r.occurred_at : new Date(String(r.occurred_at));
+      const m = at.toISOString().slice(0, 7);
+      byMonth.set(m, [...(byMonth.get(m) ?? []), r]);
+    }
+    if (!byMonth.size) byMonth.set(ymd.slice(0, 7), []);
+    for (const [m, rs] of byMonth) {
+      const path = `${AUDIT}/audit-events-${m}.jsonl`;
+      put(
+        path,
+        toJsonl(
+          d.columns.map((c) => c.name),
+          rs,
+        ),
+      );
+      records.push([path, rs.length]);
+    }
+    const last = rows.at(-1);
+    totals[d.name] = rows.length;
+    totals["audit_event.last_seq"] = last ? Number(last.seq) : 0;
+    if (i.map.entities[AUDIT_ENTITY]) folders.push(AUDIT);
+    return { dataset: d.name, files, dict, totals, records, listed: false, folders };
+  }
+  if (d.windowed) {
+    const rev = d.reversalColumn;
+    const isRev = (r: Record<string, unknown>) =>
+      rev !== undefined && r[rev] !== null && r[rev] !== undefined;
+    const changes = labelled.filter((r) => !isRev(r));
+    const reversals = labelled.filter(isRev);
+    put(`${CHANGES}/${d.name}.jsonl`, toJsonl(cols, changes));
+    records.push([`${CHANGES}/${d.name}.jsonl`, changes.length]);
+    totals[`${CHANGES}.${d.name}`] = changes.length;
+    folders.push(CHANGES);
+    if (rev !== undefined) {
+      put(`${REVERSALS}/${d.name}.jsonl`, toJsonl(cols, reversals));
+      records.push([`${REVERSALS}/${d.name}.jsonl`, reversals.length]);
+      totals[`${REVERSALS}.${d.name}`] = reversals.length;
+      folders.push(REVERSALS);
+    }
+    return { dataset: d.name, files, dict, totals, records, listed: false, folders };
+  }
+  totals[d.name] = rows.length;
+  put(`${DATA}/${d.name}.csv`, toCsv(cols, labelled));
+  put(`${DATA}/${d.name}.jsonl`, toJsonl(cols, labelled));
+  records.push([`${DATA}/${d.name}.csv`, rows.length]);
+  records.push([`${DATA}/${d.name}.jsonl`, rows.length]);
+  return { dataset: d.name, files, dict, totals, records, listed: true, folders: [DATA] };
+}
 
+const FOLDER_ORDER = [START, DATA, AUDIT, CHANGES, REVERSALS];
+
+/**
+ * Package the rendered parts (a job's `package` step): code tables, data dictionary,
+ * relationships, verifier, README and the manifest, not yet signed. `input` as for `renderDataset`.
+ */
+export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]): PackagedArchive {
+  const root = rootName(i);
+  const guard = pathGuard(root);
+  const sorted = [...parts].sort((a, b) => (a.dataset < b.dataset ? -1 : 1));
+  const all = new Map<string, Buffer>();
+  for (const p of sorted) for (const [path, b] of p.files) all.set(path, b);
+  const added: Array<[string, Buffer]> = [];
+  const put = (path: string, b: Buffer | string) => {
+    guard(path);
+    const buf = typeof b === "string" ? Buffer.from(b, "utf8") : b;
+    added.push([path, buf]);
+    all.set(path, buf);
+  };
+  const totals: Record<string, number> = {};
+  const records = new Map<string, number>();
+  const dict: Array<Record<string, unknown>> = [];
+  const datasetNames: string[] = [];
+  const used = new Set<string>([START]);
+  for (const p of sorted) {
+    Object.assign(totals, p.totals);
+    for (const [path, n] of p.records) records.set(path, n);
+    dict.push(...p.dict);
+    if (p.listed) datasetNames.push(p.dataset);
+    for (const f of p.folders) used.add(f);
+  }
   for (const [name, codes] of Object.entries(CODE_TABLES).sort(([a], [b]) => (a < b ? -1 : 1)))
     put(
       `${START}/code-tables/${name}.csv`,
@@ -425,7 +601,7 @@ export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
         })),
     ),
   );
-  const jwkText = json(i.signer.publicJwk);
+  const jwkText = jsonText(i.signer.publicJwk);
   const fp = sha256Hex(canonicalize(i.signer.publicJwk));
   put(`${START}/verify/export-signing-key.jwk.json`, jwkText);
   put(`${START}/verify/verify.mjs`, readFileSync(new URL("verify.mjs", VERIFY_DIR)));
@@ -439,24 +615,24 @@ export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
       "It checks every file's size and SHA-256, the pack hash, the manifest signature with",
       "export-signing-key.jwk.json, the CSV headers against schemas/, the row counts against the",
       "control totals, and the audit trail hash chain. Exit code 0 means every check passed.",
+      ...(i.chain
+        ? [
+            "To check a chain of archives, oldest first, add --chain and the archive folders:",
+            '  node "00 Start Here/verify/verify.mjs" --chain <full archive> <incremental> ...',
+          ]
+        : []),
       `Public key fingerprint (SHA-256 of the JWK in JCS form): ${fp}`,
       "",
     ].join("\r\n"),
   );
-  const folders = [
-    START,
-    ...(datasetNames.length ? [DATA] : []),
-    ...(i.map.entities[AUDIT_ENTITY] && i.datasets.some((d) => d.name === AUDIT_ENTITY)
-      ? [AUDIT]
-      : []),
-  ];
+  const folders = FOLDER_ORDER.filter((f) => used.has(f));
   const r = readme(i, root, folders, datasetNames, fp);
   put(`${START}/README.txt`, r.txt);
   put(`${START}/README.md`, r.md);
 
-  const listed = [...files.keys()].sort();
+  const listed = [...all.keys()].sort();
   const entries = listed.map((p) => {
-    const b = files.get(p) as Buffer;
+    const b = all.get(p) as Buffer;
     return { path: p, bytes: b.length, sha256: sha256Hex(b) };
   });
   const pack = sha256Hex(
@@ -487,7 +663,9 @@ export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
         "upsi",
       ],
       entries.map((e) => {
-        const ds = /^(?:01 Data\/([a-z0-9_]+)\.|02 Audit Trail\/)/.exec(e.path);
+        const ds = /^(?:(?:01 Data|changes|reversals)\/([a-z0-9_]+)\.|02 Audit Trail\/)/.exec(
+          e.path,
+        );
         return {
           path: e.path,
           sha256: e.sha256,
@@ -508,8 +686,9 @@ export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
       }),
     ),
   );
+  const c = i.chain;
   const manifest = ArchiveManifestV1.parse({
-    archive_standard_version: ARCHIVE_STANDARD_VERSION,
+    archive_standard_version: standardOf(i),
     archive_id: i.archiveId,
     folder_profile: FOLDER_PROFILE,
     map_version: i.map.map_version,
@@ -521,32 +700,67 @@ export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
     as_of: asOf,
     control_totals: totals,
     predecessor_archive_id: i.predecessorArchiveId,
+    ...(c
+      ? {
+          kind: c.kind,
+          since: c.since ? c.since.toISOString() : null,
+          snapshot_at: c.snapshotAt.toISOString(),
+          chain_seq: c.chainSeq,
+          predecessor_pack_sha256: c.predecessorPackSha256,
+          window_overlap_seconds: c.windowOverlapSeconds,
+        }
+      : {}),
     files: entries,
     pack_sha256: pack,
     signature: { file: "manifest.json.jws", alg: "ES256", kid: i.signer.kid },
   });
-  const manifestBytes = Buffer.from(json(manifest), "utf8");
+  const manifestBytes = Buffer.from(jsonText(manifest), "utf8");
   put(`${START}/manifest.json`, manifestBytes);
-  const jws = await signDetachedJws({
-    payload: manifestBytes,
+  return { root, files: added, manifest, manifestBytes };
+}
+
+/** Sign a packaged archive's manifest (a job's `sign` step): the detached JWS (C-22). */
+export async function signPackage(i: ArchiveInput, pkg: PackagedArchive): Promise<string> {
+  return signDetachedJws({
+    payload: pkg.manifestBytes,
     kid: i.signer.kid,
     sign: i.signer.sign,
     cty: "application/json",
   });
-  put(`${START}/manifest.json.jws`, `${jws}\n`);
+}
+
+/** Put the parts, the package and the signature together into the deterministic ZIP. */
+export function zipArchive(
+  i: ArchiveInput,
+  parts: readonly RenderedPart[],
+  pkg: PackagedArchive,
+  jws: string,
+): BuiltArchive {
+  const files = new Map<string, Buffer>();
+  for (const p of [...parts].sort((a, b) => (a.dataset < b.dataset ? -1 : 1)))
+    for (const [path, b] of p.files) files.set(path, b);
+  for (const [path, b] of pkg.files) files.set(path, b);
+  files.set(`${START}/manifest.json.jws`, Buffer.from(`${jws}\n`, "utf8"));
   const zipped = new Map<string, Uint8Array>();
-  for (const [p, b] of files) zipped.set(`${root}/${p}`, b);
+  for (const [p, b] of files) zipped.set(`${pkg.root}/${p}`, b);
   const zip = writeZip(zipped, { entryTime: i.normalise ? NORMALISED.instant : i.asOf });
   return {
-    root,
+    root: pkg.root,
     files,
-    manifest,
-    manifestBytes,
+    manifest: pkg.manifest,
+    manifestBytes: pkg.manifestBytes,
     jws,
     zip,
     sha256: sha256Hex(zip),
-    manifestHash: sha256Hex(manifestBytes),
+    manifestHash: sha256Hex(pkg.manifestBytes),
   };
+}
+
+export async function buildArchive(input: ArchiveInput): Promise<BuiltArchive> {
+  const i = normalisedInput(input);
+  const parts = i.datasets.map((d) => renderDataset(i, d));
+  const pkg = packageArchive(i, parts);
+  return zipArchive(i, parts, pkg, await signPackage(i, pkg));
 }
 
 function mediaType(p: string): string {

@@ -560,6 +560,38 @@ export const ERROR_CATALOGUE = {
     title: "Export archive expired and was deleted; request a new export",
     source: "OWNER-QUESTIONS #24 (PL3-D-25, PR-017)",
   },
+  // DP2 export jobs (PR-FBX-913, R1-D-435): FinbyxCl's names travel as `meta.reason`.
+  "IPB-EXP-007": {
+    status: 422,
+    title:
+      "Export as-of instant refused: in the future, before the earliest audit event, or over a dataset that cannot be cut",
+    source: "R1-fbx-913-plan §3.1 (PR-FBX-913)",
+  },
+  "IPB-EXP-008": {
+    status: 422,
+    title: "Incremental export chain broken: predecessor missing, out of order or of another scope",
+    source: "R1-fbx-913-plan §3.2 (PR-FBX-913)",
+  },
+  "IPB-EXP-009": {
+    status: 500,
+    title: "Export job failed: one dataset part failed three times",
+    source: "R1-fbx-913-plan §3.3 (PR-FBX-913)",
+  },
+  "IPB-EXP-010": {
+    status: 403,
+    title: "A full-tenant export needs a second ORG_OWNER's approval with a recent MFA step-up",
+    source: "R1-fbx-913-plan §3.4 (PR-FBX-913)",
+  },
+  "IPB-EXP-011": {
+    status: 403,
+    title: "The person who asked for an export may not approve it",
+    source: "R1-fbx-913-plan §3.4 (PR-FBX-913)",
+  },
+  "IPB-EXP-012": {
+    status: 410,
+    title: "Download link already used or expired; ask for a new link",
+    source: "R1-fbx-913-plan §3.5 (PR-FBX-913)",
+  },
   // AI gateway and Vidhi (IPB-03 §03.6.3; PL4 plan §11).
   "IPB-AI-010": {
     status: 400,

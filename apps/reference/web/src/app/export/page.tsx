@@ -1,5 +1,5 @@
-// The tenant export (PL6 plan §8.2 step 4; IPB-07-27): an owner exports directly, an admin's request
-// waits for the owner. The worker builds the archive (the export map and the signed manifest,
+// The tenant export (PL6 plan §8.2 step 4; IPB-07-27): the whole tenant waits for a second ORG_OWNER,
+// never the person who asked, with a recent MFA step-up (PR-FBX-913 decision 4). The worker builds the archive (the export map and the signed manifest,
 // C-22); the download is a short-lived signed link, ledgered as a download.
 import type { Metadata } from "next";
 import { Button, ButtonLink, Notice } from "@infrabyx/ui";
@@ -11,7 +11,8 @@ export const metadata: Metadata = { title: "Export" };
 
 interface Job {
   id: string;
-  state: "requested" | "running" | "completed" | "failed";
+  /** PR-FBX-913's job states: `requested` … `completed`, `confirmed` (first download), or an end. */
+  state: string;
   archiveId: string | null;
   bytes: number | null;
   fileCount: number | null;
@@ -22,7 +23,7 @@ interface Job {
 const ID = /^[a-z]{2,6}_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 function JobView({ job }: { job: Job }) {
-  if (job.state === "completed" && job.archiveId)
+  if ((job.state === "completed" || job.state === "confirmed") && job.archiveId)
     return (
       <section aria-labelledby="ready-title">
         <h2 id="ready-title">The export is ready</h2>
@@ -48,6 +49,12 @@ function JobView({ job }: { job: Job }) {
     return (
       <Notice tone="danger" title="The export failed">
         <p>{job.errorCode ?? "Unknown error"}</p>
+      </Notice>
+    );
+  if (job.state === "rejected" || job.state === "cancelled" || job.state === "expired")
+    return (
+      <Notice tone="warning" title="The export did not run">
+        <p>It was {job.state}.</p>
       </Notice>
     );
   return (
@@ -80,17 +87,27 @@ export default async function Export({
         </Notice>
       ) : null}
       {q.approval ? (
-        <Notice tone="info" title="Waiting for the owner">
-          <p>Your request {q.approval} waits for the tenant owner to approve it.</p>
+        <Notice tone="info" title="Waiting for a second owner">
+          <p>
+            Your request {q.approval} waits for another tenant owner to approve it. They confirm it
+            with a fresh sign-in check.
+          </p>
         </Notice>
       ) : null}
       {job ? job.ok ? <JobView job={job.body} /> : <ProblemView problem={job.problem} /> : null}
       {signedIn ? (
-        <form method="post" action="/export/run">
-          <Button type="submit" variant={job ? "secondary" : "primary"}>
-            Export this tenant
-          </Button>
-        </form>
+        <>
+          <form method="post" action="/export/run?scope=AUDIT_PACK">
+            <Button type="submit" variant={job ? "secondary" : "primary"}>
+              Export the audit trail
+            </Button>
+          </form>
+          <form method="post" action="/export/run">
+            <Button type="submit" variant="secondary">
+              Export this tenant
+            </Button>
+          </form>
+        </>
       ) : (
         <ProblemView problem={{ status: 401, title: "Sign in" }} />
       )}

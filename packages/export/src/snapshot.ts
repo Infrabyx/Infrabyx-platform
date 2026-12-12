@@ -2,14 +2,40 @@
 // reads every mapped entity's columns (with their data class), rows and foreign keys, then counts
 // each table again in the same REPEATABLE READ snapshot; any difference from the rows read fails the job (IPB-EXP-003), so the control
 // totals in the manifest are reconciled to the live system at the snapshot instant.
+// PR-FBX-913 (R1-D-435): an as-of instant before the snapshot cuts each dataset at its map `asOf`
+// column (a dataset without one is refused, IPB-EXP-007); an incremental's window reads the rows
+// whose column falls after `since` less the overlap. The audit trail is cut lane by lane at a
+// position, never by time alone: a lane is a strict chain, so an archive holds a whole prefix of it
+// (a cut) or the positions after the predecessor's head (a window), and its chains still verify.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { ExportMap } from "@infrabyx/contracts/export";
 import type { KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { ColumnInfo, DatasetInput, Relationship } from "./archive.js";
 import { assertExportable } from "./maps.js";
 
+/** An incremental's window (PR-FBX-913). */
+export interface SnapshotWindow {
+  /** The predecessor's as-of instant. */
+  since: Date;
+  /** Seconds before `since` the window also reads (rows written while the predecessor ran). */
+  overlapSeconds: number;
+  /** The predecessor's last audit position per lane (`{ "<lane>": <position> }`). */
+  auditHeads: Readonly<Record<string, number>>;
+}
+
+export interface SnapshotOptions {
+  /** The instant asked; absent, the snapshot's own time. A past instant cuts every dataset. */
+  asOf?: Date;
+  /** An incremental's window; absent, a full archive. */
+  window?: SnapshotWindow;
+}
+
 export interface Snapshot {
   asOf: Date;
+  /** When the snapshot transaction ran (equal to `asOf` unless an instant was asked). */
+  snapshotAt: Date;
+  /** The last audit position per lane in this archive (with the predecessor's, for a window). */
+  auditHeads: Record<string, number>;
   ownerName: string;
   datasets: DatasetInput[];
   relationships: Relationship[];
@@ -62,11 +88,68 @@ export function entitiesFor(map: ExportMap, scope: { type: string; ref: string |
   throw new IpbError("IPB-EXP-002", { meta: { scope: scope.type } });
 }
 
+const AUDIT_SOURCE = "audit.ledger";
+/** A ledger entry's lane (none: lane 0) and its position in it (no lane: its seq), as the verifier. */
+const LANE = "coalesce(t.lane, 0)";
+const POS = "coalesce(t.lane_seq, t.seq)";
+
+/** The rows one dataset of a snapshot reads: the `where` clause and its parameters. */
+function datasetFilter(
+  ctx: KernelContext,
+  name: string,
+  e: ExportMap["entities"][string],
+  all: readonly ColumnInfo[],
+  cut: Date | null,
+  window: SnapshotWindow | undefined,
+): { sql: string; params: unknown[]; windowed: boolean } {
+  const params: unknown[] = [];
+  const p = (v: unknown) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+  const parts: string[] = [];
+  if (e.source === "tenancy.tenant") parts.push(`t.id = ${p(ctx.tenantId)}`);
+  else if (all.some((c) => c.name === "tenant_id")) parts.push(`t.tenant_id = ${p(ctx.tenantId)}`);
+  if (e.source === AUDIT_SOURCE) {
+    const tenant = parts.length ? "and l.tenant_id = t.tenant_id" : "";
+    if (cut)
+      parts.push(
+        `${POS} < coalesce((select min(coalesce(l.lane_seq, l.seq)) from audit.ledger l
+                             where coalesce(l.lane, 0) = ${LANE} ${tenant}
+                               and l.occurred_at > ${p(cut)}), 9223372036854775807)`,
+      );
+    if (window)
+      parts.push(
+        `${POS} > coalesce((${p(JSON.stringify(window.auditHeads))}::jsonb ->> ${LANE}::text)::bigint, 0)`,
+      );
+    return { sql: parts.length ? `where ${parts.join(" and ")}` : "", params, windowed: false };
+  }
+  const column = e.asOf?.column;
+  if (column && !all.some((c) => c.name === column))
+    throw new Error(`export map asOf column ${name}.${column} does not exist in the database`);
+  if (cut) {
+    if (!column)
+      throw new IpbError("IPB-EXP-007", {
+        detail: `${name} changes in place and cannot be cut at a past instant`,
+        meta: { dataset: name, reason: "export_as_of_not_cuttable" },
+      });
+    parts.push(`t.${q(column)} <= ${p(cut)}`);
+  }
+  let windowed = false;
+  if (window && column) {
+    const from = new Date(window.since.getTime() - window.overlapSeconds * 1000);
+    parts.push(`t.${q(column)} > ${p(from)}`);
+    windowed = true;
+  }
+  return { sql: parts.length ? `where ${parts.join(" and ")}` : "", params, windowed };
+}
+
 export async function readSnapshot(
   kernel: MutationKernel,
   ctx: KernelContext,
   map: ExportMap,
   entities: readonly string[],
+  o: SnapshotOptions = {},
 ): Promise<Snapshot> {
   return kernel.read(
     ctx,
@@ -75,34 +158,53 @@ export async function readSnapshot(
         "select now() as as_of, (select name from tenancy.tenant where id = $1) as owner",
         [ctx.tenantId],
       );
+      const snapshotAt = head.rows[0]?.as_of as Date;
+      // An instant at or after the snapshot is the snapshot itself: nothing to cut.
+      const cut = o.asOf && o.asOf.getTime() < snapshotAt.getTime() ? o.asOf : null;
       const datasets: DatasetInput[] = [];
       const filters = new Map<string, { sql: string; params: unknown[] }>();
+      let auditHeads: Record<string, number> = { ...(o.window?.auditHeads ?? {}) };
       for (const name of entities) {
         const e = map.entities[name];
         if (!e) throw new Error(`entity ${name} is not in ${map.map_version}`);
         const all = await columnsOf(tx, e.source);
         assertExportable(name, e.fields, all);
         const columns = e.fields.map((f) => all.find((c) => c.name === f) as ColumnInfo);
-        const where =
-          e.source === "tenancy.tenant"
-            ? { sql: "where id = $1", params: [ctx.tenantId] }
-            : all.some((c) => c.name === "tenant_id")
-              ? { sql: "where tenant_id = $1", params: [ctx.tenantId] }
-              : { sql: "", params: [] };
+        const where = datasetFilter(ctx, name, e, all, cut, o.window);
         filters.set(name, where);
         const [schema, table] = e.source.split(".") as [string, string];
         const r = await tx.query<Record<string, unknown>>(
-          `select ${e.fields.map(q).join(", ")} from ${q(schema)}.${q(table)} ${where.sql}`,
+          `select ${e.fields.map((f) => `t.${q(f)}`).join(", ")} from ${q(schema)}.${q(table)} t ${where.sql}`,
           where.params,
         );
         let rows = r.rows;
         let cols = columns;
-        if (e.source === "audit.ledger") {
+        if (e.source === AUDIT_SOURCE) {
           // The chain hashes `seq` as a JSON number; keep it one in the archive.
           rows = rows.map((x) => ({ ...x, seq: Number(x.seq) }));
           cols = columns.map((c) => (c.name === "seq" ? { ...c, pgType: "integer" } : c));
+          const h = await tx.query<{ lane: string; pos: string }>(
+            `select ${LANE}::text as lane, max(${POS})::text as pos
+               from ${q(schema)}.${q(table)} t ${where.sql} group by 1`,
+            where.params,
+          );
+          for (const x of h.rows) auditHeads[x.lane] = Number(x.pos);
+          auditHeads = Object.fromEntries(
+            Object.entries(auditHeads).sort(([a], [b]) => Number(a) - Number(b)),
+          );
         }
-        datasets.push({ name, source: e.source, columns: cols, rows });
+        datasets.push({
+          name,
+          source: e.source,
+          columns: cols,
+          rows,
+          ...(where.windowed
+            ? {
+                windowed: true,
+                ...(e.reversalOf ? { reversalColumn: e.reversalOf.column } : {}),
+              }
+            : {}),
+        });
       }
       // Foreign keys between exported columns become relationships.csv.
       const fk = await tx.query<{ ft: string; fc: string; tt: string; tc: string }>(
@@ -125,19 +227,23 @@ export async function readSnapshot(
           continue;
         relationships.push({ fromDataset: from, fromField: k.fc, toDataset: to, toField: k.tc });
       }
-      // Reconcile: each table counted again in the same transaction.
+      // Reconcile: each table counted again in the same transaction, under the same filter.
       for (const d of datasets) {
         const [schema, table] = d.source.split(".") as [string, string];
         const f = filters.get(d.name) as { sql: string; params: unknown[] };
         const c = await tx.query<{ n: number }>(
-          `select count(*)::int as n from ${q(schema)}.${q(table)} ${f.sql}`,
+          `select count(*)::int as n from ${q(schema)}.${q(table)} t ${f.sql}`,
           f.params,
         );
         if ((c.rows[0]?.n ?? -1) !== d.rows.length)
-          throw new IpbError("IPB-EXP-003", { meta: { dataset: d.name } });
+          throw new IpbError("IPB-EXP-003", {
+            meta: { dataset: d.name, reason: "export_control_total_mismatch" },
+          });
       }
       return {
-        asOf: head.rows[0]?.as_of as Date,
+        asOf: cut ?? snapshotAt,
+        snapshotAt,
+        auditHeads,
         ownerName: head.rows[0]?.owner ?? ctx.tenantId,
         datasets,
         relationships,

@@ -8,8 +8,19 @@
 // Owner answers #24 (PL3-D-25): ORG_OWNER exports directly; ORG_ADMIN submits a request that an
 // ORG_OWNER approves through maker-checker; no other role exports. An archive can be downloaded
 // for 30 days; `sweep` then deletes it from STORAGE and ledgers the deletion (IPB-EXP-006 after).
+// DP2 (Finbyx PR-FBX-913; R1-D-435; owner approval of 12 Dec 2026, #266):
+// - a job names an as-of instant and a kind (FULL, DAILY or WEEKLY); an incremental follows the
+//   latest archive of its scope and holds what changed after it (archive standard 1.1);
+// - a job runs in steps (`snapshot`, `render`, `package`, `sign`, `deliver`), each part recorded in
+//   `export.job_part` with its staged output, so a re-run skips a finished part; a part's third
+//   failure ends the job `failed` with the dataset and step named (IPB-EXP-009); `cancel` works
+//   until the snapshot starts; an approved job not started by `start_by` ends `expired`; the
+//   requester's first download makes it `confirmed`;
+// - a FULL_TENANT export is always a request that a second ORG_OWNER, never its maker, approves
+//   with an MFA step-up of at most 300 seconds (locked list, approval policy; decision 4);
+// - single-use download links, valid 7 days and never past the archive, stored as a hash only.
 import { IpbError } from "@infrabyx/contracts/errors";
-import type { ExportMap } from "@infrabyx/contracts/export";
+import { ARCHIVE_KINDS, type ArchiveKind, type ExportMap } from "@infrabyx/contracts/export";
 import { ExportCompletedData, ExportRequestedData } from "@infrabyx/contracts/events";
 import type {
   AuditSink,
@@ -24,16 +35,26 @@ import {
   cloudEventSigningPayload,
   hashedActorId,
   newId,
+  randomBytes,
+  sha256Hex,
   signDetachedJws,
   spkiToEs256Jwk,
   type SecretKey,
 } from "@infrabyx/crypto";
 import { NotFoundError, ServiceReader, type ApprovalsEngine } from "@infrabyx/tenancy";
 import {
-  buildArchive,
   FOLDER_PROFILE,
-  ARCHIVE_STANDARD_VERSION,
+  packageArchive,
+  renderDataset,
+  signPackage,
+  zipArchive,
+  type ArchiveChain,
+  type ArchiveInput,
   type ArchiveSigner,
+  type DatasetInput,
+  type PackagedArchive,
+  type Relationship,
+  type RenderedPart,
 } from "./archive.js";
 import { entitiesFor, readSnapshot } from "./snapshot.js";
 
@@ -41,8 +62,25 @@ export const EXPORT_PRINCIPAL_ID = "svc_export";
 export const EXPORT_SWEEP_PRINCIPAL_ID = "svc_export_sweep";
 /** The maker-checker action an ORG_ADMIN export waits on; only ORG_OWNER may check it. */
 export const EXPORT_APPROVAL_ACTION = "export.job.request";
+/**
+ * The maker-checker action every FULL_TENANT export waits on (PR-FBX-913, decision 4): a second
+ * ORG_OWNER, never the maker, with an MFA step-up of at most `EXPORT_STEP_UP_MAX_AGE_SECONDS`.
+ */
+export const EXPORT_FULL_TENANT_ACTION = "export.full_tenant.request";
+/** How fresh the full-tenant approver's MFA step-up must be (decision 4). */
+export const EXPORT_STEP_UP_MAX_AGE_SECONDS = 300;
 /** Days an archive stays downloadable before `sweep` deletes it (owner approval, PL3-D-25). */
 export const ARCHIVE_AVAILABLE_DAYS = 30;
+/** Days a single-use download link is valid, never past the archive's own expiry (decision 5). */
+export const DOWNLOAD_LINK_DAYS = 7;
+/** Failures of one part that end the job (PR-FBX-913). */
+export const EXPORT_PART_MAX_ATTEMPTS = 3;
+/** Hours an approved job may wait to start before it ends `expired`. */
+export const EXPORT_START_WITHIN_HOURS = 24;
+/** Seconds a worker holds a job before another may take it over. */
+export const EXPORT_LEASE_SECONDS = 600;
+/** Seconds before `since` an incremental's window also reads (R1-D-435). */
+export const INCREMENTAL_OVERLAP_SECONDS = 600;
 /** The roles that export, fixed by the owner (PL3-D-25): products cannot add others. */
 export const EXPORT_DIRECT_ROLE = "ORG_OWNER";
 export const EXPORT_REQUEST_ROLE = "ORG_ADMIN";
@@ -71,21 +109,60 @@ export interface ExportRequest {
   restricted?: readonly string[];
   /** `download` only; any other destination is the delay-window action of IPB-07-27(c). */
   destination?: string;
+  /**
+   * The instant every dataset is cut at (PR-FBX-913); default the snapshot time. Not in the future,
+   * not before the tenant's earliest audit event (IPB-EXP-007).
+   */
+  asOf?: Date;
+  /** FULL (default), DAILY or WEEKLY; an incremental follows the latest archive of its scope. */
+  kind?: ArchiveKind;
 }
+
+/** The step-up a full-tenant approver passes from the verified session token (`mfa`, `iat`). */
+export interface ExportStepUp {
+  mfa?: boolean;
+  /** Token issue time, seconds since the epoch; the MFA time when `authTime` is absent. */
+  iat: number;
+  /** When the user last authenticated (`auth_time`), seconds since the epoch; preferred to `iat`. */
+  authTime?: number;
+}
+
+export type ExportJobState =
+  | "requested"
+  | "running"
+  | "completed"
+  | "failed"
+  | "approved"
+  | "snapshot"
+  | "render"
+  | "package"
+  | "sign"
+  | "deliver"
+  | "confirmed"
+  | "rejected"
+  | "cancelled"
+  | "expired";
 
 export interface ExportJob {
   id: string;
   scopeType: string;
   scopeRef: string | null;
   mapVersion: string;
-  state: "requested" | "running" | "completed" | "failed";
-  /** The ORG_OWNER approval an ORG_ADMIN job ran under; null for an ORG_OWNER's own export. */
+  state: ExportJobState;
+  kind: ArchiveKind;
+  /** The instant asked; null for the snapshot time. */
+  asOf: Date | null;
+  /** The ORG_OWNER approval an ORG_ADMIN or FULL_TENANT job runs under; null for a direct export. */
   approvalId: string | null;
   archiveId: string | null;
   bytes: number | null;
   fileCount: number | null;
   manifestHash: string | null;
   errorCode: string | null;
+  /** The dataset (`*` for a whole-archive step) and step of a part that failed three times. */
+  failedDataset: string | null;
+  failedStep: string | null;
+  confirmedAt: Date | null;
   createdAt: Date;
 }
 
@@ -115,11 +192,14 @@ export interface ExportServiceOptions {
   enqueue?: (tenantId: string, jobId: string) => Promise<void>;
   /**
    * The tenancy approvals engine (from `createWorkflow`); the service registers
-   * `export.job.request` on it. Without it an ORG_ADMIN cannot submit an export.
+   * `export.job.request` and `export.full_tenant.request` on it. Without it an ORG_ADMIN cannot
+   * submit an export and no full-tenant export can be made.
    */
   approvals?: ApprovalsEngine;
   /** `api.export`: concurrent jobs and jobs per day per principal (default 5 and 20). */
   limits?: { concurrent?: number; perDay?: number };
+  /** The clock for step-up freshness (tests). */
+  now?: () => Date;
 }
 
 interface JobRow {
@@ -130,13 +210,30 @@ interface JobRow {
   requester_id: string;
   requester_role: string;
   approval_id: string | null;
-  state: ExportJob["state"];
+  state: ExportJobState;
+  kind: ArchiveKind;
+  as_of: Date | null;
   archive_id: string | null;
   bytes: string | null;
   file_count: number | null;
   manifest_hash: string | null;
   error_code: string | null;
+  failed_dataset: string | null;
+  failed_step: string | null;
+  confirmed_at: Date | null;
+  start_by: Date | null;
+  lease_token: string | null;
   created_at: Date;
+}
+
+/**
+ * The worker no longer holds the job: its lease lapsed and another worker took the job over, or the
+ * job ended. Nothing the worker would write is written; `run` returns the job as it is.
+ */
+class LeaseLost extends Error {
+  constructor() {
+    super("export job lease lost");
+  }
 }
 const toJob = (r: JobRow): ExportJob => ({
   id: r.id,
@@ -144,21 +241,130 @@ const toJob = (r: JobRow): ExportJob => ({
   scopeRef: r.scope_ref,
   mapVersion: r.map_version,
   state: r.state,
+  kind: r.kind,
+  asOf: r.as_of,
   approvalId: r.approval_id,
   archiveId: r.archive_id,
   bytes: r.bytes === null ? null : Number(r.bytes),
   fileCount: r.file_count,
   manifestHash: r.manifest_hash,
   errorCode: r.error_code,
+  failedDataset: r.failed_dataset,
+  failedStep: r.failed_step,
+  confirmedAt: r.confirmed_at,
   createdAt: r.created_at,
 });
+
+/** States of a job that has not ended: they count against `api.export`. */
+const OPEN_STATES = [
+  "requested",
+  "running",
+  "approved",
+  "snapshot",
+  "render",
+  "package",
+  "sign",
+  "deliver",
+] as const;
+/** The worker's steps, in order. */
+export const EXPORT_STEPS = ["snapshot", "render", "package", "sign", "deliver"] as const;
+type Step = (typeof EXPORT_STEPS)[number];
+/** Codes that a retry cannot change: the job fails at once, without three attempts. */
+const FINAL_CODES = new Set([
+  "IPB-EXP-002",
+  "IPB-EXP-004",
+  "IPB-EXP-007",
+  "IPB-EXP-008",
+  "IPB-EXP-010",
+]);
+
+/** What the snapshot step stages beside the rows: the archive's run-time inputs. */
+interface StagedHead {
+  asOf: string;
+  snapshotAt: string;
+  ownerName: string;
+  relationships: Relationship[];
+  auditHeads: Record<string, number>;
+  approvers: string[];
+  archiveId: string;
+  predecessorArchiveId: string | null;
+  chain: {
+    kind: ArchiveKind;
+    since: string | null;
+    chainSeq: number;
+    predecessorPackSha256: string | null;
+    windowOverlapSeconds: number;
+  };
+}
+
+interface Predecessor {
+  id: string;
+  as_of: Date;
+  pack_sha256: string;
+  chain_seq: number;
+  audit_heads: Record<string, number> | null;
+}
+
+/** JSON that keeps instants (`{ "$d": iso }`) and buffers (`{ "$b": base64 }`) apart. */
+function stageEncode(v: unknown): Buffer {
+  return Buffer.from(
+    JSON.stringify(v, function (this: Record<string, unknown>, k: string, x: unknown) {
+      const raw = this[k];
+      if (raw instanceof Date) return { $d: raw.toISOString() };
+      if (Buffer.isBuffer(raw)) return { $b: raw.toString("base64") };
+      return x;
+    }),
+    "utf8",
+  );
+}
+function stageDecode<T>(b: Uint8Array): T {
+  return JSON.parse(Buffer.from(b).toString("utf8"), (_k, x: unknown) => {
+    if (x && typeof x === "object" && !Array.isArray(x)) {
+      const o = x as Record<string, unknown>;
+      const keys = Object.keys(o);
+      if (keys.length === 1 && typeof o.$d === "string") return new Date(o.$d);
+      if (keys.length === 1 && typeof o.$b === "string") return Buffer.from(o.$b, "base64");
+    }
+    return x;
+  }) as T;
+}
+
+/**
+ * Whether a job that is not `approved` may run: one mid-way through its steps, or `requested`
+ * with no approval to wait for (a job made before export 0004) or an executed one. An approval
+ * that is `approved` but not yet `executed` (a delay) has not passed its executor, which holds the
+ * full-tenant step-up check, so its job waits.
+ */
+function runnableState(j: {
+  state: string;
+  approval_id: string | null;
+  approval_state: string | null;
+}): boolean {
+  return (
+    j.state === "running" ||
+    (EXPORT_STEPS as readonly string[]).includes(j.state) ||
+    (j.state === "requested" && (j.approval_id === null || j.approval_state === "executed"))
+  );
+}
+
+/** A code of the IPB form, or the generic one. */
+function codeOf(e: unknown): string {
+  const code = (e as { code?: unknown }).code;
+  return typeof code === "string" && /^[A-Z]{2,5}-[A-Z]{2,6}-\d{3}$/.test(code)
+    ? code
+    : "IPB-API-500";
+}
 
 export class ExportService {
   private readonly sweeper: ServiceReader;
   constructor(private readonly o: ExportServiceOptions) {
     o.approvals?.register(EXPORT_APPROVAL_ACTION, {
       checkerRoles: [EXPORT_DIRECT_ROLE],
-      execute: (tx, payload, request) => this.executeApproved(tx, payload, request.id),
+      execute: (tx, _payload, request) => this.executeApproved(tx, request.id, false),
+    });
+    o.approvals?.register(EXPORT_FULL_TENANT_ACTION, {
+      checkerRoles: [EXPORT_DIRECT_ROLE],
+      execute: (tx, _payload, request) => this.executeApproved(tx, request.id, true),
     });
     this.sweeper = new ServiceReader({
       kernel: o.kernel,
@@ -168,26 +374,96 @@ export class ExportService {
     });
   }
 
+  private now(): Date {
+    return this.o.now?.() ?? new Date();
+  }
+
   private isUser(ctx: KernelContext, role: string): boolean {
     return ctx.principal.type === "user" && ctx.principal.roles.includes(role);
+  }
+
+  /**
+   * A full-tenant export, which needs the second ORG_OWNER (decision 4): `FULL_TENANT`, or a
+   * DATASET scope naming every dataset of the map (the whole tenant by another name).
+   */
+  private isWholeTenant(scope: { type: string; ref: string | null }): boolean {
+    return (
+      scope.type === "FULL_TENANT" ||
+      (scope.type === "DATASET" &&
+        entitiesFor(this.o.map, scope).length === Object.keys(this.o.map.entities).length)
+    );
   }
 
   private scopeOf(req: ExportRequest): { type: string; ref: string | null } {
     if (req.restricted?.length) throw new IpbError("IPB-EXP-001");
     if ((req.destination ?? "download") !== "download")
       throw new IpbError("IPB-EXP-002", { detail: "only download destinations exist yet" });
+    if (req.kind !== undefined && !ARCHIVE_KINDS.includes(req.kind))
+      throw new IpbError("IPB-EXP-002", { meta: { kind: String(req.kind) } });
+    if (req.asOf !== undefined && !(req.asOf instanceof Date && !isNaN(req.asOf.getTime())))
+      throw new IpbError("IPB-EXP-007", { meta: { reason: "export_as_of_invalid" } });
     const scope = { type: req.scope.type, ref: req.scope.ref ?? null };
     entitiesFor(this.o.map, scope);
     return scope;
   }
 
+  /** The as-of instant and kind a request may ask for (IPB-EXP-007, IPB-EXP-008). */
+  private async assertRequestable(
+    tx: Tx,
+    scope: { type: string; ref: string | null },
+    req: ExportRequest,
+  ): Promise<void> {
+    if (req.asOf) {
+      const r = await tx.query<{ now: Date; earliest: Date | null }>(
+        `select now() as now,
+                (select min(occurred_at) from audit.ledger where tenant_id = $1) as earliest`,
+        [tx.ctx.tenantId],
+      );
+      const { now, earliest } = r.rows[0] as { now: Date; earliest: Date | null };
+      if (req.asOf.getTime() > now.getTime())
+        throw new IpbError("IPB-EXP-007", { meta: { reason: "export_as_of_future" } });
+      if (earliest && req.asOf.getTime() < earliest.getTime())
+        throw new IpbError("IPB-EXP-007", { meta: { reason: "export_as_of_before_audit" } });
+      // A dataset with no as-of column changes in place: it has no past state to cut (the
+      // snapshot checks again, for an instant that becomes past while the job waits).
+      if (req.asOf.getTime() < now.getTime())
+        for (const name of entitiesFor(this.o.map, scope)) {
+          const e = this.o.map.entities[name];
+          if (e && e.source !== "audit.ledger" && !e.asOf)
+            throw new IpbError("IPB-EXP-007", {
+              detail: `${name} changes in place and cannot be cut at a past instant`,
+              meta: { dataset: name, reason: "export_as_of_not_cuttable" },
+            });
+        }
+    }
+    if ((req.kind ?? "FULL") !== "FULL" && !(await this.predecessorOf(tx, scope, req.asOf ?? null)))
+      throw new IpbError("IPB-EXP-008", { meta: { reason: "export_chain_no_predecessor" } });
+  }
+
+  /** The latest archive of the same scope made before `asOf` (null: now), the chain's head. */
+  private async predecessorOf(
+    tx: Tx,
+    scope: { type: string; ref: string | null },
+    asOf: Date | null,
+  ): Promise<Predecessor | null> {
+    const r = await tx.query<Predecessor>(
+      `select a.id, a.as_of, a.pack_sha256, a.chain_seq, a.audit_heads
+         from export.archive a join export.export_job j on j.id = a.job_id
+        where a.scope_type = $1 and coalesce(j.scope_ref, '') = coalesce($2, '')
+          and ($3::timestamptz is null or a.as_of < $3)
+        order by a.as_of desc, a.created_at desc, a.id desc limit 1`,
+      [scope.type, scope.ref, asOf],
+    );
+    return r.rows[0] ?? null;
+  }
+
   /** `api.export`: open and daily jobs per requester (default 5 and 20). */
   private async assertWithinLimits(tx: Tx, requesterId: string): Promise<void> {
     const n = await tx.query<{ open: number; day: number }>(
-      `select count(*) filter (where state in ('requested', 'running'))::int as open,
+      `select count(*) filter (where state = any($2))::int as open,
               count(*) filter (where created_at > now() - interval '1 day')::int as day
          from export.export_job where requester_id = $1`,
-      [requesterId],
+      [requesterId, OPEN_STATES],
     );
     const c = n.rows[0] ?? { open: 0, day: 0 };
     if (c.open >= (this.o.limits?.concurrent ?? 5) || c.day >= (this.o.limits?.perDay ?? 20))
@@ -197,16 +473,20 @@ export class ExportService {
   private async insertJob(
     tx: Tx,
     scope: { type: string; ref: string | null },
+    req: ExportRequest,
     requester: { id: string; role: string },
     approvalId: string | null,
   ): Promise<ExportJob> {
     await this.assertWithinLimits(tx, requester.id);
     const id = newId("exj");
+    const kind = req.kind ?? "FULL";
     const r = await tx.query<JobRow>(
       `insert into export.export_job
          (id, tenant_id, scope_type, scope_ref, map_version, requester_id, requester_role,
-          approval_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+          approval_id, state, kind, as_of, start_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+               case when $9 = 'approved' then now() + make_interval(hours => $12) end)
+       returning *`,
       [
         id,
         tx.ctx.tenantId,
@@ -216,6 +496,10 @@ export class ExportService {
         requester.id,
         requester.role,
         approvalId,
+        approvalId ? "requested" : "approved",
+        kind,
+        req.asOf ?? null,
+        EXPORT_START_WITHIN_HOURS,
       ],
     );
     await this.o.audit.record(tx, {
@@ -227,6 +511,8 @@ export class ExportService {
         map_version: this.o.map.map_version,
         requester_role: requester.role,
         approval_id: approvalId,
+        kind,
+        as_of: req.asOf?.toISOString() ?? null,
       },
     });
     await this.event(
@@ -243,16 +529,33 @@ export class ExportService {
     return toJob(r.rows[0] as JobRow);
   }
 
-  /** An ORG_OWNER records an export job for their tenant (R0) and it is enqueued. */
+  /**
+   * An ORG_OWNER records an export job for their tenant (R0) and it is enqueued. A FULL_TENANT
+   * export is refused here (IPB-EXP-010): it is always `submit`ted for a second ORG_OWNER.
+   */
   async request(ctx: KernelContext, req: ExportRequest): Promise<ExportJob> {
     if (!this.isUser(ctx, EXPORT_DIRECT_ROLE))
       throw new IpbError("IPB-EXP-005", {
         detail: "only ORG_OWNER exports directly; ORG_ADMIN submits a request for approval",
       });
     const scope = this.scopeOf(req);
+    if (this.isWholeTenant(scope))
+      throw new IpbError("IPB-EXP-010", {
+        detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
+        meta: { reason: "export_second_approver_required" },
+      });
     const job = await this.o.kernel.mutate(
       ctx,
-      (tx) => this.insertJob(tx, scope, { id: ctx.principal.id, role: EXPORT_DIRECT_ROLE }, null),
+      async (tx) => {
+        await this.assertRequestable(tx, scope, req);
+        return this.insertJob(
+          tx,
+          scope,
+          req,
+          { id: ctx.principal.id, role: EXPORT_DIRECT_ROLE },
+          null,
+        );
+      },
       { action: "export.job.request" },
     );
     await this.o.enqueue?.(ctx.tenantId, job.id);
@@ -260,30 +563,44 @@ export class ExportService {
   }
 
   /**
-   * An ORG_ADMIN asks for an export: an approval request (R2, maker-checker) that only an
-   * ORG_OWNER may approve. On approval the job is recorded in the approving transaction and the
-   * next `sweep` enqueues it.
+   * Ask for an export through maker-checker: an ORG_ADMIN for any scope (R2, checked by an
+   * ORG_OWNER), an ORG_OWNER for FULL_TENANT (checked by another ORG_OWNER with a fresh MFA
+   * step-up, through `decide`). The job is recorded now as `requested`; the approval makes it
+   * `approved` and the next `sweep` enqueues it; a rejection makes it `rejected`.
    */
-  async submit(ctx: KernelContext, req: ExportRequest): Promise<{ approvalId: string }> {
-    if (!this.isUser(ctx, EXPORT_REQUEST_ROLE) || !this.o.approvals)
+  async submit(
+    ctx: KernelContext,
+    req: ExportRequest,
+  ): Promise<{ approvalId: string; jobId: string }> {
+    const scope = this.scopeOf(req);
+    const full = this.isWholeTenant(scope);
+    const role = this.isUser(ctx, EXPORT_REQUEST_ROLE)
+      ? EXPORT_REQUEST_ROLE
+      : full && this.isUser(ctx, EXPORT_DIRECT_ROLE)
+        ? EXPORT_DIRECT_ROLE
+        : null;
+    if (!role || !this.o.approvals)
       throw new IpbError("IPB-EXP-005", {
-        detail: "only ORG_ADMIN submits an export request, through maker-checker",
+        detail:
+          "ORG_ADMIN submits an export request, and ORG_OWNER a full-tenant one, through maker-checker",
       });
     const approvals = this.o.approvals;
-    const scope = this.scopeOf(req);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
         await this.assertWithinLimits(tx, ctx.principal.id);
+        await this.assertRequestable(tx, scope, req);
         const { id } = await approvals.request(tx, {
-          action: EXPORT_APPROVAL_ACTION,
+          action: full ? EXPORT_FULL_TENANT_ACTION : EXPORT_APPROVAL_ACTION,
           riskClass: "R2",
           payload: {
             scopeType: scope.type,
             scopeRef: scope.ref,
             mapVersion: this.o.map.map_version,
+            kind: req.kind ?? "FULL",
+            asOf: req.asOf?.toISOString() ?? null,
           },
-          summary: `Export (${scope.type}${scope.ref ? ` ${scope.ref}` : ""}) under ${this.o.map.map_version}, requested by an ORG_ADMIN`,
+          summary: `Export (${scope.type}${scope.ref ? ` ${scope.ref}` : ""}, ${req.kind ?? "FULL"}) under ${this.o.map.map_version}, requested by an ${role}${full ? "; needs a second ORG_OWNER with MFA" : ""}`,
         });
         await this.o.audit.record(tx, {
           action: "export.job.submit",
@@ -291,48 +608,260 @@ export class ExportService {
           resourceId: id,
           after: { scope_type: scope.type, map_version: this.o.map.map_version },
         });
-        return { approvalId: id };
+        const job = await this.insertJob(tx, scope, req, { id: ctx.principal.id, role }, id);
+        return { approvalId: id, jobId: job.id };
       },
       { action: "export.job.submit" },
     );
   }
 
-  /** The approved request's executor: record the job for the ORG_ADMIN who asked for it. */
-  private async executeApproved(
-    tx: Tx,
-    payload: Record<string, unknown>,
+  /**
+   * An ORG_OWNER decides an export request. For a FULL_TENANT export the approver passes the step-up
+   * of their verified session (`mfa` true, issued within 300 seconds), which is recorded and which
+   * the approval's executor requires; the maker may never decide (IPB-EXP-011,
+   * `export_self_approval`). A rejection makes the job `rejected`.
+   */
+  async decide(
+    ctx: KernelContext,
     approvalId: string,
-  ): Promise<void> {
-    const maker = await tx.query<{ maker_id: string }>(
-      "select maker_id from tenancy.approval_request where id = $1",
-      [approvalId],
-    );
-    const makerId = maker.rows[0]?.maker_id;
-    if (!makerId) throw new NotFoundError("approval request");
-    const scope = {
-      type: String(payload.scopeType),
-      ref: typeof payload.scopeRef === "string" ? payload.scopeRef : null,
-    };
-    entitiesFor(this.o.map, scope);
-    await this.insertJob(tx, scope, { id: makerId, role: EXPORT_REQUEST_ROLE }, approvalId);
+    decision: "approve" | "reject",
+    stepUp?: ExportStepUp,
+    reason?: string,
+  ): Promise<ExportJob> {
+    const approvals = this.o.approvals;
+    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    const rec = await approvals.get(ctx, approvalId);
+    if (rec.action !== EXPORT_APPROVAL_ACTION && rec.action !== EXPORT_FULL_TENANT_ACTION)
+      throw new NotFoundError("export request");
+    if (rec.makerId === ctx.principal.id)
+      throw new IpbError("IPB-EXP-011", { meta: { reason: "export_self_approval" } });
+    if (rec.action === EXPORT_FULL_TENANT_ACTION && decision === "approve") {
+      const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
+      // Up to 30 s ahead is the identity provider's clock, not a future step-up.
+      const age = this.now().getTime() / 1000 - mfaAt;
+      if (stepUp?.mfa !== true || !(age >= -30 && age <= EXPORT_STEP_UP_MAX_AGE_SECONDS))
+        throw new IpbError("IPB-EXP-010", {
+          detail: "approving a full-tenant export needs an MFA step-up within 300 seconds",
+          meta: { reason: "export_step_up_required", step_up: true, required_acr: "mfa" },
+        });
+      const iat = Math.min(mfaAt, this.now().getTime() / 1000);
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          await tx.query(
+            `insert into export.approval_step_up (approval_id, tenant_id, checker_id, mfa_at)
+             values ($1, $2, $3, to_timestamp($4))
+             on conflict (approval_id, checker_id)
+             do update set mfa_at = excluded.mfa_at, recorded_at = now()`,
+            [approvalId, ctx.tenantId, ctx.principal.id, iat],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.approval.step_up",
+            resourceType: "approval_request",
+            resourceId: approvalId,
+            after: { mfa_at: new Date(iat * 1000).toISOString() },
+          });
+        },
+        { action: "export.approval.step_up" },
+      );
+    }
+    await approvals.decide(ctx, approvalId, decision, reason);
+    if (decision === "reject")
+      await this.o.kernel.mutate(ctx, (tx) => this.endRequested(tx, approvalId, "rejected"), {
+        action: "export.job.reject",
+      });
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<JobRow>("select * from export.export_job where approval_id = $1", [
+        approvalId,
+      ]);
+      if (!r.rows[0]) throw new NotFoundError("export job");
+      return toJob(r.rows[0]);
+    });
   }
 
-  /** The worker: snapshot, build, sign, store and record. Idempotent per job. */
-  async run(tenantId: string, jobId: string): Promise<ExportJob> {
-    const ctx = exportWorkerContext(tenantId);
-    const job = await this.o.kernel.mutate(
+  /** A requested job whose approval ended without approval: `rejected`, `cancelled` or `expired`. */
+  private async endRequested(
+    tx: Tx,
+    approvalId: string,
+    state: "rejected" | "cancelled" | "expired",
+  ): Promise<void> {
+    const r = await tx.query<{ id: string }>(
+      `update export.export_job set state = $2, finished_at = now()
+        where approval_id = $1 and state = 'requested' returning id`,
+      [approvalId, state],
+    );
+    for (const j of r.rows)
+      await this.o.audit.record(tx, {
+        action: `export.job.${state === "rejected" ? "reject" : state === "cancelled" ? "cancel" : "expire"}`,
+        resourceType: "export_job",
+        resourceId: j.id,
+        after: { state, approval_id: approvalId },
+      });
+  }
+
+  /**
+   * The approved request's executor, in the approving transaction: the job becomes `approved`. A
+   * FULL_TENANT approval also needs every approving checker's MFA step-up recorded within 300
+   * seconds (through `decide`); without it the approval is refused and rolled back (IPB-EXP-010).
+   */
+  private async executeApproved(tx: Tx, approvalId: string, full: boolean): Promise<void> {
+    if (full) {
+      const r = await tx.query<{ checker_id: string; fresh: boolean | null }>(
+        `select d.checker_id,
+                s.mfa_at >= now() - make_interval(secs => $2)
+                  and s.mfa_at <= now() + interval '30 seconds' as fresh
+           from tenancy.approval_decision d
+           left join export.approval_step_up s
+             on s.approval_id = d.request_id and s.checker_id = d.checker_id
+          where d.request_id = $1 and d.decision = 'approve'`,
+        [approvalId, EXPORT_STEP_UP_MAX_AGE_SECONDS],
+      );
+      if (!r.rows.length || r.rows.some((x) => x.fresh !== true))
+        throw new IpbError("IPB-EXP-010", {
+          detail: "a full-tenant export approver needs an MFA step-up within 300 seconds",
+          meta: { reason: "export_second_approver_required", step_up: true },
+        });
+    }
+    const r = await tx.query<{ id: string }>(
+      `update export.export_job
+          set state = 'approved', start_by = now() + make_interval(hours => $2)
+        where approval_id = $1 and state = 'requested' returning id`,
+      [approvalId, EXPORT_START_WITHIN_HOURS],
+    );
+    if (!r.rows[0]) throw new NotFoundError("export job");
+    await this.o.audit.record(tx, {
+      action: "export.job.approve",
+      resourceType: "export_job",
+      resourceId: r.rows[0].id,
+      after: { state: "approved", approval_id: approvalId },
+    });
+  }
+
+  /**
+   * Cancel a job before its snapshot starts: its requester or an ORG_OWNER. A job still waiting
+   * for its approval has the approval cancelled too.
+   */
+  async cancel(
+    ctx: KernelContext,
+    jobId: string,
+    reason = "cancelled by the requester",
+  ): Promise<ExportJob> {
+    const owner = this.isUser(ctx, EXPORT_DIRECT_ROLE);
+    if (!owner && !this.isUser(ctx, EXPORT_REQUEST_ROLE)) throw new IpbError("IPB-EXP-005");
+    return this.o.kernel.mutate(
       ctx,
       async (tx) => {
         const r = await tx.query<JobRow>(
-          `update export.export_job set state = 'running', started_at = now()
-            where id = $1 and state = 'requested' returning *`,
+          "select * from export.export_job where id = $1 for update",
           [jobId],
+        );
+        const j = r.rows[0];
+        if (!j) throw new NotFoundError("export job");
+        if (!owner && j.requester_id !== ctx.principal.id) throw new IpbError("IPB-EXP-005");
+        if (j.state !== "requested" && j.state !== "approved")
+          throw new IpbError("IPB-EXP-002", {
+            detail: `a job in state ${j.state} can no longer be cancelled`,
+            meta: { reason: "export_not_cancellable", state: j.state },
+          });
+        if (j.state === "requested" && j.approval_id && this.o.approvals) {
+          const a = await tx.query<{ state: string }>(
+            "select state from tenancy.approval_request where id = $1",
+            [j.approval_id],
+          );
+          if (a.rows[0]?.state === "pending" || a.rows[0]?.state === "approved")
+            await this.o.approvals.cancelIn(tx, j.approval_id, reason);
+        }
+        const u = await tx.query<JobRow>(
+          `update export.export_job set state = 'cancelled', finished_at = now()
+            where id = $1 returning *`,
+          [jobId],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.job.cancel",
+          resourceType: "export_job",
+          resourceId: jobId,
+          before: { state: j.state },
+          after: { state: "cancelled" },
+        });
+        return toJob(u.rows[0] as JobRow);
+      },
+      { action: "export.job.cancel" },
+    );
+  }
+
+  /**
+   * The worker: snapshot, render, package, sign and deliver, each part recorded, so a re-run
+   * (a retried message, or the sweep after a crash) skips what is done. Idempotent per job.
+   */
+  async run(tenantId: string, jobId: string): Promise<ExportJob> {
+    const ctx = exportWorkerContext(tenantId);
+    // A job that has ended, waits for its approval or is held by another worker is left as it is,
+    // without a transaction to ledger.
+    const peek = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<JobRow & { approval_state: string | null; held: boolean }>(
+        `select j.*, a.state as approval_state,
+                j.lease_until is not null and j.lease_until >= now() as held
+           from export.export_job j
+           left join tenancy.approval_request a on a.id = j.approval_id
+          where j.id = $1`,
+        [jobId],
+      );
+      return r.rows[0];
+    });
+    if (!peek) throw new NotFoundError("export job");
+    if (!(peek.state === "approved" || runnableState(peek)) || peek.held)
+      return this.get(ctx, jobId);
+    const job = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const cur = await tx.query<JobRow & { approval_state: string | null; due: boolean }>(
+          `select j.*, a.state as approval_state,
+                  j.start_by is not null and j.start_by < now() as due
+             from export.export_job j
+             left join tenancy.approval_request a on a.id = j.approval_id
+            where j.id = $1 for update of j`,
+          [jobId],
+        );
+        const j = cur.rows[0];
+        if (!j) throw new NotFoundError("export job");
+        if (j.state === "approved" && j.due) {
+          await tx.query(
+            "update export.export_job set state = 'expired', finished_at = now() where id = $1",
+            [jobId],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.job.expire",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { state: "expired" },
+          });
+          return undefined;
+        }
+        if (!(j.state === "approved" || runnableState(j))) {
+          // Another worker ended it after the check above.
+          await this.o.audit.record(tx, {
+            action: "export.job.start",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { started: false, state: j.state },
+          });
+          return undefined;
+        }
+        const r = await tx.query<JobRow>(
+          `update export.export_job
+              set state = case when state in ('requested', 'approved', 'running') then 'snapshot'
+                               else state end,
+                  started_at = coalesce(started_at, now()),
+                  lease_until = now() + make_interval(secs => $2),
+                  lease_token = $3
+            where id = $1 and (lease_until is null or lease_until < now()) returning *`,
+          [jobId, EXPORT_LEASE_SECONDS, Buffer.from(randomBytes(16)).toString("hex")],
         );
         await this.o.audit.record(tx, {
           action: "export.job.start",
           resourceType: "export_job",
           resourceId: jobId,
-          after: { started: Boolean(r.rows[0]) },
+          after: { started: Boolean(r.rows[0]), step: r.rows[0]?.state ?? null },
         });
         return r.rows[0];
       },
@@ -340,131 +869,509 @@ export class ExportService {
     );
     if (!job) return this.get(ctx, jobId);
     try {
-      const scope = { type: job.scope_type, ref: job.scope_ref };
-      const entities = entitiesFor(this.o.map, scope);
-      const snap = await readSnapshot(this.o.kernel, ctx, this.o.map, entities);
-      const archiveId = newId("arc");
-      const { predecessor, approvers } = await this.o.kernel.read(ctx, async (tx) => {
-        const p = await tx.query<{ id: string }>(
-          "select id from export.archive where scope_type = $1 order by created_at desc, id desc limit 1",
-          [job.scope_type],
-        );
-        const a = job.approval_id
-          ? await tx.query<{ checker_id: string }>(
-              `select checker_id from tenancy.approval_decision
-                where request_id = $1 and decision = 'approve' order by checker_id`,
-              [job.approval_id],
-            )
-          : { rows: [] };
-        return { predecessor: p.rows[0]?.id ?? null, approvers: a.rows.map((r) => r.checker_id) };
-      });
-      const built = await buildArchive({
-        map: this.o.map,
-        archiveId,
-        tenantId,
-        ownerName: snap.ownerName,
-        product: this.o.product,
-        release: this.o.release,
-        scope: { type: job.scope_type as never, ref: job.scope_ref },
-        requester: hashedActorId(this.o.pseudonymKey, job.requester_id),
-        approvers: approvers.map((id) => hashedActorId(this.o.pseudonymKey, id)),
-        asOf: snap.asOf,
-        predecessorArchiveId: predecessor,
-        datasets: snap.datasets,
-        relationships: snap.relationships,
-        signer: this.o.signer,
-      });
-      const key = storageKey(tenantId, "export", archiveId.slice(4), "zip");
-      await this.o.storage.put(key, built.zip, {
-        bucketClass: "CONFIDENTIAL",
-        contentType: "application/zip",
-        sha256: built.sha256,
-      });
-      return await this.o.kernel.mutate(
-        ctx,
-        async (tx) => {
-          const completed = ExportCompletedData.parse({
-            archive_id: archiveId,
-            archive_standard_version: ARCHIVE_STANDARD_VERSION,
-            folder_profile: FOLDER_PROFILE,
-            file_count: built.files.size,
-            bytes: built.zip.length,
-            manifest_hash: built.manifestHash,
-            destination_type: "download",
-            predecessor_archive_id: predecessor,
-          });
-          const eventJws = await this.event(tx, "ExportCompleted", completed, true);
-          await tx.query(
-            `insert into export.archive
-               (id, tenant_id, job_id, map_version, archive_standard_version, folder_profile,
-                scope_type, storage_key, sha256, bytes, file_count, manifest_hash, pack_sha256,
-                signing_kid, manifest_jws, completed_event_jws, predecessor_archive_id, as_of,
-                expires_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                     now() + make_interval(days => $19))`,
-            [
-              archiveId,
-              tenantId,
-              jobId,
-              this.o.map.map_version,
-              ARCHIVE_STANDARD_VERSION,
-              FOLDER_PROFILE,
-              job.scope_type,
-              key,
-              built.sha256,
-              built.zip.length,
-              built.files.size,
-              built.manifestHash,
-              built.manifest.pack_sha256,
-              this.o.signer.kid,
-              built.jws,
-              eventJws,
-              predecessor,
-              snap.asOf,
-              ARCHIVE_AVAILABLE_DAYS,
-            ],
-          );
-          const r = await tx.query<JobRow>(
-            `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
-                    bytes = $3, file_count = $4, manifest_hash = $5
-              where id = $1 returning *`,
-            [jobId, archiveId, built.zip.length, built.files.size, built.manifestHash],
-          );
-          await this.o.audit.record(tx, {
-            action: "export.archive.create",
-            resourceType: "archive",
-            resourceId: `${archiveId}:${built.sha256}`,
-            after: { manifest_hash: built.manifestHash, files: built.files.size },
-          });
-          return toJob(r.rows[0] as JobRow);
-        },
-        { action: "export.archive.create" },
-      );
+      await this.runSteps(ctx, job);
     } catch (e) {
-      const code = (e as { code?: unknown }).code;
-      const label =
-        typeof code === "string" && /^[A-Z]{2,5}-[A-Z]{2,6}-\d{3}$/.test(code)
-          ? code
-          : "IPB-API-500";
+      if (!(e instanceof LeaseLost)) throw e;
+    }
+    return this.get(ctx, jobId);
+  }
+
+  private async runSteps(ctx: KernelContext, job: JobRow): Promise<void> {
+    const jobId = job.id;
+    let state = job.state as Step;
+    while ((EXPORT_STEPS as readonly string[]).includes(state)) {
+      await this.runStep(ctx, job, state);
+      const next = EXPORT_STEPS[EXPORT_STEPS.indexOf(state) + 1];
+      if (!next) break;
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
-          await tx.query(
-            `update export.export_job set state = 'failed', finished_at = now(), error_code = $2
-              where id = $1 and state = 'running'`,
-            [jobId, label],
+          const u = await tx.query(
+            `update export.export_job set state = $2,
+                    lease_until = now() + make_interval(secs => $3)
+              where id = $1 and state = $4 and lease_token = $5`,
+            [jobId, next, EXPORT_LEASE_SECONDS, state, job.lease_token],
           );
+          if (!u.rowCount) throw new LeaseLost();
           await this.o.audit.record(tx, {
-            action: "export.job.fail",
+            action: "export.job.step",
             resourceType: "export_job",
             resourceId: jobId,
-            after: { error: label },
+            before: { state },
+            after: { state: next },
           });
         },
-        { action: "export.job.fail" },
+        { action: "export.job.step" },
       );
+      state = next;
+    }
+  }
+
+  /**
+   * Inside a job's write: renew the worker's lease, or throw `LeaseLost` (rolling the write back)
+   * when another worker holds the job or it has ended.
+   */
+  private async fence(tx: Tx, job: JobRow): Promise<void> {
+    const r = await tx.query(
+      `update export.export_job set lease_until = now() + make_interval(secs => $3)
+        where id = $1 and lease_token = $2 and state = any($4::text[])`,
+      [job.id, job.lease_token, EXPORT_LEASE_SECONDS, EXPORT_STEPS],
+    );
+    if (!r.rowCount) throw new LeaseLost();
+  }
+
+  private async parts(
+    ctx: KernelContext,
+    jobId: string,
+    step: Step,
+  ): Promise<Map<string, { state: string; attempts: number; stage_key: string | null }>> {
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{
+        dataset: string;
+        state: string;
+        attempts: number;
+        stage_key: string | null;
+      }>(
+        "select dataset, state, attempts, stage_key from export.job_part where job_id = $1 and step = $2",
+        [jobId, step],
+      );
+      return new Map(r.rows.map((x) => [x.dataset, x]));
+    });
+  }
+
+  /** Stage a part's output and mark it done, in one transaction after the object is stored. */
+  private async finishPart(
+    ctx: KernelContext,
+    job: JobRow,
+    dataset: string,
+    step: Step,
+    body: Buffer | null,
+  ): Promise<void> {
+    let key: string | null = null;
+    if (body) {
+      key = storageKey(ctx.tenantId, "export_stage", newId("stg").slice(4), "json");
+      await this.o.storage.put(key, body, {
+        bucketClass: "CONFIDENTIAL",
+        contentType: "application/json",
+        sha256: sha256Hex(body),
+      });
+    }
+    const jobId = job.id;
+    const replaced = await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          await this.fence(tx, job);
+          const prior = await tx.query<{ stage_key: string | null }>(
+            `select stage_key from export.job_part
+            where job_id = $1 and dataset = $2 and step = $3 for update`,
+            [jobId, dataset, step],
+          );
+          await tx.query(
+            `insert into export.job_part (job_id, tenant_id, dataset, step, state, attempts, stage_key)
+           values ($1, $2, $3, $4, 'done', 1, $5)
+           on conflict (job_id, dataset, step) do update
+             set state = 'done', attempts = export.job_part.attempts + 1,
+                 stage_key = excluded.stage_key, last_error = null, updated_at = now()`,
+            [jobId, ctx.tenantId, dataset, step, key],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.job.part",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { dataset, step, state: "done" },
+          });
+          return prior.rows[0]?.stage_key ?? null;
+        },
+        { action: "export.job.part" },
+      )
+      .catch(async (e: unknown) => {
+        // Not recorded: the staged object is nobody's.
+        if (key) await this.o.storage.delete(key).catch(() => undefined);
+        throw e;
+      });
+    // A part staged again (its step was retried) replaces its earlier object.
+    if (replaced && replaced !== key) await this.o.storage.delete(replaced).catch(() => undefined);
+  }
+
+  /** Record a part's failure; its third, or one no retry can change, ends the job. */
+  private async failPart(
+    ctx: KernelContext,
+    job: JobRow,
+    dataset: string,
+    step: Step,
+    e: unknown,
+  ): Promise<void> {
+    if (e instanceof LeaseLost) return;
+    const jobId = job.id;
+    const code = codeOf(e);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.fence(tx, job);
+        const r = await tx.query<{ attempts: number }>(
+          `insert into export.job_part (job_id, tenant_id, dataset, step, state, attempts, last_error)
+           values ($1, $2, $3, $4, 'pending', 1, $5)
+           on conflict (job_id, dataset, step) do update
+             set attempts = export.job_part.attempts + 1, last_error = excluded.last_error,
+                 updated_at = now()
+           returning attempts`,
+          [jobId, ctx.tenantId, dataset, step, code],
+        );
+        const attempts = r.rows[0]?.attempts ?? 1;
+        const final = FINAL_CODES.has(code) || attempts >= EXPORT_PART_MAX_ATTEMPTS;
+        await this.o.audit.record(tx, {
+          action: "export.job.part_fail",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { dataset, step, attempts, error: code },
+        });
+        if (!final) {
+          // Let another attempt take the job over at once.
+          await tx.query(
+            "update export.export_job set lease_until = null where id = $1 and lease_token = $2",
+            [jobId, job.lease_token],
+          );
+          return;
+        }
+        const label = FINAL_CODES.has(code) || code === "IPB-EXP-003" ? code : "IPB-EXP-009";
+        await tx.query(
+          `update export.job_part set state = 'failed' where job_id = $1 and dataset = $2 and step = $3`,
+          [jobId, dataset, step],
+        );
+        await tx.query(
+          `update export.export_job set state = 'failed', finished_at = now(), error_code = $2,
+                  failed_dataset = $3, failed_step = $4, lease_until = null
+            where id = $1 and lease_token = $5`,
+          [jobId, label, dataset, step, job.lease_token],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.job.fail",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { error: label, dataset, step, attempts },
+        });
+      },
+      { action: "export.job.fail" },
+    );
+    if (FINAL_CODES.has(code) || (await this.get(ctx, jobId)).state === "failed")
+      await this.dropStage(ctx, jobId);
+  }
+
+  private async stageOf<T>(key: string | null | undefined): Promise<T> {
+    if (!key) throw new Error("a finished part has no staged output");
+    return stageDecode<T>((await this.o.storage.get(key)).body);
+  }
+
+  /** Delete a job's staged outputs (best effort; the archive itself is what is kept). */
+  private async dropStage(ctx: KernelContext, jobId: string): Promise<number> {
+    const keys = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{ stage_key: string }>(
+        "select stage_key from export.job_part where job_id = $1 and stage_key is not null",
+        [jobId],
+      );
+      return r.rows.map((x) => x.stage_key);
+    });
+    if (!keys.length) return 0;
+    for (const k of keys) await this.o.storage.delete(k).catch(() => undefined);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          "update export.job_part set stage_key = null where job_id = $1 and stage_key = any($2::text[])",
+          [jobId, keys],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.job.stage_drop",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { parts: keys.length },
+        });
+      },
+      { action: "export.job.stage_drop" },
+    );
+    return keys.length;
+  }
+
+  private async runStep(ctx: KernelContext, job: JobRow, step: Step): Promise<void> {
+    const done = await this.parts(ctx, job.id, step);
+    const isDone = (d: string) => done.get(d)?.state === "done";
+    const scope = { type: job.scope_type, ref: job.scope_ref };
+    const entities = entitiesFor(this.o.map, scope);
+    if (step === "snapshot") {
+      // One consistent snapshot: it is read whole unless every part of it is already staged.
+      if (isDone("*") && entities.every(isDone)) return;
+      let failing = "*";
+      try {
+        const head = await this.prepareHead(ctx, job);
+        const snap = await readSnapshot(this.o.kernel, ctx, this.o.map, entities, {
+          ...(job.as_of ? { asOf: job.as_of } : {}),
+          ...(head.window ? { window: head.window } : {}),
+        });
+        for (const d of snap.datasets) {
+          failing = d.name;
+          await this.finishPart(ctx, job, d.name, "snapshot", stageEncode(d));
+        }
+        failing = "*";
+        const staged: StagedHead = {
+          ...head.staged,
+          asOf: snap.asOf.toISOString(),
+          snapshotAt: snap.snapshotAt.toISOString(),
+          ownerName: snap.ownerName,
+          relationships: snap.relationships,
+          auditHeads: snap.auditHeads,
+        };
+        await this.finishPart(ctx, job, "*", "snapshot", stageEncode(staged));
+      } catch (e) {
+        const ds = (e as { meta?: { dataset?: unknown } }).meta?.dataset;
+        await this.failPart(ctx, job, typeof ds === "string" ? ds : failing, "snapshot", e);
+        throw e;
+      }
+      return;
+    }
+    const snapParts = await this.parts(ctx, job.id, "snapshot");
+    const head = await this.stageOf<StagedHead>(snapParts.get("*")?.stage_key);
+    const input = (datasets: readonly DatasetInput[]) =>
+      this.archiveInput(ctx, job, head, datasets);
+    if (step === "render") {
+      for (const name of entities) {
+        if (isDone(name)) continue;
+        try {
+          const d = await this.stageOf<DatasetInput>(snapParts.get(name)?.stage_key);
+          const i = input([d]);
+          await this.finishPart(ctx, job, name, "render", stageEncode(renderDataset(i, d)));
+        } catch (e) {
+          await this.failPart(ctx, job, name, "render", e);
+          throw e;
+        }
+      }
+      return;
+    }
+    if (isDone("*") && step !== "deliver") return;
+    const renderParts = await this.parts(ctx, job.id, "render");
+    try {
+      const rendered: RenderedPart[] = [];
+      for (const name of entities)
+        rendered.push(await this.stageOf<RenderedPart>(renderParts.get(name)?.stage_key));
+      const i = input([]);
+      if (step === "package") {
+        await this.finishPart(ctx, job, "*", "package", stageEncode(packageArchive(i, rendered)));
+        return;
+      }
+      const pkgParts = await this.parts(ctx, job.id, "package");
+      const pkg = await this.stageOf<PackagedArchive>(pkgParts.get("*")?.stage_key);
+      if (step === "sign") {
+        await this.finishPart(
+          ctx,
+          job,
+          "*",
+          "sign",
+          stageEncode({ jws: await signPackage(i, pkg) }),
+        );
+        return;
+      }
+      const signParts = await this.parts(ctx, job.id, "sign");
+      const { jws } = await this.stageOf<{ jws: string }>(signParts.get("*")?.stage_key);
+      await this.deliver(ctx, job, head, zipArchive(i, rendered, pkg, jws));
+      await this.dropStage(ctx, job.id);
+    } catch (e) {
+      await this.failPart(ctx, job, "*", step, e);
       throw e;
     }
+  }
+
+  /** The archive's run-time inputs, decided once before the snapshot (and staged with it). */
+  private async prepareHead(
+    ctx: KernelContext,
+    job: JobRow,
+  ): Promise<{
+    staged: Omit<StagedHead, "asOf" | "snapshotAt" | "ownerName" | "relationships" | "auditHeads">;
+    window?: { since: Date; overlapSeconds: number; auditHeads: Record<string, number> };
+  }> {
+    const scope = { type: job.scope_type, ref: job.scope_ref };
+    return this.o.kernel.read(ctx, async (tx) => {
+      const pred = await this.predecessorOf(tx, scope, job.as_of);
+      const a = job.approval_id
+        ? await tx.query<{ checker_id: string }>(
+            `select checker_id from tenancy.approval_decision
+              where request_id = $1 and decision = 'approve' order by checker_id`,
+            [job.approval_id],
+          )
+        : { rows: [] };
+      const approvers = a.rows.map((r) => hashedActorId(this.o.pseudonymKey, r.checker_id));
+      const archiveId = newId("arc");
+      if (job.kind === "FULL")
+        return {
+          staged: {
+            approvers,
+            archiveId,
+            predecessorArchiveId: pred?.id ?? null,
+            chain: {
+              kind: "FULL",
+              since: null,
+              chainSeq: 0,
+              predecessorPackSha256: null,
+              windowOverlapSeconds: 0,
+            },
+          },
+        };
+      if (!pred)
+        throw new IpbError("IPB-EXP-008", { meta: { reason: "export_chain_no_predecessor" } });
+      return {
+        staged: {
+          approvers,
+          archiveId,
+          predecessorArchiveId: pred.id,
+          chain: {
+            kind: job.kind,
+            since: pred.as_of.toISOString(),
+            chainSeq: pred.chain_seq + 1,
+            predecessorPackSha256: pred.pack_sha256,
+            windowOverlapSeconds: INCREMENTAL_OVERLAP_SECONDS,
+          },
+        },
+        window: {
+          since: pred.as_of,
+          overlapSeconds: INCREMENTAL_OVERLAP_SECONDS,
+          auditHeads: pred.audit_heads ?? {},
+        },
+      };
+    });
+  }
+
+  private archiveInput(
+    ctx: KernelContext,
+    job: JobRow,
+    head: StagedHead,
+    datasets: readonly DatasetInput[],
+  ): ArchiveInput {
+    const chain: ArchiveChain = {
+      kind: head.chain.kind,
+      since: head.chain.since ? new Date(head.chain.since) : null,
+      snapshotAt: new Date(head.snapshotAt),
+      chainSeq: head.chain.chainSeq,
+      predecessorPackSha256: head.chain.predecessorPackSha256,
+      windowOverlapSeconds: head.chain.windowOverlapSeconds,
+    };
+    return {
+      map: this.o.map,
+      archiveId: head.archiveId,
+      tenantId: ctx.tenantId,
+      ownerName: head.ownerName,
+      product: this.o.product,
+      release: this.o.release,
+      scope: { type: job.scope_type as never, ref: job.scope_ref },
+      requester: hashedActorId(this.o.pseudonymKey, job.requester_id),
+      approvers: head.approvers,
+      asOf: new Date(head.asOf),
+      predecessorArchiveId: head.predecessorArchiveId,
+      datasets,
+      relationships: head.relationships,
+      signer: this.o.signer,
+      chain,
+    };
+  }
+
+  /** Store the archive and record it, the job `completed`, in one transaction (idempotent). */
+  private async deliver(
+    ctx: KernelContext,
+    job: JobRow,
+    head: StagedHead,
+    built: ReturnType<typeof zipArchive>,
+  ): Promise<void> {
+    const tenantId = ctx.tenantId;
+    const archiveId = head.archiveId;
+    const key = storageKey(tenantId, "export", archiveId.slice(4), "zip");
+    await this.o.storage.put(key, built.zip, {
+      bucketClass: "CONFIDENTIAL",
+      contentType: "application/zip",
+      sha256: built.sha256,
+    });
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.fence(tx, job);
+        // Delivered already: another worker finished the job under its own lease.
+        const exists = await tx.query("select 1 from export.archive where id = $1", [archiveId]);
+        if (exists.rows.length) throw new LeaseLost();
+        const standard = built.manifest.archive_standard_version;
+        const completed = ExportCompletedData.parse({
+          archive_id: archiveId,
+          archive_standard_version: standard,
+          folder_profile: FOLDER_PROFILE,
+          file_count: built.files.size,
+          bytes: built.zip.length,
+          manifest_hash: built.manifestHash,
+          destination_type: "download",
+          predecessor_archive_id: head.predecessorArchiveId,
+        });
+        const eventJws = await this.event(tx, "ExportCompleted", completed, true);
+        await tx.query(
+          `insert into export.archive
+             (id, tenant_id, job_id, map_version, archive_standard_version, folder_profile,
+              scope_type, storage_key, sha256, bytes, file_count, manifest_hash, pack_sha256,
+              signing_kid, manifest_jws, completed_event_jws, predecessor_archive_id, as_of,
+              expires_at, kind, scope_ref, since, snapshot_at, chain_seq, window_overlap_seconds,
+              audit_heads)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                   now() + make_interval(days => $19), $20, $21, $22, $23, $24, $25, $26)`,
+          [
+            archiveId,
+            tenantId,
+            job.id,
+            this.o.map.map_version,
+            standard,
+            FOLDER_PROFILE,
+            job.scope_type,
+            key,
+            built.sha256,
+            built.zip.length,
+            built.files.size,
+            built.manifestHash,
+            built.manifest.pack_sha256,
+            this.o.signer.kid,
+            built.jws,
+            eventJws,
+            head.predecessorArchiveId,
+            new Date(head.asOf),
+            ARCHIVE_AVAILABLE_DAYS,
+            head.chain.kind,
+            job.scope_ref,
+            head.chain.since ? new Date(head.chain.since) : null,
+            new Date(head.snapshotAt),
+            head.chain.chainSeq,
+            head.chain.windowOverlapSeconds,
+            JSON.stringify(head.auditHeads),
+          ],
+        );
+        const done = await tx.query(
+          `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
+                  bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null
+            where id = $1 and state = 'deliver' and lease_token = $6`,
+          [
+            job.id,
+            archiveId,
+            built.zip.length,
+            built.files.size,
+            built.manifestHash,
+            job.lease_token,
+          ],
+        );
+        if (!done.rowCount) throw new LeaseLost();
+        await this.o.audit.record(tx, {
+          action: "export.archive.create",
+          resourceType: "archive",
+          resourceId: `${archiveId}:${built.sha256}`,
+          after: {
+            manifest_hash: built.manifestHash,
+            files: built.files.size,
+            kind: head.chain.kind,
+            chain_seq: head.chain.chainSeq,
+          },
+        });
+      },
+      { action: "export.archive.create" },
+    );
   }
 
   async get(ctx: KernelContext, jobId: string): Promise<ExportJob> {
@@ -475,44 +1382,82 @@ export class ExportService {
     });
   }
 
+  /** Who may download an archive: ORG_OWNER any; an ORG_ADMIN only an approved job they asked for. */
+  private async downloadable(
+    tx: Tx,
+    ctx: KernelContext,
+    archiveId: string,
+  ): Promise<{
+    storage_key: string;
+    sha256: string;
+    job_id: string;
+    requester_id: string;
+    expires_at: Date;
+  }> {
+    const owner = this.isUser(ctx, EXPORT_DIRECT_ROLE);
+    const r = await tx.query<{
+      storage_key: string;
+      sha256: string;
+      job_id: string;
+      requester_id: string;
+      approval_id: string | null;
+      deleted: boolean;
+      expired: boolean;
+      expires_at: Date;
+    }>(
+      `select a.storage_key, a.sha256, a.job_id, j.requester_id, j.approval_id,
+              exists (select 1 from export.archive_deletion d where d.archive_id = a.id) as deleted,
+              coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as expired,
+              coalesce(a.expires_at, a.created_at + make_interval(days => $2)) as expires_at
+         from export.archive a join export.export_job j on j.id = a.job_id
+        where a.id = $1`,
+      [archiveId, ARCHIVE_AVAILABLE_DAYS],
+    );
+    const a = r.rows[0];
+    if (!a) throw new NotFoundError("archive");
+    if (!owner && (a.requester_id !== ctx.principal.id || !a.approval_id))
+      throw new IpbError("IPB-EXP-005");
+    if (a.deleted || a.expired)
+      throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
+    return a;
+  }
+
+  /** The requester's first download confirms the job (decision 3). */
+  private async confirmIfRequester(tx: Tx, jobId: string, requesterId: string): Promise<void> {
+    if (tx.ctx.principal.id !== requesterId) return;
+    const r = await tx.query(
+      `update export.export_job set state = 'confirmed', confirmed_at = now()
+        where id = $1 and state = 'completed' returning id`,
+      [jobId],
+    );
+    if (r.rows.length)
+      await this.o.audit.record(tx, {
+        action: "export.job.confirm",
+        resourceType: "export_job",
+        resourceId: jobId,
+        after: { state: "confirmed" },
+      });
+  }
+
   /**
    * A presigned URL (at most 300 s) for a completed archive, with its SHA-256 written to the ledger
    * (`export.archive.download`, resource `<archive id>:<sha256>`). ORG_OWNER downloads any archive
    * of the tenant; an ORG_ADMIN only the archive of a job they asked for and an owner approved.
-   * After 30 days the archive is gone (IPB-EXP-006).
+   * After 30 days the archive is gone (IPB-EXP-006). The requester's first download confirms it.
    */
   async download(ctx: KernelContext, archiveId: string): Promise<{ url: string; sha256: string }> {
-    const owner = this.isUser(ctx, EXPORT_DIRECT_ROLE);
-    if (!owner && !this.isUser(ctx, EXPORT_REQUEST_ROLE)) throw new IpbError("IPB-EXP-005");
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+      throw new IpbError("IPB-EXP-005");
     const row = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const r = await tx.query<{
-          storage_key: string;
-          sha256: string;
-          requester_id: string;
-          approval_id: string | null;
-          deleted: boolean;
-          expired: boolean;
-        }>(
-          `select a.storage_key, a.sha256, j.requester_id, j.approval_id,
-                  exists (select 1 from export.archive_deletion d where d.archive_id = a.id) as deleted,
-                  coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as expired
-             from export.archive a join export.export_job j on j.id = a.job_id
-            where a.id = $1`,
-          [archiveId, ARCHIVE_AVAILABLE_DAYS],
-        );
-        const a = r.rows[0];
-        if (!a) throw new NotFoundError("archive");
-        if (!owner && (a.requester_id !== ctx.principal.id || !a.approval_id))
-          throw new IpbError("IPB-EXP-005");
-        if (a.deleted || a.expired)
-          throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
+        const a = await this.downloadable(tx, ctx, archiveId);
         await this.o.audit.record(tx, {
           action: "export.archive.download",
           resourceType: "archive",
           resourceId: `${archiveId}:${a.sha256}`,
         });
+        await this.confirmIfRequester(tx, a.job_id, a.requester_id);
         return a;
       },
       { action: "export.archive.download" },
@@ -522,29 +1467,168 @@ export class ExportService {
   }
 
   /**
+   * A single-use download link (decision 5): a 256-bit token, answered once and stored only as its
+   * SHA-256, valid 7 days and never past the archive's own expiry. Same roles as `download`.
+   */
+  async createLink(
+    ctx: KernelContext,
+    archiveId: string,
+  ): Promise<{ linkId: string; token: string; expiresAt: string }> {
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+      throw new IpbError("IPB-EXP-005");
+    const token = Buffer.from(randomBytes(32)).toString("base64url");
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.downloadable(tx, ctx, archiveId);
+        const id = newId("dll");
+        const r = await tx.query<{ expires_at: Date }>(
+          `insert into export.download_link
+             (id, tenant_id, archive_id, token_sha256, created_by, expires_at)
+           select $1, $2, $3, $4, $5,
+                  least(now() + make_interval(days => $6),
+                        coalesce(a.expires_at, a.created_at + make_interval(days => $7)))
+             from export.archive a where a.id = $3
+           returning expires_at`,
+          [
+            id,
+            ctx.tenantId,
+            archiveId,
+            sha256Hex(token),
+            ctx.principal.id,
+            DOWNLOAD_LINK_DAYS,
+            ARCHIVE_AVAILABLE_DAYS,
+          ],
+        );
+        const expiresAt = (r.rows[0] as { expires_at: Date }).expires_at.toISOString();
+        await this.o.audit.record(tx, {
+          action: "export.link.create",
+          resourceType: "download_link",
+          resourceId: id,
+          after: { archive_id: archiveId, expires_at: expiresAt },
+        });
+        return { linkId: id, token, expiresAt };
+      },
+      { action: "export.link.create" },
+    );
+  }
+
+  /**
+   * Redeem a single-use link: marked used in the same transaction that ledgers the download, then
+   * the 300-second presigned URL. A used link is refused (`link_used`), an expired one
+   * (`link_expired`), both IPB-EXP-012 (410); an unknown token, or another tenant's, is not found.
+   */
+  async redeem(ctx: KernelContext, token: string): Promise<{ url: string; sha256: string }> {
+    if (ctx.principal.type !== "user") throw new IpbError("IPB-EXP-005");
+    const row = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{
+          id: string;
+          archive_id: string;
+          used: boolean;
+          expired: boolean;
+        }>(
+          `select id, archive_id, used_at is not null as used, expires_at <= now() as expired
+             from export.download_link where token_sha256 = $1 for update`,
+          [sha256Hex(token)],
+        );
+        const l = r.rows[0];
+        if (!l) throw new NotFoundError("download link");
+        if (l.used || l.expired) {
+          const reason = l.used ? "link_used" : "link_expired";
+          throw new IpbError("IPB-EXP-012", { meta: { reason, link_id: l.id } });
+        }
+        const a = await tx.query<{
+          storage_key: string;
+          sha256: string;
+          job_id: string;
+          requester_id: string;
+          gone: boolean;
+        }>(
+          `select a.storage_key, a.sha256, a.job_id, j.requester_id,
+                  exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
+                  or coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as gone
+             from export.archive a join export.export_job j on j.id = a.job_id where a.id = $1`,
+          [l.archive_id, ARCHIVE_AVAILABLE_DAYS],
+        );
+        const arc = a.rows[0];
+        if (!arc || arc.gone)
+          throw new IpbError("IPB-EXP-006", { meta: { archive_id: l.archive_id } });
+        await tx.query(
+          "update export.download_link set used_at = now(), used_by = $2 where id = $1",
+          [l.id, ctx.principal.id],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.link.redeem",
+          resourceType: "download_link",
+          resourceId: l.id,
+          after: { archive_id: l.archive_id },
+        });
+        await this.o.audit.record(tx, {
+          action: "export.archive.download",
+          resourceType: "archive",
+          resourceId: `${l.archive_id}:${arc.sha256}`,
+          after: { link_id: l.id },
+        });
+        await this.confirmIfRequester(tx, arc.job_id, arc.requester_id);
+        return arc;
+      },
+      { action: "export.link.redeem" },
+    );
+    const url = await this.o.storage.presign(row.storage_key, "get", 300);
+    return { url, sha256: row.sha256 };
+  }
+
+  /**
    * The housekeeping worker (run it every few minutes from one worker): enqueue approved jobs that
-   * have not started, and delete archives past their 30 days. Cross-tenant reads go through
-   * SVC_EXPORT_SWEEP and are ledgered per tenant; each deletion removes the object from STORAGE and
+   * have not started and jobs whose worker's lease lapsed, settle requested jobs whose approval
+   * ended or expired, end approved jobs past `start_by`, and delete archives past their 30 days.
+   * Cross-tenant reads go through SVC_EXPORT_SWEEP and are ledgered per tenant; each deletion removes the object from STORAGE and
    * writes `export.archive_deletion` and an `export.archive.delete` ledger entry in one
    * transaction, so a failed STORAGE delete leaves the archive for the next sweep.
    */
-  async sweep(o: { limit?: number } = {}): Promise<{ enqueued: number; deleted: number }> {
+  async sweep(
+    o: { limit?: number } = {},
+  ): Promise<{ enqueued: number; deleted: number; expired: number; settled: number }> {
     const limit = o.limit ?? 100;
     let enqueued = 0;
-    if (this.o.enqueue) {
-      const jobs = await this.sweeper.read<{ id: string; tenant_id: string }>(
-        "export.export_job",
-        `select id, tenant_id from export.export_job
-          where state = 'requested' and created_at < now() - make_interval(secs => $1)
-          order by created_at limit $2`,
-        [SWEEP_GRACE_MS / 1000, limit],
-      );
-      for (const j of jobs) {
+    let expired = 0;
+    let settled = 0;
+    const due = await this.sweeper.read<{
+      id: string;
+      tenant_id: string;
+      state: string;
+      late: boolean;
+    }>(
+      "export.export_job",
+      `select id, tenant_id, state, start_by is not null and start_by < now() as late
+         from export.export_job
+        where (state in ('approved', 'requested') and created_at < now() - make_interval(secs => $1))
+           or (state in ('snapshot', 'render', 'package', 'sign', 'deliver', 'running')
+               and (lease_until is null or lease_until < now()))
+        order by state = 'requested', created_at limit $2`,
+      [SWEEP_GRACE_MS / 1000, limit],
+    );
+    for (const j of due) {
+      if (j.state === "approved" && j.late) {
+        if (await this.expireJob(j.tenant_id, j.id)) expired++;
+        continue;
+      }
+      if (j.state === "requested") {
+        const s = await this.settleRequested(j.tenant_id, j.id);
+        if (s === "settled") {
+          settled++;
+          continue;
+        }
+        if (s === "waiting") continue;
+      }
+      if (this.o.enqueue) {
         await this.o.enqueue(j.tenant_id, j.id);
         enqueued++;
       }
     }
-    const due = await this.sweeper.read<{ id: string; tenant_id: string }>(
+    const old = await this.sweeper.read<{ id: string; tenant_id: string }>(
       "export.archive",
       `select a.id, a.tenant_id from export.archive a
         where coalesce(a.expires_at, a.created_at + make_interval(days => $1)) <= now()
@@ -553,8 +1637,92 @@ export class ExportService {
       [ARCHIVE_AVAILABLE_DAYS, limit],
     );
     let deleted = 0;
-    for (const a of due) if (await this.deleteExpired(a.tenant_id, a.id)) deleted++;
-    return { enqueued, deleted };
+    for (const a of old) if (await this.deleteExpired(a.tenant_id, a.id)) deleted++;
+    // Staged parts a worker left behind when it stopped between ending a job and deleting them.
+    const ended = await this.sweeper.read<{ id: string; tenant_id: string }>(
+      "export.export_job",
+      `select id, tenant_id from export.export_job
+        where state in ('completed', 'confirmed', 'failed')
+          and created_at > now() - interval '2 days'
+        order by created_at desc limit $1`,
+      [limit],
+    );
+    for (const j of ended) await this.dropStage(exportWorkerContext(j.tenant_id), j.id);
+    return { enqueued, deleted, expired, settled };
+  }
+
+  private async expireJob(tenantId: string, jobId: string): Promise<boolean> {
+    return this.o.kernel.mutate(
+      exportWorkerContext(tenantId),
+      async (tx) => {
+        const r = await tx.query(
+          `update export.export_job set state = 'expired', finished_at = now()
+            where id = $1 and state = 'approved' and start_by < now() returning id`,
+          [jobId],
+        );
+        if (!r.rows.length) return false;
+        await this.o.audit.record(tx, {
+          action: "export.job.expire",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { state: "expired" },
+        });
+        return true;
+      },
+      { action: "export.job.expire" },
+    );
+  }
+
+  /**
+   * A requested job: one needing no approval (made before 0004) runs; one whose approval was
+   * rejected, cancelled or expired ends so; one whose approval is still pending waits.
+   */
+  private async settleRequested(
+    tenantId: string,
+    jobId: string,
+  ): Promise<"run" | "settled" | "waiting"> {
+    const ctx = exportWorkerContext(tenantId);
+    const look = (tx: Tx) =>
+      tx
+        .query<{ approval_id: string | null; state: string | null; lapsed: boolean | null }>(
+          `select j.approval_id, a.state, a.expires_at <= now() as lapsed
+             from export.export_job j left join tenancy.approval_request a on a.id = j.approval_id
+            where j.id = $1 and j.state = 'requested'`,
+          [jobId],
+        )
+        .then((r) => r.rows[0]);
+    const ending = (x: Awaited<ReturnType<typeof look>>) =>
+      !x || !x.approval_id
+        ? null
+        : x.state === "rejected" || x.state === "cancelled" || x.state === "expired"
+          ? x.state
+          : x.lapsed
+            ? "expired"
+            : null;
+    // Read first: only a request that has ended is written to (and ledgered).
+    const x = await this.o.kernel.read(ctx, look);
+    if (!x) return "settled";
+    if (!x.approval_id || x.state === "executed") return "run";
+    if (!ending(x)) return "waiting";
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const y = await look(tx);
+        const end = ending(y);
+        if (!y?.approval_id || !end) {
+          await this.o.audit.record(tx, {
+            action: "export.job.settle",
+            resourceType: "export_job",
+            resourceId: jobId,
+            after: { settled: false },
+          });
+          return "waiting";
+        }
+        await this.endRequested(tx, y.approval_id, end);
+        return "settled";
+      },
+      { action: "export.job.settle" },
+    );
   }
 
   private async deleteExpired(tenantId: string, archiveId: string): Promise<boolean> {
