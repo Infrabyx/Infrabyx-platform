@@ -3979,7 +3979,8 @@ const file = registerExport(def, rows, "xlsx", {
   AND, OR, NOT, MIN, MAX, SUM, COUNT, ABS, ROUND, N, VALUE, SUBSTITUTE, SEARCH, ISERROR, ISNUMBER, ISBLANK, TODAY, DATE,
   YEAR, MONTH, DAY, EDATE, DAYS, DATEDIF, NETWORKDAYS, WORKDAY. A row range (`SUM(F5:J5)`) is the columns' list
   (`SUM({a},{b},{c})`). Anything else is refused when the definition is registered (`definition_invalid`,
-  `derived_invalid`), as are a column the sheet does not have and a cycle.
+  `derived_invalid`), as are a column the sheet does not have, a cycle, and a read of a column of a higher data class
+  than the derived column's own (a REGULATED input needs a REGULATED, sealed result).
 - **Writes:** a value given for a derived column is refused (`row_invalid`, `derived_given`); drop it from the input.
   An Excel error the formula does not catch (`#DIV/0!`) or a result the column cannot hold is `derived_error`.
   `TODAY()` is the write's date in Asia/Kolkata (`derive.timeZone` to change it).

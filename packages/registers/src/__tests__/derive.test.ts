@@ -192,6 +192,29 @@ describe("checkDerived", () => {
     ]);
     expect((r.problems[2] as { detail: string }).detail).toBe("a cycle: c → d → c");
   });
+
+  it("refuses an expression that reads a column above its own data class", () => {
+    const def = sheet([
+      col("pan", 1, "text", { dataClass: "REGULATED" }),
+      col("copy", 2, "text", { derived: { expr: "{pan}" } }),
+      col("note", 3, "text", { dataClass: "CONFIDENTIAL" }),
+      col("short", 4, "text", { derived: { expr: 'SUBSTITUTE({note}," ","")' } }),
+      col("same", 5, "text", { dataClass: "CONFIDENTIAL", derived: { expr: '{note}&"!"' } }),
+    ]);
+    const r = refusal(() => checkDerived(def));
+    expect(r.problems).toEqual([
+      {
+        reason: "derived_invalid",
+        column: "S.copy",
+        detail: "reads pan, of a higher data class than INTERNAL",
+      },
+      {
+        reason: "derived_invalid",
+        column: "S.short",
+        detail: "reads note, of a higher data class than INTERNAL",
+      },
+    ]);
+  });
 });
 
 describe("assertNoDerivedGiven", () => {

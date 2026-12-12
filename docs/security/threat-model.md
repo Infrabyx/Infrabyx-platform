@@ -2002,8 +2002,9 @@ same row; constants from the product's settings.
   64 and length at 2,000 characters, so a definition cannot exhaust the parser.
 - **T (stale or forged figures):** a value given for a derived column is refused, every write recomputes it, and an
   export recomputes it as of the export's date, so a stored figure is never trusted.
-- **I:** an expression reads only its own row, under the caller's RLS; a REGULATED column is sealed before it reaches the
-  row, so a derived column never sees it. A refusal names the column and the error code (`#DIV/0!`), never a value.
+- **I:** an expression reads only its own row, under the caller's RLS. A derived column may not read a column of a
+  higher data class than its own (refused at `define`), so an expression cannot copy a REGULATED value into the
+  unsealed `data`; a derived REGULATED column is sealed like any other. A refusal names the column and the error code (`#DIV/0!`), never a value.
 - **D:** WORKDAY and NETWORKDAYS stop after 10,000 days without a working day.
 
 ### 3.232 The Keycloak login driver in the test kit (`testing`, `connectors`; PR-FBX-901, R1-D-438)

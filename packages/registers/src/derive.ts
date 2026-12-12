@@ -2,7 +2,8 @@
 // its row the way the filed template's formula column is (`@infrabyx/regcalc` cell expressions, in
 // decimal), on every write and every export, and never entered. `checkDerived` refuses, when a
 // definition is registered, an expression outside the language, a reference to a column the sheet
-// does not have, and a cycle; `deriveRow` computes a row's derived columns in dependency order.
+// does not have, a read of a column above its own data class, and a cycle; `deriveRow` computes a row's derived columns in dependency order.
+import { dataClassRank } from "@infrabyx/contracts/data-class";
 import {
   RegisterError,
   registerSheet,
@@ -49,6 +50,7 @@ function plan(sheet: RegisterSheet): Plan {
   if (hit) return hit;
   const problems: RegisterRowProblem[] = [];
   const keys = new Set(sheet.columns.map((c) => c.key));
+  const byKey = new Map(sheet.columns.map((c) => [c.key, c]));
   const parsed = new Map<string, { col: RegisterColumn; expr: CellExpr; reads: string[] }>();
   for (const c of sheet.columns) {
     if (!c.derived) continue;
@@ -56,11 +58,23 @@ function plan(sheet: RegisterSheet): Plan {
       const expr = parseCellExpr(c.derived.expr);
       const reads = [...cellExprRefs(expr).columns];
       const unknown = reads.filter((k) => !keys.has(k));
+      // A result is stored at its own column's class: it may not read a column of a higher class,
+      // so a REGULATED value never reaches the unsealed `data` through an expression.
+      const above = reads.filter((k) => {
+        const r = byKey.get(k);
+        return r !== undefined && dataClassRank(r.dataClass) > dataClassRank(c.dataClass);
+      });
       if (unknown.length)
         problems.push({
           reason: "derived_invalid",
           column: c.key,
           detail: `reads ${unknown.join(", ")}, not a column of ${sheet.name}`,
+        });
+      else if (above.length)
+        problems.push({
+          reason: "derived_invalid",
+          column: c.key,
+          detail: `reads ${above.join(", ")}, of a higher data class than ${c.dataClass}`,
         });
       else parsed.set(c.key, { col: c, expr, reads });
     } catch (e) {
