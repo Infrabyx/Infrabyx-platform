@@ -363,7 +363,7 @@ describe("the gate endpoints (PL6 plan §8.2)", () => {
     const r = await post(owner, "/export", { scope: { type: "AUDIT_PACK" } });
     expect(r.status, await r.clone().text()).toBe(202);
     const job = await json<{ id: string; state: string }>(r);
-    expect(job.state).toBe("requested");
+    expect(job.state).toBe("approved"); // needs no approval (PR-FBX-913 job states)
     await exportJobHandler(services)({ name: "run", data: { tenantId: DEMO, jobId: job.id } });
     const done = await json<{ state: string; archiveId: string | null; fileCount: number | null }>(
       await api(owner, `/export/${job.id}`),

@@ -3948,4 +3948,5 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Links:** 7 days, never past the archive's 30; single use; stored as a hash; any signed-in user of the tenant holding
   the token may redeem it, and every redemption is ledgered.
 - **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant
-  exports through `submit` and `decide`. No setting or environment variable.
+  exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
+  wait for `requested`, wait for either. No setting or environment variable.
