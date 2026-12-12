@@ -1,5 +1,22 @@
 # @infrabyx/contracts
 
+## 1.71.0
+
+### Minor Changes
+
+- 2a4205b: Batch 4a (PR-FBX-65; R1-D-439): derived register columns. `regcalc`: cell expressions (`parseCellExpr`,
+  `evalCellExpr`, `cellExprRefs`, `CellDate`, `CellError`, `CELL_FUNCTIONS`), the filed templates' own subset of Excel
+  with blanks, dates and Excel's errors. `contracts`: `RegisterColumn.derived` and the `derived_given`, `derived_error` and
+  `derived_invalid` row problems. `registers`: `deriveRow`, `checkDerived`, `registerDeriver`, `dateIn`, and
+  `RegisterStoreOptions.derive` (calendar, constants, time zone); `create` and `correct` compute every derived column and
+  refuse a given one. `export`: `registerExport`'s `derive` option, so an export recomputes each row.
+- 2a4205b: Batch 4b (PR-FBX-67, PR-UDF-097; R1-D-440): the period lock and checker levels on a register change. `contracts`:
+  `RegisterSheet.periodColumn` (a required, given, unsealed `date` column). `registers`: migration `0003_period_lock.sql`
+  (`registers.period_lock`, which only moves later, and `row_version.post_close`); `closePeriod`, `closedUntil`,
+  `periodApprovalPolicy`, `REGISTER_PERIOD_ACTION`, `RegisterPeriodClosed` and `RegisterStoreOptions.periodLock`. A
+  write into a closed period needs an approval of at least R3 and is flagged `postClose`. `RowChangeInput.approval.levels`
+  passes checker levels to the approvals engine.
+
 ## 1.70.0
 
 ### Minor Changes
