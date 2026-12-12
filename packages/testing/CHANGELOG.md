@@ -1,5 +1,23 @@
 # @infrabyx/testing
 
+## 1.57.0
+
+### Minor Changes
+
+- 1dfa3be: The pledge, lien and price-feed ports (PR-FBX-909; R1-D-430, R1-D-433, ADR-0019). `contracts`: `PledgeDepPort`, `LienRtaPort` and `PriceFeedPort` with Part 7.3's states (`PLEDGE_TRANSITIONS`, `LIEN_TRANSITIONS`), request schemas, refusal helpers and `priceSnapshotAge`; catalogue entries `PLEDGE_DEP`, `LIEN_RTA`, `PRICE_FEED`; `collateralPersonalDataProblems` takes the identifier fields to skip. `fakes`: `FakePledgeDepository`, `FakeLienRta`, `FakePriceFeed` and their fixtures. `testing`: `pledgeDepContractCases`, `lienRtaContractCases`, `priceFeedContractCases`, `collateralSamples` and the stubs `startPledgeDepStub`, `startLienRtaStub`, `startPriceFileStub`. `connectors`: stub-shaped adapters `cdsl-las`, `nsdl-epledge` (`./pledge-dep`), `mf-central`, `cams`, `kfintech` (`./lien-rta`), `nse-bhavcopy`, `amfi-nav`, `bond-valuer` (`./price-feed`), all off and unproven. `config`: their `enabled` and `host` settings, off and empty.
+
+### Patch Changes
+
+- Updated dependencies [840df1b]
+- Updated dependencies [1dfa3be]
+  - @infrabyx/contracts@1.68.0
+  - @infrabyx/config@1.26.0
+  - @infrabyx/fakes@1.18.0
+  - @infrabyx/audit@1.14.7
+  - @infrabyx/crypto@1.17.2
+  - @infrabyx/seed@1.4.7
+  - @infrabyx/tenancy@1.36.2
+
 ## 1.56.1
 
 ### Patch Changes
