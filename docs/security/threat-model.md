@@ -1991,6 +1991,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.234 The register period lock and checker levels (`registers`, `contracts`; PR-FBX-67, PR-UDF-097, R1-D-440)
+
+New data: one row per tenant, register and sheet with the last closed day, and a `post_close` flag on each version.
+
+- **T (backdating into a closed period):** a write whose row, or whose current row, is dated on or before the close
+  needs an approval of at least R3 with a checker other than the maker; it is flagged, and the flag is in the approval
+  payload the checker approves and in the ledger. A write and a close take the sheet's transaction lock (shared and
+  exclusive), so a close cannot slip in under a write.
+- **T (reopening a period):** the database refuses a move back, a delete and a truncate of `registers.period_lock`, to
+  every role; the version guard keeps `post_close` immutable.
+- **E:** checker levels only tighten: the engine refuses a level outside the action's checker roles, and the maker never
+  decides.
+- **I:** the lock holds codes, sheet names, a date and a principal id (INTERNAL); RLS is enforced and forced.
+
 ### 3.233 Derived register columns (`regcalc`, `registers`, `contracts`, `export`; PR-FBX-65, R1-D-439)
 
 New data flow: a register row's own columns into an expression that the definition holds, and its result into the

@@ -20,6 +20,10 @@ Every part is additive: optional fields on the definition and the inputs, new me
 
 **Revised 12 Dec 2026 (R1-D-439), after measuring the 34 filed workbooks with formulas:** the language is `@infrabyx/regcalc`'s cell expressions (`parseCellExpr`, `evalCellExpr`), separate from RATIO-M01's `expr`, with blanks, dates and Excel's errors, and the functions the templates' row formulas use (IF, AND, OR, NOT, MIN, MAX, SUM, COUNT, ABS, ROUND, N, VALUE, SUBSTITUTE, SEARCH, ISERROR, ISNUMBER, ISBLANK, TODAY, DATE, YEAR, MONTH, DAY, EDATE, DAYS, DATEDIF, NETWORKDAYS, WORKDAY, `&`); `@name` reads a template's Settings cells, given by the product. `@infrabyx/registers` checks the expressions when a definition is registered (`contracts` only checks the shape). A derived number is stored as the column's type stores numbers. The fixture is every distinct row formula of the 34 workbooks; cross-row totals and summary sheets are reports, not row columns. Built in the first of two PRs: (b) first; (a), (c), (d) and (e) in the second; one version PR after both.
 
+**Revised 12 Dec 2026 (R1-D-440):** batch 4b builds (a) PR-UDF-097's checker levels and (d) the period lock. The period
+lock's migration is `registers/0003_period_lock.sql`, as 0002 shipped as the sealed columns. (c) source-fed registers
+moves to batch 4c, and (e) masking waits for the owner (#272: a new use of a keyed hash).
+
 ### (c) PR-FBX-66: registers fed from a product's records
 
 - `RegisterSource { code; sheet; idColumn; rows(tx, asOf: Date): AsyncIterable<Record<string, unknown>> }`, registered with `store.source(src)`; the rows are read inside the caller's transaction, so RLS is the caller's.

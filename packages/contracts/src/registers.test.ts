@@ -8,6 +8,7 @@ import {
   RegisterColumn,
   RegisterDefinition,
   RegisterError,
+  RegisterSheet,
   assertLayout,
   assertRow,
   definitionFromIndex,
@@ -202,5 +203,33 @@ describe("derived columns (PR-FBX-65, R1-D-439)", () => {
       RegisterColumn.safeParse({ ...base, type: "date", required: false, derived: { expr: "" } })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("the period column (PR-FBX-67, R1-D-440)", () => {
+  const col = (key: string, over: Record<string, unknown> = {}) => ({
+    key,
+    label: key,
+    type: "date",
+    required: true,
+    order: 1,
+    dataClass: "INTERNAL",
+    ...over,
+  });
+  const sheet = (periodColumn: string, over: Record<string, unknown> = {}) => ({
+    name: "Log",
+    periodColumn,
+    columns: [col("period", over), { ...col("note"), type: "text", order: 2 }],
+  });
+  it("names a required, given, unsealed date column of the sheet", () => {
+    expect(RegisterSheet.safeParse(sheet("period")).success).toBe(true);
+    for (const bad of [
+      sheet("note"),
+      sheet("missing"),
+      sheet("period", { required: false }),
+      sheet("period", { dataClass: "REGULATED" }),
+      sheet("period", { type: "datetime" }),
+    ])
+      expect(RegisterSheet.safeParse(bad).success).toBe(false);
   });
 });

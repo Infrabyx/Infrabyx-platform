@@ -13,7 +13,12 @@ import { AuditService } from "@infrabyx/audit";
 import { localTenantKeyId } from "@infrabyx/crypto";
 import { ApprovalsEngine, FieldCrypto } from "@infrabyx/tenancy";
 import { fakeKms, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
-import { REGISTER_ROW_ACTION, RegisterStore } from "../store.js";
+import {
+  REGISTER_PERIOD_ACTION,
+  REGISTER_ROW_ACTION,
+  RegisterPeriodClosed,
+  RegisterStore,
+} from "../store.js";
 
 let db: TestDatabase;
 let approvals: ApprovalsEngine;
@@ -318,5 +323,173 @@ describe("@infrabyx/registers: derived columns (PR-FBX-65, R1-D-439)", () => {
     expect(() => new RegisterStore({ kernel: db.kernel, audit: db.audit }).define(bad)).toThrow(
       RegisterError,
     );
+  });
+});
+
+describe("@infrabyx/registers: the period lock and checker levels (PR-FBX-67, PR-UDF-097; R1-D-440)", () => {
+  const LOG = RegisterDefinition.parse({
+    code: "FR-A02",
+    title: "Synthetic returns log",
+    version: "1.0.0",
+    retention: { years: 8 },
+    sheets: [
+      {
+        name: "Log",
+        periodColumn: "period",
+        columns: [
+          {
+            key: "period",
+            label: "Period",
+            type: "date",
+            required: true,
+            order: 1,
+            dataClass: "INTERNAL",
+          },
+          {
+            key: "item",
+            label: "Item",
+            type: "text",
+            required: true,
+            order: 2,
+            dataClass: "INTERNAL",
+          },
+        ],
+      },
+    ],
+  });
+  const owner = ctx("usr_owner", ["ORG_OWNER"]);
+  let eng: ApprovalsEngine;
+  let s: RegisterStore;
+  beforeAll(() => {
+    eng = new ApprovalsEngine({
+      kernel: db.kernel,
+      audit: db.audit,
+      product: "LD",
+      fieldCrypto: new FieldCrypto({ kms: fakeKms(), keyIdFor: localTenantKeyId }),
+    });
+    s = new RegisterStore({
+      kernel: db.kernel,
+      audit: db.audit,
+      approvals: eng,
+      ledger: new AuditService({ kernel: db.kernel, sink: db.audit, product: "LD" }),
+    }).define(LOG);
+    eng.register(
+      REGISTER_ROW_ACTION,
+      s.approvalPolicy({ checkerRoles: ["ORG_CHECKER", "ORG_OWNER"] }),
+    );
+    eng.register(REGISTER_PERIOD_ACTION, s.periodApprovalPolicy({ checkerRoles: ["ORG_CHECKER"] }));
+  });
+
+  it("refuses a periodColumn that is not a required, given date column", () => {
+    const bad = structuredClone(LOG) as { sheets: Array<Record<string, unknown>> };
+    bad.sheets[0]!["periodColumn"] = "item";
+    expect(RegisterDefinition.safeParse(bad).success).toBe(false);
+  });
+
+  it("a close waits for its checker, only ever moves later, and the database holds it", async () => {
+    const early = await s.create(maker, "FR-A02", "Log", {
+      data: { period: "2026-09-30", item: "Synthetic Q2" },
+    });
+    expect(early.postClose).toBe(false);
+    const req = await s.closePeriod(maker, "FR-A02", "Log", "2026-09-30");
+    expect(req).toMatchObject({ state: "pending", closedUntil: "2026-09-30" });
+    expect(await s.closedUntil(maker, "FR-A02", "Log")).toBeNull();
+    expect(await code(eng.decide(maker, req.approvalId!, "approve"))).toBe("IPB-SEC-007");
+    await eng.decide(checker, req.approvalId!, "approve");
+    expect(await s.closedUntil(maker, "FR-A02", "Log")).toBe("2026-09-30");
+    // Not later: refused before any request is made.
+    expect(await code(s.closePeriod(maker, "FR-A02", "Log", "2026-06-30"))).toBe("not_later");
+    expect(await code(s.closePeriod(maker, "FR-A02", "Log", "2026-02-30"))).toBe("row_invalid");
+    // The database refuses a move back, a reopen and a truncate, even to a superuser; RLS keeps
+    // the lock to its tenant.
+    await expect(
+      db.admin.query(
+        "update registers.period_lock set closed_until = '2026-01-01' where tenant_id = 'tnt_a' and register_code = 'FR-A02'",
+      ),
+    ).rejects.toThrow(/closes only later/);
+    await expect(
+      db.admin.query(
+        "delete from registers.period_lock where tenant_id = 'tnt_a' and register_code = 'FR-A02'",
+      ),
+    ).rejects.toThrow(/never reopened/);
+    await expect(db.admin.query("truncate registers.period_lock")).rejects.toThrow(
+      /never truncated/,
+    );
+    expect(await s.closedUntil(other, "FR-A02", "Log")).toBeNull();
+    // A store without approvals closes at once (here for another tenant).
+    const direct = new RegisterStore({ kernel: db.kernel, audit: db.audit }).define(LOG);
+    expect(await direct.closePeriod(other, "FR-A02", "Log", "2026-03-31")).toMatchObject({
+      state: "closed",
+    });
+    expect(await direct.closedUntil(other, "FR-A02", "Log")).toBe("2026-03-31");
+  });
+
+  it("a write into a closed period needs an R3 approval and is flagged post-close", async () => {
+    // After the close above (2026-09-30).
+    expect(
+      await code(
+        s.create(maker, "FR-A02", "Log", { data: { period: "2026-09-30", item: "Late" } }),
+      ),
+    ).toBe("approval_needed");
+    expect(
+      await code(
+        s.create(maker, "FR-A02", "Log", {
+          data: { period: "2026-08-31", item: "Late" },
+          approval: { riskClass: "R2" },
+        }),
+      ),
+    ).toBe("approval_needed");
+    const late = await s.create(maker, "FR-A02", "Log", {
+      data: { period: "2026-08-31", item: "Late" },
+      approval: { riskClass: "R3" },
+    });
+    expect(late).toMatchObject({ state: "pending", postClose: true });
+    await eng.decide(checker, late.approvalId!, "approve");
+    expect(await s.get(maker, late.rowId)).toMatchObject({ state: "current", postClose: true });
+    // An open period needs nothing; moving a row out of a closed period is still post-close.
+    const open = await s.create(maker, "FR-A02", "Log", {
+      data: { period: "2026-10-31", item: "On time" },
+    });
+    expect(open.postClose).toBe(false);
+    expect(
+      await code(s.correct(maker, late.rowId, { data: { period: "2026-10-31", item: "Moved" } })),
+    ).toBe("approval_needed");
+    // The ledger keeps the request and its approval (the entry's body carries `post_close`).
+    const h = await s.history(maker, late.rowId);
+    expect((h.ledger as Array<{ action: string }>).map((e) => e.action)).toEqual([
+      "registers.row.request",
+      "registers.row.create",
+    ]);
+    // The flag is as immutable as the rest of the version.
+    await expect(
+      db.admin.query("update registers.row_version set post_close = false where row_id = $1", [
+        late.rowId,
+      ]),
+    ).rejects.toThrow(/immutable/);
+    expect(new RegisterPeriodClosed("approval_needed", "2026-09-30").status).toBe(409);
+  });
+
+  it("a change's checker levels reach the engine, and a checker outside them is refused", async () => {
+    const v1 = await s.create(maker, "FR-A02", "Log", {
+      data: { period: "2026-11-30", item: "Levelled" },
+    });
+    const v2 = await s.correct(maker, v1.rowId, {
+      data: { period: "2026-11-30", item: "Levelled, corrected" },
+      approval: { riskClass: "R2", levels: [{ checkerRoles: ["ORG_OWNER"] }] },
+    });
+    expect(v2.state).toBe("pending");
+    expect(await code(eng.decide(checker, v2.approvalId!, "approve"))).not.toBeNull();
+    expect((await s.get(maker, v1.rowId)).version).toBe(1);
+    await eng.decide(owner, v2.approvalId!, "approve");
+    expect(await s.get(maker, v1.rowId)).toMatchObject({ version: 2, state: "current" });
+    // A level outside the action's checker roles is refused when asked.
+    expect(
+      await code(
+        s.correct(maker, v1.rowId, {
+          data: { period: "2026-11-30", item: "Again" },
+          approval: { riskClass: "R2", levels: [{ checkerRoles: ["ORG_AUDITOR"] }] },
+        }),
+      ),
+    ).not.toBeNull();
   });
 });

@@ -89,8 +89,28 @@ export const RegisterSheet = z
         message: "a sheet name has none of []:*?/\\ and does not start or end with '",
       }),
     columns: z.array(RegisterColumn).min(1).max(REGISTER_MAX_COLUMNS),
+    /**
+     * The `date` column that names a row's period (PR-FBX-67): once the sheet's period is closed
+     * up to a day, a row dated on or before it is written only with a higher approval and is
+     * flagged post-close (`@infrabyx/registers` `closePeriod`). It is a required, unsealed (not
+     * REGULATED) column, so the store can read every row's period.
+     */
+    periodColumn: z.string().regex(KEY).optional(),
   })
   .strict()
+  .refine(
+    (s) =>
+      s.periodColumn === undefined ||
+      s.columns.some(
+        (c) =>
+          c.key === s.periodColumn &&
+          c.type === "date" &&
+          c.required &&
+          !c.derived &&
+          c.dataClass !== "REGULATED",
+      ),
+    { message: "periodColumn names a required, given, unsealed date column of the sheet" },
+  )
   .refine((s) => new Set(s.columns.map((c) => c.key)).size === s.columns.length, {
     message: "column keys are unique in a sheet",
   })
