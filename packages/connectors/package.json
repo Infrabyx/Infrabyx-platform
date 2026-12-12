@@ -222,7 +222,7 @@
     "@aws-sdk/client-secrets-manager": "3.1152.0",
     "@aws-sdk/client-sesv2": "3.1152.0",
     "@aws-sdk/s3-request-presigner": "3.1152.0",
-    "@cerbos/http": "0.30.1",
+    "@cerbos/http": "0.30.3",
     "@gorules/zen-engine": "2.1.7",
     "@infrabyx/config": "workspace:*",
     "@infrabyx/contracts": "workspace:*",
