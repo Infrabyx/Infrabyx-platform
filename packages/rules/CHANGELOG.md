@@ -1,5 +1,12 @@
 # @infrabyx/rules
 
+## 1.7.11
+
+### Patch Changes
+
+- Updated dependencies [8be519b]
+  - @infrabyx/connectors@1.46.1
+
 ## 1.7.10
 
 ### Patch Changes
