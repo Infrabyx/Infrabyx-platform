@@ -363,7 +363,7 @@ describe("@infrabyx/registers: REGULATED columns sealed (R1-D-330)", () => {
   });
 });
 
-describe("@infrabyx/registers: migration 0002 over rows written under 0001", () => {
+describe("@infrabyx/registers: migrations 0002 and 0003 over rows written under 0001", () => {
   let old: TestDatabase;
   const dir = mkdtempSync(join(tmpdir(), "registers-0001-"));
   afterAll(async () => {
@@ -412,6 +412,14 @@ describe("@infrabyx/registers: migration 0002 over rows written under 0001", () 
     expect(got).toMatchObject({ version: 1, state: "current", data, sealed: [] });
     expect(got.dataSha256).toBe(v1.dataSha256);
     const v2 = await after.correct(maker, v1.rowId, { data: { ...data, frequency: "Quarterly" } });
-    expect(v2).toMatchObject({ version: 2, sealed: [] });
+    expect(v2).toMatchObject({ version: 2, sealed: [], postClose: false });
+
+    // 0003 (the period lock): every earlier version reads as not post-close, digests unchanged.
+    await old.admin.query(readFileSync(join(MIGRATIONS, "0003_period_lock.sql"), "utf8"));
+    const vs = await after.versions(maker, v1.rowId);
+    expect(vs.map((v) => [v.version, v.postClose, v.dataSha256])).toEqual([
+      [2, false, v2.dataSha256],
+      [1, false, v1.dataSha256],
+    ]);
   });
 });

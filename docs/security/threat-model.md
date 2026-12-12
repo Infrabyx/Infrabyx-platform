@@ -1991,6 +1991,36 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.234 The register period lock and checker levels (`registers`, `contracts`; PR-FBX-67, PR-UDF-097, R1-D-440)
+
+New data: one row per tenant, register and sheet with the last closed day, and a `post_close` flag on each version.
+
+- **T (backdating into a closed period):** a write whose row, or whose current row, is dated on or before the close
+  needs an approval of at least R3 with a checker other than the maker; it is flagged, and the flag is in the approval
+  payload the checker approves and in the ledger. A write and a close take the sheet's transaction lock (shared and
+  exclusive), so a close cannot slip in under a write.
+- **T (reopening a period):** the database refuses a move back, a delete and a truncate of `registers.period_lock`, to
+  every role; the version guard keeps `post_close` immutable.
+- **E:** checker levels only tighten: the engine refuses a level outside the action's checker roles, and the maker never
+  decides.
+- **I:** the lock holds codes, sheet names, a date and a principal id (INTERNAL); RLS is enforced and forced.
+
+### 3.233 Derived register columns (`regcalc`, `registers`, `contracts`, `export`; PR-FBX-65, R1-D-439)
+
+New data flow: a register row's own columns into an expression that the definition holds, and its result into the
+same row; constants from the product's settings.
+
+- **T (expression injection):** an expression is parsed into a tree by a closed grammar: `{key}` names a column of the
+  same sheet, `@name` a constant, and only the listed functions exist. There is no `eval`, `INDIRECT`, other sheet, other
+  row or external reference, and parsing refuses anything else when the definition is registered. Nesting is capped at
+  64 and length at 2,000 characters, so a definition cannot exhaust the parser.
+- **T (stale or forged figures):** a value given for a derived column is refused, every write recomputes it, and an
+  export recomputes it as of the export's date, so a stored figure is never trusted.
+- **I:** an expression reads only its own row, under the caller's RLS. A derived column may not read a column of a
+  higher data class than its own (refused at `define`), so an expression cannot copy a REGULATED value into the
+  unsealed `data`; a derived REGULATED column is sealed like any other. A refusal names the column and the error code (`#DIV/0!`), never a value.
+- **D:** WORKDAY and NETWORKDAYS stop after 10,000 days without a working day.
+
 ### 3.232 The Keycloak login driver in the test kit (`testing`, `connectors`; PR-FBX-901, R1-D-438)
 
 No new data flow: test code moved from `connectors` to `@infrabyx/testing`, which is published but never deployed.

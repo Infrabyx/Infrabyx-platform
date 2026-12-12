@@ -8,6 +8,7 @@ import {
   RegisterColumn,
   RegisterDefinition,
   RegisterError,
+  RegisterSheet,
   assertLayout,
   assertRow,
   definitionFromIndex,
@@ -176,5 +177,59 @@ describe("register definitions (item (a), part 1)", () => {
     expect(RegisterColumn.safeParse({ ...base, type: "date", lookup: true }).success).toBe(false);
     expect(RegisterColumn.safeParse({ ...base, lookup: false }).success).toBe(false);
     expect(RegisterColumn.safeParse(base).success).toBe(true);
+  });
+});
+
+describe("derived columns (PR-FBX-65, R1-D-439)", () => {
+  const base = { key: "due", label: "Due", order: 1, dataClass: "INTERNAL" as const };
+  it("take an expression and are never required, looked up or a datetime", () => {
+    expect(
+      RegisterColumn.safeParse({
+        ...base,
+        type: "date",
+        required: false,
+        derived: { expr: "EDATE({d},6)" },
+      }).success,
+    ).toBe(true);
+    for (const bad of [
+      { type: "date", required: true },
+      { type: "datetime", required: false },
+      { type: "text", required: false, dataClass: "REGULATED", lookup: true },
+    ])
+      expect(RegisterColumn.safeParse({ ...base, ...bad, derived: { expr: "{d}" } }).success).toBe(
+        false,
+      );
+    expect(
+      RegisterColumn.safeParse({ ...base, type: "date", required: false, derived: { expr: "" } })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("the period column (PR-FBX-67, R1-D-440)", () => {
+  const col = (key: string, over: Record<string, unknown> = {}) => ({
+    key,
+    label: key,
+    type: "date",
+    required: true,
+    order: 1,
+    dataClass: "INTERNAL",
+    ...over,
+  });
+  const sheet = (periodColumn: string, over: Record<string, unknown> = {}) => ({
+    name: "Log",
+    periodColumn,
+    columns: [col("period", over), { ...col("note"), type: "text", order: 2 }],
+  });
+  it("names a required, given, unsealed date column of the sheet", () => {
+    expect(RegisterSheet.safeParse(sheet("period")).success).toBe(true);
+    for (const bad of [
+      sheet("note"),
+      sheet("missing"),
+      sheet("period", { required: false }),
+      sheet("period", { dataClass: "REGULATED" }),
+      sheet("period", { type: "datetime" }),
+    ])
+      expect(RegisterSheet.safeParse(bad).success).toBe(false);
   });
 });

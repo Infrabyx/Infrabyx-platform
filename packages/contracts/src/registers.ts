@@ -52,8 +52,21 @@ export const RegisterColumn = z
      * on a REGULATED `text` or `integer` column: the store keeps those sealed (PL1-C-04).
      */
     lookup: z.literal(true).optional(),
+    /**
+     * A derived column (PR-FBX-65, R1-D-439): computed from the row's other columns by `expr`, a
+     * cell expression (`@infrabyx/regcalc` `parseCellExpr`; `{key}` reads a column of the same
+     * sheet, `@name` a constant the product supplies), on every write and every export; never
+     * entered. `@infrabyx/registers` checks the expression when the definition is registered.
+     */
+    derived: z
+      .object({ expr: z.string().min(1).max(2000) })
+      .strict()
+      .optional(),
   })
   .strict()
+  .refine((c) => !c.derived || (!c.required && !c.lookup && c.type !== "datetime"), {
+    message: "a derived column is not required, has no lookup and is not a datetime",
+  })
   .refine(
     (c) => !c.lookup || (c.dataClass === "REGULATED" && ["text", "integer"].includes(c.type)),
     { message: "lookup is only on a REGULATED text or integer column" },
@@ -76,8 +89,28 @@ export const RegisterSheet = z
         message: "a sheet name has none of []:*?/\\ and does not start or end with '",
       }),
     columns: z.array(RegisterColumn).min(1).max(REGISTER_MAX_COLUMNS),
+    /**
+     * The `date` column that names a row's period (PR-FBX-67): once the sheet's period is closed
+     * up to a day, a row dated on or before it is written only with a higher approval and is
+     * flagged post-close (`@infrabyx/registers` `closePeriod`). It is a required, unsealed (not
+     * REGULATED) column, so the store can read every row's period.
+     */
+    periodColumn: z.string().regex(KEY).optional(),
   })
   .strict()
+  .refine(
+    (s) =>
+      s.periodColumn === undefined ||
+      s.columns.some(
+        (c) =>
+          c.key === s.periodColumn &&
+          c.type === "date" &&
+          c.required &&
+          !c.derived &&
+          c.dataClass !== "REGULATED",
+      ),
+    { message: "periodColumn names a required, given, unsealed date column of the sheet" },
+  )
   .refine((s) => new Set(s.columns.map((c) => c.key)).size === s.columns.length, {
     message: "column keys are unique in a sheet",
   })
@@ -268,8 +301,23 @@ export function definitionFromIndex(
 }
 
 export interface RegisterRowProblem {
-  reason: "required" | "type" | "enum" | "unknown_key";
+  /**
+   * `derived_given`: a value was given for a derived column; `derived_error`: its expression gave
+   * an Excel error (`#VALUE!`, `#DIV/0!`, `#NUM!`) or a value its type cannot hold;
+   * `derived_invalid`: the expression is not in the language, reads an unknown column or is part
+   * of a cycle (a `definition_invalid` problem).
+   */
+  reason:
+    | "required"
+    | "type"
+    | "enum"
+    | "unknown_key"
+    | "derived_given"
+    | "derived_error"
+    | "derived_invalid";
   column: string;
+  /** For `derived_error` and `derived_invalid`: what went wrong (never a row's value). */
+  detail?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

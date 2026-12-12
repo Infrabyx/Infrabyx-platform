@@ -3951,6 +3951,78 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ht. The register period lock and checker levels (`@infrabyx/registers`, `@infrabyx/contracts` minors; PR-FBX-67, PR-UDF-097; R1-D-440)
+
+A sheet with a `periodColumn` can be closed up to a day; afterwards a row dated on or before it is written only with a
+higher approval, and the version says so.
+
+```ts
+// The sheet names its period: a required, entered, unsealed date column.
+{ name: "Log", periodColumn: "period", columns: [/* { key: "period", type: "date", required: true, ... } */] }
+
+const store = new RegisterStore({ kernel, audit, approvals, periodLock: { closeRiskClass: "R2", postCloseRiskClass: "R3" } });
+approvals.register(REGISTER_ROW_ACTION, store.approvalPolicy({ checkerRoles: ["ORG_CHECKER", "ORG_OWNER"] }));
+approvals.register(REGISTER_PERIOD_ACTION, store.periodApprovalPolicy({ checkerRoles: ["ORG_CHECKER"] }));
+
+const req = await store.closePeriod(ctx, "FR-A02", "Log", "2026-09-30"); // pending until a checker approves
+await store.closedUntil(ctx, "FR-A02", "Log");                            // "2026-09-30" once approved
+
+// A late entry: refused without an approval of at least R3 (RegisterPeriodClosed, 409, approval_needed).
+const late = await store.create(ctx, "FR-A02", "Log", {
+  data: { period: "2026-08-31", item: "Late" },
+  approval: { riskClass: "R3", levels: [{ checkerRoles: ["ORG_OWNER"] }] }, // PR-UDF-097: this change's checkers
+});
+late.postClose; // true, kept on the version, in its approval payload and in the ledger
+```
+
+- **Closing:** without an approvals engine the close is immediate. A close only moves later (`not_later`); the database
+  refuses a move back, a delete and a truncate, so a closed period is never reopened.
+- **Post-close:** a `correct` counts when the row's current period or its new one is closed, so moving a row out of a
+  closed period needs the approval too.
+- **Checker levels:** `approval.levels` goes to the engine as given. Level 1's roles must be among the action's checker
+  roles (register the action with every role a level may name); each checker is a different person.
+- **Migrate:** run `registers/0003_period_lock.sql` (expand-only). Code from this release also writes to a database
+  still on 0002.
+
+## 7hs. Derived register columns (`@infrabyx/regcalc`, `@infrabyx/registers`, `@infrabyx/contracts`, `@infrabyx/export` minors; PR-FBX-65; R1-D-342, R1-D-439)
+
+A register column can be computed from its row, as the filed template's grey formula column is: declare it `derived`,
+write the template's formula with `{key}` for each cell of the row, and the store computes it on every write; an export
+recomputes it as of the export's date.
+
+```ts
+// KYC-A16 "Next updation due": =IF(D5="","",EDATE(D5,IF(C5="High",24,IF(C5="Medium",96,120))))
+{ key: "next_due", label: "Next updation due", type: "date", required: false, order: 5, dataClass: "INTERNAL",
+  derived: { expr: 'IF({last_updated}="","",EDATE({last_updated},IF({risk}="High",24,IF({risk}="Medium",96,120))))' } }
+
+const store = new RegisterStore({
+  kernel, audit,
+  derive: {
+    calendar,                                   // the entity's BusinessCalendar (the template's Holidays sheet)
+    constants: (code) => settingsFor(code),     // a template's Settings and Timelines cells: @settings_b5
+  },
+});
+const file = registerExport(def, rows, "xlsx", {
+  derive: registerDeriver(def, store.deriveOptions(def.code, asOf)), // recomputed, never the stored figure
+});
+```
+
+- **Language:** numbers, "text", TRUE and FALSE, dates and blanks, with `+ - * / &` and `= <> < > <= >=` as Excel reads
+  them (blank equals "" and 0; date ± days is a date, date − date is days; text compares without case). Functions: IF,
+  AND, OR, NOT, MIN, MAX, SUM, COUNT, ABS, ROUND, N, VALUE, SUBSTITUTE, SEARCH, ISERROR, ISNUMBER, ISBLANK, TODAY, DATE,
+  YEAR, MONTH, DAY, EDATE, DAYS, DATEDIF, NETWORKDAYS, WORKDAY. A row range (`SUM(F5:J5)`) is the columns' list
+  (`SUM({a},{b},{c})`). Anything else is refused when the definition is registered (`definition_invalid`,
+  `derived_invalid`), as are a column the sheet does not have, a cycle, and a read of a column of a higher data class
+  than the derived column's own (a REGULATED input needs a REGULATED, sealed result).
+- **Writes:** a value given for a derived column is refused (`row_invalid`, `derived_given`); drop it from the input.
+  An Excel error the formula does not catch (`#DIV/0!`) or a result the column cannot hold is `derived_error`.
+  `TODAY()` is the write's date in Asia/Kolkata (`derive.timeZone` to change it).
+- **Not in the language:** totals over a column and summary sheets (`COUNTIF`, a range across rows). Compute those as
+  reports from `list`.
+- **Adopt:** move each `derived:<function>` of the owning module to `derived.expr` with the template's formula, drop the
+  computed value from `create` and `correct`, and pass `derive` to `registerExport`. A definition with a derived column
+  is a new definition version.
+
 ## 7hr. A Keycloak login driver for tests (`@infrabyx/testing` minor; PR-FBX-901; R1-D-410, R1-D-438)
 
 `KeycloakLoginDriver` drives a Keycloak realm's login pages the way a browser would. It is the driver the platform's

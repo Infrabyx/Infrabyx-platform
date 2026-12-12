@@ -41,6 +41,7 @@
   "dependencies": {
     "@infrabyx/contracts": "workspace:*",
     "@infrabyx/crypto": "workspace:*",
+    "@infrabyx/regcalc": "workspace:*",
     "@infrabyx/tenancy": "workspace:*"
   },
   "devDependencies": {

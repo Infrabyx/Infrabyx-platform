@@ -5,3 +5,4 @@
 // applied by `infrabyx-migrate` when this package is installed.
 export const PACKAGE_NAME = "@infrabyx/registers" as const;
 export * from "./store.js";
+export * from "./derive.js";

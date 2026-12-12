@@ -1,0 +1,1821 @@
+{
+  "source": "docs/regulatory-templates (the 55 Finbyx register and calculator templates); each distinct formula once",
+  "workbooks": 34,
+  "row": [
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "L5",
+      "excel": "=SUM(B5:K5)",
+      "expr": "SUM({col_b},{col_c},{col_d},{col_e},{col_f},{col_g},{col_h},{col_i},{col_j},{col_k})"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "Critical Ratios",
+      "cell": "D5",
+      "excel": "=IF(C5=0,\"\",B5/C5)",
+      "expr": "IF({col_c}=0,\"\",{col_b}/{col_c})"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "Critical Ratios",
+      "cell": "F5",
+      "excel": "=IF(OR(D5=\"\",E5=\"\"),\"\",IF(A5=\"Long-term assets / total assets\",IF(D5<E5,\"BREACH\",\"\"),IF(D5>E5,\"BREACH\",\"\")))",
+      "expr": "IF(OR({col_d}=\"\",{col_e}=\"\"),\"\",IF({col_a}=\"Long-term assets / total assets\",IF({col_d}<{col_e},\"BREACH\",\"\"),IF({col_d}>{col_e},\"BREACH\",\"\")))"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D5",
+      "excel": "=B5*(1-C5)",
+      "expr": "{col_b}*(1-{col_c})"
+    },
+    {
+      "code": "CC-A02",
+      "sheet": "Closure TAT Log",
+      "cell": "G5",
+      "excel": "=IF(OR(E5=\"\",F5=\"\"),0,F5-E5)",
+      "expr": "IF(OR({col_e}=\"\",{col_f}=\"\"),0,{col_f}-{col_e})"
+    },
+    {
+      "code": "CC-A02",
+      "sheet": "Closure TAT Log",
+      "cell": "I5",
+      "excel": "=IF(OR(D5=\"\",H5=\"\"),\"\",MAX(0,NETWORKDAYS(D5,H5)-1-G5))",
+      "expr": "IF(OR({col_d}=\"\",{col_h}=\"\"),\"\",MAX(0,NETWORKDAYS({col_d},{col_h})-1-{col_g}))"
+    },
+    {
+      "code": "CC-A02",
+      "sheet": "Closure TAT Log",
+      "cell": "J5",
+      "excel": "=IF(I5=\"\",\"\",IF(I5<=7,\"Yes\",\"NO\"))",
+      "expr": "IF({col_i}=\"\",\"\",IF({col_i}<=7,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "CC-A02",
+      "sheet": "Closure TAT Log",
+      "cell": "K5",
+      "excel": "=IF(OR(J5=\"\",J5=\"Yes\"),0,MAX(0,H5-WORKDAY(D5+G5,7)))",
+      "expr": "IF(OR({col_j}=\"\",{col_j}=\"Yes\"),0,MAX(0,{col_h}-WORKDAY({col_d}+{col_g},7)))"
+    },
+    {
+      "code": "CC-A02",
+      "sheet": "Closure TAT Log",
+      "cell": "L5",
+      "excel": "=IF(K5=\"\",\"\",500*K5)",
+      "expr": "IF({col_k}=\"\",\"\",500*{col_k})"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "DLG Sets",
+      "cell": "H5",
+      "excel": "=IF(A5=\"\",\"\",0.05)",
+      "expr": "IF({col_a}=\"\",\"\",0.05)"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "DLG Sets",
+      "cell": "I5",
+      "excel": "=IF(G5=\"\",\"\",G5*H5)",
+      "expr": "IF({col_g}=\"\",\"\",{col_g}*{col_h})"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "DLG Sets",
+      "cell": "K5",
+      "excel": "=IF(I5=\"\",\"\",MAX(0,I5-J5))",
+      "expr": "IF({col_i}=\"\",\"\",MAX(0,{col_i}-{col_j}))"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "DLG Sets",
+      "cell": "O5",
+      "excel": "=IF(I5=\"\",\"\",IF(J5>I5,\"Over cap\",\"OK\"))",
+      "expr": "IF({col_i}=\"\",\"\",IF({col_j}>{col_i},\"Over cap\",\"OK\"))"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "Invocation Log",
+      "cell": "F5",
+      "excel": "=IF(OR(D5=\"\",E5=\"\"),\"\",E5-D5)",
+      "expr": "IF(OR({col_d}=\"\",{col_e}=\"\"),\"\",{col_e}-{col_d})"
+    },
+    {
+      "code": "CF-A10",
+      "sheet": "Invocation Log",
+      "cell": "H5",
+      "excel": "=IF(F5=\"\",\"\",IF(F5<=120,\"Yes\",\"NO – breach\"))",
+      "expr": "IF({col_f}=\"\",\"\",IF({col_f}<=120,\"Yes\",\"NO – breach\"))"
+    },
+    {
+      "code": "CF-A11",
+      "sheet": "PF Database",
+      "cell": "AH5",
+      "excel": "=IF(OR(AF5=\"\",AG5=\"\"),\"\",AG5-AF5)",
+      "expr": "IF(OR({col_af}=\"\",{col_ag}=\"\"),\"\",{col_ag}-{col_af})"
+    },
+    {
+      "code": "CF-A12",
+      "sheet": "Pledged Shares",
+      "cell": "J5",
+      "excel": "=IF(OR(G5=\"\",I5=\"\"),\"\",G5*I5)",
+      "expr": "IF(OR({col_g}=\"\",{col_i}=\"\"),\"\",{col_g}*{col_i})"
+    },
+    {
+      "code": "CF-A12",
+      "sheet": "Pledged Shares",
+      "cell": "L5",
+      "excel": "=IF(OR(J5=\"\",K5=\"\",J5=0),\"\",K5/J5)",
+      "expr": "IF(OR({col_j}=\"\",{col_k}=\"\",{col_j}=0),\"\",{col_k}/{col_j})"
+    },
+    {
+      "code": "CF-A12",
+      "sheet": "Pledged Shares",
+      "cell": "M5",
+      "excel": "=IF(L5=\"\",\"\",IF(L5>0.5,\"LTV > 50%\",\"OK\"))",
+      "expr": "IF({col_l}=\"\",\"\",IF({col_l}>0.5,\"LTV > 50%\",\"OK\"))"
+    },
+    {
+      "code": "CF-A12",
+      "sheet": "Pledged Shares",
+      "cell": "P5",
+      "excel": "=IF(OR(N5=\"\",O5=\"\"),\"\",IF(NETWORKDAYS(N5,O5)-1<=7,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_n}=\"\",{col_o}=\"\"),\"\",IF(NETWORKDAYS({col_n},{col_o})-1<=7,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "CF-A13",
+      "sheet": "Indebtedness",
+      "cell": "D5",
+      "excel": "=IF(C5=\"\",\"\",C5*12)",
+      "expr": "IF({col_c}=\"\",\"\",{col_c}*12)"
+    },
+    {
+      "code": "CF-A13",
+      "sheet": "Indebtedness",
+      "cell": "E5",
+      "excel": "=IF(D5=\"\",\"\",IF(D5<=300000,\"Yes\",\"No – not MF\"))",
+      "expr": "IF({col_d}=\"\",\"\",IF({col_d}<=300000,\"Yes\",\"No – not MF\"))"
+    },
+    {
+      "code": "CF-A13",
+      "sheet": "Indebtedness",
+      "cell": "I5",
+      "excel": "=IF(C5=\"\",\"\",F5+G5+H5)",
+      "expr": "IF({col_c}=\"\",\"\",{col_f}+{col_g}+{col_h})"
+    },
+    {
+      "code": "CF-A13",
+      "sheet": "Indebtedness",
+      "cell": "J5",
+      "excel": "=IF(OR(C5=\"\",C5=0),\"\",I5/C5)",
+      "expr": "IF(OR({col_c}=\"\",{col_c}=0),\"\",{col_i}/{col_c})"
+    },
+    {
+      "code": "CF-A13",
+      "sheet": "Indebtedness",
+      "cell": "L5",
+      "excel": "=IF(J5=\"\",\"\",IF(J5<=K5,\"Within limit\",\"Reject – over limit\"))",
+      "expr": "IF({col_j}=\"\",\"\",IF({col_j}<={col_k},\"Within limit\",\"Reject – over limit\"))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Submissions",
+      "cell": "B5",
+      "excel": "=IF(A5=\"\",\"\",IF(DAY(A5+1)=1,\"Full\",\"Incremental\"))",
+      "expr": "IF({col_a}=\"\",\"\",IF(DAY({col_a}+1)=1,\"Full\",\"Incremental\"))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Submissions",
+      "cell": "C5",
+      "excel": "=IF(A5=\"\",\"\",IF(B5=\"Full\",DATE(YEAR(A5+1),MONTH(A5+1),5),A5+4))",
+      "expr": "IF({col_a}=\"\",\"\",IF({col_b}=\"Full\",DATE(YEAR({col_a}+1),MONTH({col_a}+1),5),{col_a}+4))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Submissions",
+      "cell": "H5",
+      "excel": "=IF(COUNT(D5:G5)<4,\"\",IF(MAX(D5:G5)<=C5,\"Yes\",\"LATE\"))",
+      "expr": "IF(COUNT({col_d},{col_e},{col_f},{col_g})<4,\"\",IF(MAX({col_d},{col_e},{col_f},{col_g})<={col_c},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "DQI",
+      "cell": "G5",
+      "excel": "=IF(A5=\"\",\"\",EDATE(A5,2))",
+      "expr": "IF({col_a}=\"\",\"\",EDATE({col_a},2))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "G5",
+      "excel": "=IF(OR(E5=\"\",F5=\"\"),\"\",F5-E5)",
+      "expr": "IF(OR({col_e}=\"\",{col_f}=\"\"),\"\",{col_f}-{col_e})"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "H5",
+      "excel": "=IF(G5=\"\",\"\",IF(G5<=21,\"Yes\",\"NO\"))",
+      "expr": "IF({col_g}=\"\",\"\",IF({col_g}<=21,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "J5",
+      "excel": "=IF(OR(C5=\"\",I5=\"\"),\"\",I5-C5)",
+      "expr": "IF(OR({col_c}=\"\",{col_i}=\"\"),\"\",{col_i}-{col_c})"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "K5",
+      "excel": "=IF(J5=\"\",\"\",MAX(0,J5-30))",
+      "expr": "IF({col_j}=\"\",\"\",MAX(0,{col_j}-30))"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "L5",
+      "excel": "=IF(K5=\"\",\"\",K5*100)",
+      "expr": "IF({col_k}=\"\",\"\",{col_k}*100)"
+    },
+    {
+      "code": "CIR-A01",
+      "sheet": "Complaints",
+      "cell": "M5",
+      "excel": "=IF(OR(L5=\"\",L5=0),\"\",IF(G5=\"\",L5,ROUND(L5*MIN(1,MAX(0,G5-21)/MAX(1,K5)),0)))",
+      "expr": "IF(OR({col_l}=\"\",{col_l}=0),\"\",IF({col_g}=\"\",{col_l},ROUND({col_l}*MIN(1,MAX(0,{col_g}-21)/MAX(1,{col_k})),0)))"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Exposures",
+      "cell": "H5",
+      "excel": "=IF(F5=\"\",\"\",F5*G5)",
+      "expr": "IF({col_f}=\"\",\"\",{col_f}*{col_g})"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Exposures",
+      "cell": "L5",
+      "excel": "=IF(B5=\"\",\"\",IF(J5=\"Y\",0,D5+E5+N(H5)-I5))",
+      "expr": "IF({col_b}=\"\",\"\",IF({col_j}=\"Y\",0,{col_d}+{col_e}+N({col_h})-{col_i}))"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Exposures",
+      "cell": "M5",
+      "excel": "=IF(OR(L5=\"\",Settings!$B$5=\"\"),\"\",L5/Settings!$B$5)",
+      "expr": "IF(OR({col_l}=\"\",@settings_b5=\"\"),\"\",{col_l}/@settings_b5)"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Exposures",
+      "cell": "N5",
+      "excel": "=IF(B5=\"\",\"\",IF(C5=\"G\",IF(K5=\"Y\",Settings!$B$9,Settings!$B$8),IF(K5=\"Y\",Settings!$B$7,Settings!$B$6)))",
+      "expr": "IF({col_b}=\"\",\"\",IF({col_c}=\"G\",IF({col_k}=\"Y\",@settings_b9,@settings_b8),IF({col_k}=\"Y\",@settings_b7,@settings_b6)))"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Exposures",
+      "cell": "O5",
+      "excel": "=IF(OR(M5=\"\",N5=\"\"),\"\",IF(M5>N5,\"BREACH\",IF(M5>0.9*N5,\"Near limit\",\"OK\")))",
+      "expr": "IF(OR({col_m}=\"\",{col_n}=\"\"),\"\",IF({col_m}>{col_n},\"BREACH\",IF({col_m}>0.9*{col_n},\"Near limit\",\"OK\")))"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Sector Limits",
+      "cell": "E5",
+      "excel": "=IF(OR(C5=\"\",D5=\"\",C5=0),\"\",D5/C5)",
+      "expr": "IF(OR({col_c}=\"\",{col_d}=\"\",{col_c}=0),\"\",{col_d}/{col_c})"
+    },
+    {
+      "code": "CONC-A04",
+      "sheet": "Sector Limits",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",IF(E5>1,\"BREACH\",\"OK\"))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_e}>1,\"BREACH\",\"OK\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "RP Loans",
+      "cell": "G5",
+      "excel": "=IF(OR(E5=\"\",F5=\"\"),\"\",IF(E5>F5,\"Yes\",\"\"))",
+      "expr": "IF(OR({col_e}=\"\",{col_f}=\"\"),\"\",IF({col_e}>{col_f},\"Yes\",\"\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "RP Loans",
+      "cell": "I5",
+      "excel": "=IF(G5<>\"Yes\",\"\",IF(OR(H5=\"Board\",H5=\"Committee\"),\"Yes\",\"NO – escalate\"))",
+      "expr": "IF({col_g}<>\"Yes\",\"\",IF(OR({col_h}=\"Board\",{col_h}=\"Committee\"),\"Yes\",\"NO – escalate\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "RP Loans",
+      "cell": "M5",
+      "excel": "=IF(OR(K5=\"\",L5=\"\"),\"\",IF(K5<=L5,\"Yes\",\"BREACH\"))",
+      "expr": "IF(OR({col_k}=\"\",{col_l}=\"\"),\"\",IF({col_k}<={col_l},\"Yes\",\"BREACH\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "LEI",
+      "cell": "C5",
+      "excel": "=IF(B5=\"\",\"\",IF(B5>=5,\"Yes\",\"No\"))",
+      "expr": "IF({col_b}=\"\",\"\",IF({col_b}>=5,\"Yes\",\"No\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "LEI",
+      "cell": "F5",
+      "excel": "=IF(C5<>\"Yes\",\"\",IF(D5=\"\",\"MISSING\",IF(E5<TODAY(),\"LAPSED\",\"Active\")))",
+      "expr": "IF({col_c}<>\"Yes\",\"\",IF({col_d}=\"\",\"MISSING\",IF({col_e}<TODAY(),\"LAPSED\",\"Active\")))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "LEI",
+      "cell": "G5",
+      "excel": "=IF(C5<>\"Yes\",\"Yes\",IF(F5=\"Active\",\"Yes\",\"NO\"))",
+      "expr": "IF({col_c}<>\"Yes\",\"Yes\",IF({col_f}=\"Active\",\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "CERSAI",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",E5+30)",
+      "expr": "IF({col_e}=\"\",\"\",{col_e}+30)"
+    },
+    {
+      "code": "CRM-A02",
+      "sheet": "CERSAI",
+      "cell": "I5",
+      "excel": "=IF(OR(F5=\"\",G5=\"\"),IF(AND(F5<>\"\",TODAY()>F5),\"OVERDUE\",\"\"),IF(G5<=F5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_f}=\"\",{col_g}=\"\"),IF(AND({col_f}<>\"\",TODAY()>{col_f}),\"OVERDUE\",\"\"),IF({col_g}<={col_f},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "DP-A02",
+      "sheet": "Rights Requests",
+      "cell": "I5",
+      "excel": "=IF(OR(G5=\"\",H5=\"\"),\"\",IF(H5<=G5,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_g}=\"\",{col_h}=\"\"),\"\",IF({col_h}<={col_g},\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "DP-A02",
+      "sheet": "Breach Register",
+      "cell": "G5",
+      "excel": "=IF(OR(B5=\"\",F5=\"\"),\"\",IF(F5-B5<=0.25,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_b}=\"\",{col_f}=\"\"),\"\",IF({col_f}-{col_b}<=0.25,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Fraud Register",
+      "cell": "H5",
+      "excel": "=IF(C5=\"\",\"\",C5+15)",
+      "expr": "IF({col_c}=\"\",\"\",{col_c}+15)"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Fraud Register",
+      "cell": "M5",
+      "excel": "=IF(L5=\"\",\"\",L5+21)",
+      "expr": "IF({col_l}=\"\",\"\",{col_l}+21)"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Fraud Register",
+      "cell": "Q5",
+      "excel": "=IF(O5=\"\",\"\",O5+14)",
+      "expr": "IF({col_o}=\"\",\"\",{col_o}+14)"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Fraud Register",
+      "cell": "S5",
+      "excel": "=IF(OR(Q5=\"\",R5=\"\"),\"\",IF(R5<=Q5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_q}=\"\",{col_r}=\"\"),\"\",IF({col_r}<={col_q},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Fraud Register",
+      "cell": "T5",
+      "excel": "=IF(O5=\"\",\"\",EDATE(O5,3))",
+      "expr": "IF({col_o}=\"\",\"\",EDATE({col_o},3))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Robbery-Theft",
+      "cell": "F5",
+      "excel": "=IF(OR(A5=\"\",E5=\"\"),\"\",IF(E5-A5<=7,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_a}=\"\",{col_e}=\"\"),\"\",IF({col_e}-{col_a}<=7,\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Legal Audit",
+      "cell": "G5",
+      "excel": "=IF(F5=\"\",\"\",EDATE(F5,36))",
+      "expr": "IF({col_f}=\"\",\"\",EDATE({col_f},36))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "EWS Alerts",
+      "cell": "F5",
+      "excel": "=IF(OR(B5=\"\",E5=\"\"),\"\",B5+IF(E5=\"H\",7,IF(E5=\"M\",15,30)))",
+      "expr": "IF(OR({col_b}=\"\",{col_e}=\"\"),\"\",{col_b}+IF({col_e}=\"H\",7,IF({col_e}=\"M\",15,30)))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "EWS Alerts",
+      "cell": "H5",
+      "excel": "=IF(OR(F5=\"\",G5=\"\"),\"\",IF(G5<=F5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_f}=\"\",{col_g}=\"\"),\"\",IF({col_g}<={col_f},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "FRM-A03",
+      "sheet": "Penal Measures",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",EDATE(E5,60))",
+      "expr": "IF({col_e}=\"\",\"\",EDATE({col_e},60))"
+    },
+    {
+      "code": "GNC-A01",
+      "sheet": "Scorecard",
+      "cell": "D5",
+      "excel": "=IF(C5=\"\",\"\",B5*C5/100)",
+      "expr": "IF({col_c}=\"\",\"\",{col_b}*{col_c}/100)"
+    },
+    {
+      "code": "GNC-A01",
+      "sheet": "Loan Review",
+      "cell": "G5",
+      "excel": "=IF(OR(F5=\"\",B5=\"\"),\"\",EDATE(F5,IF(VALUE(SUBSTITUTE(B5,\"CR\",\"\"))>=6,3,IF(VALUE(SUBSTITUTE(B5,\"CR\",\"\"))>=4,6,12))))",
+      "expr": "IF(OR({col_f}=\"\",{col_b}=\"\"),\"\",EDATE({col_f},IF(VALUE(SUBSTITUTE({col_b},\"CR\",\"\"))>=6,3,IF(VALUE(SUBSTITUTE({col_b},\"CR\",\"\"))>=4,6,12))))"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Stress",
+      "cell": "I5",
+      "excel": "=IF(COUNT(F5:H5)=0,\"\",IF(MIN(F5:H5)<0.18,\"Yes\",\"\"))",
+      "expr": "IF(COUNT({col_f},{col_g},{col_h})=0,\"\",IF(MIN({col_f},{col_g},{col_h})<0.18,\"Yes\",\"\"))"
+    },
+    {
+      "code": "IO-A02",
+      "sheet": "IO Register",
+      "cell": "J5",
+      "excel": "=IF(B5=\"\",\"\",B5+20)",
+      "expr": "IF({col_b}=\"\",\"\",{col_b}+20)"
+    },
+    {
+      "code": "IO-A02",
+      "sheet": "IO Register",
+      "cell": "K5",
+      "excel": "=IF(OR(I5=\"\",J5=\"\"),\"\",IF(I5<=J5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_i}=\"\",{col_j}=\"\"),\"\",IF({col_i}<={col_j},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "IO-A02",
+      "sheet": "IO Register",
+      "cell": "P5",
+      "excel": "=IF(OR(B5=\"\",O5=\"\"),\"\",IF(O5-B5<=30,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_b}=\"\",{col_o}=\"\"),\"\",IF({col_o}-{col_b}<=30,\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Prudential Provisions",
+      "cell": "G5",
+      "excel": "=IF(B5=\"\",\"\",IF(ISNUMBER(D5),B5*D5,0)+IF(ISNUMBER(E5),N(C5)*E5+(B5-N(C5))*N(F5),0))",
+      "expr": "IF({col_b}=\"\",\"\",IF(ISNUMBER({col_d}),{col_b}*{col_d},0)+IF(ISNUMBER({col_e}),N({col_c})*{col_e}+({col_b}-N({col_c}))*N({col_f}),0))"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Ind AS Floor",
+      "cell": "B9",
+      "excel": "='Prudential Provisions'!G22",
+      "expr": "@prudential_provisions_g22"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "NPA Ageing",
+      "cell": "D5",
+      "excel": "=IF(B5=\"\",\"\",DATEDIF(B5,TODAY(),\"m\"))",
+      "expr": "IF({col_b}=\"\",\"\",DATEDIF({col_b},TODAY(),\"m\"))"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "NPA Ageing",
+      "cell": "E5",
+      "excel": "=IF(D5=\"\",\"\",IF(D5<=IF(C5=\"BL\",18,12),\"Sub-standard\",\"Doubtful\"))",
+      "expr": "IF({col_d}=\"\",\"\",IF({col_d}<=IF({col_c}=\"BL\",18,12),\"Sub-standard\",\"Doubtful\"))"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "NPA Ageing",
+      "cell": "H5",
+      "excel": "=IF(E5=\"Doubtful\",D5-IF(C5=\"BL\",18,12),\"\")",
+      "expr": "IF({col_e}=\"Doubtful\",{col_d}-IF({col_c}=\"BL\",18,12),\"\")"
+    },
+    {
+      "code": "IT-A03",
+      "sheet": "Asset Register",
+      "cell": "M5",
+      "excel": "=IF(L5=\"\",\"\",L5-TODAY())",
+      "expr": "IF({col_l}=\"\",\"\",{col_l}-TODAY())"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Schedule",
+      "cell": "E5",
+      "excel": "=IF(D5=\"\",\"\",EDATE(D5,6))",
+      "expr": "IF({col_d}=\"\",\"\",EDATE({col_d},6))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Schedule",
+      "cell": "G5",
+      "excel": "=IF(F5=\"\",\"\",EDATE(F5,12))",
+      "expr": "IF({col_f}=\"\",\"\",EDATE({col_f},12))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Schedule",
+      "cell": "J5",
+      "excel": "=IF(A5=\"\",\"\",IF(OR(AND(E5<>\"\",E5<TODAY()),AND(G5<>\"\",G5<TODAY())),\"OVERDUE\",IF(AND(D5=\"\",F5=\"\"),\"Not tested\",\"Current\")))",
+      "expr": "IF({col_a}=\"\",\"\",IF(OR(AND({col_e}<>\"\",{col_e}<TODAY()),AND({col_g}<>\"\",{col_g}<TODAY())),\"OVERDUE\",IF(AND({col_d}=\"\",{col_f}=\"\"),\"Not tested\",\"Current\")))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Findings",
+      "cell": "G5",
+      "excel": "=IF(F5=\"\",\"\",IF(F5>=9,\"Critical\",IF(F5>=7,\"High\",IF(F5>=4,\"Medium\",\"Low\"))))",
+      "expr": "IF({col_f}=\"\",\"\",IF({col_f}>=9,\"Critical\",IF({col_f}>=7,\"High\",IF({col_f}>=4,\"Medium\",\"Low\"))))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Findings",
+      "cell": "K5",
+      "excel": "=IF(G5=\"\",\"\",IF(OR(I5=\"Y\",AND(N(H5)>=Timelines!$B$9,OR(G5=\"Critical\",G5=\"High\"))),\"Fix first\",\"Normal\"))",
+      "expr": "IF({col_g}=\"\",\"\",IF(OR({col_i}=\"Y\",AND(N({col_h})>=@timelines_b9,OR({col_g}=\"Critical\",{col_g}=\"High\"))),\"Fix first\",\"Normal\"))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Findings",
+      "cell": "L5",
+      "excel": "=IF(OR(J5=\"\",G5=\"\"),\"\",J5+IF(K5=\"Fix first\",Timelines!$B$10,IF(G5=\"Critical\",Timelines!$B$5,IF(G5=\"High\",Timelines!$B$6,IF(G5=\"Medium\",Timelines!$B$7,Timelines!$B$8)))))",
+      "expr": "IF(OR({col_j}=\"\",{col_g}=\"\"),\"\",{col_j}+IF({col_k}=\"Fix first\",@timelines_b10,IF({col_g}=\"Critical\",@timelines_b5,IF({col_g}=\"High\",@timelines_b6,IF({col_g}=\"Medium\",@timelines_b7,@timelines_b8)))))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Findings",
+      "cell": "Q5",
+      "excel": "=IF(A5=\"\",\"\",IF(AND(N5<>\"\",O5=\"Y\"),\"Closed\",IF(N5<>\"\",\"Re-test pending\",IF(P5=\"Y\",\"Exception\",IF(AND(L5<>\"\",TODAY()>L5),\"OVERDUE\",\"Open\")))))",
+      "expr": "IF({col_a}=\"\",\"\",IF(AND({col_n}<>\"\",{col_o}=\"Y\"),\"Closed\",IF({col_n}<>\"\",\"Re-test pending\",IF({col_p}=\"Y\",\"Exception\",IF(AND({col_l}<>\"\",TODAY()>{col_l}),\"OVERDUE\",\"Open\")))))"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Findings",
+      "cell": "R5",
+      "excel": "=IF(J5=\"\",\"\",IF(N5=\"\",TODAY(),N5)-J5)",
+      "expr": "IF({col_j}=\"\",\"\",IF({col_n}=\"\",TODAY(),{col_n})-{col_j})"
+    },
+    {
+      "code": "IT-A05",
+      "sheet": "Incident Log",
+      "cell": "G5",
+      "excel": "=IF(OR(B5=\"\",F5=\"\"),\"\",(F5-B5)*24)",
+      "expr": "IF(OR({col_b}=\"\",{col_f}=\"\"),\"\",({col_f}-{col_b})*24)"
+    },
+    {
+      "code": "IT-A05",
+      "sheet": "Incident Log",
+      "cell": "H5",
+      "excel": "=IF(G5=\"\",\"\",IF(G5<=6,\"Yes\",\"NO\"))",
+      "expr": "IF({col_g}=\"\",\"\",IF({col_g}<=6,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "J5",
+      "excel": "=IF(A5=\"\",\"\",SUM(C5:I5))",
+      "expr": "IF({col_a}=\"\",\"\",SUM({col_c},{col_d},{col_e},{col_f},{col_g},{col_h},{col_i}))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "K5",
+      "excel": "=IF(A5=\"\",\"\",IF(OR(D5>=3,E5>=3,F5>=3,I5>=3),\"Y\",\"N\"))",
+      "expr": "IF({col_a}=\"\",\"\",IF(OR({col_d}>=3,{col_e}>=3,{col_f}>=3,{col_i}>=3),\"Y\",\"N\"))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "L5",
+      "excel": "=IF(A5=\"\",\"\",IF(OR(K5=\"Y\",J5>=9),\"High\",IF(J5>=5,\"Medium\",\"Low\")))",
+      "expr": "IF({col_a}=\"\",\"\",IF(OR({col_k}=\"Y\",{col_j}>=9),\"High\",IF({col_j}>=5,\"Medium\",\"Low\")))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "N5",
+      "excel": "=IF(A5=\"\",\"\",IF(M5<>\"\",\"High\",L5))",
+      "expr": "IF({col_a}=\"\",\"\",IF({col_m}<>\"\",\"High\",{col_l}))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "P5",
+      "excel": "=IF(O5=\"\",\"\",EDATE(O5,6))",
+      "expr": "IF({col_o}=\"\",\"\",EDATE({col_o},6))"
+    },
+    {
+      "code": "KYC-A11",
+      "sheet": "Customer Scoring",
+      "cell": "Q5",
+      "excel": "=IF(O5=\"\",\"\",EDATE(O5,IF(N5=\"High\",24,IF(N5=\"Medium\",96,120))))",
+      "expr": "IF({col_o}=\"\",\"\",EDATE({col_o},IF({col_n}=\"High\",24,IF({col_n}=\"Medium\",96,120))))"
+    },
+    {
+      "code": "KYC-A13",
+      "sheet": "Alert and STR Register",
+      "cell": "H5",
+      "excel": "=IF(OR(C5=\"\",G5=\"\"),\"\",G5-C5)",
+      "expr": "IF(OR({col_c}=\"\",{col_g}=\"\"),\"\",{col_g}-{col_c})"
+    },
+    {
+      "code": "KYC-A13",
+      "sheet": "Alert and STR Register",
+      "cell": "L5",
+      "excel": "=IF(K5=\"\",\"\",WORKDAY(K5,7,Holidays!$A$2:$A$100))",
+      "expr": "IF({col_k}=\"\",\"\",WORKDAY({col_k},7))"
+    },
+    {
+      "code": "KYC-A13",
+      "sheet": "Alert and STR Register",
+      "cell": "N5",
+      "excel": "=IF(OR(L5=\"\",M5=\"\"),\"\",MAX(0,NETWORKDAYS(L5,M5,Holidays!$A$2:$A$100)-1))",
+      "expr": "IF(OR({col_l}=\"\",{col_m}=\"\"),\"\",MAX(0,NETWORKDAYS({col_l},{col_m})-1))"
+    },
+    {
+      "code": "KYC-A14",
+      "sheet": "FIU-IND Reporting",
+      "cell": "C5",
+      "excel": "=IF(B5=\"\",\"\",DATE(YEAR(B5),MONTH(B5)+1,15))",
+      "expr": "IF({col_b}=\"\",\"\",DATE(YEAR({col_b}),MONTH({col_b})+1,15))"
+    },
+    {
+      "code": "KYC-A14",
+      "sheet": "FIU-IND Reporting",
+      "cell": "G5",
+      "excel": "=IF(OR(C5=\"\",F5=\"\"),\"\",MAX(0,F5-C5))",
+      "expr": "IF(OR({col_c}=\"\",{col_f}=\"\"),\"\",MAX(0,{col_f}-{col_c}))"
+    },
+    {
+      "code": "KYC-A16",
+      "sheet": "Periodic Updation",
+      "cell": "E5",
+      "excel": "=IF(D5=\"\",\"\",EDATE(D5,IF(C5=\"High\",24,IF(C5=\"Medium\",96,120))))",
+      "expr": "IF({col_d}=\"\",\"\",EDATE({col_d},IF({col_c}=\"High\",24,IF({col_c}=\"Medium\",96,120))))"
+    },
+    {
+      "code": "KYC-A16",
+      "sheet": "Periodic Updation",
+      "cell": "R5",
+      "excel": "=IF(E5=\"\",\"\",IF(N5<>\"\",\"Updated\",IF(TODAY()>E5,\"Overdue\",\"Not due\")))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_n}<>\"\",\"Updated\",IF(TODAY()>{col_e},\"Overdue\",\"Not due\")))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "E5",
+      "excel": "=IF(OR(C5=\"\",C5-D5=0),\"\",B5/(C5-D5))",
+      "expr": "IF(OR({col_c}=\"\",{col_c}-{col_d}=0),\"\",{col_b}/({col_c}-{col_d}))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",IF(E5>=0.6,\"Yes\",\"NO\"))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_e}>=0.6,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "G5",
+      "excel": "=IF(E5=\"\",\"\",IF(E5>=0.65,\"Yes\",\"Act\"))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_e}>=0.65,\"Yes\",\"Act\"))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "K5",
+      "excel": "=IF(OR(J5=\"\",J5=0),\"\",(H5+I5)/J5)",
+      "expr": "IF(OR({col_j}=\"\",{col_j}=0),\"\",({col_h}+{col_i})/{col_j})"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "L5",
+      "excel": "=IF(K5=\"\",\"\",IF(K5>=0.15,\"Yes\",\"NO\"))",
+      "expr": "IF({col_k}=\"\",\"\",IF({col_k}>=0.15,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Qualifying Assets",
+      "cell": "M5",
+      "excel": "=IF(H5=\"\",\"\",IF(I5<=H5,\"Yes\",\"NO\"))",
+      "expr": "IF({col_h}=\"\",\"\",IF({col_i}<={col_h},\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Provision",
+      "cell": "E5",
+      "excel": "=IF(B5=\"\",\"\",0.01*B5)",
+      "expr": "IF({col_b}=\"\",\"\",0.01*{col_b})"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Provision",
+      "cell": "F5",
+      "excel": "=IF(B5=\"\",\"\",0.5*C5+D5)",
+      "expr": "IF({col_b}=\"\",\"\",0.5*{col_c}+{col_d})"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Provision",
+      "cell": "G5",
+      "excel": "=IF(B5=\"\",\"\",MAX(E5,F5))",
+      "expr": "IF({col_b}=\"\",\"\",MAX({col_e},{col_f}))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Provision",
+      "cell": "I5",
+      "excel": "=IF(OR(G5=\"\",H5=\"\"),\"\",MAX(0,G5-H5))",
+      "expr": "IF(OR({col_g}=\"\",{col_h}=\"\"),\"\",MAX(0,{col_g}-{col_h}))"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Geography",
+      "cell": "F5",
+      "excel": "=IF(OR(E5=\"\",E5=0),\"\",D5/E5)",
+      "expr": "IF(OR({col_e}=\"\",{col_e}=0),\"\",{col_d}/{col_e})"
+    },
+    {
+      "code": "MFI-A01",
+      "sheet": "Geography",
+      "cell": "H5",
+      "excel": "=IF(OR(F5=\"\",G5=\"\"),\"\",IF(F5<=G5,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_f}=\"\",{col_g}=\"\"),\"\",IF({col_f}<={col_g},\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "OUT-A07",
+      "sheet": "Reconciliation Ageing",
+      "cell": "E5",
+      "excel": "=IF(C5=\"\",\"\",IF(I5=\"\",TODAY(),I5)-C5)",
+      "expr": "IF({col_c}=\"\",\"\",IF({col_i}=\"\",TODAY(),{col_i})-{col_c})"
+    },
+    {
+      "code": "OUT-A07",
+      "sheet": "Reconciliation Ageing",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",IF(E5<=30,\"0-30\",IF(E5<=90,\"31-90\",IF(E5<=180,\"91-180\",\">180\"))))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_e}<=30,\"0-30\",IF({col_e}<=90,\"31-90\",IF({col_e}<=180,\"91-180\",\">180\"))))"
+    },
+    {
+      "code": "RBC-A10",
+      "sheet": "Closure Register",
+      "cell": "I5",
+      "excel": "=IF(OR(D5=\"\",G5=\"\"),\"\",MAX(G5,H5)-D5)",
+      "expr": "IF(OR({col_d}=\"\",{col_g}=\"\"),\"\",MAX({col_g},{col_h})-{col_d})"
+    },
+    {
+      "code": "RBC-A10",
+      "sheet": "Closure Register",
+      "cell": "K5",
+      "excel": "=IF(AND(I5<>\"\",J5=\"Y\"),MAX(0,I5-30)*5000,\"\")",
+      "expr": "IF(AND({col_i}<>\"\",{col_j}=\"Y\"),MAX(0,{col_i}-30)*5000,\"\")"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Grievance Register",
+      "cell": "K5",
+      "excel": "=IF(OR(B5=\"\",J5=\"\"),\"\",J5-B5)",
+      "expr": "IF(OR({col_b}=\"\",{col_j}=\"\"),\"\",{col_j}-{col_b})"
+    },
+    {
+      "code": "RBC-A12",
+      "sheet": "Unclaimed Collateral",
+      "cell": "E5",
+      "excel": "=IF(D5=\"\",\"\",TODAY()-D5)",
+      "expr": "IF({col_d}=\"\",\"\",TODAY()-{col_d})"
+    },
+    {
+      "code": "RBC-A12",
+      "sheet": "Unclaimed Collateral",
+      "cell": "F5",
+      "excel": "=IF(E5=\"\",\"\",IF(E5>730,\"Yes\",\"No\"))",
+      "expr": "IF({col_e}=\"\",\"\",IF({col_e}>730,\"Yes\",\"No\"))"
+    },
+    {
+      "code": "RBC-A18",
+      "sheet": "DSA-DMA List",
+      "cell": "J5",
+      "excel": "=IF(OR(H5=\"\",I5=\"\"),\"\",IF(I5-H5<=7,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_h}=\"\",{col_i}=\"\"),\"\",IF({col_i}-{col_h}<=7,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "RBC-A20",
+      "sheet": "Mis-selling Register",
+      "cell": "G5",
+      "excel": "=IF(OR(E5=\"\",F5=\"\"),\"\",IF(F5-E5<=30,\"Yes\",\"Check regulator timeline\"))",
+      "expr": "IF(OR({col_e}=\"\",{col_f}=\"\"),\"\",IF({col_f}-{col_e}<=30,\"Yes\",\"Check regulator timeline\"))"
+    },
+    {
+      "code": "RBC-A20",
+      "sheet": "Feedback Log",
+      "cell": "E5",
+      "excel": "=IF(OR(C5=\"\",D5=\"\"),\"\",IF(D5-C5<=30,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_c}=\"\",{col_d}=\"\"),\"\",IF({col_d}-{col_c}<=30,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SMA-CRILC",
+      "cell": "D5",
+      "excel": "=IF(C5=\"\",\"\",IF(C5=0,\"Standard\",IF(C5<=30,\"SMA-0\",IF(C5<=60,\"SMA-1\",IF(C5<=90,\"SMA-2\",\"NPA\")))))",
+      "expr": "IF({col_c}=\"\",\"\",IF({col_c}=0,\"Standard\",IF({col_c}<=30,\"SMA-0\",IF({col_c}<=60,\"SMA-1\",IF({col_c}<=90,\"SMA-2\",\"NPA\")))))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SMA-CRILC",
+      "cell": "E5",
+      "excel": "=IF(B5=\"\",\"\",IF(B5>=5,\"Yes\",\"\"))",
+      "expr": "IF({col_b}=\"\",\"\",IF({col_b}>=5,\"Yes\",\"\"))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SMA-CRILC",
+      "cell": "G5",
+      "excel": "=IF(F5=\"\",\"\",F5+30)",
+      "expr": "IF({col_f}=\"\",\"\",{col_f}+30)"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SMA-CRILC",
+      "cell": "H5",
+      "excel": "=IF(G5=\"\",\"\",G5+180)",
+      "expr": "IF({col_g}=\"\",\"\",{col_g}+180)"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "Settlements",
+      "cell": "H5",
+      "excel": "=IF(OR(F5=\"\",G5=\"\",F5=0),\"\",1-G5/F5)",
+      "expr": "IF(OR({col_f}=\"\",{col_g}=\"\",{col_f}=0),\"\",1-{col_g}/{col_f})"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "Settlements",
+      "cell": "M5",
+      "excel": "=IF(OR(J5=\"\",L5=\"\"),\"\",EDATE(J5,MAX(12,L5)))",
+      "expr": "IF(OR({col_j}=\"\",{col_l}=\"\"),\"\",EDATE({col_j},MAX(12,{col_l})))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SNFA",
+      "cell": "G5",
+      "excel": "=IF(D5=\"\",\"\",MIN(D5,MIN(E5,F5)))",
+      "expr": "IF({col_d}=\"\",\"\",MIN({col_d},MIN({col_e},{col_f})))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SNFA",
+      "cell": "H5",
+      "excel": "=IF(C5=\"\",\"\",ROUND((TODAY()-C5)/365.25,1))",
+      "expr": "IF({col_c}=\"\",\"\",ROUND((TODAY()-{col_c})/365.25,1))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SNFA",
+      "cell": "I5",
+      "excel": "=IF(H5=\"\",\"\",IF(H5<=3,\"0-3\",IF(H5<=5,\"3-5\",\"5-7\")))",
+      "expr": "IF({col_h}=\"\",\"\",IF({col_h}<=3,\"0-3\",IF({col_h}<=5,\"3-5\",\"5-7\")))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "SNFA",
+      "cell": "J5",
+      "excel": "=IF(C5=\"\",\"\",EDATE(C5,84))",
+      "expr": "IF({col_c}=\"\",\"\",EDATE({col_c},84))"
+    },
+    {
+      "code": "RSA-A02",
+      "sheet": "Calamity Relief",
+      "cell": "C5",
+      "excel": "=IF(B5=\"\",\"\",B5+45)",
+      "expr": "IF({col_b}=\"\",\"\",{col_b}+45)"
+    },
+    {
+      "code": "SEC-A01",
+      "sheet": "Originated Deals",
+      "cell": "F5",
+      "excel": "=IF(C5=\"\",\"\",IF(E5=\"Y\",0.05,IF(D5=\"Y\",0.1,0.05)))",
+      "expr": "IF({col_c}=\"\",\"\",IF({col_e}=\"Y\",0.05,IF({col_d}=\"Y\",0.1,0.05)))"
+    },
+    {
+      "code": "SEC-A01",
+      "sheet": "Originated Deals",
+      "cell": "H5",
+      "excel": "=IF(OR(F5=\"\",G5=\"\"),\"\",IF(G5>=F5,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_f}=\"\",{col_g}=\"\"),\"\",IF({col_g}>={col_f},\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "SEC-A01",
+      "sheet": "Originated Deals",
+      "cell": "J5",
+      "excel": "=IF(I5=\"\",\"\",IF(I5<=0.2,\"Yes\",\"CHECK\"))",
+      "expr": "IF({col_i}=\"\",\"\",IF({col_i}<=0.2,\"Yes\",\"CHECK\"))"
+    },
+    {
+      "code": "SEC-A01",
+      "sheet": "Originated Deals",
+      "cell": "M5",
+      "excel": "=IF(OR(K5=\"\",L5=\"\"),\"\",IF(L5-K5<=30,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_k}=\"\",{col_l}=\"\"),\"\",IF({col_l}-{col_k}<=30,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "SR-A01",
+      "sheet": "Filing Log",
+      "cell": "I5",
+      "excel": "=IF(OR(C5=\"\",H5=\"\"),\"\",IF(H5<=C5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_c}=\"\",{col_h}=\"\"),\"\",IF({col_h}<={col_c},\"Yes\",\"LATE\"))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Transfers",
+      "cell": "H5",
+      "excel": "=IF(F5=\"\",\"\",IF(F5<=24,3,6))",
+      "expr": "IF({col_f}=\"\",\"\",IF({col_f}<=24,3,6))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Transfers",
+      "cell": "I5",
+      "excel": "=IF(OR(G5=\"\",H5=\"\"),\"\",EDATE(G5,H5))",
+      "expr": "IF(OR({col_g}=\"\",{col_h}=\"\"),\"\",EDATE({col_g},{col_h}))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Transfers",
+      "cell": "K5",
+      "excel": "=IF(OR(I5=\"\",J5=\"\"),\"\",IF(J5>=I5,\"Yes\",\"NO\"))",
+      "expr": "IF(OR({col_i}=\"\",{col_j}=\"\"),\"\",IF({col_j}>={col_i},\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Transfers",
+      "cell": "P5",
+      "excel": "=IF(OR(J5=\"\",ISERROR(SEARCH(\"stressed\",C5))),\"\",EDATE(J5,12))",
+      "expr": "IF(OR({col_j}=\"\",ISERROR(SEARCH(\"stressed\",{col_c}))),\"\",EDATE({col_j},12))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Swiss Challenge",
+      "cell": "E5",
+      "excel": "=IF(OR(C5=\"\",D5=\"\"),\"\",C5*(1+D5))",
+      "expr": "IF(OR({col_c}=\"\",{col_d}=\"\"),\"\",{col_c}*(1+{col_d}))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Swiss Challenge",
+      "cell": "G5",
+      "excel": "=IF(OR(E5=\"\",F5=\"\"),\"\",IF(F5>=E5,\"Yes\",\"No\"))",
+      "expr": "IF(OR({col_e}=\"\",{col_f}=\"\"),\"\",IF({col_f}>={col_e},\"Yes\",\"No\"))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Swiss Challenge",
+      "cell": "K5",
+      "excel": "=IF(J5<>\"N\",\"\",MAX(0,B5-MAX(C5,F5)))",
+      "expr": "IF({col_j}<>\"N\",\"\",MAX(0,{col_b}-MAX({col_c},{col_f})))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "ARC SRs",
+      "cell": "H5",
+      "excel": "=IF(F5=\"\",\"\",IF(E5>0.1,MIN(F5,G5),F5))",
+      "expr": "IF({col_f}=\"\",\"\",IF({col_e}>0.1,MIN({col_f},{col_g}),{col_f}))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "ARC SRs",
+      "cell": "J5",
+      "excel": "=IF(I5=\"\",\"\",IF(TODAY()>I5,\"YES\",\"\"))",
+      "expr": "IF({col_i}=\"\",\"\",IF(TODAY()>{col_i},\"YES\",\"\"))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Co-Lending",
+      "cell": "G5",
+      "excel": "=IF(F5=\"\",\"\",IF(F5>=0.1,\"Yes\",\"NO\"))",
+      "expr": "IF({col_f}=\"\",\"\",IF({col_f}>=0.1,\"Yes\",\"NO\"))"
+    },
+    {
+      "code": "TDCR-A01",
+      "sheet": "Co-Lending",
+      "cell": "I5",
+      "excel": "=IF(OR(D5=\"\",H5=\"\"),\"\",IF(H5-D5<=15,\"Yes\",\"NO – Part A only\"))",
+      "expr": "IF(OR({col_d}=\"\",{col_h}=\"\"),\"\",IF({col_h}-{col_d}<=15,\"Yes\",\"NO – Part A only\"))"
+    },
+    {
+      "code": "WD-A02",
+      "sheet": "WD Screening",
+      "cell": "D5",
+      "excel": "=IF(B5=\"\",\"\",IF(B5>=25,\"Yes\",\"\"))",
+      "expr": "IF({col_b}=\"\",\"\",IF({col_b}>=25,\"Yes\",\"\"))"
+    },
+    {
+      "code": "WD-A02",
+      "sheet": "WD Screening",
+      "cell": "E5",
+      "excel": "=IF(OR(C5=\"\",D5<>\"Yes\"),\"\",EDATE(C5,6))",
+      "expr": "IF(OR({col_c}=\"\",{col_d}<>\"Yes\"),\"\",EDATE({col_c},6))"
+    },
+    {
+      "code": "WD-A02",
+      "sheet": "WD Screening",
+      "cell": "H5",
+      "excel": "=IF(G5=\"\",\"\",G5+21)",
+      "expr": "IF({col_g}=\"\",\"\",{col_g}+21)"
+    },
+    {
+      "code": "WD-A02",
+      "sheet": "WD Screening",
+      "cell": "J5",
+      "excel": "=IF(I5=\"\",\"\",I5+15)",
+      "expr": "IF({col_i}=\"\",\"\",{col_i}+15)"
+    },
+    {
+      "code": "WD-A02",
+      "sheet": "WD Screening",
+      "cell": "N5",
+      "excel": "=IF(OR(L5=\"\",E5=\"\"),\"\",IF(L5<=E5,\"Yes\",\"LATE\"))",
+      "expr": "IF(OR({col_l}=\"\",{col_e}=\"\"),\"\",IF({col_l}<={col_e},\"Yes\",\"LATE\"))"
+    }
+  ],
+  "excluded": [
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "B7",
+      "excel": "=B6-B5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "C7",
+      "excel": "=C6-C5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "D7",
+      "excel": "=D6-D5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "E7",
+      "excel": "=E6-E5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "F7",
+      "excel": "=F6-F5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "G7",
+      "excel": "=G6-G5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "H7",
+      "excel": "=H6-H5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "I7",
+      "excel": "=I6-I5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "J7",
+      "excel": "=J6-J5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "K7",
+      "excel": "=K6-K5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "B8",
+      "excel": "=B5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "C8",
+      "excel": "=B8+C5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "D8",
+      "excel": "=C8+D5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "E8",
+      "excel": "=D8+E5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "F8",
+      "excel": "=E8+F5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "G8",
+      "excel": "=F8+G5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "H8",
+      "excel": "=G8+H5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "I8",
+      "excel": "=H8+I5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "J8",
+      "excel": "=I8+J5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "K8",
+      "excel": "=J8+K5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "B10",
+      "excel": "=IF(B8=0,\"\",B9/B8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "C10",
+      "excel": "=IF(C8=0,\"\",C9/C8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "D10",
+      "excel": "=IF(D8=0,\"\",D9/D8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "E10",
+      "excel": "=IF(E8=0,\"\",E9/E8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "F10",
+      "excel": "=IF(F8=0,\"\",F9/F8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "G10",
+      "excel": "=IF(G8=0,\"\",G9/G8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "H10",
+      "excel": "=IF(H8=0,\"\",H9/H8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "I10",
+      "excel": "=IF(I8=0,\"\",I9/I8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "J10",
+      "excel": "=IF(J8=0,\"\",J9/J8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "K10",
+      "excel": "=IF(K8=0,\"\",K9/K8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "B12",
+      "excel": "=IF(OR(B10=\"\",B11=\"\"),\"\",IF(B10<B11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "C12",
+      "excel": "=IF(OR(C10=\"\",C11=\"\"),\"\",IF(C10<C11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "D12",
+      "excel": "=IF(OR(D10=\"\",D11=\"\"),\"\",IF(D10<D11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "E12",
+      "excel": "=IF(OR(E10=\"\",E11=\"\"),\"\",IF(E10<E11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "F12",
+      "excel": "=IF(OR(F10=\"\",F11=\"\"),\"\",IF(F10<F11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "G12",
+      "excel": "=IF(OR(G10=\"\",G11=\"\"),\"\",IF(G10<G11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "H12",
+      "excel": "=IF(OR(H10=\"\",H11=\"\"),\"\",IF(H10<H11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "I12",
+      "excel": "=IF(OR(I10=\"\",I11=\"\"),\"\",IF(I10<I11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "J12",
+      "excel": "=IF(OR(J10=\"\",J11=\"\"),\"\",IF(J10<J11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "SLS",
+      "cell": "K12",
+      "excel": "=IF(OR(K10=\"\",K11=\"\"),\"\",IF(K10<K11,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "B7",
+      "excel": "=B6-B5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "C7",
+      "excel": "=C6-C5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "D7",
+      "excel": "=D6-D5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "E7",
+      "excel": "=E6-E5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "F7",
+      "excel": "=F6-F5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "G7",
+      "excel": "=G6-G5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "H7",
+      "excel": "=H6-H5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "I7",
+      "excel": "=I6-I5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "J7",
+      "excel": "=J6-J5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "K7",
+      "excel": "=K6-K5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "L7",
+      "excel": "=L6-L5",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "B8",
+      "excel": "=B7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "C8",
+      "excel": "=B8+C7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "D8",
+      "excel": "=C8+D7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "E8",
+      "excel": "=D8+E7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "F8",
+      "excel": "=E8+F7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "G8",
+      "excel": "=F8+G7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "H8",
+      "excel": "=G8+H7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "I8",
+      "excel": "=H8+I7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "J8",
+      "excel": "=I8+J7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "K8",
+      "excel": "=J8+K7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "L8",
+      "excel": "=K8+L7",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "B10",
+      "excel": "=IF(B9=\"\",\"\",IF(ABS(B7)>B9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "C10",
+      "excel": "=IF(C9=\"\",\"\",IF(ABS(C7)>C9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "D10",
+      "excel": "=IF(D9=\"\",\"\",IF(ABS(D7)>D9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "E10",
+      "excel": "=IF(E9=\"\",\"\",IF(ABS(E7)>E9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "F10",
+      "excel": "=IF(F9=\"\",\"\",IF(ABS(F7)>F9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "G10",
+      "excel": "=IF(G9=\"\",\"\",IF(ABS(G7)>G9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "H10",
+      "excel": "=IF(H9=\"\",\"\",IF(ABS(H7)>H9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "I10",
+      "excel": "=IF(I9=\"\",\"\",IF(ABS(I7)>I9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "J10",
+      "excel": "=IF(J9=\"\",\"\",IF(ABS(J7)>J9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "K10",
+      "excel": "=IF(K9=\"\",\"\",IF(ABS(K7)>K9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "IRS",
+      "cell": "L10",
+      "excel": "=IF(L9=\"\",\"\",IF(ABS(L7)>L9,\"BREACH\",\"\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D9",
+      "excel": "=SUM(D5:D8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D11",
+      "excel": "=B10*1.15",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D14",
+      "excel": "=D11-MIN(D13,0.75*D11)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D15",
+      "excel": "=IF(D14=0,\"\",D9/D14)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ALM-A03",
+      "sheet": "LCR",
+      "cell": "D16",
+      "excel": "=IF(D15=\"\",\"\",IF(D15>=1,\"Compliant\",\"BELOW 100% – report to RBI DoS\"))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "GNC-A01",
+      "sheet": "Scorecard",
+      "cell": "B14",
+      "excel": "=SUM(B5:B12)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "GNC-A01",
+      "sheet": "Scorecard",
+      "cell": "D15",
+      "excel": "=IF(COUNT(C5:C12)<8,\"\",SUM(D5:D12))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "GNC-A01",
+      "sheet": "Scorecard",
+      "cell": "D16",
+      "excel": "=IF(D15=\"\",\"\",\"CR\"&MIN(9,MAX(1,ROUND(D15,0))))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Capital",
+      "cell": "B14",
+      "excel": "=SUM(B5:B9)-SUM(B10:B13)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Capital",
+      "cell": "B18",
+      "excel": "=MIN(SUM(B15:B17),B14)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Capital",
+      "cell": "B19",
+      "excel": "=B14+B18",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Capital",
+      "cell": "B23",
+      "excel": "=IF(B22=0,\"\",B14/B22)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Capital",
+      "cell": "B27",
+      "excel": "=IF(B22=0,\"\",B19-B26*B22)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "ICAAP-A02",
+      "sheet": "Pillar 2",
+      "cell": "C12",
+      "excel": "=SUM(C5:C11)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Prudential Provisions",
+      "cell": "G22",
+      "excel": "=SUM(G5:G20)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Ind AS Floor",
+      "cell": "B8",
+      "excel": "=SUM(B5:B7)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Ind AS Floor",
+      "cell": "B10",
+      "excel": "=MAX(0,B9-B8)",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "IRACP-A02",
+      "sheet": "Ind AS Floor",
+      "cell": "B12",
+      "excel": "=B11+B10",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B5",
+      "excel": "=COUNTIF(Schedule!J5:J304,\"OVERDUE\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B6",
+      "excel": "=COUNTIF(Findings!Q5:Q1004,\"Open\")+COUNTIF(Findings!Q5:Q1004,\"OVERDUE\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B7",
+      "excel": "=COUNTIF(Findings!Q5:Q1004,\"OVERDUE\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B8",
+      "excel": "=COUNTIFS(Findings!G5:G1004,\"Critical\",Findings!Q5:Q1004,\"<>Closed\",Findings!A5:A1004,\"<>\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B9",
+      "excel": "=COUNTIFS(Findings!G5:G1004,\"High\",Findings!Q5:Q1004,\"<>Closed\",Findings!A5:A1004,\"<>\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B10",
+      "excel": "=COUNTIFS(Findings!K5:K1004,\"Fix first\",Findings!Q5:Q1004,\"<>Closed\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B11",
+      "excel": "=COUNTIF(Findings!Q5:Q1004,\"Re-test pending\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "IT-A04",
+      "sheet": "Summary",
+      "cell": "B12",
+      "excel": "=COUNTIF(Findings!Q5:Q1004,\"Exception\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B5",
+      "excel": "=COUNTA('Grievance Register'!A5:A2000)",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B6",
+      "excel": "=COUNTIFS('Grievance Register'!K5:K2000,\"<=30\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B7",
+      "excel": "=COUNTIF('Grievance Register'!F5:F2000,\"Y\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B8",
+      "excel": "=COUNTIF('Grievance Register'!G5:G2000,\"Y\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B9",
+      "excel": "=COUNTIF('Grievance Register'!N5:N2000,\"Y\")",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "RBC-A11",
+      "sheet": "Quarterly MIS",
+      "cell": "B10",
+      "excel": "=SUM('Grievance Register'!O5:O2000)",
+      "reason": "a range on another sheet (a report)"
+    },
+    {
+      "code": "SR-A01",
+      "sheet": "PCA Monitor",
+      "cell": "E5",
+      "excel": "=IF(B5=\"\",\"\",IF(B5>=0.15,\"OK\",IF(B5>=0.12,\"RT1\",IF(B5>=0.09,\"RT2\",\"RT3\"))))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "SR-A01",
+      "sheet": "PCA Monitor",
+      "cell": "F5",
+      "excel": "=IF(C5=\"\",\"\",IF(C5>=0.1,\"OK\",IF(C5>=0.08,\"RT1\",IF(C5>=0.06,\"RT2\",\"RT3\"))))",
+      "reason": "another row (a total or a report)"
+    },
+    {
+      "code": "SR-A01",
+      "sheet": "PCA Monitor",
+      "cell": "G5",
+      "excel": "=IF(D5=\"\",\"\",IF(D5<=0.06,\"OK\",IF(D5<=0.09,\"RT1\",IF(D5<=0.12,\"RT2\",\"RT3\"))))",
+      "reason": "another row (a total or a report)"
+    }
+  ]
+}
