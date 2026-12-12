@@ -14,6 +14,7 @@ import {
 } from "node:crypto";
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  KMS_MAC_MAX_BYTES,
   KMS_SIGN_MAX_BYTES,
   type DataKey,
   type KmsPort,
@@ -21,6 +22,8 @@ import {
 } from "@infrabyx/contracts/ports";
 import { aesGcmDecrypt, aesGcmEncrypt } from "./aead.js";
 import { sha256Hex } from "./hash.js";
+import { toHex } from "./encoding.js";
+import { hmacSha256 } from "./hmac.js";
 import { randomBytes } from "./random.js";
 import { SecretKey } from "./keys.js";
 import { assertKmsContext } from "./kms-context.js";
@@ -68,6 +71,9 @@ function signingKey(keyId: string): { priv: KeyObject; spki: Uint8Array } {
 }
 
 const isSigningKey = (keyId: string): boolean => keyId.startsWith("local:sign:");
+/** A local MAC key (PR-FBX-90): `local:mac:<anything>`, derived like the others. */
+const isMacKey = (keyId: string): boolean => keyId.startsWith("local:mac:");
+const TENANT = /^[A-Za-z0-9_]{1,64}$/;
 
 /** A dev HMAC key (e.g. audit pseudonyms) derived like the KMS keys. */
 export function localDevKey(keyId: string): SecretKey {
@@ -193,6 +199,41 @@ export class LocalKms implements KmsPort {
     return keyId;
   }
 
+  /**
+   * HMAC-SHA256 under a `local:mac:` key (PR-FBX-90). Any other `local:` key is not a MAC key, and
+   * an id outside `local:` is unknown here, so the refusals match the other adapters'.
+   */
+  async mac(keyId: string, message: Uint8Array): Promise<Uint8Array> {
+    if (message.byteLength === 0 || message.byteLength > KMS_MAC_MAX_BYTES)
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "local",
+        detail: `a message to MAC is 1 to ${KMS_MAC_MAX_BYTES} bytes`,
+        meta: { reason: message.byteLength === 0 ? "message_empty" : "message_too_large" },
+      });
+    if (!keyId.startsWith("local:"))
+      throw new PortError("IPB-PORT-001", "KMS", {
+        adapter: "local",
+        detail: `${keyId} is not a local key`,
+        meta: { reason: "key_unknown" },
+      });
+    if (!isMacKey(keyId))
+      throw new PortError("IPB-PORT-001", "KMS", {
+        adapter: "local",
+        detail: `${keyId} is not a MAC key`,
+        meta: { reason: "not_a_mac_key" },
+      });
+    if (this.deletions.has(keyId))
+      throw new PortError("IPB-KMS-001", "KMS", { adapter: "local", meta: { reason: "disabled" } });
+    return hmacSha256(new SecretKey(keyId, "hmac-sha-256", derive(keyId)), message);
+  }
+
+  /** A new local MAC key for the tenant; each call names another key. */
+  async createTenantMacKey(tenantId: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId))
+      throw new PortError("IPB-PORT-003", "KMS", { adapter: "local", detail: "invalid tenant id" });
+    return { keyId: `local:mac:tenant:${tenantId}:${toHex(randomBytes(8))}` };
+  }
+
   async createTenantKey(tenantId: string): Promise<{ keyId: string }> {
     return { keyId: localTenantKeyId(tenantId) };
   }
@@ -206,6 +247,6 @@ export class LocalKms implements KmsPort {
   }
 
   async listAlgorithms(): Promise<string[]> {
-    return ["aes-256-gcm", "ecdsa-p256-sha256"];
+    return ["aes-256-gcm", "ecdsa-p256-sha256", "hmac-sha-256"];
   }
 }

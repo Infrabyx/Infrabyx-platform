@@ -45,6 +45,10 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     getPublicKey: read,
     listAlgorithms: read,
     createTenantKey: { kind: "write" },
+    // PR-FBX-90: the tenant feed key lives in the primary KMS only, so neither making it nor a MAC
+    // ever fails over (a key made in the secondary would never MAC in the primary).
+    mac: { kind: "read", noFailover: true },
+    createTenantMacKey: { kind: "write", noFailover: true },
     scheduleKeyDeletion: { kind: "write" },
   },
   OBSERVABILITY: {},

@@ -51,6 +51,16 @@ export interface DataKey {
  */
 export const KMS_SIGN_MAX_BYTES = 1_048_576;
 
+/**
+ * The longest message `KmsPort.mac` accepts: 4 KiB, AWS KMS `GenerateMac`'s own limit (PR-FBX-90,
+ * R1-D-436). A longer or an empty one is refused with IPB-PORT-003 `message_too_large` or
+ * `message_empty`, never truncated. A feed pseudonym's input is an internal id, far below it.
+ */
+export const KMS_MAC_MAX_BYTES = 4096;
+
+/** Why a MAC key cannot MAC: every adapter fails closed with IPB-PORT-001 and one of these. */
+export type KmsMacRefusal = "key_unknown" | "not_a_mac_key" | "key_version_unknown";
+
 export interface KmsPort extends Port {
   encrypt(keyId: string, plaintext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
   decrypt(keyId: string, ciphertext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
@@ -83,6 +93,21 @@ export interface KmsPort extends Port {
   ): Promise<boolean>;
   /** SPKI DER public key of an asymmetric key, so third parties can verify (anchors, IPB-02 §02.4.7.1). */
   getPublicKey(keyId: string): Promise<Uint8Array>;
+  /**
+   * HMAC-SHA256 of `message` under a MAC key that never leaves the KMS (PR-FBX-90, owner decision 4
+   * of batch 63, R1-D-436): AWS KMS `GenerateMac` with an `HMAC_256` key, Vault Transit `hmac` with
+   * an `hmac` key. Returns the 32-byte MAC. Fails closed: an unknown key, a key that is not a MAC
+   * key (IPB-PORT-001 with its reason), a disabled one or an outage (IPB-KMS-001); a message longer
+   * than `KMS_MAC_MAX_BYTES` or empty is refused (IPB-PORT-003). Optional: an adapter without it
+   * cannot hold a tenant feed key.
+   */
+  mac?(keyId: string, message: Uint8Array): Promise<Uint8Array>;
+  /**
+   * A new HMAC-SHA256 key for one tenant, made in the KMS and never exported; each call makes
+   * another key (a new feed-key epoch), so the returned id names exactly one key. Optional, with
+   * `mac`.
+   */
+  createTenantMacKey?(tenantId: string): Promise<{ keyId: string }>;
   /** One customer-managed key per tenant for REGULATED fields (IPB-01 KMS reference). */
   createTenantKey(tenantId: string): Promise<{ keyId: string }>;
   /** Scheduled, never immediate; ≥ 30 days and maker-checker approved upstream (IPB-02-20). */

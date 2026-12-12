@@ -10,6 +10,7 @@ import { FieldCrypto } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
   defineContractSuite,
+  kmsMacContractCases,
   kmsSigningContractCases,
   startPostgres,
   startService,
@@ -172,7 +173,11 @@ const cases = (k: () => { symmetric: string; signing: string }, anchorTenant: st
       ).rejects.toMatchObject({
         code: "IPB-PORT-001",
       });
-      expect(await p.listAlgorithms()).toEqual(["aes-256-gcm", "ecdsa-p256-sha256"]);
+      expect(await p.listAlgorithms()).toEqual([
+        "aes-256-gcm",
+        "ecdsa-p256-sha256",
+        "hmac-sha-256",
+      ]);
       expect(
         await p.verify(
           k().signing,
@@ -265,6 +270,12 @@ describe("@IPB-01-15 KMS hermetic leg: aws-kms on LocalStack 4.12.0", () => {
         // AWS asymmetric keys never rotate in place: a rotation is a new key and a new kid.
         rotation: { key: awsSigningKey, rotate: () => awsSigningKey() },
       })),
+      ...kmsMacContractCases(() => ({
+        tenant: "tnt_ka",
+        symmetric: keys.aws.symmetric,
+        signing: keys.aws.signing,
+        unknown: [NO_AWS_KEY],
+      })),
     ],
     { leg: "hermetic" },
   );
@@ -320,6 +331,12 @@ describe("@IPB-01-15 KMS hermetic leg: vault-transit on OpenBao 2.7.1", () => {
             return name;
           },
         },
+      })),
+      ...kmsMacContractCases(() => ({
+        tenant: "tnt_kv",
+        symmetric: keys.vault.symmetric,
+        signing: keys.vault.signing,
+        unknown: ["no-such-mac-key", "no-such-mac-key:v1"],
       })),
     ],
     { leg: "hermetic" },

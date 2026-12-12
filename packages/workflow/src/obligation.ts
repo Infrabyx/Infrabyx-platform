@@ -88,7 +88,8 @@ export type ObligationRefusal =
   | "evidence_required"
   | "evidence_unverified"
   | "task_done"
-  | "business_calendar_required";
+  | "business_calendar_required"
+  | "entity_mismatch";
 
 /** A refused step (409); `values` names what a person must map or fix. */
 export class ObligationError extends ConflictError {
@@ -148,6 +149,8 @@ export interface Obligation {
   assigneeRole: string;
   status: string;
   evidenceLocation: string | null;
+  /** The legal entity the list belongs to, or null for a tenant-wide list (PR-FBX-91). */
+  legalEntityId: string | null;
 }
 
 export type ObligationTaskState = "open" | "done";
@@ -173,6 +176,7 @@ interface OblRow {
   frequency_text: string;
   recurrence: Recurrence;
   event_key: string | null;
+  legal_entity_id: string | null;
   assignee_role: string;
   status: string;
   evidence_location: string | null;
@@ -201,6 +205,7 @@ const toObligation = (r: OblRow): Obligation => ({
   assigneeRole: r.assignee_role,
   status: r.status,
   evidenceLocation: r.evidence_location,
+  legalEntityId: r.legal_entity_id ?? null,
 });
 const toTask = (r: TaskRow): ObligationTask => ({
   id: r.id,
@@ -240,8 +245,18 @@ export class ObligationLibrary {
     ctx: KernelContext,
     code: string,
     input: ObligationImport,
+    o: { legalEntityId?: string } = {},
   ): Promise<{ imported: number; updated: number }> {
     if (!LIST_CODE.test(code)) throw new ObligationError("row_invalid", "a list code as filed");
+    // PR-FBX-91 (R1-D-436): a list belongs to one legal entity, or to none; it is imported in a
+    // context of that entity, and its obligations and their tasks carry it.
+    const entity = o.legalEntityId ?? null;
+    if (entity !== null && entity !== ctx.entityId)
+      throw new ObligationError(
+        "entity_mismatch",
+        "a list of a legal entity is imported in a context of that entity",
+        [entity],
+      );
     const rows = input.rows;
     if (!rows.length || rows.length > MAX_ROWS)
       throw new ObligationError("row_invalid", `1 to ${MAX_ROWS} rows`);
@@ -309,50 +324,76 @@ export class ObligationLibrary {
       );
     let imported = 0;
     let updated = 0;
-    await this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        for (const p of parsed) {
-          const rec = p.recurrence!;
-          const event = rec.kind === "event" ? rec.event : null;
-          const r = await tx.query<{ id: string; inserted: boolean }>(
-            `insert into workflow.obligation
+    await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          // A list code is unique per tenant (batch 63 decision 2): a re-import keeps its entity.
+          // A row of another entity is invisible here and its upsert is refused by RLS (below).
+          const other = await tx.query<{ legal_entity_id: string | null }>(
+            `select legal_entity_id from workflow.obligation
+            where list_code = $1 and legal_entity_id is distinct from $2 limit 1`,
+            [code, entity],
+          );
+          if (other.rows[0])
+            throw new ObligationError(
+              "entity_mismatch",
+              `list ${code} belongs to ${other.rows[0].legal_entity_id === null ? "no legal entity" : "another legal entity"}`,
+              [code],
+            );
+          for (const p of parsed) {
+            const rec = p.recurrence!;
+            const event = rec.kind === "event" ? rec.event : null;
+            const r = await tx.query<{ id: string; inserted: boolean }>(
+              `insert into workflow.obligation
                (id, tenant_id, list_code, sr, layout, row_data, frequency_text, recurrence, event_key,
-                assignee_role, status, created_by)
-             values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9, $10, $11, $12)
+                assignee_role, status, created_by, legal_entity_id)
+             values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9, $10, $11, $12, $13)
              on conflict (tenant_id, list_code, sr) do update
                set layout = excluded.layout, row_data = excluded.row_data,
                    frequency_text = excluded.frequency_text, recurrence = excluded.recurrence,
                    event_key = excluded.event_key, assignee_role = excluded.assignee_role,
                    updated_at = now()
              returning id, (xmax = 0) as inserted`,
-            [
-              newId("obl"),
-              ctx.tenantId,
-              code,
-              p.sr,
-              layout,
-              JSON.stringify(p.row),
-              p.ft.slice(0, 500),
-              JSON.stringify(rec),
-              event,
-              p.role,
-              (p.row["Status"] ?? "Open").slice(0, 200),
-              ctx.principal.id,
-            ],
+              [
+                newId("obl"),
+                ctx.tenantId,
+                code,
+                p.sr,
+                layout,
+                JSON.stringify(p.row),
+                p.ft.slice(0, 500),
+                JSON.stringify(rec),
+                event,
+                p.role,
+                (p.row["Status"] ?? "Open").slice(0, 200),
+                ctx.principal.id,
+                entity,
+              ],
+            );
+            if (r.rows[0]!.inserted) imported++;
+            else updated++;
+          }
+          await this.ledger(tx, "import", code, "obligation_list", {
+            ...(entity === null ? {} : { legal_entity_id: entity }),
+            layout,
+            rows: parsed.length,
+            imported,
+            updated,
+          });
+        },
+        { action: "workflow.obligation.import" },
+      )
+      .catch((e: unknown) => {
+        // The list exists in another legal entity's rows, which this context cannot see.
+        if ((e as { code?: string }).code === "42501")
+          throw new ObligationError(
+            "entity_mismatch",
+            `list ${code} belongs to another legal entity`,
+            [code],
           );
-          if (r.rows[0]!.inserted) imported++;
-          else updated++;
-        }
-        await this.ledger(tx, "import", code, "obligation_list", {
-          layout,
-          rows: parsed.length,
-          imported,
-          updated,
-        });
-      },
-      { action: "workflow.obligation.import" },
-    );
+        throw e;
+      });
     return { imported, updated };
   }
 
@@ -593,14 +634,17 @@ export class ObligationLibrary {
     if (!dueAt) return null;
     const id = newId("obt");
     const ins = await tx.query<TaskRow>(
-      `insert into workflow.obligation_task (id, tenant_id, obligation_id, occurrence_key, due_at, state)
-       values ($1, $2, $3, $4, $5, 'open')
+      `insert into workflow.obligation_task
+         (id, tenant_id, obligation_id, occurrence_key, due_at, state, legal_entity_id)
+       values ($1, $2, $3, $4, $5, 'open', $6)
        on conflict do nothing returning *`,
-      [id, tx.ctx.tenantId, o.id, occurrenceKey, dueAt],
+      [id, tx.ctx.tenantId, o.id, occurrenceKey, dueAt, o.legal_entity_id ?? null],
     );
     if (!ins.rows[0]) return null;
     const cols = COLUMNS[o.layout];
-    const what = (o.row_data[cols.title] ?? "").slice(0, 120);
+    // The inbox is not scoped by legal entity, so an entity's task keeps its row text out of the
+    // title: the list code and Sr. only (PR-FBX-91); the task itself is read under RLS.
+    const what = o.legal_entity_id ? "" : (o.row_data[cols.title] ?? "").slice(0, 120);
     const { id: inboxRef } = await this.o.inbox.raise(tx, {
       type: "task",
       productModule: "obligation",

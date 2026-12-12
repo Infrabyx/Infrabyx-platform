@@ -24,4 +24,5 @@ export { assertManifestsRls, lintRls, type RlsFinding } from "./rls-lint/index.j
 export * from "./functions.js";
 export * from "./bootstrap.js";
 export * from "./sandbox.js";
+export * from "./feed-pseudonyms.js";
 export * from "./entitlements.js";
