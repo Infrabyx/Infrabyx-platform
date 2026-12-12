@@ -1,5 +1,5 @@
 // POST /export/run: request the full-tenant export through the API, then back to the export page
-// with the job (an owner) or the approval (an admin).
+// with the approval: the whole tenant waits for a second ORG_OWNER (PR-FBX-913), whoever asks.
 import { api } from "../../../server/api.ts";
 import { forbidden, sameOrigin, seeOther } from "../../../server/http.ts";
 

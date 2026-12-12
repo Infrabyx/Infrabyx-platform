@@ -164,14 +164,18 @@ export class GateController {
     return t;
   }
 
-  /** An owner exports directly; an admin's request waits for the owner (IPB-07-27). */
+  /**
+   * An owner exports directly; an admin's request waits for the owner (IPB-07-27). The whole
+   * tenant always waits for a second ORG_OWNER with a recent MFA step-up (PR-FBX-913 decision 4).
+   */
   @Post("export")
   @HttpCode(202)
   async requestExport(@Body() body: unknown) {
     const { scope } = parse(ExportBody, body);
     const ctx = requireContext();
     const req = { scope: { type: scope.type, ref: scope.ref ?? null } };
-    if (ctx.principal.roles.includes("ORG_OWNER")) return this.s.exports.request(ctx, req);
+    if (ctx.principal.roles.includes("ORG_OWNER") && scope.type !== "FULL_TENANT")
+      return this.s.exports.request(ctx, req);
     return this.s.exports.submit(ctx, req);
   }
 

@@ -360,7 +360,7 @@ describe("the gate endpoints (PL6 plan §8.2)", () => {
   it("the export: an owner requests, the worker's handler runs it, the download is a signed link", async () => {
     const { exportJobHandler } = await import("../worker.js");
     const owner = await signIn("owner");
-    const r = await post(owner, "/export", { scope: { type: "FULL_TENANT" } });
+    const r = await post(owner, "/export", { scope: { type: "AUDIT_PACK" } });
     expect(r.status, await r.clone().text()).toBe(202);
     const job = await json<{ id: string; state: string }>(r);
     expect(job.state).toBe("requested");
@@ -383,6 +383,10 @@ describe("the gate endpoints (PL6 plan §8.2)", () => {
     const sub = await post(admin, "/export", { scope: { type: "FULL_TENANT" } });
     expect(sub.status).toBe(202);
     expect((await json<{ approvalId: string }>(sub)).approvalId).toMatch(/^apr_/);
+    // The whole tenant waits for a second ORG_OWNER even when an owner asks (PR-FBX-913).
+    const whole = await post(owner, "/export", { scope: { type: "FULL_TENANT" } });
+    expect(whole.status, await whole.clone().text()).toBe(202);
+    expect((await json<{ approvalId: string }>(whole)).approvalId).toMatch(/^apr_/);
   });
 });
 
