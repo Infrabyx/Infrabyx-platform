@@ -157,6 +157,18 @@ export {
   type SecuritisationSetup,
 } from "./securitisation.js";
 export {
+  CELL_FUNCTIONS,
+  CellDate,
+  CellError,
+  cellExprRefs,
+  evalCellExpr,
+  parseCellExpr,
+  type CellExpr,
+  type CellFunction,
+  type CellScope,
+  type CellValue,
+} from "./cell.js";
+export {
   evalExpr,
   exprNames,
   parseExpr,

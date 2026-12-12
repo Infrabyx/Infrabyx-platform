@@ -178,3 +178,29 @@ describe("register definitions (item (a), part 1)", () => {
     expect(RegisterColumn.safeParse(base).success).toBe(true);
   });
 });
+
+describe("derived columns (PR-FBX-65, R1-D-439)", () => {
+  const base = { key: "due", label: "Due", order: 1, dataClass: "INTERNAL" as const };
+  it("take an expression and are never required, looked up or a datetime", () => {
+    expect(
+      RegisterColumn.safeParse({
+        ...base,
+        type: "date",
+        required: false,
+        derived: { expr: "EDATE({d},6)" },
+      }).success,
+    ).toBe(true);
+    for (const bad of [
+      { type: "date", required: true },
+      { type: "datetime", required: false },
+      { type: "text", required: false, dataClass: "REGULATED", lookup: true },
+    ])
+      expect(RegisterColumn.safeParse({ ...base, ...bad, derived: { expr: "{d}" } }).success).toBe(
+        false,
+      );
+    expect(
+      RegisterColumn.safeParse({ ...base, type: "date", required: false, derived: { expr: "" } })
+        .success,
+    ).toBe(false);
+  });
+});

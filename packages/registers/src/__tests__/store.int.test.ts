@@ -223,3 +223,100 @@ describe("@infrabyx/registers: the row store (item (a), part 2)", () => {
     expect(await code(store.get(other, made[0]!.rowId))).toBeNull();
   });
 });
+
+describe("@infrabyx/registers: derived columns (PR-FBX-65, R1-D-439)", () => {
+  const KYC = RegisterDefinition.parse({
+    code: "KYC-A16",
+    title: "Periodic Updation Tracker",
+    version: "1.0.0",
+    retention: { years: 8 },
+    sheets: [
+      {
+        name: "Periodic Updation",
+        columns: [
+          {
+            key: "customer",
+            label: "Customer",
+            type: "text",
+            required: true,
+            order: 1,
+            dataClass: "INTERNAL",
+          },
+          {
+            key: "risk",
+            label: "Risk",
+            type: "enum",
+            enum: ["High", "Medium", "Low"],
+            required: true,
+            order: 2,
+            dataClass: "INTERNAL",
+          },
+          {
+            key: "last_updated",
+            label: "Last updated",
+            type: "date",
+            required: false,
+            order: 3,
+            dataClass: "INTERNAL",
+          },
+          {
+            key: "next_due",
+            label: "Next due",
+            type: "date",
+            required: false,
+            order: 4,
+            dataClass: "INTERNAL",
+            derived: {
+              expr: 'IF({last_updated}="","",EDATE({last_updated},IF({risk}="High",24,IF({risk}="Medium",96,120))))',
+            },
+          },
+          {
+            key: "status",
+            label: "Status",
+            type: "text",
+            required: false,
+            order: 5,
+            dataClass: "INTERNAL",
+            derived: { expr: 'IF({next_due}="","",IF(TODAY()>{next_due},"Overdue","Not due"))' },
+          },
+        ],
+      },
+    ],
+  });
+  let at = new Date("2026-12-12T06:00:00Z");
+  const kyc = () =>
+    new RegisterStore({ kernel: db.kernel, audit: db.audit, now: () => at }).define(KYC);
+
+  it("stores the computed columns, recomputes them on a correction and refuses a typed one", async () => {
+    const s = kyc();
+    const v1 = await s.create(maker, "KYC-A16", "Periodic Updation", {
+      data: { customer: "Synthetic 1", risk: "High", last_updated: "2024-12-12" },
+    });
+    expect(v1.data).toMatchObject({ next_due: "2026-12-12", status: "Not due" });
+    at = new Date("2026-12-13T06:00:00Z");
+    const v2 = await s.correct(maker, v1.rowId, {
+      data: { customer: "Synthetic 1", risk: "Medium", last_updated: "2024-12-12" },
+    });
+    expect(v2.data).toMatchObject({ next_due: "2032-12-12", status: "Not due" });
+    const refused = await s
+      .create(maker, "KYC-A16", "Periodic Updation", {
+        data: { customer: "Synthetic 2", risk: "Low", status: "Not due" },
+      })
+      .catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(RegisterError);
+    expect((refused as RegisterError).problems).toEqual([
+      { reason: "derived_given", column: "status" },
+    ]);
+    expect(s.deriveOptions("KYC-A16", new Date("2026-12-12T19:00:00Z"))).toEqual({
+      today: "2026-12-13",
+    });
+  });
+
+  it("refuses a definition whose expression reads a column the sheet does not have", () => {
+    const bad = structuredClone(KYC);
+    bad.sheets[0]!.columns[3]!.derived = { expr: "EDATE({opened},6)" };
+    expect(() => new RegisterStore({ kernel: db.kernel, audit: db.audit }).define(bad)).toThrow(
+      RegisterError,
+    );
+  });
+});

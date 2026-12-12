@@ -1991,6 +1991,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.233 Derived register columns (`regcalc`, `registers`, `contracts`, `export`; PR-FBX-65, R1-D-439)
+
+New data flow: a register row's own columns into an expression that the definition holds, and its result into the
+same row; constants from the product's settings.
+
+- **T (expression injection):** an expression is parsed into a tree by a closed grammar: `{key}` names a column of the
+  same sheet, `@name` a constant, and only the listed functions exist. There is no `eval`, `INDIRECT`, other sheet, other
+  row or external reference, and parsing refuses anything else when the definition is registered. Nesting is capped at
+  64 and length at 2,000 characters, so a definition cannot exhaust the parser.
+- **T (stale or forged figures):** a value given for a derived column is refused, every write recomputes it, and an
+  export recomputes it as of the export's date, so a stored figure is never trusted.
+- **I:** an expression reads only its own row, under the caller's RLS; a REGULATED column is sealed before it reaches the
+  row, so a derived column never sees it. A refusal names the column and the error code (`#DIV/0!`), never a value.
+- **D:** WORKDAY and NETWORKDAYS stop after 10,000 days without a working day.
+
 ### 3.232 The Keycloak login driver in the test kit (`testing`, `connectors`; PR-FBX-901, R1-D-438)
 
 No new data flow: test code moved from `connectors` to `@infrabyx/testing`, which is published but never deployed.

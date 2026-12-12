@@ -3951,6 +3951,44 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hs. Derived register columns (`@infrabyx/regcalc`, `@infrabyx/registers`, `@infrabyx/contracts`, `@infrabyx/export` minors; PR-FBX-65; R1-D-342, R1-D-439)
+
+A register column can be computed from its row, as the filed template's grey formula column is: declare it `derived`,
+write the template's formula with `{key}` for each cell of the row, and the store computes it on every write; an export
+recomputes it as of the export's date.
+
+```ts
+// KYC-A16 "Next updation due": =IF(D5="","",EDATE(D5,IF(C5="High",24,IF(C5="Medium",96,120))))
+{ key: "next_due", label: "Next updation due", type: "date", required: false, order: 5, dataClass: "INTERNAL",
+  derived: { expr: 'IF({last_updated}="","",EDATE({last_updated},IF({risk}="High",24,IF({risk}="Medium",96,120))))' } }
+
+const store = new RegisterStore({
+  kernel, audit,
+  derive: {
+    calendar,                                   // the entity's BusinessCalendar (the template's Holidays sheet)
+    constants: (code) => settingsFor(code),     // a template's Settings and Timelines cells: @settings_b5
+  },
+});
+const file = registerExport(def, rows, "xlsx", {
+  derive: registerDeriver(def, store.deriveOptions(def.code, asOf)), // recomputed, never the stored figure
+});
+```
+
+- **Language:** numbers, "text", TRUE and FALSE, dates and blanks, with `+ - * / &` and `= <> < > <= >=` as Excel reads
+  them (blank equals "" and 0; date ± days is a date, date − date is days; text compares without case). Functions: IF,
+  AND, OR, NOT, MIN, MAX, SUM, COUNT, ABS, ROUND, N, VALUE, SUBSTITUTE, SEARCH, ISERROR, ISNUMBER, ISBLANK, TODAY, DATE,
+  YEAR, MONTH, DAY, EDATE, DAYS, DATEDIF, NETWORKDAYS, WORKDAY. A row range (`SUM(F5:J5)`) is the columns' list
+  (`SUM({a},{b},{c})`). Anything else is refused when the definition is registered (`definition_invalid`,
+  `derived_invalid`), as are a column the sheet does not have and a cycle.
+- **Writes:** a value given for a derived column is refused (`row_invalid`, `derived_given`); drop it from the input.
+  An Excel error the formula does not catch (`#DIV/0!`) or a result the column cannot hold is `derived_error`.
+  `TODAY()` is the write's date in Asia/Kolkata (`derive.timeZone` to change it).
+- **Not in the language:** totals over a column and summary sheets (`COUNTIF`, a range across rows). Compute those as
+  reports from `list`.
+- **Adopt:** move each `derived:<function>` of the owning module to `derived.expr` with the template's formula, drop the
+  computed value from `create` and `correct`, and pass `derive` to `registerExport`. A definition with a derived column
+  is a new definition version.
+
 ## 7hr. A Keycloak login driver for tests (`@infrabyx/testing` minor; PR-FBX-901; R1-D-410, R1-D-438)
 
 `KeycloakLoginDriver` drives a Keycloak realm's login pages the way a browser would. It is the driver the platform's

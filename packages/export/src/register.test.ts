@@ -196,3 +196,28 @@ describe("registerExport: CA-A01, 1,000 synthetic rows, four formats", () => {
     expect(() => registerExport(def, { Unknown: [] }, "xlsx")).toThrow(RegisterError);
   });
 });
+
+describe("registerExport: derive (PR-FBX-65)", () => {
+  it("writes each row as `derive` returns it, before the definition checks it", () => {
+    const seen: string[] = [];
+    const csv = registerExport(
+      def,
+      { Calendar: [{ compliance: "Synthetic filing", status: "Open" }] },
+      "csv",
+      {
+        derive: (sheet, r) => {
+          seen.push(sheet);
+          return { ...r, status: "Done" };
+        },
+      },
+    ).toString("utf8");
+    expect(seen).toEqual(["Calendar"]);
+    expect(csv).toContain("Done");
+    expect(csv).not.toContain("Open");
+    expect(() =>
+      registerExport(def, { Calendar: [{ compliance: "x" }] }, "csv", {
+        derive: (_, r) => ({ ...r, status: "Closed" }),
+      }),
+    ).toThrow(RegisterError);
+  });
+});

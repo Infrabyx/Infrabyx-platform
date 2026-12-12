@@ -923,6 +923,9 @@ importers:
       '@infrabyx/crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@infrabyx/regcalc':
+        specifier: workspace:*
+        version: link:../regcalc
       '@infrabyx/tenancy':
         specifier: workspace:*
         version: link:../tenancy

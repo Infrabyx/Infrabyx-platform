@@ -20,8 +20,18 @@ import {
   assertRow,
   registerSheet,
   type RegisterColumn,
+  type RegisterSheet,
 } from "@infrabyx/contracts/registers";
 import { canonicalDigest, newId, sha256Hex, type BlindIndexer } from "@infrabyx/crypto";
+import {
+  assertNoDerivedGiven,
+  checkDerived,
+  dateIn,
+  deriveRow,
+  hasDerived,
+  type RegisterConstant,
+} from "./derive.js";
+import type { BusinessCalendar } from "@infrabyx/regcalc";
 import {
   ConflictError,
   NotFoundError,
@@ -107,6 +117,15 @@ export interface RegisterStoreOptions {
   blindIndex?: Pick<BlindIndexer, "index" | "candidates">;
   /** Who may open sealed values; without it every reveal is refused. */
   revealRule?: RegisterRevealRule;
+  /**
+   * Derived columns (PR-FBX-65): the working-day calendar and the constants (`@name`) of each
+   * register, and the time zone `TODAY()` is read in (default Asia/Kolkata).
+   */
+  derive?: {
+    calendar?: BusinessCalendar;
+    constants?: (code: string) => Readonly<Record<string, RegisterConstant>> | undefined;
+    timeZone?: string;
+  };
   now?: () => Date;
 }
 
@@ -251,6 +270,7 @@ export class RegisterStore {
         "definition_invalid",
         too.map((column) => ({ reason: "type", column })),
       );
+    checkDerived(d);
     this.defs.set(d.code, d);
     return this;
   }
@@ -262,6 +282,32 @@ export class RegisterStore {
         { reason: "sheet_unknown", sheet: code, columns: [] },
       ]);
     return d;
+  }
+
+  /** The row with its derived columns computed as of now; a value given for one is refused. */
+  private derived(
+    d: RegisterDefinition,
+    s: RegisterSheet,
+    sheet: string,
+    data: Record<string, unknown>,
+  ): Record<string, unknown> {
+    assertNoDerivedGiven(s, data);
+    if (!hasDerived(s)) return data;
+    return deriveRow(d, sheet, data, this.deriveOptions(d.code, this.now()));
+  }
+
+  /**
+   * What `deriveRow` and `registerExport`'s `derive` need for `code` as of `at`: `TODAY()` is
+   * `at`'s date in the store's time zone. An export passes its as-of instant, so every derived
+   * figure is recomputed, never read back from a stored version.
+   */
+  deriveOptions(code: string, at: Date) {
+    const constants = this.o.derive?.constants?.(code);
+    return {
+      today: dateIn(at, this.o.derive?.timeZone),
+      ...(this.o.derive?.calendar ? { calendar: this.o.derive.calendar } : {}),
+      ...(constants ? { constants } : {}),
+    };
   }
 
   /** The policy to register for `REGISTER_ROW_ACTION`: its executor makes the pending version current. */
@@ -300,10 +346,11 @@ export class RegisterStore {
   ): Promise<RegisterRowVersion> {
     const d = this.def(code);
     const s = registerSheet(d, sheet);
-    assertRow(s, input.data);
+    const full = this.derived(d, s, sheet, input.data);
+    assertRow(s, full);
     if (input.approval && !this.o.approvals)
       throw new ConflictError("this store has no approvals engine");
-    const data = stored(s.columns, input.data);
+    const data = stored(s.columns, full);
     const rowId = newId("rrw");
     const retainUntil = new Date(this.now().getTime() + d.retention.years * YEAR_MS);
     return this.o.kernel.mutate(
@@ -344,13 +391,14 @@ export class RegisterStore {
           throw new ConflictError("a change to this row is awaiting approval");
         const d = this.def(latest.register_code);
         const s = registerSheet(d, latest.sheet);
-        assertRow(s, input.data);
+        const full = this.derived(d, s, latest.sheet, input.data);
+        assertRow(s, full);
         return this.write(tx, {
           rowId,
           version: latest.version + 1,
           def: d,
           sheet: latest.sheet,
-          data: stored(s.columns, input.data),
+          data: stored(s.columns, full),
           retainUntil: r.rows[r.rows.length - 1]!.retain_until,
           approval: input.approval,
         });

@@ -33,6 +33,12 @@ export interface RegisterExportOptions {
   created?: Date;
   /** At most this many rows in all (default 100 000). */
   maxRows?: number;
+  /**
+   * Recompute each row before it is checked and written (PR-FBX-65): `@infrabyx/registers`
+   * `registerDeriver(def, store.deriveOptions(code, asOf))` fills every derived column as of the
+   * export's date, so the file never carries a stored figure. Without it the rows go as given.
+   */
+  derive?: (sheet: string, row: Readonly<Record<string, unknown>>) => Record<string, unknown>;
 }
 
 const TYPE: Record<RegisterColumn["type"], XlsxColumnType> = {
@@ -127,6 +133,11 @@ function checkedSheets(def: RegisterDefinition, rows: RegisterRows, maxRows = 10
   return sheets;
 }
 
+const derivedRows = (rows: RegisterRows, derive: NonNullable<RegisterExportOptions["derive"]>) =>
+  Object.fromEntries(
+    Object.entries(rows).map(([sheet, rs]) => [sheet, rs.map((r) => derive(sheet, r))]),
+  );
+
 export function registerExport(
   definition: RegisterDefinition,
   rows: RegisterRows,
@@ -137,7 +148,7 @@ export function registerExport(
   if (!REGISTER_EXPORT_FORMATS.includes(format)) throw new RangeError(`unknown format ${format}`);
   if (format === "csv" && Object.keys(rows).length !== 1)
     throw new RangeError("a CSV file holds one sheet: export the sheets one at a time");
-  const sheets = checkedSheets(def, rows, o.maxRows);
+  const sheets = checkedSheets(def, o.derive ? derivedRows(rows, o.derive) : rows, o.maxRows);
   const title = o.title ?? `${def.code} ${def.title}`;
   const props = { title, ...(o.created ? { created: o.created } : {}) };
   if (format === "csv") {
