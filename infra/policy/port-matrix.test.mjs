@@ -34,6 +34,15 @@ describe("port-contract matrix path filters (PL2-D-13)", () => {
       "packages/connectors/src/file-transfer/sftp.ts",
     ])
       expect(selectPorts([f])).toEqual(["FILE_TRANSFER"]);
+    // PR-FBX-909: each port and adapter selects its own leg; the shared fake file selects all three.
+    expect(selectPorts(["packages/contracts/src/ports/pledge-dep.ts"])).toEqual(["PLEDGE_DEP"]);
+    expect(selectPorts(["packages/connectors/src/lien-rta/registrar.ts"])).toEqual(["LIEN_RTA"]);
+    expect(selectPorts(["packages/connectors/src/price-feed/files.ts"])).toEqual(["PRICE_FEED"]);
+    expect(selectPorts(["packages/fakes/src/ports/collateral.ts"])).toEqual([
+      "PLEDGE_DEP",
+      "LIEN_RTA",
+      "PRICE_FEED",
+    ]);
   });
   it("runs every port for a shared change, nightly and before a release", () => {
     expect(selectPorts(["packages/connectors/src/core/router.ts"])).toEqual(PORTS);

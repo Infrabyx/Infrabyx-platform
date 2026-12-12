@@ -21,4 +21,5 @@ export * from "./digio-mandate.js";
 export * from "./nesl-dde.js";
 export * from "./estamp-issuers.js";
 export * from "./statement-analysis.js";
+export * from "./collateral.js";
 export * from "./grc.js";

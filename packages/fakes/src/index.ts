@@ -13,6 +13,7 @@ export * from "./ports/bureau-aa.js";
 export * from "./ports/calendar.js";
 export * from "./ports/captcha.js";
 export * from "./ports/collections.js";
+export * from "./ports/collateral.js";
 export * from "./ports/company-data.js";
 export * from "./ports/court-data.js";
 export * from "./ports/device-attestation.js";

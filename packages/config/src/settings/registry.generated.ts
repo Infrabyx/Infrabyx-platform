@@ -3225,6 +3225,230 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the GRC system's exact host name, India-resident; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
   },
   {
+    "key": "int.pledge_dep.cdsl_las.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (adapter cdsl-las; no provider chosen)",
+    "note": "CDSL's lender interface for pledges of demat securities (loans against securities) (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.pledge_dep.cdsl_las.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (the cdsl-las adapter's only egress host)",
+    "note": "the depository's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
+    "key": "int.pledge_dep.nsdl_epledge.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (adapter nsdl-epledge; no provider chosen)",
+    "note": "NSDL's e-pledge for pledges of demat securities (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.pledge_dep.nsdl_epledge.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (the nsdl-epledge adapter's only egress host)",
+    "note": "the depository's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
+    "key": "int.lien_rta.mf_central.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter mf-central; no provider chosen)",
+    "note": "MF Central's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.lien_rta.mf_central.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the mf-central adapter's only egress host)",
+    "note": "MF Central's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
+    "key": "int.lien_rta.cams.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter cams; no provider chosen)",
+    "note": "CAMS's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.lien_rta.cams.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the cams adapter's only egress host)",
+    "note": "the registrar's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
+    "key": "int.lien_rta.kfintech.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter kfintech; no provider chosen)",
+    "note": "KFintech's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.lien_rta.kfintech.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the kfintech adapter's only egress host)",
+    "note": "the registrar's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
+    "key": "int.price_feed.nse_bhavcopy.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter nse-bhavcopy; no provider chosen)",
+    "note": "the exchange's public daily equity bhavcopy (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.price_feed.nse_bhavcopy.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the nse-bhavcopy adapter's only egress host)",
+    "note": "the file source's exact host name; empty refuses every call (adapter_unconfigured)"
+  },
+  {
+    "key": "int.price_feed.amfi_nav.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter amfi-nav; no provider chosen)",
+    "note": "AMFI's public daily NAV report (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.price_feed.amfi_nav.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the amfi-nav adapter's only egress host)",
+    "note": "the file source's exact host name; empty refuses every call (adapter_unconfigured)"
+  },
+  {
+    "key": "int.price_feed.bond_valuer.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter bond-valuer; no provider chosen)",
+    "note": "a bond valuation agency's daily file (stub-shaped); off and unproven until the owner opens an account or names the source"
+  },
+  {
+    "key": "int.price_feed.bond_valuer.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the bond-valuer adapter's only egress host)",
+    "note": "the valuer's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
+  },
+  {
     "key": "int.file_transfer.sftp.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7286,6 +7510,22 @@ export type SettingValueMap = {
   "int.statement_analysis.http.host": string;
   "int.grc.generic.enabled": boolean;
   "int.grc.generic.host": string;
+  "int.pledge_dep.cdsl_las.enabled": boolean;
+  "int.pledge_dep.cdsl_las.host": string;
+  "int.pledge_dep.nsdl_epledge.enabled": boolean;
+  "int.pledge_dep.nsdl_epledge.host": string;
+  "int.lien_rta.mf_central.enabled": boolean;
+  "int.lien_rta.mf_central.host": string;
+  "int.lien_rta.cams.enabled": boolean;
+  "int.lien_rta.cams.host": string;
+  "int.lien_rta.kfintech.enabled": boolean;
+  "int.lien_rta.kfintech.host": string;
+  "int.price_feed.nse_bhavcopy.enabled": boolean;
+  "int.price_feed.nse_bhavcopy.host": string;
+  "int.price_feed.amfi_nav.enabled": boolean;
+  "int.price_feed.amfi_nav.host": string;
+  "int.price_feed.bond_valuer.enabled": boolean;
+  "int.price_feed.bond_valuer.host": string;
   "int.file_transfer.sftp.enabled": boolean;
   "int.file_transfer.sftp.allow_hosts": JsonValue;
   "int.video_meet.livekit.enabled": boolean;

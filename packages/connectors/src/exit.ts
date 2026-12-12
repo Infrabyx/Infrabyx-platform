@@ -230,6 +230,36 @@ export const PORT_EXIT: readonly PortExit[] = [
       "None at the platform: SFTP is an open protocol, and each counterparty's server, host keys and accounts are the counterparty's; a key rotation is a SECRETS and pin change",
   },
   {
+    port: "PLEDGE_DEP",
+    primary: "cdsl-las",
+    exitTarget: "fake-pledge-dep",
+    dataMove:
+      "Configuration swap for new pledges; the platform keeps nothing. A pledge lives at the depository that holds the securities (CDSL or NSDL), so pledges in force stay where they are until closed or invoked, and the product's records keep the pledge references",
+    volumeClass: "S",
+    lockIn:
+      "None at the platform: the depository is fixed by where the borrower's demat account is, not by the platform; each depository's lender interface is a separate adapter (cdsl-las, nsdl-epledge)",
+  },
+  {
+    port: "LIEN_RTA",
+    primary: "mf-central",
+    exitTarget: "fake-lien-rta",
+    dataMove:
+      "Configuration swap for new liens; the platform keeps nothing. A lien lives at the fund's registrar (CAMS or KFintech, also reached through MF Central), so liens in force stay where they are until revoked or redeemed",
+    volumeClass: "S",
+    lockIn:
+      "None at the platform: the registrar is fixed by the fund, not by the platform; MF Central and the registrars' own interfaces are separate adapters (mf-central, cams, kfintech)",
+  },
+  {
+    port: "PRICE_FEED",
+    primary: "nse-bhavcopy",
+    exitTarget: "fake-price-feed",
+    dataMove:
+      "Configuration swap; the platform keeps no price files. Each snapshot the product kept carries its source file's SHA-256 and own date, so past valuations stay traceable after a change of source",
+    volumeClass: "S",
+    lockIn:
+      "None: the bhavcopy and the NAV report are public files, and a bond valuer's file is read per date; another source of the same kind is another adapter",
+  },
+  {
     port: "ESTAMP",
     primary: "nesl-dde",
     exitTarget: "fake-estamp",

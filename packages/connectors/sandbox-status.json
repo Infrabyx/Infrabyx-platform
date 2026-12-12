@@ -175,6 +175,46 @@
       "needs": "a counterparty GRC sandbox (PR-FBX-51)",
       "offBy": ["int.grc.generic.enabled"]
     },
+    "cdsl-las": {
+      "status": "unproven",
+      "needs": "a CDSL lender account for loans against securities (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.pledge_dep.cdsl_las.enabled"]
+    },
+    "nsdl-epledge": {
+      "status": "unproven",
+      "needs": "an NSDL e-pledge lender account (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.pledge_dep.nsdl_epledge.enabled"]
+    },
+    "mf-central": {
+      "status": "unproven",
+      "needs": "an MF Central lender account (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.lien_rta.mf_central.enabled"]
+    },
+    "cams": {
+      "status": "unproven",
+      "needs": "a CAMS lien-marking account (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.lien_rta.cams.enabled"]
+    },
+    "kfintech": {
+      "status": "unproven",
+      "needs": "a KFintech lien-marking account (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.lien_rta.kfintech.enabled"]
+    },
+    "nse-bhavcopy": {
+      "status": "unproven",
+      "needs": "the owner's choice of the exchange file source and a check of its live path (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.price_feed.nse_bhavcopy.enabled"]
+    },
+    "amfi-nav": {
+      "status": "unproven",
+      "needs": "a check of AMFI's live NAV report path (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.price_feed.amfi_nav.enabled"]
+    },
+    "bond-valuer": {
+      "status": "unproven",
+      "needs": "the owner's choice of a bond valuation agency and its account (PR-FBX-909, R1-D-433)",
+      "offBy": ["int.price_feed.bond_valuer.enabled"]
+    },
     "sftp": {
       "status": "unproven",
       "needs": "a counterparty's SFTP test server (PR-UDF-071, R1-D-254)",

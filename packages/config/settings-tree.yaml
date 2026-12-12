@@ -2224,6 +2224,168 @@ keys:
       source: "ADR-0013 GRC; PR-FBX-51, R1-D-220 (the generic adapter's only egress host)",
     }
 
+  # ---------------------------------------------------------------- R1: PLEDGE_DEP, LIEN_RTA, PRICE_FEED (ADR-0019; PR-FBX-909, R1-D-433; Ecosystem Spec Part 7.3)
+  - {
+      key: int.pledge_dep.cdsl_las.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "CDSL's lender interface for pledges of demat securities (loans against securities) (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (adapter cdsl-las; no provider chosen)",
+    }
+  - {
+      key: int.pledge_dep.cdsl_las.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the depository's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (the cdsl-las adapter's only egress host)",
+    }
+  - {
+      key: int.pledge_dep.nsdl_epledge.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "NSDL's e-pledge for pledges of demat securities (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (adapter nsdl-epledge; no provider chosen)",
+    }
+  - {
+      key: int.pledge_dep.nsdl_epledge.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the depository's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 PLEDGE_DEP; PR-FBX-909, R1-D-433 (the nsdl-epledge adapter's only egress host)",
+    }
+  - {
+      key: int.lien_rta.mf_central.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "MF Central's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter mf-central; no provider chosen)",
+    }
+  - {
+      key: int.lien_rta.mf_central.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "MF Central's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the mf-central adapter's only egress host)",
+    }
+  - {
+      key: int.lien_rta.cams.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "CAMS's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter cams; no provider chosen)",
+    }
+  - {
+      key: int.lien_rta.cams.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the registrar's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the cams adapter's only egress host)",
+    }
+  - {
+      key: int.lien_rta.kfintech.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "KFintech's lien marking on mutual fund units (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (adapter kfintech; no provider chosen)",
+    }
+  - {
+      key: int.lien_rta.kfintech.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the registrar's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 LIEN_RTA; PR-FBX-909, R1-D-433 (the kfintech adapter's only egress host)",
+    }
+  - {
+      key: int.price_feed.nse_bhavcopy.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the exchange's public daily equity bhavcopy (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter nse-bhavcopy; no provider chosen)",
+    }
+  - {
+      key: int.price_feed.nse_bhavcopy.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the file source's exact host name; empty refuses every call (adapter_unconfigured)",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the nse-bhavcopy adapter's only egress host)",
+    }
+  - {
+      key: int.price_feed.amfi_nav.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "AMFI's public daily NAV report (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter amfi-nav; no provider chosen)",
+    }
+  - {
+      key: int.price_feed.amfi_nav.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the file source's exact host name; empty refuses every call (adapter_unconfigured)",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the amfi-nav adapter's only egress host)",
+    }
+  - {
+      key: int.price_feed.bond_valuer.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "a bond valuation agency's daily file (stub-shaped); off and unproven until the owner opens an account or names the source",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (adapter bond-valuer; no provider chosen)",
+    }
+  - {
+      key: int.price_feed.bond_valuer.host,
+      tier: PLATFORM,
+      type: string,
+      default: "",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the valuer's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS",
+      source: "ADR-0019 PRICE_FEED; PR-FBX-909, R1-D-433 (the bond-valuer adapter's only egress host)",
+    }
+
   # ---------------------------------------------------------------- R1: FILE_TRANSFER (ADR-0014; PR-UDF-071, R1-D-254; Ecosystem Spec 3.11, 12.2)
   - {
       key: int.file_transfer.sftp.enabled,
