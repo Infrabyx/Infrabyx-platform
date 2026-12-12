@@ -3,7 +3,9 @@
 // other AAD under the single key `ipb:aad` (base64url), so AAD always binds the ciphertext.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  KMS_MAC_MAX_BYTES,
   KMS_SIGN_MAX_BYTES,
+  type KmsMacRefusal,
   PLATFORM_KMS_TENANT,
   type KmsEncryptionContext,
 } from "@infrabyx/contracts/ports";
@@ -52,7 +54,7 @@ export function toEncryptionContext(aad?: Uint8Array): Record<string, string> | 
 }
 
 export const SIGN_ALG = "ecdsa-p256-sha256";
-export const KMS_ALGORITHMS = ["aes-256-gcm", SIGN_ALG] as const;
+export const KMS_ALGORITHMS = ["aes-256-gcm", SIGN_ALG, "hmac-sha-256"] as const;
 
 export function checkSignAlg(adapter: string, alg: string): void {
   if (alg !== SIGN_ALG)
@@ -72,6 +74,24 @@ export function checkSignLength(adapter: string, message: Uint8Array): void {
       meta: { reason: "message_too_large" },
     });
 }
+
+/** `mac` refuses an empty message or one over `KMS_MAC_MAX_BYTES` (PR-FBX-90, R1-D-436). */
+export function checkMacLength(adapter: string, message: Uint8Array): void {
+  if (message.byteLength === 0 || message.byteLength > KMS_MAC_MAX_BYTES)
+    throw new PortError("IPB-PORT-003", "KMS", {
+      adapter,
+      detail: `a message to MAC is 1 to ${KMS_MAC_MAX_BYTES} bytes`,
+      meta: { reason: message.byteLength === 0 ? "message_empty" : "message_too_large" },
+    });
+}
+
+/** Why a key cannot MAC: every adapter fails closed with one of these (PR-FBX-90). */
+export const macKeyRefused = (adapter: string, reason: KmsMacRefusal, detail?: string) =>
+  new PortError("IPB-PORT-001", "KMS", {
+    adapter,
+    ...(detail ? { detail } : {}),
+    meta: { reason },
+  });
 
 /** Why a signing key cannot sign (OWNER-KMS-SIGN-01): every adapter fails closed with one of these. */
 export type SigningKeyRefusal = "key_unknown" | "not_a_signing_key" | "key_version_unknown";

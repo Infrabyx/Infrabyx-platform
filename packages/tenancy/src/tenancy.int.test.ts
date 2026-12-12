@@ -453,6 +453,8 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0034_support_refusal_reason_breakglass_decided.sql",
       "@infrabyx/tenancy/0035_function_assignment_per_entity.sql",
       "@infrabyx/tenancy/0036_function_assignment_attribute.sql",
+      "@infrabyx/tenancy/0037_entity_allowed.sql",
+      "@infrabyx/tenancy/0038_feed_key.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");

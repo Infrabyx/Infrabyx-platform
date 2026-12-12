@@ -41,6 +41,11 @@ export const ChecklistDefinition = z
       .refine((xs) => new Set(xs.map((x) => x.id)).size === xs.length, {
         message: "item ids are unique",
       }),
+    /**
+     * A run belongs to one legal entity (PR-FBX-91, R1-D-436): `start` takes the entity from the
+     * caller's context unless one is named, and refuses a context without one.
+     */
+    perEntity: z.boolean().optional(),
     /** Who follows up a `not_met` item (a role name); default ORG_ADMIN. */
     followUpRole: z
       .string()
@@ -73,6 +78,8 @@ export interface ChecklistRun {
   version: string;
   definitionSha256: string;
   subjectRef: string | null;
+  /** The legal entity the run belongs to, or null for a tenant-wide run (PR-FBX-91). */
+  legalEntityId: string | null;
   state: ChecklistRunState;
   makerSignedBy: string | null;
   makerSignedAt: Date | null;
@@ -102,7 +109,9 @@ export type ChecklistRefusal =
   | "evidence_required"
   | "evidence_unverified"
   | "items_open"
-  | "run_signed";
+  | "run_signed"
+  | "entity_required"
+  | "entity_mismatch";
 
 export class ChecklistError extends ConflictError {
   readonly code = "checklist_refused";
@@ -141,6 +150,8 @@ interface RunRow {
   checklist_version: string;
   definition_sha256: string;
   subject_ref: string | null;
+  legal_entity_id: string | null;
+  idempotency_key: string | null;
   state: ChecklistRunState;
   maker_signed_by: string | null;
   maker_signed_at: Date | null;
@@ -184,46 +195,108 @@ export class ChecklistService {
     return d;
   }
 
-  /** Start a run of `code`, every item open, optionally about a record (`subjectRef`, an id). */
+  /**
+   * Start a run of `code`, every item open, optionally about a record (`subjectRef`, an id).
+   * PR-FBX-91 (R1-D-436):
+   * - `legalEntityId` puts the run, and its items, in one legal entity; it defaults to the
+   *   context's entity when the definition says `perEntity` (which then needs one,
+   *   `entity_required`). It must be the context's own entity (`entity_mismatch`): RLS shows an
+   *   entity's rows only in that entity's context.
+   * - With an `idempotencyKey`, a repeat with the same code, entity and key returns the run already
+   *   started (nothing is written); with another subject it is refused `IPB-PORT-004`.
+   */
   async start(
     ctx: KernelContext,
     code: string,
-    o: { subjectRef?: string } = {},
+    o: { subjectRef?: string; legalEntityId?: string; idempotencyKey?: string } = {},
   ): Promise<ChecklistRun> {
     const d = this.def(code);
+    const entity = o.legalEntityId ?? (d.perEntity ? ctx.entityId : undefined) ?? null;
+    if (d.perEntity && !entity)
+      throw new ChecklistError("entity_required", `${d.code} is started per legal entity`);
+    if (entity !== null && entity !== ctx.entityId)
+      throw new ChecklistError(
+        "entity_mismatch",
+        "a run is started in a context of its own legal entity",
+      );
+    const key = o.idempotencyKey;
+    if (key !== undefined && !/^[A-Za-z0-9_.:@/+=-]{8,128}$/.test(key))
+      throw new TypeError("an idempotency key is 8 to 128 of [A-Za-z0-9_.:@/+=-]");
+    if (key !== undefined) {
+      const found = await this.byKey(ctx, d.code, entity, key, o.subjectRef ?? null);
+      if (found) return found;
+    }
     const id = newId("clr");
-    await this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        await tx.query(
-          `insert into workflow.checklist_run
-             (id, tenant_id, checklist_code, checklist_version, definition_sha256, subject_ref, state, created_by)
-           values ($1, $2, $3, $4, $5, $6, 'open', $7)`,
-          [
-            id,
-            ctx.tenantId,
-            d.code,
-            d.version,
-            canonicalDigest(d),
-            o.subjectRef ?? null,
-            ctx.principal.id,
-          ],
-        );
-        for (const [i, item] of d.items.entries())
+    try {
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
           await tx.query(
-            `insert into workflow.checklist_item (tenant_id, run_id, item_id, position, state)
-             values ($1, $2, $3, $4, 'open')`,
-            [ctx.tenantId, id, item.id, i + 1],
+            `insert into workflow.checklist_run
+               (id, tenant_id, checklist_code, checklist_version, definition_sha256, subject_ref, state,
+                created_by, legal_entity_id, idempotency_key)
+             values ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9)`,
+            [
+              id,
+              ctx.tenantId,
+              d.code,
+              d.version,
+              canonicalDigest(d),
+              o.subjectRef ?? null,
+              ctx.principal.id,
+              entity,
+              key ?? null,
+            ],
           );
-        await this.ledger(tx, "start", id, {
-          code: d.code,
-          version: d.version,
-          items: d.items.length,
-        });
-      },
-      { action: "workflow.checklist.start" },
-    );
+          for (const [i, item] of d.items.entries())
+            await tx.query(
+              `insert into workflow.checklist_item (tenant_id, run_id, item_id, position, state, legal_entity_id)
+               values ($1, $2, $3, $4, 'open', $5)`,
+              [ctx.tenantId, id, item.id, i + 1, entity],
+            );
+          await this.ledger(tx, "start", id, {
+            code: d.code,
+            version: d.version,
+            items: d.items.length,
+            ...(entity === null ? {} : { legal_entity_id: entity }),
+            ...(key === undefined ? {} : { idempotent: true }),
+          });
+        },
+        { action: "workflow.checklist.start" },
+      );
+    } catch (e) {
+      // Two starts with one key at once: the loser answers the winner's run.
+      if (key !== undefined && (e as { code?: string }).code === "23505") {
+        const found = await this.byKey(ctx, d.code, entity, key, o.subjectRef ?? null);
+        if (found) return found;
+      }
+      throw e;
+    }
     return this.get(ctx, id);
+  }
+
+  /** The run started with this key, if any; refused when it was about another subject. */
+  private async byKey(
+    ctx: KernelContext,
+    code: string,
+    entity: string | null,
+    key: string,
+    subjectRef: string | null,
+  ): Promise<ChecklistRun | undefined> {
+    const r = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ id: string; subject_ref: string | null }>(
+        `select id, subject_ref from workflow.checklist_run
+          where checklist_code = $1 and coalesce(legal_entity_id, '') = $2 and idempotency_key = $3`,
+        [code, entity ?? "", key],
+      ),
+    );
+    const row = r.rows[0];
+    if (!row) return undefined;
+    if (row.subject_ref !== subjectRef)
+      throw new IpbError("IPB-PORT-004", {
+        detail: "the idempotency key started a run about another subject",
+      });
+    return this.get(ctx, row.id);
   }
 
   /**
@@ -389,6 +462,7 @@ export class ChecklistService {
       version: run.checklist_version,
       definitionSha256: run.definition_sha256,
       subjectRef: run.subject_ref,
+      legalEntityId: run.legal_entity_id,
       state: run.state,
       makerSignedBy: run.maker_signed_by,
       makerSignedAt: run.maker_signed_at,

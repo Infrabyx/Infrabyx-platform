@@ -1991,6 +1991,37 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.231 A legal-entity scope for checklists and obligations, and the KMS-held tenant feed key (`tenancy`, `workflow`, `contracts`, `connectors`, `crypto`, `testing`; PR-FBX-91, PR-FBX-90, R1-D-436)
+
+New data flows: checklist and obligation rows of one legal entity of a tenant; a MAC of an internal id computed in the
+KMS under a per-tenant key; the key's id per epoch in `tenancy.feed_key`.
+
+- **S:** a rotation, the first epoch and a bring-your-own-key registration are R3 requests: an ORG_OWNER or ORG_ADMIN
+  raises one, another decides it (the engine refuses the maker, IPB-SEC-007), and it is applied once, only for the epoch
+  it was approved against and within 7 days. A BYOK key is accepted only if the KMS answers a MAC with it, at request
+  and again at apply, if its id names one key version (never an alias), and if no tenant already uses it (a key id is
+  unique across tenants).
+- **T:** a row's legal entity is written once (a trigger refuses a change), and a feed-key epoch may only be retired,
+  once; neither table has a delete grant, and `tenancy.feed_key`'s trigger also refuses a delete. Pseudonyms are
+  checked against `RISK_PSEUDONYM` before they are returned.
+- **R:** each rotation, registration and its request is ledgered with the epoch and source, never the key id or a MAC;
+  each checklist start names its entity.
+- **I (entity isolation):** a restrictive policy on each of the four `workflow` tables, `tenancy.entity_allowed`, shows a
+  row of an entity only in a context of that entity, and refuses a write of another entity's row; a context without an
+  entity sees only rows without one. The entity comes from the verified token (`app.entity_id`), never from a request
+  body. **I (pseudonyms):** the MAC key never leaves the KMS (`GenerateMac`, Transit `hmac`); the platform stores its id
+  only, and keeps no table from pseudonym to internal id, so a pseudonym cannot be reversed by its readers.
+  **Residual:** a reader who holds candidate internal ids and the tenant's KMS permission could compute their
+  pseudonyms; KMS permission on the MAC key is the control. A Work Inbox item for an entity's obligation carries
+  only the list code and `Sr.`, as the inbox is not scoped by entity. Rows without an entity stay visible to every entity of the
+  tenant, by design.
+- **D:** a rotation's key is made only once its request is approved and current; a failure after that leaves an unused
+  KMS key (**residual**, rare: the apply is refused before the key when the request is stale). One KMS call per
+  distinct id in a batch; a message over 4 KiB or empty is refused before the call. An
+  unavailable KMS fails closed (`IPB-KMS-001`); no local fallback key exists.
+- **E:** no new role; an idempotency key cannot reach another entity's run (the index includes the entity), and a reuse
+  with another subject is refused (`IPB-PORT-004`).
+
 ### 3.230 Export jobs as of an instant, the incremental chain, the second approver and single-use links (`export`, `contracts`; PR-FBX-913, R1-D-435)
 
 New data flows: a job's parts staged in STORAGE between steps; incremental archives that hold only what changed after

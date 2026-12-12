@@ -1,8 +1,8 @@
 // KMS reference adapter `aws-kms` (PL2 plan §6.2, C-14, C-15): AWS KMS in ap-south-1 (or the
 // ap-south-2 DR region). SYMMETRIC_DEFAULT for encrypt/decrypt/generateDataKey with the C-14
 // encryption context; ECC_NIST_P256 with ECDSA_SHA_256 and MessageType DIGEST for signing; one
-// customer-managed key per tenant (alias `alias/ipb/tenant/<id>`, annual rotation); deletion only
-// with 30 days. Decrypt fails closed with IPB-KMS-001; there is no plaintext fallback.
+// customer-managed key per tenant (alias `alias/ipb/tenant/<id>`, annual rotation); HMAC_256 keys
+// with GenerateMac for tenant feed pseudonyms (PR-FBX-90); deletion only with 30 days. Decrypt fails closed with IPB-KMS-001; there is no plaintext fallback.
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AdapterDescriptor, DataKey, KmsPort, PortHealth } from "@infrabyx/contracts/ports";
 import { sha256 } from "@infrabyx/crypto";
@@ -11,9 +11,11 @@ import {
   KMS_ALGORITHMS,
   requireDataKeyContext,
   checkDeletionDays,
+  checkMacLength,
   checkSignAlg,
   checkSignLength,
   decryptRefused,
+  macKeyRefused,
   signingKeyRefused,
   toEncryptionContext,
 } from "./common.js";
@@ -257,6 +259,80 @@ export class AwsKms implements KmsPort {
     const keyId = c.KeyMetadata?.KeyId as string;
     await this.client.send(new this.k.EnableKeyRotationCommand({ KeyId: keyId }));
     await this.client.send(new this.k.CreateAliasCommand({ AliasName: alias, TargetKeyId: keyId }));
+    return { keyId };
+  }
+
+  /**
+   * HMAC-SHA256 with `GenerateMac` (`HMAC_SHA_256`) under an `HMAC_256` key that never leaves AWS
+   * KMS (PR-FBX-90, R1-D-436). Fails closed like `sign`: an unknown key or a key of another usage
+   * is refused with IPB-PORT-001 and its reason; anything else with IPB-KMS-001.
+   */
+  async mac(keyId: string, message: Uint8Array): Promise<Uint8Array> {
+    checkMacLength("aws-kms", message);
+    let r: { Mac?: Uint8Array | undefined };
+    try {
+      r = await this.client.send(
+        new this.k.GenerateMacCommand({
+          KeyId: keyId,
+          Message: message,
+          MacAlgorithm: "HMAC_SHA_256",
+        }),
+      );
+    } catch (e) {
+      const n = this.name(e);
+      if (n === "NotFoundException") throw macKeyRefused("aws-kms", "key_unknown");
+      if (
+        n === "InvalidKeyUsageException" ||
+        n === "UnsupportedOperationException" ||
+        n === "ValidationException"
+      )
+        throw macKeyRefused("aws-kms", "not_a_mac_key");
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: {
+          reason:
+            n === "KMSInvalidStateException" || n === "DisabledException"
+              ? "disabled"
+              : "unavailable",
+        },
+      });
+    }
+    if (!(r.Mac instanceof Uint8Array) || r.Mac.byteLength !== 32)
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: { reason: "unavailable" },
+      });
+    return r.Mac;
+  }
+
+  /**
+   * A new `HMAC_256` key (`GENERATE_VERIFY_MAC`) for the tenant's feed pseudonyms, tagged with the
+   * tenant; its ARN names exactly this key. No alias and no automatic rotation: a rotation is a
+   * new key and a new epoch (PR-FBX-90, batch 63 decision 5).
+   */
+  async createTenantMacKey(tenantId: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "aws-kms",
+        detail: "invalid tenant id",
+      });
+    const c = await this.client.send(
+      new this.k.CreateKeyCommand({
+        KeySpec: "HMAC_256",
+        KeyUsage: "GENERATE_VERIFY_MAC",
+        Description: "Tenant feed key for pseudonyms (PR-FBX-90)",
+        Tags: [
+          { TagKey: "ipb:tenant_id", TagValue: tenantId },
+          { TagKey: "ipb:purpose", TagValue: "tenant-feed-mac" },
+        ],
+      }),
+    );
+    const keyId = c.KeyMetadata?.Arn ?? c.KeyMetadata?.KeyId;
+    if (!keyId)
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: { reason: "unavailable" },
+      });
     return { keyId };
   }
 

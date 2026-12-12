@@ -3950,3 +3950,41 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
+
+## 7hq. Checklists and obligations per legal entity, and tenant feed pseudonyms from a KMS-held key (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/crypto`, `@infrabyx/testing` minors; PR-FBX-91, PR-FBX-90; R1-D-430, R1-D-436)
+
+```ts
+// One run per control and period, in the caller's legal entity (the token's `ent` claim).
+checklists.define({ ...definition, perEntity: true });
+const run = await checklists.start(ctx, "CMP-RUN", {
+  subjectRef: control.id,
+  idempotencyKey: `${control.id}:${period}`, // a repeat returns this run
+});
+
+// An obligation list of one entity: import it, and schedule its tasks, in that entity's context.
+await obligations.import(ctx, "OBL-NBFC", rows, { legalEntityId: ctx.entityId });
+
+// Feed pseudonyms: the key stays in the KMS.
+const feed = new FeedPseudonyms({ kernel, audit, kms, approvals });
+if (await feed.rotationDue(ctx)) await feed.requestRotation(ctx, "Annual feed key rotation");
+// ...another ORG_OWNER or ORG_ADMIN: await feed.decide(checker, requestId, "approve");
+// ...then:                         await feed.apply(ctx, requestId);
+const { epoch, pseudonym } = await feed.pseudonymOf(ctx, loan.id); // ps_<epoch>_<43 chars>
+const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an earlier epoch
+```
+
+- **Entity scope:** `tenancy.entity_allowed(legal_entity_id)` in a restrictive policy shows a row of an entity only in
+  that entity's context; rows without an entity are seen by all, as before. Use it on your own entity-scoped tables.
+- **Idempotent start:** same code, entity and key returns the existing run; the key with another subject is
+  `IPB-PORT-004`. A per-entity definition refuses a context without an entity (`entity_required`).
+- **Obligation lists:** a list code is one list per tenant; importing it in another entity is `entity_mismatch`.
+  Schedule an entity's tasks in that entity's context.
+- **Feed key:** epochs start at 1; the first epoch and each rotation (yearly, when `rotationDue`) are R3 requests,
+  applied once approved; a BYOK key is registered by key id with `requestByok` and must MAC first. Earlier epochs stay
+  and resolve. Pseudonyms are one-way: resolve your own by recomputing them for your ids.
+- **KMS:** `mac` and `createTenantMacKey` are new optional `KmsPort` operations; AWS KMS needs `kms:CreateKey`,
+  `kms:TagResource` and `kms:GenerateMac` on the HMAC keys, Vault Transit the `hmac` and `keys` paths.
+- **FinbyxCl:** move from the epoch-0 process key to `FeedPseudonyms` at your next epoch; your epoch 0 never collides
+  with the platform's epochs.
+- **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
+  concurrently). No setting or environment variable.

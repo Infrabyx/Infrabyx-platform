@@ -37,4 +37,5 @@ export * from "./web-snapshot.js";
 export * from "./email-inbound.js";
 export * from "./lender.js";
 export * from "./queue-names.js";
+export * from "./kms-mac.js";
 export * from "./kms-signing.js";

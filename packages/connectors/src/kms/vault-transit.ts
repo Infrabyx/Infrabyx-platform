@@ -2,18 +2,21 @@
 // HTTPS through the egress client. `aes256-gcm96` keys with the port's AAD as `associated_data`;
 // `ecdsa-p256` keys for signing (ASN.1 DER, verified against every key version's public key).
 // Transit can only delete a key at once, never on a schedule, so `scheduleKeyDeletion` is
-// unsupported here (C-15: deletion is scheduled, never immediate).
+// unsupported here (C-15: deletion is scheduled, never immediate). `hmac` keys MAC through
+// `/hmac/<name>/sha2-256` for tenant feed pseudonyms (PR-FBX-90).
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AdapterDescriptor, DataKey, KmsPort, PortHealth } from "@infrabyx/contracts/ports";
-import { toBase64Url, verifyRecord } from "@infrabyx/crypto";
+import { randomBytes, toBase64Url, toHex, verifyRecord } from "@infrabyx/crypto";
 import { createEgress, type EgressResponse } from "../core/http.js";
 import type { VaultAuth } from "../secrets/vault.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
+  checkMacLength,
   checkSignAlg,
   checkSignLength,
   decryptRefused,
+  macKeyRefused,
   pemToDer,
   requireDataKeyContext,
   signingKeyRefused,
@@ -46,6 +49,8 @@ export class VaultTransit implements KmsPort {
     capabilities: { scheduleKeyDeletion: "unsupported" },
   };
   private readonly egress: ReturnType<typeof createEgress>;
+  /** Key names already read as `hmac` keys, so a MAC is one call (a key's type never changes). */
+  private readonly macKeys = new Set<string>();
 
   constructor(private readonly o: VaultTransitOptions) {
     this.egress = createEgress({
@@ -289,6 +294,83 @@ export class VaultTransit implements KmsPort {
         meta: { reason: "unsupported" },
       });
     return latest.spki;
+  }
+
+  /**
+   * HMAC-SHA256 under an `hmac` key, at its pinned version for a `<name>:v<n>` id (PR-FBX-90,
+   * R1-D-436). The key's type is read once per name, so a key of another type is refused
+   * (`not_a_mac_key`) rather than MACing with an encryption key's version.
+   */
+  async mac(keyId: string, message: Uint8Array): Promise<Uint8Array> {
+    checkMacLength("vault-transit", message);
+    const ref = this.signingRef(keyId);
+    if (!this.macKeys.has(ref.name)) {
+      const key = await this.readKeyType(ref.name);
+      if (!key) throw macKeyRefused("vault-transit", "key_unknown");
+      if (key.type !== "hmac") throw macKeyRefused("vault-transit", "not_a_mac_key");
+      this.macKeys.add(ref.name);
+    }
+    let r: { status: number; data: { hmac?: string } };
+    try {
+      r = await this.call<{ hmac?: string }>("POST", `hmac/${this.key(ref.name)}/sha2-256`, {
+        input: b64(message),
+        ...(ref.version === undefined ? {} : { key_version: ref.version }),
+      });
+    } catch {
+      // Transit answers 500 for a version above the newest, which the egress client throws on.
+      if (ref.version !== undefined) {
+        const key = await this.readKeyType(ref.name).catch(() => undefined);
+        if (key && ref.version > key.latest)
+          throw macKeyRefused("vault-transit", "key_version_unknown");
+      }
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "vault-transit",
+        meta: { reason: "unavailable" },
+      });
+    }
+    if (r.status === 400 && ref.version !== undefined) {
+      const key = await this.readKeyType(ref.name);
+      if (!key) throw macKeyRefused("vault-transit", "key_unknown");
+      if (ref.version > key.latest) throw macKeyRefused("vault-transit", "key_version_unknown");
+    }
+    if (r.status !== 200) this.fail(r.status, "hmac");
+    const mac = /^vault:v\d+:(.+)$/.exec(r.data?.hmac ?? "");
+    const out = mac?.[1] ? unb64(mac[1]) : undefined;
+    if (!out || out.byteLength !== 32)
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "vault-transit",
+        meta: { reason: "unavailable" },
+      });
+    return out;
+  }
+
+  /**
+   * A new 32-byte `hmac` key for the tenant, named `mac-<tenant>-<random>` and answered pinned at
+   * version 1, so the id names one key version for ever. Never auto-rotated: a rotation is a new
+   * key and a new epoch (PR-FBX-90, batch 63 decision 5).
+   */
+  async createTenantMacKey(tenantId: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "vault-transit",
+        detail: "invalid tenant id",
+      });
+    const name = `mac-${tenantId}-${toHex(randomBytes(8))}`;
+    const c = await this.call("POST", `keys/${this.key(name)}`, { type: "hmac", key_size: 32 });
+    if (c.status !== 200 && c.status !== 204) this.fail(c.status, "create key");
+    this.macKeys.add(name);
+    return { keyId: `${name}:v1` };
+  }
+
+  /** A key's type and newest version; undefined when there is no such key. */
+  private async readKeyType(name: string): Promise<{ type: string; latest: number } | undefined> {
+    const r = await this.call<{ type?: string; latest_version: number }>(
+      "GET",
+      `keys/${this.key(name)}`,
+    );
+    if (r.status === 404) return undefined;
+    if (r.status !== 200) this.fail(r.status, "read key");
+    return { type: r.data.type ?? "", latest: r.data.latest_version };
   }
 
   /** One aes256-gcm96 key per tenant, rotated yearly (C-15); creating an existing key is a no-op. */
