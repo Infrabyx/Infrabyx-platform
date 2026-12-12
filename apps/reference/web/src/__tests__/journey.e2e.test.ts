@@ -167,9 +167,10 @@ describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
     expect(await page.getByText("Waiting for a checker").count()).toBe(1);
   });
 
-  it("downloads the tenant export, and the archive matches the digest the API signed (C-22)", async () => {
+  it("downloads the audit-trail export, and the archive matches the digest the API signed (C-22)", async () => {
     await visit("/export");
-    await page.getByRole("button", { name: "Export this tenant" }).click();
+    // The whole tenant waits for a second owner (PR-FBX-913); the audit trail runs at once.
+    await page.getByRole("button", { name: "Export the audit trail" }).click();
     await page.waitForURL(/\/export\?job=/);
     const jobUrl = page.url();
     for (let i = 0; i < 60; i++) {
