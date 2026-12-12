@@ -1,22 +1,26 @@
-// Test-only driver for an IdP's HTML login pages: follows forms the way a browser would, so the
-// contract legs can prove the forced password change, MFA enrolment and an MFA login end to end.
-// It understands the Keycloak login theme (form ids and field names), nothing else.
+// Keycloak login driver (PR-FBX-901, R1-D-438): drives an IdP's HTML login pages the way a browser
+// would, so a test can prove the authorisation code flow with PKCE, a password login, the forced
+// password change, TOTP enrolment and an OTP login end to end. It understands the Keycloak login
+// theme (form ids and field names), nothing else. Tests only: never point it at a production IdP.
+// It is the driver the `connectors` IDENTITY contract leg uses.
 import { randomBytes, sha256, toBase64Url, toHex } from "@infrabyx/crypto";
 // RFC 6238 TOTP is HMAC-SHA-1, which @infrabyx/crypto rightly does not offer; this file only plays
 // the user's authenticator app against a test IdP.
 // eslint-disable-next-line ipb/no-direct-crypto
 import { createHmac } from "node:crypto";
 
-export interface LoginStep {
-  /** Page shown: login, update_password, configure_totp, otp, or done. */
-  page: string;
-}
+/**
+ * Page kinds `keycloakPageKind` returns: `login`, `update_password`, `configure_totp`, `otp`,
+ * `error:<message>` or `unknown`.
+ */
+export type KeycloakPage = string;
 
-export interface LoginResult {
+export interface KeycloakLoginResult {
   code: string;
   codeVerifier: string;
   redirectUri: string;
-  pages: string[];
+  /** The pages answered, in order. */
+  pages: KeycloakPage[];
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) over the raw secret bytes. */
@@ -37,7 +41,12 @@ const unescape = (s: string) =>
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
 
-export class LoginDriver {
+/**
+ * One browser session against a Keycloak realm. `issuer` is the realm URL
+ * (`<base>/realms/<realm>`); `clientId` a public client whose redirect URI is `redirectUri`.
+ * Exchange the returned code at the token endpoint with `codeVerifier` (PKCE S256).
+ */
+export class KeycloakLoginDriver {
   private readonly cookies = new Map<string, string>();
 
   constructor(
@@ -73,8 +82,8 @@ export class LoginDriver {
    * an authorisation code. `answer` gets the page kind and its HTML and returns the form fields.
    */
   async login(
-    answer: (page: string, html: string) => Record<string, string>,
-  ): Promise<LoginResult> {
+    answer: (page: KeycloakPage, html: string) => Record<string, string>,
+  ): Promise<KeycloakLoginResult> {
     const codeVerifier = toBase64Url(randomBytes(32));
     const challenge = toBase64Url(sha256(codeVerifier));
     const q = new URLSearchParams({
@@ -100,7 +109,7 @@ export class LoginDriver {
         continue;
       }
       const html = await res.text();
-      const page = pageKind(html);
+      const page = keycloakPageKind(html);
       pages.push(page);
       const form = /<form[^>]*\baction="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
       if (!form) throw new Error(`no form on page ${page} (status ${res.status})`);
@@ -120,7 +129,8 @@ function hiddenInputs(html: string): Record<string, string> {
   return out;
 }
 
-export function pageKind(html: string): string {
+/** Which Keycloak login page `html` is. */
+export function keycloakPageKind(html: string): KeycloakPage {
   if (/id="kc-form-login"/.test(html)) return "login";
   if (/name="password-new"/.test(html)) return "update_password";
   if (/name="totpSecret"/.test(html)) return "configure_totp";
@@ -133,5 +143,5 @@ export function pageKind(html: string): string {
 }
 
 /** The raw TOTP secret Keycloak puts in the enrolment form. */
-export const totpSecretOf = (html: string): Uint8Array =>
+export const keycloakTotpSecret = (html: string): Uint8Array =>
   new TextEncoder().encode(unescape(/name="totpSecret"[^>]*value="([^"]+)"/.exec(html)?.[1] ?? ""));

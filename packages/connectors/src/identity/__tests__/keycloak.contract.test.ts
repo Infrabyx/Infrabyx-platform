@@ -19,7 +19,10 @@ import {
   defineContractSuite,
   identityBrokerContractCases,
   identityRefreshContractCases,
+  KeycloakLoginDriver,
+  keycloakTotpSecret,
   startService,
+  totp,
   type StartedService,
 } from "@infrabyx/testing";
 import { assertMfaForRoles, MemoryRevocationStore } from "../common.js";
@@ -29,7 +32,6 @@ import {
   KEYCLOAK_SESSION_PROFILES,
   KeycloakIdentity,
 } from "../keycloak.js";
-import { LoginDriver, totp, totpSecretOf } from "./login-driver.js";
 
 const REALM = "ipb-contract";
 const API = "ipb-api";
@@ -125,7 +127,7 @@ async function loginWith(
   otpSecret?: Uint8Array,
   exchangeDelayMs = 0,
 ): Promise<string> {
-  const r = await new LoginDriver(issuer(), API).login((page) => {
+  const r = await new KeycloakLoginDriver(issuer(), API).login((page) => {
     if (page === "login") return { username, password, credentialId: "" };
     if (page === "otp" && otpSecret) return { otp: totp(otpSecret) };
     throw new Error(`unexpected page ${page}`);
@@ -178,12 +180,12 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             mfaRequired: true,
           });
           let secret: Uint8Array = new Uint8Array();
-          const r = await new LoginDriver(issuer(), API).login((page, html) => {
+          const r = await new KeycloakLoginDriver(issuer(), API).login((page, html) => {
             if (page === "login") return { username: user, password: first, credentialId: "" };
             if (page === "update_password")
               return { "password-new": second, "password-confirm": second };
             if (page === "configure_totp") {
-              secret = totpSecretOf(html);
+              secret = keycloakTotpSecret(html);
               return {
                 totp: totp(secret),
                 totpSecret: new TextDecoder().decode(secret),
@@ -394,7 +396,7 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             password: { value: password, temporary: false },
             mfaRequired: false,
           });
-          const r = await new LoginDriver(issuer(), API).login((page) => {
+          const r = await new KeycloakLoginDriver(issuer(), API).login((page) => {
             if (page === "login") return { username: user, password, credentialId: "" };
             throw new Error(`unexpected page ${page}`);
           });
@@ -573,10 +575,10 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
       [early, earlyPw],
       [fresh, freshPw],
     ] as const) {
-      const r = await new LoginDriver(issuer(), API).login((page, html) => {
+      const r = await new KeycloakLoginDriver(issuer(), API).login((page, html) => {
         if (page === "login") return { username: user, password, credentialId: "" };
         if (page === "configure_totp") {
-          const secret = totpSecretOf(html);
+          const secret = keycloakTotpSecret(html);
           return {
             totp: totp(secret),
             totpSecret: new TextDecoder().decode(secret),
