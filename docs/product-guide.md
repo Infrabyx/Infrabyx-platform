@@ -3951,6 +3951,34 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hr. A Keycloak login driver for tests (`@infrabyx/testing` minor; PR-FBX-901; R1-D-410, R1-D-438)
+
+`KeycloakLoginDriver` drives a Keycloak realm's login pages the way a browser would. It is the driver the platform's
+own IDENTITY contract leg uses. Point it at a test realm only.
+
+```ts
+import { KeycloakLoginDriver, keycloakTotpSecret, totp } from "@infrabyx/testing";
+
+let secret: Uint8Array | undefined;
+const r = await new KeycloakLoginDriver(
+  issuer,
+  "my-public-client",
+  "http://127.0.0.1/callback",
+).login((page, html) => {
+  if (page === "login") return { username, password };
+  if (page === "update_password") return { "password-new": next, "password-confirm": next };
+  if (page === "configure_totp") return { totp: totp((secret = keycloakTotpSecret(html))) };
+  if (page === "otp") return { otp: totp(secret!) };
+  throw new Error(`unexpected page ${page}`);
+});
+// Exchange r.code at the token endpoint with code_verifier=r.codeVerifier (PKCE S256).
+```
+
+- **Pages:** `login`, `update_password`, `configure_totp`, `otp`, `error:<message>` or `unknown`; `r.pages` lists the
+  pages answered, in order. The driver follows at most eight steps, then throws.
+- **Adopt:** replace a password-only helper with the driver to test the forced change, TOTP enrolment and an MFA login
+  (§7gr). The client must be public, allow the redirect URI and require PKCE S256.
+
 ## 7hq. Checklists and obligations per legal entity, and tenant feed pseudonyms from a KMS-held key (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/crypto`, `@infrabyx/testing` minors; PR-FBX-91, PR-FBX-90; R1-D-430, R1-D-436)
 
 ```ts

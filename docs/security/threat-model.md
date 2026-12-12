@@ -1991,6 +1991,16 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.232 The Keycloak login driver in the test kit (`testing`, `connectors`; PR-FBX-901, R1-D-438)
+
+No new data flow: test code moved from `connectors` to `@infrabyx/testing`, which is published but never deployed.
+
+- **S/I:** the driver posts a password and one-time codes to the issuer it is given, over whatever scheme that URL
+  has; it is for test realms with test users only, and the guide says so. It stores cookies in memory for one
+  login and nothing on disk.
+- **Cryptography:** TOTP's HMAC-SHA-1 comes from `node:crypto` under one marked lint exception in that file; no
+  production package can import it through `@infrabyx/crypto`, which still offers no SHA-1.
+
 ### 3.231 A legal-entity scope for checklists and obligations, and the KMS-held tenant feed key (`tenancy`, `workflow`, `contracts`, `connectors`, `crypto`, `testing`; PR-FBX-91, PR-FBX-90, R1-D-436)
 
 New data flows: checklist and obligation rows of one legal entity of a tenant; a MAC of an internal id computed in the
