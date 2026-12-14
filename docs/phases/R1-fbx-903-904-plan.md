@@ -1,8 +1,8 @@
 # R1 plan — batch 59: export folder profiles, restricted inner archives, delivery to a storage target and archive retention (PR-FBX-903), and the `STORAGE_TARGET` port (PR-FBX-904)
 
-Status: **proposed, 12 Dec 2026 (fifty-eighth session); waits for the owner (question #269).** No code is written until the
-owner approves. Owner answers #257 and #258 (10 Dec 2026, R1-D-422) set the direction; this plan fills in the rest, and
-four of its decisions are on the locked list (cryptography, approval policy, data retention, regulatory submission).
+Status: **approved by the owner with all six defaults, 13 Dec 2026 (question #269, R1-D-441); built in the fifty-ninth
+session.** Proposed 12 Dec 2026 (fifty-eighth session, R1-D-437). Owner answers #257 and #258 (10 Dec 2026, R1-D-422) set
+the direction; the Ecosystem Spec §12.1 difference is raised as PR-062.
 
 ## 1. The requests
 
