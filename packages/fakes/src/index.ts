@@ -23,6 +23,7 @@ export * from "./ports/email-inbound.js";
 export * from "./ports/esign.js";
 export * from "./ports/file-scan.js";
 export * from "./ports/file-transfer.js";
+export * from "./ports/storage-target.js";
 export * from "./ports/grc.js";
 export * from "./ports/identity.js";
 export * from "./ports/kyc.js";

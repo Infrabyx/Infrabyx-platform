@@ -19,6 +19,7 @@ export * from "./aa-statement-analysis.js";
 export * from "./collateral.js";
 export * from "./grc.js";
 export * from "./file-transfer.js";
+export * from "./storage-target.js";
 export * from "./documents-money.js";
 export * from "./docgen-templates.js";
 export * from "./estamp-record.js";

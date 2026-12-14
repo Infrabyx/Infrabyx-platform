@@ -192,6 +192,17 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
   PRICE_FEED: {
     snapshot: { kind: "read", callArg: 2 },
   },
+  // A tenant's own storage (PR-FBX-904, R1-D-442): one target per adapter, named by the tenant's
+  // registration, so nothing ever goes to a secondary.
+  STORAGE_TARGET: {
+    describe: { kind: "read", callArg: 0, noFailover: true },
+    verifyResidency: { kind: "read", callArg: 0, noFailover: true },
+    testWrite: { kind: "write", callArg: 0, noFailover: true },
+    put: { kind: "write", callArg: 3, noFailover: true },
+    head: { kind: "read", callArg: 1, noFailover: true },
+    list: { kind: "read", callArg: 1, noFailover: true },
+    retentionInfo: { kind: "read", callArg: 1, noFailover: true },
+  },
   // Provisional until PL4 (`ai`) defines the LLM interface; lets @IPB-01-AT-06 run at the router.
   LLM: {
     complete: { kind: "write", callArg: 1 },

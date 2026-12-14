@@ -42,6 +42,7 @@ export const PORTS = [
   "PLEDGE_DEP",
   "LIEN_RTA",
   "PRICE_FEED",
+  "STORAGE_TARGET",
 ];
 
 export const portDir = (port) => port.toLowerCase().replace(/_/g, "-");
@@ -108,6 +109,12 @@ const EXTRA_PATHS = {
     "packages/contracts/src/events/collateral-events.ts",
   ],
   PRICE_FEED: ["packages/fakes/src/ports/collateral.ts"],
+  // PR-FBX-904: the `target-sftp` adapter runs on the FILE_TRANSFER SFTP client and its path rule.
+  STORAGE_TARGET: [
+    "packages/fakes/src/ports/storage-target.ts",
+    "packages/connectors/src/file-transfer/sftp.ts",
+    "packages/contracts/src/ports/file-transfer.ts",
+  ],
 };
 
 export const portPaths = (port) => [

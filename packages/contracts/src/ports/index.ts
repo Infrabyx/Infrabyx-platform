@@ -36,6 +36,7 @@ export * from "./file-transfer.js";
 export * from "./pledge-dep.js";
 export * from "./lien-rta.js";
 export * from "./price-feed.js";
+export * from "./storage-target.js";
 export * from "./file-exchange.js";
 export * from "./money.js";
 export * from "./doc-file.js";
