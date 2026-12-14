@@ -306,6 +306,8 @@ export interface RegisterRowProblem {
    * an Excel error (`#VALUE!`, `#DIV/0!`, `#NUM!`) or a value its type cannot hold;
    * `derived_invalid`: the expression is not in the language, reads an unknown column or is part
    * of a cycle (a `definition_invalid` problem).
+   * `source_column`: a value was given for a column a `RegisterSource` fills from the product's
+   * own records (PR-FBX-66), or a source row gave one for a column that is not its own.
    */
   reason:
     | "required"
@@ -314,7 +316,8 @@ export interface RegisterRowProblem {
     | "unknown_key"
     | "derived_given"
     | "derived_error"
-    | "derived_invalid";
+    | "derived_invalid"
+    | "source_column";
   column: string;
   /** For `derived_error` and `derived_invalid`: what went wrong (never a row's value). */
   detail?: string;
