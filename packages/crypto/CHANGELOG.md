@@ -1,5 +1,19 @@
 # @infrabyx/crypto
 
+## 1.19.0
+
+### Minor Changes
+
+- 3c406af: PR-FBX-72 (C-33): a register column may say it `identifies` a person or a party, and `registerExportExternal` writes a keyed pseudonym (HMAC-SHA-256 through `KmsPort.mac` under the tenant's MAC key, 128 bits) in its place for a file that leaves the tenant; a REGULATED column without `identifies` is refused (IPB-EXP-004, `export_unmasked`). The crypto registry records the new use.
+
+### Patch Changes
+
+- Updated dependencies [a6db6d4]
+- Updated dependencies [3c406af]
+- Updated dependencies [fde31a3]
+- Updated dependencies [8764b18]
+  - @infrabyx/contracts@1.72.0
+
 ## 1.18.1
 
 ### Patch Changes
