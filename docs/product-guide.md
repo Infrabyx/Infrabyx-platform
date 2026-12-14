@@ -3951,6 +3951,44 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hu. Delivering archives to a tenant's own storage: the STORAGE_TARGET port (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/config` minors; PR-FBX-904; R1-D-441, R1-D-442)
+
+A port for storage the tenant owns: its SFTP directory (`target-sftp`, the reference) or its S3 bucket in India
+(`target-s3`). `@infrabyx/export` registers and uses targets (batch 59b); a product rarely calls the port itself.
+
+```ts
+import { SftpStorageTarget, S3StorageTarget } from "@infrabyx/connectors/storage-target";
+import { FakeStorageTarget } from "@infrabyx/fakes"; // tests and fixture environments
+
+const t = new S3StorageTarget({
+  enabled: () => settings.bool("int.storage_target.s3.enabled"),
+  bucket,
+  region: "ap-south-1",
+  prefix: "infrabyx-archives",
+  credentials: () => readTenantKeyFromSecrets(ref), // the tenant's key, never the platform's
+});
+await t.verifyResidency(); // { ok: true, region: "ap-south-1", basis: "provider" }
+await t.testWrite(); // a canary, read back (and removed where the target allows)
+await t.put("2026-12-14/exp_01J....zip", bytes, sha256Hex(bytes), {
+  writeOnce: true,
+  retainUntil,
+  dataClass: "CONFIDENTIAL",
+});
+```
+
+- **Residency:** S3 asks the provider; SFTP takes the allow-list entry (`int.storage_target.sftp.allow_hosts`, residency
+  `IN` from the tenant's signed attestation) and checks the pinned host answers (`basis: "declared"`). Keep a target
+  unusable while `ok` is false.
+- **Write-once and retention:** SFTP never replaces a file and cannot lock or delete (`retainUntil` is refused
+  `retention_unsupported`; the canary stays). S3 refuses an overwrite with `If-None-Match`; a bucket with Object Lock
+  takes `retainUntil` in COMPLIANCE mode.
+- **Refusals:** `hash_mismatch` (IPB-STOR-005), `data_class` (IPB-PORT-003), `exists` (IPB-STOR-003),
+  `retention_unsupported` (IPB-STOR-004), `invalid_path`, `not_allowed`, `host_key_mismatch` (IPB-SEC-018), and the
+  transport's IPB-PORT-002 labels.
+- **Tests:** `storageTargetContractCases(fixtures)` from `@infrabyx/testing`; `FakeStorageTarget` takes a region and a
+  write-once mode, so a product can play a target outside India or one that cannot lock.
+- **Adopt:** no migration; three PLATFORM settings, all off or empty. A put carries at most 256 MiB.
+
 ## 7ht. The register period lock and checker levels (`@infrabyx/registers`, `@infrabyx/contracts` minors; PR-FBX-67, PR-UDF-097; R1-D-440)
 
 A sheet with a `periodColumn` can be closed up to a day; afterwards a row dated on or before it is written only with a
