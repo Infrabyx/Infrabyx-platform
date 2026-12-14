@@ -45,20 +45,22 @@ let server: SftpTestServer;
 let moto: StartedService;
 let endpoint = "";
 const secrets = new MemorySecrets();
-const raw = () =>
-  new S3Client({ region: REGION, endpoint, forcePathStyle: true, credentials: CREDS });
+const raw = (region: string = REGION) =>
+  new S3Client({ region, endpoint, forcePathStyle: true, credentials: CREDS });
 
 beforeAll(async () => {
   server = await startSftpServer();
   await secrets.put(KEY_PATH, server.clientPrivateKey);
   moto = await startService("moto", { ports: [5000], readyLog: /Running on/ });
   endpoint = `http://${moto.host}:${moto.ports[5000]}`;
-  const s3 = raw();
   for (const [Bucket, lock, region] of [
     [LOCKED, true, REGION],
     [PLAIN, false, REGION],
     [ABROAD, true, "eu-west-1"],
   ] as const) {
+    // A bucket is created through a client of its own region: S3 (and moto) refuse a location
+    // constraint that differs from the endpoint's region.
+    const s3 = raw(region);
     await s3.send(
       new CreateBucketCommand({
         Bucket,
