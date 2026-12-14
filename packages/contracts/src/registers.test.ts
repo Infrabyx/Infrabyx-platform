@@ -233,3 +233,22 @@ describe("the period column (PR-FBX-67, R1-D-440)", () => {
       expect(RegisterSheet.safeParse(bad).success).toBe(false);
   });
 });
+
+describe("identifying columns (PR-FBX-72, R1-D-444)", () => {
+  const base = { key: "who", label: "Who", required: true, order: 1, dataClass: "REGULATED" };
+  it("mark an entered text, integer or enum column as naming a person or a party", () => {
+    for (const ok of [
+      { type: "text", identifies: "person" },
+      { type: "integer", identifies: "party" },
+      { type: "enum", enum: ["A", "B"], identifies: "party" },
+    ])
+      expect(RegisterColumn.safeParse({ ...base, ...ok }).success).toBe(true);
+    for (const bad of [
+      { type: "date", identifies: "person" },
+      { type: "number", identifies: "person" },
+      { type: "text", identifies: "company" },
+      { type: "text", required: false, identifies: "person", derived: { expr: "{x}" } },
+    ])
+      expect(RegisterColumn.safeParse({ ...base, ...bad }).success).toBe(false);
+  });
+});

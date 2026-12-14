@@ -65,6 +65,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Lock:** SESSION LOCK #262 was FREE (session 58 ended 12 Dec 05:37 UTC) and taken at 14:06 UTC on 14 Dec.
 - **Owner reply of 13 Dec to the handover (R1-D-441):** #267, #268, #270 and #271 accepted as defaulted; #269 (batch 59's plan) approved with all six defaults, the Ecosystem Spec §12.1 change raised as PR-062; #272 approved as proposed (a new C-item for export pseudonyms, the key KMS-held through `KmsPort.mac`, 128-bit tokens, a REGULATED column without `identifies` refused in EXTERNAL), PR-FBX-72 unparked; PR-FBX-94 (FinbyxCl: client credentials for an outside GRC client bound to its certificate, RFC 8705) added to the after-pilot list after batches 64 and 65. Order: batch 59; PR-FBX-72; batch 4c; batch 5; the Keycloak glibc re-check (R1-D-434); the dated checks; each release in its own version PR.
 
+- **PR-FBX-72 (R1-D-444, owner question #275, C-33):** `identifies` (`person`, `party`) on register columns (`contracts`); `registerExportExternal` and `exportPseudonym` (`export`): a 128-bit HMAC-SHA-256 pseudonym through `KmsPort.mac` under the tenant's MAC key, over a fixed label, the scope and the value; a REGULATED column without `identifies`, and a derived column reading an identifying one, refused (IPB-EXP-004, `export_unmasked`); the `hmac-sha-256` registry entry names C-33 (`crypto`). Minors of `contracts`, `export` and `crypto`; no migration or setting. Threat model §3.237, guide §7hw.
+
 ## Fifty-eighth session (12 Dec 03:39 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 57 ended 11 Dec 12:52 UTC) and taken at 22:09 UTC on 11 Dec (03:39 IST, 12 Dec).

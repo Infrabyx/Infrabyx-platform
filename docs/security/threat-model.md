@@ -1991,6 +1991,24 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.237 Keyed pseudonyms in EXTERNAL register exports (`export`, `contracts`, `crypto`; PR-FBX-72, C-33, R1-D-441, R1-D-444)
+
+New data flow: a register export that leaves the tenant (`registerExportExternal`), with each value of an `identifies`
+column replaced by a pseudonym made through `KmsPort.mac`. Nothing is stored.
+
+- **I (a person or party named in a file that leaves the tenant):** each identifying value is HMAC-SHA-256 under the
+  tenant's KMS-held MAC key, cut to 128 bits; the key never leaves the KMS, and the function takes a key id, never key
+  bytes. A REGULATED column without `identifies`, and a derived column whose expression reads an identifying column,
+  is refused (IPB-EXP-004, `export_unmasked`) before any MAC.
+- **I (linking recipients):** a fixed label and the export's scope are in the MAC input, so the same value has a
+  different pseudonym in another scope and never equals a feed pseudonym (PR-FBX-90) under the same key.
+- **I (guessing):** a recipient without the key cannot test a guessed name or number against a token, as the MAC is
+  keyed; 128 bits leave no useful collisions.
+- **S (another tenant's key):** the key id comes from the product's tenant record; the KMS role's key policy is the
+  boundary. A platform-kept export key per tenant is a possible later minor (owner question #275).
+- **Residual:** a CONFIDENTIAL or INTERNAL column of free text that names someone is the product's to mark
+  `identifies`; the platform cannot detect it.
+
 ### 3.234 The register period lock and checker levels (`registers`, `contracts`; PR-FBX-67, PR-UDF-097, R1-D-440)
 
 New data: one row per tenant, register and sheet with the last closed day, and a `post_close` flag on each version.
