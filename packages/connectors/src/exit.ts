@@ -260,6 +260,16 @@ export const PORT_EXIT: readonly PortExit[] = [
       "None: the bhavcopy and the NAV report are public files, and a bond valuer's file is read per date; another source of the same kind is another adapter",
   },
   {
+    port: "STORAGE_TARGET",
+    primary: "target-sftp",
+    exitTarget: "target-s3",
+    dataMove:
+      "Configuration swap: the platform keeps no delivered copy. Archives already delivered stay in the tenant's own storage, and every delivery record keeps the archive's SHA-256 and the target's answer; a new target is registered (residency and canary checked) and later archives go there. Download stays available throughout",
+    volumeClass: "S",
+    lockIn:
+      "None at the platform: the storage is the tenant's own (an SFTP server or an S3 bucket), and SFTP and the S3 API are open protocols; a delivered object locked in COMPLIANCE mode stays locked where it is until its date",
+  },
+  {
     port: "ESTAMP",
     primary: "nesl-dde",
     exitTarget: "fake-estamp",

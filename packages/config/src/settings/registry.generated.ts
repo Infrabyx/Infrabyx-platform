@@ -3477,6 +3477,48 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the India-hosted allow-list: [{ host, residency: IN, attestation? }], exact host names or IP literals, no wildcards; residency is the operator's record of the signed attestation of the server's location in India (Ecosystem Spec 12.2); empty refuses every connection (not_allowed)"
   },
   {
+    "key": "int.storage_target.sftp.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0020 STORAGE_TARGET; PR-FBX-904, R1-D-442 (reference adapter target-sftp; owner answers #258 and #269)",
+    "note": "archive delivery to a tenant's SFTP server (the FILE_TRANSFER SFTP client: pinned host keys, an Ed25519 key from SECRETS, India-hosted allow-list, public addresses only); off and unproven until a tenant's server is used"
+  },
+  {
+    "key": "int.storage_target.sftp.allow_hosts",
+    "tier": "PLATFORM",
+    "type": "json",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0020 STORAGE_TARGET; PR-FBX-904, R1-D-442",
+    "note": "the India-hosted allow-list for tenants' archive servers: [{ host, residency: IN, attestation? }], exact host names or IP literals, no wildcards; residency is the operator's record of the tenant's signed attestation of the server's location in India (Ecosystem Spec 12.2), and is what verifyResidency answers (basis declared); empty refuses every connection (not_allowed)"
+  },
+  {
+    "key": "int.storage_target.s3.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0020 STORAGE_TARGET; PR-FBX-904, R1-D-442 (alternative adapter target-s3; owner answer #258)",
+    "note": "archive delivery to a tenant's S3 bucket in an Indian region (bucket location checked with the provider, write-once by If-None-Match or Object Lock in COMPLIANCE mode); off and unproven until a tenant's bucket is used"
+  },
+  {
     "key": "int.video_meet.livekit.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7528,6 +7570,9 @@ export type SettingValueMap = {
   "int.price_feed.bond_valuer.host": string;
   "int.file_transfer.sftp.enabled": boolean;
   "int.file_transfer.sftp.allow_hosts": JsonValue;
+  "int.storage_target.sftp.enabled": boolean;
+  "int.storage_target.sftp.allow_hosts": JsonValue;
+  "int.storage_target.s3.enabled": boolean;
   "int.video_meet.livekit.enabled": boolean;
   "int.secrets.local_file.enabled": boolean;
   "int.docgen.gotenberg.enabled": boolean;

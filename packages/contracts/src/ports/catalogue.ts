@@ -295,6 +295,12 @@ export const PORT_CATALOGUE = {
     ownerFile: "ADR-0019 (Finbyx PR-FBX-909; Ecosystem Spec Part 7.3)",
     interfaceDefined: true,
   },
+  STORAGE_TARGET: {
+    tier: 2,
+    configPrefix: "int.storage_target.",
+    ownerFile: "ADR-0020 (Finbyx PR-FBX-904; Ecosystem Spec 12.2)",
+    interfaceDefined: true,
+  },
 } as const satisfies Record<string, PortInfo>;
 
 export type PortName = keyof typeof PORT_CATALOGUE;
@@ -320,7 +326,9 @@ export const PORT_NAMES = Object.keys(PORT_CATALOGUE) as [PortName, ...PortName[
  * PR-UDF-071's FILE_TRANSFER, ADR-0014, an SFTP client with pinned host keys and an Ed25519 key from
  * SECRETS, a fake, contract cases and the `sftp` reference adapter, off and unproven; R1-D-433:
  * Finbyx PR-FBX-909's PLEDGE_DEP, LIEN_RTA and PRICE_FEED, ADR-0019, fakes, contract cases and
- * stub-shaped adapters, off and unproven until the owner names a provider).
+ * stub-shaped adapters, off and unproven until the owner names a provider; R1-D-442: Finbyx
+ * PR-FBX-904's STORAGE_TARGET, ADR-0020, a fake, contract cases and the `target-sftp` reference and
+ * `target-s3` alternative adapters, off and unproven).
  */
 export const R1_PORTS = [
   "KYC",
@@ -348,4 +356,5 @@ export const R1_PORTS = [
   "PLEDGE_DEP",
   "LIEN_RTA",
   "PRICE_FEED",
+  "STORAGE_TARGET",
 ] as const satisfies readonly PortName[];
