@@ -35,6 +35,10 @@ const KEY = /^[a-z][a-z0-9_]{0,62}$/;
 export const REGISTER_CODE = /^[A-Z][A-Z0-9]{0,9}(-[A-Z0-9]{1,10}){0,4}$/;
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/;
 
+/** What a column can identify (PR-FBX-72): a natural person, or a party (a company, a firm, a trust). */
+export const REGISTER_IDENTIFIES = ["person", "party"] as const;
+export type RegisterIdentifies = (typeof REGISTER_IDENTIFIES)[number];
+
 export const RegisterColumn = z
   .object({
     key: z.string().regex(KEY),
@@ -62,8 +66,18 @@ export const RegisterColumn = z
       .object({ expr: z.string().min(1).max(2000) })
       .strict()
       .optional(),
+    /**
+     * The column names a person or a party (PR-FBX-72, R1-D-441 (3), R1-D-444): an EXTERNAL
+     * register export (`@infrabyx/export` `registerExportExternal`) writes a keyed pseudonym in its
+     * place, the same for one value within one export's scope and different across scopes. Only on
+     * a `text`, `integer` or `enum` column that is entered, not derived.
+     */
+    identifies: z.enum(REGISTER_IDENTIFIES).optional(),
   })
   .strict()
+  .refine((c) => !c.identifies || (!c.derived && ["text", "integer", "enum"].includes(c.type)), {
+    message: "identifies is only on an entered text, integer or enum column",
+  })
   .refine((c) => !c.derived || (!c.required && !c.lookup && c.type !== "datetime"), {
     message: "a derived column is not required, has no lookup and is not a datetime",
   })

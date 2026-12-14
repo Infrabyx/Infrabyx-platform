@@ -19,9 +19,39 @@
 // - a FULL_TENANT export is always a request that a second ORG_OWNER, never its maker, approves
 //   with an MFA step-up of at most 300 seconds (locked list, approval policy; decision 4);
 // - single-use download links, valid 7 days and never past the archive, stored as a hash only.
+// PR-FBX-903 (R1-fbx-903-904-plan; owner answer #269, R1-D-441; R1-D-443):
+// - a folder profile places the datasets (`profile`, default `platform_reference_v1`);
+// - a restricted folder is included only when asked for, by a requester holding its class's role,
+//   approved (R3) by another holder or an ORG_OWNER, never the maker; it is sealed under a fresh
+//   data key wrapped by the tenant's KMS key (purpose `export`), and its key is released once, to
+//   the requester, after another person approves the release (R3);
+// - a tenant registers storage targets (R3, checked by another ORG_OWNER), each ACTIVE only once
+//   its residency in India and a canary write are verified; an archive is delivered to a
+//   TENANT_ARCHIVE target by its job or an ORG_OWNER, and to a REGULATORY_SUBMISSION target only by
+//   a signed-in person's request that another person approves (R3), never by a schedule, a retry or
+//   an agent;
+// - archives stay downloadable for the tenant's `dat.export.archive_retention_days` (7 to 3,650,
+//   default 30), read when the archive is made.
 import { IpbError } from "@infrabyx/contracts/errors";
-import { ARCHIVE_KINDS, type ArchiveKind, type ExportMap } from "@infrabyx/contracts/export";
-import { ExportCompletedData, ExportRequestedData } from "@infrabyx/contracts/events";
+import {
+  DATA_CLASSES,
+  highestClass,
+  SPEC_FIELD_CLASSES,
+  tierForSpecClass,
+  type DataClass,
+} from "@infrabyx/contracts/data-class";
+import {
+  ARCHIVE_KINDS,
+  RESTRICTED_FOLDER_CLASSES,
+  type ArchiveKind,
+  type ExportMap,
+  type RestrictedFolderClass,
+} from "@infrabyx/contracts/export";
+import {
+  ExportCompletedData,
+  ExportRequestedData,
+  StorageTargetConnectedData,
+} from "@infrabyx/contracts/events";
 import type {
   AuditSink,
   KernelContext,
@@ -29,21 +59,36 @@ import type {
   OutboxWriter,
   Tx,
 } from "@infrabyx/contracts/kernel";
-import type { KmsPort, StoragePort } from "@infrabyx/contracts/ports";
-import { storageKey } from "@infrabyx/contracts/ports";
+import type {
+  KmsPort,
+  StoragePort,
+  StorageTargetPort,
+  StorageTargetPurpose,
+} from "@infrabyx/contracts/ports";
+import {
+  STORAGE_TARGET_PURPOSES,
+  storageKey,
+  storageTargetReason,
+} from "@infrabyx/contracts/ports";
 import {
   cloudEventSigningPayload,
+  encodeKmsContext,
   hashedActorId,
   newId,
   randomBytes,
   sha256Hex,
   signDetachedJws,
   spkiToEs256Jwk,
+  toBase64Url,
   type SecretKey,
 } from "@infrabyx/crypto";
-import { NotFoundError, ServiceReader, type ApprovalsEngine } from "@infrabyx/tenancy";
 import {
-  FOLDER_PROFILE,
+  NotFoundError,
+  ServiceReader,
+  tenantFieldKeyId,
+  type ApprovalsEngine,
+} from "@infrabyx/tenancy";
+import {
   packageArchive,
   renderDataset,
   signPackage,
@@ -56,6 +101,13 @@ import {
   type Relationship,
   type RenderedPart,
 } from "./archive.js";
+import {
+  folderOf,
+  PLATFORM_REFERENCE_V1,
+  restrictedClassesOf,
+  type FolderProfile,
+} from "./profiles.js";
+import { keyFingerprint, restrictedRole } from "./restricted.js";
 import { entitiesFor, readSnapshot } from "./snapshot.js";
 
 export const EXPORT_PRINCIPAL_ID = "svc_export";
@@ -67,6 +119,23 @@ export const EXPORT_APPROVAL_ACTION = "export.job.request";
  * ORG_OWNER, never the maker, with an MFA step-up of at most `EXPORT_STEP_UP_MAX_AGE_SECONDS`.
  */
 export const EXPORT_FULL_TENANT_ACTION = "export.full_tenant.request";
+/**
+ * The maker-checker action an export with restricted folders waits on (PR-FBX-903 decision 2): R3,
+ * one level per class, each decided by a holder of the class's role or an ORG_OWNER, never the maker.
+ */
+export const EXPORT_RESTRICTED_ACTION = "export.restricted.request";
+/** Releasing a restricted folder's key (decision 3): R3, another person approves; applied once. */
+export const EXPORT_KEY_RELEASE_ACTION = "export.restricted.release_key";
+/** Registering a storage target: R3, another ORG_OWNER approves; applied by `activateTarget`. */
+export const EXPORT_TARGET_REGISTER_ACTION = "export.target.register";
+/** Delivery to a REGULATORY_SUBMISSION target (decision 5): R3, another ORG_OWNER approves. */
+export const EXPORT_REGULATORY_DELIVERY_ACTION = "export.delivery.regulatory";
+/** `dat.export.archive_retention_days`: its default and range (decision 4). */
+export const ARCHIVE_RETENTION_DEFAULT_DAYS = 30;
+export const ARCHIVE_RETENTION_MIN_DAYS = 7;
+export const ARCHIVE_RETENTION_MAX_DAYS = 3650;
+/** The folder delivered archives are written to on a target. */
+export const DELIVERY_PREFIX = "infrabyx-exports";
 /** How fresh the full-tenant approver's MFA step-up must be (decision 4). */
 export const EXPORT_STEP_UP_MAX_AGE_SECONDS = 300;
 /** Days an archive stays downloadable before `sweep` deletes it (owner approval, PL3-D-25). */
@@ -105,10 +174,16 @@ export type ExportScopeType = "DATASET" | "AUDIT_PACK" | "FULL_TENANT";
 
 export interface ExportRequest {
   scope: { type: ExportScopeType | (string & {}); ref?: string | null };
-  /** Restricted folder classes (HR, privileged legal, collections): refused in PL3. */
-  restricted?: readonly string[];
-  /** `download` only; any other destination is the delay-window action of IPB-07-27(c). */
-  destination?: string;
+  /**
+   * Restricted folder classes to include (`hr`, `legal`, `collections`; PR-FBX-903): only through
+   * `submit`, by a requester holding each class's role, for a FULL archive.
+   */
+  restricted?: readonly (RestrictedFolderClass | (string & {}))[];
+  /**
+   * `download` (default; download stays available for every archive), or an ACTIVE
+   * TENANT_ARCHIVE target the archive is also delivered to once made.
+   */
+  destination?: "download" | { targetId: string } | (string & {});
   /**
    * The instant every dataset is cut at (PR-FBX-913); default the snapshot time. Not in the future,
    * not before the tenant's earliest audit event (IPB-EXP-007).
@@ -164,12 +239,16 @@ export interface ExportJob {
   failedStep: string | null;
   confirmedAt: Date | null;
   createdAt: Date;
+  /** The storage target the archive is delivered to; null for download only. */
+  targetId: string | null;
+  /** The restricted classes the job includes. */
+  restrictedClasses: RestrictedFolderClass[];
 }
 
 /** Builds the Ecosystem envelope for `ExportRequested` / `ExportCompleted` (products own it, D-13). */
 export type EcosystemEventBuilder = (
   tx: Tx,
-  event: "ExportRequested" | "ExportCompleted",
+  event: "ExportRequested" | "ExportCompleted" | "StorageTargetConnected",
   data: Record<string, unknown>,
 ) => Promise<Record<string, unknown> | null>;
 
@@ -200,6 +279,72 @@ export interface ExportServiceOptions {
   limits?: { concurrent?: number; perDay?: number };
   /** The clock for step-up freshness (tests). */
   now?: () => Date;
+  /** The folder profile archives are written under (PR-FBX-903); default `platform_reference_v1`. */
+  profile?: FolderProfile;
+  /**
+   * The KMS holding the tenants' keys: a restricted folder's data key is made under the tenant's
+   * key with the context `{ tenant_id, purpose: "export" }`, and unwrapped only to release it.
+   * Without it no restricted folder can be asked for.
+   */
+  kms?: KmsPort;
+  /** The tenant's KMS key id; default the platform's tenant key convention (`tenantFieldKeyId`). */
+  restrictedKeyId?: (tenantId: string) => string;
+  /**
+   * Opens a registered target through the STORAGE_TARGET port: the product builds the adapter from
+   * the target's adapter name and settings, and its credential from SECRETS by `secretRef`.
+   * Without it no target can be activated or delivered to.
+   */
+  storageTargets?: (target: StorageTargetRecord) => StorageTargetPort | Promise<StorageTargetPort>;
+  /**
+   * The tenant's `dat.export.archive_retention_days` (7 to 3,650; default 30), read when an
+   * archive is made; the product reads it from the settings engine.
+   */
+  archiveRetentionDays?: (tenantId: string) => number | Promise<number>;
+}
+
+/** A registered storage target, as `storageTargets` is given it (never a credential). */
+export interface StorageTargetRecord {
+  id: string;
+  tenantId: string;
+  name: string;
+  adapter: string;
+  purpose: StorageTargetPurpose;
+  dataClasses: DataClass[];
+  /** Non-secret adapter settings (host, bucket, prefix, root). */
+  settings: Record<string, unknown>;
+  /** A SECRETS reference to the credential; null where the adapter needs none. */
+  secretRef: string | null;
+  state: "PENDING" | "ACTIVE" | "REJECTED" | "DISABLED";
+  version: number;
+  provider: string | null;
+  region: string | null;
+  writeOnce: string | null;
+  residencyCheckedAt: Date | null;
+}
+
+/** What `registerTarget` takes. */
+export interface StorageTargetInput {
+  name: string;
+  adapter: string;
+  purpose: StorageTargetPurpose;
+  /** Classes it may receive: PUBLIC, INTERNAL, CONFIDENTIAL or REGULATED; never SECRET. */
+  dataClasses: readonly DataClass[];
+  settings?: Record<string, unknown>;
+  secretRef?: string | null;
+}
+
+/** One delivery of an archive to a target. */
+export interface ExportDelivery {
+  id: string;
+  archiveId: string;
+  targetId: string;
+  purpose: StorageTargetPurpose;
+  state: "requested" | "delivering" | "delivered" | "failed" | "rejected" | "cancelled";
+  approvalId: string | null;
+  path: string | null;
+  sha256: string;
+  remoteSha256: string | null;
+  errorCode: string | null;
 }
 
 interface JobRow {
@@ -224,6 +369,8 @@ interface JobRow {
   start_by: Date | null;
   lease_token: string | null;
   created_at: Date;
+  target_id: string | null;
+  restricted_classes: RestrictedFolderClass[] | null;
 }
 
 /**
@@ -253,6 +400,8 @@ const toJob = (r: JobRow): ExportJob => ({
   failedStep: r.failed_step,
   confirmedAt: r.confirmed_at,
   createdAt: r.created_at,
+  targetId: r.target_id ?? null,
+  restrictedClasses: [...(r.restricted_classes ?? [])],
 });
 
 /** States of a job that has not ended: they count against `api.export`. */
@@ -296,6 +445,11 @@ interface StagedHead {
     windowOverlapSeconds: number;
   };
 }
+
+/** The package step's staged output: the package and each restricted folder's wrapped key. */
+type StagedPackage = PackagedArchive & {
+  wrapped?: Array<{ cls: RestrictedFolderClass; keyId: string; wrapped: Uint8Array }>;
+};
 
 interface Predecessor {
   id: string;
@@ -366,6 +520,27 @@ export class ExportService {
       checkerRoles: [EXPORT_DIRECT_ROLE],
       execute: (tx, _payload, request) => this.executeApproved(tx, request.id, true),
     });
+    const restrictedCheckers = [
+      EXPORT_DIRECT_ROLE,
+      ...RESTRICTED_FOLDER_CLASSES.map(restrictedRole),
+    ];
+    o.approvals?.register(EXPORT_RESTRICTED_ACTION, {
+      checkerRoles: restrictedCheckers,
+      execute: (tx, payload, request) =>
+        this.executeApproved(tx, request.id, payload.full === true),
+    });
+    o.approvals?.register(EXPORT_KEY_RELEASE_ACTION, {
+      checkerRoles: restrictedCheckers,
+      autoExecute: false,
+    });
+    o.approvals?.register(EXPORT_TARGET_REGISTER_ACTION, {
+      checkerRoles: [EXPORT_DIRECT_ROLE],
+      autoExecute: false,
+    });
+    o.approvals?.register(EXPORT_REGULATORY_DELIVERY_ACTION, {
+      checkerRoles: [EXPORT_DIRECT_ROLE],
+      autoExecute: false,
+    });
     this.sweeper = new ServiceReader({
       kernel: o.kernel,
       audit: o.audit,
@@ -394,10 +569,50 @@ export class ExportService {
     );
   }
 
+  private get profile(): FolderProfile {
+    return this.o.profile ?? PLATFORM_REFERENCE_V1;
+  }
+
+  /** The restricted classes and the target a request asks for (PR-FBX-903). */
+  private extrasOf(req: ExportRequest): {
+    restricted: RestrictedFolderClass[];
+    targetId: string | null;
+  } {
+    const asked = [...new Set(req.restricted ?? [])];
+    const offered = restrictedClassesOf(this.profile) as string[];
+    for (const c of asked)
+      if (!offered.includes(c))
+        throw new IpbError("IPB-EXP-001", {
+          detail: `the folder profile ${this.profile.id} has no restricted folder of class ${String(c)}`,
+          meta: { reason: "export_restricted_unknown" },
+        });
+    if (asked.length && (req.kind ?? "FULL") !== "FULL")
+      throw new IpbError("IPB-EXP-002", {
+        detail: "restricted folders are exported in full archives only",
+        meta: { reason: "export_restricted_full_only" },
+      });
+    const d = req.destination ?? "download";
+    let targetId: string | null = null;
+    if (typeof d === "object" && d !== null && typeof d.targetId === "string")
+      targetId = d.targetId;
+    else if (d !== "download")
+      throw new IpbError("IPB-EXP-002", {
+        detail: "a destination is download or { targetId } of a registered storage target",
+      });
+    return { restricted: asked as RestrictedFolderClass[], targetId };
+  }
+
+  /** The datasets a job writes: its scope's, less restricted ones it did not ask for. */
+  private jobEntities(job: JobRow): string[] {
+    const asked = job.restricted_classes ?? [];
+    return entitiesFor(this.o.map, { type: job.scope_type, ref: job.scope_ref }).filter((name) => {
+      const f = folderOf(this.profile, name);
+      return !f.restricted || asked.includes(f.restricted);
+    });
+  }
+
   private scopeOf(req: ExportRequest): { type: string; ref: string | null } {
-    if (req.restricted?.length) throw new IpbError("IPB-EXP-001");
-    if ((req.destination ?? "download") !== "download")
-      throw new IpbError("IPB-EXP-002", { detail: "only download destinations exist yet" });
+    this.extrasOf(req);
     if (req.kind !== undefined && !ARCHIVE_KINDS.includes(req.kind))
       throw new IpbError("IPB-EXP-002", { meta: { kind: String(req.kind) } });
     if (req.asOf !== undefined && !(req.asOf instanceof Date && !isNaN(req.asOf.getTime())))
@@ -478,14 +693,16 @@ export class ExportService {
     approvalId: string | null,
   ): Promise<ExportJob> {
     await this.assertWithinLimits(tx, requester.id);
+    const { restricted, targetId } = this.extrasOf(req);
+    if (targetId) await this.usableTarget(tx, targetId, "TENANT_ARCHIVE");
     const id = newId("exj");
     const kind = req.kind ?? "FULL";
     const r = await tx.query<JobRow>(
       `insert into export.export_job
          (id, tenant_id, scope_type, scope_ref, map_version, requester_id, requester_role,
-          approval_id, state, kind, as_of, start_by)
+          approval_id, state, kind, as_of, start_by, target_id, restricted_classes)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-               case when $9 = 'approved' then now() + make_interval(hours => $12) end)
+               case when $9 = 'approved' then now() + make_interval(hours => $12) end, $13, $14)
        returning *`,
       [
         id,
@@ -500,6 +717,8 @@ export class ExportService {
         kind,
         req.asOf ?? null,
         EXPORT_START_WITHIN_HOURS,
+        targetId,
+        restricted,
       ],
     );
     await this.o.audit.record(tx, {
@@ -513,16 +732,23 @@ export class ExportService {
         approval_id: approvalId,
         kind,
         as_of: req.asOf?.toISOString() ?? null,
+        target_id: targetId,
+        restricted_classes: restricted,
       },
     });
+    const SPEC: Record<RestrictedFolderClass, string> = {
+      hr: "HR",
+      legal: "LEGAL",
+      collections: "FINANCIAL",
+    };
     await this.event(
       tx,
       "ExportRequested",
       ExportRequestedData.parse({
         job_id: id,
         scope_type: scope.type,
-        data_classes: ["INTERNAL", "CONFIDENTIAL"],
-        destination_type: "download",
+        data_classes: ["INTERNAL", "CONFIDENTIAL", ...restricted.map((c) => SPEC[c])],
+        destination_type: targetId ? "storage_target" : "download",
         requester_role: requester.role,
       }),
     );
@@ -539,6 +765,11 @@ export class ExportService {
         detail: "only ORG_OWNER exports directly; ORG_ADMIN submits a request for approval",
       });
     const scope = this.scopeOf(req);
+    if (this.extrasOf(req).restricted.length)
+      throw new IpbError("IPB-EXP-001", {
+        detail: "a restricted folder needs a second approver: submit the export for approval",
+        meta: { reason: "export_second_approver_required" },
+      });
     if (this.isWholeTenant(scope))
       throw new IpbError("IPB-EXP-010", {
         detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
@@ -574,11 +805,25 @@ export class ExportService {
   ): Promise<{ approvalId: string; jobId: string }> {
     const scope = this.scopeOf(req);
     const full = this.isWholeTenant(scope);
+    const { restricted } = this.extrasOf(req);
     const role = this.isUser(ctx, EXPORT_REQUEST_ROLE)
       ? EXPORT_REQUEST_ROLE
-      : full && this.isUser(ctx, EXPORT_DIRECT_ROLE)
+      : (full || restricted.length) && this.isUser(ctx, EXPORT_DIRECT_ROLE)
         ? EXPORT_DIRECT_ROLE
         : null;
+    if (role && restricted.length) {
+      const missing = restricted.filter((c) => !ctx.principal.roles.includes(restrictedRole(c)));
+      if (missing.length)
+        throw new IpbError("IPB-EXP-001", {
+          detail: `asking for a restricted folder needs ${missing.map(restrictedRole).join(", ")}`,
+          meta: { reason: "export_restricted_permission" },
+        });
+      if (!this.o.kms)
+        throw new IpbError("IPB-EXP-001", {
+          detail: "no KMS is configured for restricted folders",
+          meta: { reason: "export_restricted_unavailable" },
+        });
+    }
     if (!role || !this.o.approvals)
       throw new IpbError("IPB-EXP-005", {
         detail:
@@ -591,16 +836,29 @@ export class ExportService {
         await this.assertWithinLimits(tx, ctx.principal.id);
         await this.assertRequestable(tx, scope, req);
         const { id } = await approvals.request(tx, {
-          action: full ? EXPORT_FULL_TENANT_ACTION : EXPORT_APPROVAL_ACTION,
-          riskClass: "R2",
+          action: restricted.length
+            ? EXPORT_RESTRICTED_ACTION
+            : full
+              ? EXPORT_FULL_TENANT_ACTION
+              : EXPORT_APPROVAL_ACTION,
+          riskClass: restricted.length ? "R3" : "R2",
           payload: {
             scopeType: scope.type,
             scopeRef: scope.ref,
             mapVersion: this.o.map.map_version,
             kind: req.kind ?? "FULL",
             asOf: req.asOf?.toISOString() ?? null,
+            ...(restricted.length ? { restricted, full } : {}),
           },
-          summary: `Export (${scope.type}${scope.ref ? ` ${scope.ref}` : ""}, ${req.kind ?? "FULL"}) under ${this.o.map.map_version}, requested by an ${role}${full ? "; needs a second ORG_OWNER with MFA" : ""}`,
+          ...(restricted.length
+            ? {
+                levels: restricted.map((c) => ({
+                  checkerRoles: [restrictedRole(c), EXPORT_DIRECT_ROLE],
+                  checkers: 1,
+                })),
+              }
+            : {}),
+          summary: `Export (${scope.type}${scope.ref ? ` ${scope.ref}` : ""}, ${req.kind ?? "FULL"}) under ${this.o.map.map_version}, requested by an ${role}${restricted.length ? `; includes restricted folders (${restricted.join(", ")}), each approved by a holder of its class or an ORG_OWNER` : ""}${full ? "; needs a second ORG_OWNER with MFA" : ""}`,
         });
         await this.o.audit.record(tx, {
           action: "export.job.submit",
@@ -629,13 +887,36 @@ export class ExportService {
     reason?: string,
   ): Promise<ExportJob> {
     const approvals = this.o.approvals;
-    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    const restrictedChecker =
+      ctx.principal.type === "user" &&
+      RESTRICTED_FOLDER_CLASSES.some((c) => ctx.principal.roles.includes(restrictedRole(c)));
+    if (!approvals || !(this.isUser(ctx, EXPORT_DIRECT_ROLE) || restrictedChecker))
+      throw new IpbError("IPB-EXP-005");
     const rec = await approvals.get(ctx, approvalId);
-    if (rec.action !== EXPORT_APPROVAL_ACTION && rec.action !== EXPORT_FULL_TENANT_ACTION)
+    if (
+      rec.action !== EXPORT_APPROVAL_ACTION &&
+      rec.action !== EXPORT_FULL_TENANT_ACTION &&
+      rec.action !== EXPORT_RESTRICTED_ACTION
+    )
       throw new NotFoundError("export request");
+    if (rec.action !== EXPORT_RESTRICTED_ACTION && !this.isUser(ctx, EXPORT_DIRECT_ROLE))
+      throw new IpbError("IPB-EXP-005");
     if (rec.makerId === ctx.principal.id)
-      throw new IpbError("IPB-EXP-011", { meta: { reason: "export_self_approval" } });
-    if (rec.action === EXPORT_FULL_TENANT_ACTION && decision === "approve") {
+      throw new IpbError(rec.action === EXPORT_RESTRICTED_ACTION ? "IPB-EXP-001" : "IPB-EXP-011", {
+        meta: { reason: "export_self_approval" },
+      });
+    let full = rec.action === EXPORT_FULL_TENANT_ACTION;
+    if (rec.action === EXPORT_RESTRICTED_ACTION) {
+      const j = await this.o.kernel.read(ctx, (tx) =>
+        tx.query<{ scope_type: string; scope_ref: string | null }>(
+          "select scope_type, scope_ref from export.export_job where approval_id = $1",
+          [approvalId],
+        ),
+      );
+      const row = j.rows[0];
+      full = row ? this.isWholeTenant({ type: row.scope_type, ref: row.scope_ref }) : false;
+    }
+    if (full && decision === "approve") {
       const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
       // Up to 30 s ahead is the identity provider's clock, not a future step-up.
       const age = this.now().getTime() / 1000 - mfaAt;
@@ -1096,8 +1377,7 @@ export class ExportService {
   private async runStep(ctx: KernelContext, job: JobRow, step: Step): Promise<void> {
     const done = await this.parts(ctx, job.id, step);
     const isDone = (d: string) => done.get(d)?.state === "done";
-    const scope = { type: job.scope_type, ref: job.scope_ref };
-    const entities = entitiesFor(this.o.map, scope);
+    const entities = this.jobEntities(job);
     if (step === "snapshot") {
       // One consistent snapshot: it is read whole unless every part of it is already staged.
       if (isDone("*") && entities.every(isDone)) return;
@@ -1155,11 +1435,27 @@ export class ExportService {
         rendered.push(await this.stageOf<RenderedPart>(renderParts.get(name)?.stage_key));
       const i = input([]);
       if (step === "package") {
-        await this.finishPart(ctx, job, "*", "package", stageEncode(packageArchive(i, rendered)));
+        // Each restricted class gets a fresh data key, wrapped by the tenant's key; only the wrapped
+        // key is staged, the plaintext key seals the folder here and is dropped.
+        const keys = await this.restrictedKeys(ctx.tenantId, job.restricted_classes ?? []);
+        const pkg = packageArchive(
+          { ...i, restrictedKeys: new Map(keys.map((k) => [k.cls, k.plaintext])) },
+          rendered,
+        );
+        for (const k of keys) k.plaintext.fill(0);
+        const staged: StagedPackage = {
+          ...pkg,
+          wrapped: keys.map((k) => ({
+            cls: k.cls,
+            keyId: k.keyId,
+            wrapped: Buffer.from(k.wrapped),
+          })),
+        };
+        await this.finishPart(ctx, job, "*", "package", stageEncode(staged));
         return;
       }
       const pkgParts = await this.parts(ctx, job.id, "package");
-      const pkg = await this.stageOf<PackagedArchive>(pkgParts.get("*")?.stage_key);
+      const pkg = await this.stageOf<StagedPackage>(pkgParts.get("*")?.stage_key);
       if (step === "sign") {
         await this.finishPart(
           ctx,
@@ -1172,8 +1468,21 @@ export class ExportService {
       }
       const signParts = await this.parts(ctx, job.id, "sign");
       const { jws } = await this.stageOf<{ jws: string }>(signParts.get("*")?.stage_key);
-      await this.deliver(ctx, job, head, zipArchive(i, rendered, pkg, jws));
+      const dataClass = highestClass(
+        rendered
+          .flatMap((r) => r.dict.map((d) => d.data_class))
+          .filter((c): c is DataClass => (DATA_CLASSES as readonly unknown[]).includes(c)),
+      );
+      await this.deliver(
+        ctx,
+        job,
+        head,
+        zipArchive(i, rendered, pkg, jws),
+        pkg.wrapped ?? [],
+        dataClass,
+      );
       await this.dropStage(ctx, job.id);
+      if (job.target_id) await this.deliverJobArchive(ctx, job, head.archiveId);
     } catch (e) {
       await this.failPart(ctx, job, "*", step, e);
       throw e;
@@ -1269,6 +1578,7 @@ export class ExportService {
       relationships: head.relationships,
       signer: this.o.signer,
       chain,
+      profile: this.profile,
     };
   }
 
@@ -1278,9 +1588,12 @@ export class ExportService {
     job: JobRow,
     head: StagedHead,
     built: ReturnType<typeof zipArchive>,
+    wrapped: StagedPackage["wrapped"],
+    dataClass: DataClass,
   ): Promise<void> {
     const tenantId = ctx.tenantId;
     const archiveId = head.archiveId;
+    const retentionDays = await this.retentionDays(tenantId);
     const key = storageKey(tenantId, "export", archiveId.slice(4), "zip");
     await this.o.storage.put(key, built.zip, {
       bucketClass: "CONFIDENTIAL",
@@ -1298,11 +1611,11 @@ export class ExportService {
         const completed = ExportCompletedData.parse({
           archive_id: archiveId,
           archive_standard_version: standard,
-          folder_profile: FOLDER_PROFILE,
+          folder_profile: built.manifest.folder_profile,
           file_count: built.files.size,
           bytes: built.zip.length,
           manifest_hash: built.manifestHash,
-          destination_type: "download",
+          destination_type: job.target_id ? "storage_target" : "download",
           predecessor_archive_id: head.predecessorArchiveId,
         });
         const eventJws = await this.event(tx, "ExportCompleted", completed, true);
@@ -1312,16 +1625,16 @@ export class ExportService {
               scope_type, storage_key, sha256, bytes, file_count, manifest_hash, pack_sha256,
               signing_kid, manifest_jws, completed_event_jws, predecessor_archive_id, as_of,
               expires_at, kind, scope_ref, since, snapshot_at, chain_seq, window_overlap_seconds,
-              audit_heads)
+              audit_heads, data_class)
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                   now() + make_interval(days => $19), $20, $21, $22, $23, $24, $25, $26)`,
+                   now() + make_interval(days => $19), $20, $21, $22, $23, $24, $25, $26, $27)`,
           [
             archiveId,
             tenantId,
             job.id,
             this.o.map.map_version,
             standard,
-            FOLDER_PROFILE,
+            built.manifest.folder_profile,
             job.scope_type,
             key,
             built.sha256,
@@ -1334,7 +1647,7 @@ export class ExportService {
             eventJws,
             head.predecessorArchiveId,
             new Date(head.asOf),
-            ARCHIVE_AVAILABLE_DAYS,
+            retentionDays,
             head.chain.kind,
             job.scope_ref,
             head.chain.since ? new Date(head.chain.since) : null,
@@ -1342,8 +1655,30 @@ export class ExportService {
             head.chain.chainSeq,
             head.chain.windowOverlapSeconds,
             JSON.stringify(head.auditHeads),
+            dataClass,
           ],
         );
+        for (const r of built.manifest.restricted_folders ?? []) {
+          const w = (wrapped ?? []).find((x) => x.cls === r.class);
+          if (!w) throw new Error(`restricted folder ${r.folder} has no wrapped key`);
+          await tx.query(
+            `insert into export.restricted_folder
+               (archive_id, tenant_id, class, folder, key_id, wrapped_key, key_sha256,
+                plaintext_sha256, inner_manifest_sha256)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              archiveId,
+              tenantId,
+              r.class,
+              r.folder,
+              w.keyId,
+              Buffer.from(w.wrapped),
+              r.key_sha256,
+              r.plaintext_sha256,
+              r.inner_manifest_sha256,
+            ],
+          );
+        }
         const done = await tx.query(
           `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
                   bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null
@@ -1367,6 +1702,13 @@ export class ExportService {
             files: built.files.size,
             kind: head.chain.kind,
             chain_seq: head.chain.chainSeq,
+            folder_profile: built.manifest.folder_profile,
+            retention_days: retentionDays,
+            data_class: dataClass,
+            restricted: (built.manifest.restricted_folders ?? []).map((r) => ({
+              class: r.class,
+              key_sha256: r.key_sha256,
+            })),
           },
         });
       },
@@ -1766,6 +2108,835 @@ export class ExportService {
     return true;
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Retention and restricted keys (PR-FBX-903 decisions 1 and 4)
+
+  /** The tenant's `dat.export.archive_retention_days`, read when an archive is made. */
+  private async retentionDays(tenantId: string): Promise<number> {
+    const d = (await this.o.archiveRetentionDays?.(tenantId)) ?? ARCHIVE_RETENTION_DEFAULT_DAYS;
+    if (!Number.isInteger(d) || d < ARCHIVE_RETENTION_MIN_DAYS || d > ARCHIVE_RETENTION_MAX_DAYS)
+      throw new RangeError(
+        `dat.export.archive_retention_days must be ${ARCHIVE_RETENTION_MIN_DAYS} to ${ARCHIVE_RETENTION_MAX_DAYS}`,
+      );
+    return d;
+  }
+
+  /** The KMS key a tenant's restricted folder keys are wrapped by, and its context. */
+  private restrictedKey(tenantId: string): { kms: KmsPort; keyId: string; aad: Uint8Array } {
+    const kms = this.o.kms;
+    if (!kms)
+      throw new IpbError("IPB-EXP-001", {
+        detail: "no KMS is configured for restricted folders",
+        meta: { reason: "export_restricted_unavailable" },
+      });
+    return {
+      kms,
+      keyId: this.o.restrictedKeyId?.(tenantId) ?? tenantFieldKeyId(kms, tenantId),
+      aad: encodeKmsContext({ tenant_id: tenantId, purpose: "export" }),
+    };
+  }
+
+  /** A fresh data key per restricted class (decision 1); the caller zeroes the plaintexts. */
+  private async restrictedKeys(
+    tenantId: string,
+    classes: readonly RestrictedFolderClass[],
+  ): Promise<
+    Array<{ cls: RestrictedFolderClass; keyId: string; plaintext: Uint8Array; wrapped: Uint8Array }>
+  > {
+    if (!classes.length) return [];
+    const { kms, keyId, aad } = this.restrictedKey(tenantId);
+    const out = [];
+    for (const cls of classes) {
+      const k = await kms.generateDataKey(keyId, aad);
+      out.push({ cls, keyId: k.keyId, plaintext: k.plaintext, wrapped: k.ciphertext });
+    }
+    return out;
+  }
+
+  /**
+   * Ask for a restricted folder's key (decision 3): the export's requester, signed in, holding the
+   * class's role. Another holder of the role, or an ORG_OWNER, approves (R3); `releaseKey` then
+   * gives the key once.
+   */
+  async requestKeyRelease(
+    ctx: KernelContext,
+    archiveId: string,
+    cls: RestrictedFolderClass,
+  ): Promise<{ releaseId: string; approvalId: string }> {
+    const approvals = this.o.approvals;
+    if (
+      !approvals ||
+      ctx.principal.type !== "user" ||
+      !ctx.principal.roles.includes(restrictedRole(cls))
+    )
+      throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_not_requester" } });
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{ key_sha256: string; requester_id: string; gone: boolean }>(
+          `select f.key_sha256, j.requester_id,
+                  exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
+                  or coalesce(a.expires_at, a.created_at + make_interval(days => $3)) <= now() as gone
+             from export.restricted_folder f
+             join export.archive a on a.id = f.archive_id
+             join export.export_job j on j.id = a.job_id
+            where f.archive_id = $1 and f.class = $2`,
+          [archiveId, cls, ARCHIVE_AVAILABLE_DAYS],
+        );
+        const f = r.rows[0];
+        if (!f) throw new NotFoundError("restricted folder");
+        if (f.requester_id !== ctx.principal.id)
+          throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_not_requester" } });
+        if (f.gone) throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
+        const open = await tx.query(
+          `select 1 from export.key_release
+            where archive_id = $1 and class = $2 and state in ('requested', 'released')`,
+          [archiveId, cls],
+        );
+        if (open.rows.length)
+          throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_once" } });
+        const { id: approvalId } = await approvals.request(tx, {
+          action: EXPORT_KEY_RELEASE_ACTION,
+          riskClass: "R3",
+          payload: { archiveId, class: cls, keySha256: f.key_sha256 },
+          levels: [{ checkerRoles: [restrictedRole(cls), EXPORT_DIRECT_ROLE], checkers: 1 }],
+          summary: `Release the key of the restricted ${cls} folder of archive ${archiveId} to its requester, once`,
+        });
+        const id = newId("ekr");
+        await tx.query(
+          `insert into export.key_release (id, tenant_id, archive_id, class, approval_id, requester_id)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [id, ctx.tenantId, archiveId, cls, approvalId, ctx.principal.id],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.key_release.request",
+          resourceType: "key_release",
+          resourceId: id,
+          after: { archive_id: archiveId, class: cls, approval_id: approvalId },
+        });
+        return { releaseId: id, approvalId };
+      },
+      { action: "export.key_release.request" },
+    );
+  }
+
+  /** Another person decides a key release; never its requester (IPB-EXP-015). */
+  async decideKeyRelease(
+    ctx: KernelContext,
+    approvalId: string,
+    decision: "approve" | "reject",
+    reason?: string,
+  ): Promise<void> {
+    const approvals = this.o.approvals;
+    if (!approvals || ctx.principal.type !== "user") throw new IpbError("IPB-EXP-005");
+    const rec = await approvals.get(ctx, approvalId);
+    if (rec.action !== EXPORT_KEY_RELEASE_ACTION) throw new NotFoundError("key release");
+    if (rec.makerId === ctx.principal.id)
+      throw new IpbError("IPB-EXP-015", { meta: { reason: "export_self_approval" } });
+    await approvals.decide(ctx, approvalId, decision, reason);
+    if (decision === "reject")
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const r = await tx.query<{ id: string }>(
+            `update export.key_release set state = 'rejected'
+              where approval_id = $1 and state = 'requested' returning id`,
+            [approvalId],
+          );
+          for (const x of r.rows)
+            await this.o.audit.record(tx, {
+              action: "export.key_release.reject",
+              resourceType: "key_release",
+              resourceId: x.id,
+              after: { state: "rejected" },
+            });
+        },
+        { action: "export.key_release.reject" },
+      );
+  }
+
+  /**
+   * The approved key, once, to its requester's signed-in session (decision 3): unwrapped by KMS,
+   * checked against the fingerprint the archive's manifest names, never stored; the release and
+   * the key's SHA-256 are ledgered. Base64url of the 32 bytes, the verifier's `--key` argument.
+   */
+  async releaseKey(
+    ctx: KernelContext,
+    releaseId: string,
+  ): Promise<{ archiveId: string; class: RestrictedFolderClass; key: string; keySha256: string }> {
+    const approvals = this.o.approvals;
+    if (!approvals || ctx.principal.type !== "user")
+      throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_not_requester" } });
+    const { kms, aad } = this.restrictedKey(ctx.tenantId);
+    let key: Uint8Array | null = null;
+    try {
+      return await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const r = await tx.query<{
+            archive_id: string;
+            class: RestrictedFolderClass;
+            approval_id: string;
+            requester_id: string;
+            state: string;
+            key_id: string;
+            wrapped_key: Buffer;
+            key_sha256: string;
+          }>(
+            `select k.archive_id, k.class, k.approval_id, k.requester_id, k.state,
+                    f.key_id, f.wrapped_key, f.key_sha256
+               from export.key_release k
+               join export.restricted_folder f on f.archive_id = k.archive_id and f.class = k.class
+              where k.id = $1 for update of k`,
+            [releaseId],
+          );
+          const k = r.rows[0];
+          if (!k) throw new NotFoundError("key release");
+          if (k.requester_id !== ctx.principal.id)
+            throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_not_requester" } });
+          if (k.state !== "requested")
+            throw new IpbError("IPB-EXP-015", {
+              meta: { reason: "key_release_once", state: k.state },
+            });
+          // Approved, past any delay, and used once, here; refused to an agent.
+          await approvals.consumeIn(tx, k.approval_id, EXPORT_KEY_RELEASE_ACTION);
+          key = await kms.decrypt(k.key_id, new Uint8Array(k.wrapped_key), aad);
+          const fp = keyFingerprint(key);
+          if (fp !== k.key_sha256)
+            throw new IpbError("IPB-EXP-015", { meta: { reason: "key_release_fingerprint" } });
+          await tx.query(
+            `update export.key_release set state = 'released', released_at = now(), key_sha256 = $2
+              where id = $1`,
+            [releaseId, fp],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.key_release.release",
+            resourceType: "key_release",
+            resourceId: releaseId,
+            after: { archive_id: k.archive_id, class: k.class, key_sha256: fp },
+          });
+          return { archiveId: k.archive_id, class: k.class, key: toBase64Url(key), keySha256: fp };
+        },
+        { action: "export.key_release.release" },
+      );
+    } finally {
+      (key as Uint8Array | null)?.fill(0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Storage targets (PR-FBX-903 decisions 5 and 6; the STORAGE_TARGET port, PR-FBX-904)
+
+  private static targetOf(r: Record<string, unknown>): StorageTargetRecord {
+    return {
+      id: r.id as string,
+      tenantId: r.tenant_id as string,
+      name: r.name as string,
+      adapter: r.adapter as string,
+      purpose: r.purpose as StorageTargetPurpose,
+      dataClasses: [...(r.data_classes as DataClass[])],
+      settings: (r.settings ?? {}) as Record<string, unknown>,
+      secretRef: (r.secret_ref as string | null) ?? null,
+      state: r.state as StorageTargetRecord["state"],
+      version: r.version as number,
+      provider: (r.provider as string | null) ?? null,
+      region: (r.region as string | null) ?? null,
+      writeOnce: (r.write_once as string | null) ?? null,
+      residencyCheckedAt: (r.residency_checked_at as Date | null) ?? null,
+    };
+  }
+
+  private async openTarget(t: StorageTargetRecord): Promise<StorageTargetPort> {
+    if (!this.o.storageTargets)
+      throw new IpbError("IPB-EXP-013", {
+        detail: "no storage target adapters are configured",
+        meta: { reason: "target_unavailable" },
+      });
+    return this.o.storageTargets(t);
+  }
+
+  /** An ACTIVE target of the given purpose (IPB-EXP-013), or any purpose when none is named. */
+  private async usableTarget(
+    tx: Tx,
+    targetId: string,
+    purpose?: StorageTargetPurpose,
+  ): Promise<StorageTargetRecord> {
+    const r = await tx.query<Record<string, unknown>>(
+      "select * from export.storage_target where id = $1",
+      [targetId],
+    );
+    if (!r.rows[0]) throw new NotFoundError("storage target");
+    const t = ExportService.targetOf(r.rows[0]);
+    if (t.state !== "ACTIVE")
+      throw new IpbError("IPB-EXP-013", { meta: { reason: "target_not_active", state: t.state } });
+    if (purpose && t.purpose !== purpose)
+      throw new IpbError(t.purpose === "REGULATORY_SUBMISSION" ? "IPB-EXP-014" : "IPB-EXP-013", {
+        meta: { reason: "target_purpose", purpose: t.purpose },
+      });
+    return t;
+  }
+
+  /**
+   * Register a target (decision 5): an ORG_OWNER, signed in. Its adapter, purpose and classes are
+   * fixed here; another ORG_OWNER approves (R3), then `activateTarget` checks residency and a
+   * canary write before it is ACTIVE.
+   */
+  async registerTarget(
+    ctx: KernelContext,
+    input: StorageTargetInput,
+  ): Promise<{ targetId: string; approvalId: string }> {
+    const approvals = this.o.approvals;
+    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    if (!(STORAGE_TARGET_PURPOSES as readonly string[]).includes(input.purpose))
+      throw new IpbError("IPB-EXP-013", { meta: { reason: "target_purpose" } });
+    const classes = [...new Set(input.dataClasses)];
+    if (!classes.length || classes.some((c) => c === "SECRET" || !DATA_CLASSES.includes(c)))
+      throw new IpbError("IPB-EXP-013", {
+        detail: "a target receives PUBLIC, INTERNAL, CONFIDENTIAL or REGULATED; never SECRET",
+        meta: { reason: "target_data_class" },
+      });
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const id = newId("stt");
+        const { id: approvalId } = await approvals.request(tx, {
+          action: EXPORT_TARGET_REGISTER_ACTION,
+          riskClass: "R3",
+          payload: {
+            targetId: id,
+            name: input.name,
+            adapter: input.adapter,
+            purpose: input.purpose,
+            dataClasses: classes,
+            settings: input.settings ?? {},
+            secretRef: input.secretRef ?? null,
+          },
+          summary: `Register the ${input.purpose} storage target ${input.name} (${input.adapter}) for ${classes.join(", ")}`,
+        });
+        await tx.query(
+          `insert into export.storage_target
+             (id, tenant_id, name, adapter, purpose, data_classes, settings, secret_ref,
+              approval_id, created_by)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            id,
+            ctx.tenantId,
+            input.name,
+            input.adapter,
+            input.purpose,
+            classes,
+            JSON.stringify(input.settings ?? {}),
+            input.secretRef ?? null,
+            approvalId,
+            ctx.principal.id,
+          ],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.target.register",
+          resourceType: "storage_target",
+          resourceId: id,
+          after: {
+            adapter: input.adapter,
+            purpose: input.purpose,
+            data_classes: classes,
+            approval_id: approvalId,
+          },
+        });
+        return { targetId: id, approvalId };
+      },
+      { action: "export.target.register" },
+    );
+  }
+
+  /** Another ORG_OWNER decides a target's registration; a rejection makes it REJECTED. */
+  async decideTarget(
+    ctx: KernelContext,
+    approvalId: string,
+    decision: "approve" | "reject",
+    reason?: string,
+  ): Promise<void> {
+    const approvals = this.o.approvals;
+    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    const rec = await approvals.get(ctx, approvalId);
+    if (rec.action !== EXPORT_TARGET_REGISTER_ACTION) throw new NotFoundError("storage target");
+    if (rec.makerId === ctx.principal.id)
+      throw new IpbError("IPB-EXP-011", { meta: { reason: "export_self_approval" } });
+    await approvals.decide(ctx, approvalId, decision, reason);
+    if (decision === "reject")
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const r = await tx.query<{ id: string }>(
+            `update export.storage_target set state = 'REJECTED'
+              where approval_id = $1 and state = 'PENDING' returning id`,
+            [approvalId],
+          );
+          for (const x of r.rows)
+            await this.o.audit.record(tx, {
+              action: "export.target.reject",
+              resourceType: "storage_target",
+              resourceId: x.id,
+              after: { state: "REJECTED" },
+            });
+        },
+        { action: "export.target.reject" },
+      );
+  }
+
+  /**
+   * Make an approved target ACTIVE: its residency in India and a canary write are verified first
+   * (§12.2), then the approval is used and `StorageTargetConnected` published. An ORG_OWNER.
+   */
+  async activateTarget(ctx: KernelContext, targetId: string): Promise<StorageTargetRecord> {
+    const approvals = this.o.approvals;
+    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    const t = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<Record<string, unknown>>(
+        "select * from export.storage_target where id = $1",
+        [targetId],
+      );
+      if (!r.rows[0]) throw new NotFoundError("storage target");
+      return ExportService.targetOf(r.rows[0]);
+    });
+    if (t.state !== "PENDING")
+      throw new IpbError("IPB-EXP-013", { meta: { reason: "target_not_pending", state: t.state } });
+    const port = await this.openTarget(t);
+    const description = await port.describe();
+    const residency = await port.verifyResidency();
+    if (!residency.ok)
+      throw new IpbError("IPB-EXP-013", {
+        detail: "the target's residency in India could not be verified",
+        meta: { reason: `residency_${residency.reason ?? "not_in"}` },
+      });
+    const canary = await port.testWrite();
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{ approval_id: string; state: string }>(
+          "select approval_id, state from export.storage_target where id = $1 for update",
+          [targetId],
+        );
+        const row = r.rows[0];
+        if (!row) throw new NotFoundError("storage target");
+        if (row.state !== "PENDING")
+          throw new IpbError("IPB-EXP-013", {
+            meta: { reason: "target_not_pending", state: row.state },
+          });
+        const { payload } = await approvals.consumeIn(
+          tx,
+          row.approval_id,
+          EXPORT_TARGET_REGISTER_ACTION,
+        );
+        if (payload.targetId !== targetId) throw new NotFoundError("storage target");
+        const u = await tx.query<Record<string, unknown>>(
+          `update export.storage_target
+              set state = 'ACTIVE', activated_at = now(), provider = $2, region = $3,
+                  residency_basis = $4, residency_checked_at = now(), write_once = $5,
+                  canary_sha256 = $6
+            where id = $1 returning *`,
+          [
+            targetId,
+            description.provider,
+            residency.region ?? description.region,
+            residency.basis,
+            description.writeOnce,
+            canary.sha256,
+          ],
+        );
+        const active = ExportService.targetOf(u.rows[0] as Record<string, unknown>);
+        await this.o.audit.record(tx, {
+          action: "export.target.activate",
+          resourceType: "storage_target",
+          resourceId: targetId,
+          before: { state: "PENDING" },
+          after: {
+            state: "ACTIVE",
+            provider: description.provider,
+            region: active.region,
+            residency_basis: residency.basis,
+            write_once: description.writeOnce,
+            canary_sha256: canary.sha256,
+          },
+        });
+        const spec = SPEC_FIELD_CLASSES.filter(
+          (c) => c !== "WELLNESS" && active.dataClasses.includes(tierForSpecClass(c)),
+        );
+        await this.event(
+          tx,
+          "StorageTargetConnected",
+          StorageTargetConnectedData.parse({
+            target_id: targetId,
+            version: active.version,
+            provider: description.provider.toUpperCase().replace(/-/g, "_"),
+            region: active.region ?? "IN",
+            data_classes_allowed: spec.slice(0, 10),
+            key_mode: "PROVIDER_MANAGED",
+            write_once: description.writeOnce !== "NONE",
+            connector_certification_version: this.o.release,
+          }),
+        );
+        return active;
+      },
+      { action: "export.target.activate" },
+    );
+  }
+
+  /** Stop delivering to a target (an ORG_OWNER): DISABLED, never deleted. */
+  async disableTarget(ctx: KernelContext, targetId: string): Promise<void> {
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{ state: string }>(
+          `update export.storage_target set state = 'DISABLED'
+            where id = $1 and state <> 'DISABLED'
+            returning (select state from export.storage_target where id = $1) as state`,
+          [targetId],
+        );
+        if (!r.rows[0]) throw new NotFoundError("storage target");
+        await this.o.audit.record(tx, {
+          action: "export.target.disable",
+          resourceType: "storage_target",
+          resourceId: targetId,
+          before: { state: r.rows[0].state },
+          after: { state: "DISABLED" },
+        });
+      },
+      { action: "export.target.disable" },
+    );
+  }
+
+  async listTargets(ctx: KernelContext): Promise<StorageTargetRecord[]> {
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+      throw new IpbError("IPB-EXP-005");
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<Record<string, unknown>>(
+        "select * from export.storage_target order by created_at",
+      );
+      return r.rows.map((x) => ExportService.targetOf(x));
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Deliveries
+
+  private static deliveryOf(r: Record<string, unknown>): ExportDelivery {
+    return {
+      id: r.id as string,
+      archiveId: r.archive_id as string,
+      targetId: r.target_id as string,
+      purpose: r.purpose as StorageTargetPurpose,
+      state: r.state as ExportDelivery["state"],
+      approvalId: (r.approval_id as string | null) ?? null,
+      path: (r.path as string | null) ?? null,
+      sha256: r.sha256 as string,
+      remoteSha256: (r.remote_sha256 as string | null) ?? null,
+      errorCode: (r.error_code as string | null) ?? null,
+    };
+  }
+
+  /** The job's own delivery after its archive commits; a failure is recorded, never thrown. */
+  private async deliverJobArchive(
+    ctx: KernelContext,
+    job: JobRow,
+    archiveId: string,
+  ): Promise<void> {
+    if (!job.target_id) return;
+    try {
+      const id = await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const t = await this.usableTarget(tx, job.target_id as string, "TENANT_ARCHIVE");
+          return this.insertDelivery(tx, archiveId, t, job.requester_id, null);
+        },
+        { action: "export.delivery.request" },
+      );
+      await this.pushToTarget(ctx, id);
+    } catch (e) {
+      await this.o.kernel.mutate(
+        ctx,
+        (tx) =>
+          this.o.audit.record(tx, {
+            action: "export.delivery.fail",
+            resourceType: "archive",
+            resourceId: archiveId,
+            after: { target_id: job.target_id, error_code: codeOf(e) },
+          }),
+        { action: "export.delivery.fail" },
+      );
+    }
+  }
+
+  private async insertDelivery(
+    tx: Tx,
+    archiveId: string,
+    t: StorageTargetRecord,
+    requestedBy: string,
+    approvalId: string | null,
+  ): Promise<string> {
+    const a = await tx.query<{ sha256: string; data_class: DataClass | null; gone: boolean }>(
+      `select sha256, data_class,
+              exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
+              or coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as gone
+         from export.archive a where id = $1`,
+      [archiveId, ARCHIVE_AVAILABLE_DAYS],
+    );
+    const arc = a.rows[0];
+    if (!arc) throw new NotFoundError("archive");
+    if (arc.gone) throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
+    const cls: DataClass = arc.data_class ?? "CONFIDENTIAL";
+    if (!t.dataClasses.includes(cls))
+      throw new IpbError("IPB-EXP-013", {
+        detail: `the target may not receive ${cls} data`,
+        meta: { reason: "target_data_class", data_class: cls },
+      });
+    const done = await tx.query(
+      `select 1 from export.delivery
+        where archive_id = $1 and target_id = $2 and state in ('requested', 'delivering', 'delivered')`,
+      [archiveId, t.id],
+    );
+    if (done.rows.length)
+      throw new IpbError("IPB-EXP-013", { meta: { reason: "delivery_exists" } });
+    const id = newId("edl");
+    await tx.query(
+      `insert into export.delivery
+         (id, tenant_id, archive_id, target_id, purpose, state, approval_id, requested_by, sha256)
+       values ($1, $2, $3, $4, $5, 'requested', $6, $7, $8)`,
+      [id, tx.ctx.tenantId, archiveId, t.id, t.purpose, approvalId, requestedBy, arc.sha256],
+    );
+    await this.o.audit.record(tx, {
+      action: "export.delivery.request",
+      resourceType: "delivery",
+      resourceId: id,
+      after: {
+        archive_id: archiveId,
+        target_id: t.id,
+        purpose: t.purpose,
+        approval_id: approvalId,
+      },
+    });
+    return id;
+  }
+
+  /**
+   * Deliver an archive to a target. To a TENANT_ARCHIVE target: an ORG_OWNER, at once. To a
+   * REGULATORY_SUBMISSION target (decision 5): only a signed-in person's request (R3), which
+   * another ORG_OWNER approves through `decideDelivery`; the requester then calls
+   * `completeDelivery`. Never a schedule, a retry or an agent (IPB-EXP-014).
+   */
+  async deliverArchive(
+    ctx: KernelContext,
+    archiveId: string,
+    targetId: string,
+  ): Promise<ExportDelivery> {
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE))
+      throw new IpbError(ctx.principal.type === "user" ? "IPB-EXP-005" : "IPB-EXP-014");
+    const approvals = this.o.approvals;
+    const { id, regulatory } = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const t = await this.usableTarget(tx, targetId);
+        if (t.purpose !== "REGULATORY_SUBMISSION")
+          return {
+            id: await this.insertDelivery(tx, archiveId, t, ctx.principal.id, null),
+            regulatory: false,
+          };
+        if (!approvals) throw new IpbError("IPB-EXP-014");
+        const { id: approvalId } = await approvals.request(tx, {
+          action: EXPORT_REGULATORY_DELIVERY_ACTION,
+          riskClass: "R3",
+          payload: { archiveId, targetId },
+          summary: `Deliver archive ${archiveId} to the regulatory submission target ${t.name}`,
+        });
+        return {
+          id: await this.insertDelivery(tx, archiveId, t, ctx.principal.id, approvalId),
+          regulatory: true,
+        };
+      },
+      { action: "export.delivery.request" },
+    );
+    if (!regulatory) await this.pushToTarget(ctx, id);
+    return this.getDelivery(ctx, id);
+  }
+
+  /** Another ORG_OWNER decides a regulatory delivery; never its requester (IPB-EXP-014). */
+  async decideDelivery(
+    ctx: KernelContext,
+    approvalId: string,
+    decision: "approve" | "reject",
+    reason?: string,
+  ): Promise<void> {
+    const approvals = this.o.approvals;
+    if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-014");
+    const rec = await approvals.get(ctx, approvalId);
+    if (rec.action !== EXPORT_REGULATORY_DELIVERY_ACTION) throw new NotFoundError("delivery");
+    if (rec.makerId === ctx.principal.id)
+      throw new IpbError("IPB-EXP-014", { meta: { reason: "export_self_approval" } });
+    await approvals.decide(ctx, approvalId, decision, reason);
+    if (decision === "reject")
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const r = await tx.query<{ id: string }>(
+            `update export.delivery set state = 'rejected'
+              where approval_id = $1 and state = 'requested' returning id`,
+            [approvalId],
+          );
+          for (const x of r.rows)
+            await this.o.audit.record(tx, {
+              action: "export.delivery.reject",
+              resourceType: "delivery",
+              resourceId: x.id,
+              after: { state: "rejected" },
+            });
+        },
+        { action: "export.delivery.reject" },
+      );
+  }
+
+  /** The requester of an approved regulatory delivery, signed in, sends it (once). */
+  async completeDelivery(ctx: KernelContext, deliveryId: string): Promise<ExportDelivery> {
+    if (ctx.principal.type !== "user") throw new IpbError("IPB-EXP-014");
+    const d = await this.getDelivery(ctx, deliveryId);
+    const by = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{ requested_by: string }>(
+        "select requested_by from export.delivery where id = $1",
+        [deliveryId],
+      );
+      return r.rows[0]?.requested_by;
+    });
+    if (d.purpose !== "REGULATORY_SUBMISSION" || by !== ctx.principal.id)
+      throw new IpbError("IPB-EXP-014", { meta: { reason: "delivery_not_requester" } });
+    await this.pushToTarget(ctx, deliveryId);
+    return this.getDelivery(ctx, deliveryId);
+  }
+
+  async getDelivery(ctx: KernelContext, deliveryId: string): Promise<ExportDelivery> {
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<Record<string, unknown>>(
+        "select * from export.delivery where id = $1",
+        [deliveryId],
+      );
+      if (!r.rows[0]) throw new NotFoundError("delivery");
+      return ExportService.deliveryOf(r.rows[0]);
+    });
+  }
+
+  /**
+   * Send a requested delivery: claim it (a regulatory one uses its approval here), re-verify the
+   * target's residency, read the archive from STORAGE, write it write-once and check what the
+   * target holds. An object already there with the same SHA-256 counts as delivered.
+   */
+  private async pushToTarget(ctx: KernelContext, deliveryId: string): Promise<void> {
+    const approvals = this.o.approvals;
+    const claim = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<Record<string, unknown>>(
+          "select * from export.delivery where id = $1 for update",
+          [deliveryId],
+        );
+        if (!r.rows[0]) throw new NotFoundError("delivery");
+        const d = ExportService.deliveryOf(r.rows[0]);
+        if (d.state !== "requested")
+          throw new IpbError("IPB-EXP-013", {
+            meta: { reason: "delivery_not_requested", state: d.state },
+          });
+        if (d.purpose === "REGULATORY_SUBMISSION") {
+          if (tx.ctx.principal.type !== "user" || !approvals || !d.approvalId)
+            throw new IpbError("IPB-EXP-014");
+          await approvals.consumeIn(tx, d.approvalId, EXPORT_REGULATORY_DELIVERY_ACTION);
+        }
+        const t = await this.usableTarget(tx, d.targetId, d.purpose);
+        const a = await tx.query<{ storage_key: string; data_class: DataClass | null }>(
+          "select storage_key, data_class from export.archive where id = $1",
+          [d.archiveId],
+        );
+        await tx.query("update export.delivery set state = 'delivering' where id = $1", [
+          deliveryId,
+        ]);
+        await this.o.audit.record(tx, {
+          action: "export.delivery.start",
+          resourceType: "delivery",
+          resourceId: deliveryId,
+          before: { state: "requested" },
+          after: { state: "delivering", target_id: d.targetId },
+        });
+        return { d, t, arc: a.rows[0] as { storage_key: string; data_class: DataClass | null } };
+      },
+      { action: "export.delivery.start" },
+    );
+    const { d, t, arc } = claim;
+    const path = `${DELIVERY_PREFIX}/${d.archiveId}.zip`;
+    let result: { size: number; sha256: string | null } | null = null;
+    let error: string | null = null;
+    try {
+      const port = await this.openTarget(t);
+      const residency = await port.verifyResidency();
+      if (!residency.ok)
+        throw new IpbError("IPB-EXP-013", {
+          meta: { reason: `residency_${residency.reason ?? "not_in"}` },
+        });
+      const bytes = (await this.o.storage.get(arc.storage_key)).body;
+      if (sha256Hex(bytes) !== d.sha256)
+        throw new IpbError("IPB-EXP-013", { meta: { reason: "archive_hash_mismatch" } });
+      const dataClass = arc.data_class ?? "CONFIDENTIAL";
+      try {
+        const o = await port.put(path, bytes, d.sha256, { writeOnce: true, dataClass });
+        result = { size: o.size, sha256: o.sha256 };
+      } catch (e) {
+        if (storageTargetReason(e) !== "exists") throw e;
+        // Delivered before (a crash after the put): the same bytes count, others never.
+        const h = await port.head(path);
+        if (!h || h.size !== bytes.length || (h.sha256 !== null && h.sha256 !== d.sha256)) throw e;
+        result = { size: h.size, sha256: h.sha256 };
+      }
+      const h = await port.head(path);
+      if (!h || h.size !== bytes.length || (h.sha256 !== null && h.sha256 !== d.sha256))
+        throw new IpbError("IPB-EXP-013", { meta: { reason: "delivery_unverified" } });
+      result = { size: h.size, sha256: h.sha256 ?? result.sha256 };
+    } catch (e) {
+      error = storageTargetReason(e) ?? codeOf(e);
+    }
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        if (result) {
+          await tx.query(
+            `update export.delivery set state = 'delivered', delivered_at = now(), path = $2,
+                    remote_size = $3, remote_sha256 = $4
+              where id = $1`,
+            [deliveryId, path, result.size, result.sha256],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.delivery.deliver",
+            resourceType: "delivery",
+            resourceId: deliveryId,
+            after: {
+              archive_id: d.archiveId,
+              target_id: d.targetId,
+              path,
+              sha256: d.sha256,
+              remote_sha256: result.sha256,
+            },
+          });
+        } else {
+          await tx.query(
+            "update export.delivery set state = 'failed', error_code = $2 where id = $1",
+            [deliveryId, error],
+          );
+          await this.o.audit.record(tx, {
+            action: "export.delivery.fail",
+            resourceType: "delivery",
+            resourceId: deliveryId,
+            after: { archive_id: d.archiveId, target_id: d.targetId, error_code: error },
+          });
+        }
+      },
+      { action: result ? "export.delivery.deliver" : "export.delivery.fail" },
+    );
+  }
+
   /**
    * Publish an Ecosystem event the product builds (D-13). `ExportCompleted` is signed (C-22): a
    * detached JWS over the JCS form of the event without its signature attribute, kept with the
@@ -1773,7 +2944,7 @@ export class ExportService {
    */
   private async event(
     tx: Tx,
-    event: "ExportRequested" | "ExportCompleted",
+    event: "ExportRequested" | "ExportCompleted" | "StorageTargetConnected",
     data: Record<string, unknown>,
     sign = false,
   ): Promise<string | null> {

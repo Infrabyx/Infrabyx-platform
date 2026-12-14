@@ -4039,6 +4039,22 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-09 §09.4.7.1"
   },
   {
+    "key": "dat.export.archive_retention_days",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 30,
+    "min": 7,
+    "max": 3650,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R4",
+    "source": "R1-fbx-903-904-plan §3.6; PR-FBX-903, owner answer #269 (R1-D-441)",
+    "note": "days an export archive the platform keeps can be downloaded before the sweep deletes it; a change applies to archives made afterwards; delivered copies follow the target's own lock"
+  },
+  {
     "key": "eng.export.font_drift_allowed",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7605,6 +7621,7 @@ export type SettingValueMap = {
   "mc.reminder_hours": number;
   "eng.export.map_version": string | null;
   "eng.export.dual_run_days": number;
+  "dat.export.archive_retention_days": number;
   "eng.export.font_drift_allowed": boolean;
   "ai.enabled": boolean;
   "ai.registry.promotion_tolerance": number;

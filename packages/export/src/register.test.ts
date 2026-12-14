@@ -13,7 +13,13 @@ import {
   type SheetLayout,
 } from "@infrabyx/contracts/registers";
 import { pdfNeedsShaping } from "./pdf-route.js";
-import { registerExport, registerPdfDocument } from "./register.js";
+import { LocalKms } from "@infrabyx/crypto";
+import {
+  exportPseudonym,
+  registerExport,
+  registerExportExternal,
+  registerPdfDocument,
+} from "./register.js";
 import { readXlsx } from "./xlsx-read.js";
 
 const INDEX = JSON.parse(
@@ -219,5 +225,188 @@ describe("registerExport: derive (PR-FBX-65)", () => {
         derive: (_, r) => ({ ...r, status: "Closed" }),
       }),
     ).toThrow(RegisterError);
+  });
+});
+
+describe("@IPB-02-19 registerExportExternal: pseudonyms for people and parties (PR-FBX-72, C-33)", () => {
+  const kms = new LocalKms();
+  const keyId = "local:mac:tenant:tnt_demo:export";
+  const ext = RegisterDefinition.parse({
+    code: "EXT-01",
+    title: "Synthetic borrowers",
+    version: "1.0.0",
+    retention: { years: 8 },
+    sheets: [
+      {
+        name: "Borrowers",
+        columns: [
+          {
+            key: "borrower",
+            label: "Borrower",
+            type: "text",
+            required: true,
+            order: 1,
+            dataClass: "REGULATED",
+            identifies: "person",
+          },
+          {
+            key: "lender",
+            label: "Lender",
+            type: "text",
+            required: true,
+            order: 2,
+            dataClass: "CONFIDENTIAL",
+            identifies: "party",
+          },
+          {
+            key: "amount",
+            label: "Amount",
+            type: "number",
+            required: true,
+            order: 3,
+            dataClass: "CONFIDENTIAL",
+          },
+        ],
+      },
+    ],
+  });
+  const data = {
+    Borrowers: [
+      { borrower: "Asha Synthetic", lender: "Lender One", amount: 100 },
+      { borrower: "Ravi Synthetic", lender: "Lender One", amount: 200 },
+      { borrower: "Asha Synthetic", lender: "Lender Two", amount: 300 },
+    ],
+  };
+  const mask = (scope: string) => ({ kms, keyId, scope });
+  const lines = (b: Buffer) =>
+    b
+      .toString("utf8")
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n");
+
+  it("writes a 128-bit token for every identifying cell, the same within a scope", async () => {
+    const out = lines(
+      await registerExportExternal(ext, data, "csv", { mask: mask("bureau:2026-12") }),
+    );
+    expect(out[0]).toBe("Borrower,Lender,Amount");
+    const cells = out.slice(1).map((l) => l.split(","));
+    expect(out.join("\n")).not.toMatch(/Synthetic|Lender (One|Two)/);
+    for (const [b, l] of cells) {
+      expect(b).toMatch(/^[0-9a-f]{32}$/);
+      expect(l).toMatch(/^[0-9a-f]{32}$/);
+    }
+    expect(cells[0]![0]).toBe(cells[2]![0]);
+    expect(cells[0]![0]).not.toBe(cells[1]![0]);
+    expect(cells[0]![1]).toBe(cells[1]![1]);
+    expect(cells.map((c) => c[2])).toEqual(["100", "200", "300"]);
+    expect(cells[0]![0]).toBe(await exportPseudonym(mask("bureau:2026-12"), "Asha Synthetic"));
+  });
+
+  it("gives another token in another scope, and the internal export stays as it was", async () => {
+    const a = await exportPseudonym(mask("bureau:2026-12"), "Asha Synthetic");
+    const b = await exportPseudonym(mask("auditor:fy26"), "Asha Synthetic");
+    expect(a).not.toBe(b);
+    expect(registerExport(ext, data, "csv").toString("utf8")).toContain("Asha Synthetic");
+  });
+
+  it("writes tokens as text in every format", async () => {
+    const x = await registerExportExternal(ext, data, "xlsx", { mask: mask("s"), created });
+    const [sheet] = readXlsx(new Uint8Array(x));
+    expect(String(sheet!.rows[1]![0])).toMatch(/^[0-9a-f]{32}$/);
+    await expect(
+      registerExportExternal(ext, data, "ods", { mask: mask("s"), created }),
+    ).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("refuses a REGULATED column without identifies, before any MAC", async () => {
+    const leaky = RegisterDefinition.parse({
+      ...ext,
+      sheets: [
+        {
+          ...ext.sheets[0]!,
+          columns: [
+            ...ext.sheets[0]!.columns,
+            {
+              key: "pan",
+              label: "PAN",
+              type: "text",
+              required: false,
+              order: 4,
+              dataClass: "REGULATED",
+            },
+          ],
+        },
+      ],
+    });
+    let calls = 0;
+    const counting = {
+      descriptor: kms.descriptor,
+      mac: (k: string, m: Uint8Array) => (calls++, kms.mac(k, m)),
+    };
+    await expect(
+      registerExportExternal(leaky, data, "csv", { mask: { kms: counting, keyId, scope: "s" } }),
+    ).rejects.toMatchObject({
+      code: "IPB-EXP-004",
+      meta: { reason: "export_unmasked", columns: ["Borrowers.pan"] },
+    });
+    expect(calls).toBe(0);
+  });
+
+  it("refuses a derived column that reads an identifying one", async () => {
+    const copy = RegisterDefinition.parse({
+      ...ext,
+      sheets: [
+        {
+          ...ext.sheets[0]!,
+          columns: [
+            ...ext.sheets[0]!.columns,
+            {
+              key: "who",
+              label: "Who",
+              type: "text",
+              required: false,
+              order: 4,
+              dataClass: "CONFIDENTIAL",
+              derived: { expr: "{borrower}" },
+            },
+          ],
+        },
+      ],
+    });
+    await expect(
+      registerExportExternal(copy, data, "csv", { mask: mask("s") }),
+    ).rejects.toMatchObject({ code: "IPB-EXP-004", meta: { columns: ["Borrowers.who"] } });
+  });
+
+  it("fails closed without a MAC key, a mac, or a scope", async () => {
+    await expect(
+      registerExportExternal(ext, data, "csv", {
+        mask: { kms, keyId: "local:tenant:tnt_demo", scope: "s" },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      registerExportExternal(ext, data, "csv", {
+        mask: { kms: { descriptor: kms.descriptor }, keyId, scope: "s" },
+      }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001" });
+    await expect(registerExportExternal(ext, data, "csv", { mask: mask("") })).rejects.toThrow(
+      RangeError,
+    );
+  });
+
+  it("identifies only an entered text, integer or enum column", () => {
+    const col = {
+      key: "d",
+      label: "D",
+      type: "date",
+      required: false,
+      order: 1,
+      dataClass: "INTERNAL",
+      identifies: "person",
+    };
+    expect(() =>
+      RegisterDefinition.parse({ ...ext, sheets: [{ name: "S", columns: [col] }] }),
+    ).toThrow();
   });
 });

@@ -110,6 +110,40 @@ export const ARCHIVE_STANDARD_VERSIONS = ["1.0", "1.1"] as const;
 const ISO_INSTANT = z.iso.datetime({ offset: true });
 
 /**
+ * Classes of a restricted export folder (PR-FBX-903; owner #257 and #269): HR, privileged legal and
+ * collections material. A restricted folder is a separate inner ZIP under AES-256-GCM with a fresh
+ * data key wrapped by the tenant's KMS key (purpose `export`); only the ciphertext is in the archive.
+ */
+export const RESTRICTED_FOLDER_CLASSES = ["hr", "legal", "collections"] as const;
+export type RestrictedFolderClass = (typeof RESTRICTED_FOLDER_CLASSES)[number];
+
+/** The algorithm of a restricted folder's ciphertext: nonce (12) ‖ ciphertext ‖ tag (16). */
+export const RESTRICTED_FOLDER_ALG = "A256GCM" as const;
+
+/**
+ * One restricted folder in `manifest.json` (PR-FBX-903). The outer manifest lists the ciphertext
+ * file with its size and SHA-256 like any other, so the archive verifies without the key; the key's
+ * SHA-256 lets a holder check a released key before opening the folder, and the plaintext and inner
+ * manifest SHA-256 values check what it opens. The AAD is `archive_id ‖ 0x0A ‖ folder ‖ 0x0A ‖ class`.
+ */
+export const RestrictedFolderEntry = z
+  .object({
+    folder: z.string().min(1).max(80),
+    class: z.enum(RESTRICTED_FOLDER_CLASSES),
+    /** The ciphertext's path below the archive root; also listed in `files`. */
+    file: z.string().max(240),
+    alg: z.literal(RESTRICTED_FOLDER_ALG),
+    key_sha256: SHA256_HEX,
+    /** SHA-256 of the inner ZIP before encryption. */
+    plaintext_sha256: SHA256_HEX,
+    /** SHA-256 of the inner ZIP's `manifest.json`. */
+    inner_manifest_sha256: SHA256_HEX,
+    datasets: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).min(1),
+  })
+  .strict();
+export type RestrictedFolderEntry = z.infer<typeof RestrictedFolderEntry>;
+
+/**
  * `manifest.json` of an archive (Ecosystem §12.1, archive standard 1.0 and 1.1). Standard 1.1
  * (PR-FBX-913, R1-D-435) is additive: `kind`, `since`, `snapshot_at`, `chain_seq`,
  * `predecessor_pack_sha256` and `window_overlap_seconds`, required in 1.1 and absent in 1.0, so a
@@ -169,6 +203,11 @@ export const ArchiveManifestV1 = z
           .strict(),
       )
       .min(1),
+    /**
+     * Restricted folders (PR-FBX-903), each an encrypted inner archive; absent when there are none,
+     * so an archive without one is unchanged. Additive in both standards.
+     */
+    restricted_folders: z.array(RestrictedFolderEntry).min(1).max(8).optional(),
     /** SHA-256 over the sorted `path ‖ 0x20 ‖ sha256 ‖ 0x0A` lines. */
     pack_sha256: SHA256_HEX,
     /** Detached JWS beside the manifest (C-22, PL3-D-06). */
@@ -188,6 +227,17 @@ export const ArchiveManifestV1 = z
     ] as const;
     const issue = (message: string, path: string) =>
       ctx.addIssue({ code: "custom", message, path: [path] });
+    if (m.restricted_folders) {
+      const listed = new Set(m.files.map((f) => f.path));
+      const folders = new Set<string>();
+      for (const r of m.restricted_folders) {
+        if (!listed.has(r.file))
+          issue(`restricted file ${r.file} is not in files`, "restricted_folders");
+        if (folders.has(r.folder))
+          issue(`restricted folder ${r.folder} twice`, "restricted_folders");
+        folders.add(r.folder);
+      }
+    }
     if (m.archive_standard_version === "1.0") {
       for (const k of added) if (m[k] !== undefined) issue(`${k} is a 1.1 field`, k);
       return;
