@@ -12,6 +12,12 @@
 // opened only by `reveal`, which a product rule allows and the ledger records (columns and purpose,
 // never a value). A `lookup` column also keeps a blind index (PL1-C-05) of `<code>.<key>:<value>`,
 // so a list can match it exactly. A version's digest then binds the ciphertexts, never the value.
+//
+// Source-fed sheets (PR-FBX-66, R1-D-445): a `RegisterSource` reads a product's own records for a
+// sheet, in the caller's transaction (so under the caller's RLS); the store keeps none of them. A
+// manual row of such a sheet holds only the manual columns and the record's id (`source_id`, one
+// current row per record), and `listAsOf` and `exportRows` merge the two, an orphaned manual row
+// listed apart, never dropped.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   ApprovalLevelInput,
@@ -25,7 +31,9 @@ import {
   RegisterError,
   assertRow,
   registerSheet,
+  rowProblems,
   type RegisterColumn,
+  type RegisterRowProblem,
   type RegisterSheet,
 } from "@infrabyx/contracts/registers";
 import { canonicalDigest, newId, sha256Hex, type BlindIndexer } from "@infrabyx/crypto";
@@ -201,6 +209,46 @@ export interface RowChangeInput {
   };
 }
 
+/**
+ * A sheet fed from a product's own records (PR-FBX-66). Register it with `store.source(src)` after
+ * `define`. The sheet's columns marked `source` (other than `idColumn`) come from `rows`, and a
+ * write that gives one is refused (`row_invalid`, `source_column`); every other column is entered
+ * on a manual row, which names its record in `idColumn`.
+ */
+export interface RegisterSource {
+  code: string;
+  sheet: string;
+  /** The column naming the record: a `text` or `integer` column, not REGULATED, not derived. */
+  idColumn: string;
+  /**
+   * The records as of `asOf`, read in the caller's transaction, so under the caller's RLS. Each
+   * gives `idColumn` (unique) and only the sheet's `source` columns.
+   */
+  rows(
+    tx: Tx,
+    asOf: Date,
+  ): AsyncIterable<Record<string, unknown>> | Iterable<Record<string, unknown>>;
+}
+
+/** One row of a source-fed sheet: the record and its manual columns, merged. */
+export interface RegisterSourcedRow {
+  /** The record's id; null for a manual row that names none (written before the source). */
+  sourceId: string | null;
+  /**
+   * The record's `source` columns over the current manual version's columns, with every derived
+   * column computed as of `asOf` (an orphan: its manual columns alone). A sealed (REGULATED)
+   * manual value is not here; see `reveal`.
+   */
+  data: Record<string, unknown>;
+  /** The current manual version, or null when the record has none yet. */
+  manual: RegisterRowVersion | null;
+  /** A manual row whose record is no longer in the source (or that names none): kept, flagged. */
+  orphan: boolean;
+}
+
+/** The most rows `listAsOf` and `exportRows` read from a source or a sheet (default). */
+export const REGISTER_SOURCE_MAX_ROWS = 100_000;
+
 export interface RegisterListQuery {
   code: string;
   sheet: string;
@@ -229,6 +277,8 @@ interface Row {
   approval_id: string | null;
   /** Absent before migration 0003; the column is named only when true, so a rolling deploy works. */
   post_close?: boolean;
+  /** Absent before migration 0004; named only when set (a source-fed sheet). */
+  source_id?: string | null;
   retain_until: Date;
   created_by: string;
   created_at: Date;
@@ -303,8 +353,36 @@ function stored(
   return { plain, regulated };
 }
 
+interface Fed {
+  src: RegisterSource;
+  id: RegisterColumn;
+  /** The keys of the sheet's source columns (not the id). */
+  cols: Set<string>;
+}
+
+const empty = (v: unknown) => v === undefined || v === null || v === "";
+const maxRowsOf = (n: number | undefined) => {
+  const max = n ?? REGISTER_SOURCE_MAX_ROWS;
+  if (!Number.isInteger(max) || max < 1 || max > 1_000_000)
+    throw new RangeError("maxRows is 1 to 1,000,000");
+  return max;
+};
+const assertAsOf = (at: Date) => {
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) throw new RangeError("asOf is a date");
+};
+const sourceKey = (code: string, sheet: string) => `${code}\u0000${sheet}`;
+const SOURCE_UNIQUE = "row_version_source_current_idx";
+/** A second current row for one record (registers/0005) is a conflict, not a database error. */
+const uniqueSource = (e: unknown): never => {
+  const err = e as { code?: string; constraint?: string };
+  if (err?.code === "23505" && err.constraint === SOURCE_UNIQUE)
+    throw new ConflictError("a register row for this source record exists: correct it");
+  throw e;
+};
+
 export class RegisterStore {
   private readonly defs = new Map<string, RegisterDefinition>();
+  private readonly sources = new Map<string, RegisterSource>();
   private readonly now: () => Date;
 
   constructor(private readonly o: RegisterStoreOptions) {
@@ -335,6 +413,81 @@ export class RegisterStore {
     return this;
   }
 
+  /**
+   * Feed a sheet from a product's own records (PR-FBX-66). The definition must be registered
+   * first; the id column must be an entered `text` or `integer` column that is not REGULATED.
+   */
+  source(src: RegisterSource): this {
+    if (typeof src?.rows !== "function") throw new TypeError("a register source reads rows");
+    const d = this.def(src.code);
+    this.fed(d, registerSheet(d, src.sheet), src);
+    this.sources.set(sourceKey(d.code, src.sheet), src);
+    return this;
+  }
+
+  /** The sheet's source with its id and source columns, read against the latest definition. */
+  private fed(d: RegisterDefinition, s: RegisterSheet, given?: RegisterSource): Fed | null {
+    const src = given ?? this.sources.get(sourceKey(d.code, s.name));
+    if (!src) return null;
+    const id = s.columns.find((c) => c.key === src.idColumn);
+    if (!id || !["text", "integer"].includes(id.type) || id.dataClass === "REGULATED" || id.derived)
+      throw new RegisterError("definition_invalid", [
+        { reason: "type", column: `${s.name}.${src.idColumn}` },
+      ]);
+    const cols = new Set(
+      s.columns.filter((c) => c.source && !c.derived && c.key !== id.key).map((c) => c.key),
+    );
+    // The period lock reads a manual row's own period (PR-FBX-67), so it is not a source column.
+    if (s.periodColumn && cols.has(s.periodColumn))
+      throw new RegisterError("definition_invalid", [
+        { reason: "source_column", column: `${s.name}.${s.periodColumn}` },
+      ]);
+    return { src, id, cols };
+  }
+
+  /**
+   * A manual row of a source-fed sheet: no source column, the record's id given; checked as the
+   * sheet with its source columns optional. Returns the record's id.
+   */
+  private manualRow(s: RegisterSheet, fed: Fed, data: Readonly<Record<string, unknown>>): string {
+    const problems: RegisterRowProblem[] = [...fed.cols]
+      .filter((k) => !empty(data[k]))
+      .map((column) => ({ reason: "source_column", column }));
+    if (problems.length) throw new RegisterError("row_invalid", problems);
+    assertRow(
+      {
+        ...s,
+        columns: s.columns.map((c) =>
+          fed.cols.has(c.key)
+            ? { ...c, required: false }
+            : c.key === fed.id.key
+              ? { ...c, required: true }
+              : c,
+        ),
+      },
+      data,
+    );
+    return String(data[fed.id.key]);
+  }
+
+  /** Refuse a second row for one record among current and pending rows (other than `rowId`). */
+  private async assertOneRow(
+    tx: Tx,
+    code: string,
+    sheet: string,
+    sourceId: string,
+    rowId: string,
+  ): Promise<void> {
+    const r = await tx.query(
+      `select 1 from registers.row_version
+        where register_code = $1 and sheet = $2 and source_id = $3 and row_id <> $4
+          and state in ('current', 'pending') limit 1`,
+      [code, sheet, sourceId, rowId],
+    );
+    if (r.rows.length)
+      throw new ConflictError("a register row for this source record exists: correct it");
+  }
+
   private def(code: string): RegisterDefinition {
     const d = this.defs.get(code);
     if (!d)
@@ -352,7 +505,8 @@ export class RegisterStore {
     data: Record<string, unknown>,
   ): Record<string, unknown> {
     assertNoDerivedGiven(s, data);
-    if (!hasDerived(s)) return data;
+    // A source-fed sheet's derived columns read the record too: computed when merged, not stored.
+    if (!hasDerived(s) || this.sources.has(sourceKey(d.code, sheet))) return data;
     return deriveRow(d, sheet, data, this.deriveOptions(d.code, this.now()));
   }
 
@@ -406,28 +560,35 @@ export class RegisterStore {
   ): Promise<RegisterRowVersion> {
     const d = this.def(code);
     const s = registerSheet(d, sheet);
+    const fed = this.fed(d, s);
     const full = this.derived(d, s, sheet, input.data);
-    assertRow(s, full);
+    const sourceId = fed ? this.manualRow(s, fed, full) : null;
+    if (!fed) assertRow(s, full);
     if (input.approval && !this.o.approvals)
       throw new ConflictError("this store has no approvals engine");
     const data = stored(s.columns, full);
     const rowId = newId("rrw");
     const retainUntil = new Date(this.now().getTime() + d.retention.years * YEAR_MS);
-    return this.o.kernel.mutate(
-      ctx,
-      async (tx) =>
-        this.write(tx, {
-          rowId,
-          version: 1,
-          def: d,
-          sheet,
-          data,
-          retainUntil,
-          approval: input.approval,
-          postClose: await this.postClose(tx, d.code, s, [full], input.approval),
-        }),
-      { action: "registers.row.create" },
-    );
+    return this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          if (sourceId !== null) await this.assertOneRow(tx, d.code, sheet, sourceId, rowId);
+          return this.write(tx, {
+            rowId,
+            version: 1,
+            def: d,
+            sheet,
+            data,
+            retainUntil,
+            approval: input.approval,
+            postClose: await this.postClose(tx, d.code, s, [full], input.approval),
+            sourceId,
+          });
+        },
+        { action: "registers.row.create" },
+      )
+      .catch(uniqueSource);
   }
 
   /** A correction: a new version of the row, its retention kept from version 1. */
@@ -439,42 +600,48 @@ export class RegisterStore {
     if (!ROW_ID.test(rowId)) throw new NotFoundError("register row");
     if (input.approval && !this.o.approvals)
       throw new ConflictError("this store has no approvals engine");
-    return this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        const r = await tx.query<Row>(
-          "select * from registers.row_version where row_id = $1 order by version desc for update",
-          [rowId],
-        );
-        const latest = r.rows[0];
-        if (!latest) throw new NotFoundError("register row");
-        if (r.rows.some((x) => x.state === "pending"))
-          throw new ConflictError("a change to this row is awaiting approval");
-        const d = this.def(latest.register_code);
-        const s = registerSheet(d, latest.sheet);
-        const full = this.derived(d, s, latest.sheet, input.data);
-        assertRow(s, full);
-        // A correction is post-close when either the row's period or its new one is closed.
-        const current = r.rows.find((x) => x.state === "current");
-        return this.write(tx, {
-          rowId,
-          version: latest.version + 1,
-          def: d,
-          sheet: latest.sheet,
-          data: stored(s.columns, full),
-          retainUntil: r.rows[r.rows.length - 1]!.retain_until,
-          approval: input.approval,
-          postClose: await this.postClose(
-            tx,
-            d.code,
-            s,
-            current ? [full, current.data] : [full],
-            input.approval,
-          ),
-        });
-      },
-      { action: "registers.row.correct" },
-    );
+    return this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          const r = await tx.query<Row>(
+            "select * from registers.row_version where row_id = $1 order by version desc for update",
+            [rowId],
+          );
+          const latest = r.rows[0];
+          if (!latest) throw new NotFoundError("register row");
+          if (r.rows.some((x) => x.state === "pending"))
+            throw new ConflictError("a change to this row is awaiting approval");
+          const d = this.def(latest.register_code);
+          const s = registerSheet(d, latest.sheet);
+          const fed = this.fed(d, s);
+          const full = this.derived(d, s, latest.sheet, input.data);
+          const sourceId = fed ? this.manualRow(s, fed, full) : null;
+          if (!fed) assertRow(s, full);
+          if (sourceId !== null) await this.assertOneRow(tx, d.code, latest.sheet, sourceId, rowId);
+          // A correction is post-close when either the row's period or its new one is closed.
+          const current = r.rows.find((x) => x.state === "current");
+          return this.write(tx, {
+            rowId,
+            version: latest.version + 1,
+            def: d,
+            sheet: latest.sheet,
+            data: stored(s.columns, full),
+            retainUntil: r.rows[r.rows.length - 1]!.retain_until,
+            approval: input.approval,
+            postClose: await this.postClose(
+              tx,
+              d.code,
+              s,
+              current ? [full, current.data] : [full],
+              input.approval,
+            ),
+            sourceId,
+          });
+        },
+        { action: "registers.row.correct" },
+      )
+      .catch(uniqueSource);
   }
 
   /**
@@ -603,6 +770,143 @@ export class RegisterStore {
           ? enc({ a: page[page.length - 1]!.row_id, c: q.code, s: q.sheet })
           : null,
     };
+  }
+
+  /**
+   * A source-fed sheet as of `asOf` (PR-FBX-66): every record the source gives, in its order, with
+   * the current manual version of the same id merged over it, then the orphans (manual rows whose
+   * record the source no longer gives, by row id). Read in one transaction, the source under the
+   * caller's RLS. Refused: a source row without its id, with an id given twice, with a column that
+   * is not its own (`source_column`) or a value its column cannot hold; more than `maxRows` rows
+   * (default `REGISTER_SOURCE_MAX_ROWS`).
+   */
+  async listAsOf(
+    ctx: KernelContext,
+    q: { code: string; sheet: string; asOf: Date; maxRows?: number },
+  ): Promise<RegisterSourcedRow[]> {
+    const d = this.def(q.code);
+    const s = registerSheet(d, q.sheet);
+    const fed = this.fed(d, s);
+    if (!fed) throw new ConflictError(`${d.code} ${s.name} has no source`);
+    const max = maxRowsOf(q.maxRows);
+    assertAsOf(q.asOf);
+    return this.o.kernel.read(ctx, (tx) => this.merged(tx, d, s, fed, q.asOf, max));
+  }
+
+  /**
+   * Every sheet of a register as `registerExport` takes it (`RegisterRows`), as of `asOf`, in one
+   * transaction: a source-fed sheet merged as `listAsOf` gives it, any other sheet's current rows.
+   * Orphaned manual rows are not in `rows` but named in `orphans` (row ids by sheet), for the
+   * product to settle. Sealed (REGULATED) values are not opened; pass `derive` to `registerExport`
+   * for the derived columns of sheets without a source.
+   */
+  async exportRows(
+    ctx: KernelContext,
+    q: { code: string; asOf: Date; maxRows?: number },
+  ): Promise<{
+    rows: Record<string, Array<Record<string, unknown>>>;
+    orphans: Record<string, string[]>;
+  }> {
+    const d = this.def(q.code);
+    const max = maxRowsOf(q.maxRows);
+    assertAsOf(q.asOf);
+    return this.o.kernel.read(ctx, async (tx) => {
+      const rows: Record<string, Array<Record<string, unknown>>> = {};
+      const orphans: Record<string, string[]> = {};
+      for (const s of d.sheets) {
+        const fed = this.fed(d, s);
+        if (fed) {
+          const merged = await this.merged(tx, d, s, fed, q.asOf, max);
+          rows[s.name] = merged.filter((x) => !x.orphan).map((x) => x.data);
+          const o = merged.filter((x) => x.orphan).map((x) => x.manual!.rowId);
+          if (o.length) orphans[s.name] = o;
+        } else {
+          rows[s.name] = (await this.currentRows(tx, d.code, s.name, max)).map((r) => r.data);
+        }
+      }
+      return { rows, orphans };
+    });
+  }
+
+  private async currentRows(tx: Tx, code: string, sheet: string, max: number): Promise<Row[]> {
+    const r = await tx.query<Row>(
+      `${SELECT_VERSION} where v.register_code = $1 and v.sheet = $2 and v.state = 'current'
+        order by v.row_id limit $3`,
+      [code, sheet, max + 1],
+    );
+    if (r.rows.length > max) throw new RangeError(`more than ${max} rows in ${code} ${sheet}`);
+    return r.rows;
+  }
+
+  private async merged(
+    tx: Tx,
+    d: RegisterDefinition,
+    s: RegisterSheet,
+    fed: Fed,
+    asOf: Date,
+    max: number,
+  ): Promise<RegisterSourcedRow[]> {
+    const own: RegisterSheet = {
+      ...s,
+      columns: s.columns
+        .filter((c) => fed.cols.has(c.key) || c.key === fed.id.key)
+        .map((c) => ({ ...c, required: c.key === fed.id.key })),
+    };
+    const records = new Map<string, Record<string, unknown>>();
+    for await (const rec of fed.src.rows(tx, asOf)) {
+      if (records.size >= max) throw new RangeError(`more than ${max} rows in ${d.code} ${s.name}`);
+      const problems = rowProblems(own, rec).map((p) =>
+        p.reason === "unknown_key" && s.columns.some((c) => c.key === p.column)
+          ? { ...p, reason: "source_column" as const }
+          : p,
+      );
+      if (problems.length) throw new RegisterError("row_invalid", problems);
+      const id = String(rec[fed.id.key]);
+      if (records.has(id))
+        throw new RegisterError("row_invalid", [
+          { reason: "source_column", column: fed.id.key, detail: "the source gave one id twice" },
+        ]);
+      records.set(id, rec);
+    }
+    const manual = new Map<string, Row>();
+    const orphans: Row[] = [];
+    for (const m of await this.currentRows(tx, d.code, s.name, max)) {
+      const v = m.data[fed.id.key];
+      const id = m.source_id ?? (empty(v) ? null : String(v));
+      if (id === null || !records.has(id) || manual.has(id)) orphans.push(m);
+      else manual.set(id, m);
+    }
+    const derive = hasDerived(s) ? this.deriveOptions(d.code, asOf) : null;
+    const full = (data: Record<string, unknown>) =>
+      derive ? deriveRow(d, s.name, data, derive) : data;
+    const manualOf = (m: Row) => {
+      const out: Record<string, unknown> = {};
+      for (const c of s.columns)
+        if (!fed.cols.has(c.key) && !c.derived && m.data[c.key] !== undefined)
+          out[c.key] = m.data[c.key];
+      return out;
+    };
+    const out: RegisterSourcedRow[] = [];
+    for (const [id, rec] of records) {
+      const m = manual.get(id);
+      out.push({
+        sourceId: id,
+        data: full({ ...(m ? manualOf(m) : {}), ...rec }),
+        manual: m ? toVersion(m) : null,
+        orphan: false,
+      });
+    }
+    for (const m of orphans) {
+      const v = m.data[fed.id.key];
+      out.push({
+        sourceId: m.source_id ?? (empty(v) ? null : String(v)),
+        // No record to read: its manual columns alone, nothing derived.
+        data: manualOf(m),
+        manual: toVersion(m),
+        orphan: true,
+      });
+    }
+    return out;
   }
 
   /**
@@ -859,6 +1163,7 @@ export class RegisterStore {
       retainUntil: Date;
       approval: RowChangeInput["approval"];
       postClose: boolean;
+      sourceId?: string | null;
     },
   ): Promise<RegisterRowVersion> {
     const sealed: Array<{ col: RegisterColumn; enc: Uint8Array; keyId: string; alg: string }> = [];
@@ -877,11 +1182,12 @@ export class RegisterStore {
           sealed: Object.fromEntries(sealed.map((x) => [x.col.key, sha256Hex(x.enc)])),
         })
       : canonicalDigest(w.data.plain);
+    const src = w.sourceId ? ", source_id" : "";
     const ins = await tx.query<Row>(
       `insert into registers.row_version
          (tenant_id, row_id, version, register_code, definition_version, sheet, data, data_sha256,
-          state, retain_until, created_by${w.postClose ? ", post_close" : ""})
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $9, $10${w.postClose ? ", true" : ""})
+          state, retain_until, created_by${w.postClose ? ", post_close" : ""}${src})
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $9, $10${w.postClose ? ", true" : ""}${w.sourceId ? ", $11" : ""})
        returning *`,
       [
         tx.ctx.tenantId,
@@ -894,6 +1200,7 @@ export class RegisterStore {
         digest,
         w.retainUntil,
         tx.ctx.principal.id,
+        ...(w.sourceId ? [w.sourceId] : []),
       ],
     );
     let row = ins.rows[0]!;

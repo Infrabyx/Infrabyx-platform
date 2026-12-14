@@ -3951,6 +3951,39 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hx. Registers fed from a product's own records (`@infrabyx/registers`, `@infrabyx/contracts` minors; PR-FBX-66; R1-D-445)
+
+A sheet can take its record columns from the product's own tables and keep only the manual columns.
+
+```ts
+// Columns marked `source` come from the product; the id column names the record.
+store.define(LOANS).source({
+  code: "FR-A09",
+  sheet: "Loans",
+  idColumn: "loan_id",
+  async *rows(tx, asOf) {
+    // Read in the caller's transaction: the product's RLS applies.
+    yield* (
+      await tx.query(
+        "select id as loan_id, amount, sanctioned from lending.loan where created_at <= $1",
+        [asOf],
+      )
+    ).rows;
+  },
+});
+
+await store.create(ctx, "FR-A09", "Loans", { data: { loan_id: "L1", remarks: "Reviewed" } }); // manual columns only
+const rows = await store.listAsOf(ctx, { code: "FR-A09", sheet: "Loans", asOf }); // records merged; orphans last
+const { rows: sheets, orphans } = await store.exportRows(ctx, { code: "FR-A09", asOf }); // for registerExport
+```
+
+- A manual write of a `source` column is refused (`row_invalid`, `source_column`); the id is required, and a second row
+  for one record is refused (`ConflictError`).
+- Derived columns of a source-fed sheet are computed when merged, as of `asOf`.
+- At most 100,000 rows per sheet by default (`maxRows`, up to 1,000,000).
+- **Migrations** `registers/0004` (a column) and `registers/0005` (an index built concurrently, a no-transaction
+  file): `infrabyx-migrate` applies both. No setting or environment variable.
+
 ## 7hw. EXTERNAL register exports with keyed pseudonyms (`@infrabyx/export`, `@infrabyx/contracts`, `@infrabyx/crypto` minors; PR-FBX-72; R1-D-441, R1-D-444)
 
 A register file that leaves the tenant (a bureau, an auditor, a regulator's portal) carries a pseudonym in place of each

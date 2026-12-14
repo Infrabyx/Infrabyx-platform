@@ -72,6 +72,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **PR-FBX-72 (R1-D-444, owner question #275, C-33):** `identifies` (`person`, `party`) on register columns (`contracts`); `registerExportExternal` and `exportPseudonym` (`export`): a 128-bit HMAC-SHA-256 pseudonym through `KmsPort.mac` under the tenant's MAC key, over a fixed label, the scope and the value; a REGULATED column without `identifies`, and a derived column reading an identifying one, refused (IPB-EXP-004, `export_unmasked`); the `hmac-sha-256` registry entry names C-33 (`crypto`). Minors of `contracts`, `export` and `crypto`; no migration or setting. Threat model §3.237, guide §7hw.
 
+- **Batch 4c, PR-FBX-66 (R1-D-445, owner question #276, guide §7hx, threat model §3.238):** source-fed registers. `RegisterSource` and `store.source`; `listAsOf` and `exportRows` merge the product's records (read in the caller's transaction) with the manual rows; `registers/0004` (`source_id`) and `0005` (a unique index on current rows, built concurrently); the `source_column` refusal in `contracts`. Minors of `registers` and `contracts`.
+
 ## Fifty-eighth session (12 Dec 03:39 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 57 ended 11 Dec 12:52 UTC) and taken at 22:09 UTC on 11 Dec (03:39 IST, 12 Dec).
