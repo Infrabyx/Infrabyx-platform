@@ -130,6 +130,10 @@
       "types": "./dist/file-transfer/index.d.ts",
       "default": "./dist/file-transfer/index.js"
     },
+    "./storage-target": {
+      "types": "./dist/storage-target/index.d.ts",
+      "default": "./dist/storage-target/index.js"
+    },
     "./estamp": {
       "types": "./dist/estamp/index.d.ts",
       "default": "./dist/estamp/index.js"

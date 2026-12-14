@@ -215,6 +215,16 @@
       "needs": "the owner's choice of a bond valuation agency and its account (PR-FBX-909, R1-D-433)",
       "offBy": ["int.price_feed.bond_valuer.enabled"]
     },
+    "target-sftp": {
+      "status": "unproven",
+      "needs": "a tenant's SFTP server for archive delivery, with its signed residency attestation (PR-FBX-904, R1-D-442)",
+      "offBy": ["int.storage_target.sftp.enabled"]
+    },
+    "target-s3": {
+      "status": "unproven",
+      "needs": "a tenant's S3 bucket in an Indian region for archive delivery (PR-FBX-904, R1-D-442)",
+      "offBy": ["int.storage_target.s3.enabled"]
+    },
     "sftp": {
       "status": "unproven",
       "needs": "a counterparty's SFTP test server (PR-UDF-071, R1-D-254)",

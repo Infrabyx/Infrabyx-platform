@@ -1,6 +1,6 @@
 # Threat model — infrabyx-platform
 
-**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-12
+**Status:** living document (PL2-D-43). Updated by every PR that adds a port, adapter, package or data flow; the PR checklist points here. **Last updated:** 2026-12-14
 
 **Method:** STRIDE (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) per package and per IPB-01 port, against the IPB-02 controls. Each control links to where it is specified (plan section, decision ID) and how it is proven (test tag). "Built" means merged on `main`; "planned" means specified in a phase plan and not yet built.
 
@@ -2005,6 +2005,28 @@ memory, with the manual rows the store keeps. New data: `row_version.source_id`,
 - **D (an unbounded source):** at most `maxRows` rows per sheet, refused beyond.
 - **I (sealed values):** a merge never opens a sealed manual value; `reveal` stays the only way, ledgered.
 - **Residual:** the record's id is kept in clear; the id column cannot be REGULATED.
+
+### 3.235 The STORAGE_TARGET port: delivery to a tenant's own storage (`contracts`, `connectors`, `fakes`, `testing`, `config`; PR-FBX-904, R1-D-442, ADR-0020)
+
+New data flow: archive bytes leave the platform to an SFTP directory or S3 bucket the tenant owns; nothing is stored by
+the port. Both adapters are off (`int.storage_target.<adapter>.enabled`) and unproven.
+
+- **S (a look-alike target):** SFTP: the host on the port's own allow-list, every resolved address public, the host key
+  pinned by SHA-256 (no trust on first use), an Ed25519 client key from SECRETS (FILE_TRANSFER's client, ADR-0014). S3:
+  the tenant's bucket and region named at registration, the tenant's access key from SECRETS, never the platform's
+  STORAGE role.
+- **T (bytes changed on the way or at rest):** the SHA-256 is checked before the put, sent to S3 as
+  `x-amz-checksum-sha256` (S3 refuses a differing body) and checked again by `head` after the write (SFTP reads the
+  file back); a mismatch is `hash_mismatch`. Write-once never replaces an object (SFTP exclusive create, S3
+  `If-None-Match`), and a COMPLIANCE lock keeps a delivered object for its retention even from the tenant's own account.
+- **I (data leaving India, or the wrong class):** S3 residency is the provider's answer (`GetBucketLocation` must equal
+  the configured Indian region); SFTP residency is declared (the allow-list entry must say `IN`, the operator's record
+  of the tenant's signed attestation, §12.2), because an SFTP server cannot name its country: a false declaration is
+  the residual risk, held by the attestation. A class the target is not registered for, and SECRET always, are refused
+  before anything is sent. Refusals carry fixed labels: never a host, an address, a bucket, a key or a provider message.
+- **D:** one connection per SFTP call with a deadline; a put carries at most 256 MiB.
+- **E:** the port takes no path from a caller outside the target's root (safe segments only); the canary is written
+  under a fixed prefix.
 
 ### 3.234 The register period lock and checker levels (`registers`, `contracts`; PR-FBX-67, PR-UDF-097, R1-D-440)
 
