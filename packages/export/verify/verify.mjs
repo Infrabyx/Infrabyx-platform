@@ -15,6 +15,12 @@
 //   5. the audit trail hash chains (entry_hash = sha256(prev_hash "\n" JCS(entry))), lane by lane;
 //   6. (standard 1.1) the JSONL row counts of an incremental's changes/ and reversals/ against the
 //      control totals.
+//   7. (restricted folders) each encrypted folder is listed and hashed like any other file, so the
+//      checks above cover it without its key.
+// With --key <key> (the base64url data key released to the requester) it also opens the restricted
+// folder whose key fingerprint matches: it checks the AES-256-GCM tag, the decrypted ZIP's SHA-256,
+// the inner manifest's SHA-256 and every file inside (hashes, CSV headers, row counts), and with
+// --out <folder> writes the folder's files there.
 // With --chain it checks every archive named, oldest first, and that they form one chain: it starts
 // with a FULL archive (a 1.0 archive counts as one), and each incremental names its predecessor's
 // archive id and pack SHA-256, starts where the predecessor ended (since = its as_of) and is next in
@@ -22,10 +28,12 @@
 //
 // Usage: node verify.mjs [path to the archive folder]   (default: two folders up from this file)
 //        node verify.mjs --chain <archive folder> <archive folder> ...   (oldest first)
+//        node verify.mjs [archive folder] --key <key> [--out <folder>]
 // Exit code 0 when every check passes, 1 otherwise. A failure names its reason where FinbyxCl has
 // one (export_control_total_mismatch, export_chain_broken).
-import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { createDecipheriv, createHash, createPublicKey, verify } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -133,9 +141,9 @@ function verifyArchive(root) {
     fail(`signature check failed: ${e.message}`);
   }
 
-  // 4. CSV headers and row counts.
+  // 4. CSV headers and row counts (every data folder of the archive's folder profile).
   for (const f of manifest.files) {
-    const m = /^01 Data\/([a-z0-9_]+)\.csv$/.exec(f.path);
+    const m = /^(?!00 Start Here\/)[^/]+\/([a-z0-9_]+)\.csv$/.exec(f.path);
     if (!m) continue;
     const name = m[1];
     const csv = readFileSync(join(root, ...f.path.split("/")));
@@ -228,6 +236,111 @@ function verifyArchive(root) {
   return { failures, manifest, count };
 }
 
+/** The entries of a ZIP (stored or DEFLATE, no ZIP64), by name. */
+function readZip(buf) {
+  const files = new Map();
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end -= 1;
+  if (end < 0) throw new Error("not a ZIP");
+  const n = buf.readUInt16LE(end + 10);
+  let off = buf.readUInt32LE(end + 16);
+  for (let k = 0; k < n; k += 1) {
+    if (buf.readUInt32LE(off) !== 0x02014b50) throw new Error("bad ZIP directory");
+    const method = buf.readUInt16LE(off + 10);
+    const size = buf.readUInt32LE(off + 20);
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extra = buf.readUInt16LE(off + 30);
+    const comment = buf.readUInt16LE(off + 32);
+    const local = buf.readUInt32LE(off + 42);
+    const name = buf.subarray(off + 46, off + 46 + nameLen).toString("utf8");
+    const lName = buf.readUInt16LE(local + 26);
+    const lExtra = buf.readUInt16LE(local + 28);
+    const start = local + 30 + lName + lExtra;
+    const body = buf.subarray(start, start + size);
+    files.set(name, method === 0 ? Buffer.from(body) : inflateRawSync(body));
+    off += 46 + nameLen + extra + comment;
+  }
+  return files;
+}
+
+/**
+ * Open the restricted folder whose key fingerprint matches `keyText` (a base64url 32-byte key):
+ * decrypt, check the inner ZIP and every file in it, and write them under `out` when given.
+ */
+function openRestricted(root, manifest, keyText, out) {
+  const failures = [];
+  const fail = (m) => failures.push(m);
+  const key = Buffer.from(keyText ?? "", "base64url");
+  if (key.length !== 32)
+    return { failures: ["--key is not a 32-byte base64url key"], opened: null };
+  const entry = (manifest.restricted_folders ?? []).find((r) => r.key_sha256 === sha256(key));
+  if (!entry)
+    return { failures: ["the key opens no restricted folder of this archive"], opened: null };
+  const sealed = readFileSync(join(root, ...entry.file.split("/")));
+  let zip;
+  try {
+    const d = createDecipheriv("aes-256-gcm", key, sealed.subarray(0, 12), { authTagLength: 16 });
+    d.setAAD(Buffer.from(`${manifest.archive_id}\n${entry.folder}\n${entry.class}`, "utf8"));
+    d.setAuthTag(sealed.subarray(sealed.length - 16));
+    zip = Buffer.concat([d.update(sealed.subarray(12, sealed.length - 16)), d.final()]);
+  } catch {
+    return {
+      failures: [`restricted folder ${entry.folder} does not decrypt with this key`],
+      opened: null,
+    };
+  }
+  if (sha256(zip) !== entry.plaintext_sha256)
+    fail(`restricted folder ${entry.folder}: SHA-256 differs`);
+  const all = readZip(zip);
+  const prefix = `${entry.folder}/`;
+  const inner = new Map();
+  for (const [p, b] of all) {
+    if (!p.startsWith(prefix)) fail(`restricted folder ${entry.folder}: entry outside it: ${p}`);
+    else inner.set(p.slice(prefix.length), b);
+  }
+  const mBytes = inner.get("manifest.json");
+  if (!mBytes || sha256(mBytes) !== entry.inner_manifest_sha256) {
+    fail(`restricted folder ${entry.folder}: inner manifest differs`);
+    return { failures, opened: entry };
+  }
+  const m = JSON.parse(mBytes.toString("utf8"));
+  if (m.archive_id !== manifest.archive_id || m.folder !== entry.folder || m.class !== entry.class)
+    fail(`restricted folder ${entry.folder}: inner manifest names another archive or folder`);
+  const listed = new Set(m.files.map((f) => f.path));
+  for (const f of m.files) {
+    const b = inner.get(f.path);
+    if (!b) fail(`restricted folder ${entry.folder}: missing file ${f.path}`);
+    else if (b.length !== f.bytes || sha256(b) !== f.sha256)
+      fail(`restricted folder ${entry.folder}: SHA-256 differs: ${f.path}`);
+  }
+  for (const p of inner.keys())
+    if (p !== "manifest.json" && !listed.has(p))
+      fail(`restricted folder ${entry.folder}: unlisted file ${p}`);
+  for (const f of m.files) {
+    const c = /^([a-z0-9_]+)\.csv$/.exec(f.path);
+    if (!c) continue;
+    const csv = inner.get(f.path);
+    const schemaBytes = inner.get(`schemas/${c[1]}.schema.json`);
+    if (!csv || !schemaBytes) continue;
+    const schema = JSON.parse(schemaBytes.toString("utf8"));
+    if (csvHeader(csv).join(",") !== Object.keys(schema.properties).join(","))
+      fail(`restricted folder ${entry.folder}: CSV header does not match its schema: ${c[1]}`);
+    const total = m.control_totals[c[1]];
+    if (total !== undefined && csvRowCount(csv) !== total)
+      fail(
+        `restricted folder ${entry.folder}: row count differs from control totals: ${c[1]} (export_control_total_mismatch)`,
+      );
+  }
+  if (out && !failures.length) {
+    for (const [p, b] of inner) {
+      const dest = join(out, entry.folder, ...p.split("/"));
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, b);
+    }
+  }
+  return { failures, opened: entry };
+}
+
 /** The chain links between archives, oldest first (standard 1.1; a 1.0 archive is a FULL at 0). */
 function chainFailures(list) {
   const out = [];
@@ -256,13 +369,29 @@ function chainFailures(list) {
   return out;
 }
 
-const argv = process.argv.slice(2);
+const raw = process.argv.slice(2);
+const option = (name) => {
+  const k = raw.indexOf(name);
+  if (k < 0) return undefined;
+  const v = raw[k + 1];
+  raw.splice(k, 2);
+  return v ?? "";
+};
+const keyText = option("--key");
+const outDir = option("--out");
+const argv = raw;
 const chained = argv[0] === "--chain";
 const roots = chained
   ? argv.slice(1).map((r) => resolve(r))
   : [resolve(argv[0] ?? join(here, "..", ".."))];
-if (!roots.length) {
-  console.error("usage: node verify.mjs [archive folder] | --chain <archive folder> ...");
+if (
+  !roots.length ||
+  (chained && keyText !== undefined) ||
+  (outDir !== undefined && keyText === undefined)
+) {
+  console.error(
+    "usage: node verify.mjs [archive folder] [--key <key> [--out <folder>]] | --chain <archive folder> ...",
+  );
   process.exit(2);
 }
 const results = roots.map((root) => ({ root, ...verifyArchive(root) }));
@@ -270,6 +399,17 @@ const failures = results.flatMap((r) =>
   r.failures.map((f) => (results.length > 1 ? `${r.root}: ${f}` : f)),
 );
 if (chained) failures.push(...chainFailures(results));
+let opened = null;
+if (keyText !== undefined) {
+  const r = openRestricted(
+    results[0].root,
+    results[0].manifest,
+    keyText,
+    outDir && resolve(outDir),
+  );
+  failures.push(...r.failures);
+  opened = r.opened;
+}
 const files = results.reduce((n, r) => n + r.manifest.files.length, 0);
 const count = results.reduce((n, r) => n + r.count, 0);
 
@@ -283,3 +423,7 @@ console.log(
     ? `OK: a chain of ${results.length} archives, ${files} files, signatures, control totals and ${count} audit events verified`
     : `OK: ${files} files, signature, control totals and ${count} audit events verified`,
 );
+if (opened)
+  console.log(
+    `OK: restricted folder ${opened.folder} (${opened.class}) opened and verified${outDir ? `, written to ${resolve(outDir)}` : ""}`,
+  );

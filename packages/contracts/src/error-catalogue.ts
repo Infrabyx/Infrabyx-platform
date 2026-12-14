@@ -532,8 +532,9 @@ export const ERROR_CATALOGUE = {
   // EXPORT runtime errors (PL3-D-22), under PR-017 like the RULE area.
   "IPB-EXP-001": {
     status: 403,
-    title: "Restricted export folders need a second approver and are not available yet",
-    source: "PL3 plan §10 (PR-017)",
+    title:
+      "A restricted export folder needs the requester's export.restricted permission for its class and a second approver",
+    source: "PL3 plan §10 (PR-017); R1-fbx-903-904-plan §3.5 (PR-FBX-903)",
   },
   "IPB-EXP-002": {
     status: 422,
@@ -591,6 +592,24 @@ export const ERROR_CATALOGUE = {
     status: 410,
     title: "Download link already used or expired; ask for a new link",
     source: "R1-fbx-913-plan §3.5 (PR-FBX-913)",
+  },
+  "IPB-EXP-013": {
+    status: 409,
+    title:
+      "The storage target is not active, its residency is not verified in India, or it may not receive this archive",
+    source: "R1-fbx-903-904-plan §3.2 (PR-FBX-903)",
+  },
+  "IPB-EXP-014": {
+    status: 403,
+    title:
+      "Delivery to a regulatory-submission target is started only by a signed-in person and approved by another",
+    source: "R1-fbx-903-904-plan §3.3 (PR-FBX-903)",
+  },
+  "IPB-EXP-015": {
+    status: 403,
+    title:
+      "Restricted key release refused: not approved by another person, not the requester, or already released",
+    source: "R1-fbx-903-904-plan §3.5 (PR-FBX-903)",
   },
   // AI gateway and Vidhi (IPB-03 §03.6.3; PL4 plan §11).
   "IPB-AI-010": {
