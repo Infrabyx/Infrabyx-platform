@@ -42,7 +42,7 @@ const storage = new Proxy(mem, {
   },
 });
 
-// REF-EXPORT-1.8 plus a dataset with an as-of column and reversal entries, as a lender's ledger has.
+// REF-EXPORT-1.9 plus a dataset with an as-of column and reversal entries, as a lender's ledger has.
 const MAP: ExportMap = {
   ...REF_EXPORT_MAP,
   entities: {

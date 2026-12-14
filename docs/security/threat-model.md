@@ -1991,6 +1991,44 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.236 Restricted folders, delivery to a tenant's storage and archive retention (`export`, `contracts`, `config`; PR-FBX-903, R1-D-441, R1-D-443)
+
+New data flows: HR, legal and collections datasets sealed in an inner archive whose key is wrapped by the tenant's KMS
+key; that key unwrapped once and handed to a person; archives copied to storage the tenant owns (an SFTP directory or
+an S3 bucket in India) through the `STORAGE_TARGET` port (§3.235), including a regulator's submission target.
+
+- **S (who asks and who approves):** a restricted folder is included only through `submit`, by a signed-in requester who
+  holds the tenant function `FN:EXPORT_RESTRICTED_<CLASS>` for each class (assigned by the tenant under maker-checker),
+  and only after another holder of it, or an ORG_OWNER, approves (R3, one level per class); the maker never
+  (`IPB-EXP-001`). A whole-tenant export with restricted folders also needs every approver's MFA step-up of at most 300
+  seconds (§3.230).
+  A key release is asked by the export's requester only and approved by another person (`IPB-EXP-015`). A target is
+  registered by an ORG_OWNER and approved by another (R3); a regulatory delivery is a person's request that another
+  ORG_OWNER approves and the requester then sends (`IPB-EXP-014`); an agent, a schedule or a retry cannot make or send
+  one (`consumeIn` refuses agents; a job may not name a regulatory target).
+- **T:** the inner archive is sealed with AES-256-GCM (C-14 purpose `export`) under a fresh 256-bit data key per class
+  and archive, bound by its AAD to the archive id, folder and class; the outer, signed manifest (C-22) carries the
+  key's SHA-256, the plaintext's and the inner manifest's, so a swapped folder or key fails the verifier. A target's
+  purpose, adapter and tenant cannot change after registration (a database trigger). Each delivery is written once
+  (`If-None-Match` or Object Lock on S3, never-replace on SFTP), read back by `head` and compared with the archive's
+  SHA-256; an object already there with other bytes is a failure, never overwritten.
+- **R:** requests, approvals, the archive's restricted folders (class and key fingerprint), each key release (with the
+  key's SHA-256, never the key), each target registration, activation (residency basis, canary SHA-256) and disabling,
+  and each delivery's request, start, result and failure are in the ledger.
+- **I (who can read restricted data):** the plaintext key exists only in memory while the package step seals the
+  folder and while `releaseKey` answers; it is zeroed afterwards and never stored, staged or logged; only the
+  KMS-wrapped key is kept (`export.restricted_folder`). The outer archive, its download links and any delivered copy hold
+  the restricted data only sealed; the verifier needs the released key. Before every delivery the target's residency is
+  checked again and the archive's highest data class must be one the target is registered for (never SECRET).
+  **Residual:** while a job runs, the staged snapshot and rendered parts of a restricted dataset are CONFIDENTIAL objects
+  in the tenant's STORAGE prefix, deleted when the job ends (as for every staged part, §3.230). Whoever receives a
+  released key can open that folder of that archive; a key is released once, per archive and class.
+- **D:** a failed delivery is recorded (`export.delivery.fail`) and does not fail the job; it is asked for again by a
+  person. KMS unavailability stops a restricted job at the package step (three attempts, then `IPB-EXP-009`).
+- **E:** no new platform role; the restricted functions are tenant functions under the tenant's maker-checker. The
+  retention setting (`dat.export.archive_retention_days`, 7 to 3,650 days) is changed by an ORG_OWNER under R4
+  maker-checker; a value outside the range stops the archive from being made rather than keeping it shorter or longer.
+
 ### 3.235 The STORAGE_TARGET port: delivery to a tenant's own storage (`contracts`, `connectors`, `fakes`, `testing`, `config`; PR-FBX-904, R1-D-442, ADR-0020)
 
 New data flow: archive bytes leave the platform to an SFTP directory or S3 bucket the tenant owns; nothing is stored by

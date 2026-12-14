@@ -6,8 +6,19 @@
 // per dataset, then `packageArchive`, `signPackage` and `zipArchive`); `buildArchive` runs them all.
 // With `chain` the archive is standard 1.1: a full archive or a daily or weekly incremental, whose
 // windowed datasets go to `changes/` and their reversal entries to `reversals/`.
+// PR-FBX-903 (R1-D-441): a folder profile places each dataset in a data folder (`profiles.ts`;
+// `platform_reference_v1`, the default, writes what was written before); a dataset in a restricted
+// folder goes into that folder's inner archive, sealed under its data key (`restricted.ts`), and
+// the outer archive holds only the ciphertext, listed and hashed like any other file.
 import { readFileSync } from "node:fs";
-import { ArchiveManifestV1, type ArchiveKind, type ExportMap } from "@infrabyx/contracts/export";
+import {
+  ArchiveManifestV1,
+  RESTRICTED_FOLDER_ALG,
+  type ArchiveKind,
+  type ExportMap,
+  type RestrictedFolderClass,
+  type RestrictedFolderEntry,
+} from "@infrabyx/contracts/export";
 import {
   canonicalize,
   sha256Hex,
@@ -17,13 +28,21 @@ import {
 } from "@infrabyx/crypto";
 import { CODE_TABLES, labelColumn } from "./code-tables.js";
 import { toCsv, toJsonl } from "./csv.js";
+import { folderOf, PLATFORM_REFERENCE_V1, type FolderProfile } from "./profiles.js";
+import {
+  keyFingerprint,
+  normalisedCiphertext,
+  restrictedAad,
+  sealRestricted,
+} from "./restricted.js";
 import { writeZip } from "./zip.js";
 
 /** The standard an archive with `chain` is written to (PR-FBX-913); without it, 1.0. */
 export const ARCHIVE_STANDARD_VERSION = "1.1";
 /** The standard of an archive built without `chain` (the 1.0 layout, unchanged). */
 export const ARCHIVE_STANDARD_VERSION_1_0 = "1.0";
-export const FOLDER_PROFILE = "platform_reference_v1";
+/** The default folder profile's id (`PLATFORM_REFERENCE_V1`). */
+export const FOLDER_PROFILE = PLATFORM_REFERENCE_V1.id;
 export const START = "00 Start Here";
 export const DATA = "01 Data";
 export const AUDIT = "02 Audit Trail";
@@ -98,6 +117,13 @@ export interface ArchiveInput {
   normalise?: boolean;
   /** Standard 1.1 (PR-FBX-913): the archive's kind and place in its chain. Absent: standard 1.0. */
   chain?: ArchiveChain;
+  /** The folder profile (PR-FBX-903); default `platform_reference_v1`. */
+  profile?: FolderProfile;
+  /**
+   * The data key of each restricted class the archive includes (32 bytes, in memory only). A
+   * dataset in a restricted folder whose class has no key here is refused.
+   */
+  restrictedKeys?: ReadonlyMap<RestrictedFolderClass, Uint8Array>;
 }
 
 /** An archive's kind and place in its chain (archive standard 1.1, PR-FBX-913). */
@@ -257,12 +283,20 @@ function chainSection(i: ArchiveInput): Array<[string, string[]]> {
   ];
 }
 
+interface ReadmeLayout {
+  profile: FolderProfile;
+  /** Unrestricted data folders and their datasets. */
+  byDataFolder: ReadonlyMap<string, string[]>;
+  restricted: readonly RestrictedFolderEntry[];
+}
+
 function readme(
   i: ArchiveInput,
   root: string,
   folders: readonly string[],
   datasets: string[],
   fp: string,
+  layout: ReadmeLayout,
 ): {
   txt: string;
   md: string;
@@ -272,7 +306,7 @@ function readme(
     [
       "Purpose and scope",
       [
-        `This archive holds the ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} export of tenant ${i.tenantId} from ${i.product}, release ${i.release}, under export map ${i.map.map_version} and archive standard ${standardOf(i)} (folder profile ${FOLDER_PROFILE}).`,
+        `This archive holds the ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} export of tenant ${i.tenantId} from ${i.product}, release ${i.release}, under export map ${i.map.map_version} and archive standard ${standardOf(i)} (folder profile ${layout.profile.id}).`,
         `Archive id: ${i.archiveId}. Predecessor: ${i.predecessorArchiveId ?? "none"}.`,
       ],
     ],
@@ -292,17 +326,22 @@ function readme(
     ],
     [
       "Folder guide",
-      folders.map((f) =>
-        f === START
+      folders.map((f) => {
+        const sealed = layout.restricted.find((r) => r.folder === f);
+        return f === START
           ? `${f}: this README, the manifests and signature, the data dictionary, relationships, code tables, JSON Schemas and the offline verifier.`
-          : f === DATA
-            ? `${f}: one CSV (and one JSONL) per dataset: ${datasets.join(", ")}.`
-            : f === CHANGES
-              ? `${f}: one JSONL file per dataset of the rows added in this incremental's window.`
-              : f === REVERSALS
-                ? `${f}: one JSONL file per dataset of the entries in the window that reverse an earlier entry; nothing is deleted.`
-                : `${f}: the audit trail, one JSONL file per month, hash-chained.`,
-      ),
+          : sealed
+            ? `${f}: restricted (${sealed.class}); one encrypted file holding the datasets ${sealed.datasets.join(", ")}, opened only with its released key.`
+            : f === DATA && layout.profile.id === FOLDER_PROFILE
+              ? `${f}: one CSV (and one JSONL) per dataset: ${datasets.join(", ")}.`
+              : layout.byDataFolder.has(f)
+                ? `${f}: one CSV (and one JSONL) per dataset: ${(layout.byDataFolder.get(f) ?? []).join(", ")}.`
+                : f === CHANGES
+                  ? `${f}: one JSONL file per dataset of the rows added in this incremental's window.`
+                  : f === REVERSALS
+                    ? `${f}: one JSONL file per dataset of the entries in the window that reverse an earlier entry; nothing is deleted.`
+                    : `${f}: the audit trail, one JSONL file per month, hash-chained.`;
+      }),
     ],
     [
       "Opening CSV files",
@@ -334,9 +373,14 @@ function readme(
     ],
     [
       "Restricted folders",
-      [
-        "This archive contains no restricted folder. HR, privileged legal and collections material is exported separately, encrypted, only with a second approver.",
-      ],
+      layout.restricted.length
+        ? [
+            `This archive contains ${layout.restricted.length === 1 ? "one restricted folder" : `${layout.restricted.length} restricted folders`}: ${layout.restricted.map((r) => `${r.folder} (${r.class})`).join(", ")}. Each is a separate ZIP encrypted under AES-256-GCM with its own data key; this archive holds only the encrypted file, which the checks above cover without the key.`,
+            'The key is released once, to the person who asked for the export, after another person approves the release. Check a released key and open the folder with `node "00 Start Here/verify/verify.mjs" --key <key> --out <folder>`: it checks the key against the manifest, decrypts the folder, checks every file inside and writes them to the folder you name. Keep the key and the opened files as securely as the source records.',
+          ]
+        : [
+            "This archive contains no restricted folder. HR, privileged legal and collections material is exported separately, encrypted, only with a second approver.",
+          ],
     ],
     [
       "Retention and legal hold",
@@ -377,6 +421,10 @@ export interface RenderedPart {
   listed: boolean;
   /** Folders it writes besides `00 Start Here`. */
   folders: string[];
+  /** The restricted class of the folder it is written to (PR-FBX-903); absent when not restricted. */
+  restricted?: RestrictedFolderClass;
+  /** The data folder it is written to (PR-FBX-903); absent for the audit trail and windowed parts. */
+  folder?: string;
 }
 
 /** An archive packaged but not yet signed (`packageArchive`). */
@@ -444,6 +492,10 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
   };
   const entity = i.map.entities[d.name];
   if (!entity) throw new Error(`dataset ${d.name} is not in map ${i.map.map_version}`);
+  const target = folderOf(i.profile ?? PLATFORM_REFERENCE_V1, d.name);
+  if (target.restricted && (d.windowed || d.name === AUDIT_ENTITY))
+    throw new Error(`dataset ${d.name} cannot be in restricted folder ${target.name}`);
+
   let rows = sortRows(d, entity.id);
   if (i.normalise) rows = normaliseRows(d, rows);
   const cols = outputColumns(d);
@@ -537,14 +589,116 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     return { dataset: d.name, files, dict, totals, records, listed: false, folders };
   }
   totals[d.name] = rows.length;
-  put(`${DATA}/${d.name}.csv`, toCsv(cols, labelled));
-  put(`${DATA}/${d.name}.jsonl`, toJsonl(cols, labelled));
-  records.push([`${DATA}/${d.name}.csv`, rows.length]);
-  records.push([`${DATA}/${d.name}.jsonl`, rows.length]);
-  return { dataset: d.name, files, dict, totals, records, listed: true, folders: [DATA] };
+  const dir = target.name;
+  put(`${dir}/${d.name}.csv`, toCsv(cols, labelled));
+  put(`${dir}/${d.name}.jsonl`, toJsonl(cols, labelled));
+  records.push([`${dir}/${d.name}.csv`, rows.length]);
+  records.push([`${dir}/${d.name}.jsonl`, rows.length]);
+  return {
+    dataset: d.name,
+    files,
+    dict,
+    totals,
+    records,
+    listed: true,
+    folders: [dir],
+    folder: dir,
+    ...(target.restricted ? { restricted: target.restricted } : {}),
+  };
 }
 
-const FOLDER_ORDER = [START, DATA, AUDIT, CHANGES, REVERSALS];
+/** The folder order of an archive: start, the profile's data folders, then the fixed ones. */
+function folderOrder(p: FolderProfile): string[] {
+  return [START, ...p.folders.map((f) => f.name), AUDIT, CHANGES, REVERSALS];
+}
+
+/** A restricted folder's sealed inner archive, as the package holds it. */
+interface SealedFolder {
+  entry: RestrictedFolderEntry;
+  sealed: Buffer;
+}
+
+/**
+ * Write one restricted folder's inner archive and seal it (PR-FBX-903): its datasets' files, their
+ * schemas, its own data dictionary and `manifest.json`, zipped under the folder's name, then sealed
+ * under the class's data key with the archive, folder and class as AAD.
+ */
+function sealFolder(
+  i: ArchiveInput,
+  folder: string,
+  cls: RestrictedFolderClass,
+  parts: readonly RenderedPart[],
+): SealedFolder {
+  const key = i.restrictedKeys?.get(cls);
+  if (!key || key.byteLength !== 32)
+    throw new Error(`restricted folder ${folder} (${cls}) has no key of 32 bytes`);
+  const inner = new Map<string, Buffer>();
+  const totals: Record<string, number> = {};
+  const records = new Map<string, number>();
+  const dict: Array<Record<string, unknown>> = [];
+  const local = (p: string) =>
+    p.startsWith(`${START}/schemas/`)
+      ? p.slice(START.length + 1)
+      : p.startsWith(`${folder}/`)
+        ? p.slice(folder.length + 1)
+        : null;
+  for (const part of parts) {
+    for (const [p, b] of part.files) {
+      const l = local(p);
+      if (l === null) throw new Error(`restricted part ${part.dataset} writes outside ${folder}`);
+      inner.set(l, b);
+    }
+    for (const [p, n] of part.records) {
+      const l = local(p);
+      if (l !== null) records.set(l, n);
+    }
+    Object.assign(totals, part.totals);
+    dict.push(...part.dict);
+  }
+  inner.set(
+    "data-dictionary.csv",
+    toCsv(["dataset", "field", "type", "nullable", "data_class", "code_table", "source"], dict),
+  );
+  const files = [...inner.keys()].sort().map((p) => {
+    const b = inner.get(p) as Buffer;
+    return { path: p, bytes: b.length, sha256: sha256Hex(b), records: records.get(p) ?? null };
+  });
+  const datasets = parts.map((p) => p.dataset).sort();
+  const manifestBytes = Buffer.from(
+    jsonText({
+      archive_id: i.archiveId,
+      folder,
+      class: cls,
+      map_version: i.map.map_version,
+      as_of: i.asOf.toISOString(),
+      datasets,
+      control_totals: totals,
+      files,
+    }),
+    "utf8",
+  );
+  inner.set("manifest.json", manifestBytes);
+  const zipped = new Map<string, Uint8Array>();
+  for (const [p, b] of inner) zipped.set(`${folder}/${p}`, b);
+  const zip = writeZip(zipped, { entryTime: i.normalise ? NORMALISED.instant : i.asOf });
+  const plaintextSha = sha256Hex(zip);
+  const sealed = i.normalise
+    ? normalisedCiphertext(plaintextSha)
+    : sealRestricted(key, zip, restrictedAad(i.archiveId, folder, cls));
+  return {
+    sealed,
+    entry: {
+      folder,
+      class: cls,
+      file: `${folder}/${safeName(`restricted-${cls}`)}.zip.enc`,
+      alg: RESTRICTED_FOLDER_ALG,
+      key_sha256: i.normalise ? NORMALISED.hash : keyFingerprint(key),
+      plaintext_sha256: plaintextSha,
+      inner_manifest_sha256: sha256Hex(manifestBytes),
+      datasets,
+    },
+  };
+}
 
 /**
  * Package the rendered parts (a job's `package` step): code tables, data dictionary,
@@ -553,9 +707,8 @@ const FOLDER_ORDER = [START, DATA, AUDIT, CHANGES, REVERSALS];
 export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]): PackagedArchive {
   const root = rootName(i);
   const guard = pathGuard(root);
-  const sorted = [...parts].sort((a, b) => (a.dataset < b.dataset ? -1 : 1));
+  const profile = i.profile ?? PLATFORM_REFERENCE_V1;
   const all = new Map<string, Buffer>();
-  for (const p of sorted) for (const [path, b] of p.files) all.set(path, b);
   const added: Array<[string, Buffer]> = [];
   const put = (path: string, b: Buffer | string) => {
     guard(path);
@@ -563,12 +716,37 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
     added.push([path, buf]);
     all.set(path, buf);
   };
+  // Restricted parts go into their folder's sealed inner archive, never into the outer one.
+  const byFolder = new Map<string, RenderedPart[]>();
+  for (const p of parts)
+    if (p.restricted && p.folder) byFolder.set(p.folder, [...(byFolder.get(p.folder) ?? []), p]);
+  const sealedFolders: SealedFolder[] = [];
+  for (const f of profile.folders) {
+    const group = byFolder.get(f.name);
+    if (!group || !f.restricted) continue;
+    const sf = sealFolder(
+      i,
+      f.name,
+      f.restricted,
+      [...group].sort((a, b) => (a.dataset < b.dataset ? -1 : 1)),
+    );
+    sealedFolders.push(sf);
+  }
+  const sorted = [...parts]
+    .filter((p) => !p.restricted)
+    .sort((a, b) => (a.dataset < b.dataset ? -1 : 1));
+  for (const p of sorted) for (const [path, b] of p.files) all.set(path, b);
+  for (const sf of sealedFolders) put(sf.entry.file, sf.sealed);
   const totals: Record<string, number> = {};
   const records = new Map<string, number>();
   const dict: Array<Record<string, unknown>> = [];
   const datasetNames: string[] = [];
+  const byDataFolder = new Map<string, string[]>();
   const used = new Set<string>([START]);
+  for (const sf of sealedFolders) used.add(sf.entry.folder);
   for (const p of sorted) {
+    if (p.listed && p.folder)
+      byDataFolder.set(p.folder, [...(byDataFolder.get(p.folder) ?? []), p.dataset]);
     Object.assign(totals, p.totals);
     for (const [path, n] of p.records) records.set(path, n);
     dict.push(...p.dict);
@@ -621,12 +799,22 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
             '  node "00 Start Here/verify/verify.mjs" --chain <full archive> <incremental> ...',
           ]
         : []),
+      ...(sealedFolders.length
+        ? [
+            "To open a restricted folder with its released key, checking every file inside:",
+            '  node "00 Start Here/verify/verify.mjs" --key <key> --out <folder to write to>',
+          ]
+        : []),
       `Public key fingerprint (SHA-256 of the JWK in JCS form): ${fp}`,
       "",
     ].join("\r\n"),
   );
-  const folders = FOLDER_ORDER.filter((f) => used.has(f));
-  const r = readme(i, root, folders, datasetNames, fp);
+  const folders = folderOrder(profile).filter((f) => used.has(f));
+  const r = readme(i, root, folders, datasetNames, fp, {
+    profile,
+    byDataFolder,
+    restricted: sealedFolders.map((s) => s.entry),
+  });
   put(`${START}/README.txt`, r.txt);
   put(`${START}/README.md`, r.md);
 
@@ -663,9 +851,11 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
         "upsi",
       ],
       entries.map((e) => {
-        const ds = /^(?:(?:01 Data|changes|reversals)\/([a-z0-9_]+)\.|02 Audit Trail\/)/.exec(
-          e.path,
-        );
+        const ds =
+          /^(?:(?!00 Start Here\/)[^/]+\/([a-z0-9_]+)\.(?:csv|jsonl)$|02 Audit Trail\/)/.exec(
+            e.path,
+          );
+        const sealed = sealedFolders.find((s) => s.entry.file === e.path);
         return {
           path: e.path,
           sha256: e.sha256,
@@ -678,7 +868,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
           as_of: asOf,
           created_at: asOf,
           source_ids: "",
-          restricted: "N",
+          restricted: sealed ? "Y" : "N",
           retention_class: "audit",
           legal_hold: "N",
           upsi: "N",
@@ -690,7 +880,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
   const manifest = ArchiveManifestV1.parse({
     archive_standard_version: standardOf(i),
     archive_id: i.archiveId,
-    folder_profile: FOLDER_PROFILE,
+    folder_profile: profile.id,
     map_version: i.map.map_version,
     producer: { product: i.product, release: i.release },
     tenant_id: i.tenantId,
@@ -711,6 +901,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
         }
       : {}),
     files: entries,
+    ...(sealedFolders.length ? { restricted_folders: sealedFolders.map((s) => s.entry) } : {}),
     pack_sha256: pack,
     signature: { file: "manifest.json.jws", alg: "ES256", kid: i.signer.kid },
   });
@@ -737,7 +928,10 @@ export function zipArchive(
   jws: string,
 ): BuiltArchive {
   const files = new Map<string, Buffer>();
-  for (const p of [...parts].sort((a, b) => (a.dataset < b.dataset ? -1 : 1)))
+  // A restricted part is only in its folder's sealed inner archive, which the package holds.
+  for (const p of [...parts]
+    .filter((x) => !x.restricted)
+    .sort((a, b) => (a.dataset < b.dataset ? -1 : 1)))
     for (const [path, b] of p.files) files.set(path, b);
   for (const [path, b] of pkg.files) files.set(path, b);
   files.set(`${START}/manifest.json.jws`, Buffer.from(`${jws}\n`, "utf8"));
