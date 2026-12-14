@@ -228,7 +228,7 @@ describe("registerExport: derive (PR-FBX-65)", () => {
   });
 });
 
-describe("registerExportExternal: pseudonyms for people and parties (PR-FBX-72, C-33)", () => {
+describe("@IPB-02-19 registerExportExternal: pseudonyms for people and parties (PR-FBX-72, C-33)", () => {
   const kms = new LocalKms();
   const keyId = "local:mac:tenant:tnt_demo:export";
   const ext = RegisterDefinition.parse({
