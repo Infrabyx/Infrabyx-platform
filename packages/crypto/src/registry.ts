@@ -69,6 +69,7 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
       "suppression and marketing-consent address hash (C-23)",
       "LiveKit only, as HS256 JWTs: join tokens (≤ 300 s, one room, one identity), server-API tokens (≤ 60 s, one grant) and webhook verification (C-26); never for any other token",
       "offered in the SSH MAC list as hmac-sha2-256-etm@openssh.com only because the protocol needs a list; never negotiated, as every SSH cipher offered is AEAD (C-29, R1-D-254)",
+      "EXTERNAL register export pseudonyms: KMS mac under the tenant's MAC key over label, scope and value, 128-bit truncation; never a caller's key (C-33, PR-FBX-72, R1-D-444)",
     ],
   },
   {

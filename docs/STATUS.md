@@ -70,6 +70,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Batch 5's plan (R1-D-446, owner question #277):** `docs/phases/R1-workflow-batch5-plan.md` proposed; it waits for the owner (PR-FBX-70 changes Ecosystem §3.4, raised as PR-064; a delivery link is never stored by default). Nothing of batch 5 is built.
 
+- **PR-FBX-72 (R1-D-444, owner question #275, C-33):** `identifies` (`person`, `party`) on register columns (`contracts`); `registerExportExternal` and `exportPseudonym` (`export`): a 128-bit HMAC-SHA-256 pseudonym through `KmsPort.mac` under the tenant's MAC key, over a fixed label, the scope and the value; a REGULATED column without `identifies`, and a derived column reading an identifying one, refused (IPB-EXP-004, `export_unmasked`); the `hmac-sha-256` registry entry names C-33 (`crypto`). Minors of `contracts`, `export` and `crypto`; no migration or setting. Threat model §3.237, guide §7hw.
+
 ## Fifty-eighth session (12 Dec 03:39 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 57 ended 11 Dec 12:52 UTC) and taken at 22:09 UTC on 11 Dec (03:39 IST, 12 Dec).

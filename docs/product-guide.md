@@ -3951,6 +3951,31 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hw. EXTERNAL register exports with keyed pseudonyms (`@infrabyx/export`, `@infrabyx/contracts`, `@infrabyx/crypto` minors; PR-FBX-72; R1-D-441, R1-D-444)
+
+A register file that leaves the tenant (a bureau, an auditor, a regulator's portal) carries a pseudonym in place of each
+person and party. Mark the columns in the definition, then call `registerExportExternal` with the tenant's MAC key and
+a scope naming the recipient and purpose.
+
+```ts
+// In the definition: a column that names a person or a party (an entered text, integer or enum column).
+{ key: "borrower", label: "Borrower", type: "text", required: true, order: 1, dataClass: "REGULATED", identifies: "person" }
+
+// The tenant's MAC key, made once and kept with the tenant: const { keyId } = await kms.createTenantMacKey(tenantId);
+const file = await registerExportExternal(definition, rows, "xlsx", {
+  mask: { kms, keyId, scope: "bureau:2026-12" }, // same value, same token in this scope; another scope, another token
+});
+```
+
+- Each identifying value becomes 32 lower-case hex characters (128 bits), written as text. `exportPseudonym(mask, value)`
+  gives the token of one value, for a product that must match a recipient's reply to its own rows.
+- Refused with IPB-EXP-004 (`export_unmasked`, `meta.columns`): a REGULATED column without `identifies`, and a derived
+  column whose expression reads an identifying column. Mark every column that names someone; the platform cannot tell
+  that free text does.
+- A KMS adapter without `mac` is refused (IPB-PORT-001). `registerExport` is unchanged and stays for the tenant's own
+  use (INTERNAL).
+- No migration, setting or environment variable.
+
 ## 7hv. Folder profiles, restricted folders, delivery to a tenant's storage and archive retention (`@infrabyx/export`, `@infrabyx/contracts`, `@infrabyx/config` minors; PR-FBX-903; R1-D-441, R1-D-443)
 
 `ExportService` takes a folder profile, a KMS for restricted folders, a factory that opens a registered storage target,
