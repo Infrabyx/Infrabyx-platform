@@ -1,0 +1,364 @@
+// PR-FBX-903 (R1-fbx-903-904-plan; owner answer #269, R1-D-441) on PostgreSQL with every platform
+// migration applied: restricted folders asked for by a holder of the class, approved by another
+// person and sealed under a fresh KMS-wrapped key; the key released once, to the requester, after
+// another person approves; storage targets made ACTIVE only after residency and a canary write;
+// delivery to a tenant archive and, only through a person's approved request, to a regulatory
+// submission target; and the tenant's archive retention.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { KernelContext } from "@infrabyx/contracts/kernel";
+import { LocalKms, SecretKey, localTenantKeyId, sha256Hex } from "@infrabyx/crypto";
+import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
+import { platformSeedModule, runSeed } from "@infrabyx/seed";
+import {
+  FakeStorageTarget,
+  MemoryStorage,
+  startPostgres,
+  withTenant,
+  type TestDatabase,
+} from "@infrabyx/testing";
+import { REF_EXPORT_MAP } from "../maps.js";
+import { defineFolderProfile } from "../profiles.js";
+import { ExportService, kmsArchiveSigner, type ExportJob } from "../service.js";
+import { readZip } from "../zip.js";
+
+const kms = new LocalKms();
+const storage = new MemoryStorage();
+const tmp = mkdtempSync(join(tmpdir(), "ipb-export-restricted-"));
+let db: TestDatabase;
+let svc: ExportService;
+let retentionDays = 30;
+const targets = new Map<string, FakeStorageTarget>();
+let nextTarget: FakeStorageTarget = new FakeStorageTarget();
+
+const PROFILE = defineFolderProfile({
+  id: "reference_restricted_v1",
+  folders: [{ name: "01 Data" }, { name: "07 People", restricted: "hr" }],
+  datasets: { membership: "07 People" },
+});
+const SCOPE = { type: "DATASET", ref: "membership,tenant" };
+
+const ctx = (id: string, roles: string[], type = "user"): KernelContext =>
+  withTenant("tnt_demo", roles, { principal: { id, type } } as never);
+const hrOwner = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTC01", ["ORG_OWNER", "FN:EXPORT_RESTRICTED_HR"]);
+const owner2 = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTC02", ["ORG_OWNER"]);
+const hrHolder = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTC03", ["FN:EXPORT_RESTRICTED_HR"]);
+const plainOwner = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTC04", ["ORG_OWNER"]);
+const agent = ctx(
+  "agt_01M5XQT0PRXMKBEGFFSHNHTC05",
+  ["ORG_OWNER", "FN:EXPORT_RESTRICTED_HR"],
+  "agent",
+);
+
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: { code?: string; name?: string }) => e.code ?? e.name ?? String(e),
+  );
+
+async function archiveOf(job: ExportJob): Promise<{ body: Buffer; files: Map<string, Buffer> }> {
+  const key = (
+    await db.admin.query<{ storage_key: string }>(
+      "select storage_key from export.archive where id = $1",
+      [job.archiveId],
+    )
+  ).rows[0]!.storage_key;
+  const body = Buffer.from((await storage.get(key)).body);
+  const files = new Map(
+    [...readZip(body)].map(([p, b]) => [p.slice(p.indexOf("/") + 1), b] as const),
+  );
+  return { body, files };
+}
+
+/** Extract an archive and run its verifier with `args`; its output and whether it passed. */
+function verify(body: Buffer, args: string[]): { out: string; ok: boolean } {
+  const dir = mkdtempSync(join(tmp, "v-"));
+  let root = "";
+  for (const [p, b] of readZip(body)) {
+    root = p.split("/")[0]!;
+    mkdirSync(join(dir, dirname(p)), { recursive: true });
+    writeFileSync(join(dir, p), b);
+  }
+  const verifier = join(dir, root, "00 Start Here", "verify", "verify.mjs");
+  try {
+    const out = execFileSync(process.execPath, [verifier, ...args, join(dir, root)], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    return { out, ok: true };
+  } catch (e) {
+    const x = e as { stdout?: string; stderr?: string };
+    return { out: `${x.stdout ?? ""}${x.stderr ?? ""}`, ok: false };
+  }
+}
+
+beforeAll(async () => {
+  db = await startPostgres();
+  await runSeed({
+    kernel: db.kernel,
+    audit: db.audit,
+    env: { APP_ENV: "test", SEED_ENABLED: true },
+    product: "LD",
+    profile: "demo",
+    modules: [platformSeedModule],
+    randomSeed: 20261214,
+    runDate: new Date("2026-12-01T00:00:00Z"),
+  } as never);
+  const approvals = new ApprovalsEngine({ kernel: db.kernel, audit: db.audit, product: "REF" });
+  svc = new ExportService({
+    approvals,
+    kernel: db.kernel,
+    audit: db.audit,
+    storage,
+    product: "REF",
+    release: "0.1.0",
+    map: REF_EXPORT_MAP,
+    signer: await kmsArchiveSigner(kms, "local:sign:export"),
+    pseudonymKey: new SecretKey("test:pseudonym", "hmac-sha-256", new Uint8Array(32).fill(7)),
+    outbox: new PgOutbox(),
+    ecosystemEvent: async () => null,
+    profile: PROFILE,
+    kms,
+    restrictedKeyId: localTenantKeyId,
+    storageTargets: (t) => {
+      let port = targets.get(t.id);
+      if (!port) {
+        port = nextTarget;
+        targets.set(t.id, port);
+      }
+      return port;
+    },
+    archiveRetentionDays: () => retentionDays,
+  });
+});
+
+afterAll(async () => {
+  await db?.end();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+let restricted: ExportJob;
+
+describe("restricted folders (PR-FBX-903 decision 2)", () => {
+  it("are never exported directly, and only by a holder of the class", async () => {
+    expect(await code(svc.request(hrOwner, { scope: SCOPE, restricted: ["hr"] }))).toBe(
+      "IPB-EXP-001",
+    );
+    expect(await code(svc.submit(plainOwner, { scope: SCOPE, restricted: ["hr"] }))).toBe(
+      "IPB-EXP-001",
+    );
+    expect(await code(svc.submit(hrOwner, { scope: SCOPE, restricted: ["legal"] }))).toBe(
+      "IPB-EXP-001",
+    );
+    expect(
+      await code(svc.submit(hrOwner, { scope: SCOPE, restricted: ["hr"], kind: "DAILY" })),
+    ).toBe("IPB-EXP-002");
+  });
+
+  it("another holder approves, never the maker; the folder is sealed in the archive", async () => {
+    const { approvalId, jobId } = await svc.submit(hrOwner, { scope: SCOPE, restricted: ["hr"] });
+    expect(await code(svc.decide(hrOwner, approvalId, "approve"))).toBe("IPB-EXP-001");
+    expect(await code(svc.decide(agent, approvalId, "approve"))).not.toBeNull();
+    await svc.decide(hrHolder, approvalId, "approve");
+    restricted = await svc.run("tnt_demo", jobId);
+    expect(restricted).toMatchObject({ state: "completed", restrictedClasses: ["hr"] });
+    const { files } = await archiveOf(restricted);
+    expect(files.has("07 People/restricted-hr.zip.enc")).toBe(true);
+    expect([...files.keys()].some((p) => p.startsWith("07 People/membership"))).toBe(false);
+    const manifest = JSON.parse(files.get("00 Start Here/manifest.json")!.toString("utf8")) as {
+      folder_profile: string;
+      restricted_folders: Array<{ class: string; key_sha256: string }>;
+    };
+    expect(manifest.folder_profile).toBe("reference_restricted_v1");
+    expect(manifest.restricted_folders).toHaveLength(1);
+    const row = await db.admin.query<{ key_sha256: string; wrapped_key: Buffer }>(
+      "select key_sha256, wrapped_key from export.restricted_folder where archive_id = $1",
+      [restricted.archiveId],
+    );
+    expect(row.rows[0]!.key_sha256).toBe(manifest.restricted_folders[0]!.key_sha256);
+    expect(row.rows[0]!.wrapped_key.length).toBeGreaterThan(32);
+  });
+});
+
+describe("the key release (decision 3)", () => {
+  let releaseId = "";
+  let approvalId = "";
+
+  it("only the requester asks, and another person approves", async () => {
+    expect(await code(svc.requestKeyRelease(hrHolder, restricted.archiveId!, "hr"))).toBe(
+      "IPB-EXP-015",
+    );
+    ({ releaseId, approvalId } = await svc.requestKeyRelease(hrOwner, restricted.archiveId!, "hr"));
+    expect(await code(svc.requestKeyRelease(hrOwner, restricted.archiveId!, "hr"))).toBe(
+      "IPB-EXP-015",
+    );
+    expect(await code(svc.releaseKey(hrOwner, releaseId))).not.toBeNull();
+    expect(await code(svc.decideKeyRelease(hrOwner, approvalId, "approve"))).toBe("IPB-EXP-015");
+    await svc.decideKeyRelease(hrHolder, approvalId, "approve");
+  });
+
+  it("is given once, to the requester's session; it opens the folder; ledgered by fingerprint", async () => {
+    expect(await code(svc.releaseKey(agent, releaseId))).toBe("IPB-EXP-015");
+    expect(await code(svc.releaseKey(hrHolder, releaseId))).toBe("IPB-EXP-015");
+    const k = await svc.releaseKey(hrOwner, releaseId);
+    expect(k.keySha256).toBe(sha256Hex(Buffer.from(k.key, "base64url")));
+    expect(await code(svc.releaseKey(hrOwner, releaseId))).toBe("IPB-EXP-015");
+    const ledger = await db.admin.query(
+      "select 1 from audit.ledger where action = 'export.key_release.release' and resource_id = $1",
+      [releaseId],
+    );
+    expect(ledger.rows).toHaveLength(1);
+    const row = await db.admin.query<{ state: string; key_sha256: string }>(
+      "select state, key_sha256 from export.key_release where id = $1",
+      [releaseId],
+    );
+    expect(row.rows[0]).toEqual({ state: "released", key_sha256: k.keySha256 });
+    const { body } = await archiveOf(restricted);
+    const out = join(tmp, "opened");
+    const r = verify(body, ["--key", k.key, "--out", out]);
+    expect(r.out).toContain("opened and verified");
+    expect(r.ok).toBe(true);
+    expect(verify(body, ["--key", Buffer.alloc(32, 1).toString("base64url")]).ok).toBe(false);
+  });
+});
+
+describe("storage targets and deliveries (decisions 5 and 6)", () => {
+  let archiveTarget = "";
+  let regulatory = "";
+  let plain: ExportJob;
+
+  it("are registered by an ORG_OWNER, approved by another, ACTIVE only after the checks", async () => {
+    nextTarget = new FakeStorageTarget();
+    const r = await svc.registerTarget(plainOwner, {
+      name: "tenant archive",
+      adapter: "target-s3",
+      purpose: "TENANT_ARCHIVE",
+      dataClasses: ["INTERNAL", "CONFIDENTIAL", "REGULATED"],
+      settings: { bucket: "b" },
+      secretRef: "tenant/tnt_demo/export-target",
+    });
+    archiveTarget = r.targetId;
+    expect(await code(svc.activateTarget(plainOwner, archiveTarget))).not.toBeNull();
+    expect(await code(svc.decideTarget(plainOwner, r.approvalId, "approve"))).toBe("IPB-EXP-011");
+    await svc.decideTarget(owner2, r.approvalId, "approve");
+    const t = await svc.activateTarget(plainOwner, archiveTarget);
+    expect(t).toMatchObject({ state: "ACTIVE", provider: "fake", region: "ap-south-1" });
+    await expect(
+      db.admin.query(
+        "update export.storage_target set purpose = 'REGULATORY_SUBMISSION' where id = $1",
+        [archiveTarget],
+      ),
+    ).rejects.toThrow(/fixed at registration/);
+  });
+
+  it("a target outside India never becomes ACTIVE", async () => {
+    nextTarget = new FakeStorageTarget({ region: "eu-west-1" });
+    const r = await svc.registerTarget(plainOwner, {
+      name: "abroad",
+      adapter: "target-s3",
+      purpose: "TENANT_ARCHIVE",
+      dataClasses: ["CONFIDENTIAL"],
+    });
+    await svc.decideTarget(owner2, r.approvalId, "approve");
+    expect(await code(svc.activateTarget(plainOwner, r.targetId))).toBe("IPB-EXP-013");
+    expect(
+      await code(
+        svc.registerTarget(plainOwner, {
+          name: "secret",
+          adapter: "target-s3",
+          purpose: "TENANT_ARCHIVE",
+          dataClasses: ["SECRET"],
+        }),
+      ),
+    ).toBe("IPB-EXP-013");
+  });
+
+  it("a job delivers its archive to its tenant-archive target, write-once, once", async () => {
+    const job = await svc.request(plainOwner, {
+      scope: { type: "DATASET", ref: "tenant" },
+      destination: { targetId: archiveTarget },
+    });
+    plain = await svc.run("tnt_demo", job.id);
+    expect(plain).toMatchObject({ state: "completed", targetId: archiveTarget });
+    const port = targets.get(archiveTarget)!;
+    const sha = (
+      await db.admin.query<{ sha256: string }>("select sha256 from export.archive where id = $1", [
+        plain.archiveId,
+      ])
+    ).rows[0]!.sha256;
+    expect(port.puts.at(-1)).toMatchObject({
+      path: `infrabyx-exports/${plain.archiveId}.zip`,
+      sha256: sha,
+      writeOnce: true,
+    });
+    const d = await db.admin.query<{ state: string; remote_sha256: string }>(
+      "select state, remote_sha256 from export.delivery where archive_id = $1",
+      [plain.archiveId],
+    );
+    expect(d.rows).toEqual([{ state: "delivered", remote_sha256: sha }]);
+    expect(await code(svc.deliverArchive(plainOwner, plain.archiveId!, archiveTarget))).toBe(
+      "IPB-EXP-013",
+    );
+  });
+
+  it("to a regulatory target only a person's request, approved by another, then sent by them", async () => {
+    nextTarget = new FakeStorageTarget();
+    const r = await svc.registerTarget(plainOwner, {
+      name: "regulator",
+      adapter: "target-sftp",
+      purpose: "REGULATORY_SUBMISSION",
+      dataClasses: ["INTERNAL", "CONFIDENTIAL", "REGULATED"],
+    });
+    regulatory = r.targetId;
+    await svc.decideTarget(owner2, r.approvalId, "approve");
+    await svc.activateTarget(plainOwner, regulatory);
+    expect(
+      await code(
+        svc.request(plainOwner, {
+          scope: { type: "DATASET", ref: "tenant" },
+          destination: { targetId: regulatory },
+        }),
+      ),
+    ).toBe("IPB-EXP-014");
+    expect(await code(svc.deliverArchive(agent, plain.archiveId!, regulatory))).toBe("IPB-EXP-014");
+    const d = await svc.deliverArchive(plainOwner, plain.archiveId!, regulatory);
+    expect(d).toMatchObject({ state: "requested", purpose: "REGULATORY_SUBMISSION" });
+    expect(await code(svc.completeDelivery(plainOwner, d.id))).not.toBeNull();
+    expect(await code(svc.decideDelivery(plainOwner, d.approvalId!, "approve"))).toBe(
+      "IPB-EXP-014",
+    );
+    await svc.decideDelivery(owner2, d.approvalId!, "approve");
+    expect((await svc.getDelivery(plainOwner, d.id)).state).toBe("requested");
+    expect(await code(svc.completeDelivery(agent, d.id))).toBe("IPB-EXP-014");
+    expect(await code(svc.completeDelivery(owner2, d.id))).toBe("IPB-EXP-014");
+    expect(await svc.completeDelivery(plainOwner, d.id)).toMatchObject({ state: "delivered" });
+    expect(targets.get(regulatory)!.puts.map((p) => p.path)).toContain(
+      `infrabyx-exports/${plain.archiveId}.zip`,
+    );
+  });
+});
+
+describe("archive retention (decision 4)", () => {
+  it("an archive stays for the tenant's dat.export.archive_retention_days", async () => {
+    retentionDays = 7;
+    const job = await svc.run(
+      "tnt_demo",
+      (await svc.request(plainOwner, { scope: { type: "DATASET", ref: "tenant" } })).id,
+    );
+    const r = await db.admin.query<{ days: number }>(
+      `select round(extract(epoch from expires_at - created_at) / 86400)::int as days
+         from export.archive where id = $1`,
+      [job.archiveId],
+    );
+    expect(r.rows[0]!.days).toBe(7);
+    // Outside 7 to 3,650 the archive is not made.
+    retentionDays = 3;
+    const bad = await svc.request(plainOwner, { scope: { type: "DATASET", ref: "tenant" } });
+    const ran = await svc.run("tnt_demo", bad.id).catch(() => svc.get(plainOwner, bad.id));
+    expect(ran.archiveId).toBeNull();
+    retentionDays = 30;
+  });
+});

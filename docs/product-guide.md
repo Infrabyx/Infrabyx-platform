@@ -3976,6 +3976,51 @@ const file = await registerExportExternal(definition, rows, "xlsx", {
   use (INTERNAL).
 - No migration, setting or environment variable.
 
+## 7hv. Folder profiles, restricted folders, delivery to a tenant's storage and archive retention (`@infrabyx/export`, `@infrabyx/contracts`, `@infrabyx/config` minors; PR-FBX-903; R1-D-441, R1-D-443)
+
+`ExportService` takes a folder profile, a KMS for restricted folders, a factory that opens a registered storage target,
+and the tenant's archive retention.
+
+```ts
+import { defineFolderProfile, ExportService } from "@infrabyx/export";
+
+const profile = defineFolderProfile({
+  id: "finbyx_v1",
+  folders: [{ name: "01 Data" }, { name: "07 People", restricted: "hr" }],
+  datasets: { employee: "07 People" },
+});
+const exports = new ExportService({
+  ...base,
+  profile,
+  kms, // the tenant's key wraps each restricted folder's fresh data key (purpose `export`)
+  storageTargets: (t) => openTarget(t), // build target-sftp / target-s3 from t.adapter, t.settings, t.secretRef
+  archiveRetentionDays: (tenantId) => settings.int(tenantId, "dat.export.archive_retention_days"),
+});
+```
+
+- **Restricted folders (`hr`, `legal`, `collections`):** only through `submit`, for a FULL archive, by a requester who
+  holds the tenant function `FN:EXPORT_RESTRICTED_<CLASS>` (assign it with `TenantFunctions`, under maker-checker).
+  Another holder of the function, or an ORG_OWNER, approves (R3); never the maker (`IPB-EXP-001`). The folder is a
+  separate inner ZIP sealed with AES-256-GCM under a fresh data key; the outer archive lists
+  `restricted_folders` (fingerprint, plaintext and inner-manifest SHA-256) and verifies without the key.
+- **The key:** `requestKeyRelease(ctx, archiveId, cls)` by the export's requester; `decideKeyRelease` by another holder or
+  an ORG_OWNER; then `releaseKey(ctx, releaseId)` returns it once, base64url, to the requester's signed-in session
+  (`IPB-EXP-015` otherwise; an agent never). Hand it to the verifier:
+  `node verify.mjs --key <key> --out <folder> "<archive folder>"`.
+- **Targets:** `registerTarget` (an ORG_OWNER; purpose `TENANT_ARCHIVE` or `REGULATORY_SUBMISSION`, fixed for good);
+  `decideTarget` by another ORG_OWNER; `activateTarget` checks residency in India and a canary write, then publishes
+  `StorageTargetConnected`. `disableTarget` stops it.
+- **Delivery:** `request(ctx, { ..., destination: { targetId } })` delivers the job's archive to an ACTIVE tenant-archive
+  target once made; `deliverArchive(ctx, archiveId, targetId)` delivers an existing one. To a regulatory submission
+  target, `deliverArchive` only records a person's request: another ORG_OWNER approves with `decideDelivery`, then the
+  requester sends it with `completeDelivery` (`IPB-EXP-014` for an agent, a schedule or self-approval). Each delivery is
+  written once at `infrabyx-exports/<archive id>.zip`, read back and ledgered; residency is checked again first.
+- **Retention:** `dat.export.archive_retention_days` (TENANT, 7 to 3,650, default 30; changed by ORG_OWNER under
+  maker-checker, R4), read when an archive is made; the sweep deletes it after.
+- **Adopt:** migration `export/0006_targets_restricted.sql` (expand only). The archive map is now `REF-EXPORT-1.9`
+  (the offline verifier opens restricted folders); without a profile, archives are as before. New codes `IPB-EXP-013`
+  to `-015`.
+
 ## 7hu. Delivering archives to a tenant's own storage: the STORAGE_TARGET port (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/config` minors; PR-FBX-904; R1-D-441, R1-D-442)
 
 A port for storage the tenant owns: its SFTP directory (`target-sftp`, the reference) or its S3 bucket in India

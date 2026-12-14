@@ -4,7 +4,9 @@
 // (synthetic data only); products keep theirs the same way until the AUDIT bucket exists.
 import type { ExportMap } from "@infrabyx/contracts/export";
 import type { MutationKernel } from "@infrabyx/contracts/kernel";
+import type { RestrictedFolderClass } from "@infrabyx/contracts/export";
 import { buildArchive, type ArchiveSigner, type BuiltArchive } from "./archive.js";
+import type { FolderProfile } from "./profiles.js";
 import { exportWorkerContext } from "./service.js";
 import { entitiesFor, readSnapshot } from "./snapshot.js";
 
@@ -14,7 +16,16 @@ export async function goldenArchive(o: {
   signer: ArchiveSigner;
   tenantId: string;
   product: string;
+  /** A folder profile (PR-FBX-903); its restricted folders get a key of zeros, never written. */
+  profile?: FolderProfile;
 }): Promise<BuiltArchive> {
+  // A normalised archive holds the inner archive's hash in place of its ciphertext, so the key
+  // only needs to be the right length.
+  const restrictedKeys = new Map<RestrictedFolderClass, Uint8Array>(
+    (o.profile?.folders ?? []).flatMap((f) =>
+      f.restricted ? [[f.restricted, new Uint8Array(32)] as const] : [],
+    ),
+  );
   const scope = { type: "FULL_TENANT" as const, ref: null };
   const ctx = exportWorkerContext(o.tenantId);
   const snap = await readSnapshot(o.kernel, ctx, o.map, entitiesFor(o.map, scope));
@@ -34,6 +45,7 @@ export async function goldenArchive(o: {
     relationships: snap.relationships,
     signer: o.signer,
     normalise: true,
+    ...(o.profile ? { profile: o.profile, restrictedKeys } : {}),
     // Standard 1.1, as the export service writes it (PR-FBX-913): a full archive starting a chain.
     chain: {
       kind: "FULL",

@@ -1,0 +1,291 @@
+{
+  "archive_standard_version": "1.1",
+  "archive_id": "arc_00000000000000000000000000",
+  "folder_profile": "reference_restricted_v1",
+  "map_version": "REF-EXPORT-1.9",
+  "producer": {
+    "product": "REF",
+    "release": "normalised"
+  },
+  "tenant_id": "tnt_demo",
+  "scope": {
+    "type": "FULL_TENANT",
+    "ref": null
+  },
+  "requester": "normalised",
+  "approvers": [],
+  "as_of": "2000-01-01T00:00:00.000Z",
+  "control_totals": {
+    "ai_runs": 0,
+    "approval_decision": 0,
+    "approval_request": 0,
+    "audit_event": 1,
+    "audit_event.last_seq": 1,
+    "inbox_item": 0,
+    "legal_entity": 0,
+    "notification": 0,
+    "setting": 0,
+    "setting_change": 0,
+    "tenant": 1,
+    "vidhi_actions": 0
+  },
+  "predecessor_archive_id": null,
+  "kind": "FULL",
+  "since": null,
+  "snapshot_at": "2000-01-01T00:00:00.000Z",
+  "chain_seq": 0,
+  "predecessor_pack_sha256": null,
+  "window_overlap_seconds": 0,
+  "files": [
+    {
+      "path": "00 Start Here/README.md",
+      "bytes": 4340,
+      "sha256": "ea78702c7859b8ef6ea286e6f68da28132f3804bfb982579227bed57b24012db"
+    },
+    {
+      "path": "00 Start Here/README.txt",
+      "bytes": 4338,
+      "sha256": "5d753b75a98d3b8b254d60ffa328d22a798e1016d95c31917ae20dc0a1a2cf1c"
+    },
+    {
+      "path": "00 Start Here/code-tables/actor_type.csv",
+      "bytes": 115,
+      "sha256": "fc9d9946103cccd32ff90e522997796875f0520725b5870699107ca5fce96093"
+    },
+    {
+      "path": "00 Start Here/code-tables/decision.csv",
+      "bytes": 50,
+      "sha256": "a22e21a8b2fa07fe794180ec1527126b23d83d7ea8955cc91628d60f3564f286"
+    },
+    {
+      "path": "00 Start Here/code-tables/residency.csv",
+      "bytes": 84,
+      "sha256": "82aa885dd3f034129332e80ce64a51728a79911b55807392bafce544a54ae90f"
+    },
+    {
+      "path": "00 Start Here/code-tables/risk_class.csv",
+      "bytes": 218,
+      "sha256": "d5c5bfb388bca975e7e78e78193c560790c823258f78e3264ef22433ffe75c48"
+    },
+    {
+      "path": "00 Start Here/code-tables/severity.csv",
+      "bytes": 69,
+      "sha256": "86fd155169d617ef44626452e0b2629f005d7d6947a0467b5e2cad8e429012f9"
+    },
+    {
+      "path": "00 Start Here/data-dictionary.csv",
+      "bytes": 8520,
+      "sha256": "fbc78cfed22e8c1a0964d4842993f937b0a506f6706b9f4d6972ba5c37aa4aca"
+    },
+    {
+      "path": "00 Start Here/relationships.csv",
+      "bytes": 48,
+      "sha256": "9f77c883ae594b52fa8e4043ef2b16f26890bd96eae75a6c8aa1a0496c3ca424"
+    },
+    {
+      "path": "00 Start Here/schemas/ai_runs.schema.json",
+      "bytes": 2963,
+      "sha256": "d24cdcb96dad561af099a775e46c7d95c4a7a143745b60387c10202e8719dfd6"
+    },
+    {
+      "path": "00 Start Here/schemas/approval_decision.schema.json",
+      "bytes": 997,
+      "sha256": "9c3057918f93798abc32846233504f5fa90c85ed126a78c4cb0606fd738d09a7"
+    },
+    {
+      "path": "00 Start Here/schemas/approval_request.schema.json",
+      "bytes": 1758,
+      "sha256": "c8c305c5208eae695884997f07f1a9bba53bf8e7551aeff512302097eea9ceeb"
+    },
+    {
+      "path": "00 Start Here/schemas/audit_event.schema.json",
+      "bytes": 2796,
+      "sha256": "e1c1184e8fe9b3a3cb5aa2b1f87ffa2a5dfe742f2af632d9c65ef06375aea429"
+    },
+    {
+      "path": "00 Start Here/schemas/inbox_item.schema.json",
+      "bytes": 1615,
+      "sha256": "fec46ea922675b074eb1ffaa4a4c91546b8aa98bef1390929d344d4aa5c9fbc0"
+    },
+    {
+      "path": "00 Start Here/schemas/legal_entity.schema.json",
+      "bytes": 1005,
+      "sha256": "720746ce7a4616fce91680bb18e11d01f7cf03acf4f00ea888dd05a8e1c15ce5"
+    },
+    {
+      "path": "00 Start Here/schemas/notification.schema.json",
+      "bytes": 848,
+      "sha256": "700f0807e585225031fe7f3d4a05ae1295152c486bc3c2f6ca1a37779beb9ebb"
+    },
+    {
+      "path": "00 Start Here/schemas/setting.schema.json",
+      "bytes": 1089,
+      "sha256": "a72680c34da7ce8ccdf017764827b61a1dbb583f9c538abc804197f07ffb5602"
+    },
+    {
+      "path": "00 Start Here/schemas/setting_change.schema.json",
+      "bytes": 1372,
+      "sha256": "78d68f9cf20865f60cfabf197b674ba4176cc7016d3a7026d1b7962fc677d2f4"
+    },
+    {
+      "path": "00 Start Here/schemas/tenant.schema.json",
+      "bytes": 1018,
+      "sha256": "baa31e91f70a1b2a5e962e13a716174873c31293f7a43a286786c1a83fce985e"
+    },
+    {
+      "path": "00 Start Here/schemas/vidhi_actions.schema.json",
+      "bytes": 1074,
+      "sha256": "d9816ce68130a45de68535b17934917553ed904e70162ff1e5220df1b7b79418"
+    },
+    {
+      "path": "00 Start Here/verify/LICENSE.txt",
+      "bytes": 641,
+      "sha256": "2f5267944d5e19d53a4d68e3a0866e1b17eb10b027b66e5b90a6ee0c381ab7b5"
+    },
+    {
+      "path": "00 Start Here/verify/README.txt",
+      "bytes": 833,
+      "sha256": "296396cd9ed42e3e83da81ae974097af2c6192f5d05b81d9e0b8eb28c9ad2914"
+    },
+    {
+      "path": "00 Start Here/verify/export-signing-key.jwk.json",
+      "bytes": 208,
+      "sha256": "dd9fec0116eb842dc4b3e6a9a7c3838bfc2613f44ec0dbe7ac21894f7ed88bc8"
+    },
+    {
+      "path": "00 Start Here/verify/verify.mjs",
+      "bytes": 18172,
+      "sha256": "9c929d883ebe9a057dd57220512cea242dbf97d58b901c2f825571830382df1a"
+    },
+    {
+      "path": "01 Data/ai_runs.csv",
+      "bytes": 262,
+      "sha256": "41eee4f7f06e9f147bf650a34c5f909a1134fc5abaeefd6e1ecb72a76da3e432"
+    },
+    {
+      "path": "01 Data/ai_runs.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/approval_decision.csv",
+      "bytes": 65,
+      "sha256": "9e2cf39e89177df50950fbc79e39955b2cef6b3f6307908fd50165446d3f3fa1"
+    },
+    {
+      "path": "01 Data/approval_decision.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/approval_request.csv",
+      "bytes": 139,
+      "sha256": "bc8455bb0d6a7fc1a4c86126dcd7651f29f163075f85a0e9f2e698727f812642"
+    },
+    {
+      "path": "01 Data/approval_request.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/inbox_item.csv",
+      "bytes": 128,
+      "sha256": "3bd3772b3fe050e3d25179572bf3131d38308efb40b2027d6e1eedce7cc2d926"
+    },
+    {
+      "path": "01 Data/inbox_item.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/legal_entity.csv",
+      "bytes": 44,
+      "sha256": "62f037615b88064b246921514769840495d9943a4b851c67f810b0f7a9d5358d"
+    },
+    {
+      "path": "01 Data/legal_entity.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/notification.csv",
+      "bytes": 44,
+      "sha256": "fcb22566487171a218b9d0a1b6c94954cfd5d0b40152a81fbad16da784fb10b0"
+    },
+    {
+      "path": "01 Data/notification.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/setting.csv",
+      "bytes": 61,
+      "sha256": "a677690d8c79e8810a02783a6669e797218860b37e057ea3b6321f0f925da288"
+    },
+    {
+      "path": "01 Data/setting.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/setting_change.csv",
+      "bytes": 97,
+      "sha256": "5f30c94dcc70ab745db1363405552bd4e4521db1be52e5347a924198e5dee1ee"
+    },
+    {
+      "path": "01 Data/setting_change.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "01 Data/tenant.csv",
+      "bytes": 126,
+      "sha256": "f057f7d3ed0c5d12df9ef72acca3469e8940e1afb1f4535a824c3d5c61e9e624"
+    },
+    {
+      "path": "01 Data/tenant.jsonl",
+      "bytes": 151,
+      "sha256": "56396c53642a074400a6a183d6a34d4bf032138ac6cf77eedd595f9d2b97cf81"
+    },
+    {
+      "path": "01 Data/vidhi_actions.csv",
+      "bytes": 60,
+      "sha256": "803f0e1d38226e1727968152e49056e0909fb445424cabb437a63cdadcd1b59d"
+    },
+    {
+      "path": "01 Data/vidhi_actions.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "02 Audit Trail/audit-events-2000-01.jsonl",
+      "bytes": 618,
+      "sha256": "2fe8e47690c5f890929ba59cad4bb4bf2be41f240173e17949c4c512ca83c0f6"
+    },
+    {
+      "path": "07 People/restricted-hr.zip.enc",
+      "bytes": 84,
+      "sha256": "ced62a3ef3500e2358491ec0a5ac2befb305d0960714ec7933d2f283e59f2df0"
+    }
+  ],
+  "restricted_folders": [
+    {
+      "folder": "07 People",
+      "class": "hr",
+      "file": "07 People/restricted-hr.zip.enc",
+      "alg": "A256GCM",
+      "key_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "plaintext_sha256": "f53487ff22916c0b66efcbf8d9a80d06eb60959332c09729a964126cbdfdfb8c",
+      "inner_manifest_sha256": "b8c5209fbb7f2c00df3a5cb37dbe5276022dcfc5abd1641ee380b3129f1e2f29",
+      "datasets": [
+        "membership"
+      ]
+    }
+  ],
+  "pack_sha256": "2a97688a819e978d407af1106166567e514554da3413670f5f92bd3d415a856c",
+  "signature": {
+    "file": "manifest.json.jws",
+    "alg": "ES256",
+    "kid": "local:sign:export"
+  }
+}
