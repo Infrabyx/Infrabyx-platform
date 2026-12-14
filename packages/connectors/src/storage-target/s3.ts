@@ -209,6 +209,8 @@ export class S3StorageTarget implements StorageTargetPort {
           Body: bytes,
           ContentLength: bytes.byteLength,
           ContentType: "application/octet-stream",
+          // The algorithm header too: S3 requires it (or Content-MD5) on an Object Lock upload.
+          ChecksumAlgorithm: "SHA256",
           ChecksumSHA256: Buffer.from(fromHex(sha256)).toString("base64"),
           Metadata: { sha256, "data-class": o.dataClass },
           ...(o.writeOnce ? { IfNoneMatch: "*" } : {}),
