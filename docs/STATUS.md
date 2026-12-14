@@ -65,6 +65,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Lock:** SESSION LOCK #262 was FREE (session 58 ended 12 Dec 05:37 UTC) and taken at 14:06 UTC on 14 Dec.
 - **Owner reply of 13 Dec to the handover (R1-D-441):** #267, #268, #270 and #271 accepted as defaulted; #269 (batch 59's plan) approved with all six defaults, the Ecosystem Spec §12.1 change raised as PR-062; #272 approved as proposed (a new C-item for export pseudonyms, the key KMS-held through `KmsPort.mac`, 128-bit tokens, a REGULATED column without `identifies` refused in EXTERNAL), PR-FBX-72 unparked; PR-FBX-94 (FinbyxCl: client credentials for an outside GRC client bound to its certificate, RFC 8705) added to the after-pilot list after batches 64 and 65. Order: batch 59; PR-FBX-72; batch 4c; batch 5; the Keycloak glibc re-check (R1-D-434); the dated checks; each release in its own version PR.
 
+- **Batch 4c, PR-FBX-66 (R1-D-445, owner question #276, guide §7hx, threat model §3.238):** source-fed registers. `RegisterSource` and `store.source`; `listAsOf` and `exportRows` merge the product's records (read in the caller's transaction) with the manual rows; `registers/0004` (`source_id`) and `0005` (a unique index on current rows, built concurrently); the `source_column` refusal in `contracts`. Minors of `registers` and `contracts`.
+
 ## Fifty-eighth session (12 Dec 03:39 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 57 ended 11 Dec 12:52 UTC) and taken at 22:09 UTC on 11 Dec (03:39 IST, 12 Dec).

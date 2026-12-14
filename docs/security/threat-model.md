@@ -1991,6 +1991,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.238 Source-fed registers (`registers`, `contracts`; PR-FBX-66, R1-D-445)
+
+New data flow: a product's own records read by a `RegisterSource` inside the caller's transaction and merged, in
+memory, with the manual rows the store keeps. New data: `row_version.source_id`, the record's id (CONFIDENTIAL).
+
+- **I (another tenant's records):** the source reads in the caller's transaction, so the product's RLS applies; the
+  store keeps no record, only its id on the manual row.
+- **T (two manual rows for one record, or a moved id):** one current or pending row per record, checked on write and
+  held by a partial unique index; `source_id` is immutable under the version guard.
+- **T (a source overriding manual data):** a source row with a manual or unknown column is refused, as is a manual write
+  of a source column.
+- **D (an unbounded source):** at most `maxRows` rows per sheet, refused beyond.
+- **I (sealed values):** a merge never opens a sealed manual value; `reveal` stays the only way, ledgered.
+- **Residual:** the record's id is kept in clear; the id column cannot be REGULATED.
+
 ### 3.234 The register period lock and checker levels (`registers`, `contracts`; PR-FBX-67, PR-UDF-097, R1-D-440)
 
 New data: one row per tenant, register and sheet with the last closed day, and a `post_close` flag on each version.
