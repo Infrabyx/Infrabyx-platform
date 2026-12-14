@@ -132,7 +132,7 @@ beforeAll(async () => {
 });
 afterAll(async () => db?.end());
 
-describe("@IPB-02-AT-24 source-fed registers (PR-FBX-66)", () => {
+describe("@IPB-02-AT-03 source-fed registers (PR-FBX-66)", () => {
   it("takes an entered text or integer id column that is not REGULATED", () => {
     const s = new RegisterStore({ kernel: db.kernel, audit: db.audit }).define(LOANS);
     expect(() => s.source({ ...loans, idColumn: "amount" })).toThrow(RegisterError);
