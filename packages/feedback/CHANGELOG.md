@@ -1,5 +1,12 @@
 # @infrabyx/feedback
 
+## 1.1.15
+
+### Patch Changes
+
+- Updated dependencies [739024d]
+  - @infrabyx/ui@1.5.0
+
 ## 1.1.14
 
 ### Patch Changes
