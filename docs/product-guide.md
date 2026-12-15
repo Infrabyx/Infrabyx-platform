@@ -3951,6 +3951,55 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7id. `NOCIssued` and `ReconciliationBreakRaised` (`@infrabyx/contracts` minor; PR-FBX-916, PR-FBX-921; R1-D-456)
+
+Two Ecosystem events now have data schemas. Validate before you publish, and key your outbox row by the idempotency key.
+
+```ts
+import {
+  NOCIssuedData,
+  SERVICING_EVENTS,
+  servicingIdempotencyKey,
+  ReconciliationBreakRaisedData,
+  RECONCILIATION_EVENTS,
+  reconciliationIdempotencyKey,
+} from "@infrabyx/contracts/events";
+
+const noc = NOCIssuedData.parse({
+  loan_id,
+  noc_ref, // your document store's reference
+  document_sha256, // of the NOC's bytes
+  issued_at,
+  pending_release_actions: [{ collateral_id, release_type: "PLEDGE_CLOSED" }], // [] when all are done
+});
+outbox.add(SERVICING_EVENTS.NOCIssued.type, noc, servicingIdempotencyKey("NOCIssued", noc));
+
+const brk = ReconciliationBreakRaisedData.parse({
+  recon_run_id,
+  break_id,
+  break_type: "VALUE_MISMATCH", // or your own code, e.g. "LOSS_GL"
+  owner: "collateral", // the domain that owns the data
+  counterpart: "risk",
+  as_of: "2026-12-14",
+  records: 2,
+  record_refs: ["pl_0001", "pl_0002"], // up to 100
+  amount_paise: -125_000, // owner's figure less the copy's
+});
+outbox.add(
+  RECONCILIATION_EVENTS.ReconciliationBreakRaised.type,
+  brk,
+  reconciliationIdempotencyKey(brk),
+);
+```
+
+- `in.infrabyx.servicing.NOCIssued.v1`, key `loan_id`; `in.infrabyx.platform.ReconciliationBreakRaised.v1`, key
+  (`recon_run_id`, `break_id`). Neither is a regulated message: no JWS.
+- References and codes only. A name, PAN, phone number, e-mail address or Aadhaar number anywhere in the data, unknown
+  fields included, is refused.
+- **Moving off your local schemas.** FinbyxCl's `ReconBreakData` carries `amount` as `{ amount, currency }` and
+  `owner: "risk"`; publish `amount_paise` (an integer) instead and name the data's owner. `NOC_READY` becomes
+  `NOCIssued` once the NOC is generated.
+
 ## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
 
 After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;
