@@ -1,5 +1,21 @@
 # @infrabyx/testing
 
+## 1.61.0
+
+### Minor Changes
+
+- 489d9ae: A DPoP test device (`@infrabyx/crypto/dpop-test`, `dpopTestDevice`, re-exported by `@infrabyx/testing`): a throwaway P-256 key that makes RFC 9449 proofs with `ath`, for products' sign-in, refresh and API tests. `FakeCustomerIdentity` in `@infrabyx/connectors/identity`: a customer IdP held in memory for dev and test stacks, under the unchanged `CustomerIdentityBase` rules, with opaque tokens and `lastCode`; refused in prod, dr and pre-prod (PR-FBX-906; R1-D-454).
+
+### Patch Changes
+
+- Updated dependencies [489d9ae]
+  - @infrabyx/crypto@1.20.0
+  - @infrabyx/audit@1.14.13
+  - @infrabyx/config@1.27.2
+  - @infrabyx/fakes@1.19.2
+  - @infrabyx/seed@1.4.13
+  - @infrabyx/tenancy@1.37.4
+
 ## 1.60.1
 
 ### Patch Changes
