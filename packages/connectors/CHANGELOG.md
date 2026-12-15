@@ -1,5 +1,12 @@
 # @infrabyx/connectors
 
+## 1.48.3
+
+### Patch Changes
+
+- Updated dependencies [67bca17]
+  - @infrabyx/tenancy@1.38.0
+
 ## 1.48.2
 
 ### Patch Changes

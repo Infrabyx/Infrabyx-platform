@@ -1,5 +1,12 @@
 # @infrabyx/notify
 
+## 1.8.17
+
+### Patch Changes
+
+- Updated dependencies [67bca17]
+  - @infrabyx/tenancy@1.38.0
+
 ## 1.8.16
 
 ### Patch Changes
