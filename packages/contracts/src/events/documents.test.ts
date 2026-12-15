@@ -24,6 +24,7 @@ import {
   EXECUTION_PACK_MANIFEST_TYPE,
   PRIVACY_POLICY_LSP_TYPE,
   SHARED_DOCUMENT_TYPES,
+  RE_CUSTOMER_DOCUMENT_TYPES,
   executedDocumentMismatches,
   PACK_PHYSICAL_REASONS,
   PACK_RE_INSTRUCTIONS_MAX,
@@ -633,6 +634,21 @@ describe("PR-UDF-077 (R1-D-259): shared document types and the executed-file lin
     // A general policy needs no application.
     const policy = DocumentSharedData.parse({ ...shared, type: PRIVACY_POLICY_LSP_TYPE });
     expect(policy.application_id).toBeUndefined();
+  });
+
+  it("spells the RE's other customer documents (PR-UDF-093), the type staying open", () => {
+    expect(RE_CUSTOMER_DOCUMENT_TYPES).toHaveLength(13);
+    expect(Object.isFrozen(RE_CUSTOMER_DOCUMENT_TYPES)).toBe(true);
+    expect(new Set(RE_CUSTOMER_DOCUMENT_TYPES).size).toBe(RE_CUSTOMER_DOCUMENT_TYPES.length);
+    for (const type of RE_CUSTOMER_DOCUMENT_TYPES) {
+      expect(type, type).toMatch(/^[A-Z][A-Z0-9_]{1,63}$/);
+      expect(SHARED_DOCUMENT_TYPES as readonly string[]).not.toContain(type);
+      expect(DocumentSharedData.safeParse({ ...shared, type }).success, type).toBe(true);
+    }
+    // A code on neither list is still a DocumentShared type.
+    expect(DocumentSharedData.safeParse({ ...shared, type: "LENDER_OWN_NOTICE" }).success).toBe(
+      true,
+    );
   });
 
   it("takes an optional source_document by id and version, refusing a malformed one", () => {

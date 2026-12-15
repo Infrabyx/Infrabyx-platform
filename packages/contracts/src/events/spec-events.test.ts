@@ -45,6 +45,32 @@ describe("spec events", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("EvidenceSubmitted takes an optional register block (PR-FBX-70, PR-064) naming one of its artefacts", () => {
+    const register = {
+      code: "REG-LOANS",
+      sheet: "Disbursements",
+      period: { from: "2026-10-01", to: "2026-12-31" },
+      row_count: 1250,
+      definition_version: "1.2.0",
+      export_sha256: "a".repeat(64),
+    };
+    const ok = EvidenceSubmittedData.parse({ ...evidence, register });
+    expect(ok.register).toEqual(register);
+    // Optional: an event without it, as today's producers send, still parses.
+    expect(EvidenceSubmittedData.parse(evidence).register).toBeUndefined();
+    const bad = (r: Record<string, unknown>) =>
+      EvidenceSubmittedData.safeParse({ ...evidence, register: { ...register, ...r } }).success;
+    expect(bad({ export_sha256: "b".repeat(64) })).toBe(false); // names no artefact
+    expect(bad({ code: "loans" })).toBe(false);
+    expect(bad({ sheet: "" })).toBe(false);
+    expect(bad({ sheet: "x".repeat(32) })).toBe(false);
+    expect(bad({ period: { from: "2026-12-31", to: "2026-10-01" } })).toBe(false);
+    expect(bad({ row_count: -1 })).toBe(false);
+    expect(bad({ row_count: 1.5 })).toBe(false);
+    expect(bad({ definition_version: "v1" })).toBe(false);
+    expect(bad({ rows: [] })).toBe(false); // strict: no rows ride along
+  });
   it("ProviderIncident is INTERNAL and never carries tenant ids", () => {
     expect(ProviderIncidentData.safeParse(incident).success).toBe(true);
     expect(ProviderIncidentData.safeParse({ ...incident, extra: 1 }).success).toBe(true);

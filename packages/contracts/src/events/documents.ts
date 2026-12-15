@@ -76,6 +76,42 @@ export const SHARED_DOCUMENT_TYPES = Object.freeze([
   PRIVACY_POLICY_LSP_TYPE,
 ] as const);
 
+/**
+ * Shared spellings for the regulated entity's other customer documents (Udofin PR-UDF-093,
+ * R1-D-446 (e)), as Udofin's request lists them, with the template reference it gives. Each is a
+ * `DocumentShared.type`. `type` stays an open code: a code missing here is not refused. Every LOS
+ * that shares one of these spells it with this constant, so a journey can place it.
+ */
+export const RE_CUSTOMER_DOCUMENT_TYPES = Object.freeze([
+  /** The deficiency letter. */
+  "DEFICIENCY_LETTER",
+  /** The decline or rejection letter (RBC-A21, CF-A17). */
+  "DECLINE_LETTER",
+  /** The change-of-terms notice (RBC-A03). */
+  "CHANGE_OF_TERMS_NOTICE",
+  /** The rate reset intimation (RBC-A09). */
+  "RATE_RESET_INTIMATION",
+  /** The quarterly statement (RBC-A09). */
+  "QUARTERLY_STATEMENT",
+  /** The SMA/NPA information (IRACP-A01). */
+  "SMA_NPA_INFORMATION",
+  /** The microfinance loan card (RBC-A08). */
+  "MICROFINANCE_LOAN_CARD",
+  /** The periodic KYC updation intimation (KYC-A04). */
+  "PERIODIC_KYC_UPDATION_INTIMATION",
+  /** The beneficial ownership declaration (KYC-A02). */
+  "BENEFICIAL_OWNERSHIP_DECLARATION",
+  /** The regulated entity's Fair Practices Code acknowledgement (RBC-A01). */
+  "FPC_ACKNOWLEDGEMENT",
+  /** The schedule of interest rates and charges (RBC-A13). */
+  "SCHEDULE_OF_RATES_AND_CHARGES",
+  /** The citizens' charter (CIR-A08). */
+  "CITIZENS_CHARTER",
+  /** The regulated entity's customer feedback survey (CIR-A10). */
+  "CUSTOMER_FEEDBACK_SURVEY",
+] as const);
+export type ReCustomerDocumentType = (typeof RE_CUSTOMER_DOCUMENT_TYPES)[number];
+
 const ref = z.string().regex(/^[A-Za-z0-9_.:-]{3,128}$/);
 const code = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);

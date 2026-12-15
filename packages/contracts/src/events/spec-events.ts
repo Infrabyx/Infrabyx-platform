@@ -7,6 +7,8 @@
 // unknown fields pass through, as for the module events.
 import { z } from "zod";
 
+import { REGISTER_CODE } from "../registers.js";
+
 export const EVIDENCE_SUBMITTED_TYPE = "in.infrabyx.grc.EvidenceSubmitted.v1";
 export const PROVIDER_INCIDENT_TYPE = "in.infrabyx.platform.ProviderIncident.v1";
 
@@ -45,8 +47,34 @@ export const EvidenceSubmittedData = z
       .strict()
       .refine((p) => p.from <= p.to, "period.from is after period.to")
       .optional(),
+    /**
+     * A register's evidence (Finbyx PR-FBX-70; platform request PR-064, approved by the owner on
+     * 15 Dec 2026 for Ecosystem Spec §3.4): which register, sheet and period an exported register
+     * file covers, how many rows it holds, the definition version it was written under and the
+     * export's SHA-256, so a consumer reads the evidence without the rows. Optional and additive:
+     * the payload stays open (`loose`), so a consumer on the earlier schema keeps reading the event.
+     * The export itself is one of `artefacts`, and `export_sha256` is that artefact's `sha256`.
+     */
+    register: z
+      .object({
+        code: z.string().regex(REGISTER_CODE),
+        sheet: z.string().min(1).max(31),
+        period: z
+          .object({ from: z.iso.date(), to: z.iso.date() })
+          .strict()
+          .refine((p) => p.from <= p.to, "register.period.from is after register.period.to"),
+        row_count: z.number().int().min(0).max(10_000_000),
+        definition_version: z.string().regex(/^\d+\.\d+\.\d+$/),
+        export_sha256: sha256,
+      })
+      .strict()
+      .optional(),
   })
-  .loose();
+  .loose()
+  .refine((d) => !d.register || d.artefacts.some((a) => a.sha256 === d.register?.export_sha256), {
+    message: "register.export_sha256 names none of the artefacts",
+    path: ["register", "export_sha256"],
+  });
 export type EvidenceSubmittedData = z.infer<typeof EvidenceSubmittedData>;
 
 export const PROVIDER_INCIDENT_STATUSES = ["OPEN", "DEGRADED", "RECOVERED"] as const;
