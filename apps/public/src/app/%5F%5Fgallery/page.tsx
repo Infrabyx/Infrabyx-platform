@@ -22,13 +22,19 @@ import {
   ErrorState,
   ErrorSummary,
   Field,
+  GroupedNav,
   HelpButton,
   KeyboardMap,
   LiveRegion,
+  ModuleSwitcher,
+  type NavTree,
   Notice,
+  PageTabs,
   PermissionDenied,
   SavedViewPicker,
+  SidebarNav,
   Skeleton,
+  Tooltip,
   WorkspaceSwitcher,
 } from "@infrabyx/ui";
 import { requestContext } from "../../server/request.ts";
@@ -50,6 +56,29 @@ const help = {
   plain:
     "The Corporate Identity Number the Registrar of Companies gives every company registered in India.",
 };
+
+// One tree for the three navigation variants (PR-FBX-976).
+const navTree: NavTree = [
+  {
+    id: "offices",
+    label: "Offices",
+    hint: "Branches and their staff",
+    modules: [
+      {
+        id: "branches",
+        label: "Branches",
+        href: "/__gallery",
+        hint: "Every office and its address",
+        pages: [
+          { id: "branch-list", label: "List", href: "/__gallery", current: true },
+          { id: "branch-map", label: "Map", href: "/__gallery", hint: "By district" },
+        ],
+      },
+      { id: "staff", label: "Staff", href: "/__gallery" },
+    ],
+  },
+  { id: "reports", label: "Reports", href: "/__gallery", hint: "Monthly returns" },
+];
 
 export default async function Gallery() {
   const ctx = await requestContext();
@@ -250,6 +279,17 @@ export default async function Gallery() {
           reason="Offices are open to administrators."
           fix={{ label: "Ask an administrator", href: "/__gallery" }}
         />
+        <ModuleSwitcher tree={navTree} id="g-switcher" />
+        <Tooltip content="Downloads the rows shown, as CSV">
+          <button type="button" className="ibx-button">
+            Export
+          </button>
+        </Tooltip>
+        <div data-density="compact">
+          <SidebarNav tree={navTree} id="g-sidenav" label="Gallery sidebar" />
+        </div>
+        <PageTabs tree={navTree} id="g-tabs" />
+        <GroupedNav tree={navTree} id="g-groupnav" label="Gallery sections" />
         <KeyboardMap
           groups={[{ id: "global", label: "Global shortcuts" }]}
           shortcuts={[{ id: "palette", label: "Open search", combo: "Ctrl+K", group: "global" }]}

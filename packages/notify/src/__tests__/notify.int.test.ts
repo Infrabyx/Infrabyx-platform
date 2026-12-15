@@ -569,6 +569,7 @@ describe("idempotency, errors, reports and the approval notifier", () => {
 });
 
 describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
+  const CODE_TOKEN = /(?<![0-9A-Za-z])493817(?![0-9A-Za-z])/;
   const ctx = withTenant("tnt_a", ["SVC_IDENTITY"], { principal: { id: "svc_identity" } });
   const sender = () =>
     notifyOtpSender({ notify: svc, classes: { sms: "security.sign_in_code" }, context: () => ctx });
@@ -604,10 +605,11 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
         )
       ).rows,
     );
-    expect(dump).not.toContain("493817");
+    // As a whole token: a hash or ULID in the rows may hold these six digits by chance.
+    expect(dump).not.toMatch(CODE_TOKEN);
     expect(dump).not.toContain("+919800000077");
     const ledger = JSON.stringify((await db.admin.query("select * from audit.ledger")).rows);
-    expect(ledger).not.toContain("493817");
+    expect(ledger).not.toMatch(CODE_TOKEN);
     // The same key is the same message: nothing is sent again.
     const before = smsVars.length;
     await sender().send(msg("otp-key-0001"));

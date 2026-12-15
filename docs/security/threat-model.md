@@ -1991,6 +1991,25 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.243 A DPoP test device and an in-memory customer IdP (`crypto`, `testing`, `connectors`; PR-FBX-906, R1-D-454)
+
+New test and dev tooling, no production data flow. `@infrabyx/crypto/dpop-test` (`dpopTestDevice`, re-exported by
+`@infrabyx/testing`) signs DPoP proofs with a throwaway P-256 key; `FakeCustomerIdentity` (`@infrabyx/connectors/identity`)
+is a customer IdP held in memory under the unchanged `CustomerIdentityBase`.
+
+- **S (forged sessions in a real stack):** the fake refuses to construct when `appEnv` is `prod`, `dr` or `pre-prod`
+  (`PROD_GUARD_ENVS`); its tokens are 256-bit random strings known only to its own in-memory table, never an unsigned
+  or self-signed JWT, so nothing it issues verifies at any other verifier, and they die with the process.
+- **E (staff roles for customers):** the base's rule stands: customer accounts get product roles only, refused at
+  construction otherwise; a customer token is never MFA.
+- **I (codes):** codes are random six digits from `@infrabyx/crypto`; the fake keeps the last code per login for the
+  test to read (`lastCode`), in memory, outside production only.
+- **T (signing outside `crypto`):** the device's signing stays in `packages/crypto` (IPB-12-05); a product's tests import
+  it instead of `node:crypto`. It only signs proofs with a key made in the process; it never verifies or holds a
+  platform key.
+- **Residual:** a stack mislabelled as `dev` in production would run the fake; the same holds for seeds, and
+  `APP_ENV` is checked by the deployment's own guards (PL1-D-06).
+
 ### 3.242 Delivering an archived document by deep link (`workflow`; PR-FBX-69, owner answer #280 (i), R1-D-453)
 
 New data flow: `DocumentIssuer.deliver` sends a NOTIFY message about an archived (REGULATED) document, and
