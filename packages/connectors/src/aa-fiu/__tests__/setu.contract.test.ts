@@ -1,7 +1,8 @@
 // AA_FIU contract legs for Setu (OWNER-QUESTIONS #97, R1-D-61). Hermetic: the Setu FIU stub, whose
 // shapes are stub-shaped until the owner's sandbox exists; the adapter stays `unproven` and off.
 // Then what only `setu-aa` promises: off until its flag, payloads in STORAGE by hash with only a
-// masked account returned, a slow session answered PENDING, and an unknown consent refused.
+// masked account returned, a slow session answered PENDING, and an unknown consent refused; the
+// AA's id and NOT_VERIFIED signature results on every consent and payload (PR-FBX-92).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newId, sha256Hex } from "@infrabyx/crypto";
 import {
@@ -355,6 +356,28 @@ describe("R1-D-61 the Setu AA adapter", () => {
       expect(x.body.toString("utf8")).not.toContain(ref.id);
       expect(x.body.toString("utf8")).not.toContain(ref.kind);
     }
+  });
+
+  it("carries the AA's id from the handle, no artefact, and never a verified signature (PR-FBX-92)", async () => {
+    const consents = new Map<string, SetuConsentRecord>();
+    const p = make(consents);
+    const c = await p.requestConsent(ask());
+    const notChecked = { status: "NOT_VERIFIED", by: "NONE", reason: "ALGORITHM_NOT_APPROVED" };
+    expect(c.aaId).toBe(stub.customerHandle.split("@")[1]);
+    expect(consents.get(c.consentId)?.aaId).toBe(c.aaId);
+    // Setu's stub-shaped read-back carries no signed artefact ([VERIFY] against the sandbox).
+    expect(c).not.toHaveProperty("artefactJws");
+    expect(c.artefactSignature).toEqual(notChecked);
+    stub.approve(c.consentId);
+    const r = await p.fetch({ consentId: c.consentId, range: c.dataRange, dataPrefix: PREFIX });
+    expect(r.payloads.length).toBeGreaterThan(0);
+    for (const x of r.payloads) expect(x.fipSignature).toEqual(notChecked);
+    // A record kept before PR-FBX-92 has no AA id: the consent then carries none.
+    const { aaId: _a, ...older } = consents.get(c.consentId)!;
+    consents.set(c.consentId, older);
+    const again = await p.consentStatus(c.consentId);
+    expect(again).not.toHaveProperty("aaId");
+    expect(again.artefactSignature).toEqual(notChecked);
   });
 
   it("maps ReBIT account types and masks any full account number", () => {

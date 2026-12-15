@@ -1991,6 +1991,36 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.247 The AA's identity, the signed consent artefact and signature results (`contracts`, `fakes`, `connectors`, `testing`; PR-FBX-92, R1-D-462, owner question #291)
+
+New data on an existing flow: an `AaConsent` may carry the AA's id (`aaId`), the signed consent artefact as received
+(`artefactJws`, a compact JWS of at most 64 KiB) and a `SignatureCheck` (`artefactSignature`); an `FiPayload` may carry
+`fipSignature`. No new port, adapter, network call or key. The platform verifies no signature: ReBIT's RS256 [VERIFY] is
+not on the approved allow-list (ES256, PS256; PL2-C-02, PL2-D-48), so every platform result is `NOT_VERIFIED` by `NONE`
+(`ALGORITHM_NOT_APPROVED`) until the owner decides #291 (b).
+
+- **S (an artefact taken for proof):** an unverified artefact is evidence of what the AA sent, never proof that the AA
+  signed it; anyone on the path (the TSP, a compromised AA endpoint) could supply one. The result says so in data:
+  `NOT_VERIFIED` must carry a reason, `VERIFIED` and `FAILED` must name who checked and when, and the contract cases
+  refuse any platform result of `VERIFIED` by `PLATFORM`. A `PROVIDER` result is the provider's word only. Guide §7ii
+  tells products to show "not verified by the platform". `aaId` is the handle's suffix, asserted by the customer's
+  request, not by a registry lookup.
+- **T (a changed artefact or result):** the artefact is kept exactly as received and the same on every read-back; it is
+  never decoded, parsed or normalised, so what a product stores is what arrived. Nothing detects a change before the
+  owner approves verification; a product that keeps its own fingerprint (RFC 8785 SHA-256 of the read-back) can show
+  that its copy has not changed since receipt, not that the AA signed it.
+- **T/D (a malformed or oversized artefact):** only a compact JWS of three non-empty base64url segments, at most 64
+  KiB, is carried (`isCompactJwsShape`, a linear check); anything else is left out (the fake answers `NO_SIGNATURE`).
+  The `keyId` is at most 128 characters without control characters; the `alg` is a short token and is never acted on.
+- **I (what the artefact discloses):** the consent artefact holds the consent's terms and the customer's AA handle, as
+  the consent already does; it is REGULATED with the rest of the AA flow and stays `IN`. It is not personal data beyond
+  that and is not logged or put in an event by the adapters. The contract cases leave it out of the Aadhaar text scan
+  (opaque base64url, where a digit run is noise) and check its shape instead; a product must not decode it into logs.
+- **E:** none; the fields grant nothing.
+- **Residual:** until #291 (b) is decided, a forged artefact relayed by a TSP is indistinguishable here from a real one.
+  Verification would need RS256 as a new C-item, the AA Central Registry's keys and their rotation, and its own threat
+  model.
+
 ### 3.246 The pledgee's daily statement of every pledge and lien (`contracts`, `connectors`, `fakes`, `testing`; PR-FBX-928, R1-D-460)
 
 New data flow, off like the rest of the ports (§3.229): once a day a product asks the depository for every pledge in

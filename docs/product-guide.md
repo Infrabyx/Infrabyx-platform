@@ -3951,6 +3951,47 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ii. The AA's identity, the signed consent artefact and signature results (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/connectors`, `@infrabyx/testing` minors; PR-FBX-92; R1-D-462, owner question #291)
+
+An `AaConsent` may now carry the AA's id (`aaId`), the signed consent artefact exactly as the AA sent it
+(`artefactJws`, ReBIT's consent JWS) and the result of its signature's verification (`artefactSignature`); each
+`FiPayload` may carry the FIP signature's result (`fipSignature`). All four are optional: an adapter that cannot fill one
+leaves it out.
+
+```ts
+const c = await aa.consentStatus(consentId);
+// Store what you receive, as received: the AA's id and the artefact are evidence (AA para 17).
+await consents.saveEvidence(consentId, {
+  aaId: c.aaId ?? null, // e.g. "setu-aa"; absent on a consent kept before this release
+  artefactJws: c.artefactJws ?? null, // compact JWS, at most 64 KiB; never decode it to decide anything
+  artefactSignature: c.artefactSignature ?? null,
+});
+
+// Show the result as it is. Today the platform's adapters always answer:
+// { status: "NOT_VERIFIED", by: "NONE", reason: "ALGORITHM_NOT_APPROVED" } (the fake adds alg "RS256")
+const label =
+  c.artefactSignature?.status === "VERIFIED"
+    ? `verified by ${c.artefactSignature.by === "PROVIDER" ? "the provider" : "the platform"}`
+    : c.artefactSignature?.status === "FAILED"
+      ? "signature check failed"
+      : "not verified by the platform";
+```
+
+- **The rule:** store what you receive; show `NOT_VERIFIED` as "not verified by the platform". Never present an
+  artefact as proof of the AA's signature while its result is `NOT_VERIFIED`; it is evidence of what the AA sent.
+- **Why not verified:** ReBIT signs consent artefacts and FI data with RS256 [VERIFY]; the platform's approved JWS
+  algorithms are ES256 and PS256 only (PL2-C-02, PL2-D-48). Verification waits for the owner's cryptography decision
+  (#291). Until then no platform adapter reports `VERIFIED`, and `by: "PLATFORM"` never appears with `VERIFIED`.
+- **`setu-aa`:** `aaId` is the customer handle's suffix, kept in its consent record when the consent is asked (a record
+  kept before this release has none); Setu's stub-shaped read-back carries no artefact, so `artefactJws` is absent until
+  the sandbox shows the field. Your `SetuConsentRecord` table gains an optional `aaId` column (text) to keep.
+- **The fake:** `new FakeAccountAggregator()` fills `aaId: "fake-aa"`, a synthetic artefact (base64url of fixed JSON
+  and of `fake-signature`; no signature) and NOT_VERIFIED results. Pass `aaId`, `artefactJws` (a function or `null`),
+  `artefactSignature` or `fipSignature` for other results in your tests; `sendArtefact` changes the artefact for the next
+  consents. An artefact that fails `isCompactJwsShape` is never returned.
+- **Your own fingerprint:** keep it if you like (an RFC 8785 SHA-256 of the read-back); it is not the signature.
+- No migration in the platform, no setting, no environment variable. Your own tables need the columns above.
+
 ## 7ih. Rate sensitivity both ways, and the duration gap (`@infrabyx/regcalc` minor; PR-FBX-961; R1-D-461)
 
 `almModel`'s `setup.shockBp` is now signed: 1 to 10,000 for a rise, −1 to −10,000 for a fall (never 0; default 200,
