@@ -60,6 +60,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Sixtieth session (15 Dec 08:56 IST, owner chat) — in progress
+
+- **Lock:** SESSION LOCK #262 was FREE (session 59 ended 03:13 UTC) and taken at 03:26 UTC on 15 Dec.
+- **Owner reply of 15 Dec to #278 to #281 (R1-D-452):** #278 and #279 accepted; #280 option (i): NOTIFY carries a deep link to the product's signed-in route, the issuer checks access and presigns at the click for at most 300 seconds, the record keeps channel, message id, SHA-256 and each presign's expiry, never the link (no change to IPB-02-15); #281 triage approved with the 14c OpenPGP request moved after the pilot (CIC files uploaded by hand, direct SFTP off). Order: PR-FBX-69; then 906, 976, 977, 14c WD/LD, 907, 916, 921, 920, 928, 961, 92, 945 (a plan first), each released in its own version PR; Keycloak 26.8.2-5 scan on 21 Dec; CVE-2026-76844's waiver review by 4 Jan.
+
 ## Fifty-ninth session (14 Dec 19:36 IST to 15 Dec, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 58 ended 12 Dec 05:37 UTC) and taken at 14:06 UTC on 14 Dec.

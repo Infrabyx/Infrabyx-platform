@@ -1,7 +1,8 @@
 # R1 — FinbyxCl's requests since 11 December: triage (plan)
 
-**Status:** proposed 15 Dec 2026 (fifty-ninth session, R1-D-451), for the owner's approval (owner question #281). Nothing
-here is built until the owner answers. Asked by the owner on 15 Dec 2026 (R1-D-447): read every PR-FBX row filed since
+**Status:** **approved by the owner with one change, 15 Dec 2026 (question #281, R1-D-452):** the 14c OpenPGP request
+(item 4) moves to the after-pilot list, since FinbyxCl uploads every CIC file by hand for the pilot and its direct SFTP
+is off. Proposed 15 Dec 2026 (fifty-ninth session, R1-D-451). Asked by the owner on 15 Dec 2026 (R1-D-447): read every PR-FBX row filed since
 11 Dec not yet built, mark the ones already covered as done, and sort the rest into pre-pilot and after-pilot, with a
 one-line reason each; PR-FBX-906, 976, 977 and the 14c requests for PGP and the WD/LD file format first; PR-FBX-94 after
 the pilot.
@@ -28,38 +29,38 @@ so LAS rows count as pre-pilot unless a shim already covers them safely.
 
 In the order proposed. Each gets a short plan of its own where §3 says so; small ones go in batches of up to five.
 
-| #   | Request                   | Package                                    | One-line reason                                                                                                                                          |
-| --- | ------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | PR-FBX-906                | `testing`, `fakes`                         | Blocks the borrower portal's sign-in routes and DPoP round trip; a product cannot build either under IPB-12-05. Moves `connectors`' test-only pieces out |
-| 2   | PR-FBX-976                | `ui`                                       | The shell's navigation variants, `Tooltip` and density tokens are needed for the design Step 0; Finbyx's local copies would fork the shell               |
-| 3   | PR-FBX-977                | `ui` (tokens)                              | Hindi text needs Noto Sans Devanagari in the token font stacks; a small token change                                                                     |
-| 4   | 14c: OpenPGP encryption   | `crypto` (or `connectors` `FILE_TRANSFER`) | A CIC that requires encrypted SFTP cannot be served; **locked list (cryptography): needs a C-item, §3 (4)**                                              |
-| 5   | 14c: WD/LD Annex I and II | `returns-packs`, `returns-kernel`          | The monthly wilful and large defaulter files to the four CICs (RR8.4) have no pack or writer                                                             |
-| 6   | PR-FBX-907                | `contracts`, `tenancy`                     | A wrong role must answer 403, not 409 (the owner's answer of 10 Dec); a catalogue code and its use in approvals                                          |
-| 7   | PR-FBX-916                | `contracts`                                | `NOCIssued` follows `CollateralReleased` on every closed LAS loan; one schema                                                                            |
-| 8   | PR-FBX-921                | `contracts`                                | `ReconciliationBreakRaised` goes on the risk feed (accepted pre-pilot with PR-FBX-911); one schema                                                       |
-| 9   | PR-FBX-920                | `tenancy`                                  | Every CloudEvent needs the entity's `reid`; the shim puts the legal entity id there, which LawDocsComply cannot resolve                                  |
-| 10  | PR-FBX-928                | `contracts`, `connectors`, `fakes`         | LAS's daily reconciliation needs the pledgee-side statement of every pledge and lien; an addition to the ports of PR-FBX-909                             |
-| 11  | PR-FBX-961                | `regcalc`                                  | ALM rate sensitivity needs a falling shock and the duration gap (ALM paras 45, 46, 52); the shim's linear negation is approximate                        |
-| 12  | PR-FBX-92                 | `contracts`, `connectors` (`aa-fiu`)       | The AA's identity, the signed consent artefact and the FIP signature's verification are records the AA Directions ask for (paras 17, 24)                 |
-| 13  | PR-FBX-945                | `contracts`, `tenancy`                     | Least privilege for annex G's teams: today every screen maps to the six `ORG_*` roles. A plan first (a roles change touches every product)               |
+| #   | Request                   | Package                              | One-line reason                                                                                                                                          |
+| --- | ------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | PR-FBX-906                | `testing`, `fakes`                   | Blocks the borrower portal's sign-in routes and DPoP round trip; a product cannot build either under IPB-12-05. Moves `connectors`' test-only pieces out |
+| 2   | PR-FBX-976                | `ui`                                 | The shell's navigation variants, `Tooltip` and density tokens are needed for the design Step 0; Finbyx's local copies would fork the shell               |
+| 3   | PR-FBX-977                | `ui` (tokens)                        | Hindi text needs Noto Sans Devanagari in the token font stacks; a small token change                                                                     |
+| 4   | 14c: WD/LD Annex I and II | `returns-packs`, `returns-kernel`    | The monthly wilful and large defaulter files to the four CICs (RR8.4) have no pack or writer                                                             |
+| 5   | PR-FBX-907                | `contracts`, `tenancy`               | A wrong role must answer 403, not 409 (the owner's answer of 10 Dec); a catalogue code and its use in approvals                                          |
+| 6   | PR-FBX-916                | `contracts`                          | `NOCIssued` follows `CollateralReleased` on every closed LAS loan; one schema                                                                            |
+| 7   | PR-FBX-921                | `contracts`                          | `ReconciliationBreakRaised` goes on the risk feed (accepted pre-pilot with PR-FBX-911); one schema                                                       |
+| 8   | PR-FBX-920                | `tenancy`                            | Every CloudEvent needs the entity's `reid`; the shim puts the legal entity id there, which LawDocsComply cannot resolve                                  |
+| 9   | PR-FBX-928                | `contracts`, `connectors`, `fakes`   | LAS's daily reconciliation needs the pledgee-side statement of every pledge and lien; an addition to the ports of PR-FBX-909                             |
+| 10  | PR-FBX-961                | `regcalc`                            | ALM rate sensitivity needs a falling shock and the duration gap (ALM paras 45, 46, 52); the shim's linear negation is approximate                        |
+| 11  | PR-FBX-92                 | `contracts`, `connectors` (`aa-fiu`) | The AA's identity, the signed consent artefact and the FIP signature's verification are records the AA Directions ask for (paras 17, 24)                 |
+| 12  | PR-FBX-945                | `contracts`, `tenancy`               | Least privilege for annex G's teams: today every screen maps to the six `ORG_*` roles. A plan first (a roles change touches every product)               |
 
 ## 3. After the pilot
 
-| Request    | Package                         | One-line reason                                                                                                |
-| ---------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| PR-FBX-94  | `tenancy`, `connectors`         | The owner's decision (13 Dec): after batches 64 and 65; the GRC pull is served only below production meanwhile |
-| PR-FBX-940 | `identity`, `contracts`         | The same mechanism as PR-FBX-94, built once with it; Udofin's LAS calls stay below production meanwhile        |
-| PR-FBX-917 | `contracts`, `connectors` (KMS) | BYOK through cross-account grants is large and needs accounts; the pilot uses the platform-managed tenant key  |
-| PR-FBX-918 | `export`, `contracts`           | Only matters once a tenant key can be revoked (PR-FBX-917); Finbyx gates `run` itself meanwhile                |
-| PR-FBX-919 | `tenancy`, `export`, `consent`  | No tenant purge exists (#910); the hold matters at a tenant's exit, not in the pilot                           |
-| PR-FBX-922 | `workflow`                      | The Work Inbox task shim records owner and status adequately                                                   |
-| PR-FBX-929 | `export`                        | Finbyx's own submission tables already keep the hash, versions and upload record                               |
-| PR-FBX-930 | `contracts`, `connectors`       | A corporate action shows as a reconciliation break meanwhile, which is safe; no provider is named (#925)       |
-| PR-FBX-931 | `connectors`                    | The BSE scrip code is keyed under maker-checker meanwhile                                                      |
-| PR-FBX-932 | `workflow`                      | A scheduler is a new subsystem; the 24-hour timer behind its switch works for the pilot                        |
-| PR-FBX-943 | `ui`                            | Three fixed LTV bands on the form, longer grids by the API                                                     |
-| PR-FBX-944 | `ui`                            | A typed SHA-256 field works; a browser-hashing field is convenience                                            |
+| Request     | Package                         | One-line reason                                                                                                                                                                 |
+| ----------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-FBX-94   | `tenancy`, `connectors`         | The owner's decision (13 Dec): after batches 64 and 65; the GRC pull is served only below production meanwhile                                                                  |
+| PR-FBX-940  | `identity`, `contracts`         | The same mechanism as PR-FBX-94, built once with it; Udofin's LAS calls stay below production meanwhile                                                                         |
+| PR-FBX-917  | `contracts`, `connectors` (KMS) | BYOK through cross-account grants is large and needs accounts; the pilot uses the platform-managed tenant key                                                                   |
+| PR-FBX-918  | `export`, `contracts`           | Only matters once a tenant key can be revoked (PR-FBX-917); Finbyx gates `run` itself meanwhile                                                                                 |
+| PR-FBX-919  | `tenancy`, `export`, `consent`  | No tenant purge exists (#910); the hold matters at a tenant's exit, not in the pilot                                                                                            |
+| PR-FBX-922  | `workflow`                      | The Work Inbox task shim records owner and status adequately                                                                                                                    |
+| PR-FBX-929  | `export`                        | Finbyx's own submission tables already keep the hash, versions and upload record                                                                                                |
+| PR-FBX-930  | `contracts`, `connectors`       | A corporate action shows as a reconciliation break meanwhile, which is safe; no provider is named (#925)                                                                        |
+| PR-FBX-931  | `connectors`                    | The BSE scrip code is keyed under maker-checker meanwhile                                                                                                                       |
+| PR-FBX-932  | `workflow`                      | A scheduler is a new subsystem; the 24-hour timer behind its switch works for the pilot                                                                                         |
+| PR-FBX-943  | `ui`                            | Three fixed LTV bands on the form, longer grids by the API                                                                                                                      |
+| PR-FBX-944  | `ui`                            | A typed SHA-256 field works; a browser-hashing field is convenience                                                                                                             |
+| 14c OpenPGP | `crypto` or `connectors`        | Owner, 15 Dec 2026 (R1-D-452): CIC files are uploaded by hand for the pilot and direct SFTP is off; the C-item and the OpenPGP.js licence (LGPL-3.0) wait until after the pilot |
 
 ## 4. Decisions for the owner (question #281)
 
@@ -69,7 +70,7 @@ In the order proposed. Each gets a short plan of its own where §3 says so; smal
 3. **WD/LD (item 5):** the Annex I and II layouts are taken from RBI's Master Direction on wilful and large defaulters,
    read at build time from `rbi.org.in`, as a `returns-packs` pack and a `returns-kernel` writer, `unproven` until a CIC
    accepts a test file. Default: yes.
-4. **OpenPGP (item 4) is a cryptography choice (locked list).** Proposed C-item: **encrypt only**, to a tenant's public
+4. **OpenPGP is a cryptography choice (locked list). Answered 15 Dec 2026 (R1-D-452): after the pilot; nothing built.** Proposed C-item: **encrypt only**, to a tenant's public
    key held by reference (never a private key on the platform), OpenPGP v4 keys and messages (RFC 4880, the form CICs'
    GnuPG accepts), AES-256 with an RSA-3072-or-larger or Curve25519 recipient key, a fingerprint pinned per CIC channel,
    no compression of CONFIDENTIAL data; signing and decryption are not offered. The library would be OpenPGP.js
