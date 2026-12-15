@@ -92,6 +92,10 @@ export interface AlmSetup {
   outflowFactor?: DecimalInput | undefined;
   inflowFactor?: DecimalInput | undefined;
   inflowCap?: DecimalInput | undefined;
+  /**
+   * The parallel shock in basis points, signed: a rise (1 to 10,000) or a fall (−1 to −10,000);
+   * default 200 (PR-FBX-961; R1-D-461). `rate.rise` and `rate.fall` give both directions at its size.
+   */
   shockBp?: number | undefined;
   tier1?: DecimalInput | undefined;
   netInterestIncome?: DecimalInput | undefined;
@@ -275,6 +279,11 @@ export interface AlmReport {
     eveDirection: "Rise in rates" | "Fall in rates" | "None";
     eveFallShare: Dec;
     eveResult: AlmRag | null;
+    /** The shock applied, signed (PR-FBX-961). */
+    shockBp: number;
+    /** Both directions at the shock's size, `+|shockBp|` and `−|shockBp|` (linear: one negates the other). */
+    rise: { shockBp: number; niiChange: Dec; eveChange: Dec };
+    fall: { shockBp: number; niiChange: Dec; eveChange: Dec };
     /** Para 52's gap limits; null when none are set up. */
     gapLimits: {
       base: AlmGapBase;
@@ -388,8 +397,11 @@ export function almModel(input: AlmInput): AlmReport {
     ? new D("0.75")
     : decIn(st.inflowCap, "setup.inflowCap", "0", "0.75");
   const bp = st.shockBp ?? 200;
-  if (!Number.isInteger(bp) || bp < 1 || bp > 10_000)
-    throw RegcalcError.input("setup.shockBp", "a whole number of basis points, 1 to 10,000");
+  if (!Number.isInteger(bp) || bp === 0 || bp < -10_000 || bp > 10_000)
+    throw RegcalcError.input(
+      "setup.shockBp",
+      "a whole number of basis points, 1 to 10,000 (a rise) or −1 to −10,000 (a fall)",
+    );
   const T1 = pos(st.tier1, "setup.tier1");
   const NII = amt(st.netInterestIncome, "setup.netInterestIncome");
   const TA = pos(st.totalAssets, "setup.totalAssets");
@@ -543,8 +555,11 @@ export function almModel(input: AlmInput): AlmReport {
   const totalRsl = sum(rsl);
   const nii = sum(rateBuckets.map((b) => b.niiChange));
   const eve = sum(rateBuckets.map((b) => b.eveChange));
+  // The direction that hurts: a loss under the shock is that direction, a gain the other (linear).
+  const adverse = (v: Dec): Dec => (bp < 0 ? v.neg() : v);
   const dir = (v: Dec): "Rise in rates" | "Fall in rates" | "None" =>
-    v.lt(0) ? "Rise in rates" : v.gt(0) ? "Fall in rates" : "None";
+    adverse(v).lt(0) ? "Rise in rates" : adverse(v).gt(0) ? "Fall in rates" : "None";
+  const shockSize = Math.abs(bp);
   const noRate = totalRsa.plus(totalRsl).isZero();
   const ear = nii.abs();
   const earShare = div(ear, NII);
@@ -702,6 +717,9 @@ export function almModel(input: AlmInput): AlmReport {
       eveDirection: dir(eve),
       eveFallShare: eveShare,
       eveResult: noRate ? null : ragHi(eveShare, tEve.amber, tEve.red),
+      shockBp: bp,
+      rise: { shockBp: shockSize, niiChange: adverse(nii), eveChange: adverse(eve) },
+      fall: { shockBp: -shockSize, niiChange: adverse(nii).neg(), eveChange: adverse(eve).neg() },
       gapLimits,
     },
     coverage: {
@@ -744,5 +762,70 @@ export function almModel(input: AlmInput): AlmReport {
     checks,
     openChecks,
     basis: basis(`${ALM_DIRECTIONS}, paras 39, 52, 62 and 67 to 77`, "ALM-M01"),
+  };
+}
+
+// ---- duration gap (PR-FBX-961; R1-D-461; ALM paras 45 and 46; an internal measure) ----------
+
+export interface DurationGapInput {
+  /** The rate-sensitive assets A (buckets 1 to 10), more than 0. */
+  assets: DecimalInput;
+  /** The rate-sensitive liabilities L, 0 or more. */
+  liabilities: DecimalInput;
+  /** Macaulay durations in years, 0 to 50. */
+  assetDuration: DecimalInput;
+  liabilityDuration: DecimalInput;
+  /** The discount rate r, a fraction from 0 to 1. */
+  discountRate: DecimalInput;
+  /** Signed shocks in basis points, each 1 to 10,000 either way; default ±100 and ±200. */
+  shocksBp?: readonly number[] | undefined;
+}
+
+export interface DurationGapResult {
+  /** L ÷ A. */
+  leverage: Dec;
+  /** DGAP = D_A − (L ÷ A) × D_L, in years. */
+  dgap: Dec;
+  /** ΔEVE ≈ −DGAP × A × Δr ÷ (1 + r) for each shock, in the units of A. */
+  shocks: Array<{ shockBp: number; eveChange: Dec }>;
+}
+
+/** The default shocks: ±100 and ±200 basis points. */
+export const DURATION_GAP_SHOCKS_BP: readonly number[] = [100, -100, 200, -200];
+
+/**
+ * The duration gap and the economic value change it implies, exact and unrounded. An internal
+ * measure beside `almModel`'s bucket-midpoint figure, never a regulatory one; the durations and the
+ * rate are the product's entry, since no duration is derived from the buckets.
+ */
+export function durationGap(input: DurationGapInput): DurationGapResult {
+  if (!input || typeof input !== "object") throw RegcalcError.input("input", "an object");
+  const A = decIn(input.assets, "assets", "0", "1e15");
+  if (A.isZero())
+    throw RegcalcError.input("assets", "more than 0: the duration gap is not defined");
+  const L = decIn(input.liabilities, "liabilities", "0", "1e15");
+  const DA = decIn(input.assetDuration, "assetDuration", "0", "50");
+  const DL = decIn(input.liabilityDuration, "liabilityDuration", "0", "50");
+  const r = decIn(input.discountRate, "discountRate", "0", "1");
+  const shocks = input.shocksBp ?? DURATION_GAP_SHOCKS_BP;
+  if (!Array.isArray(shocks) || shocks.length < 1 || shocks.length > 10)
+    throw RegcalcError.input("shocksBp", "1 to 10 shocks");
+  const seen = new Set<number>();
+  for (const [i, s] of shocks.entries()) {
+    if (!Number.isInteger(s) || s === 0 || s < -10_000 || s > 10_000)
+      throw RegcalcError.input(`shocksBp[${i}]`, "a whole number of basis points, ±1 to ±10,000");
+    if (seen.has(s)) throw RegcalcError.input(`shocksBp[${i}]`, "each shock once");
+    seen.add(s);
+  }
+  const leverage = L.div(A);
+  const dgap = DA.minus(leverage.times(DL));
+  const onePlusR = new D(1).plus(r);
+  return {
+    leverage,
+    dgap,
+    shocks: shocks.map((s) => ({
+      shockBp: s,
+      eveChange: dgap.neg().times(A).times(new D(s).div(10_000)).div(onePlusR),
+    })),
   };
 }
