@@ -1,5 +1,22 @@
 # @infrabyx/registers
 
+## 1.3.0
+
+### Minor Changes
+
+- a6db6d4: PR-FBX-66: registers fed from a product's own records. `store.source({ code, sheet, idColumn, rows })` reads them in the caller's transaction; `listAsOf` and `exportRows` merge them with the manual rows, orphans kept apart. Migrations `registers/0004` (`source_id`) and `registers/0005` (one current row per record). A manual write of a `source` column is refused (`row_invalid`, the new reason `source_column`).
+
+### Patch Changes
+
+- Updated dependencies [a6db6d4]
+- Updated dependencies [3c406af]
+- Updated dependencies [fde31a3]
+- Updated dependencies [8764b18]
+  - @infrabyx/contracts@1.72.0
+  - @infrabyx/crypto@1.19.0
+  - @infrabyx/tenancy@1.37.2
+  - @infrabyx/regcalc@1.10.0
+
 ## 1.2.0
 
 ### Minor Changes
