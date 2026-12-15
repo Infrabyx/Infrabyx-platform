@@ -5,35 +5,48 @@
 // with another body `IPB-PORT-004`); a state moved only along the port's arrows; an accepted pledge
 // not cancellable by the pledgor; a price snapshot with its file's hash and own date, never a price
 // the fake was not given. Scripted outcomes (OTP failure, DP rejection with a reason, expiry) are
-// driven through `advance`, with an injectable clock.
+// driven through `advance`, with an injectable clock. The pledgee's and lienee's statements
+// (PR-FBX-928, R1-D-460) replay each record's dated moves to the end of the day asked (India), so a
+// pledge confirmed today is not on yesterday's statement.
 import {
   FolioStatementQuery,
   HoldingsStatementQuery,
+  LIEN_IN_FORCE,
   LIEN_TRANSITIONS,
   LienActionRequest,
   LienRequest,
   PLEDGE_CANCELLABLE,
+  PLEDGE_IN_FORCE,
   PLEDGE_TRANSITIONS,
   PledgeActionRequest,
   PledgeRequest,
   PriceSnapshotSchema,
+  assertLieneeStatementSize,
+  assertPledgeeStatementSize,
+  indiaDate,
   lienRtaRefusal,
   pledgeDepRefusal,
   preparePledgeDep,
   preparePledgeRef,
   prepareLienRef,
   prepareLienRta,
+  prepareLieneeStatementQuery,
+  preparePledgeeStatementQuery,
   preparePriceQuery,
   priceFeedRefusal,
   type AdapterDescriptor,
   type FolioStatement,
   type HoldingsStatement,
   type LienRecord,
+  type LieneeStatement,
+  type LieneeStatementQuery,
   type LienRtaPort,
   type LienState,
   type PledgeDepPort,
   type PledgeRecord,
   type PledgeState,
+  type PledgeeStatement,
+  type PledgeeStatementQuery,
   type PortCall,
   type PortHealth,
   type PriceFeedPort,
@@ -66,6 +79,21 @@ const health = (now: () => Date): PortHealth => ({
 });
 const bodyHash = (v: unknown): string => sha256Hex(canonicalize(v));
 
+/** A record's state at the end of a day in India, from its dated moves; none before its first. */
+function stateOn<S>(history: ReadonlyArray<{ at: Date; state: S }>, asOf: string): S | undefined {
+  let state: S | undefined;
+  for (const h of history) if (indiaDate(h.at) <= asOf) state = h.state;
+  return state;
+}
+/**
+ * The fake's own statement reference: the same account (or lienee) and date give the same
+ * reference; a lienee reference too long to fit is shortened to its hash.
+ */
+const statementRef = (who: string, asOf: string): string => {
+  const r = `fake-stmt-${who}-${asOf}`;
+  return r.length <= 128 ? r : `fake-stmt-${sha256Hex(who).slice(0, 32)}-${asOf}`;
+};
+
 // ---- PLEDGE_DEP --------------------------------------------------------------------------------
 
 /** Inputs a PLEDGE_DEP adapter's contract run needs. */
@@ -92,7 +120,10 @@ const PLEDGE_ENCUMBERS: readonly PledgeState[] = [
 interface PledgeEntry {
   body: string;
   pledgorAccount: string;
+  pledgeeAccount: string;
   record: PledgeRecord;
+  /** Each state the pledge took and when, for the pledgee's statement as of a date. */
+  history: Array<{ at: Date; state: PledgeState }>;
   actions: Map<string, string>;
 }
 
@@ -133,12 +164,14 @@ export class FakePledgeDepository implements PledgeDepPort {
         "invalid_state",
         `no arrow from ${e.record.state} to ${to}`,
       );
+    const at = this.now();
     e.record = {
       ...e.record,
       state: to,
-      updatedAt: this.now().toISOString(),
+      updatedAt: at.toISOString(),
       ...(reason ? { reason } : {}),
     };
+    e.history.push({ at, state: to });
   }
 
   private pledged(account: string, isin: string): bigint {
@@ -168,16 +201,19 @@ export class FakePledgeDepository implements PledgeDepPort {
       return structuredClone(prior.record);
     }
     const ref = `fake-psn-${ulid().toLowerCase()}`;
+    const at = this.now();
     const e: PledgeEntry = {
       body,
       pledgorAccount: r.pledgorAccount,
+      pledgeeAccount: r.pledgeeAccount,
       actions: new Map(),
+      history: [{ at, state: "REQUESTED" }],
       record: {
         pledgeRequestId: r.pledgeRequestId,
         pledgeRef: ref,
         state: "REQUESTED",
         securities: r.securities,
-        updatedAt: this.now().toISOString(),
+        updatedAt: at.toISOString(),
         adapter: PLEDGE_ADAPTER,
       },
     };
@@ -290,6 +326,39 @@ export class FakePledgeDepository implements PledgeDepPort {
       adapter: PLEDGE_ADAPTER,
     };
   }
+
+  /** Every pledge in force in the pledgee's name at the end of `asOf`, by PSN then ISIN. */
+  async pledgeeStatement(raw: PledgeeStatementQuery, call?: PortCall): Promise<PledgeeStatement> {
+    const q = preparePledgeeStatementQuery(PLEDGE_ADAPTER, raw, this.now(), call);
+    const entries: PledgeeStatement["entries"] = [];
+    for (const e of this.pledges.values()) {
+      if (e.pledgeeAccount !== q.pledgeeAccount) continue;
+      const state = stateOn(e.history, q.asOf);
+      if (!state || !(PLEDGE_IN_FORCE as readonly PledgeState[]).includes(state)) continue;
+      for (const s of e.record.securities)
+        entries.push({
+          pledgeRef: e.record.pledgeRef as string,
+          pledgeRequestId: e.record.pledgeRequestId,
+          pledgorAccount: e.pledgorAccount,
+          isin: s.isin as string,
+          units: s.units,
+          state: state as (typeof PLEDGE_IN_FORCE)[number],
+        });
+    }
+    assertPledgeeStatementSize(PLEDGE_ADAPTER, entries.length);
+    entries.sort((a, b) =>
+      a.pledgeRef === b.pledgeRef
+        ? a.isin.localeCompare(b.isin)
+        : a.pledgeRef.localeCompare(b.pledgeRef),
+    );
+    return {
+      pledgeeAccount: q.pledgeeAccount,
+      asOf: q.asOf,
+      statementRef: statementRef(q.pledgeeAccount, q.asOf),
+      entries,
+      adapter: PLEDGE_ADAPTER,
+    };
+  }
 }
 
 // ---- LIEN_RTA ----------------------------------------------------------------------------------
@@ -315,7 +384,10 @@ const LIEN_ENCUMBERS: readonly LienState[] = [
 interface LienEntry {
   body: string;
   folio: string;
+  lieneeRef: string;
   record: LienRecord;
+  /** Each state the lien took and when, for the lienee's statement as of a date. */
+  history: Array<{ at: Date; state: LienState }>;
   actions: Map<string, string>;
 }
 
@@ -354,12 +426,14 @@ export class FakeLienRta implements LienRtaPort {
         "invalid_state",
         `no arrow from ${e.record.state} to ${to}`,
       );
+    const at = this.now();
     e.record = {
       ...e.record,
       state: to,
-      updatedAt: this.now().toISOString(),
+      updatedAt: at.toISOString(),
       ...(reason ? { reason } : {}),
     };
+    e.history.push({ at, state: to });
   }
 
   private liened(folio: string, scheme: string): bigint {
@@ -389,16 +463,19 @@ export class FakeLienRta implements LienRtaPort {
       return structuredClone(prior.record);
     }
     const ref = `fake-lien-${ulid().toLowerCase()}`;
+    const at = this.now();
     const e: LienEntry = {
       body,
       folio: r.folio,
+      lieneeRef: r.lieneeRef,
       actions: new Map(),
+      history: [{ at, state: "REQUESTED" }],
       record: {
         lienRequestId: r.lienRequestId,
         lienRef: ref,
         state: "REQUESTED",
         units: r.units,
-        updatedAt: this.now().toISOString(),
+        updatedAt: at.toISOString(),
         adapter: LIEN_ADAPTER,
       },
     };
@@ -487,6 +564,39 @@ export class FakeLienRta implements LienRtaPort {
         units: fromUnits(n),
         lienUnits: fromUnits(this.liened(q.folio, scheme_code)),
       })),
+      adapter: LIEN_ADAPTER,
+    };
+  }
+
+  /** Every lien in force in the lienee's name at the end of `asOf`, by lien reference then scheme. */
+  async lieneeStatement(raw: LieneeStatementQuery, call?: PortCall): Promise<LieneeStatement> {
+    const q = prepareLieneeStatementQuery(LIEN_ADAPTER, raw, this.now(), call);
+    const entries: LieneeStatement["entries"] = [];
+    for (const e of this.liens.values()) {
+      if (e.lieneeRef !== q.lieneeRef) continue;
+      const state = stateOn(e.history, q.asOf);
+      if (!state || !(LIEN_IN_FORCE as readonly LienState[]).includes(state)) continue;
+      for (const s of e.record.units)
+        entries.push({
+          lienRef: e.record.lienRef as string,
+          lienRequestId: e.record.lienRequestId,
+          folio: e.folio,
+          scheme_code: s.scheme_code as string,
+          units: s.units,
+          state: state as (typeof LIEN_IN_FORCE)[number],
+        });
+    }
+    assertLieneeStatementSize(LIEN_ADAPTER, entries.length);
+    entries.sort((a, b) =>
+      a.lienRef === b.lienRef
+        ? a.scheme_code.localeCompare(b.scheme_code)
+        : a.lienRef.localeCompare(b.lienRef),
+    );
+    return {
+      lieneeRef: q.lieneeRef,
+      asOf: q.asOf,
+      statementRef: statementRef(q.lieneeRef, q.asOf),
+      entries,
       adapter: LIEN_ADAPTER,
     };
   }

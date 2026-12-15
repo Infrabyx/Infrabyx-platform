@@ -18,6 +18,7 @@ import {
   createKfintech,
   createMfCentral,
   mapRegistrarLien,
+  mapRegistrarLieneeStatement,
   mapRegistrarStatement,
   registrarRefusal,
   type RegistrarLien,
@@ -94,5 +95,78 @@ describe("R1-D-433 the registrar adapters", () => {
     expect(registrarRefusal("cams", 401, {}, "x")).toMatchObject({
       meta: { reason: "credentials" },
     });
+  });
+});
+
+describe("R1-D-460 the lienee's statement (PR-FBX-928)", () => {
+  const item = (o: Record<string, unknown> = {}) => ({
+    lien_ref: "lien-0001",
+    folio_no: "1234567/89",
+    scheme_code: "120503",
+    quantity: "10.5",
+    status: "MARKED",
+    ...o,
+  });
+
+  it("reads the registrar's statement and drops the investor's name", async () => {
+    const lieneeRef = "lender_928";
+    const req = collateralSamples.lien({ lieneeRef });
+    await createCams(opts()).markLien(req);
+    stub.advance(req.lienRequestId, "MARKED");
+    const asOf = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+    const st = await createKfintech(opts()).lieneeStatement({ lieneeRef, asOf });
+    expect(stub.requests.at(-1)!.path).toBe(`/v1/lienees/${lieneeRef}/statement`);
+    expect(st).toMatchObject({ lieneeRef, asOf, adapter: "kfintech" });
+    expect(st.entries).toEqual([
+      {
+        lienRef: expect.any(String),
+        lienRequestId: req.lienRequestId,
+        folio: req.folio,
+        scheme_code: "120503",
+        units: "10.5",
+        state: "MARKED",
+      },
+    ]);
+    expect(JSON.stringify(st)).not.toContain("investor_name");
+  });
+
+  it("sends nothing for a date after today or a PAN; checks items; refuses more than 10,000", async () => {
+    const before = stub.requests.length;
+    const p = createMfCentral({ ...opts(), now: () => new Date("2026-12-15T18:29:00Z") });
+    await expect(
+      p.lieneeStatement({ lieneeRef: "lender_928", asOf: "2026-12-16" }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001", meta: { reason: "unsupported" } });
+    await expect(
+      p.lieneeStatement({ lieneeRef: "ABCPE1234F", asOf: "2026-12-15" }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-003", meta: { reason: "personal_data" } });
+    expect(stub.requests.length).toBe(before);
+    const ok = mapRegistrarLieneeStatement("cams", "lender_928", "2026-12-15", {
+      statement_ref: "CAMS-STMT-1",
+      liens: [item({ investor_name: "x" })],
+    });
+    expect(ok.entries).toEqual([
+      {
+        lienRef: "lien-0001",
+        folio: "1234567/89",
+        scheme_code: "120503",
+        units: "10.5",
+        state: "MARKED",
+      },
+    ]);
+    for (const bad of [
+      {},
+      { statement_ref: "CAMS-STMT-1", liens: [item({ status: "REVOKED" })] },
+      { statement_ref: "CAMS-STMT-1", liens: [item({ folio_no: "x" })] },
+      { statement_ref: "CAMS-STMT-1", liens: [item(), item()] },
+    ])
+      expect(() => mapRegistrarLieneeStatement("cams", "lender_928", "2026-12-15", bad)).toThrow();
+    expect(() =>
+      mapRegistrarLieneeStatement("cams", "lender_928", "2026-12-15", {
+        statement_ref: "CAMS-STMT-1",
+        liens: Array.from({ length: 10_001 }, (_, i) => item({ lien_ref: `lien-${i}` })),
+      }),
+    ).toThrow(
+      expect.objectContaining({ meta: expect.objectContaining({ reason: "unsupported" }) }),
+    );
   });
 });

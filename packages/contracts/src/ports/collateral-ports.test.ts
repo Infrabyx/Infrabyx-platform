@@ -4,15 +4,30 @@ import { describe, expect, it } from "vitest";
 import { findAadhaarLike } from "../aadhaar.js";
 import { PORT_CATALOGUE, R1_PORTS } from "./catalogue.js";
 import { portDefaultDataClass } from "./common.js";
-import { LIEN_STATES, LIEN_TRANSITIONS, LienRequest, prepareLienRta } from "./lien-rta.js";
+import {
+  LIEN_IN_FORCE,
+  LIEN_STATES,
+  LIEN_TRANSITIONS,
+  LienRequest,
+  LieneeStatementSchema,
+  assertLieneeStatementSize,
+  prepareLienRta,
+  prepareLieneeStatementQuery,
+} from "./lien-rta.js";
 import {
   PLEDGE_CANCELLABLE,
+  PLEDGE_IN_FORCE,
   PLEDGE_STATES,
   PLEDGE_TRANSITIONS,
   PledgeRequest,
+  PledgeeStatementSchema,
+  STATEMENT_MAX_ENTRIES,
+  assertPledgeeStatementSize,
+  indiaDate,
   pledgeTransitionAllowed,
   preparePledgeDep,
   preparePledgeRef,
+  preparePledgeeStatementQuery,
 } from "./pledge-dep.js";
 import {
   PriceSnapshotSchema,
@@ -173,5 +188,127 @@ describe("PR-FBX-909 ports", () => {
     expect(priceSnapshotAge(snap, "2026-12-15")).toBe(2);
     expect(priceSnapshotAge(snap, "2026-12-15", ["2026-12-14"])).toBe(1);
     expect(() => priceSnapshotAge(snap, "2026-12-10")).toThrow(RangeError);
+  });
+
+  describe("PR-FBX-928 (R1-D-460): the pledgee's and lienee's statements", () => {
+    const pledgee = "IN30000000000002";
+    const entry = {
+      pledgeRef: "psn-0001",
+      pledgorAccount: "1208160000000001",
+      isin: A,
+      units: "100",
+      state: "CONFIRMED",
+    };
+    const st = {
+      pledgeeAccount: pledgee,
+      asOf: "2026-12-14",
+      statementRef: "CDSL-STMT-0001",
+      entries: [entry, { ...entry, isin: B, units: "0.5" }],
+      adapter: "cdsl-las",
+    };
+    const lien = {
+      lienRef: "lien-0001",
+      folio: "1234567/89",
+      scheme_code: "120503",
+      units: "10.5",
+      state: "MARKED",
+    };
+    const lst = {
+      lieneeRef: "lender_01",
+      asOf: "2026-12-14",
+      statementRef: "CAMS-STMT-0001",
+      entries: [lien],
+      adapter: "cams",
+    };
+
+    it("lists only what is in force, by id and units, each pledge and ISIN once", () => {
+      expect(PLEDGE_IN_FORCE).toEqual(["CONFIRMED", "CLOSURE_REQUESTED", "INVOCATION_REQUESTED"]);
+      expect(LIEN_IN_FORCE).toEqual(["MARKED", "REVOCATION_REQUESTED", "INVOCATION_REQUESTED"]);
+      expect(PledgeeStatementSchema.safeParse(st).success).toBe(true);
+      expect(PledgeeStatementSchema.safeParse({ ...st, entries: [] }).success).toBe(true);
+      for (const bad of [
+        { ...st, entries: [{ ...entry, state: "ACCEPTED" }] },
+        { ...st, entries: [{ ...entry, state: "CLOSED" }] },
+        { ...st, entries: [entry, entry] },
+        { ...st, entries: [{ ...entry, units: "0" }] },
+        { ...st, entries: [{ ...entry, units: "1.23456" }] },
+        { ...st, entries: [{ ...entry, pledgorAccount: pledgee }] },
+        { ...st, entries: [{ ...entry, pledgor_name: "x" }] },
+        { ...st, statementRef: undefined },
+        { ...st, pan: "ABCPE1234F" },
+      ])
+        expect(PledgeeStatementSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+      expect(LieneeStatementSchema.safeParse(lst).success).toBe(true);
+      for (const bad of [
+        { ...lst, entries: [{ ...lien, state: "REVOKED" }] },
+        { ...lst, entries: [lien, lien] },
+        { ...lst, entries: [{ ...lien, isin: A }] },
+        { ...lst, entries: [{ ...lien, investor_name: "x" }] },
+      ])
+        expect(LieneeStatementSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    });
+
+    it("refuses more than 10,000 entries rather than cut a statement short", () => {
+      expect(STATEMENT_MAX_ENTRIES).toBe(10_000);
+      expect(() => assertPledgeeStatementSize("a", 10_000)).not.toThrow();
+      expect(() => assertPledgeeStatementSize("a", 10_001)).toThrow(
+        expect.objectContaining({
+          code: "IPB-PORT-001",
+          meta: expect.objectContaining({ reason: "unsupported" }),
+        }),
+      );
+      expect(() => assertLieneeStatementSize("a", 10_001)).toThrow(
+        expect.objectContaining({ meta: expect.objectContaining({ reason: "unsupported" }) }),
+      );
+      const many = Array.from({ length: 10_001 }, (_, i) => ({ ...entry, pledgeRef: `psn-${i}` }));
+      expect(PledgeeStatementSchema.safeParse({ ...st, entries: many }).success).toBe(false);
+    });
+
+    it("dates a statement in India and refuses a day that has not begun there", () => {
+      // 18:29 UTC on 15 Dec is 23:59 in India; 18:30 UTC is midnight of the 16th.
+      expect(indiaDate(new Date("2026-12-15T18:29:00Z"))).toBe("2026-12-15");
+      expect(indiaDate(new Date("2026-12-15T18:30:00Z"))).toBe("2026-12-16");
+      const before = new Date("2026-12-15T18:29:00Z");
+      const q = { pledgeeAccount: pledgee, asOf: "2026-12-15" };
+      expect(preparePledgeeStatementQuery("a", q, before)).toEqual(q);
+      expect(() => preparePledgeeStatementQuery("a", { ...q, asOf: "2026-12-16" }, before)).toThrow(
+        expect.objectContaining({
+          code: "IPB-PORT-001",
+          meta: expect.objectContaining({ reason: "unsupported" }),
+        }),
+      );
+      expect(
+        preparePledgeeStatementQuery(
+          "a",
+          { ...q, asOf: "2026-12-16" },
+          new Date("2026-12-15T18:30:00Z"),
+        ).asOf,
+      ).toBe("2026-12-16");
+      expect(() =>
+        prepareLieneeStatementQuery("a", { lieneeRef: "lender_01", asOf: "2026-12-16" }, before),
+      ).toThrow(
+        expect.objectContaining({ meta: expect.objectContaining({ reason: "unsupported" }) }),
+      );
+    });
+
+    it("refuses a PAN, a REGULATED call or an unknown field before anything is sent", () => {
+      const now = new Date("2026-12-15T06:00:00Z");
+      const q = { pledgeeAccount: pledgee, asOf: "2026-12-15" };
+      expect(() => preparePledgeeStatementQuery("a", { ...q, note: "ABCPE1234F" }, now)).toThrow(
+        expect.objectContaining({
+          code: "IPB-PORT-003",
+          meta: expect.objectContaining({ reason: "personal_data" }),
+        }),
+      );
+      expect(() => preparePledgeeStatementQuery("a", q, now, { dataClass: "REGULATED" })).toThrow(
+        expect.objectContaining({ meta: expect.objectContaining({ reason: "data_class" }) }),
+      );
+      expect(() => preparePledgeeStatementQuery("a", { ...q, extra: "x" }, now)).toThrow();
+      expect(() =>
+        prepareLieneeStatementQuery("a", { lieneeRef: "ABCPE1234F", asOf: "2026-12-15" }, now),
+      ).toThrow(
+        expect.objectContaining({ meta: expect.objectContaining({ reason: "personal_data" }) }),
+      );
+    });
   });
 });

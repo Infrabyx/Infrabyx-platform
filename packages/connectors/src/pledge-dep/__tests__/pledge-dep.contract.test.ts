@@ -20,6 +20,7 @@ import {
   depositoryRefusal,
   mapDepositoryHoldings,
   mapDepositoryPledge,
+  mapDepositoryPledgeeStatement,
   type DepositoryPledge,
 } from "../depository.js";
 
@@ -135,5 +136,110 @@ describe("R1-D-433 the depository adapters", () => {
     expect(depositoryRefusal("cdsl-las", 401, {}, "x")).toMatchObject({
       meta: { reason: "credentials" },
     });
+  });
+});
+
+describe("R1-D-460 the pledgee's statement (PR-FBX-928)", () => {
+  const pledgee = "IN30000000009280";
+  const item = (o: Record<string, unknown> = {}) => ({
+    psn: "psn-0001",
+    pledgor_bo_id: "1208160000000928",
+    isin: "INE002A01018",
+    quantity: "100",
+    status: "CONFIRMED",
+    ...o,
+  });
+
+  it("reads the depository's statement, drops the pledgor's name, keeps its reference", async () => {
+    const req = collateralSamples.pledge({ pledgeeAccount: pledgee });
+    await createCdslLas(opts()).requestPledge(req);
+    for (const s of ["PENDING_DP_APPROVAL", "ACCEPTED", "CONFIRMED"] as const)
+      stub.advance(req.pledgeRequestId, s);
+    const asOf = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+    const st = await createNsdlEpledge(opts()).pledgeeStatement({ pledgeeAccount: pledgee, asOf });
+    const sent = stub.requests.at(-1)!;
+    expect(sent.path).toBe(`/v1/pledgees/${pledgee}/statement`);
+    expect(sent.headers.authorization).toBe(`Bearer ${stub.token}`);
+    expect(st).toMatchObject({ pledgeeAccount: pledgee, asOf, adapter: "nsdl-epledge" });
+    expect(st.statementRef).toBe(`fake-stmt-${pledgee}-${asOf}`);
+    expect(st.entries).toEqual([
+      {
+        pledgeRef: expect.any(String),
+        pledgeRequestId: req.pledgeRequestId,
+        pledgorAccount: req.pledgorAccount,
+        isin: "INE002A01018",
+        units: "100",
+        state: "CONFIRMED",
+      },
+    ]);
+    expect(JSON.stringify(st)).not.toContain("pledgor_name");
+  });
+
+  it("sends nothing for a date after today, a PAN, a REGULATED call or while off", async () => {
+    const before = stub.requests.length;
+    const p = createCdslLas({ ...opts(), now: () => new Date("2026-12-15T18:29:00Z") });
+    // 23:59 in India on 15 Dec: the 16th has not begun.
+    await expect(
+      p.pledgeeStatement({ pledgeeAccount: pledgee, asOf: "2026-12-16" }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001", meta: { reason: "unsupported" } });
+    await expect(
+      p.pledgeeStatement({
+        pledgeeAccount: pledgee,
+        asOf: "2026-12-15",
+        agreementNo: "ABCPE1234F",
+      } as never),
+    ).rejects.toMatchObject({ code: "IPB-PORT-003", meta: { reason: "personal_data" } });
+    await expect(
+      p.pledgeeStatement(
+        { pledgeeAccount: pledgee, asOf: "2026-12-15" },
+        { dataClass: "REGULATED" },
+      ),
+    ).rejects.toMatchObject({ meta: { reason: "data_class" } });
+    enabled = false;
+    try {
+      await expect(
+        p.pledgeeStatement({ pledgeeAccount: pledgee, asOf: "2026-12-15" }),
+      ).rejects.toMatchObject({ meta: { reason: "adapter_disabled" } });
+    } finally {
+      enabled = true;
+    }
+    expect(stub.requests.length).toBe(before);
+  });
+
+  it("checks each item and refuses more than 10,000 rather than cut the statement short", () => {
+    const ok = mapDepositoryPledgeeStatement("cdsl-las", pledgee, "2026-12-15", {
+      statement_ref: "CDSL-STMT-1",
+      pledges: [item({ pledge_request_id: "plr_1", pledgor_name: "x" })],
+    });
+    expect(ok.entries).toEqual([
+      {
+        pledgeRef: "psn-0001",
+        pledgeRequestId: "plr_1",
+        pledgorAccount: "1208160000000928",
+        isin: "INE002A01018",
+        units: "100",
+        state: "CONFIRMED",
+      },
+    ]);
+    for (const bad of [
+      {},
+      { statement_ref: "CDSL-STMT-1", pledges: [item({ status: "CLOSED" })] },
+      { statement_ref: "CDSL-STMT-1", pledges: [item({ quantity: "-1" })] },
+      { statement_ref: "CDSL-STMT-1", pledges: [item({ pledgor_bo_id: pledgee })] },
+      { statement_ref: "CDSL-STMT-1", pledges: [item(), item()] },
+      { pledges: [item()] },
+    ])
+      expect(() => mapDepositoryPledgeeStatement("cdsl-las", pledgee, "2026-12-15", bad)).toThrow();
+    expect(() =>
+      mapDepositoryPledgeeStatement("cdsl-las", pledgee, "2026-12-15", {
+        statement_ref: "CDSL-STMT-1",
+        pledges: Array.from({ length: 10_001 }, (_, i) => item({ psn: `psn-${i}` })),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "IPB-PORT-001",
+        meta: expect.objectContaining({ reason: "unsupported" }),
+      }),
+    );
   });
 });
