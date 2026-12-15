@@ -82,6 +82,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   `b02d038f…`); `returns-kernel` adds the pack kind `wdld` and `wdldFile`, `wdldFanOut` and `wdldCycle`. The layout
   (CSV, UTF-8, header row, CRLF) is the platform's reading: `unproven` until a CIC accepts a test file. Locally: both
   packages typecheck, lint and test green (kernel 67 tests, 9 new; packs 5).
+- **Owner, 15 Dec evening (R1-D-467):** #293 option (c) stands (R1-D-466); when a tenant onboards as an FIU through an
+  AA or TSP, the owner files the ReBIT specification version and the Central Registry's key-publication method and gives
+  a fresh yes for a verify-only RS256 C-item then. Merged branches: nothing to delete (GitHub removes them on merge, the
+  owner checked), so that owner task is dropped from handovers. PR-FBX-94 is already after the pilot (triage plan §3).
+  Order: 945, WD/LD, the triage of FinbyxCl's new rows (for approval, nothing built), the Keycloak 26.8.2-5 scan on
+  21 Dec, the CVE-2026-76844 waiver review by 4 Jan; each release in its own version PR.
 
 ## Sixtieth session (15 Dec 08:56 IST to the afternoon, owner chat) — handover
 
