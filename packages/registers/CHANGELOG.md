@@ -1,5 +1,12 @@
 # @infrabyx/registers
 
+## 1.3.6
+
+### Patch Changes
+
+- Updated dependencies [d48611e]
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.3.5
 
 ### Patch Changes
