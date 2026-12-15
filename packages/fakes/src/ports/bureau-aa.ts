@@ -6,17 +6,25 @@
 // fake AA writes each FI payload's bytes to STORAGE as the `setu-aa` adapter does (Udofin
 // PR-UDF-065, R1-D-243): REGULATED class, an IPB-01-27 key under the fetch's `dataPrefix`, and the
 // SHA-256 of exactly the stored bytes, so a STATEMENT_ANALYSIS adapter can read them by reference.
+// Each consent carries the AA's id, a synthetic signed consent artefact and its signature's result,
+// and each FI payload its FIP signature's result (PR-FBX-92, R1-D-462): NOT_VERIFIED by NONE
+// (`ALGORITHM_NOT_APPROVED`, RS256) unless a test asks for another result. Nothing is signed or
+// verified: the artefact is base64url of fixed JSON and a segment that is no signature.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   AA_APPROVAL_URL_REFUSED,
   AA_FIU_MISMATCH,
   AaConsentRequest,
   AaFetchRequest,
+  AA_ID_REGEX,
   aaApprovalUrlAllowed,
   aaFiuMismatch,
   BureauPullRequest,
   consentEcho,
   consentInForce,
+  isCompactJwsShape,
+  SignatureCheck,
+  signatureNotVerified,
   type AaConsent,
   type AaFetchResult,
   type AaNotification,
@@ -246,6 +254,16 @@ export interface AccountAggregatorFixtures {
    * so only stubs and the fake give it; the read-back case is skipped without it).
    */
   reportFiu?: (p: AccountAggregatorPort, consentId: string, fiuId: string) => Promise<void>;
+  /**
+   * The AA's id the consents of this instance carry (PR-FBX-92). Without it the evidence case
+   * checks only the shape of an `aaId` that is present.
+   */
+  aaId?: string;
+  /**
+   * Plays the AA sending `jws` as the signed consent artefact of the next consents (PR-FBX-92; only
+   * stubs and the fake give it, so the malformed-artefact case is skipped without it).
+   */
+  sendArtefact?: (p: AccountAggregatorPort, jws: string) => Promise<void>;
 }
 
 export const ACCOUNT_AGGREGATOR_FAKE_FIXTURES: AccountAggregatorFixtures = {
@@ -256,6 +274,8 @@ export const ACCOUNT_AGGREGATOR_FAKE_FIXTURES: AccountAggregatorFixtures = {
   fiuId: "fake-fiu",
   reportFiu: async (p, id, fiu) => (p as FakeAccountAggregator).reportFiu(id, fiu),
   storageOf: (p) => (p as FakeAccountAggregator).storage,
+  aaId: "fake-aa",
+  sendArtefact: async (p, jws) => (p as FakeAccountAggregator).sendArtefact(() => jws),
 };
 
 const FI_SCHEMA_VERSION = "1.1.3";
@@ -313,6 +333,50 @@ export function fakeFiPayload(p: {
   );
 }
 
+/** Base64url of UTF-8 text, without padding. */
+const b64u = (text: string): string => Buffer.from(text, "utf8").toString("base64url");
+
+/**
+ * The synthetic signed consent artefact the fake AA sends (PR-FBX-92): a compact JWS whose header
+ * is `{"alg":"RS256","kid":"fake"}`, whose body is fixed JSON naming the consent and marked
+ * synthetic, and whose third segment is base64url of `fake-signature`, which is no signature.
+ * Deterministic by its inputs; never a real token.
+ */
+export function fakeConsentArtefactJws(p: {
+  consentId: string;
+  aaId: string;
+  fiTypes: readonly FiType[];
+}): string {
+  return [
+    b64u(JSON.stringify({ alg: "RS256", kid: "fake" })),
+    b64u(
+      JSON.stringify({
+        synthetic: true,
+        consentId: p.consentId,
+        aa: p.aaId,
+        fiTypes: p.fiTypes,
+      }),
+    ),
+    b64u("fake-signature"),
+  ].join(".");
+}
+
+/** What the fake AA reports as evidence (PR-FBX-92); each may be set for a test. */
+export interface FakeAaEvidenceOptions {
+  /** The AA's id on every consent (default `fake-aa`); must match `AA_ID_REGEX`. */
+  aaId?: string;
+  /**
+   * The artefact the AA sends for a consent (default `fakeConsentArtefactJws`), or `null` for
+   * none. One that fails `isCompactJwsShape` (malformed, or over 64 KiB) is never returned: the
+   * consent then carries no artefact, and its result is NOT_VERIFIED with `NO_SIGNATURE`.
+   */
+  artefactJws?: ((consentId: string) => string) | null;
+  /** The artefact signature's result (default NOT_VERIFIED by NONE, `ALGORITHM_NOT_APPROVED`). */
+  artefactSignature?: SignatureCheck;
+  /** Each FI payload's FIP signature result (default as `artefactSignature`'s default). */
+  fipSignature?: SignatureCheck;
+}
+
 /** A consent as the fake AA keeps it: the port's view plus what only the AA knows. */
 interface FakeConsent extends Omit<AaConsent, "fiuId" | "approvalUrl"> {
   /** The FIU the request asked for (compared on every read-back), if it named one. */
@@ -347,16 +411,54 @@ export class FakeAccountAggregator implements AccountAggregatorPort {
   private readonly now: () => Date;
   private readonly fiuId: string;
   private readonly approvalHost: string;
+  private readonly aaId: string;
+  private artefactJws: ((consentId: string) => string) | null | undefined;
+  private readonly artefactSignature: SignatureCheck;
+  private readonly fipSignature: SignatureCheck;
   /** Where each fetch writes its FI payloads (PR-UDF-065); its own `MemoryStorage` by default. */
   readonly storage: StoragePort;
   private n = 0;
   constructor(
-    o: { now?: () => Date; fiuId?: string; approvalHost?: string; storage?: StoragePort } = {},
+    o: {
+      now?: () => Date;
+      fiuId?: string;
+      approvalHost?: string;
+      storage?: StoragePort;
+    } & FakeAaEvidenceOptions = {},
   ) {
     this.now = o.now ?? (() => new Date());
     this.fiuId = o.fiuId ?? "fake-fiu";
     this.approvalHost = o.approvalHost ?? "approve.fake-aa.example";
     this.storage = o.storage ?? new MemoryStorage(() => this.now());
+    this.aaId = o.aaId ?? "fake-aa";
+    if (!AA_ID_REGEX.test(this.aaId)) throw new Error("FakeAccountAggregator: aaId is malformed");
+    this.artefactJws = o.artefactJws;
+    // A test's result is checked as the port's schema checks it; a malformed one throws here.
+    this.artefactSignature = SignatureCheck.parse(
+      o.artefactSignature ?? signatureNotVerified("RS256"),
+    );
+    this.fipSignature = SignatureCheck.parse(o.fipSignature ?? signatureNotVerified("RS256"));
+  }
+
+  /** The consent's evidence (PR-FBX-92): a malformed or oversize artefact is never returned. */
+  private evidence(
+    consentId: string,
+    fiTypes: readonly FiType[],
+  ): Pick<AaConsent, "aaId" | "artefactJws" | "artefactSignature"> {
+    const jws =
+      this.artefactJws === undefined
+        ? fakeConsentArtefactJws({ consentId, aaId: this.aaId, fiTypes })
+        : this.artefactJws?.(consentId);
+    if (jws !== undefined && isCompactJwsShape(jws))
+      return {
+        aaId: this.aaId,
+        artefactJws: jws,
+        artefactSignature: { ...this.artefactSignature },
+      };
+    return {
+      aaId: this.aaId,
+      artefactSignature: { status: "NOT_VERIFIED", by: "NONE", reason: "NO_SIGNATURE" },
+    };
   }
 
   async health(): Promise<PortHealth> {
@@ -400,6 +502,7 @@ export class FakeAccountAggregator implements AccountAggregatorPort {
     return {
       ...rest,
       revokedFiTypes: [...c.revokedFiTypes],
+      ...(c.artefactSignature ? { artefactSignature: { ...c.artefactSignature } } : {}),
       fiuId: reportedFiu,
       ...(c.state === "PENDING" ? { approvalUrl: link } : {}),
     };
@@ -427,6 +530,7 @@ export class FakeAccountAggregator implements AccountAggregatorPort {
       dataRange: { from: r.dataRange.from, to: r.dataRange.to },
       consentExpiry: r.consentExpiry,
       revokedFiTypes: [],
+      ...this.evidence(consentId, r.fiTypes),
       ...(r.fiuId !== undefined ? { askedFiu: r.fiuId } : {}),
       reportedFiu: this.fiuId,
       link,
@@ -440,6 +544,14 @@ export class FakeAccountAggregator implements AccountAggregatorPort {
     const c = this.current(consentId);
     if (c.state !== "PENDING") throw new Error(`consent ${consentId} is ${c.state}`);
     c.state = "ACTIVE";
+  }
+
+  /**
+   * Test hook (PR-FBX-92): the AA sends `jws(consentId)` as the signed artefact of the next
+   * consents, or none (`null`); one that fails `isCompactJwsShape` is never returned.
+   */
+  sendArtefact(jws: ((consentId: string) => string) | null): void {
+    this.artefactJws = jws;
   }
 
   /** Test hook: the AA reports the consent for `fiuId` from now on. */
@@ -503,6 +615,8 @@ export class FakeAccountAggregator implements AccountAggregatorPort {
         schemaVersion: FI_SCHEMA_VERSION,
         // PR-FBX-57: a CLEAN scan of the stored bytes, as the platform's adapters return.
         scan: fakeCleanScan(storageKey, sha256, this.now()),
+        // PR-FBX-92: the FIP signature's result; NOT_VERIFIED unless a test set another.
+        fipSignature: { ...this.fipSignature },
       });
     }
     return {

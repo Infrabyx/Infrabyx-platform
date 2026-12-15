@@ -30,6 +30,13 @@
 // `aaApprovalUrlAllowed` for `approvalHosts`; otherwise the consent is refused
 // `approval_url_not_allowed`, again before anything is kept. The link is never logged or put in an
 // error. The product's consent reference (a `cpr_` or its own artefact) is never sent to Setu.
+//
+// PR-FBX-92 (R1-D-462): each consent carries the AA's id, read from the customer handle's suffix
+// when the consent is asked and kept in the record (a record kept before has none, and the consent
+// then carries none). Setu's stub-shaped read-back carries no signed consent artefact, so
+// `artefactJws` stays absent until the sandbox shows the field ([VERIFY]). The signature results
+// are always NOT_VERIFIED by NONE (`ALGORITHM_NOT_APPROVED`): the platform verifies no ReBIT
+// signature until the owner approves RS256 (#291), and this adapter never reports VERIFIED.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   AA_APPROVAL_URL_REFUSED,
@@ -40,6 +47,8 @@ import {
   FI_TYPES,
   aaApprovalUrlAllowed,
   aaFiuMismatch,
+  aaIdFromHandle,
+  signatureNotVerified,
   type AaConsent,
   type AaConsentState,
   type AaFetchResult,
@@ -72,6 +81,8 @@ export interface SetuConsentRecord {
   fiuId?: string;
   /** FI types revoked one by one, which the adapter no longer fetches. */
   revokedFiTypes: FiType[];
+  /** The AA's id from the customer handle's suffix (PR-FBX-92); absent on older records. */
+  aaId?: string;
 }
 
 export interface SetuAccountAggregatorOptions {
@@ -327,6 +338,9 @@ export class SetuAccountAggregator implements AccountAggregatorPort {
       consentExpiry: c.consentExpiry,
       revokedFiTypes: rec.revokedFiTypes.filter((f) => c.fiTypes.includes(f)),
       ...(c.fiuId !== undefined ? { fiuId: c.fiuId } : {}),
+      ...(rec.aaId !== undefined ? { aaId: rec.aaId } : {}),
+      // PR-FBX-92: no check is made here (RS256 is not approved); never VERIFIED.
+      artefactSignature: signatureNotVerified(),
       ...(state === "PENDING" && rec.approvalUrl !== undefined
         ? { approvalUrl: rec.approvalUrl }
         : {}),
@@ -358,10 +372,12 @@ export class SetuAccountAggregator implements AccountAggregatorPort {
       throw vendorError(PORT, ADAPTER, 502, "Setu answer without its consent id");
     // Checked before the record is kept, so a refused consent leaves nothing here (it stays
     // PENDING and unapproved at Setu, and lapses). The link never goes into an error.
+    const aaId = aaIdFromHandle(r.customerHandle);
     const rec: SetuConsentRecord = {
       ...(typeof a.url === "string" ? { approvalUrl: a.url } : {}),
       revokedFiTypes: [],
       ...(r.fiuId !== undefined ? { fiuId: r.fiuId } : {}),
+      ...(aaId !== undefined ? { aaId } : {}),
     };
     const consent = this.toConsent(await this.fetchConsent(a.id), rec);
     if (rec.approvalUrl !== undefined && !aaApprovalUrlAllowed(rec.approvalUrl, this.approvalHosts))
@@ -471,6 +487,8 @@ export class SetuAccountAggregator implements AccountAggregatorPort {
           sha256: file.sha256,
           schemaVersion: version,
           scan: file.scan,
+          // PR-FBX-92: the FIP's signature is not checked here (RS256 is not approved).
+          fipSignature: signatureNotVerified(),
         });
       }
     return { ...this.ev(sessionId), sessionId, consentId: c.consentId, state: s.state, payloads };

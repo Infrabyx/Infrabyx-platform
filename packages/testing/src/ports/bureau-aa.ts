@@ -6,17 +6,23 @@
 // Both take the consent as a `cpr_` receipt or as a product's own artefact (`{ kind, id }`;
 // PR-UDF-049, PR-UDF-050), and the AA cases check the FIU and the approval link (PR-UDF-050).
 // Each fetched FI payload names an IPB-01-27 key; with `storageOf` the case reads it back from
-// STORAGE: REGULATED, and bytes matching its SHA-256 (PR-UDF-065).
+// STORAGE: REGULATED, and bytes matching its SHA-256 (PR-UDF-065). The evidence a consent and a
+// payload carry (PR-FBX-92, R1-D-462) has the port's shapes, a malformed artefact is never
+// returned, and no result says the platform verified a signature (the platform verifies none).
 import { expect } from "vitest";
 import { findAadhaarLike, verhoeffValid } from "@infrabyx/contracts/aadhaar";
 import {
   AA_FIU_ID_REGEX,
   AA_FIU_MISMATCH,
+  AaConsentEvidence,
   AaConsentRequest,
   AaFetchRequest,
   BureauPullRequest,
+  COMPACT_JWS_MAX_LENGTH,
+  isCompactJwsShape,
   isValidStorageKey,
   payloadClass,
+  SignatureCheck,
   type AaConsent,
   type AccountAggregatorPort,
   type CreditBureauPort,
@@ -32,7 +38,9 @@ export {
   ACCOUNT_AGGREGATOR_FAKE_FIXTURES,
   FakeAccountAggregator,
   fakeCleanScan,
+  fakeConsentArtefactJws,
   fakeFiPayload,
+  type FakeAaEvidenceOptions,
 } from "@infrabyx/fakes";
 
 // Word-bounded, so a PAN-shaped run inside a random ULID (e.g. a consent id) never matches.
@@ -74,10 +82,45 @@ export function malformedConsentArtefacts(): unknown[] {
   ];
 }
 
+/**
+ * The signed consent artefact is opaque base64url (PR-FBX-92): its shape is checked on its own
+ * (`isCompactJwsShape`) and it is left out of the text scan, as a hash or id run would be read.
+ */
+const opaque = (k: string, v: unknown): unknown =>
+  k === "artefactJws" && typeof v === "string" ? "[artefact]" : v;
+
 /** Every answer and refusal holds no Aadhaar-like number (letters joined, as hashes and ids are). */
 function expectNoAadhaarLike(v: unknown): void {
-  const text = v instanceof Error ? `${v.message} ${JSON.stringify(v)}` : JSON.stringify(v);
+  const text =
+    v instanceof Error ? `${v.message} ${JSON.stringify(v, opaque)}` : JSON.stringify(v, opaque);
   expect(findAadhaarLike(text, { letters: "join" })).toEqual([]);
+}
+
+/**
+ * A signature result as the platform may return it (PR-FBX-92): the port's shape, a reason when
+ * NOT_VERIFIED, and never VERIFIED by the platform, which verifies no ReBIT signature (#291).
+ */
+function expectSignatureResult(s: unknown, what: string): void {
+  if (s === undefined) return;
+  const parsed = SignatureCheck.safeParse(s);
+  expect(parsed.success, `${what}: ${JSON.stringify(s)}`).toBe(true);
+  const r = parsed.data!;
+  expect(r.status === "VERIFIED" && r.by === "PLATFORM", what).toBe(false);
+  if (r.status === "NOT_VERIFIED") expect(r.reason, what).toMatch(/^[A-Z][A-Z0-9_]*$/);
+}
+
+/** A consent's evidence fields have the port's shapes (PR-FBX-92). */
+function expectConsentEvidence(c: AaConsent, aaId: string | undefined): void {
+  const { aaId: id, artefactJws, artefactSignature } = c;
+  const ev = {
+    ...(id !== undefined ? { aaId: id } : {}),
+    ...(artefactJws !== undefined ? { artefactJws } : {}),
+    ...(artefactSignature !== undefined ? { artefactSignature } : {}),
+  };
+  expect(AaConsentEvidence.safeParse(ev).success, JSON.stringify(ev, opaque)).toBe(true);
+  if (artefactJws !== undefined) expect(isCompactJwsShape(artefactJws)).toBe(true);
+  if (aaId !== undefined) expect(id).toBe(aaId);
+  expectSignatureResult(artefactSignature, "artefactSignature");
 }
 
 export function creditBureauContractCases(
@@ -423,6 +466,60 @@ export function accountAggregatorContractCases(
         await expect(
           p.fetch({ consentId: c.consentId, range: range(c), dataPrefix: fx.dataPrefix }),
         ).rejects.toMatchObject({ code: "IPB-PORT-001" });
+      },
+    },
+    {
+      name: "the consent's AA id, signed artefact and signature results have the port's shapes; none says the platform verified (PR-FBX-92)",
+      async run(p) {
+        const c = await p.requestConsent(ask());
+        expectConsentEvidence(c, fx.aaId);
+        const again = await p.consentStatus(c.consentId);
+        expectConsentEvidence(again, fx.aaId);
+        // The artefact is evidence as received: the same on every read-back.
+        expect(again.artefactJws).toBe(c.artefactJws);
+        await fx.approve(p, c.consentId);
+        const r = await p.fetch({
+          consentId: c.consentId,
+          range: range(c),
+          dataPrefix: fx.dataPrefix,
+        });
+        expect(r.payloads.length).toBeGreaterThan(0);
+        for (const x of r.payloads) expectSignatureResult(x.fipSignature, "fipSignature");
+        const revoked = await p.revoke(c.consentId);
+        expectConsentEvidence(revoked, fx.aaId);
+        for (const x of [c, again, revoked, r]) expectNoAadhaarLike(x);
+      },
+    },
+    {
+      name: "a malformed or oversize signed artefact from the AA is never returned (PR-FBX-92)",
+      async run(p) {
+        if (fx.sendArtefact === undefined) return;
+        const seg = (s: string) => Buffer.from(s, "utf8").toString("base64url");
+        const [h, b, sig] = [
+          seg('{"alg":"RS256","kid":"fake"}'),
+          seg('{"synthetic":true}'),
+          seg("fake-signature"),
+        ];
+        for (const bad of [
+          `${h}.${b}`,
+          `${h}..${sig}`,
+          `${h}.${b}.${sig}.${sig}`,
+          `${h}.${b}.${sig}=`,
+          `${h}.${b} .${sig}`,
+          `${h}.${"A".repeat(COMPACT_JWS_MAX_LENGTH)}.${sig}`,
+          "",
+        ]) {
+          await fx.sendArtefact(p, bad);
+          const c = await p.requestConsent(ask());
+          expect(c.artefactJws, bad.slice(0, 40)).toBeUndefined();
+          expect((await p.consentStatus(c.consentId)).artefactJws).toBeUndefined();
+          expectConsentEvidence(c, fx.aaId);
+        }
+        const good = `${h}.${b}.${sig}`;
+        await fx.sendArtefact(p, good);
+        const c = await p.requestConsent(ask());
+        expect(c.artefactJws).toBe(good);
+        expectConsentEvidence(c, fx.aaId);
       },
     },
     {

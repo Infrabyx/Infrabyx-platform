@@ -29,6 +29,7 @@ export * from "./odr.js";
 export * from "./video-meet.js";
 export * from "./consent-ref.js";
 export * from "./credit-bureau.js";
+export * from "./signature-check.js";
 export * from "./account-aggregator.js";
 export * from "./statement-analysis.js";
 export * from "./grc.js";

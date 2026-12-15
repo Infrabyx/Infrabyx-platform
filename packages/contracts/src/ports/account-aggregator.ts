@@ -8,6 +8,12 @@
 // approves it. Every request and result is REGULATED and stays `IN`. Vendor
 // adapters (an AA or a technology service provider) wait for the owner's sandbox documents and
 // accounts; the fake in @infrabyx/testing and the contract cases define the behaviour.
+//
+// PR-FBX-92 (R1-D-462 `[ASSUMED – owner review]`, owner question #291): a consent may carry the
+// AA's identity, the signed consent artefact exactly as received and the result of its signature's
+// verification, and each FI payload the result of the FIP signature's verification. Evidence only:
+// the platform verifies no ReBIT signature (RS256 is not on the approved allow-list, PL2-C-02,
+// PL2-D-48), so its adapters report `NOT_VERIFIED` (`ALGORITHM_NOT_APPROVED`) and never `VERIFIED`.
 import { z } from "zod";
 import { findAadhaarLike } from "../aadhaar.js";
 import type { Port, PortCall, WebhookRequestMeta } from "./common.js";
@@ -15,6 +21,7 @@ import { ConsentArtefact } from "./consent-ref.js";
 import type { ScanRecord } from "./file-scan.js";
 import { digilockerReturnUrlAllowed } from "./kyc.js";
 import { classed } from "./payload-class.js";
+import { CompactJws, SignatureCheck } from "./signature-check.js";
 
 const regulated = <T extends z.ZodType>(s: T): T => classed(s, "REGULATED");
 
@@ -92,6 +99,37 @@ export function aaApprovalUrlAllowed(url: string, hosts: readonly string[]): boo
   // applied to the masked text so a UUID's digits are not read as a 12-digit run.
   return digilockerReturnUrlAllowed(masked, hosts) && findAadhaarLike(masked).length === 0;
 }
+
+/**
+ * An Account Aggregator's id as the AA Central Registry names it (e.g. `setu-aa`, the part of a
+ * customer's handle after `@`) [VERIFY against the Central Registry]: 2 to 64 letters, digits,
+ * dots, underscores or hyphens.
+ */
+export const AA_ID_REGEX = /^[A-Za-z0-9._-]{2,64}$/;
+
+/** The AA's id in a customer's handle (`<user>@<aa>`): the part after the last `@`, if well formed. */
+export function aaIdFromHandle(handle: string): string | undefined {
+  const at = handle.lastIndexOf("@");
+  if (at < 1) return undefined;
+  const id = handle.slice(at + 1);
+  return AA_ID_REGEX.test(id) ? id : undefined;
+}
+
+/**
+ * The evidence fields a consent may carry (PR-FBX-92): the AA's id, the signed consent artefact as
+ * received (a compact JWS of at most 64 KiB, shape-checked only: never decoded, parsed or verified
+ * by the platform) and the result of its signature's verification. Not personal data. An adapter
+ * that cannot fill a field leaves it out; a malformed value is never returned.
+ */
+export const AaConsentEvidence = z
+  .object({
+    aaId: z.string().regex(AA_ID_REGEX).optional(),
+    artefactJws: CompactJws.optional(),
+    artefactSignature: SignatureCheck.optional(),
+  })
+  .strict();
+export type AaConsentEvidence = z.infer<typeof AaConsentEvidence>;
+
 const DURATION = z
   .object({ unit: z.enum(["DAY", "MONTH", "YEAR", "INF"]), value: z.number().int().min(0) })
   .strict();
@@ -178,6 +216,25 @@ export interface AaConsent extends AaEvidence {
    * customer only: never log it or put it in an event.
    */
   approvalUrl?: string;
+  /**
+   * The AA's id as the Central Registry names it (`AA_ID_REGEX`; PR-FBX-92), e.g. the customer
+   * handle's suffix. Absent when the adapter does not know it.
+   */
+  aaId?: string;
+  /**
+   * The signed consent artefact exactly as the AA sent it (ReBIT's consent JWS; PR-FBX-92): a
+   * compact JWS of at most 64 KiB (`isCompactJwsShape`). Keep it as evidence; the platform never
+   * decodes or verifies it, so read `artefactSignature` for what was checked. Opaque bytes, not
+   * personal data, and not scanned as text (a base64url run is not a number). Absent when the
+   * adapter receives none.
+   */
+  artefactJws?: string;
+  /**
+   * The verification result of the artefact's signature (PR-FBX-92). The platform's adapters set
+   * `NOT_VERIFIED` by `NONE` with `ALGORITHM_NOT_APPROVED` until the owner approves RS256 (#291);
+   * show it as "not verified by the platform", never as verified.
+   */
+  artefactSignature?: SignatureCheck;
 }
 
 export interface FiPayload {
@@ -194,6 +251,12 @@ export interface FiPayload {
    * platform's adapters always set it; required in 2.0.0.
    */
   scan?: ScanRecord;
+  /**
+   * The verification result of the FIP's signature on this payload (PR-FBX-92). The platform's
+   * adapters set `NOT_VERIFIED` by `NONE` with `ALGORITHM_NOT_APPROVED` until the owner approves
+   * RS256 (#291).
+   */
+  fipSignature?: SignatureCheck;
 }
 
 export interface AaFetchResult extends AaEvidence {
