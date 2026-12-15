@@ -267,6 +267,7 @@
       "port": "IDENTITY",
       "kind": "self-hosted"
     },
+    "fake-customer": { "port": "IDENTITY", "kind": "in-process" },
     "zitadel-customer": {
       "port": "IDENTITY",
       "kind": "self-hosted"
