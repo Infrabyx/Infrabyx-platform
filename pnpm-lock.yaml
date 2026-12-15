@@ -1196,6 +1196,9 @@ importers:
       '@infrabyx/crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@infrabyx/export':
+        specifier: workspace:*
+        version: link:../export
       '@infrabyx/tenancy':
         specifier: workspace:*
         version: link:../tenancy
@@ -1206,9 +1209,6 @@ importers:
       '@infrabyx/audit':
         specifier: workspace:*
         version: link:../audit
-      '@infrabyx/export':
-        specifier: workspace:*
-        version: link:../export
       '@infrabyx/testing':
         specifier: workspace:*
         version: link:../testing

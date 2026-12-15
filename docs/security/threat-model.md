@@ -1991,6 +1991,33 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.241 The template source on an issued document (`workflow`; PR-UDF-095, R1-D-449)
+
+New data on an existing record: each `workflow.document_issue` may name the filed template's code and version and the
+approval of its text (`workflow/0010`, INTERNAL). The approval is read through the product's reader at each issue.
+
+- **E (issuing from an unapproved text):** a policy that names a source is refused at issue unless the reader answers
+  `approved` for that exact code and version (`template_unapproved`); a policy naming a source without a reader is
+  refused at registration.
+- **T (rewriting where a document came from):** the three columns are all or none, format-checked, and a trigger refuses
+  any change after insert; the ledger entry is written in the same transaction.
+- **I:** codes and an approval id only; no template text or personal data.
+- **Residual:** the reader is the product's; a reader that answers wrongly would let an unapproved text through, as
+  before this change.
+
+### 3.240 Checklist drafts from a filed `.docx` (`export`, `workflow`; PR-FBX-68, PR-UDF-096, R1-D-449)
+
+New data flow: a `.docx` the user uploads is parsed in-process by `readDocxTables` and turned into a checklist draft
+that is returned to the product, not stored.
+
+- **D (a ZIP or XML bomb):** file 20 MiB, 1,000 entries, 64 MiB per part, 128 MiB in all, compression ratio 200, and
+  limits on tables, rows, columns and cell text; each refused as IPB-SEC-013 before the next part is read.
+- **E (active content):** a macro project, ActiveX part, DOCTYPE or entity declaration is refused (IPB-SEC-012); no
+  external reference is followed and nothing is executed.
+- **T (a draft that differs from the file):** the draft carries the file's SHA-256 into the definition's `source`, so a
+  reviewer can match it to the filed copy; the draft still goes through `ChecklistService` and its approvals.
+- **Residual:** the cell text is the user's own and is shown back to them; the product renders it as text.
+
 ### 3.239 Register evidence on `EvidenceSubmitted` and the RE customer document codes (`contracts`; PR-FBX-70, PR-UDF-093, R1-D-448)
 
 New data on an existing flow: `EvidenceSubmitted` (any product to LawDocsComply, Ecosystem §3.4) may carry a `register`

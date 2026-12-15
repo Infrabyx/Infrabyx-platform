@@ -77,6 +77,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Batch 4c, PR-FBX-66 (R1-D-445, owner question #276, guide §7hx, threat model §3.238):** source-fed registers. `RegisterSource` and `store.source`; `listAsOf` and `exportRows` merge the product's records (read in the caller's transaction) with the manual rows; `registers/0004` (`source_id`) and `0005` (a unique index on current rows, built concurrently); the `source_column` refusal in `contracts`. Minors of `registers` and `contracts`.
 - **FinbyxCl triage (R1-D-451, owner question #281, `docs/phases/R1-finbyx-triage-plan.md`):** FinbyxCl's requests since 11 Dec read read-only (its default branch and the 14c specification branch). Six already done (PR-FBX-914, 941, 915, 937, 946, 93); thirteen proposed pre-pilot (906, 976, 977, 14c OpenPGP and WD/LD first), twelve after the pilot (94 and 940 among them). OpenPGP waits for a C-item and a licence decision. Nothing built until the owner answers.
 
+- **Batch 5, `workflow` (a) and (b) (R1-D-449, owner question #279, guide §7hz, threat model §3.240 and §3.241):** PR-FBX-68 with PR-UDF-096, `draftChecklistFromDocx` on a bounded `.docx` reader (`export` `readDocxTables`, sharing `readXlsx`'s limits); PR-UDF-095, the template source on each `DocumentIssue` (`workflow/0010`, checked at every issue, written once). (c), PR-FBX-69, **parked** as a stop item (R1-D-450, owner question #280): a presigned link in a NOTIFY message would weaken IPB-02-15 and the NOTIFY contract.
+
 ## Fifty-eighth session (12 Dec 03:39 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 57 ended 11 Dec 12:52 UTC) and taken at 22:09 UTC on 11 Dec (03:39 IST, 12 Dec).
