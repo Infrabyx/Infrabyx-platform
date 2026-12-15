@@ -27,6 +27,10 @@
     "./mtls-test": {
       "types": "./dist/mtls-test.d.ts",
       "default": "./dist/mtls-test.js"
+    },
+    "./dpop-test": {
+      "types": "./dist/dpop-test.d.ts",
+      "default": "./dist/dpop-test.js"
     }
   },
   "files": [

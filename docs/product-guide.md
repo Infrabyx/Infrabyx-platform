@@ -3951,6 +3951,48 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ib. A DPoP test device and an in-memory customer IdP (`@infrabyx/crypto`, `@infrabyx/testing`, `@infrabyx/connectors` minors; PR-FBX-906; R1-D-454)
+
+Test your sign-in, refresh and API routes with real DPoP proofs, without `node:crypto` (IPB-12-05 refuses it in your
+code, tests included).
+
+```ts
+import { dpopTestDevice } from "@infrabyx/testing";
+import {
+  FakeCustomerIdentity,
+  MemoryCustomerAuthStore,
+  MemoryRevocationStore,
+} from "@infrabyx/connectors/identity";
+import { MemoryReplayStore } from "@infrabyx/crypto";
+
+const idp = new FakeCustomerIdentity({
+  appEnv: env.APP_ENV, // refused in prod, dr and pre-prod
+  store: new MemoryCustomerAuthStore(),
+  replay: new MemoryReplayStore(),
+  revocations: new MemoryRevocationStore(),
+  sender, // your CustomerOtpSender (NOTIFY in a dev stack, a capturing one in tests)
+  customerRoles: ["FBX_BORROWER"],
+});
+const device = dpopTestDevice(); // device.jwk, device.thumbprint
+const t = idp.signInProofTarget;
+const signInProof = () => device.proof({ htm: t.htm, htu: t.htu });
+const ch = await idp.startChallenge({ tenantId, channel: "sms", login, dpopProof: signInProof() });
+const session = await idp.verifyChallenge({
+  tenantId,
+  challengeId: ch.challengeId,
+  code: idp.lastCode(tenantId, login)!,
+  dpopProof: signInProof(),
+});
+// An API call: Authorization: DPoP <token>, DPoP: <proof with ath>
+const proof = device.proof({ htm: "GET", htu: url, accessToken: session.accessToken });
+```
+
+- `proof({ htm, htu, accessToken? | ath?, iat?, jti? })`: give `iat` to test a stale proof, `jti` to test replay.
+- The fake keeps every platform rule of customer sign-in (the auth.otp guard, device binding, refresh rotation,
+  revocation); only accounts, codes and tokens are in memory. Its tokens are opaque and die with the process.
+- `FakeCustomerIdentity` is in `@infrabyx/connectors/identity`, not `@infrabyx/fakes`: `fakes` cannot depend on
+  `connectors`, where the sign-in rules live (R1-D-454). No setting, migration or environment variable.
+
 ## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
 
 After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;
