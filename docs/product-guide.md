@@ -3951,6 +3951,31 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ih. Rate sensitivity both ways, and the duration gap (`@infrabyx/regcalc` minor; PR-FBX-961; R1-D-461)
+
+`almModel`'s `setup.shockBp` is now signed: 1 to 10,000 for a rise, −1 to −10,000 for a fall (never 0; default 200,
+which gives the same figures as before). Whatever sign you ask for, `rate.rise` and `rate.fall` give both directions at
+that size (the model is linear). `earningsDirection` and `eveDirection` still name the direction that hurts.
+
+```ts
+const r = almModel({ ...input, setup: { ...input.setup, shockBp: -200 } });
+r.rate.fall.eveChange; // −200 bp
+r.rate.rise.eveChange; // +200 bp, the negation
+
+const g = durationGap({
+  assets: r.rate.totalAssets, // A: rate-sensitive assets
+  liabilities: r.rate.totalLiabilities,
+  assetDuration: "2.5", // Macaulay, years: your approved entry
+  liabilityDuration: "1.5",
+  discountRate: "0.1",
+}); // g.dgap, g.leverage, g.shocks[i] = { shockBp, eveChange } for ±100 and ±200 by default
+```
+
+- `durationGap` is an internal measure (ALM paras 45 and 46) beside `almModel`'s bucket-midpoint figure, never a
+  regulatory one. It is exact and unrounded: round for display yourself.
+- Durations are 0 to 50 years and r is 0 to 1. A must be above 0. Nothing is derived from the buckets: if no approved
+  duration entry is in force, show "not recorded", never 0.
+
 ## 7ig. The pledgee's daily statement of every pledge and lien (`contracts`, `connectors`, `fakes`, `testing` minors; PR-FBX-928; R1-D-452, R1-D-460)
 
 One call a day per pledgee account (NSDL, CDSL) and per lienee reference (CAMS, KFintech, MF Central) replaces
@@ -3981,31 +4006,6 @@ PledgeeStatementSchema.parse(st); // the schemas are exported for your own tests
   `IPB-PORT-003` before anything is sent.
 - **Not live yet:** the adapters' statement paths are stub-shaped and off like the rest of the port; use the fakes, the
   stubs (`startPledgeDepStub`, `startLienRtaStub`) and the contract cases. No migration, setting or environment variable.
-
-## 7ih. Rate sensitivity both ways, and the duration gap (`@infrabyx/regcalc` minor; PR-FBX-961; R1-D-461)
-
-`almModel`'s `setup.shockBp` is now signed: 1 to 10,000 for a rise, −1 to −10,000 for a fall (never 0; default 200,
-which gives the same figures as before). Whatever sign you ask for, `rate.rise` and `rate.fall` give both directions at
-that size (the model is linear). `earningsDirection` and `eveDirection` still name the direction that hurts.
-
-```ts
-const r = almModel({ ...input, setup: { ...input.setup, shockBp: -200 } });
-r.rate.fall.eveChange; // −200 bp
-r.rate.rise.eveChange; // +200 bp, the negation
-
-const g = durationGap({
-  assets: r.rate.totalAssets, // A: rate-sensitive assets
-  liabilities: r.rate.totalLiabilities,
-  assetDuration: "2.5", // Macaulay, years: your approved entry
-  liabilityDuration: "1.5",
-  discountRate: "0.1",
-}); // g.dgap, g.leverage, g.shocks[i] = { shockBp, eveChange } for ±100 and ±200 by default
-```
-
-- `durationGap` is an internal measure (ALM paras 45 and 46) beside `almModel`'s bucket-midpoint figure, never a
-  regulatory one. It is exact and unrounded: round for display yourself.
-- Durations are 0 to 50 years and r is 0 to 1. A must be above 0. Nothing is derived from the buckets: if no approved
-  duration entry is in force, show "not recorded", never 0.
 
 ## 7if. A legal entity's `reid` (`@infrabyx/tenancy` minor, migration `0039`; PR-FBX-920; R1-D-459)
 
