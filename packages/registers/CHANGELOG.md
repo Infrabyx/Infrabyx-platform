@@ -1,5 +1,15 @@
 # @infrabyx/registers
 
+## 1.3.1
+
+### Patch Changes
+
+- Updated dependencies [2826a50]
+  - @infrabyx/contracts@1.73.0
+  - @infrabyx/crypto@1.19.1
+  - @infrabyx/tenancy@1.37.3
+  - @infrabyx/regcalc@1.10.0
+
 ## 1.3.0
 
 ### Minor Changes
