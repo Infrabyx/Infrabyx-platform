@@ -11,7 +11,11 @@
 // - the lienee's statement (PR-FBX-928, R1-D-460): `GET /v1/lienees/{lienee_ref}/statement?as_of=`,
 //   answered `{ statement_ref, liens: [{ lien_ref, lien_request_id?, folio_no, scheme_code,
 //   quantity, status }] }`, one item per lien and scheme in force; more than 10,000 items is
-//   refused `unsupported`, never cut short;
+//   refused `unsupported`, never cut short; each item may carry the request's `agreement_no`
+//   (PR-FBX-978 (3));
+// - a lien may carry `last_action: { kind: REVOCATION | INVOCATION, request_id }`, the action last
+//   lodged (PR-FBX-978 (1)); an action's own answer is given it from the request id sent when the
+//   registrar leaves it out;
 // - refusals `{ code }`: 404 `not_found`, 409 `invalid_state`, 422 `idempotency_key_reused`, 400
 //   `unsupported`.
 // The investor's OTP is entered at the registrar, never here. Nothing is kept here (no migration).
@@ -27,6 +31,7 @@ import {
   prepareLienRef,
   prepareLienRta,
   prepareLieneeStatementQuery,
+  statementAgreementNo,
   type AdapterDescriptor,
   type FolioStatement,
   type LienRecord,
@@ -91,6 +96,14 @@ export function mapRegistrarLien(adapter: RegistrarAdapter, body: unknown): Lien
         }))
       : b.units,
     ...(typeof b.reason_code === "string" ? { reason: b.reason_code } : {}),
+    ...(b.last_action === undefined || b.last_action === null
+      ? {}
+      : {
+          lastAction: {
+            kind: (b.last_action as { kind?: unknown }).kind,
+            requestId: (b.last_action as { request_id?: unknown }).request_id,
+          },
+        }),
     updatedAt: b.updated_at,
     adapter,
   });
@@ -179,6 +192,7 @@ export function mapRegistrarLieneeStatement(
       return {
         lienRef: x.lien_ref,
         ...(typeof x.lien_request_id === "string" ? { lienRequestId: x.lien_request_id } : {}),
+        ...statementAgreementNo(x.agreement_no),
         folio: x.folio_no,
         scheme_code: x.scheme_code,
         units: x.quantity,
@@ -308,7 +322,17 @@ export class RegistrarLien implements LienRtaPort {
           : {},
       },
     );
-    return mapRegistrarLien(this.adapter, body);
+    const record = mapRegistrarLien(this.adapter, body);
+    // PR-FBX-978 (1): this answer is to the action just lodged, keyed by its request id.
+    return record.lastAction
+      ? record
+      : {
+          ...record,
+          lastAction: {
+            kind: kind === "revocation" ? "REVOCATION" : "INVOCATION",
+            requestId: a.requestId,
+          },
+        };
   }
 
   revokeLien(lienRef: string, a: LienActionRequest, call?: PortCall) {

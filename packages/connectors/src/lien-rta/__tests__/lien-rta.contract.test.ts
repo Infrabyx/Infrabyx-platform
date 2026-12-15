@@ -122,6 +122,7 @@ describe("R1-D-460 the lienee's statement (PR-FBX-928)", () => {
         lienRef: expect.any(String),
         lienRequestId: req.lienRequestId,
         folio: req.folio,
+        agreementNo: req.agreementNo,
         scheme_code: "120503",
         units: "10.5",
         state: "MARKED",
@@ -168,5 +169,45 @@ describe("R1-D-460 the lienee's statement (PR-FBX-928)", () => {
     ).toThrow(
       expect.objectContaining({ meta: expect.objectContaining({ reason: "unsupported" }) }),
     );
+  });
+});
+
+describe("PR-FBX-978 (R1-D-474) the agreement on each line and the last action", () => {
+  const line = {
+    lien_ref: "lien-0001",
+    folio_no: "1234567/89",
+    scheme_code: "120503",
+    quantity: "10.5",
+    status: "MARKED",
+  };
+
+  it("keeps the agreement number a line carries and drops one holding a PAN", () => {
+    const st = mapRegistrarLieneeStatement("cams", "lender_928", "2026-12-15", {
+      statement_ref: "CAMS-STMT-1",
+      liens: [
+        { ...line, agreement_no: "LAS-0001" },
+        { ...line, lien_ref: "lien-0002", agreement_no: "ABCPE1234F" },
+      ],
+    });
+    expect(st.entries[0]!.agreementNo).toBe("LAS-0001");
+    expect(st.entries[1]).not.toHaveProperty("agreementNo");
+  });
+
+  it("maps the last action on a lien and refuses an unknown kind", () => {
+    const body = {
+      lien_request_id: "lnr_978",
+      lien_ref: "lien-978",
+      status: "REVOKED",
+      units: [{ scheme_code: "120503", quantity: "10.5" }],
+      last_action: { kind: "REVOCATION", request_id: "rvk_978" },
+      updated_at: "2026-12-15T10:00:00Z",
+    };
+    expect(mapRegistrarLien("cams", body).lastAction).toEqual({
+      kind: "REVOCATION",
+      requestId: "rvk_978",
+    });
+    expect(() =>
+      mapRegistrarLien("cams", { ...body, last_action: { kind: "CLOSURE", request_id: "x_978" } }),
+    ).toThrow();
   });
 });
