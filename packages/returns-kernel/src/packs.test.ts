@@ -27,6 +27,7 @@ describe("format packs", () => {
 
   it("loads every shipped pack, checked against the manifest, frozen", () => {
     expect(packs.map((p) => p.id).sort()).toEqual([
+      "rbi-wdld-358",
       "ucrf-commercial-3.10",
       "ucrf-commercial-3.11",
       "ucrf-consumer-3.74",

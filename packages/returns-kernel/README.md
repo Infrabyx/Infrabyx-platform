@@ -48,6 +48,14 @@ byte-identical to the oracle, but no CIC has yet accepted a test upload of a Fin
 first entry it contains, with "CREDIT CARD" tested first, so "Credit Card" (or "Gold Credit Card")
 is 10, never 01 (auto loan), unlike the oracle as filed (owner, #256 (b), R1-D-408; 1.0.1).
 
+**WD/LD files (PR-FBX-14c-WDLD, R1-D-469):** `wdldFile` (one CIC) and `wdldFanOut` (each CIC named)
+write RBI's Annex I (large defaulters, para 11) and Annex II (wilful defaulters, para 12) monthly
+files from the pack `rbi-wdld-358`: a header row of RBI's field names, then one row per director and
+per guarantor; the amount in paise in, ₹ lakh out, rounded half up; a suit-filed and a non-suit-filed
+file each. Findings name record, line and field, never the value. The layout (CSV, UTF-8, CRLF) is
+the platform's reading of fields RBI gives without a file format: **`unproven`** until a CIC accepts a
+test file.
+
 **Contract cases:** `@infrabyx/testing` exports `returnsKernelContractCases(adapter)` and
 `defineReturnsKernelSuite`, the golden outputs as named cases a product runs in its own CI against
 whatever it files with; `src/__tests__/contract.test.ts` is the reference adapter over this package.
