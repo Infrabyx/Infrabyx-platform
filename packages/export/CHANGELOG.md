@@ -1,5 +1,14 @@
 # @infrabyx/export
 
+## 1.18.5
+
+### Patch Changes
+
+- Updated dependencies [6f47464]
+  - @infrabyx/contracts@1.76.0
+  - @infrabyx/crypto@1.20.3
+  - @infrabyx/tenancy@1.38.1
+
 ## 1.18.4
 
 ### Patch Changes
