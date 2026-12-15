@@ -44,21 +44,22 @@ Every part is additive: optional fields, new functions and methods, and one expa
 - Migration `workflow/0010_document_template_source.sql`: three nullable columns on `workflow.document_issue`
   (INTERNAL), immutable once set (the issue guard).
 
-### (c) PR-FBX-69: delivery after archive, through NOTIFY
+### (c) PR-FBX-69: delivery after archive, through NOTIFY by deep link
 
-**Answered 15 Dec 2026, option (i) (owner question #280, R1-D-452):** NOTIFY carries a deep link to the product's
-signed-in route; the issuer checks access and presigns at the click for at most 300 seconds (IPB-02-15); the delivery
-record keeps channel, message id, SHA-256 and each presign's expiry, never the link. The design below, which put the presigned link in the message, is superseded; the build follows option (i) and this section is rewritten with it. (a) and (b) are built as
-R1-D-449 records.
+**Answered 15 Dec 2026, option (i) (owner question #280, R1-D-452); built as R1-D-453.** The first design put a
+presigned link in the NOTIFY message; it was parked (R1-D-450) because that would weaken IPB-02-15 and the NOTIFY
+contract (`vars` INTERNAL only; content above INTERNAL by deep link). As built:
 
-- `DocumentIssuer.deliver(ctx, id, { recipient, channel, templateKey })` on an `archived` issue:
-  - It takes a presigned GET of the archived copy, at most 900 seconds, from a bucket in India. A bucket outside `IN`
-    is refused (`delivery_residency`). The link is an attachment with no-cache (IPB-02-44; PR-UDF-060).
-  - It sends the link through `NotifyPort.send`, then records a `workflow.document_delivery` row: the issue, channel,
-    the link's expiry, NOTIFY's message id, and the document's SHA-256.
-- Migration: the same `workflow/0010` adds `workflow.document_delivery` (RLS forced, INTERNAL, append-only).
-- The link itself is not stored (§6 (2)). A repeat `deliver` makes a new link and a new row; NOTIFY's own idempotency
-  key is `<issue id>:<n>`.
+- `DocumentIssuer.deliver(ctx, id, { classId, to, deepLink, vars?, locale?, idempotencyKey })` on an `archived` issue
+  sends a NOTIFY message whose deep link is the product's signed-in route with the delivery id in place of
+  `:deliveryId`. No URL of the store is made at send. The delivery row (`pending`) is written before NOTIFY is called
+  and marked `sent` with NOTIFY's message id and channels after; NOTIFY's idempotency key is the delivery id.
+- `openDelivery(ctx, deliveryId)`, called by the product's route after sign-in: the person must be a named recipient or
+  admitted by the product's `deliveryAccess` (404 otherwise, IPB-02-14; an agent refused); the archived copy is proved
+  immutable and its SHA-256 compared; then a presigned GET for the template's `deliveryTtlSeconds` (1 to 300, default
+  300; IPB-02-15), an attachment with no-cache (IPB-02-44; PR-UDF-060). Each presign's expiry and who asked are
+  recorded with a ledger entry; the URL is returned once and never stored.
+- `deliveries(ctx, issueId)` lists the deliveries with each presign's expiry.
 - An agent may call `deliver` only where the product's policy allows NOTIFY for agents; nothing here widens it.
 
 ### (d) PR-FBX-70: an optional register block on `EvidenceSubmitted`
@@ -77,11 +78,13 @@ R1-D-449 records.
 
 ## 2. Data model and migrations
 
-- `workflow/0010_document_template_source.sql` (expand-only):
-  - `document_issue` gains `template_code`, `template_version` and `template_approval_id`, all nullable and INTERNAL;
-  - new table `workflow.document_delivery` (`tenant_id`, `issue_id`, `seq`, `channel`, `expires_at`,
-    `notify_message_id`, `document_sha256`, `created_by`, `created_at`), with RLS enabled and forced, every column
-    tagged, and `lock_timeout` set. A trigger refuses update, delete and truncate.
+- `workflow/0010_document_template_source.sql` (expand-only, shipped in 1.10.0): `document_issue` gains
+  `template_code`, `template_version` and `template_approval_id`, all nullable and INTERNAL.
+- `workflow/0011_document_delivery.sql` (expand-only; R1-D-453): new tables `workflow.document_delivery` (class,
+  recipients' principal references, the document's SHA-256, NOTIFY's message id and channels, `pending` then `sent`)
+  and `workflow.document_delivery_presign` (each presign's TTL, expiry and who asked), with RLS enabled and forced,
+  every column tagged, and `lock_timeout` set. Triggers refuse delete and truncate, and any update but the one move
+  from `pending` to `sent`; no column holds a URL.
 - No other migration. Nothing moves, and no backfill is needed (older issues keep nulls).
 
 ## 3. Tests by IPB ID
