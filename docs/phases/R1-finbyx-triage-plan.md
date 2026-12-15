@@ -1,8 +1,8 @@
 # R1 — FinbyxCl's requests since 11 December: triage (plan)
 
-**Status:** **approved by the owner with one change, 15 Dec 2026 (question #281, R1-D-452):** the 14c OpenPGP request
+**Status:** §1 to §5 **approved by the owner with one change, 15 Dec 2026 (question #281, R1-D-452):** the 14c OpenPGP request
 (item 4) moves to the after-pilot list, since FinbyxCl uploads every CIC file by hand for the pilot and its direct SFTP
-is off. Proposed 15 Dec 2026 (fifty-ninth session, R1-D-451). Asked by the owner on 15 Dec 2026 (R1-D-447): read every PR-FBX row filed since
+is off. Proposed 15 Dec 2026 (fifty-ninth session, R1-D-451). **§6 proposed 15 Dec 2026 (sixty-first session, R1-D-470, owner question #296): waits for the owner; nothing built from it.** Asked by the owner on 15 Dec 2026 (R1-D-447): read every PR-FBX row filed since
 11 Dec not yet built, mark the ones already covered as done, and sort the rest into pre-pilot and after-pilot, with a
 one-line reason each; PR-FBX-906, 976, 977 and the 14c requests for PGP and the WD/LD file format first; PR-FBX-94 after
 the pilot.
@@ -84,3 +84,41 @@ In the order proposed. Each gets a short plan of its own where §3 says so; smal
 
 The owner answers #281; each approved item then goes as a normal PR on its own branch, with its threat-model, guide and
 STATUS entries, released in its own version PR.
+
+## 6. Update: FinbyxCl's requests filed after this triage (proposed 15 Dec 2026, owner question #296)
+
+**Asked by the owner on 15 Dec 2026 (evening):** read every PR-FBX row in FinbyxCl's `docs/platform-requests.md` filed
+since this triage (#606) and add each as pre-pilot or after-pilot with a one-line reason; nothing is built from them
+until the owner approves. **Read** on FinbyxCl's default branch, read-only through the API, on 15 Dec 2026. Five rows
+are new (PR-FBX-978 to 982, all 15 Dec). **Missed by #606:** PR-FBX-95 (filed 12 Dec, in the file when #606 read it)
+was not triaged; it is added here.
+
+**Already shipped:** PR-FBX-980 part (1), `ReconciliationBreakRaised`, is in `contracts` 1.75.0 (PR-FBX-921, #614);
+FinbyxCl can switch from its local copy. PR-FBX-980 part (4), the pseudonym key for counterparty references, may be met
+by `tenancy`'s `FeedPseudonyms` (PR-FBX-90, guide §7hq); to confirm with FinbyxCl.
+
+### 6.1 Pre-pilot (after item 12, in this order)
+
+| #   | Request    | Package                                                     | One-line reason                                                                                                                                                                                                            |
+| --- | ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 13  | PR-FBX-978 | `contracts` (`collateral`), `connectors` (pledge and price) | LAS goes live in the pilot and its bridge to the ports is unwired and in memory: a closure's release reference, one date's price file, holdings per loan, one provider reference and a margin call due at once (CF 106(1)) |
+
+### 6.2 After the pilot
+
+| Request    | Package                     | One-line reason                                                                                                                                                                              |
+| ---------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-FBX-981 | `contracts` (`collateral`)  | The shim sends §6.5's `freeze` flag with the last valued figures and their date, which a consumer can read; a nullable value changes Ecosystem Spec §6.5 and is the owner's; part (5) of 978 |
+| PR-FBX-982 | `contracts` (`risk`)        | The risk feed to LawDocsComply is not on the pilot's path and the shim keeps RK2.4's bands locally; RK2.4's bands would come as a named `band_scheme`, a minor                               |
+| PR-FBX-980 | `contracts` (`risk` events) | (2), (3) and (5) stay local without sending anything wrong; (1) is shipped and (4) may be; the entity in the snapshot key and a feed envelope form come together after the pilot             |
+| PR-FBX-979 | `export`                    | The read-only chain shim is safe; (1), an incremental run by a worker under a standing approval, is an approval-policy change (locked list) and waits for the owner                          |
+| PR-FBX-95  | `crypto`, `export`          | Version 4 UUIDs from SHA-256 are already stable; `uuidV5` needs SHA-1, a cryptography choice for a C-item, and a shared OSCAL builder is large                                               |
+
+### 6.3 Decisions for the owner (question #296)
+
+1. **Approve §6.1 and §6.2.** Default: as proposed; nothing is built until the owner answers.
+2. **PR-FBX-978 (7):** a `MarginCallRaised` due at once as a `due_immediately` flag with the cure deadline equal to the
+   call time allowed, in a `contracts` minor. Default: the flag (additive; the existing check stays for calls with days).
+3. **PR-FBX-981:** if brought forward, an optional `status` (`VALUED`, `FROZEN`, `NO_COLLATERAL`) in a minor rather than
+   nullable values, which §6.5 does not allow. Default: after the pilot; FinbyxCl's shim stays.
+4. **PR-FBX-979 (1)** and **PR-FBX-95 (1)** are locked-list items (approval policy; SHA-1 for a C-item): nothing is
+   built without a fresh yes.
