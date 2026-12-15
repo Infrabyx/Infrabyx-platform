@@ -1,5 +1,21 @@
 # @infrabyx/workflow
 
+## 1.10.0
+
+### Minor Changes
+
+- b625941: `draftChecklistFromDocx` drafts a checklist definition from a filed `.docx` with its SHA-256 (`ChecklistDefinition.source`) (PR-FBX-68, PR-UDF-096). `DocumentIssuer` records which filed template and which approval of its text a document came from (`template` on the policy, `templateApproval` reader, `template_unapproved`), checked at every issue and written once; migration `workflow/0010` (PR-UDF-095; R1-D-449). Now depends on `@infrabyx/export`.
+
+### Patch Changes
+
+- Updated dependencies [2826a50]
+- Updated dependencies [b625941]
+  - @infrabyx/contracts@1.73.0
+  - @infrabyx/export@1.18.0
+  - @infrabyx/config@1.27.1
+  - @infrabyx/crypto@1.19.1
+  - @infrabyx/tenancy@1.37.3
+
 ## 1.9.2
 
 ### Patch Changes
