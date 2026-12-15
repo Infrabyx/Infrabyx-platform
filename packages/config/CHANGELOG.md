@@ -1,5 +1,13 @@
 # @infrabyx/config
 
+## 1.27.7
+
+### Patch Changes
+
+- Updated dependencies [4da8649]
+  - @infrabyx/contracts@1.78.0
+  - @infrabyx/crypto@1.20.5
+
 ## 1.27.6
 
 ### Patch Changes
