@@ -2005,6 +2005,10 @@ uploads the bytes as it uploads its CIC files today.
   replaced by a space with a warning; cells holding a comma or quote are quoted (RFC 4180).
 - **Residual:** the layout is the platform's reading (`unproven`): a file a CIC refuses is uploaded again once its pack
   is corrected; nothing is sent automatically.
+- **Owner's additions (R1-D-472, pack 1.1.0):** Annex I's ₹1 crore is checked on a threshold amount the product
+  supplies, unrounded, so a borrower is not reported, or left out, by field 9's rounding; an asset class outside its
+  file's codes is an error and the row is kept, never dropped silently. No new data leaves the product: the threshold
+  amount is not written to the file. Annex II's applicability by layer and its SFTP delivery stay with the product.
 
 ### 3.248 Named product roles and their floor (`contracts`, `tenancy`, `ui`, `connectors`, `seed`; PR-FBX-945, R1-D-463, R1-D-468)
 
