@@ -48,14 +48,22 @@ export function SkipLinks({
 
 export interface HeaderProps {
   brand: { name: string; href: string; logoSrc?: string; logoAlt?: string };
-  nav: readonly NavLink[];
+  /**
+   * The top-level links (`#navigation`, the skip link's target, even when empty). Leave it out only
+   * when a `SidebarNav` or `GroupedNav` on the page carries `#navigation`.
+   */
+  nav?: readonly NavLink[];
+  /** The module switcher (`ModuleSwitcher`), placed to the left of `search` (PR-FBX-976). */
+  switcher?: ReactNode;
+  /** The search box. */
+  search?: ReactNode;
   /** Language switch, log in, primary call to action (IPB-04 §04.4.5). */
   actions?: ReactNode;
   t?: Messages;
 }
 
-export function Header({ brand, nav, actions, t = en }: HeaderProps) {
-  if (nav.length > MAX_TOP_LEVEL_NAV)
+export function Header({ brand, nav, switcher, search, actions, t = en }: HeaderProps) {
+  if (nav && nav.length > MAX_TOP_LEVEL_NAV)
     throw new IpbError("IPB-UX-002", {
       detail: `${nav.length} top-level nav items; at most ${MAX_TOP_LEVEL_NAV}`,
     });
@@ -68,21 +76,29 @@ export function Header({ brand, nav, actions, t = en }: HeaderProps) {
           <span className="ibx-header__name">{brand.name}</span>
         )}
       </a>
-      <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
-        <ul className="ibx-nav__list">
-          {nav.map((item) => (
-            <li key={item.href}>
-              <a
-                className="ibx-nav__link"
-                href={item.href}
-                aria-current={item.current ? "page" : undefined}
-              >
-                {item.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {nav ? (
+        <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
+          <ul className="ibx-nav__list">
+            {nav.map((item) => (
+              <li key={item.href}>
+                <a
+                  className="ibx-nav__link"
+                  href={item.href}
+                  aria-current={item.current ? "page" : undefined}
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : null}
+      {switcher || search ? (
+        <div className="ibx-header__tools">
+          {switcher}
+          {search}
+        </div>
+      ) : null}
       {actions ? <div className="ibx-header__actions">{actions}</div> : null}
     </header>
   );
@@ -117,6 +133,10 @@ export interface AppShellProps {
   beforeMain?: ReactNode;
   /** After the footer: the cookie banner, the feedback dialog (they must not cover focus). */
   afterFooter?: ReactNode;
+  /** A `SidebarNav` (or `GroupedNav`) to the left of `main` (PR-FBX-976). */
+  sidebar?: ReactNode;
+  /** Above the content, inside `main`: the module's `PageTabs`. */
+  tabs?: ReactNode;
   t?: Messages;
 }
 
@@ -127,16 +147,29 @@ export function AppShell({
   children,
   beforeMain,
   afterFooter,
+  sidebar,
+  tabs,
   t = en,
 }: AppShellProps) {
+  const main = (
+    <main id="main" className="ibx-main" tabIndex={-1}>
+      {tabs}
+      {children}
+    </main>
+  );
   return (
     <>
       <SkipLinks t={t} />
       {header}
       {beforeMain}
-      <main id="main" className="ibx-main" tabIndex={-1}>
-        {children}
-      </main>
+      {sidebar ? (
+        <div className="ibx-shell">
+          <div className="ibx-shell__side">{sidebar}</div>
+          {main}
+        </div>
+      ) : (
+        main
+      )}
       {footer}
       {afterFooter}
     </>

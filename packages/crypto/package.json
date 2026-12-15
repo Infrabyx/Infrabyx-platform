@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/crypto",
-  "version": "1.19.1",
+  "version": "1.20.1",
   "description": "The only cryptography call-site; crypto-agility layer",
   "license": "UNLICENSED",
   "private": false,
@@ -27,6 +27,10 @@
     "./mtls-test": {
       "types": "./dist/mtls-test.d.ts",
       "default": "./dist/mtls-test.js"
+    },
+    "./dpop-test": {
+      "types": "./dist/dpop-test.d.ts",
+      "default": "./dist/dpop-test.js"
     }
   },
   "files": [
