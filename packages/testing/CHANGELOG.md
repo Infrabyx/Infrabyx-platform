@@ -1,5 +1,29 @@
 # @infrabyx/testing
 
+## 1.64.0
+
+### Minor Changes
+
+- 570c90b: PR-FBX-978 (R1-D-474): what LAS needs of the collateral ports. A pledge's or lien's record carries its last action
+  (`lastAction`: closure, revocation or invocation, with the request id) so a release lodged before a restart reads
+  back; each line of the pledgee's and lienee's statements carries its `agreementNo`, and `pledgedLinesOfAgreement`
+  reads one loan's lines; `exactPriceSnapshot` answers one date's price file and never an older one; one provider
+  reference per pledge across the rails (`collateralProviderRef`, `parseCollateralProviderRef`); `MarginCallRaised`
+  takes `due_immediately` for a call due at once (CF 106(1)); and two TENANT settings,
+  `int.pledge_dep.pledgee_account` and `int.lien_rta.lienee_ref`. All additive; no migration; the adapters stay
+  stub-shaped and off.
+
+### Patch Changes
+
+- Updated dependencies [570c90b]
+  - @infrabyx/contracts@1.79.0
+  - @infrabyx/fakes@1.22.0
+  - @infrabyx/config@1.28.0
+  - @infrabyx/audit@1.14.19
+  - @infrabyx/crypto@1.20.6
+  - @infrabyx/seed@1.5.1
+  - @infrabyx/tenancy@1.39.1
+
 ## 1.63.1
 
 ### Patch Changes
