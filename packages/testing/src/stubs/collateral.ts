@@ -3,7 +3,8 @@
 // `bond-valuer` adapters document as stub-shaped [VERIFY]. The pledge and lien stubs keep their
 // state in the platform's fakes and speak the vendor shape over HTTP, so the state machines are the
 // fakes' own; the price stub serves seeded files as the exchange's CSV, AMFI's `;` report or the
-// valuer's JSON. Proves adapter logic only; test data only.
+// valuer's JSON. The pledgee's and lienee's statements (PR-FBX-928, R1-D-460) come from the fakes'
+// own and carry a name field the adapters must drop. Proves adapter logic only; test data only.
 import { FakeLienRta, FakePledgeDepository, type FakePriceFile } from "@infrabyx/fakes";
 import type { LienState, PledgeRecord, LienRecord, PledgeState } from "@infrabyx/contracts/ports";
 import { stubCredential, startStub, type StubReply, type VendorStub } from "./http.js";
@@ -116,6 +117,27 @@ export async function startPledgeDepStub(): Promise<PledgeDepStub> {
           })),
         };
       });
+    m = /^\/v1\/pledgees\/([^/]+)\/statement$/.exec(r.path);
+    if (r.method === "GET" && m)
+      return answer(200, async () => {
+        const st = await fake.pledgeeStatement({
+          pledgeeAccount: decodeURIComponent(m![1]!),
+          asOf: r.query.get("as_of") ?? "",
+        });
+        return {
+          statement_ref: st.statementRef,
+          pledges: st.entries.map((e) => ({
+            psn: e.pledgeRef,
+            ...(e.pledgeRequestId ? { pledge_request_id: e.pledgeRequestId } : {}),
+            pledgor_bo_id: e.pledgorAccount,
+            // The stub adds a field the adapter must drop.
+            pledgor_name: "stub",
+            isin: e.isin,
+            quantity: e.units,
+            status: e.state,
+          })),
+        };
+      });
     return { status: 404, body: { error: "no route" } };
   });
   return {
@@ -201,6 +223,26 @@ export async function startLienRtaStub(): Promise<LienRtaStub> {
             scheme_code: h.scheme_code,
             quantity: h.units,
             lien_quantity: h.lienUnits,
+          })),
+        };
+      });
+    m = /^\/v1\/lienees\/([^/]+)\/statement$/.exec(r.path);
+    if (r.method === "GET" && m)
+      return answer(200, async () => {
+        const st = await fake.lieneeStatement({
+          lieneeRef: decodeURIComponent(m![1]!),
+          asOf: r.query.get("as_of") ?? "",
+        });
+        return {
+          statement_ref: st.statementRef,
+          liens: st.entries.map((e) => ({
+            lien_ref: e.lienRef,
+            ...(e.lienRequestId ? { lien_request_id: e.lienRequestId } : {}),
+            folio_no: e.folio,
+            investor_name: "stub",
+            scheme_code: e.scheme_code,
+            quantity: e.units,
+            status: e.state,
           })),
         };
       });

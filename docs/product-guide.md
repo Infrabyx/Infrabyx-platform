@@ -3951,6 +3951,37 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ig. The pledgee's daily statement of every pledge and lien (`contracts`, `connectors`, `fakes`, `testing` minors; PR-FBX-928; R1-D-452, R1-D-460)
+
+One call a day per pledgee account (NSDL, CDSL) and per lienee reference (CAMS, KFintech, MF Central) replaces
+`pledgedHoldings` per loan in your daily reconciliation. Both methods are optional on the ports: check that the adapter
+has them.
+
+```ts
+import { FakeLienRta, FakePledgeDepository } from "@infrabyx/fakes";
+import { PledgeeStatementSchema, indiaDate } from "@infrabyx/contracts/ports";
+
+const depository = new FakePledgeDepository(); // a PledgeDepPort, below staging
+const asOf = indiaDate(new Date()); // a date after today in India is refused `unsupported`
+const st = await depository.pledgeeStatement!({ pledgeeAccount: "IN30…", asOf });
+// st.statementRef: the depository's own reference for this statement; keep it with your run
+for (const e of st.entries) reconcile(e.pledgeRef, e.pledgorAccount, e.isin, e.units, e.state); // yours
+
+const liens = await new FakeLienRta().lieneeStatement!({ lieneeRef: "lender_01", asOf });
+// liens.entries: { lienRef, lienRequestId?, folio, scheme_code, units, state }
+PledgeeStatementSchema.parse(st); // the schemas are exported for your own tests
+```
+
+- **What is listed:** every pledge in force in the pledgee's name at the end of `asOf` in India (`CONFIRMED`,
+  `CLOSURE_REQUESTED`, `INVOCATION_REQUESTED`), one entry per pledge and ISIN, and every lien in force in the lienee's
+  name (`MARKED`, `REVOCATION_REQUESTED`, `INVOCATION_REQUESTED`), one per lien and scheme. Never another pledgee's;
+  never a name, PAN or address: ids and units (decimal strings) only.
+- **Refusals:** a date after today in India and a statement of more than 10,000 entries (`STATEMENT_MAX_ENTRIES`) are
+  `IPB-PORT-001` `unsupported` (never cut short); a PAN or Aadhaar number in the query, or a call above CONFIDENTIAL, is
+  `IPB-PORT-003` before anything is sent.
+- **Not live yet:** the adapters' statement paths are stub-shaped and off like the rest of the port; use the fakes, the
+  stubs (`startPledgeDepStub`, `startLienRtaStub`) and the contract cases. No migration, setting or environment variable.
+
 ## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
 
 After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;

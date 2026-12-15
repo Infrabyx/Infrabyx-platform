@@ -1,8 +1,9 @@
 // PLEDGE_DEP port (Finbyx PR-FBX-909, R1-D-430, R1-D-433, ADR-0019; IPB-01 §01.4.4.0): a lender's
 // pledge of demat securities at a depository for a loan against securities (Ecosystem Specification
 // Part 7.3 step 4): request, status, closure, invocation and the pledgor's holdings statement, with
-// Part 7.3's states. The depository is the external truth for the encumbrance; the product records
-// what it answers (`CollateralPledgeCreated`, §6.5).
+// Part 7.3's states, and (optional, PR-FBX-928, R1-D-460) the pledgee's daily statement of every
+// pledge in force in its name. The depository is the external truth for the encumbrance; the product
+// records what it answers (`CollateralPledgeCreated`, §6.5).
 //
 // The rules every adapter keeps: the port is `IN` and carries at most CONFIDENTIAL (holdings and
 // account ids, never a PAN or Aadhaar number: a body holding either is refused `personal_data` before
@@ -71,7 +72,8 @@ export const PLEDGE_CANCELLABLE: readonly PledgeState[] = [
  * The fixed `meta.reason` labels an adapter refuses with: `adapter_disabled`, `adapter_unconfigured`
  * (`IPB-PORT-001`); `data_class`, `personal_data` (`IPB-PORT-003`); `idempotency_conflict`
  * (`IPB-PORT-004`); `not_found`, `not_cancellable` (an accepted pledge), `invalid_state` (no Part 7.3
- * arrow from the pledge's state), `unsupported` (`IPB-PORT-001`).
+ * arrow from the pledge's state), `unsupported` (`IPB-PORT-001`; also a pledgee statement dated after
+ * today in India, or one of more than `STATEMENT_MAX_ENTRIES` entries, R1-D-460).
  */
 export const PLEDGE_DEP_REFUSALS = [
   "adapter_disabled",
@@ -97,6 +99,7 @@ const PLEDGE_IDENTIFIERS: ReadonlySet<string> = new Set([
   "account",
 ]);
 const at = z.iso.datetime({ offset: true });
+const adapterName = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
 
 /** A pledge on a depository: demat securities only, so each by its ISIN. */
 const demat = z
@@ -171,6 +174,74 @@ export interface HoldingsStatement {
   adapter: string;
 }
 
+// ---- the pledgee's statement (PR-FBX-928, R1-D-460) ---------------------------------------------
+
+/**
+ * The most entries one pledgee or lienee statement holds. An adapter whose provider answers more
+ * refuses `unsupported` (`IPB-PORT-001`) rather than return a part of the statement (R1-D-460 (4)).
+ */
+export const STATEMENT_MAX_ENTRIES = 10_000;
+
+/** The calendar date in India (Asia/Kolkata, UTC+05:30, no daylight saving) at an instant. */
+export function indiaDate(at: Date): string {
+  return new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** The states in which a pledge is in force, and so on the pledgee's statement. */
+export const PLEDGE_IN_FORCE = ["CONFIRMED", "CLOSURE_REQUESTED", "INVOCATION_REQUESTED"] as const;
+
+export const PledgeeStatementQuery = z
+  .object({ pledgeeAccount: boId, asOf: z.iso.date() })
+  .strict();
+export type PledgeeStatementQuery = z.input<typeof PledgeeStatementQuery>;
+
+/** One pledge in force and one ISIN of it: ids and units only, never a name, PAN or address. */
+export const PledgeeStatementEntry = z
+  .object({
+    /** The depository's pledge reference (its PSN). */
+    pledgeRef: ref,
+    /** The product's request id, when the depository holds it. */
+    pledgeRequestId: ref.optional(),
+    pledgorAccount: boId,
+    isin: CollateralSecurity.shape.isin.unwrap(),
+    /** The units of the ISIN under the pledge, a decimal up to four places. */
+    units: CollateralSecurity.shape.units,
+    state: z.enum(PLEDGE_IN_FORCE),
+  })
+  .strict();
+export type PledgeeStatementEntry = z.infer<typeof PledgeeStatementEntry>;
+
+export const PledgeeStatementSchema = z
+  .object({
+    pledgeeAccount: boId,
+    asOf: z.iso.date(),
+    /** The depository's own reference for this statement. */
+    statementRef: ref,
+    entries: z
+      .array(PledgeeStatementEntry)
+      .max(STATEMENT_MAX_ENTRIES)
+      .superRefine((list, ctx) => {
+        const seen = new Set<string>();
+        for (const [i, e] of list.entries()) {
+          const k = `${e.pledgeRef}|${e.isin}`;
+          if (seen.has(k)) ctx.addIssue({ code: "custom", path: [i], message: "twice" });
+          seen.add(k);
+        }
+      }),
+    adapter: adapterName,
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    for (const [i, e] of s.entries.entries())
+      if (e.pledgorAccount === s.pledgeeAccount)
+        ctx.addIssue({
+          code: "custom",
+          path: ["entries", i, "pledgorAccount"],
+          message: "a pledgee is not its own pledgor",
+        });
+  });
+export type PledgeeStatement = z.infer<typeof PledgeeStatementSchema>;
+
 export interface PledgeDepPort extends Port {
   /** Asks the depository to create the pledge (Part 7.3 step 4); keyed by `pledgeRequestId`. */
   requestPledge(r: PledgeRequest, call?: PortCall): Promise<PledgeRecord>;
@@ -184,6 +255,14 @@ export interface PledgeDepPort extends Port {
   invokePledge(pledgeRef: string, a: PledgeActionRequest, call?: PortCall): Promise<PledgeRecord>;
   /** The account's holdings and the units pledged, as of a date. */
   holdingsStatement(q: HoldingsStatementQuery, call?: PortCall): Promise<HoldingsStatement>;
+  /**
+   * PR-FBX-928 (R1-D-460): every pledge in force in the pledgee's name at the end of `asOf` (India),
+   * one entry per pledge and ISIN, with the depository's own statement reference. A date after today
+   * in India is refused `unsupported` before anything is sent; so is a statement of more than
+   * `STATEMENT_MAX_ENTRIES` entries, never cut short. Optional: an adapter without it is
+   * `unsupported` at the router.
+   */
+  pledgeeStatement?(q: PledgeeStatementQuery, call?: PortCall): Promise<PledgeeStatement>;
 }
 
 // ---- shared by every adapter and the fake ------------------------------------------------------
@@ -237,4 +316,36 @@ export function preparePledgeDep<T extends z.ZodType>(
 /** A pledge reference or request id, checked. */
 export function preparePledgeRef(adapter: string, id: string, call?: PortCall): string {
   return preparePledgeDep(adapter, ref, id, call);
+}
+
+/**
+ * A pledgee statement's query, checked as every body is, then its date: one after today in India is
+ * refused `unsupported` (no depository states a day that has not ended), before anything is sent.
+ */
+export function preparePledgeeStatementQuery(
+  adapter: string,
+  raw: unknown,
+  now: Date,
+  call?: PortCall,
+): z.output<typeof PledgeeStatementQuery> {
+  const q = preparePledgeDep(adapter, PledgeeStatementQuery, raw, call);
+  if (q.asOf > indiaDate(now))
+    throw pledgeDepRefusal(
+      "IPB-PORT-001",
+      adapter,
+      "unsupported",
+      `no statement for ${q.asOf}, after today in India`,
+    );
+  return q;
+}
+
+/** A pledgee statement of more entries than one statement holds is refused, never cut short. */
+export function assertPledgeeStatementSize(adapter: string, entries: number): void {
+  if (entries > STATEMENT_MAX_ENTRIES)
+    throw pledgeDepRefusal(
+      "IPB-PORT-001",
+      adapter,
+      "unsupported",
+      `a statement of ${entries} entries, more than ${STATEMENT_MAX_ENTRIES}`,
+    );
 }

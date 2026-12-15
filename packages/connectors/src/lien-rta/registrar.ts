@@ -8,6 +8,10 @@
 //   lien_request_id, lien_ref, status, units: [{ scheme_code, quantity }], reason_code?, updated_at }`);
 //   `GET /v1/liens/{id}`; `POST /v1/liens/by-ref/{ref}/revocation` and `/redemption` keyed by the
 //   action's request id; `GET /v1/folios/{folio}/statement?as_of=`; `GET /v1/health`;
+// - the lienee's statement (PR-FBX-928, R1-D-460): `GET /v1/lienees/{lienee_ref}/statement?as_of=`,
+//   answered `{ statement_ref, liens: [{ lien_ref, lien_request_id?, folio_no, scheme_code,
+//   quantity, status }] }`, one item per lien and scheme in force; more than 10,000 items is
+//   refused `unsupported`, never cut short;
 // - refusals `{ code }`: 404 `not_found`, 409 `invalid_state`, 422 `idempotency_key_reused`, 400
 //   `unsupported`.
 // The investor's OTP is entered at the registrar, never here. Nothing is kept here (no migration).
@@ -17,13 +21,18 @@ import {
   LienActionRequest,
   LienRecordSchema,
   LienRequest,
+  LieneeStatementSchema,
+  assertLieneeStatementSize,
   lienRtaRefusal,
   prepareLienRef,
   prepareLienRta,
+  prepareLieneeStatementQuery,
   type AdapterDescriptor,
   type FolioStatement,
   type LienRecord,
   type LienRtaPort,
+  type LieneeStatement,
+  type LieneeStatementQuery,
   type PortCall,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
@@ -145,6 +154,41 @@ export function mapRegistrarStatement(
     ),
     adapter,
   };
+}
+
+/**
+ * STUB-SHAPED [VERIFY]: the lienee's statement, cut to the port's fields (no investor's name). More
+ * items than one statement holds is refused `unsupported`; an item outside the shape is the
+ * registrar's error.
+ */
+export function mapRegistrarLieneeStatement(
+  adapter: RegistrarAdapter,
+  lieneeRef: string,
+  asOf: string,
+  body: unknown,
+): LieneeStatement {
+  const b = (body ?? {}) as { statement_ref?: unknown; liens?: unknown };
+  if (!Array.isArray(b.liens)) throw vendorError(PORT, adapter, 502, "a statement without liens");
+  assertLieneeStatementSize(adapter, b.liens.length);
+  const r = LieneeStatementSchema.safeParse({
+    lieneeRef,
+    asOf,
+    statementRef: b.statement_ref,
+    entries: b.liens.map((l: Record<string, unknown> | null) => {
+      const x = l ?? {};
+      return {
+        lienRef: x.lien_ref,
+        ...(typeof x.lien_request_id === "string" ? { lienRequestId: x.lien_request_id } : {}),
+        folio: x.folio_no,
+        scheme_code: x.scheme_code,
+        units: x.quantity,
+        state: x.status,
+      };
+    }),
+    adapter,
+  });
+  if (!r.success) throw vendorError(PORT, adapter, 502, "a statement outside the port's shape");
+  return r.data;
 }
 
 export class RegistrarLien implements LienRtaPort {
@@ -282,6 +326,16 @@ export class RegistrarLien implements LienRtaPort {
       "folio",
     );
     return mapRegistrarStatement(this.adapter, q.folio, q.asOf, body);
+  }
+
+  async lieneeStatement(raw: LieneeStatementQuery, call?: PortCall): Promise<LieneeStatement> {
+    const q = prepareLieneeStatementQuery(this.adapter, raw, this.now(), call);
+    const body = await this.call(
+      "GET",
+      `/v1/lienees/${encodeURIComponent(q.lieneeRef)}/statement?as_of=${q.asOf}`,
+      "lienee",
+    );
+    return mapRegistrarLieneeStatement(this.adapter, q.lieneeRef, q.asOf, body);
   }
 
   async health(): Promise<PortHealth> {

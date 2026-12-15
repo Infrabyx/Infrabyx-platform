@@ -181,6 +181,7 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     requestClosure: { kind: "write", callArg: 2, noFailover: true },
     invokePledge: { kind: "write", callArg: 2, noFailover: true },
     holdingsStatement: { kind: "read", callArg: 1, noFailover: true },
+    pledgeeStatement: { kind: "read", callArg: 1, noFailover: true },
   },
   LIEN_RTA: {
     markLien: { kind: "write", callArg: 1, noFailover: true },
@@ -188,6 +189,7 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     revokeLien: { kind: "write", callArg: 2, noFailover: true },
     invokeByRedemption: { kind: "write", callArg: 2, noFailover: true },
     statement: { kind: "read", callArg: 1, noFailover: true },
+    lieneeStatement: { kind: "read", callArg: 1, noFailover: true },
   },
   PRICE_FEED: {
     snapshot: { kind: "read", callArg: 2 },

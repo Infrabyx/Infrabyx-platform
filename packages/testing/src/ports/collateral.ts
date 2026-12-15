@@ -6,18 +6,26 @@
 // anywhere in a body, or a call class above CONFIDENTIAL, is refused `IPB-PORT-003` before anything is
 // taken; a lien runs the same way to REVOKED and REDEEMED; a price snapshot carries its file's hash and
 // the file's own date, the newest on or before the date asked, and none for a date before every file.
+// The pledgee's and lienee's statements (PR-FBX-928, R1-D-460) list only what is in force in that
+// name at the end of the date asked, never another pledgee's, and refuse a date after today in
+// India, personal data and a REGULATED call before anything is sent.
 import { expect } from "vitest";
 import { findAadhaarLike } from "@infrabyx/contracts/aadhaar";
 import {
   LienRecordSchema,
+  LieneeStatementSchema,
   PledgeRecordSchema,
+  PledgeeStatementSchema,
   PriceSnapshotSchema,
+  indiaDate,
   portDefaultDataClass,
   priceSnapshotAge,
   type LienRequest,
   type LienRtaPort,
+  type LieneeStatementQuery,
   type PledgeDepPort,
   type PledgeRequest,
+  type PledgeeStatementQuery,
   type PriceFeedPort,
   type PriceKind,
 } from "@infrabyx/contracts/ports";
@@ -45,6 +53,11 @@ const T = () => new Date(Date.now() + 86_400_000).toISOString();
 const uniq = () => ulid().toLowerCase();
 /** A run-unique 16-digit CDSL-shaped account id. */
 const account = () => `1208${String(Math.floor(Math.random() * 1e12)).padStart(12, "0")}`;
+/** A run-unique NSDL-shaped pledgee account id. */
+const pledgeeAccount = () => `IN${String(Math.floor(Math.random() * 1e14)).padStart(14, "0")}`;
+/** Today and the day after tomorrow in India, the dates a statement is asked for. */
+const today = () => indiaDate(new Date());
+const future = () => indiaDate(new Date(Date.now() + 2 * 86_400_000));
 
 export const collateralSamples = {
   pledge: (o: Partial<PledgeRequest> = {}): PledgeRequest => ({
@@ -230,6 +243,99 @@ export function pledgeDepContractCases<P extends PledgeDepPort>(
         clean(st.holdings);
       },
     },
+    {
+      name: "states every pledge in force in the pledgee's name, by pledge and ISIN, and no other",
+      method: "pledgeeStatement",
+      async run(p) {
+        if (!p.pledgeeStatement) return;
+        const mine = pledgeeAccount();
+        const theirs = pledgeeAccount();
+        const at = async (
+          to: readonly ("PENDING_DP_APPROVAL" | "ACCEPTED" | "CONFIRMED")[],
+          o: Partial<PledgeRequest> = {},
+        ) => {
+          const req = collateralSamples.pledge({ pledgeeAccount: mine, ...o });
+          await p.requestPledge(req);
+          for (const s of to) await fx.advance(p, req.pledgeRequestId, s);
+          return { req, ref: (await p.pledgeStatus(req.pledgeRequestId)).pledgeRef as string };
+        };
+        const full = ["PENDING_DP_APPROVAL", "ACCEPTED", "CONFIRMED"] as const;
+        const two = await at(full, {
+          securities: [
+            { isin: COLLATERAL_ISINS[0], units: "100" },
+            { isin: COLLATERAL_ISINS[1], units: "20.5" },
+          ],
+        });
+        const closing = await at(full);
+        await p.requestClosure(closing.ref, { requestId: `cls_${uniq()}` });
+        const invoking = await at(full);
+        await p.invokePledge(invoking.ref, { requestId: `inv_${uniq()}` });
+        const closed = await at(full);
+        await p.requestClosure(closed.ref, { requestId: `cls_${uniq()}` });
+        await fx.advance(p, closed.req.pledgeRequestId, "CLOSED");
+        await at(["PENDING_DP_APPROVAL", "ACCEPTED"]); // accepted, not yet in force
+        const rejected = await at([]);
+        await fx.advance(p, rejected.req.pledgeRequestId, "REJECTED", "DP_REJECTED");
+        const other = await at(full, { pledgeeAccount: theirs });
+
+        const asOf = today();
+        const st = await p.pledgeeStatement({ pledgeeAccount: mine, asOf });
+        expect(PledgeeStatementSchema.safeParse(st).success, JSON.stringify(st)).toBe(true);
+        expect(st).toMatchObject({ pledgeeAccount: mine, asOf, adapter: p.descriptor.adapter });
+        expect(st.statementRef).toMatch(/^[A-Za-z0-9_.:-]{3,128}$/);
+        const row = (
+          r: { req: PledgeRequest; ref: string },
+          i: 0 | 1,
+          units: string,
+          state: string,
+        ) =>
+          expect.objectContaining({
+            pledgeRef: r.ref,
+            pledgorAccount: r.req.pledgorAccount,
+            isin: COLLATERAL_ISINS[i],
+            units,
+            state,
+          });
+        expect(st.entries).toHaveLength(4);
+        expect(st.entries).toEqual(
+          expect.arrayContaining([
+            row(two, 0, "100", "CONFIRMED"),
+            row(two, 1, "20.5", "CONFIRMED"),
+            row(closing, 0, "100", "CLOSURE_REQUESTED"),
+            row(invoking, 0, "100", "INVOCATION_REQUESTED"),
+          ]),
+        );
+        clean(st.entries.map((e) => ({ ...e, pledgorAccount: undefined })));
+        // Another pledgee's statement holds its own pledge only.
+        const theirsSt = await p.pledgeeStatement({ pledgeeAccount: theirs, asOf });
+        expect(theirsSt.entries.map((e) => e.pledgeRef)).toEqual([other.ref]);
+        // A date before every one of these pledges states none of them.
+        expect(
+          (await p.pledgeeStatement({ pledgeeAccount: mine, asOf: "2026-12-11" })).entries,
+        ).toEqual([]);
+      },
+    },
+    {
+      name: "refuses a pledgee statement after today, with a PAN or in a REGULATED call",
+      method: "pledgeeStatement",
+      async run(p) {
+        if (!p.pledgeeStatement) return;
+        const q = { pledgeeAccount: pledgeeAccount(), asOf: today() };
+        expect(await refusal(p.pledgeeStatement({ ...q, asOf: future() }))).toEqual({
+          code: "IPB-PORT-001",
+          reason: "unsupported",
+        });
+        const pan = { ...q, note: "ABCPE1234F" } as unknown as PledgeeStatementQuery;
+        expect(await refusal(p.pledgeeStatement(pan))).toEqual({
+          code: "IPB-PORT-003",
+          reason: "personal_data",
+        });
+        expect(await refusal(p.pledgeeStatement(q, { dataClass: "REGULATED" }))).toEqual({
+          code: "IPB-PORT-003",
+          reason: "data_class",
+        });
+      },
+    },
   ];
 }
 
@@ -321,6 +427,93 @@ export function lienRtaContractCases<P extends LienRtaPort>(
           { scheme_code: COLLATERAL_SCHEMES[0], units: "100.25", lienUnits: "10.5" },
         ]);
         expect(st.adapter).toBe(p.descriptor.adapter);
+      },
+    },
+    {
+      name: "states every lien in force in the lienee's name, by lien and scheme, and no other",
+      method: "lieneeStatement",
+      async run(p) {
+        if (!p.lieneeStatement) return;
+        const mine = `lender_${uniq()}`;
+        const theirs = `lender_${uniq()}`;
+        const at = async (marked: boolean, o: Partial<LienRequest> = {}) => {
+          const req = collateralSamples.lien({ lieneeRef: mine, ...o });
+          await p.markLien(req);
+          if (marked) await fx.advance(p, req.lienRequestId, "MARKED");
+          return { req, ref: (await p.lienStatus(req.lienRequestId)).lienRef as string };
+        };
+        const two = await at(true, {
+          units: [
+            { scheme_code: COLLATERAL_SCHEMES[0], units: "10.5" },
+            { scheme_code: COLLATERAL_SCHEMES[1], units: "3" },
+          ],
+        });
+        const revoking = await at(true);
+        await p.revokeLien(revoking.ref, { requestId: `rvk_${uniq()}` });
+        const redeeming = await at(true);
+        await p.invokeByRedemption(redeeming.ref, {
+          requestId: `red_${uniq()}`,
+          units: [{ scheme_code: COLLATERAL_SCHEMES[0], units: "5" }],
+        });
+        const revoked = await at(true);
+        await p.revokeLien(revoked.ref, { requestId: `rvk_${uniq()}` });
+        await fx.advance(p, revoked.req.lienRequestId, "REVOKED");
+        await at(false); // waiting for the investor's OTP
+        const other = await at(true, { lieneeRef: theirs });
+
+        const asOf = today();
+        const st = await p.lieneeStatement({ lieneeRef: mine, asOf });
+        expect(LieneeStatementSchema.safeParse(st).success, JSON.stringify(st)).toBe(true);
+        expect(st).toMatchObject({ lieneeRef: mine, asOf, adapter: p.descriptor.adapter });
+        expect(st.statementRef).toMatch(/^[A-Za-z0-9_.:-]{3,128}$/);
+        const row = (
+          r: { req: LienRequest; ref: string },
+          i: 0 | 1,
+          units: string,
+          state: string,
+        ) =>
+          expect.objectContaining({
+            lienRef: r.ref,
+            folio: r.req.folio,
+            scheme_code: COLLATERAL_SCHEMES[i],
+            units,
+            state,
+          });
+        expect(st.entries).toHaveLength(4);
+        expect(st.entries).toEqual(
+          expect.arrayContaining([
+            row(two, 0, "10.5", "MARKED"),
+            row(two, 1, "3", "MARKED"),
+            row(revoking, 0, "10.5", "REVOCATION_REQUESTED"),
+            row(redeeming, 0, "10.5", "INVOCATION_REQUESTED"),
+          ]),
+        );
+        clean(st);
+        const theirsSt = await p.lieneeStatement({ lieneeRef: theirs, asOf });
+        expect(theirsSt.entries.map((e) => e.lienRef)).toEqual([other.ref]);
+        expect((await p.lieneeStatement({ lieneeRef: mine, asOf: "2026-12-11" })).entries).toEqual(
+          [],
+        );
+      },
+    },
+    {
+      name: "refuses a lienee statement after today, with a PAN or in a REGULATED call",
+      method: "lieneeStatement",
+      async run(p) {
+        if (!p.lieneeStatement) return;
+        const q: LieneeStatementQuery = { lieneeRef: `lender_${uniq()}`, asOf: today() };
+        expect(await refusal(p.lieneeStatement({ ...q, asOf: future() }))).toEqual({
+          code: "IPB-PORT-001",
+          reason: "unsupported",
+        });
+        expect(await refusal(p.lieneeStatement({ ...q, lieneeRef: "ABCPE1234F" }))).toEqual({
+          code: "IPB-PORT-003",
+          reason: "personal_data",
+        });
+        expect(await refusal(p.lieneeStatement(q, { dataClass: "REGULATED" }))).toEqual({
+          code: "IPB-PORT-003",
+          reason: "data_class",
+        });
       },
     },
   ];
