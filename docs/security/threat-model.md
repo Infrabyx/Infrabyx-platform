@@ -1991,6 +1991,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.249 The WD/LD monthly files (`returns-packs`, `returns-kernel`; PR-FBX-14c-WDLD, R1-D-469)
+
+No new port, adapter, table or network call: a pack of data and a pure writer (no I/O, clock or logging); the product
+uploads the bytes as it uploads its CIC files today.
+
+- **T (a pack altered in the package or in transit):** the pack's RFC 8785 SHA-256 is in the manifest and checked on
+  every load, as for the UCRF packs; the annex PDFs it was read from are cited by their SHA-256.
+- **I (borrower and director data in a report or log):** findings name the record, line and field, never the value;
+  the file itself is REGULATED and stays with the product's existing handling of CIC files.
+- **T (a cell read as a formula when the file is opened in a spreadsheet):** a value starting `=`, `+`, `-` or `@` is a
+  `formula_lead` warning; the value is not changed, since the CIC receives the data as given. Control characters are
+  replaced by a space with a warning; cells holding a comma or quote are quoted (RFC 4180).
+- **Residual:** the layout is the platform's reading (`unproven`): a file a CIC refuses is uploaded again once its pack
+  is corrected; nothing is sent automatically.
+
 ### 3.248 Named product roles and their floor (`contracts`, `tenancy`, `ui`, `connectors`, `seed`; PR-FBX-945, R1-D-463, R1-D-468)
 
 No new port, adapter, table or network call: a product declares its roles in code (`defineProductRoles`), the IdP

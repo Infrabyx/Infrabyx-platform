@@ -80,4 +80,48 @@ describe("@infrabyx/returns-packs", () => {
       "Authorized User (refers to supplementary card holder)",
     );
   });
+
+  it("ships the WD/LD pack transcribed from RBI's Annex I (19 fields) and II (1 to 16, then 18), citing the annex PDFs' SHA-256", () => {
+    type Field = { no: number; name: string; max: number };
+    type Wdld = {
+      kind: string;
+      citation: { guideSha256: string; sources: { file: string; sha256: string }[] };
+      annexes: Record<"I" | "II", { fields: Field[]; thresholdPaise?: string }>;
+      codes: { suit_status: Record<string, string>; asset_class: Record<string, string[]> };
+    };
+    const wdld = shippedFormatPacks().find((p) => (p.data as { id: string }).id === "rbi-wdld-358")
+      ?.data as Wdld;
+    expect(wdld.kind).toBe("wdld");
+    expect(wdld.citation.guideSha256).toBe(
+      "22e907cef7ee9fcb2522a1de85c76da79d8b137183b0f62e1a3ffa8811eb7a6c",
+    );
+    expect(wdld.citation.sources).toEqual([
+      {
+        file: "RBI-DOR-2025-26-358-Annex-I.pdf",
+        sha256: "e7c6ceeaedfc9c7abcef420d000a2c267a19b692307d0983aac7dfe4bb3ffe3e",
+      },
+      {
+        file: "RBI-DOR-2025-26-358-Annex-II.pdf",
+        sha256: "ac73126a8fd3e89d8359743360e076f0f3bd03e828f5f793863760f7edc5b05d",
+      },
+    ]);
+    const I = wdld.annexes.I.fields;
+    const II = wdld.annexes.II.fields;
+    expect(I.map((f) => f.no)).toEqual(Array.from({ length: 19 }, (_, k) => k + 1));
+    expect(II.map((f) => f.no)).toEqual([...Array.from({ length: 16 }, (_, k) => k + 1), 18]);
+    expect(I.map((f) => f.max)).toEqual([
+      5, 10, 200, 30, 35, 1000, 10, 1000, 8, 2, 5, 5, 1000, 1000, 8, 10, 1000, 21, 10,
+    ]);
+    expect(II.map((f) => f.max)).toEqual([
+      5, 10, 200, 30, 35, 1000, 10, 1000, 8, 2, 1000, 1000, 8, 10, 1000, 21, 10,
+    ]);
+    expect(I[10]?.name).toBe("Asset Classification");
+    expect(II[10]?.name).toBe("Other Member");
+    expect(wdld.annexes.I.thresholdPaise).toBe("1000000000");
+    expect(wdld.codes.suit_status).toEqual({ "01": "Suit filed", "02": "Non-suit filed" });
+    expect(wdld.codes.asset_class).toEqual({
+      suit_filed: ["DOUBT", "LOSS", "SUBST", "STD"],
+      non_suit_filed: ["DOUBT", "LOSS"],
+    });
+  });
 });

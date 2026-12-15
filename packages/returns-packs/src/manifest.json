@@ -23,6 +23,12 @@
       "id": "ucrf-consumer-3.75",
       "packVersion": "1.0.0",
       "sha256": "4cb5fea4543ec8816b71783f0fa68fa998d50fd3f79bc076e315e0fc1b193b61"
+    },
+    {
+      "file": "packs/rbi-wdld-358.json",
+      "id": "rbi-wdld-358",
+      "packVersion": "1.0.0",
+      "sha256": "b02d038f4ada0df8c4cff1c162e229e9f8f8ca10d3b966aa9e3f09ad8a3fd9da"
     }
   ],
   "schema": "infrabyx.returns-packs.manifest/1"

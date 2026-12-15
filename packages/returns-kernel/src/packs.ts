@@ -129,11 +129,146 @@ const ConsumerPack = z.strictObject({
   ),
 });
 
-const FormatPackSchema = z.discriminatedUnion("kind", [CommercialPack, ConsumerPack]);
+// The WD/LD monthly files of RBI's direction RBI/DOR/2025-26/358 (Annex I large defaulters, Annex II
+// wilful defaulters): fields as the annexes print them, and the platform's reading of a file layout
+// RBI does not give (R1-D-469; `unproven` until a CIC accepts a test file).
+export const WDLD_ANNEXES = ["I", "II"] as const;
+export type WdldAnnex = (typeof WDLD_ANNEXES)[number];
+export const WDLD_RULES = [
+  "mmmyy",
+  "member_id",
+  "borrower_name",
+  "pan",
+  "lakh",
+  "suit_status",
+  "asset_class",
+  "person_name",
+  "din",
+  "cin",
+] as const;
+export type WdldRule = (typeof WDLD_RULES)[number];
+const wdldField = z.strictObject({
+  no: z.number().int().positive(),
+  name: z.string().min(1),
+  key: z.string().regex(/^[a-z0-9_]+$/),
+  type: z.enum(["alphanumeric", "character", "numeric"]),
+  max: z.number().int().positive(),
+  required: z.boolean(),
+  rule: z.enum(WDLD_RULES).optional(),
+});
+const wdldAnnex = z
+  .strictObject({
+    title: z.string().min(1),
+    list: z.enum(["large_defaulters", "wilful_defaulters"]),
+    paragraph: z.string().min(1),
+    thresholdPaise: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .optional(),
+    wholeTimeDirectorsOnly: z.boolean(),
+    governmentUndertakingLegend: z.boolean(),
+    fields: z.array(wdldField).min(1),
+    notes: z.array(z.string().min(1)),
+  })
+  .superRefine((a, ctx) => {
+    const keys = a.fields.map((f) => f.key);
+    if (new Set(keys).size !== keys.length)
+      ctx.addIssue({ code: "custom", message: "a field key appears twice" });
+    a.fields.forEach((f, i) => {
+      if (i > 0 && f.no <= (a.fields[i - 1]?.no ?? 0))
+        ctx.addIssue({ code: "custom", message: `field ${f.no} is out of order` });
+    });
+  });
+/** The fields the WD/LD writer fills; a pack without one of them is refused. */
+const WDLD_KEYS: Readonly<Record<WdldAnnex, readonly string[]>> = {
+  I: [
+    "reporting_cycle",
+    "member_id",
+    "member_name",
+    "member_branch",
+    "state",
+    "borrower_name",
+    "borrower_pan",
+    "borrower_address",
+    "outstanding_lakh",
+    "suit_status",
+    "asset_class",
+    "asset_class_date",
+    "other_members",
+    "director_name",
+    "director_din",
+    "director_pan",
+    "guarantor_name",
+    "guarantor_cin",
+    "guarantor_pan",
+  ],
+  II: [
+    "reporting_cycle",
+    "member_id",
+    "member_name",
+    "member_branch",
+    "state",
+    "borrower_name",
+    "borrower_pan",
+    "borrower_address",
+    "outstanding_lakh",
+    "suit_status",
+    "other_members",
+    "director_name",
+    "director_din",
+    "director_pan",
+    "guarantor_name",
+    "guarantor_cin",
+    "guarantor_pan",
+  ],
+};
+const WdldPack = z
+  .strictObject({
+    ...common,
+    kind: z.literal("wdld"),
+    layout: z.strictObject({
+      encoding: z.literal("utf-8"),
+      delimiter: z.literal(","),
+      quote: z.literal('"'),
+      header: z.literal(true),
+      lineEnd: z.literal("\r\n"),
+      fileExtension: z.literal("csv"),
+      verify: z.string().min(1).optional(),
+    }),
+    codes: z.strictObject({
+      suit_status: z.strictObject({ "01": z.string().min(1), "02": z.string().min(1) }),
+      asset_class: z.strictObject({
+        suit_filed: z.array(z.string().regex(/^[A-Z]{1,5}$/)).min(1),
+        non_suit_filed: z.array(z.string().regex(/^[A-Z]{1,5}$/)).min(1),
+      }),
+      verify: z.string().min(1).optional(),
+    }),
+    annexes: z.strictObject({ I: wdldAnnex, II: wdldAnnex }),
+  })
+  .superRefine((p, ctx) => {
+    for (const annex of WDLD_ANNEXES) {
+      const keys = p.annexes[annex].fields.map((f) => f.key);
+      if (keys.join() !== WDLD_KEYS[annex].join())
+        ctx.addIssue({
+          code: "custom",
+          message: `Annex ${annex} must carry the fields ${WDLD_KEYS[annex].join(", ")} in that order`,
+          path: ["annexes", annex, "fields"],
+        });
+    }
+    if (p.annexes.I.thresholdPaise === undefined)
+      ctx.addIssue({
+        code: "custom",
+        message: "Annex I needs its threshold",
+        path: ["annexes", "I", "thresholdPaise"],
+      });
+  });
+
+const FormatPackSchema = z.discriminatedUnion("kind", [CommercialPack, ConsumerPack, WdldPack]);
 
 export type CommercialFormatPack = z.infer<typeof CommercialPack> & { readonly sha256: string };
 export type ConsumerFormatPack = z.infer<typeof ConsumerPack> & { readonly sha256: string };
-export type FormatPack = CommercialFormatPack | ConsumerFormatPack;
+export type WdldFormatPack = z.infer<typeof WdldPack> & { readonly sha256: string };
+export type FormatPack = CommercialFormatPack | ConsumerFormatPack | WdldFormatPack;
 
 /**
  * The SHA-256 of a value's RFC 8785 canonical JSON, as lowercase hex: pass `canonicalDigest` from

@@ -1,0 +1,414 @@
+{
+  "annexes": {
+    "I": {
+      "fields": [
+        {
+          "key": "reporting_cycle",
+          "max": 5,
+          "name": "Reporting Cycle",
+          "no": 1,
+          "required": true,
+          "rule": "mmmyy",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "member_id",
+          "max": 10,
+          "name": "Member ID",
+          "no": 2,
+          "required": true,
+          "rule": "member_id",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "member_name",
+          "max": 200,
+          "name": "Member Name",
+          "no": 3,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "member_branch",
+          "max": 30,
+          "name": "Member Branch",
+          "no": 4,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "state",
+          "max": 35,
+          "name": "STATE",
+          "no": 5,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "borrower_name",
+          "max": 1000,
+          "name": "Borrower Name",
+          "no": 6,
+          "required": true,
+          "rule": "borrower_name",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "borrower_pan",
+          "max": 10,
+          "name": "Borrower PAN",
+          "no": 7,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "borrower_address",
+          "max": 1000,
+          "name": "Borrower Address",
+          "no": 8,
+          "required": false,
+          "type": "alphanumeric"
+        },
+        {
+          "key": "outstanding_lakh",
+          "max": 8,
+          "name": "Outstanding Amount",
+          "no": 9,
+          "required": true,
+          "rule": "lakh",
+          "type": "numeric"
+        },
+        {
+          "key": "suit_status",
+          "max": 2,
+          "name": "Suit Status",
+          "no": 10,
+          "required": true,
+          "rule": "suit_status",
+          "type": "numeric"
+        },
+        {
+          "key": "asset_class",
+          "max": 5,
+          "name": "Asset Classification",
+          "no": 11,
+          "required": true,
+          "rule": "asset_class",
+          "type": "character"
+        },
+        {
+          "key": "asset_class_date",
+          "max": 5,
+          "name": "Asset Classification Date",
+          "no": 12,
+          "required": true,
+          "rule": "mmmyy",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "other_members",
+          "max": 1000,
+          "name": "Other Member",
+          "no": 13,
+          "required": false,
+          "type": "character"
+        },
+        {
+          "key": "director_name",
+          "max": 1000,
+          "name": "Director/Promoter Name",
+          "no": 14,
+          "required": false,
+          "rule": "person_name",
+          "type": "character"
+        },
+        {
+          "key": "director_din",
+          "max": 8,
+          "name": "Director/Promoter DIN",
+          "no": 15,
+          "required": false,
+          "rule": "din",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "director_pan",
+          "max": 10,
+          "name": "Director/Promoter PAN",
+          "no": 16,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "guarantor_name",
+          "max": 1000,
+          "name": "Guarantor Name",
+          "no": 17,
+          "required": false,
+          "rule": "person_name",
+          "type": "character"
+        },
+        {
+          "key": "guarantor_cin",
+          "max": 21,
+          "name": "Guarantor CIN",
+          "no": 18,
+          "required": false,
+          "rule": "cin",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "guarantor_pan",
+          "max": 10,
+          "name": "Guarantor PAN",
+          "no": 19,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        }
+      ],
+      "governmentUndertakingLegend": true,
+      "list": "large_defaulters",
+      "notes": [
+        "Reporting structure of the data would be row level, which would enable members/lenders to report multiple directors and guarantors of the borrower.",
+        "A director other than whole-time director, including an independent director/nominee director shall not be included.",
+        "In case of Government undertakings, instead of giving names of Chairman/Director, etc., a legend 'Govt. of ... undertaking' should be mentioned.",
+        "Separate files for suit filed and non-suit filed accounts shall be submitted."
+      ],
+      "paragraph": "11",
+      "thresholdPaise": "1000000000",
+      "title": "Annex I - Format for submission of List of Large Defaulters of Rs 1 crore and above (suit-filed and non-suit filed accounts) to all CICs on monthly basis",
+      "wholeTimeDirectorsOnly": true
+    },
+    "II": {
+      "fields": [
+        {
+          "key": "reporting_cycle",
+          "max": 5,
+          "name": "Reporting Cycle",
+          "no": 1,
+          "required": true,
+          "rule": "mmmyy",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "member_id",
+          "max": 10,
+          "name": "Member ID",
+          "no": 2,
+          "required": true,
+          "rule": "member_id",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "member_name",
+          "max": 200,
+          "name": "Member Name",
+          "no": 3,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "member_branch",
+          "max": 30,
+          "name": "Member Branch",
+          "no": 4,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "state",
+          "max": 35,
+          "name": "STATE",
+          "no": 5,
+          "required": true,
+          "type": "character"
+        },
+        {
+          "key": "borrower_name",
+          "max": 1000,
+          "name": "Borrower Name",
+          "no": 6,
+          "required": true,
+          "rule": "borrower_name",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "borrower_pan",
+          "max": 10,
+          "name": "Borrower PAN",
+          "no": 7,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "borrower_address",
+          "max": 1000,
+          "name": "Borrower Address",
+          "no": 8,
+          "required": false,
+          "type": "alphanumeric"
+        },
+        {
+          "key": "outstanding_lakh",
+          "max": 8,
+          "name": "Outstanding Amount",
+          "no": 9,
+          "required": true,
+          "rule": "lakh",
+          "type": "numeric"
+        },
+        {
+          "key": "suit_status",
+          "max": 2,
+          "name": "Suit Status",
+          "no": 10,
+          "required": true,
+          "rule": "suit_status",
+          "type": "numeric"
+        },
+        {
+          "key": "other_members",
+          "max": 1000,
+          "name": "Other Member",
+          "no": 11,
+          "required": false,
+          "type": "character"
+        },
+        {
+          "key": "director_name",
+          "max": 1000,
+          "name": "Director/Promoter Name",
+          "no": 12,
+          "required": false,
+          "rule": "person_name",
+          "type": "character"
+        },
+        {
+          "key": "director_din",
+          "max": 8,
+          "name": "Director/Promoter DIN",
+          "no": 13,
+          "required": false,
+          "rule": "din",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "director_pan",
+          "max": 10,
+          "name": "Director/Promoter PAN",
+          "no": 14,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "guarantor_name",
+          "max": 1000,
+          "name": "Guarantor Name",
+          "no": 15,
+          "required": false,
+          "rule": "person_name",
+          "type": "character"
+        },
+        {
+          "key": "guarantor_cin",
+          "max": 21,
+          "name": "Guarantor CIN",
+          "no": 16,
+          "required": false,
+          "rule": "cin",
+          "type": "alphanumeric"
+        },
+        {
+          "key": "guarantor_pan",
+          "max": 10,
+          "name": "Guarantor PAN",
+          "no": 18,
+          "required": false,
+          "rule": "pan",
+          "type": "alphanumeric"
+        }
+      ],
+      "governmentUndertakingLegend": false,
+      "list": "wilful_defaulters",
+      "notes": [
+        "Reporting structure of the data would be row level, which would enable members/lenders to report multiple directors and guarantors of the borrower.",
+        "The data / information should be submitted through Secure File Transfer Protocol (SFTP).",
+        "Separate files for suit filed and non-suit filed accounts shall be submitted.",
+        "The annex numbers its fields 1 to 16 and then 18; the numbers are kept as printed."
+      ],
+      "paragraph": "12",
+      "title": "Annex II - Format for submission of data on cases of wilful default (suit-filed and non-suit filed accounts) to all CICs on a monthly basis",
+      "wholeTimeDirectorsOnly": false
+    }
+  },
+  "citation": {
+    "basis": "Field numbers, names, types, maximum lengths, valid values and notes transcribed from the Annex I and Annex II tables of the annex PDFs the owner downloaded and FinbyxCl filed at docs/regulations/rbi (FinbyxCl #956); duties from paras 2(xi), 5(15), 11, 12, 17 and 18. RBI gives the fields, not a file layout: the layout below is the platform's reading (R1-D-469), unproven until a CIC accepts a test file.",
+    "guide": "Reserve Bank of India (Non-Banking Financial Companies - Treatment of Wilful Defaulters and Large Defaulters) Directions, 2025, RBI/DOR/2025-26/358, DOR.FIN.REC.No.277/20-16-003/2025-26, 28 November 2025 (updated as on 1 July 2026): Annex I (pp. 26-28) and Annex II (pp. 29-30)",
+    "guideDate": "2025-11-28",
+    "guideFile": "RBI-DOR-2025-26-358.pdf",
+    "guideSha256": "22e907cef7ee9fcb2522a1de85c76da79d8b137183b0f62e1a3ffa8811eb7a6c",
+    "sources": [
+      {
+        "file": "RBI-DOR-2025-26-358-Annex-I.pdf",
+        "sha256": "e7c6ceeaedfc9c7abcef420d000a2c267a19b692307d0983aac7dfe4bb3ffe3e"
+      },
+      {
+        "file": "RBI-DOR-2025-26-358-Annex-II.pdf",
+        "sha256": "ac73126a8fd3e89d8359743360e076f0f3bd03e828f5f793863760f7edc5b05d"
+      }
+    ]
+  },
+  "codes": {
+    "asset_class": {
+      "non_suit_filed": ["DOUBT", "LOSS"],
+      "suit_filed": ["DOUBT", "LOSS", "SUBST", "STD"]
+    },
+    "suit_status": {
+      "01": "Suit filed",
+      "02": "Non-suit filed"
+    },
+    "verify": "Annex I lists the suit status values without codes; Annex II's 01 and 02 are used for both. Annex I field 11 gives 'SUBST' and field 12 'SUBSTD' for substandard; 'SUBST' is used, as field 11 allows 5 characters. [VERIFY]"
+  },
+  "cycles": ["ME"],
+  "effective": {
+    "cics": {
+      "cibil": {
+        "from": "2025-11-28",
+        "until": null
+      },
+      "crif": {
+        "from": "2025-11-28",
+        "until": null
+      },
+      "equifax": {
+        "from": "2025-11-28",
+        "until": null
+      },
+      "experian": {
+        "from": "2025-11-28",
+        "until": null
+      }
+    },
+    "verify": "In force from the direction's date (28 November 2025) at every CIC; the annexes as read are those of the update as on 1 July 2026, and whether that update changed them is not known. [VERIFY]"
+  },
+  "formatVersion": "1.0",
+  "id": "rbi-wdld-358",
+  "kind": "wdld",
+  "layout": {
+    "delimiter": ",",
+    "encoding": "utf-8",
+    "fileExtension": "csv",
+    "header": true,
+    "lineEnd": "\r\n",
+    "quote": "\"",
+    "verify": "RBI's annexes give fields, types and lengths but no file layout. Taken: RFC 4180 CSV, UTF-8 without a byte order mark, a header row of the annex's field names, CRLF between lines and none after the last; a CIC-specific layout is a new pack. [VERIFY with each CIC]"
+  },
+  "packVersion": "1.0.0",
+  "schema": "infrabyx.returns-packs.format/1",
+  "title": "RBI WD/LD Annex I and II (RBI/DOR/2025-26/358, updated as on 1 July 2026)"
+}
