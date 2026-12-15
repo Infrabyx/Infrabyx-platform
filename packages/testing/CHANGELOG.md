@@ -1,5 +1,18 @@
 # @infrabyx/testing
 
+## 1.61.1
+
+### Patch Changes
+
+- Updated dependencies [d054de1]
+  - @infrabyx/contracts@1.74.0
+  - @infrabyx/audit@1.14.14
+  - @infrabyx/config@1.27.3
+  - @infrabyx/crypto@1.20.1
+  - @infrabyx/fakes@1.19.3
+  - @infrabyx/seed@1.4.14
+  - @infrabyx/tenancy@1.37.5
+
 ## 1.61.0
 
 ### Minor Changes
