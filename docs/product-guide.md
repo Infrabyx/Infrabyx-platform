@@ -3992,6 +3992,35 @@ const label =
 - **Your own fingerprint:** keep it if you like (an RFC 8785 SHA-256 of the read-back); it is not the signature.
 - No migration in the platform, no setting, no environment variable. Your own tables need the columns above.
 
+## 7if. A legal entity's `reid` (`@infrabyx/tenancy` minor, migration `0039`; PR-FBX-920; R1-D-459)
+
+Every CloudEvent carries `reid`: the RE id the Operations Hub assigned at onboarding (`re_` + ULID), or for a non-RE
+lender its ecosystem lender id (`lnd_` + ULID, with `lender_type` NON_RE_SOCIETY in the payload; Spec §3.2, §6.24).
+`EntityEcosystemIds` keeps it per legal entity.
+
+```ts
+const ids = new EntityEcosystemIds({ kernel, audit, approvals }).register();
+// An ORG_OWNER or ORG_ADMIN enters the id the Hub gave; a different one approves (R3).
+const { requestId } = await ids.requestSet(ctx, {
+  legalEntityId,
+  reid: "re_01J...",
+  reason: "Onboarded by the Operations Hub",
+});
+// When producing an event for the entity:
+const reid = await ids.reidOf(ctx, legalEntityId); // null until set: do not publish
+const id = await ids.ofIn(tx, legalEntityId); // inside your outbox write; id.lenderType too
+```
+
+- **Set by maker-checker only.** An agent or the platform context cannot raise the request; the maker cannot approve it
+  (`IPB-SEC-007`); a role other than ORG_OWNER or ORG_ADMIN gets `IPB-UX-011`.
+- **The form is checked:** `re_` means RE, `lnd_` means NON_RE_SOCIETY; anything else is refused, in code and in the
+  database. Within a tenant, an id is current on one entity at a time.
+- **Corrections supersede.** Raise another request; the old row stays (`all(ctx, { history: true })`), so you can show
+  which id an earlier event carried. Rows are never deleted.
+- **Until an entity has an id, publish nothing for it**: consumers refuse an unmapped `reid` (Spec §3.2). Do not put the
+  legal entity's own id in `reid`.
+- Run `infrabyx-migrate` for `tenancy/0039`.
+
 ## 7ie. Refusing a wrong role: 403 with `IPB-UX-011` (`@infrabyx/contracts` minor; PR-FBX-907; R1-D-458)
 
 A principal whose role (or function, or tier) does not allow an action gets **403 `IPB-UX-011`**, now titled
@@ -4008,6 +4037,55 @@ if (!ctx.principal.roles.some((r) => allowed.includes(r)))
 
 - Only the title changed: the code, its 403 and every call site stay, so code that matches `IPB-UX-011` keeps working.
   The IPB text is raised as PR-065.
+
+## 7id. `NOCIssued` and `ReconciliationBreakRaised` (`@infrabyx/contracts` minor; PR-FBX-916, PR-FBX-921; R1-D-456)
+
+Two Ecosystem events now have data schemas. Validate before you publish, and key your outbox row by the idempotency key.
+
+```ts
+import {
+  NOCIssuedData,
+  SERVICING_EVENTS,
+  servicingIdempotencyKey,
+  ReconciliationBreakRaisedData,
+  RECONCILIATION_EVENTS,
+  reconciliationIdempotencyKey,
+} from "@infrabyx/contracts/events";
+
+const noc = NOCIssuedData.parse({
+  loan_id,
+  noc_ref, // your document store's reference
+  document_sha256, // of the NOC's bytes
+  issued_at,
+  pending_release_actions: [{ collateral_id, release_type: "PLEDGE_CLOSED" }], // [] when all are done
+});
+outbox.add(SERVICING_EVENTS.NOCIssued.type, noc, servicingIdempotencyKey("NOCIssued", noc));
+
+const brk = ReconciliationBreakRaisedData.parse({
+  recon_run_id,
+  break_id,
+  break_type: "VALUE_MISMATCH", // or your own code, e.g. "LOSS_GL"
+  owner: "collateral", // the domain that owns the data
+  counterpart: "risk",
+  as_of: "2026-12-14",
+  records: 2,
+  record_refs: ["pl_0001", "pl_0002"], // up to 100
+  amount_paise: -125_000, // owner's figure less the copy's
+});
+outbox.add(
+  RECONCILIATION_EVENTS.ReconciliationBreakRaised.type,
+  brk,
+  reconciliationIdempotencyKey(brk),
+);
+```
+
+- `in.infrabyx.servicing.NOCIssued.v1`, key `loan_id`; `in.infrabyx.platform.ReconciliationBreakRaised.v1`, key
+  (`recon_run_id`, `break_id`). Neither is a regulated message: no JWS.
+- References and codes only. A name, PAN, phone number, e-mail address or Aadhaar number anywhere in the data, unknown
+  fields included, is refused.
+- **Moving off your local schemas.** FinbyxCl's `ReconBreakData` carries `amount` as `{ amount, currency }` and
+  `owner: "risk"`; publish `amount_paise` (an integer) instead and name the data's owner. `NOC_READY` becomes
+  `NOCIssued` once the NOC is generated.
 
 ## 7ic. Shell navigation variants, a tooltip, density tokens and Devanagari (`@infrabyx/ui` minor; PR-FBX-976, PR-FBX-977; R1-D-455)
 
