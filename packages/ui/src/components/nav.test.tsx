@@ -178,6 +178,10 @@ describe("PR-FBX-976: sidebar, page tabs and grouped sections", () => {
       />,
     );
     expect(header).not.toContain("<nav");
+    // An empty list still gives the skip link its target, as before (the console's header).
+    expect(html(<Header brand={{ name: "Studio", href: "/" }} nav={[]} />)).toContain(
+      '<nav id="navigation" class="ibx-nav" aria-label="Main">',
+    );
     expect(header).toContain(
       '<div class="ibx-header__tools"><span id="sw"></span><span id="search"></span></div>',
     );

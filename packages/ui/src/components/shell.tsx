@@ -48,7 +48,10 @@ export function SkipLinks({
 
 export interface HeaderProps {
   brand: { name: string; href: string; logoSrc?: string; logoAlt?: string };
-  /** The top-level links. Leave it out when a `SidebarNav` or `GroupedNav` carries navigation. */
+  /**
+   * The top-level links (`#navigation`, the skip link's target, even when empty). Leave it out only
+   * when a `SidebarNav` or `GroupedNav` on the page carries `#navigation`.
+   */
   nav?: readonly NavLink[];
   /** The module switcher (`ModuleSwitcher`), placed to the left of `search` (PR-FBX-976). */
   switcher?: ReactNode;
@@ -59,8 +62,8 @@ export interface HeaderProps {
   t?: Messages;
 }
 
-export function Header({ brand, nav = [], switcher, search, actions, t = en }: HeaderProps) {
-  if (nav.length > MAX_TOP_LEVEL_NAV)
+export function Header({ brand, nav, switcher, search, actions, t = en }: HeaderProps) {
+  if (nav && nav.length > MAX_TOP_LEVEL_NAV)
     throw new IpbError("IPB-UX-002", {
       detail: `${nav.length} top-level nav items; at most ${MAX_TOP_LEVEL_NAV}`,
     });
@@ -73,7 +76,7 @@ export function Header({ brand, nav = [], switcher, search, actions, t = en }: H
           <span className="ibx-header__name">{brand.name}</span>
         )}
       </a>
-      {nav.length ? (
+      {nav ? (
         <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
           <ul className="ibx-nav__list">
             {nav.map((item) => (
