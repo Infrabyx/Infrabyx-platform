@@ -36,6 +36,7 @@ const company: WdldRecord = {
   borrowerPan: "AAACA1234A",
   borrowerAddress: "Plot 7, MIDC, Pune 411019",
   outstandingPaise: 1_234_567_890n,
+  thresholdAmountPaise: 1_250_000_000n,
   assetClass: "DOUBT",
   assetClassMonth: "2025-03",
   otherMembers: ["XYZB", "PQRF"],
@@ -107,7 +108,7 @@ describe("WD/LD files (RBI/DOR/2025-26/358 Annex I and II, @IPB-03)", () => {
   });
 
   it("writes Annex II with suit status 02 and every director, saying which are not whole-time (para 5(15))", () => {
-    const { assetClass: _a, assetClassMonth: _m, ...wd } = company;
+    const { assetClass: _a, assetClassMonth: _m, thresholdAmountPaise: _t, ...wd } = company;
     const f = wdldFile({
       ...input({ annex: "II", suit: "non_suit_filed", records: [wd] }),
       cic: "crif",
@@ -126,13 +127,117 @@ describe("WD/LD files (RBI/DOR/2025-26/358 Annex I and II, @IPB-03)", () => {
   it("gives a Government undertaking the legend in place of its directors (Annex I)", () => {
     const f = wdldFile({
       ...input({
-        records: [{ ...company, governmentUndertaking: "Maharashtra", guarantors: [] }],
+        records: [{ ...company, governmentUndertaking: "India", guarantors: [] }],
       }),
       cic: "cibil",
       memberId: "M001",
     });
-    expect(f.lines.slice(1)).toEqual([`${BORROWER_I},Govt. of Maharashtra undertaking,,,,,`]);
+    // The blank in Annex I's note ('Govt. of ____ undertaking') filled with the government's name.
+    expect(f.lines.slice(1)).toEqual([`${BORROWER_I},Govt. of India undertaking,,,,,`]);
     expect(f.findings.map((x) => x.code)).toEqual(["director_left_out", "director_left_out"]);
+    const blank = wdldFile({
+      ...input({
+        records: [{ ...company, governmentUndertaking: " ", directors: [], guarantors: [] }],
+      }),
+      cic: "cibil",
+      memberId: "M001",
+    });
+    expect(blank.findings).toEqual([
+      { code: "required_missing", severity: "error", record: 1, field: 14, line: 2 },
+    ]);
+  });
+
+  it("checks para 11(2)'s threshold amount, not the reported outstanding, against ₹1 crore, unrounded", () => {
+    const at = (outstandingPaise: string, thresholdAmountPaise: string, suit = "suit_filed") =>
+      wdldFile({
+        ...input({
+          suit: suit as WdldFileInput["suit"],
+          records: [
+            { ...company, outstandingPaise, thresholdAmountPaise, directors: [], guarantors: [] },
+          ],
+        }),
+        cic: "cibil",
+        memberId: "M001",
+      });
+    const { thresholdAmountPaise: _t, ...noThreshold } = company;
+    // Outstanding ₹95 lakh, with unapplied interest ₹1 crore exactly: reported, field 9 is 95.
+    const exact = at("950000000", "1000000000", "non_suit_filed");
+    expect(exact.findings).toEqual([]);
+    expect(exact.lines[1]).toContain(`"Plot 7, MIDC, Pune 411019",95,02,DOUBT,`);
+    // ₹99,99,999.99 would round to 100 lakh, but the threshold is compared before rounding.
+    expect(at("1000000000", "999999999").findings).toEqual([
+      { code: "below_threshold", severity: "error", record: 1, field: 9, line: 2 },
+    ]);
+    // A suit filed for ₹1.5 crore on an outstanding of ₹80 lakh.
+    expect(at("800000000", "1500000000").findings).toEqual([]);
+    expect(
+      refused(
+        () =>
+          wdldFile({
+            ...input({ records: [noThreshold] }),
+            cic: "cibil",
+            memberId: "M001",
+          }),
+        "input_invalid",
+      ).field,
+    ).toBe("records[0].thresholdAmountPaise");
+  });
+
+  it("writes one row for a borrower with neither a director nor a guarantor, in both annexes", () => {
+    const alone = { ...company, directors: [], guarantors: [] };
+    const I = wdldFile({ ...input({ records: [alone] }), cic: "cibil", memberId: "M001" });
+    expect(I.lines.slice(1)).toEqual([`${BORROWER_I},,,,,,`]);
+    const { assetClass: _a, assetClassMonth: _m, thresholdAmountPaise: _t, ...wd } = alone;
+    const II = wdldFile({
+      ...input({ annex: "II", suit: "non_suit_filed", records: [wd] }),
+      cic: "cibil",
+      memberId: "M001",
+    });
+    expect(II.lines.slice(1)).toEqual([`${BORROWER_II},,,,,,`]);
+    expect([I.rows, II.rows, I.findings.length, II.findings.length]).toEqual([1, 1, 0, 0]);
+  });
+
+  it("takes field 11's codes by file: DOUBT or LOSS when not suit-filed; also SUBST and STD when suit-filed", () => {
+    const code = (assetClass: string, suit: WdldFileInput["suit"]) =>
+      wdldFile({
+        ...input({ suit, records: [{ ...company, assetClass, directors: [], guarantors: [] }] }),
+        cic: "cibil",
+        memberId: "M001",
+      }).findings.map((x) => `${x.field}:${x.code}`);
+    for (const c of ["DOUBT", "LOSS", "SUBST", "STD"]) expect(code(c, "suit_filed")).toEqual([]);
+    for (const c of ["DOUBT", "LOSS"]) expect(code(c, "non_suit_filed")).toEqual([]);
+    // Refused, never dropped: the row stays in the file with an error.
+    for (const c of ["SUBST", "STD"])
+      expect(code(c, "non_suit_filed")).toEqual(["11:asset_class_invalid"]);
+    // Field 12's "SUBSTD" is a slip in the annex: field 11's SUBST governs.
+    expect(code("SUBSTD", "suit_filed")).toEqual(["11:too_long", "11:asset_class_invalid"]);
+  });
+
+  it("checks every PAN as exactly 10 characters, AAAAA9999A, in both annexes", () => {
+    const pans = (annex: "I" | "II", pan: string) => {
+      const r = {
+        ...company,
+        borrowerPan: pan,
+        directors: [{ name: "Asha Rao", pan, role: "whole_time" as const }],
+        guarantors: [{ name: "Rao Holdings Limited", pan }],
+      };
+      const { assetClass: _a, assetClassMonth: _m, thresholdAmountPaise: _t, ...wd } = r;
+      return wdldFile({
+        ...input(
+          annex === "I" ? { records: [r] } : { annex: "II", suit: "non_suit_filed", records: [wd] },
+        ),
+        cic: "cibil",
+        memberId: "M001",
+      })
+        .findings.filter((x) => x.code === "pan_invalid")
+        .map((x) => x.field);
+    };
+    expect(pans("I", "ABCPR1234K")).toEqual([]);
+    expect(pans("II", "ABCPR1234K")).toEqual([]);
+    for (const pan of ["ABCPR1234", "ABCPR1234KK", "ABCP12345K"]) {
+      expect(pans("I", pan)).toEqual([7, 16, 19]);
+      expect(pans("II", pan)).toEqual([7, 14, 18]);
+    }
   });
 
   it("fans out to every CIC named, the files differing only in member ID and name", () => {
@@ -152,7 +257,8 @@ describe("WD/LD files (RBI/DOR/2025-26/358 Annex I and II, @IPB-03)", () => {
       borrowerName: "Abc",
       borrowerKind: "non_individual",
       borrowerPan: "abcde1234f",
-      outstandingPaise: 999_999_999n,
+      outstandingPaise: 1_000_000_000n,
+      thresholdAmountPaise: 999_999_999n,
       assetClass: "SUBST",
       assetClassMonth: "2025-03",
       directors: [{ name: "=X", din: "123", pan: "ABCDE1234F", role: "whole_time" }],
@@ -227,6 +333,10 @@ describe("WD/LD files (RBI/DOR/2025-26/358 Annex I and II, @IPB-03)", () => {
     expect(refused(() => call({ annex: "II" }), "input_invalid").field).toBe(
       "records[0].assetClass",
     );
+    const { assetClass: _a, assetClassMonth: _m, ...withThreshold } = company;
+    expect(
+      refused(() => call({ annex: "II", records: [withThreshold] }), "input_invalid").field,
+    ).toBe("records[0].thresholdAmountPaise");
     expect(refused(() => call({}, "M-001"), "input_invalid").field).toBe("memberId");
     expect(refused(() => call({ memberName: "" }), "input_invalid").field).toBe("memberName");
     expect(

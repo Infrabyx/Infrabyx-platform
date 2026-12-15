@@ -124,4 +124,25 @@ describe("@infrabyx/returns-packs", () => {
       non_suit_filed: ["DOUBT", "LOSS"],
     });
   });
+
+  it("records the owner's 15 Dec readings of the WD/LD annexes in pack 1.1.0 (R1-D-472)", () => {
+    type Wdld = {
+      packVersion: string;
+      codes: { verify: string };
+      annexes: Record<"I" | "II", { notes: string[] }>;
+    };
+    const wdld = shippedFormatPacks().find((p) => (p.data as { id: string }).id === "rbi-wdld-358")
+      ?.data as Wdld;
+    expect(wdld.packVersion).toBe("1.1.0");
+    expect(PACK_MANIFEST.packs.find((p) => p.id === "rbi-wdld-358")?.packVersion).toBe("1.1.0");
+    expect(wdld.codes.verify).toContain("field 11's 'SUBST' governs");
+    const I = wdld.annexes.I.notes.join("\n");
+    const II = wdld.annexes.II.notes.join("\n");
+    expect(I).toContain("unapplied interest");
+    expect(I).toContain("'Govt. of India undertaking'");
+    expect(I).toContain("exactly 10 characters");
+    expect(II).toContain("para 5(15)");
+    expect(II).toContain("the product gates Annex II by layer");
+    expect(II).toContain("SFTP delivery to the CICs is the product's");
+  });
 });

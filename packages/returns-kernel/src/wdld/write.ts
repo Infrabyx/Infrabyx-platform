@@ -38,11 +38,17 @@ export interface WdldRecord {
   readonly borrowerPan?: string;
   readonly borrowerAddress?: string;
   /**
-   * The amount outstanding in paise, as a `bigint` or a string of digits (a JavaScript `number` is
-   * refused). Annex I counts unapplied interest, and for a suit-filed account the suit amount
-   * (para 11(2)); the file carries it in ₹ lakh, rounded half up.
+   * The reported amount outstanding in paise, as a `bigint` or a string of digits (a JavaScript
+   * `number` is refused); field 9 carries it in ₹ lakh, rounded half up.
    */
   readonly outstandingPaise: bigint | string;
+  /**
+   * Annex I only, and required there: the amount para 11(2) compares with ₹1 crore, in paise as for
+   * `outstandingPaise`. For a non-suit-filed account it is the outstanding plus unapplied interest;
+   * for a suit-filed account, the amount for which the suit was filed. The product supplies it; the
+   * writer compares it unrounded, before field 9 is rounded (owner, 15 Dec 2026; R1-D-472 (a)).
+   */
+  readonly thresholdAmountPaise?: bigint | string;
   /** Annex I only: the asset classification (DOUBT, LOSS; suit-filed also SUBST, STD). */
   readonly assetClass?: string;
   /** Annex I only: the month of that classification, YYYY-MM. */
@@ -51,8 +57,10 @@ export interface WdldRecord {
   readonly otherMembers?: readonly string[];
   readonly directors?: readonly WdldDirector[];
   /**
-   * Annex I only: for a Government undertaking, the government's name. The director field then
-   * carries the legend `Govt. of <name> undertaking` in place of directors (Annex I, notes).
+   * Annex I only: for a Government undertaking, the government's name (`India`, or a State's). The
+   * director field then carries the legend `Govt. of <name> undertaking`, filling the blank Annex I's
+   * note prints, in place of directors (owner, 15 Dec 2026; R1-D-472 (c)). A blank name is a
+   * `required_missing` finding.
    */
   readonly governmentUndertaking?: string;
   readonly guarantors?: readonly WdldGuarantor[];
@@ -244,11 +252,21 @@ function prepare(input: WdldFileInput): Prepared {
         `${at}.borrowerKind`,
       );
     if (!annexI)
-      for (const k of ["assetClass", "assetClassMonth", "governmentUndertaking"])
+      for (const k of [
+        "assetClass",
+        "assetClassMonth",
+        "governmentUndertaking",
+        "thresholdAmountPaise",
+      ])
         if (r[k] !== undefined)
           throw new ReturnsKernelError("input_invalid", "is for Annex I only", `${at}.${k}`);
     const paise = paiseOf(r.outstandingPaise, `${at}.outstandingPaise`);
-    if (threshold !== null && paise < threshold)
+    // Para 11(2): the threshold amount (with unapplied interest, or the suit amount) against ₹1 crore,
+    // exactly and before field 9 is rounded to ₹ lakh.
+    if (
+      threshold !== null &&
+      paiseOf(r.thresholdAmountPaise, `${at}.thresholdAmountPaise`) < threshold
+    )
       findings.push({
         code: "below_threshold",
         severity: "error",
@@ -321,12 +339,20 @@ function prepare(input: WdldFileInput): Prepared {
         director_pan: pan,
       });
     });
-    if (government !== null)
+    if (government !== null) {
+      if (government === "")
+        findings.push({
+          code: "required_missing",
+          severity: "error",
+          record,
+          field: no("director_name") as number,
+        });
       parts.unshift({
         director_name: government ? `Govt. of ${government} undertaking` : "",
         director_din: "",
         director_pan: "",
       });
+    }
     arrayOf<unknown>(r.guarantors, `${at}.guarantors`).forEach((g0, k) => {
       const gAt = `${at}.guarantors[${k}]`;
       const g = objectAt(g0, gAt);

@@ -24,7 +24,16 @@ IPB-09.
   guides' field tables; a UCRF pack is never edited by hand.
 - **WD/LD (`rbi-wdld-358`)** is transcribed by hand from the Annex I and II tables of RBI's direction
   RBI/DOR/2025-26/358, cited by the annex PDFs' SHA-256 (R1-D-469). RBI gives fields, not a file:
-  the layout is the platform's reading, `unproven` until a CIC accepts a test file.
+  the layout is the platform's reading, `unproven` until a CIC accepts a test file. The owner's
+  readings of 15 Dec 2026 (R1-D-472) are in the pack's notes and codes: Annex I's ₹1 crore is checked
+  on a threshold amount the **product supplies** (outstanding plus unapplied interest, or the suit
+  amount, para 11(2)), compared unrounded before field 9 is rounded; field 11's codes by file; the
+  `Govt. of <name> undertaking` legend; every PAN exactly 10 characters.
+  - **Applicability:** Annex I applies to every RBI-regulated entity, Annex II only to NBFC-ML and
+    above (para 2(1), the proviso to para 2(2), para 12(3)). The pack is layer-agnostic: **the product
+    gates Annex II by its layer.**
+  - **Delivery:** Annex II's note asks for SFTP to the CICs. The pack and the kernel only write files;
+    no transport is added (the product delivers them).
 
 - **Consumer 3.74** is not read from its own guide (not held): it is the 3.75 pack with the changes the
   3.75 guide's Document History lists for version 3.75 reversed, all of them catalogue values (account
