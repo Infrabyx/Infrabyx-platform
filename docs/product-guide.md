@@ -3951,6 +3951,64 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ij. Named product roles with their workspaces (`@infrabyx/contracts`, `@infrabyx/tenancy`, `@infrabyx/ui`, `@infrabyx/connectors`, `@infrabyx/seed` minors; PR-FBX-945; R1-D-463, R1-D-468, owner answer #292)
+
+Declare your product's roles once, in code, and give each its workspaces and its `ORG_*` floor. Assignment stays at the
+IdP, as for `ORG_*` roles; nothing is stored in the platform.
+
+```ts
+import { defineProductRoles } from "@infrabyx/contracts/roles";
+
+export const FBX_ROLES = defineProductRoles("FBX", {
+  FBX_COLLATERAL: {
+    label: "Collateral team",
+    workspaces: ["collateral-legal"],
+    floor: "ORG_MAKER",
+  },
+  FBX_CREDIT: { label: "Credit", workspaces: ["credit"], floor: "ORG_MAKER" },
+  FBX_CREDIT_POLICY: { label: "Credit policy", workspaces: ["credit"], floor: "ORG_MAKER" },
+  FBX_CREDIT_HEAD: {
+    label: "Credit head",
+    workspaces: ["credit"],
+    floor: "ORG_CHECKER",
+    mfa: true,
+  },
+});
+```
+
+- **The catalogue** (`defineProductRoles(prefix, roles)`) is frozen and checked at boot: the prefix is yours (2 to 4
+  capitals, never `PLT`, `ORG`, `OPS`, `AGT` or `SVC`); each name is `<prefix>_<NAME>`; at most 64 roles; a label of 2 to
+  60 characters; up to 16 workspaces, each a `NavGroup` id of your navigation tree; a `floor` of `ORG_MEMBER`,
+  `ORG_MAKER` or `ORG_CHECKER` (never `ORG_OWNER` or `ORG_ADMIN`); `mfa: true` is required on an `ORG_CHECKER` floor
+  (IPB-02-02). Each label's help key is `hlp.<prefix>.role.<role>` in lower case (`FBX_ROLES.roles.FBX_CREDIT.helpKey`);
+  add the help text as for your other keys.
+- **The floor rule.** A product role adds to its floor and never stands in for it: give the person both at the IdP.
+  Pass the catalogue to the kernel (`new PgKernel({ pool, productRoles: FBX_ROLES })`, one catalogue or several with
+  distinct prefixes) and every `mutate` and `read` refuses a context holding a declared role without its floor
+  (`IPB-UX-011`, 403). Only the named `ORG_*` role meets a floor: `ORG_ADMIN` does not meet `ORG_MAKER`. Roles your
+  catalogue does not declare are not checked here. `assertProductRoleFloors(roles, FBX_ROLES)` is the same check for your
+  own guards.
+- **Platform controls are unchanged.** Approvals, settings and exports keep naming `ORG_*` roles and functions; a
+  product role counts on a platform action only where you list it on that action (`checkerRoles`,
+  `publishCheckerRoles`). The maker never checks their own request (`IPB-SEC-007`) and an agent never checks
+  (`IPB-SEC-004`), whatever product role either holds. With the catalogue on the kernel, a checker role counts only with
+  its floor: `FBX_CREDIT_HEAD` without `ORG_CHECKER` is refused before the request is read.
+- **The realm.** `ipbRealm({ ..., productRoleCatalogue: FBX_ROLES })` creates each role with its label as description,
+  and every `mfa` role carries the MFA marker; pass the same catalogue to `KeycloakIdentityOptions.productRoleCatalogue`
+  so enrolment and `requireMfaEnrolment` use the same floor (`realmMfaFloor`, `productRoleMfaFloor`). A product
+  `mfaFloor` and its SMS exclusions stay as they are. On Zitadel, `applyInstance({ ..., productRoleCatalogue })`
+  creates the project roles with their labels; every Zitadel organisation already forces MFA.
+- **Workspaces.** `navForRoles(tree, roles, FBX_ROLES, keep?)` in `@infrabyx/ui` keeps a group whose id is a catalogue
+  workspace only for a person holding a role that opens it together with that role's floor; every other entry stays as
+  `keep` decides (as `filterNavTree`), and a group left empty is dropped. Showing a workspace grants nothing: map screens
+  and actions to roles in your AUTHZ policy, which may name your product roles; check the policy's role names against
+  `FBX_ROLES.names` in CI so a typo fails the build.
+- **Seeds.** Export `seedAdapters.productRoleCatalogue = FBX_ROLES` beside `personaRoles`: a persona's product role must
+  be declared and its floor must be the persona's platform role, or the seed refuses with `IPB-SEED-003`.
+- **Adopt:** declare the catalogue; give every holder their floor role at the IdP before you pass the catalogue to the
+  kernel (a holder without it is refused from then on); pass it to the realm spec and the identity adapter; build the
+  navigation with `navForRoles`. No migration, setting or environment variable.
+
 ## 7ii. The AA's identity, the signed consent artefact and signature results (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/connectors`, `@infrabyx/testing` minors; PR-FBX-92; R1-D-462, owner question #291)
 
 An `AaConsent` may now carry the AA's id (`aaId`), the signed consent artefact exactly as the AA sent it

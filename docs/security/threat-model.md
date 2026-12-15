@@ -1991,6 +1991,26 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.248 Named product roles and their floor (`contracts`, `tenancy`, `ui`, `connectors`, `seed`; PR-FBX-945, R1-D-463, R1-D-468)
+
+No new port, adapter, table or network call: a product declares its roles in code (`defineProductRoles`), the IdP
+assigns them as it assigns `ORG_*` roles, and they arrive in the verified token. The new control is the floor rule.
+
+- **E (a product role widening a platform control):** every declared role names an `ORG_MEMBER`, `ORG_MAKER` or
+  `ORG_CHECKER` floor (never `ORG_OWNER` or `ORG_ADMIN`), and a kernel given the catalogue refuses a context holding the
+  role without the floor (`IPB-UX-011`) on every `mutate` and `read`, before a connection is taken. Platform controls
+  keep naming `ORG_*` roles and functions; a product role counts only where the product lists it on an action. Maker ≠
+  checker and "agents never check" are enforced by the approvals engine whatever roles are held (tests with a product
+  checker role). The prefixes `PLT`, `ORG`, `OPS`, `AGT` and `SVC` are refused for a catalogue.
+- **S (a role claimed without MFA):** an `ORG_CHECKER` floor requires `mfa: true`; every `mfa` role joins the realm's MFA
+  floor and the adapter's (`realmMfaFloor`), so the marker composite and the API guard (`IPB-SEC-001`) both apply.
+  Zitadel forces MFA for every user already.
+- **I (a workspace shown to the wrong person):** `navForRoles` hides a catalogue workspace unless a role opening it is
+  held with its floor; navigation is not authorisation, so the product's AUTHZ policy still decides each screen and
+  action. Residual: a role the catalogue does not declare is not checked by the kernel (the product's policy owns it).
+- **Repudiation:** assignment is an IdP change, audited by the IdP's own admin events as for `ORG_*` roles; the
+  platform stores no assignment.
+
 ### 3.247 The AA's identity, the signed consent artefact and signature results (`contracts`, `fakes`, `connectors`, `testing`; PR-FBX-92, R1-D-462, owner question #291)
 
 New data on an existing flow: an `AaConsent` may carry the AA's id (`aaId`), the signed consent artefact as received

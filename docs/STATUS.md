@@ -60,6 +60,18 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Sixty-first session (15 Dec 17:48 IST to the evening, owner chat) — in progress
+
+- **Lock:** SESSION LOCK #262 was FREE (session 60 ended 12:05 UTC) and taken at 12:18 UTC on 15 Dec.
+- **PR-FBX-945 (R1-D-468, owner question #294, guide §7ij, threat model §3.248):** built from the approved plan
+  (#292): `defineProductRoles` in `contracts` (label, workspaces, an `ORG_MEMBER`, `ORG_MAKER` or `ORG_CHECKER` floor,
+  `mfa` required on a checker floor, help key `hlp.<prefix>.role.<role>`); `PgKernelOptions.productRoles` in `tenancy`
+  refuses a context holding a declared role without its floor (`IPB-UX-011`) on every `mutate` and `read`; `navForRoles`
+  in `ui`; `productRoleCatalogue` on the Keycloak realm spec and adapter options and on Zitadel's `applyInstance` in
+  `connectors`; the persona check in `seed`. No migration. Locally: the five packages typecheck, lint and unit green;
+  the tenancy integration test on PostgreSQL 16 (5: approve with role and floor, maker refused `IPB-SEC-007`, agent
+  refused `IPB-SEC-004`, role without floor refused `IPB-UX-011`) green.
+
 ## Sixtieth session (15 Dec 08:56 IST to the afternoon, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 59 ended 03:13 UTC) and taken at 03:26 UTC on 15 Dec.

@@ -1,7 +1,7 @@
 # R1 plan: PR-FBX-945, named product roles with their workspaces
 
-Status: **written 15 Dec 2026, waiting for the owner** (owner answer #281, R1-D-452: "945 (a plan first)"). Nothing is
-built until the owner approves; owner question #292 (R1-D-463) asks.
+Status: **approved 15 Dec 2026 with its five defaults (#292, R1-D-464); built 15 Dec 2026 (R1-D-468, owner question
+#294).** Written 15 Dec 2026 on owner answer #281 (R1-D-452: "945 (a plan first)").
 
 ## 1. The request
 
