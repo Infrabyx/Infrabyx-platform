@@ -71,6 +71,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   `connectors`; the persona check in `seed`. No migration. Locally: the five packages typecheck, lint and unit green;
   the tenancy integration test on PostgreSQL 16 (5: approve with role and floor, maker refused `IPB-SEC-007`, agent
   refused `IPB-SEC-004`, role without floor refused `IPB-UX-011`) green.
+- **PR-FBX-14c-WDLD (R1-D-469, owner question #295, guide §7ik, threat model §3.249):** built from RBI's Annex I and
+  II as FinbyxCl filed them (#956); both annex hashes match the owner's (Annex I `e7c6ceea…`, Annex II `ac73126a…`).
+  `returns-packs` ships `rbi-wdld-358` (hand-transcribed, Annex I 19 fields, Annex II 1 to 16 and 18; manifest SHA-256
+  `b02d038f…`); `returns-kernel` adds the pack kind `wdld` and `wdldFile`, `wdldFanOut` and `wdldCycle`. The layout
+  (CSV, UTF-8, header row, CRLF) is the platform's reading: `unproven` until a CIC accepts a test file. Locally: both
+  packages typecheck, lint and test green (kernel 67 tests, 9 new; packs 5).
 
 ## Sixtieth session (15 Dec 08:56 IST to the afternoon, owner chat) — handover
 

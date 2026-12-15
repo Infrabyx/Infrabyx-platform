@@ -3951,6 +3951,60 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ik. The WD/LD monthly files: RBI's Annex I and II (`@infrabyx/returns-packs`, `@infrabyx/returns-kernel` minors; PR-FBX-14c-WDLD; R1-D-469, owner question #295)
+
+RBI's direction RBI/DOR/2025-26/358 asks for two monthly files to every CIC: **Annex I**, large defaulters of ₹1 crore
+and above (para 11), and **Annex II**, wilful defaulters (para 12), each in a suit-filed and a non-suit-filed file. The
+pack `rbi-wdld-358` carries both annexes' fields as RBI prints them; the writer makes the files.
+
+```ts
+import { canonicalDigest } from "@infrabyx/crypto";
+import { loadFormatPacks, selectFormatPack, wdldFanOut } from "@infrabyx/returns-kernel";
+
+const pack = selectFormatPack(loadFormatPacks(canonicalDigest), "wdld", "2026-11-30");
+const files = wdldFanOut({
+  pack,
+  annex: "I", // or "II"
+  suit: "suit_filed", // or "non_suit_filed": a separate file
+  reportingMonth: "2026-11", // Reporting Cycle NOV26
+  memberName: "…",
+  members: { cibil: "…", crif: "…", equifax: "…", experian: "…" },
+  records: [
+    {
+      branch: "…",
+      state: "Maharashtra",
+      borrowerName: "…",
+      borrowerKind: "non_individual",
+      borrowerPan: "…",
+      outstandingPaise: 1_234_567_890n, // bigint or digits; a number is refused
+      assetClass: "DOUBT", // Annex I only
+      assetClassMonth: "2025-03", // Annex I only: MAR25
+      directors: [{ name: "…", din: "…", pan: "…", role: "whole_time" }],
+      guarantors: [{ name: "…", cin: "…", pan: "…" }],
+    },
+  ],
+});
+// files.cibil.fileName === "LD-SF-NOV26-<member ID>.csv"; files.cibil.bytes; files.cibil.findings
+```
+
+- **Unproven.** RBI gives fields, types and lengths but no file layout; the platform's reading is a CSV (RFC 4180),
+  UTF-8, a header row of RBI's field names, CRLF (R1-D-469). Upload by hand to each CIC until one accepts a test file;
+  a CIC's own layout is a new pack, not a code change.
+- **Rows:** one per director, then one per guarantor, each repeating the borrower's fields; one row when there are
+  neither. **Annex I** leaves out directors other than whole-time and, with `governmentUndertaking`, writes
+  `Govt. of <name> undertaking` in place of directors (warnings `director_left_out`). **Annex II** writes every director
+  and adds `(independent director)`, `(nominee director)` or `(non-whole-time director)` to the name (para 5(15)).
+- **Amounts** are paise in, ₹ lakh out, rounded half up. Annex I's ₹1 crore is checked on the paise you give, so give
+  the amount with unapplied interest, or the suit amount for a suit-filed account (para 11(2)).
+- **Findings** never carry a value: `required_missing`, `too_long`, `pan_invalid`, `din_invalid`, `cin_invalid`,
+  `name_too_short`, `below_threshold`, `asset_class_invalid` (errors); `control_character`, `formula_lead`,
+  `director_left_out` (warnings). A malformed call (a JavaScript number, an Annex I field in Annex II, a bad member ID)
+  is refused `input_invalid`.
+- **Not in the writer:** who is a wilful or large defaulter, removal from Annex II within 30 days when below ₹25 lakh
+  (para 12(2)), and who may classify (para 12(3)) stay with the product.
+- **Sources:** both annex PDFs as FinbyxCl filed them, cited with their SHA-256 in the pack (`citation.sources`), and the
+  direction's PDF (`citation.guideSha256`).
+
 ## 7ij. Named product roles with their workspaces (`@infrabyx/contracts`, `@infrabyx/tenancy`, `@infrabyx/ui`, `@infrabyx/connectors`, `@infrabyx/seed` minors; PR-FBX-945; R1-D-463, R1-D-468, owner answer #292)
 
 Declare your product's roles once, in code, and give each its workspaces and its `ORG_*` floor. Assignment stays at the
