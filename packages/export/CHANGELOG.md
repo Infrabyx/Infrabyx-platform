@@ -1,5 +1,18 @@
 # @infrabyx/export
 
+## 1.18.0
+
+### Minor Changes
+
+- b625941: `readDocxTables`: the top-level tables of a `.docx`, read under the same bounded ZIP and XML limits as `readXlsx` (file, entries, part and total size, ratio, tables, rows, columns, cell text); macros, ActiveX, DOCTYPE and entities refused (PR-FBX-68, PR-UDF-096; R1-D-449).
+
+### Patch Changes
+
+- Updated dependencies [2826a50]
+  - @infrabyx/contracts@1.73.0
+  - @infrabyx/crypto@1.19.1
+  - @infrabyx/tenancy@1.37.3
+
 ## 1.17.0
 
 ### Minor Changes
