@@ -3951,6 +3951,50 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
+
+After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;
+the file is presigned only when a signed-in person opens that route.
+
+```ts
+const issuer = new DocumentIssuer({
+  kernel,
+  audit,
+  docgen,
+  storage,
+  notify, // your NotifyPort
+  // Optional: who else may open a delivery (for example a borrower signed in under a party_ref the
+  // delivery names). Anything but true answers 404.
+  deliveryAccess: async (ctx, delivery) => delivery.recipients.includes(await partyRefOf(ctx)),
+}).registerTemplate("sanction_letter", { signing: "none", deliveryTtlSeconds: 120 }); // 1 to 300, default 300
+
+// 1. Send: the row is written first; NOTIFY's idempotency key is the delivery id.
+const d = await issuer.deliver(ctx, issue.id, {
+  classId: "loan.document_issued",
+  to: ["pty_8f3c…"], // usr_… or party_ref, at most 50; never an address
+  deepLink: "/documents/deliveries/:deliveryId", // your signed-in route; :deliveryId exactly once
+  vars: { document_type: "SANCTION_LETTER" }, // INTERNAL only
+  idempotencyKey: `sanction:${loanId}`,
+});
+// d.state "sent", d.notifyMessageId, d.channels, d.documentSha256
+
+// 2. Your route, after sign-in, in the person's context:
+const link = await issuer.openDelivery(ctx, req.params.deliveryId);
+res.redirect(303, link.url); // presigned GET, at most 300 s, attachment, no-cache
+
+// 3. The record: each delivery with each presign's expiry, never a URL.
+const history = await issuer.deliveries(ctx, issue.id);
+```
+
+- Refusals (409, `document_issue_refused`): `not_deliverable` (not archived, or the archived copy changed),
+  `notify_unavailable`, `delivery_invalid` (class, recipients, deep link, key or variables), `delivery_key_reused` (the
+  same key for another message), `delivery_person_only` (an agent opening). A person the delivery does not name, whom
+  `deliveryAccess` does not admit, and another tenant get 404.
+- A retry with the same `idempotencyKey` after a failed send completes the same delivery; it never sends twice.
+- Migration `workflow/0011` (two new tables, RLS forced, append-only). Run `infrabyx-migrate`. No setting or environment
+  variable. Your NOTIFY catalogue needs the class; your route must require sign-in (IPB-12-05) before calling
+  `openDelivery`.
+
 ## 7hz. Checklist drafts from a filed `.docx`, and the template source of an issued document (`@infrabyx/export`, `@infrabyx/workflow` minors; PR-FBX-68, PR-UDF-096, PR-UDF-095; R1-D-449)
 
 **Checklist drafts.** A filed checklist (a Word table headed "Sr. | Check | Done (Y/N) | Remarks") becomes a draft

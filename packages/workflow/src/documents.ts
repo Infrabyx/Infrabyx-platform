@@ -13,12 +13,21 @@
 //     signing template is refused without signers and can never be archived unsigned;
 //   - the unsigned rendered copy of a signed document is kept, archived write-once with the signed
 //     copy's retention, by reference with its SHA-256, linked to the signed version.
+//
+// Delivery after the archive (Finbyx PR-FBX-69; owner answer #280, option (i); R1-D-452, R1-D-453):
+// NOTIFY carries a deep link to the product's signed-in route, never a link to the file. At the click
+// the product calls `openDelivery`, which checks that the person is a recipient (or that the
+// product's `deliveryAccess` says yes) and presigns the archived copy for at most 300 seconds
+// (IPB-02-15). The records keep the channel, NOTIFY's message id, the document's SHA-256 and each
+// presign's expiry, never the URL.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type {
   BucketClass,
   DocgenPort,
   EsignPort,
+  NotifyChannel,
+  NotifyPort,
   RenderFormat,
   Signer,
   StoragePort,
@@ -60,7 +69,19 @@ export interface DocumentTemplatePolicy {
   signing: DocumentSigning;
   /** PR-UDF-095: the filed template and the approval of its text; checked at each `issue`. */
   template?: DocumentTemplateSource;
+  /**
+   * PR-FBX-69: how long a presigned GET made at a delivery's click lives, 1 to 300 seconds
+   * (IPB-02-15); default 300. A longer value is refused at registration.
+   */
+  deliveryTtlSeconds?: number;
 }
+
+/** The longest a presigned GET of a delivered document lives (IPB-02-15; owner answer #280). */
+export const DELIVERY_MAX_TTL_SECONDS = 300;
+/** The most recipients one delivery names; each is checked at the click. */
+export const DELIVERY_MAX_RECIPIENTS = 50;
+/** The placeholder a delivery's deep link must hold once; it becomes the delivery id. */
+export const DELIVERY_ID_PLACEHOLDER = ":deliveryId";
 
 const TEMPLATE_CODE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
 const TEMPLATE_VERSION = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/;
@@ -96,7 +117,12 @@ export type DocumentIssueRefusal =
   | "not_archivable"
   | "hash_mismatch"
   | "esign_unavailable"
-  | "template_unapproved";
+  | "template_unapproved"
+  | "not_deliverable"
+  | "notify_unavailable"
+  | "delivery_invalid"
+  | "delivery_key_reused"
+  | "delivery_person_only";
 
 /** A refused step (409); nothing was changed, except where `hash_mismatch` recorded `failed`. */
 export class DocumentIssueError extends ConflictError {
@@ -145,6 +171,56 @@ export interface DocumentIssue {
   updatedAt: Date;
 }
 
+/** What `deliver` sends (PR-FBX-69): a NOTIFY message whose deep link opens the document. */
+export interface DeliverDocumentInput {
+  /** The NOTIFY class of the message, from the product's catalogue. */
+  classId: string;
+  /**
+   * The principals the message goes to (`usr_…` or a product `party_ref`; never an address), at
+   * most 50. Only they, or whoever the product's `deliveryAccess` admits, can open the document.
+   */
+  to: readonly string[];
+  /**
+   * The product's signed-in route that opens the document, holding `:deliveryId` exactly once, for
+   * example `/documents/deliveries/:deliveryId`. It never carries a file link.
+   */
+  deepLink: string;
+  /** INTERNAL template variables only (NOTIFY's rule); content above INTERNAL is behind the link. */
+  vars?: Record<string, string | number | boolean>;
+  locale?: string;
+  /** The caller's key: a repeat with the same key and the same message sends nothing new. */
+  idempotencyKey: string;
+}
+
+/** One delivery of an archived document (PR-FBX-69): never the URL of the file. */
+export interface DocumentDelivery {
+  id: string;
+  issueId: string;
+  classId: string;
+  recipients: string[];
+  /** The archived copy's SHA-256, as recorded on the issue. */
+  documentSha256: string;
+  state: "pending" | "sent";
+  /** NOTIFY's message id (`ntf_…`), once sent. */
+  notifyMessageId: string | null;
+  channels: NotifyChannel[] | null;
+  createdBy: string;
+  createdAt: Date;
+  sentAt: Date | null;
+  /** Each presign made at a click: its expiry and who asked, never the URL. */
+  presigns: { expiresAt: Date; ttlSeconds: number; presignedBy: string; createdAt: Date }[];
+}
+
+/** What `openDelivery` returns at the click: a presigned GET of the archived copy. */
+export interface DeliveryLink {
+  deliveryId: string;
+  issueId: string;
+  /** A presigned GET, at most 300 seconds, an attachment with no-cache (IPB-02-15, IPB-02-44). */
+  url: string;
+  expiresAt: Date;
+  sha256: string;
+}
+
 export interface IssueDocumentInput {
   templateId: string;
   data: Record<string, unknown>;
@@ -175,6 +251,14 @@ export interface DocumentIssuerOptions {
   esign?: EsignPort;
   /** Needed for `approval`; an issuer without it refuses `approval_unavailable`. */
   approvals?: ApprovalsEngine;
+  /** Needed for `deliver` (PR-FBX-69); an issuer without it refuses `notify_unavailable`. */
+  notify?: NotifyPort;
+  /**
+   * PR-FBX-69: who else may open a delivery at the click, besides a principal the delivery names
+   * (for example a borrower signed in under a `party_ref` the delivery names, or staff holding a
+   * role). Called in the opener's context; anything but `true` is refused as not found (IPB-02-14).
+   */
+  deliveryAccess?: (ctx: KernelContext, delivery: DocumentDelivery) => Promise<boolean>;
   /**
    * PR-UDF-095: reads the approval a template's `template` names (for example from the CMS template
    * library), in the caller's context. Needed to register a template with a `template` source.
@@ -310,6 +394,65 @@ function ledgerView(r: Row): Record<string, unknown> {
   };
 }
 
+interface DeliveryRow {
+  id: string;
+  issue_id: string;
+  idempotency_key: string;
+  class_id: string;
+  recipient_refs: string[];
+  document_sha256: string;
+  state: "pending" | "sent";
+  notify_message_id: string | null;
+  channels: string[] | null;
+  created_by: string;
+  created_at: Date;
+  sent_at: Date | null;
+}
+
+interface PresignRow {
+  id: string;
+  delivery_id: string;
+  ttl_seconds: number;
+  expires_at: Date;
+  presigned_by: string;
+  created_at: Date;
+}
+
+const CLASS_ID = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+/** `usr_…` or a product `party_ref`: never an address (no `@`, no `+`, no spaces). */
+const RECIPIENT_REF = /^[A-Za-z0-9_.:-]{3,120}$/;
+/** NOTIFY's deep-link shape (`NotificationRequest.deepLink`): a path of the product's own. */
+const DEEP_LINK = /^\/[A-Za-z0-9/_:.?=&%-]*$/;
+const VAR_NAME = /^[a-z][a-zA-Z0-9_]*$/;
+
+/** The recipients, de-duplicated in order, once the input is checked (`delivery_invalid`). */
+function checkDeliveryInput(input: DeliverDocumentInput): string[] {
+  const bad = (detail: string) => new DocumentIssueError("delivery_invalid", detail);
+  if (!CLASS_ID.test(input.classId)) throw bad("classId is not a NOTIFY class id");
+  if (
+    typeof input.idempotencyKey !== "string" ||
+    input.idempotencyKey.length < 8 ||
+    input.idempotencyKey.length > 200
+  )
+    throw bad("idempotencyKey must be 8 to 200 characters");
+  if (!DEEP_LINK.test(input.deepLink) || input.deepLink.split(DELIVERY_ID_PLACEHOLDER).length !== 2)
+    throw bad(`deepLink must be a path of the product's holding ${DELIVERY_ID_PLACEHOLDER} once`);
+  const to = [...new Set(input.to)];
+  if (to.length < 1 || to.length > DELIVERY_MAX_RECIPIENTS)
+    throw bad(`a delivery names 1 to ${DELIVERY_MAX_RECIPIENTS} recipients`);
+  if (!to.every((r) => RECIPIENT_REF.test(r)))
+    throw bad("a recipient is a principal reference, never an address");
+  for (const [k, v] of Object.entries(input.vars ?? {})) {
+    if (!VAR_NAME.test(k)) throw bad(`variable ${k} is not a NOTIFY variable name`);
+    if (typeof v === "string" ? v.length > 500 : typeof v !== "number" && typeof v !== "boolean")
+      throw bad(`variable ${k} must be a string of at most 500 characters, a number or a boolean`);
+  }
+  return to;
+}
+
+const sameRefs = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+
 const isStorageExists = (e: unknown): boolean =>
   (e as { code?: unknown } | null)?.code === "IPB-STOR-003";
 
@@ -345,9 +488,15 @@ export class DocumentIssuer {
       if (!this.o.templateApproval)
         throw new RangeError("a template source needs the issuer's templateApproval reader");
     }
+    const ttl = policy.deliveryTtlSeconds;
+    if (ttl !== undefined && (!Number.isInteger(ttl) || ttl < 1 || ttl > DELIVERY_MAX_TTL_SECONDS))
+      throw new RangeError(
+        `deliveryTtlSeconds must be an integer from 1 to ${DELIVERY_MAX_TTL_SECONDS} (IPB-02-15)`,
+      );
     this.templates.set(templateId, {
       signing: policy.signing,
       ...(t ? { template: { code: t.code, version: t.version, approvalId: t.approvalId } } : {}),
+      ...(ttl !== undefined ? { deliveryTtlSeconds: ttl } : {}),
     });
     return this;
   }
@@ -820,11 +969,261 @@ export class DocumentIssuer {
     return toIssue(row);
   }
 
+  /**
+   * Deliver an archived document through NOTIFY (Finbyx PR-FBX-69; owner answer #280, option (i)).
+   * The message carries `deepLink` with the delivery id in place of `:deliveryId`: a route of the
+   * product's that asks the person to sign in and then calls `openDelivery`. No link to the file is
+   * made here or sent. The delivery is recorded (`pending`) before NOTIFY is called and marked
+   * `sent` with NOTIFY's message id and channels after; NOTIFY's own idempotency key is the
+   * delivery's id, so a retry with the same `idempotencyKey` completes the same delivery and never
+   * sends twice. NOTIFY applies its own rules (classes, preferences, an agent's policy); nothing here
+   * widens them.
+   */
+  async deliver(
+    ctx: KernelContext,
+    issueId: string,
+    input: DeliverDocumentInput,
+  ): Promise<DocumentDelivery> {
+    const notify = this.o.notify;
+    if (!notify)
+      throw new DocumentIssueError("notify_unavailable", "the issuer has no NOTIFY port");
+    const recipients = checkDeliveryInput(input);
+    const row = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const issue = await this.lock(tx, issueId);
+        if (issue.state !== "archived" || !issue.archived_key || !issue.archived_sha256)
+          throw new DocumentIssueError(
+            "not_deliverable",
+            `only an archived document is delivered (state ${issue.state})`,
+          );
+        const prior = await tx.query<DeliveryRow>(
+          `select * from workflow.document_delivery
+            where tenant_id = $1 and issue_id = $2 and idempotency_key = $3 for update`,
+          [ctx.tenantId, issueId, input.idempotencyKey],
+        );
+        const p = prior.rows[0];
+        if (p) {
+          if (p.class_id !== input.classId || !sameRefs(p.recipient_refs, recipients))
+            throw new DocumentIssueError(
+              "delivery_key_reused",
+              "the idempotency key was used for another message",
+            );
+          await this.deliveryLedger(tx, "deliver", p, { stale: true });
+          return p;
+        }
+        const r = await tx.query<DeliveryRow>(
+          `insert into workflow.document_delivery
+             (id, tenant_id, issue_id, idempotency_key, class_id, recipient_refs, document_sha256,
+              state, created_by)
+           values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8) returning *`,
+          [
+            newId("ddl"),
+            ctx.tenantId,
+            issueId,
+            input.idempotencyKey,
+            input.classId,
+            recipients,
+            issue.archived_sha256,
+            ctx.principal.id,
+          ],
+        );
+        await this.deliveryLedger(tx, "deliver", r.rows[0]!);
+        return r.rows[0]!;
+      },
+      { action: "workflow.document_delivery.deliver" },
+    );
+    if (row.state === "sent") return this.toDelivery(ctx, row);
+    const sent = await notify.send(ctx, {
+      class: input.classId,
+      to: recipients.map((ref) => ({ ref })),
+      vars: { ...(input.vars ?? {}) },
+      deepLink: input.deepLink.replace(DELIVERY_ID_PLACEHOLDER, row.id),
+      ...(input.locale ? { locale: input.locale } : {}),
+      idempotencyKey: `workflow.delivery:${row.id}`,
+    });
+    const channels = [...new Set(sent.deliveries.map((d) => d.channel))].sort();
+    const done = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const cur = await tx.query<DeliveryRow>(
+          "select * from workflow.document_delivery where id = $1 for update",
+          [row.id],
+        );
+        const c = cur.rows[0];
+        if (!c) throw new NotFoundError("document delivery");
+        if (c.state === "sent") {
+          await this.deliveryLedger(tx, "sent", c, { stale: true });
+          return c;
+        }
+        const r = await tx.query<DeliveryRow>(
+          `update workflow.document_delivery
+              set state = 'sent', notify_message_id = $2, channels = $3, sent_at = now()
+            where id = $1 and state = 'pending' returning *`,
+          [row.id, sent.notificationId, channels],
+        );
+        await this.deliveryLedger(tx, "sent", r.rows[0]!);
+        return r.rows[0]!;
+      },
+      { action: "workflow.document_delivery.sent" },
+    );
+    return this.toDelivery(ctx, done);
+  }
+
+  /**
+   * At the click (PR-FBX-69; owner answer #280, option (i)): the product's signed-in route calls this
+   * in the person's context. The person must be one of the delivery's recipients, or the product's
+   * `deliveryAccess` must admit them; anyone else is answered as if the delivery did not exist
+   * (IPB-02-14). An agent never opens a delivery. The archived copy is proved immutable (attributes
+   * only), then presigned for the template's `deliveryTtlSeconds` (at most 300, IPB-02-15) as an
+   * attachment with no-cache (IPB-02-44, PR-UDF-060). The presign's expiry is recorded with its
+   * ledger entry in one transaction; the URL is returned once and never stored.
+   */
+  async openDelivery(ctx: KernelContext, deliveryId: string): Promise<DeliveryLink> {
+    if (isAgentPrincipal(ctx))
+      throw new DocumentIssueError(
+        "delivery_person_only",
+        "a delivered document is opened by a signed-in person, never an agent",
+      );
+    const found = await this.o.kernel.read(ctx, async (tx) => {
+      const d = await tx.query<DeliveryRow>(
+        "select * from workflow.document_delivery where id = $1",
+        [deliveryId],
+      );
+      if (!d.rows[0]) return undefined;
+      const i = await tx.query<Row>("select * from workflow.document_issue where id = $1", [
+        d.rows[0].issue_id,
+      ]);
+      return { d: d.rows[0], i: i.rows[0] };
+    });
+    if (!found?.i) throw new NotFoundError("document delivery");
+    const { d, i } = found;
+    const named = d.recipient_refs.includes(ctx.principal.id);
+    if (!named) {
+      const admit = this.o.deliveryAccess
+        ? await this.o.deliveryAccess(ctx, await this.toDelivery(ctx, d))
+        : false;
+      if (admit !== true) throw new NotFoundError("document delivery");
+    }
+    if (i.state !== "archived" || !i.archived_key || i.archived_sha256 !== d.document_sha256)
+      throw new DocumentIssueError(
+        "not_deliverable",
+        "the delivered document is no longer the archived copy",
+      );
+    await this.o.storage.assertImmutable(i.archived_key);
+    const ttl = this.templates.get(i.template_id)?.deliveryTtlSeconds ?? DELIVERY_MAX_TTL_SECONDS;
+    const archivedKey = i.archived_key;
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const expiresAt = new Date(this.now().getTime() + ttl * 1000);
+        const r = await tx.query<PresignRow>(
+          `insert into workflow.document_delivery_presign
+             (id, tenant_id, delivery_id, ttl_seconds, expires_at, presigned_by)
+           values ($1, $2, $3, $4, $5, $6) returning *`,
+          [newId("dlp"), ctx.tenantId, d.id, ttl, expiresAt, ctx.principal.id],
+        );
+        await this.o.audit.record(tx, {
+          action: "workflow.document_delivery.presign",
+          resourceType: "document_delivery",
+          resourceId: d.id,
+          after: {
+            issue_id: d.issue_id,
+            document_sha256: d.document_sha256,
+            ttl_seconds: ttl,
+            expires_at: expiresAt.toISOString(),
+            access: named ? "recipient" : "product",
+          },
+          businessIds: [d.id, d.issue_id],
+        });
+        // The URL is made last, inside the transaction: a failed record leaves no URL behind.
+        const url = await this.o.storage.presign(archivedKey, "get", ttl);
+        return {
+          deliveryId: d.id,
+          issueId: d.issue_id,
+          url,
+          expiresAt: r.rows[0]!.expires_at,
+          sha256: d.document_sha256,
+        };
+      },
+      { action: "workflow.document_delivery.presign" },
+    );
+  }
+
+  /** The deliveries of an issue, oldest first, each with its presigns' expiries (never a URL). */
+  async deliveries(ctx: KernelContext, issueId: string): Promise<DocumentDelivery[]> {
+    const rows = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<DeliveryRow>(
+        `select * from workflow.document_delivery where issue_id = $1 order by created_at, id`,
+        [issueId],
+      );
+      return r.rows;
+    });
+    const out: DocumentDelivery[] = [];
+    for (const r of rows) out.push(await this.toDelivery(ctx, r));
+    return out;
+  }
+
   async get(ctx: KernelContext, id: string): Promise<DocumentIssue> {
     return toIssue(await this.loadRow(ctx, id));
   }
 
   // ------------------------------------------------------------------ helpers
+
+  private async toDelivery(ctx: KernelContext, r: DeliveryRow): Promise<DocumentDelivery> {
+    const presigns = await this.o.kernel.read(ctx, async (tx) => {
+      const p = await tx.query<PresignRow>(
+        `select * from workflow.document_delivery_presign where delivery_id = $1
+          order by created_at, id`,
+        [r.id],
+      );
+      return p.rows;
+    });
+    return {
+      id: r.id,
+      issueId: r.issue_id,
+      classId: r.class_id,
+      recipients: [...r.recipient_refs],
+      documentSha256: r.document_sha256,
+      state: r.state,
+      notifyMessageId: r.notify_message_id,
+      channels: r.channels ? ([...r.channels] as NotifyChannel[]) : null,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+      sentAt: r.sent_at,
+      presigns: presigns.map((p) => ({
+        expiresAt: p.expires_at,
+        ttlSeconds: p.ttl_seconds,
+        presignedBy: p.presigned_by,
+        createdAt: p.created_at,
+      })),
+    };
+  }
+
+  /** A delivery's ledger entry: references and hashes, never an address or a URL. */
+  private async deliveryLedger(
+    tx: Tx,
+    step: string,
+    r: DeliveryRow,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    await this.o.audit.record(tx, {
+      action: `workflow.document_delivery.${step}`,
+      resourceType: "document_delivery",
+      resourceId: r.id,
+      after: {
+        state: r.state,
+        issue_id: r.issue_id,
+        class_id: r.class_id,
+        recipient_count: r.recipient_refs.length,
+        document_sha256: r.document_sha256,
+        ...(r.notify_message_id ? { notify_message_id: r.notify_message_id } : {}),
+        ...(r.channels ? { channels: r.channels } : {}),
+        ...extra,
+      },
+      businessIds: [r.id, r.issue_id],
+    });
+  }
 
   private async loadRow(ctx: KernelContext, id: string): Promise<Row> {
     const row = await this.o.kernel.read(ctx, async (tx) => {
