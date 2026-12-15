@@ -24,6 +24,20 @@ describe("error catalogue", () => {
     expect(ERROR_CATALOGUE["IPB-ENV-008"].title).toMatch(/region/i);
   });
 
+  it("refuses a wrong role with 403 and the maker checking their own request with 409 (PR-FBX-907)", () => {
+    // R1-D-458: IPB-UX-011 is the 403 for any refusal by role, function or tier, as every package
+    // (tenancy's approvals included) already throws it; IPB-SEC-007 stays the 409 for maker = checker.
+    expect(ERROR_CATALOGUE["IPB-UX-011"]).toMatchObject({ status: 403 });
+    expect(ERROR_CATALOGUE["IPB-UX-011"].title).toMatch(/role or tier does not permit this action/);
+    expect(
+      toProblem(new IpbError("IPB-UX-011", { detail: "checker needs one of ORG_CHECKER" })).status,
+    ).toBe(403);
+    expect(ERROR_CATALOGUE["IPB-SEC-007"]).toMatchObject({
+      status: 409,
+      title: "Checker cannot be the maker",
+    });
+  });
+
   it("carries the retired-code rule: IPB-LLM-* is absent (IPB-01 §01.6.3)", () => {
     expect(Object.keys(ERROR_CATALOGUE).some((c) => c.startsWith("IPB-LLM"))).toBe(false);
   });

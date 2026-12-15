@@ -3951,6 +3951,23 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ie. Refusing a wrong role: 403 with `IPB-UX-011` (`@infrabyx/contracts` minor; PR-FBX-907; R1-D-458)
+
+A principal whose role (or function, or tier) does not allow an action gets **403 `IPB-UX-011`**, now titled
+"Principal's role or tier does not permit this action". Every platform package already refuses that way, `tenancy`'s
+approvals included: a checker without one of the action's or the level's roles gets `IPB-UX-011`.
+
+- **`IPB-SEC-007` (409) is only for the maker checking their own request.** Do not throw it for a wrong role.
+- In a service, refuse before any read or write, and name the roles needed in the detail, never the caller's own data:
+
+```ts
+if (!ctx.principal.roles.some((r) => allowed.includes(r)))
+  throw new IpbError("IPB-UX-011", { detail: `needs one of ${allowed.join(", ")}` });
+```
+
+- Only the title changed: the code, its 403 and every call site stay, so code that matches `IPB-UX-011` keeps working.
+  The IPB text is raised as PR-065.
+
 ## 7ic. Shell navigation variants, a tooltip, density tokens and Devanagari (`@infrabyx/ui` minor; PR-FBX-976, PR-FBX-977; R1-D-455)
 
 Build one navigation tree, filter it for the person, and show it as a left sidebar with page tabs, as a module
