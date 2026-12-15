@@ -168,7 +168,30 @@ export const SCALES = {
   radius: { sm: 4, md: 8, lg: 12 },
   duration: { fast: 100, base: 200, slow: 300 },
   focusWidth: { normal: 2, enhanced: 4 },
+  /** Row height and control height by density in CSS px (IPB-07-13, IPB-07-22; PR-FBX-976). */
+  density: { compact: { row: 36, control: 36 }, comfortable: { row: 44, control: 44 } },
+  /** Smallest target: 24 px (WCAG 2.2 SC 2.5.8), 44 px where the pointer is coarse (touch). */
+  target: { min: 24, touch: 44 },
 } as const;
+export type Density = keyof typeof SCALES.density;
+
+/**
+ * The Devanagari families placed after the brand family under `:lang(hi)` (PR-FBX-977; IPB-06 SC
+ * 3.1.2): Latin letters and digits keep the brand face, Devanagari takes Noto. Products self-host
+ * the OFL font files, as they do the brand families; the platform ships no font binaries.
+ */
+export const DEVANAGARI = { sans: "Noto Sans Devanagari", serif: "Noto Serif Devanagari" } as const;
+/** Line height for Devanagari text, headings included, so matras and conjuncts are not clipped. */
+export const DEVANAGARI_LINE_HEIGHT = 1.5;
+
+/** A font stack with the Devanagari family inserted after its first (brand) family. */
+export function devanagariStack(stack: string): string {
+  const family = /(^|,)\s*serif\s*$/.test(stack) ? DEVANAGARI.serif : DEVANAGARI.sans;
+  const first = stack.match(/^\s*("[^"]*"|[^,]+)\s*(,|$)/);
+  if (!first) return `"${family}", ${stack}`;
+  const rest = stack.slice(first[0].length).trim();
+  return rest ? `${first[1]}, "${family}", ${rest}` : `${first[1]}, "${family}"`;
+}
 
 export type ColourToken =
   | "primary"

@@ -368,8 +368,8 @@ export const ERROR_CATALOGUE = {
   "IPB-UX-010": { status: 409, title: "Draft restore conflict", source: "IPB-07 §07.6.3" },
   "IPB-UX-011": {
     status: 403,
-    title: "Principal may not change this setting at this tier",
-    source: "PL1-D-08 (PR-005)",
+    title: "Principal's role or tier does not permit this action",
+    source: "PL1-D-08 (PR-005); R1-D-458 (PR-FBX-907, PR-065)",
   },
   "IPB-UX-012": {
     status: 410,

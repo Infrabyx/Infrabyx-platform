@@ -3980,6 +3980,153 @@ const id = await ids.ofIn(tx, legalEntityId); // inside your outbox write; id.le
   legal entity's own id in `reid`.
 - Run `infrabyx-migrate` for `tenancy/0039`.
 
+## 7ie. Refusing a wrong role: 403 with `IPB-UX-011` (`@infrabyx/contracts` minor; PR-FBX-907; R1-D-458)
+
+A principal whose role (or function, or tier) does not allow an action gets **403 `IPB-UX-011`**, now titled
+"Principal's role or tier does not permit this action". Every platform package already refuses that way, `tenancy`'s
+approvals included: a checker without one of the action's or the level's roles gets `IPB-UX-011`.
+
+- **`IPB-SEC-007` (409) is only for the maker checking their own request.** Do not throw it for a wrong role.
+- In a service, refuse before any read or write, and name the roles needed in the detail, never the caller's own data:
+
+```ts
+if (!ctx.principal.roles.some((r) => allowed.includes(r)))
+  throw new IpbError("IPB-UX-011", { detail: `needs one of ${allowed.join(", ")}` });
+```
+
+- Only the title changed: the code, its 403 and every call site stay, so code that matches `IPB-UX-011` keeps working.
+  The IPB text is raised as PR-065.
+
+## 7ic. Shell navigation variants, a tooltip, density tokens and Devanagari (`@infrabyx/ui` minor; PR-FBX-976, PR-FBX-977; R1-D-455)
+
+Build one navigation tree, filter it for the person, and show it as a left sidebar with page tabs, as a module
+switcher next to search, or as grouped sections with one open. Each view refuses more than seven top-level entries
+(`IPB-UX-002`); a group counts once, so nest modules in groups rather than add entries (IPB-07-05).
+
+```tsx
+import {
+  AppShell,
+  filterNavTree,
+  Header,
+  ModuleSwitcher,
+  PageTabs,
+  SidebarNav,
+  Tooltip,
+  type NavTree,
+} from "@infrabyx/ui";
+
+const tree: NavTree = [
+  {
+    id: "lending",
+    label: "Lending",
+    hint: "Applications to closure",
+    modules: [
+      {
+        id: "origination",
+        label: "Origination",
+        href: "/origination",
+        pages: [
+          { id: "queue", label: "Queue", href: "/origination", current: true },
+          { id: "review", label: "Review", href: "/origination/review", hint: "Checker" },
+        ],
+      },
+      { id: "servicing", label: "Servicing", href: "/servicing" },
+    ],
+  },
+  { id: "inbox", label: "Inbox", href: "/inbox", hint: "Tasks and approvals" },
+];
+
+const mine = filterNavTree(tree, (node) => canSee(session, node.id)); // empty groups drop out
+
+<AppShell
+  header={
+    <Header
+      brand={brand}
+      switcher={<ModuleSwitcher tree={mine} t={t} />}
+      search={<SearchBox />}
+      t={t}
+    />
+  }
+  sidebar={<SidebarNav tree={mine} t={t} />}
+  tabs={<PageTabs tree={mine} t={t} />}
+  footer={footer}
+  t={t}
+>
+  <h1>Queue</h1>
+  <Tooltip content="Downloads the rows shown, as CSV">
+    <button type="button" className="ibx-button">
+      Export
+    </button>
+  </Tooltip>
+</AppShell>;
+```
+
+- **Pick one landmark for `#navigation`.** `SidebarNav` and `GroupedNav` take `id="navigation"` (the skip link's
+  target) by default; leave `Header`'s `nav` out when either is on the page. Give a second navigation landmark its own
+  `id` and `label`.
+- **Hints.** A module's or page's `hint` is a line under it, linked by `aria-describedby`. Keep it to a few words.
+- **Page tabs are links** (`aria-current="page"`), one per page of the current module; they render nothing for a
+  module with fewer than two pages.
+- **`GroupedNav`** renders `<details>` sharing a `name`, so opening one group closes the others without script; the
+  group holding the current module starts open.
+- **`ModuleSwitcher`** is a menu button (`aria-haspopup="menu"`): Down, Enter or Space opens it, arrows, Home, End and
+  a first letter move, Escape closes it and puts focus back on the button.
+- **`Tooltip`** shows after 500 ms of hover or focus, or a 500 ms long press on touch; Escape hides it. Its text is
+  always the trigger's description. Use it for short extra text only, never for the only copy of something a person
+  needs, and never on a disabled control.
+- **Density.** Set `data-density="compact"` on `<html>` (from `ux.density`) or on one container: rows and controls
+  become 36 px (`--row-height`, `--control-min`), 44 px otherwise; on a touch screen controls and targets stay 44 px.
+  `.ibx-table` rows, buttons and inputs follow; `DataGrid` keeps its own `density` prop.
+- **Hindi (PR-FBX-977).** Mark Hindi with `lang="hi"` (on `<html>`, or on a part of the page). Every token pack puts
+  `Noto Sans Devanagari` after your brand family under `:lang(hi)` (`Noto Serif Devanagari` after a serif one) and the
+  text, headings included, takes line-height 1.5. Self-host the OFL font files with your other fonts and declare them
+  with `@font-face` (subset to Devanagari with `unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF`);
+  the package ships no font files.
+- **Moving off your local components.** Replace `apps/web/src/shell/nav/` with these and remove the portal's own
+  `:lang(hi)` rule; keep your font files.
+
+## 7ib. A DPoP test device and an in-memory customer IdP (`@infrabyx/crypto`, `@infrabyx/testing`, `@infrabyx/connectors` minors; PR-FBX-906; R1-D-454)
+
+Test your sign-in, refresh and API routes with real DPoP proofs, without `node:crypto` (IPB-12-05 refuses it in your
+code, tests included).
+
+```ts
+import { dpopTestDevice } from "@infrabyx/testing";
+import {
+  FakeCustomerIdentity,
+  MemoryCustomerAuthStore,
+  MemoryRevocationStore,
+} from "@infrabyx/connectors/identity";
+import { MemoryReplayStore } from "@infrabyx/crypto";
+
+const idp = new FakeCustomerIdentity({
+  appEnv: env.APP_ENV, // refused in prod, dr and pre-prod
+  store: new MemoryCustomerAuthStore(),
+  replay: new MemoryReplayStore(),
+  revocations: new MemoryRevocationStore(),
+  sender, // your CustomerOtpSender (NOTIFY in a dev stack, a capturing one in tests)
+  customerRoles: ["FBX_BORROWER"],
+});
+const device = dpopTestDevice(); // device.jwk, device.thumbprint
+const t = idp.signInProofTarget;
+const signInProof = () => device.proof({ htm: t.htm, htu: t.htu });
+const ch = await idp.startChallenge({ tenantId, channel: "sms", login, dpopProof: signInProof() });
+const session = await idp.verifyChallenge({
+  tenantId,
+  challengeId: ch.challengeId,
+  code: idp.lastCode(tenantId, login)!,
+  dpopProof: signInProof(),
+});
+// An API call: Authorization: DPoP <token>, DPoP: <proof with ath>
+const proof = device.proof({ htm: "GET", htu: url, accessToken: session.accessToken });
+```
+
+- `proof({ htm, htu, accessToken? | ath?, iat?, jti? })`: give `iat` to test a stale proof, `jti` to test replay.
+- The fake keeps every platform rule of customer sign-in (the auth.otp guard, device binding, refresh rotation,
+  revocation); only accounts, codes and tokens are in memory. Its tokens are opaque and die with the process.
+- `FakeCustomerIdentity` is in `@infrabyx/connectors/identity`, not `@infrabyx/fakes`: `fakes` cannot depend on
+  `connectors`, where the sign-in rules live (R1-D-454). No setting, migration or environment variable.
+
 ## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
 
 After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;
