@@ -18,6 +18,7 @@ import {
 } from "@infrabyx/contracts/env";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { IdentityProvisioning, SecretsPort } from "@infrabyx/contracts/ports";
+import type { ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import {
   SecretKey,
   fromHex,
@@ -43,6 +44,8 @@ export interface CredentialsOptions {
   superAdminEmail?: string;
   /** The product's own roles per persona key (LDC-69, R1-D-325; `seedAdapters.personaRoles`). */
   personaRoles?: PersonaRoles;
+  /** The product's declared roles (PR-FBX-945, R1-D-468; `seedAdapters.productRoleCatalogue`). */
+  productRoleCatalogue?: ProductRoleCatalogue;
   secrets: SecretsPort;
   identity: IdentityProvisioning;
   /** SEED_VAULT_PREFIX, e.g. secret://env/infrabyx/ldc/local/seed */

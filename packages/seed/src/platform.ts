@@ -2,6 +2,7 @@
 // (IPB-11-27, IPB-11-32), and an explicit OFF for every switchable fut.* flag (IPB-11-29,
 // PL1-D-10). Settings stay at their registry defaults; nothing production-only is written.
 import { defaultFlagRegistry } from "@infrabyx/config/flags";
+import type { ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import { deterministicId } from "@infrabyx/crypto";
 import {
   SEED_EPOCH,
@@ -31,9 +32,16 @@ export function seedPersonas(
   ctx: Pick<SeedModuleContext, "product"> & {
     superAdminEmail?: string | undefined;
     personaRoles?: PersonaRoles | undefined;
+    /** The product's declared roles (PR-FBX-945, R1-D-468), checked against `personaRoles`. */
+    productRoleCatalogue?: ProductRoleCatalogue | undefined;
   },
 ): Array<Persona & { email: string; userId: string }> {
-  return personasFor(ctx.product, ctx.superAdminEmail, ctx.personaRoles).map((p) => {
+  return personasFor(
+    ctx.product,
+    ctx.superAdminEmail,
+    ctx.personaRoles,
+    ctx.productRoleCatalogue,
+  ).map((p) => {
     const email = personaEmail(p, ctx.product);
     return { ...p, email, userId: personaUserId(email) };
   });

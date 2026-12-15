@@ -8,6 +8,7 @@ import { LD_PERSONAS } from "./ld.js";
 import { OH_PERSONAS } from "./oh.js";
 import { UDF_PERSONAS } from "./udf.js";
 import { IpbError } from "@infrabyx/contracts/errors";
+import { isCatalogueRole, type ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import type { Persona, PersonaRoles, ServiceAccount } from "./types.js";
 
 export * from "./types.js";
@@ -29,12 +30,20 @@ export const MAX_PRODUCT_ROLES = 8;
  * What is wrong with a product's `personaRoles` (LDC-69, R1-D-325), or nothing: an unknown persona
  * key, a persona of the platform tenant, a role not named `<PRODUCT>_<NAME>`, a repeated role, or
  * more than `MAX_PRODUCT_ROLES` on one persona. A product role never widens a platform role: the
- * `PLT_` and `ORG_` names are not the product's, so they are refused here.
+ * `PLT_` and `ORG_` names are not the product's, so they are refused here. With the product's
+ * `catalogue` (`defineProductRoles`; PR-FBX-945, R1-D-468) also a role the catalogue does not
+ * declare, and a declared role whose floor is not the persona's platform role.
  */
-export function personaRoleProblems(product: ProductCode, roles: PersonaRoles): string[] {
+export function personaRoleProblems(
+  product: ProductCode,
+  roles: PersonaRoles,
+  catalogue?: ProductRoleCatalogue,
+): string[] {
   const all = [...COMMON_PERSONAS, ...PRODUCT_PERSONAS[product]];
   const pattern = new RegExp(`^${product}_[A-Z0-9][A-Z0-9_]{0,47}$`);
   const out: string[] = [];
+  if (catalogue && catalogue.prefix !== product)
+    out.push(`the role catalogue is ${catalogue.prefix}'s, not ${product}'s`);
   for (const [key, list] of Object.entries(roles)) {
     const p = all.find((x) => x.key === key);
     if (!p) out.push(`${key}: no such persona for ${product}`);
@@ -46,6 +55,10 @@ export function personaRoleProblems(product: ProductCode, roles: PersonaRoles): 
       if (typeof r !== "string" || !pattern.test(r))
         out.push(`${key}: ${String(r)} is not a ${product}_ role`);
       else if (seen.has(r) || r === p?.role) out.push(`${key}: ${r} repeated`);
+      else if (catalogue && !isCatalogueRole(catalogue, r))
+        out.push(`${key}: ${r} is not in the ${catalogue.prefix} role catalogue`);
+      else if (catalogue && p && catalogue.roles[r]!.floor !== p.role)
+        out.push(`${key}: ${r} needs the floor ${catalogue.roles[r]!.floor}, not ${p.role}`);
       seen.add(String(r));
     }
   }
@@ -54,16 +67,18 @@ export function personaRoleProblems(product: ProductCode, roles: PersonaRoles): 
 
 /**
  * `superAdminEmail` is `AUTH_SUPER_ADMIN_EMAIL`; without it the super admin keeps the placeholder.
- * `personaRoles` adds the product's own roles (LDC-69); anything `personaRoleProblems` names is
- * refused with IPB-SEED-003 before any persona is returned.
+ * `personaRoles` adds the product's own roles (LDC-69); anything `personaRoleProblems` names, under
+ * the product's role `catalogue` when given (R1-D-468), is refused with IPB-SEED-003 before any
+ * persona is returned.
  */
 export function personasFor(
   product: ProductCode,
   superAdminEmail?: string,
   personaRoles?: PersonaRoles,
+  catalogue?: ProductRoleCatalogue,
 ): Persona[] {
   if (personaRoles) {
-    const problems = personaRoleProblems(product, personaRoles);
+    const problems = personaRoleProblems(product, personaRoles, catalogue);
     if (problems.length)
       throw new IpbError("IPB-SEED-003", {
         detail: `persona roles refused: ${problems.join("; ")}`,

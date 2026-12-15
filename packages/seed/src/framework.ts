@@ -5,6 +5,7 @@
 import { Faker, base, en, en_IN } from "@faker-js/faker";
 import type { ProductCode } from "@infrabyx/contracts/env";
 import { IpbError } from "@infrabyx/contracts/errors";
+import type { ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import type {
   AuditSink,
   KernelContext,
@@ -62,6 +63,8 @@ export interface SeedModuleContext {
   superAdminEmail?: string;
   /** The product's own roles per persona key (LDC-69, R1-D-325). */
   personaRoles?: PersonaRoles;
+  /** The product's declared roles (PR-FBX-945, R1-D-468), checked against `personaRoles`. */
+  productRoleCatalogue?: ProductRoleCatalogue;
   /** One kernel transaction (and one ledger entry) in the given seed tenant. */
   write(tenant: SeedTenant, fn: (w: SeedWriter) => Promise<void>): Promise<void>;
   /**
@@ -113,6 +116,8 @@ export interface RunSeedOptions {
   superAdminEmail?: string;
   /** The product's own roles per persona key (LDC-69, R1-D-325; `seedAdapters.personaRoles`). */
   personaRoles?: PersonaRoles;
+  /** The product's declared roles (R1-D-468; `seedAdapters.productRoleCatalogue`). */
+  productRoleCatalogue?: ProductRoleCatalogue;
   runDate?: Date;
   onRefused?: (envelope: Record<string, unknown>) => void;
 }
@@ -304,6 +309,7 @@ export async function runSeed(o: RunSeedOptions): Promise<SeedReport> {
       tenantIds: SEED_TENANT_IDS,
       ...(o.superAdminEmail ? { superAdminEmail: o.superAdminEmail } : {}),
       ...(o.personaRoles ? { personaRoles: o.personaRoles } : {}),
+      ...(o.productRoleCatalogue ? { productRoleCatalogue: o.productRoleCatalogue } : {}),
       services: {
         kernel: o.kernel,
         audit: o.audit,
