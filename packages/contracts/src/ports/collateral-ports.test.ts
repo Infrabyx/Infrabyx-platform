@@ -9,6 +9,7 @@ import {
   LIEN_STATES,
   LIEN_TRANSITIONS,
   LienRequest,
+  LienRecordSchema,
   LieneeStatementSchema,
   assertLieneeStatementSize,
   prepareLienRta,
@@ -19,22 +20,31 @@ import {
   PLEDGE_IN_FORCE,
   PLEDGE_STATES,
   PLEDGE_TRANSITIONS,
+  PledgeRecordSchema,
   PledgeRequest,
   PledgeeStatementSchema,
   STATEMENT_MAX_ENTRIES,
   assertPledgeeStatementSize,
   indiaDate,
   pledgeTransitionAllowed,
+  pledgedLinesOfAgreement,
   preparePledgeDep,
   preparePledgeRef,
   preparePledgeeStatementQuery,
 } from "./pledge-dep.js";
 import {
   PriceSnapshotSchema,
+  exactPriceSnapshot,
   preparePriceQuery,
   priceSnapshotAge,
+  type PriceFeedPort,
   type PriceSnapshot,
 } from "./price-feed.js";
+import {
+  COLLATERAL_RAIL_OF_ADAPTER,
+  collateralProviderRef,
+  parseCollateralProviderRef,
+} from "./collateral-ref.js";
 
 const A = "INE002A01018";
 const B = "INE009A01021";
@@ -309,6 +319,94 @@ describe("PR-FBX-909 ports", () => {
       ).toThrow(
         expect.objectContaining({ meta: expect.objectContaining({ reason: "personal_data" }) }),
       );
+    });
+  });
+
+  describe("PR-FBX-978 (R1-D-474): one reference per pledge, one loan's lines, the last action", () => {
+    it("makes and reads one provider reference across the two ports", () => {
+      expect(collateralProviderRef("CDSL", "plr_01")).toBe("CDSL:plr_01");
+      expect(collateralProviderRef("MF", "lnr:01")).toBe("MF:lnr:01");
+      expect(parseCollateralProviderRef("NSDL:plr_01")).toEqual({
+        rail: "NSDL",
+        requestId: "plr_01",
+      });
+      expect(parseCollateralProviderRef("MF:lnr:01")).toEqual({ rail: "MF", requestId: "lnr:01" });
+      for (const bad of ["plr_01", "BSE:plr_01", "CDSL:", "CDSL:a b", "cdsl:plr_01"])
+        expect(parseCollateralProviderRef(bad)).toBeNull();
+      expect(() => collateralProviderRef("BSE" as "CDSL", "plr_01")).toThrow();
+      expect(() => collateralProviderRef("CDSL", "x")).toThrow();
+      expect(COLLATERAL_RAIL_OF_ADAPTER["nsdl-epledge"]).toBe("NSDL");
+      expect(COLLATERAL_RAIL_OF_ADAPTER.kfintech).toBe("MF");
+    });
+
+    it("reads one loan's lines from a statement, never an entry without its agreement number", () => {
+      const st = {
+        entries: [
+          { pledgeRef: "PSN1", agreementNo: "LAS-1", isin: "INE002A01018" },
+          { pledgeRef: "PSN2", agreementNo: "LAS-2", isin: "INE002A01018" },
+          { pledgeRef: "PSN3", isin: "INE009A01021" },
+          { pledgeRef: "PSN1", agreementNo: "LAS-1", isin: "INE009A01021" },
+        ],
+      };
+      expect(pledgedLinesOfAgreement(st, "LAS-1").map((e) => e.isin)).toEqual([
+        "INE002A01018",
+        "INE009A01021",
+      ]);
+      expect(pledgedLinesOfAgreement(st, "LAS-9")).toEqual([]);
+    });
+
+    it("carries the closure or revocation last lodged on the record, strictly", () => {
+      const base = {
+        pledgeRequestId: "plr_01",
+        state: "CLOSURE_REQUESTED",
+        securities: [{ isin: "INE002A01018", units: "1" }],
+        updatedAt: "2026-12-15T10:00:00Z",
+        adapter: "fake",
+      };
+      const ok = { ...base, lastAction: { kind: "CLOSURE", requestId: "cls_01" } };
+      expect(PledgeRecordSchema.safeParse(ok).success).toBe(true);
+      expect(
+        PledgeRecordSchema.safeParse({
+          ...base,
+          lastAction: { kind: "REVOCATION", requestId: "x01" },
+        }).success,
+      ).toBe(false);
+      expect(
+        PledgeRecordSchema.safeParse({ ...ok, lastAction: { ...ok.lastAction, extra: 1 } }).success,
+      ).toBe(false);
+      expect(
+        LienRecordSchema.safeParse({
+          lienRequestId: "lnr_01",
+          state: "REVOKED",
+          units: [{ scheme_code: "120503", units: "1" }],
+          lastAction: { kind: "REVOCATION", requestId: "rvk_01" },
+          updatedAt: "2026-12-15T10:00:00Z",
+          adapter: "fake",
+        }).success,
+      ).toBe(true);
+    });
+
+    it("answers one date's exact price file and refuses another day's as not_found", async () => {
+      const snap = (fileAsOf: string) => ({
+        kind: "MF_NAV" as const,
+        asOf: "2026-12-14",
+        fileAsOf,
+        sourceFileSha256: "0".repeat(64),
+        fetchedAt: "2026-12-14T10:00:00Z",
+        prices: [{ scheme_code: "120503", price: "10.5" }],
+        adapter: "fake-price",
+      });
+      const port = (fileAsOf: string) =>
+        ({ snapshot: async () => snap(fileAsOf) }) as unknown as PriceFeedPort;
+      expect((await exactPriceSnapshot(port("2026-12-14"), "MF_NAV", "2026-12-14")).fileAsOf).toBe(
+        "2026-12-14",
+      );
+      await expect(
+        exactPriceSnapshot(port("2026-12-11"), "MF_NAV", "2026-12-14"),
+      ).rejects.toMatchObject({
+        code: "IPB-PORT-001",
+        meta: { reason: "not_found", definite: true },
+      });
     });
   });
 });

@@ -43,6 +43,9 @@ const pledgeOut = (r: PledgeRecord) => ({
   status: r.state,
   securities: r.securities.map((s) => ({ isin: s.isin, quantity: s.units })),
   ...(r.reason ? { reason_code: r.reason } : {}),
+  ...(r.lastAction
+    ? { last_action: { kind: r.lastAction.kind, request_id: r.lastAction.requestId } }
+    : {}),
   updated_at: r.updatedAt,
 });
 type VendorSecurity = { isin?: string; scheme_code?: string; quantity: string };
@@ -129,6 +132,7 @@ export async function startPledgeDepStub(): Promise<PledgeDepStub> {
           pledges: st.entries.map((e) => ({
             psn: e.pledgeRef,
             ...(e.pledgeRequestId ? { pledge_request_id: e.pledgeRequestId } : {}),
+            ...(e.agreementNo ? { agreement_no: e.agreementNo } : {}),
             pledgor_bo_id: e.pledgorAccount,
             // The stub adds a field the adapter must drop.
             pledgor_name: "stub",
@@ -162,6 +166,9 @@ const lienOut = (r: LienRecord) => ({
   status: r.state,
   units: r.units.map((s) => ({ scheme_code: s.scheme_code, quantity: s.units })),
   ...(r.reason ? { reason_code: r.reason } : {}),
+  ...(r.lastAction
+    ? { last_action: { kind: r.lastAction.kind, request_id: r.lastAction.requestId } }
+    : {}),
   updated_at: r.updatedAt,
 });
 const lienUnits = (l: VendorSecurity[]) =>
@@ -238,6 +245,7 @@ export async function startLienRtaStub(): Promise<LienRtaStub> {
           liens: st.entries.map((e) => ({
             lien_ref: e.lienRef,
             ...(e.lienRequestId ? { lien_request_id: e.lienRequestId } : {}),
+            ...(e.agreementNo ? { agreement_no: e.agreementNo } : {}),
             folio_no: e.folio,
             investor_name: "stub",
             scheme_code: e.scheme_code,

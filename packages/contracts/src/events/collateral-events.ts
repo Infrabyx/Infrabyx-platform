@@ -333,6 +333,12 @@ export const MarginCallRaisedData = z
     shortfall_paise: paisePositive,
     cure_options: z.array(z.enum(CURE_METHODS)).min(1).max(CURE_METHODS.length),
     cure_deadline: at,
+    /**
+     * PR-FBX-978 (7), R1-D-474: the shortfall is due at once, as for one not caused by a fall in price
+     * (CF para 106(1) gives it no days). The cure deadline is then the call itself (`raised_at`, the
+     * same instant); without the flag the deadline must be after the call.
+     */
+    due_immediately: z.boolean().optional(),
     /** The rule the call rests on (`CF_106_1`, a Board policy reference). */
     basis: code,
     raised_at: at,
@@ -343,7 +349,14 @@ export const MarginCallRaisedData = z
       ctx.addIssue({ code: "custom", path: ["cure_options"], message: "an option twice" });
     if (Number(d.ltv) <= Number(d.permitted_ltv))
       ctx.addIssue({ code: "custom", path: ["ltv"], message: "not above the permitted LTV" });
-    if (d.cure_deadline <= d.raised_at)
+    if (d.due_immediately === true) {
+      if (Date.parse(d.cure_deadline) !== Date.parse(d.raised_at))
+        ctx.addIssue({
+          code: "custom",
+          path: ["cure_deadline"],
+          message: "due at once: the deadline is the call",
+        });
+    } else if (d.cure_deadline <= d.raised_at)
       ctx.addIssue({ code: "custom", path: ["cure_deadline"], message: "not after the call" });
     noPersonalData(d, ctx);
   });

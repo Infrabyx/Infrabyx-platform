@@ -136,6 +136,12 @@ export const PledgeRequest = z
   });
 export type PledgeRequest = z.input<typeof PledgeRequest>;
 
+/** The closure or invocation last lodged on a pledge, as the lender keyed it (PR-FBX-978 (1)). */
+export const PledgeLastAction = z
+  .object({ kind: z.enum(["CLOSURE", "INVOCATION"]), requestId: ref })
+  .strict();
+export type PledgeLastAction = z.infer<typeof PledgeLastAction>;
+
 export const PledgeRecordSchema = z
   .object({
     pledgeRequestId: ref,
@@ -143,6 +149,12 @@ export const PledgeRecordSchema = z
     pledgeRef: ref.optional(),
     state: z.enum(PLEDGE_STATES),
     securities: demat,
+    /**
+     * PR-FBX-978 (1), R1-D-474: the closure or invocation last lodged, with the `requestId` the lender
+     * sent (its release reference), echoed so a closure lodged before a restart can be read back from
+     * `pledgeStatus`. Absent until one is lodged, or when the depository does not echo it.
+     */
+    lastAction: PledgeLastAction.optional(),
     /** The depository's reason code for a failure state. */
     reason: z
       .string()
@@ -202,6 +214,11 @@ export const PledgeeStatementEntry = z
     pledgeRef: ref,
     /** The product's request id, when the depository holds it. */
     pledgeRequestId: ref.optional(),
+    /**
+     * PR-FBX-978 (3), R1-D-474: the loan's agreement number sent with the request, when the depository
+     * holds it; `pledgedLinesOfAgreement` reads one loan's pledged lines from the statement.
+     */
+    agreementNo: ref.optional(),
     pledgorAccount: boId,
     isin: CollateralSecurity.shape.isin.unwrap(),
     /** The units of the ISIN under the pledge, a decimal up to four places. */
@@ -263,6 +280,20 @@ export interface PledgeDepPort extends Port {
    * `unsupported` at the router.
    */
   pledgeeStatement?(q: PledgeeStatementQuery, call?: PortCall): Promise<PledgeeStatement>;
+}
+
+/**
+ * PR-FBX-978 (3), R1-D-474: the pledged lines of one loan (its agreement number) in a pledgee's or
+ * lienee's statement, in the statement's order. An entry without an agreement number (a provider that
+ * does not hold it) is never counted to a loan.
+ */
+export function pledgedLinesOfAgreement<E extends { agreementNo?: string | undefined }>(
+  statement: { readonly entries: readonly E[] },
+  agreementNo: string,
+): E[] {
+  return statement.entries.filter(
+    (e) => e.agreementNo !== undefined && e.agreementNo === agreementNo,
+  );
 }
 
 // ---- shared by every adapter and the fake ------------------------------------------------------

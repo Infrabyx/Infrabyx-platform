@@ -167,6 +167,7 @@ describe("R1-D-460 the pledgee's statement (PR-FBX-928)", () => {
         pledgeRef: expect.any(String),
         pledgeRequestId: req.pledgeRequestId,
         pledgorAccount: req.pledgorAccount,
+        agreementNo: req.agreementNo,
         isin: "INE002A01018",
         units: "100",
         state: "CONFIRMED",
@@ -241,5 +242,49 @@ describe("R1-D-460 the pledgee's statement (PR-FBX-928)", () => {
         meta: expect.objectContaining({ reason: "unsupported" }),
       }),
     );
+  });
+});
+
+describe("PR-FBX-978 (R1-D-474) the agreement on each line and the last action", () => {
+  const pledgee = "IN30000000009280";
+  const line = {
+    psn: "psn-0001",
+    pledgor_bo_id: "1208160000000928",
+    isin: "INE002A01018",
+    quantity: "100",
+    status: "CONFIRMED",
+  };
+
+  it("keeps the agreement number a line carries and drops one holding a PAN", () => {
+    const st = mapDepositoryPledgeeStatement("cdsl-las", pledgee, "2026-12-15", {
+      statement_ref: "CDSL-STMT-1",
+      pledges: [
+        { ...line, agreement_no: "LAS-0001" },
+        { ...line, psn: "psn-0002", agreement_no: "ABCPE1234F" },
+      ],
+    });
+    expect(st.entries[0]!.agreementNo).toBe("LAS-0001");
+    expect(st.entries[1]).not.toHaveProperty("agreementNo");
+  });
+
+  it("maps the last action on a pledge and refuses an unknown kind", () => {
+    const body = {
+      pledge_request_id: "plr_978",
+      psn: "psn-978",
+      status: "CLOSED",
+      securities: [{ isin: "INE002A01018", quantity: "100" }],
+      last_action: { kind: "CLOSURE", request_id: "cls_978" },
+      updated_at: "2026-12-15T10:00:00Z",
+    };
+    expect(mapDepositoryPledge("cdsl-las", body).lastAction).toEqual({
+      kind: "CLOSURE",
+      requestId: "cls_978",
+    });
+    expect(() =>
+      mapDepositoryPledge("cdsl-las", {
+        ...body,
+        last_action: { kind: "RELEASE", request_id: "x_978" },
+      }),
+    ).toThrow();
   });
 });

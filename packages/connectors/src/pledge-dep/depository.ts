@@ -12,7 +12,10 @@
 // - the pledgee's statement (PR-FBX-928, R1-D-460): `GET /v1/pledgees/{bo_id}/statement?as_of=`,
 //   answered `{ statement_ref, pledges: [{ psn, pledge_request_id?, pledgor_bo_id, isin, quantity,
 //   status }] }`, one item per pledge and ISIN in force; more than 10,000 items is refused
-//   `unsupported`, never cut short;
+//   `unsupported`, never cut short; each item may carry the request's `agreement_no` (PR-FBX-978 (3));
+// - a pledge may carry `last_action: { kind: CLOSURE | INVOCATION, request_id }`, the action last
+//   lodged (PR-FBX-978 (1)); an action's own answer is given it from the request id sent when the
+//   depository leaves it out;
 // - refusals `{ code }`: 404 `not_found`, 409 `not_cancellable` or `invalid_state`, 422
 //   `idempotency_key_reused`, 400 `unsupported`.
 // The borrower's OTP is entered at the depository, never here; the consent reference passes through.
@@ -30,6 +33,7 @@ import {
   preparePledgeDep,
   preparePledgeRef,
   preparePledgeeStatementQuery,
+  statementAgreementNo,
   type AdapterDescriptor,
   type HoldingsStatement,
   type PledgeDepPort,
@@ -77,6 +81,13 @@ export function depositoryPledgeBody(r: PledgeRequest): Record<string, unknown> 
   };
 }
 
+/** STUB-SHAPED [VERIFY]: `last_action` as the record's `lastAction`; nothing when absent. */
+function lastActionOf(v: unknown): { lastAction?: unknown } {
+  if (v === undefined || v === null) return {};
+  const a = v as { kind?: unknown; request_id?: unknown };
+  return { lastAction: { kind: a.kind, requestId: a.request_id } };
+}
+
 /** STUB-SHAPED [VERIFY]: the depository's pledge, as the port's record. */
 export function mapDepositoryPledge(adapter: DepositoryAdapter, body: unknown): PledgeRecord {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -91,6 +102,7 @@ export function mapDepositoryPledge(adapter: DepositoryAdapter, body: unknown): 
         }))
       : b.securities,
     ...(typeof b.reason_code === "string" ? { reason: b.reason_code } : {}),
+    ...lastActionOf(b.last_action),
     updatedAt: b.updated_at,
     adapter,
   });
@@ -176,6 +188,7 @@ export function mapDepositoryPledgeeStatement(
         ...(typeof x.pledge_request_id === "string"
           ? { pledgeRequestId: x.pledge_request_id }
           : {}),
+        ...statementAgreementNo(x.agreement_no),
         pledgorAccount: x.pledgor_bo_id,
         isin: x.isin,
         units: x.quantity,
@@ -317,7 +330,17 @@ export class DepositoryPledge implements PledgeDepPort {
           : {},
       },
     );
-    return mapDepositoryPledge(this.adapter, body);
+    const record = mapDepositoryPledge(this.adapter, body);
+    // PR-FBX-978 (1): this answer is to the action just lodged, keyed by its request id.
+    return record.lastAction
+      ? record
+      : {
+          ...record,
+          lastAction: {
+            kind: kind === "closure" ? "CLOSURE" : "INVOCATION",
+            requestId: a.requestId,
+          },
+        };
   }
 
   requestClosure(pledgeRef: string, a: PledgeActionRequest, call?: PortCall) {

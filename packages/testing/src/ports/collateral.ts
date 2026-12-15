@@ -17,7 +17,9 @@ import {
   PledgeRecordSchema,
   PledgeeStatementSchema,
   PriceSnapshotSchema,
+  exactPriceSnapshot,
   indiaDate,
+  pledgedLinesOfAgreement,
   portDefaultDataClass,
   priceSnapshotAge,
   type LienRequest,
@@ -129,10 +131,16 @@ export function pledgeDepContractCases<P extends PledgeDepPort>(
       method: "requestClosure",
       async run(p) {
         const { req, ref } = await confirmed(p);
-        const c = await p.requestClosure(ref, { requestId: `cls_${uniq()}` });
+        const releaseRef = `cls_${uniq()}`;
+        const c = await p.requestClosure(ref, { requestId: releaseRef });
         expect(c.state).toBe("CLOSURE_REQUESTED");
+        // PR-FBX-978 (1): the record echoes the lender's release reference.
+        expect(c.lastAction).toEqual({ kind: "CLOSURE", requestId: releaseRef });
         await fx.advance(p, req.pledgeRequestId, "CLOSED");
-        expect((await p.pledgeStatus(req.pledgeRequestId)).state).toBe("CLOSED");
+        const closed = await p.pledgeStatus(req.pledgeRequestId);
+        expect(closed.state).toBe("CLOSED");
+        // Read back from the depository, as after a restart.
+        expect(closed.lastAction).toEqual({ kind: "CLOSURE", requestId: releaseRef });
       },
     },
     {
@@ -146,6 +154,7 @@ export function pledgeDepContractCases<P extends PledgeDepPort>(
         };
         const i = await p.invokePledge(ref, action);
         expect(i.state).toBe("INVOCATION_REQUESTED");
+        expect(i.lastAction).toEqual({ kind: "INVOCATION", requestId: action.requestId });
         // The same request id and body is the same invocation.
         expect((await p.invokePledge(ref, action)).state).toBe("INVOCATION_REQUESTED");
         await fx.advance(p, req.pledgeRequestId, "INVOKED");
@@ -306,6 +315,17 @@ export function pledgeDepContractCases<P extends PledgeDepPort>(
           ]),
         );
         clean(st.entries.map((e) => ({ ...e, pledgorAccount: undefined })));
+        // PR-FBX-978 (3): one loan's pledged lines, by its agreement number.
+        expect(
+          pledgedLinesOfAgreement(st, two.req.agreementNo).map((e) => [e.isin, e.units]),
+        ).toEqual(
+          expect.arrayContaining([
+            [COLLATERAL_ISINS[0], "100"],
+            [COLLATERAL_ISINS[1], "20.5"],
+          ]),
+        );
+        expect(pledgedLinesOfAgreement(st, two.req.agreementNo)).toHaveLength(2);
+        expect(pledgedLinesOfAgreement(st, closed.req.agreementNo)).toEqual([]);
         // Another pledgee's statement holds its own pledge only.
         const theirsSt = await p.pledgeeStatement({ pledgeeAccount: theirs, asOf });
         expect(theirsSt.entries.map((e) => e.pledgeRef)).toEqual([other.ref]);
@@ -371,11 +391,15 @@ export function lienRtaContractCases<P extends LienRtaPort>(
       method: "revokeLien",
       async run(p) {
         const { req, ref } = await marked(p);
-        expect((await p.revokeLien(ref, { requestId: `rvk_${uniq()}` })).state).toBe(
-          "REVOCATION_REQUESTED",
-        );
+        const releaseRef = `rvk_${uniq()}`;
+        const r = await p.revokeLien(ref, { requestId: releaseRef });
+        expect(r.state).toBe("REVOCATION_REQUESTED");
+        // PR-FBX-978 (1): the record echoes the lender's release reference.
+        expect(r.lastAction).toEqual({ kind: "REVOCATION", requestId: releaseRef });
         await fx.advance(p, req.lienRequestId, "REVOKED");
-        expect((await p.lienStatus(req.lienRequestId)).state).toBe("REVOKED");
+        const revoked = await p.lienStatus(req.lienRequestId);
+        expect(revoked.state).toBe("REVOKED");
+        expect(revoked.lastAction).toEqual({ kind: "REVOCATION", requestId: releaseRef });
       },
     },
     {
@@ -489,6 +513,13 @@ export function lienRtaContractCases<P extends LienRtaPort>(
           ]),
         );
         clean(st);
+        // PR-FBX-978 (3): one loan's lines under lien, by its agreement number.
+        expect(
+          pledgedLinesOfAgreement(st, two.req.agreementNo)
+            .map((e) => e.scheme_code)
+            .sort(),
+        ).toEqual([...COLLATERAL_SCHEMES].sort());
+        expect(pledgedLinesOfAgreement(st, revoked.req.agreementNo)).toEqual([]);
         const theirsSt = await p.lieneeStatement({ lieneeRef: theirs, asOf });
         expect(theirsSt.entries.map((e) => e.lienRef)).toEqual([other.ref]);
         expect((await p.lieneeStatement({ lieneeRef: mine, asOf: "2026-12-11" })).entries).toEqual(
@@ -558,6 +589,26 @@ export function priceFeedContractCases<P extends PriceFeedPort>(
           expect(old.fileAsOf).toBe("2026-12-10");
           expect(old.prices).toEqual(priced(kind, 1, "120"));
           expect(old.sourceFileSha256).not.toBe(s.sourceFileSha256);
+        }
+      },
+    },
+    {
+      name: "answers one date's exact file, never an older one carried forward (PR-FBX-978 (2))",
+      method: "snapshot",
+      async run(p) {
+        for (const kind of fx.kinds) {
+          await fx.seedFile(p, { kind, fileAsOf: "2026-12-11", prices: priced(kind, 2, "121") });
+          const exact = await exactPriceSnapshot(p, kind, "2026-12-11");
+          expect(exact).toMatchObject({ kind, asOf: "2026-12-11", fileAsOf: "2026-12-11" });
+          // Monday has no file of its own: Friday's is not Monday's.
+          expect(await refusal(exactPriceSnapshot(p, kind, "2026-12-14"))).toEqual({
+            code: "IPB-PORT-001",
+            reason: "not_found",
+          });
+          expect(await refusal(exactPriceSnapshot(p, kind, "2020-01-01"))).toEqual({
+            code: "IPB-PORT-001",
+            reason: "not_found",
+          });
         }
       },
     },

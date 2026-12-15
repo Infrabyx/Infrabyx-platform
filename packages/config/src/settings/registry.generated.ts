@@ -3365,6 +3365,34 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the registrar's exact host name; empty refuses every call (adapter_unconfigured); its token is in SECRETS"
   },
   {
+    "key": "int.pledge_dep.pledgee_account",
+    "tier": "TENANT",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 PLEDGE_DEP; PR-FBX-978 (6), R1-D-474",
+    "note": "the entity's own pledgee demat account (16 characters), which the product passes as pledgeeAccount in pledge requests and the pledgee's statement; the adapters read nothing from it; empty means the entity takes no pledges"
+  },
+  {
+    "key": "int.lien_rta.lienee_ref",
+    "tier": "TENANT",
+    "type": "string",
+    "default": "",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0019 LIEN_RTA; PR-FBX-978 (6), R1-D-474",
+    "note": "the entity's lienee reference with the registrars, which the product passes as lieneeRef in lien requests and the lienee's statement; the adapters read nothing from it; empty means the entity marks no liens"
+  },
+  {
     "key": "int.price_feed.nse_bhavcopy.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7578,6 +7606,8 @@ export type SettingValueMap = {
   "int.lien_rta.cams.host": string;
   "int.lien_rta.kfintech.enabled": boolean;
   "int.lien_rta.kfintech.host": string;
+  "int.pledge_dep.pledgee_account": string;
+  "int.lien_rta.lienee_ref": string;
   "int.price_feed.nse_bhavcopy.enabled": boolean;
   "int.price_feed.nse_bhavcopy.host": string;
   "int.price_feed.amfi_nav.enabled": boolean;

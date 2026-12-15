@@ -109,12 +109,23 @@ export const LienRequest = z
   .strict();
 export type LienRequest = z.input<typeof LienRequest>;
 
+/** The revocation or invocation last lodged on a lien, as the lender keyed it (PR-FBX-978 (1)). */
+export const LienLastAction = z
+  .object({ kind: z.enum(["REVOCATION", "INVOCATION"]), requestId: ref })
+  .strict();
+export type LienLastAction = z.infer<typeof LienLastAction>;
+
 export const LienRecordSchema = z
   .object({
     lienRequestId: ref,
     lienRef: ref.optional(),
     state: z.enum(LIEN_STATES),
     units: soaUnits,
+    /**
+     * PR-FBX-978 (1), R1-D-474: the revocation or invocation last lodged, with the lender's
+     * `requestId`, echoed so it can be read back from `lienStatus` after a restart.
+     */
+    lastAction: LienLastAction.optional(),
     reason: z
       .string()
       .regex(/^[A-Z][A-Z0-9_]{1,63}$/)
@@ -159,6 +170,8 @@ export const LieneeStatementEntry = z
     lienRef: ref,
     /** The product's request id, when the registrar holds it. */
     lienRequestId: ref.optional(),
+    /** PR-FBX-978 (3), R1-D-474: the loan's agreement number, when the registrar holds it. */
+    agreementNo: ref.optional(),
     folio,
     scheme_code: CollateralSecurity.shape.scheme_code.unwrap(),
     /** The units of the scheme under the lien, a decimal up to four places. */
