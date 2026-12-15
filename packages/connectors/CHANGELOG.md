@@ -1,5 +1,15 @@
 # @infrabyx/connectors
 
+## 1.48.2
+
+### Patch Changes
+
+- Updated dependencies [c877bb9]
+  - @infrabyx/contracts@1.75.0
+  - @infrabyx/config@1.27.4
+  - @infrabyx/crypto@1.20.2
+  - @infrabyx/tenancy@1.37.6
+
 ## 1.48.1
 
 ### Patch Changes
