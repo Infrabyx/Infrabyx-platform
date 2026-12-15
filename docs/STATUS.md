@@ -83,11 +83,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Next, in order:**
   1. **PR-FBX-945** (the approved plan `docs/phases/R1-fbx-945-plan.md`, five defaults, #292): the declared product role catalogue in `contracts` and `tenancy`'s floor check, `navForRoles` in `ui`; its own version PR.
   2. **PR-FBX-14c WD/LD pack**, once FinbyxCl files RBI's two annex PDFs (direction id 12946) in its regulations folder (#286 (a)); unproven until a CIC accepts a test file.
-  3. **Owner, stop item #293 (R1-D-465):** ReBIT's RS256 for consent artefacts and FI data is not confirmed; (a) allow ReBIT's hosts, (b) file the specification, or (c) keep verification out (the default). Nothing is built for RS256 until answered.
-  4. **21 Dec:** scan Keycloak 26.8.2-5; if it clears CVE-2026-136270, move to it and lift waiver R1-D-434.
-  5. **By 4 Jan:** review CVE-2026-76844's waiver (`zlib1g`, Debian 12; weekly check); **15 Jan:** the owner's decision on CVE-2026-91403 and the 15 Jan expiries.
-  6. **After the pilot:** the 14c OpenPGP request (its C-item and the LGPL-3.0 licence question), batches 64 (PR-FBX-912) and 65 (PR-FBX-910), PR-FBX-94, then the triage plan's after-pilot list; PR-FBX-942 only once FinbyxCl files it.
-- **Open owner questions from this session:** #293 (R1-D-465, stop item). #278 to #292 were answered on 15 Dec.
+  3. **21 Dec:** scan Keycloak 26.8.2-5; if it clears CVE-2026-136270, move to it and lift waiver R1-D-434.
+  4. **By 4 Jan:** review CVE-2026-76844's waiver (`zlib1g`, Debian 12; weekly check); **15 Jan:** the owner's decision on CVE-2026-91403 and the 15 Jan expiries.
+  5. **After the pilot:** the 14c OpenPGP request (its C-item and the LGPL-3.0 licence question), batches 64 (PR-FBX-912) and 65 (PR-FBX-910), PR-FBX-94, then the triage plan's after-pilot list; PR-FBX-942 only once FinbyxCl files it.
+- **Owner answer of 15 Dec to #293 (R1-D-466):** option (c): signature verification of ReBIT consent artefacts and FI data stays out of the platform. PR-FBX-92 stays evidence only (every platform result NOT_VERIFIED by NONE, nothing VERIFIED); no RS256 C-item, `crypto` unchanged; #291 (b)'s conditional approval lapses.
+- **Open owner questions from this session:** none. #278 to #293 were answered on 15 Dec.
 - **Branch and PR state:** this handover is on its own `claude/` branch (docs only, no changeset). No changeset is pending in `main`. The merged branches of this session could not be deleted from here (the proxy refuses branch deletion): owner task. Renovate's open PRs (#258, #491, #494, #539, #540) were not touched.
 - **Lock:** SESSION LOCK #262 set FREE at this handover.
 
