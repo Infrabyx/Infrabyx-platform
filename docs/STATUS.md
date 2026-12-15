@@ -60,6 +60,26 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Sixty-second session (15 Dec 20:50 IST to the night, owner chat)
+
+- **Lock:** SESSION LOCK #262 was FREE and taken at 15:17 UTC on 15 Dec.
+- **Owner's answers, 15 Dec 20:50 IST:** #294 accepted, (1) to (8), with no hierarchy between `ORG_*` roles
+  (R1-D-471); #295 accepted, (1) to (9), with additions (a) to (g) (R1-D-472); #296 (1) to (4) approved, and (5) not
+  a yes: 979 (1) and 95 (1) stay locked-list items, not built (R1-D-473).
+- **#295's additions (R1-D-472, guide §7ik, threat model §3.249):** `rbi-wdld-358` pack 1.1.0. The Annex I threshold
+  is compared on a supplied `thresholdAmountPaise`, unrounded; field 11 is checked by file; the legend is
+  `Govt. of <name> undertaking`; PANs are exactly 10 characters; there is one row with no director or guarantor; the
+  README covers applicability and delivery. **Merged** [#640](https://github.com/Infrabyx/Infrabyx-platform/pull/640)
+  (`c705b32`), every required check green; **released** by version PR
+  [#641](https://github.com/Infrabyx/Infrabyx-platform/pull/641) (`c52ba8e`): `returns-kernel` **1.2.0** and
+  `returns-packs` **1.2.0**. #641 also assembled R1-D-467 and R1-D-470 to 473 into DECISIONS.md.
+- **PR-FBX-978 (R1-D-474, owner question #297, guide §7il, threat model §3.250):** `lastAction` on pledge and lien
+  records; `agreementNo` on statement lines with `pledgedLinesOfAgreement` (a value holding personal data is dropped);
+  `exactPriceSnapshot`; `collateralProviderRef`; `due_immediately` on `MarginCallRaised`; and two TENANT settings,
+  `int.pledge_dep.pledgee_account` and `int.lien_rta.lienee_ref`. Part (5) is PR-FBX-981, after the pilot. No
+  migration. Locally: build, typecheck, lint and unit green for `contracts`, `fakes`, `testing`, `connectors` and
+  `config`; contract legs PLEDGE_DEP 44, LIEN_RTA 42 and PRICE_FEED 27 green.
+
 ## Sixty-first session (15 Dec 17:48 IST to the evening, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 was FREE (session 60 ended 12:05 UTC) and taken at 12:18 UTC on 15 Dec.

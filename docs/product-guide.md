@@ -3951,6 +3951,48 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7il. What LAS needs of the collateral ports (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/connectors`, `@infrabyx/config` minors; PR-FBX-978; R1-D-474, owner question #297)
+
+Five additions let a product drop its bridge to the pledge, lien and price ports. All are optional fields and helpers;
+nothing you call today changes.
+
+```ts
+import {
+  collateralProviderRef,
+  exactPriceSnapshot,
+  parseCollateralProviderRef,
+  pledgedLinesOfAgreement,
+} from "@infrabyx/contracts/ports";
+
+// (1) a release lodged before a restart reads back from the record itself
+const rec = await depository.pledgeStatus(pledgeRequestId);
+rec.lastAction; // { kind: "CLOSURE" | "INVOCATION", requestId } (a lien: "REVOCATION" | "INVOCATION")
+
+// (2) one date's price file, never an older one carried forward
+const snap = await exactPriceSnapshot(prices, "EQUITY_BHAVCOPY", "2026-12-14"); // refused `not_found` if not that date's
+
+// (3) one loan's pledged lines from the day's statement
+const st = await depository.pledgeeStatement!({ pledgeeAccount, asOf });
+const lines = pledgedLinesOfAgreement(st, "LAS-0001"); // lines carry the agreementNo your request sent
+
+// (4) one reference per pledge, whatever the rail
+const ref = collateralProviderRef("CDSL", pledgeRequestId); // "CDSL:<request id>"
+parseCollateralProviderRef(ref); // { rail: "CDSL", requestId } or null
+```
+
+- **A margin call due at once (CF 106(1)):** set `due_immediately: true` on `MarginCallRaised` with `cure_deadline`
+  equal to `raised_at`. Without the flag, a deadline at or before the call is still refused. Drop your end-of-day
+  stand-in and `cure_deadline_on` when you switch.
+- **Settings (TENANT, empty by default, `ORG_ADMIN`):** `int.pledge_dep.pledgee_account` (your entity's pledgee demat
+  account) and `int.lien_rta.lienee_ref` (your lienee reference with the registrars). Read them and pass them as
+  `pledgeeAccount` and `lieneeRef` in your requests and statement queries; the adapters read neither.
+- **Agreement numbers on statement lines** appear only where the provider holds the one your request sent; a value
+  holding a PAN or other personal data is dropped, never passed on. A line without one matches no loan: reconcile it
+  by its pledge reference.
+- **Not built here:** a frozen valuation on `CollateralValuationUpdated` (part (5), PR-FBX-981, after the pilot).
+- **Not live yet:** the adapters stay stub-shaped and off; use the fakes, the stubs and the contract cases. No
+  migration or environment variable.
+
 ## 7ik. The WD/LD monthly files: RBI's Annex I and II (`@infrabyx/returns-packs`, `@infrabyx/returns-kernel` minors; PR-FBX-14c-WDLD; R1-D-469, R1-D-472, owner answer #295)
 
 RBI's direction RBI/DOR/2025-26/358 asks for two monthly files to every CIC: **Annex I**, large defaulters of ₹1 crore

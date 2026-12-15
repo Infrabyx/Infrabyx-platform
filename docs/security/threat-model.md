@@ -1991,6 +1991,25 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.250 What LAS needs of the collateral ports (`contracts`, `fakes`, `testing`, `connectors`, `config`; PR-FBX-978, R1-D-474)
+
+No new port, adapter or host: optional fields on the pledge and lien records and statement lines, helpers in
+`contracts`, a flag on `MarginCallRaised` and two TENANT settings. The adapters stay stub-shaped and off (§3.229).
+
+- **I (personal data in a returned agreement number):** the agreement number a statement line returns is kept only
+  when it holds no PAN, Aadhaar number, e-mail address or phone number; otherwise it is dropped, as names are. The
+  request side already refuses such a value before sending (§3.246).
+- **T (a stale price read as today's):** `exactPriceSnapshot` refuses a file of any other date `not_found`, so a
+  valuation never uses a price carried forward. The port's `snapshot` is unchanged.
+- **T (a release read back wrong):** `lastAction` is checked against the port's schema (known kinds, a request id of
+  the usual shape, no other fields); an answer outside it is the provider's error. Where the provider omits it, the
+  adapter fills it from the request it sent, never from a guess.
+- **T (a margin call's deadline):** `due_immediately` allows only a deadline equal to the call; any other deadline at
+  or before the call is still refused, so the flag cannot backdate a deadline.
+- **E (settings):** the two settings are TENANT keys changed by `ORG_ADMIN` and read by the product only; a wrong value
+  names an account the provider refuses or answers for, and the statement shows only that account's pledges.
+- **S, R, D:** unchanged from §3.229 and §3.246.
+
 ### 3.249 The WD/LD monthly files (`returns-packs`, `returns-kernel`; PR-FBX-14c-WDLD, R1-D-469)
 
 No new port, adapter, table or network call: a pack of data and a pure writer (no I/O, clock or logging); the product
