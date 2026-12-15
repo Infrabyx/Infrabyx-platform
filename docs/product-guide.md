@@ -3997,6 +3997,55 @@ if (!ctx.principal.roles.some((r) => allowed.includes(r)))
 - Only the title changed: the code, its 403 and every call site stay, so code that matches `IPB-UX-011` keeps working.
   The IPB text is raised as PR-065.
 
+## 7id. `NOCIssued` and `ReconciliationBreakRaised` (`@infrabyx/contracts` minor; PR-FBX-916, PR-FBX-921; R1-D-456)
+
+Two Ecosystem events now have data schemas. Validate before you publish, and key your outbox row by the idempotency key.
+
+```ts
+import {
+  NOCIssuedData,
+  SERVICING_EVENTS,
+  servicingIdempotencyKey,
+  ReconciliationBreakRaisedData,
+  RECONCILIATION_EVENTS,
+  reconciliationIdempotencyKey,
+} from "@infrabyx/contracts/events";
+
+const noc = NOCIssuedData.parse({
+  loan_id,
+  noc_ref, // your document store's reference
+  document_sha256, // of the NOC's bytes
+  issued_at,
+  pending_release_actions: [{ collateral_id, release_type: "PLEDGE_CLOSED" }], // [] when all are done
+});
+outbox.add(SERVICING_EVENTS.NOCIssued.type, noc, servicingIdempotencyKey("NOCIssued", noc));
+
+const brk = ReconciliationBreakRaisedData.parse({
+  recon_run_id,
+  break_id,
+  break_type: "VALUE_MISMATCH", // or your own code, e.g. "LOSS_GL"
+  owner: "collateral", // the domain that owns the data
+  counterpart: "risk",
+  as_of: "2026-12-14",
+  records: 2,
+  record_refs: ["pl_0001", "pl_0002"], // up to 100
+  amount_paise: -125_000, // owner's figure less the copy's
+});
+outbox.add(
+  RECONCILIATION_EVENTS.ReconciliationBreakRaised.type,
+  brk,
+  reconciliationIdempotencyKey(brk),
+);
+```
+
+- `in.infrabyx.servicing.NOCIssued.v1`, key `loan_id`; `in.infrabyx.platform.ReconciliationBreakRaised.v1`, key
+  (`recon_run_id`, `break_id`). Neither is a regulated message: no JWS.
+- References and codes only. A name, PAN, phone number, e-mail address or Aadhaar number anywhere in the data, unknown
+  fields included, is refused.
+- **Moving off your local schemas.** FinbyxCl's `ReconBreakData` carries `amount` as `{ amount, currency }` and
+  `owner: "risk"`; publish `amount_paise` (an integer) instead and name the data's owner. `NOC_READY` becomes
+  `NOCIssued` once the NOC is generated.
+
 ## 7ic. Shell navigation variants, a tooltip, density tokens and Devanagari (`@infrabyx/ui` minor; PR-FBX-976, PR-FBX-977; R1-D-455)
 
 Build one navigation tree, filter it for the person, and show it as a left sidebar with page tabs, as a module
