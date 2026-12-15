@@ -1,5 +1,24 @@
 # @infrabyx/notify
 
+## 1.8.15
+
+### Patch Changes
+
+- Updated dependencies [d054de1]
+  - @infrabyx/contracts@1.74.0
+  - @infrabyx/config@1.27.3
+  - @infrabyx/crypto@1.20.1
+  - @infrabyx/tenancy@1.37.5
+
+## 1.8.14
+
+### Patch Changes
+
+- Updated dependencies [489d9ae]
+  - @infrabyx/crypto@1.20.0
+  - @infrabyx/config@1.27.2
+  - @infrabyx/tenancy@1.37.4
+
 ## 1.8.13
 
 ### Patch Changes
