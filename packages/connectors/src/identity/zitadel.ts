@@ -25,6 +25,7 @@ import {
   type IdentityProviderSpec,
   type IdentityUser,
   type PortHealth,
+  type ProductRoleCatalogue,
   type ProvisionUserSpec,
   type RefreshedTokens,
   type ScimOp,
@@ -118,6 +119,20 @@ export function zitadelClaims(raw: Record<string, unknown>): Record<string, unkn
 }
 
 /** Deterministic user id for a SCIM external id, so updates need no search (PL2-D-56). */
+/**
+ * The project roles `applyInstance` creates: `roles`, then the catalogue's roles not already
+ * listed, each catalogue role with its label as display name (R1-D-468).
+ */
+export function zitadelProjectRoles(
+  roles: readonly string[],
+  catalogue?: ProductRoleCatalogue,
+): { key: string; displayName: string }[] {
+  const out = new Map<string, string>();
+  for (const key of roles) out.set(key, key);
+  for (const key of catalogue?.names ?? []) out.set(key, catalogue!.roles[key]!.label);
+  return [...out].map(([key, displayName]) => ({ key, displayName }));
+}
+
 export const scimUserId = (orgId: string, externalId: string): string =>
   `ext${sha256Hex(`${orgId}:${externalId}`).slice(0, 40)}`;
 
@@ -927,6 +942,12 @@ export class ZitadelIdentity implements IdentityPort {
     redirectUris: readonly string[];
     backchannelLogoutUri?: string;
     roles: readonly string[];
+    /**
+     * The product's declared roles (`defineProductRoles`; PR-FBX-945, R1-D-468): created as project
+     * roles beside `roles`, with their labels as display names. Every organisation already forces
+     * MFA at login, so the catalogue's `mfa` roles need nothing more here.
+     */
+    productRoleCatalogue?: ProductRoleCatalogue;
     allowLoopbackHttp?: boolean;
   }): Promise<{
     orgId: string;
@@ -1039,7 +1060,7 @@ export class ZitadelIdentity implements IdentityPort {
       projectRoleCheck: false,
     }))!.id;
     await call("POST", `/management/v1/projects/${project}/roles/_bulk`, {
-      roles: o.roles.map((key) => ({ key, displayName: key })),
+      roles: zitadelProjectRoles(o.roles, o.productRoleCatalogue),
     });
     const app = (await call<{ clientId: string; clientSecret: string }>(
       "POST",

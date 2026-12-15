@@ -13,6 +13,7 @@ import { z } from "zod";
 import { ProductCode } from "@infrabyx/contracts/env";
 import { isIpbError } from "@infrabyx/contracts/errors";
 import type { IdentityProvisioning, SecretsPort } from "@infrabyx/contracts/ports";
+import type { ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import {
   envBool,
   envInt,
@@ -205,6 +206,8 @@ export async function main(
     resolveSecret?: SecretResolver;
     /** The product's own roles per persona key (LDC-69, R1-D-325). */
     personaRoles?: PersonaRoles;
+    /** The product's declared roles (`defineProductRoles`; PR-FBX-945, R1-D-468). */
+    productRoleCatalogue?: ProductRoleCatalogue;
   } = {};
   if (values.adapters) adapters = await importNamed(values.adapters, "seedAdapters");
   const env = await loadAndValidate(seedEnvSchema, {
@@ -238,6 +241,9 @@ export async function main(
       product,
       ...(env.AUTH_SUPER_ADMIN_EMAIL ? { superAdminEmail: env.AUTH_SUPER_ADMIN_EMAIL } : {}),
       ...(adapters.personaRoles ? { personaRoles: adapters.personaRoles } : {}),
+      ...(adapters.productRoleCatalogue
+        ? { productRoleCatalogue: adapters.productRoleCatalogue }
+        : {}),
       secrets: adapters.secrets,
       identity: adapters.identity,
       vaultPrefix: env.SEED_VAULT_PREFIX ?? "",
@@ -288,6 +294,9 @@ export async function main(
       randomSeed: env.SEED_RANDOM_SEED ?? 0,
       ...(env.AUTH_SUPER_ADMIN_EMAIL ? { superAdminEmail: env.AUTH_SUPER_ADMIN_EMAIL } : {}),
       ...(adapters.personaRoles ? { personaRoles: adapters.personaRoles } : {}),
+      ...(adapters.productRoleCatalogue
+        ? { productRoleCatalogue: adapters.productRoleCatalogue }
+        : {}),
     });
     const t = report.totals;
     process.stdout.write(
