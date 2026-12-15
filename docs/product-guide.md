@@ -3951,6 +3951,35 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7if. A legal entity's `reid` (`@infrabyx/tenancy` minor, migration `0039`; PR-FBX-920; R1-D-459)
+
+Every CloudEvent carries `reid`: the RE id the Operations Hub assigned at onboarding (`re_` + ULID), or for a non-RE
+lender its ecosystem lender id (`lnd_` + ULID, with `lender_type` NON_RE_SOCIETY in the payload; Spec §3.2, §6.24).
+`EntityEcosystemIds` keeps it per legal entity.
+
+```ts
+const ids = new EntityEcosystemIds({ kernel, audit, approvals }).register();
+// An ORG_OWNER or ORG_ADMIN enters the id the Hub gave; a different one approves (R3).
+const { requestId } = await ids.requestSet(ctx, {
+  legalEntityId,
+  reid: "re_01J...",
+  reason: "Onboarded by the Operations Hub",
+});
+// When producing an event for the entity:
+const reid = await ids.reidOf(ctx, legalEntityId); // null until set: do not publish
+const id = await ids.ofIn(tx, legalEntityId); // inside your outbox write; id.lenderType too
+```
+
+- **Set by maker-checker only.** An agent or the platform context cannot raise the request; the maker cannot approve it
+  (`IPB-SEC-007`); a role other than ORG_OWNER or ORG_ADMIN gets `IPB-UX-011`.
+- **The form is checked:** `re_` means RE, `lnd_` means NON_RE_SOCIETY; anything else is refused, in code and in the
+  database. Within a tenant, an id is current on one entity at a time.
+- **Corrections supersede.** Raise another request; the old row stays (`all(ctx, { history: true })`), so you can show
+  which id an earlier event carried. Rows are never deleted.
+- **Until an entity has an id, publish nothing for it**: consumers refuse an unmapped `reid` (Spec §3.2). Do not put the
+  legal entity's own id in `reid`.
+- Run `infrabyx-migrate` for `tenancy/0039`.
+
 ## 7ie. Refusing a wrong role: 403 with `IPB-UX-011` (`@infrabyx/contracts` minor; PR-FBX-907; R1-D-458)
 
 A principal whose role (or function, or tier) does not allow an action gets **403 `IPB-UX-011`**, now titled

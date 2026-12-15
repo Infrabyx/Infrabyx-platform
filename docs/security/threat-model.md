@@ -1991,6 +1991,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.245 A legal entity's ecosystem id (`tenancy`; PR-FBX-920, R1-D-459)
+
+New data flow: a tenant manager enters the `reid` (or `lnd_` id) the Operations Hub assigned to a legal entity; products
+read it to fill a CloudEvent's `reid`. New table `tenancy.entity_ecosystem_id` (`tenancy/0039`, INTERNAL).
+
+- **T/S (a wrong id misroutes regulated messages, or impersonates another RE):** set only by an R3 maker-checker request
+  (ORG_OWNER or ORG_ADMIN; the maker never approves; no agent, no platform context), ledgered at request and at
+  execution; the form (`re_` or `lnd_` + ULID) and its lender type are checked in code and by the database. Consumers
+  still check `reid` against their own tenant map (Spec §3.2): the id here is a producer's claim, not an authorisation.
+- **R (which id did an earlier event carry?):** a correction supersedes the current row; a trigger refuses a delete and
+  any change but superseding once, and `app_rw` has no delete grant.
+- **I (another tenant reads it):** RLS enabled, forced, by tenant; another tenant sees nothing. The id is INTERNAL, not
+  personal data.
+
 ### 3.244 `NOCIssued` and `ReconciliationBreakRaised` schemas (`contracts`; PR-FBX-916, PR-FBX-921, R1-D-456)
 
 New data flows between products on the Ecosystem feed: `NOCIssued` (§6.3, lender to the distributor) and
