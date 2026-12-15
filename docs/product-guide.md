@@ -3951,6 +3951,59 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7hz. Checklist drafts from a filed `.docx`, and the template source of an issued document (`@infrabyx/export`, `@infrabyx/workflow` minors; PR-FBX-68, PR-UDF-096, PR-UDF-095; R1-D-449)
+
+**Checklist drafts.** A filed checklist (a Word table headed "Sr. | Check | Done (Y/N) | Remarks") becomes a draft
+definition. Nothing is saved: a person corrects the draft, then it is registered with `ChecklistService.define` as before.
+
+```ts
+import { draftChecklistFromDocx } from "@infrabyx/workflow";
+
+const { draft, source, skipped } = draftChecklistFromDocx(bytes, {
+  code: "AA-A01",
+  title: "Account aggregator onboarding",
+  version: "1.0.0",
+  name: "AA-A01.docx", // optional; kept with the SHA-256
+});
+// A person corrects the draft, then it is registered; draft.source = { sha256, name }.
+checklists.define(draft);
+```
+
+- Ids are `I-<Sr.>` (the row's position when `Sr.` is blank, `b` added on a clash); blank and merged rows are skipped
+  and counted in `skipped`; at most 2,000 items.
+- Refusals: IPB-SEC-010 (`no_checklist_table`, `draft_invalid`, or not a `.docx`), IPB-SEC-012 (a macro, ActiveX part,
+  DOCTYPE or entity), IPB-SEC-013 (a size, ratio, row or cell limit). Scan the upload first, as for any file.
+- `readDocxTables(bytes)` in `@infrabyx/export` gives the top-level tables of any `.docx` under the same limits.
+
+**Template source.** Name the filed template and the approval of its text on the policy; each issue records them.
+
+```ts
+const issuer = new DocumentIssuer({
+  kernel,
+  audit,
+  docgen,
+  storage,
+  // The product's reader; for example from cms's TemplateLibrary submission.
+  templateApproval: async (ctx, id) => {
+    const s = await library.submission(ctx, id);
+    return {
+      state: s.state === "accepted" ? "pending" : s.state,
+      code: s.code,
+      version: s.version,
+    };
+  },
+}).registerTemplate("decline_letter", {
+  signing: "none",
+  template: { code: "RBC-A21", version: "3", approvalId: submissionId },
+});
+const issue = await issuer.issue(ctx, input); // issue.templateCode, templateSourceVersion, templateApprovalId
+```
+
+- Each `issue` checks that the approval is `approved` for that code and version; otherwise `template_unapproved`.
+- **Migration** `workflow/0010` (three nullable columns, written once): `infrabyx-migrate` applies it. No setting or
+  environment variable. `@infrabyx/workflow` now depends on `@infrabyx/export`.
+- Delivery after archive through NOTIFY (PR-FBX-69) is not built yet: it waits for the owner (question #280).
+
 ## 7hx. Registers fed from a product's own records (`@infrabyx/registers`, `@infrabyx/contracts` minors; PR-FBX-66; R1-D-445)
 
 A sheet can take its record columns from the product's own tables and keep only the manual columns.

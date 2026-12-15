@@ -38,9 +38,33 @@ export const DOCUMENT_ISSUE_ACTION = "workflow.document.issue";
 /** How a template is registered (R1-D-318 (1)). */
 export type DocumentSigning = "required" | "none";
 
+/**
+ * Which filed template, and which approval of its text, a registered template comes from (Udofin
+ * PR-UDF-095; batch 5 plan (b); R1-D-449): the template library's code and version and the id of the
+ * approval that passed its text. Each issue records it, so the record proves its own source.
+ */
+export interface DocumentTemplateSource {
+  code: string;
+  version: string;
+  approvalId: string;
+}
+
+/** What the issuer's `templateApproval` reader answers for an approval id. */
+export interface TemplateApprovalRecord {
+  state: "approved" | "pending" | "rejected" | "cancelled" | "expired";
+  code: string;
+  version: string;
+}
+
 export interface DocumentTemplatePolicy {
   signing: DocumentSigning;
+  /** PR-UDF-095: the filed template and the approval of its text; checked at each `issue`. */
+  template?: DocumentTemplateSource;
 }
+
+const TEMPLATE_CODE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
+const TEMPLATE_VERSION = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/;
+const APPROVAL_ID = /^[A-Za-z0-9_.:-]{3,200}$/;
 
 export const DOCUMENT_ISSUE_STATES = [
   "rendered",
@@ -71,7 +95,8 @@ export type DocumentIssueRefusal =
   | "not_signable"
   | "not_archivable"
   | "hash_mismatch"
-  | "esign_unavailable";
+  | "esign_unavailable"
+  | "template_unapproved";
 
 /** A refused step (409); nothing was changed, except where `hash_mismatch` recorded `failed`. */
 export class DocumentIssueError extends ConflictError {
@@ -108,6 +133,10 @@ export interface DocumentIssue {
   /** The unsigned rendered copy, archived beside the signed one (R1-D-318 (2)). */
   renderedArchivedKey: string | null;
   renderedArchivedSha256: string | null;
+  /** PR-UDF-095: the filed template and the approval of its text, from the policy in force. */
+  templateCode: string | null;
+  templateSourceVersion: string | null;
+  templateApprovalId: string | null;
   retainUntil: Date;
   state: DocumentIssueState;
   failureReason: string | null;
@@ -146,6 +175,14 @@ export interface DocumentIssuerOptions {
   esign?: EsignPort;
   /** Needed for `approval`; an issuer without it refuses `approval_unavailable`. */
   approvals?: ApprovalsEngine;
+  /**
+   * PR-UDF-095: reads the approval a template's `template` names (for example from the CMS template
+   * library), in the caller's context. Needed to register a template with a `template` source.
+   */
+  templateApproval?: (
+    ctx: KernelContext,
+    approvalId: string,
+  ) => Promise<TemplateApprovalRecord | null>;
   /**
    * The STORAGE module the archive goes under (`tenant/<tenant id>/<module>/<ULID>.<ext>`);
    * default `document_archive`.
@@ -189,6 +226,9 @@ interface Row {
   archived_sha256: string | null;
   rendered_archived_key: string | null;
   rendered_archived_sha256: string | null;
+  template_code: string | null;
+  template_source_version: string | null;
+  template_approval_id: string | null;
   retain_until: Date;
   state: DocumentIssueState;
   failure_reason: string | null;
@@ -217,6 +257,9 @@ const toIssue = (r: Row): DocumentIssue => ({
   archivedSha256: r.archived_sha256,
   renderedArchivedKey: r.rendered_archived_key,
   renderedArchivedSha256: r.rendered_archived_sha256,
+  templateCode: r.template_code,
+  templateSourceVersion: r.template_source_version,
+  templateApprovalId: r.template_approval_id,
   retainUntil: r.retain_until,
   state: r.state,
   failureReason: r.failure_reason,
@@ -256,6 +299,13 @@ function ledgerView(r: Row): Record<string, unknown> {
     ...(r.signed_sha256 ? { signed_sha256: r.signed_sha256 } : {}),
     ...(r.archived_sha256 ? { archived_sha256: r.archived_sha256 } : {}),
     ...(r.rendered_archived_sha256 ? { rendered_archived_sha256: r.rendered_archived_sha256 } : {}),
+    ...(r.template_approval_id
+      ? {
+          template_code: r.template_code,
+          template_source_version: r.template_source_version,
+          template_approval_id: r.template_approval_id,
+        }
+      : {}),
     ...(r.failure_reason ? { failure_reason: r.failure_reason } : {}),
   };
 }
@@ -276,18 +326,49 @@ export class DocumentIssuer {
     this.now = o.now ?? (() => new Date());
   }
 
-  /** Register a template's signing rule. An unregistered template is refused. */
+  /**
+   * Register a template's signing rule. An unregistered template is refused. With `template`
+   * (PR-UDF-095) the issuer needs a `templateApproval` reader, and each `issue` checks that the named
+   * approval is `approved` and covers that code and version (`template_unapproved` otherwise).
+   */
   registerTemplate(templateId: string, policy: DocumentTemplatePolicy): this {
     if (policy.signing !== "required" && policy.signing !== "none")
       throw new RangeError(`signing must be "required" or "none"`);
-    this.templates.set(templateId, { signing: policy.signing });
+    const t = policy.template;
+    if (t !== undefined) {
+      if (
+        !TEMPLATE_CODE.test(t.code) ||
+        !TEMPLATE_VERSION.test(t.version) ||
+        !APPROVAL_ID.test(t.approvalId)
+      )
+        throw new RangeError("template needs a code, a version and an approval id");
+      if (!this.o.templateApproval)
+        throw new RangeError("a template source needs the issuer's templateApproval reader");
+    }
+    this.templates.set(templateId, {
+      signing: policy.signing,
+      ...(t ? { template: { code: t.code, version: t.version, approvalId: t.approvalId } } : {}),
+    });
     return this;
   }
 
   /** The registered rule, or undefined. */
   templatePolicy(templateId: string): DocumentTemplatePolicy | undefined {
     const p = this.templates.get(templateId);
-    return p ? { ...p } : undefined;
+    return p ? { ...p, ...(p.template ? { template: { ...p.template } } : {}) } : undefined;
+  }
+
+  /** PR-UDF-095: the approval of the template's text is approved and covers its code and version. */
+  private async checkTemplateApproval(
+    ctx: KernelContext,
+    t: DocumentTemplateSource,
+  ): Promise<void> {
+    const rec = await this.o.templateApproval!(ctx, t.approvalId);
+    if (!rec || rec.state !== "approved" || rec.code !== t.code || rec.version !== t.version)
+      throw new DocumentIssueError(
+        "template_unapproved",
+        `approval ${t.approvalId} does not pass ${t.code} ${t.version}${rec ? ` (${rec.state})` : ""}`,
+      );
   }
 
   /**
@@ -356,6 +437,7 @@ export class DocumentIssuer {
       throw new DocumentIssueError("retention_invalid", "retainUntil must be later than now");
     if (input.approval && !this.o.approvals)
       throw new DocumentIssueError("approval_unavailable", "this issuer has no approvals engine");
+    if (policy.template) await this.checkTemplateApproval(ctx, policy.template);
 
     const rendered = await this.o.docgen.render(
       {
@@ -380,8 +462,9 @@ export class DocumentIssuer {
         const inserted = await tx.query<Row>(
           `insert into workflow.document_issue
              (id, tenant_id, template_id, template_version, format, signing, data_sha256,
-              rendered_key, rendered_sha256, signers_sha256, retain_until, state, created_by)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'rendered', $12)
+              rendered_key, rendered_sha256, signers_sha256, retain_until, state, created_by,
+              template_code, template_source_version, template_approval_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'rendered', $12, $13, $14, $15)
            returning *`,
           [
             id,
@@ -396,6 +479,9 @@ export class DocumentIssuer {
             signers.length ? canonicalDigest(signers) : null,
             input.retainUntil,
             ctx.principal.id,
+            policy.template?.code ?? null,
+            policy.template?.version ?? null,
+            policy.template?.approvalId ?? null,
           ],
         );
         let row = inserted.rows[0]!;

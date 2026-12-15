@@ -46,6 +46,17 @@ export const ChecklistDefinition = z
      * caller's context unless one is named, and refuses a context without one.
      */
     perEntity: z.boolean().optional(),
+    /**
+     * The filed file the definition was drafted from (PR-FBX-68, PR-UDF-096): its SHA-256 and name,
+     * so a run shows which filing it follows (`draftChecklistFromDocx`).
+     */
+    source: z
+      .object({
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        name: z.string().min(1).max(255).optional(),
+      })
+      .strict()
+      .optional(),
     /** Who follows up a `not_met` item (a role name); default ORG_ADMIN. */
     followUpRole: z
       .string()
