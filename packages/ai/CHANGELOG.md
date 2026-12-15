@@ -1,5 +1,16 @@
 # @infrabyx/ai
 
+## 1.3.15
+
+### Patch Changes
+
+- Updated dependencies [d054de1]
+  - @infrabyx/contracts@1.74.0
+  - @infrabyx/audit@1.14.14
+  - @infrabyx/config@1.27.3
+  - @infrabyx/crypto@1.20.1
+  - @infrabyx/tenancy@1.37.5
+
 ## 1.3.14
 
 ### Patch Changes
