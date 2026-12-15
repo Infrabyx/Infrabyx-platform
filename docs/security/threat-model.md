@@ -1991,6 +1991,23 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.244 `NOCIssued` and `ReconciliationBreakRaised` schemas (`contracts`; PR-FBX-916, PR-FBX-921, R1-D-456)
+
+New data flows between products on the Ecosystem feed: `NOCIssued` (§6.3, lender to the distributor) and
+`ReconciliationBreakRaised` (§6.16, any detector to the data's owner, the counterpart and LawDocsComply). Schemas only;
+the producers' outboxes carry them.
+
+- **I (personal data on the feed):** both schemas take references, codes, dates, counts, paise and a SHA-256; every
+  string in the data, unknown fields included, is read for an Aadhaar number, a PAN, an e-mail address or a phone number
+  and refused. The NOC itself never travels: its reference and its SHA-256 do.
+- **T (a NOC replaced after issue):** the receiver keeps `document_sha256` and compares it with the copy it fetches; a
+  reissue is sent under the same key (`loan_id`) and so is visible as a changed hash.
+- **R (a break raised twice or lost):** the key (`recon_run_id`, `break_id`) makes a repeat a no-op at the consumer; the
+  detector's run is the record of what it compared.
+- **Residual:** neither event is a regulated message (§3.6), so neither is signed; their integrity is the feed's own
+  (outbox, `seq`, hashes). A forged break could send an owner looking for a difference that is not there, which costs
+  time, not data.
+
 ### 3.243 A DPoP test device and an in-memory customer IdP (`crypto`, `testing`, `connectors`; PR-FBX-906, R1-D-454)
 
 New test and dev tooling, no production data flow. `@infrabyx/crypto/dpop-test` (`dpopTestDevice`, re-exported by
