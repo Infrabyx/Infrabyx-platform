@@ -9,6 +9,8 @@ import {
   OUTBOX_DISPATCH_ACTION,
   PRODUCT_ROLE_REGEX,
   SERVICE_READER_ROLES,
+  assertProductRoleFloors,
+  type ProductRoleCatalogue,
 } from "@infrabyx/contracts/roles";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
@@ -99,6 +101,14 @@ export interface PgKernelOptions {
    * `requireTenantApprovedBreakGlass`.
    */
   breakGlassTenantApproversForRead?: 1 | 2;
+  /**
+   * The product's declared roles (`defineProductRoles` in `@infrabyx/contracts`; Finbyx
+   * PR-FBX-945, R1-D-463, R1-D-468): every `mutate` and `read` refuses a context holding a declared
+   * product role without that role's floor `ORG_*` role (`IPB-UX-011`, 403), so a product role
+   * never stands in for its floor. One catalogue, or several with distinct prefixes. Roles the
+   * catalogues do not declare are not checked here. Omitted, no product role is checked, as before.
+   */
+  productRoles?: ProductRoleCatalogue | readonly ProductRoleCatalogue[];
 }
 
 /**
@@ -643,6 +653,32 @@ export function withKernelSandbox(
   return out;
 }
 
+/**
+ * `PgKernelOptions.productRoles` as a list (R1-D-468): each a catalogue built by
+ * `defineProductRoles`, frozen, with a prefix no other one in the list has.
+ */
+function productRoleCatalogues(
+  given: ProductRoleCatalogue | readonly ProductRoleCatalogue[] | undefined,
+): readonly ProductRoleCatalogue[] {
+  if (given === undefined) return Object.freeze([]);
+  const list = (Array.isArray(given) ? given : [given]) as readonly ProductRoleCatalogue[];
+  const prefixes = new Set<string>();
+  for (const c of list) {
+    if (
+      c === null ||
+      typeof c !== "object" ||
+      !Object.isFrozen(c) ||
+      typeof c.prefix !== "string" ||
+      !Array.isArray(c.names)
+    )
+      throw new RangeError("productRoles takes catalogues built by defineProductRoles");
+    if (prefixes.has(c.prefix))
+      throw new RangeError(`productRoles names the prefix ${c.prefix} twice`);
+    prefixes.add(c.prefix);
+  }
+  return Object.freeze([...list]);
+}
+
 /** The only action a service reader may commit: the ledger entry for its cross-tenant read. */
 export const SERVICE_READ_ACTION = "platform.service_read";
 /** The only action an external principal commits: the ledger entry for its read (R1-D-29). */
@@ -714,6 +750,8 @@ export class PgKernel implements MutationKernel {
   private readonly issued = new Set<string>();
   /** The mutation transactions this kernel opened: the only ones a scoped read runs in. */
   private readonly mutationTxs = new WeakSet<PgTx>();
+  /** The product role catalogues whose floors every transaction checks (R1-D-468). */
+  private readonly productRoles: readonly ProductRoleCatalogue[];
 
   constructor(opts: PgKernelOptions) {
     this.pool = opts.pool;
@@ -732,6 +770,7 @@ export class PgKernel implements MutationKernel {
     if (new Set(names).size !== names.length)
       throw new RangeError("scoped branch read capability names must be distinct");
     this.capabilities = new Set(names);
+    this.productRoles = productRoleCatalogues(opts.productRoles);
     // The approval executor's path (R1-D-273): the approvals engine of this package finds it by
     // this kernel instance; nothing outside the package can.
     bindScopedBranchRead(this, (tx, source, req, fn) =>
@@ -938,6 +977,7 @@ export class PgKernel implements MutationKernel {
     opts: MutateOptions = {},
   ): Promise<T> {
     assertValidContext(ctx);
+    assertProductRoleFloors(ctx.principal.roles, this.productRoles);
     assertMayMutate(ctx, opts);
     assertExternalGated(ctx, fn);
     // The outbox relay's dispatch runs as its own database role, granted only the registered
@@ -1219,6 +1259,7 @@ export class PgKernel implements MutationKernel {
     opts: ReadOptions = {},
   ): Promise<T> {
     assertValidContext(ctx);
+    assertProductRoleFloors(ctx.principal.roles, this.productRoles);
     assertExternalGated(ctx, fn);
     const frame = this.ambientFrame.getStore();
     if (frame) {
