@@ -1,8 +1,8 @@
 # R1 batch 5 plan: workflow and contracts (PR-FBX-68 with PR-UDF-096, PR-UDF-095, PR-FBX-69, PR-FBX-70, PR-UDF-093)
 
-The owner accepted these requests (R1-D-342 (5), order 7) and placed them as batch 5 (R1-D-410). The order of
-13 Dec 2026 (R1-D-441) puts batch 5 after batch 4c. **This plan stops for the owner** for the reasons in §6: one item
-changes an Ecosystem event, and one decides what a delivery link leaves behind.
+Status: **approved by the owner with its three defaults, 15 Dec 2026 (question #277, R1-D-447); PR-064 approved, so
+(d) is built with the rest.** Proposed 14 Dec 2026 (fifty-ninth session, R1-D-446). The owner accepted these requests
+(R1-D-342 (5), order 7) and placed them as batch 5 (R1-D-410).
 
 Spec: IPB-01 (shared capabilities, ports), IPB-02 §02.4.6.1 (maker-checker), IPB-02-19 (data classes), IPB-02-44
 (served downloads), IPB-09-28 (expand-only migrations), IPB-10 (errors, events); Ecosystem Spec §3.4
