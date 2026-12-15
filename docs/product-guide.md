@@ -3951,6 +3951,94 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ic. Shell navigation variants, a tooltip, density tokens and Devanagari (`@infrabyx/ui` minor; PR-FBX-976, PR-FBX-977; R1-D-455)
+
+Build one navigation tree, filter it for the person, and show it as a left sidebar with page tabs, as a module
+switcher next to search, or as grouped sections with one open. Each view refuses more than seven top-level entries
+(`IPB-UX-002`); a group counts once, so nest modules in groups rather than add entries (IPB-07-05).
+
+```tsx
+import {
+  AppShell,
+  filterNavTree,
+  Header,
+  ModuleSwitcher,
+  PageTabs,
+  SidebarNav,
+  Tooltip,
+  type NavTree,
+} from "@infrabyx/ui";
+
+const tree: NavTree = [
+  {
+    id: "lending",
+    label: "Lending",
+    hint: "Applications to closure",
+    modules: [
+      {
+        id: "origination",
+        label: "Origination",
+        href: "/origination",
+        pages: [
+          { id: "queue", label: "Queue", href: "/origination", current: true },
+          { id: "review", label: "Review", href: "/origination/review", hint: "Checker" },
+        ],
+      },
+      { id: "servicing", label: "Servicing", href: "/servicing" },
+    ],
+  },
+  { id: "inbox", label: "Inbox", href: "/inbox", hint: "Tasks and approvals" },
+];
+
+const mine = filterNavTree(tree, (node) => canSee(session, node.id)); // empty groups drop out
+
+<AppShell
+  header={
+    <Header
+      brand={brand}
+      switcher={<ModuleSwitcher tree={mine} t={t} />}
+      search={<SearchBox />}
+      t={t}
+    />
+  }
+  sidebar={<SidebarNav tree={mine} t={t} />}
+  tabs={<PageTabs tree={mine} t={t} />}
+  footer={footer}
+  t={t}
+>
+  <h1>Queue</h1>
+  <Tooltip content="Downloads the rows shown, as CSV">
+    <button type="button" className="ibx-button">
+      Export
+    </button>
+  </Tooltip>
+</AppShell>;
+```
+
+- **Pick one landmark for `#navigation`.** `SidebarNav` and `GroupedNav` take `id="navigation"` (the skip link's
+  target) by default; leave `Header`'s `nav` out when either is on the page. Give a second navigation landmark its own
+  `id` and `label`.
+- **Hints.** A module's or page's `hint` is a line under it, linked by `aria-describedby`. Keep it to a few words.
+- **Page tabs are links** (`aria-current="page"`), one per page of the current module; they render nothing for a
+  module with fewer than two pages.
+- **`GroupedNav`** renders `<details>` sharing a `name`, so opening one group closes the others without script; the
+  group holding the current module starts open.
+- **`ModuleSwitcher`** is a menu button (`aria-haspopup="menu"`): Down, Enter or Space opens it, arrows, Home, End and
+  a first letter move, Escape closes it and puts focus back on the button.
+- **`Tooltip`** shows after 500 ms of hover or focus, or a 500 ms long press on touch; Escape hides it. Its text is
+  always the trigger's description. Use it for short extra text only, never for the only copy of something a person
+  needs, and never on a disabled control.
+- **Density.** Set `data-density="compact"` on `<html>` (from `ux.density`) or on one container: rows and controls
+  become 36 px (`--row-height`, `--control-min`), 44 px otherwise; on a touch screen controls and targets stay 44 px.
+  `.ibx-table` rows, buttons and inputs follow; `DataGrid` keeps its own `density` prop.
+- **Hindi (PR-FBX-977).** Mark Hindi with `lang="hi"` (on `<html>`, or on a part of the page). Every token pack puts
+  `Noto Sans Devanagari` after your brand family under `:lang(hi)` (`Noto Serif Devanagari` after a serif one) and the
+  text, headings included, takes line-height 1.5. Self-host the OFL font files with your other fonts and declare them
+  with `@font-face` (subset to Devanagari with `unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF`);
+  the package ships no font files.
+- **Moving off your local components.** Replace `apps/web/src/shell/nav/` with these and remove the portal's own
+  `:lang(hi)` rule; keep your font files.
+
 ## 7hz. Checklist drafts from a filed `.docx`, and the template source of an issued document (`@infrabyx/export`, `@infrabyx/workflow` minors; PR-FBX-68, PR-UDF-096, PR-UDF-095; R1-D-449)
 
 **Checklist drafts.** A filed checklist (a Word table headed "Sr. | Check | Done (Y/N) | Remarks") becomes a draft
