@@ -1,12 +1,15 @@
 // @IPB-06-AT-10: every declared pair meets its floor in all four themes, for every product.
 import { describe, expect, it } from "vitest";
+import { COMPONENT_CSS } from "../styles.js";
 import {
   buildTheme,
   contrastFailures,
   contrastRatio,
+  devanagariStack,
   nearestCompliant,
   onColour,
   PRODUCTS,
+  SCALES,
   THEMES,
   themeCss,
 } from "./index.js";
@@ -68,5 +71,61 @@ describe("accents are fill-only (PL5-D-05, OWNER-QUESTIONS #52)", () => {
     const set = buildTheme("UDF", "light", { accent: "#F59E0B" });
     expect(set.colours.accent).toBe("#F59E0B");
     expect(contrastRatio(set.colours["on-accent"], set.colours.accent)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("PR-FBX-976: density and target tokens (IPB-07-13, IPB-07-22)", () => {
+  it("sets 44 px rows by default, 36 px under compact, and 44 px controls on touch", () => {
+    const css = themeCss("FBX");
+    expect(css).toContain("--row-height: 2.75rem;");
+    expect(css).toContain(
+      '[data-density="compact"] { --row-height: 2.25rem; --control-min: 2.25rem; }',
+    );
+    expect(css).toContain(
+      '[data-density="comfortable"] { --row-height: 2.75rem; --control-min: 2.75rem; }',
+    );
+    expect(css).toContain(
+      "@media (pointer: coarse) { :root, [data-density] { --control-min: 2.75rem; --target-min: 2.75rem; } }",
+    );
+  });
+
+  it("never sets a row, control or target below 24 px", () => {
+    for (const d of Object.values(SCALES.density)) {
+      expect(d.row).toBeGreaterThanOrEqual(SCALES.target.min);
+      expect(d.control).toBeGreaterThanOrEqual(36);
+    }
+    expect(SCALES.target.min).toBe(24);
+    expect(SCALES.target.touch).toBe(44);
+  });
+});
+
+describe("PR-FBX-977: Devanagari under :lang(hi)", () => {
+  it("puts Noto Sans Devanagari after the brand family in the FBX stacks", () => {
+    const css = themeCss("FBX");
+    expect(css).toContain(':lang(hi) { --font-body: "Inter", "Noto Sans Devanagari", system-ui,');
+    expect(css).toMatch(/--font-heading: "Inter", "Noto Sans Devanagari", system-ui,/);
+  });
+
+  it("uses the serif face for a serif stack and keeps the rest of the stack", () => {
+    expect(devanagariStack('"Source Serif 4", Georgia, "Noto Serif", serif')).toBe(
+      '"Source Serif 4", "Noto Serif Devanagari", Georgia, "Noto Serif", serif',
+    );
+    expect(devanagariStack("system-ui, sans-serif")).toBe(
+      'system-ui, "Noto Sans Devanagari", sans-serif',
+    );
+    for (const p of PRODUCTS) expect(themeCss(p)).toContain(":lang(hi) {");
+  });
+
+  it("sets line-height 1.5 on Hindi text, headings included, and keeps code monospace", () => {
+    expect(COMPONENT_CSS).toContain(
+      ":where(:lang(hi)):not(code, kbd, pre, samp) { font-family: var(--font-body); line-height: 1.5; }",
+    );
+    expect(COMPONENT_CSS).toContain(
+      ":where(:lang(hi)):is(h1, h2, h3, h4) { font-family: var(--font-heading); }",
+    );
+    // After the heading rule, so Hindi headings take 1.5 rather than 1.25.
+    expect(COMPONENT_CSS.indexOf(":where(:lang(hi))")).toBeGreaterThan(
+      COMPONENT_CSS.indexOf("line-height: 1.25"),
+    );
   });
 });

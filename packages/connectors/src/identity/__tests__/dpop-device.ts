@@ -1,39 +1,24 @@
-// Test-only customer device: an ES256 key pair and the DPoP proofs (RFC 9449) a mobile app makes
-// with it. The platform only verifies proofs (@infrabyx/crypto `verifyDpopProof`); signing them is
-// the device's job, so this file plays the device against the adapters.
-// eslint-disable-next-line ipb/no-direct-crypto
-import { generateKeyPairSync, sign } from "node:crypto";
-import { accessTokenHash, randomBytes, toBase64Url } from "@infrabyx/crypto";
+// Test-only customer device: the DPoP proofs (RFC 9449) a mobile app makes, from
+// `@infrabyx/crypto/dpop-test` (PR-FBX-906, R1-D-454), in the call shape these suites use.
+import { dpopTestDevice, type DpopTestDevice } from "@infrabyx/crypto/dpop-test";
 
 export interface TestDevice {
-  jwk: { kty: "EC"; crv: "P-256"; x: string; y: string };
+  jwk: DpopTestDevice["jwk"];
   /** A proof for one request; `accessToken` adds `ath`. */
   proof(htm: string, htu: string, o?: { accessToken?: string; iat?: number }): string;
 }
 
-const b64json = (o: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(o)));
-
 export function testDevice(): TestDevice {
-  const k = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const j = k.publicKey.export({ format: "jwk" }) as { x: string; y: string };
-  const jwk = { kty: "EC" as const, crv: "P-256" as const, x: j.x, y: j.y };
+  const d = dpopTestDevice();
   return {
-    jwk,
-    proof(htm, htu, o = {}) {
-      const h = b64json({ typ: "dpop+jwt", alg: "ES256", jwk });
-      const p = b64json({
-        jti: toBase64Url(randomBytes(16)),
+    jwk: d.jwk,
+    proof: (htm, htu, o = {}) =>
+      d.proof({
         htm,
         htu,
-        iat: o.iat ?? Math.floor(Date.now() / 1000),
-        ...(o.accessToken ? { ath: accessTokenHash(o.accessToken) } : {}),
-      });
-      const sig = sign("sha256", Buffer.from(`${h}.${p}`), {
-        key: k.privateKey,
-        dsaEncoding: "ieee-p1363",
-      });
-      return `${h}.${p}.${toBase64Url(new Uint8Array(sig))}`;
-    },
+        ...(o.accessToken !== undefined ? { accessToken: o.accessToken } : {}),
+        ...(o.iat !== undefined ? { iat: o.iat } : {}),
+      }),
   };
 }
 

@@ -1,5 +1,13 @@
 # @infrabyx/fakes
 
+## 1.19.2
+
+### Patch Changes
+
+- Updated dependencies [489d9ae]
+  - @infrabyx/crypto@1.20.0
+  - @infrabyx/config@1.27.2
+
 ## 1.19.1
 
 ### Patch Changes
