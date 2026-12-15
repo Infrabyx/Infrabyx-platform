@@ -2010,6 +2010,35 @@ is a customer IdP held in memory under the unchanged `CustomerIdentityBase`.
 - **Residual:** a stack mislabelled as `dev` in production would run the fake; the same holds for seeds, and
   `APP_ENV` is checked by the deployment's own guards (PL1-D-06).
 
+### 3.242 Delivering an archived document by deep link (`workflow`; PR-FBX-69, owner answer #280 (i), R1-D-453)
+
+New data flow: `DocumentIssuer.deliver` sends a NOTIFY message about an archived (REGULATED) document, and
+`openDelivery` presigns the archived copy when a person clicks. New tables `workflow.document_delivery` and
+`workflow.document_delivery_presign` (`workflow/0011`, INTERNAL; the document's SHA-256 CONFIDENTIAL).
+
+- **I (a file link in a mailbox or a vendor's logs):** the message carries only the product's signed-in route with the
+  delivery id (`:deliveryId`), checked against NOTIFY's deep-link shape; no URL of the store is made at send. NOTIFY's
+  `vars` stay INTERNAL (its own rule, IPB-02-15 unchanged).
+- **S/E (someone else opens it):** at the click the person must be one of the delivery's named principals (`usr_…` or a
+  `party_ref`; an address is refused), or the product's `deliveryAccess` must answer `true`; anyone else, and another
+  tenant (RLS), is answered as not found (IPB-02-14). An agent never opens a delivery. A forwarded message is useless
+  without the recipient's sign-in.
+- **I (a presigned URL that outlives its use):** presigned at the click for the template's `deliveryTtlSeconds`, at most
+  300 seconds (IPB-02-15), refused above at registration; a GET of a REGULATED object signs `attachment` and the no-cache
+  overrides (IPB-02-44, PR-UDF-060). The URL is returned once and stored nowhere: the presign row keeps its expiry and
+  who asked, the ledger the same.
+- **T (a changed file is served):** the archived copy is proved immutable (`assertImmutable`, attributes only) and its
+  recorded SHA-256 must equal the delivery's before each presign.
+- **R:** each delivery, its send and each presign are ledgered in the transaction that writes the row; a delivery moves
+  once from `pending` to `sent` and neither table allows update of anything else, delete or truncate (triggers; no
+  delete grant).
+- **D/duplicates:** the row is written before NOTIFY is called and NOTIFY's idempotency key is the delivery id, so a
+  retry with the caller's key completes the same delivery and never sends twice; the same key with another message is
+  refused (`delivery_key_reused`).
+- **Residual:** the deep link never expires; a recipient's later click is checked afresh, so an old message gives a
+  stranger nothing, but a recipient keeps access to the archived copy for as long as the product's route and
+  `deliveryAccess` allow. A product that admits too widely in `deliveryAccess` widens who can open the document.
+
 ### 3.241 The template source on an issued document (`workflow`; PR-UDF-095, R1-D-449)
 
 New data on an existing record: each `workflow.document_issue` may name the filed template's code and version and the
