@@ -1,5 +1,6 @@
 // Role enum: the platform floor (PL1-D-05, "brief §3"). Products extend with their own prefixes.
 import { z } from "zod";
+import { IpbError } from "./errors.js";
 
 export const PLATFORM_ROLES = [
   "PLT_SUPER_ADMIN",
@@ -245,3 +246,192 @@ export const smsExcludedBy = (floor: MfaFloor, roles: readonly string[]): boolea
 /** Whether `roles` need MFA under `floor`; the platform floor applies whatever `floor` holds. */
 export const mfaRequiredBy = (floor: MfaFloor, roles: readonly string[]): boolean =>
   mfaRequired(roles) || roles.some((r) => floor.roles.includes(r));
+
+// ---- Product role catalogue (Finbyx PR-FBX-945; R1-D-463, owner answer #292) ------------------
+
+/**
+ * The `ORG_*` role a product role sits on (R1-D-463 §3.2). A product role adds to its floor and
+ * never stands in for it: whoever holds the product role must also hold the floor role, and
+ * platform controls keep naming `ORG_*` roles and functions. `ORG_OWNER` and `ORG_ADMIN` are never
+ * a floor, so a product role cannot ride on a tenant manager's role.
+ */
+export const PRODUCT_ROLE_FLOORS = ["ORG_MEMBER", "ORG_MAKER", "ORG_CHECKER"] as const;
+export type ProductRoleFloor = (typeof PRODUCT_ROLE_FLOORS)[number];
+
+/** Prefixes that belong to the platform, never to a product's catalogue. */
+export const RESERVED_ROLE_PREFIXES = ["PLT", "ORG", "OPS", "AGT", "SVC"] as const;
+/** The most roles one catalogue declares. */
+export const MAX_CATALOGUE_ROLES = 64;
+/** A workspace id: a `NavGroup` id of the product's navigation tree (`NavTree` id form). */
+export const WORKSPACE_ID_REGEX = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** The most workspaces one role opens. */
+export const MAX_ROLE_WORKSPACES = 16;
+
+/** One declared product role, as the product writes it. */
+export interface ProductRoleSpec {
+  /** What people see, 2 to 60 characters. */
+  label: string;
+  /** The workspaces (`NavGroup` ids) the role opens; may be empty. */
+  workspaces: readonly string[];
+  /** The `ORG_*` role every holder must also hold. */
+  floor: ProductRoleFloor;
+  /** Required, and `true`, when the floor is `ORG_CHECKER` (IPB-02-02 names `ORG_CHECKER`). */
+  mfa?: boolean;
+}
+
+/** One declared product role as the catalogue keeps it. */
+export interface ProductRoleEntry extends Readonly<ProductRoleSpec> {
+  readonly workspaces: readonly string[];
+  /** Whether the role needs MFA: set by the product, or by an `ORG_CHECKER` floor. */
+  readonly mfa: boolean;
+  /** The product's help key for the label: `hlp.<prefix>.role.<role>`, lower case. */
+  readonly helpKey: string;
+}
+
+/** A product's declared roles (`defineProductRoles`): frozen, and checked when it is built. */
+export interface ProductRoleCatalogue<R extends string = string> {
+  readonly prefix: string;
+  readonly roles: Readonly<Record<R, ProductRoleEntry>>;
+  /** The role names in the order declared. */
+  readonly names: readonly R[];
+}
+
+const PREFIX_REGEX = /^[A-Z]{2,4}$/;
+
+/**
+ * Declare a product's roles (Finbyx PR-FBX-945; R1-D-463). Refuses (`TypeError`) a prefix that is
+ * not 2 to 4 capitals or is the platform's, a name that is not `<prefix>_<NAME>` in
+ * `PRODUCT_ROLE_REGEX`'s form (at most 128 characters), more than `MAX_CATALOGUE_ROLES` roles, a
+ * label outside 2 to 60 characters, a workspace id not in the `NavTree` id form or repeated, a floor
+ * other than `ORG_MEMBER`, `ORG_MAKER` or `ORG_CHECKER`, and an `ORG_CHECKER` floor without
+ * `mfa: true`, so a mistake fails at boot.
+ */
+export function defineProductRoles<const T extends Record<string, ProductRoleSpec>>(
+  prefix: string,
+  roles: T,
+): ProductRoleCatalogue<keyof T & string> {
+  const fail = (m: string): never => {
+    throw new TypeError(`defineProductRoles: ${m}`);
+  };
+  if (typeof prefix !== "string" || !PREFIX_REGEX.test(prefix))
+    fail(`prefix ${JSON.stringify(prefix)} is not 2 to 4 capitals`);
+  if ((RESERVED_ROLE_PREFIXES as readonly string[]).includes(prefix))
+    fail(`prefix ${prefix} is the platform's`);
+  if (roles === null || typeof roles !== "object") fail("roles must be an object");
+  const names = Object.keys(roles) as (keyof T & string)[];
+  if (names.length === 0) fail("declare at least one role");
+  if (names.length > MAX_CATALOGUE_ROLES) fail(`at most ${MAX_CATALOGUE_ROLES} roles`);
+  const out: Record<string, ProductRoleEntry> = {};
+  for (const name of names) {
+    if (!name.startsWith(`${prefix}_`) || !PRODUCT_ROLE_REGEX.test(name) || name.length > 128)
+      fail(`${JSON.stringify(name)} is not a ${prefix}_ role name`);
+    const r = roles[name] as ProductRoleSpec;
+    if (r === null || typeof r !== "object") fail(`${name} has no declaration`);
+    if (typeof r.label !== "string" || r.label.trim().length < 2 || r.label.length > 60)
+      fail(`${name}: a label has 2 to 60 characters`);
+    if (!Array.isArray(r.workspaces) || r.workspaces.length > MAX_ROLE_WORKSPACES)
+      fail(`${name}: 0 to ${MAX_ROLE_WORKSPACES} workspaces`);
+    for (const w of r.workspaces)
+      if (typeof w !== "string" || !WORKSPACE_ID_REGEX.test(w))
+        fail(`${name}: workspace ${JSON.stringify(w)} is not a navigation group id`);
+    if (new Set(r.workspaces).size !== r.workspaces.length)
+      fail(`${name}: a workspace is listed twice`);
+    if (!(PRODUCT_ROLE_FLOORS as readonly string[]).includes(r.floor))
+      fail(`${name}: floor ${JSON.stringify(r.floor)} is not ${PRODUCT_ROLE_FLOORS.join(", ")}`);
+    if (r.mfa !== undefined && typeof r.mfa !== "boolean") fail(`${name}: mfa is a boolean`);
+    if (r.floor === "ORG_CHECKER" && r.mfa !== true)
+      fail(`${name}: a role on ORG_CHECKER needs mfa: true (IPB-02-02)`);
+    out[name] = Object.freeze({
+      label: r.label,
+      workspaces: Object.freeze([...r.workspaces]),
+      floor: r.floor,
+      mfa: r.mfa === true,
+      helpKey: `hlp.${prefix.toLowerCase()}.role.${name.toLowerCase()}`,
+    });
+  }
+  return Object.freeze({
+    prefix,
+    roles: Object.freeze(out) as Readonly<Record<keyof T & string, ProductRoleEntry>>,
+    names: Object.freeze([...names]),
+  });
+}
+
+/** Whether `role` is declared in `catalogue`. */
+export const isCatalogueRole = (catalogue: ProductRoleCatalogue, role: string): boolean =>
+  Object.prototype.hasOwnProperty.call(catalogue.roles, role);
+
+/**
+ * Each declared product role in `roles` whose floor is missing from `roles`, with that floor. A
+ * floor is met only by the named `ORG_*` role itself: no role implies another (R1-D-468).
+ */
+export function missingProductRoleFloors(
+  roles: readonly string[],
+  catalogues: ProductRoleCatalogue | readonly ProductRoleCatalogue[],
+): { role: string; floor: ProductRoleFloor }[] {
+  const list = (Array.isArray(catalogues) ? catalogues : [catalogues]) as ProductRoleCatalogue[];
+  const out: { role: string; floor: ProductRoleFloor }[] = [];
+  for (const role of new Set(roles))
+    for (const c of list)
+      if (isCatalogueRole(c, role)) {
+        const floor = c.roles[role]!.floor;
+        if (!roles.includes(floor)) out.push({ role, floor });
+      }
+  return out;
+}
+
+/**
+ * Refuses (`IPB-UX-011`, 403) roles holding a declared product role without its floor role
+ * (R1-D-463 §3.2): a product role never stands in for its `ORG_*` role.
+ */
+export function assertProductRoleFloors(
+  roles: readonly string[],
+  catalogues: ProductRoleCatalogue | readonly ProductRoleCatalogue[],
+): void {
+  const missing = missingProductRoleFloors(roles, catalogues);
+  if (missing.length)
+    throw new IpbError("IPB-UX-011", {
+      detail: `a product role needs its floor role: ${missing
+        .map((m) => `${m.role} needs ${m.floor}`)
+        .join("; ")}`,
+      meta: { missing },
+    });
+}
+
+/** The catalogue's roles that need MFA. */
+export const productRolesNeedingMfa = (catalogue: ProductRoleCatalogue): string[] =>
+  catalogue.names.filter((n) => catalogue.roles[n]!.mfa);
+
+/**
+ * `floor` (default the platform's) with every `mfa` role of `catalogue` added (R1-D-463 §3.3): the
+ * floor a realm applied with the catalogue, and the identity adapter that checks it, both use.
+ * Tightens only, as `mfaFloor` does.
+ */
+export function productRoleMfaFloor(
+  catalogue: ProductRoleCatalogue,
+  floor: MfaFloor = PLATFORM_MFA_FLOOR,
+): MfaFloor {
+  return mfaFloor({
+    roles: [...floor.roles, ...productRolesNeedingMfa(catalogue)],
+    smsExcludedRoles: floor.smsExcludedRoles,
+    ...(floor.smsExcludeOps ? { smsExcludeOps: true } : {}),
+  });
+}
+
+/** Every workspace some role of `catalogue` opens. */
+export const catalogueWorkspaces = (catalogue: ProductRoleCatalogue): Set<string> =>
+  new Set(catalogue.names.flatMap((n) => catalogue.roles[n]!.workspaces));
+
+/**
+ * The workspaces `roles` open under `catalogue`: those of each declared role held whose floor is
+ * also held. A product role without its floor opens nothing.
+ */
+export function workspacesForRoles(
+  roles: readonly string[],
+  catalogue: ProductRoleCatalogue,
+): Set<string> {
+  const out = new Set<string>();
+  for (const r of roles)
+    if (isCatalogueRole(catalogue, r) && roles.includes(catalogue.roles[r]!.floor))
+      for (const w of catalogue.roles[r]!.workspaces) out.add(w);
+  return out;
+}
