@@ -88,6 +88,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   owner checked), so that owner task is dropped from handovers. PR-FBX-94 is already after the pilot (triage plan §3).
   Order: 945, WD/LD, the triage of FinbyxCl's new rows (for approval, nothing built), the Keycloak 26.8.2-5 scan on
   21 Dec, the CVE-2026-76844 waiver review by 4 Jan; each release in its own version PR.
+- **FinbyxCl triage update (R1-D-470, owner question #296, triage plan §6):** FinbyxCl's rows filed after #606 read
+  read-only on 15 Dec: PR-FBX-978 to 982, and PR-FBX-95 (12 Dec, missed by #606). Proposed pre-pilot: 978 (item 13);
+  after the pilot: 981 (#9098), 982 (#9099), 980, 979, 95. 980 (1) already shipped (`contracts` 1.75.0). Nothing built
+  until the owner answers.
 
 ## Sixtieth session (15 Dec 08:56 IST to the afternoon, owner chat) — handover
 
