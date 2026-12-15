@@ -46,10 +46,10 @@ Every part is additive: optional fields, new functions and methods, and one expa
 
 ### (c) PR-FBX-69: delivery after archive, through NOTIFY
 
-**Parked, 15 Dec 2026 (R1-D-450, owner question #280):** a presigned link inside the NOTIFY message would weaken
-IPB-02-15 and the NOTIFY contract (`vars` INTERNAL only; content above INTERNAL by deep link). Nothing below is built
-until the owner chooses. (a) and (b) are built as R1-D-449 records: a bounded `.docx` reader in `export` in place of
-`readZip`, and IPB-SEC codes in place of IPB-VAL-001.
+**Answered 15 Dec 2026, option (i) (owner question #280, R1-D-452):** NOTIFY carries a deep link to the product's
+signed-in route; the issuer checks access and presigns at the click for at most 300 seconds (IPB-02-15); the delivery
+record keeps channel, message id, SHA-256 and each presign's expiry, never the link. The design below, which put the presigned link in the message, is superseded; the build follows option (i) and this section is rewritten with it. (a) and (b) are built as
+R1-D-449 records.
 
 - `DocumentIssuer.deliver(ctx, id, { recipient, channel, templateKey })` on an `archived` issue:
   - It takes a presigned GET of the archived copy, at most 900 seconds, from a bucket in India. A bucket outside `IN`
