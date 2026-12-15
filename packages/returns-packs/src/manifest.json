@@ -27,8 +27,8 @@
     {
       "file": "packs/rbi-wdld-358.json",
       "id": "rbi-wdld-358",
-      "packVersion": "1.0.0",
-      "sha256": "b02d038f4ada0df8c4cff1c162e229e9f8f8ca10d3b966aa9e3f09ad8a3fd9da"
+      "packVersion": "1.1.0",
+      "sha256": "8a675b5d2a8d8c6990d7a383bdb6b853de2f4a1ca2bd43d6dfccd826b1bea0df"
     }
   ],
   "schema": "infrabyx.returns-packs.manifest/1"

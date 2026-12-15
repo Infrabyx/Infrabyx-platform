@@ -175,7 +175,11 @@
         "Reporting structure of the data would be row level, which would enable members/lenders to report multiple directors and guarantors of the borrower.",
         "A director other than whole-time director, including an independent director/nominee director shall not be included.",
         "In case of Government undertakings, instead of giving names of Chairman/Director, etc., a legend 'Govt. of ... undertaking' should be mentioned.",
-        "Separate files for suit filed and non-suit filed accounts shall be submitted."
+        "Separate files for suit filed and non-suit filed accounts shall be submitted.",
+        "Para 11(2): the amount compared with Rs 1 crore is the outstanding plus unapplied interest for a non-suit-filed account and the amount for which the suit was filed for a suit-filed account. The product supplies it separately from the reported outstanding; it is compared in full, before field 9 is rounded to Rs lakh half up (owner, 15 Dec 2026; R1-D-472 (a)).",
+        "The legend fills the blank the note prints with the government's name, e.g. 'Govt. of India undertaking' (owner, 15 Dec 2026; R1-D-472 (c)).",
+        "PANs (fields 7, 16 and 19) are checked as exactly 10 characters, AAAAA9999A, although the annex says 'minimum' for fields 16 and 19 (owner, 15 Dec 2026; R1-D-472 (e)).",
+        "Applies to every RBI-regulated entity (para 2(1)); the pack is layer-agnostic."
       ],
       "paragraph": "11",
       "thresholdPaise": "1000000000",
@@ -339,7 +343,11 @@
         "Reporting structure of the data would be row level, which would enable members/lenders to report multiple directors and guarantors of the borrower.",
         "The data / information should be submitted through Secure File Transfer Protocol (SFTP).",
         "Separate files for suit filed and non-suit filed accounts shall be submitted.",
-        "The annex numbers its fields 1 to 16 and then 18; the numbers are kept as printed."
+        "The annex numbers its fields 1 to 16 and then 18; the numbers are kept as printed.",
+        "A non-whole-time, independent or nominee director is reported with that marked against the name (para 5(15)).",
+        "PANs (fields 7, 14 and 18) are checked as exactly 10 characters, AAAAA9999A (owner, 15 Dec 2026; R1-D-472 (e)).",
+        "Applies only to NBFCs in the Middle Layer and above (para 2(1), the proviso to para 2(2), para 12(3)); the pack is layer-agnostic and the product gates Annex II by layer (R1-D-472 (f)).",
+        "The pack writes files only; SFTP delivery to the CICs is the product's (R1-D-472 (g))."
       ],
       "paragraph": "12",
       "title": "Annex II - Format for submission of data on cases of wilful default (suit-filed and non-suit filed accounts) to all CICs on a monthly basis",
@@ -347,7 +355,7 @@
     }
   },
   "citation": {
-    "basis": "Field numbers, names, types, maximum lengths, valid values and notes transcribed from the Annex I and Annex II tables of the annex PDFs the owner downloaded and FinbyxCl filed at docs/regulations/rbi (FinbyxCl #956); duties from paras 2(xi), 5(15), 11, 12, 17 and 18. RBI gives the fields, not a file layout: the layout below is the platform's reading (R1-D-469), unproven until a CIC accepts a test file.",
+    "basis": "Field numbers, names, types, maximum lengths, valid values and notes transcribed from the Annex I and Annex II tables of the annex PDFs the owner downloaded and FinbyxCl filed at docs/regulations/rbi (FinbyxCl #956); duties from paras 2(xi), 5(15), 11, 12, 17 and 18. RBI gives the fields, not a file layout: the layout below is the platform's reading (R1-D-469), unproven until a CIC accepts a test file. The owner's readings of 15 Dec 2026 (R1-D-472) are recorded in the notes and codes.",
     "guide": "Reserve Bank of India (Non-Banking Financial Companies - Treatment of Wilful Defaulters and Large Defaulters) Directions, 2025, RBI/DOR/2025-26/358, DOR.FIN.REC.No.277/20-16-003/2025-26, 28 November 2025 (updated as on 1 July 2026): Annex I (pp. 26-28) and Annex II (pp. 29-30)",
     "guideDate": "2025-11-28",
     "guideFile": "RBI-DOR-2025-26-358.pdf",
@@ -372,7 +380,7 @@
       "01": "Suit filed",
       "02": "Non-suit filed"
     },
-    "verify": "Annex I lists the suit status values without codes; Annex II's 01 and 02 are used for both. Annex I field 11 gives 'SUBST' and field 12 'SUBSTD' for substandard; 'SUBST' is used, as field 11 allows 5 characters. [VERIFY]"
+    "verify": "Annex I prints the suit status values without codes; Annex II's 01 and 02 are used for both. Field 11 by file (para 11(1)(ii)): the non-suit-filed file takes only DOUBT or LOSS, the suit-filed file DOUBT, LOSS, SUBST and STD; field 12 (MMMYY) is the month of that classification and takes the same codes: its 'SUBSTD' is a slip in the annex and field 11's 'SUBST' governs. A row that breaks this is refused with an error finding, never dropped (owner, 15 Dec 2026; R1-D-472 (b))."
   },
   "cycles": ["ME"],
   "effective": {
@@ -408,7 +416,7 @@
     "quote": "\"",
     "verify": "RBI's annexes give fields, types and lengths but no file layout. Taken: RFC 4180 CSV, UTF-8 without a byte order mark, a header row of the annex's field names, CRLF between lines and none after the last; a CIC-specific layout is a new pack. [VERIFY with each CIC]"
   },
-  "packVersion": "1.0.0",
+  "packVersion": "1.1.0",
   "schema": "infrabyx.returns-packs.format/1",
   "title": "RBI WD/LD Annex I and II (RBI/DOR/2025-26/358, updated as on 1 July 2026)"
 }
