@@ -1,5 +1,16 @@
 # @infrabyx/seed
 
+## 1.5.1
+
+### Patch Changes
+
+- Updated dependencies [570c90b]
+  - @infrabyx/contracts@1.79.0
+  - @infrabyx/config@1.28.0
+  - @infrabyx/audit@1.14.19
+  - @infrabyx/crypto@1.20.6
+  - @infrabyx/tenancy@1.39.1
+
 ## 1.5.0
 
 ### Minor Changes
