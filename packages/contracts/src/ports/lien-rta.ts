@@ -2,7 +2,8 @@
 // on mutual fund units held in a statement of account, marked at the fund's registrar (CAMS,
 // KFintech) or through MF Central, for a loan against mutual funds (Ecosystem Specification Part 7.3
 // step 4: "RTA lien for SOA units"): mark, status, revocation, invocation by redemption to the
-// lender, and the folio's statement.
+// lender, the folio's statement and (optional, PR-FBX-928, R1-D-460) the lienee's daily statement of
+// every lien in force in its name.
 //
 // The rules every adapter keeps: `IN`, at most CONFIDENTIAL; no PAN or Aadhaar number in any body
 // (`personal_data`, before anything is sent); the investor's OTP and consent references pass through,
@@ -16,6 +17,7 @@ import { PortError, type IpbErrorCode } from "../errors.js";
 import { CollateralSecurity, collateralPersonalDataProblems } from "../events/collateral-events.js";
 import type { Port, PortCall } from "./common.js";
 import { effectiveDataClass } from "./payload-class.js";
+import { STATEMENT_MAX_ENTRIES, indiaDate } from "./pledge-dep.js";
 
 const PORT = "LIEN_RTA";
 
@@ -54,7 +56,8 @@ export function lienTransitionAllowed(from: LienState, to: LienState): boolean {
 /**
  * The fixed `meta.reason` labels: `adapter_disabled`, `adapter_unconfigured` (`IPB-PORT-001`);
  * `data_class`, `personal_data` (`IPB-PORT-003`); `idempotency_conflict` (`IPB-PORT-004`);
- * `not_found`, `invalid_state`, `unsupported` (`IPB-PORT-001`).
+ * `not_found`, `invalid_state`, `unsupported` (`IPB-PORT-001`; also a lienee statement dated after
+ * today in India, or one of more than `STATEMENT_MAX_ENTRIES` entries, R1-D-460).
  */
 export const LIEN_RTA_REFUSALS = [
   "adapter_disabled",
@@ -141,6 +144,52 @@ export interface FolioStatement {
   adapter: string;
 }
 
+// ---- the lienee's statement (PR-FBX-928, R1-D-460) ----------------------------------------------
+
+/** The states in which a lien is in force, and so on the lienee's statement. */
+export const LIEN_IN_FORCE = ["MARKED", "REVOCATION_REQUESTED", "INVOCATION_REQUESTED"] as const;
+
+export const LieneeStatementQuery = z.object({ lieneeRef: ref, asOf: z.iso.date() }).strict();
+export type LieneeStatementQuery = z.input<typeof LieneeStatementQuery>;
+
+/** One lien in force and one scheme of it: ids and units only, never a name, PAN or address. */
+export const LieneeStatementEntry = z
+  .object({
+    /** The registrar's lien reference. */
+    lienRef: ref,
+    /** The product's request id, when the registrar holds it. */
+    lienRequestId: ref.optional(),
+    folio,
+    scheme_code: CollateralSecurity.shape.scheme_code.unwrap(),
+    /** The units of the scheme under the lien, a decimal up to four places. */
+    units: CollateralSecurity.shape.units,
+    state: z.enum(LIEN_IN_FORCE),
+  })
+  .strict();
+export type LieneeStatementEntry = z.infer<typeof LieneeStatementEntry>;
+
+export const LieneeStatementSchema = z
+  .object({
+    lieneeRef: ref,
+    asOf: z.iso.date(),
+    /** The registrar's own reference for this statement. */
+    statementRef: ref,
+    entries: z
+      .array(LieneeStatementEntry)
+      .max(STATEMENT_MAX_ENTRIES)
+      .superRefine((list, ctx) => {
+        const seen = new Set<string>();
+        for (const [i, e] of list.entries()) {
+          const k = `${e.lienRef}|${e.scheme_code}`;
+          if (seen.has(k)) ctx.addIssue({ code: "custom", path: [i], message: "twice" });
+          seen.add(k);
+        }
+      }),
+    adapter: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  })
+  .strict();
+export type LieneeStatement = z.infer<typeof LieneeStatementSchema>;
+
 export interface LienRtaPort extends Port {
   markLien(r: LienRequest, call?: PortCall): Promise<LienRecord>;
   lienStatus(lienRequestId: string, call?: PortCall): Promise<LienRecord>;
@@ -149,6 +198,13 @@ export interface LienRtaPort extends Port {
   /** Invocation: the units redeemed to the lender after the pre-invocation notice. */
   invokeByRedemption(lienRef: string, a: LienActionRequest, call?: PortCall): Promise<LienRecord>;
   statement(q: FolioStatementQuery, call?: PortCall): Promise<FolioStatement>;
+  /**
+   * PR-FBX-928 (R1-D-460): every lien in force in the lienee's name at the end of `asOf` (India),
+   * one entry per lien and scheme, with the registrar's own statement reference. A date after today
+   * in India is refused `unsupported` before anything is sent; so is a statement of more than
+   * `STATEMENT_MAX_ENTRIES` entries, never cut short. Optional, as `PledgeDepPort.pledgeeStatement`.
+   */
+  lieneeStatement?(q: LieneeStatementQuery, call?: PortCall): Promise<LieneeStatement>;
 }
 
 // ---- shared by every adapter and the fake ------------------------------------------------------
@@ -194,4 +250,37 @@ export function prepareLienRta<T extends z.ZodType>(
 
 export function prepareLienRef(adapter: string, id: string, call?: PortCall): string {
   return prepareLienRta(adapter, ref, id, call);
+}
+
+/**
+ * A lienee statement's query, checked as every body is (the lienee's reference is scanned for a PAN
+ * or Aadhaar number), then its date: one after today in India is refused `unsupported`, before
+ * anything is sent.
+ */
+export function prepareLieneeStatementQuery(
+  adapter: string,
+  raw: unknown,
+  now: Date,
+  call?: PortCall,
+): z.output<typeof LieneeStatementQuery> {
+  const q = prepareLienRta(adapter, LieneeStatementQuery, raw, call);
+  if (q.asOf > indiaDate(now))
+    throw lienRtaRefusal(
+      "IPB-PORT-001",
+      adapter,
+      "unsupported",
+      `no statement for ${q.asOf}, after today in India`,
+    );
+  return q;
+}
+
+/** A lienee statement of more entries than one statement holds is refused, never cut short. */
+export function assertLieneeStatementSize(adapter: string, entries: number): void {
+  if (entries > STATEMENT_MAX_ENTRIES)
+    throw lienRtaRefusal(
+      "IPB-PORT-001",
+      adapter,
+      "unsupported",
+      `a statement of ${entries} entries, more than ${STATEMENT_MAX_ENTRIES}`,
+    );
 }

@@ -9,6 +9,10 @@
 //   updated_at }`); `GET /v1/pledges/{id}`; `POST /v1/pledges/{id}/cancel`;
 //   `POST /v1/pledges/by-psn/{psn}/closure` and `/invocation` keyed by the action's request id;
 //   `GET /v1/accounts/{bo_id}/holdings?as_of=`; `GET /v1/health`;
+// - the pledgee's statement (PR-FBX-928, R1-D-460): `GET /v1/pledgees/{bo_id}/statement?as_of=`,
+//   answered `{ statement_ref, pledges: [{ psn, pledge_request_id?, pledgor_bo_id, isin, quantity,
+//   status }] }`, one item per pledge and ISIN in force; more than 10,000 items is refused
+//   `unsupported`, never cut short;
 // - refusals `{ code }`: 404 `not_found`, 409 `not_cancellable` or `invalid_state`, 422
 //   `idempotency_key_reused`, 400 `unsupported`.
 // The borrower's OTP is entered at the depository, never here; the consent reference passes through.
@@ -20,13 +24,18 @@ import {
   PledgeActionRequest,
   PledgeRecordSchema,
   PledgeRequest,
+  PledgeeStatementSchema,
+  assertPledgeeStatementSize,
   pledgeDepRefusal,
   preparePledgeDep,
   preparePledgeRef,
+  preparePledgeeStatementQuery,
   type AdapterDescriptor,
   type HoldingsStatement,
   type PledgeDepPort,
   type PledgeRecord,
+  type PledgeeStatement,
+  type PledgeeStatementQuery,
   type PortCall,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
@@ -139,6 +148,44 @@ export function mapDepositoryHoldings(
     }),
     adapter,
   };
+}
+
+/**
+ * STUB-SHAPED [VERIFY]: the pledgee's statement, cut to the port's fields (no pledgor's name). More
+ * items than one statement holds is refused `unsupported`; an item outside the shape is the
+ * depository's error.
+ */
+export function mapDepositoryPledgeeStatement(
+  adapter: DepositoryAdapter,
+  pledgeeAccount: string,
+  asOf: string,
+  body: unknown,
+): PledgeeStatement {
+  const b = (body ?? {}) as { statement_ref?: unknown; pledges?: unknown };
+  if (!Array.isArray(b.pledges))
+    throw vendorError(PORT, adapter, 502, "a statement without pledges");
+  assertPledgeeStatementSize(adapter, b.pledges.length);
+  const r = PledgeeStatementSchema.safeParse({
+    pledgeeAccount,
+    asOf,
+    statementRef: b.statement_ref,
+    entries: b.pledges.map((p: Record<string, unknown> | null) => {
+      const x = p ?? {};
+      return {
+        pledgeRef: x.psn,
+        ...(typeof x.pledge_request_id === "string"
+          ? { pledgeRequestId: x.pledge_request_id }
+          : {}),
+        pledgorAccount: x.pledgor_bo_id,
+        isin: x.isin,
+        units: x.quantity,
+        state: x.status,
+      };
+    }),
+    adapter,
+  });
+  if (!r.success) throw vendorError(PORT, adapter, 502, "a statement outside the port's shape");
+  return r.data;
 }
 
 export class DepositoryPledge implements PledgeDepPort {
@@ -291,6 +338,16 @@ export class DepositoryPledge implements PledgeDepPort {
       "account",
     );
     return mapDepositoryHoldings(this.adapter, q.account, q.asOf, body);
+  }
+
+  async pledgeeStatement(raw: PledgeeStatementQuery, call?: PortCall): Promise<PledgeeStatement> {
+    const q = preparePledgeeStatementQuery(this.adapter, raw, this.now(), call);
+    const body = await this.call(
+      "GET",
+      `/v1/pledgees/${encodeURIComponent(q.pledgeeAccount)}/statement?as_of=${q.asOf}`,
+      "pledgee",
+    );
+    return mapDepositoryPledgeeStatement(this.adapter, q.pledgeeAccount, q.asOf, body);
   }
 
   async health(): Promise<PortHealth> {

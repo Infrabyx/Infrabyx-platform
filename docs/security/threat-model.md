@@ -2021,6 +2021,30 @@ not on the approved allow-list (ES256, PS256; PL2-C-02, PL2-D-48), so every plat
   Verification would need RS256 as a new C-item, the AA Central Registry's keys and their rotation, and its own threat
   model.
 
+### 3.246 The pledgee's daily statement of every pledge and lien (`contracts`, `connectors`, `fakes`, `testing`; PR-FBX-928, R1-D-460)
+
+New data flow, off like the rest of the ports (§3.229): once a day a product asks the depository for every pledge in
+force in its pledgee account, and the registrar or MF Central for every lien in force under its lienee reference,
+instead of one holdings statement per loan. The answer is CONFIDENTIAL: pledge and lien references, the pledgors'
+demat account ids or folios, ISINs or scheme codes and units.
+
+- **I (more than the pledgee's own book):** the query names one pledgee account or lienee reference; the contract cases
+  prove another pledgee's pledges never appear. The mapping keeps only ids and units; a pledgor's or investor's name in
+  the answer is dropped, and no PAN, Aadhaar number or address has a field. **Residual:** the pledgors' account ids and
+  folios are themselves CONFIDENTIAL identifiers, now listed together for the whole book; the product holds them as it
+  already does per loan.
+- **I (personal data in the query):** the query is checked as every body is (the class at most CONFIDENTIAL, a PAN or
+  Aadhaar number refused `IPB-PORT-003`) before anything is sent.
+- **T (a wrong or partial statement):** each entry is checked against the port's schema (states in force only, an ISIN
+  with its check digit, units as decimals, each pledge and ISIN once, a pledgee never its own pledgor); an answer
+  outside it is the provider's error. More than 10,000 entries is refused `unsupported`, never cut short, so a
+  reconciliation never reads a part as the whole. The provider's statement reference is carried so a run can be traced
+  to the statement it read.
+- **T (a statement of a day not yet ended):** a date after today in India is refused before anything is sent.
+- **R:** a read; nothing is written at the provider or here.
+- **D:** one call a day per account; an answer over the egress client's 4 MiB cap fails closed, never read in part.
+- **S, E:** unchanged from §3.229 (one configured host, token from SECRETS, flags changed only by `PLT_SUPER_ADMIN`).
+
 ### 3.245 A legal entity's ecosystem id (`tenancy`; PR-FBX-920, R1-D-459)
 
 New data flow: a tenant manager enters the `reid` (or `lnd_` id) the Operations Hub assigned to a legal entity; products
