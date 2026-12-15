@@ -4004,6 +4004,39 @@ const issue = await issuer.issue(ctx, input); // issue.templateCode, templateSou
   environment variable. `@infrabyx/workflow` now depends on `@infrabyx/export`.
 - Delivery after archive through NOTIFY (PR-FBX-69) is not built yet: it waits for the owner (question #280).
 
+## 7hy. Register evidence and RE customer document codes (`@infrabyx/contracts` minor; PR-FBX-70, PR-UDF-093; R1-D-448)
+
+**Register evidence.** When a product submits a register export as evidence, it can say what the file covers, so
+LawDocsComply reads the evidence without opening the rows. The export is one of the artefacts; the block names its hash.
+
+```ts
+const data = EvidenceSubmittedData.parse({
+  evidence_id: "evd_reg_fra09_2026q3",
+  control_id: "ctl.register.fr_a09",
+  artefacts: [{ uri: "storage:tenant/tnt_x/exports/fr-a09-q3.xlsx", sha256: exportSha }],
+  signer: { type: "user", id: "usr_compliance" },
+  collected_at: new Date().toISOString(),
+  register: {
+    code: "FR-A09",
+    sheet: "Loans",
+    period: { from: "2026-07-01", to: "2026-09-30" },
+    row_count: 1250,
+    definition_version: "1.2.0",
+    export_sha256: exportSha, // must be one of the artefacts' hashes
+  },
+});
+```
+
+The block is optional; consumers on the earlier schema keep reading the event (the owner approved it as PR-064, Ecosystem
+Spec §3.4).
+
+**RE customer documents.** Share the regulated entity's other customer documents with the codes in
+`RE_CUSTOMER_DOCUMENT_TYPES` (`DEFICIENCY_LETTER`, `DECLINE_LETTER`, `CHANGE_OF_TERMS_NOTICE`, `RATE_RESET_INTIMATION`,
+`QUARTERLY_STATEMENT`, `SMA_NPA_INFORMATION`, `MICROFINANCE_LOAN_CARD`, `PERIODIC_KYC_UPDATION_INTIMATION`,
+`BENEFICIAL_OWNERSHIP_DECLARATION`, `FPC_ACKNOWLEDGEMENT`, `SCHEDULE_OF_RATES_AND_CHARGES`, `CITIZENS_CHARTER`,
+`CUSTOMER_FEEDBACK_SURVEY`), so every LOS sends the same code for the same document. `DocumentShared.type` stays open: a
+code not in the list is still accepted.
+
 ## 7hx. Registers fed from a product's own records (`@infrabyx/registers`, `@infrabyx/contracts` minors; PR-FBX-66; R1-D-445)
 
 A sheet can take its record columns from the product's own tables and keep only the manual columns.

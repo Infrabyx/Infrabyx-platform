@@ -2018,6 +2018,20 @@ that is returned to the product, not stored.
   reviewer can match it to the filed copy; the draft still goes through `ChecklistService` and its approvals.
 - **Residual:** the cell text is the user's own and is shown back to them; the product renders it as text.
 
+### 3.239 Register evidence on `EvidenceSubmitted` and the RE customer document codes (`contracts`; PR-FBX-70, PR-UDF-093, R1-D-448)
+
+New data on an existing flow: `EvidenceSubmitted` (any product to LawDocsComply, Ecosystem §3.4) may carry a `register`
+block naming a register, sheet, period, row count, definition version and the export's SHA-256. No rows ride along.
+`RE_CUSTOMER_DOCUMENT_TYPES` adds spellings only; no data moves.
+
+- **I (register contents leaking to the consumer):** the block is strict, with only counts, codes, dates and a hash, so a
+  producer cannot attach rows or free text through it; the file stays an artefact the consumer fetches under its own
+  access.
+- **T (a hash the consumer cannot check):** `export_sha256` must equal one of the event's artefact hashes.
+- **S (an older consumer misreading the event):** the block is optional and the payload stays open, so a consumer on
+  the earlier schema ignores it.
+- **Residual:** the row count and period tell the consumer how large a register is; that is the purpose of the block.
+
 ### 3.238 Source-fed registers (`registers`, `contracts`; PR-FBX-66, R1-D-445)
 
 New data flow: a product's own records read by a `RegisterSource` inside the caller's transaction and merged, in
