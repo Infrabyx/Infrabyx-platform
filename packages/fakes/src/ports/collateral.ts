@@ -119,6 +119,7 @@ const PLEDGE_ENCUMBERS: readonly PledgeState[] = [
 
 interface PledgeEntry {
   body: string;
+  agreementNo: string;
   pledgorAccount: string;
   pledgeeAccount: string;
   record: PledgeRecord;
@@ -204,6 +205,7 @@ export class FakePledgeDepository implements PledgeDepPort {
     const at = this.now();
     const e: PledgeEntry = {
       body,
+      agreementNo: r.agreementNo,
       pledgorAccount: r.pledgorAccount,
       pledgeeAccount: r.pledgeeAccount,
       actions: new Map(),
@@ -296,6 +298,14 @@ export class FakePledgeDepository implements PledgeDepPort {
         );
     }
     this.move(e, kind);
+    // PR-FBX-978 (1): the record echoes the action the lender lodged, with its request id.
+    e.record = {
+      ...e.record,
+      lastAction: {
+        kind: kind === "CLOSURE_REQUESTED" ? "CLOSURE" : "INVOCATION",
+        requestId: a.requestId,
+      },
+    };
     e.actions.set(a.requestId, body);
     return structuredClone(e.record);
   }
@@ -339,6 +349,7 @@ export class FakePledgeDepository implements PledgeDepPort {
         entries.push({
           pledgeRef: e.record.pledgeRef as string,
           pledgeRequestId: e.record.pledgeRequestId,
+          agreementNo: e.agreementNo,
           pledgorAccount: e.pledgorAccount,
           isin: s.isin as string,
           units: s.units,
@@ -383,6 +394,7 @@ const LIEN_ENCUMBERS: readonly LienState[] = [
 
 interface LienEntry {
   body: string;
+  agreementNo: string;
   folio: string;
   lieneeRef: string;
   record: LienRecord;
@@ -466,6 +478,7 @@ export class FakeLienRta implements LienRtaPort {
     const at = this.now();
     const e: LienEntry = {
       body,
+      agreementNo: r.agreementNo,
       folio: r.folio,
       lieneeRef: r.lieneeRef,
       actions: new Map(),
@@ -541,6 +554,14 @@ export class FakeLienRta implements LienRtaPort {
         );
     }
     this.move(e, kind);
+    // PR-FBX-978 (1): the record echoes the action the lender lodged, with its request id.
+    e.record = {
+      ...e.record,
+      lastAction: {
+        kind: kind === "REVOCATION_REQUESTED" ? "REVOCATION" : "INVOCATION",
+        requestId: a.requestId,
+      },
+    };
     e.actions.set(a.requestId, body);
     return structuredClone(e.record);
   }
@@ -580,6 +601,7 @@ export class FakeLienRta implements LienRtaPort {
         entries.push({
           lienRef: e.record.lienRef as string,
           lienRequestId: e.record.lienRequestId,
+          agreementNo: e.agreementNo,
           folio: e.folio,
           scheme_code: s.scheme_code as string,
           units: s.units,
