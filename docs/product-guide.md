@@ -3951,6 +3951,31 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ih. Rate sensitivity both ways, and the duration gap (`@infrabyx/regcalc` minor; PR-FBX-961; R1-D-461)
+
+`almModel`'s `setup.shockBp` is now signed: 1 to 10,000 for a rise, −1 to −10,000 for a fall (never 0; default 200,
+which gives the same figures as before). Whatever sign you ask for, `rate.rise` and `rate.fall` give both directions at
+that size (the model is linear). `earningsDirection` and `eveDirection` still name the direction that hurts.
+
+```ts
+const r = almModel({ ...input, setup: { ...input.setup, shockBp: -200 } });
+r.rate.fall.eveChange; // −200 bp
+r.rate.rise.eveChange; // +200 bp, the negation
+
+const g = durationGap({
+  assets: r.rate.totalAssets, // A: rate-sensitive assets
+  liabilities: r.rate.totalLiabilities,
+  assetDuration: "2.5", // Macaulay, years: your approved entry
+  liabilityDuration: "1.5",
+  discountRate: "0.1",
+}); // g.dgap, g.leverage, g.shocks[i] = { shockBp, eveChange } for ±100 and ±200 by default
+```
+
+- `durationGap` is an internal measure (ALM paras 45 and 46) beside `almModel`'s bucket-midpoint figure, never a
+  regulatory one. It is exact and unrounded: round for display yourself.
+- Durations are 0 to 50 years and r is 0 to 1. A must be above 0. Nothing is derived from the buckets: if no approved
+  duration entry is in force, show "not recorded", never 0.
+
 ## 7ia. Delivering an archived document by deep link (`@infrabyx/workflow` minor; PR-FBX-69; owner answer #280 (i); R1-D-452, R1-D-453)
 
 After `archive`, send the document through NOTIFY. The message carries your signed-in route, never a link to the file;

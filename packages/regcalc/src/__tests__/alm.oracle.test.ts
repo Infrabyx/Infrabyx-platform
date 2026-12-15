@@ -3,7 +3,15 @@
 // Handover and Checks reproduced from its Setup and inputs (PR-FBX-71). The example has no
 // Liquidity Coverage Ratio (it does not apply), so `alm.test.ts` covers that path.
 import { describe, expect, it } from "vitest";
-import { ALM_BUCKETS, almModel, type AlmInput, type Dec } from "../index.js";
+import {
+  ALM_BUCKETS,
+  almModel,
+  D,
+  DURATION_GAP_SHOCKS_BP,
+  durationGap,
+  type AlmInput,
+  type Dec,
+} from "../index.js";
 import { ORACLES, openOracle } from "./oracle.js";
 
 const o = openOracle(ORACLES.alm);
@@ -218,5 +226,89 @@ describe("ALM-M01: the worked example, every formula cell (PR-FBX-71)", () => {
 
   it("leaves no formula cell unchecked", () => {
     expect(o.uncovered()).toEqual([]);
+  });
+});
+
+describe("ALM-M01 rate sensitivity both ways, and the duration gap (PR-FBX-961; R1-D-461)", () => {
+  const up = almModel(input);
+  const down = almModel({
+    ...input,
+    setup: { ...input.setup, shockBp: -(input.setup.shockBp ?? 200) },
+  });
+
+  it("a fall of the same size negates every bucket's effect and keeps the adverse direction", () => {
+    expect(down.rate.shockBp).toBe(-(input.setup.shockBp ?? 200));
+    for (const [i, b] of down.rate.buckets.entries()) {
+      expect(b.niiChange.eq(up.rate.buckets[i]!.niiChange.neg())).toBe(true);
+      expect(b.eveChange.eq(up.rate.buckets[i]!.eveChange.neg())).toBe(true);
+    }
+    expect(down.rate.earningsAtRisk.eq(up.rate.earningsAtRisk)).toBe(true);
+    expect(down.rate.eveFall.eq(up.rate.eveFall)).toBe(true);
+    expect(down.rate.earningsDirection).toBe(up.rate.earningsDirection);
+    expect(down.rate.eveDirection).toBe(up.rate.eveDirection);
+    expect(down.rate.earningsResult).toBe(up.rate.earningsResult);
+  });
+
+  it("gives both directions in one call, whichever sign was asked", () => {
+    for (const r of [up, down]) {
+      expect(r.rate.rise.shockBp).toBe(Math.abs(r.rate.shockBp));
+      expect(r.rate.fall.shockBp).toBe(-Math.abs(r.rate.shockBp));
+      expect(r.rate.rise.niiChange.eq(up.rate.niiChange)).toBe(true);
+      expect(r.rate.rise.eveChange.eq(up.rate.eveChange)).toBe(true);
+      expect(r.rate.fall.niiChange.eq(up.rate.niiChange.neg())).toBe(true);
+      expect(r.rate.fall.eveChange.eq(up.rate.eveChange.neg())).toBe(true);
+    }
+  });
+
+  it("refuses a zero shock and one beyond 10,000 either way", () => {
+    for (const shockBp of [0, 10_001, -10_001, 1.5])
+      expect(() => almModel({ ...input, setup: { ...input.setup, shockBp } })).toThrow(/shockBp/);
+  });
+
+  it("works DGAP = D_A − (L ÷ A) × D_L and ΔEVE ≈ −DGAP × A × Δr ÷ (1 + r) on the example's book", () => {
+    const A = up.rate.totalAssets;
+    const L = up.rate.totalLiabilities;
+    const g = durationGap({
+      assets: A.toString(),
+      liabilities: L.toString(),
+      assetDuration: "2.5",
+      liabilityDuration: "1.5",
+      discountRate: "0.1",
+    });
+    expect(g.leverage.eq(L.div(A))).toBe(true);
+    expect(g.dgap.eq(new D("2.5").minus(L.div(A).times("1.5")))).toBe(true);
+    expect(g.shocks.map((s) => s.shockBp)).toEqual([...DURATION_GAP_SHOCKS_BP]);
+    for (const s of g.shocks)
+      expect(
+        s.eveChange.eq(g.dgap.neg().times(A).times(new D(s.shockBp).div(10_000)).div("1.1")),
+      ).toBe(true);
+  });
+
+  it("matches a hand-worked case and refuses what is not defined", () => {
+    const g = durationGap({
+      assets: "1000",
+      liabilities: "800",
+      assetDuration: "2.5",
+      liabilityDuration: "1.5",
+      discountRate: "0.1",
+      shocksBp: [100, -200],
+    });
+    expect(g.leverage.toString()).toBe("0.8");
+    expect(g.dgap.toString()).toBe("1.3");
+    expect(g.shocks[0]!.eveChange.toFixed(6)).toBe("-11.818182");
+    expect(g.shocks[1]!.eveChange.toFixed(6)).toBe("23.636364");
+    const base = {
+      assets: "1000",
+      liabilities: "800",
+      assetDuration: "2",
+      liabilityDuration: "1",
+      discountRate: "0.08",
+    };
+    expect(() => durationGap({ ...base, assets: "0" })).toThrow(/assets/);
+    expect(() => durationGap({ ...base, assetDuration: "51" })).toThrow(/assetDuration/);
+    expect(() => durationGap({ ...base, discountRate: "1.5" })).toThrow(/discountRate/);
+    expect(() => durationGap({ ...base, shocksBp: [100, 100] })).toThrow(/once/);
+    expect(() => durationGap({ ...base, shocksBp: [0] })).toThrow(/shocksBp/);
+    expect(() => durationGap({ ...base, shocksBp: [] })).toThrow(/shocksBp/);
   });
 });
