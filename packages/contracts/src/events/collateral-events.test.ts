@@ -273,6 +273,22 @@ describe("@IPB-01 §6.5 collateral events (PR-FBX-908)", () => {
     expect(MarginCallRaisedData.safeParse({ ...m, cure_deadline: m.raised_at }).success).toBe(
       false,
     );
+    // PR-FBX-978 (7), R1-D-474: a shortfall due at once (CF para 106(1)) has the call as its deadline.
+    const now = { ...m, due_immediately: true, cure_deadline: m.raised_at };
+    expect(MarginCallRaisedData.safeParse(now).success).toBe(true);
+    expect(
+      MarginCallRaisedData.safeParse({
+        ...now,
+        cure_deadline: new Date(Date.parse(m.raised_at)).toISOString(),
+      }).success,
+    ).toBe(true);
+    expect(MarginCallRaisedData.safeParse({ ...m, due_immediately: true }).success).toBe(false);
+    expect(MarginCallRaisedData.safeParse({ ...m, due_immediately: false }).success).toBe(true);
+    expect(
+      MarginCallRaisedData.safeParse({ ...m, due_immediately: false, cure_deadline: m.raised_at })
+        .success,
+    ).toBe(false);
+    expect(MarginCallRaisedData.safeParse({ ...now, due_immediately: "yes" }).success).toBe(false);
     expect(
       MarginCallLapsedData.safeParse({ ...examples.MarginCallLapsed, next_step: "INVOKED" })
         .success,

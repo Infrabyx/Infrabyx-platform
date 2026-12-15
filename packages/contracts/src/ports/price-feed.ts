@@ -129,6 +129,29 @@ export function priceSnapshotAge(
   return age;
 }
 
+/**
+ * PR-FBX-978 (2), R1-D-474: the file of `kind` dated exactly `fileDate`, never an older one. A price
+ * is never carried forward: when the newest file on or before the date is of another day (or there is
+ * none) the answer is the refusal `not_found` (`IPB-PORT-001`), so the caller treats that date as
+ * having no file.
+ */
+export async function exactPriceSnapshot(
+  port: PriceFeedPort,
+  kind: PriceKind,
+  fileDate: string,
+  call?: PortCall,
+): Promise<PriceSnapshot> {
+  const snap = await port.snapshot(kind, fileDate, call);
+  if (snap.fileAsOf !== fileDate)
+    throw priceFeedRefusal(
+      "IPB-PORT-001",
+      snap.adapter,
+      "not_found",
+      `no ${kind} file of ${fileDate}: the newest on or before it is of ${snap.fileAsOf}, and a price is never carried forward`,
+    );
+  return snap;
+}
+
 // ---- shared by every adapter and the fake ------------------------------------------------------
 
 export function priceFeedRefusal(
