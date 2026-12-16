@@ -1,0 +1,180 @@
+// The workbench style (FinbyxCl PR-FBX-988; R1-D-480): a dense staff-application look for the
+// shell, opt-in. Shipped as `dist/workbench.css`; a product links it after `styles.css` and its
+// token stylesheet and sets `data-ibx-style="workbench"` on `<html>` (or on a container to try it
+// on one page). Every rule is scoped under that attribute, so linking the file alone changes
+// nothing, and no product that leaves it out changes at all. Tokens only: no colour literal (the
+// state backgrounds `--color-primary-tint`, `--color-hover` and `--color-pressed` are derived per
+// product, theme and tenant override, IPB-07-32). Motion uses the duration tokens, which are zero
+// under reduced motion (IPB-06-34). The focus ring stays the global token ring (IPB-06-21).
+const S = '[data-ibx-style="workbench"]';
+/** The style on the root element: the sidebar is fixed on the left of the whole window. */
+const R = ':root[data-ibx-style="workbench"]';
+
+export const WORKBENCH_STYLE = "workbench" as const;
+
+export const WORKBENCH_CSS = String.raw`
+/* @infrabyx/ui workbench style (R1-D-480). Opt in with data-ibx-style="workbench". */
+${S} { --wb-side: 15rem; --wb-bar: 2px; }
+
+/* Frame: the sidebar fixed on the left at 48rem and wider; the top bar sticky over the content. */
+${S} .ibx-main { max-width: none; padding: var(--space-4) var(--space-6) var(--space-8); }
+${S} .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); }
+@media (min-width: 48.0625rem) {
+  ${R}:has(.ibx-shell__side) body { padding-left: var(--wb-side); }
+  ${R} .ibx-shell { display: block; }
+  ${R} .ibx-shell__side { position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--wb-side); overflow-y: auto; }
+}
+${S} .ibx-header { position: sticky; top: 0; z-index: 40; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm); }
+${S} .ibx-header__tools { flex: 1 1 24rem; flex-wrap: nowrap; gap: var(--space-2); min-width: 0; }
+${S} .ibx-header__end { gap: var(--space-1); flex-wrap: nowrap; }
+@media (max-width: 48rem) {
+  ${S} .ibx-header__tools { flex-wrap: wrap; flex-basis: 100%; }
+  ${S} .ibx-topsearch { flex-basis: 100%; }
+  ${S} .ibx-header__end { margin-left: 0; }
+}
+
+/* The sidebar's frame: workspace box, context line, navigation, Settings and Help at the foot. */
+${S} .ibx-sideframe { gap: var(--space-2); padding: var(--space-3); }
+@media (min-width: 48.0625rem) { ${R} .ibx-sideframe { min-height: 100vh; } }
+${S} .ibx-sideframe__context { display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-1);
+  font-size: var(--text-xs); color: var(--color-text-muted); }
+${S} .ibx-sideframe__foot { padding-top: var(--space-2); }
+${S} .ibx-workspace { margin: 0; }
+${S} .ibx-workspace__summary, ${S} p.ibx-workspace { display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--control-min); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface); list-style: none; }
+${S} .ibx-workspace__summary { cursor: pointer; }
+${S} .ibx-workspace__summary::-webkit-details-marker { display: none; }
+${S} .ibx-workspace__summary::after { content: ""; flex: none; margin-left: auto; width: 0.5rem; height: 0.5rem;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-25%) rotate(45deg); }
+${S} .ibx-workspace[open] > .ibx-workspace__summary::after { transform: translateY(25%) rotate(-135deg); }
+${S} .ibx-workspace__summary:hover { background: var(--color-hover); }
+${S} .ibx-workspace__mark { display: inline-flex; flex: none; width: 1.5rem; height: 1.5rem; }
+${S} .ibx-workspace__mark > svg, ${S} .ibx-workspace__mark > img { width: 100%; height: 100%; }
+${S} .ibx-workspace__name { display: grid; flex: 1 1 auto; min-width: 0; line-height: 1.25; font-weight: 700; }
+${S} .ibx-workspace__description { font-size: var(--text-xs); }
+${S} .ibx-workspace__list { display: grid; gap: 1px; margin-top: var(--space-1); }
+${S} .ibx-workspace__list a { display: flex; align-items: center; min-height: var(--row-height); padding: 0 var(--space-2);
+  border-radius: var(--radius-sm); color: var(--color-text); text-decoration: none; }
+${S} .ibx-workspace__list a:hover { background: var(--color-hover); }
+${S} .ibx-workspace__list a[aria-current] { background: var(--color-primary-tint); color: var(--color-primary);
+  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
+
+/* Sidebar rows: the whole row is the link, no underline; hover, pressed, and the current row
+   tinted with a 2 px bar on its left (aria-current carries it for assistive technology). */
+${S} .ibx-sidenav, ${S} .ibx-groupnav { padding: 0; }
+${S} .ibx-sidenav__list, ${S} .ibx-groupnav__top, ${S} .ibx-groupnav__list { display: grid; gap: 1px; }
+${S} .ibx-sidenav__group + .ibx-sidenav__group, ${S} .ibx-sidenav__list + .ibx-sidenav__group,
+${S} .ibx-sidenav__group + .ibx-sidenav__list { margin-top: var(--space-3); }
+${S} .ibx-sidenav__heading { margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-xs);
+  font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+${S} .ibx-sidenav__link, ${S} .ibx-groupnav__link, ${S} .ibx-groupnav__summary {
+  display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 0 var(--space-2);
+  border-radius: var(--radius-sm); color: var(--color-text); font-weight: 400; text-decoration: none;
+  transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-sidenav__link:hover, ${S} .ibx-groupnav__link:hover, ${S} .ibx-groupnav__summary:hover { background: var(--color-hover); }
+${S} .ibx-sidenav__link:hover .ibx-nav-label, ${S} .ibx-groupnav__link:hover .ibx-nav-label { text-decoration: underline; }
+${S} .ibx-sidenav__link:active, ${S} .ibx-groupnav__link:active, ${S} .ibx-groupnav__summary:active { background: var(--color-pressed); }
+${S} .ibx-sidenav__link[aria-current], ${S} .ibx-groupnav__link[aria-current] { background: var(--color-primary-tint);
+  color: var(--color-primary); font-weight: 600; box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
+${S} .ibx-sidenav__item > .ibx-nav-hint, ${S} .ibx-groupnav__item > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-1);
+  font-size: var(--text-xs); }
+${S} .ibx-nav-label { flex: 1 1 auto; min-width: 0; }
+${S} .ibx-nav-icon { width: 1.25rem; height: 1.25rem; color: inherit; }
+${S} .ibx-nav-count { flex: none; margin-left: auto; min-width: 1.75rem; padding: 0 var(--space-2); border-radius: 999px;
+  font-size: var(--text-xs); font-weight: 600; line-height: 1.25rem; text-align: center; color: var(--color-text);
+  background: var(--color-bg); box-shadow: inset 0 0 0 1px var(--color-border); }
+${S} .ibx-nav-count--inline { min-width: 0; margin-left: var(--space-1); padding: 0; font-size: inherit; font-weight: inherit;
+  line-height: inherit; color: inherit; background: none; box-shadow: none; }
+
+/* Grouped variant: sections open to show their entries (one open at a time), a chevron on the right. */
+${S} .ibx-groupnav__summary { cursor: pointer; flex-wrap: wrap; row-gap: 0; list-style: none; }
+${S} .ibx-groupnav__summary::before { display: none; }
+${S} .ibx-groupnav__summary::after { content: ""; order: 1; flex: none; margin-left: auto; width: 0.5rem; height: 0.5rem;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+${S} .ibx-groupnav__group[open] > .ibx-groupnav__summary::after { transform: translateY(-25%) rotate(45deg); }
+${S} .ibx-groupnav__label { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-3); min-width: 0; }
+${S} .ibx-groupnav__summary > .ibx-nav-hint { order: 2; flex-basis: 100%; padding: 0 0 var(--space-1); font-size: var(--text-xs); }
+${S} .ibx-groupnav__group:has([aria-current]) > .ibx-groupnav__summary { color: var(--color-primary); font-weight: 600; }
+${S} .ibx-groupnav__list { padding: 1px 0 var(--space-1) var(--space-6); }
+${S} .ibx-groupnav__entry--heading > .ibx-sidenav__heading { margin-top: var(--space-2); }
+
+/* Tab bar: no underlined text; a 2 px indicator under the current tab; "· n" counts; it never
+   wraps: the list scrolls inside the bar, shaded at an edge while tabs are hidden past it. */
+${S} .ibx-pagetabs { margin: 0 0 var(--space-4); border-bottom: 1px solid var(--color-border); }
+${S} .ibx-pagetabs__list { position: relative; flex-wrap: nowrap; gap: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+  scroll-padding-inline: var(--space-8);
+  background:
+    linear-gradient(to right, var(--color-bg) 40%, transparent) left center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to left, var(--color-bg) 40%, transparent) right center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--color-text) 22%, transparent), transparent) left center / var(--space-3) 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--color-text) 22%, transparent), transparent) right center / var(--space-3) 100% no-repeat scroll; }
+${S} .ibx-pagetabs__item { flex: none; }
+${S} .ibx-pagetabs__link { min-height: var(--control-min); padding: 0 var(--space-3); white-space: nowrap; text-decoration: none;
+  color: var(--color-text-muted); transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-pagetabs__link:hover { color: var(--color-text); background: var(--color-hover); }
+${S} .ibx-pagetabs__link:hover .ibx-nav-label { text-decoration: underline; }
+${S} .ibx-pagetabs__link:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+${S} .ibx-pagetabs__link[aria-current="page"] { color: var(--color-primary); font-weight: 600;
+  box-shadow: inset 0 calc(-1 * var(--wb-bar)) 0 var(--color-primary); }
+${S} .ibx-pagetabs__item > .ibx-nav-hint { padding: 0 var(--space-3) var(--space-1); font-size: var(--text-xs); white-space: nowrap; }
+
+/* Top bar parts. */
+${S} .ibx-bizdate { flex: none; min-height: var(--control-min); padding: 0 var(--space-2); border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
+${S} .ibx-topsearch { flex: 1 1 12rem; min-height: var(--control-min); padding: 0 var(--space-2); border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-muted); }
+${S} .ibx-topsearch:focus-within { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }
+${S} .ibx-topsearch__input { min-height: calc(var(--control-min) - 2px); padding: 0; border: 0; background: transparent; }
+${S} .ibx-topsearch__input:focus, ${S} .ibx-topsearch__input:focus-visible { outline: none; }
+${S} .ibx-topsearch__input::placeholder { color: var(--color-text-muted); opacity: 1; }
+${S} .ibx-topsearch__key { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); }
+${S} .ibx-header .ibx-switcher__button { gap: var(--space-2); min-height: var(--control-min); padding: 0 var(--space-3);
+  border-width: 1px; border-color: var(--color-border); border-radius: var(--radius-sm); font-size: var(--text-sm); white-space: nowrap; }
+${S} .ibx-header .ibx-switcher__button:hover { background: var(--color-hover); }
+${S} .ibx-iconbutton { border: 0; border-radius: var(--radius-sm); color: var(--color-text-muted);
+  transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-iconbutton:hover { color: var(--color-text); background: var(--color-hover); }
+${S} .ibx-iconbutton:active { background: var(--color-pressed); }
+${S} .ibx-iconbutton__badge { position: absolute; top: 0; right: 0; }
+${S} .ibx-iconbutton__badge .ibx-nav-count { display: block; min-width: 1.125rem; margin: 0; padding: 0 var(--space-1);
+  line-height: 1.125rem; color: var(--color-danger-bg); background: var(--color-danger); box-shadow: none; }
+${S} .ibx-switcher--create .ibx-switcher__button::after, ${S} .ibx-switcher--account .ibx-switcher__button::after { content: none; }
+${S} .ibx-switcher--modules .ibx-switcher__button::after { content: ""; width: 0.4375rem; height: 0.4375rem; margin-left: var(--space-1);
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-25%) rotate(45deg); }
+${S} .ibx-switcher--account .ibx-switcher__button { min-width: var(--control-min); padding: 0; border: 0; border-radius: 50%;
+  background: transparent; }
+${S} .ibx-avatar { width: 2rem; height: 2rem; border-radius: 50%; font-size: var(--text-xs); color: var(--color-primary);
+  background: var(--color-primary-tint); box-shadow: inset 0 0 0 1px var(--color-border); }
+
+/* Menus (module switcher, Create, account): rows like the sidebar's. */
+${S} .ibx-switcher__menu { min-width: 14rem; max-width: calc(100vw - var(--space-8)); padding: var(--space-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); }
+${S} .ibx-switcher--create .ibx-switcher__menu, ${S} .ibx-switcher--account .ibx-switcher__menu { left: auto; right: 0; }
+${S} .ibx-switcher__heading { padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-xs); font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; }
+${S} .ibx-switcher__item { gap: var(--space-3); min-height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-sm);
+  font-weight: 600; }
+${S} .ibx-switcher__item:hover, ${S} .ibx-switcher__item:focus { background: var(--color-hover); text-decoration: none; }
+${S} .ibx-switcher__item[aria-current="page"] { background: var(--color-primary-tint); color: var(--color-primary);
+  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
+${S} .ibx-switcher__entry > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-2) calc(var(--space-2) + 1.25rem + var(--space-3));
+  font-size: var(--text-xs); }
+@media (min-width: 48rem) {
+  ${S} .ibx-switcher--modules .ibx-switcher__menu { width: min(40rem, calc(100vw - var(--space-8))); }
+  ${S} .ibx-switcher--modules .ibx-switcher__group > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-2); }
+}
+
+/* Page header: breadcrumb, title, one-line subtitle, the primary action on the right. */
+${S} .ibx-pagehead { align-items: flex-end; margin: 0 0 var(--space-4); padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border); }
+${S} .ibx-pagehead .ibx-breadcrumb { font-size: var(--text-sm); }
+${S} .ibx-pagehead .ibx-breadcrumb a { color: var(--color-text-muted); text-decoration: none; }
+${S} .ibx-pagehead .ibx-breadcrumb a:hover { color: var(--color-text); text-decoration: underline; }
+${S} .ibx-pagehead__title { font-size: var(--text-2xl); font-weight: 700; }
+${S} .ibx-pagehead__subtitle { font-size: var(--text-sm); }
+${S} .ibx-pagehead__actions .ibx-button { min-height: var(--control-min); padding: 0 var(--space-4); border-width: 1px;
+  border-radius: var(--radius-sm); }
+`;

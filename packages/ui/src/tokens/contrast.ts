@@ -47,6 +47,12 @@ export function contrastRatio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** `fg` laid over `bg` at `alpha` (0 to 1), as an opaque colour. */
+export function mixColour(fg: string, bg: string, alpha: number): string {
+  const [f, b] = [parseHex(fg), parseHex(bg)];
+  return toHex([0, 1, 2].map((i) => f[i]! * alpha + b[i]! * (1 - alpha)) as Rgb);
+}
+
 /** Rounded down to two decimals, so a ratio shown to a person is never better than the truth. */
 export const formatRatio = (r: number) => (Math.floor(r * 100) / 100).toFixed(2);
 
@@ -84,6 +90,15 @@ function fromHsl([h, s, l]: [number, number, number]): Rgb {
   };
   return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255];
 }
+
+/** `colour`'s hue at `lightness` (0 to 1), its saturation capped at `maxSaturation`. */
+export function tintOf(colour: string, lightness: number, maxSaturation = 1): string {
+  const [h, s] = toHsl(parseHex(colour));
+  return toHex(fromHsl([h, Math.min(s, maxSaturation), lightness]));
+}
+
+/** HSL lightness of a colour, 0 to 1. */
+export const lightnessOf = (colour: string): number => toHsl(parseHex(colour))[2];
 
 /**
  * The colour closest to `fg` (same hue and saturation, lightness moved away from `bg`) that meets

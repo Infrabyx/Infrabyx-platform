@@ -11,12 +11,12 @@ import { messages, type Messages } from "../i18n/messages.js";
 import { MAX_TOP_LEVEL_NAV } from "./limits.js";
 import { assertNavTree } from "./nav-checks.js";
 import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
+import { NavLabel } from "./nav-label.js";
 import {
   currentNavModule,
   isNavGroup,
   moduleCurrent,
   navHintId,
-  type NavGroup,
   type NavModule,
   type NavPage,
   type NavTree,
@@ -40,11 +40,15 @@ function NavLinkItem({
   prefix,
   className,
   current,
+  t,
+  inline,
 }: {
   node: NavPage;
   prefix: string;
   className: string;
   current: "page" | "true" | undefined;
+  t: Messages;
+  inline?: boolean | undefined;
 }) {
   const hintId = node.hint ? navHintId(prefix, node.id) : undefined;
   return (
@@ -55,7 +59,7 @@ function NavLinkItem({
         aria-current={current}
         aria-describedby={hintId}
       >
-        {node.label}
+        <NavLabel label={node.label} icon={node.icon} count={node.count} t={t} inline={inline} />
       </a>
       {node.hint ? (
         <span className="ibx-nav-hint" id={hintId}>
@@ -66,7 +70,12 @@ function NavLinkItem({
   );
 }
 
-function moduleItems(modules: readonly NavModule[], prefix: string, className: string) {
+function moduleItems(
+  modules: readonly NavModule[],
+  prefix: string,
+  className: string,
+  t: Messages,
+) {
   return modules.map((m) => (
     <NavLinkItem
       key={m.id}
@@ -74,6 +83,7 @@ function moduleItems(modules: readonly NavModule[], prefix: string, className: s
       prefix={prefix}
       className={className}
       current={moduleCurrent(m)}
+      t={t}
     />
   ));
 }
@@ -93,7 +103,7 @@ export function SidebarNav({
     if (!loose.length) return;
     groups.push(
       <ul key={`loose-${key}`} className="ibx-sidenav__list">
-        {moduleItems(loose, id, "ibx-sidenav")}
+        {moduleItems(loose, id, "ibx-sidenav", t)}
       </ul>,
     );
     loose = [];
@@ -109,7 +119,7 @@ export function SidebarNav({
     groups.push(
       <div key={e.id} className="ibx-sidenav__group">
         <p className="ibx-sidenav__heading" id={labelId}>
-          {e.label}
+          <NavLabel label={e.label} icon={e.icon} t={t} />
         </p>
         {e.hint ? (
           <p className="ibx-nav-hint" id={hintId}>
@@ -117,7 +127,7 @@ export function SidebarNav({
           </p>
         ) : null}
         <ul className="ibx-sidenav__list" aria-labelledby={labelId} aria-describedby={hintId}>
-          {moduleItems(e.modules, id, "ibx-sidenav")}
+          {moduleItems(e.modules, id, "ibx-sidenav", t)}
         </ul>
       </div>,
     );
@@ -160,6 +170,8 @@ export function PageTabs({
             prefix={id}
             className="ibx-pagetabs"
             current={p.current ? "page" : undefined}
+            t={t}
+            inline
           />
         ))}
       </ul>
@@ -167,47 +179,89 @@ export function PageTabs({
   );
 }
 
+type SectionHead = { label: string; icon?: ReactNode | undefined; hint?: string | undefined };
+
 /**
- * Grouped expandable sections: one `<details>` per group, sharing `name` so that opening one closes
- * the others. The group holding the current module starts open.
+ * Grouped expandable sections: one `<details>` per section, sharing `name` so that opening one closes
+ * the others. The section holding the current page starts open. `sections="groups"` (the default)
+ * makes each group a section listing its modules; `sections="modules"` makes each module with pages
+ * a section listing its pages (a group then shows as a heading over its modules), so the sidebar
+ * opens a module to show its pages (R1-D-480). A section's summary is not a link: its pages are.
  */
 export function GroupedNav({
   tree,
   id = "navigation",
   label,
   max = MAX_TOP_LEVEL_NAV,
+  sections = "groups",
   t = en,
-}: NavCommon) {
+}: NavCommon & { sections?: "groups" | "modules" }) {
   assertNavTree(tree, max);
-  const open = currentNavModule(tree)?.group?.id;
-  const section = (g: NavGroup) => (
-    <li key={g.id} className="ibx-groupnav__entry">
-      <details className="ibx-groupnav__group" name={`${id}-groups`} open={g.id === open}>
-        <summary className="ibx-groupnav__summary">
-          <span className="ibx-groupnav__label">{g.label}</span>
-          {g.hint ? <span className="ibx-nav-hint">{g.hint}</span> : null}
-        </summary>
-        <ul className="ibx-groupnav__list">{moduleItems(g.modules, id, "ibx-groupnav")}</ul>
+  const at = currentNavModule(tree);
+  const open = sections === "groups" ? at?.group?.id : at?.module.id;
+  const summary = (node: SectionHead) => (
+    <summary className="ibx-groupnav__summary">
+      <span className="ibx-groupnav__label">
+        <NavLabel label={node.label} icon={node.icon} t={t} />
+      </span>
+      {node.hint ? <span className="ibx-nav-hint">{node.hint}</span> : null}
+    </summary>
+  );
+  const section = (key: string, node: SectionHead, items: ReactNode) => (
+    <li key={key} className="ibx-groupnav__entry">
+      <details className="ibx-groupnav__group" name={`${id}-groups`} open={key === open}>
+        {summary(node)}
+        <ul className="ibx-groupnav__list">{items}</ul>
       </details>
     </li>
   );
-  return (
-    <nav id={id} className="ibx-groupnav" aria-label={label ?? t.t("ui.nav.main")}>
-      <ul className="ibx-groupnav__top">
-        {tree.map((e) =>
-          isNavGroup(e) ? (
-            section(e)
-          ) : (
+  const link = (m: NavModule) => (
+    <NavLinkItem
+      key={m.id}
+      node={m}
+      prefix={id}
+      className="ibx-groupnav"
+      current={moduleCurrent(m)}
+      t={t}
+    />
+  );
+  const moduleEntry = (m: NavModule) =>
+    m.pages && m.pages.length > 0
+      ? section(
+          m.id,
+          m,
+          m.pages.map((p) => (
             <NavLinkItem
-              key={e.id}
-              node={e}
+              key={p.id}
+              node={p}
               prefix={id}
               className="ibx-groupnav"
-              current={moduleCurrent(e)}
+              current={p.current ? "page" : undefined}
+              t={t}
             />
-          ),
-        )}
-      </ul>
+          )),
+        )
+      : link(m);
+  const entries =
+    sections === "groups"
+      ? tree.map((e) => (isNavGroup(e) ? section(e.id, e, e.modules.map(link)) : link(e)))
+      : tree.map((e) => {
+          if (!isNavGroup(e)) return moduleEntry(e);
+          const labelId = `${id}-${e.id}-label`;
+          return (
+            <li key={e.id} className="ibx-groupnav__entry ibx-groupnav__entry--heading">
+              <p className="ibx-sidenav__heading" id={labelId}>
+                <NavLabel label={e.label} icon={e.icon} t={t} />
+              </p>
+              <ul className="ibx-groupnav__top" aria-labelledby={labelId}>
+                {e.modules.map(moduleEntry)}
+              </ul>
+            </li>
+          );
+        });
+  return (
+    <nav id={id} className="ibx-groupnav" aria-label={label ?? t.t("ui.nav.main")}>
+      <ul className="ibx-groupnav__top">{entries}</ul>
     </nav>
   );
 }
