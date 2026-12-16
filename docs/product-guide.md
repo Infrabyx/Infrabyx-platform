@@ -3951,6 +3951,46 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7in. The opt-in shell style, R1 (`@infrabyx/ui` minor; PR-FBX-988; R1-D-480, owner question #299)
+
+`ui` 1.7.0 adds a second look for the application shell: sidebar rows that are whole-row links with an icon and a
+count, a tab bar with an indicator bar and no wrapping, a top bar with a business-date chip, a wide search field,
+Create and account menus and icon buttons, and a page header. It is **off** unless you switch it on; nothing changes
+for a product that does not.
+
+- **Switch it on:** link the stylesheet after the two you already load, and set the attribute on the root element.
+
+  ```tsx
+  import "@infrabyx/ui/styles.css";
+  import "@infrabyx/ui/tokens/fbx.css"; // your product's token CSS
+  import "@infrabyx/ui/workbench.css";
+  // in the root layout
+  <html lang="en-IN" data-ibx-style="workbench">
+  ```
+
+  `WORKBENCH_STYLE` (`"workbench"`) and `WORKBENCH_CSS` are exported for a product that inlines its CSS. Tokens
+  (colours, type, spacing, density, radius) still come from your token CSS and your tenant's brand pack, so a
+  white-label brand restyles the new look too; three derived tokens are new (`--colour-primary-tint`,
+  `--colour-hover`, `--colour-pressed`), computed like the others.
+
+- **Sidebar rows:** give `NavPage` and `NavGroup` an `icon` (any decorative `ReactNode`; `ui` ships no icons until
+  R4) and a page a `count`. `SidebarNav`, `ModuleSwitcher` and `GroupedNav` show them; `GroupedNav
+sections="modules"` lists a group's modules as sections, the current one open. Wrap the sidebar in `SidebarFrame`
+  (`top` for the workspace switcher, `context` for the module switcher, `nav`, `footer`).
+- **Tabs:** `PageTabs` shows a page's `count` as "· 38". The bar never wraps; it scrolls inside itself with shaded
+  edges.
+- **Top bar:** `Header` takes `brand` (now optional), `switcher`, `businessDate` (`BusinessDateChip`), `search`
+  (`TopSearch`: POSTs like the command palette; bind its `shortcut` to focus `#top-search` in your
+  `ShortcutRegistry`), `create` (`CreateMenu`), `utilities` (`IconButton`s, each with an accessible `label` and an
+  optional `badge`) and `account` (`AccountMenu`). Menu entries are links to your routes.
+- **Page header:** pass `PageHeader` (breadcrumb, title, subtitle, `primaryAction`) to `AppShell`'s new `head`, which
+  places it above the tab bar.
+- **Workspace switcher:** `WorkspaceSwitcher` takes a `mark` (your logo, decorative) and a workspace `description`.
+- **Below 48rem** the sidebar stacks above the page; there is no drawer yet. R2 (buttons, fields, amount input,
+  date picker, `DataTable`, KPI tile, chips, banners, info popover), R3 and R4 follow as their own minors.
+- **Checks you keep:** the focus ring, keyboard use and `aria-current` are as before; `data-motion="reduced"` and
+  `prefers-reduced-motion` stop the transitions.
+
 ## 7im. `ui` keeps the error catalogue and `zod` out of the browser (`@infrabyx/ui` patch; PR-FBX-96; R1-D-476, owner question #298)
 
 Since `ui` 1.5.0 the module switcher's client view imported `IpbError` from `@infrabyx/contracts/errors`, so every page
