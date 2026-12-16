@@ -44,6 +44,9 @@ vulnerabilities:
   - id: CVE-2023-45853
     statement: zlib minizip zipOpenNewFileInZip4_6 (Debian will not fix; minizip is not built into zlib1g's library API that Node uses). Waived 2026-10-27
     expired_at: 2027-01-25
+  - id: CVE-2026-91094
+    statement: dpkg 1.21.23 symlink traversal when unpacking quilt-format source packages (Trivy status fix_deferred; no newer dpkg in bookworm-security, -updates or -proposed-updates on 16 Dec 2026). The container never runs dpkg or dpkg-source, installs nothing at runtime, unpacks no source packages, and runs as UID 10001 with a read-only root and no capabilities. Waived 2026-12-16 under the standing 30-day rule (R1-D-477); removed the day Debian publishes a fix (pinned in debian-fixes.sh)
+    expired_at: 2027-01-15
   # The upstream Keycloak 26.8.2-3 base of infra/keycloak/customer-otp (UBI 9 and its jars), not the
   # extension. The 26.8.1-2 rebuild pinned on 7 Nov (R1-D-110) cleared CVE-2026-91415 but not these
   # four: UBI 9 will not fix CVE-2026-91403 (an accepted risk, owner-approved 7 Nov 2026, in the
