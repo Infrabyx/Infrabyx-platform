@@ -7,6 +7,9 @@
 // hover, focus or the long press ends. The text is always in the accessibility tree through the
 // trigger's `aria-describedby`, shown or not. The logic is in `nav-core.ts`. No inline styles:
 // both pop-ups are placed by the stylesheet and shown with the `hidden` attribute.
+// Nothing here may reach `@infrabyx/contracts` (PR-FBX-96): the tree is checked (`IPB-UX-002`) by
+// the server wrapper `ModuleSwitcher` in `nav.tsx` before this menu renders, and the client size
+// test (`client-size.test.ts`) fails if this module's graph reaches the error catalogue or `zod`.
 import {
   cloneElement,
   useEffect,
@@ -19,7 +22,6 @@ import {
 } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 import {
-  assertNavTree,
   currentNavModule,
   isNavGroup,
   MENU_CLOSED,
@@ -36,7 +38,6 @@ import {
   type TooltipEvent,
   type TooltipState,
 } from "./nav-core.js";
-import { MAX_TOP_LEVEL_NAV } from "./shell.js";
 
 const en = messages("en-IN");
 
@@ -44,18 +45,16 @@ export interface ModuleSwitcherProps {
   tree: NavTree;
   /** Prefix for the element ids. */
   id?: string;
+  /** The ceiling `ModuleSwitcher` checks the tree against on the server: 7, or 4 in simple mode. */
   max?: number;
   t?: Messages;
 }
 
-/** The module switcher: a menu button listing every module of the tree under its group. */
-export function ModuleSwitcher({
-  tree,
-  id = "module-switcher",
-  max = MAX_TOP_LEVEL_NAV,
-  t = en,
-}: ModuleSwitcherProps) {
-  assertNavTree(tree, max);
+/**
+ * The module switcher's client menu: a menu button listing every module of the tree under its
+ * group. Products render `ModuleSwitcher` (`nav.tsx`), which checks the tree first.
+ */
+export function ModuleSwitcherMenu({ tree, id = "module-switcher", t = en }: ModuleSwitcherProps) {
   const [state, setState] = useState<MenuState>(MENU_CLOSED);
   const [focusTo, setFocusTo] = useState<{ to: "button" | "item"; n: number }>();
   const button = useRef<HTMLButtonElement>(null);

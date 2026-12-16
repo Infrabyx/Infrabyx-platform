@@ -1991,6 +1991,17 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.251 `ui` keeps the error catalogue and `zod` out of the browser (`ui`; PR-FBX-96, R1-D-476)
+
+No new port, adapter, host or data flow: a module split inside `ui`, a `sideEffects` declaration and a size test.
+
+- **I (code shipped to every visitor):** the browser no longer receives the platform's error catalogue (codes, titles
+  and statuses, public by design) or `zod`; less code in the browser, not a new exposure.
+- **T (the ceiling no longer checked):** `IPB-UX-002` is still checked wherever `ModuleSwitcher` renders, on the server
+  as before; the client menu it renders is not exported, so a product cannot render it unchecked through `ui`'s exports.
+- **Supply chain:** `esbuild` 0.28.2, already in the lockfile, becomes a dev dependency of `ui` for the size test; it is
+  not in the published package.
+
 ### 3.250 What LAS needs of the collateral ports (`contracts`, `fakes`, `testing`, `connectors`, `config`; PR-FBX-978, R1-D-474)
 
 No new port, adapter or host: optional fields on the pledge and lien records and statement lines, helpers in

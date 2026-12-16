@@ -2,12 +2,16 @@
 // 3.2.3): the left sidebar of module groups, the page tabs of the current module, and grouped
 // expandable sections with one open. All server-rendered: the sections are `<details>` elements
 // sharing a `name`, so the browser keeps one open without script. Each item may carry a hint line,
-// linked to its link by `aria-describedby`. The module switcher and the tooltip are client views
-// (`nav-client.tsx`). No inline styles.
+// linked to its link by `aria-describedby`. The module switcher's menu and the tooltip are client
+// views (`nav-client.tsx`); `ModuleSwitcher` here checks the tree on the server and renders the
+// menu, so the checks and their error catalogue stay out of the browser (PR-FBX-96). No inline
+// styles.
 import type { ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
+import { MAX_TOP_LEVEL_NAV } from "./limits.js";
+import { assertNavTree } from "./nav-checks.js";
+import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
 import {
-  assertNavTree,
   currentNavModule,
   isNavGroup,
   moduleCurrent,
@@ -17,7 +21,6 @@ import {
   type NavPage,
   type NavTree,
 } from "./nav-core.js";
-import { MAX_TOP_LEVEL_NAV } from "./shell.js";
 
 const en = messages("en-IN");
 
@@ -207,4 +210,16 @@ export function GroupedNav({
       </ul>
     </nav>
   );
+}
+
+export type { ModuleSwitcherProps };
+
+/**
+ * The module switcher: a menu button listing every module of the tree under its group, placed in
+ * the header's `switcher` slot. The tree is checked here (`IPB-UX-002` over the ceiling; ids plain
+ * and unique), then the client menu renders it.
+ */
+export function ModuleSwitcher(props: ModuleSwitcherProps) {
+  assertNavTree(props.tree, props.max ?? MAX_TOP_LEVEL_NAV);
+  return <ModuleSwitcherMenu {...props} />;
 }
