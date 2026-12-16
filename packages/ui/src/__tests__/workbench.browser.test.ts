@@ -82,12 +82,13 @@ async function ring(page: Page, selector: string) {
 }
 
 describe.skipIf(!exe)("workbench style in Chromium (R1-D-480)", () => {
+  // A cold Chromium start on a busy CI runner takes longer than the 10 s unit-test hook default.
   beforeAll(async () => {
     browser = await chromium.launch({ executablePath: exe! });
-  });
+  }, 60_000);
   afterAll(async () => {
     await browser?.close();
-  });
+  }, 60_000);
 
   for (const product of PRODUCTS)
     for (const theme of THEMES)
