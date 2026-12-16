@@ -11,5 +11,6 @@ nothing; and `package.json` declares `"sideEffects": ["*.css"]`, so a client fil
 root gets only that. The root export is unchanged: same names, same behaviour. A new size test bundles the client
 graph and fails on any module outside `ui`'s own code or on growth beyond `client-size.json`'s allowance.
 **Products:** take this version; no code change. Remove any temporary first-load budget raise made for `ui` 1.5 or
-1.6 (FinbyxCl: `apps/public` back to 150 kB). Keep `assertNavTree`, `navForRoles` and anything throwing `IpbError`
-in server code (guide §7im).
+1.6. **FinbyxCl: `ui` 1.6.2 lets you restore `apps/public`'s first-load budget to 150 kB** (the platform's own
+`apps/public` measured 176.0 kB before and 144.3 kB after, on all 16 routes). Keep `assertNavTree`, `navForRoles`
+and anything throwing `IpbError` in server code (guide §7im). Owner accepted as built (#298, R1-D-478).
