@@ -5,13 +5,9 @@
 // top level of the filtered tree, so a group counts once however many modules it holds.
 // No "use client": the server renders from these helpers, and the client views run the same
 // reducers for the menu button (WAI-ARIA APG menu button) and the tooltip (WCAG 2.2 SC 1.4.13).
-import { IpbError } from "@infrabyx/contracts/errors";
-import {
-  catalogueWorkspaces,
-  workspacesForRoles,
-  type ProductRoleCatalogue,
-} from "@infrabyx/contracts/roles";
-import { MAX_TOP_LEVEL_NAV } from "./shell.js";
+// The client views import this module, so it imports nothing from `@infrabyx/contracts` (its error
+// catalogue and `zod` would ship on every page; PR-FBX-96): the checks that throw `IpbError` and
+// the role filter are in `nav-checks.ts`, and the client size test enforces it.
 
 /** The top-level ceiling in simple mode (IPB-07-23). */
 export const MAX_SIMPLE_NAV = 4;
@@ -46,8 +42,6 @@ export type NavTree = readonly NavEntry[];
 
 export const isNavGroup = (e: NavEntry): e is NavGroup => "modules" in e;
 
-const NODE_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-
 /**
  * Keeps what `keep` allows and drops groups and modules left empty by it. A module whose pages are
  * all dropped is dropped only when it had pages; its own link stays otherwise.
@@ -76,55 +70,8 @@ export function filterNavTree(
   return out;
 }
 
-/**
- * The tree a person holding `roles` sees under the product's role catalogue (Finbyx PR-FBX-945;
- * R1-D-463 §3.4). A group whose id is a workspace some catalogue role opens is kept only for a
- * person holding such a role together with its floor (`workspacesForRoles`); every other entry
- * stays as `keep` (default: everything) decides, as `filterNavTree` does. Groups left empty are
- * dropped. Showing a workspace grants nothing: the product's AUTHZ policy still decides each
- * screen and action.
- */
-export function navForRoles(
-  tree: NavTree,
-  roles: readonly string[],
-  catalogue: ProductRoleCatalogue,
-  keep: (node: NavGroup | NavModule | NavPage) => boolean = () => true,
-): NavEntry[] {
-  const gated = catalogueWorkspaces(catalogue);
-  const open = workspacesForRoles(roles, catalogue);
-  return filterNavTree(tree, (node) => {
-    if ("modules" in node && gated.has(node.id) && !open.has(node.id)) return false;
-    return keep(node);
-  });
-}
-
 /** The count the ceiling applies to: each group once, each ungrouped module once. */
 export const topLevelCount = (tree: NavTree): number => tree.length;
-
-/**
- * Refuses a tree over the ceiling (`IPB-UX-002`) or one whose ids repeat or cannot be used in an
- * `id` attribute (ids name the hint lines and the menu entries).
- */
-export function assertNavTree(tree: NavTree, max: number = MAX_TOP_LEVEL_NAV): void {
-  const n = topLevelCount(tree);
-  if (n > max)
-    throw new IpbError("IPB-UX-002", {
-      detail: `${n} top-level nav entries (groups count once); at most ${max}`,
-    });
-  const seen = new Set<string>();
-  const visit = (id: string) => {
-    if (!NODE_ID.test(id)) throw new TypeError(`nav id "${id}" is not a plain identifier`);
-    if (seen.has(id)) throw new TypeError(`nav id "${id}" is used twice`);
-    seen.add(id);
-  };
-  for (const e of tree) {
-    visit(e.id);
-    for (const m of isNavGroup(e) ? e.modules : [e]) {
-      if (m !== e) visit(m.id);
-      for (const p of m.pages ?? []) visit(p.id);
-    }
-  }
-}
 
 /** Every module of the tree in reading order, with its group when it has one. */
 export function navModules(tree: NavTree): { group?: NavGroup; module: NavModule }[] {

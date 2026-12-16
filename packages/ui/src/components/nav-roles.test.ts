@@ -3,7 +3,8 @@
 // stays as before, and a group left empty is dropped.
 import { describe, expect, it } from "vitest";
 import { defineProductRoles } from "@infrabyx/contracts/roles";
-import { navForRoles, type NavTree } from "./nav-core.js";
+import { navForRoles } from "./nav-checks.js";
+import type { NavTree } from "./nav-core.js";
 
 const FBX = defineProductRoles("FBX", {
   FBX_COLLATERAL: {

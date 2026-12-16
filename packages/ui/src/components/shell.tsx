@@ -4,8 +4,9 @@
 import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
+import { MAX_TOP_LEVEL_NAV } from "./limits.js";
 
-export const MAX_TOP_LEVEL_NAV = 7;
+export { MAX_TOP_LEVEL_NAV };
 const en = messages("en-IN");
 
 export interface NavLink {

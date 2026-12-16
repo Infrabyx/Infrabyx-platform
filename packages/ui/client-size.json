@@ -1,0 +1,6 @@
+{
+  "$comment": "What @infrabyx/ui ships to the browser (PR-FBX-96; IPB-06 performance budgets). clientGraph: every dist module starting with \"use client\" and what it imports, bundled with esbuild (React external, minified, gzip level 9). rootImport: a client file importing one name from the root export. src/client-size.test.ts fails when a figure grows more than allowanceBytes over its baseline, falls more than allowanceBytes under it (lower the baseline in the same PR), or reaches a module outside ui's own dist (the error catalogue, zod). Raise a baseline only in a PR that says why, and record it in the changeset.",
+  "allowanceBytes": 1024,
+  "clientGraph": { "gzipBytes": 12210 },
+  "rootImport": { "export": "Tooltip", "gzipBytes": 5619 }
+}
