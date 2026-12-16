@@ -2515,13 +2515,14 @@ const r = await docgen.render({
 
 No package release is needed for this: it is an image change. **Why:** Debian 12 now publishes fixes for `libzstd1`, the pam packages and apt, but no `node:24.22.1-bookworm-slim` image carries them yet. Each version below was confirmed in Debian's own archive (the bookworm-security Packages index, amd64 and arm64, 28 Nov 2026), not only in the scanner's database.
 
-| Package                                                              | Fixed version             | Finding         | Waiver it replaces |
-| -------------------------------------------------------------------- | ------------------------- | --------------- | ------------------ |
-| `libzstd1`                                                           | `1.5.4+dfsg2-5+deb12u1`   | CVE-2026-124851 | R1-D-291, R1-D-294 |
-| `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`         | CVE-2025-6020   | R1-D-162           |
-| `apt`, `libapt-pkg6.0`                                               | `2.6.2`                   | CVE-2026-109518 | R1-D-99            |
-| `zlib1g` (added 30 Nov 2026, §7gh)                                   | `1:1.2.13.dfsg-1+deb12u1` | CVE-2026-85091  | R1-D-111           |
-| `libc6`, `libc-bin` (added 9 Dec 2026, §7gz)                         | `2.36-9+deb12u15`         | CVE-2026-136270 | none (new finding) |
+| Package                                                              | Fixed version              | Finding         | Waiver it replaces |
+| -------------------------------------------------------------------- | -------------------------- | --------------- | ------------------ |
+| `libzstd1`                                                           | `1.5.4+dfsg2-5+deb12u1`    | CVE-2026-124851 | R1-D-291, R1-D-294 |
+| `libpam0g`, `libpam-modules`, `libpam-modules-bin`, `libpam-runtime` | `1.5.2-6+deb12u3`          | CVE-2025-6020   | R1-D-162           |
+| `apt`, `libapt-pkg6.0`                                               | `2.6.2`                    | CVE-2026-109518 | R1-D-99            |
+| `zlib1g` (added 30 Nov 2026, §7gh)                                   | `1:1.2.13.dfsg-1+deb12u1`  | CVE-2026-85091  | R1-D-111           |
+| `libc6`, `libc-bin` (added 9 Dec 2026, §7gz)                         | `2.36-9+deb12u15`          | CVE-2026-136270 | none (new finding) |
+| `login`, `passwd` (added 16 Dec 2026, §7io)                          | `1:4.13.1+dfsg1-0+deb12u1` | CVE-2026-150246 | none (new finding) |
 
 - **Do:**
   1. Copy `infra/docker/debian-fixes.sh` into your repository (same path). It installs exactly these versions, fails the build if any other version lands, and clears apt's lists.
@@ -3950,6 +3951,15 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
+
+## 7io. Debian 12's fixed shadow in your runtime images (CVE-2026-150246; R1-D-481)
+
+No package release is needed for this: it is an image change, the same as §7fj and §7gz. **Why:** on 16 Dec 2026 the image scan started to report CVE-2026-150246 (HIGH) in the Debian 12 base's `login` and `passwd` 1:4.13+dfsg1-1+deb12u2: a local privilege escalation in shadow-utils. Debian's security upload `1:4.13.1+dfsg1-0+deb12u1` (15 Dec 2026, confirmed in the bookworm-security Packages index for amd64 and arm64 on 16 Dec) fixes it.
+
+- **Do:**
+  1. Copy `infra/docker/debian-fixes.sh` again: it now also pins `login=1:4.13.1+dfsg1-0+deb12u1` and `passwd=1:4.13.1+dfsg1-0+deb12u1`.
+  2. Rebuild your runtime images and run your image scan as CI does. No waiver is needed.
+- **Risk in the meantime:** low where you run the images as the platform does (UID 10001, every capability dropped, `allowPrivilegeEscalation: false` or `no-new-privileges`); the scan still fails your build until you copy the script.
 
 ## 7im. `ui` keeps the error catalogue and `zod` out of the browser (`@infrabyx/ui` patch; PR-FBX-96; R1-D-476, owner question #298)
 
