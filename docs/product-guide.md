@@ -3951,6 +3951,24 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7im. `ui` keeps the error catalogue and `zod` out of the browser (`@infrabyx/ui` patch; PR-FBX-96; R1-D-476, owner question #298)
+
+Since `ui` 1.5.0 the module switcher's client view imported `IpbError` from `@infrabyx/contracts/errors`, so every page
+that imported `@infrabyx/ui` shipped the error catalogue and `zod`: about 32 kB gzipped of first-load JavaScript. The
+patch removes that path. The root export keeps the same names and behaviour.
+
+- **Adopt:** take the patch. No import, setting, migration or environment variable changes. Remove any first-load
+  budget raised for `ui` 1.5 or 1.6 (FinbyxCl: `apps/public` back to 150 kB). Expect each page within about 2 kB of
+  what it was on `ui` 1.4.12: the switcher menu and the tooltip themselves.
+- **`ModuleSwitcher`** checks the tree on the server (`IPB-UX-002` over the ceiling; ids plain and unique), then
+  renders its client menu. Render it from server code as before; as before, `t` (a `Messages` with a function) cannot
+  be passed to it across the server-client boundary.
+- **Your own client files:** importing a name from `@infrabyx/ui` brings only that name's modules (`ui` now declares
+  `"sideEffects": ["*.css"]`). `assertNavTree`, `navForRoles`, `IpbError` and anything else from
+  `@infrabyx/contracts` still carry the catalogue and `zod`: keep them in server code.
+- **Platform check:** `packages/ui/src/client-size.test.ts` fails if `ui`'s client graph reaches anything outside
+  `ui`'s own code, or grows more than 1,024 B gzipped past `packages/ui/client-size.json`.
+
 ## 7il. What LAS needs of the collateral ports (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/connectors`, `@infrabyx/config` minors; PR-FBX-978; R1-D-474, owner question #297)
 
 Five additions let a product drop its bridge to the pledge, lien and price ports. All are optional fields and helpers;
