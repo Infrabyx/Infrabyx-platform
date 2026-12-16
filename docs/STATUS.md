@@ -22,14 +22,15 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 **Cleared on 28 Nov 2026 (R1-D-319; guide §7fj):** CVE-2026-124851 (`libzstd1`), CVE-2025-6020 (pam) and CVE-2026-109518 (apt). Debian 12's fixed packages are installed, pinned exactly, in every runtime stage by `infra/docker/debian-fixes.sh`, and their waivers are gone. Products copy the script and drop the same three waivers. `refuseZstdBodies` and `refuseZstdFetch` stay, because Node.js 24.22.1's bundled zstd 1.5.7 is still affected.
 
-| Finding                          | Where                         | Expires                                   | Review                                                          | Decision           |
-| -------------------------------- | ----------------------------- | ----------------------------------------- | --------------------------------------------------------------- | ------------------ |
-| CVE-2026-91403 (accepted risk)   | Keycloak base (OpenJDK)       | 2027-01-15 (owner #253 (a))               | every re-scan; 15 Dec done: no broker (R1-D-402)                | R1-D-109, R1-D-402 |
-| CVE-2026-102554                  | Keycloak jars (Guava 33.6.0)  | 2027-01-15 (owner #252)                   | each session (15 Dec clean)                                     | R1-D-109, R1-D-399 |
-| CVE-2026-119373, CVE-2026-119586 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #252)                   | each session (15 Dec clean)                                     | R1-D-109, R1-D-399 |
-| CVE-2026-119374, CVE-2026-119379 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #236, then #252)        | each session (15 Dec clean)                                     | R1-D-362, R1-D-399 |
-| CVE-2026-136270                  | Keycloak base (glibc, UBI 9)  | 2027-01-10 (standing 30-day rule)         | 21 Dec (Keycloak 26.8.2-5 eligible); each session               | R1-D-434           |
-| CVE-2026-76844                   | Debian 12 base (zlib1g)       | 2027-01-04 (extended 30 days, owner #236) | weekly (14 Dec: no fix); removed the day Debian publishes a fix | R1-D-106, R1-D-362 |
+| Finding                          | Where                         | Expires                                                          | Review                                                             | Decision           |
+| -------------------------------- | ----------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------ |
+| CVE-2026-91403 (accepted risk)   | Keycloak base (OpenJDK)       | 2027-01-15 (owner #253 (a))                                      | every re-scan; 15 Dec done: no broker (R1-D-402)                   | R1-D-109, R1-D-402 |
+| CVE-2026-102554                  | Keycloak jars (Guava 33.6.0)  | 2027-01-15 (owner #252)                                          | each session (15 Dec clean)                                        | R1-D-109, R1-D-399 |
+| CVE-2026-119373, CVE-2026-119586 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #252)                                          | each session (15 Dec clean)                                        | R1-D-109, R1-D-399 |
+| CVE-2026-119374, CVE-2026-119379 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #236, then #252)                               | each session (15 Dec clean)                                        | R1-D-362, R1-D-399 |
+| CVE-2026-136270                  | Keycloak base (glibc, UBI 9)  | 2027-01-10 (standing 30-day rule)                                | 21 Dec (Keycloak 26.8.2-5 eligible); each session                  | R1-D-434           |
+| CVE-2026-76844                   | Debian 12 base (zlib1g)       | 2027-01-04 (extended 30 days, owner #236)                        | weekly (14 Dec: no fix); removed the day Debian publishes a fix    | R1-D-106, R1-D-362 |
+| CVE-2026-91094                   | Debian 12 base (dpkg)         | 2027-01-15 (standing 30-day rule; not renewed without the owner) | weekly with CVE-2026-76844; removed the day Debian publishes a fix | R1-D-477, R1-D-479 |
 
 ## Wave 13 gate (16 Nov, #252)
 
