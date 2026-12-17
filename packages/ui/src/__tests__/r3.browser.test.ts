@@ -10,6 +10,7 @@
 // both can be dismissed; the Vidhi panel's Esc follows its close link and its approval posts; the
 // drop zone opens the file chooser from anywhere on it and rings the whole zone on keyboard focus.
 // Runs where Chromium is installed (CI's runners have it); skipped elsewhere.
+// Each test that loads pages has its own time limit: CI runners are several times slower than a laptop.
 import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -156,7 +157,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await row.locator(".ibx-block__desc").click({ force: true });
     expect(await clicks(page)).toEqual(["/settings/fee", "/settings/fee"]);
     await page.context().close();
-  });
+  }, 30_000);
 
   it("the confirmation dialog is modal: focus on Cancel, kept inside, Esc follows Cancel, confirm posts", async () => {
     const page = await open({ view: "dialog" });
@@ -178,7 +179,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await page.click("#confirm button[type=submit]");
     expect(await posts(page)).toEqual([[["csrf", "tok"]]]);
     await page.context().close();
-  });
+  }, 30_000);
 
   it("Return needs a comment; Approve posts; as the maker, Approve posts nothing and says why", async () => {
     const page = await open({});
@@ -203,7 +204,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
       "You made this change. A different user must check it.",
     );
     await maker.context().close();
-  });
+  }, 30_000);
 
   it("a success toast closes itself unless hovered; an error toast stays; both can be dismissed", async () => {
     const page = await open({ toastTimeout: 400 });
@@ -219,7 +220,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await bad.locator(".ibx-toast__dismiss").click();
     expect(await bad.count()).toBe(0);
     await page.context().close();
-  });
+  }, 30_000);
 
   it("the Vidhi panel: Esc follows its close link, the approval posts, its labels stay in view", async () => {
     const page = await open({});
@@ -230,7 +231,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await page.keyboard.press("Escape");
     expect(await clicks(page)).toEqual(["/settings#ask-vidhi"]);
     await page.context().close();
-  });
+  }, 30_000);
 
   it("the drop zone opens the chooser from anywhere on it and rings the whole zone on keyboard focus", async () => {
     const page = await open({});
@@ -248,7 +249,7 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     expect(await active(page)).toBe("proof");
     expect(await zone.evaluate((z) => getComputedStyle(z).outlineStyle)).toBe("solid");
     await page.context().close();
-  });
+  }, 30_000);
 
   it("has no sideways page scroll at 1280, 1440 and 390 px", async () => {
     for (const style of STYLES)
