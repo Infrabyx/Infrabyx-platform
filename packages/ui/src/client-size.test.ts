@@ -74,6 +74,7 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
   it("finds the client views", () => {
     expect(client.map((f) => relative(dist, f)).sort()).toEqual([
       "components/data-grid.js",
+      "components/link-menu.js",
       "components/nav-client.js",
     ]);
   });

@@ -2,6 +2,7 @@
 // assigned to which, are the product's; this is the control and the rule that a remembered choice
 // counts only while it is still assigned. A native disclosure of links: no script, and each link
 // is a route of the product's that records the choice (a preference, not a credential).
+import type { ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 
 const en = messages("en-IN");
@@ -11,6 +12,8 @@ export interface Workspace {
   label: string;
   /** The product route that switches to it. */
   href: string;
+  /** A second line under the label (the product or the role), shown in the summary (R1-D-480). */
+  description?: string;
 }
 
 /** The workspace in use: the remembered one while still assigned, else the first, else none. */
@@ -25,13 +28,34 @@ export function WorkspaceSwitcher({
   assigned,
   current,
   homeHref = "/",
+  mark,
   t = en,
 }: {
   assigned: readonly Workspace[];
   current: Workspace | null;
   homeHref?: string;
+  /** A decorative mark (a logo) before the current workspace's name (R1-D-480). */
+  mark?: ReactNode;
   t?: Messages;
 }) {
+  const shown = (w: Workspace) =>
+    mark === undefined && w.description === undefined ? (
+      w.label
+    ) : (
+      <>
+        {mark !== undefined ? (
+          <span className="ibx-workspace__mark" aria-hidden="true">
+            {mark}
+          </span>
+        ) : null}
+        <span className="ibx-workspace__name">
+          {w.label}
+          {w.description ? (
+            <span className="ibx-workspace__description"> {w.description}</span>
+          ) : null}
+        </span>
+      </>
+    );
   if (!current)
     return (
       <p className="ibx-workspace ibx-workspace--none">
@@ -42,14 +66,14 @@ export function WorkspaceSwitcher({
     return (
       <p className="ibx-workspace">
         <span className="ibx-visually-hidden">{t.t("ui.workspace.label")}: </span>
-        {current.label}
+        {shown(current)}
       </p>
     );
   return (
     <details className="ibx-workspace ibx-disclosure">
       <summary className="ibx-workspace__summary">
         <span className="ibx-visually-hidden">{t.t("ui.workspace.label")}: </span>
-        {current.label}
+        {shown(current)}
       </summary>
       <nav aria-label={t.t("ui.workspace.label")}>
         <ul className="ibx-workspace__list">

@@ -218,6 +218,33 @@ img { max-width: 100%; height: auto; }
 .ibx-footer__social, .ibx-footer__utilities { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .ibx-footer__entity, .ibx-footer__officers { font-size: var(--text-sm); }
 
+/* Shell parts added by R1-D-480. Base rules only: their dense look is in workbench.css (opt-in). */
+.ibx-nav-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; }
+.ibx-nav-icon > svg { width: 100%; height: 100%; }
+.ibx-nav-count { margin-left: var(--space-2); font-size: var(--text-sm); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.ibx-header__end { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.ibx-header__utilities { display: flex; gap: var(--space-1); align-items: center; }
+.ibx-bizdate { display: inline-flex; gap: var(--space-1); align-items: center; margin: 0; max-width: none; font-size: var(--text-sm); }
+.ibx-bizdate__label { font-weight: 600; }
+.ibx-topsearch { display: flex; flex: 1 1 16rem; gap: var(--space-2); align-items: center; min-width: 0; }
+.ibx-topsearch__input { flex: 1 1 auto; min-width: 0; min-height: var(--control-min, 2.75rem); padding: 0 var(--space-3); font: inherit;
+  color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border-strong); border-radius: var(--radius-sm); }
+.ibx-iconbutton { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-min, 2.75rem);
+  min-height: var(--control-min, 2.75rem); padding: 0; border: 2px solid transparent; border-radius: var(--radius-md); background: transparent;
+  color: var(--color-text); font: inherit; cursor: pointer; }
+.ibx-iconbutton__badge .ibx-nav-count { margin-left: var(--space-1); color: var(--color-text); }
+.ibx-avatar { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.ibx-pagehead { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: flex-end; justify-content: space-between; margin: 0 0 var(--space-6); }
+.ibx-pagehead__text { flex: 1 1 20rem; min-width: 0; }
+.ibx-pagehead .ibx-breadcrumb { padding: 0; margin: 0 0 var(--space-2); max-width: none; }
+.ibx-pagehead__title { margin: 0; }
+.ibx-pagehead__subtitle { margin: var(--space-1) 0 0; color: var(--color-text-muted); }
+.ibx-pagehead__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.ibx-pagehead__actions .ibx-button { gap: var(--space-2); }
+.ibx-sideframe { display: flex; flex-direction: column; gap: var(--space-3); min-height: 100%; }
+.ibx-sideframe__foot { margin-top: auto; border-top: 1px solid var(--color-border); }
+.ibx-workspace__description { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
+
 @media (max-width: 48rem) {
   .ibx-shell { grid-template-columns: minmax(0, 1fr); }
   .ibx-shell__side { border-right: 0; border-bottom: 1px solid var(--color-border); min-height: 0; }

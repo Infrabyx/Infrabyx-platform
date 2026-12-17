@@ -9,6 +9,8 @@
 // catalogue and `zod` would ship on every page; PR-FBX-96): the checks that throw `IpbError` and
 // the role filter are in `nav-checks.ts`, and the client size test enforces it.
 
+import type { ReactNode } from "react";
+
 /** The top-level ceiling in simple mode (IPB-07-23). */
 export const MAX_SIMPLE_NAV = 4;
 /** Hover and focus delay before a tooltip shows, and the long-press time on touch (PR-FBX-976). */
@@ -22,6 +24,10 @@ export interface NavPage {
   /** One short line under the label, linked by `aria-describedby`. */
   hint?: string;
   current?: boolean;
+  /** A decorative icon before the label (hidden from assistive technology; R1-D-480). */
+  icon?: ReactNode;
+  /** A count after the label: a pill in the sidebar and menus, "· n" on a page tab (R1-D-480). */
+  count?: number;
 }
 
 /** A module: a link, and its pages when it has more than one. */
@@ -34,6 +40,8 @@ export interface NavGroup {
   id: string;
   label: string;
   hint?: string;
+  /** A decorative icon before the label (R1-D-480). */
+  icon?: ReactNode;
   modules: readonly NavModule[];
 }
 

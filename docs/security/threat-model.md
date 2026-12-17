@@ -1992,6 +1992,25 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.252 The opt-in shell style (`ui`; PR-FBX-988, R1-D-480)
+
+No new port, adapter, host, table or data flow: a stylesheet scoped to `data-ibx-style="workbench"`, three derived
+colour tokens and server-rendered shell components. The one new client view (`LinkMenu`) is the menu button the
+module switcher already used.
+
+- **I (a search query in a URL or a log):** `TopSearch` POSTs, as the command palette does (§3.61), and never writes a
+  query back into the page; the product's route applies `checkQuery` refusals before any search provider runs.
+- **T (a cross-site POST from the top search):** the form carries the product's CSRF token when one is passed, as the
+  palette does; the product's route checks it.
+- **S (a menu entry pointing elsewhere):** Create and account menu entries are links the product builds; `ui` renders
+  them as given and adds no script, so their targets are the product's to restrict to its own routes.
+- **I (a count or badge disclosing work):** counts are numbers the product supplies for the signed-in person; `ui`
+  stores nothing and reads no data.
+- **Accessibility as a control (IPB-08):** focus ring 2px at 3:1 on every state background in the four themes, axe
+  clean with menus open and closed; the derived tokens fall back to the surface rather than break a contrast pair.
+- **Supply chain:** `playwright-core` 1.64.1 and `@infrabyx/a11y` (workspace) become dev dependencies of `ui` for the
+  browser test; neither is in the published package.
+
 ### 3.251 `ui` keeps the error catalogue and `zod` out of the browser (`ui`; PR-FBX-96, R1-D-476)
 
 No new port, adapter, host or data flow: a module split inside `ui`, a `sideEffects` declaration and a size test.
