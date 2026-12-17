@@ -3952,6 +3952,13 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7iq. Vite 7.3.8 in your repository (CVE-2026-140097; R1-D-485)
+
+No package release: the platform's Vite is a dev dependency of its own tests. **Why:** a Vite dev server exposed to
+the network (`vite --host` or `server.host`) could be made to run code. **Do:** if your repository has `vite` (directly
+or through Vitest), update it to 7.3.8 or later when Renovate proposes it; if you never run a Vite dev server with
+`--host`, the risk in the meantime is nil.
+
 ## 7io. Debian 12's fixed shadow in your runtime images (CVE-2026-150246; R1-D-481)
 
 No package release is needed for this: it is an image change, the same as §7fj and §7gz. **Why:** on 16 Dec 2026 the image scan started to report CVE-2026-150246 (HIGH) in the Debian 12 base's `login` and `passwd` 1:4.13+dfsg1-1+deb12u2: a local privilege escalation in shadow-utils. Debian's security upload `1:4.13.1+dfsg1-0+deb12u1` (15 Dec 2026, confirmed in the bookworm-security Packages index for amd64 and arm64 on 16 Dec) fixes it.
