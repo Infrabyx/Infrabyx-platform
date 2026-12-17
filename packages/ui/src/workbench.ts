@@ -177,4 +177,48 @@ ${S} .ibx-pagehead__title { font-size: var(--text-2xl); font-weight: 700; }
 ${S} .ibx-pagehead__subtitle { font-size: var(--text-sm); }
 ${S} .ibx-pagehead__actions .ibx-button { min-height: var(--control-min); padding: 0 var(--space-4); border-width: 1px;
   border-radius: var(--radius-sm); }
+
+/* Whole-block components (R1-D-483): cards on the raised surface with the large radius and one
+   elevation step; hover lifts one step; the selected block carries the 2 px accent bar. */
+${S} .ibx-block { --ibx-block-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+  transition: background-color var(--duration-fast) ease-out, box-shadow var(--duration-fast) ease-out; }
+${S} .ibx-block:hover { background: var(--color-hover); box-shadow: var(--shadow-2); }
+${S} .ibx-block:has(.ibx-block__link:active) { background: var(--color-pressed); box-shadow: var(--shadow-1); }
+${S} .ibx-block--selected, ${S} .ibx-block--selected:hover { background: var(--color-primary-tint); border-color: var(--color-border);
+  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary), var(--shadow-1); }
+${S} .ibx-block--disabled, ${S} .ibx-block--disabled:hover { box-shadow: none; }
+${S} .ibx-block__title { font-size: var(--text-sm); }
+${S} .ibx-block__desc, ${S} .ibx-block__eyebrow { font-size: var(--text-xs); }
+${S} .ibx-tile { padding: var(--space-3) var(--space-4); }
+${S} .ibx-tile__label { font-size: var(--text-xs); letter-spacing: 0.02em; }
+${S} .ibx-row { --ibx-block-radius: 0; min-height: var(--row-height); padding: var(--space-2) var(--space-3); box-shadow: none; }
+${S} .ibx-row:hover { box-shadow: none; }
+${S} .ibx-row.ibx-block--selected { box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
+${S} .ibx-blocklist__heading { font-size: var(--text-sm); }
+${S} .ibx-chip { min-height: 1.25rem; font-size: var(--text-xs); }
+${S} .ibx-fchip, ${S} .ibx-filterchips__clear { font-size: var(--text-xs); transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-fchip:hover { border-width: 1px; padding: 0 var(--space-3); }
+${S} .ibx-fchip:hover, ${S} .ibx-filterchips__clear:hover { background: var(--color-hover); }
+${S} .ibx-fchip:active, ${S} .ibx-filterchips__clear:active { background: var(--color-pressed); }
+${S} .ibx-option { border-radius: var(--radius-lg); border-color: var(--color-border); transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-option:hover { background: var(--color-hover); border-color: var(--color-border-strong); box-shadow: none; }
+${S} .ibx-option:active { background: var(--color-pressed); }
+${S} .ibx-option:has(:checked) { background: var(--color-primary-tint); border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+${S} .ibx-option--disabled:hover { background: var(--color-surface); }
+${S} .ibx-drawer__close:hover { background: var(--color-hover); }
+${S} .ibx-drawer__head { padding: var(--space-3) var(--space-4); }
+${S} .ibx-drawer__title { font-size: var(--text-lg); }
+${S} .ibx-drawer__body { padding: var(--space-4); }
+${S} .ibx-drawer__foot { padding: var(--space-3) var(--space-4); }
+${S} .ibx-actionbar { padding: var(--space-2) var(--space-4); }
+${S} .ibx-actionbar .ibx-button { min-height: var(--control-min); padding: 0 var(--space-4); border-width: 1px; border-radius: var(--radius-sm); }
+
+/* Empty, error and loading states: centred, an icon, one sentence, the next action. */
+${S} .ibx-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: var(--space-8) var(--space-6);
+  border-style: dashed; border-radius: var(--radius-lg); }
+${S} .ibx-state > p { margin-left: auto; margin-right: auto; }
+${S} .ibx-state__actions { justify-content: center; }
+${S} .ibx-state__icon { width: 2rem; height: 2rem; }
+${S} .ibx-skeleton__line { border-radius: var(--radius-sm); background: var(--color-hover); box-shadow: inset 0 0 0 1px var(--color-border); }
+${S} .ibx-skeleton--cards .ibx-skeleton__line { border-radius: var(--radius-lg); }
 `;

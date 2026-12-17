@@ -310,15 +310,16 @@ describe("ipb/block-needs-target (whole-block click, R1-D-483)", () => {
     jsx.run("block-needs-target", ipb.rules["block-needs-target"], {
       valid: [
         `<ClickableCard href="/x" title="Loan" />`,
-        `<Tile button={{ name: "select", value: "1" }} label="Due" value="3" />`,
+        `<Tile action={{ name: "select", value: "1" }} title="Due" value="3" />`,
+        `<Tile disabledReason="No access" title="Due" value="3" />`,
         `<ListRow onClick={open} title="Loan" />`,
         `<ListRow {...row} />`,
-        `<ui.Tile href="/x" label="Due" value="3" />`,
+        `<ui.Tile href="/x" title="Due" value="3" />`,
         `<Card title="x" />`,
       ],
       invalid: [
         { code: `<ClickableCard title="Loan" />`, errors: [{ messageId: "target" }] },
-        { code: `<Tile label="Due" value="3" />`, errors: [{ messageId: "target" }] },
+        { code: `<Tile title="Due" value="3" />`, errors: [{ messageId: "target" }] },
         { code: `<ui.ListRow title="Loan" />`, errors: [{ messageId: "target" }] },
       ],
     });

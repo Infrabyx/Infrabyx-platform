@@ -30,6 +30,7 @@ export {
   type LinkMenuSection,
 } from "./components/link-menu.js";
 export * from "./components/topbar.js";
+export * from "./components/blocks.js";
 export * from "./search/index.js";
 export { COMPONENT_CSS } from "./styles.js";
 export { WORKBENCH_CSS, WORKBENCH_STYLE } from "./workbench.js";

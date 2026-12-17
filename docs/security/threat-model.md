@@ -1992,6 +1992,22 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.253 Whole-block components and the shared lint rules (`ui`, `testing`; PR-FBX-988, R1-D-483)
+
+No new port, adapter, host, table, dependency or data flow: server-rendered components, CSS and three lint rules.
+
+- **S/T (a click landing on the wrong target):** each block has exactly one primary target and the secondary controls
+  are separate elements above it; `ipb/no-nested-interactive` fails on a control nested inside another, so a click on
+  "Approve" cannot also open the record (or the reverse). Browser tests click a block's corner, a fact, a date and a
+  secondary action and check where each went.
+- **T (a state-changing action from a link):** a block that acts is a `<button>` posting `name=value` with the
+  product's form (and its CSRF token); a link only navigates.
+- **I (filter values in URLs and logs):** filter chips put the product's own filter parameters in the URL, as the
+  product's list already does; `ui` adds no parameter. Products keep personal data out of filter values.
+- **S (a drawer's close link pointing elsewhere):** `closeHref` is built by the product from its own route.
+- **Accessibility as a control (IPB-08):** the ring around the whole block is 2 px at 3:1 in four themes; axe clean in
+  four themes, both styles, drawer open and closed.
+
 ### 3.252 The opt-in shell style (`ui`; PR-FBX-988, R1-D-480)
 
 No new port, adapter, host, table or data flow: a stylesheet scoped to `data-ibx-style="workbench"`, three derived

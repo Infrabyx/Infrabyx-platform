@@ -9,7 +9,8 @@
 //   ipb/no-click-handler-on-static  whole-block click (R1-D-483): no onClick on a <div>/<span>
 //                                   without an interactive role
 //   ipb/no-nested-interactive       nothing interactive inside a link, button or stretched block
-//   ipb/block-needs-target          ClickableCard, Tile and ListRow need href, button or onClick
+//   ipb/block-needs-target          ClickableCard, Tile and ListRow need href, action or onClick
+//                                   (or disabledReason, which says why the block has no target)
 //
 // These are PL0 placeholders: the detection is path/pattern based and will be tightened
 // when modules, Drizzle schemas and the port catalogue land (PL1–PL2). Rules are never
@@ -374,7 +375,6 @@ const portDataClass = {
   },
 };
 
-
 // ---------------------------------------------------------------------------------------------
 // Whole-block click (the platform's interaction standard; R1-D-483 (5)). One real <a> or <button>
 // per block, its hit area stretched over the block; secondary actions beside it, never inside it.
@@ -593,7 +593,7 @@ const blockNeedsTarget = {
     type: "problem",
     docs: {
       description:
-        "Whole-block click: a ClickableCard, Tile or ListRow is one target, so it needs its link (href) or its action (button or onClick).",
+        "Whole-block click: a ClickableCard, Tile or ListRow is one target, so it needs its link (href) or its action (action or onClick), or disabledReason saying why it has none.",
     },
     schema: [
       {
@@ -603,7 +603,8 @@ const blockNeedsTarget = {
       },
     ],
     messages: {
-      target: "<{{name}}> needs href, button or onClick: a block that opens or selects nothing is not a card.",
+      target:
+        "<{{name}}> needs href, action or onClick (or disabledReason): a block that opens or selects nothing is not a card.",
     },
   },
   create(context) {
@@ -612,7 +613,10 @@ const blockNeedsTarget = {
       JSXOpeningElement(node) {
         const name = jsxName(node.name);
         if (!components.includes(lastName(name)) || hasSpread(node)) return;
-        if (["href", "button", "onClick"].some((a) => attr(node, a) !== undefined)) return;
+        if (
+          ["href", "action", "onClick", "disabledReason"].some((a) => attr(node, a) !== undefined)
+        )
+          return;
         context.report({ node, messageId: "target", data: { name } });
       },
     };
