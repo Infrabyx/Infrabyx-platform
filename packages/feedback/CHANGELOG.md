@@ -1,5 +1,12 @@
 # @infrabyx/feedback
 
+## 1.1.24
+
+### Patch Changes
+
+- Updated dependencies [b56fab4]
+  - @infrabyx/ui@1.7.0
+
 ## 1.1.23
 
 ### Patch Changes
