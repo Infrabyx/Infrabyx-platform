@@ -1992,6 +1992,22 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.256 The rest of the components sheet (`ui`; PR-FBX-988, R1-D-489)
+
+No new port, adapter, host, table, dependency or data flow: server components and two small client pieces.
+
+- **T/E (a confirmation or Approve shown is not authorization):** `ConfirmDialog`, `ChangeReview` and the Vidhi
+  proposal only post forms the product defines, with its CSRF token; the product's server checks the act, the
+  maker-is-not-checker rule (IPB-07-15) and the locked actions (IPB-03) on every post. `viewerIsMaker` only explains.
+- **I (toasts and timelines):** text is rendered as React text, never as HTML; a toast carries no data the page does
+  not already show, and errors stay on the page as well as in the toast.
+- **S (AI label):** the AI label, data class and autonomy are rendered in text in every theme and style (the
+  stylesheet keeps them visible), so the panel cannot pass AI output as a person's.
+- **T (uploads):** `FileDrop` is a native file input; `accept` only filters the chooser. The product checks the type
+  and size on the server and scans every file before use; the component only shows the scan state it is given.
+- **D (client code):** the dialog's and toasts' client pieces and R3's strings add about 1.8 kB gzipped to the root client graph and use no
+  storage, network or inline styles.
+
 ### 3.255 The full DataTable, bulk actions and small screens (`ui`; PR-FBX-988, R1-D-488)
 
 No new port, adapter, host, table or data flow. New dependency: TanStack Table 9.3.1 and TanStack Virtual 3.14.34

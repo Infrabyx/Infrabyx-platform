@@ -168,3 +168,30 @@ the three lint rules and their names). Recommended: accept.
       their approved packages.
 - [x] Licences (MIT), provenance, the 7-day rule, the dependants' tests (brand, cms, consent, feedback, testing).
 - [ ] Owner question #302 answered (the defaults stay in force until then; each is reversible in a minor).
+
+## 11. R3 exit gate (`ui` 1.11.0; R1-D-489, owner question #303)
+
+R3 is "the rest of the components sheet" (PR-FBX-988): the patterns of the standard §4 to §6 not built in R2. Server
+first, as R2; no new dependency.
+
+- [x] `ConfirmDialog` (route-rendered native `<dialog>`, modal with script, focus on Cancel when destructive, Esc,
+      focus return), `ToastRegion` and `Toast` (status or alert, success closes itself unless hovered or focused,
+      dismissible, announced after hydration), `AutosaveChip`, `Stepper`.
+- [x] `SettingsRow` with `SettingClassBadge`, `ChangeReview` (before and after in text, consequences, maker and
+      checker, Approve and Return with a required comment, the maker's Approve unavailable with the reason),
+      `EffectiveDatedHistory`, `ActivityTimeline`.
+- [x] `VidhiPanel` (complementary region; AI label, data class and autonomy always shown; sources, why, a proposal
+      approved by a person; Esc and focus return).
+- [x] `FileDrop` (the native input over the whole zone; scan state per file as a polite live region).
+- [x] Base and workbench CSS (base tokens only in the base sheet); strings in English and Hindi.
+- [x] Unit tests (`components/r3.test.tsx`, 13); browser tests (`__tests__/r3.browser.test.ts`, 16): hydration;
+      axe clean in four themes, two products, both styles, on the page, with the dialog open and as the maker; the
+      whole settings row; the dialog modal with focus on Cancel, Esc and the post; Return needs a comment, the maker's
+      Approve posts nothing; toasts close themselves unless hovered, errors stay, both dismissible; the Vidhi panel's
+      Esc and approval; the drop zone's chooser and focus ring; no sideways scroll at 1280, 1440 and 390 px.
+- [x] Size check: root client graph 16,276 B, root import 8,045 B; no new subpath or package.
+- [x] The dependants' tests (brand, cms, consent, feedback, testing).
+- [ ] Owner question #303 answered (the defaults stay in force until then; each is reversible in a minor).
+
+R4 follows: the charts (the library chosen between visx and Recharts within R1-D-484's bounds, with "View as table"
+and drill-down segments) and the domain icons.

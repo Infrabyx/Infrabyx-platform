@@ -3952,6 +3952,35 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7it. The rest of the components sheet, R3 of the opt-in style (`@infrabyx/ui` 1.11.0; PR-FBX-988; R1-D-489, owner question #303)
+
+`ui` 1.11.0 adds the remaining patterns of the standard §4 to §6. All are server components from the root; the
+dialog and toasts bring a little client code with them. They work in the default style and take the opt-in look
+(§7in) where it is on. No setting, migration or environment variable.
+
+- **Confirmations:** only for irreversible or regulated acts. Link the act to a URL that asks for it
+  (`?confirm=write-off`) and render `ConfirmDialog` there with the consequence and whether it can be reversed in its
+  text, `destructive` for a write-off or deletion, `action` and `csrfToken` for the post, `cancelHref` back to the
+  page and `returnFocusId` naming the control that opened it. Everything else is undoable or gets a toast.
+- **Toasts:** put one `ToastRegion` in the shell and render each outcome after the redirect as a `Toast`: `success`
+  closes itself after 6 s (not while hovered or focused), `error` stays until dismissed. Show the error where it
+  happened too: a toast is never the only copy. An Undo or Retry goes in `action`.
+- **Long flows:** `Stepper` with the steps and the current index; `AutosaveChip` with `saved` and the time, `saving`
+  or `failed` with a Retry. The product does the saving.
+- **Settings and the checker:** list settings with `SettingsRow` (`settingClass` `regulatory` or `commercial`, the
+  value, the effective date, `pending` while a change awaits a checker); each opens its drawer with
+  `EffectiveDatedHistory` and the form. The checker reviews with `ChangeReview`: the before and after of each field,
+  the effective date, the consequences in sentences, maker and checker, `approve` and `returnTo` (the comment posts as
+  `comment` and is required). Pass `viewerIsMaker` when the viewer made the change so Approve shows why it is
+  unavailable; the server still refuses it (IPB-07-15).
+- **Record pages:** `ActivityTimeline` with each entry's ISO time and its screen text; `kind: "ai"` adds the AI label.
+- **Vidhi:** `VidhiPanel` beside the page (not a modal) with `dataClass`, `autonomy`, the answer, `sources`, `why`,
+  and a `proposal` whose approve and dismiss post to the product; pass the AI label from `@infrabyx/vidhi`
+  `disclosure` as `aiLabel`. The locked actions stay enforced by the kernel (IPB-03).
+- **Uploads:** `FileDrop` with `label`, `name`, `hint` ("PDF, up to 10 MB") and `accept`; after upload, re-render
+  it with `files` and their scan state (`scanning`, `clean`, `blocked` with a `reason`, `failed`). Check the type and
+  size on the server and keep scanning every file before use.
+
 ## 7is. The full DataTable and small screens, R2c of the opt-in style (`@infrabyx/ui` 1.10.0; PR-FBX-988; R1-D-488, owner question #302)
 
 `ui` 1.10.0 completes R2: the list table of the standard, and the parts small screens need. Everything works in the

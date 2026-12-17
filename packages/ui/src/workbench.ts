@@ -268,4 +268,19 @@ ${S} .ibx-tabbar__link[aria-current="page"] { position: relative; }
 ${S} .ibx-tabbar__link[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: var(--wb-bar); background: var(--color-primary); }
 ${S} .ibx-sheet { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 ${S} .ibx-sheet__close:hover { background: var(--color-hover); }
+
+/* R3 (R1-D-489): dialog, toasts, autosave, stepper, settings rows, review, history, timeline, Vidhi, file drop. */
+${S} .ibx-dialog { border-radius: var(--radius-lg); }
+${S} .ibx-toast { border-radius: var(--radius-lg); }
+${S} .ibx-toast__dismiss:hover, ${S} .ibx-vidhi__close:hover { background: var(--color-hover); }
+${S} .ibx-autosave { min-height: 1.5rem; background: var(--color-surface); }
+${S} .ibx-stepper__step--done .ibx-stepper__mark { border-color: var(--color-primary); background: var(--color-primary-tint); }
+${S} .ibx-stepper__step--current .ibx-stepper__mark { color: var(--color-on-primary); background: var(--color-primary); }
+${S} .ibx-review { border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+${S} .ibx-review__diff thead th { font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); }
+${S} .ibx-timeline__item--ai .ibx-timeline__dot { border-color: var(--color-info); }
+${S} .ibx-vidhi { background: var(--color-surface-raised); }
+${S} .ibx-vidhi__proposal { border-radius: var(--radius-lg); border-color: var(--color-border); }
+${S} .ibx-filedrop__zone { border-radius: var(--radius-lg); background: var(--color-surface); }
+${S} .ibx-filedrop__zone:hover { background: var(--color-hover); }
 `;
