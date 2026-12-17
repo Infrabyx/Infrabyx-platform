@@ -3952,6 +3952,13 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7iq. Vite 7.3.8 in your repository (CVE-2026-140097; R1-D-485)
+
+No package release: the platform's Vite is a dev dependency of its own tests. **Why:** a Vite dev server exposed to
+the network (`vite --host` or `server.host`) could be made to run code. **Do:** if your repository has `vite` (directly
+or through Vitest), update it to 7.3.8 or later when Renovate proposes it; if you never run a Vite dev server with
+`--host`, the risk in the meantime is nil.
+
 ## 7ip. Whole-block cards, tiles and rows, R2a of the opt-in style (`@infrabyx/ui` and `@infrabyx/testing` minors; PR-FBX-988; R1-D-483, R1-D-484, owner question #300)
 
 `ui` 1.8.0 adds the components for blocks that open or select one thing: the whole block is one click target, a real
