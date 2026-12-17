@@ -1,0 +1,123 @@
+# R2 plan: whole-block components and the core set, to the modern UI/UX standard (PR-FBX-988 R2)
+
+Status: drafted 17 Dec 2026 (sixty-fifth session) from the owner's message of 17 Dec 2026, 14:00 IST. Package: `ui`
+minors, `testing` minor (the lint rules). Decisions R1-D-483 (R2 defaults), R1-D-484 (libraries); owner question
+#300. Follows `docs/phases/R1-design-style-plan.md` (R1, `ui` 1.7.0); its binding rules (tokens only, white-label
+locks, WCAG 2.2 AA in four themes, no horizontal scroll at 1280/1440/390 px, the default style unchanged, the size
+check, nothing of a product's brand here) still hold.
+
+## 1. What is asked
+
+The owner made the product's **Modern UI/UX Standard v1.0** binding for R2 to R4 (owner, 17 Dec 2026; the product's
+`docs/design/FBX-modern-ui-ux-standard-v1.md`, private, on the product's default branch since 17 Dec 2026). Its core for the platform:
+
+- **Whole-block click (§2.1–2.5).** Every block that opens or selects one thing (cards, KPI and queue tiles, list
+  rows, inbox and search results, table rows that open a record, option cards, drop zones, navigation rows, tabs,
+  menu items) is **one** click target over its whole area: one real `<a>` or `<button>` whose hit area is stretched
+  over the block (the link's `::after` covers the positioned block). Secondary actions are separate, smaller controls
+  stacked above that layer; nothing interactive is nested inside the primary link. Hover, pressed, focus-visible (a
+  2 px ring around the **whole** block at 3:1), selected and disabled states apply to the whole block. 44 px on touch,
+  36 px on desktop.
+- **Underlines (§2.6)** only in running prose and in table cells holding a record reference where the row is not
+  itself the link.
+- **Patterns (§3–§8):** right-side drawers (480–640 px) for record details, skeletons, empty and error states with a
+  next action, option cards, sticky action bars, inline validation with an error summary, filter chips whose state is
+  in the URL, saved views, Ctrl/Cmd+K search, a mobile bottom tab bar and sheets; the staff sidebar becomes a drawer
+  below 48rem.
+- **Dates (§10)** on screens as DD-MM-YYYY in tabular figures; written out inside sentences.
+- **Enforcement (§13):** a lint rule that fails on `<div onClick>`/`<span onClick>` without a role, on nested
+  interactive elements inside a stretched link, and on a card component used without its link or button; browser
+  tests per component (whole-block click, keyboard, focus ring, axe in four themes).
+
+## 2. How it is built (R1-D-483)
+
+1. **Server first.** As every `ui` component today: server-rendered, no script unless the widget needs one. The
+   whole-block click is CSS only (`.ibx-block` positioned, its primary `.ibx-block__link::after` inset 0; secondary
+   controls `position: relative; z-index: 1`). Drawers, filter chips and saved views are links that change the URL;
+   the product's route renders the open drawer. Option cards are native radio and checkbox inputs, so arrow keys,
+   Space and form posts work without script.
+2. **Opt-in, as R1.** Structure and accessibility are in `styles.css` (every product gets correct markup); the
+   workbench look (tints, radius, elevation, the 2 px accent bar) is in `workbench.css` under
+   `data-ibx-style="workbench"`. Existing components keep their markup unless a new prop is passed.
+3. **Client widgets in their own subpaths.** A widget that needs a library (the business-date picker; later the
+   combobox, dialog, toast) is exported from its own subpath (`@infrabyx/ui/date-picker`, …), never from the root,
+   so the root client graph and its R1-D-476 baseline do not move. Each subpath gets its own baseline in
+   `client-size.json`, and the "nothing outside `ui`'s dist" rule is kept for the root and widened, per subpath, only
+   to the libraries approved in R1-D-484.
+4. **Release in parts.** R2 is large; it ships as consecutive minors, each with its own version PR, verified, and
+   release notes saying what to switch on: **R2a** whole-block primitives and the lint rules; **R2b** form controls
+   (buttons, fields, amount input in words, business-date picker, inline validation and error summary); **R2c** `DataTable` (whole-row link, row actions, selection and bulk bar, column chooser, density, sticky
+   header and first column, saved views) and the mobile shell (sidebar drawer, bottom tab bar, sheet).
+
+## 3. Components
+
+| Part | Component                                                                                                                                                   | Built as                                                                                                                                                                                                                                                                   |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2a  | `ClickableCard`                                                                                                                                             | `<article class="ibx-block">` with a heading whose link or button is the stretched target; `actions` slot above the layer; `selected`, `disabled` (with reason)                                                                                                            |
+| R2a  | `Tile` (KPI and queue tiles)                                                                                                                                | a `ClickableCard` with label, value (tabular figures, INR in lakh/crore via `formatAmountInr`), context line, optional info popover as a secondary control                                                                                                                 |
+| R2a  | `ListRow` / `CardRow`                                                                                                                                       | `<li class="ibx-block">` with leading icon, title link, key facts, status chip, age; group headers; whole row the target                                                                                                                                                   |
+| R2a  | `OptionCardGroup`                                                                                                                                           | `<fieldset>` of native radio or checkbox inputs whose label is the whole card; arrow keys and Space native                                                                                                                                                                 |
+| R2a  | `StatusChip`                                                                                                                                                | colour + icon + text, never colour alone; the locked status tokens                                                                                                                                                                                                         |
+| R2a  | `FilterChips`                                                                                                                                               | each chip a link removing its own parameter; "Clear all"; the product's URL is the state                                                                                                                                                                                   |
+| R2a  | `Drawer`                                                                                                                                                    | a `<section>` region named by its heading, a close link back to the list URL, 480 or 640 px on wide screens, full width below 48rem; the product renders it when the URL names a record. Esc and focus return come in R2c with the sheet, which needs the same client code |
+| R2a  | `StickyActionBar`                                                                                                                                           | a `position: sticky` footer of one primary and its secondary actions                                                                                                                                                                                                       |
+| R2a  | `EmptyState`, `ErrorState`, `Skeleton`                                                                                                                      | existing; workbench look added (icon, one sentence, next action)                                                                                                                                                                                                           |
+| R2a  | `formatDateDisplay`, `DateDisplay`                                                                                                                          | DD-MM-YYYY in tabular figures for screens (`<time>` with the ISO date); `formatDate` stays for sentences                                                                                                                                                                   |
+| R2a  | `formatAmountShortInr`                                                                                                                                      | ₹ in lakh or crore with two places for tiles ("₹12.35 lakh"), integer arithmetic, display only                                                                                                                                                                             |
+| R2a  | `BlockList`                                                                                                                                                 | a `<section>` with an optional group heading and count, and a `<ul>` giving each block its own `<li>`; rows, cards or tiles layout                                                                                                                                         |
+| R2b  | `Button` variants, `Field`, `AmountField`, `BusinessDatePicker`, `ErrorSummary` with inline validation, `Banner`, `InfoPopover` with a regulatory reference | the components sheet                                                                                                                                                                                                                                                       |
+| R2c  | `DataTable` additions, `TabBar` (mobile), `Sheet`, the sidebar drawer                                                                                       | the components sheet; the standard §4, §8                                                                                                                                                                                                                                  |
+
+## 4. Enforcement (R1-D-483 (5))
+
+Three rules in `@infrabyx/testing/eslint`, which the platform and every product already load:
+
+- `ipb/no-click-handler-on-static` — any element other than `a`, `button`, `input`, `select`, `textarea`, `summary`
+  and `label` with `onClick`, `onMouseDown` or `onMouseUp` and no widget `role` (a computed role is left alone).
+- `ipb/no-nested-interactive` — an interactive descendant (a link with `href`, a button, a form control, a target
+  role, a click handler, the stretched-link class or a `ui` interactive component) inside an interactive element;
+  props such as `actions={…}` are a separate slot and are not inside it.
+- `ipb/block-needs-target` — `ClickableCard`, `Tile` or `ListRow` used without `href`, `action` or `onClick` (or
+  `disabledReason`, which says why it has none); a spread is left alone.
+
+Products inherit them through the shared config; the platform turns them on for every package and app here, where
+they find nothing today.
+
+## 5. Tests and exit gate (each part)
+
+Unit tests (markup, names, states); browser tests per component in Chromium: a click anywhere on the block follows
+the primary target, a click on a secondary action does not; Tab reaches each block once, Enter opens, Space toggles
+an option card, arrow keys move within a group; the 2 px focus ring surrounds the whole block at 3:1 in the four
+themes; axe clean in the four themes; no horizontal scroll at 1280, 1440 and 390 px. The lint rules' own tests.
+`ipb:check`, the size check, and the dependants' tests. A comparison page (private) with the components sheet's
+pattern beside the render.
+
+## 6. Libraries (R1-D-484)
+
+Pre-approved by the owner within bounds (MIT, Apache-2.0 or ISC; exact pins; the 7-day rule PL2-D-32; no full UI
+kit; nothing that bypasses the tokens). Chosen: **React Aria Components** (Apache-2.0; with `@internationalized/date`)
+for the date picker in R2b and, later, combobox, dialog, popover, toast and tabs where a native or existing APG
+implementation does not suffice; **lucide-react** (ISC) for generic icons, imported per icon in server components
+(no client cost); **TanStack Table** and **TanStack Virtual** (MIT) for `DataTable` sorting, selection and virtual
+scroll above 200 rows in R2c. The chart library (visx or Recharts) is chosen in R4. Each is added in the part that
+first uses it, at the newest version at least 7 days old, with its licence, provenance and size recorded.
+
+## 7. Owner decisions needed
+
+#300: the defaults above (server first; client widgets in subpaths with their own baselines; R2 in three minors;
+the three lint rules and their names). Recommended: accept.
+
+## 8. R2a exit gate (`ui` 1.8.0, `testing` minor)
+
+- [x] `ClickableCard`, `Tile`, `ListRow`, `BlockList`, `OptionCardGroup`, `StatusChip`, `FilterChips` with
+      `filterChipsFromQuery`, `Drawer`, `StickyActionBar`, `DateDisplay`, `formatDateDisplay`, `formatAmountShortInr`;
+      `EmptyState` takes an `icon`; the workbench look for blocks, states and skeletons.
+- [x] Base stylesheet: base tokens only (the derived tints stay in `workbench.css`, as R1).
+- [x] Unit tests (`blocks.test.tsx`); browser tests (`__tests__/blocks.browser.test.ts`): whole-block click from a
+      corner, a fact and a date; secondary actions apart; one Tab stop per block then its actions; Enter; arrow keys
+      and Space on option cards; the 2 px ring around the whole block at 3:1 in four themes and both styles; axe clean
+      in four themes, two products, both styles, drawer open and closed; no sideways scroll at 1280, 1440 and 390 px;
+      drawer 480/640 px, full width at 390 px.
+- [x] The three lint rules with their tests; the repository lints clean with them on.
+- [x] Size check unchanged: no new client module (every R2a component is a server component).
+- [ ] Owner question #300 answered (the defaults stay in force until then; each is reversible in a minor).

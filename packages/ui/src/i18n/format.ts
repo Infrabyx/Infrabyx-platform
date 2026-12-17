@@ -31,6 +31,31 @@ export function formatAmountInr(
   return `${sign}₹${grouped}${fraction}`;
 }
 
+/**
+ * Integer minor units (paise) → a short figure in lakh or crore for tiles and charts:
+ * "₹12.35 lakh", "₹1,234.50 crore"; below one lakh the whole-rupee amount ("₹45,000"). Rounded
+ * half up to two places of the unit, in integer arithmetic. Display only: never parse it back.
+ */
+export function formatAmountShortInr(minor: number, o: { locale?: SupportedLocale } = {}): string {
+  if (!Number.isSafeInteger(minor)) throw new Error("amounts are integer minor units");
+  const hi = o.locale === "hi-IN";
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor);
+  const LAKH = 10_000_000; // ₹1 lakh in paise
+  const CRORE = 1_000_000_000; // ₹1 crore in paise
+  if (abs < LAKH) {
+    const rupees = Math.floor((abs + 50) / 100);
+    return `${sign}₹${new Intl.NumberFormat("en-IN").format(rupees)}`;
+  }
+  // Hundredths of the unit, rounded half up; `unit / 100` keeps the sum a safe integer.
+  const hundredths = (unit: number) => Math.floor((abs + unit / 200) / (unit / 100));
+  const inCrore = hundredths(LAKH) >= 100 * 100;
+  const h = hundredths(inCrore ? CRORE : LAKH);
+  const whole = new Intl.NumberFormat("en-IN").format(Math.floor(h / 100));
+  const word = inCrore ? (hi ? "करोड़" : "crore") : hi ? "लाख" : "lakh";
+  return `${sign}₹${whole}.${String(h % 100).padStart(2, "0")} ${word}`;
+}
+
 const MONTHS_EN = [
   "Jan",
   "Feb",
@@ -57,6 +82,16 @@ export function formatDate(date: Date | string, o: { timeZone?: string } = {}): 
   }).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("day")} ${MONTHS_EN[Number(get("month")) - 1]} ${get("year")}`;
+}
+
+/**
+ * A date on screen: `DD-MM-YYYY` in the given zone (default Asia/Kolkata), shown in tabular
+ * figures (the product's modern UI/UX standard §10; R1-D-483). Inside a sentence, write the date
+ * out with `formatDate`.
+ */
+export function formatDateDisplay(date: Date | string, o: { timeZone?: string } = {}): string {
+  const [y, m, d] = isoDate(date, o).split("-");
+  return `${d}-${m}-${y}`;
 }
 
 /** ISO date for `<time datetime>`, in the given zone. */

@@ -24,6 +24,8 @@ export interface EmptyStateProps {
   /** Set when filters hid every row: the link that clears them. */
   clearFiltersHref?: string;
   helpKey?: string;
+  /** A decorative icon or illustration above the title (R1-D-483). */
+  icon?: ReactNode;
   t?: Messages;
 }
 
@@ -40,6 +42,11 @@ export function EmptyState(p: EmptyStateProps) {
     );
   return (
     <div className="ibx-state ibx-state--empty" data-help-key={p.helpKey}>
+      {p.icon ? (
+        <span className="ibx-state__icon" aria-hidden="true">
+          {p.icon}
+        </span>
+      ) : null}
       <p className="ibx-state__title">{t.t("ui.state.empty")}</p>
       <p>{p.purpose}</p>
       <div className="ibx-state__actions">
