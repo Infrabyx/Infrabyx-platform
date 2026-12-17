@@ -9,6 +9,7 @@
 import { Children, isValidElement, useId, type ReactNode } from "react";
 import { formatDateDisplay, isoDate } from "../i18n/format.js";
 import { messages, type Messages } from "../i18n/messages.js";
+import { OverlayKeys } from "./overlay-client.js";
 
 const en = messages("en-IN");
 
@@ -540,11 +541,20 @@ export function OptionCardGroup({
   );
 }
 
+/** The close link's target: the list's URL, with the opener's id as its fragment (focus return). */
+export function overlayCloseHref(closeHref: string, returnFocusId?: string): string {
+  return returnFocusId && !closeHref.includes("#")
+    ? `${closeHref}#${encodeURIComponent(returnFocusId)}`
+    : closeHref;
+}
+
 /**
  * A side drawer for a record's details or a quick edit, beside the list it came from (standard
  * §3): 30–40 rem on wide screens, the full width below 48rem. The URL names the open record; the
  * product's route renders the drawer, and "Close" links back to the list's URL, so the back
- * button, a reload and a shared link all work without script.
+ * button, a reload and a shared link all work without script. With script, focus moves to the
+ * title when it opens, Esc closes it, and focus returns to `returnFocusId` (the row link that
+ * opened it: `DataTable` gives row links the id `{tableId}-row-{rowId}`).
  */
 export function Drawer({
   title,
@@ -554,6 +564,7 @@ export function Drawer({
   subtitle,
   size = "md",
   id,
+  returnFocusId,
   t = en,
 }: {
   title: ReactNode;
@@ -565,26 +576,34 @@ export function Drawer({
   /** `md` 30rem (480 px), `lg` 40rem (640 px). */
   size?: "md" | "lg";
   id?: string;
+  /** The id of the element that opened the drawer; focus returns to it on close. */
+  returnFocusId?: string;
   t?: Messages;
 }) {
   const auto = useId();
-  const hid = `${id ?? auto}-title`;
+  const sid = id ?? `ibx-drawer-${auto.replace(/[^\w-]/g, "")}`;
+  const hid = `${sid}-title`;
   return (
-    <section className={`ibx-drawer ibx-drawer--${size}`} id={id} aria-labelledby={hid}>
+    <section className={`ibx-drawer ibx-drawer--${size}`} id={sid} aria-labelledby={hid}>
       <div className="ibx-drawer__head">
         <div className="ibx-drawer__titles">
-          <h2 className="ibx-drawer__title" id={hid}>
+          <h2 className="ibx-drawer__title" id={hid} tabIndex={-1}>
             {title}
           </h2>
           {subtitle ? <p className="ibx-drawer__subtitle">{subtitle}</p> : null}
         </div>
-        <a className="ibx-iconbutton ibx-drawer__close" href={closeHref}>
+        <a
+          className="ibx-iconbutton ibx-drawer__close"
+          href={overlayCloseHref(closeHref, returnFocusId)}
+          data-ibx-close=""
+        >
           <span aria-hidden="true">{"\u00D7"}</span>
           <span className="ibx-visually-hidden">{t.t("ui.drawer.close")}</span>
         </a>
       </div>
       <div className="ibx-drawer__body">{children}</div>
       {footer ? <div className="ibx-drawer__foot">{footer}</div> : null}
+      <OverlayKeys containerId={sid} titleId={hid} {...(returnFocusId ? { returnFocusId } : {})} />
     </section>
   );
 }

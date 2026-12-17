@@ -89,6 +89,7 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
       "components/data-grid.js",
       "components/link-menu.js",
       "components/nav-client.js",
+      "components/overlay-client.js",
     ]);
   });
 
