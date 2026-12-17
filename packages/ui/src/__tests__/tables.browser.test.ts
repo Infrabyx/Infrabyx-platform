@@ -150,7 +150,9 @@ describe.skipIf(!exe)("R2c tables and small screens in Chromium (R1-D-488)", () 
       ).toEqual([]);
       await page.context().close();
     }
-  });
+    // Four page loads under React's development build, one with a thousand rows: slower runners need
+    // more than the default 10 s.
+  }, 60_000);
 
   for (const product of PRODUCTS)
     for (const theme of THEMES)
