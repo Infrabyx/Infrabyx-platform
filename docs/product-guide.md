@@ -3959,6 +3959,53 @@ the network (`vite --host` or `server.host`) could be made to run code. **Do:** 
 or through Vitest), update it to 7.3.8 or later when Renovate proposes it; if you never run a Vite dev server with
 `--host`, the risk in the meantime is nil.
 
+## 7ip. Whole-block cards, tiles and rows, R2a of the opt-in style (`@infrabyx/ui` and `@infrabyx/testing` minors; PR-FBX-988; R1-D-483, R1-D-484, owner question #300)
+
+`ui` 1.8.0 adds the components for blocks that open or select one thing: the whole block is one click target, a real
+link or button whose hit area is stretched over the block, with no script. They work in the default style; with the
+opt-in style (§7in) they take its look (tints, the large radius, one elevation step, the 2 px accent bar). `testing`
+adds three lint rules that keep the pattern.
+
+- **Cards, tiles, rows:** `ClickableCard` (title, `description`, `eyebrow`, `icon`, `meta`, `status`),
+  `Tile` (a KPI or queue tile: `title`, `value`, `context`, `trend`) and `ListRow` (`icon`, `facts`, `status`,
+  `aside`). Give each **one** target: `href` (a link), `action` (`{ name, value, form? }`: a submit button) or
+  `onClick` (in a client component). Put secondary controls (a menu button, "Approve", a checkbox, a `HelpButton`)
+  in `actions`: they sit above the click layer, each its own Tab stop. Never put a link or button in `title`,
+  `description`, `facts` or `meta`. `current` (navigation), `selected` and `disabledReason` (no target, the reason
+  shown) style the whole block.
+- **Lists:** wrap blocks in `BlockList` (`layout` `rows`, `cards` or `tiles`; `heading` and `count` for a group
+  header, or `label`): each block gets its own list item.
+- **Status:** `StatusChip` (`tone` success, warning, danger, info or neutral) shows an icon and text, never colour alone.
+- **Filters in the URL:** `filterChipsFromQuery(pathname, search, fields)` returns the chips (each a link to the page
+  without that value, `page` reset, other parameters kept) and the "Clear all" link; pass them to `FilterChips`.
+- **Option cards:** `OptionCardGroup` (`type` radio or checkbox; `defaultValue`; `required`; `hint`; `error`;
+  `columns`): native inputs whose label is the whole card, so arrow keys, Space and form posts work without script.
+  Use it for a choice among a few options instead of small radios.
+- **Drawer:** render `Drawer` (`title`, `subtitle`, `closeHref`, `footer`, `size` `md` 480 px or `lg` 640 px; full
+  width below 48rem) from the list's route when the URL names a record (for example `?open=123`), and make `closeHref`
+  the list's URL. Esc and focus return come in R2c.
+- **Action bar:** put `StickyActionBar` (`status`, the primary and its secondary buttons) last inside a long form.
+- **Dates and amounts on screens:** `DateDisplay` / `formatDateDisplay` write `DD-MM-YYYY` in tabular figures;
+  keep `formatDate` for dates inside sentences. `formatAmountShortInr` gives "₹12.35 lakh" or "₹1.24 crore" for tiles.
+- **Empty states:** `EmptyState` takes a decorative `icon`.
+- **Lint (every product inherits it through `@infrabyx/testing/eslint`):** `ipb/no-click-handler-on-static` (a click
+  handler on an element that is not a control and has no widget role), `ipb/no-nested-interactive` (a link, button,
+  control or click handler inside another), `ipb/block-needs-target` (a `ClickableCard`, `Tile` or `ListRow` without
+  `href`, `action`, `onClick` or `disabledReason`). Turn them on as the platform does:
+
+  ```js
+  rules: {
+    "ipb/no-click-handler-on-static": "error",
+    "ipb/no-nested-interactive": "error",
+    "ipb/block-needs-target": "error",
+  }
+  ```
+
+  Fix a finding by making the element a `<button>` or `<a href>`, or by moving the inner control into `actions`.
+
+- **Adopt:** take the minors. No setting, migration or environment variable. Nothing changes until you use the new
+  components or turn the rules on.
+
 ## 7io. Debian 12's fixed shadow in your runtime images (CVE-2026-150246; R1-D-481)
 
 No package release is needed for this: it is an image change, the same as §7fj and §7gz. **Why:** on 16 Dec 2026 the image scan started to report CVE-2026-150246 (HIGH) in the Debian 12 base's `login` and `passwd` 1:4.13+dfsg1-1+deb12u2: a local privilege escalation in shadow-utils. Debian's security upload `1:4.13.1+dfsg1-0+deb12u1` (15 Dec 2026, confirmed in the bookworm-security Packages index for amd64 and arm64 on 16 Dec) fixes it.
