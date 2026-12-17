@@ -1,6 +1,7 @@
 // @infrabyx/ui — server-rendered React components for every Infrabyx product (IPB-06, IPB-07).
 // Tokens are in `@infrabyx/ui/tokens`, formatters and catalogues in `@infrabyx/ui/i18n`, and the
-// component stylesheet in `@infrabyx/ui/styles.css` (token stylesheets: `@infrabyx/ui/tokens/<product>.css`).
+// component stylesheet in `@infrabyx/ui/styles.css` (token stylesheets: `@infrabyx/ui/tokens/<product>.css`;
+// the opt-in workbench style: `@infrabyx/ui/workbench.css` with `data-ibx-style="workbench"`).
 // The search logic without React, for the browser, is `@infrabyx/ui/search`.
 export const PACKAGE_NAME = "@infrabyx/ui" as const;
 export * from "./components/shell.js";
@@ -22,6 +23,14 @@ export * from "./components/nav-core.js";
 export * from "./components/nav-checks.js";
 export * from "./components/nav.js";
 export { Tooltip, type TooltipProps } from "./components/nav-client.js";
+export {
+  LinkMenu,
+  type LinkMenuItem,
+  type LinkMenuProps,
+  type LinkMenuSection,
+} from "./components/link-menu.js";
+export * from "./components/topbar.js";
 export * from "./search/index.js";
 export { COMPONENT_CSS } from "./styles.js";
+export { WORKBENCH_CSS, WORKBENCH_STYLE } from "./workbench.js";
 export { messages, type Messages } from "./i18n/messages.js";

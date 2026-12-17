@@ -48,7 +48,11 @@ export function SkipLinks({
 }
 
 export interface HeaderProps {
-  brand: { name: string; href: string; logoSrc?: string; logoAlt?: string };
+  /**
+   * The brand link. Leave it out only when the sidebar carries it (the workspace switcher of
+   * `SidebarFrame`), as in the workbench style's top bar (R1-D-480).
+   */
+  brand?: { name: string; href: string; logoSrc?: string; logoAlt?: string };
   /**
    * The top-level links (`#navigation`, the skip link's target, even when empty). Leave it out only
    * when a `SidebarNav` or `GroupedNav` on the page carries `#navigation`.
@@ -56,27 +60,52 @@ export interface HeaderProps {
   nav?: readonly NavLink[];
   /** The module switcher (`ModuleSwitcher`), placed to the left of `search` (PR-FBX-976). */
   switcher?: ReactNode;
+  /** The business date (`BusinessDateChip`), between the switcher and the search (R1-D-480). */
+  businessDate?: ReactNode;
   /** The search box. */
   search?: ReactNode;
+  /** The Create menu (`CreateMenu`), after the search (R1-D-480). */
+  create?: ReactNode;
+  /** Icon buttons: inbox, notifications, help (`IconButton`), after Create (R1-D-480). */
+  utilities?: ReactNode;
+  /** The account menu (`AccountMenu`), last (R1-D-480). */
+  account?: ReactNode;
   /** Language switch, log in, primary call to action (IPB-04 §04.4.5). */
   actions?: ReactNode;
   t?: Messages;
 }
 
-export function Header({ brand, nav, switcher, search, actions, t = en }: HeaderProps) {
+export function Header({
+  brand,
+  nav,
+  switcher,
+  businessDate,
+  search,
+  create,
+  utilities,
+  account,
+  actions,
+  t = en,
+}: HeaderProps) {
   if (nav && nav.length > MAX_TOP_LEVEL_NAV)
     throw new IpbError("IPB-UX-002", {
       detail: `${nav.length} top-level nav items; at most ${MAX_TOP_LEVEL_NAV}`,
     });
   return (
     <header className="ibx-header">
-      <a className="ibx-header__brand" href={brand.href}>
-        {brand.logoSrc ? (
-          <img className="ibx-header__logo" src={brand.logoSrc} alt={brand.logoAlt ?? brand.name} />
-        ) : (
-          <span className="ibx-header__name">{brand.name}</span>
-        )}
-      </a>
+      {brand ? (
+        <a className="ibx-header__brand" href={brand.href}>
+          {brand.logoSrc ? (
+            <img
+              className="ibx-header__logo"
+              src={brand.logoSrc}
+              alt={brand.logoAlt ?? brand.name}
+            />
+          ) : (
+            <span className="ibx-header__name">{brand.name}</span>
+          )}
+        </a>
+      ) : null}
       {nav ? (
         <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
           <ul className="ibx-nav__list">
@@ -97,7 +126,17 @@ export function Header({ brand, nav, switcher, search, actions, t = en }: Header
       {switcher || search ? (
         <div className="ibx-header__tools">
           {switcher}
+          {businessDate}
           {search}
+        </div>
+      ) : businessDate ? (
+        <div className="ibx-header__tools">{businessDate}</div>
+      ) : null}
+      {create || utilities || account ? (
+        <div className="ibx-header__end">
+          {create}
+          {utilities ? <div className="ibx-header__utilities">{utilities}</div> : null}
+          {account}
         </div>
       ) : null}
       {actions ? <div className="ibx-header__actions">{actions}</div> : null}
@@ -138,6 +177,8 @@ export interface AppShellProps {
   sidebar?: ReactNode;
   /** Above the content, inside `main`: the module's `PageTabs`. */
   tabs?: ReactNode;
+  /** Inside `main`, before `tabs`: the `PageHeader`, so the tab bar sits under it (R1-D-480). */
+  head?: ReactNode;
   t?: Messages;
 }
 
@@ -150,10 +191,12 @@ export function AppShell({
   afterFooter,
   sidebar,
   tabs,
+  head,
   t = en,
 }: AppShellProps) {
   const main = (
     <main id="main" className="ibx-main" tabIndex={-1}>
+      {head}
       {tabs}
       {children}
     </main>

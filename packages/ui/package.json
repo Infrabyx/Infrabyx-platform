@@ -32,6 +32,7 @@
       "default": "./dist/search/index.js"
     },
     "./styles.css": "./dist/styles.css",
+    "./workbench.css": "./dist/workbench.css",
     "./package.json": "./package.json",
     "./tokens/*.css": "./dist/tokens/*.css"
   },
@@ -65,9 +66,11 @@
     "@infrabyx/contracts": "workspace:*"
   },
   "devDependencies": {
+    "@infrabyx/a11y": "workspace:*",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "playwright-core": "1.64.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }

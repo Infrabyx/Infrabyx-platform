@@ -5,6 +5,9 @@
 import {
   CONTRAST_MIN,
   contrastRatio,
+  lightnessOf,
+  mixColour,
+  tintOf,
   nearestCompliant,
   onColour,
   parseHex,
@@ -214,7 +217,10 @@ export type ColourToken =
   | "danger"
   | "danger-bg"
   | "info"
-  | "info-bg";
+  | "info-bg"
+  | "primary-tint"
+  | "hover"
+  | "pressed";
 
 export type PairKind = "text" | "ui";
 export interface ContrastPair {
@@ -254,6 +260,19 @@ export const DECLARED_PAIRS: readonly ContrastPair[] = [
   { fg: "focus", bg: "bg", kind: "ui" },
   { fg: "focus", bg: "surface", kind: "ui" },
   { fg: "primary", bg: "surface", kind: "ui" },
+  // Derived state backgrounds (R1-D-480; IPB-07-32: computed, never set): the current row, hover
+  // and pressed. What sits on them must still read, and the focus ring must still show.
+  { fg: "primary", bg: "primary-tint", kind: "text" },
+  { fg: "text", bg: "primary-tint", kind: "text" },
+  { fg: "text-muted", bg: "primary-tint", kind: "text" },
+  { fg: "focus", bg: "primary-tint", kind: "ui" },
+  { fg: "text", bg: "hover", kind: "text" },
+  { fg: "text-muted", bg: "hover", kind: "text" },
+  { fg: "primary", bg: "hover", kind: "text" },
+  { fg: "focus", bg: "hover", kind: "ui" },
+  { fg: "text", bg: "pressed", kind: "text" },
+  { fg: "primary", bg: "pressed", kind: "text" },
+  { fg: "focus", bg: "pressed", kind: "ui" },
   // No accent/surface pair: the accent is never text, an icon, a border or a focus ring (PL5-D-05).
 ];
 
@@ -291,7 +310,7 @@ export function buildTheme(
     const lightSurface = contrastRatio(n.surface, "#000000") > contrastRatio(n.surface, "#FFFFFF");
     accent = nearestCompliant(accent, lightSurface ? "#FFFFFF" : "#000000", textMin);
   }
-  const colours: Record<ColourToken, string> = {
+  const base: Omit<Record<ColourToken, string>, "primary-tint" | "hover" | "pressed"> = {
     primary,
     "on-primary": onColour(primary, textMin),
     accent,
@@ -313,6 +332,36 @@ export function buildTheme(
     "danger-bg": n.status.danger[1],
     info: n.status.info[0],
     "info-bg": n.status.info[1],
+  };
+  // The state backgrounds (R1-D-480): the current row is the primary's hue at a lightness just off
+  // the surface; hover and pressed are the text colour mixed into the surface. Each is as strong as
+  // the declared pairs allow, stepping towards the surface. High-contrast themes use the surface
+  // itself: the bar and the weight carry the state.
+  const passes = (c: string, readers: readonly ColourToken[]) =>
+    readers.every((r) =>
+      r === "focus"
+        ? contrastRatio(base.focus, c) >= CONTRAST_MIN.ui
+        : contrastRatio(base[r as keyof typeof base], c) >= textMin,
+    );
+  const firstPassing = (candidates: string[], readers: readonly ColourToken[]) =>
+    isHighContrast(theme) ? n.surface : (candidates.find((c) => passes(c, readers)) ?? n.surface);
+  const steps = (from: number) => Array.from({ length: from }, (_, i) => from - i);
+  const surfaceL = lightnessOf(n.surface);
+  const light = surfaceL > 0.5;
+  const tint = firstPassing(
+    steps(4).map((k) => tintOf(primary, light ? surfaceL - k / 100 : surfaceL + k / 100, 0.6)),
+    ["primary", "text", "text-muted", "focus"],
+  );
+  const mix = (from: number, readers: readonly ColourToken[]) =>
+    firstPassing(
+      steps(from).map((pct) => mixColour(n.text, n.surface, pct / 100)),
+      readers,
+    );
+  const colours: Record<ColourToken, string> = {
+    ...base,
+    "primary-tint": tint,
+    hover: mix(5, ["text", "text-muted", "primary", "focus"]),
+    pressed: mix(10, ["text", "primary", "focus"]),
   };
   return {
     product,

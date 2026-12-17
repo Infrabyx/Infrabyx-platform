@@ -16,23 +16,18 @@ import {
   useId,
   useRef,
   useState,
-  type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
 } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
+import { LinkMenu, type LinkMenuItem, type LinkMenuSection } from "./link-menu.js";
+import { NavLabel } from "./nav-label.js";
 import {
   currentNavModule,
   isNavGroup,
-  MENU_CLOSED,
-  menuButtonKey,
-  menuKey,
-  navHintId,
   TOOLTIP_DELAY_MS,
   TOOLTIP_IDLE,
   tooltipStep,
-  type MenuKeyResult,
-  type MenuState,
   type NavModule,
   type NavTree,
   type TooltipEvent,
@@ -52,116 +47,43 @@ export interface ModuleSwitcherProps {
 
 /**
  * The module switcher's client menu: a menu button listing every module of the tree under its
- * group. Products render `ModuleSwitcher` (`nav.tsx`), which checks the tree first.
+ * group. Products render `ModuleSwitcher` (`nav.tsx`), which checks the tree first. The button
+ * shows the current module's icon, when it has one, before its label.
  */
 export function ModuleSwitcherMenu({ tree, id = "module-switcher", t = en }: ModuleSwitcherProps) {
-  const [state, setState] = useState<MenuState>(MENU_CLOSED);
-  const [focusTo, setFocusTo] = useState<{ to: "button" | "item"; n: number }>();
-  const button = useRef<HTMLButtonElement>(null);
-  const items = useRef<(HTMLAnchorElement | null)[]>([]);
-  const modules: NavModule[] = tree.flatMap((e) => (isNavGroup(e) ? e.modules : [e]));
-  const labels = modules.map((m) => m.label);
   const current = currentNavModule(tree)?.module;
-  const menuId = `${id}-menu`;
-  const buttonId = `${id}-button`;
-
-  useEffect(() => {
-    if (!focusTo) return;
-    if (focusTo.to === "button") button.current?.focus();
-    else items.current[state.active]?.focus();
-  }, [focusTo, state.active]);
-
-  const apply = (r: MenuKeyResult, e: KeyboardEvent) => {
-    if (r.handled) e.preventDefault();
-    setState(r.state);
-    if (r.focus) setFocusTo((f) => ({ to: r.focus!, n: (f?.n ?? 0) + 1 }));
-    if (r.activate) items.current[r.state.active]?.click();
-  };
-
-  let index = 0;
-  const entry = (m: NavModule) => {
-    const i = index++;
-    const hintId = m.hint ? navHintId(id, m.id) : undefined;
-    return (
-      <li key={m.id} role="none" className="ibx-switcher__entry">
-        <a
-          ref={(el) => {
-            items.current[i] = el;
-          }}
-          role="menuitem"
-          tabIndex={-1}
-          className="ibx-switcher__item"
-          href={m.href}
-          aria-current={m === current ? "page" : undefined}
-          aria-describedby={hintId}
-        >
-          {m.label}
-        </a>
-        {m.hint ? (
-          <span className="ibx-nav-hint" id={hintId}>
-            {m.hint}
-          </span>
-        ) : null}
-      </li>
-    );
-  };
-
+  const item = (m: NavModule): LinkMenuItem => ({
+    id: m.id,
+    label: m.label,
+    href: m.href,
+    hint: m.hint,
+    icon: m.icon,
+    count: m.count,
+    current: m === current,
+  });
+  let loose = 0;
+  const sections: LinkMenuSection[] = tree.map((e) =>
+    isNavGroup(e)
+      ? { id: e.id, label: e.label, items: e.modules.map(item) }
+      : { id: `loose-${loose++}`, items: [item(e)] },
+  );
   return (
-    <div
-      className="ibx-switcher"
-      onBlur={(e) => {
-        if (state.open && !e.currentTarget.contains(e.relatedTarget as Node | null))
-          setState(MENU_CLOSED);
-      }}
-    >
-      <button
-        ref={button}
-        id={buttonId}
-        type="button"
-        className="ibx-button ibx-switcher__button"
-        aria-haspopup="menu"
-        aria-expanded={state.open}
-        aria-controls={menuId}
-        onClick={() => {
-          if (state.open) setState(MENU_CLOSED);
-          else {
-            setState({ open: true, active: 0 });
-            setFocusTo((f) => ({ to: "item", n: (f?.n ?? 0) + 1 }));
-          }
-        }}
-        onKeyDown={(e) => {
-          // Enter and Space also fire `click`; leave those to it.
-          if (e.key === "Enter" || e.key === " ") return;
-          apply(menuButtonKey(state, e.key, modules.length), e);
-        }}
-      >
-        <span className="ibx-visually-hidden">{t.t("ui.nav.switch_module")}: </span>
-        {current?.label ?? t.t("ui.nav.modules")}
-      </button>
-      <ul
-        id={menuId}
-        role="menu"
-        aria-labelledby={buttonId}
-        className="ibx-switcher__menu"
-        hidden={!state.open}
-        onKeyDown={(e) => apply(menuKey(state, e.key, labels), e)}
-      >
-        {tree.map((e) =>
-          isNavGroup(e) ? (
-            <li key={e.id} role="none" className="ibx-switcher__group">
-              <span className="ibx-switcher__heading" id={`${id}-${e.id}-label`}>
-                {e.label}
-              </span>
-              <ul role="group" aria-labelledby={`${id}-${e.id}-label`}>
-                {e.modules.map(entry)}
-              </ul>
-            </li>
+    <LinkMenu
+      id={id}
+      sections={sections}
+      variant="ibx-switcher--modules"
+      t={t}
+      button={
+        <>
+          <span className="ibx-visually-hidden">{t.t("ui.nav.switch_module")}: </span>
+          {current ? (
+            <NavLabel label={current.label} icon={current.icon} t={t} />
           ) : (
-            entry(e)
-          ),
-        )}
-      </ul>
-    </div>
+            t.t("ui.nav.modules")
+          )}
+        </>
+      }
+    />
   );
 }
 
