@@ -1992,6 +1992,30 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.254 Form controls and the first library widget (`ui`; PR-FBX-988, R1-D-487)
+
+No new port, adapter, host, table or data flow. New dependency: React Aria Components 1.23.0 with
+`@internationalized/date` 3.12.4 and their own packages (Apache-2.0; `clsx`, `aria-hidden`, `use-sync-external-store`
+MIT), in the `@infrabyx/ui/date-picker` subpath only.
+
+- **T (supply chain):** exact pins, past the 7-day rule, in the lockfile with integrity hashes; the size check lists
+  the packages each subpath may reach, so a new transitive package fails it. React Aria is published without npm
+  provenance, so `trustPolicy: no-downgrade` cannot hold it to earlier evidence; Renovate's updates are reviewed as
+  for any dependency.
+- **T (client checks taken as authoritative):** `ValidatedForm`, `AmountField` and `BusinessDatePicker` check in the
+  browser for the person's sake only; a product validates every posted value on the server (`parseAmountInr` for
+  amounts, its business-day calendar for dates), as the guide says. `parseAmountInr` refuses signs, exponents,
+  letters, a third decimal and values beyond the safe-integer range, with string arithmetic (no floating point).
+- **T (double submission):** a `loading` or `disabledReason` button is `type="button"` with no name or value, so it
+  posts nothing; idempotency on the server (IPB-01) is unchanged.
+- **I/T (CSP):** React Aria's server markup carries inline `style` attributes; under a CSP without
+  `'unsafe-inline'` for style attributes they are dropped and the stylesheet carries the same rules (a browser test
+  checks the field under `style-src-attr 'none'`). No script or style source is added.
+- **I (messages):** validation messages are the product's own strings in `data-msg-*` attributes and React-escaped;
+  no value typed by the person is written into markup or a message.
+- **Accessibility as a control (IPB-08):** axe clean in four themes, two products and both styles with errors, the
+  calendar and the popover open; Esc and focus return tested.
+
 ### 3.253 Whole-block components and the shared lint rules (`ui`, `testing`; PR-FBX-988, R1-D-483)
 
 No new port, adapter, host, table, dependency or data flow: server-rendered components, CSS and three lint rules.

@@ -120,4 +120,30 @@ the three lint rules and their names). Recommended: accept.
       drawer 480/640 px, full width at 390 px.
 - [x] The three lint rules with their tests; the repository lints clean with them on.
 - [x] Size check unchanged: no new client module (every R2a component is a server component).
-- [ ] Owner question #300 answered (the defaults stay in force until then; each is reversible in a minor).
+- [x] Owner question #300 answered: accepted, (1) to (7), with the libraries of R1-D-484 (18 Dec 2026; R1-D-486).
+
+## 9. R2b exit gate (`ui` 1.9.0; R1-D-487, owner question #301)
+
+- [x] `Button`: `loading` (spinner, busy, posts nothing), `disabledReason` (focusable, inert, the reason as text under
+      it), `icon`; `ButtonLink` `icon`. Markup without the new props unchanged.
+- [x] `Field`: `validation` (messages in `data-msg-*`), `pattern`, `minLength`, `inputMode`, `readOnly` with a reason;
+      `FieldError`; `fieldMessageAttributes`.
+- [x] `@infrabyx/ui/form`: `ValidatedForm` (a changed field checked on blur, the summary on submit with links and
+      focus, the server's summary focused on load) and `AmountField` (₹, Indian grouping on blur, words in English and
+      Hindi); `parseAmountInr`, `formatAmountInput` and `amountInWordsInr` in `@infrabyx/ui/i18n`.
+- [x] `@infrabyx/ui/date-picker`: `BusinessDatePicker` on React Aria Components 1.23.0 and `@internationalized/date`
+      3.12.4 (DD-MM-YYYY segments, ISO post, Monday weeks, business date marked, holidays and weekly offs struck and
+      refused, min and max).
+- [x] `Banner` (four tones, name first, one action, print watermark), `RegulatoryReference`, `InfoPopover` (native
+      popover, phrasing only).
+- [x] Base and workbench CSS; strings in English and Hindi (catalogue parity test).
+- [x] Unit tests (`components/controls.test.tsx`, 22); browser tests (`__tests__/controls.browser.test.ts`, 19):
+      hydration without errors under React's development build; axe clean in four themes, two products, both styles,
+      with errors, calendar and popover open; blur and submit validation; server summary focus; amount words and
+      formatting; typed date, ISO value, a holiday refused, the calendar's struck days, Esc and focus return; the
+      popover's Esc and focus return; the disabled-reason button posts nothing; the picker under a CSP without inline
+      style attributes; no sideways scroll at 1280, 1440 and 390 px.
+- [x] Size check: root client graph 13,611 B; `form` 3,501 B and `date-picker` 78,693 B, each with its approved
+      packages.
+- [x] Licences (Apache-2.0, MIT), the 7-day rule, the dependants' tests (brand, cms, consent, feedback, testing).
+- [ ] Owner question #301 answered (the defaults stay in force until then; each is reversible in a minor).

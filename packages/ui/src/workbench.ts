@@ -222,4 +222,33 @@ ${S} .ibx-state__actions { justify-content: center; }
 ${S} .ibx-state__icon { width: 2rem; height: 2rem; }
 ${S} .ibx-skeleton__line { border-radius: var(--radius-sm); }
 ${S} .ibx-skeleton--cards .ibx-skeleton__line { border-radius: var(--radius-lg); }
+/* R2b form controls (R1-D-487; standard §3, §5, the components sheet): one filled primary, secondary
+   outlined, ghost for tertiary, danger outlined; fields with 1 px control borders at the density height. */
+${S} .ibx-button { min-height: var(--control-min); padding: 0 var(--space-4); border-width: 1px; border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) ease-out, box-shadow var(--duration-fast) ease-out; }
+${S} .ibx-button:hover { background-color: var(--color-hover); }
+${S} .ibx-button:active { background-color: var(--color-pressed); }
+${S} .ibx-button--primary:hover { background-color: var(--color-primary); box-shadow: var(--shadow-1); }
+${S} .ibx-button--primary:active { background-color: var(--color-primary); box-shadow: none; }
+${S} .ibx-button--danger { background: transparent; }
+${S} .ibx-button--danger:hover, ${S} .ibx-button--danger:active { background-color: var(--color-danger-bg); }
+${S} .ibx-button--ghost:hover { background-color: var(--color-hover); }
+${S} .ibx-button[aria-disabled="true"]:hover, ${S} .ibx-button[disabled]:hover { background-color: var(--color-surface); box-shadow: none; }
+${S} .ibx-button--primary[aria-disabled="true"]:hover, ${S} .ibx-button--primary[disabled]:hover { background-color: var(--color-primary); }
+${S} .ibx-button--ghost[aria-disabled="true"]:hover, ${S} .ibx-button--danger[aria-disabled="true"]:hover { background-color: transparent; }
+${S} .ibx-field { margin-bottom: var(--space-5); }
+${S} .ibx-field__label { font-size: var(--text-sm); }
+${S} .ibx-field__hint, ${S} .ibx-field__error { font-size: var(--text-sm); }
+${S} .ibx-field__input, ${S} .ibx-datepicker__group { min-height: var(--control-min); border-width: 1px; }
+${S} .ibx-field__input:hover, ${S} .ibx-datepicker__group:hover { border-color: var(--color-text); }
+${S} .ibx-field--error .ibx-field__input { box-shadow: inset 0 0 0 1px var(--color-danger); }
+${S} .ibx-field--readonly .ibx-field__input { border-style: solid; border-color: var(--color-border); }
+${S} .ibx-error-summary { border-width: 2px; border-radius: var(--radius-md); }
+${S} .ibx-banner { padding: var(--space-2) var(--space-6); border-bottom-width: 1px; font-size: var(--text-sm); }
+${S} .ibx-banner__action .ibx-button { min-height: 2rem; }
+${S} .ibx-info__button { width: 1.25rem; height: 1.25rem; border-width: 1px; font-size: var(--text-xs); color: var(--color-text-muted); }
+${S} .ibx-info__button:hover { color: var(--color-text); background: var(--color-hover); }
+${S} .ibx-info__popover, ${S} .ibx-datepicker__popover { border-width: 1px; border-color: var(--color-border); border-radius: var(--radius-lg); }
+${S} .ibx-calendar__nav { border: 0; }
+${S} .ibx-calendar__nav:hover, ${S} .ibx-calendar__cell[data-hovered]:not([data-selected]) { background: var(--color-hover); }
 `;
