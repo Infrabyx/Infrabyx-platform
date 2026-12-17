@@ -4,8 +4,16 @@
 
 An opt-in shell style, R1 of PR-FBX-988 (R1-D-480; product guide §7in). Nothing changes unless a product opts in.
 
-**Switch it on:** link `@infrabyx/ui/workbench.css` after `styles.css` and your token CSS, and set
-`data-ibx-style="workbench"` on `<html>` (`WORKBENCH_STYLE` and `WORKBENCH_CSS` are exported for inlined CSS).
+**FinbyxCl, to switch it on** (every other product: nothing to do):
+
+1. Install `@infrabyx/ui` 1.7.0.
+2. In each app's root layout, import `@infrabyx/ui/workbench.css` after `@infrabyx/ui/styles.css` and
+   `@infrabyx/ui/tokens/fbx.css`, and set `data-ibx-style="workbench"` on `<html>` (`WORKBENCH_STYLE` and
+   `WORKBENCH_CSS` are exported for inlined CSS).
+3. Pass your icons and counts to the navigation (`icon`, `count`), fill `Header`'s new slots, wrap the sidebar in
+   `SidebarFrame` and put `PageHeader` in `AppShell`'s `head`. Guide §7in has the details.
+
+Below 48rem the sidebar stacks above the page; its drawer comes in R2 (owner, 17 Dec 2026).
 
 - Sidebar rows are whole-row links with an icon and a count pill, 36 or 44 px by density, with hover and pressed
   states; the current row is tinted with a 2px bar and keeps `aria-current`. `NavPage` and `NavGroup` take `icon`, and
