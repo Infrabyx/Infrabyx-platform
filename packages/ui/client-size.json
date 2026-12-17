@@ -1,6 +1,34 @@
 {
-  "$comment": "What @infrabyx/ui ships to the browser (PR-FBX-96; IPB-06 performance budgets). clientGraph: every dist module starting with \"use client\" and what it imports, bundled with esbuild (React external, minified, gzip level 9). rootImport: a client file importing one name from the root export. src/client-size.test.ts fails when a figure grows more than allowanceBytes over its baseline, falls more than allowanceBytes under it (lower the baseline in the same PR), or reaches a module outside ui's own dist (the error catalogue, zod). Raise a baseline only in a PR that says why, and record it in the changeset.",
+  "$comment": "What @infrabyx/ui ships to the browser (PR-FBX-96; IPB-06 performance budgets). clientGraph: every dist module starting with \"use client\" and what it imports, bundled with esbuild (React external, minified, gzip level 9). rootImport: a client file importing one name from the root export. src/client-size.test.ts fails when a figure grows more than allowanceBytes over its baseline, falls more than allowanceBytes under it (lower the baseline in the same PR), or reaches a module outside ui's own dist (the error catalogue, zod). Raise a baseline only in a PR that says why, and record it in the changeset. subpaths: each client widget subpath (R1-D-483 (3)) bundled the same way from its own client views, with the npm packages it may reach (R1-D-484) and its own baseline. Raised in R2b (ui 1.9.0, R1-D-487): clientGraph 12210 to 13611 B, because the data grid's client view carries the base catalogue and R2b adds its strings in English and Hindi; form 3501 B and date-picker 78693 B (React Aria with its strings for every locale it ships) are new.",
   "allowanceBytes": 1024,
-  "clientGraph": { "gzipBytes": 12210 },
-  "rootImport": { "export": "Tooltip", "gzipBytes": 5619 }
+  "clientGraph": {
+    "gzipBytes": 13611
+  },
+  "rootImport": {
+    "export": "Tooltip",
+    "gzipBytes": 5619
+  },
+  "subpaths": {
+    "form": {
+      "gzipBytes": 3501,
+      "packages": []
+    },
+    "date-picker": {
+      "gzipBytes": 78693,
+      "packages": [
+        "react-aria-components",
+        "react-aria",
+        "react-stately",
+        "@react-types/shared",
+        "@internationalized/date",
+        "@internationalized/number",
+        "@internationalized/string",
+        "@swc/helpers",
+        "clsx",
+        "aria-hidden",
+        "use-sync-external-store",
+        "client-only"
+      ]
+    }
+  }
 }

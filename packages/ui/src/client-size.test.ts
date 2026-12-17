@@ -17,7 +17,11 @@ const budget = JSON.parse(readFileSync(join(pkg, "client-size.json"), "utf8")) a
   allowanceBytes: number;
   clientGraph: { gzipBytes: number };
   rootImport: { export: string; gzipBytes: number };
+  subpaths: Record<string, { gzipBytes: number; packages: string[] }>;
 };
+
+/** Client widgets that ship from their own subpath (R1-D-483 (3)), each with its own baseline. */
+const SUBPATHS = Object.keys(budget.subpaths);
 
 const USE_CLIENT = /^(?:\s*\/\/[^\n]*\n)*\s*["']use client["']/;
 
@@ -51,6 +55,14 @@ async function bundle(contents: string): Promise<{ gzip: number; inputs: string[
 const outsideDist = (inputs: string[]) =>
   inputs.filter((i) => relative(dist, join(pkg, i)).startsWith(".."));
 
+/** The npm package an input outside dist belongs to ("@scope/name" or "name"). */
+const packageOf = (input: string) => {
+  const m = /node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*node_modules\/)/.exec(input);
+  return m ? m[1]! : input;
+};
+const inSubpath = (f: string) =>
+  SUBPATHS.some((s) => relative(join(dist, s), f).split("/")[0] !== "..");
+
 function withinBudget(name: string, actual: number, baseline: number) {
   const { allowanceBytes } = budget;
   expect(
@@ -69,7 +81,8 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
   if (!existsSync(join(dist, "index.js")))
     throw new Error("client-size.test.ts reads dist: run `pnpm build` in packages/ui first");
 
-  const client = distModules(dist).filter((f) => USE_CLIENT.test(readFileSync(f, "utf8")));
+  const allClient = distModules(dist).filter((f) => USE_CLIENT.test(readFileSync(f, "utf8")));
+  const client = allClient.filter((f) => !inSubpath(f));
 
   it("finds the client views", () => {
     expect(client.map((f) => relative(dist, f)).sort()).toEqual([
@@ -86,6 +99,26 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
     expect(outsideDist(inputs), "client views must not reach contracts or zod").toEqual([]);
     withinBudget("client graph", gzip, budget.clientGraph.gzipBytes);
   });
+
+  it("keeps the subpaths out of the root export", () => {
+    const root = readFileSync(join(dist, "index.js"), "utf8");
+    for (const sub of SUBPATHS) expect(root).not.toContain(`./${sub}/`);
+  });
+
+  for (const sub of SUBPATHS)
+    it(`keeps @infrabyx/ui/${sub} to its approved packages, within its baseline`, async () => {
+      const views = allClient.filter((f) => relative(join(dist, sub), f).split("/")[0] !== "..");
+      expect(views.length, `${sub} has a client view`).toBeGreaterThan(0);
+      const { gzip, inputs } = await bundle(
+        views.map((f) => `export * from ${JSON.stringify(f)};`).join("\n"),
+      );
+      const outside = [...new Set(outsideDist(inputs).map(packageOf))].sort();
+      expect(
+        outside.filter((p) => !budget.subpaths[sub]!.packages.includes(p)),
+        `${sub} may reach only the packages approved for it (R1-D-484)`,
+      ).toEqual([]);
+      withinBudget(`@infrabyx/ui/${sub}`, gzip, budget.subpaths[sub]!.gzipBytes);
+    });
 
   it("lets a client file import one name from the root without the rest (sideEffects)", async () => {
     const { gzip, inputs } = await bundle(

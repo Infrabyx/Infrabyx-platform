@@ -204,3 +204,53 @@ export function amountInWords(rupees: number, locale: SupportedLocale = "en-IN")
   if (rest) words.push(hi ? below1000Hi(rest) : below1000En(rest));
   return `${words.join(" ")} ${hi ? "रुपये" : rupees === 1 ? "rupee" : "rupees"}`;
 }
+
+/**
+ * Integer minor units (paise) → the amount in words as on a cheque, beside an amount field:
+ * "Rupees five lakh only", "Rupees one thousand and fifty paise only"; Hindi "पाँच लाख रुपये मात्र".
+ * Indian system (crore, lakh, thousand); `amountInWords` writes the rupees.
+ */
+export function amountInWordsInr(minor: number, locale: SupportedLocale = "en-IN"): string {
+  if (!Number.isSafeInteger(minor) || minor < 0) throw new Error("a non-negative amount in paise");
+  const hi = locale === "hi-IN";
+  const rupees = Math.floor(minor / 100);
+  const paise = minor % 100;
+  const whole = amountInWords(rupees, locale).replace(hi ? / रुपये$/ : / rupees?$/, "");
+  if (hi) {
+    const p = paise ? ` और ${HI_0_99[paise]} पैसे` : "";
+    return `${whole} रुपये${p} मात्र`;
+  }
+  const p = paise ? ` and ${below100En(paise)} paise` : "";
+  return `Rupees ${whole}${p} only`;
+}
+
+/** Why a typed amount was refused by `parseAmountInr`. */
+export type AmountParseError = "empty" | "invalid" | "precision" | "too_large";
+
+/**
+ * A typed rupee amount → integer paise. Accepts digits with any comma grouping ("500000",
+ * "5,00,000", "5,00,000.5", "₹ 5,00,000.50"); refuses a sign, letters, more than two decimal places
+ * and anything past `Number.MAX_SAFE_INTEGER` paise. String arithmetic only: never a float.
+ */
+export function parseAmountInr(
+  text: string,
+): { ok: true; minor: number } | { ok: false; reason: AmountParseError } {
+  const s = text.replace(/^\s*₹\s*/, "").trim();
+  if (s === "") return { ok: false, reason: "empty" };
+  const m = /^(\d[\d,]*)(?:\.(\d*))?$/.exec(s) ?? /^()\.(\d+)$/.exec(s);
+  if (!m || /,,|,$/.test(m[1]!)) return { ok: false, reason: "invalid" };
+  const fraction = m[2] ?? "";
+  if (fraction.length > 2) return { ok: false, reason: "precision" };
+  const digits = `${m[1]!.replace(/,/g, "") || "0"}${fraction.padEnd(2, "0")}`.replace(
+    /^0+(?=\d)/,
+    "",
+  );
+  if (digits.length > 16 || BigInt(digits) > BigInt(Number.MAX_SAFE_INTEGER))
+    return { ok: false, reason: "too_large" };
+  return { ok: true, minor: Number(digits) };
+}
+
+/** Integer paise → the text an amount field shows after it is left: "5,00,000.00" (no ₹). */
+export function formatAmountInput(minor: number): string {
+  return formatAmountInr(minor).replace("₹", "");
+}

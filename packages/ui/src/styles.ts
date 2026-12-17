@@ -352,6 +352,92 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ibx-state__icon { width: 2.5rem; height: 2.5rem; margin: 0 0 var(--space-3); }
 
+/* R2b form controls (R1-D-487): structure and states with base tokens; the look is in workbench.css. */
+.ibx-button { gap: var(--space-2); }
+.ibx-button__icon { display: inline-flex; flex: none; width: 1.125rem; height: 1.125rem; }
+.ibx-button__icon > svg { width: 100%; height: 100%; }
+.ibx-button__spinner { flex: none; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: ibx-spin calc(var(--duration-slow) * 3) linear infinite; }
+@keyframes ibx-spin { to { transform: rotate(360deg); } }
+.ibx-button[aria-disabled="true"] { cursor: not-allowed; }
+.ibx-button--unavailable { opacity: 0.7; }
+.ibx-button-wrap { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: 24rem; }
+.ibx-button__reason { font-size: var(--text-sm); color: var(--color-text-muted); }
+.ibx-field__error::before { content: "!" / ""; display: inline-flex; align-items: center; justify-content: center; width: 1.125rem; height: 1.125rem;
+  margin-right: var(--space-2); border-radius: 50%; background: var(--color-danger); color: var(--color-surface); font-size: var(--text-xs); }
+.ibx-field--readonly .ibx-field__input { background: var(--color-bg); border-style: dashed; }
+.ibx-amount__control { position: relative; display: flex; align-items: stretch; max-width: 20rem; }
+.ibx-amount__prefix { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
+.ibx-amount__input { padding-left: calc(var(--space-3) + 1.25ch); font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.ibx-amount__words { margin: var(--space-1) 0 0; min-height: 1.5em; color: var(--color-text-muted); font-size: var(--text-sm); }
+.ibx-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-4);
+  border-bottom: 2px solid; color: var(--color-text); }
+.ibx-banner--info { background: var(--color-info-bg); border-color: var(--color-info); }
+.ibx-banner--warning { background: var(--color-warning-bg); border-color: var(--color-warning); }
+.ibx-banner--danger { background: var(--color-danger-bg); border-color: var(--color-danger); }
+.ibx-banner--neutral { background: var(--color-surface); border-color: var(--color-border-strong); }
+.ibx-banner__icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;
+  border-radius: 50%; border: 2px solid currentColor; font-weight: 700; font-size: var(--text-xs); }
+.ibx-banner--info .ibx-banner__icon { color: var(--color-info); }
+.ibx-banner--warning .ibx-banner__icon { color: var(--color-warning); }
+.ibx-banner--danger .ibx-banner__icon { color: var(--color-danger); }
+.ibx-banner__text { flex: 1 1 20rem; margin: 0; max-width: none; }
+.ibx-banner__name { font-weight: 700; }
+.ibx-banner__action { flex: none; }
+.ibx-banner__watermark { display: none; }
+@media print { .ibx-banner__watermark { display: block; position: fixed; inset: 40% 0 auto; text-align: center; font-size: 5rem;
+  font-weight: 700; opacity: 0.12; transform: rotate(-30deg); pointer-events: none; } }
+.ibx-info { display: inline-flex; vertical-align: middle; }
+.ibx-info__button { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0;
+  border-radius: 50%; border: 2px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-link);
+  font: inherit; font-weight: 700; font-size: var(--text-sm); cursor: pointer; }
+.ibx-info__popover { width: min(22rem, calc(100vw - 2rem)); padding: var(--space-4); border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-md); background: var(--color-surface-raised); color: var(--color-text); box-shadow: var(--shadow-2); }
+@supports (position-area: bottom) {
+  .ibx-info__popover { inset: auto; margin: var(--space-1) 0 0; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline; }
+}
+.ibx-info__popover:popover-open { display: block; }
+.ibx-info__title, .ibx-info__body, .ibx-info__ref, .ibx-info__ref-title, .ibx-info__ref-text, .ibx-info__more { display: block; }
+.ibx-info__title { font-family: var(--font-heading); font-size: var(--text-lg); font-weight: 700; line-height: 1.25; margin: 0 0 var(--space-2); }
+.ibx-info__ref { margin: var(--space-3) 0 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--color-border); font-size: var(--text-sm); }
+.ibx-info__ref-title { font-weight: 700; margin: 0 0 var(--space-1); }
+.ibx-info__more { margin: var(--space-3) 0 0; font-size: var(--text-sm); }
+.ibx-datepicker__group { display: flex; align-items: center; width: 100%; max-width: 14rem; min-height: var(--control-min, 2.75rem);
+  padding: 0 0 0 var(--space-3); color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-sm); }
+.ibx-datepicker__group[data-focus-within] { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }
+.ibx-datepicker[data-invalid] .ibx-datepicker__group, .ibx-datepicker.ibx-field--error .ibx-datepicker__group { border-color: var(--color-danger); }
+.ibx-datepicker__input { display: flex; flex: 1 1 auto; unicode-bidi: isolate; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.ibx-datepicker__segment { padding: 0 1px; border-radius: 2px; caret-color: transparent; }
+.ibx-datepicker__segment[data-placeholder] { color: var(--color-text-muted); }
+.ibx-datepicker__segment[data-type="literal"] { color: var(--color-text-muted); }
+.ibx-datepicker__segment:focus, .ibx-datepicker__segment[data-focused] { outline: none; background: var(--color-primary); color: var(--color-on-primary); }
+.ibx-datepicker__button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-min, 2.75rem);
+  align-self: stretch; padding: 0; border: 0; border-left: 1px solid var(--color-border); background: transparent; color: var(--color-text); cursor: pointer; }
+.ibx-datepicker__button svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ibx-datepicker-wrap > [data-react-aria-prevent-focus] { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.ibx-datepicker__popover { padding: var(--space-3); border: 2px solid var(--color-border-strong); border-radius: var(--radius-md);
+  background: var(--color-surface-raised); color: var(--color-text); box-shadow: var(--shadow-2); }
+.ibx-datepicker__dialog:focus { outline: none; }
+.ibx-calendar__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.ibx-calendar__title { margin: 0; font-size: var(--text-base); }
+.ibx-calendar__nav { display: inline-flex; align-items: center; justify-content: center; width: var(--control-min, 2.75rem); height: var(--control-min, 2.75rem);
+  padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text);
+  font-size: var(--text-xl); cursor: pointer; }
+.ibx-calendar__grid { border-collapse: collapse; }
+.ibx-calendar__grid th { padding: var(--space-1) 0; font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); }
+.ibx-calendar__cell { display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums; cursor: pointer; }
+.ibx-calendar__cell[data-outside-month] { visibility: hidden; }
+.ibx-calendar__cell[data-hovered] { background: var(--color-bg); }
+.ibx-calendar__cell[data-focus-visible] { outline: var(--focus-width) solid var(--color-focus); outline-offset: -2px; }
+.ibx-calendar__cell--closed, .ibx-calendar__cell[data-unavailable] { color: var(--color-text-muted); text-decoration: line-through; cursor: not-allowed; }
+.ibx-calendar__cell[data-disabled] { color: var(--color-text-muted); cursor: not-allowed; }
+.ibx-calendar__cell--business { box-shadow: inset 0 0 0 2px var(--color-primary); font-weight: 700; }
+.ibx-calendar__cell[data-selected] { background: var(--color-primary); color: var(--color-on-primary); text-decoration: none; }
+.ibx-calendar__legend { max-width: 19.25rem; margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+
 @media (max-width: 48rem) {
   .ibx-shell { grid-template-columns: minmax(0, 1fr); }
   .ibx-shell__side { border-right: 0; border-bottom: 1px solid var(--color-border); min-height: 0; }

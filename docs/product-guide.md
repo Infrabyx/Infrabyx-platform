@@ -3952,6 +3952,50 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ir. Form controls, R2b of the opt-in style (`@infrabyx/ui` 1.9.0; PR-FBX-988; R1-D-487, owner question #301)
+
+`ui` 1.9.0 adds the form controls of the components sheet. They work in the default style and take the opt-in look
+(§7in) where it is on. Two are client widgets in their own subpaths, so a page that does not import them pays nothing.
+
+- **Buttons:** `Button` takes `loading` (with `loadingLabel`; a spinner, `aria-busy`, and the button posts nothing
+  while it shows), `disabledReason` (use it instead of `disabled` whenever you can say why: the button stays
+  focusable, posts nothing and the reason shows under it) and `icon` (a decorative SVG). `ButtonLink` takes `icon`.
+  Pass `t` for the Hindi strings. Without these props the markup is as in 1.8.0.
+- **Inline validation:** wrap a form in `ValidatedForm` from `@infrabyx/ui/form` (`action`, `method`, `errors` from
+  your server check, `t`). Give each `Field` the constraints it already has on the server (`required`, `pattern`,
+  `minLength`, `maxLength`, `type`) and `validation` with your messages (`valueMissing`, `patternMismatch`, …). A
+  field the person changed is checked when they leave it; on submit with errors nothing is posted and focus moves to
+  a summary whose links focus each field. Keep validating on the server and return `errors` on a refused post: the
+  summary then takes focus on load. Replace a hand-written `ErrorSummary` plus field errors with this.
+- **Read-only fields:** `Field` `readOnly="Set by the sanction letter"` shows the value and the reason; `readOnly`
+  alone without a reason.
+- **Amounts:** `AmountField` from `@infrabyx/ui/form` (`name`, `label`, `defaultValue` in paise, `min`, `max`,
+  `required`, `hint`, `error`, `t`). It shows ₹, formats in lakh and crore with paise when the person leaves the field
+  and the amount in words under it ("Rupees five lakh only"). The posted value is the text shown: parse it on the
+  server with `parseAmountInr` (from `@infrabyx/ui/i18n`), which returns integer paise or throws `AmountParseError`
+  (`invalid`, `precision`, `too_large`). Never use the browser's number for money.
+- **Dates:** `BusinessDatePicker` from `@infrabyx/ui/date-picker` (`name`, `label`, `businessDate`, `weeklyOff`
+  (0 Sunday … 6 Saturday), `nonBusinessDates` (ISO dates of your holiday calendar), `min`, `max`, `required`,
+  `defaultValue`, `allowNonBusinessDays`, `error`, `t`, optional `help`). The person types DD-MM-YYYY or picks from a
+  calendar; holidays and weekly offs are struck and refused unless you pass `allowNonBusinessDays`; the form posts
+  an ISO date (`2026-11-27`). Check the date again on the server: the picker's own errors show at once but are not
+  in the form's summary. Pass the business date from your business-day calendar, not the browser's clock.
+- **Size:** the picker adds about 79 kB gzipped to the pages that use it, most of it React Aria's strings for every
+  locale. To keep only English and Hindi, add React Aria's locale optimisation plugin
+  (`@react-aria/optimize-locales-plugin`, `locales: ["en-IN", "hi-IN"]`) to your bundler; check the saving in your
+  own build.
+- **CSP:** React Aria writes a few inline `style` attributes; under `style-src-attr 'none'` the stylesheet carries the
+  same rules, so nothing to change in your policy.
+- **Banners:** `Banner` (`tone` info, warning, danger or neutral; `title` first; `children`; one `action`; `live`
+  `assertive` for break-glass only; `printWatermark` for the sandbox, printed on every page). Use it for page-level
+  conditions (sandbox, break-glass, read-only period, an incident); it cannot be dismissed while the condition holds.
+- **Information popovers:** `InfoPopover` (`label`, `title`, `children`, `reference` (`instrument`, `paragraph`,
+  `date`) or none, `howCalculatedHref`, `level` for the heading level, `t`) beside a figure, a column header or a
+  label: Enter or a click opens it, Esc or a click outside closes it and focus returns. It is valid inside a paragraph
+  or a table cell. Keep `HelpButton` for opening the help centre.
+- **Adopt:** take the minor. No setting, migration or environment variable. Nothing changes until you use the new
+  props or components. Have the Hindi strings reviewed before production (owner question #301).
+
 ## 7iq. Vite 7.3.8 in your repository (CVE-2026-140097; R1-D-485)
 
 No package release: the platform's Vite is a dev dependency of its own tests. **Why:** a Vite dev server exposed to

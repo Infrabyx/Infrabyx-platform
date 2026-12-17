@@ -31,6 +31,14 @@
       "types": "./dist/search/index.d.ts",
       "default": "./dist/search/index.js"
     },
+    "./form": {
+      "types": "./dist/form/index.d.ts",
+      "default": "./dist/form/index.js"
+    },
+    "./date-picker": {
+      "types": "./dist/date-picker/index.d.ts",
+      "default": "./dist/date-picker/index.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./workbench.css": "./dist/workbench.css",
     "./package.json": "./package.json",
@@ -63,7 +71,9 @@
     "react-dom": "^19.3.1"
   },
   "dependencies": {
-    "@infrabyx/contracts": "workspace:*"
+    "@infrabyx/contracts": "workspace:*",
+    "@internationalized/date": "3.12.4",
+    "react-aria-components": "1.23.0"
   },
   "devDependencies": {
     "@infrabyx/a11y": "workspace:*",
