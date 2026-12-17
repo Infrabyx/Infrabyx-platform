@@ -195,7 +195,8 @@ ${S} .ibx-row { --ibx-block-radius: 0; min-height: var(--row-height); padding: v
 ${S} .ibx-row:hover { box-shadow: none; }
 ${S} .ibx-row.ibx-block--selected { box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
 ${S} .ibx-blocklist__heading { font-size: var(--text-sm); }
-${S} .ibx-chip { min-height: 1.25rem; font-size: var(--text-xs); }
+${S} .ibx-chip { min-height: 1.25rem; border-radius: var(--radius-sm); font-size: var(--text-xs); }
+${S} .ibx-chip:not(.ibx-chip--neutral) { border-color: transparent; }
 ${S} .ibx-fchip, ${S} .ibx-filterchips__clear { font-size: var(--text-xs); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-fchip:hover { border-width: 1px; padding: 0 var(--space-3); }
 ${S} .ibx-fchip:hover, ${S} .ibx-filterchips__clear:hover { background: var(--color-hover); }
@@ -219,6 +220,6 @@ ${S} .ibx-state { display: flex; flex-direction: column; align-items: center; te
 ${S} .ibx-state > p { margin-left: auto; margin-right: auto; }
 ${S} .ibx-state__actions { justify-content: center; }
 ${S} .ibx-state__icon { width: 2rem; height: 2rem; }
-${S} .ibx-skeleton__line { border-radius: var(--radius-sm); background: var(--color-hover); box-shadow: inset 0 0 0 1px var(--color-border); }
+${S} .ibx-skeleton__line { border-radius: var(--radius-sm); }
 ${S} .ibx-skeleton--cards .ibx-skeleton__line { border-radius: var(--radius-lg); }
 `;

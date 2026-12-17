@@ -291,7 +291,7 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
 .ibx-blocklist__list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .ibx-blocklist--rows .ibx-blocklist__list { gap: 0; border-top: 1px solid var(--color-border); }
 .ibx-blocklist--cards .ibx-blocklist__list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
-.ibx-blocklist--tiles .ibx-blocklist__list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.875rem), 1fr)); }
+.ibx-blocklist--tiles .ibx-blocklist__list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.875rem), 1fr)); }
 .ibx-blocklist__item { display: flex; min-width: 0; }
 .ibx-blocklist__item > .ibx-block { flex: 1 1 auto; min-width: 0; }
 .ibx-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; padding: 0 var(--space-2);
@@ -346,6 +346,7 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
   border-top: 1px solid var(--color-border); }
 .ibx-actionbar { position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center;
   margin: var(--space-6) 0 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); background: var(--color-surface); box-shadow: var(--shadow-1); }
+html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-actionbar__status { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .ibx-actionbar__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-left: auto; }
 .ibx-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
