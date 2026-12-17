@@ -1,5 +1,12 @@
 # @infrabyx/consent
 
+## 1.4.24
+
+### Patch Changes
+
+- Updated dependencies [b56fab4]
+  - @infrabyx/ui@1.7.0
+
 ## 1.4.23
 
 ### Patch Changes
