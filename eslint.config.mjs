@@ -34,6 +34,10 @@ export default tseslint.config(
       "ipb/no-direct-crypto": "error",
       // IPB-01-16 / PL2-D-03: data class may only be raised; payload schemas fully annotated
       "ipb/port-data-class": "error",
+      // Whole-block click (R1-D-483): real targets, nothing nested inside them, blocks with a target
+      "ipb/no-click-handler-on-static": "error",
+      "ipb/no-nested-interactive": "error",
+      "ipb/block-needs-target": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_" },

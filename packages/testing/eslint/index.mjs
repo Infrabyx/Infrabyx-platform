@@ -6,6 +6,10 @@
 //   ipb/no-direct-crypto IPB-12-05  cryptography only through packages/crypto (PL1-C-01)
 //   ipb/port-data-class  IPB-01-16  a port call never states a class below the port default, and
 //                                   port payload schemas annotate every field (PL2-D-03)
+//   ipb/no-click-handler-on-static  whole-block click (R1-D-483): no onClick on a <div>/<span>
+//                                   without an interactive role
+//   ipb/no-nested-interactive       nothing interactive inside a link, button or stretched block
+//   ipb/block-needs-target          ClickableCard, Tile and ListRow need href, button or onClick
 //
 // These are PL0 placeholders: the detection is path/pattern based and will be tightened
 // when modules, Drizzle schemas and the port catalogue land (PL1–PL2). Rules are never
@@ -370,6 +374,251 @@ const portDataClass = {
   },
 };
 
+
+// ---------------------------------------------------------------------------------------------
+// Whole-block click (the platform's interaction standard; R1-D-483 (5)). One real <a> or <button>
+// per block, its hit area stretched over the block; secondary actions beside it, never inside it.
+
+/** Elements that are interactive by themselves (an <option> belongs to its <select>). */
+const INTERACTIVE_TAGS = new Set(["a", "button", "input", "select", "textarea", "summary"]);
+/** Roles of a single target: nothing interactive may sit inside one. */
+const TARGET_ROLES = new Set([
+  "button",
+  "link",
+  "checkbox",
+  "radio",
+  "switch",
+  "tab",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "treeitem",
+]);
+/** Roles that may carry a handler: targets, and composite widgets that delegate (APG). */
+const WIDGET_ROLES = new Set([
+  ...TARGET_ROLES,
+  "gridcell",
+  "row",
+  "slider",
+  "spinbutton",
+  "textbox",
+  "combobox",
+  "searchbox",
+  "menu",
+  "menubar",
+  "listbox",
+  "grid",
+  "treegrid",
+  "tablist",
+  "tree",
+  "radiogroup",
+  "toolbar",
+]);
+/** `ui` components whose whole area is one target (their children sit under the stretched layer). */
+export const BLOCK_COMPONENTS = ["ClickableCard", "Tile", "ListRow"];
+/** `ui` components that render an interactive element. */
+export const INTERACTIVE_COMPONENTS = ["Button", "ButtonLink", "IconButton", ...BLOCK_COMPONENTS];
+/** The class of the stretched primary target. */
+export const STRETCHED_CLASS = "ibx-block__link";
+
+/** Pointer activation: key handlers on a container are how a composite widget moves focus. */
+const HANDLERS = new Set(["onClick", "onMouseDown", "onMouseUp"]);
+
+function jsxName(n) {
+  if (!n) return "";
+  if (n.type === "JSXIdentifier") return n.name;
+  if (n.type === "JSXMemberExpression") return `${jsxName(n.object)}.${jsxName(n.property)}`;
+  return "";
+}
+const lastName = (name) => name.split(".").pop();
+function attr(opening, name) {
+  return opening.attributes.find((a) => a.type === "JSXAttribute" && a.name?.name === name);
+}
+const hasSpread = (opening) => opening.attributes.some((a) => a.type === "JSXSpreadAttribute");
+/** The literal string value of an attribute, `undefined` when absent, `null` when not a literal. */
+function literal(a) {
+  if (!a) return undefined;
+  if (!a.value) return true;
+  if (a.value.type === "Literal") return a.value.value;
+  if (a.value.type === "JSXExpressionContainer") {
+    const e = a.value.expression;
+    if (e.type === "Literal") return e.value;
+    if (e.type === "TemplateLiteral" && e.expressions.length === 0) return e.quasis[0].value.cooked;
+  }
+  return null;
+}
+const isIntrinsic = (name) => /^[a-z]/.test(name);
+
+function isInteractive(opening, components) {
+  const name = jsxName(opening.name);
+  if (isIntrinsic(name)) {
+    if (INTERACTIVE_TAGS.has(name)) {
+      if (name === "a") return attr(opening, "href") !== undefined || hasSpread(opening);
+      if (name === "input") return literal(attr(opening, "type")) !== "hidden";
+      return true;
+    }
+    const role = literal(attr(opening, "role"));
+    if (typeof role === "string" && TARGET_ROLES.has(role)) return true;
+    if (opening.attributes.some((a) => a.type === "JSXAttribute" && HANDLERS.has(a.name?.name)))
+      return true;
+    const cls = literal(attr(opening, "className"));
+    return typeof cls === "string" && cls.split(/\s+/).includes(STRETCHED_CLASS);
+  }
+  return components.includes(lastName(name));
+}
+
+const noClickHandlerOnStatic = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Whole-block click: a click handler belongs on a real <a> or <button>, never on a <div> or <span> without an interactive role.",
+    },
+    schema: [],
+    messages: {
+      static:
+        "<{{name}}> has {{handler}} but no interactive role: use a real <a> or <button> (the stretched-link pattern for a whole block).",
+    },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        const name = jsxName(node.name);
+        if (!isIntrinsic(name) || INTERACTIVE_TAGS.has(name) || name === "label") return;
+        const handler = node.attributes.find(
+          (a) => a.type === "JSXAttribute" && HANDLERS.has(a.name?.name),
+        );
+        if (!handler) return;
+        const role = literal(attr(node, "role"));
+        if (role === null) return; // computed: cannot tell
+        if (typeof role === "string" && WIDGET_ROLES.has(role)) return;
+        context.report({ node, messageId: "static", data: { name, handler: handler.name.name } });
+      },
+    };
+  },
+};
+
+/** The JSX elements directly reachable as children (through fragments, conditionals and lists). */
+function childElements(node, out = []) {
+  const visit = (n) => {
+    if (!n) return;
+    switch (n.type) {
+      case "JSXElement":
+        out.push(n);
+        return;
+      case "JSXFragment":
+        n.children.forEach(visit);
+        return;
+      case "JSXExpressionContainer":
+        visit(n.expression);
+        return;
+      case "ConditionalExpression":
+        visit(n.consequent);
+        visit(n.alternate);
+        return;
+      case "LogicalExpression":
+        visit(n.right);
+        return;
+      case "ArrayExpression":
+        n.elements.forEach(visit);
+        return;
+      case "CallExpression":
+        // items.map((x) => <li>…</li>)
+        n.arguments.forEach((a) => {
+          if (a.type === "ArrowFunctionExpression" || a.type === "FunctionExpression")
+            visit(a.body.type === "BlockStatement" ? null : a.body);
+        });
+        return;
+      default:
+        return;
+    }
+  };
+  node.children.forEach(visit);
+  return out;
+}
+
+const noNestedInteractive = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Whole-block click: nothing interactive inside a link, a button or a stretched block; secondary actions go beside the primary target.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { components: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      nested:
+        "<{{inner}}> is interactive inside <{{outer}}>: nested interactive elements break the whole-block target; put it in the block's actions.",
+    },
+  },
+  create(context) {
+    const components = context.options[0]?.components ?? INTERACTIVE_COMPONENTS;
+    const check = (outer, outerName) => {
+      const stack = childElements(outer);
+      while (stack.length) {
+        const el = stack.pop();
+        if (isInteractive(el.openingElement, components)) {
+          context.report({
+            node: el.openingElement,
+            messageId: "nested",
+            data: { inner: jsxName(el.openingElement.name), outer: outerName },
+          });
+        } else stack.push(...childElements(el));
+      }
+    };
+    return {
+      JSXElement(node) {
+        const o = node.openingElement;
+        // Only from the outermost interactive element, so each nested one is reported once.
+        let p = node.parent;
+        while (p && p.type !== "JSXAttribute") {
+          // JSX passed through a prop (a block's `actions`) sits beside the target, not inside it.
+          if (p.type === "JSXElement" && isInteractive(p.openingElement, components)) return;
+          p = p.parent;
+        }
+        if (isInteractive(o, components)) check(node, jsxName(o.name));
+      },
+    };
+  },
+};
+
+const blockNeedsTarget = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Whole-block click: a ClickableCard, Tile or ListRow is one target, so it needs its link (href) or its action (button or onClick).",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { components: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      target: "<{{name}}> needs href, button or onClick: a block that opens or selects nothing is not a card.",
+    },
+  },
+  create(context) {
+    const components = context.options[0]?.components ?? BLOCK_COMPONENTS;
+    return {
+      JSXOpeningElement(node) {
+        const name = jsxName(node.name);
+        if (!components.includes(lastName(name)) || hasSpread(node)) return;
+        if (["href", "button", "onClick"].some((a) => attr(node, a) !== undefined)) return;
+        context.report({ node, messageId: "target", data: { name } });
+      },
+    };
+  },
+};
+
 const plugin = {
   meta: { name: "@infrabyx/eslint-plugin-ipb", version: "0.0.0" },
   rules: {
@@ -378,6 +627,9 @@ const plugin = {
     "no-process-env": noProcessEnv,
     "no-direct-crypto": noDirectCrypto,
     "port-data-class": portDataClass,
+    "no-click-handler-on-static": noClickHandlerOnStatic,
+    "no-nested-interactive": noNestedInteractive,
+    "block-needs-target": blockNeedsTarget,
   },
 };
 

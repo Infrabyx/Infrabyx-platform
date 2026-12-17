@@ -228,3 +228,99 @@ describe("ipb/port-data-class (IPB-01-16, PL2-D-03)", () => {
     });
   });
 });
+
+const jsx = new RuleTester({
+  languageOptions: {
+    ecmaVersion: 2024,
+    sourceType: "module",
+    parserOptions: { ecmaFeatures: { jsx: true } },
+  },
+});
+
+describe("ipb/no-click-handler-on-static (whole-block click, R1-D-483)", () => {
+  it("refuses onClick on a div or span without an interactive role", () => {
+    jsx.run("no-click-handler-on-static", ipb.rules["no-click-handler-on-static"], {
+      valid: [
+        `<button type="button" onClick={go}>Open</button>`,
+        `<a href="/x" onClick={track}>Open</a>`,
+        `<div role="button" tabIndex={0} onClick={go}>Open</div>`,
+        `<div role={role} onClick={go} />`,
+        `<label onClick={go}>Name</label>`,
+        `<Card onClick={go} />`,
+        `<div className="ibx-block">text</div>`,
+        `<ul role="menu" onKeyDown={move}><li role="none"><a role="menuitem" href="/x">X</a></li></ul>`,
+        `<div onKeyDown={move}>x</div>`,
+      ],
+      invalid: [
+        { code: `<div onClick={go}>Open</div>`, errors: [{ messageId: "static" }] },
+        { code: `<span onMouseDown={go}>x</span>`, errors: [{ messageId: "static" }] },
+        { code: `<li role="listitem" onClick={go}>x</li>`, errors: [{ messageId: "static" }] },
+        { code: `<tr onClick={() => open(id)}><td>x</td></tr>`, errors: [{ messageId: "static" }] },
+      ],
+    });
+  });
+});
+
+describe("ipb/no-nested-interactive (whole-block click, R1-D-483)", () => {
+  it("refuses interactive elements inside a link, a button or a stretched block", () => {
+    jsx.run("no-nested-interactive", ipb.rules["no-nested-interactive"], {
+      valid: [
+        `<a href="/x"><span>Loan</span> <strong>12</strong></a>`,
+        `<article className="ibx-block"><h3><a className="ibx-block__link" href="/x">Loan</a></h3><p>Due</p><div className="ibx-block__actions"><button type="button">Approve</button></div></article>`,
+        `<ClickableCard href="/x" title="Loan" actions={<Button>Approve</Button>}><p>Due today</p></ClickableCard>`,
+        `<label><input type="checkbox" /> Remember</label>`,
+        `<a href="/x"><input type="hidden" name="a" value="b" /></a>`,
+        `<ul>{items.map((i) => <li key={i.id}><a href={i.href}>{i.label}</a></li>)}</ul>`,
+        `<select name="s"><option value="a">A</option></select>`,
+        `<div role="region" tabIndex={0}><table><tbody><tr><td><a href="/x">X</a></td></tr></tbody></table></div>`,
+        `<div role="grid" onKeyDown={move}><div role="row"><div role="gridcell"><a href="/x">X</a></div></div></div>`,
+      ],
+      invalid: [
+        {
+          code: `<a href="/x">Loan <button type="button">Approve</button></a>`,
+          errors: [{ messageId: "nested", data: { inner: "button", outer: "a" } }],
+        },
+        {
+          code: `<a className="ibx-block__link" href="/x"><span><a href="/y">Borrower</a></span></a>`,
+          errors: [{ messageId: "nested" }],
+        },
+        {
+          code: `<ClickableCard href="/x" title="Loan"><Button>Approve</Button></ClickableCard>`,
+          errors: [{ messageId: "nested", data: { inner: "Button", outer: "ClickableCard" } }],
+        },
+        {
+          code: `<Tile href="/x">{open ? <a href="/y">More</a> : null}</Tile>`,
+          errors: [{ messageId: "nested" }],
+        },
+        {
+          code: `<button type="button"><div onClick={go}>x</div></button>`,
+          errors: [{ messageId: "nested" }],
+        },
+        {
+          code: `<a href="/x"><ul>{rows.map((r) => <li><a href={r.href}>{r.label}</a></li>)}</ul></a>`,
+          errors: [{ messageId: "nested" }],
+        },
+      ],
+    });
+  });
+});
+
+describe("ipb/block-needs-target (whole-block click, R1-D-483)", () => {
+  it("refuses a ClickableCard, Tile or ListRow without its link or action", () => {
+    jsx.run("block-needs-target", ipb.rules["block-needs-target"], {
+      valid: [
+        `<ClickableCard href="/x" title="Loan" />`,
+        `<Tile button={{ name: "select", value: "1" }} label="Due" value="3" />`,
+        `<ListRow onClick={open} title="Loan" />`,
+        `<ListRow {...row} />`,
+        `<ui.Tile href="/x" label="Due" value="3" />`,
+        `<Card title="x" />`,
+      ],
+      invalid: [
+        { code: `<ClickableCard title="Loan" />`, errors: [{ messageId: "target" }] },
+        { code: `<Tile label="Due" value="3" />`, errors: [{ messageId: "target" }] },
+        { code: `<ui.ListRow title="Loan" />`, errors: [{ messageId: "target" }] },
+      ],
+    });
+  });
+});
