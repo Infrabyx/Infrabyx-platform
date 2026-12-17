@@ -1,5 +1,13 @@
 # @infrabyx/cms
 
+## 1.4.26
+
+### Patch Changes
+
+- Updated dependencies [6694cc3]
+  - @infrabyx/ui@1.8.0
+  - @infrabyx/brand@1.3.25
+
 ## 1.4.25
 
 ### Patch Changes
