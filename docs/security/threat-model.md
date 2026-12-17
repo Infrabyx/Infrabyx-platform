@@ -1992,6 +1992,28 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.255 The full DataTable, bulk actions and small screens (`ui`; PR-FBX-988, R1-D-488)
+
+No new port, adapter, host, table or data flow. New dependency: TanStack Table 9.3.1 and TanStack Virtual 3.14.34
+with `@tanstack/table-core`, `@tanstack/store`, `@tanstack/react-store`, `@tanstack/virtual-core` and
+`use-sync-external-store` (MIT, npm provenance), in the `@infrabyx/ui/virtual-table` subpath only.
+
+- **T (supply chain):** exact pins past the 7-day rule, lockfile integrity, published with provenance; the size check
+  lists the packages each subpath may reach.
+- **T/E (bulk actions on records the person may not act on):** the bulk form posts ids chosen in the browser; the
+  product checks each id against the person's rights and the tenant on the server, as for a single action (the guide
+  says so). A `GET` bulk form would put ids in the URL; the bar posts by default.
+- **T (a state-changing action from a row):** the row link only navigates; actions are the product's own buttons in
+  `rowActions` or the bulk form (with its CSRF token).
+- **S (a close link pointing elsewhere):** `closeHref` is built by the product from its own route; the fragment added
+  for focus return is only ever used to focus an element inside the table on the same page.
+- **I (personal data in URLs):** sort and density links carry the product's own parameters; row ids in fragments are
+  record ids the list already shows. Products keep personal data out of both.
+- **I/T (CSP):** the virtual table sets sizes through the CSSOM; no inline style attributes (tested under
+  `style-src-attr 'none'`).
+- **Accessibility as a control (IPB-08):** axe clean in four themes, two products and both styles on the list, the
+  drawer, the virtual table, the sheet and the sidebar drawer.
+
 ### 3.254 Form controls and the first library widget (`ui`; PR-FBX-988, R1-D-487)
 
 No new port, adapter, host, table or data flow. New dependency: React Aria Components 1.23.0 with

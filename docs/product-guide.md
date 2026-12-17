@@ -3952,6 +3952,43 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7is. The full DataTable and small screens, R2c of the opt-in style (`@infrabyx/ui` 1.10.0; PR-FBX-988; R1-D-488, owner question #302)
+
+`ui` 1.10.0 completes R2: the list table of the standard, and the parts small screens need. Everything works in the
+default style and takes the opt-in look (§7in) where it is on. Without the new props nothing changes.
+
+- **Rows that open a record:** give `DataTable` an `id`, `rowId` and `rowHref` (`(row) => "/loans/" + row.id` or the
+  list's URL with `?open=`). The row header becomes the link; a click anywhere on the row opens it, and Tab reaches
+  each row once. Keep links and buttons out of the cells: put them in `rowActions` (a `LinkMenu` or one or two
+  buttons), which sits in a last column above the row link.
+- **Selection and bulk actions:** pass `selection={{ form: "bulk", label: (row) => row.loanNo, selected }}` and put
+  `BulkActionBar` from `@infrabyx/ui/table` **after** the table (`formId="bulk"`, `action`, `csrfToken`, and the
+  actions as `Button type="submit" name="intent" value="…"`). The selected ids post as `ids` with the pressed
+  action, with or without script. Check on the server that each id is one the person may act on.
+- **Sorting:** give a sortable column `sortHref` (the list's URL sorted by it) and `sort` on the current one; the
+  server sorts.
+- **Header and first column in view:** `stickyHeader` (the table scrolls inside its region) and `stickyFirstColumn`
+  (on narrow screens the checkbox and the row header stay in view).
+- **Empty:** `empty={<EmptyState … />}` shows across the table when there are no rows.
+- **Toolbar:** `TableToolbar` with `FilterChips` on the left and `end={<>SavedViewPicker, ColumnChooser,
+DensityToggle, your export link</>}`. `DensityToggle` takes the list's URL with each density.
+- **Long lists (more than about 200 rows):** `VirtualTable` from `@infrabyx/ui/virtual-table` (`id`, `caption`,
+  `columns` with `sortable`, `numeric`, `rowHeader`; `rows` with `id`, `href`, `cells` as formatted text and
+  `sortValues` for amounts and dates; `selection` naming a `BulkActionBar`). Only the rows in view are in the page;
+  selected rows out of view still post. It adds about 28 kB gzipped to the pages that use it; prefer `DataTable` with
+  server paging where you can.
+- **Drawer:** pass `returnFocusId` (the row link's id, `{tableId}-row-{rowId}`). Focus moves to the drawer's title,
+  Esc closes it and focus returns to the row. `Sheet` (a bottom sheet for small screens; `title`, `closeHref`,
+  `footer`, `returnFocusId`) works the same way: use it in place of a dialog on phones.
+- **Sidebar below 48rem:** set `AppShell`'s `sidebarDrawer` and put `<SidebarMenuButton />` in `Header`'s new `start`
+  slot. Below 48rem the sidebar opens from the button as a drawer (Esc or a click outside closes it); from 48rem it
+  shows as before. If you navigate on the client, close it on a route change
+  (`document.getElementById(SIDEBAR_ID)?.hidePopover()`).
+- **Bottom tab bar (portal and field app):** `TabBar` with up to five `{ label, href, icon, current }` in `AppShell`'s
+  `afterFooter`. It shows below 48rem only.
+- **Adopt:** take the minor. No setting, migration or environment variable. Have the Hindi strings reviewed before
+  production (owner question #302).
+
 ## 7ir. Form controls, R2b of the opt-in style (`@infrabyx/ui` 1.9.0; PR-FBX-988; R1-D-487, owner question #301)
 
 `ui` 1.9.0 adds the form controls of the components sheet. They work in the default style and take the opt-in look

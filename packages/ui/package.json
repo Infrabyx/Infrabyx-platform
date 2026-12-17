@@ -39,6 +39,14 @@
       "types": "./dist/date-picker/index.d.ts",
       "default": "./dist/date-picker/index.js"
     },
+    "./table": {
+      "types": "./dist/table/index.d.ts",
+      "default": "./dist/table/index.js"
+    },
+    "./virtual-table": {
+      "types": "./dist/virtual-table/index.d.ts",
+      "default": "./dist/virtual-table/index.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./workbench.css": "./dist/workbench.css",
     "./package.json": "./package.json",
@@ -73,6 +81,8 @@
   "dependencies": {
     "@infrabyx/contracts": "workspace:*",
     "@internationalized/date": "3.12.4",
+    "@tanstack/react-table": "9.3.1",
+    "@tanstack/react-virtual": "3.14.34",
     "react-aria-components": "1.23.0"
   },
   "devDependencies": {

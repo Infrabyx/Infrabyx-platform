@@ -248,7 +248,10 @@ describe("Drawer, StickyActionBar, EmptyState icon", () => {
         <p>Details</p>
       </Drawer>,
     );
-    expect(out).toMatch(/^<section class="ibx-drawer ibx-drawer--md" aria-labelledby="([^"]+)">/);
+    // R2c: an id for its Esc handling, the title focusable for focus on open (R1-D-488).
+    expect(out).toMatch(
+      /^<section class="ibx-drawer ibx-drawer--md" id="(ibx-drawer-[\w-]+)" aria-labelledby="\1-title">/,
+    );
     expect(out).toContain('href="/loans?status=due"');
     expect(out).toContain('<span class="ibx-visually-hidden">Close</span>');
     expect(out).toContain('<div class="ibx-drawer__foot"><button>Save</button></div>');

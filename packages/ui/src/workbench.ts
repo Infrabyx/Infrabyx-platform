@@ -251,4 +251,21 @@ ${S} .ibx-info__button:hover { color: var(--color-text); background: var(--color
 ${S} .ibx-info__popover, ${S} .ibx-datepicker__popover { border-width: 1px; border-color: var(--color-border); border-radius: var(--radius-lg); }
 ${S} .ibx-calendar__nav { border: 0; }
 ${S} .ibx-calendar__nav:hover, ${S} .ibx-calendar__cell[data-hovered]:not([data-selected]) { background: var(--color-hover); }
+
+/* R2c (R1-D-488): tables, the bulk bar, view tools, the tab bar, the sheet and the sidebar drawer. */
+${S} .ibx-table th, ${S} .ibx-table td { border-bottom-color: var(--color-border); }
+${S} .ibx-table thead th { font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); text-transform: none; }
+${S} .ibx-table__sort { font-weight: 600; }
+${S} .ibx-table tbody tr:hover > :is(td, th), ${S} .ibx-table__row--link:hover > :is(td, th) { background: var(--color-hover); }
+${S} .ibx-table tbody tr:has(.ibx-table__check:checked) > :is(td, th) { background: var(--color-primary-tint); }
+${S} .ibx-table__rowlink { color: var(--color-text); }
+${S} .ibx-bulkbar { border-radius: var(--radius-sm); }
+${S} .ibx-bulkbar--active { border-color: var(--color-border-strong); box-shadow: var(--shadow-2); }
+${S} .ibx-segmented__item { min-height: 2.25rem; }
+${S} .ibx-segmented__item[aria-current] { border-color: var(--color-border-strong); background: var(--color-hover); color: var(--color-text); }
+${S} .ibx-chooser > summary, ${S} .ibx-views > summary { min-height: 2.25rem; }
+${S} .ibx-tabbar__link[aria-current="page"] { position: relative; }
+${S} .ibx-tabbar__link[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: var(--wb-bar); background: var(--color-primary); }
+${S} .ibx-sheet { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+${S} .ibx-sheet__close:hover { background: var(--color-hover); }
 `;

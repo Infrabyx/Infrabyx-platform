@@ -32,6 +32,7 @@ export {
 export * from "./components/topbar.js";
 export * from "./components/blocks.js";
 export * from "./components/notices.js";
+export * from "./components/mobile.js";
 export * from "./search/index.js";
 export { COMPONENT_CSS } from "./styles.js";
 export { WORKBENCH_CSS, WORKBENCH_STYLE } from "./workbench.js";

@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
-import { MAX_TOP_LEVEL_NAV } from "./limits.js";
+import { MAX_TOP_LEVEL_NAV, SIDEBAR_ID } from "./limits.js";
 
 export { MAX_TOP_LEVEL_NAV };
 const en = messages("en-IN");
@@ -48,6 +48,8 @@ export function SkipLinks({
 }
 
 export interface HeaderProps {
+  /** Before the brand: the `SidebarMenuButton` of a shell with `sidebarDrawer` (R2c). */
+  start?: ReactNode;
   /**
    * The brand link. Leave it out only when the sidebar carries it (the workspace switcher of
    * `SidebarFrame`), as in the workbench style's top bar (R1-D-480).
@@ -76,6 +78,7 @@ export interface HeaderProps {
 }
 
 export function Header({
+  start,
   brand,
   nav,
   switcher,
@@ -93,6 +96,7 @@ export function Header({
     });
   return (
     <header className="ibx-header">
+      {start}
       {brand ? (
         <a className="ibx-header__brand" href={brand.href}>
           {brand.logoSrc ? (
@@ -179,6 +183,11 @@ export interface AppShellProps {
   tabs?: ReactNode;
   /** Inside `main`, before `tabs`: the `PageHeader`, so the tab bar sits under it (R1-D-480). */
   head?: ReactNode;
+  /**
+   * Below 48rem the sidebar becomes a drawer behind the header's `SidebarMenuButton` (a native
+   * popover: Esc, a click outside and focus return without script); from 48rem it shows as before.
+   */
+  sidebarDrawer?: boolean;
   t?: Messages;
 }
 
@@ -192,6 +201,7 @@ export function AppShell({
   sidebar,
   tabs,
   head,
+  sidebarDrawer = false,
   t = en,
 }: AppShellProps) {
   const main = (
@@ -208,7 +218,13 @@ export function AppShell({
       {beforeMain}
       {sidebar ? (
         <div className="ibx-shell">
-          <div className="ibx-shell__side">{sidebar}</div>
+          {sidebarDrawer ? (
+            <div className="ibx-shell__side ibx-shell__side--drawer" id={SIDEBAR_ID} popover="auto">
+              {sidebar}
+            </div>
+          ) : (
+            <div className="ibx-shell__side">{sidebar}</div>
+          )}
           {main}
         </div>
       ) : (

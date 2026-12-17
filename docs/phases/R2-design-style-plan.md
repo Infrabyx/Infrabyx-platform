@@ -147,3 +147,24 @@ the three lint rules and their names). Recommended: accept.
       packages.
 - [x] Licences (Apache-2.0, MIT), the 7-day rule, the dependants' tests (brand, cms, consent, feedback, testing).
 - [ ] Owner question #301 answered (the defaults stay in force until then; each is reversible in a minor).
+
+## 10. R2c exit gate (`ui` 1.10.0; R1-D-488, owner question #302)
+
+- [x] `DataTable`: `rowHref` (whole-row link, row ids for focus return, whole-row clicks with script), `rowActions`,
+      `selection` (checkboxes posting with the bulk form), `Column.sortHref` with `aria-sort`, `stickyHeader`,
+      `stickyFirstColumn`, `empty`. Markup without the new props unchanged.
+- [x] `TableToolbar`, `DensityToggle`; the workbench look for tables, the column chooser and saved views.
+- [x] `@infrabyx/ui/table`: `BulkActionBar` (count, select all, clear, nothing posted with none selected).
+- [x] `@infrabyx/ui/virtual-table`: `VirtualTable` on TanStack Table 9.3.1 and TanStack Virtual 3.14.34.
+- [x] `TabBar`, `Sheet`, `SidebarMenuButton` and `AppShell` `sidebarDrawer`, `Header` `start`.
+- [x] `Drawer`: focus on the title, Esc, `returnFocusId`.
+- [x] Unit tests (`components/tables.test.tsx`, 15); browser tests (`__tests__/tables.browser.test.ts`, 21):
+      hydration; axe clean in four themes, two products, both styles, on the list, with the drawer, the virtual table,
+      and at 390 px with the sheet and the sidebar drawer open; whole-row clicks, actions and checkboxes apart; the bulk
+      bar; sort links; the pinned first column; the virtual table's size, last row, sorting and header; its selection
+      out of view; drawer and sheet focus, Esc and focus return; the sidebar drawer; the tab bar; strict CSP; no
+      sideways scroll at 1280, 1440 and 390 px.
+- [x] Size check: root client graph 14,520 B, root import 6,826 B; `table` 1,024 B and `virtual-table` 28,013 B with
+      their approved packages.
+- [x] Licences (MIT), provenance, the 7-day rule, the dependants' tests (brand, cms, consent, feedback, testing).
+- [ ] Owner question #302 answered (the defaults stay in force until then; each is reversible in a minor).
