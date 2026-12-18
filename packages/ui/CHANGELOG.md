@@ -1,5 +1,31 @@
 # @infrabyx/ui
 
+## 1.12.0
+
+### Minor Changes
+
+- a0cdf6d: The signed-in person's display name for the account menu (FinbyxCl PR-FBX-989; R1-D-492). The IDENTITY port gains
+  an optional `displayNameOf({ sub, tid })`: given the request's own verified claims, it reads the user's display
+  name and nothing else, and refuses with IPB-IDN-001 (`tenant_mismatch`) when the user is not in the session's
+  tenant. Keycloak reads the user once; Zitadel reads the profile and the tenant metadata; both are in the adapters'
+  contract tests. `@infrabyx/ui` adds `initialsOf(name)` ("Asha Kumar" → "AK", whole graphemes for Devanagari) in
+  `@infrabyx/ui/i18n`, and `AccountMenu`'s `initials` now defaults to the initials of `name`.
+
+  What to change: in your `/auth/me` (or the shell's loader), call `identity.displayNameOf?.(req.verifiedClaims)`
+  and pass the name to `AccountMenu`; drop the person-icon fallback once it is there. No migration, setting or
+  environment variable.
+
+- 1ffae99: Draft translations are marked (owner, 18 Dec 2026; R1-D-490 (b), R1-D-493). The 79 Hindi strings drafted in R2b, R2c
+  and R3 (1.9.0 to 1.11.0) are listed in `DRAFT_TRANSLATIONS` with `isDraftTranslation(locale, key)` in
+  `@infrabyx/ui/i18n` until the owner's translation review (`docs/translation-review.md`) clears them; they still ship,
+  so a Hindi screen is never half English. The list is not in the browser bundle. The guide (§7iw) shows how to keep
+  only React Aria's `en-US` strings in the date picker's bundle (78.7 kB to 63.3 kB gzipped). Nothing to change.
+
+### Patch Changes
+
+- Updated dependencies [a0cdf6d]
+  - @infrabyx/contracts@1.80.0
+
 ## 1.11.1
 
 ### Patch Changes
