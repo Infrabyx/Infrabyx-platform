@@ -273,7 +273,7 @@ for (const engine of engines) {
         const page = await open(390);
         await openByKeyboard(page);
         const seen: string[] = [];
-        let s = await state(page);
+        let s: Awaited<ReturnType<typeof state>> | undefined;
         for (let i = 0; i < 20; i++) {
           await page.keyboard.press("Tab");
           s = await state(page);

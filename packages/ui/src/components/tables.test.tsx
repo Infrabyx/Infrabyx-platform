@@ -253,7 +253,7 @@ describe("DataTable cards below 48rem (PR-FBX-994)", () => {
   it("styles the card below 48rem only, and never hides the column headers with display: none", () => {
     expect(COMPONENT_CSS).toContain(".ibx-table__cardlabel { display: none; }");
     const media = COMPONENT_CSS.slice(COMPONENT_CSS.indexOf("/* DataTable cards (PR-FBX-994)"));
-    expect(media).toMatch(/@media \(max-width: 48rem\) \{\n  \.ibx-table-wrap--cards/);
+    expect(media).toMatch(/@media \(max-width: 48rem\) \{\n {2}\.ibx-table-wrap--cards/);
     expect(media).toMatch(
       /\.ibx-table--cards > thead \{ position: absolute;[^}]*clip-path: inset\(50%\)/,
     );
