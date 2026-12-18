@@ -171,11 +171,15 @@ describe("top bar (R1-D-480)", () => {
 
   it("labels the search, POSTs it and announces its shortcut", () => {
     expect(header).toContain(
-      '<form class="ibx-topsearch" role="search" action="/search" method="post">',
+      '<form class="ibx-topsearch" id="top-search-form" role="search" action="/search" method="post">',
     );
     expect(header).toMatch(/<label class="ibx-visually-hidden" for="top-search">Search<\/label>/);
     expect(header).toContain('aria-keyshortcuts="/"');
-    expect(header).toContain('aria-describedby="top-search-hint"');
+    expect(header).toContain('aria-describedby="top-search-hint top-search-error"');
+    // The alert the browser's check fills (PR-FBX-997); empty when the page is served.
+    expect(header).toContain(
+      '<p class="ibx-field__error ibx-search-error ibx-topsearch__error" id="top-search-error" role="alert"></p>',
+    );
     expect(header).toContain("Press / to search.");
     expect(html(<TopSearch action="/s" shortcut="Ctrl+K" />)).toContain(
       'aria-keyshortcuts="Control+K"',

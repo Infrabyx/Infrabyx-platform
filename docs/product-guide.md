@@ -3952,6 +3952,52 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jc. A 44 px calendar button and a 64 px tab bar (`@infrabyx/ui` 1.15.0; PR-FBX-995 (b), PR-FBX-996; R1-D-499, owner question #307)
+
+- **`BusinessDatePicker`:** the calendar button is at least 44 × 44 px (the Finbyx standard §2.5; WCAG 2.2 SC 2.5.8
+  is the floor) in both styles and densities; it was 44 × 40, and 36 px wide when compact. A comfortable date field
+  stays 44 px tall, level with the fields beside it; a compact one grows to 44 px. Nothing to change.
+- **`TabBar height={64}`** gives the field app's larger targets (default 56, unchanged); the page's bottom padding
+  and the toasts' offset follow it. Any other value throws.
+- **The current tab**, in both styles: a 3 px bar at the top of the tab and its label bold in the accent colour
+  (`--color-primary`; `Highlight` in forced colours). No label is underlined any more; drop any local override that
+  removed the underline.
+
+## 7jb. Every component renders in an App Router page (`@infrabyx/ui` 1.14.1 patch; PR-FBX-995 (a); R1-D-498)
+
+The PR-FBX-991 test that renders the shell in a real Next.js app now renders every component that `@infrabyx/ui`
+and its subpaths export, as a server component, and checks that each page hydrates without an error; a component
+added to the exports without being rendered there fails the build. The `BusinessDatePicker` 500 was fixed in
+1.11.1. The extension found two more faults, fixed in 1.14.1:
+
+- **`ClickToLoad` did not hydrate.** React threw the page's server-rendered tree away (error #418 in production, a
+  hydration mismatch in development) and rendered it again in the browser. Its iframe is now the template's
+  markup; the consent controller clones it as before. Nothing to change; remove any client-only wrapper you put
+  round it.
+- **`Tooltip` threw under `next dev`** ("Cannot read properties of undefined (reading 'aria-describedby')") when its
+  child came from a server component. Production builds were not affected. Nothing to change.
+
+Keep `AutosaveChip` and `HelpButton` out of a `<p>` (each renders block content); pass `StickyActionBar` a string
+`status` and place the chip beside it.
+
+## 7ja. The search fields check the query before it is sent (`@infrabyx/ui` 1.14.1 patch; PR-FBX-997; R1-D-497)
+
+`TopSearch` and `CommandPalette` are plain forms that POST the query, and `globalSearch` refuses a protected
+identifier (Aadhaar, VID, PAN, card number; IPB-07-17, `IPB-UX-003`) before any provider sees it. Until 1.14.1 the
+identifier still reached your server, its logs and anything in between. Now both fields run the same `checkQuery`
+in the browser on submit:
+
+- **A protected identifier** is cleared from the field and never sent; the field's alert says "Search by name or
+  reference instead." and focus stays in the field.
+- **A query too short or too long** is not sent and stays in the field for the person to correct.
+- **A query that passes** is POSTed as before. Without script, or in the moment before the page hydrates, the form
+  posts as before and your server's `globalSearch` still refuses first, so keep calling it.
+- **Nothing to change:** keep rendering the components as you do. Each field now has an alert element
+  (`#<id>-error` for `TopSearch`, `#palette-refusal` for the palette, always present and empty until needed) that the
+  input's `aria-describedby` names; do not add a second one. Remove any local pre-submit check you added.
+- **Size:** the browser bundle grows by about 1.8 kB gzipped (the identifier patterns from
+  `@infrabyx/contracts/search-refusal`, without the error catalogue or zod).
+
 ## 7iz. Charts and domain icons, R4 of the opt-in style (`@infrabyx/ui` 1.14.0; PR-FBX-988; R1-D-494, owner question #304)
 
 `ui` 1.14.0 adds the data-visualisation sheet's charts in `@infrabyx/ui/charts` and the domain icons in

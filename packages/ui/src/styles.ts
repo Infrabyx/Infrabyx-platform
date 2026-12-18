@@ -226,7 +226,13 @@ img { max-width: 100%; height: auto; }
 .ibx-header__utilities { display: flex; gap: var(--space-1); align-items: center; }
 .ibx-bizdate { display: inline-flex; gap: var(--space-1); align-items: center; margin: 0; max-width: none; font-size: var(--text-sm); }
 .ibx-bizdate__label { font-weight: 600; }
-.ibx-topsearch { display: flex; flex: 1 1 16rem; gap: var(--space-2); align-items: center; min-width: 0; }
+.ibx-topsearch { position: relative; display: flex; flex: 1 1 16rem; gap: var(--space-2); align-items: center; min-width: 0; }
+/* The search fields' alert (PR-FBX-997): always in the page, so a screen reader hears it when it is filled; takes no room while empty. */
+.ibx-search-error:empty { margin: 0; }
+.ibx-search-error:empty::before { content: none; }
+.ibx-topsearch__error { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 3; margin: 0; padding: var(--space-1) var(--space-2);
+  max-width: 100%; background: var(--color-surface); border: 2px solid var(--color-danger); border-radius: var(--radius-sm); }
+.ibx-topsearch__error:empty { padding: 0; border: 0; }
 .ibx-topsearch__input { flex: 1 1 auto; min-width: 0; min-height: var(--control-min, 2.75rem); padding: 0 var(--space-3); font: inherit;
   color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border-strong); border-radius: var(--radius-sm); }
 .ibx-iconbutton { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-min, 2.75rem);

@@ -55,6 +55,15 @@ async function bundle(contents: string): Promise<{ gzip: number; inputs: string[
 const outsideDist = (inputs: string[]) =>
   inputs.filter((i) => relative(dist, join(pkg, i)).startsWith(".."));
 
+/**
+ * The only modules outside ui's dist a root client view may reach: the protected-identifier check
+ * the search fields repeat in the browser before a query is sent (PR-FBX-997; IPB-07-17). Plain
+ * functions with no imports beyond each other: no error catalogue, no zod.
+ */
+const CLIENT_CONTRACTS = ["contracts/dist/search-refusal.js", "contracts/dist/aadhaar.js"];
+const notAllowed = (inputs: string[]) =>
+  outsideDist(inputs).filter((i) => !CLIENT_CONTRACTS.some((c) => i.endsWith(`/${c}`)));
+
 /** The npm package an input outside dist belongs to ("@scope/name" or "name"). */
 const packageOf = (input: string) => {
   const m = /node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*node_modules\/)/.exec(input);
@@ -91,6 +100,7 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
       "components/link-menu.js",
       "components/nav-client.js",
       "components/overlay-client.js",
+      "components/search-guard.js",
     ]);
   });
 
@@ -98,7 +108,10 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
     const { gzip, inputs } = await bundle(
       client.map((f) => `export * from ${JSON.stringify(f)};`).join("\n"),
     );
-    expect(outsideDist(inputs), "client views must not reach contracts or zod").toEqual([]);
+    expect(
+      notAllowed(inputs),
+      "client views must not reach contracts (beyond the search check) or zod",
+    ).toEqual([]);
     withinBudget("client graph", gzip, budget.clientGraph.gzipBytes);
   });
 

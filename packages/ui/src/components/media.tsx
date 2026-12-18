@@ -16,6 +16,23 @@ export function embedUrl(provider: "youtube" | "vimeo", videoId: string): string
     : `https://player.vimeo.com/video/${videoId}?dnt=1`;
 }
 
+const ATTR_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  '"': "&quot;",
+  "'": "&#39;",
+  "<": "&lt;",
+  ">": "&gt;",
+};
+const attr = (v: string) => v.replace(/[&"'<>]/g, (c) => ATTR_ESCAPES[c] ?? c);
+
+/** The provider's iframe as markup; every value is attribute-escaped. */
+function embedFrameHtml(src: string, title: string): string {
+  return (
+    `<iframe class="ibx-ctl__frame" src="${attr(src)}" title="${attr(title)}" loading="lazy"` +
+    ` allow="encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+  );
+}
+
 export function ClickToLoad({
   id,
   provider,
@@ -55,16 +72,13 @@ export function ClickToLoad({
       <button type="button" className="ibx-button ibx-button--secondary" data-click-to-load={id}>
         {t.t("ui.media.load", { provider: providerName })}
       </button>
-      <template data-embed-for={id}>
-        <iframe
-          className="ibx-ctl__frame"
-          src={src}
-          title={title}
-          loading="lazy"
-          allow="encrypted-media; picture-in-picture"
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      </template>
+      {/* The iframe goes in as markup: React does not hydrate a template's content (the parser
+          moves it into a separate fragment), so children here would fail to hydrate (React #418)
+          and, rendered in the browser, would land outside `template.content` (PR-FBX-995 (a)). */}
+      <template
+        data-embed-for={id}
+        dangerouslySetInnerHTML={{ __html: embedFrameHtml(src, title) }}
+      />
     </figure>
   );
 }
