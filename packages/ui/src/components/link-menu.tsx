@@ -7,7 +7,7 @@
 // Nothing here may reach `@infrabyx/contracts` (PR-FBX-96; the client size test enforces it). No
 // inline styles: the menu is placed by the stylesheet and shown with the `hidden` attribute.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { messages, type Messages } from "../i18n/messages.js";
+import { messages, messagesFrom, type Messages, type MessagesData } from "../i18n/messages.js";
 import {
   MENU_CLOSED,
   menuButtonKey,
@@ -48,10 +48,25 @@ export interface LinkMenuProps {
   button: ReactNode;
   /** A modifier class on the root (`ibx-switcher--create`, `ibx-switcher--account` …). */
   variant?: string | undefined;
+  /**
+   * The translator, from a client component only. A server component passes `strings` instead
+   * (`messagesData(t, LINK_MENU_KEYS)`, from `nav-core.ts`): Next.js refuses a function from a server component
+   * (PR-FBX-991).
+   */
   t?: Messages | undefined;
+  /** The templates the menu reads, as plain data; used when `t` is not given. */
+  strings?: MessagesData | undefined;
 }
 
-export function LinkMenu({ id, sections, button: buttonContent, variant, t = en }: LinkMenuProps) {
+export function LinkMenu({
+  id,
+  sections,
+  button: buttonContent,
+  variant,
+  t: given,
+  strings,
+}: LinkMenuProps) {
+  const t = given ?? (strings ? messagesFrom(strings) : en);
   const [state, setState] = useState<MenuState>(MENU_CLOSED);
   const [focusTo, setFocusTo] = useState<{ to: "button" | "item"; n: number }>();
   const button = useRef<HTMLButtonElement>(null);
