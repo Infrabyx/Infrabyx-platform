@@ -367,7 +367,7 @@ export class InboxService implements HumanQueue {
     const snoozed = filter.snoozed ?? "exclude";
     if (!["exclude", "include", "only"].includes(snoozed))
       throw new RangeError(`unknown snoozed filter ${String(snoozed)}`);
-    return this.o.kernel.read(ctx, async (tx) => {
+    const items = await this.o.kernel.read(ctx, async (tx) => {
       const params: unknown[] = [ctx.principal.id, [...ctx.principal.roles]];
       let where = VISIBLE;
       if (!filter.includeResolved) where += " and resolved_at is null";
@@ -393,8 +393,10 @@ export class InboxService implements HumanQueue {
           order by ${ORDER_SQL[order]} limit $${params.length}`,
         params,
       );
-      return this.withMakerNames(ctx, r.rows.map(toItem));
+      return r.rows.map(toItem);
     });
+    // The names are looked up after the read's transaction ends: the lookup may call the directory.
+    return this.withMakerNames(ctx, items);
   }
 
   /** Fill in the makers' display names through the product's lookup: one call per page. */
