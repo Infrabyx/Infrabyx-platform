@@ -610,6 +610,38 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-filedrop__reason { flex-basis: 100%; color: var(--color-danger); font-size: var(--text-sm); }
 
 
+/* DataTable cards (PR-FBX-994): below 48rem each row of a table with a card prop is a card; the table
+   keeps its roles (set in the markup). Its column headers and the columns not on the card are
+   visually hidden, never removed, so each cell keeps its place under its column header. */
+.ibx-table__cardlabel { display: none; }
+@media (max-width: 48rem) {
+  .ibx-table-wrap--cards, .ibx-table-wrap--cards.ibx-table-wrap--sticky { max-height: none; overflow: visible; }
+  .ibx-table--cards, .ibx-table--cards > tbody { display: block; }
+  .ibx-table--cards > caption { display: block; }
+  .ibx-table--cards > thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+    white-space: nowrap; border: 0; }
+  .ibx-table.ibx-table--cards > tbody > tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: var(--space-1);
+    align-items: center; height: auto; margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border);
+    border-radius: var(--radius-md); background: var(--color-surface); }
+  .ibx-table.ibx-table--cards.ibx-table--select > tbody > tr { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ibx-table.ibx-table--cards > tbody > tr > * { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .ibx-table--cards.ibx-table--pin-first tr > :is(:first-child, :nth-child(2)) { position: static; left: auto; box-shadow: none; background: none; }
+  .ibx-table--cards.ibx-table--pin-first tr > .ibx-table__select, .ibx-table--cards.ibx-table--pin-first tr > .ibx-table__actions { position: relative; }
+  .ibx-table.ibx-table--cards > tbody > tr > .ibx-table__cardoff { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .ibx-table--cards .ibx-table__select { grid-row: 1; grid-column: 1; width: auto; min-width: 0; }
+  .ibx-table--cards .ibx-table__cardhead { grid-row: 1; grid-column: 1; overflow-wrap: anywhere; font-weight: 700; }
+  .ibx-table--cards.ibx-table--select .ibx-table__cardhead { grid-column: 2; }
+  .ibx-table--cards .ibx-table__cardstatus { grid-row: 1; grid-column: -2; justify-self: end; }
+  .ibx-table.ibx-table--cards > tbody > tr > .ibx-table__cardfield { display: flex; grid-column: 1 / -1; gap: var(--space-3); align-items: baseline;
+    justify-content: space-between; }
+  .ibx-table--cards.ibx-table--select .ibx-table__cardfield { grid-column: 2 / -1; }
+  .ibx-table--cards .ibx-table__cardlabel { display: inline; flex: none; color: var(--color-text-muted); font-size: var(--text-sm); }
+  .ibx-table--cards .ibx-table__cardvalue { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+  .ibx-table.ibx-table--cards > tbody > tr > .ibx-table__actions { grid-column: 1 / -1; justify-self: end; width: auto; }
+  .ibx-table.ibx-table--cards > tbody > tr.ibx-table__empty > td { grid-column: 1 / -1; }
+}
+
 @media (max-width: 48rem) {
   .ibx-shell { grid-template-columns: minmax(0, 1fr); }
   .ibx-shell__side { border-right: 0; border-bottom: 1px solid var(--color-border); min-height: 0; }
