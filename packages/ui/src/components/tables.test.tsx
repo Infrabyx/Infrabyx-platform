@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   AppShell,
+  assertCard,
+  CARD_COLUMNS,
   COMPONENT_CSS,
   DataTable,
   DensityToggle,
@@ -148,6 +150,116 @@ describe("DataTable: R2c, markup unchanged without the new props (R1-D-488)", ()
       '<a class="ibx-segmented__item" href="?d=c" aria-current="true">Compact</a>',
     );
     expect(out).toContain('<div class="ibx-tabletools__start">chips</div>');
+  });
+});
+
+describe("DataTable cards below 48rem (PR-FBX-994)", () => {
+  const loanCols = [
+    { key: "loan", header: "Loan", rowHeader: true },
+    { key: "status", header: "Status" },
+    { key: "from", header: "From" },
+    { key: "branch", header: "Branch" },
+    { key: "amount", header: "Amount (₹)", numeric: true },
+  ];
+  const loanRows = [
+    { loan: "LN-1", status: "Overdue", from: "Rohan Verma", branch: "Pune", amount: "7,50,000.00" },
+  ];
+  const card = { columns: ["from", "amount"], status: "status" };
+
+  it("states every table role, marks the card's parts and labels its fields for sight only", () => {
+    const out = html(
+      <DataTable
+        id="loans"
+        caption="Loans"
+        columns={loanCols}
+        rows={loanRows}
+        rowId={(r) => String(r["loan"])}
+        rowHref={(r) => `/loans/${String(r["loan"])}`}
+        card={card}
+      />,
+    );
+    expect(out).toContain('<div class="ibx-table-wrap ibx-table-wrap--cards"');
+    expect(out).toContain('<table class="ibx-table ibx-table--cards" role="table">');
+    expect(out).toContain(
+      '<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Loan</th>',
+    );
+    expect(out).toContain('<tbody role="rowgroup"><tr class="ibx-table__row--link" role="row">');
+    expect(out).toContain(
+      '<th scope="row" role="rowheader" class="ibx-table__cardhead"><a class="ibx-table__rowlink" href="/loans/LN-1" id="loans-row-LN-1">LN-1</a></th>',
+    );
+    expect(out).toContain('<td role="cell" class="ibx-table__cardstatus">Overdue</td>');
+    expect(out).toContain(
+      '<td role="cell" class="ibx-table__cardfield"><span class="ibx-table__cardlabel" aria-hidden="true">From</span><span class="ibx-table__cardvalue">Rohan Verma</span></td>',
+    );
+    expect(out).toContain('<td role="cell" class="ibx-table__cardoff">Pune</td>');
+    expect(out).toContain(
+      '<td role="cell" class="ibx-num ibx-table__cardfield"><span class="ibx-table__cardlabel" aria-hidden="true">Amount (₹)</span>',
+    );
+    // Every column header stays: the cells keep their names for a screen reader.
+    expect(out.match(/role="columnheader"/g)).toHaveLength(loanCols.length);
+  });
+
+  it("keeps selection and row actions as cells of the card", () => {
+    const out = html(
+      <DataTable
+        caption="Loans"
+        columns={loanCols}
+        rows={loanRows}
+        rowId={(r) => String(r["loan"])}
+        selection={{ form: "bulk", label: (r) => String(r["loan"]) }}
+        rowActions={() => <button type="button">Open</button>}
+        card={{ columns: ["from", "branch", "amount"] }}
+      />,
+    );
+    expect(out).toContain(
+      '<table class="ibx-table ibx-table--select ibx-table--cards" role="table">',
+    );
+    expect(out).toContain('<td class="ibx-table__select" role="cell"><input type="checkbox"');
+    expect(out).toContain(
+      '<td class="ibx-table__actions" role="cell"><button type="button">Open</button></td>',
+    );
+    expect(out).toContain('<td role="cell" class="ibx-table__cardoff">Overdue</td>');
+  });
+
+  it("refuses a card of fewer than two or more than four columns, or a wrong column", () => {
+    expect(CARD_COLUMNS).toEqual({ min: 2, max: 4 });
+    const bad = [
+      { columns: ["from"] },
+      { columns: ["from", "branch", "amount", "status", "loan"] },
+      { columns: ["from", "from"] },
+      { columns: ["from", "nope"] },
+      { columns: ["loan", "from"] },
+      { columns: ["from", "amount"], status: "loan" },
+      { columns: ["from", "amount"], status: "amount" },
+      { columns: ["from", "amount"], status: "nope" },
+    ];
+    for (const c of bad)
+      expect(() => assertCard(c, loanCols), JSON.stringify(c)).toThrow(/DataTable card/);
+    expect(() =>
+      assertCard({ columns: ["from", "branch", "amount"], status: "status" }, loanCols),
+    ).not.toThrow();
+    expect(() =>
+      html(
+        <DataTable
+          caption="Loans"
+          columns={loanCols}
+          rows={loanRows}
+          card={{ columns: ["from"] }}
+        />,
+      ),
+    ).toThrow(/2 to 4 columns/);
+  });
+
+  it("styles the card below 48rem only, and never hides the column headers with display: none", () => {
+    expect(COMPONENT_CSS).toContain(".ibx-table__cardlabel { display: none; }");
+    const media = COMPONENT_CSS.slice(COMPONENT_CSS.indexOf("/* DataTable cards (PR-FBX-994)"));
+    expect(media).toMatch(/@media \(max-width: 48rem\) \{\n  \.ibx-table-wrap--cards/);
+    expect(media).toMatch(
+      /\.ibx-table--cards > thead \{ position: absolute;[^}]*clip-path: inset\(50%\)/,
+    );
+    expect(media).not.toMatch(/thead \{[^}]*display: none/);
+    expect(media).not.toMatch(/cardoff \{[^}]*display: none/);
+    expect(media).toMatch(/\.ibx-table\.ibx-table--cards > tbody > tr \{ display: grid;/);
   });
 });
 

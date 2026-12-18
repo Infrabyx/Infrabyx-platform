@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
 import { MAX_TOP_LEVEL_NAV, SIDEBAR_ID } from "./limits.js";
+import { DrawerFocusOut } from "./overlay-client.js";
 
 export { MAX_TOP_LEVEL_NAV };
 const en = messages("en-IN");
@@ -186,6 +187,7 @@ export interface AppShellProps {
   /**
    * Below 48rem the sidebar becomes a drawer behind the header's `SidebarMenuButton` (a native
    * popover: Esc, a click outside and focus return without script); from 48rem it shows as before.
+   * Focus leaving the drawer by keyboard closes it and returns to the menu button (P14-B093).
    */
   sidebarDrawer?: boolean;
   t?: Messages;
@@ -221,6 +223,7 @@ export function AppShell({
           {sidebarDrawer ? (
             <div className="ibx-shell__side ibx-shell__side--drawer" id={SIDEBAR_ID} popover="auto">
               {sidebar}
+              <DrawerFocusOut drawerId={SIDEBAR_ID} />
             </div>
           ) : (
             <div className="ibx-shell__side">{sidebar}</div>

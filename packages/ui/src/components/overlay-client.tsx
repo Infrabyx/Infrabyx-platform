@@ -11,6 +11,9 @@
 //   id), that element takes focus; and a click anywhere on a row that is not on a control follows
 //   the row's link. The stylesheet stretches the link over its row, but a pinned first column
 //   (`position: sticky`) keeps the stretch inside its own cell, so the click is handled here too.
+// - `DrawerFocusOut`: the sidebar drawer (a native popover, R2c) closes when keyboard focus leaves
+//   it (Tab past its last link or Shift+Tab before its first), and focus returns to the menu button
+//   that opened it (FinbyxCl P14-B093). No focus trap: Tab still moves on, it just closes the drawer.
 import { useEffect } from "react";
 
 function nestedLayerTakesEscape(target: EventTarget | null): boolean {
@@ -98,5 +101,34 @@ export function TableRows({ scope }: { scope: string }) {
     table.addEventListener("click", onClick);
     return () => table.removeEventListener("click", onClick);
   }, [scope]);
+  return null;
+}
+
+/**
+ * Close the popover `drawerId` once focus has left it for another element of the page, and put
+ * focus on its menu button (the element with `popovertarget` naming it). Nothing happens while the
+ * popover is closed (from 48rem the sidebar is always shown), when focus leaves the window, or when
+ * a click outside has already closed it (the popover's own light dismiss).
+ */
+export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
+  useEffect(() => {
+    const drawer = document.getElementById(drawerId);
+    if (!drawer || typeof drawer.hidePopover !== "function") return;
+    const isOpen = () => drawer.matches(":popover-open");
+    const onFocusOut = (e: FocusEvent) => {
+      const to = e.relatedTarget;
+      if (!(to instanceof Node) || drawer.contains(to) || !isOpen()) return;
+      // After the move has finished, so the browser's own focus step does not undo ours.
+      setTimeout(() => {
+        if (!isOpen() || drawer.contains(document.activeElement)) return;
+        drawer.hidePopover();
+        document
+          .querySelector<HTMLElement>(`[popovertarget="${CSS.escape(drawerId)}"]`)
+          ?.focus({ preventScroll: true });
+      }, 0);
+    };
+    drawer.addEventListener("focusout", onFocusOut);
+    return () => drawer.removeEventListener("focusout", onFocusOut);
+  }, [drawerId]);
   return null;
 }
