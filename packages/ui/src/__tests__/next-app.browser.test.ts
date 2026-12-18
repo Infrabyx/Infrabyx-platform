@@ -8,6 +8,14 @@
 // Every server wrapper that hands work to a client component is on the screen (`next-app/screen.jsx`),
 // with the default catalogue (`/`), with a translator passed (`/hi`), and with the dialog open
 // (`/dialog`).
+// It now covers every exported component (owner request PR-FBX-995 (a), 18 Dec 2026): `ui` 1.11.0's
+// BusinessDatePicker, a server component, called `displayIso` from its own "use client" module, so
+// every page using it answered 500 and only a real App Router render showed it. The pages under
+// `next-app/app/all/` render each component of every subpath (`@infrabyx/ui`, `/form`,
+// `/date-picker`, `/table`, `/virtual-table`, `/charts`, `/icons`, `/studio`) as a server component
+// renders it; each page must answer 200 with nothing in the server's log and hydrate without an
+// error, and a coverage check fails, naming them, when a component the built package exports is in
+// none of the fixture's `.jsx` files.
 // The build and the HTTP checks run everywhere; the browser part where Chromium is installed (CI's
 // runners have it). The build takes about a minute on a slow runner, so the hook has five.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -17,6 +25,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
@@ -24,7 +33,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright-core";
 
@@ -70,6 +79,54 @@ function next(cwd: string, args: readonly string[]): Promise<string> {
     p.stderr.on("data", (b: Buffer) => (out += b.toString()));
     p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(out))));
   });
+}
+
+/** The pages rendering every exported component: one per directory of `next-app/app/all/`. */
+const ALL_PAGES = readdirSync(join(here, "next-app", "app", "all"), { withFileTypes: true })
+  .filter(
+    (e) => e.isDirectory() && existsSync(join(here, "next-app", "app", "all", e.name, "page.jsx")),
+  )
+  .map((e) => `/all/${e.name}`)
+  .sort();
+
+/** Every `.jsx` file of the fixture app, as text. */
+function fixtureSources(d = join(here, "next-app")): string[] {
+  return readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? fixtureSources(join(d, e.name))
+      : e.name.endsWith(".jsx")
+        ? [readFileSync(join(d, e.name), "utf8")]
+        : [],
+  );
+}
+
+/**
+ * The components each built entry point exports: its runtime exports whose names start with a
+ * capital letter and are functions, leaving out classes (`FieldProblem` in `/studio` is an `Error`,
+ * not a component). The entry points are the package's `exports` whose `default` is an `index.js`.
+ */
+async function exportedComponents(): Promise<Map<string, string[]>> {
+  const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")) as {
+    exports: Record<string, string | { default?: string }>;
+  };
+  const out = new Map<string, string[]>();
+  for (const [sub, target] of Object.entries(pkg.exports)) {
+    const file = typeof target === "string" ? target : target.default;
+    if (!file?.endsWith("index.js")) continue;
+    const mod = (await import(pathToFileURL(join(pkgRoot, file)).href)) as Record<string, unknown>;
+    const names = Object.entries(mod)
+      .filter(
+        ([name, value]) =>
+          /^[A-Z]/.test(name) &&
+          typeof value === "function" &&
+          !/^class\b/.test(Function.prototype.toString.call(value)),
+      )
+      .map(([name]) => name)
+      .sort();
+    if (names.length > 0)
+      out.set(sub === "." ? "@infrabyx/ui" : `@infrabyx/ui${sub.slice(1)}`, names);
+  }
+  return out;
 }
 
 const exe = findChromium();
@@ -168,4 +225,61 @@ describe("the shell inside a Next.js app (PR-FBX-991)", () => {
     },
     120_000,
   );
+
+  for (const path of ALL_PAGES)
+    describe(`every exported component: ${path} (PR-FBX-995 (a))`, () => {
+      it("renders as a server component: 200, no error in the server's log", async () => {
+        const before = serverLog.length;
+        const res = await fetch(`${base}${path}`);
+        const html = await res.text();
+        const log = serverLog.slice(before);
+        expect(res.status, log).toBe(200);
+        expect(log).not.toMatch(/Error|cannot be passed|Attempted to call/i);
+        expect(html).toContain("<h1");
+      }, 30_000);
+
+      it.skipIf(!exe)(
+        "hydrates without an error",
+        async () => {
+          const page = await browser!.newPage();
+          const errors: string[] = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          page.on("console", (m) => {
+            // The fixture has no favicon; the browser's request for one is not the page's error.
+            if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico"))
+              errors.push(`${m.text()} ${m.location().url}`);
+          });
+          const res = await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+          expect(res?.status()).toBe(200);
+          await page.waitForFunction(() => document.readyState === "complete");
+          expect(errors, path).toEqual([]);
+          await page.close();
+        },
+        60_000,
+      );
+    });
+});
+
+describe("every exported component is in the Next.js app (PR-FBX-995 (a))", () => {
+  it("finds the fixture pages", () => {
+    expect(ALL_PAGES).toEqual(
+      expect.arrayContaining(["/all/charts", "/all/core", "/all/forms", "/all/studio"]),
+    );
+  });
+
+  it("renders each component the built package exports in a page of `next-app/`", async () => {
+    if (!existsSync(join(pkgRoot, "dist", "index.js")))
+      throw new Error("build @infrabyx/ui first (turbo runs `build` before `test`)");
+    const exported = await exportedComponents();
+    // The entry points are read (an empty list would pass the check below for nothing).
+    expect(exported.get("@infrabyx/ui")?.length ?? 0).toBeGreaterThanOrEqual(50);
+    expect(exported.has("@infrabyx/ui/studio")).toBe(true);
+    const text = fixtureSources().join("\n");
+    const missing = [...exported].flatMap(([entry, names]) =>
+      names.filter((n) => !new RegExp(`<${n}[\\s/>]`).test(text)).map((n) => `${entry}: ${n}`),
+    );
+    expect(missing, `exported but rendered by no page of next-app/: ${missing.join(", ")}`).toEqual(
+      [],
+    );
+  }, 30_000);
 });

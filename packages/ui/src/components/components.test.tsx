@@ -247,4 +247,20 @@ describe("click-to-load (IPB-04-54)", () => {
     expect(embedUrl("vimeo", "12345678")).toContain("dnt=1");
     expect(() => embedUrl("youtube", 'x"><script>')).toThrow();
   });
+
+  it("escapes the title in the template's markup (PR-FBX-995 (a))", () => {
+    const out = html(
+      <ClickToLoad
+        id="v2"
+        provider="vimeo"
+        providerName="Vimeo"
+        videoId="12345678"
+        title={'Fees & "charges" <b>'}
+      />,
+    );
+    const inner = /<template data-embed-for="v2">([\s\S]*?)<\/template>/.exec(out)?.[1] ?? "";
+    expect(inner).toContain('title="Fees &amp; &quot;charges&quot; &lt;b&gt;"');
+    expect(inner).toContain('src="https://player.vimeo.com/video/12345678?dnt=1"');
+    expect(inner).not.toContain("<b>");
+  });
 });
