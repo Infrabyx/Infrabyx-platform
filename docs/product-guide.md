@@ -3952,6 +3952,24 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ja. The search fields check the query before it is sent (`@infrabyx/ui` 1.14.1 patch; PR-FBX-997; R1-D-497)
+
+`TopSearch` and `CommandPalette` are plain forms that POST the query, and `globalSearch` refuses a protected
+identifier (Aadhaar, VID, PAN, card number; IPB-07-17, `IPB-UX-003`) before any provider sees it. Until 1.14.1 the
+identifier still reached your server, its logs and anything in between. Now both fields run the same `checkQuery`
+in the browser on submit:
+
+- **A protected identifier** is cleared from the field and never sent; the field's alert says "Search by name or
+  reference instead." and focus stays in the field.
+- **A query too short or too long** is not sent and stays in the field for the person to correct.
+- **A query that passes** is POSTed as before. Without script, or in the moment before the page hydrates, the form
+  posts as before and your server's `globalSearch` still refuses first, so keep calling it.
+- **Nothing to change:** keep rendering the components as you do. Each field now has an alert element
+  (`#<id>-error` for `TopSearch`, `#palette-refusal` for the palette, always present and empty until needed) that the
+  input's `aria-describedby` names; do not add a second one. Remove any local pre-submit check you added.
+- **Size:** the browser bundle grows by about 1.8 kB gzipped (the identifier patterns from
+  `@infrabyx/contracts/search-refusal`, without the error catalogue or zod).
+
 ## 7iz. Charts and domain icons, R4 of the opt-in style (`@infrabyx/ui` 1.14.0; PR-FBX-988; R1-D-494, owner question #304)
 
 `ui` 1.14.0 adds the data-visualisation sheet's charts in `@infrabyx/ui/charts` and the domain icons in
