@@ -1992,6 +1992,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.262 The search fields' check in the browser (`ui`; PR-FBX-997, R1-D-497)
+
+Changed data flow: a search query that matches a protected identifier pattern (Aadhaar, VID, PAN, card number) no
+longer leaves the browser when script runs. No new port, adapter, host, table or dependency; the browser runs the
+server's own `checkQuery` (`@infrabyx/contracts/search-refusal`).
+
+- **I (disclosure of identifiers):** before 1.14.1 a refused identifier reached the product's server, its access and
+  error logs, proxies and any request tracing before `globalSearch` refused it. Now it is cleared from the field and
+  no request carries it (browser test: every request the page makes is recorded with its body). **Residual:** without
+  script, or before hydration, the form posts as before and the server refuses first, as it always has; the server
+  check stays the control of record, the browser check removes the common path.
+- **T (bypass):** a person can disable the check in their own browser; that only sends their own query to the
+  server, which refuses it. The check never widens what is searched.
+- **R/D:** none new. The alert text is the catalogue's; it never echoes the query.
+
 ### 3.261 Charts and domain icons (`ui`; PR-FBX-988, R1-D-494)
 
 No new port, adapter, host, table, dependency or data flow: server components that draw SVG, a stylesheet and
