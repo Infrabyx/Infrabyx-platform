@@ -99,6 +99,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   [#667](https://github.com/Infrabyx/Infrabyx-platform/pull/667) (`96c5b67`), release run 50200691876 (run 619): `ui`
   **1.11.0**, `brand` 1.3.28, `cms` 1.4.29, `consent` 1.4.28 and `feedback` 1.1.28; 5 tags; BOM signed keyless and
   each tarball attested, 6 `Verified OK`; registry checksums compared in the same job.
+- **CI fix:** `crypto`'s "never repeats a nonce over 1,000,000 encryptions" (PL1-C-04; about 9 s alone) went past
+  its 120 s limit four times on 18 Dec (main's run after #666, #665 and both runs of #668) on runners running every
+  package's tests at once; [#669](https://github.com/Infrabyx/Infrabyx-platform/pull/669) (`2082e87`, test file only,
+  `no-changeset`) gives it 600 s and keeps the million encryptions.
 - **Merging a squashed parent:** R2c was cut from R2b's branch and R3 from R2c's; after each squash merge, main's
   tree was replayed with the child's own commits and recorded as a merge (no force-push), so the child PR shows only
   its own change.
@@ -107,11 +111,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   CHANGELOG 1.9.0, 1.10.0, 1.11.0) and guide §7ir to §7it. No migrations, environment variables or settings keys.
 - **Dated checks:** none fell due (18 Dec). Renovate's #653 closed itself.
 - **Next, in order:**
-  1. **Two CI flakes on slow runners, each its own small PR:** `crypto`'s "never repeats a nonce over 1,000,000
-     encryptions" (PL1-C-04) hit its 120 s limit three times on 18 Dec (main's run after #666, #665 and #668) and
-     passed on rerun; raise its limit (keep the million encryptions, so the check is not weakened). R2b's "opens the
-     calendar on the business date's month" browser test failed once on main after #662; give it the interaction
-     timeout the other browser tests have.
+  1. **R2b's calendar test:** "opens the calendar on the business date's month" failed once on main after #662 on an
+     assertion (not a timeout); find the race and fix it in its own PR.
   2. **R4** (`ui` minor): the charts (visx or Recharts, chosen within R1-D-484's bounds and recorded with licence,
      provenance and size, in its own subpath; "View as table" and drill-down segments; the data-viz sheet) and the
      domain icons (fbx-* beside lucide-react). Its own plan section, owner question and release.
