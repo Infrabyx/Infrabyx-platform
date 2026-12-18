@@ -12,6 +12,8 @@ import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { LinkMenu, type LinkMenuSection } from "./link-menu.js";
 import { LINK_MENU_KEYS } from "./nav-core.js";
 import { CountText } from "./nav-label.js";
+import { searchGuardText } from "./search-text.js";
+import { SearchGuard } from "./search-guard.js";
 import { Breadcrumb, type NavLink } from "./shell.js";
 
 const en = messages("en-IN");
@@ -46,8 +48,10 @@ export function BusinessDateChip({
 
 /**
  * One search field for the top bar. The query is POSTed, as the command palette's is, so it never
- * reaches a URL. `shortcut` is shown as a key hint and set as `aria-keyshortcuts`; the product
- * binds the key (its `ShortcutRegistry`) to focus `#<id>`.
+ * reaches a URL. In the browser the query is checked before it is sent (PR-FBX-997): a protected
+ * identifier is cleared and never sent, and the field's alert says why; without script the server's
+ * own check (`globalSearch`) still refuses it. `shortcut` is shown as a key hint and set as
+ * `aria-keyshortcuts`; the product binds the key (its `ShortcutRegistry`) to focus `#<id>`.
  */
 export function TopSearch({
   action,
@@ -68,8 +72,10 @@ export function TopSearch({
   t?: Messages;
 }) {
   const hintId = shortcut ? `${id}-hint` : undefined;
+  const formId = `${id}-form`;
+  const errorId = `${id}-error`;
   return (
-    <form className="ibx-topsearch" method="post" action={action} role="search">
+    <form className="ibx-topsearch" id={formId} method="post" action={action} role="search">
       {csrfToken ? <input type="hidden" name="csrf" value={csrfToken} /> : null}
       <label className="ibx-visually-hidden" htmlFor={id}>
         {t.t("ui.search.label")}
@@ -88,7 +94,7 @@ export function TopSearch({
         spellCheck={false}
         maxLength={200}
         placeholder={placeholder}
-        aria-describedby={hintId}
+        aria-describedby={hintId ? `${hintId} ${errorId}` : errorId}
         aria-keyshortcuts={shortcut ? shortcut.replace(/^Ctrl\+/i, "Control+") : undefined}
       />
       {shortcut ? (
@@ -101,6 +107,12 @@ export function TopSearch({
           </span>
         </>
       ) : null}
+      <p
+        className="ibx-field__error ibx-search-error ibx-topsearch__error"
+        id={errorId}
+        role="alert"
+      />
+      <SearchGuard formId={formId} inputId={id} errorId={errorId} text={searchGuardText(t)} />
     </form>
   );
 }
