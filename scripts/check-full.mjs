@@ -260,10 +260,20 @@ export function plan(o, ci = readCi()) {
     est: 240,
     cmd: "pnpm build",
   });
+  // CI installs WebKit on one leg and requires it there (PR-FBX-994). Here it is soft: where the
+  // browser cannot be downloaded the WebKit leg is skipped with a warning, and CI still runs it.
+  add({
+    id: "webkit",
+    name: ciName("WebKit for the Safari leg"),
+    deps: afterBuild,
+    soft: true,
+    est: 60,
+    cmd: "pnpm --filter @infrabyx/ui exec playwright-core install webkit",
+  });
   add({
     id: "unit",
     name: ciName("unit"),
-    deps: afterBuild,
+    deps: [...afterBuild, "webkit"],
     weight: 2,
     est: 240,
     cmd: "pnpm run test --only",

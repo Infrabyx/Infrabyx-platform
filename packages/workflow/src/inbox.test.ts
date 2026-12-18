@@ -1,7 +1,13 @@
 // The inbox snooze bound and list options, checked before any database call (PR-LDC-46, R1-D-206).
 import { describe, expect, it } from "vitest";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
-import { assertSnoozeUntil, InboxService, INBOX_ORDERS, INBOX_SNOOZE_MAX_DAYS } from "./inbox.js";
+import {
+  assertInboxAmount,
+  assertSnoozeUntil,
+  InboxService,
+  INBOX_ORDERS,
+  INBOX_SNOOZE_MAX_DAYS,
+} from "./inbox.js";
 
 const DAY = 86_400_000;
 const now = Date.UTC(2026, 10, 19, 10);
@@ -46,5 +52,51 @@ describe("assertSnoozeUntil (PR-LDC-46)", () => {
     await expect(inbox.list(ctx, { snoozed: "hidden" as never })).rejects.toThrow(RangeError);
     expect(calls).toBe(0);
     expect(INBOX_ORDERS).toEqual(["newest", "due", "severity"]);
+  });
+});
+
+describe("assertInboxAmount (PR-FBX-994)", () => {
+  it("takes a non-negative safe integer of minor units and an ISO 4217 code", () => {
+    expect(() => assertInboxAmount({ minor: 0, currency: "INR" })).not.toThrow();
+    expect(() => assertInboxAmount({ minor: 75_000_000, currency: "INR" })).not.toThrow();
+    expect(() =>
+      assertInboxAmount({ minor: Number.MAX_SAFE_INTEGER, currency: "USD" }),
+    ).not.toThrow();
+    for (const bad of [
+      null,
+      "100",
+      { minor: -1, currency: "INR" },
+      { minor: 1.5, currency: "INR" },
+      { minor: Number.MAX_SAFE_INTEGER + 1, currency: "INR" },
+      { minor: "100", currency: "INR" },
+      { minor: 100, currency: "inr" },
+      { minor: 100, currency: "RUPEE" },
+      { minor: 100 },
+    ])
+      expect(() => assertInboxAmount(bad), JSON.stringify(bad)).toThrow(RangeError);
+  });
+
+  it("refuses a bad amount at raise before any query", async () => {
+    let queried = false;
+    const tx = {
+      ctx,
+      query: async () => {
+        queried = true;
+        return { rows: [], rowCount: 0 };
+      },
+    } as unknown as Parameters<InboxService["raise"]>[0];
+    await expect(
+      inbox.raise(tx, {
+        type: "task",
+        productModule: "lending",
+        recordRef: "app_1",
+        title: "Sanction",
+        assignee: { kind: "role", id: "ORG_MEMBER" },
+        deepLink: "/x",
+        helpKey: "hlp.lending.item",
+        amount: { minor: -5, currency: "INR" },
+      }),
+    ).rejects.toThrow(RangeError);
+    expect(queried).toBe(false);
   });
 });

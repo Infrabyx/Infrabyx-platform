@@ -5,7 +5,7 @@ import type { TimerEngine } from "@infrabyx/contracts/ports";
 import type { SecretKey } from "@infrabyx/crypto";
 import { ApprovalsEngine, type FieldCrypto, type ServiceReadRecord } from "@infrabyx/tenancy";
 import { ApprovalWorkflow, type ApprovalNotifier } from "./approvals.js";
-import { InboxService } from "./inbox.js";
+import { InboxService, type InboxMakerNames } from "./inbox.js";
 import { settingsApprovalPolicy, type SettingsReader } from "./policy.js";
 import { WorkflowTimers } from "./timers.js";
 
@@ -24,6 +24,8 @@ export interface CreateWorkflowOptions {
   onEngineError?: (e: unknown) => void;
   /** Operational log of the timer poller's cross-tenant reads (SVC_SCHEDULER, PL3-D-21). */
   onServiceRead?: (r: ServiceReadRecord) => void;
+  /** The inbox makers' display names (PR-FBX-994): the product's own lookup. */
+  makerNames?: InboxMakerNames;
 }
 
 export function createWorkflow(o: CreateWorkflowOptions): {
@@ -43,6 +45,7 @@ export function createWorkflow(o: CreateWorkflowOptions): {
   const inbox = new InboxService({
     ...shared,
     ...(o.notifier?.itemEscalated ? { onEscalated: o.notifier.itemEscalated } : {}),
+    ...(o.makerNames ? { makerNames: o.makerNames } : {}),
   });
   // The timers need the workflow's give-up handler, and the workflow needs the timers.
   const late: { wf?: ApprovalWorkflow } = {};

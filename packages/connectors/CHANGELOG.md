@@ -1,5 +1,38 @@
 # @infrabyx/connectors
 
+## 1.53.1
+
+### Patch Changes
+
+- Updated dependencies [85f75dc]
+  - @infrabyx/contracts@1.81.0
+  - @infrabyx/config@1.28.2
+  - @infrabyx/crypto@1.20.8
+  - @infrabyx/tenancy@1.39.3
+
+## 1.53.0
+
+### Minor Changes
+
+- a0cdf6d: The signed-in person's display name for the account menu (FinbyxCl PR-FBX-989; R1-D-492). The IDENTITY port gains
+  an optional `displayNameOf({ sub, tid })`: given the request's own verified claims, it reads the user's display
+  name and nothing else, and refuses with IPB-IDN-001 (`tenant_mismatch`) when the user is not in the session's
+  tenant. Keycloak reads the user once; Zitadel reads the profile and the tenant metadata; both are in the adapters'
+  contract tests. `@infrabyx/ui` adds `initialsOf(name)` ("Asha Kumar" → "AK", whole graphemes for Devanagari) in
+  `@infrabyx/ui/i18n`, and `AccountMenu`'s `initials` now defaults to the initials of `name`.
+
+  What to change: in your `/auth/me` (or the shell's loader), call `identity.displayNameOf?.(req.verifiedClaims)`
+  and pass the name to `AccountMenu`; drop the person-icon fallback once it is there. No migration, setting or
+  environment variable.
+
+### Patch Changes
+
+- Updated dependencies [a0cdf6d]
+  - @infrabyx/contracts@1.80.0
+  - @infrabyx/config@1.28.1
+  - @infrabyx/crypto@1.20.7
+  - @infrabyx/tenancy@1.39.2
+
 ## 1.52.0
 
 ### Minor Changes
