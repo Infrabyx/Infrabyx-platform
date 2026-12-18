@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.81.0
+
+### Minor Changes
+
+- 85f75dc: `InboxItemInput` gains the optional `makerId` (who the item is from, a principal id) and `amount`
+  (`{ minor, currency }`) for the Work Inbox's "From" and "Amount" columns (FinbyxCl PR-FBX-994; R1-D-495).
+
 ## 1.80.0
 
 ### Minor Changes

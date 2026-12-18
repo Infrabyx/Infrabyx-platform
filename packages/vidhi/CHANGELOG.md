@@ -1,5 +1,16 @@
 # @infrabyx/vidhi
 
+## 1.1.23
+
+### Patch Changes
+
+- Updated dependencies [85f75dc]
+  - @infrabyx/contracts@1.81.0
+  - @infrabyx/ai@1.3.23
+  - @infrabyx/config@1.28.2
+  - @infrabyx/crypto@1.20.8
+  - @infrabyx/tenancy@1.39.3
+
 ## 1.1.22
 
 ### Patch Changes

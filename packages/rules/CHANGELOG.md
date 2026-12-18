@@ -1,5 +1,16 @@
 # @infrabyx/rules
 
+## 1.7.24
+
+### Patch Changes
+
+- Updated dependencies [85f75dc]
+  - @infrabyx/contracts@1.81.0
+  - @infrabyx/config@1.28.2
+  - @infrabyx/connectors@1.53.1
+  - @infrabyx/crypto@1.20.8
+  - @infrabyx/tenancy@1.39.3
+
 ## 1.7.23
 
 ### Patch Changes
