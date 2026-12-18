@@ -60,6 +60,15 @@ describe("draft translations (R1-D-490 (b))", () => {
     expect(isDraftTranslation("hi-IN", drafts[0]!)).toBe(true);
     expect(isDraftTranslation("en-IN", drafts[0]!)).toBe(false);
   });
+
+  it("lists every Hindi chart string R4 drafted (owner, 18 Dec 2026)", () => {
+    // `ui.chart.view_table` shipped before R4 and is not one of its drafts.
+    const chartKeys = Object.keys(baseCatalogue("hi-IN")!).filter(
+      (k) => k.startsWith("ui.chart.") && k !== "ui.chart.view_table",
+    );
+    expect(chartKeys.length).toBe(12);
+    expect(chartKeys.filter((k) => !isDraftTranslation("hi-IN", k))).toEqual([]);
+  });
 });
 
 describe("initials for the account menu (PR-FBX-989)", () => {

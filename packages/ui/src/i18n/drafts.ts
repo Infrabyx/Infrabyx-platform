@@ -3,7 +3,7 @@
 
 /**
  * Translations drafted by the platform and not yet reviewed (owner, 18 Dec 2026; R1-D-490 (b)):
- * the Hindi strings of R2b, R2c and R3 (`ui` 1.9.0 to 1.11.0). They ship, so a Hindi screen is never
+ * the Hindi strings of R2b, R2c, R3 and R4 (`ui` 1.9.0 to 1.11.0, and 1.14.0). They ship, so a Hindi screen is never
  * half English, and stay listed here until the owner's translation review (`docs/translation-review.md`)
  * clears them; a reviewed key is removed from the list in the PR that records the review.
  */
@@ -88,6 +88,18 @@ export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
     "ui.upload.blocked",
     "ui.upload.failed",
     "ui.upload.files",
+    "ui.chart.view_for",
+    "ui.chart.chart",
+    "ui.chart.table",
+    "ui.chart.source",
+    "ui.chart.as_of",
+    "ui.chart.exact",
+    "ui.chart.share",
+    "ui.chart.measure",
+    "ui.chart.value",
+    "ui.chart.unit_lakh",
+    "ui.chart.unit_crore",
+    "ui.chart.trend",
   ],
 };
 
