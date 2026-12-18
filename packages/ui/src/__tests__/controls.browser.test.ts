@@ -133,7 +133,8 @@ describe.skipIf(!exe)("R2b form controls in Chromium (R1-D-487)", () => {
       ).toEqual([]);
       await page.context().close();
     }
-  });
+    // Under React's development build; slower runners need more than the default 10 s.
+  }, 60_000);
 
   for (const product of PRODUCTS)
     for (const theme of THEMES)
