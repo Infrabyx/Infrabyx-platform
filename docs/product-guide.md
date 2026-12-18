@@ -3952,6 +3952,35 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7iz. Charts and domain icons, R4 of the opt-in style (`@infrabyx/ui` 1.14.0; PR-FBX-988; R1-D-494, owner question #304)
+
+`ui` 1.14.0 adds the data-visualisation sheet's charts in `@infrabyx/ui/charts` and the domain icons in
+`@infrabyx/ui/icons`. Both are server components: no script, nothing in the client bundle, and the same markup in a
+PDF. No setting, migration or environment variable.
+
+- **Switch on:** link `@infrabyx/ui/charts.css` after `styles.css` (and `workbench.css`, if used). The token
+  stylesheets already carry the eleven chart tokens; a product or tenant cannot change them (a locked item).
+- **Pick the chart:** one number is a KPI tile, not a chart. Trend over months: `ColumnChart` (one series) or
+  `LineChart` (up to four; `floor` to start the axis above zero, as for per cent near 100); one growing total:
+  `AreaChart`. Ageing buckets: `StackedColumnChart` with the buckets best first, NPA last (hatched), and Standard as
+  `remainder` (table only; say so in the subtitle). Branches or regions: `HorizontalBarChart` (no maps). Shares of a
+  whole, four at most: `DonutChart` (the last may be `other: true`), else bars. A ratio against a limit (CRAR):
+  `GaugeChart`. A trend inside a table: `Sparkline` in the cell.
+- **Data:** amounts are integer paise with `measure={{ kind: "inr", unit: "crore" }}` (or `"lakh"`); the axis shows
+  the unit, the names, tooltips and table the exact rupees and paise. Per cent: `{ kind: "percent" }`. A fifth
+  series, a fifth donut category or a two-series area throws: fold the rest into "Other" or draw small multiples.
+  One y-axis only: two measures on different scales are two charts.
+- **Every chart needs** `id` (unique on the page), `title`, `subtitle` (the unit), `summary` (one sentence a screen
+  reader hears for the image: the range, the extreme, the trend), `source` and `asOf` (DD-MM-YYYY). `headingLevel`
+  makes the title a heading. The Chart / Table switch and the table come with it.
+- **Clickable segments:** give each datum (or each series' `hrefs`) the URL of the records behind it, such as the
+  filtered list (`/overdue?bucket=NPA&month=2026-11`). The segment becomes a link that Tab reaches and Enter follows,
+  with its tooltip on hover and focus; the list page must check the person's access as it always does.
+- **Print and PDF:** charts print light, with the table under the chart and no switch.
+- **Domain icons:** `<DomainIcon name="dpd" />` beside text (decorative), or with `label` (a localised string) when
+  it stands alone. `DOMAIN_ICONS` lists the 23 names. Set lucide-react's generic icons to `strokeWidth={1.75}` so
+  both sets match.
+
 ## 7iy. DataTable cards on phones, the drawer's focus-out close and the inbox's From and Amount (`@infrabyx/ui` 1.13.0, `@infrabyx/workflow`, `@infrabyx/contracts` and `@infrabyx/export` minors; PR-FBX-994, P14-B093, PR-FBX-993; R1-D-495, owner question #305)
 
 - **Cards below 48rem.** Pass `card={{ columns: ["from", "age", "amount"], status: "type" }}` to `DataTable`: two to

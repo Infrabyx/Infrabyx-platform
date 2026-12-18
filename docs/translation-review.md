@@ -4,7 +4,7 @@ Strings the platform drafted in a language other than English and that a transla
 
 Placeholders in braces (`{count}`, `{label}`) are filled in at run time and must stay as they are.
 
-## Hindi (`hi-IN`), drafted in R2b, R2c and R3 (`@infrabyx/ui` 1.9.0 to 1.11.0)
+## Hindi (`hi-IN`), drafted in R2b, R2c, R3 and R4 (`@infrabyx/ui` 1.9.0 to 1.11.0, and 1.14.0)
 
 | Drafted in | Key                          | English                                                              | Hindi (draft)                                                          |
 | ---------- | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -87,3 +87,15 @@ Placeholders in braces (`{count}`, `{label}`) are filled in at run time and must
 | R3         | `ui.upload.blocked`          | Blocked                                                              | रोकी गई                                                                |
 | R3         | `ui.upload.failed`           | Upload failed                                                        | अपलोड विफल                                                             |
 | R3         | `ui.upload.files`            | Files                                                                | फ़ाइलें                                                                |
+| R4         | `ui.chart.view_for`          | View for {title}                                                     | {title} का दृश्य                                                       |
+| R4         | `ui.chart.chart`             | Chart                                                                | चार्ट                                                                  |
+| R4         | `ui.chart.table`             | Table                                                                | तालिका                                                                 |
+| R4         | `ui.chart.source`            | Source: {source}                                                     | स्रोत: {source}                                                        |
+| R4         | `ui.chart.as_of`             | As of {date}                                                         | {date} तक                                                              |
+| R4         | `ui.chart.exact`             | Exact amount                                                         | सटीक राशि                                                              |
+| R4         | `ui.chart.share`             | Share (%)                                                            | हिस्सा (%)                                                             |
+| R4         | `ui.chart.measure`           | Measure                                                              | माप                                                                    |
+| R4         | `ui.chart.value`             | Value                                                                | मान                                                                    |
+| R4         | `ui.chart.unit_lakh`         | ₹ lakh                                                               | ₹ लाख                                                                  |
+| R4         | `ui.chart.unit_crore`        | ₹ crore                                                              | ₹ करोड़                                                                |
+| R4         | `ui.chart.trend`             | Trend from {from} to {to}                                            | {from} से {to} तक का रुझान                                             |

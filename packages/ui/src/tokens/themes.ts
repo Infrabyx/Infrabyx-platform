@@ -164,6 +164,36 @@ const NEUTRALS: Readonly<Record<Theme, Neutrals>> = {
   },
 };
 
+/**
+ * The chart palette (R4, R1-D-494): one per theme, never a product's or a tenant's (a locked item of
+ * the generator contract). Four categorical series in a fixed order that follows the entity, "Other",
+ * a one-hue sequential ramp for magnitude and ageing buckets (step 5 is the worst, and is hatched
+ * where it means NPA), and the grid. The values are the data-visualisation sheet's, validated there
+ * for colour-blind separation; `buildTheme` moves a series colour that falls short of 3:1 against a
+ * surface (never replaces it), as it does the brand colours.
+ */
+const CHART_PALETTE: Readonly<
+  Record<"light" | "dark", { series: readonly string[]; other: string; seq: readonly string[] }>
+> = {
+  light: {
+    series: ["#2A4DB0", "#C2578A", "#6F9BEF", "#008F9C"],
+    other: "#64748B",
+    seq: ["#BFD0F7", "#93B0F0", "#5F85E0", "#2A4DB0", "#0E1C47"],
+  },
+  dark: {
+    series: ["#6F9BEF", "#D872A5", "#4A6FD0", "#2BA6A6"],
+    other: "#8492A6",
+    seq: ["#26407A", "#3B63CC", "#6F9BEF", "#93C5FD", "#DBE6FE"],
+  },
+};
+/** Grid lines: faint in light and dark; in high contrast a mid grey, still quieter than the marks. */
+const CHART_GRID: Readonly<Record<Theme, string>> = {
+  light: "#E2E8F0",
+  dark: "#243049",
+  hc_light: "#6B7280",
+  hc_dark: "#9CA3AF",
+};
+
 /** Fixed scales (IPB-07-03, -04; IPB-06-21). */
 export const SCALES = {
   space: { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40, 12: 48, 16: 64 },
@@ -220,7 +250,18 @@ export type ColourToken =
   | "info-bg"
   | "primary-tint"
   | "hover"
-  | "pressed";
+  | "pressed"
+  | "chart-1"
+  | "chart-2"
+  | "chart-3"
+  | "chart-4"
+  | "chart-other"
+  | "chart-seq-1"
+  | "chart-seq-2"
+  | "chart-seq-3"
+  | "chart-seq-4"
+  | "chart-seq-5"
+  | "chart-grid";
 
 export type PairKind = "text" | "ui";
 export interface ContrastPair {
@@ -274,6 +315,23 @@ export const DECLARED_PAIRS: readonly ContrastPair[] = [
   { fg: "primary", bg: "pressed", kind: "text" },
   { fg: "focus", bg: "pressed", kind: "ui" },
   // No accent/surface pair: the accent is never text, an icon, a border or a focus ring (PL5-D-05).
+  // The chart marks a reader must tell from the card (R4, R1-D-494; SC 1.4.11): each series, "Other"
+  // and the three darkest sequential steps. Steps 1 and 2 sit between a 1 px surface gap and the next
+  // step; the table view, the text labels and the hatch carry what they mean.
+  ...(
+    [
+      "chart-1",
+      "chart-2",
+      "chart-3",
+      "chart-4",
+      "chart-other",
+      "chart-seq-3",
+      "chart-seq-4",
+      "chart-seq-5",
+    ] as const
+  ).flatMap((fg) =>
+    (["surface", "surface-raised"] as const).map((bg) => ({ fg, bg, kind: "ui" as const })),
+  ),
 ];
 
 const isHighContrast = (t: Theme) => t === "hc_light" || t === "hc_dark";
@@ -282,6 +340,39 @@ const isHighContrast = (t: Theme) => t === "hc_light" || t === "hc_dark";
 export function pairFloor(kind: PairKind, theme: Theme): number {
   if (kind === "ui") return CONTRAST_MIN.ui;
   return isHighContrast(theme) ? CONTRAST_MIN.enhanced : CONTRAST_MIN.text;
+}
+
+type ChartToken = Extract<ColourToken, `chart-${string}`>;
+
+/** The surface a mark must stand out from: the one it contrasts with least. */
+function closestSurface(theme: Theme): string {
+  const n = NEUTRALS[theme];
+  return [n.bg, n.surface, n.surfaceRaised].reduce((worst, s) =>
+    contrastRatio("#808080", s) < contrastRatio("#808080", worst) ? s : worst,
+  );
+}
+
+/**
+ * The chart tokens of a theme (R1-D-494): the theme's palette (high-contrast themes start from the
+ * light or dark one), each series colour, "Other" and steps 3 to 5 moved to 3:1 against the surface
+ * where they fall short. A product or tenant never sets them.
+ */
+function chartColours(theme: Theme, surface: string): Record<ChartToken, string> {
+  const p = CHART_PALETTE[theme === "dark" || theme === "hc_dark" ? "dark" : "light"];
+  const ui = (c: string) => nearestCompliant(c, surface, CONTRAST_MIN.ui);
+  return {
+    "chart-1": ui(p.series[0]!),
+    "chart-2": ui(p.series[1]!),
+    "chart-3": ui(p.series[2]!),
+    "chart-4": ui(p.series[3]!),
+    "chart-other": ui(p.other),
+    "chart-seq-1": toHex(parseHex(p.seq[0]!)),
+    "chart-seq-2": toHex(parseHex(p.seq[1]!)),
+    "chart-seq-3": ui(p.seq[2]!),
+    "chart-seq-4": ui(p.seq[3]!),
+    "chart-seq-5": ui(p.seq[4]!),
+    "chart-grid": CHART_GRID[theme],
+  };
 }
 
 /**
@@ -310,7 +401,10 @@ export function buildTheme(
     const lightSurface = contrastRatio(n.surface, "#000000") > contrastRatio(n.surface, "#FFFFFF");
     accent = nearestCompliant(accent, lightSurface ? "#FFFFFF" : "#000000", textMin);
   }
-  const base: Omit<Record<ColourToken, string>, "primary-tint" | "hover" | "pressed"> = {
+  const base: Omit<
+    Record<ColourToken, string>,
+    "primary-tint" | "hover" | "pressed" | ChartToken
+  > = {
     primary,
     "on-primary": onColour(primary, textMin),
     accent,
@@ -359,6 +453,7 @@ export function buildTheme(
     );
   const colours: Record<ColourToken, string> = {
     ...base,
+    ...chartColours(theme, closestSurface(theme)),
     "primary-tint": tint,
     hover: mix(5, ["text", "text-muted", "primary", "focus"]),
     pressed: mix(10, ["text", "primary", "focus"]),
