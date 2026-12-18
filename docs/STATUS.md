@@ -107,12 +107,17 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   CHANGELOG 1.9.0, 1.10.0, 1.11.0) and guide §7ir to §7it. No migrations, environment variables or settings keys.
 - **Dated checks:** none fell due (18 Dec). Renovate's #653 closed itself.
 - **Next, in order:**
-  1. **R4** (`ui` minor): the charts (visx or Recharts, chosen within R1-D-484's bounds and recorded with licence,
+  1. **Two CI flakes on slow runners, each its own small PR:** `crypto`'s "never repeats a nonce over 1,000,000
+     encryptions" (PL1-C-04) hit its 120 s limit three times on 18 Dec (main's run after #666, #665 and #668) and
+     passed on rerun; raise its limit (keep the million encryptions, so the check is not weakened). R2b's "opens the
+     calendar on the business date's month" browser test failed once on main after #662; give it the interaction
+     timeout the other browser tests have.
+  2. **R4** (`ui` minor): the charts (visx or Recharts, chosen within R1-D-484's bounds and recorded with licence,
      provenance and size, in its own subpath; "View as table" and drill-down segments; the data-viz sheet) and the
      domain icons (fbx-* beside lucide-react). Its own plan section, owner question and release.
-  2. **21 Dec:** scan Keycloak 26.8.2-5; if it clears CVE-2026-136270, move to it and lift waiver R1-D-434.
-  3. **Weekly** (next by 23 Dec): check Debian for a fixed `zlib1g` (CVE-2026-76844) and `dpkg` (CVE-2026-91094).
-  4. **By 4 Jan:** review CVE-2026-76844's waiver. **15 Jan:** the owner's decision on CVE-2026-91403 and the 15 Jan
+  3. **21 Dec:** scan Keycloak 26.8.2-5; if it clears CVE-2026-136270, move to it and lift waiver R1-D-434.
+  4. **Weekly** (next by 23 Dec): check Debian for a fixed `zlib1g` (CVE-2026-76844) and `dpkg` (CVE-2026-91094).
+  5. **By 4 Jan:** review CVE-2026-76844's waiver. **15 Jan:** the owner's decision on CVE-2026-91403 and the 15 Jan
      expiries; ask the owner before any renewal of CVE-2026-91094 (R1-D-479).
 - **Open owner questions from this session:** #301 (R2b's defaults, R1-D-487), #302 (R2c's, R1-D-488), #303 (R3's,
   R1-D-489); each recommended: accept.
