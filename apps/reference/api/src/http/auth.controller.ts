@@ -90,9 +90,18 @@ export class AuthController {
 
   @Get("me")
   @UseGuards(AuthGuard)
-  me(@Req() req: ApiRequest): Record<string, unknown> {
+  async me(@Req() req: ApiRequest): Promise<Record<string, unknown>> {
     const c = req.verifiedClaims!;
-    return { sub: c.sub, tenantId: c.tid, type: c.typ, roles: c.roles, mfa: c.mfa === true };
+    // The person's own display name for the account menu (PR-FBX-989): this session's claims only.
+    const name = await this.s.identity.displayNameOf?.({ sub: c.sub, tid: c.tid });
+    return {
+      sub: c.sub,
+      tenantId: c.tid,
+      type: c.typ,
+      roles: c.roles,
+      mfa: c.mfa === true,
+      ...(name ? { name } : {}),
+    };
   }
 
   @Post("logout")

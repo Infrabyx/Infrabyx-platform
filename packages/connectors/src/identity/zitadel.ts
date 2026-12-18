@@ -424,6 +424,22 @@ export class ZitadelIdentity implements IdentityPort {
     };
   }
 
+  /** The session's own display name (PR-FBX-989): the user's profile and tenant, nothing else. */
+  async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
+    const [{ user }, tenant] = await Promise.all([
+      this.api<{ user: ZUser }>("GET", `/v2/users/${encodeURIComponent(claims.sub)}`),
+      this.metadata(encodeURIComponent(claims.sub), "tenant_id"),
+    ]);
+    if (tenant !== claims.tid)
+      throw new PortError("IPB-IDN-001", "IDENTITY", {
+        adapter: "zitadel",
+        detail: "the user is not in the session's tenant",
+        meta: { reason: "tenant_mismatch", definite: true },
+      });
+    const name = (user.human?.profile?.displayName ?? "").trim();
+    return name || undefined;
+  }
+
   async linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void> {
     await this.api("POST", `/v2/users/${encodeURIComponent(userId)}/links`, {
       idpLink: { idpId: idp.alias, userId: idp.subject, userName: idp.subject },
