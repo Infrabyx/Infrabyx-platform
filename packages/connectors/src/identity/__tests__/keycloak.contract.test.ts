@@ -261,6 +261,12 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             ]),
           ).toEqual([{ externalId: ext, ok: true }]);
           expect((await kp.getUser(c.sub)).displayName).toBe("Renamed");
+          // The session's own display name, tenant checked; nothing else read out (PR-FBX-989).
+          expect(await kp.displayNameOf({ sub: c.sub, tid: c.tid })).toBe("Renamed");
+          await expect(kp.displayNameOf({ sub: c.sub, tid: "tnt_b" })).rejects.toMatchObject({
+            code: "IPB-IDN-001",
+            meta: { reason: "tenant_mismatch" },
+          });
           expect(await kp.scimSync([{ op: "deactivate", externalId: ext }])).toEqual([
             { externalId: ext, ok: true },
           ]);

@@ -137,6 +137,16 @@ describe("top bar (R1-D-480)", () => {
     />,
   );
 
+  it("derives the account menu's initials from the name when none are given (PR-FBX-989)", () => {
+    const html = renderToStaticMarkup(
+      <AccountMenu
+        name="Asha Kumar"
+        sections={[{ id: "m", items: [{ id: "p", label: "Profile", href: "/me" }] }]}
+      />,
+    );
+    expect(html).toContain('<span class="ibx-avatar" aria-hidden="true">AK</span>');
+  });
+
   it("places the slots in order and needs no brand link", () => {
     const order = [
       "SWITCHER",

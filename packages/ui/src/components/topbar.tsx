@@ -7,7 +7,7 @@
 // every label, link, icon and count. No inline styles; the look is the stylesheet's
 // (`workbench.css` when opted in).
 import type { ReactNode } from "react";
-import { formatDate } from "../i18n/format.js";
+import { formatDate, initialsOf } from "../i18n/format.js";
 import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { LinkMenu, type LinkMenuSection } from "./link-menu.js";
 import { LINK_MENU_KEYS } from "./nav-core.js";
@@ -191,14 +191,15 @@ export function CreateMenu({
  */
 export function AccountMenu({
   name,
-  initials,
+  initials = initialsOf(name),
   picture,
   sections,
   id = "account-menu",
   t = en,
 }: {
   name: string;
-  initials: string;
+  /** Shown on the button; by default from `name` ("Asha Kumar" → "AK"; PR-FBX-989). */
+  initials?: string;
   /** A decorative picture, shown instead of the initials. */
   picture?: ReactNode;
   sections: readonly LinkMenuSection[];
