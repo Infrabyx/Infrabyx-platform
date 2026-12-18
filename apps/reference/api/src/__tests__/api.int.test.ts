@@ -143,6 +143,7 @@ describe("sign-in with PKCE (IPB-02-01)", () => {
       tenantId: DEMO,
       roles: ["ORG_MAKER"],
       mfa: true,
+      name: "Demo maker",
     });
     const anon = await fetch(`${base}/auth/me`);
     expect(anon.status).toBe(401);
