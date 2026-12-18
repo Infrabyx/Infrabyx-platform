@@ -240,6 +240,7 @@ ${S} .ibx-field { margin-bottom: var(--space-5); }
 ${S} .ibx-field__label { font-size: var(--text-sm); }
 ${S} .ibx-field__hint, ${S} .ibx-field__error { font-size: var(--text-sm); }
 ${S} .ibx-field__input, ${S} .ibx-datepicker__group { min-height: var(--control-min); border-width: 1px; }
+${S} .ibx-datepicker__group { --dp-border: 1px; }
 ${S} .ibx-field__input:hover, ${S} .ibx-datepicker__group:hover { border-color: var(--color-text); }
 ${S} .ibx-field--error .ibx-field__input { box-shadow: inset 0 0 0 1px var(--color-danger); }
 ${S} .ibx-field--readonly .ibx-field__input { border-style: solid; border-color: var(--color-border); }
@@ -264,8 +265,6 @@ ${S} .ibx-bulkbar--active { border-color: var(--color-border-strong); box-shadow
 ${S} .ibx-segmented__item { min-height: 2.25rem; }
 ${S} .ibx-segmented__item[aria-current] { border-color: var(--color-border-strong); background: var(--color-hover); color: var(--color-text); }
 ${S} .ibx-chooser > summary, ${S} .ibx-views > summary { min-height: 2.25rem; }
-${S} .ibx-tabbar__link[aria-current="page"] { position: relative; }
-${S} .ibx-tabbar__link[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: var(--wb-bar); background: var(--color-primary); }
 ${S} .ibx-sheet { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 ${S} .ibx-sheet__close:hover { background: var(--color-hover); }
 

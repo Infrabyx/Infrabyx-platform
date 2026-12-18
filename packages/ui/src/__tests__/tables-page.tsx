@@ -23,7 +23,7 @@ import {
 import { BulkActionBar } from "../table/index.js";
 import { VirtualTable, type VirtualRow } from "../virtual-table/index.js";
 
-export type TablesView = "list" | "drawer" | "sheet" | "virtual";
+export type TablesView = "list" | "drawer" | "sheet" | "virtual" | "tabbar64";
 
 const LOANS = [
   ["LN-1001", "Asha Patel", "5,00,000.00", "Active"],
@@ -168,6 +168,7 @@ export function TablesPage({ view }: { view: TablesView }) {
       afterFooter={
         <>
           <TabBar
+            height={view === "tabbar64" ? 64 : 56}
             items={[
               { label: "Home", href: "/" },
               { label: "Loans", href: "/loans", current: true },
