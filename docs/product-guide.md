@@ -3952,9 +3952,9 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
-## 7ix. Charts and domain icons, R4 of the opt-in style (`@infrabyx/ui` 1.12.0; PR-FBX-988; R1-D-494, owner question #304)
+## 7iz. Charts and domain icons, R4 of the opt-in style (`@infrabyx/ui` 1.14.0; PR-FBX-988; R1-D-494, owner question #304)
 
-`ui` 1.12.0 adds the data-visualisation sheet's charts in `@infrabyx/ui/charts` and the domain icons in
+`ui` 1.14.0 adds the data-visualisation sheet's charts in `@infrabyx/ui/charts` and the domain icons in
 `@infrabyx/ui/icons`. Both are server components: no script, nothing in the client bundle, and the same markup in a
 PDF. No setting, migration or environment variable.
 
@@ -3980,6 +3980,73 @@ PDF. No setting, migration or environment variable.
 - **Domain icons:** `<DomainIcon name="dpd" />` beside text (decorative), or with `label` (a localised string) when
   it stands alone. `DOMAIN_ICONS` lists the 23 names. Set lucide-react's generic icons to `strokeWidth={1.75}` so
   both sets match.
+
+## 7iw. React Aria's locales: keep `en-US` only (`@infrabyx/ui` minor; R1-D-487 (5), R1-D-490 (a), R1-D-493)
+
+`BusinessDatePicker` (§7ir) is built on React Aria Components, which ships its own short strings (the calendar's
+and the date segments' accessible names) for 34 locales. A product bundles all of them unless it strips them.
+React Aria has no `en-IN` and no Hindi dictionary: in `en-IN` and `hi-IN` it uses its `en-US` strings, while every
+string you see in the picker comes from `ui`'s catalogue. So keep **`en-US` only**.
+
+- **Next.js (webpack):** add `@react-aria/optimize-locales-plugin` (Adobe, Apache-2.0, the same project as React
+  Aria; 2.1.1 measured here) as a dev dependency and, in `next.config.mjs`:
+
+  ```js
+  import optimizeLocales from "@react-aria/optimize-locales-plugin";
+
+  export default {
+    webpack(config, { isServer }) {
+      // Browser bundles only: the server keeps every locale (React Aria's documented setup).
+      if (!isServer) config.plugins.push(optimizeLocales.webpack({ locales: ["en-US"] }));
+      return config;
+    },
+  };
+  ```
+
+- **Vite:** `optimizeLocales.vite({ locales: ["en-US"] })` in `plugins`. **Turbopack** does not run webpack
+  plugins; build the pages that use the picker with webpack (`next build --webpack`) until React Aria documents a
+  Turbopack setup [VERIFY].
+- **Do not list `en-IN` or `hi-IN`:** the plugin keeps a dictionary only when its language and region match, and
+  React Aria has neither, so it would remove every dictionary, English included, and the picker's accessible names
+  would be missing.
+- **Measured** (`ui` 1.11.0, the date-picker subpath's client views, esbuild minified, React external, gzip level 9,
+  the plugin's rule): every locale **78,693 B**; `en-US` only **63,298 B** (15,395 B, 19.6 % less). The rest is
+  React Aria's code, loaded only on pages that use the picker (its own subpath).
+
+## 7iv. The signed-in person's display name (`@infrabyx/contracts`, `@infrabyx/connectors` and `@infrabyx/ui` minors; PR-FBX-989; R1-D-492)
+
+The account menu can show the person's initials and name without a product-local user store.
+
+- **Read it from the IDENTITY port** with the request's own verified claims, in your `/auth/me` or the shell's
+  loader: `const name = await identity.displayNameOf?.({ sub: claims.sub, tid: claims.tid })`. It returns the
+  display name only, or `undefined`; a user outside the session's tenant is refused (IPB-IDN-001,
+  `tenant_mismatch`). Never call it with another person's id: it is for the session's own person.
+- **Show it:** `<AccountMenu name={name} sections={…} />`; `initials` now defaults to `initialsOf(name)` ("Asha
+  Kumar" → "AK", whole graphemes for a Devanagari name). Without a name keep your current fallback (the person icon
+  and "Your account").
+- **Cache** it with the session if you like (it changes rarely; a rename shows at the next sign-in), never in a
+  log. Each call is one IdP admin read (Keycloak) or two (Zitadel).
+
+## 7iu. Staff pages render in Next.js again (`@infrabyx/ui` 1.11.1 patch; PR-FBX-991; R1-D-491)
+
+From `ui` 1.8.0 to 1.11.0, `CreateMenu` and `AccountMenu` handed the translator (an object with a function) to the
+client menu. Next.js refuses a function from a server component, so a page rendering either menu answered 500;
+`ModuleSwitcher` did the same when you passed `t`. `BusinessDatePicker` answered 500 too: it called `displayIso`
+from its client module on the server.
+
+- **Install `@infrabyx/ui` 1.11.1** and remove any local wrapper you added around the menus; render `CreateMenu`,
+  `AccountMenu`, `ModuleSwitcher` and `BusinessDatePicker` from server components as the guide shows (§7in, §7ir),
+  passing `t={messages(locale)}` where you translate.
+- **Your own client components:** never pass `t` from a server component to a client one. Send what the client
+  needs as data: resolved strings, or `messagesData(t, keys)` and `messagesFrom(data)` from `@infrabyx/ui/i18n`
+  for a few templates with placeholders. Import helpers you call on the server (`displayIso`, `checkAmount`,
+  `wordsFor`) from the subpath as before; they are plain functions now.
+- **In your own CI:** `ui` now builds a Next.js app with every server wrapper that hands work to a client component
+  and renders it as a server component and in Chromium before each release. Render your signed-in shell the same
+  way in your end-to-end tests (`next build`, `next start`, one request per shell): a hydration test built on
+  `react-dom/server` does not apply Next.js's rule.
+
+No migration, setting or environment variable.
 
 ## 7it. The rest of the components sheet, R3 of the opt-in style (`@infrabyx/ui` 1.11.0; PR-FBX-988; R1-D-489, owner question #303)
 

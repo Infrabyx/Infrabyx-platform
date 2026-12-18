@@ -479,6 +479,26 @@ export function messages(
   };
 }
 
+/**
+ * A translator's templates for `keys`, as plain data (PR-FBX-991). A server component cannot hand a
+ * function to a client component, so a server wrapper sends this to its client view instead of `t`,
+ * and the view rebuilds a translator with `messagesFrom`. The templates keep their `{name}`
+ * placeholders; the product's own catalogue, passed to `messages`, wins as it does on the server.
+ */
+export interface MessagesData {
+  locale: string;
+  catalogue: Catalogue;
+}
+
+export function messagesData(t: Messages, keys: readonly string[]): MessagesData {
+  return { locale: t.locale, catalogue: Object.fromEntries(keys.map((k) => [k, t.t(k)])) };
+}
+
+/** The translator for `messagesData`'s templates, falling back to the base catalogue. */
+export function messagesFrom(d: MessagesData): Messages {
+  return messages(d.locale, { [d.locale]: d.catalogue });
+}
+
 /** Every key of the base English catalogue (for the completeness test and products' lints). */
 export const BASE_MESSAGE_KEYS: readonly string[] = Object.keys(EN);
 export const baseCatalogue = (locale: string): Catalogue | undefined => BASE[locale];

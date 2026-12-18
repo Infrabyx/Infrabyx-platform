@@ -193,7 +193,7 @@ first, as R2; no new dependency.
 - [x] The dependants' tests (brand, cms, consent, feedback, testing).
 - [ ] Owner question #303 answered (the defaults stay in force until then; each is reversible in a minor).
 
-## 12. R4 exit gate (`ui` 1.12.0; R1-D-494, owner question #304)
+## 12. R4 exit gate (`ui` 1.14.0; R1-D-494, owner question #304)
 
 R4 is the data-visualisation sheet (the product's `FBX_dataviz_sheet_all_light-dark_en_v1.html`) and the domain icon
 set v1.0.0 (24 px, 1.75 px stroke), both read read-only on the product's default branch on 18 Dec 2026 and checked

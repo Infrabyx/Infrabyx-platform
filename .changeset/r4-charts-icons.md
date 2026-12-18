@@ -14,4 +14,4 @@ R4 of the opt-in style (PR-FBX-988; R1-D-494): the data-visualisation sheet's ch
   the same for every product and tenant.
 - `@infrabyx/ui/icons`: `DomainIcon` and the 23 lending domain icons at 1.75 px stroke.
 
-Nothing changes for a product that does not import the new subpaths; no client code is added. See guide §7ix.
+Nothing changes for a product that does not import the new subpaths; no client code is added. See guide §7iz.

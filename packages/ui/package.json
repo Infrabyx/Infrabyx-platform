@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/ui",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Shared server-rendered React components, design tokens per product and theme, i18n formatters and accessibility primitives (IPB-06, IPB-07)",
   "license": "UNLICENSED",
   "private": false,
@@ -99,6 +99,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "next": "16.4.5",
     "playwright-core": "1.64.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"

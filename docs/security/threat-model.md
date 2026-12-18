@@ -1992,7 +1992,7 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
-### 3.259 Charts and domain icons (`ui`; PR-FBX-988, R1-D-494)
+### 3.261 Charts and domain icons (`ui`; PR-FBX-988, R1-D-494)
 
 No new port, adapter, host, table, dependency or data flow: server components that draw SVG, a stylesheet and
 static icon data.
@@ -2005,6 +2005,31 @@ static icon data.
 - **T (icons):** the icon data is static and generated from the owner's set with each source file's SHA-256 kept;
   no SVG is parsed or injected at run time.
 - **D (client code):** none added; the new strings grow the base catalogue within the size allowance.
+
+### 3.258 The session's own display name (`contracts`, `connectors`, `ui`; PR-FBX-989, R1-D-492)
+
+A new read on the IDENTITY port (`displayNameOf`); no new adapter, host, table or dependency.
+
+- **I (disclosure across tenants):** the read takes `sub` and `tid` from the request's verified claims and refuses
+  when the IdP user's tenant is not `tid`, so a product cannot read a name across tenants by passing a forged
+  pair from its own claims; it returns the display name and nothing else (no email, roles or MFA state).
+- **I (minimisation):** the name is read when the shell needs it, not put in the access token, so the services that
+  receive the token do not receive the name; the platform stores no copy.
+- **E (misuse inside a tenant):** a product could call it with another user's `sub` of the same tenant; the
+  contract and the guide say to pass the session's own claims only, and the name is shown to colleagues anyway.
+- **D:** one or two IdP admin reads per call; the guide tells products to cache it with the session.
+
+### 3.257 What a server wrapper hands to a client component (`ui`; PR-FBX-991, R1-D-491)
+
+No new port, adapter, host, table or dependency at run time (`next` is a dev dependency for a test).
+
+- **D (availability):** a function passed from a server component to a client component makes Next.js answer 500
+  for the whole page; `ui` 1.8.0 to 1.11.0 did so on every page with the top bar's Create or account menu. The
+  wrappers now pass data only; a Next.js build test and a test on client modules' exports catch the class before
+  release.
+- **I (what reaches the browser):** the menus now receive the catalogue's templates for four keys (counts and the
+  switcher's labels) in the page's server-component payload. They are interface text, the same the page already
+  shows; no tenant or personal data is added.
 
 ### 3.256 The rest of the components sheet (`ui`; PR-FBX-988, R1-D-489)
 

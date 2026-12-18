@@ -7,7 +7,7 @@
 // menu, so the checks and their error catalogue stay out of the browser (PR-FBX-96). No inline
 // styles.
 import type { ReactNode } from "react";
-import { messages, type Messages } from "../i18n/messages.js";
+import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { MAX_TOP_LEVEL_NAV } from "./limits.js";
 import { assertNavTree } from "./nav-checks.js";
 import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
@@ -16,6 +16,7 @@ import {
   currentNavModule,
   isNavGroup,
   moduleCurrent,
+  MODULE_SWITCHER_KEYS,
   navHintId,
   type NavModule,
   type NavPage,
@@ -273,7 +274,9 @@ export type { ModuleSwitcherProps };
  * the header's `switcher` slot. The tree is checked here (`IPB-UX-002` over the ceiling; ids plain
  * and unique), then the client menu renders it.
  */
-export function ModuleSwitcher(props: ModuleSwitcherProps) {
+export function ModuleSwitcher({ t = en, strings: _strings, ...props }: ModuleSwitcherProps) {
   assertNavTree(props.tree, props.max ?? MAX_TOP_LEVEL_NAV);
-  return <ModuleSwitcherMenu {...props} />;
+  // The templates, never the translator: Next.js refuses a function from a server component
+  // (PR-FBX-991).
+  return <ModuleSwitcherMenu {...props} strings={messagesData(t, MODULE_SWITCHER_KEYS)} />;
 }
