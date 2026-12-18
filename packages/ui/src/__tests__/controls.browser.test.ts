@@ -287,13 +287,26 @@ describe.skipIf(!exe)("R2b form controls in Chromium (R1-D-487)", () => {
     );
     // Weeks start on Monday.
     expect(await page.$$eval(".ibx-calendar__grid th", (th) => th[0]!.textContent)).toMatch(/^M/);
+    // React Aria (react-aria 3.54.0, `FocusScope`'s `useRestoreFocus`) gives focus back to the
+    // button in the animation frame after the calendar is removed, not as it is removed. On a busy
+    // runner that frame came after the check, which read `body` (main after #662, 18 Dec 2026).
+    // The next frame is held back here, as a busy runner holds it, and the test waits for focus to
+    // arrive: the order is fixed, not left to the runner's speed.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => raf((t) => setTimeout(() => cb(t), 300));
+    });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".ibx-calendar", { state: "detached" });
     expect(
-      await page.evaluate(() =>
-        document.activeElement?.classList.contains("ibx-datepicker__button"),
-      ),
+      await page.evaluate(() => document.activeElement === document.body),
+      "focus is given back after the calendar is removed",
     ).toBe(true);
+    await page.waitForFunction(
+      () => document.activeElement?.classList.contains("ibx-datepicker__button"),
+      undefined,
+      { timeout: 5_000 },
+    );
     await page.context().close();
   });
 
