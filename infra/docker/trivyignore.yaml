@@ -47,6 +47,9 @@ vulnerabilities:
   - id: CVE-2026-91094
     statement: dpkg 1.21.23 symlink traversal when unpacking quilt-format source packages (Trivy status fix_deferred; no newer dpkg in bookworm-security, -updates or -proposed-updates on 16 Dec 2026). The container never runs dpkg or dpkg-source, installs nothing at runtime, unpacks no source packages, and runs as UID 10001 with a read-only root and no capabilities. Waived 2026-12-16 under the standing 30-day rule (R1-D-477); removed the day Debian publishes a fix (pinned in debian-fixes.sh)
     expired_at: 2027-01-15
+  - id: CVE-2026-146838
+    statement: glibc MB_CUR_MAX wrongly 1 for the CP1255 charset only (libc6, libc-bin 2.36-9+deb12u15; Trivy status affected, no fixed version; no newer libc6 in bookworm-security or -proposed-updates on 19 Dec 2026). No Infrabyx image sets a CP1255 locale; the images run with the C/POSIX default as UID 10001 with a read-only root and no capabilities. Owner-approved waiver, 19 Dec 2026 (R1-D-502); expires on the earlier of Debian's fixed package (pinned in debian-fixes.sh and this entry removed by the weekly Debian check) or 15 Jan 2027; never renewed without the owner's yes
+    expired_at: 2027-01-15
   # The upstream Keycloak 26.8.2-3 base of infra/keycloak/customer-otp (UBI 9 and its jars), not the
   # extension. The 26.8.1-2 rebuild pinned on 7 Nov (R1-D-110) cleared CVE-2026-91415 but not these
   # four: UBI 9 will not fix CVE-2026-91403 (an accepted risk, owner-approved 7 Nov 2026, in the
