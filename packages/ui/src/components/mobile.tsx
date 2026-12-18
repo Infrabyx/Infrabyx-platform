@@ -22,18 +22,25 @@ export interface TabBarItem {
   current?: boolean;
 }
 
+/** The tab bar's height in CSS pixels: 56 by default, 64 for the field app's larger targets. */
+export type TabBarHeight = 56 | 64;
+
 /**
  * The bottom tab bar of the portal and the field app: up to five destinations, each an icon and
- * its label, the current one marked. Shown below 48rem only; put it in `AppShell`'s `afterFooter`.
+ * its label, the current one marked by a 3 px bar above it and its label in the accent colour
+ * (never underlined). Shown below 48rem only; put it in `AppShell`'s `afterFooter`.
  */
 export function TabBar({
   items,
   label,
+  height = 56,
   t = en,
 }: {
   items: readonly TabBarItem[];
   /** The navigation's name; "Main" by default. */
   label?: string;
+  /** 56 (default) or 64 px (PR-FBX-996); the page's bottom padding and toasts follow it. */
+  height?: TabBarHeight;
   t?: Messages;
 }) {
   if (items.length > MAX_TAB_BAR_ITEMS) {
@@ -41,8 +48,12 @@ export function TabBar({
       `TabBar: at most ${MAX_TAB_BAR_ITEMS} destinations (standard §8); got ${items.length}`,
     );
   }
+  if (height !== 56 && height !== 64) throw new Error(`TabBar: height is 56 or 64; got ${height}`);
   return (
-    <nav className="ibx-tabbar" aria-label={label ?? t.t("ui.tabbar.label")}>
+    <nav
+      className={height === 64 ? "ibx-tabbar ibx-tabbar--64" : "ibx-tabbar"}
+      aria-label={label ?? t.t("ui.tabbar.label")}
+    >
       <ul className="ibx-tabbar__list">
         {items.map((i) => (
           <li key={i.href}>

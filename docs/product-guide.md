@@ -3952,6 +3952,17 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jc. A 44 px calendar button and a 64 px tab bar (`@infrabyx/ui` 1.15.0; PR-FBX-995 (b), PR-FBX-996; R1-D-499, owner question #307)
+
+- **`BusinessDatePicker`:** the calendar button is at least 44 × 44 px (the Finbyx standard §2.5; WCAG 2.2 SC 2.5.8
+  is the floor) in both styles and densities; it was 44 × 40, and 36 px wide when compact. A comfortable date field
+  stays 44 px tall, level with the fields beside it; a compact one grows to 44 px. Nothing to change.
+- **`TabBar height={64}`** gives the field app's larger targets (default 56, unchanged); the page's bottom padding
+  and the toasts' offset follow it. Any other value throws.
+- **The current tab**, in both styles: a 3 px bar at the top of the tab and its label bold in the accent colour
+  (`--color-primary`; `Highlight` in forced colours). No label is underlined any more; drop any local override that
+  removed the underline.
+
 ## 7jb. Every component renders in an App Router page (`@infrabyx/ui` 1.14.1 patch; PR-FBX-995 (a); R1-D-498)
 
 The PR-FBX-991 test that renders the shell in a real Next.js app now renders every component that `@infrabyx/ui`

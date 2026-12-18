@@ -418,7 +418,8 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-datepicker__segment[data-placeholder] { color: var(--color-text-muted); }
 .ibx-datepicker__segment[data-type="literal"] { color: var(--color-text-muted); }
 .ibx-datepicker__segment:focus, .ibx-datepicker__segment[data-focused] { outline: none; background: var(--color-primary); color: var(--color-on-primary); }
-.ibx-datepicker__button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-min, 2.75rem);
+.ibx-datepicker__button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: max(var(--control-min, 2.75rem), 2.75rem);
+  min-height: 2.75rem; margin: calc(-1 * var(--dp-border, 2px)) calc(-1 * var(--dp-border, 2px)) calc(-1 * var(--dp-border, 2px)) 0;
   align-self: stretch; padding: 0; border: 0; border-left: 1px solid var(--color-border); background: transparent; color: var(--color-text); cursor: pointer; }
 .ibx-datepicker__button svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .ibx-datepicker-wrap > [data-react-aria-prevent-focus] { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0;
@@ -494,8 +495,11 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-tabbar__list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 .ibx-tabbar__link { display: flex; flex-direction: column; gap: 0.125rem; align-items: center; justify-content: center; min-height: 3.5rem; padding: var(--space-1);
   color: var(--color-text-muted); font-size: var(--text-xs); text-align: center; text-decoration: none; }
-.ibx-tabbar__link[aria-current="page"] { color: var(--color-primary); font-weight: 700; }
-.ibx-tabbar__link[aria-current="page"] .ibx-tabbar__label { text-decoration: underline; text-underline-offset: 0.2em; }
+.ibx-tabbar--64 .ibx-tabbar__link { min-height: 4rem; }
+.ibx-tabbar__link[aria-current="page"] { position: relative; color: var(--color-primary); font-weight: 700; }
+.ibx-tabbar__link[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: 3px; border-radius: 0 0 2px 2px;
+  background: var(--color-primary); }
+@media (forced-colors: active) { .ibx-tabbar__link[aria-current="page"]::before { forced-color-adjust: none; background: Highlight; } }
 .ibx-tabbar__icon { display: inline-flex; width: 1.5rem; height: 1.5rem; }
 .ibx-tabbar__icon > svg { width: 100%; height: 100%; }
 .ibx-sheet { position: fixed; inset: auto 0 0 0; z-index: 45; display: flex; flex-direction: column; max-height: 85vh; border: 1px solid var(--color-border);
@@ -517,6 +521,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
   .ibx-tabbar { display: block; position: fixed; inset: auto 0 0 0; z-index: 40; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--color-border);
     background: var(--color-surface); }
   body:has(.ibx-tabbar) { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom)); }
+  body:has(.ibx-tabbar--64) { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
   .ibx-menubutton { display: inline-flex; }
   .ibx-shell__side--drawer:popover-open { inset: 0 auto 0 0; width: min(20rem, 85vw); height: 100%; max-height: none; margin: 0; padding: 0; overflow-y: auto;
     border: 0; border-right: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); }
@@ -544,7 +549,8 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-toast__text { flex: 1 1 auto; margin: 0; }
 .ibx-toast__icon { margin-right: var(--space-2); font-weight: 700; }
 .ibx-toast__dismiss { flex: none; }
-@media (max-width: 48rem) { body:has(.ibx-tabbar) .ibx-toasts { bottom: calc(4rem + env(safe-area-inset-bottom)); } }
+@media (max-width: 48rem) { body:has(.ibx-tabbar) .ibx-toasts { bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  body:has(.ibx-tabbar--64) .ibx-toasts { bottom: calc(4.5rem + env(safe-area-inset-bottom)); } }
 .ibx-autosave { display: inline-flex; gap: var(--space-1); align-items: center; margin: 0; padding: 0 var(--space-2); border: 1px solid var(--color-border);
   border-radius: 999px; color: var(--color-text-muted); font-size: var(--text-sm); }
 .ibx-autosave--failed { border-color: var(--color-danger); color: var(--color-danger); }

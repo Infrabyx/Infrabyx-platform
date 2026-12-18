@@ -357,6 +357,58 @@ describe.skipIf(!exe)("R2c tables and small screens in Chromium (R1-D-488)", () 
     await page.context().close();
   });
 
+  it("the tab bar is 56 or 64 px tall; the current tab has a 3 px bar and an accent label, never underlined (PR-FBX-996)", async () => {
+    for (const style of STYLES) {
+      for (const [view, tall] of [
+        ["list", 56],
+        ["tabbar64", 64],
+      ] as const) {
+        const page = await open({ view, style, width: 390 });
+        const m = await page.evaluate(() => {
+          const links = [...document.querySelectorAll<HTMLElement>(".ibx-tabbar__link")];
+          const cur = document.querySelector<HTMLElement>(
+            '.ibx-tabbar__link[aria-current="page"]',
+          )!;
+          const bar = getComputedStyle(cur, "::before");
+          const label = cur.querySelector<HTMLElement>(".ibx-tabbar__label")!;
+          const probe = document.createElement("span");
+          probe.style.color = "var(--color-primary)";
+          document.body.append(probe);
+          const primary = getComputedStyle(probe).color;
+          probe.remove();
+          const underlined = links.some((a) =>
+            [a, ...a.querySelectorAll("*")].some((e) =>
+              getComputedStyle(e).textDecorationLine.includes("underline"),
+            ),
+          );
+          return {
+            heights: links.map((a) => Math.round(a.getBoundingClientRect().height)),
+            bar: {
+              content: bar.content,
+              height: bar.height,
+              top: bar.top,
+              bg: bar.backgroundColor,
+            },
+            labelColor: getComputedStyle(label).color,
+            primary,
+            underlined,
+            bodyPad: parseFloat(getComputedStyle(document.body).paddingBottom),
+          };
+        });
+        const at = `${style} ${view}`;
+        expect(new Set(m.heights), at).toEqual(new Set([tall]));
+        expect(m.bar.content, at).toBe('""');
+        expect(m.bar.height, at).toBe("3px");
+        expect(m.bar.top, at).toBe("0px");
+        expect(m.bar.bg, at).toBe(m.primary);
+        expect(m.labelColor, at).toBe(m.primary);
+        expect(m.underlined, at).toBe(false);
+        expect(m.bodyPad, at).toBeGreaterThanOrEqual(tall);
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
   it("under a strict CSP (no style attributes) the virtual table still sizes and reaches its end", async () => {
     const page = await open({ view: "virtual", strictCsp: true });
     const h = await page.evaluate(() => document.getElementById("vloans")!.scrollHeight);
