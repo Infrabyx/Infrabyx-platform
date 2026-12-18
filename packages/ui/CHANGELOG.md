@@ -1,5 +1,50 @@
 # @infrabyx/ui
 
+## 1.13.0
+
+### Minor Changes
+
+- 85f75dc: DataTable cards below 48rem, the drawer's focus-out close and the switcher's descriptions (FinbyxCl PR-FBX-994,
+  P14-B093, PR-FBX-993; R1-D-495). `DataTable` takes `card={{ columns, status? }}`: below 48rem each row becomes a
+  card with the row header as its link, two to four chosen columns as label and value, and an optional status column
+  on the header line. The cards are still the table's rows: every element states its role (`table`, `row`,
+  `rowheader`, `cell`), so Safari keeps the table for screen readers after the CSS change; the column headers are
+  visually hidden, never removed. Without `card` the markup is unchanged. The sidebar drawer (`sidebarDrawer`) now
+  closes when keyboard focus leaves it (Tab past the last row, Shift+Tab before the first) and returns focus to the
+  menu button; there is no focus trap. `WorkspaceSwitcher` shows each workspace's description under its label in the
+  menu, as it did in the summary.
+
+### Patch Changes
+
+- Updated dependencies [85f75dc]
+  - @infrabyx/contracts@1.81.0
+
+## 1.12.0
+
+### Minor Changes
+
+- a0cdf6d: The signed-in person's display name for the account menu (FinbyxCl PR-FBX-989; R1-D-492). The IDENTITY port gains
+  an optional `displayNameOf({ sub, tid })`: given the request's own verified claims, it reads the user's display
+  name and nothing else, and refuses with IPB-IDN-001 (`tenant_mismatch`) when the user is not in the session's
+  tenant. Keycloak reads the user once; Zitadel reads the profile and the tenant metadata; both are in the adapters'
+  contract tests. `@infrabyx/ui` adds `initialsOf(name)` ("Asha Kumar" → "AK", whole graphemes for Devanagari) in
+  `@infrabyx/ui/i18n`, and `AccountMenu`'s `initials` now defaults to the initials of `name`.
+
+  What to change: in your `/auth/me` (or the shell's loader), call `identity.displayNameOf?.(req.verifiedClaims)`
+  and pass the name to `AccountMenu`; drop the person-icon fallback once it is there. No migration, setting or
+  environment variable.
+
+- 1ffae99: Draft translations are marked (owner, 18 Dec 2026; R1-D-490 (b), R1-D-493). The 79 Hindi strings drafted in R2b, R2c
+  and R3 (1.9.0 to 1.11.0) are listed in `DRAFT_TRANSLATIONS` with `isDraftTranslation(locale, key)` in
+  `@infrabyx/ui/i18n` until the owner's translation review (`docs/translation-review.md`) clears them; they still ship,
+  so a Hindi screen is never half English. The list is not in the browser bundle. The guide (§7iw) shows how to keep
+  only React Aria's `en-US` strings in the date picker's bundle (78.7 kB to 63.3 kB gzipped). Nothing to change.
+
+### Patch Changes
+
+- Updated dependencies [a0cdf6d]
+  - @infrabyx/contracts@1.80.0
+
 ## 1.11.1
 
 ### Patch Changes

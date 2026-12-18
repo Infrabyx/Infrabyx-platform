@@ -12,6 +12,11 @@
 // now(), so the item reappears at its time with no timer, and a read treats a snooze as over once
 // the item is escalated or past due. An escalation is never snoozable. Snooze and unsnooze are
 // ledgered; `list` also orders by due time or severity and lists one module or record.
+//
+// From and Amount (FinbyxCl PR-FBX-994, R1-D-495; workflow/0012): an item may carry who it is from
+// (`makerId`, a principal id; by default the maker it excludes) and an amount in minor units. A read
+// returns the maker's display name through the product's `makerNames` lookup, called once per read
+// for the distinct makers on the page; no name is stored in the inbox.
 import type {
   AuditSink,
   HumanQueue,
@@ -63,6 +68,28 @@ export function assertSnoozeUntil(until: unknown, now = Date.now()): asserts unt
     throw new RangeError(`a snooze lasts at most ${INBOX_SNOOZE_MAX_DAYS} days`);
 }
 
+/** An item's amount: minor units (paise for INR) and the ISO 4217 code (PR-FBX-994). */
+export interface InboxAmount {
+  minor: number;
+  currency: string;
+}
+
+/** Who an item is from: the principal, and their display name when the product's lookup has one. */
+export interface InboxMaker {
+  id: string;
+  displayName: string | null;
+}
+
+/** Refuse an amount that is not a non-negative safe integer of minor units with an ISO 4217 code. */
+export function assertInboxAmount(a: unknown): asserts a is InboxAmount {
+  const v = a as Partial<InboxAmount> | null;
+  if (typeof v !== "object" || v === null) throw new RangeError("an inbox amount is an object");
+  if (typeof v.minor !== "number" || !Number.isSafeInteger(v.minor) || v.minor < 0)
+    throw new RangeError("an inbox amount is a non-negative safe integer of minor units");
+  if (typeof v.currency !== "string" || !/^[A-Z]{3}$/.test(v.currency))
+    throw new RangeError("an inbox amount's currency is an ISO 4217 code");
+}
+
 export interface InboxItem {
   id: string;
   type: InboxItemType;
@@ -82,7 +109,21 @@ export interface InboxItem {
   resolvedAt: Date | null;
   /** The caller's own active snooze, or null (none, cleared, over, or the item escalated or past due). */
   snoozedUntil: Date | null;
+  /** Who the item is from (PR-FBX-994), or null; the name is null without a `makerNames` lookup. */
+  maker: InboxMaker | null;
+  /** The amount the item is about (PR-FBX-994), or null. */
+  amount: InboxAmount | null;
 }
+
+/**
+ * The product's lookup of display names for the makers on one page of the inbox (PR-FBX-994): the
+ * distinct principal ids in, a map of the names it has out. Called inside the read, as the caller;
+ * an id it leaves out reads as no name.
+ */
+export type InboxMakerNames = (
+  ctx: KernelContext,
+  ids: readonly string[],
+) => Promise<ReadonlyMap<string, string>>;
 
 export interface InboxServiceOptions {
   kernel: MutationKernel;
@@ -97,6 +138,8 @@ export interface InboxServiceOptions {
     role: string,
     excludePrincipal: string | null,
   ) => Promise<void>;
+  /** The makers' display names for `list` (PR-FBX-994); without it `maker.displayName` is null. */
+  makerNames?: InboxMakerNames;
 }
 
 export interface RaiseOptions {
@@ -126,6 +169,9 @@ interface Row {
   exclude_principal: string | null;
   escalated_at: Date | null;
   snoozed_until?: Date | null;
+  maker_id?: string | null;
+  amount_minor?: string | null;
+  amount_currency?: string | null;
 }
 
 const toItem = (r: Row): InboxItem => ({
@@ -145,6 +191,11 @@ const toItem = (r: Row): InboxItem => ({
   readAt: r.read_at,
   resolvedAt: r.resolved_at,
   snoozedUntil: r.snoozed_until ?? null,
+  maker: r.maker_id ? { id: r.maker_id, displayName: null } : null,
+  amount:
+    r.amount_minor !== null && r.amount_minor !== undefined && r.amount_currency
+      ? { minor: Number(r.amount_minor), currency: r.amount_currency }
+      : null,
 });
 
 /** Visible to the principal: their own items or their roles', never one that excludes them. */
@@ -183,12 +234,16 @@ export class InboxService implements HumanQueue {
   async raise(tx: Tx, item: InboxItemInput, opts: RaiseOptions = {}): Promise<{ id: string }> {
     if (!INBOX_ITEM_TYPES.includes(item.type))
       throw new Error(`unknown inbox item type ${item.type}`);
+    if (item.amount !== undefined) assertInboxAmount(item.amount);
+    const exclude = item.excludePrincipal ?? opts.excludePrincipal ?? null;
+    const makerId = item.makerId ?? exclude;
     const id = newId("ibx");
     await tx.query(
       `insert into workflow.inbox_item
          (id, tenant_id, type, product_module, record_ref, title, assignee_kind, assignee_id,
-          exclude_principal, severity, action_hint, deep_link, help_key, due_at, from_agent, from_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+          exclude_principal, severity, action_hint, deep_link, help_key, due_at, from_agent, from_id,
+          maker_id, amount_minor, amount_currency)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
       [
         id,
         tx.ctx.tenantId,
@@ -198,7 +253,7 @@ export class InboxService implements HumanQueue {
         item.title,
         item.assignee.kind,
         item.assignee.id,
-        item.excludePrincipal ?? opts.excludePrincipal ?? null,
+        exclude,
         item.severity ?? "info",
         item.actionHint ?? null,
         item.deepLink,
@@ -206,6 +261,9 @@ export class InboxService implements HumanQueue {
         item.dueAt ?? null,
         item.fromAgent === true,
         opts.fromId ?? null,
+        makerId,
+        item.amount?.minor ?? null,
+        item.amount?.currency ?? null,
       ],
     );
     await this.o.audit.record(tx, {
@@ -218,6 +276,8 @@ export class InboxService implements HumanQueue {
         record_ref: item.recordRef,
         assignee_kind: item.assignee.kind,
         assignee: item.assignee.id,
+        ...(makerId ? { maker: makerId } : {}),
+        ...(item.amount ? { amount_minor: item.amount.minor, currency: item.amount.currency } : {}),
       },
     });
     await this.emit(tx, "ItemCreated", {
@@ -284,6 +344,10 @@ export class InboxService implements HumanQueue {
           deepLink: row.deep_link,
           helpKey: INBOX_ESCALATED_HELP_KEY,
           ...(row.exclude_principal ? { excludePrincipal: row.exclude_principal } : {}),
+          ...(row.maker_id ? { makerId: row.maker_id } : {}),
+          ...(row.amount_minor != null && row.amount_currency
+            ? { amount: { minor: Number(row.amount_minor), currency: row.amount_currency } }
+            : {}),
         });
         await this.o.onEscalated?.(tx, toItem(row), role, row.exclude_principal);
         return "done" as const;
@@ -303,7 +367,7 @@ export class InboxService implements HumanQueue {
     const snoozed = filter.snoozed ?? "exclude";
     if (!["exclude", "include", "only"].includes(snoozed))
       throw new RangeError(`unknown snoozed filter ${String(snoozed)}`);
-    return this.o.kernel.read(ctx, async (tx) => {
+    const items = await this.o.kernel.read(ctx, async (tx) => {
       const params: unknown[] = [ctx.principal.id, [...ctx.principal.roles]];
       let where = VISIBLE;
       if (!filter.includeResolved) where += " and resolved_at is null";
@@ -331,6 +395,19 @@ export class InboxService implements HumanQueue {
       );
       return r.rows.map(toItem);
     });
+    // The names are looked up after the read's transaction ends: the lookup may call the directory.
+    return this.withMakerNames(ctx, items);
+  }
+
+  /** Fill in the makers' display names through the product's lookup: one call per page. */
+  private async withMakerNames(ctx: KernelContext, items: InboxItem[]): Promise<InboxItem[]> {
+    const lookup = this.o.makerNames;
+    const ids = [...new Set(items.flatMap((i) => (i.maker ? [i.maker.id] : [])))];
+    if (!lookup || ids.length === 0) return items;
+    const names = await lookup(ctx, ids);
+    return items.map((i) =>
+      i.maker ? { ...i, maker: { id: i.maker.id, displayName: names.get(i.maker.id) ?? null } } : i,
+    );
   }
 
   /** The shell badge: open items visible to the caller and not snoozed by them. */

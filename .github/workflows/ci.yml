@@ -137,8 +137,14 @@ jobs:
         run: pnpm typecheck
       - name: build
         run: pnpm build
+      - name: WebKit for the Safari leg of the browser tests (PR-FBX-994; one leg only)
+        if: matrix.node == '24.22.3'
+        run: pnpm --filter @infrabyx/ui exec playwright-core install --with-deps webkit
       - name: unit
         run: pnpm test
+        env:
+          # On the 24.22.3 leg the WebKit browser tests must run, not skip (PR-FBX-994).
+          IPB_REQUIRE_WEBKIT: ${{ matrix.node == '24.22.3' && '1' || '' }}
       - name: policy-rules (vendor-import, schema-boundary, no-process-env rule tests)
         run: pnpm test:policy
       - name: licence (allow-list)

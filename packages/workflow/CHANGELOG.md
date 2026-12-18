@@ -1,5 +1,38 @@
 # @infrabyx/workflow
 
+## 1.12.0
+
+### Minor Changes
+
+- 85f75dc: The Work Inbox records who an item is from and its amount (FinbyxCl PR-FBX-994; R1-D-495), so a product can show
+  "From" and "Amount" columns. Migration `workflow/0012` (expand-only) adds `maker_id` (a principal id, never a name),
+  `amount_minor` and `amount_currency` (set together or not at all). `raise` takes `makerId` (default: the excluded
+  principal, so an approval item names its maker) and `amount` (`{ minor, currency }`, checked by
+  `assertInboxAmount`); an escalation keeps both. `list` returns `maker: { id, displayName }` and `amount`; the display
+  name comes from the product's `makerNames(ctx, ids)` lookup (`createWorkflow({ makerNames })`), called once per page
+  after the read's transaction, and is `null` without one. No name is stored in the inbox.
+
+### Patch Changes
+
+- Updated dependencies [85f75dc]
+- Updated dependencies [85f75dc]
+  - @infrabyx/contracts@1.81.0
+  - @infrabyx/export@1.19.0
+  - @infrabyx/config@1.28.2
+  - @infrabyx/crypto@1.20.8
+  - @infrabyx/tenancy@1.39.3
+
+## 1.11.9
+
+### Patch Changes
+
+- Updated dependencies [a0cdf6d]
+  - @infrabyx/contracts@1.80.0
+  - @infrabyx/config@1.28.1
+  - @infrabyx/crypto@1.20.7
+  - @infrabyx/export@1.18.9
+  - @infrabyx/tenancy@1.39.2
+
 ## 1.11.8
 
 ### Patch Changes

@@ -1992,6 +1992,25 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.260 The inbox's maker and amount, DataTable cards and the drawer (`workflow`, `ui`, `export`; PR-FBX-994, R1-D-495)
+
+New data flow: a Work Inbox item now holds who it is from (`maker_id`, a principal id) and an optional amount
+(`amount_minor`, CONFIDENTIAL; `amount_currency`), and a read asks the product's `makerNames` lookup for display
+names. No new port, adapter, host or dependency.
+
+- **I (names):** no name is stored in the inbox; the lookup is the product's and runs as the caller (same `ctx`),
+  so it returns only names the caller's directory would show. A lookup that fails fails the read, never returns
+  another tenant's names: the ids it is given are those of rows RLS already let the caller see.
+- **I (amount):** the amount is CONFIDENTIAL. It is read only through `list`, under the same visibility rule as the
+  item (assignee, role, RLS by tenant), and the audit row records it as an after-digest, as every inbox change. It
+  leaves the tenant only in its own full-tenant archive (`REF-EXPORT-1.10`), with the data class in the dictionary.
+- **T (values):** `raise` refuses a negative, fractional or unsafe amount and a currency that is not three capital
+  letters before any query; the table checks the same and refuses half a pair.
+- **D (lookups):** one lookup per page of at most 500 items, after the read's transaction, so a slow directory never
+  holds a database connection in a transaction.
+- **S/E (drawer and cards):** presentation only. The drawer's focus-out close runs only on the client and changes no
+  access; a card's link is the row's `rowHref`, which the product chooses and its page authorises.
+
 ### 3.258 The session's own display name (`contracts`, `connectors`, `ui`; PR-FBX-989, R1-D-492)
 
 A new read on the IDENTITY port (`displayNameOf`); no new adapter, host, table or dependency.
