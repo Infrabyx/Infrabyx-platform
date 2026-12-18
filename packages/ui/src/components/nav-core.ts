@@ -261,3 +261,16 @@ export function tooltipStep(
   if (!wanted(s) || e === "press-start") return { state: n, effect: "schedule" };
   return { state: n };
 }
+
+// The catalogue keys the client menus read. A server wrapper sends their templates as data
+// (`messagesData(t, …)`), never the translator: Next.js refuses a function from a server
+// component (PR-FBX-991). Here, not in the client modules: a value a server module imports from a
+// "use client" module is a client reference, not the value.
+/** The keys `LinkMenu` reads (a count's hidden text). */
+export const LINK_MENU_KEYS: readonly string[] = ["ui.nav.count", "ui.nav.count_one"];
+/** The keys `ModuleSwitcherMenu` reads. */
+export const MODULE_SWITCHER_KEYS: readonly string[] = [
+  ...LINK_MENU_KEYS,
+  "ui.nav.switch_module",
+  "ui.nav.modules",
+];

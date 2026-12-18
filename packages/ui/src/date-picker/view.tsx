@@ -25,6 +25,7 @@ import {
   Popover,
   Text,
 } from "react-aria-components";
+import { displayIso } from "./iso.js";
 
 export interface BusinessDatePickerStrings {
   /** "(required)" or "(optional)". */
@@ -65,9 +66,6 @@ export interface BusinessDatePickerViewProps {
   helpKey: string;
   strings: BusinessDatePickerStrings;
 }
-
-/** "2026-11-30" → "30-11-2026". */
-export const displayIso = (iso: string) => iso.split("-").reverse().join("-");
 
 /** 0 Sunday … 6 Saturday for a calendar date, independent of the locale's first day. */
 const weekday = (d: DateValue) => new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay();

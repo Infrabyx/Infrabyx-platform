@@ -6,20 +6,10 @@
 // ("5,00,000.00"). The value posted is what the field shows: the server parses it again with
 // `parseAmountInr`, which is the check that counts.
 import { useState, type ChangeEvent, type FocusEvent } from "react";
-import {
-  amountInWordsInr,
-  formatAmountInput,
-  parseAmountInr,
-  type SupportedLocale,
-} from "../i18n/format.js";
+import { formatAmountInput, parseAmountInr, type SupportedLocale } from "../i18n/format.js";
+import { checkAmount, wordsFor, type AmountInputMessages } from "./amount-core.js";
 
-export interface AmountInputMessages {
-  invalid: string;
-  precision: string;
-  tooLarge: string;
-  belowMin?: string;
-  aboveMax?: string;
-}
+export type { AmountInputMessages };
 
 export interface AmountInputProps {
   id: string;
@@ -36,31 +26,6 @@ export interface AmountInputProps {
   /** `data-msg-*` attributes for `ValidatedForm` (`valueMissing`). */
   dataMessages?: Readonly<Record<string, string>>;
   helpKey: string;
-}
-
-/** The words for a typed amount, or "" when it is empty or refused. */
-export function wordsFor(text: string, locale: SupportedLocale): string {
-  const r = parseAmountInr(text);
-  return r.ok ? amountInWordsInr(r.minor, locale) : "";
-}
-
-/** "" when the typed amount is acceptable (or empty), otherwise the message for the field. */
-export function checkAmount(
-  text: string,
-  o: { min?: number; max?: number; messages: AmountInputMessages },
-): string {
-  const r = parseAmountInr(text);
-  if (!r.ok)
-    return r.reason === "empty"
-      ? ""
-      : r.reason === "precision"
-        ? o.messages.precision
-        : r.reason === "too_large"
-          ? o.messages.tooLarge
-          : o.messages.invalid;
-  if (o.min !== undefined && r.minor < o.min) return o.messages.belowMin ?? o.messages.invalid;
-  if (o.max !== undefined && r.minor > o.max) return o.messages.aboveMax ?? o.messages.invalid;
-  return "";
 }
 
 export function AmountInput(p: AmountInputProps) {
