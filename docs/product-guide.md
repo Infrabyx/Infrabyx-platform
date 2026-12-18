@@ -3952,6 +3952,20 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7iv. The signed-in person's display name (`@infrabyx/contracts`, `@infrabyx/connectors` and `@infrabyx/ui` minors; PR-FBX-989; R1-D-492)
+
+The account menu can show the person's initials and name without a product-local user store.
+
+- **Read it from the IDENTITY port** with the request's own verified claims, in your `/auth/me` or the shell's
+  loader: `const name = await identity.displayNameOf?.({ sub: claims.sub, tid: claims.tid })`. It returns the
+  display name only, or `undefined`; a user outside the session's tenant is refused (IPB-IDN-001,
+  `tenant_mismatch`). Never call it with another person's id: it is for the session's own person.
+- **Show it:** `<AccountMenu name={name} sections={…} />`; `initials` now defaults to `initialsOf(name)` ("Asha
+  Kumar" → "AK", whole graphemes for a Devanagari name). Without a name keep your current fallback (the person icon
+  and "Your account").
+- **Cache** it with the session if you like (it changes rarely; a rename shows at the next sign-in), never in a
+  log. Each call is one IdP admin read (Keycloak) or two (Zitadel).
+
 ## 7iu. Staff pages render in Next.js again (`@infrabyx/ui` 1.11.1 patch; PR-FBX-991; R1-D-491)
 
 From `ui` 1.8.0 to 1.11.0, `CreateMenu` and `AccountMenu` handed the translator (an object with a function) to the

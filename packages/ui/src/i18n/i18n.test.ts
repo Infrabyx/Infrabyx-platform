@@ -6,6 +6,7 @@ import {
   baseCatalogue,
   formatAmountInr,
   formatDate,
+  initialsOf,
   localeFallbacks,
   messages,
 } from "./index.js";
@@ -43,5 +44,16 @@ describe("catalogues", () => {
   it("has every base key in Hindi too", () => {
     const hi = baseCatalogue("hi-IN")!;
     expect(BASE_MESSAGE_KEYS.filter((k) => !(k in hi))).toEqual([]);
+  });
+});
+
+describe("initials for the account menu (PR-FBX-989)", () => {
+  it("takes the first and last words' first letters, whole graphemes, Latin upper-cased", () => {
+    expect(initialsOf("Asha Kumar")).toBe("AK");
+    expect(initialsOf("asha")).toBe("A");
+    expect(initialsOf("Dr. A. P. J. Kalam")).toBe("DK");
+    expect(initialsOf("(Ravi) Shankar")).toBe("RS");
+    expect(initialsOf("आशा कुमार")).toBe("आकु");
+    expect(initialsOf("   ")).toBe("");
   });
 });

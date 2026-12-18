@@ -162,6 +162,22 @@ export class FixtureIdentity implements IdentityPort, IdentityFlow {
     return u;
   }
 
+  /** A persona's label as its display name (PR-FBX-989); the tenant is checked as the IdPs do. */
+  async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
+    const persona = (Object.keys(FIXTURE_PERSONAS) as FixturePersona[]).find(
+      (p) => fixtureUserId(p) === claims.sub,
+    );
+    const user = persona ? undefined : this.users.get(claims.sub);
+    const tenant = persona ? FIXTURE_PERSONAS[persona].tenantId : user?.tenantId;
+    if (tenant !== claims.tid)
+      throw new PortError("IPB-IDN-001", "IDENTITY", {
+        adapter: "fixture",
+        detail: "the user is not in the session's tenant",
+        meta: { reason: "tenant_mismatch" },
+      });
+    return (persona ? FIXTURE_PERSONAS[persona].label : user?.displayName) || undefined;
+  }
+
   async linkFederation(): Promise<void> {}
 
   async issueToken(claims: { subject: string; audience: string }, ttlSeconds: number) {
