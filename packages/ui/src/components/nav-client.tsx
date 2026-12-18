@@ -19,7 +19,7 @@ import {
   type PointerEvent,
   type ReactElement,
 } from "react";
-import { messages, type Messages } from "../i18n/messages.js";
+import { messages, messagesFrom, type Messages, type MessagesData } from "../i18n/messages.js";
 import { LinkMenu, type LinkMenuItem, type LinkMenuSection } from "./link-menu.js";
 import { NavLabel } from "./nav-label.js";
 import {
@@ -42,7 +42,13 @@ export interface ModuleSwitcherProps {
   id?: string;
   /** The ceiling `ModuleSwitcher` checks the tree against on the server: 7, or 4 in simple mode. */
   max?: number;
+  /**
+   * The translator. `ModuleSwitcher` (server) sends its templates to the client menu as `strings`,
+   * never the function, which Next.js refuses (PR-FBX-991); a client component may pass `t`.
+   */
   t?: Messages;
+  /** The templates the menu reads, as plain data (`messagesData(t, MODULE_SWITCHER_KEYS)`). */
+  strings?: MessagesData;
 }
 
 /**
@@ -50,7 +56,13 @@ export interface ModuleSwitcherProps {
  * group. Products render `ModuleSwitcher` (`nav.tsx`), which checks the tree first. The button
  * shows the current module's icon, when it has one, before its label.
  */
-export function ModuleSwitcherMenu({ tree, id = "module-switcher", t = en }: ModuleSwitcherProps) {
+export function ModuleSwitcherMenu({
+  tree,
+  id = "module-switcher",
+  t: given,
+  strings,
+}: ModuleSwitcherProps) {
+  const t = given ?? (strings ? messagesFrom(strings) : en);
   const current = currentNavModule(tree)?.module;
   const item = (m: NavModule): LinkMenuItem => ({
     id: m.id,

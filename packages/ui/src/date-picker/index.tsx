@@ -6,9 +6,11 @@
 // day, in range), which is the check that counts.
 import { HelpButton, type HelpEntry } from "../components/help.js";
 import { messages, type Messages } from "../i18n/messages.js";
-import { BusinessDatePickerView, displayIso } from "./view.js";
+import { displayIso } from "./iso.js";
+import { BusinessDatePickerView } from "./view.js";
 
-export { displayIso, type BusinessDatePickerStrings } from "./view.js";
+export { displayIso } from "./iso.js";
+export type { BusinessDatePickerStrings } from "./view.js";
 
 const en = messages("en-IN");
 

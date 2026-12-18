@@ -11,8 +11,9 @@ import { messages, type Messages } from "../i18n/messages.js";
 import { AmountInput, type AmountInputMessages } from "./amount-input.js";
 import { ValidatedFormView, type SummaryError } from "./validated-form.js";
 
-export { checkAmount, wordsFor, type AmountInputMessages } from "./amount-input.js";
-export { messageFor, type SummaryError } from "./validated-form.js";
+export { checkAmount, wordsFor, type AmountInputMessages } from "./amount-core.js";
+export { messageFor } from "./validity.js";
+export type { SummaryError } from "./validated-form.js";
 
 const en = messages("en-IN");
 
