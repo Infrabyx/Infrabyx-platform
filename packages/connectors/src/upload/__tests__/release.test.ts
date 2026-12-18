@@ -422,6 +422,30 @@ describe("releaseUpload: crafted PDFs and packages that hide active content", ()
     });
   });
 
+  it("RunLength data is decoded: literals and runs, short and long, up to the end marker; a truncated one is skipped", () => {
+    const lit = (t: string) => [t.length - 1, ...enc(t)];
+    const run = (byte: number, n: number) => [257 - n, byte];
+    // "/Launch" only appears once decoded: the raw bytes split it with a length byte. "/AA" needs
+    // its run of two exactly: one byte more or less is another name.
+    const data = Uint8Array.from([
+      ...lit("<< /Type /Annot /S /Lau"), // a literal over 16 bytes
+      ...lit("nch"), // a short literal
+      ...run(0x20, 100), // a long run
+      ...lit("/"),
+      ...run(0x41, 2), // a short run: "AA"
+      ...lit(" >>"),
+      128, // end of data
+    ]);
+    expect(checkPdf(pdfOf(stream("<< /Filter /RunLengthDecode >>", data)))).toMatchObject({
+      ok: true,
+      active: ["Launch"],
+      reported: ["AA"],
+    });
+    expect(
+      checkPdf(pdfOf(stream("<< /Filter /RunLengthDecode >>", Uint8Array.from([5, 0x41])))),
+    ).toMatchObject({ ok: true, active: [] });
+  });
+
   it("a blank scanned page (a highly compressible image) is not refused", async () => {
     const page = stream(
       "<< /Type /XObject /Subtype /Image /Filter /FlateDecode >>",
