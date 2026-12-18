@@ -880,6 +880,19 @@ export class KeycloakIdentity implements IdentityPort {
     };
   }
 
+  /** The session's own display name (PR-FBX-989): one read of the user, tenant checked. */
+  async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
+    const { data: u } = await this.api<KcUser>("GET", `/users/${encodeURIComponent(claims.sub)}`);
+    if ((u.attributes?.tenant_id?.[0] ?? "") !== claims.tid)
+      throw new PortError("IPB-IDN-001", "IDENTITY", {
+        adapter: "keycloak",
+        detail: "the user is not in the session's tenant",
+        meta: { reason: "tenant_mismatch", definite: true },
+      });
+    const name = (u.attributes?.display_name?.[0] ?? u.firstName ?? "").trim();
+    return name || undefined;
+  }
+
   async linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void> {
     await this.api(
       "POST",
