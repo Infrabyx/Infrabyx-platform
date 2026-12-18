@@ -2005,6 +2005,18 @@ A new read on the IDENTITY port (`displayNameOf`); no new adapter, host, table o
   contract and the guide say to pass the session's own claims only, and the name is shown to colleagues anyway.
 - **D:** one or two IdP admin reads per call; the guide tells products to cache it with the session.
 
+### 3.257 What a server wrapper hands to a client component (`ui`; PR-FBX-991, R1-D-491)
+
+No new port, adapter, host, table or dependency at run time (`next` is a dev dependency for a test).
+
+- **D (availability):** a function passed from a server component to a client component makes Next.js answer 500
+  for the whole page; `ui` 1.8.0 to 1.11.0 did so on every page with the top bar's Create or account menu. The
+  wrappers now pass data only; a Next.js build test and a test on client modules' exports catch the class before
+  release.
+- **I (what reaches the browser):** the menus now receive the catalogue's templates for four keys (counts and the
+  switcher's labels) in the page's server-component payload. They are interface text, the same the page already
+  shows; no tenant or personal data is added.
+
 ### 3.256 The rest of the components sheet (`ui`; PR-FBX-988, R1-D-489)
 
 No new port, adapter, host, table, dependency or data flow: server components and two small client pieces.

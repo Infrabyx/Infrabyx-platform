@@ -2,12 +2,15 @@
 // a business-date chip, a wide search field with its shortcut hint, a Create menu, icon buttons
 // (inbox, notifications, help) with accessible names and badges, an account menu, the sidebar's
 // frame and the page header (breadcrumb, title, subtitle, primary action). Server-rendered except
-// the two menus, which are `LinkMenu` (client). Generic: the product supplies every label, link,
-// icon and count. No inline styles; the look is the stylesheet's (`workbench.css` when opted in).
+// the two menus, which are `LinkMenu` (client): they hand it the catalogue's templates as data,
+// never the translator, which Next.js refuses to send (PR-FBX-991). Generic: the product supplies
+// every label, link, icon and count. No inline styles; the look is the stylesheet's
+// (`workbench.css` when opted in).
 import type { ReactNode } from "react";
 import { formatDate, initialsOf } from "../i18n/format.js";
-import { messages, type Messages } from "../i18n/messages.js";
+import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { LinkMenu, type LinkMenuSection } from "./link-menu.js";
+import { LINK_MENU_KEYS } from "./nav-core.js";
 import { CountText } from "./nav-label.js";
 import { Breadcrumb, type NavLink } from "./shell.js";
 
@@ -166,7 +169,7 @@ export function CreateMenu({
       id={id}
       sections={sections}
       variant="ibx-switcher--create"
-      t={t}
+      strings={messagesData(t, LINK_MENU_KEYS)}
       button={
         <>
           {icon !== undefined ? (
@@ -208,7 +211,7 @@ export function AccountMenu({
       id={id}
       sections={sections}
       variant="ibx-switcher--account"
-      t={t}
+      strings={messagesData(t, LINK_MENU_KEYS)}
       button={
         <>
           <span className="ibx-avatar" aria-hidden="true">

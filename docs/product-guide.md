@@ -3966,6 +3966,25 @@ The account menu can show the person's initials and name without a product-local
 - **Cache** it with the session if you like (it changes rarely; a rename shows at the next sign-in), never in a
   log. Each call is one IdP admin read (Keycloak) or two (Zitadel).
 
+## 7iu. Staff pages render in Next.js again (`@infrabyx/ui` 1.11.1 patch; PR-FBX-991; R1-D-491)
+
+From `ui` 1.8.0 to 1.11.0, `CreateMenu` and `AccountMenu` handed the translator (an object with a function) to the
+client menu. Next.js refuses a function from a server component, so a page rendering either menu answered 500;
+`ModuleSwitcher` did the same when you passed `t`. `BusinessDatePicker` answered 500 too: it called `displayIso`
+from its client module on the server.
+
+- **Install `@infrabyx/ui` 1.11.1** and remove any local wrapper you added around the menus; render `CreateMenu`,
+  `AccountMenu`, `ModuleSwitcher` and `BusinessDatePicker` from server components as the guide shows (§7in, §7ir),
+  passing `t={messages(locale)}` where you translate.
+- **Your own client components:** never pass `t` from a server component to a client one. Send what the client
+  needs as data: resolved strings, or `messagesData(t, keys)` and `messagesFrom(data)` from `@infrabyx/ui/i18n`
+  for a few templates with placeholders. Import helpers you call on the server (`displayIso`, `checkAmount`,
+  `wordsFor`) from the subpath as before; they are plain functions now.
+- **In your own CI:** `ui` now builds a Next.js app with every server wrapper that hands work to a client component
+  and renders it as a server component and in Chromium before each release. Render your signed-in shell the same
+  way in your end-to-end tests (`next build`, `next start`, one request per shell): a hydration test built on
+  `react-dom/server` does not apply Next.js's rule.
+
 No migration, setting or environment variable.
 
 ## 7it. The rest of the components sheet, R3 of the opt-in style (`@infrabyx/ui` 1.11.0; PR-FBX-988; R1-D-489, owner question #303)
