@@ -1,5 +1,12 @@
 # @infrabyx/ui
 
+## 1.14.1
+
+### Patch Changes
+
+- 89cc2b5: PR-FBX-995 (a) (R1-D-498): the Next.js render test now renders every exported component of every subpath as a server component in an App Router page, checks that each page hydrates without an error, and fails when an export is rendered by no page. It found two faults, fixed here. `ClickToLoad` could not hydrate (React error #418: React does not hydrate a `<template>`'s children), so React threw the page's tree away and rendered it again in the browser; the provider's iframe is now the template's markup, every value attribute-escaped, and the consent controller clones it as before. `Tooltip` threw under `next dev` when its child came from a server component (a lazy reference, not an element); it now renders such a child as it is and links the description once mounted. Nothing to change in a product. See guide §7jb.
+- 20f2e10: PR-FBX-997 (R1-D-497): `TopSearch` and `CommandPalette` check the query in the browser before it is sent. A protected identifier (Aadhaar, VID, PAN, card number) is cleared from the field and never sent, and the field's alert says "Search by name or reference instead."; a query too short or too long is not sent and stays for correction. Without script the form posts as before and `globalSearch` still refuses first. New markup: each field has an alert element (`#<id>-error`, `#palette-refusal` always present) named by the input's `aria-describedby`, and the top-bar form has `id="<id>-form"`. Nothing to change in a product; remove any local pre-submit check you added. The browser bundle grows by about 1.8 kB gzipped (the identifier patterns). See guide §7ja.
+
 ## 1.14.0
 
 ### Minor Changes
