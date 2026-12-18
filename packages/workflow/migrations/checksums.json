@@ -9,5 +9,6 @@
   "0008_obligation.sql": "f01eaedbf664c93a7e0dc1929cd8a9ed6948fc0e1151f2c90ceb3cbfed27a024",
   "0009_legal_entity.sql": "f17ff0c123877f84d2605ef8f0252e7f73dcdcecc769c58d7611825f89eb2bb6",
   "0010_document_template_source.sql": "a49dac00b311c4021bfdbeb2e6c9b1b1797208e3785d34442f907150ab9ca2a4",
-  "0011_document_delivery.sql": "a297d1d2dfc986b0ba88b80e6b04b03a9a092051803b3f756b7b83f885cf623a"
+  "0011_document_delivery.sql": "a297d1d2dfc986b0ba88b80e6b04b03a9a092051803b3f756b7b83f885cf623a",
+  "0012_inbox_maker_amount.sql": "e727021ac54460460a116ffba514e15f49a697c7d0be1cbbb03dc51df56ea417"
 }

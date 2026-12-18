@@ -12,7 +12,10 @@ export interface Workspace {
   label: string;
   /** The product route that switches to it. */
   href: string;
-  /** A second line under the label (the product or the role), shown in the summary (R1-D-480). */
+  /**
+   * A second line under the label (the product or the role), shown in the summary (R1-D-480) and
+   * under each label in the menu (FinbyxCl PR-FBX-993). Part of the link's name.
+   */
   description?: string;
 }
 
@@ -81,6 +84,9 @@ export function WorkspaceSwitcher({
             <li key={w.key}>
               <a href={w.href} aria-current={w.key === current.key ? "true" : undefined}>
                 {w.label}
+                {w.description ? (
+                  <span className="ibx-workspace__description"> {w.description}</span>
+                ) : null}
               </a>
             </li>
           ))}

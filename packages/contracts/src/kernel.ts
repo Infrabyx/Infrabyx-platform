@@ -450,6 +450,16 @@ export interface InboxItemInput {
   /** A principal who may not see or resolve the item (the maker whose request produced it). */
   excludePrincipal?: string;
   /**
+   * Who the item is from, for the inbox's "From" column (FinbyxCl PR-FBX-994): a principal id, never
+   * a name. Defaults to `excludePrincipal` (the maker of the request behind the item), else none.
+   */
+  makerId?: string;
+  /**
+   * The amount the item is about, for the inbox's "Amount" column (PR-FBX-994): a non-negative safe
+   * integer in minor units (paise for INR) and its ISO 4217 code. Leave it out when there is none.
+   */
+  amount?: { minor: number; currency: string };
+  /**
    * Escalate to the tenant's ORG_ADMIN role if still open after this many hours, as approval
    * requests are (48 h for UNDETERMINED rule decisions, OWNER-QUESTIONS #21).
    */

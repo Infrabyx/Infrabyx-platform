@@ -3981,6 +3981,33 @@ PDF. No setting, migration or environment variable.
   it stands alone. `DOMAIN_ICONS` lists the 23 names. Set lucide-react's generic icons to `strokeWidth={1.75}` so
   both sets match.
 
+## 7iy. DataTable cards on phones, the drawer's focus-out close and the inbox's From and Amount (`@infrabyx/ui` 1.13.0, `@infrabyx/workflow`, `@infrabyx/contracts` and `@infrabyx/export` minors; PR-FBX-994, P14-B093, PR-FBX-993; R1-D-495, owner question #305)
+
+- **Cards below 48rem.** Pass `card={{ columns: ["from", "age", "amount"], status: "type" }}` to `DataTable`: two to
+  four column ids, never the row header, and an optional status column shown on the card's header line (a
+  `StatusChip` reads best). Give the table a `rowHeader` column and `rowHref`, so the row header is the card's link
+  and a tap anywhere on the card opens the record. Above 48rem the table is unchanged. The cards are the table's own
+  rows with explicit roles, so screen readers in Safari and Chrome still read a table with its column headers; do not
+  build a second card list beside the table, and do not hide the table with your own CSS. A wrong `card` throws when
+  the page renders, so a test of the page catches it.
+- **The sidebar drawer** (`AppShell sidebarDrawer`) now closes when keyboard focus leaves it, Tab past the last row or
+  Shift+Tab before the first, and focus returns to the menu button. There is no focus trap. Remove any local
+  `focusout` handler you added for P14-B093.
+- **The workspace switcher** shows each workspace's `description` under its label in the menu. Keep descriptions
+  short (one line at 320 px).
+- **The Work Inbox's From and Amount.** Apply migration `workflow/0012` (expand-only). When you raise an item, pass
+  `makerId` (the person it is from; it defaults to `excludePrincipal`, so approval items already have it) and, where
+  the item has one, `amount: { minor, currency }` (paise and `"INR"`). Give `createWorkflow` a `makerNames(ctx, ids)`
+  lookup that returns a `Map` of principal id to display name from your own user directory, for the people the caller
+  may see; `list` calls it once per page and returns `maker: { id, displayName }` and `amount`. Without the lookup
+  `displayName` is `null`: show a neutral fallback such as "Unknown" rather than the id. Approval items carry no amount
+  (owner question #305); raise your own item with `amount` where you need one. Show an INR amount with `formatAmountInr` from `@infrabyx/ui/i18n`.
+- **Exports:** the reference archive map is `REF-EXPORT-1.10`; if you register your own map over
+  `workflow.inbox_item`, bump it to add `maker_id`, `amount_minor` (CONFIDENTIAL) and `amount_currency`, or the
+  export-map gate stops the PR that applies `workflow/0012`.
+
+No setting or environment variable.
+
 ## 7iw. React Aria's locales: keep `en-US` only (`@infrabyx/ui` minor; R1-D-487 (5), R1-D-490 (a), R1-D-493)
 
 `BusinessDatePicker` (§7ir) is built on React Aria Components, which ships its own short strings (the calendar's

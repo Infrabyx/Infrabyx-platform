@@ -130,6 +130,17 @@ describe("workspace switcher", () => {
       "<details",
     );
   });
+  it("shows each workspace's description under its label in the menu (PR-FBX-993)", () => {
+    const described = [
+      { key: "M", label: "Lending", href: "/ws/M", description: "Finbyx · credit officer" },
+      { key: "N", label: "Tenant Administration", href: "/ws/N" },
+    ];
+    const out = html(<WorkspaceSwitcher assigned={described} current={described[1]!} />);
+    expect(out).toContain(
+      '<a href="/ws/M">Lending<span class="ibx-workspace__description"> Finbyx · credit officer</span></a>',
+    );
+    expect(out).toContain('<a href="/ws/N" aria-current="true">Tenant Administration</a>');
+  });
 });
 
 describe("page states and templates (IPB-07-11, IPB-07-12, IPB-07-24)", () => {

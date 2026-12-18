@@ -32,6 +32,43 @@ export interface DataTableSelection {
   selected?: readonly string[];
 }
 
+/**
+ * The card each row becomes below 48rem (FinbyxCl PR-FBX-994): the row header (or the first column)
+ * on top, as the row's stretched link when `rowHref` is set, the status chip beside it, and two to
+ * four chosen columns as a label and its value. The other columns are not shown on the card (they
+ * are visually hidden, so a screen reader still reads every cell in its place); the row link opens
+ * the record with all of them. The table keeps its semantics: the cards are its rows, and every
+ * element carries its table role, so a screen reader still reads rows, the row header and cells
+ * with their column headers (a CSS display change alone drops them in some browsers).
+ */
+export interface DataTableCard {
+  /** Two to four column keys shown in each card as a label and its value, in this order. */
+  columns: readonly string[];
+  /** The column holding the row's status chip, shown beside the row header without a label. */
+  status?: string;
+}
+
+/** The card columns DataTable allows (PR-FBX-994). */
+export const CARD_COLUMNS = { min: 2, max: 4 } as const;
+
+/** Refuse a card that names an unknown, repeated or row-header column, or too few or too many. */
+export function assertCard(card: DataTableCard, columns: readonly Column[]): void {
+  const keys = new Set(columns.map((c) => c.key));
+  const head = (columns.find((c) => c.rowHeader) ?? columns[0])?.key;
+  const n = card.columns.length;
+  if (n < CARD_COLUMNS.min || n > CARD_COLUMNS.max)
+    throw new Error(
+      `DataTable card: ${CARD_COLUMNS.min} to ${CARD_COLUMNS.max} columns (PR-FBX-994); got ${n}`,
+    );
+  if (new Set(card.columns).size !== n) throw new Error("DataTable card: a column is named twice");
+  for (const k of [...card.columns, ...(card.status !== undefined ? [card.status] : [])]) {
+    if (!keys.has(k)) throw new Error(`DataTable card: no column ${k}`);
+    if (k === head) throw new Error(`DataTable card: ${k} is the row header, always on the card`);
+  }
+  if (card.status !== undefined && card.columns.includes(card.status))
+    throw new Error(`DataTable card: ${card.status} is the status and a field`);
+}
+
 export interface DataTableProps {
   caption: string;
   columns: readonly Column[];
@@ -58,6 +95,8 @@ export interface DataTableProps {
   stickyFirstColumn?: boolean;
   /** Shown in one cell across the table when there are no rows (an `EmptyState`). */
   empty?: ReactNode;
+  /** Below 48rem each row shows as a card of these columns (PR-FBX-994). */
+  card?: DataTableCard;
   t?: Messages;
 }
 
@@ -76,37 +115,54 @@ export function DataTable({
   stickyHeader = false,
   stickyFirstColumn = false,
   empty,
+  card,
   t = en,
 }: DataTableProps) {
+  if (card) assertCard(card, columns);
   const auto = useId();
   // Row links need an id on the region for their script (focus return, whole-row clicks).
   const regionId = id ?? (rowHref ? `ibx-table-${auto.replace(/[^\w-]/g, "")}` : undefined);
   // Without the R2c props the markup is as before (the class list, the cells, no extra columns).
-  const linkCol = rowHref ? (columns.find((c) => c.rowHeader) ?? columns[0])?.key : undefined;
+  const headCol = (columns.find((c) => c.rowHeader) ?? columns[0])?.key;
+  const linkCol = rowHref ? headCol : undefined;
+  // With a card, every element states its table role (kept when the card layout changes display).
+  const role = <R extends string>(r: R) => (card ? r : undefined);
+  const cardClass = (c: Column): string | undefined => {
+    if (!card) return undefined;
+    if (c.key === headCol) return "ibx-table__cardhead";
+    if (c.key === card.status) return "ibx-table__cardstatus";
+    return card.columns.includes(c.key) ? "ibx-table__cardfield" : "ibx-table__cardoff";
+  };
+  const cls = (...c: (string | undefined | false)[]) => c.filter(Boolean).join(" ") || undefined;
   const checked = new Set(selection?.selected ?? []);
   const tableClass = [
     "ibx-table",
     density === "compact" ? "ibx-table--compact" : "",
     stickyFirstColumn ? "ibx-table--pin-first" : "",
     selection ? "ibx-table--select" : "",
+    card ? "ibx-table--cards" : "",
   ]
     .filter(Boolean)
     .join(" ");
   const span = columns.length + (selection ? 1 : 0) + (rowActions ? 1 : 0);
   return (
     <div
-      className={stickyHeader ? "ibx-table-wrap ibx-table-wrap--sticky" : "ibx-table-wrap"}
+      className={cls(
+        "ibx-table-wrap",
+        stickyHeader && "ibx-table-wrap--sticky",
+        card && "ibx-table-wrap--cards",
+      )}
       role="region"
       aria-label={caption}
       tabIndex={0}
       id={regionId}
     >
-      <table className={tableClass}>
+      <table className={tableClass} role={role("table")}>
         <caption>{caption}</caption>
-        <thead>
-          <tr>
+        <thead role={role("rowgroup")}>
+          <tr role={role("row")}>
             {selection ? (
-              <th scope="col" className="ibx-table__select">
+              <th scope="col" className="ibx-table__select" role={role("columnheader")}>
                 <span className="ibx-visually-hidden">{t.t("ui.table.select_column")}</span>
               </th>
             ) : null}
@@ -114,6 +170,7 @@ export function DataTable({
               <th
                 key={c.key}
                 scope="col"
+                role={role("columnheader")}
                 aria-sort={c.sort ?? (c.sortHref ? "none" : undefined)}
                 className={c.numeric ? "ibx-num" : undefined}
               >
@@ -130,22 +187,24 @@ export function DataTable({
               </th>
             ))}
             {rowActions ? (
-              <th scope="col" className="ibx-table__actions">
+              <th scope="col" className="ibx-table__actions" role={role("columnheader")}>
                 <span className="ibx-visually-hidden">{t.t("ui.table.actions")}</span>
               </th>
             ) : null}
           </tr>
         </thead>
-        <tbody>
+        <tbody role={role("rowgroup")}>
           {rows.length === 0 && empty !== undefined ? (
-            <tr className="ibx-table__empty">
-              <td colSpan={span}>{empty}</td>
+            <tr className="ibx-table__empty" role={role("row")}>
+              <td colSpan={span} role={role("cell")}>
+                {empty}
+              </td>
             </tr>
           ) : null}
           {rows.map((r, i) => {
             const rid = rowId(r, i);
             const href = rowHref?.(r, i);
-            const cell = (c: Column) =>
+            const value = (c: Column) =>
               href && c.key === linkCol ? (
                 <a
                   className="ibx-table__rowlink"
@@ -157,11 +216,28 @@ export function DataTable({
               ) : (
                 r[c.key]
               );
+            // A card field: its column's name before the value, shown on the card only (the cell
+            // keeps its column header for a screen reader, so the label is hidden from it).
+            const cell = (c: Column) =>
+              card?.columns.includes(c.key) ? (
+                <>
+                  <span className="ibx-table__cardlabel" aria-hidden="true">
+                    {c.header}
+                  </span>
+                  <span className="ibx-table__cardvalue">{value(c)}</span>
+                </>
+              ) : (
+                value(c)
+              );
             const rowClass = href ? "ibx-table__row--link" : undefined;
             return (
-              <tr key={selection || rowHref || rowActions ? rid : i} className={rowClass}>
+              <tr
+                key={selection || rowHref || rowActions || card ? rid : i}
+                className={rowClass}
+                role={role("row")}
+              >
                 {selection ? (
-                  <td className="ibx-table__select">
+                  <td className="ibx-table__select" role={role("cell")}>
                     <input
                       type="checkbox"
                       className="ibx-table__check"
@@ -175,16 +251,24 @@ export function DataTable({
                 ) : null}
                 {columns.map((c) =>
                   c.rowHeader ? (
-                    <th key={c.key} scope="row">
+                    <th key={c.key} scope="row" role={role("rowheader")} className={cardClass(c)}>
                       {cell(c)}
                     </th>
                   ) : (
-                    <td key={c.key} className={c.numeric ? "ibx-num" : undefined}>
+                    <td
+                      key={c.key}
+                      role={role("cell")}
+                      className={cls(c.numeric && "ibx-num", cardClass(c))}
+                    >
                       {cell(c)}
                     </td>
                   ),
                 )}
-                {rowActions ? <td className="ibx-table__actions">{rowActions(r, i)}</td> : null}
+                {rowActions ? (
+                  <td className="ibx-table__actions" role={role("cell")}>
+                    {rowActions(r, i)}
+                  </td>
+                ) : null}
               </tr>
             );
           })}
