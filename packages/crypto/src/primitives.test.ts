@@ -106,7 +106,9 @@ describe("AES-256-GCM (PL1-C-04)", () => {
     expect(new TextDecoder().decode(aesGcmDecrypt(key, sealed, aad))).toBe("ABCDE1234F");
     expect(() => aesGcmEncrypt(new Uint8Array(16), new Uint8Array(1))).toThrow();
   });
-  it("never repeats a nonce over 1,000,000 encryptions", { timeout: 120_000 }, () => {
+  // About 9 s alone, but over 120 s on a CI runner while every package's tests run at once (18 Dec 2026): the
+  // limit is generous so the full million encryptions stay, rather than a smaller and weaker sample.
+  it("never repeats a nonce over 1,000,000 encryptions", { timeout: 600_000 }, () => {
     const key = fromHex("22".repeat(32));
     const seen = new Set<string>();
     const pt = new Uint8Array(1);
