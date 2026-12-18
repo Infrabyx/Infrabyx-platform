@@ -310,6 +310,36 @@ describe.skipIf(!exe)("R2b form controls in Chromium (R1-D-487)", () => {
     await page.context().close();
   });
 
+  it("gives the calendar button at least 44 x 44 px in every style and density, the field keeping its height (PR-FBX-995 (b))", async () => {
+    for (const style of STYLES) {
+      for (const width of [1280, 390]) {
+        const page = await open({ style, width });
+        for (const density of ["comfortable", "compact"]) {
+          const m = await page.evaluate((d) => {
+            document.documentElement.dataset["density"] = d;
+            const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+            const b = box(".ibx-datepicker__button");
+            const g = box(".ibx-datepicker__group");
+            return {
+              button: { w: b.width, h: b.height },
+              group: g.height,
+              inside:
+                b.top >= g.top - 0.5 && b.bottom <= g.bottom + 0.5 && b.right <= g.right + 0.5,
+              amount: box("#amount").height,
+            };
+          }, density);
+          const at = `${style} ${width} ${density}`;
+          expect(m.button.w, at).toBeGreaterThanOrEqual(44);
+          expect(m.button.h, at).toBeGreaterThanOrEqual(44);
+          expect(m.inside, at).toBe(true);
+          // Comfortable fields are 44 px, so the date field stays level with the amount beside it.
+          if (density === "comfortable") expect(Math.round(m.group), at).toBe(Math.round(m.amount));
+        }
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
   it("opens the info popover on click below its button; Esc closes it and focus returns", async () => {
     const page = await open({});
     await page.click(".ibx-info__button");

@@ -334,6 +334,26 @@ describe("Small screens and overlays (R1-D-488)", () => {
     expect(() => html(<TabBar items={six} />)).toThrow(/at most 5/);
   });
 
+  it("tab bar: a 64 px option, a 3 px bar on the current tab, no underlined label (PR-FBX-996)", () => {
+    const items = [{ label: "Loans", href: "/loans", current: true }];
+    expect(html(<TabBar items={items} height={64} />)).toContain(
+      '<nav class="ibx-tabbar ibx-tabbar--64" aria-label="Main">',
+    );
+    expect(html(<TabBar items={items} height={56} />)).toContain(
+      '<nav class="ibx-tabbar" aria-label',
+    );
+    expect(() => html(<TabBar items={items} height={48 as 56} />)).toThrow(/56 or 64/);
+    expect(COMPONENT_CSS).toContain(".ibx-tabbar--64 .ibx-tabbar__link { min-height: 4rem; }");
+    expect(COMPONENT_CSS).toMatch(
+      /\.ibx-tabbar__link\[aria-current="page"\]::before \{[^}]*height: 3px;/,
+    );
+    for (const css of [COMPONENT_CSS, WORKBENCH_CSS]) {
+      const tabRules = css.split("\n").filter((l) => l.includes("ibx-tabbar"));
+      expect(tabRules.join("\n")).not.toMatch(/underline/);
+    }
+    expect(WORKBENCH_CSS).not.toContain("ibx-tabbar__link");
+  });
+
   it("sidebar drawer: the shell's sidebar is a popover the menu button opens", () => {
     const out = html(
       <AppShell
