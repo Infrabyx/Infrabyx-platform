@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/ui",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "Shared server-rendered React components, design tokens per product and theme, i18n formatters and accessibility primitives (IPB-06, IPB-07)",
   "license": "UNLICENSED",
   "private": false,
@@ -47,8 +47,17 @@
       "types": "./dist/virtual-table/index.d.ts",
       "default": "./dist/virtual-table/index.js"
     },
+    "./charts": {
+      "types": "./dist/charts/index.d.ts",
+      "default": "./dist/charts/index.js"
+    },
+    "./icons": {
+      "types": "./dist/icons/index.d.ts",
+      "default": "./dist/icons/index.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./workbench.css": "./dist/workbench.css",
+    "./charts.css": "./dist/charts.css",
     "./package.json": "./package.json",
     "./tokens/*.css": "./dist/tokens/*.css"
   },
