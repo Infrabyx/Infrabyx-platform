@@ -3952,6 +3952,38 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7iw. React Aria's locales: keep `en-US` only (`@infrabyx/ui` minor; R1-D-487 (5), R1-D-490 (a), R1-D-493)
+
+`BusinessDatePicker` (§7ir) is built on React Aria Components, which ships its own short strings (the calendar's
+and the date segments' accessible names) for 34 locales. A product bundles all of them unless it strips them.
+React Aria has no `en-IN` and no Hindi dictionary: in `en-IN` and `hi-IN` it uses its `en-US` strings, while every
+string you see in the picker comes from `ui`'s catalogue. So keep **`en-US` only**.
+
+- **Next.js (webpack):** add `@react-aria/optimize-locales-plugin` (Adobe, Apache-2.0, the same project as React
+  Aria; 2.1.1 measured here) as a dev dependency and, in `next.config.mjs`:
+
+  ```js
+  import optimizeLocales from "@react-aria/optimize-locales-plugin";
+
+  export default {
+    webpack(config, { isServer }) {
+      // Browser bundles only: the server keeps every locale (React Aria's documented setup).
+      if (!isServer) config.plugins.push(optimizeLocales.webpack({ locales: ["en-US"] }));
+      return config;
+    },
+  };
+  ```
+
+- **Vite:** `optimizeLocales.vite({ locales: ["en-US"] })` in `plugins`. **Turbopack** does not run webpack
+  plugins; build the pages that use the picker with webpack (`next build --webpack`) until React Aria documents a
+  Turbopack setup [VERIFY].
+- **Do not list `en-IN` or `hi-IN`:** the plugin keeps a dictionary only when its language and region match, and
+  React Aria has neither, so it would remove every dictionary, English included, and the picker's accessible names
+  would be missing.
+- **Measured** (`ui` 1.11.0, the date-picker subpath's client views, esbuild minified, React external, gzip level 9,
+  the plugin's rule): every locale **78,693 B**; `en-US` only **63,298 B** (15,395 B, 19.6 % less). The rest is
+  React Aria's code, loaded only on pages that use the picker (its own subpath).
+
 ## 7it. The rest of the components sheet, R3 of the opt-in style (`@infrabyx/ui` 1.11.0; PR-FBX-988; R1-D-489, owner question #303)
 
 `ui` 1.11.0 adds the remaining patterns of the standard §4 to §6. All are server components from the root; the

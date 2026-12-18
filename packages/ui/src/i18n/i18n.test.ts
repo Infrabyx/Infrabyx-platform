@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   amountInWords,
   BASE_MESSAGE_KEYS,
+  DRAFT_TRANSLATIONS,
+  isDraftTranslation,
   baseCatalogue,
   formatAmountInr,
   formatDate,
@@ -43,5 +45,18 @@ describe("catalogues", () => {
   it("has every base key in Hindi too", () => {
     const hi = baseCatalogue("hi-IN")!;
     expect(BASE_MESSAGE_KEYS.filter((k) => !(k in hi))).toEqual([]);
+  });
+});
+
+describe("draft translations (R1-D-490 (b))", () => {
+  it("lists only keys the catalogue has, each once, and none in English", () => {
+    const hi = baseCatalogue("hi-IN")!;
+    const drafts = DRAFT_TRANSLATIONS["hi-IN"]!;
+    expect(drafts.length).toBeGreaterThan(0);
+    expect(new Set(drafts).size).toBe(drafts.length);
+    expect(drafts.filter((k) => !(k in hi))).toEqual([]);
+    expect(DRAFT_TRANSLATIONS["en-IN"]).toBeUndefined();
+    expect(isDraftTranslation("hi-IN", drafts[0]!)).toBe(true);
+    expect(isDraftTranslation("en-IN", drafts[0]!)).toBe(false);
   });
 });
