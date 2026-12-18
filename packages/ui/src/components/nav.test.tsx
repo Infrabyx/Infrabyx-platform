@@ -2,6 +2,7 @@
 // groups (IPB-07-05, `IPB-UX-002`), the server-rendered sidebar, page tabs and grouped sections with
 // their hint lines, the module switcher's first render and its menu-button keys (WAI-ARIA APG), and
 // the tooltip's timing and dismissal (WCAG 2.2 SC 1.4.13). Browser checks run on the gallery.
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -313,5 +314,17 @@ describe("PR-FBX-976: tooltip (WCAG 2.2 SC 1.4.13)", () => {
     expect(id).toBeTruthy();
     expect(out).toContain(`aria-describedby="other ${id}"`);
     expect(out).toMatch(/class="ibx-tooltip__bubble" hidden="">Export the filtered rows<\/span>/);
+  });
+
+  it("renders a lazy child as `next dev` passes it from a server component (PR-FBX-995 (a))", () => {
+    // The shape React's Flight client gives a server-rendered child in development.
+    const lazy = {
+      $$typeof: Symbol.for("react.lazy"),
+      _payload: <button type="button">Export</button>,
+      _init: (payload: unknown) => payload,
+    } as unknown as ReactElement<{ "aria-describedby"?: string }>;
+    const out = html(<Tooltip content="Export the filtered rows">{lazy}</Tooltip>);
+    expect(out).toContain('<button type="button">Export</button>');
+    expect(out).toMatch(/role="tooltip" id="[^"]+"/);
   });
 });

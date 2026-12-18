@@ -1,0 +1,111 @@
+// Every component of `@infrabyx/ui/form`, `/date-picker`, `/table` and `/virtual-table` rendered
+// once by a server component (owner request PR-FBX-995 (a)), each with a translator where it takes
+// one (the server wrapper must send the client part plain data, never the function). The client
+// views (`BulkActionBarView`, `VirtualTableView`) are given their strings as plain data, as a
+// product's server component may render them. Synthetic and generic data.
+import { Button } from "@infrabyx/ui";
+import { BusinessDatePicker } from "@infrabyx/ui/date-picker";
+import { AmountField, ValidatedForm } from "@infrabyx/ui/form";
+import { messages } from "@infrabyx/ui/i18n";
+import { BulkActionBar, BulkActionBarView } from "@infrabyx/ui/table";
+import { VirtualTable, VirtualTableView } from "@infrabyx/ui/virtual-table";
+
+export const dynamic = "force-dynamic";
+
+const COLUMNS = [
+  { key: "loan", header: "Loan", rowHeader: true, sortable: true },
+  { key: "borrower", header: "Borrower", sortable: true },
+  { key: "amount", header: "Amount", numeric: true, sortable: true },
+];
+const ROWS = Array.from({ length: 30 }, (_, i) => ({
+  id: `R${i + 1}`,
+  href: `/loans/R${i + 1}`,
+  cells: { loan: `R-${i + 1}`, borrower: `Borrower ${i + 1}`, amount: `₹${i + 1},000.00` },
+  sortValues: { amount: (i + 1) * 100_000 },
+}));
+
+export default function Page() {
+  const t = messages("en-IN");
+  return (
+    <main id="main">
+      <h1>Forms and tables</h1>
+      <ValidatedForm
+        id="loan"
+        action="/applications"
+        errors={[{ fieldId: "amount", message: "Enter the amount." }]}
+        t={t}
+      >
+        <AmountField
+          id="amount"
+          label="Loan amount"
+          helpKey="hlp.loan.amount"
+          hint="In rupees"
+          error="Enter the amount."
+          required
+          min={100_000}
+          max={1_000_000_000}
+          validation={{ valueMissing: "Enter the amount." }}
+          t={t}
+        />
+        <BusinessDatePicker
+          id="value-date"
+          label="Value date"
+          helpKey="hlp.value.date"
+          businessDate="2026-11-30"
+          defaultValue="2026-11-27"
+          min="2026-11-01"
+          max="2026-12-31"
+          nonBusinessDates={["2026-11-14"]}
+          weeklyOff={[0]}
+          required
+          t={t}
+        />
+        <Button type="submit" variant="primary">
+          Submit
+        </Button>
+      </ValidatedForm>
+
+      <BulkActionBar formId="bulk" action="/loans/bulk" csrfToken="tok" t={t}>
+        <Button type="submit" name="intent" value="export">
+          Export
+        </Button>
+      </BulkActionBar>
+      <VirtualTable
+        id="vloans"
+        caption="All loans"
+        columns={COLUMNS}
+        rows={ROWS}
+        selection={{ form: "bulk", defaultSelected: ["R1"] }}
+        defaultSort={{ key: "amount", direction: "descending" }}
+        t={t}
+      />
+
+      <BulkActionBarView
+        formId="bulk-view"
+        action="/loans/bulk"
+        method="post"
+        name="ids"
+        strings={{
+          label: "Actions on selected rows",
+          selected: "{count} selected",
+          none: "None selected",
+          selectFirst: "Select rows first",
+          selectAll: "Select all",
+          clear: "Clear",
+        }}
+      >
+        <Button type="submit" name="intent" value="approve">
+          Approve
+        </Button>
+      </BulkActionBarView>
+      <VirtualTableView
+        id="vloans-view"
+        caption="All loans, view"
+        columns={COLUMNS}
+        rows={ROWS}
+        selection={{ form: "bulk-view" }}
+        strings={{ selectColumn: "Select", selectRow: "Select {row}" }}
+      />
+    </main>
+  );
+}
