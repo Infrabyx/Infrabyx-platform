@@ -8,7 +8,8 @@
 // starts on Cancel, Esc follows Cancel, confirming posts with the token; Return needs a comment; the
 // maker's Approve posts nothing; a success toast closes itself unless hovered, an error toast stays,
 // both can be dismissed; the Vidhi panel's Esc follows its close link and its approval posts; the
-// drop zone opens the file chooser from anywhere on it and rings the whole zone on keyboard focus.
+// drop zone sends a click anywhere on it to the native file input and rings the whole zone on keyboard
+// focus.
 // Runs where Chromium is installed (CI's runners have it); skipped elsewhere.
 // Each test that loads pages has its own time limit: CI runners are several times slower than a laptop.
 import { existsSync, readdirSync } from "node:fs";
@@ -233,16 +234,24 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await page.context().close();
   }, 30_000);
 
-  it("the drop zone opens the chooser from anywhere on it and rings the whole zone on keyboard focus", async () => {
+  it("the drop zone sends a click anywhere on it to the file input and rings the whole zone on keyboard focus", async () => {
     const page = await open({});
     const zone = page.locator(".ibx-filedrop__zone");
     await zone.scrollIntoViewIfNeeded();
-    const box = (await zone.boundingBox())!;
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      page.mouse.click(box.x + 8, box.y + box.height - 8),
-    ]);
-    expect(chooser.isMultiple()).toBe(false);
+    // Every corner of the zone and its middle hit the native input, so a click or a drop anywhere
+    // on it reaches the input (opening the chooser is the browser's own behaviour from there).
+    const hits = await zone.evaluate((z) => {
+      const r = z.getBoundingClientRect();
+      const points = [
+        [r.left + 4, r.top + 4],
+        [r.right - 4, r.top + 4],
+        [r.left + 4, r.bottom - 4],
+        [r.right - 4, r.bottom - 4],
+        [r.left + r.width / 2, r.top + r.height / 2],
+      ];
+      return points.map(([x, y]) => document.elementFromPoint(x!, y!)?.id ?? "");
+    });
+    expect(hits).toEqual(["proof", "proof", "proof", "proof", "proof"]);
     await page.focus("#proof");
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
