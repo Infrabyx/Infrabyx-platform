@@ -3952,6 +3952,23 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jb. Every component renders in an App Router page (`@infrabyx/ui` 1.14.1 patch; PR-FBX-995 (a); R1-D-498)
+
+The PR-FBX-991 test that renders the shell in a real Next.js app now renders every component that `@infrabyx/ui`
+and its subpaths export, as a server component, and checks that each page hydrates without an error; a component
+added to the exports without being rendered there fails the build. The `BusinessDatePicker` 500 was fixed in
+1.11.1. The extension found two more faults, fixed in 1.14.1:
+
+- **`ClickToLoad` did not hydrate.** React threw the page's server-rendered tree away (error #418 in production, a
+  hydration mismatch in development) and rendered it again in the browser. Its iframe is now the template's
+  markup; the consent controller clones it as before. Nothing to change; remove any client-only wrapper you put
+  round it.
+- **`Tooltip` threw under `next dev`** ("Cannot read properties of undefined (reading 'aria-describedby')") when its
+  child came from a server component. Production builds were not affected. Nothing to change.
+
+Keep `AutosaveChip` and `HelpButton` out of a `<p>` (each renders block content); pass `StickyActionBar` a string
+`status` and place the chip beside it.
+
 ## 7ja. The search fields check the query before it is sent (`@infrabyx/ui` 1.14.1 patch; PR-FBX-997; R1-D-497)
 
 `TopSearch` and `CommandPalette` are plain forms that POST the query, and `globalSearch` refuses a protected

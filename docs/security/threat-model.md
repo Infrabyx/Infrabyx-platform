@@ -1992,6 +1992,19 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.263 Every export in a Next.js page; `ClickToLoad`'s template markup (`ui`; PR-FBX-995 (a), R1-D-498)
+
+No new port, adapter, host, table, dependency or data flow. `ClickToLoad` now writes the provider's iframe into its
+`<template>` as markup (`dangerouslySetInnerHTML`) instead of as React children, so the page hydrates.
+
+- **T/E (markup injection):** the markup is built from the embed URL, which is only ever an allowed
+  privacy-enhanced host with a video id checked against `^[A-Za-z0-9_-]{4,40}$` (unchanged), and from the title,
+  the one free-text value; every attribute value is escaped (`& " ' < >`), and a unit test renders a title with
+  quotes and tags and finds them escaped. The template is still inert until a click and consent (IPB-04-54).
+- **I:** unchanged: no provider request before consent; the poster stays first-party.
+- **D:** before 1.14.1 a page with `ClickToLoad` failed hydration and React rendered the page again in the browser;
+  the fixture test now fails on any hydration error in every exported component.
+
 ### 3.262 The search fields' check in the browser (`ui`; PR-FBX-997, R1-D-497)
 
 Changed data flow: a search query that matches a protected identifier pattern (Aadhaar, VID, PAN, card number) no

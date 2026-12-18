@@ -12,6 +12,7 @@
 // test (`client-size.test.ts`) fails if this module's graph reaches the error catalogue or `zod`.
 import {
   cloneElement,
+  isValidElement,
   useEffect,
   useId,
   useRef,
@@ -133,7 +134,18 @@ export function Tooltip({ content, children }: TooltipProps) {
     return () => document.removeEventListener("pointerdown", onDown);
   }, [state.press]);
 
-  const describedBy = [children.props["aria-describedby"], id].filter(Boolean).join(" ");
+  // Under `next dev` a child rendered by a server component can arrive as a lazy reference, not an
+  // element, so it has no props to clone (PR-FBX-995 (a)). It is then rendered as it is and the
+  // description is linked on the element once mounted.
+  const element = isValidElement(children) ? children : null;
+  const describedBy = [element?.props["aria-describedby"], id].filter(Boolean).join(" ");
+  useEffect(() => {
+    if (element) return;
+    const target = wrap.current?.firstElementChild;
+    if (!target || target.getAttribute("role") === "tooltip") return;
+    const ids = (target.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+    if (!ids.includes(id)) target.setAttribute("aria-describedby", [...ids, id].join(" "));
+  }, [element, id]);
   const isTouch = (e: PointerEvent) => e.pointerType === "touch";
   return (
     <span
@@ -156,7 +168,7 @@ export function Tooltip({ content, children }: TooltipProps) {
         send("escape");
       }}
     >
-      {cloneElement(children, { "aria-describedby": describedBy })}
+      {element ? cloneElement(element, { "aria-describedby": describedBy }) : children}
       <span role="tooltip" id={id} className="ibx-tooltip__bubble" hidden={!state.visible}>
         {content}
       </span>
