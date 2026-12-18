@@ -1,5 +1,12 @@
 # @infrabyx/brand
 
+## 1.3.28
+
+### Patch Changes
+
+- Updated dependencies [0968979]
+  - @infrabyx/ui@1.11.0
+
 ## 1.3.27
 
 ### Patch Changes
