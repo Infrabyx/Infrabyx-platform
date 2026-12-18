@@ -112,7 +112,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Dated checks:** none fell due (18 Dec). Renovate's #653 closed itself.
 - **Next, in order:**
   1. **R2b's calendar test:** "opens the calendar on the business date's month" failed once on main after #662 on an
-     assertion (not a timeout); find the race and fix it in its own PR.
+     assertion (not a timeout); find the race and fix it in its own PR. Runners were slow all of 18 Dec: #668 also
+     saw `connectors`' governed-egress setup hook and the pdf-text decompression-bomb test pass their 10 s default
+     once; if either repeats, give it a limit of its own.
   2. **R4** (`ui` minor): the charts (visx or Recharts, chosen within R1-D-484's bounds and recorded with licence,
      provenance and size, in its own subpath; "View as table" and drill-down segments; the data-viz sheet) and the
      domain icons (fbx-* beside lucide-react). Its own plan section, owner question and release.
