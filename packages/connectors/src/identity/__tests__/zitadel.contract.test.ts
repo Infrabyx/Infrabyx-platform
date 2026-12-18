@@ -327,6 +327,12 @@ describe("@IPB-01-15 IDENTITY hermetic leg: zitadel v4.19.5", () => {
             roles: ["ORG_ADMIN"],
             mfaEnrolled: false,
           });
+          // The session's own display name, tenant checked (PR-FBX-989).
+          expect(await p.displayNameOf!({ sub: id, tid: "tnt_a" })).toBe("Tenant Admin");
+          await expect(p.displayNameOf!({ sub: id, tid: "tnt_b" })).rejects.toMatchObject({
+            code: "IPB-IDN-001",
+            meta: { reason: "tenant_mismatch" },
+          });
           await p.setPassword(user, generateSeedPassword(), false);
         },
       },

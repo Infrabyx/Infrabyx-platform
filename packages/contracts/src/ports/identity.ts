@@ -134,6 +134,14 @@ export interface IdentityPort extends Port, IdentityProvisioning {
     codeVerifier?: string;
   }): Promise<{ accessToken: string; idToken?: string; refreshToken?: string; expiresIn: number }>;
   getUser(id: string): Promise<IdentityUser>;
+  /**
+   * The display name of the person a verified session belongs to, for the shell's account menu
+   * (FinbyxCl PR-FBX-989, R1-D-492). Pass the request's own verified claims, never another
+   * person's id: `sub` must be a user of tenant `tid`, or IPB-IDN-001 with `meta.reason:
+   * "tenant_mismatch"`. No other profile field is read out. `undefined` when the user has no
+   * display name. Optional: an adapter without it refuses with IPB-PORT-001 `unsupported`.
+   */
+  displayNameOf?(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined>;
   linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void>;
   /** Client-credentials or RFC 8693 token exchange (impersonation `act`). */
   issueToken(

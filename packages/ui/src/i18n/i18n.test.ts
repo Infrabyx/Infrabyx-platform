@@ -8,6 +8,7 @@ import {
   baseCatalogue,
   formatAmountInr,
   formatDate,
+  initialsOf,
   localeFallbacks,
   messages,
 } from "./index.js";
@@ -58,5 +59,16 @@ describe("draft translations (R1-D-490 (b))", () => {
     expect(DRAFT_TRANSLATIONS["en-IN"]).toBeUndefined();
     expect(isDraftTranslation("hi-IN", drafts[0]!)).toBe(true);
     expect(isDraftTranslation("en-IN", drafts[0]!)).toBe(false);
+  });
+});
+
+describe("initials for the account menu (PR-FBX-989)", () => {
+  it("takes the first and last words' first letters, whole graphemes, Latin upper-cased", () => {
+    expect(initialsOf("Asha Kumar")).toBe("AK");
+    expect(initialsOf("asha")).toBe("A");
+    expect(initialsOf("Dr. A. P. J. Kalam")).toBe("DK");
+    expect(initialsOf("(Ravi) Shankar")).toBe("RS");
+    expect(initialsOf("आशा कुमार")).toBe("आकु");
+    expect(initialsOf("   ")).toBe("");
   });
 });

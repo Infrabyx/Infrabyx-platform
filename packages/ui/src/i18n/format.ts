@@ -254,3 +254,23 @@ export function parseAmountInr(
 export function formatAmountInput(minor: number): string {
   return formatAmountInr(minor).replace("₹", "");
 }
+
+const graphemes = new Intl.Segmenter("en-IN", { granularity: "grapheme" });
+const firstGrapheme = (word: string) =>
+  graphemes.segment(word)[Symbol.iterator]().next().value?.segment ?? "";
+
+/**
+ * Initials for an avatar from a display name (PR-FBX-989): the first letter of the first and last
+ * words ("Asha Kumar" → "AK", "Asha" → "A"), whole graphemes so a Devanagari name keeps its vowel
+ * signs ("आशा कुमार" → "आकु"), Latin letters upper-cased. "" for an empty name.
+ */
+export function initialsOf(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+/u, ""))
+    .filter(Boolean);
+  if (!words.length) return "";
+  const picked = words.length === 1 ? [words[0]!] : [words[0]!, words[words.length - 1]!];
+  return picked.map((w) => firstGrapheme(w).toLocaleUpperCase("en-IN")).join("");
+}
