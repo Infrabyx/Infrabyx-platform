@@ -193,5 +193,38 @@ first, as R2; no new dependency.
 - [x] The dependants' tests (brand, cms, consent, feedback, testing).
 - [ ] Owner question #303 answered (the defaults stay in force until then; each is reversible in a minor).
 
-R4 follows: the charts (the library chosen between visx and Recharts within R1-D-484's bounds, with "View as table"
-and drill-down segments) and the domain icons.
+## 12. R4 exit gate (`ui` 1.12.0; R1-D-494, owner question #304)
+
+R4 is the data-visualisation sheet (the product's `FBX_dataviz_sheet_all_light-dark_en_v1.html`) and the domain icon
+set v1.0.0 (24 px, 1.75 px stroke), both read read-only on the product's default branch on 18 Dec 2026 and checked
+against the handoff's SHA-256 sums. The owner asked for every chart to offer "View as table" and clickable segments
+(owner, 18 Dec 2026, 10:55 IST).
+
+- [x] **No chart library** (R1-D-494 (1)): the sheet draws every chart as plain SVG, so `@infrabyx/ui/charts` does
+      the same as server components, like the existing `BarChart`. Neither visx nor Recharts is added: nothing in the
+      client bundle, the same markup in a PDF, no animation. R1-D-484's choice is "none", within its bounds.
+- [x] `ColumnChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `StackedColumnChart` (the ramp, NPA hatched, a
+      table-only remainder), `DonutChart` (four categories at most, total in the centre), `GaugeChart` (with a limit),
+      `Sparkline`; a shared frame: title and unit, a Chart / Table switch (native radios, CSS `:has()`, no script),
+      the legend when more than one series, "Source" and "As of"; the sheet's limits enforced (a fifth series, a
+      fifth donut category or a two-series area throws).
+- [x] **Clickable segments:** a segment with `href` is an SVG link named with its category, series and exact
+      figure; Tab reaches it, Enter follows it; its tooltip shows on hover and on keyboard focus (CSS), with a focus
+      ring in the focus colour. Without links the chart is one image with each mark titled.
+- [x] Figures: amounts in paise; axes in ₹ lakh or ₹ crore with the unit stated; exact rupees and paise in names,
+      tooltips and tables; endpoint labels only.
+- [x] **Tokens** (R1-D-494 (2)): `chart-1` to `chart-4`, `chart-other`, `chart-seq-1` to `chart-seq-5`,
+      `chart-grid`; one palette per theme for every product and tenant (a locked item); the sheet's values, a series
+      colour short of 3:1 against a surface moved (light series 3, `#6F9BEF` to `#5D8EED`); declared pairs for the
+      series, "Other" and steps 3 to 5 on the surface and the raised surface.
+- [x] `@infrabyx/ui/charts.css` (linked after `styles.css`); print and PDF light, table shown, switch hidden.
+- [x] **Domain icons** (R1-D-494 (3)): `@infrabyx/ui/icons`, `DomainIcon` and 23 names without the product's
+      prefix (generic lending concepts: DPD, SMA, NPA, EMI, KFS, sanction, …); decorative unless labelled; Lucide's
+      ISC notice in `NOTICE` for the reused shapes.
+- [x] Strings in English and Hindi (the Hindi draft, on the translation-review list).
+- [x] Unit tests (`charts/charts.test.tsx`, 18); browser tests (`__tests__/r4.browser.test.ts`, 14): axe clean in
+      four themes, two products, both styles, chart and table views; the switch by click and arrow keys with no
+      script on the page; clicks on segments of four chart kinds; tooltips on hover and focus; the focus ring; print;
+      no sideways scroll at 1280, 1440 and 390 px.
+- [x] Size check: no client module added; the new strings stay within the allowance, baselines unchanged.
+- [ ] Owner question #304 answered (the defaults stay in force until then; each is reversible in a minor).

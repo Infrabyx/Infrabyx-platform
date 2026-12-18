@@ -1992,6 +1992,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.259 Charts and domain icons (`ui`; PR-FBX-988, R1-D-494)
+
+No new port, adapter, host, table, dependency or data flow: server components that draw SVG, a stylesheet and
+static icon data.
+
+- **I (what a chart shows):** a chart renders only the figures the product passes; its table, tooltips and the marks'
+  names carry the same figures, so nothing is hidden in the markup that the page does not already show. Labels are
+  React text, never HTML.
+- **E (segment links):** a segment's link is only a URL the product chooses; the page it opens checks the person's
+  access and filters by tenant as every list does. A chart never decides what a person may see.
+- **T (icons):** the icon data is static and generated from the owner's set with each source file's SHA-256 kept;
+  no SVG is parsed or injected at run time.
+- **D (client code):** none added; the new strings grow the base catalogue within the size allowance.
+
 ### 3.256 The rest of the components sheet (`ui`; PR-FBX-988, R1-D-489)
 
 No new port, adapter, host, table, dependency or data flow: server components and two small client pieces.
