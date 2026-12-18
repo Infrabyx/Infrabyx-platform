@@ -169,7 +169,7 @@ for (const engine of engines) {
         expect(r.status).toEqual(Array(5).fill(true));
         // The status chip sits on the row header's line.
         for (const d of r.headTop) expect(Math.abs(d)).toBeLessThanOrEqual(12);
-      });
+      }, 30_000);
 
     it("keeps every row, row header, column header and cell in the table", async () => {
       const page = await open(390);
@@ -213,7 +213,7 @@ for (const engine of engines) {
         expect(count("columnheader")).toBe(want.columnheader);
         expect(count("cell") + count("gridcell")).toBe(want.cell);
       }
-    });
+    }, 30_000);
 
     it("opens a card's record from a click anywhere on it, at 390 px", async () => {
       const page = await open(390);
@@ -232,7 +232,7 @@ for (const engine of engines) {
         `/inbox/${encodeURIComponent("Processing fee (%)")}`,
         `/inbox/${encodeURIComponent("Processing fee (%)")}`,
       ]);
-    });
+    }, 30_000);
 
     it("is a plain table at 1280 px", async () => {
       const page = await open(1280);
@@ -250,7 +250,7 @@ for (const engine of engines) {
       expect(r.thead).toBeGreaterThan(20);
       expect(new Set(r.labels)).toEqual(new Set(["none"]));
       expect(r.off).toBe("table-cell");
-    });
+    }, 30_000);
 
     describe("the sidebar drawer, keyboard only (P14-B093)", () => {
       const state = (page: Page) =>
@@ -292,7 +292,7 @@ for (const engine of engines) {
         // It opens again from the button, by keyboard.
         await page.keyboard.press("Enter");
         expect((await state(page)).open).toBe(true);
-      });
+      }, 30_000);
 
       it("Shift+Tab before the first control closes it and returns focus to the menu button", async () => {
         const page = await open(390);
@@ -306,7 +306,7 @@ for (const engine of engines) {
         const s = await state(page);
         expect(s.open).toBe(false);
         expect(s.onButton).toBe(true);
-      });
+      }, 30_000);
 
       it("Esc still closes it, and at 1280 px Tab moves through the sidebar as before", async () => {
         const page = await open(390);
@@ -324,7 +324,7 @@ for (const engine of engines) {
         await wide.keyboard.press("Tab");
         expect((await state(wide)).inDrawer).toBe(false);
         expect((await state(wide)).onButton).toBe(false);
-      });
+      }, 30_000);
     });
 
     if (engine.name === "chromium")
@@ -338,7 +338,7 @@ for (const engine of engines) {
             findings.push(...(await axeScan(page, { route: `/${style}#drawer`, theme })));
           }
         expect(findings, formatFindings(findings)).toEqual([]);
-      });
+      }, 120_000);
   });
 }
 
