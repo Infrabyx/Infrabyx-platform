@@ -131,23 +131,53 @@ function ascii85(data: Uint8Array): Uint8Array | null {
   return Uint8Array.from(out);
 }
 
+/** RunLengthDecode's output cap; past it the stream is not read. */
+const RUN_LENGTH_MAX_OUTPUT = 64 * 1024 * 1024;
+
+/**
+ * RunLengthDecode (PDF 1.7 §7.4.5) in two passes: the first measures the output and checks the
+ * data, the second fills one byte array (a run with `fill`, a literal with `set`). Every stream is
+ * tried with it, so it must stay cheap on large input: a blank scanned page inflates to megabytes of
+ * 0xFF, each a two-byte run.
+ */
 function runLength(data: Uint8Array): Uint8Array | null {
-  const out: number[] = [];
+  let size = 0;
+  let end = data.length;
   for (let i = 0; i < data.length;) {
     const n = data[i++]!;
-    if (n === 128) return Uint8Array.from(out);
+    if (n === 128) {
+      end = i - 1;
+      break;
+    }
     if (n < 128) {
       if (i + n + 1 > data.length) return null;
-      for (let k = 0; k <= n; k++) out.push(data[i + k]!);
+      size += n + 1;
       i += n + 1;
     } else {
       if (i >= data.length) return null;
-      for (let k = 0; k < 257 - n; k++) out.push(data[i]!);
+      size += 257 - n;
       i++;
     }
-    if (out.length > 64 * 1024 * 1024) return null;
+    if (size > RUN_LENGTH_MAX_OUTPUT) return null;
   }
-  return Uint8Array.from(out);
+  const out = new Uint8Array(size);
+  let o = 0;
+  for (let i = 0; i < end;) {
+    const n = data[i++]!;
+    // Short runs and literals byte by byte: a native call per two bytes costs more than it saves.
+    const len = n < 128 ? n + 1 : 257 - n;
+    if (n < 128) {
+      if (len > 16) out.set(data.subarray(i, i + len), o);
+      else for (let k = 0; k < len; k++) out[o + k] = data[i + k]!;
+      i += len;
+    } else {
+      const v = data[i++]!;
+      if (len > 16) out.fill(v, o, o + len);
+      else for (let k = 0; k < len; k++) out[o + k] = v;
+    }
+    o += len;
+  }
+  return out;
 }
 
 /**
