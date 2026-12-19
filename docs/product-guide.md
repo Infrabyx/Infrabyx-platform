@@ -3952,6 +3952,30 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7je. DPoP proofs from the browser (`@infrabyx/crypto` minor; PR-FBX-999; R1-D-506)
+
+A web portal whose access tokens are DPoP-bound (RFC 9449) makes its proofs with `@infrabyx/crypto/dpop-browser`
+instead of its own code. It needs WebCrypto, so a secure context (https, or http on localhost).
+
+```ts
+import { browserDpop } from "@infrabyx/crypto/dpop-browser";
+
+const dpop = browserDpop(); // one per page; the key is made on first use and kept in IndexedDB
+const dpop_jkt = await dpop.thumbprint(); // send at authorisation; the token's cnf.jkt
+const proof = await dpop.proof({ htm: "POST", htu: tokenUrl }); // the DPoP header of the token request
+const call = await dpop.proof({ htm: "GET", htu: apiUrl, accessToken }); // adds ath
+await dpop.signOut(); // on sign-out: the key is deleted; the next session gets a new one
+```
+
+- **The key:** P-256, made by the browser with a non-extractable private key; no script can read it. It survives
+  a reload; `rotate()` replaces it at once. Where IndexedDB is unavailable (some private windows) the key lasts for
+  the page only and `dpop.persistent` is `false`: ask the person to sign in again after a reload.
+- **Each proof** carries a fresh `jti` and the clock's `iat`; `htu` is the URL without its query and fragment, as
+  the server compares it. Make a new proof for every request (the platform's verifier uses no server nonce).
+- **On the server**, keep verifying with `verifyDpopProof` and the access token's `cnf.jkt` (C-11 profile). Sign-out
+  in one tab deletes the stored key; other open tabs keep theirs in memory until they reload, so end their session
+  too (for example with a `BroadcastChannel` message).
+
 ## 7jd. Effective-dated settings (`@infrabyx/config` 1.29.0, `@infrabyx/contracts` 1.82.0; PR-FBX-15 part (2); R1-D-500, R1-D-503)
 
 A setting can now be changed for a later instant: a version is proposed, approved where the key needs it, scheduled

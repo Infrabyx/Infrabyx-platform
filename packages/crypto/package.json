@@ -31,6 +31,10 @@
     "./dpop-test": {
       "types": "./dist/dpop-test.d.ts",
       "default": "./dist/dpop-test.js"
+    },
+    "./dpop-browser": {
+      "types": "./dist/dpop-browser.d.ts",
+      "default": "./dist/dpop-browser.js"
     }
   },
   "files": [
@@ -63,6 +67,7 @@
     "node": "24.22.1 || 24.22.3"
   },
   "devDependencies": {
-    "jose": "6.2.12"
+    "jose": "6.2.12",
+    "playwright-core": "1.64.1"
   }
 }
