@@ -3952,6 +3952,33 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jh. Setting classes, citations, the regulatory floor and "what needs attention" (`@infrabyx/config` minor, `@infrabyx/contracts` minor; PR-FBX-15 parts (3) and (4); R1-D-509, owner question #314)
+
+A product declares what each of its keys is, and the settings page can show what needs action. **Nothing changes
+for a key that declares none of the new fields.**
+
+- **Definition fields** (`settings-tree.yaml` names in brackets): `class` (`REGULATORY_FLOOR`, `COMMERCIAL` by
+  default, `FIXED`); `citation` (`instrument_ref`, `section`, optional https `url`); `floor` (a floor key's
+  loosest value; its default when absent); `owner` (`FN:CCO`); `checkerRole` (`checker_role`, keys under `mc`
+  only); `uiGroup` (`ui_group`, the page's section); `levelsAllowed` (`levels_allowed`); `stepUp` (`step_up`);
+  `required` (TENANT-settable keys). A registry with an inconsistent definition does not build.
+- **The regulatory floor:** a `REGULATORY_FLOOR` key declares `tighten` and a citation. A value past its floor, at
+  any tier including PLATFORM, is refused with `IPB-UX-015` "Below the regulatory floor" (422), `meta.reason`
+  `floor_violation`, with `instrument_ref` and `section`; a stored value past it is ignored on read. Show the
+  problem's detail beside the field. A value looser than the inherited one but inside the floor is still
+  `IPB-UX-008`.
+- **FIXED** keys are written by the deploy pipeline only (`change: [pipeline]`); a person's write is `IPB-UX-011`.
+- **`checkerRole`** is sent as the approval request's first level, so only that role checks a change (it must be
+  among the action's checkers).
+- **`stepUp`:** pass `{ stepUp: { mfa: true, iat, authTime } }` from the verified session token to `set`, `setIn`,
+  `propose`, `submit` and `withdraw`; older than 300 seconds, or without MFA, is `IPB-UX-011` with
+  `meta.reason` `step_up_required` and `required_acr: "mfa"`: start the step-up and retry.
+- **`levelsAllowed`** narrows the tiers a key may be set at, on write and on read.
+- **`SettingsService.attention(ctx, { withinDays })`** (1 to 90, default 7) answers the "Needs your attention"
+  block: `pending` (per `uiGroup`: the count and the checkers by risk class and role), `myDrafts`, `scheduledSoon`
+  and `setupIncomplete` (required keys with no TENANT value). Ids, keys, instants and counts only; read a value
+  through `explain`. Refused to agents and external principals; RLS keeps it to the caller's tenant.
+
 ## 7jg. Counts without decimals in the charts (`@infrabyx/ui` patch; FinbyxCl's returns dashboard; R1-D-508)
 
 A chart with `measure={{ kind: "count" }}` shows whole numbers without decimals in its direct labels, the stacked

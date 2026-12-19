@@ -386,6 +386,11 @@ export const ERROR_CATALOGUE = {
     title: "Setting change conflicts with the key's effective-dated versions",
     source: "R1-D-500, R1-D-503 (PR-FBX-15)",
   },
+  "IPB-UX-015": {
+    status: 422,
+    title: "Below the regulatory floor",
+    source: "R1-D-509 (PR-FBX-15 part (4), floor_violation)",
+  },
   "IPB-HLP-001": {
     status: "ci",
     title: "Missing help key or key not in registry",

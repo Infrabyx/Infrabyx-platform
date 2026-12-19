@@ -96,6 +96,24 @@ export interface SettingVersionQuery extends SettingScopeRef {
   cursor?: string;
 }
 
+export interface OpenWorkQuery {
+  tenantId: string;
+  statuses: readonly SettingVersionStatus[];
+  limit: number;
+}
+
+/** A version's metadata, never its value or reason. */
+export interface OpenVersion {
+  id: string;
+  key: string;
+  tier: SettingScopeRef["tier"];
+  scopeId: string | null;
+  status: SettingVersionStatus;
+  effectiveFrom: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface SettingVersionPage {
   /** Newest first. */
   items: SettingVersion[];
@@ -148,6 +166,11 @@ export interface SettingVersionStore {
   due(tx: Tx | null, now: Date, limit: number): Promise<SettingVersion[]>;
   /** The versions an approval request carries. */
   byRequest(tx: Tx | null, requestId: string): Promise<SettingVersion[]>;
+  /**
+   * A tenant's versions in `statuses`, without their values, newest first, at most `limit`
+   * (`SettingsService.attention`, R1-D-509). RLS scopes the tenant in PostgreSQL as well.
+   */
+  openWork(tx: Tx | null, q: OpenWorkQuery): Promise<OpenVersion[]>;
   /**
    * Seed one scope's versions from its stored value and change history when it has none (the
    * backfill, idempotent); returns the rows written. Locks the scope for the transaction.
@@ -269,7 +292,7 @@ export class MemorySettingsStore implements SettingsStore {
   }
 }
 
-type MemoryVersion = SettingVersion & { seq: number };
+type MemoryVersion = SettingVersion & { seq: number; tenantId: string | null };
 const IN_FORCE: readonly SettingVersionStatus[] = ["SCHEDULED", "ACTIVE", "SUPERSEDED"];
 const TRANSITIONS: Readonly<Record<SettingVersionStatus, readonly SettingVersionStatus[]>> = {
   DRAFT: ["PENDING_APPROVAL", "SCHEDULED", "ACTIVE", "WITHDRAWN"],
@@ -325,6 +348,7 @@ export class MemorySettingVersions implements SettingVersionStore {
       supersededBy: null,
       backfilled: v.backfilled ?? false,
       seq: this.rows.length + 1,
+      tenantId: v.tenantId,
     };
     this.assertUnique(row);
     this.rows.push(row);
@@ -474,6 +498,14 @@ export class MemorySettingVersions implements SettingVersionStore {
     return this.rows.filter((r) => r.approvalRequestId === requestId).map(strip);
   }
 
+  async openWork(_tx: Tx | null, q: OpenWorkQuery): Promise<OpenVersion[]> {
+    return this.rows
+      .filter((r) => r.tenantId === q.tenantId && q.statuses.includes(r.status))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.seq - a.seq)
+      .slice(0, q.limit)
+      .map(meta);
+  }
+
   async seed(_tx: Tx | null, key: string, ref: SettingScopeRef, actorId: string): Promise<number> {
     if (this.rows.some((r) => sameScope(r, key, ref))) return 0;
     const rows = seedRows(this.changesOf(key, ref), this.valueOf(key, ref));
@@ -530,7 +562,17 @@ export class MemorySettingVersions implements SettingVersionStore {
   }
 }
 
-const strip = ({ seq: _seq, ...v }: MemoryVersion): SettingVersion => ({ ...v });
+const strip = ({ seq: _seq, tenantId: _tenant, ...v }: MemoryVersion): SettingVersion => ({ ...v });
+const meta = (v: SettingVersion & { seq?: number }): OpenVersion => ({
+  id: v.id,
+  key: v.key,
+  tier: v.tier,
+  scopeId: v.scopeId,
+  status: v.status,
+  effectiveFrom: v.effectiveFrom,
+  createdBy: v.createdBy,
+  createdAt: v.createdAt,
+});
 
 /**
  * The versions a scope's history becomes (the backfill): each change but the last SUPERSEDED from
@@ -1035,6 +1077,37 @@ export class PgSettingVersions implements SettingVersionStore {
       [now, limit],
     );
     return r.rows.map(toVersion);
+  }
+
+  async openWork(tx: Tx | null, q: OpenWorkQuery): Promise<OpenVersion[]> {
+    if (!tx) throw new Error("PgSettingsStore needs a transaction");
+    const r = await tx.query<{
+      id: string;
+      key: string;
+      tier: SettingScopeRef["tier"];
+      scope_id: string | null;
+      status: SettingVersionStatus;
+      effective_from: Date | null;
+      created_by: string;
+      created_at: Date;
+    }>(
+      `select id, key, tier, scope_id, status, effective_from, created_by, created_at
+         from config.setting_version
+        where tenant_id = $1 and status = any($2::text[])
+        order by created_at desc, seq desc
+        limit $3`,
+      [q.tenantId, [...q.statuses], q.limit],
+    );
+    return r.rows.map((x) => ({
+      id: x.id,
+      key: x.key,
+      tier: x.tier,
+      scopeId: x.scope_id,
+      status: x.status,
+      effectiveFrom: iso(x.effective_from),
+      createdBy: x.created_by,
+      createdAt: x.created_at.toISOString(),
+    }));
   }
 
   async byRequest(tx: Tx | null, requestId: string): Promise<SettingVersion[]> {

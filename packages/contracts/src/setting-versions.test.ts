@@ -35,3 +35,22 @@ describe("setting versions (PR-FBX-15 part (2))", () => {
     expect(ERROR_CATALOGUE["IPB-UX-014"]).toMatchObject({ status: 409 });
   });
 });
+
+describe("setting metadata (PR-FBX-15 parts (3) and (4), R1-D-509)", () => {
+  it("names the three classes and checks a citation's shape", async () => {
+    const { SETTING_CLASSES, SettingCitation } = await import("./tiers.js");
+    expect(SETTING_CLASSES).toEqual(["REGULATORY_FLOOR", "COMMERCIAL", "FIXED"]);
+    const ok = { instrumentRef: "RBI/DOR/2025-26/362", section: "para 15" };
+    expect(SettingCitation.safeParse(ok).success).toBe(true);
+    expect(SettingCitation.safeParse({ ...ok, url: "https://rbi.org.in/" }).success).toBe(true);
+    expect(SettingCitation.safeParse({ ...ok, url: "http://rbi.org.in/" }).success).toBe(false);
+    expect(SettingCitation.safeParse({ ...ok, section: "" }).success).toBe(false);
+    expect(SettingCitation.safeParse({ ...ok, extra: 1 }).success).toBe(false);
+  });
+  it("registers IPB-UX-015, Below the regulatory floor", () => {
+    expect(ERROR_CATALOGUE["IPB-UX-015"]).toMatchObject({
+      status: 422,
+      title: "Below the regulatory floor",
+    });
+  });
+});

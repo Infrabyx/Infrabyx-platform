@@ -1,6 +1,12 @@
 // Type, bound and tighten checks (IPB-07-38, IPB-02-86).
 import { IpbError } from "@infrabyx/contracts/errors";
-import { EFFECTIVE_MODES } from "@infrabyx/contracts/tiers";
+import {
+  EFFECTIVE_MODES,
+  SETTING_CLASSES,
+  SETTING_TIERS,
+  SettingCitation,
+  tierRank,
+} from "@infrabyx/contracts/tiers";
 import type { SettingDef } from "./types.js";
 
 const CIDR =
@@ -133,6 +139,27 @@ export function tightenError(def: SettingDef, inherited: unknown, next: unknown)
   }
 }
 
+/** `REGULATORY_FLOOR` keys: the loosest value any tier may hold (`floor`, else the default). */
+export function floorOf(def: SettingDef): unknown {
+  return def.floor !== undefined ? def.floor : (def.default ?? null);
+}
+
+/**
+ * A reason when a `REGULATORY_FLOOR` key's value is looser than its floor, in `tighten`'s direction
+ * (PR-FBX-15 part (4), `IPB-UX-015`); null otherwise, and for every other class.
+ */
+export function floorError(def: SettingDef, next: unknown): string | null {
+  if (def.class !== "REGULATORY_FLOOR") return null;
+  const why = tightenError(def, floorOf(def), next);
+  return why ? `below the regulatory floor: ${why}` : null;
+}
+
+/** "Section 4(2) of RBI/DOR/2025-26/362", for a refusal's detail. */
+export function citationText(def: SettingDef): string {
+  const c = def.citation;
+  return c ? `${c.section} of ${c.instrumentRef}` : "no citation";
+}
+
 export function assertValid(def: SettingDef, v: unknown): void {
   const t = typeError(def, v);
   if (t) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${t}`, meta: { key: def.key } });
@@ -173,9 +200,67 @@ export function definitionErrors(def: SettingDef): string[] {
     out.push(`${def.key}: minNoticeDays is an integer from 0 to 366`);
   if (def.mcDeactivate && def.effectiveMode !== undefined && def.effectiveMode !== "immediate")
     out.push(`${def.key}: mcDeactivate needs the immediate effective mode`);
+  out.push(...metadataErrors(def));
   if (hasItems && def.default !== null && def.default !== undefined) {
     const e = typeError(def, def.default) ?? boundsError(def, def.default);
     if (e) out.push(`${def.key}: default ${e}`);
   }
+  return out;
+}
+
+const UI_GROUP = /^[a-z][a-z0-9_]{0,39}$/;
+const OWNER_FN = /^FN:[A-Z][A-Z0-9_]{1,39}$/;
+const ROLE = /^[A-Z][A-Z0-9_]{1,63}$/;
+
+/** PR-FBX-15 part (3)'s definition metadata (R1-D-509), checked when a registry is built. */
+function metadataErrors(def: SettingDef): string[] {
+  const out: string[] = [];
+  const k = def.key;
+  if (def.class !== undefined && !(SETTING_CLASSES as readonly string[]).includes(def.class))
+    out.push(`${k}: class is one of ${SETTING_CLASSES.join(", ")}`);
+  if (def.citation !== undefined && !SettingCitation.safeParse(def.citation).success)
+    out.push(`${k}: citation is { instrumentRef, section, url? } with an https url`);
+  if (def.class === "REGULATORY_FLOOR") {
+    if (def.tighten === undefined) out.push(`${k}: a REGULATORY_FLOOR key declares tighten`);
+    if (def.citation === undefined) out.push(`${k}: a REGULATORY_FLOOR key cites its rule`);
+    const floor = floorOf(def);
+    if (floor === null) out.push(`${k}: a REGULATORY_FLOOR key needs a floor or a default`);
+    else {
+      const e = typeError(def, floor) ?? boundsError(def, floor);
+      if (e) out.push(`${k}: floor ${e}`);
+      const d = def.default ?? null;
+      if (d !== null && tightenError(def, floor, d))
+        out.push(`${k}: the default is looser than the floor`);
+    }
+  } else if (def.floor !== undefined) out.push(`${k}: floor is for REGULATORY_FLOOR keys only`);
+  if (def.class === "FIXED" && !def.change.every((c) => c === "pipeline" || c === "system"))
+    out.push(`${k}: a FIXED key is changed only by the pipeline or system`);
+  if (def.owner !== undefined && !OWNER_FN.test(def.owner))
+    out.push(`${k}: owner is a function such as FN:CCO`);
+  if (def.checkerRole !== undefined) {
+    if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerRole needs maker-checker (mc)`);
+    if (!ROLE.test(def.checkerRole)) out.push(`${k}: checkerRole is a role name`);
+  }
+  if (def.uiGroup !== undefined && !UI_GROUP.test(def.uiGroup))
+    out.push(`${k}: uiGroup is a lowercase slug of 1 to 40 characters`);
+  if (def.levelsAllowed !== undefined) {
+    const tiers = def.levelsAllowed as readonly string[];
+    if (
+      tiers.length === 0 ||
+      new Set(tiers).size !== tiers.length ||
+      !tiers.every((t) => (SETTING_TIERS as readonly string[]).includes(t))
+    )
+      out.push(`${k}: levelsAllowed is a non-empty list of distinct tiers`);
+  }
+  if (def.stepUp !== undefined && typeof def.stepUp !== "boolean")
+    out.push(`${k}: stepUp is true or false`);
+  if (def.required !== undefined && typeof def.required !== "boolean")
+    out.push(`${k}: required is true or false`);
+  if (
+    def.required &&
+    (tierRank(def.tier) < tierRank("TENANT") ||
+      (def.levelsAllowed !== undefined && !def.levelsAllowed.includes("TENANT")))
+  )
+    out.push(`${k}: a required key is settable at TENANT`);
   return out;
 }

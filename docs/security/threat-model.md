@@ -1992,6 +1992,24 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.267 Setting metadata, the regulatory floor and the attention reads (`config`, `contracts`; PR-FBX-15 parts (3) and (4), R1-D-509)
+
+No new table, port, adapter or dependency. A new read, `SettingsService.attention`, over `config.setting_version`
+(metadata only) and `config.setting_value` (whether a TENANT value exists), and new controls on the write path.
+
+- **E (relaxing a regulator's limit):** a `REGULATORY_FLOOR` key's floor binds every tier, PLATFORM included, on
+  write (`IPB-UX-015`) and on read, so a value written past it (by an older release or by hand) is never in force;
+  moving the floor is a reviewed registry change. **E (FIXED):** a person's write is refused even with a role.
+- **S/E (step-up):** a `stepUp` key's write by a person needs an MFA step-up within 300 seconds, as an export
+  approval; the claims come from the verified session token, never from the request body. Services are exempt by
+  type, as everywhere in config.
+- **E (checker role):** `checkerRole` is sent as approval level 1; the approvals engine refuses a level whose
+  roles are not among the action's checkers, so it can only narrow who checks.
+- **I (attention):** under RLS in the caller's tenant (the query also filters on the tenant), refused to agents
+  and external principals; another user's USER-tier versions are left out; no value or reason is selected, so no
+  sealed or CONFIDENTIAL value leaves the table. **D:** at most 1,000 open versions per call, on the
+  `(tenant_id, key)` index.
+
 ### 3.266 The EMAIL adapter `smtp` (`connectors`, `config`; PR-FBX-998, R1-D-507)
 
 A new adapter and data flow: NOTIFY's rendered email (addresses, subject, body, attachments) to a mail provider's

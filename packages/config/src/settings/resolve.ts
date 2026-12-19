@@ -3,10 +3,11 @@
 // first, so the innermost wins).
 import { SETTING_TIERS, tierRank, type SettingTier } from "@infrabyx/contracts/tiers";
 import type { ResolutionScope, SettingDef, SettingScopeRef, StoredSetting } from "./types.js";
-import { boundsError, tightenError, typeError } from "./validate.js";
+import { boundsError, floorError, tightenError, typeError } from "./validate.js";
 
 /** Whether a value may be stored for `def` at `tier`. */
 export function tierAllowed(def: SettingDef, tier: SettingTier): boolean {
+  if (def.levelsAllowed && !def.levelsAllowed.includes(tier)) return false;
   // UNIT only for a key that declares it, and only below the tenant (a TENANT, ENTITY or USER key).
   if (tier === "UNIT") return def.unitOverride === true && tierRank(def.tier) >= tierRank("TENANT");
   if (tier === "USER" && def.tier !== "USER") return def.userOverride;
@@ -49,7 +50,10 @@ export function resolve(
     if (upTo && tierRank(r.tier) >= tierRank(upTo)) break;
     if (!tierAllowed(def, r.tier) || r.value === null) continue;
     const why =
-      typeError(def, r.value) ?? boundsError(def, r.value) ?? tightenError(def, value, r.value);
+      typeError(def, r.value) ??
+      boundsError(def, r.value) ??
+      floorError(def, r.value) ??
+      tightenError(def, value, r.value);
     if (why) {
       ignored.push({ tier: r.tier, reason: why });
       continue;
