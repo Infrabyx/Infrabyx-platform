@@ -376,6 +376,16 @@ export const ERROR_CATALOGUE = {
     title: "Approval request expired; raise it again",
     source: "PL3-D-07 (PR-019)",
   },
+  "IPB-UX-013": {
+    status: 409,
+    title: "Setting change cannot take effect before it is approved or its notice has run",
+    source: "R1-D-500, R1-D-503 (PR-FBX-15)",
+  },
+  "IPB-UX-014": {
+    status: 409,
+    title: "Setting change conflicts with the key's effective-dated versions",
+    source: "R1-D-500, R1-D-503 (PR-FBX-15)",
+  },
   "IPB-HLP-001": {
     status: "ci",
     title: "Missing help key or key not in registry",

@@ -18,6 +18,9 @@
 #   unit_override  UNIT (an organisation unit, department or function; PR-042) may set a TENANT, ENTITY or USER key
 #   change     roles that may change it; "self" = the user the value belongs to; "pipeline" = deploy only
 #   mc         maker-checker risk class (R2 | R4 | R5) or false
+#   effective_mode  earliest instant a new value may take effect: immediate (default) | next_business_date |
+#              next_open_period; any mode but immediate changes only through propose and submit (PR-FBX-15, R1-D-503)
+#   min_notice_days  whole days (0 to 366) the earliest instant is at least after approval (default 0)
 #   help       help key (IPB-07-42)
 #   source     IPB section that defines the key
 

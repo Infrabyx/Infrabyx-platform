@@ -1992,6 +1992,29 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.264 Effective-dated settings (`config`, `contracts`; PR-FBX-15 part (2), R1-D-503)
+
+New table `config.setting_version` (migration `config/0007`; tenant-scoped, RLS enabled and forced) and a new data
+flow: a setting's value is held as a version before it is in force. No new port, adapter, host or dependency.
+
+- **S/E (who writes):** a version is written only through `SettingsService`, with the key's changer roles and
+  maker-checker class unchanged; the insert policy requires `created_by` to be the context's actor and the tenant to
+  be the context's (a null tenant only in a platform context). Submitting is the maker's alone; the checker
+  approves the value, the instant and the reason together, and `applyApproved` re-checks the payload against the
+  stored version (key, scope, value digest, instant, request id), so an altered payload is refused (`IPB-UX-014`).
+  Activation and the backfill run only as a service principal.
+- **T (tampering):** a trigger keeps each row append-and-transition only: the value, scope, maker, reason and
+  `backfilled` never change; the instant and the approval request are set once; only the lifecycle's moves are
+  allowed and closed rows are immutable, even for the table owner. Every move is ledgered (`settings.setting.
+propose|submit|schedule|activate|supersede|reject|withdraw|backfill`) with digests, never the value.
+- **R (repudiation, retroactivity):** a change cannot take effect before its approval or its notice
+  (`IPB-UX-013`); the value in force at any instant is readable, with the version and approval that carried it.
+- **I (disclosure):** `value` and `reason` are CONFIDENTIAL (column comments); tenants read only their own rows and
+  the platform tiers; the ledger keeps digests only. A person's USER versions are erased with their USER values
+  (the config/0004 rule), and the erasure entry counts them.
+- **D (denial):** activation and the backfill are batched (1–1,000) and idempotent; reads overlay a due version, so
+  a stalled sweep delays no read. Two versions for one instant are refused by a unique index.
+
 ### 3.263 Every export in a Next.js page; `ClickToLoad`'s template markup (`ui`; PR-FBX-995 (a), R1-D-498)
 
 No new port, adapter, host, table, dependency or data flow. `ClickToLoad` now writes the provider's iframe into its

@@ -21,6 +21,7 @@ export const ID_PREFIXES = {
   led: "audit ledger entry",
   anc: "audit anchor",
   set: "setting value",
+  stv: "effective-dated setting version (config/0007; PR-FBX-15, R1-D-503)",
   run: "seed, job or AI run (IPB-03 §03.2)",
   evt: "internal event",
   org: "organisation (Ecosystem Spec §4.1)",

@@ -11,7 +11,8 @@ import type {
   Tx,
 } from "@infrabyx/contracts/kernel";
 import { isPlatformRole } from "@infrabyx/contracts/roles";
-import type { SecretKey } from "@infrabyx/crypto";
+import type { SettingVersion, SettingVersionStatus } from "@infrabyx/contracts/tiers";
+import { canonicalDigest, type SecretKey } from "@infrabyx/crypto";
 import { internalEvent } from "../events.js";
 import { defaultRegistry, type SettingsRegistry } from "./registry.js";
 import type { SettingKey, SettingValueMap } from "./registry.generated.js";
@@ -23,9 +24,26 @@ import {
   unitChain,
   type Resolution,
 } from "./resolve.js";
-import { MAX_HISTORY_PAGE, historyCursor, type SettingsStore } from "./store.js";
+import {
+  MAX_HISTORY_PAGE,
+  historyCursor,
+  type SettingAt,
+  type SettingVersionPage,
+  type SettingVersionStore,
+  type SettingsStore,
+} from "./store.js";
 import type { ResolutionScope, SettingDef, SettingHistoryPage, SettingScopeRef } from "./types.js";
 import { assertValid, tightenError } from "./validate.js";
+import {
+  checkReason,
+  earliestEffective,
+  effectiveModeOf,
+  instantOf,
+  isInstantOfMode,
+  missingCalendars,
+  notRetroactive,
+  type EffectiveCalendars,
+} from "./versions.js";
 
 export const SETTING_CHANGE_ACTION = "settings.setting.change";
 /** Tenant roles that read a TENANT or ENTITY setting's change history besides its changers. */
@@ -36,7 +54,22 @@ export const SETTING_USER_ERASE_ACTION = "settings.user.erase";
 export const USER_ERASURE_ROLES = ["ORG_OWNER", "ORG_ADMIN"] as const;
 const ERASURE_REQUEST_REF = /^[A-Za-z0-9_.:-]{1,128}$/;
 
-export interface SettingsServiceOptions {
+/** Ledger actions of the version lifecycle (PR-FBX-15 part (2); R1-D-500, R1-D-503). */
+export const SETTING_VERSION_ACTIONS = {
+  propose: "settings.setting.propose",
+  submit: "settings.setting.submit",
+  withdraw: "settings.setting.withdraw",
+  schedule: "settings.setting.schedule",
+  reject: "settings.setting.reject",
+  activate: "settings.setting.activate",
+  supersede: "settings.setting.supersede",
+  backfill: "settings.setting.backfill",
+} as const;
+/** Approval action of withdrawing a SCHEDULED version of a key under maker-checker. */
+export const SETTING_WITHDRAW_ACTION = SETTING_VERSION_ACTIONS.withdraw;
+export const MAX_VERSION_PAGE = 100;
+
+export interface SettingsServiceOptions extends EffectiveCalendars {
   store: SettingsStore;
   kernel: MutationKernel;
   audit: AuditSink;
@@ -45,6 +78,40 @@ export interface SettingsServiceOptions {
   product: string;
   registry?: SettingsRegistry;
   pseudonymKey?: SecretKey;
+  /**
+   * Called in the scheduling transaction for each version that becomes SCHEDULED, so the product
+   * fires `activateDue` at its instant (a `WorkflowTimers` kind of its own, `<product>.settings.
+   * activate`, with the version id as the reference). Without it the product's sweep calls
+   * `activateDue`; reads at an instant are correct either way.
+   */
+  scheduleActivation?: (tx: Tx, versionId: string, at: Date) => Promise<void>;
+  /** The clock (tests). */
+  now?: () => Date;
+}
+
+export interface ProposeOptions {
+  /** When the value takes effect; omitted, as soon as the key allows after approval. */
+  effectiveFrom?: Date | string;
+  /** Why (1 to 500 characters); kept with the version and shown to the checker. */
+  reason?: string;
+}
+
+export type SubmitResult =
+  | { status: "pending"; versionId: string; requestId: string }
+  | { status: "scheduled"; versionId: string; effectiveFrom: string }
+  | { status: "applied"; versionId: string; effectiveFrom: string; version: number };
+
+export type WithdrawResult =
+  { status: "withdrawn"; versionId: string } | { status: "pending"; requestId: string };
+
+/** The value in force at an instant, with the version that carried it. */
+export interface SettingValueAt extends Resolution {
+  def: SettingDef;
+  asOf: string;
+  /** The version (or pre-version change) of the scope that supplied the value; null for the default. */
+  versionId: string | null;
+  effectiveFrom: string | null;
+  approvalRequestId: string | null;
 }
 
 export type SetResult =
@@ -55,6 +122,20 @@ export interface SettingChangePayload {
   tier: SettingScopeRef["tier"];
   scopeId: string | null;
   value: unknown;
+  /** The version the request carries (config/0007); absent on requests raised before it. */
+  versionId?: string;
+  /** The instant the maker chose, or null for as soon as the key allows (ISO 8601). */
+  effectiveFrom?: string | null;
+  reason?: string | null;
+}
+
+/** Payload of a `settings.setting.withdraw` request (a SCHEDULED version of a key under maker-checker). */
+export interface SettingWithdrawPayload {
+  key: string;
+  tier: SettingScopeRef["tier"];
+  scopeId: string | null;
+  versionId: string;
+  reason: string;
 }
 
 export class SettingsService {
@@ -64,32 +145,107 @@ export class SettingsService {
   constructor(opts: SettingsServiceOptions) {
     this.o = opts;
     this.registry = opts.registry ?? defaultRegistry;
+    // A key whose mode needs a calendar is refused unless the product passed one (PR-FBX-15).
+    const missing = missingCalendars(this.registry.all(), opts);
+    if (missing.length)
+      throw new IpbError("IPB-UX-008", {
+        detail: `settings need a calendar: ${missing.map((m) => `${m.key} (${m.needs})`).join(", ")}`,
+        meta: { missing },
+      });
+    const offset = opts.utcOffsetMinutes;
+    if (offset !== undefined && !(Number.isInteger(offset) && Math.abs(offset) <= 14 * 60))
+      throw new RangeError("utcOffsetMinutes is an integer from -840 to 840");
   }
 
-  /** Typed read; an unregistered key fails typecheck and throws IPB-UX-007 at runtime. */
+  private now(): Date {
+    return this.o.now?.() ?? new Date();
+  }
+
+  /**
+   * Typed read; an unregistered key fails typecheck and throws IPB-UX-007 at runtime. With `asOf`,
+   * the value in force at that instant (PR-FBX-15 part (2)), as `explain`.
+   */
   async get<K extends SettingKey>(
     ctx: KernelContext,
     key: K,
     scope: ResolutionScope = {},
+    opts: { asOf?: Date | string } = {},
   ): Promise<SettingValueMap[K]> {
-    return (await this.explain(ctx, key, scope)).value as SettingValueMap[K];
+    return (await this.explain(ctx, key, scope, opts)).value as SettingValueMap[K];
   }
 
+  /**
+   * The value in force and where it came from. With `asOf`, the value in force at that instant
+   * (PR-FBX-15 part (2)): each scope's version whose `effectiveFrom` is the latest at or before it,
+   * whether or not the activation has run. Without it, the stored value now, and a SCHEDULED
+   * version already due at a scope wins over its stored value until the activation moves it.
+   */
   async explain(
     ctx: KernelContext,
     key: string,
     scope: ResolutionScope = {},
+    opts: { asOf?: Date | string } = {},
   ): Promise<Resolution & { def: SettingDef }> {
+    if (opts.asOf !== undefined) {
+      const at = await this.valueAt(ctx, key, scope, opts.asOf);
+      return { value: at.value, from: at.from, ignored: at.ignored, def: at.def };
+    }
     const def = this.registry.require(key);
+    const refs = this.refsFor(ctx, scope);
+    const versions = this.o.store.versions;
+    const rows = await this.o.kernel.read(ctx, async (tx) => {
+      const stored = await this.o.store.read(tx, key, refs);
+      if (!versions) return stored;
+      return overlayDue(stored, await versions.scheduledDue(tx, key, refs, this.now()));
+    });
+    return { ...resolve(def, inChainOrder(rows, refs)), def };
+  }
+
+  /**
+   * The value of `key` in force at `asOf` (PR-FBX-15 part (2); R1-D-500): the version id that
+   * supplied it, its `effectiveFrom` and its approval request. Before a scope's first record the
+   * running package's default answers, marked `from: "default"` (owner answer #308 (5)).
+   */
+  async valueAt(
+    ctx: KernelContext,
+    key: string,
+    scope: ResolutionScope,
+    asOf: Date | string,
+  ): Promise<SettingValueAt> {
+    const def = this.registry.require(key);
+    const at = instantOf(asOf, "asOf");
+    const refs = this.refsFor(ctx, scope);
+    const versions = this.needVersions();
+    const held = await this.o.kernel.read(ctx, (tx) => versions.at(tx, key, refs, at));
+    const rows = held
+      .filter((h) => h.value !== null)
+      .map((h) => ({ key, tier: h.ref.tier, scopeId: h.ref.scopeId, value: h.value, version: 0 }));
+    const r = resolve(def, inChainOrder(rows, refs));
+    const src = r.from === "default" ? undefined : pickSource(held, r.from, refs);
+    return {
+      ...r,
+      def,
+      asOf: at.toISOString(),
+      versionId: src?.versionId ?? null,
+      effectiveFrom: src?.effectiveFrom ?? null,
+      approvalRequestId: src?.approvalRequestId ?? null,
+    };
+  }
+
+  private refsFor(ctx: KernelContext, scope: ResolutionScope): SettingScopeRef[] {
     const units = unitChain(scope.unitIds ?? ctx.unitIds);
-    const refs = scopeChain({
+    return scopeChain({
       tenantId: ctx.tenantId,
       ...(ctx.entityId ? { entityId: ctx.entityId } : {}),
       ...scope,
       unitIds: units,
     });
-    const rows = await this.o.kernel.read(ctx, (tx) => this.o.store.read(tx, key, refs));
-    return { ...resolve(def, inChainOrder(rows, refs)), def };
+  }
+
+  private needVersions(): SettingVersionStore {
+    const v = this.o.store.versions;
+    if (!v) throw new Error("this settings store keeps no setting versions (config/0007)");
+    return v;
   }
 
   /**
@@ -136,7 +292,7 @@ export class SettingsService {
     ctx: KernelContext,
     userId: string,
     request: { requestRef: string; reason: string },
-  ): Promise<{ erasureId: string; values: number; changes: number }> {
+  ): Promise<{ erasureId: string; values: number; changes: number; versions?: number }> {
     const p = ctx.principal;
     const deny = (why: string) =>
       new IpbError("IPB-UX-011", { detail: `erasing USER settings: ${why}` });
@@ -173,6 +329,7 @@ export class SettingsService {
             request_ref: request.requestRef,
             values: r.values,
             changes: r.changes,
+            ...(r.versions === undefined ? {} : { versions: r.versions }),
           },
         });
         return r;
@@ -190,6 +347,7 @@ export class SettingsService {
   ): Promise<SetResult> {
     const def = this.registry.require(key);
     this.assertWritable(ctx, def, target);
+    assertImmediate(def);
     assertValid(def, value);
     return this.o.kernel.mutate(ctx, (tx) => this.apply(tx, ctx, def, target, value), {
       action: SETTING_CHANGE_ACTION,
@@ -213,6 +371,7 @@ export class SettingsService {
         meta: { key, tier: target.tier },
       });
     this.assertWritable(tx.ctx, def, target);
+    assertImmediate(def);
     assertValid(def, value);
     return this.apply(tx, tx.ctx, def, target, value);
   }
@@ -227,6 +386,15 @@ export class SettingsService {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
     const riskClass = def.mc || (await this.deactivationClass(tx, def, target, value));
+    const versions = this.o.store.versions;
+    // The immediate path keeps one ledger entry, `settings.setting.change`: the version row is its
+    // readable side, as the change row is (config/0007, R1-D-503).
+    const version = versions
+      ? await this.insertVersion(tx, ctx, def, target, value, {
+          effectiveFrom: null,
+          reason: null,
+        })
+      : null;
     if (riskClass) {
       if (!this.o.approvals)
         throw new Error(
@@ -237,6 +405,7 @@ export class SettingsService {
         tier: target.tier,
         scopeId: target.scopeId,
         value,
+        ...(version ? { versionId: version.id, effectiveFrom: null, reason: null } : {}),
       };
       // The checker sees what changes at this scope (IPB-07-15, @IPB-07-AT-06).
       const [cur] = await this.o.store.read(tx, key, [target]);
@@ -247,10 +416,510 @@ export class SettingsService {
         summary: `Change ${key} at ${target.tier}`,
         diff: { before: cur ? { [key]: cur.value } : null, after: { [key]: value } },
       });
+      if (versions && version)
+        await versions.update(tx, version.id, { status: "PENDING_APPROVAL", mcRequestId: req.id });
       return { status: "pending", requestId: req.id } as const;
     }
-    const version = await this.write(tx, ctx, def, target, value, null);
-    return { status: "applied", version } as const;
+    if (versions && version) {
+      const now = this.now();
+      await this.supersedeActive(tx, ctx, def, target, version.id, now, false);
+      await versions.update(tx, version.id, {
+        status: "ACTIVE",
+        effectiveFrom: now,
+        decidedAt: now,
+        activatedAt: now,
+      });
+    }
+    const stored = await this.write(tx, ctx, def, target, value, null);
+    return { status: "applied", version: stored } as const;
+  }
+
+  /** Seed the scope's history (the backfill) if needed, then insert a version. */
+  private async insertVersion(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    target: SettingScopeRef,
+    value: unknown,
+    v: { effectiveFrom: Date | null; reason: string | null },
+  ): Promise<SettingVersion> {
+    const versions = this.needVersions();
+    await versions.seed(tx, def.key, target, ctx.principal.id);
+    return versions.insert(tx, {
+      key: def.key,
+      tier: target.tier,
+      scopeId: target.scopeId,
+      tenantId: tenantOfTier(ctx, target.tier),
+      value,
+      effectiveFrom: v.effectiveFrom,
+      status: "DRAFT",
+      reason: v.reason,
+      createdBy: ctx.principal.id,
+    });
+  }
+
+  /** Move the scope's ACTIVE version, if any, to SUPERSEDED by `byId`. */
+  private async supersedeActive(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    target: SettingScopeRef,
+    byId: string,
+    at: Date,
+    ledger: boolean,
+  ): Promise<SettingVersion | null> {
+    const versions = this.needVersions();
+    const prev = await versions.active(tx, def.key, target);
+    if (!prev) return null;
+    await versions.update(tx, prev.id, {
+      status: "SUPERSEDED",
+      supersededAt: at,
+      supersededBy: byId,
+    });
+    if (ledger) await this.ledgerVersion(tx, "supersede", prev, { superseded_by: byId });
+    return prev;
+  }
+
+  private async ledgerVersion(
+    tx: Tx,
+    action: keyof typeof SETTING_VERSION_ACTIONS,
+    v: SettingVersion,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    // The ledger keeps digests of these; the value itself stays in the version row.
+    await this.o.audit.record(tx, {
+      action: SETTING_VERSION_ACTIONS[action],
+      resourceType: "setting_version",
+      resourceId: v.id,
+      after: {
+        key: v.key,
+        tier: v.tier,
+        scope_id: v.scopeId,
+        effective_from: v.effectiveFrom,
+        value_digest: canonicalDigest({ value: v.value }),
+        mc_request_id: v.approvalRequestId,
+        ...extra,
+      },
+    });
+  }
+
+  /**
+   * Propose a value of `key` at `target` (PR-FBX-15 part (2); R1-D-500): a DRAFT version, with the
+   * instant it takes effect (omitted: as soon as the key allows after approval) and a reason.
+   * The instant is checked now against the earliest the key allows and again when it is decided.
+   */
+  async propose(
+    ctx: KernelContext,
+    key: string,
+    target: SettingScopeRef,
+    value: unknown,
+    opts: ProposeOptions = {},
+  ): Promise<SettingVersion> {
+    const def = this.registry.require(key);
+    this.assertWritable(ctx, def, target);
+    if (value !== null) assertValid(def, value);
+    const reason = checkReason(opts.reason, false);
+    const chosen =
+      opts.effectiveFrom === undefined ? null : instantOf(opts.effectiveFrom, "effectiveFrom");
+    if (chosen) await this.assertInstant(def, ctx.tenantId, chosen, this.now());
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        if (value !== null) await this.assertTighten(tx, ctx, def, target, value);
+        const v = await this.insertVersion(tx, ctx, def, target, value, {
+          effectiveFrom: chosen,
+          reason,
+        });
+        await this.ledgerVersion(tx, "propose", v);
+        return v;
+      },
+      { action: SETTING_VERSION_ACTIONS.propose, ...(reason ? { reason } : {}) },
+    );
+  }
+
+  /**
+   * Submit a DRAFT version, by its maker. A key under maker-checker raises an approval request at
+   * the key's class with the value, the instant and the reason, so the checker approves the date
+   * too (as rule publication's `effectiveFrom`, R1-D-113). Otherwise it is decided now: SCHEDULED
+   * for a later instant, applied for one already reached. Never retroactive (IPB-UX-013).
+   */
+  async submit(ctx: KernelContext, versionId: string): Promise<SubmitResult> {
+    const versions = this.needVersions();
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const v = await this.lockVersion(tx, versionId, ["DRAFT"]);
+        if (v.createdBy !== ctx.principal.id)
+          throw new IpbError("IPB-UX-011", {
+            detail: `${v.key}: only the version's maker submits it`,
+            meta: { key: v.key, version_id: v.id },
+          });
+        const def = this.registry.require(v.key);
+        const target = { tier: v.tier, scopeId: v.scopeId };
+        this.assertWritable(ctx, def, target);
+        if (v.value !== null) {
+          assertValid(def, v.value);
+          await this.assertTighten(tx, ctx, def, target, v.value);
+        }
+        const riskClass = def.mc || (await this.deactivationClass(tx, def, target, v.value));
+        if (riskClass) {
+          if (!this.o.approvals)
+            throw new Error(
+              `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
+            );
+          const [cur] = await this.o.store.read(tx, def.key, [target]);
+          const payload: SettingChangePayload = {
+            key: def.key,
+            tier: v.tier,
+            scopeId: v.scopeId,
+            value: v.value,
+            versionId: v.id,
+            effectiveFrom: v.effectiveFrom,
+            reason: v.reason,
+          };
+          const when = v.effectiveFrom ?? `as soon as ${effectiveModeOf(def)} allows`;
+          const req = await this.o.approvals.request(tx, {
+            action: SETTING_CHANGE_ACTION,
+            riskClass,
+            payload: payload as unknown as Record<string, unknown>,
+            summary: `Change ${def.key} at ${v.tier}, effective ${when}`,
+            diff: {
+              before: cur ? { [def.key]: cur.value } : null,
+              after: { [def.key]: v.value, effective_from: v.effectiveFrom },
+            },
+          });
+          const moved = await versions.update(tx, v.id, {
+            status: "PENDING_APPROVAL",
+            mcRequestId: req.id,
+          });
+          await this.ledgerVersion(tx, "submit", moved);
+          return { status: "pending", versionId: v.id, requestId: req.id } as const;
+        }
+        await this.ledgerVersion(tx, "submit", v);
+        return this.decide(tx, ctx, def, v, null);
+      },
+      { action: SETTING_VERSION_ACTIONS.submit },
+    );
+  }
+
+  /**
+   * Decide a submitted or approved version at the decision instant: its instant (chosen, or the
+   * earliest the key allows) must not be before the earliest permitted, else IPB-UX-013 (owner
+   * answer #308 (2): refused, never moved forward). Applied when reached, else SCHEDULED.
+   */
+  private async decide(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    v: SettingVersion,
+    requestId: string | null,
+  ): Promise<SubmitResult> {
+    const versions = this.needVersions();
+    const now = this.now();
+    const earliest = await earliestEffective(def, ctx.tenantId, now, this.o);
+    const chosen = v.effectiveFrom ? new Date(v.effectiveFrom) : earliest;
+    if (chosen.getTime() < earliest.getTime()) throw notRetroactive(def, chosen, earliest);
+    if (chosen.getTime() > now.getTime()) {
+      const taken = await versions.list(tx, {
+        key: def.key,
+        tier: v.tier,
+        scopeId: v.scopeId,
+        statuses: ["SCHEDULED"],
+        limit: MAX_VERSION_PAGE,
+      });
+      if (taken.items.some((x) => x.effectiveFrom === chosen.toISOString()))
+        throw new IpbError("IPB-UX-014", {
+          detail: `${def.key}: another version is already scheduled at ${v.tier} for ${chosen.toISOString()}; withdraw it first`,
+          meta: { key: def.key, version_id: v.id, effective_from: chosen.toISOString() },
+        });
+      const moved = await versions.update(tx, v.id, {
+        status: "SCHEDULED",
+        effectiveFrom: chosen,
+        decidedAt: now,
+      });
+      await this.ledgerVersion(tx, "schedule", moved);
+      await this.o.scheduleActivation?.(tx, v.id, chosen);
+      return { status: "scheduled", versionId: v.id, effectiveFrom: chosen.toISOString() } as const;
+    }
+    const moved = await versions.update(tx, v.id, {
+      status: v.status === "DRAFT" || v.status === "PENDING_APPROVAL" ? v.status : "DRAFT",
+      effectiveFrom: chosen,
+      decidedAt: now,
+    });
+    const version = await this.activate(tx, ctx, def, moved, requestId ?? v.approvalRequestId);
+    return {
+      status: "applied",
+      versionId: v.id,
+      effectiveFrom: chosen.toISOString(),
+      version,
+    } as const;
+  }
+
+  /** Activate a version: supersede the scope's ACTIVE one, update the projection, ledger both. */
+  private async activate(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    v: SettingVersion,
+    requestId: string | null,
+  ): Promise<number> {
+    const versions = this.needVersions();
+    const target = { tier: v.tier, scopeId: v.scopeId };
+    const now = this.now();
+    const prev = await versions.active(tx, def.key, target);
+    if (prev?.effectiveFrom && v.effectiveFrom && prev.effectiveFrom > v.effectiveFrom) {
+      // A later version is already in force: this one's turn passed while it was, so it closes.
+      const done = await versions.update(tx, v.id, {
+        status: "SUPERSEDED",
+        supersededAt: now,
+        supersededBy: prev.id,
+      });
+      await this.ledgerVersion(tx, "supersede", done, { superseded_by: prev.id });
+      const [cur] = await this.o.store.read(tx, def.key, [target]);
+      return cur?.version ?? 0;
+    }
+    await this.supersedeActive(tx, ctx, def, target, v.id, now, true);
+    const active = await versions.update(tx, v.id, { status: "ACTIVE", activatedAt: now });
+    await this.ledgerVersion(tx, "activate", active);
+    // The projection, `settings.setting.change` and SettingChanged at activation, not approval.
+    return this.write(tx, ctx, def, target, v.value, requestId);
+  }
+
+  private async lockVersion(
+    tx: Tx,
+    versionId: string,
+    allowed: readonly SettingVersionStatus[],
+  ): Promise<SettingVersion> {
+    if (typeof versionId !== "string" || !/^stv_[0-9A-HJKMNP-TV-Z]{26}$/.test(versionId))
+      throw new RangeError("not a setting version id");
+    const v = await this.needVersions().get(tx, versionId, true);
+    if (!v) throw new RangeError(`no setting version ${versionId}`);
+    if (!allowed.includes(v.status))
+      throw new IpbError("IPB-UX-014", {
+        detail: `setting version ${versionId} is ${v.status}, not ${allowed.join(" or ")}`,
+        meta: { version_id: versionId, status: v.status },
+      });
+    return v;
+  }
+
+  private async assertInstant(def: SettingDef, tenantId: string, at: Date, now: Date) {
+    const earliest = await earliestEffective(def, tenantId, now, this.o);
+    if (at.getTime() < earliest.getTime()) throw notRetroactive(def, at, earliest);
+    if (!(await isInstantOfMode(def, tenantId, at, this.o)))
+      throw new IpbError("IPB-UX-013", {
+        detail: `${def.key}: ${at.toISOString()} is not an instant of the ${effectiveModeOf(def)} kind`,
+        meta: {
+          key: def.key,
+          effective_from: at.toISOString(),
+          effective_mode: effectiveModeOf(def),
+        },
+      });
+  }
+
+  /**
+   * Withdraw a version (PR-FBX-15 part (2)): a DRAFT or PENDING_APPROVAL one by its maker (cancel
+   * its approval request through the approvals engine too; an approval of a withdrawn version is
+   * refused); a SCHEDULED one by a principal who may change the key, through a checker at the
+   * key's class when it has one (owner answer #308 (3)), before its instant.
+   */
+  async withdraw(
+    ctx: KernelContext,
+    versionId: string,
+    opts: { reason: string },
+  ): Promise<WithdrawResult> {
+    const reason = checkReason(opts.reason, true)!;
+    const versions = this.needVersions();
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const v = await this.lockVersion(tx, versionId, ["DRAFT", "PENDING_APPROVAL", "SCHEDULED"]);
+        const def = this.registry.require(v.key);
+        const target = { tier: v.tier, scopeId: v.scopeId };
+        if (v.status !== "SCHEDULED") {
+          if (v.createdBy !== ctx.principal.id)
+            throw new IpbError("IPB-UX-011", {
+              detail: `${v.key}: only the version's maker withdraws it before it is scheduled`,
+              meta: { key: v.key, version_id: v.id },
+            });
+          const moved = await versions.update(tx, v.id, {
+            status: "WITHDRAWN",
+            decidedAt: this.now(),
+          });
+          await this.ledgerVersion(tx, "withdraw", moved, { reason_given: true });
+          return { status: "withdrawn", versionId: v.id } as const;
+        }
+        this.assertWritable(ctx, def, target);
+        this.assertNotReached(def, v);
+        if (def.mc) {
+          if (!this.o.approvals)
+            throw new Error(
+              `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
+            );
+          const payload: SettingWithdrawPayload = {
+            key: def.key,
+            tier: v.tier,
+            scopeId: v.scopeId,
+            versionId: v.id,
+            reason,
+          };
+          const req = await this.o.approvals.request(tx, {
+            action: SETTING_WITHDRAW_ACTION,
+            riskClass: def.mc,
+            payload: payload as unknown as Record<string, unknown>,
+            summary: `Withdraw the ${def.key} change scheduled for ${v.effectiveFrom}`,
+            diff: { before: { [def.key]: v.value, effective_from: v.effectiveFrom }, after: {} },
+          });
+          return { status: "pending", requestId: req.id } as const;
+        }
+        const moved = await versions.update(tx, v.id, {
+          status: "WITHDRAWN",
+          decidedAt: this.now(),
+        });
+        await this.ledgerVersion(tx, "withdraw", moved, { reason_given: true });
+        return { status: "withdrawn", versionId: v.id } as const;
+      },
+      { action: SETTING_VERSION_ACTIONS.withdraw, reason },
+    );
+  }
+
+  private assertNotReached(def: SettingDef, v: SettingVersion): void {
+    if (v.effectiveFrom && Date.parse(v.effectiveFrom) <= this.now().getTime())
+      throw new IpbError("IPB-UX-013", {
+        detail: `${def.key}: the version took effect at ${v.effectiveFrom}; propose a new value instead`,
+        meta: { key: def.key, version_id: v.id },
+      });
+  }
+
+  /** Executor of an approved `settings.setting.withdraw` request, in the approving transaction. */
+  async applyApprovedWithdrawal(
+    tx: Tx,
+    payload: SettingWithdrawPayload,
+    requestId: string,
+  ): Promise<void> {
+    const v = await this.lockVersion(tx, payload.versionId, ["SCHEDULED"]);
+    if (v.key !== payload.key || v.tier !== payload.tier || v.scopeId !== payload.scopeId)
+      throw new IpbError("IPB-UX-014", {
+        detail: "the withdrawal's payload does not match its version",
+        meta: { version_id: v.id },
+      });
+    const def = this.registry.require(v.key);
+    this.assertNotReached(def, v);
+    const moved = await this.needVersions().update(tx, v.id, {
+      status: "WITHDRAWN",
+      decidedAt: this.now(),
+    });
+    await this.ledgerVersion(tx, "withdraw", moved, { withdraw_request_id: requestId });
+  }
+
+  /**
+   * Close the versions an approval request carried when the request is rejected or expires (call
+   * it from the product's handling of the approvals engine's rejection and expiry): each
+   * PENDING_APPROVAL version becomes REJECTED. Returns how many moved.
+   */
+  async rejectRequest(tx: Tx, requestId: string): Promise<number> {
+    const versions = this.needVersions();
+    let n = 0;
+    for (const v of await versions.byRequest(tx, requestId)) {
+      if (v.status !== "PENDING_APPROVAL") continue;
+      const moved = await versions.update(tx, v.id, { status: "REJECTED", decidedAt: this.now() });
+      await this.ledgerVersion(tx, "reject", moved);
+      n++;
+    }
+    return n;
+  }
+
+  /** The versions of `key` at `target`, newest first and paged, with the same readers as `history`. */
+  async versions(
+    ctx: KernelContext,
+    key: string,
+    target: SettingScopeRef,
+    page: { status?: readonly SettingVersionStatus[]; limit?: number; cursor?: string } = {},
+  ): Promise<SettingVersionPage> {
+    const def = this.registry.require(key);
+    this.assertHistoryReadable(ctx, def, target);
+    const versions = this.needVersions();
+    const limit = Math.floor(page.limit ?? 50);
+    if (!(limit >= 1 && limit <= MAX_VERSION_PAGE))
+      throw new RangeError(`limit is 1 to ${MAX_VERSION_PAGE}`);
+    historyCursor(page.cursor);
+    return this.o.kernel.read(ctx, (tx) =>
+      versions.list(tx, {
+        key,
+        tier: target.tier,
+        scopeId: target.scopeId,
+        limit,
+        ...(page.status ? { statuses: page.status } : {}),
+        ...(page.cursor !== undefined ? { cursor: page.cursor } : {}),
+      }),
+    );
+  }
+
+  /**
+   * Activate the SCHEDULED versions due at `now` that `ctx` can see (its tenant, or the platform
+   * tiers in a platform context), earliest first, each in its own ledgered transaction; idempotent.
+   * Call it from the product's sweep or its activation timer, as a service principal.
+   */
+  async activateDue(
+    ctx: KernelContext,
+    opts: { limit?: number } = {},
+  ): Promise<{ activated: string[] }> {
+    if (ctx.principal.type !== "service")
+      throw new IpbError("IPB-UX-011", { detail: "activation runs as a service principal" });
+    const versions = this.needVersions();
+    const limit = Math.floor(opts.limit ?? 100);
+    if (!(limit >= 1 && limit <= 1000)) throw new RangeError("limit is 1 to 1000");
+    const now = this.now();
+    const due = await this.o.kernel.read(ctx, (tx) => versions.due(tx, now, limit));
+    const activated: string[] = [];
+    for (const d of due) {
+      const done = await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const v = await versions.get(tx, d.id, true);
+          if (!v || v.status !== "SCHEDULED") return false;
+          const def = this.registry.require(v.key);
+          await this.activate(tx, ctx, def, v, v.approvalRequestId);
+          return true;
+        },
+        { action: SETTING_VERSION_ACTIONS.activate },
+      );
+      if (done) activated.push(d.id);
+    }
+    return { activated };
+  }
+
+  /**
+   * The backfill (config/0007; IPB-09-29), a batched, idempotent worker job: up to `limit` scopes
+   * with a stored value or history but no versions get them (each change but the last SUPERSEDED,
+   * the value in force ACTIVE), in the caller's tenant (or the platform tiers in a platform
+   * context), in one ledgered transaction. Run until it returns 0. Writing a version seeds its
+   * scope the same way, so the job only speeds up past-date reads of untouched scopes.
+   */
+  async backfillVersions(
+    ctx: KernelContext,
+    opts: { limit?: number } = {},
+  ): Promise<{ scopes: number; versions: number }> {
+    if (ctx.principal.type !== "service")
+      throw new IpbError("IPB-UX-011", { detail: "the backfill runs as a service principal" });
+    const versions = this.needVersions();
+    const limit = Math.floor(opts.limit ?? 200);
+    if (!(limit >= 1 && limit <= 1000)) throw new RangeError("limit is 1 to 1000");
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const scopes = await versions.unseeded(tx, limit, ctx.scope !== "platform");
+        let n = 0;
+        for (const sc of scopes) n += await versions.seed(tx, sc.key, sc.ref, ctx.principal.id);
+        await this.o.audit.record(tx, {
+          action: SETTING_VERSION_ACTIONS.backfill,
+          resourceType: "setting_version",
+          resourceId: ctx.scope === "platform" ? "platform" : ctx.tenantId,
+          after: { scopes: scopes.length, versions: n },
+        });
+        return { scopes: scopes.length, versions: n };
+      },
+      { action: SETTING_VERSION_ACTIONS.backfill },
+    );
   }
 
   /**
@@ -280,23 +949,69 @@ export class SettingsService {
         detail: `${key} changes under maker-checker; set it after the tenant exists`,
         meta: { key, tier: "TENANT" },
       });
+    assertImmediate(def);
     assertValid(def, value);
     const target: SettingScopeRef = { tier: "TENANT", scopeId: ctx.tenantId };
     await this.assertTighten(tx, ctx, def, target, value);
+    if (this.o.store.versions) {
+      const v = await this.insertVersion(tx, ctx, def, target, value, {
+        effectiveFrom: null,
+        reason: null,
+      });
+      const now = this.now();
+      await this.o.store.versions.update(tx, v.id, {
+        status: "ACTIVE",
+        effectiveFrom: now,
+        decidedAt: now,
+        activatedAt: now,
+      });
+    }
     return this.write(tx, ctx, def, target, value, null);
   }
 
   /** Executor for an approved change, called by the approvals engine inside its transaction. */
   async applyApproved(tx: Tx, payload: SettingChangePayload, requestId: string): Promise<number> {
     const def = this.registry.require(payload.key);
-    assertValid(def, payload.value);
-    await this.assertTighten(
-      tx,
-      tx.ctx,
-      def,
-      { tier: payload.tier, scopeId: payload.scopeId },
-      payload.value,
-    );
+    if (payload.value !== null) assertValid(def, payload.value);
+    const target = { tier: payload.tier, scopeId: payload.scopeId };
+    if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);
+    if (payload.versionId !== undefined) {
+      // The version is the record: the payload must be the one the maker submitted.
+      const v = await this.lockVersion(tx, payload.versionId, ["PENDING_APPROVAL"]);
+      if (
+        v.key !== payload.key ||
+        v.tier !== payload.tier ||
+        v.scopeId !== payload.scopeId ||
+        canonicalDigest({ value: v.value }) !== canonicalDigest({ value: payload.value }) ||
+        (v.effectiveFrom ?? null) !== (payload.effectiveFrom ?? null) ||
+        (v.approvalRequestId !== null && v.approvalRequestId !== requestId)
+      )
+        throw new IpbError("IPB-UX-014", {
+          detail: `${def.key}: the approved payload does not match its version`,
+          meta: { key: def.key, version_id: v.id },
+        });
+      const r = await this.decide(tx, tx.ctx, def, v, requestId);
+      if (r.status === "applied") return r.version;
+      const [cur] = await this.o.store.read(tx, def.key, [target]);
+      return cur?.version ?? 0;
+    }
+    // A request raised before config/0007: applied on approval, for an immediate key only.
+    assertImmediate(def);
+    if (this.o.store.versions) {
+      const v = await this.insertVersion(tx, tx.ctx, def, target, payload.value, {
+        effectiveFrom: null,
+        reason: null,
+      });
+      const now = this.now();
+      await this.supersedeActive(tx, tx.ctx, def, target, v.id, now, false);
+      await this.o.store.versions.update(tx, v.id, {
+        status: "ACTIVE",
+        effectiveFrom: now,
+        decidedAt: now,
+        activatedAt: now,
+        mcRequestId: requestId,
+      });
+    }
     return this.write(
       tx,
       tx.ctx,
@@ -500,4 +1215,53 @@ export class SettingsService {
         meta: { key: def.key, tier: target.tier },
       });
   }
+}
+
+/** IPB-UX-014: a key with another effective mode changes only through `propose` and `submit`. */
+function assertImmediate(def: SettingDef): void {
+  if (effectiveModeOf(def) !== "immediate")
+    throw new IpbError("IPB-UX-014", {
+      detail: `${def.key} takes effect ${effectiveModeOf(def)}; propose and submit a dated version`,
+      meta: { key: def.key, effective_mode: effectiveModeOf(def) },
+    });
+}
+
+function tenantOfTier(ctx: KernelContext, tier: SettingScopeRef["tier"]): string | null {
+  return tier === "TENANT" || tier === "ENTITY" || tier === "UNIT" || tier === "USER"
+    ? ctx.tenantId
+    : null;
+}
+
+const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>
+  a.tier === b.tier && a.scopeId === b.scopeId;
+
+/** Stored rows with each scope's due SCHEDULED version in place of its stored value. */
+function overlayDue(
+  stored: readonly import("./types.js").StoredSetting[],
+  due: readonly SettingAt[],
+): import("./types.js").StoredSetting[] {
+  if (due.length === 0) return [...stored];
+  const out = stored.filter((r) => !due.some((d) => sameRef(r, d.ref)));
+  for (const d of due)
+    if (d.value !== null)
+      out.push({
+        key: stored.find((r) => sameRef(r, d.ref))?.key ?? "",
+        tier: d.ref.tier,
+        scopeId: d.ref.scopeId,
+        value: d.value,
+        version: stored.find((r) => sameRef(r, d.ref))?.version ?? 0,
+      });
+  return out;
+}
+
+/** The held entry of the scope that supplied a resolved value (the innermost of its tier). */
+function pickSource(
+  held: readonly SettingAt[],
+  tier: SettingScopeRef["tier"],
+  refs: readonly SettingScopeRef[],
+): SettingAt | undefined {
+  const order = (h: SettingAt) => refs.findIndex((r) => sameRef(r, h.ref));
+  return held
+    .filter((h) => h.ref.tier === tier && h.value !== null)
+    .sort((a, b) => order(b) - order(a))[0];
 }
