@@ -1992,6 +1992,23 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.265 DPoP proofs signed in the browser (`crypto`; PR-FBX-999, R1-D-506)
+
+New data flow: a customer's browser holds a DPoP signing key and signs a proof for each request (RFC 9449). No new
+port, adapter, host or primitive (WebCrypto ES256, the C-11 profile the verifier already checks).
+
+- **S (stolen token):** an access token bound to the key's thumbprint (`cnf.jkt`) cannot be replayed without a
+  proof from that key. The private key is generated non-extractable, so script on the page (including an XSS
+  payload) can ask the browser to sign while it runs but cannot copy the key out; the CSP and the existing XSS
+  controls remain the defence against that, and a short token life limits it. A stored key that is extractable or
+  not P-256 is refused.
+- **T/R (replay, retargeting):** each proof has a fresh 16-byte `jti`, `iat`, `htm`, `htu` and `ath`; the verifier
+  claims each `jti` once and keeps its 60 s window.
+- **I (disclosure):** IndexedDB holds `CryptoKey` objects of this origin only; nothing is sent but the public key
+  and proofs. Sign-out deletes the key, so the next session's tokens bind to a new one.
+- **D (denial):** without IndexedDB the key lives in memory for the page (`persistent: false`) instead of failing;
+  a reload then needs a new sign-in.
+
 ### 3.264 Effective-dated settings (`config`, `contracts`; PR-FBX-15 part (2), R1-D-503)
 
 New table `config.setting_version` (migration `config/0007`; tenant-scoped, RLS enabled and forced) and a new data
