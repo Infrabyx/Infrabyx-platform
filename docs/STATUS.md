@@ -176,9 +176,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   no changeset pending in `main`; one decision fragment pending, R1-D-500 (the plan), for the next version PR
   (R1-D-490 to R1-D-499 assembled by this session's version PRs).
   Renovate's open PRs (#258, #494, #539, #540) were not touched.
-- **Open owner questions from this session:** #304 (R4's defaults, R1-D-494), #305 (an amount on approval items,
-  R1-D-495), #306 (the 16:20 order and the search check, R1-D-497), #307 ("accent colour" read as
-  `--color-primary`, R1-D-499); each recommended: accept. #308 (PR-FBX-15's plan) accepted 18 Dec 2026 (R1-D-501). **Owner task:** the translation review of the 91 Hindi drafts in
+- **Owner questions from this session:** #304 (R4's defaults, R1-D-494), #305 (an amount on approval items,
+  R1-D-495), #306 (the 16:20 order and the search check, R1-D-497) and #307 ("accent colour" read as
+  `--color-primary`, R1-D-499) accepted 19 Dec 2026, #305 with (2) = no (R1-D-504). #308 (PR-FBX-15's plan) accepted 18 Dec 2026 (R1-D-501). **Owner task:** the translation review of the 91 Hindi drafts in
   `docs/translation-review.md` (R2b to R4).
 - **Lock:** SESSION LOCK #262 set FREE at this handover.
 
