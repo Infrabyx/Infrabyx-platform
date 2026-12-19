@@ -1,5 +1,5 @@
 // Settings registry types (IPB-07 §07.3.3, §07.5).
-import type { SettingTier } from "@infrabyx/contracts/tiers";
+import type { EffectiveMode, SettingTier } from "@infrabyx/contracts/tiers";
 
 export type SettingType =
   | "bool"
@@ -52,6 +52,18 @@ export interface SettingDef {
    * checker; IPB-03-48, PL4 plan §3.5).
    */
   mcDeactivate?: "R2" | "R4";
+  /**
+   * The earliest instant a new value may take effect (`effective_mode`; PR-FBX-15 part (2),
+   * R1-D-500, R1-D-503): `immediate` (the default, today's behaviour), `next_business_date` or
+   * `next_open_period`. A key with another mode changes only through `propose` and `submit`; `set`
+   * refuses it (IPB-UX-014), so a loan-term key is never applied on approval by mistake.
+   */
+  effectiveMode?: EffectiveMode;
+  /**
+   * Whole days of notice (`min_notice_days`, 0 to 366): the earliest instant is also at least this
+   * many days after approval, before the mode's rule applies (owner answer #308 (4)). 0 unless set.
+   */
+  minNoticeDays?: number;
   help?: string;
   /** Present for templated keys such as int.{port}.primary. */
   pattern?: string;

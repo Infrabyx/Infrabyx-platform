@@ -3952,6 +3952,42 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jd. Effective-dated settings (`@infrabyx/config` 1.29.0, `@infrabyx/contracts` 1.82.0; PR-FBX-15 part (2); R1-D-500, R1-D-503)
+
+A setting can now be changed for a later instant: a version is proposed, approved where the key needs it, scheduled
+and then put in force, and the value in force at any past instant can be read. This answers RBI/DOR/2025-26/362,
+para 15 (changes in interest rates and charges only prospectively, with notice) for the keys a product marks.
+
+- **Apply migration `config/0007`** (expand-only). Until a key declares a mode, nothing changes: `set` works as
+  before and also records an ACTIVE version, so `valueAt` is exact from then on.
+- **Mark a key** in your settings tree: `effective_mode: next_business_date` (00:00 local of the first business
+  date after the decision), `next_open_period` (the start of the next open period) or `immediate` (the default),
+  and `min_notice_days: 30` for a notice the key requires (0–366, added before the mode's rule). `set` is refused
+  for a non-immediate key (`IPB-UX-014`); use `propose` then `submit`.
+- **Pass the calendars** the modes need: `new SettingsService({ ..., businessCalendar, periodCalendar,
+utcOffsetMinutes })` (`isBusinessDay("YYYY-MM-DD")`, `nextOpenPeriodStart(tenantId, after)`; offset default 330,
+  IST). A key whose mode needs a missing calendar fails at construction.
+- **Lifecycle:** `propose(ctx, key, scope, value, { effectiveFrom?, reason? })` gives a DRAFT; `submit(ctx, id)`, by
+  its maker, raises the approval request for a maker-checker key (the checker approves the value, the instant and
+  the reason) or decides at once: SCHEDULED for a later instant, ACTIVE when reached. An instant before the
+  earliest the key allows, or an approval that arrives after the chosen instant, is refused with `IPB-UX-013`: a
+  change is never retroactive. Two versions for the same instant, or a payload that does not match its version, are
+  refused with `IPB-UX-014`.
+- **Activation:** wire `scheduleActivation(tx, versionId, at)` to your own timer kind, or sweep: call
+  `activateDue(serviceCtx)` from a job (idempotent, one ledgered transaction per version). Reads do not wait for it:
+  `get`, `explain` and `valueAt` already return a due SCHEDULED version's value.
+- **Past instants:** `get(ctx, key, scope, { asOf })`, `explain(..., { asOf })` and `valueAt(ctx, key, scope, asOf)`
+  (with the version id, its `effectiveFrom` and its approval request). Before a scope's first record the package's
+  default answers, marked `from: "default"`. Scopes written before 0007 are answered from their change history;
+  run `backfillVersions(serviceCtx, { limit })` until it returns 0 to give them versions.
+- **Approvals engine:** register `settings.setting.withdraw` with `applyApprovedWithdrawal`, and call
+  `rejectRequest(tx, requestId)` when a request is rejected or expires, so its version closes as REJECTED.
+- **Withdraw:** `withdraw(ctx, id, { reason })`: a DRAFT or PENDING version by its maker; a SCHEDULED one by a
+  changer of the key before its instant (through maker-checker where the key has it).
+- **Finbyx:** mark the loan-term and charge keys `next_business_date` (with `min_notice_days` where the
+  sanction letter promises notice), pass the business calendar, wire `activateDue` into the daily sweep, and
+  register the withdrawal executor and the rejection hook.
+
 ## 7jc. A 44 px calendar button and a 64 px tab bar (`@infrabyx/ui` 1.15.0; PR-FBX-995 (b), PR-FBX-996; R1-D-499, owner question #307)
 
 - **`BusinessDatePicker`:** the calendar button is at least 44 × 44 px (the Finbyx standard §2.5; WCAG 2.2 SC 2.5.8

@@ -78,6 +78,16 @@ for (const k of doc.keys) {
     errors.push(`${k.key}: min_items is above max_items`);
   if (k.unique_items !== undefined && typeof k.unique_items !== "boolean")
     errors.push(`${k.key}: unique_items is true or false`);
+  if (
+    k.effective_mode !== undefined &&
+    !["immediate", "next_business_date", "next_open_period"].includes(k.effective_mode)
+  )
+    errors.push(`${k.key}: bad effective_mode ${k.effective_mode}`);
+  if (
+    k.min_notice_days !== undefined &&
+    !(Number.isInteger(k.min_notice_days) && k.min_notice_days >= 0 && k.min_notice_days <= 366)
+  )
+    errors.push(`${k.key}: min_notice_days is an integer from 0 to 366`);
   if (k.tighten && !["min", "max", "superset", "subset", true, false].includes(k.tighten))
     errors.push(`${k.key}: bad tighten ${k.tighten}`);
 }
@@ -119,6 +129,8 @@ const defs = doc.keys.map((k) => {
     change: k.change ?? [],
     mc: k.mc ?? false,
     ...(k.mc_deactivate ? { mcDeactivate: k.mc_deactivate } : {}),
+    ...(k.effective_mode !== undefined ? { effectiveMode: k.effective_mode } : {}),
+    ...(k.min_notice_days !== undefined ? { minNoticeDays: k.min_notice_days } : {}),
     ...(k.help ? { help: k.help } : {}),
     ...(isTemplate(k.key) ? { pattern: pattern(k.key) } : {}),
     source: k.source,

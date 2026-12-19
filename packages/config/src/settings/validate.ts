@@ -1,5 +1,6 @@
 // Type, bound and tighten checks (IPB-07-38, IPB-02-86).
 import { IpbError } from "@infrabyx/contracts/errors";
+import { EFFECTIVE_MODES } from "@infrabyx/contracts/tiers";
 import type { SettingDef } from "./types.js";
 
 const CIDR =
@@ -160,6 +161,18 @@ export function definitionErrors(def: SettingDef): string[] {
     out.push(`${def.key}: minItems is above maxItems`);
   if (def.uniqueItems !== undefined && typeof def.uniqueItems !== "boolean")
     out.push(`${def.key}: uniqueItems is true or false`);
+  if (
+    def.effectiveMode !== undefined &&
+    !(EFFECTIVE_MODES as readonly string[]).includes(def.effectiveMode)
+  )
+    out.push(`${def.key}: effectiveMode is one of ${EFFECTIVE_MODES.join(", ")}`);
+  if (
+    def.minNoticeDays !== undefined &&
+    !(Number.isInteger(def.minNoticeDays) && def.minNoticeDays >= 0 && def.minNoticeDays <= 366)
+  )
+    out.push(`${def.key}: minNoticeDays is an integer from 0 to 366`);
+  if (def.mcDeactivate && def.effectiveMode !== undefined && def.effectiveMode !== "immediate")
+    out.push(`${def.key}: mcDeactivate needs the immediate effective mode`);
   if (hasItems && def.default !== null && def.default !== undefined) {
     const e = typeError(def, def.default) ?? boundsError(def, def.default);
     if (e) out.push(`${def.key}: default ${e}`);
