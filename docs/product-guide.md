@@ -3952,6 +3952,14 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jg. Counts without decimals in the charts (`@infrabyx/ui` patch; FinbyxCl's returns dashboard; R1-D-508)
+
+A chart with `measure={{ kind: "count" }}` shows whole numbers without decimals in its direct labels, the stacked
+column's total and the table view: "3", not "3.00". A count that is not a whole number (an average) keeps two
+places. Amounts are unchanged: two places in ₹ lakh or ₹ crore on the chart, and the exact rupees and paise in the
+tooltip and the table's exact column; per cent too. `Sparkline` shows its default first and last figures without
+decimals when every value is a whole number; pass `from` and `to` to show them as the table does. Nothing to change.
+
 ## 7jf. An SMTP adapter for email, off until the owner picks a relay (`@infrabyx/connectors` minor, `@infrabyx/config` minor; PR-FBX-998; R1-D-507, owner question #313)
 
 `SmtpEmail` (`@infrabyx/connectors/email`) sends NOTIFY's rendered email through a provider's SMTP submission

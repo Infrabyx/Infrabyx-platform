@@ -21,10 +21,12 @@ import {
 import {
   CHART_LIMITS,
   assertAtMost,
+  countFigure,
   exactFigure,
   niceTicks,
   scaled,
   shortFigure,
+  tableFigure,
   tickFigure,
   unitCaption,
   type Measure,
@@ -122,7 +124,7 @@ function seriesTable(
   const rows = categories.map((c, i) => {
     const r: Record<string, string> = { c };
     series.forEach((s, k) => {
-      r[`v${k}`] = m.kind === "inr" ? scaled(m, s.values[i]!).toFixed(2) : s.values[i]!.toFixed(2);
+      r[`v${k}`] = tableFigure(m, s.values[i]!);
     });
     if (exact) r["x"] = exactFigure(m, series[0]!.values[i]!);
     return r;
@@ -490,7 +492,9 @@ export function StackedColumnChart({
           >
             {measure.kind === "percent"
               ? `${totals.at(-1)!.toFixed(1)}%`
-              : totals.at(-1)!.toFixed(2)}
+              : measure.kind === "count"
+                ? countFigure(totals.at(-1)!)
+                : totals.at(-1)!.toFixed(2)}
           </text>
         ),
       }}
@@ -738,7 +742,10 @@ export function Sparkline({
   t = en,
 }: {
   values: readonly number[];
-  /** The first and last figures as the table shows them (default: two places). */
+  /**
+   * The first and last figures as the table shows them (default: whole numbers without decimals
+   * when every value is one, as for counts; otherwise two places).
+   */
   from?: string;
   to?: string;
   label?: string;
@@ -748,11 +755,13 @@ export function Sparkline({
   const hi = Math.max(...values);
   const y = (v: number) => 20 - (16 * (v - lo)) / (hi - lo || 1);
   const x = (i: number) => 4 + (i * 92) / Math.max(1, values.length - 1);
+  const whole = values.every(Number.isInteger);
+  const figure = (v: number) => (whole ? String(v) : v.toFixed(2));
   const name =
     label ??
     t.t("ui.chart.trend", {
-      from: from ?? values[0]!.toFixed(2),
-      to: to ?? values.at(-1)!.toFixed(2),
+      from: from ?? figure(values[0]!),
+      to: to ?? figure(values.at(-1)!),
     });
   return (
     <svg

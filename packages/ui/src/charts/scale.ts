@@ -25,17 +25,31 @@ export function unitCaption(m: Measure, t: Messages): string {
   return m.unit ?? "";
 }
 
-/** A short figure for direct labels: two places in the axis unit; per cent with one place. */
-export function shortFigure(m: Measure, v: number): string {
-  const s = scaled(m, v);
-  return m.kind === "percent" ? `${s.toFixed(1)}%` : s.toFixed(2);
+/** A count: a whole number without decimals ("3", not "3.00"); a fraction with two places. */
+export function countFigure(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(2);
 }
 
-/** The exact figure for tooltips and tables: rupees and paise, or two places. */
+/**
+ * A short figure for direct labels: an amount with two places in the axis unit; per cent with one
+ * place; a count as `countFigure`.
+ */
+export function shortFigure(m: Measure, v: number): string {
+  const s = scaled(m, v);
+  if (m.kind === "percent") return `${s.toFixed(1)}%`;
+  return m.kind === "count" ? countFigure(s) : s.toFixed(2);
+}
+
+/** A table-view cell: an amount or per cent with two places in the column's unit; a count as `countFigure`. */
+export function tableFigure(m: Measure, v: number): string {
+  return m.kind === "count" ? countFigure(v) : scaled(m, v).toFixed(2);
+}
+
+/** The exact figure for tooltips and tables: rupees and paise, per cent with two places, or a count. */
 export function exactFigure(m: Measure, v: number): string {
   if (m.kind === "inr") return formatAmountInr(v);
   if (m.kind === "percent") return `${v.toFixed(2)}%`;
-  return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  return countFigure(v);
 }
 
 /** A tick label: no trailing zeros; per cent with its sign. */

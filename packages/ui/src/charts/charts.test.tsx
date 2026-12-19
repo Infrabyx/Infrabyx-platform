@@ -35,6 +35,49 @@ describe("chart figures", () => {
     expect(niceTicks(0, 16.9)).toEqual([0, 5, 10, 15, 20]);
     expect(niceTicks(88, 97.8)).toEqual([88, 90, 92, 94, 96, 98]);
   });
+
+  it("shows counts without decimals and amounts with paise (FinbyxCl's returns dashboard)", () => {
+    expect(shortFigure({ kind: "count" }, 3)).toBe("3");
+    expect(shortFigure({ kind: "count", unit: "returns" }, 1250)).toBe("1250");
+    expect(shortFigure({ kind: "count" }, 2.5)).toBe("2.50");
+    expect(exactFigure({ kind: "count" }, 3)).toBe("3");
+    expect(shortFigure({ kind: "inr", unit: "lakh" }, 3 * 10_000_000)).toBe("3.00");
+    expect(exactFigure({ kind: "inr", unit: "lakh" }, 300)).toBe("₹3.00");
+    const counts = html(
+      <ColumnChart
+        id="rt"
+        title="Returns filed"
+        summary="S"
+        measure={{ kind: "count" }}
+        categoryHeader="Month"
+        data={[
+          { label: "Oct", value: 2 },
+          { label: "Nov", value: 3 },
+        ]}
+        {...frame}
+      />,
+    );
+    expect(counts).not.toMatch(/\b[23]\.00\b/);
+    expect(counts).toContain(">3</text>");
+    const stacked = html(
+      <StackedColumnChart
+        id="rs"
+        title="Returns by status"
+        summary="S"
+        measure={{ kind: "count" }}
+        categoryHeader="Month"
+        categories={["Oct", "Nov"]}
+        segments={[
+          { name: "Filed", values: [2, 3] },
+          { name: "Pending", values: [1, 1] },
+        ]}
+        {...frame}
+      />,
+    );
+    expect(stacked).not.toMatch(/\b[1-4]\.00\b/);
+    expect(stacked).toContain(">4</text>");
+    expect(html(<Sparkline values={[1, 2, 3]} />)).toContain('aria-label="Trend from 1 to 3"');
+  });
 });
 
 describe("ColumnChart", () => {
@@ -265,8 +308,8 @@ describe("HorizontalBarChart, DonutChart, GaugeChart, Sparkline", () => {
     expect(html(<Sparkline values={[48.1, 49, 52.3]} />)).toContain(
       'role="img" aria-label="Trend from 48.10 to 52.30"',
     );
-    expect(html(<Sparkline values={[1, 2]} t={messages("hi-IN")} />)).toContain(
-      'aria-label="1.00 से 2.00 तक का रुझान"',
+    expect(html(<Sparkline values={[1.5, 2]} t={messages("hi-IN")} />)).toContain(
+      'aria-label="1.50 से 2.00 तक का रुझान"',
     );
   });
 });
