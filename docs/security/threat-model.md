@@ -1992,6 +1992,29 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.266 The EMAIL adapter `smtp` (`connectors`, `config`; PR-FBX-998, R1-D-507)
+
+A new adapter and data flow: NOTIFY's rendered email (addresses, subject, body, attachments) to a mail provider's
+SMTP submission service the owner picks later, over TLS; credentials from SECRETS. Off by default
+(`int.email.smtp.enabled`) and unproven in `sandbox-status.json`, so the routing check refuses it above staging.
+
+- **S (a server posing as the relay):** TLS 1.2 or later from the first byte (`implicit`) or after STARTTLS, the
+  certificate verified against the configured host name; a failed handshake refuses the send before any credential
+  or address is sent.
+- **T (STARTTLS stripping and response injection):** with `starttls`, a server that does not offer STARTTLS is
+  refused, nothing but EHLO is sent before it, and any byte received after the STARTTLS reply and before the
+  handshake refuses the send, so no plaintext is read as a reply inside TLS; the contract suite covers both.
+- **I (credentials):** read from SECRETS on every connection and never kept; AUTH only inside TLS; a refused login
+  is reported without the server's text. Message content is not logged.
+- **I/E (SSRF):** the host is resolved once and every address must be public (IPB-02-43); the socket connects to
+  the checked address.
+- **T (header injection):** addresses are checked by the port's schema; subjects and names that are not ASCII are
+  encoded (RFC 2047), attachment names are restricted ASCII, and the body is base64, so no line of the message
+  begins with a dot.
+- **D:** a connect timeout (10 s) and a whole-send deadline (60 s); a reply above a size cap closes the connection;
+  the server's SIZE limit is checked before the message is sent. No health probe unless `healthProbe` is set.
+- **Residency:** `IN` by default; `GLOBAL` requires a DPA reference (IPB-DEV-05).
+
 ### 3.265 DPoP proofs signed in the browser (`crypto`; PR-FBX-999, R1-D-506)
 
 New data flow: a customer's browser holds a DPoP signing key and signs a proof for each request (RFC 9449). No new

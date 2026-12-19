@@ -1367,6 +1367,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.2 EMAIL"
   },
   {
+    "key": "int.email.smtp.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-507",
+    "note": "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner picks a relay"
+  },
+  {
     "key": "int.email.from.{brand}",
     "tier": "BRAND",
     "type": "string",
@@ -7473,6 +7487,7 @@ export type SettingValueMap = {
   "int.workflow.task_queue_prefix": string | null;
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
+  "int.email.smtp.enabled": boolean;
   "int.email.reply_to": string | null;
   "int.email.dkim_selector": string | null;
   "int.email.bounce_webhook_path": string;

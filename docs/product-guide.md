@@ -3952,6 +3952,27 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jf. An SMTP adapter for email, off until the owner picks a relay (`@infrabyx/connectors` minor, `@infrabyx/config` minor; PR-FBX-998; R1-D-507, owner question #313)
+
+`SmtpEmail` (`@infrabyx/connectors/email`) sends NOTIFY's rendered email through a provider's SMTP submission
+service, so the provider can be chosen later by configuration. **Nothing changes for a product until the owner picks
+a relay:** `int.email.smtp.enabled` is off, and the adapter is unproven in `sandbox-status.json`, so the routing
+check refuses `int.email.provider = smtp` above staging.
+
+- **Options:** `enabled` (read `int.email.smtp.enabled` on every call), `host` (as its certificate names it), `tls`
+  (`"implicit"`, port 465, or `"starttls"`, port 587; `port` overrides), `secrets` with `usernamePath` and
+  `passwordPath` (e.g. `secrets/<env>/email/smtp/username`), `brands` (`from`, `fromName`, `replyTo` per brand, from
+  `int.email.from.<brand>`), `residency` (`IN` default; `GLOBAL` needs `dpaRef`), `storage` for attachments.
+- **TLS is required.** With STARTTLS the server must offer it, and nothing but EHLO is sent before it; TLS 1.2 or
+  later, the certificate checked against `host`. Credentials go only inside TLS (AUTH PLAIN, or LOGIN).
+- **What it sends:** rendered messages (`content`, text and HTML) with attachments. Render the template first: a
+  template message is refused, as are `sendRaw`, `getStatus`, `verifyWebhook`, `verifyDomain` and `suppress`
+  (`IPB-PORT-001`, reason `unsupported`). Keep the domain's SPF, DKIM and suppression in the relay's console.
+- **Errors:** a 4xx reply is `IPB-PORT-002` (retry); a 5xx reply is `IPB-PORT-001` with `definite: true` (no retry,
+  no failover); a refused login has reason `credentials`; a failed handshake `tls`; a server without STARTTLS
+  `tls_required`; a host with a private address `IPB-PORT-003` reason `address`.
+- **Resends:** with an idempotency key the Message-ID is the same on every attempt; SMTP itself is at-least-once.
+
 ## 7je. DPoP proofs from the browser (`@infrabyx/crypto` minor; PR-FBX-999; R1-D-506)
 
 A web portal whose access tokens are DPoP-bound (RFC 9449) makes its proofs with `@infrabyx/crypto/dpop-browser`
