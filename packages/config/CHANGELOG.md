@@ -1,5 +1,17 @@
 # @infrabyx/config
 
+## 1.29.0
+
+### Minor Changes
+
+- 7184931: PR-FBX-15 part (2), effective-dated settings (R1-D-500, R1-D-503). Migration `config/0007` adds `config.setting_version` (expand-only; existing callers unchanged). A key may declare `effective_mode` (`immediate` by default, `next_business_date`, `next_open_period`) and `min_notice_days` (0–366) in `settings-tree.yaml`. New `SettingsService` methods: `propose`, `submit`, `withdraw`, `versions`, `valueAt`, `activateDue` and `backfillVersions` (service principal), `rejectRequest` and `applyApprovedWithdrawal` for the approvals engine; `get` and `explain` take `{ asOf }`. A change never takes effect before it is approved and its notice has run (`IPB-UX-013`); a conflicting version is refused with `IPB-UX-014`. `set` is refused for a non-immediate key. Options: `businessCalendar`, `periodCalendar`, `utcOffsetMinutes` (default 330), `scheduleActivation` and `now`. Apply the migration; nothing else changes until a key declares a mode. See guide §7jd.
+
+### Patch Changes
+
+- Updated dependencies [7184931]
+  - @infrabyx/contracts@1.82.0
+  - @infrabyx/crypto@1.20.9
+
 ## 1.28.2
 
 ### Patch Changes
