@@ -1,6 +1,6 @@
 # R1 plan: PR-FBX-15, the settings framework (effective-dated values first)
 
-Status: **plan, for the owner (owner question #308, R1-D-500).** Asked in the owner's addendum of 18 Dec 2026,
+Status: **accepted by the owner on 18 Dec 2026 (owner question #308, R1-D-500, R1-D-501); part (2) next.** Asked in the owner's addendum of 18 Dec 2026,
 17:45 IST: part (2) first, in its own minor; then parts (3) and (4); parts (1) and (5) after that. The request has
 been open since 29 Oct 2026 (FinbyxCl P3-D1, read read-only at `01b427c`). Until it is built, Finbyx's settings
 apply on approval and its class, citation and owner live in `FBX_SETTING_META`.

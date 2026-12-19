@@ -165,7 +165,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   wrapper round `ClickToLoad`; guide §7iu to §7jc.
 - **Dated checks:** none fell due (18 Dec).
 - **Next, in order:**
-  1. **PR-FBX-15 part (2)**, effective-dated settings, once the owner has read owner question #308 (plan
+  1. **PR-FBX-15 part (2)**, effective-dated settings; the owner accepted the plan on 18 Dec 2026 (#308, R1-D-501; plan
      `docs/phases/R1-fbx-15-plan.md`; about one session; its own `config` and `contracts` minor and verified
      release); then parts (3) and (4); then (1) and (5).
   2. **21 Dec:** scan Keycloak 26.8.2-5; if it clears CVE-2026-136270, move to it and lift waiver R1-D-434.
@@ -178,7 +178,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   Renovate's open PRs (#258, #494, #539, #540) were not touched.
 - **Open owner questions from this session:** #304 (R4's defaults, R1-D-494), #305 (an amount on approval items,
   R1-D-495), #306 (the 16:20 order and the search check, R1-D-497), #307 ("accent colour" read as
-  `--color-primary`, R1-D-499), #308 (PR-FBX-15's plan and size, R1-D-500); each recommended: accept. **Owner task:** the translation review of the 91 Hindi drafts in
+  `--color-primary`, R1-D-499); each recommended: accept. #308 (PR-FBX-15's plan) accepted 18 Dec 2026 (R1-D-501). **Owner task:** the translation review of the 91 Hindi drafts in
   `docs/translation-review.md` (R2b to R4).
 - **Lock:** SESSION LOCK #262 set FREE at this handover.
 
