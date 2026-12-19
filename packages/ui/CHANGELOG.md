@@ -1,5 +1,12 @@
 # @infrabyx/ui
 
+## 1.15.1
+
+### Patch Changes
+
+- Updated dependencies [7184931]
+  - @infrabyx/contracts@1.82.0
+
 ## 1.15.0
 
 ### Minor Changes
