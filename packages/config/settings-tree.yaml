@@ -21,6 +21,16 @@
 #   effective_mode  earliest instant a new value may take effect: immediate (default) | next_business_date |
 #              next_open_period; any mode but immediate changes only through propose and submit (PR-FBX-15, R1-D-503)
 #   min_notice_days  whole days (0 to 366) the earliest instant is at least after approval (default 0)
+#   class      REGULATORY_FLOOR (no tier relaxes it past floor: IPB-UX-015; needs tighten and citation) |
+#              COMMERCIAL (default) | FIXED (pipeline or system only) (PR-FBX-15 part (3), R1-D-509)
+#   citation   { instrument_ref, section, url? (https) }: the rule behind the key
+#   floor      REGULATORY_FLOOR only: the loosest value any tier may hold (default: the key's default)
+#   owner      the function that answers for it, e.g. FN:CCO
+#   checker_role  keys under mc only: the role that must check a change (narrows the action's checkers)
+#   ui_group   the settings page's section, a lowercase slug (default: the key's first segment)
+#   levels_allowed  the tiers it may be set at (narrows tier, user_override and unit_override)
+#   step_up    every write by a person needs an MFA step-up within 300 seconds
+#   required   TENANT-settable keys only: no safe default; listed by attention until set at TENANT
 #   help       help key (IPB-07-42)
 #   source     IPB section that defines the key
 

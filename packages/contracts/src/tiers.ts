@@ -48,6 +48,51 @@ export const EFFECTIVE_MODES = ["immediate", "next_business_date", "next_open_pe
 export const EffectiveMode = z.enum(EFFECTIVE_MODES);
 export type EffectiveMode = z.infer<typeof EffectiveMode>;
 
+/**
+ * What a setting is (PR-FBX-15 part (3), R1-D-509): `REGULATORY_FLOOR`, a regulator's limit that no
+ * tier may relax (`IPB-UX-015`); `COMMERCIAL`, a business choice (the default); `FIXED`, changed only
+ * by the deploy pipeline.
+ */
+export const SETTING_CLASSES = ["REGULATORY_FLOOR", "COMMERCIAL", "FIXED"] as const;
+export const SettingClass = z.enum(SETTING_CLASSES);
+export type SettingClass = z.infer<typeof SettingClass>;
+
+/** Where a setting's rule comes from (the shape schedules use, R1-D-175): an instrument and section. */
+export const SettingCitation = z
+  .object({
+    instrumentRef: z.string().min(1).max(200),
+    section: z.string().min(1).max(200),
+    url: z
+      .string()
+      .url()
+      .max(500)
+      .refine((u) => u.startsWith("https://"), "https only")
+      .optional(),
+  })
+  .strict();
+export type SettingCitation = z.infer<typeof SettingCitation>;
+
+/**
+ * What needs action in the caller's tenant (`SettingsService.attention`, R1-D-509; the owner's
+ * addendum of 19 Dec 2026, 05:45 IST). Keys and counts only: no value of any setting.
+ */
+export interface SettingsAttention {
+  /** The window `scheduledSoon` covers, in days (1 to 90). */
+  withinDays: number;
+  /** PENDING_APPROVAL versions per `uiGroup`, with who may check them (role names, never people). */
+  pending: Array<{
+    uiGroup: string;
+    count: number;
+    checkers: Array<{ riskClass: "R2" | "R4" | "R5"; checkerRole: string | null }>;
+  }>;
+  /** The caller's own DRAFT versions, newest first. */
+  myDrafts: Array<{ versionId: string; key: string; uiGroup: string; createdAt: string }>;
+  /** SCHEDULED versions taking effect within `withinDays`, earliest first. */
+  scheduledSoon: Array<{ versionId: string; key: string; uiGroup: string; effectiveFrom: string }>;
+  /** Per `uiGroup`, the `required` keys with no TENANT-tier value. */
+  setupIncomplete: Array<{ uiGroup: string; keys: string[] }>;
+}
+
 /** One proposed value of a setting at one scope (config/0007). */
 export interface SettingVersion {
   /** `stv_…` */

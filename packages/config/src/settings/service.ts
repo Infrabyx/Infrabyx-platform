@@ -3,6 +3,7 @@
 // (IPB-07-39); maker-checker keys create an approval request instead (IPB-SEC-006).
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
+  ApprovalLevelInput,
   ApprovalGateway,
   AuditSink,
   KernelContext,
@@ -11,7 +12,11 @@ import type {
   Tx,
 } from "@infrabyx/contracts/kernel";
 import { isPlatformRole } from "@infrabyx/contracts/roles";
-import type { SettingVersion, SettingVersionStatus } from "@infrabyx/contracts/tiers";
+import type {
+  SettingsAttention,
+  SettingVersion,
+  SettingVersionStatus,
+} from "@infrabyx/contracts/tiers";
 import { canonicalDigest, type SecretKey } from "@infrabyx/crypto";
 import { internalEvent } from "../events.js";
 import { defaultRegistry, type SettingsRegistry } from "./registry.js";
@@ -33,7 +38,7 @@ import {
   type SettingsStore,
 } from "./store.js";
 import type { ResolutionScope, SettingDef, SettingHistoryPage, SettingScopeRef } from "./types.js";
-import { assertValid, tightenError } from "./validate.js";
+import { assertValid, citationText, floorError, tightenError } from "./validate.js";
 import {
   checkReason,
   earliestEffective,
@@ -68,6 +73,8 @@ export const SETTING_VERSION_ACTIONS = {
 /** Approval action of withdrawing a SCHEDULED version of a key under maker-checker. */
 export const SETTING_WITHDRAW_ACTION = SETTING_VERSION_ACTIONS.withdraw;
 export const MAX_VERSION_PAGE = 100;
+/** The most open versions `attention` reads in one call. */
+export const ATTENTION_SCAN_LIMIT = 1000;
 
 export interface SettingsServiceOptions extends EffectiveCalendars {
   store: SettingsStore;
@@ -89,7 +96,25 @@ export interface SettingsServiceOptions extends EffectiveCalendars {
   now?: () => Date;
 }
 
-export interface ProposeOptions {
+/** How fresh a step-up must be for a `stepUp` key (PR-FBX-15 part (3), R1-D-509), as for exports. */
+export const SETTING_STEP_UP_MAX_AGE_SECONDS = 300;
+
+/** The MFA step-up the caller passes from the verified session token (`mfa`, `iat`, `auth_time`). */
+export interface SettingStepUp {
+  mfa?: boolean;
+  /** Token issue time, seconds since the epoch; the MFA time when `authTime` is absent. */
+  iat: number;
+  /** When the user last authenticated, seconds since the epoch; preferred to `iat`. */
+  authTime?: number;
+}
+
+/** What a write may carry besides the value. */
+export interface WriteOptions {
+  /** Needed for a `stepUp` key by any principal but a service (R1-D-509). */
+  stepUp?: SettingStepUp;
+}
+
+export interface ProposeOptions extends WriteOptions {
   /** When the value takes effect; omitted, as soon as the key allows after approval. */
   effectiveFrom?: Date | string;
   /** Why (1 to 500 characters); kept with the version and shown to the checker. */
@@ -344,9 +369,10 @@ export class SettingsService {
     key: string,
     target: SettingScopeRef,
     value: unknown,
+    opts: WriteOptions = {},
   ): Promise<SetResult> {
     const def = this.registry.require(key);
-    this.assertWritable(ctx, def, target);
+    this.assertWritable(ctx, def, target, opts.stepUp);
     assertImmediate(def);
     assertValid(def, value);
     return this.o.kernel.mutate(ctx, (tx) => this.apply(tx, ctx, def, target, value), {
@@ -363,14 +389,20 @@ export class SettingsService {
    * validation, and the ledger entry and event in this transaction. A key under maker-checker still
    * returns `pending` with an approval request raised in this transaction. Only UNIT and TENANT.
    */
-  async setIn(tx: Tx, key: string, target: SettingScopeRef, value: unknown): Promise<SetResult> {
+  async setIn(
+    tx: Tx,
+    key: string,
+    target: SettingScopeRef,
+    value: unknown,
+    opts: WriteOptions = {},
+  ): Promise<SetResult> {
     const def = this.registry.require(key);
     if (target.tier !== "UNIT" && target.tier !== "TENANT")
       throw new IpbError("IPB-UX-008", {
         detail: `${key}: only UNIT and TENANT values are written inside a caller's transaction`,
         meta: { key, tier: target.tier },
       });
-    this.assertWritable(tx.ctx, def, target);
+    this.assertWritable(tx.ctx, def, target, opts.stepUp);
     assertImmediate(def);
     assertValid(def, value);
     return this.apply(tx, tx.ctx, def, target, value);
@@ -415,6 +447,7 @@ export class SettingsService {
         payload: payload as unknown as Record<string, unknown>,
         summary: `Change ${key} at ${target.tier}`,
         diff: { before: cur ? { [key]: cur.value } : null, after: { [key]: value } },
+        ...checkerLevels(def),
       });
       if (versions && version)
         await versions.update(tx, version.id, { status: "PENDING_APPROVAL", mcRequestId: req.id });
@@ -516,7 +549,7 @@ export class SettingsService {
     opts: ProposeOptions = {},
   ): Promise<SettingVersion> {
     const def = this.registry.require(key);
-    this.assertWritable(ctx, def, target);
+    this.assertWritable(ctx, def, target, opts.stepUp);
     if (value !== null) assertValid(def, value);
     const reason = checkReason(opts.reason, false);
     const chosen =
@@ -543,7 +576,11 @@ export class SettingsService {
    * too (as rule publication's `effectiveFrom`, R1-D-113). Otherwise it is decided now: SCHEDULED
    * for a later instant, applied for one already reached. Never retroactive (IPB-UX-013).
    */
-  async submit(ctx: KernelContext, versionId: string): Promise<SubmitResult> {
+  async submit(
+    ctx: KernelContext,
+    versionId: string,
+    opts: WriteOptions = {},
+  ): Promise<SubmitResult> {
     const versions = this.needVersions();
     return this.o.kernel.mutate(
       ctx,
@@ -556,7 +593,7 @@ export class SettingsService {
           });
         const def = this.registry.require(v.key);
         const target = { tier: v.tier, scopeId: v.scopeId };
-        this.assertWritable(ctx, def, target);
+        this.assertWritable(ctx, def, target, opts.stepUp);
         if (v.value !== null) {
           assertValid(def, v.value);
           await this.assertTighten(tx, ctx, def, target, v.value);
@@ -587,6 +624,7 @@ export class SettingsService {
               before: cur ? { [def.key]: cur.value } : null,
               after: { [def.key]: v.value, effective_from: v.effectiveFrom },
             },
+            ...checkerLevels(def),
           });
           const moved = await versions.update(tx, v.id, {
             status: "PENDING_APPROVAL",
@@ -725,7 +763,7 @@ export class SettingsService {
   async withdraw(
     ctx: KernelContext,
     versionId: string,
-    opts: { reason: string },
+    opts: { reason: string } & WriteOptions,
   ): Promise<WithdrawResult> {
     const reason = checkReason(opts.reason, true)!;
     const versions = this.needVersions();
@@ -748,7 +786,7 @@ export class SettingsService {
           await this.ledgerVersion(tx, "withdraw", moved, { reason_given: true });
           return { status: "withdrawn", versionId: v.id } as const;
         }
-        this.assertWritable(ctx, def, target);
+        this.assertWritable(ctx, def, target, opts.stepUp);
         this.assertNotReached(def, v);
         if (def.mc) {
           if (!this.o.approvals)
@@ -826,6 +864,96 @@ export class SettingsService {
       n++;
     }
     return n;
+  }
+
+  /**
+   * What needs action in the caller's tenant, for the settings page's "Needs your attention" block
+   * (the owner's addendum of 19 Dec 2026, 05:45 IST; R1-D-509): PENDING_APPROVAL versions counted
+   * per `uiGroup` with who may check them, the caller's DRAFT versions, SCHEDULED versions taking
+   * effect within `withinDays` (1 to 90, default 7), and the `required` keys with no TENANT-tier
+   * value. Read-only, under RLS; keys, ids, instants and counts only, never a value. Another
+   * user's USER-tier versions are left out; external principals and agents are refused.
+   */
+  async attention(
+    ctx: KernelContext,
+    opts: { withinDays?: number } = {},
+  ): Promise<SettingsAttention> {
+    const withinDays = opts.withinDays ?? 7;
+    if (!(Number.isInteger(withinDays) && withinDays >= 1 && withinDays <= 90))
+      throw new RangeError("withinDays is a whole number from 1 to 90");
+    const p = ctx.principal;
+    if (p.type === "external" || p.type === "agent")
+      throw new IpbError("IPB-UX-011", {
+        detail: "settings attention: not readable by an external principal or an agent",
+        meta: { reason: "principal_type" },
+      });
+    const versions = this.needVersions();
+    const now = this.now();
+    const until = now.getTime() + withinDays * 86_400_000;
+    const groupOf = (def: SettingDef | undefined, key: string) =>
+      def?.uiGroup ?? key.split(".")[0] ?? key;
+    return this.o.kernel.read(ctx, async (tx) => {
+      const open = await versions.openWork(tx, {
+        tenantId: ctx.tenantId,
+        statuses: ["DRAFT", "PENDING_APPROVAL", "SCHEDULED"],
+        limit: ATTENTION_SCAN_LIMIT,
+      });
+      const pending = new Map<
+        string,
+        {
+          count: number;
+          checkers: Map<string, SettingsAttention["pending"][number]["checkers"][number]>;
+        }
+      >();
+      const myDrafts: SettingsAttention["myDrafts"] = [];
+      const scheduledSoon: SettingsAttention["scheduledSoon"] = [];
+      for (const v of open) {
+        const mine = v.createdBy === p.id;
+        if (v.tier === "USER" && !mine) continue;
+        const def = this.registry.find(v.key);
+        const uiGroup = groupOf(def, v.key);
+        if (v.status === "DRAFT") {
+          if (mine) myDrafts.push({ versionId: v.id, key: v.key, uiGroup, createdAt: v.createdAt });
+        } else if (v.status === "PENDING_APPROVAL") {
+          const g = pending.get(uiGroup) ?? { count: 0, checkers: new Map() };
+          g.count++;
+          const riskClass = def?.mc || def?.mcDeactivate;
+          if (riskClass) {
+            const checkerRole = def?.checkerRole ?? null;
+            g.checkers.set(`${riskClass}/${checkerRole ?? ""}`, { riskClass, checkerRole });
+          }
+          pending.set(uiGroup, g);
+        } else if (v.effectiveFrom && Date.parse(v.effectiveFrom) <= until) {
+          scheduledSoon.push({
+            versionId: v.id,
+            key: v.key,
+            uiGroup,
+            effectiveFrom: v.effectiveFrom,
+          });
+        }
+      }
+      scheduledSoon.sort((a, b) => Date.parse(a.effectiveFrom) - Date.parse(b.effectiveFrom));
+      const unset = new Map<string, string[]>();
+      const tenantRef: SettingScopeRef = { tier: "TENANT", scopeId: ctx.tenantId };
+      for (const def of this.registry.all()) {
+        if (!def.required || def.pattern) continue;
+        const [row] = await this.o.store.read(tx, def.key, [tenantRef]);
+        if (row && row.value !== null) continue;
+        const g = groupOf(def, def.key);
+        unset.set(g, [...(unset.get(g) ?? []), def.key]);
+      }
+      return {
+        withinDays,
+        pending: [...pending].map(([uiGroup, g]) => ({
+          uiGroup,
+          count: g.count,
+          checkers: [...g.checkers.values()],
+        })),
+        myDrafts,
+        scheduledSoon,
+        setupIncomplete: [...unset].map(([uiGroup, keys]) => ({ uiGroup, keys })),
+      };
+    });
   }
 
   /** The versions of `key` at `target`, newest first and paged, with the same readers as `history`. */
@@ -1105,7 +1233,12 @@ export class SettingsService {
     return version;
   }
 
-  private assertWritable(ctx: KernelContext, def: SettingDef, target: SettingScopeRef): void {
+  private assertWritable(
+    ctx: KernelContext,
+    def: SettingDef,
+    target: SettingScopeRef,
+    stepUp?: SettingStepUp,
+  ): void {
     if (def.locked)
       throw new IpbError("IPB-SEC-020", {
         detail: `${def.key} is platform-locked`,
@@ -1125,6 +1258,9 @@ export class SettingsService {
         meta: { key: def.key, tier: target.tier },
       });
     if (def.change.length === 0) throw deny("no role may change this setting");
+    if (def.class === "FIXED" && p.type !== "service")
+      throw deny("a FIXED setting is changed only by the deploy pipeline");
+    if (def.stepUp && p.type !== "service") this.assertStepUp(def, target, stepUp);
     if (def.change.every((c) => c === "pipeline" || c === "system")) {
       if (p.type !== "service") throw deny("changed only by the deploy pipeline or system");
       return;
@@ -1182,6 +1318,24 @@ export class SettingsService {
     }
   }
 
+  /** A `stepUp` key's write needs an MFA step-up within 300 seconds (as an export approval does). */
+  private assertStepUp(def: SettingDef, target: SettingScopeRef, stepUp?: SettingStepUp): void {
+    const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
+    // Up to 30 s ahead is the identity provider's clock, not a future step-up.
+    const age = this.now().getTime() / 1000 - mfaAt;
+    if (stepUp?.mfa !== true || !(age >= -30 && age <= SETTING_STEP_UP_MAX_AGE_SECONDS))
+      throw new IpbError("IPB-UX-011", {
+        detail: `${def.key}: a change needs an MFA step-up within ${SETTING_STEP_UP_MAX_AGE_SECONDS} seconds`,
+        meta: {
+          key: def.key,
+          tier: target.tier,
+          reason: "step_up_required",
+          step_up: true,
+          required_acr: "mfa",
+        },
+      });
+  }
+
   private async assertTighten(
     tx: Tx,
     ctx: KernelContext,
@@ -1189,6 +1343,20 @@ export class SettingsService {
     target: SettingScopeRef,
     value: unknown,
   ): Promise<void> {
+    // The regulatory floor binds every tier, PLATFORM included (PR-FBX-15 part (4), R1-D-509).
+    const below = floorError(def, value);
+    if (below)
+      throw new IpbError("IPB-UX-015", {
+        detail: `${def.key}: ${below} (${citationText(def)})`,
+        meta: {
+          key: def.key,
+          tier: target.tier,
+          reason: "floor_violation",
+          ...(def.citation
+            ? { instrument_ref: def.citation.instrumentRef, section: def.citation.section }
+            : {}),
+        },
+      });
     if (def.tighten === undefined || target.tier === "PLATFORM") return;
     const units = unitChain(ctx.unitIds);
     // A UNIT write inherits from the units outside it (the chain before it), not from itself.
@@ -1215,6 +1383,11 @@ export class SettingsService {
         meta: { key: def.key, tier: target.tier },
       });
   }
+}
+
+/** A key's `checkerRole` as the request's first level: it narrows the action's checkers, never widens. */
+function checkerLevels(def: SettingDef): { levels?: ApprovalLevelInput[] } {
+  return def.checkerRole ? { levels: [{ checkerRoles: [def.checkerRole] }] } : {};
 }
 
 /** IPB-UX-014: a key with another effective mode changes only through `propose` and `submit`. */

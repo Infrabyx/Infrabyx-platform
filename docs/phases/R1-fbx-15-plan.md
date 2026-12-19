@@ -100,6 +100,11 @@ a verified release.
   with the citation in the problem's detail. `IPB-UX-008` keeps its meaning for scope precedence.
 - Tests: each class, the citation's shape, the floor refusal at every tier, the checker role narrowing.
 - **Size: about 700 lines; half a session.**
+- **Built 19 Dec 2026** with §6.2's attention reads (R1-D-509, owner question #314): the floor is `floor` or the
+  default and binds every tier, PLATFORM included, on write and read; `stepUp` and `levelsAllowed` as above;
+  `checkerRole` on change requests. Exit gate: the IPB-09 required checks, `metadata.test.ts` (10) and
+  `settings-attention.int.test.ts` (3, PostgreSQL), with every `config` (107), `contracts` (560) and settings
+  integration test passing.
 
 ## 3. Later: parts (1) and (5)
 

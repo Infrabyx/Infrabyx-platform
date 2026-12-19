@@ -1,5 +1,10 @@
 // Settings registry types (IPB-07 §07.3.3, §07.5).
-import type { EffectiveMode, SettingTier } from "@infrabyx/contracts/tiers";
+import type {
+  EffectiveMode,
+  SettingCitation,
+  SettingClass,
+  SettingTier,
+} from "@infrabyx/contracts/tiers";
 
 export type SettingType =
   | "bool"
@@ -64,6 +69,34 @@ export interface SettingDef {
    * many days after approval, before the mode's rule applies (owner answer #308 (4)). 0 unless set.
    */
   minNoticeDays?: number;
+  /**
+   * What the key is (`class`; PR-FBX-15 part (3), R1-D-509): `REGULATORY_FLOOR` (no tier may relax it
+   * past `floor`, `IPB-UX-015`; needs `tighten` and `citation`), `COMMERCIAL` (the default) or
+   * `FIXED` (only the deploy pipeline writes it; `change` is pipeline or system only).
+   */
+  class?: SettingClass;
+  /** The rule behind the key: instrument, section and an optional https link. */
+  citation?: SettingCitation;
+  /**
+   * `REGULATORY_FLOOR` only: the loosest value any tier may hold, in `tighten`'s direction; the
+   * registered `default` unless set. Moving it is a registry change, never a settings write.
+   */
+  floor?: unknown;
+  /** The function that answers for the key, such as `FN:CCO` (shown, and told of changes). */
+  owner?: string;
+  /**
+   * Keys under maker-checker only: the role that must check a change, passed to the approval request
+   * as its first level, so it narrows the action's checkers and never widens them.
+   */
+  checkerRole?: string;
+  /** The settings page's section, a lowercase slug (default: the key's first segment). */
+  uiGroup?: string;
+  /** The tiers it may be set at, narrowing what `tier`, `userOverride` and `unitOverride` allow. */
+  levelsAllowed?: readonly SettingTier[];
+  /** Every write needs an MFA step-up of at most 300 seconds, passed by the caller. */
+  stepUp?: boolean;
+  /** TENANT-settable keys only: no safe default for a tenant; set before go-live (`attention`). */
+  required?: boolean;
   help?: string;
   /** Present for templated keys such as int.{port}.primary. */
   pattern?: string;

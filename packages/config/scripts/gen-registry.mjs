@@ -88,6 +88,10 @@ for (const k of doc.keys) {
     !(Number.isInteger(k.min_notice_days) && k.min_notice_days >= 0 && k.min_notice_days <= 366)
   )
     errors.push(`${k.key}: min_notice_days is an integer from 0 to 366`);
+  if (k.class !== undefined && !["REGULATORY_FLOOR", "COMMERCIAL", "FIXED"].includes(k.class))
+    errors.push(`${k.key}: bad class ${k.class}`);
+  if (k.citation !== undefined && !(k.citation.instrument_ref && k.citation.section))
+    errors.push(`${k.key}: citation has instrument_ref and section`);
   if (k.tighten && !["min", "max", "superset", "subset", true, false].includes(k.tighten))
     errors.push(`${k.key}: bad tighten ${k.tighten}`);
 }
@@ -131,6 +135,24 @@ const defs = doc.keys.map((k) => {
     ...(k.mc_deactivate ? { mcDeactivate: k.mc_deactivate } : {}),
     ...(k.effective_mode !== undefined ? { effectiveMode: k.effective_mode } : {}),
     ...(k.min_notice_days !== undefined ? { minNoticeDays: k.min_notice_days } : {}),
+    // PR-FBX-15 part (3) (R1-D-509); the registry checks them again when it is built.
+    ...(k.class !== undefined ? { class: k.class } : {}),
+    ...(k.citation !== undefined
+      ? {
+          citation: {
+            instrumentRef: k.citation.instrument_ref,
+            section: k.citation.section,
+            ...(k.citation.url !== undefined ? { url: k.citation.url } : {}),
+          },
+        }
+      : {}),
+    ...(k.floor !== undefined ? { floor: k.floor } : {}),
+    ...(k.owner !== undefined ? { owner: k.owner } : {}),
+    ...(k.checker_role !== undefined ? { checkerRole: k.checker_role } : {}),
+    ...(k.ui_group !== undefined ? { uiGroup: k.ui_group } : {}),
+    ...(k.levels_allowed !== undefined ? { levelsAllowed: k.levels_allowed } : {}),
+    ...(k.step_up !== undefined ? { stepUp: k.step_up } : {}),
+    ...(k.required !== undefined ? { required: k.required } : {}),
     ...(k.help ? { help: k.help } : {}),
     ...(isTemplate(k.key) ? { pattern: pattern(k.key) } : {}),
     source: k.source,
