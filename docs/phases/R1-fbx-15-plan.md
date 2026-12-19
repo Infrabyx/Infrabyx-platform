@@ -125,8 +125,91 @@ Whole request: about **3.5 sessions** (part (2): 1; parts (3) and (4): 0.5; part
 
 ## 5. Exit gate for part (2)
 
-- [ ] Migration `config/0007` expand-only, RLS lint clean, backfill idempotent.
-- [ ] The tests above green; existing `config` tests unchanged.
-- [ ] Threat model, guide section, adoption note (Finbyx: register `effective_mode` on loan-term keys and pass a
-      `BusinessCalendar`), changesets (`config`, `contracts` minors).
+- [x] Migration `config/0007` expand-only, RLS lint clean; the backfill is an idempotent, batched job
+      (`backfillVersions`), not SQL in the migration (R1-D-503).
+- [x] The tests above green (unit and PostgreSQL integration); existing `config` tests unchanged.
+- [x] Threat model §3.264, guide §7jd with the adoption note (Finbyx: register `effective_mode` on loan-term keys and
+      pass a `BusinessCalendar`), changesets (`config`, `contracts` minors).
 - [ ] Version PR merged and the release verified (BOM signature, attestations, registry checksums).
+
+## 6. The owner's addendum of 19 Dec 2026, 05:45 IST (R1-D-505; owner questions #310 to #312)
+
+From the owner's review of FinbyxCl's settings page (too cluttered, no sign of what needs action). Written, not
+built, this session; the order stays part (2), then (3) and (4), then (1) and (5).
+
+### 6.1 Part (5)'s layout
+
+FinbyxCl builds it first as a product page; the generated page in `ui` follows the same layout:
+
+- **Home:** a search field that filters as the person types (keys, labels, help text; the `ui` search guard
+  applies, so a protected identifier is never sent).
+- **"Needs your attention"**, above the sections: awaiting your approval; your drafts; taking effect in the next
+  N days; setup incomplete (required keys with no tenant value). Each line a count and a link to the filtered list;
+  the block is absent when all four are zero.
+- **Sections as whole-box cards** (the card is the link, never a stacked text link), one per `uiGroup`, each with a
+  status chip: pending, scheduled, setup incomplete or up to date (the first that applies, in that order), text
+  always beside the colour.
+- **Inside a section, rows**: the label; the class (`REGULATORY_FLOOR` with a lock icon and its citation,
+  `COMMERCIAL`, `FIXED`); the value in force; its effective date; its status (the pending or scheduled version, if
+  any, with its date); the maker-checker action the caller may take (propose, approve, withdraw), or none.
+- **Filter chips** over the rows: needs action, pending, scheduled, regulatory floor, changed in the last 30 days.
+
+### 6.2 The reads behind it (built with part (3))
+
+Part (3) adds `uiGroup`, `class` and `checkerRole`, which the counts need, so the reads go there rather than being
+split across two releases. Part (3) also adds `required: true` to `SettingDef` (and `required` in
+`settings-tree.yaml`): a key that has no safe default for a tenant and must be set before go-live.
+
+`SettingsService.attention(ctx, { withinDays })` (1–90, default 7), read-only, under RLS, in the caller's tenant:
+
+- `pending`: per `uiGroup`, the count of PENDING_APPROVAL versions and the roles eligible to check them (the key's
+  `mc` class and `checkerRole`; role names, never people);
+- `myDrafts`: the caller's own DRAFT versions (id, key, `uiGroup`, created at);
+- `scheduledSoon`: SCHEDULED versions whose `effectiveFrom` falls within `withinDays` (id, key, `uiGroup`, instant);
+- `setupIncomplete`: per `uiGroup`, the `required` keys with no TENANT-tier value and no version in force.
+
+No values are returned by any of the four, so nothing sealed or CONFIDENTIAL leaves the table; the page reads a
+value only through `explain`, which already applies the read rules. Tests: each list under RLS (another tenant
+sees nothing), the window's edges, a withdrawn or rejected version leaving the counts, a required key set at
+ENTITY only still counted. Part (3)'s size grows from about 700 to about 1,000 lines; still about half a session.
+
+### 6.3 Per-user UI preferences (owner question #311)
+
+**What exists:** USER-tier settings (registered keys such as `ux.density` and `ux.appearance.landing_route`) and,
+for tables only, `config.saved_view` and `config.table_layout` (config/0002). **What does not:** a generic
+per-user store for a page's own choices (pinned, hidden and ordered sections) that needs no key registered for
+each choice.
+
+Plan, a small `config` minor: migration `config/0008`, `config.ui_preference` (tenant, user, `surface` such as
+`fbx.settings.home`, `key`, `value` jsonb of at most 4 KiB, updated at; `dataclass:INTERNAL`; RLS forced, owner-only
+read and write); `UiPreferences.get(ctx, surface)`, `set(ctx, surface, key, value)`, `clear(ctx, surface, key?)`
+through the mutation kernel with a `ux.preference.set` ledger entry (digests only); a value matching a protected
+identifier pattern is refused (the saved views' rule), so the store stays free of CONFIDENTIAL data; rows erased
+with the person's USER settings (the config/0004 rule). **Size:** about 450 lines, a quarter of a session.
+
+### 6.4 Notifications (owner question #312)
+
+**What exists:** the shell's bell is an `IconButton` in the top bar's utilities with a `badge` count; the product
+passes the count and the link, and nothing in `ui` sits behind it. `notify` has the `inapp` channel
+(`notify.inapp_message` with `read_at`) and `NotifyService.inapp(ctx, limit)` to list a person's messages, but no
+unread count and no mark-read. Per-user preferences exist as settings: `ntf.user.channels` (a channel on or off per
+class), `ntf.user.digest_time` and `ntf.quiet_hours`, with no UI. The catalogue has `approval.requested`,
+`approval.reminder`, `approval.escalated` and the inbox classes; none for an approval's outcome or a scheduled
+change taking effect.
+
+Plan (one `notify`, one `ui` and one `config` minor):
+
+- **Classes:** `approval.decided` to the maker (approved, rejected or returned, with the action and a deep link,
+  never the payload); `settings.change_scheduled` (to the maker and the checker, with the instant) and
+  `settings.change_effective` (to the maker, and to the key's `owner` function from part (3)). From the approvals
+  engine's decision (workflow and tenancy) and from config's version events (part (2)'s `scheduleActivation` and
+  activation, through the outbox).
+- **`notify`:** `unreadCount(ctx)`, `markRead(ctx, ids)`, `markAllRead(ctx)` (an update of `read_at` only, already
+  granted), ledgered.
+- **`ui`:** `NotificationCentre`, the panel the bell opens (unread first, each item a link, mark read, mark all read,
+  an empty state; a disclosure, not a modal; keyboard and screen-reader checked), and `NotificationPreferences`, a
+  form over `ntf.user.channels` per class, with the mandatory classes shown locked and quiet hours.
+- **Channels:** in-app first; email through the EMAIL port once PR-FBX-998's SMTP adapter ships, with the routing and
+  quiet hours already in `notify`.
+
+**Size:** about 1,300 lines, one session.
