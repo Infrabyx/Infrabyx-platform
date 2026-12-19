@@ -1,5 +1,22 @@
 # @infrabyx/connectors
 
+## 1.54.0
+
+### Minor Changes
+
+- 1e0a398: PR-FBX-998 (R1-D-507): the EMAIL alternative `smtp` (`SmtpEmail`), for a mail provider's SMTP submission service. TLS required: `tls: "implicit"` (465) or `"starttls"` (587; the server must offer STARTTLS, nothing but EHLO goes before it, and plaintext after its reply is refused); TLS 1.2 or later, the certificate checked against `host`. Credentials from SECRETS (`usernamePath`, `passwordPath`), read on every connection; AUTH PLAIN or LOGIN inside TLS only. The host must resolve to public addresses only. Rendered content (`content`) with attachments; a template message, `sendRaw`, `getStatus`, `verifyWebhook`, `verifyDomain` and `suppress` are refused as unsupported. 4xx is `IPB-PORT-002`, 5xx `IPB-PORT-001` with `definite: true`. Off (`enabled`, from `int.email.smtp.enabled`) and listed as unproven in `sandbox-status.json` until the owner picks a relay. See guide §7jf.
+
+### Patch Changes
+
+- Updated dependencies [036ab54]
+- Updated dependencies [036ab54]
+- Updated dependencies [1e0a398]
+- Updated dependencies [ce756f4]
+  - @infrabyx/config@1.30.0
+  - @infrabyx/contracts@1.83.0
+  - @infrabyx/crypto@1.21.0
+  - @infrabyx/tenancy@1.39.5
+
 ## 1.53.3
 
 ### Patch Changes
