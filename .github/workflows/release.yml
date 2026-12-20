@@ -62,7 +62,7 @@ jobs:
           # replaces this before production (IPB-02-08 least privilege).
           token: ${{ secrets.NPM_PUBLISH_TOKEN }}
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -90,7 +90,7 @@ jobs:
             "$RUNNER_TEMP/bom.cdx.json" >> "$GITHUB_STEP_SUMMARY"
       # cosign from the Go module proxy, checked by Go's checksum database like the infra tools
       # (scripts/ci/infra-tools.sh); v3.1.4 was published at least 7 days before it was pinned.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.detect.outputs.publishing == 'true'
         with:
           go-version: "1.24"
@@ -198,7 +198,7 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor "$REF" origin/main
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -216,7 +216,7 @@ jobs:
         run: |
           node scripts/bom.mjs --release "${REF::12}" --out "$RUNNER_TEMP/bom.cdx.json"
           echo "BOM for ${REF::12}" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.24"
           cache: false
