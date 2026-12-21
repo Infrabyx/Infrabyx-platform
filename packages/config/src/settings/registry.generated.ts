@@ -1378,7 +1378,97 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ],
     "mc": "R4",
     "source": "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-507",
-    "note": "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner picks a relay"
+    "note": "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner's ZeptoMail test account exists and a session proves it"
+  },
+  {
+    "key": "int.email.smtp.host",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "smtp.zeptomail.in",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-510, R1-D-513",
+    "note": "the relay's submission host, as its certificate names it: Zoho ZeptoMail's India data centre (owner question #313)"
+  },
+  {
+    "key": "int.email.smtp.port",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 587,
+    "min": 1,
+    "max": 65535,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-513",
+    "note": "587 with STARTTLS, or 465 with implicit TLS"
+  },
+  {
+    "key": "int.email.smtp.tls",
+    "tier": "PLATFORM",
+    "type": "enum",
+    "default": "starttls",
+    "values": [
+      "starttls",
+      "implicit"
+    ],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-513",
+    "note": "TLS is always required; plaintext SMTP is never used"
+  },
+  {
+    "key": "int.email.smtp.credential_path",
+    "tier": "PLATFORM",
+    "type": "string",
+    "default": "email/smtp",
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; IPB-02 SECRETS; PR-FBX-998, R1-D-513",
+    "note": "the SECRETS folder under int.secrets.path_prefix and the environment that holds username and password (for ZeptoMail the SMTP user name and a Send Mail token); a path, never a literal"
+  },
+  {
+    "key": "int.email.sender.address",
+    "tier": "TENANT",
+    "type": "string",
+    "default": null,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; owner question #313, R1-D-513",
+    "note": "this tenant's own From address, on int.email.sender.domain; unset, the brand's sender is used"
+  },
+  {
+    "key": "int.email.sender.domain",
+    "tier": "TENANT",
+    "type": "string",
+    "default": null,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; owner question #313, R1-D-513",
+    "note": "this tenant's sender domain, verified at the relay before it is set; the adapter refuses an address off it"
   },
   {
     "key": "int.email.from.{brand}",
@@ -7488,6 +7578,12 @@ export type SettingValueMap = {
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
   "int.email.smtp.enabled": boolean;
+  "int.email.smtp.host": string;
+  "int.email.smtp.port": number;
+  "int.email.smtp.tls": "starttls" | "implicit";
+  "int.email.smtp.credential_path": string;
+  "int.email.sender.address": string | null;
+  "int.email.sender.domain": string | null;
   "int.email.reply_to": string | null;
   "int.email.dkim_selector": string | null;
   "int.email.bounce_webhook_path": string;
