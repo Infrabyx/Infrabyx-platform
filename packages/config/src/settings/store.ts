@@ -203,6 +203,8 @@ export interface SettingUserErasureResult {
   changes: number;
   /** USER setting versions deleted (config/0007), when the store keeps versions. */
   versions?: number;
+  /** UI preferences deleted (config/0008), when the store keeps them. */
+  preferences?: number;
 }
 
 export class MemorySettingsStore implements SettingsStore {
@@ -821,7 +823,18 @@ export class PgSettingsStore implements SettingsStore {
       `delete from config.setting_version where tier = 'USER' and scope_id = $1 and tenant_id = $2`,
       [e.userId, e.tenantId],
     );
-    return { erasureId, values, changes, versions: sv.rowCount ?? 0 };
+    // The person's UI preferences (config/0008) go with their USER settings (R1-D-512).
+    const up = await tx.query(
+      `delete from config.ui_preference where user_id = $1 and tenant_id = $2`,
+      [e.userId, e.tenantId],
+    );
+    return {
+      erasureId,
+      values,
+      changes,
+      versions: sv.rowCount ?? 0,
+      preferences: up.rowCount ?? 0,
+    };
   }
 }
 

@@ -346,7 +346,13 @@ export class SettingsService {
     ctx: KernelContext,
     userId: string,
     request: { requestRef: string; reason: string },
-  ): Promise<{ erasureId: string; values: number; changes: number; versions?: number }> {
+  ): Promise<{
+    erasureId: string;
+    values: number;
+    changes: number;
+    versions?: number;
+    preferences?: number;
+  }> {
     const p = ctx.principal;
     const deny = (why: string) =>
       new IpbError("IPB-UX-011", { detail: `erasing USER settings: ${why}` });
@@ -384,6 +390,7 @@ export class SettingsService {
             values: r.values,
             changes: r.changes,
             ...(r.versions === undefined ? {} : { versions: r.versions }),
+            ...(r.preferences === undefined ? {} : { preferences: r.preferences }),
           },
         });
         return r;
