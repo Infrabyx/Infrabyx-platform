@@ -72,6 +72,7 @@ function setup(start: Date) {
   const outbox = new FakeOutbox();
   const approvals = new FakeApprovals();
   const scheduled: Array<[string, string]> = [];
+  const notices: Array<[string, Record<string, unknown>]> = [];
   const svc = new SettingsService({
     store,
     kernel,
@@ -84,6 +85,10 @@ function setup(start: Date) {
     periodCalendar,
     now: () => new Date(clock),
     scheduleActivation: async (_tx, id, at) => void scheduled.push([id, at.toISOString()]),
+    versionObserver: {
+      scheduled: async (_tx, v) => void notices.push(["scheduled", { ...v }]),
+      effective: async (_tx, v) => void notices.push(["effective", { ...v }]),
+    },
   });
   const maker = ctxFor(["FBX_CREDIT_HEAD"], {
     principal: { id: "usr_maker", type: "user", roles: ["FBX_CREDIT_HEAD"] },
@@ -103,6 +108,7 @@ function setup(start: Date) {
     outbox,
     approvals,
     scheduled,
+    notices,
     maker,
     checker,
     sweeper,
@@ -167,6 +173,39 @@ describe("@IPB-07-AT effective-dated settings: the lifecycle", () => {
     ]);
     // The ledger keeps a digest of the value, never the value.
     expect(JSON.stringify(s.audit.entries[1]!.after)).not.toContain("175");
+    // The version observer (R1-D-511): told at scheduling and at activation, never the value.
+    const at10 = ist("2027-01-10T00:00:00.000").toISOString();
+    expect(s.notices).toEqual([
+      [
+        "scheduled",
+        {
+          versionId: v.id,
+          key: charge.key,
+          uiGroup: "fbx",
+          tier: "TENANT",
+          scopeId: "tnt_a",
+          effectiveFrom: at10,
+          makerId: "usr_maker",
+          decidedBy: "usr_maker",
+          owner: null,
+        },
+      ],
+      [
+        "effective",
+        {
+          versionId: v.id,
+          key: charge.key,
+          uiGroup: "fbx",
+          tier: "TENANT",
+          scopeId: "tnt_a",
+          effectiveFrom: at10,
+          makerId: "usr_maker",
+          decidedBy: null,
+          owner: null,
+        },
+      ],
+    ]);
+    expect(JSON.stringify(s.notices)).not.toContain("175");
   });
 
   it("refuses set() on a key with another mode, and activation by anyone but a service", async () => {

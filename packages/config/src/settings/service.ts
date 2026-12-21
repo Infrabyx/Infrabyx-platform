@@ -14,6 +14,7 @@ import type {
 import { isPlatformRole } from "@infrabyx/contracts/roles";
 import type {
   SettingsAttention,
+  SettingTier,
   SettingVersion,
   SettingVersionStatus,
 } from "@infrabyx/contracts/tiers";
@@ -92,8 +93,36 @@ export interface SettingsServiceOptions extends EffectiveCalendars {
    * `activateDue`; reads at an instant are correct either way.
    */
   scheduleActivation?: (tx: Tx, versionId: string, at: Date) => Promise<void>;
+  /**
+   * Told, in the same transaction, when a version is scheduled and when a scheduled version takes
+   * effect, so the product's notifications go out with the change or not at all (`@infrabyx/notify`
+   * `notifySettingsNotifier`; owner question #312, R1-D-511). Values are never passed.
+   */
+  versionObserver?: SettingVersionObserver;
   /** The clock (tests). */
   now?: () => Date;
+}
+
+/** What a version observer is told: never the value. */
+export interface SettingVersionNotice {
+  versionId: string;
+  key: string;
+  uiGroup: string;
+  tier: SettingTier;
+  scopeId: string | null;
+  /** ISO 8601 UTC. */
+  effectiveFrom: string;
+  /** Who proposed the version. */
+  makerId: string;
+  /** Who took the decision that scheduled it (the checker, or the maker of a key without one). */
+  decidedBy: string | null;
+  /** The key's owner function (PR-FBX-15 part (3)), when it names one. */
+  owner: string | null;
+}
+
+export interface SettingVersionObserver {
+  scheduled?(tx: Tx, v: SettingVersionNotice): Promise<void>;
+  effective?(tx: Tx, v: SettingVersionNotice): Promise<void>;
 }
 
 /** How fresh a step-up must be for a `stepUp` key (PR-FBX-15 part (3), R1-D-509), as for exports. */
@@ -677,6 +706,10 @@ export class SettingsService {
       });
       await this.ledgerVersion(tx, "schedule", moved);
       await this.o.scheduleActivation?.(tx, v.id, chosen);
+      await this.o.versionObserver?.scheduled?.(
+        tx,
+        this.notice(def, moved, chosen, ctx.principal.id),
+      );
       return { status: "scheduled", versionId: v.id, effectiveFrom: chosen.toISOString() } as const;
     }
     const moved = await versions.update(tx, v.id, {
@@ -691,6 +724,25 @@ export class SettingsService {
       effectiveFrom: chosen.toISOString(),
       version,
     } as const;
+  }
+
+  private notice(
+    def: SettingDef,
+    v: SettingVersion,
+    at: Date,
+    decidedBy: string | null,
+  ): SettingVersionNotice {
+    return {
+      versionId: v.id,
+      key: v.key,
+      uiGroup: def.uiGroup ?? v.key.split(".")[0] ?? v.key,
+      tier: v.tier,
+      scopeId: v.scopeId,
+      effectiveFrom: at.toISOString(),
+      makerId: v.createdBy,
+      decidedBy,
+      owner: def.owner ?? null,
+    };
   }
 
   /** Activate a version: supersede the scope's ACTIVE one, update the projection, ledger both. */
@@ -1007,6 +1059,12 @@ export class SettingsService {
           if (!v || v.status !== "SCHEDULED") return false;
           const def = this.registry.require(v.key);
           await this.activate(tx, ctx, def, v, v.approvalRequestId);
+          const after = await versions.get(tx, v.id);
+          if (after?.status === "ACTIVE" && this.o.versionObserver?.effective)
+            await this.o.versionObserver.effective(
+              tx,
+              this.notice(def, after, new Date(after.effectiveFrom ?? now), null),
+            );
           return true;
         },
         { action: SETTING_VERSION_ACTIONS.activate },
