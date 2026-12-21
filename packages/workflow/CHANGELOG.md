@@ -1,5 +1,20 @@
 # @infrabyx/workflow
 
+## 1.13.0
+
+### Minor Changes
+
+- ae1f30e: `ApprovalWorkflow` calls the notifier's optional `decided(tx, record, "approved" | "rejected")` when a request is finally approved or rejected, so `approval.decided` reaches the maker (R1-D-511). See guide §7ji.
+
+### Patch Changes
+
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+  - @infrabyx/config@1.31.0
+  - @infrabyx/tenancy@1.39.6
+  - @infrabyx/export@1.19.3
+
 ## 1.12.2
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @infrabyx/fakes
 
+## 1.22.5
+
+### Patch Changes
+
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+  - @infrabyx/config@1.31.0
+
 ## 1.22.4
 
 ### Patch Changes

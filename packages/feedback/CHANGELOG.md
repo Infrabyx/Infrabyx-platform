@@ -1,5 +1,20 @@
 # @infrabyx/feedback
 
+## 1.1.37
+
+### Patch Changes
+
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+  - @infrabyx/config@1.31.0
+  - @infrabyx/ui@1.16.0
+  - @infrabyx/ai@1.3.26
+  - @infrabyx/tenancy@1.39.6
+
 ## 1.1.36
 
 ### Patch Changes

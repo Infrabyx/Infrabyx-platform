@@ -1,5 +1,11 @@
 # @infrabyx/hlp
 
+## 1.3.0
+
+### Minor Changes
+
+- ae1f30e: Help entries for the new notification classes and the preferences form: `hlp.notify.approval.decided`, `hlp.notify.settings.change_scheduled`, `hlp.notify.settings.change_effective`, `hlp.notify.quiet_hours` and `hlp.notify.digest` (R1-D-511).
+
 ## 1.2.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @infrabyx/ui
 
+## 1.16.0
+
+### Minor Changes
+
+- ae1f30e: `NotificationCentre` (a bell in the shell's top bar opening a panel of whole-row items, unread ones marked "New", "Mark all read" and an empty state) and `NotificationPreferences` (a fieldset per notification class with its channels; in-app locked on for action items; email shown off until a relay is live; quiet hours and digest time), server-rendered without script (R1-D-511). `Field` accepts `type="time"`; `CheckboxField` gains `disabledReason` and `postWhenDisabled`. Twenty `ui.notify.*` strings, with Hindi drafts. See guide §7ji. The root import's size baseline rises from 8045 to 9311 B gzipped, because Tooltip's view carries the base catalogue, which these strings grow.
+- ae1f30e: The generated settings page (PR-FBX-15 part (5), in the owner's layout of plan §6.1; R1-D-514). New server components `SettingsHome` and `SettingsSectionView`, and their parts `SettingsSearch`, `SettingsAttentionBlock`, `SettingsSectionCards`, `SettingsSectionChip`, `SettingsLines`, `SettingsLineRow`, `SettingsFilterChips` and `SettingsCustomise`; the rules as plain functions (`settingsSectionStatus`, `filterSettingsLines`, `settingsFilterCounts`, `needsAction`, `matchesSettingsQuery`, `settingsFilterFrom`). Search filters as the person types, in the browser only; the section cards and setting rows are whole-box links; "Needs your attention" is absent when there is nothing; Customise pins, hides and orders sections through `customiseSections`. `SettingClassBadge` also takes `fixed`. 46 new strings in English and Hindi (Hindi drafts). Size baselines raised: client graph 18081 to 20469 B, root import 9311 to 10433 B (the live filter and the new strings). See guide §7jl.
+- ae1f30e: `arrangeSections(sections, arrangement)` (pinned first, then the person's order, hidden apart) and `customiseSections(ids, arrangement, intent)` for a page's "Customise" (`pin:`, `unpin:`, `hide:`, `show:`, `up:`, `down:`, `reset`), to keep in `@infrabyx/config`'s `UiPreferences` (R1-D-512). See guide §7jj.
+
 ## 1.15.2
 
 ### Patch Changes

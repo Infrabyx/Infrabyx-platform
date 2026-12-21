@@ -1,5 +1,17 @@
 # @infrabyx/rules
 
+## 1.7.28
+
+### Patch Changes
+
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+- Updated dependencies [ae1f30e]
+  - @infrabyx/config@1.31.0
+  - @infrabyx/connectors@1.55.0
+  - @infrabyx/tenancy@1.39.6
+
 ## 1.7.27
 
 ### Patch Changes

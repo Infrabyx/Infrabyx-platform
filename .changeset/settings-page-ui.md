@@ -1,5 +1,0 @@
----
-"@infrabyx/ui": minor
----
-
-The generated settings page (PR-FBX-15 part (5), in the owner's layout of plan §6.1; R1-D-514). New server components `SettingsHome` and `SettingsSectionView`, and their parts `SettingsSearch`, `SettingsAttentionBlock`, `SettingsSectionCards`, `SettingsSectionChip`, `SettingsLines`, `SettingsLineRow`, `SettingsFilterChips` and `SettingsCustomise`; the rules as plain functions (`settingsSectionStatus`, `filterSettingsLines`, `settingsFilterCounts`, `needsAction`, `matchesSettingsQuery`, `settingsFilterFrom`). Search filters as the person types, in the browser only; the section cards and setting rows are whole-box links; "Needs your attention" is absent when there is nothing; Customise pins, hides and orders sections through `customiseSections`. `SettingClassBadge` also takes `fixed`. 46 new strings in English and Hindi (Hindi drafts). Size baselines raised: client graph 18081 to 20469 B, root import 9311 to 10433 B (the live filter and the new strings). See guide §7jl.

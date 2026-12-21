@@ -1,5 +1,13 @@
 # @infrabyx/config
 
+## 1.31.0
+
+### Minor Changes
+
+- ae1f30e: `SettingsService` takes an optional `versionObserver` (`scheduled`, `effective`) called in the deciding or activating transaction with a `SettingVersionNotice` (version id, key, section, tier, scope, effective date, maker, checker, owner function); no values. Pass `notifySettingsNotifier` from `@infrabyx/notify` to send `settings.change_scheduled` and `settings.change_effective` (R1-D-511). See guide §7ji.
+- ae1f30e: Per-user UI preferences (PR-FBX-15 plan §6.3, owner question #311; R1-D-512). Migration `config/0008` adds `config.ui_preference` (a person's small JSON values per surface and key, at most 4 KiB, forced RLS to its owner). New in `@infrabyx/config/views`: `UiPreferences` with `get(ctx, surface)`, `set(ctx, surface, key, value)` and `clear(ctx, surface, key?)`, people only, ledgered as `ux.preference.set`; a value holding a protected identifier is refused with `IPB-UX-003`; at most 50 keys per surface. `SettingsService.eraseUser` deletes the person's preferences too and reports `preferences`. See guide §7jj.
+- ae1f30e: Settings for the ZeptoMail relay (owner question #313; R1-D-513): `int.email.smtp.host` (default `smtp.zeptomail.in`), `int.email.smtp.port` (587), `int.email.smtp.tls` (`starttls`), `int.email.smtp.credential_path` (the SECRETS folder, default `email/smtp`), and per tenant `int.email.sender.address` and `int.email.sender.domain` (no default). `int.email.smtp.enabled` stays off. See guide §7jk.
+
 ## 1.30.0
 
 ### Minor Changes
