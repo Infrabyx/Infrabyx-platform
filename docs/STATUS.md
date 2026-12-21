@@ -64,6 +64,15 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Sixty-ninth session (21 Dec 20:41 IST, owner chat) — in progress
+
+The owner's message dated 19 Dec 2026, 10:00 IST: answers #309 to #314 and a queue of releases.
+
+- **Owner answers #309 to #314** recorded (#703, R1-D-510).
+- **Notifications (#312, plan §6.4):** the three catalogue classes, `unreadCount`, `markRead` and `markAllRead`,
+  the decided and settings notifiers, and the `ui` notification centre and preferences, with Hindi drafts
+  (R1-D-511, owner question #315; guide §7ji; threat model §3.268).
+
 ## Sixty-eighth session (19 Dec 05:14 IST to the morning, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 taken at 05:14 IST from the sixty-seventh session's stale hold (heartbeat 18 Dec

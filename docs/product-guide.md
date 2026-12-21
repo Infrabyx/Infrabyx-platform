@@ -3952,6 +3952,27 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ji. Notifications for approvals and settings, the notification centre and preferences (`@infrabyx/notify`, `@infrabyx/ui`, `@infrabyx/config`, `@infrabyx/workflow`, `@infrabyx/hlp` minors; PR-FBX-15 plan §6.4; R1-D-511, owner question #315)
+
+- **Classes:** `approval.decided` (urgent, to the maker; variables `action`, `id`, `outcome`; link
+  `/approvals/{id}`), `settings.change_scheduled` and `settings.change_effective` (digest-first; `key`, `id`,
+  `effective_from`; link `/settings/changes/{id}`). `ApprovalWorkflow` sends `approved` and `rejected`; when you
+  return a request for changes, call `notifier.decided(tx, record, "returned")` yourself.
+- **Settings:** pass `versionObserver: notifySettingsNotifier(notify, members)` to `SettingsService`, where
+  `members(tx, "FN:CCO")` lists the people of an owner function. "Scheduled" goes to the maker and checker,
+  "effective" to the maker and the function, when a scheduled version activates.
+- **Reading:** `notify.unreadCount(ctx)`, `notify.markRead(ctx, ids)` (1 to 100) and `notify.markAllRead(ctx)`, on
+  the caller's own list; people only.
+- **Action items:** in-app stays on for maker-checker classes; a preference turning it off is `IPB-NTF-001`.
+- **`NotificationCentre`:** put it in the shell's top bar with `items` (`id`, `title`, `href`, `createdAt`,
+  `readAt`), `unread`, `icon`, `markAllReadAction` and your `csrf` token; it posts `intent=mark_all_read`. Point
+  each `href` at a route of yours that marks the item read and redirects to the record.
+  `NotificationPreferences`: `classes` (with `actionItem` for maker-checker ones), `value`, `emailAvailable` (false
+  until `int.email.smtp.enabled`), `quietHours` (`"22:00-07:00"`), `digestTime` and `action`; it posts
+  `ch.<class>.<channel>`, `quiet_from`, `quiet_to` and `digest_time`.
+- **Adopt:** load the new catalogue; review the 20 `ui.notify.*` Hindi drafts (`docs/translation-review.md`). No
+  migration, setting or environment variable.
+
 ## 7jh. Setting classes, citations, the regulatory floor and "what needs attention" (`@infrabyx/config` minor, `@infrabyx/contracts` minor; PR-FBX-15 parts (3) and (4); R1-D-509, owner question #314)
 
 A product declares what each of its keys is, and the settings page can show what needs action. **Nothing changes

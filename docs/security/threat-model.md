@@ -1992,6 +1992,25 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.268 Notifications for settings and approvals, and mark read (`notify`, `config`, `workflow`, `ui`; PR-FBX-15 plan §6.4, R1-D-511)
+
+No new table, port, adapter or dependency. Three catalogue classes, a write to `notify.inapp_message.read_at`, a
+version observer in `config` and two server-rendered `ui` components.
+
+- **I (what a notification carries):** the settings classes carry the version id, key and effective date, the
+  approval class the action, request id and outcome; never a setting's value or a payload. Recipients are people
+  only (`usr_` references): a service or agent named as maker or owner member gets nothing.
+- **T/E (marking another person's messages):** `markRead` and `markAllRead` update only rows whose `user_ref` is the
+  caller, under RLS in the caller's tenant; ids are checked against the `inm_` form and capped at 100; a service
+  principal is refused (`IPB-UX-011`). Each change is ledgered (`notify.inapp.read`, with the count); a call that
+  changes nothing writes nothing.
+- **R (an action item missed):** in-app cannot be turned off for maker-checker classes, on the server
+  (`IPB-NTF-001`) as well as in the form, so a checker's queue and a maker's outcome always reach the list.
+- **D (a flood):** one `approval.decided` per request and outcome, and one settings notice per version and class,
+  through idempotency keys; settings notices are digest-first.
+- **S (the centre's links):** each item's link is the product's own route, rendered as text in a link; the
+  "Mark all read" form posts to the product, which checks its CSRF token (the form carries it when given).
+
 ### 3.267 Setting metadata, the regulatory floor and the attention reads (`config`, `contracts`; PR-FBX-15 parts (3) and (4), R1-D-509)
 
 No new table, port, adapter or dependency. A new read, `SettingsService.attention`, over `config.setting_version`
