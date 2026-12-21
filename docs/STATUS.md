@@ -75,6 +75,10 @@ The owner's message dated 19 Dec 2026, 10:00 IST: answers #309 to #314 and a que
 - **Per-user UI preferences (#311, plan §6.3):** migration `config/0008`, `config.ui_preference` and
   `UiPreferences`, erased with the person's USER settings; `arrangeSections` and `customiseSections` in `ui`
   (R1-D-512, owner question #316; guide §7jj; threat model §3.269).
+- **ZeptoMail settings (#313):** `int.email.smtp.host`, `.port`, `.tls` and `.credential_path` (ZeptoMail India by
+  default), `int.email.sender.address` and `.domain` per tenant; `ZEPTOMAIL_IN`, `smtpRelayOptions` and
+  `tenantSender` in `connectors`; the contract suite against the fake; `smtp` stays unproven until the owner's
+  test account exists (R1-D-513, owner question #317; guide §7jk; threat model §3.266).
 
 ## Sixty-eighth session (19 Dec 05:14 IST to the morning, owner chat) — handover
 

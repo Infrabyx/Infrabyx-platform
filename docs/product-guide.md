@@ -3952,6 +3952,20 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jk. ZeptoMail settings for the EMAIL adapter `smtp` (`@infrabyx/connectors` and `@infrabyx/config` minors; PR-FBX-998; R1-D-513, owner question #317)
+
+- **Relay:** read `int.email.smtp.host`, `.port`, `.tls` and `.credential_path` (defaults: ZeptoMail India,
+  `smtp.zeptomail.in`, 587, `starttls`, `email/smtp`) and pass them to
+  `smtpRelayOptions(settings, { prefix, env })`, which returns the host, port, TLS mode and the SECRETS paths
+  `<prefix>/<env>/<credential_path>/username` and `.../password`. Spread the result into `new SmtpEmail({...})`.
+  `ZEPTOMAIL_IN` holds the same values for tests and documentation.
+- **Sender per tenant:** pass `tenantSender: async (tenantId) => ...` reading `int.email.sender.address` and
+  `int.email.sender.domain` for that tenant (null when either is unset). The address must be on the domain, and
+  the domain must be verified at ZeptoMail first; a tenant without one mails from the brand's address.
+- **Still off:** `int.email.smtp.enabled` stays false and `smtp` is `unproven` until the owner's ZeptoMail test
+  account exists and a session proves it; the routing check refuses it above staging until then.
+- **Adopt:** store the relay's username and password at the SECRETS path; no environment variable.
+
 ## 7jj. Per-user UI preferences for a page's own choices (`@infrabyx/config` minor, migration `0008`; `@infrabyx/ui` minor; PR-FBX-15 plan §6.3; R1-D-512, owner question #316)
 
 - **Store:** `new UiPreferences({ kernel, audit })` from `@infrabyx/config/views`: `get(ctx, surface)` returns the

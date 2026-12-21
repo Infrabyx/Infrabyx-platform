@@ -2067,6 +2067,13 @@ SMTP submission service the owner picks later, over TLS; credentials from SECRET
   the server's SIZE limit is checked before the message is sent. No health probe unless `healthProbe` is set.
 - **Residency:** `IN` by default; `GLOBAL` requires a DPA reference (IPB-DEV-05).
 
+- **ZeptoMail settings (R1-D-513):** the relay is ZeptoMail India by default (`int.email.smtp.host`, `.port`,
+  `.tls`); the SSRF and TLS checks above apply to whatever host is set. The credential is only ever a SECRETS
+  path (`int.email.smtp.credential_path`, lower-case segments under the prefix and environment), so no setting
+  can carry it. **S (a tenant mailing as another):** each tenant's From comes from its own TENANT settings
+  (`int.email.sender.*`, set by the platform super-administrator once the domain is verified at the relay), read
+  for the call's tenant; an address off its domain is refused before connecting.
+
 ### 3.265 DPoP proofs signed in the browser (`crypto`; PR-FBX-999, R1-D-506)
 
 New data flow: a customer's browser holds a DPoP signing key and signs a proof for each request (RFC 9449). No new
