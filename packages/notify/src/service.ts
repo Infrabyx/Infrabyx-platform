@@ -310,6 +310,17 @@ export interface RoutedReports {
   ambiguous: number;
 }
 
+/** The most ids one `markRead` call takes. */
+export const MARK_READ_MAX = 100;
+const INAPP_ID = /^inm_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** A person's own in-app list: users only, and never while impersonated (IPB-02-09 reads stay). */
+function ownInbox(ctx: KernelContext): string {
+  if (ctx.principal.type !== "user")
+    throw new IpbError("IPB-UX-011", { detail: "only a person has an in-app list" });
+  return ctx.principal.id;
+}
+
 export class NotifyService implements NotifyPort {
   readonly descriptor: AdapterDescriptor = {
     port: "NOTIFY",
@@ -2285,6 +2296,81 @@ export class NotifyService implements NotifyPort {
         createdAt: r.created_at,
         readAt: r.read_at,
       })),
+    );
+  }
+
+  /** How many of the caller's in-app messages are unread (the bell's badge; R1-D-511). */
+  async unreadCount(ctx: KernelContext): Promise<number> {
+    const me = ownInbox(ctx);
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{ n: string }>(
+        "select count(*)::text as n from notify.inapp_message where user_ref = $1 and read_at is null",
+        [me],
+      );
+      return Number(r.rows[0]?.n ?? 0);
+    });
+  }
+
+  /**
+   * Mark the caller's own in-app messages read (1 to 100 ids; another person's ids, or ids already
+   * read, are left alone); ledgered. Returns how many changed.
+   */
+  async markRead(ctx: KernelContext, ids: readonly string[]): Promise<number> {
+    const me = ownInbox(ctx);
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > MARK_READ_MAX)
+      throw new RangeError(`markRead takes 1 to ${MARK_READ_MAX} ids`);
+    for (const id of ids)
+      if (typeof id !== "string" || !INAPP_ID.test(id))
+        throw new RangeError("not an in-app message id");
+    return this.markReadWhere(ctx, me, [...new Set(ids)]);
+  }
+
+  /** Mark every unread in-app message of the caller read; ledgered. Returns how many changed. */
+  async markAllRead(ctx: KernelContext): Promise<number> {
+    return this.markReadWhere(ctx, ownInbox(ctx), null);
+  }
+
+  private async markReadWhere(
+    ctx: KernelContext,
+    me: string,
+    ids: readonly string[] | null,
+  ): Promise<number> {
+    // Nothing to change writes nothing (the kernel ledgers every mutation it commits).
+    const open = await this.o.kernel.read(ctx, async (tx) =>
+      Number(
+        (
+          await tx.query<{ n: string }>(
+            ids
+              ? "select count(*)::text as n from notify.inapp_message where user_ref = $1 and read_at is null and id = any($2::text[])"
+              : "select count(*)::text as n from notify.inapp_message where user_ref = $1 and read_at is null",
+            ids ? [me, ids] : [me],
+          )
+        ).rows[0]?.n ?? 0,
+      ),
+    );
+    if (open === 0) return 0;
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{ id: string }>(
+          ids
+            ? `update notify.inapp_message set read_at = now()
+                where user_ref = $1 and read_at is null and id = any($2::text[]) returning id`
+            : `update notify.inapp_message set read_at = now()
+                where user_ref = $1 and read_at is null returning id`,
+          ids ? [me, ids] : [me],
+        );
+        const n = r.rowCount ?? r.rows.length;
+        // Recorded even when a concurrent call read them first, so the mutation is ledgered.
+        await this.o.audit.record(tx, {
+          action: "notify.inapp.read",
+          resourceType: "inapp_message",
+          resourceId: ids && n === 1 ? r.rows[0]!.id : me,
+          after: { count: n, all: ids === null },
+        });
+        return n;
+      },
+      { action: "notify.inapp.read" },
     );
   }
 

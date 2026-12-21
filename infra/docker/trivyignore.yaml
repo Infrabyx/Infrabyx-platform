@@ -81,6 +81,17 @@ vulnerabilities:
   - id: CVE-2026-119379
     statement: SQLite session-extension changeset heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-3 base (no fixed build); Keycloak opens no SQLite database and applies no changesets. Waived 2026-11-10 under the standing 30-day rule (R1-D-115); still present in 26.8.2-0 to -2 on 12 Nov (R1-D-134); moved to 20 Dec by the owner (#236, R1-D-362); moved to 15 Jan 2027 with the products' waivers by the owner (#252, R1-D-399), never past it without the owner's yes
     expired_at: 2027-01-15
+  # Two more SQLite FTS5 findings in the same UBI 9 sqlite-libs (3.34.1-11.el9_8 of the Keycloak
+  # 26.8.2-3 base), first reported by the scanner on 21 Dec 2026 (#704's `containers` run, not caused
+  # by the PR); no fixed build, and the newest Keycloak 26.8.2-5 (sqlite-libs 3.34.1-12.el9_9) carries
+  # both. Waived by the owner to 15 Jan 2027 with the other Keycloak waivers (#319, R1-D-517); removed
+  # the day a fixed Keycloak image is 7 days old (PL2-D-32), never past 15 Jan without the owner's yes.
+  - id: CVE-2026-154739
+    statement: SQLite FTS5 heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-3 base (no fixed build; still in 26.8.2-5); Keycloak opens no SQLite database and builds no FTS5 index. Waived 2026-12-21 by the owner to 15 Jan 2027 (#319, R1-D-517), never past it without the owner's yes
+    expired_at: 2027-01-15
+  - id: CVE-2026-154740
+    statement: SQLite FTS5 heap overflow in UBI 9 sqlite-libs of the Keycloak 26.8.2-3 base (no fixed build; still in 26.8.2-5); Keycloak opens no SQLite database and builds no FTS5 index. Waived 2026-12-21 by the owner to 15 Jan 2027 (#319, R1-D-517), never past it without the owner's yes
+    expired_at: 2027-01-15
   # A glibc finding in the same UBI 9 base, first reported by the scanner on 11 Dec 2026 (#581's
   # `containers` run, not caused by the PR). Red Hat's fixed build (glibc 2.34-290.el9_9.2) is in no
   # Keycloak image yet, and the runtime image has no package manager to take it; the first Keycloak

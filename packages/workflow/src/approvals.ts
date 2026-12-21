@@ -46,6 +46,11 @@ export interface ApprovalNotifier {
     role: string,
     excludePrincipal: string | null,
   ): Promise<void>;
+  /**
+   * The request's outcome for its maker (`approval.decided`; R1-D-511): approved once every level
+   * has approved, or rejected. A product that returns a request to its maker sends "returned" itself.
+   */
+  decided?(tx: Tx, r: ApprovalRecord, outcome: "approved" | "rejected" | "returned"): Promise<void>;
 }
 
 export interface ApprovalWorkflowOptions {
@@ -170,7 +175,11 @@ export class ApprovalWorkflow implements ApprovalObserver {
   }
 
   async onDecided(tx: Tx, r: ApprovalRecord): Promise<void> {
-    if (r.state === "rejected") return this.closed(tx, r, "rejected");
+    if (r.state === "rejected") {
+      await this.closed(tx, r, "rejected");
+      await this.o.notifier?.decided?.(tx, r, "rejected");
+      return;
+    }
     if (r.state === "pending" && r.levels && r.currentLevel && r.currentLevelApprovals === 0) {
       // The previous level is complete: its items close and the next level's open.
       await this.o.inbox.resolveFor(tx, "approvals", r.id, "approved", ["approval"]);
@@ -180,6 +189,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
     if (r.state !== "approved") return;
     await this.o.timers.cancel(tx, r.id, PENDING_TIMERS);
     await this.o.inbox.resolveFor(tx, "approvals", r.id, "approved", ["approval", "due"]);
+    await this.o.notifier?.decided?.(tx, r, "approved");
     if (!r.delayUntil || r.delayMinutes === 0) return;
     const id = newId("sca");
     await tx.query(

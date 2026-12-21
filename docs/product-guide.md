@@ -3952,6 +3952,71 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jl. The generated settings page (`@infrabyx/ui` minor; PR-FBX-15 part (5), plan §6.1; R1-D-514, owner question #318)
+
+- **Data:** build `SettingsSection[]` from the registry (`uiGroup`, labels, help) and `explain` (the value in
+  force, formatted): each `SettingsLine` has `key`, `label`, `href`, `kind` (`regulatory`, `commercial`, `fixed`),
+  `citation`, `value`, `effectiveFrom`, and from the version store `pending`, `scheduled`, `setupIncomplete` and
+  `changedRecently`; `action` is the step your server allows this caller (`propose`, `approve`, `withdraw`) with
+  the page that takes it. Never pass a sealed or CONFIDENTIAL value.
+- **Home:** `<SettingsHome sections attention arrangement searchAction query customise />`. `attention` comes from
+  `SettingsService.attention(ctx)` (four counts, each with a link to the filtered list); `arrangement` from
+  `UiPreferences.get(ctx, "<product>.settings.home").sections`; `query` from `?q=`.
+- **A section:** `<SettingsSectionView section filter query searchAction filterHrefs />`, with
+  `settingsFilterFrom(searchParams.get("filter"))` and one URL per filter.
+- **Customise:** handle the POST's `intent` with `customiseSections(ids, saved, intent)` and store the result with
+  `UiPreferences.set(ctx, surface, "sections", value)`; check the CSRF token as for any form.
+- **Adopt:** no setting or environment variable; the page needs `@infrabyx/config` 1.x with the attention reads and
+  migration `config/0008` for Customise.
+
+## 7jk. ZeptoMail settings for the EMAIL adapter `smtp` (`@infrabyx/connectors` and `@infrabyx/config` minors; PR-FBX-998; R1-D-513, owner question #317)
+
+- **Relay:** read `int.email.smtp.host`, `.port`, `.tls` and `.credential_path` (defaults: ZeptoMail India,
+  `smtp.zeptomail.in`, 587, `starttls`, `email/smtp`) and pass them to
+  `smtpRelayOptions(settings, { prefix, env })`, which returns the host, port, TLS mode and the SECRETS paths
+  `<prefix>/<env>/<credential_path>/username` and `.../password`. Spread the result into `new SmtpEmail({...})`.
+  `ZEPTOMAIL_IN` holds the same values for tests and documentation.
+- **Sender per tenant:** pass `tenantSender: async (tenantId) => ...` reading `int.email.sender.address` and
+  `int.email.sender.domain` for that tenant (null when either is unset). The address must be on the domain, and
+  the domain must be verified at ZeptoMail first; a tenant without one mails from the brand's address.
+- **Still off:** `int.email.smtp.enabled` stays false and `smtp` is `unproven` until the owner's ZeptoMail test
+  account exists and a session proves it; the routing check refuses it above staging until then.
+- **Adopt:** store the relay's username and password at the SECRETS path; no environment variable.
+
+## 7jj. Per-user UI preferences for a page's own choices (`@infrabyx/config` minor, migration `0008`; `@infrabyx/ui` minor; PR-FBX-15 plan §6.3; R1-D-512, owner question #316)
+
+- **Store:** `new UiPreferences({ kernel, audit })` from `@infrabyx/config/views`: `get(ctx, surface)` returns the
+  caller's values by key; `set(ctx, surface, key, value)`; `clear(ctx, surface, key?)` returns how many were
+  removed. A surface is a dotted lower-case name such as `fbx.settings.home`; a value is plain JSON of at most
+  4 KiB. People only; each person sees only their own. A protected identifier in a value is `IPB-UX-003`.
+- **Customise:** keep `{ order, pinned, hidden }` under a key such as `sections`. Arrange the page with
+  `arrangeSections(sections, value)` (pinned, shown, hidden); on a Customise post, store
+  `customiseSections(sectionIds, value, intent)`, where `intent` is `pin:<id>`, `unpin:<id>`, `hide:<id>`,
+  `show:<id>`, `up:<id>`, `down:<id>` or `reset`.
+- **Erasure:** `SettingsService.eraseUser` now deletes the person's preferences too (`preferences` in its result).
+- **Adopt:** run migration `config/0008`. No setting or environment variable.
+
+## 7ji. Notifications for approvals and settings, the notification centre and preferences (`@infrabyx/notify`, `@infrabyx/ui`, `@infrabyx/config`, `@infrabyx/workflow`, `@infrabyx/hlp` minors; PR-FBX-15 plan §6.4; R1-D-511, owner question #315)
+
+- **Classes:** `approval.decided` (urgent, to the maker; variables `action`, `id`, `outcome`; link
+  `/approvals/{id}`), `settings.change_scheduled` and `settings.change_effective` (digest-first; `key`, `id`,
+  `effective_from`; link `/settings/changes/{id}`). `ApprovalWorkflow` sends `approved` and `rejected`; when you
+  return a request for changes, call `notifier.decided(tx, record, "returned")` yourself.
+- **Settings:** pass `versionObserver: notifySettingsNotifier(notify, members)` to `SettingsService`, where
+  `members(tx, "FN:CCO")` lists the people of an owner function. "Scheduled" goes to the maker and checker,
+  "effective" to the maker and the function, when a scheduled version activates.
+- **Reading:** `notify.unreadCount(ctx)`, `notify.markRead(ctx, ids)` (1 to 100) and `notify.markAllRead(ctx)`, on
+  the caller's own list; people only.
+- **Action items:** in-app stays on for maker-checker classes; a preference turning it off is `IPB-NTF-001`.
+- **`NotificationCentre`:** put it in the shell's top bar with `items` (`id`, `title`, `href`, `createdAt`,
+  `readAt`), `unread`, `icon`, `markAllReadAction` and your `csrf` token; it posts `intent=mark_all_read`. Point
+  each `href` at a route of yours that marks the item read and redirects to the record.
+  `NotificationPreferences`: `classes` (with `actionItem` for maker-checker ones), `value`, `emailAvailable` (false
+  until `int.email.smtp.enabled`), `quietHours` (`"22:00-07:00"`), `digestTime` and `action`; it posts
+  `ch.<class>.<channel>`, `quiet_from`, `quiet_to` and `digest_time`.
+- **Adopt:** load the new catalogue; review the 20 `ui.notify.*` Hindi drafts (`docs/translation-review.md`). No
+  migration, setting or environment variable.
+
 ## 7jh. Setting classes, citations, the regulatory floor and "what needs attention" (`@infrabyx/config` minor, `@infrabyx/contracts` minor; PR-FBX-15 parts (3) and (4); R1-D-509, owner question #314)
 
 A product declares what each of its keys is, and the settings page can show what needs action. **Nothing changes

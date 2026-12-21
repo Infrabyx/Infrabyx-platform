@@ -1124,6 +1124,8 @@ The first vendor adapters for the ports of §3.10's BUREAU and AA_FIU entry. Dat
 - **Reassessed 12 Nov (R1-D-134):** the move to Keycloak 26.8.2-0 leaves both findings (and the four 20 Dec waivers) unchanged; the later 26.8.2 rebuilds (-1, -2) carry the same `sqlite-libs` build. The exposure analysis above stands.
 - **Aligned 30 Nov 2026 (owner answer #236, R1-D-362):** both waivers now end on 2026-12-20 with the other two `sqlite-libs` findings and CVE-2026-91403, since one fixed Keycloak image clears all of them; the exposure analysis above stands and the 15 Dec re-scan reviews them.
 
+- **Two more, 21 Dec 2026 (owner answer #319, R1-D-517):** CVE-2026-154739 and CVE-2026-154740 (FTS5 heap overflows in the same `sqlite-libs`) are waived to 2027-01-15 with the others; see §3.270.
+
 ### 3.113 The AV port and the ClamAV adapter (`contracts`, `connectors/av`; PR-LDC-41, R1-D-117)
 
 - **T (malware reaching a reader; IPB-02-44):** the platform never defined the AV port the upload pipeline needs, so each product scanned on its own. `FileScanPort.scan(ref)` answers `CLEAN`, `INFECTED` or `ERROR`, and `scanDecision` is the one mapping: only `CLEAN` releases a file; `INFECTED` is `IPB-SEC-011`; `ERROR` and anything unknown keep it quarantined (`IPB-SEC-015`). The adapter never throws for a scan that ran and failed, so a caller cannot release a file by catching an exception.
@@ -1992,6 +1994,50 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)
+
+- **T and D (a crafted SQLite database with an FTS5 index):** CVE-2026-154739 and CVE-2026-154740 are heap
+  overflows in UBI 9 `sqlite-libs` of the Keycloak 26.8.2-3 base and of `infrabyx/keycloak-customer`, with no
+  fixed build; the newest 26.8.2-5 carries both. Keycloak keeps its state in PostgreSQL, opens no SQLite
+  database and builds no FTS5 index, so no input reaches either path (as §3.112). Waived to 2027-01-15 by the
+  owner (#319), with the other Keycloak waivers; removed with the first Keycloak image carrying a fixed
+  `sqlite-libs` once 7 days old (PL2-D-32), and never extended without the owner's yes. **Residual:** none beyond
+  the waiver window while the image opens no SQLite file.
+
+### 3.269 Per-user UI preferences (`config`, `ui`; PR-FBX-15 plan §6.3, R1-D-512)
+
+A new table `config.ui_preference` (migration `config/0008`), read and written by `UiPreferences`; no port,
+adapter or dependency.
+
+- **I (what is stored):** a page's own choices (section ids in an order, flags), `INTERNAL`. Every string in a
+  value is checked against the search refusals (Aadhaar, card and PAN patterns, `IPB-UX-003` with the class only),
+  so no protected identifier is kept; values are at most 4 KiB, four levels deep and 50 keys per surface.
+- **I/T (another person's choices):** forced RLS on `app.tenant_id` and `app.actor_id` for every read and write; no
+  administrator path. The one exception is erasure: a delete (and the read it needs) of a person's rows once their
+  `setting_erasure` row exists in the same tenant.
+- **R:** each change is ledgered (`ux.preference.set`, digests of the old and new value); a no-op writes nothing.
+- **E:** people only; agents, services and the platform scope are refused (`IPB-SEC-005`).
+- **D:** bounded size and count per person and surface; the primary key serves every query.
+
+### 3.268 Notifications for settings and approvals, and mark read (`notify`, `config`, `workflow`, `ui`; PR-FBX-15 plan §6.4, R1-D-511)
+
+No new table, port, adapter or dependency. Three catalogue classes, a write to `notify.inapp_message.read_at`, a
+version observer in `config` and two server-rendered `ui` components.
+
+- **I (what a notification carries):** the settings classes carry the version id, key and effective date, the
+  approval class the action, request id and outcome; never a setting's value or a payload. Recipients are people
+  only (`usr_` references): a service or agent named as maker or owner member gets nothing.
+- **T/E (marking another person's messages):** `markRead` and `markAllRead` update only rows whose `user_ref` is the
+  caller, under RLS in the caller's tenant; ids are checked against the `inm_` form and capped at 100; a service
+  principal is refused (`IPB-UX-011`). Each change is ledgered (`notify.inapp.read`, with the count); a call that
+  changes nothing writes nothing.
+- **R (an action item missed):** in-app cannot be turned off for maker-checker classes, on the server
+  (`IPB-NTF-001`) as well as in the form, so a checker's queue and a maker's outcome always reach the list.
+- **D (a flood):** one `approval.decided` per request and outcome, and one settings notice per version and class,
+  through idempotency keys; settings notices are digest-first.
+- **S (the centre's links):** each item's link is the product's own route, rendered as text in a link; the
+  "Mark all read" form posts to the product, which checks its CSRF token (the form carries it when given).
+
 ### 3.267 Setting metadata, the regulatory floor and the attention reads (`config`, `contracts`; PR-FBX-15 parts (3) and (4), R1-D-509)
 
 No new table, port, adapter or dependency. A new read, `SettingsService.attention`, over `config.setting_version`
@@ -2032,6 +2078,13 @@ SMTP submission service the owner picks later, over TLS; credentials from SECRET
 - **D:** a connect timeout (10 s) and a whole-send deadline (60 s); a reply above a size cap closes the connection;
   the server's SIZE limit is checked before the message is sent. No health probe unless `healthProbe` is set.
 - **Residency:** `IN` by default; `GLOBAL` requires a DPA reference (IPB-DEV-05).
+
+- **ZeptoMail settings (R1-D-513):** the relay is ZeptoMail India by default (`int.email.smtp.host`, `.port`,
+  `.tls`); the SSRF and TLS checks above apply to whatever host is set. The credential is only ever a SECRETS
+  path (`int.email.smtp.credential_path`, lower-case segments under the prefix and environment), so no setting
+  can carry it. **S (a tenant mailing as another):** each tenant's From comes from its own TENANT settings
+  (`int.email.sender.*`, set by the platform super-administrator once the domain is verified at the relay), read
+  for the call's tenant; an address off its domain is refused before connecting.
 
 ### 3.265 DPoP proofs signed in the browser (`crypto`; PR-FBX-999, R1-D-506)
 

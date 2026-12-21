@@ -369,6 +369,25 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-button--unavailable { opacity: 0.7; }
 .ibx-button-wrap { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: 24rem; }
 .ibx-button__reason { font-size: var(--text-sm); color: var(--color-text-muted); }
+.ibx-check__reason { flex: 1 1 100%; margin: 0; padding-left: calc(1.5rem + var(--space-2)); font-size: var(--text-sm); color: var(--color-text-muted); }
+.ibx-check--disabled .ibx-check__label { color: var(--color-text-muted); }
+
+/* The notification centre (R1-D-511): the bell is the disclosure's summary; the panel is placed as the menus are. */
+.ibx-notify { position: relative; display: inline-block; }
+.ibx-notify__bell { list-style: none; }
+.ibx-notify__bell::-webkit-details-marker { display: none; }
+.ibx-notify__panel { position: absolute; top: 100%; right: 0; z-index: 50; width: min(24rem, calc(100vw - var(--space-8))); max-height: 70vh; overflow: auto;
+  margin-top: var(--space-1); padding: var(--space-2) 0; background: var(--color-surface-raised); color: var(--color-text);
+  border: 2px solid var(--color-border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.ibx-notify__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.ibx-notify__heading { margin: 0; font-size: var(--text-lg); }
+.ibx-notify__mark { margin: 0; }
+.ibx-notify__item--unread .ibx-block__link { font-weight: 700; }
+.ibx-notify__all { margin: 0; padding: var(--space-2) var(--space-3); }
+.ibx-notify-prefs__class, .ibx-notify-prefs__timing { margin: 0 0 var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.ibx-notify-prefs__legend { padding: 0 var(--space-1); font-weight: 700; }
+.ibx-notify-prefs__channels { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); }
+.ibx-notify-prefs__channels .ibx-check { flex: 1 1 14rem; }
 .ibx-field__error::before { content: "!" / ""; display: inline-flex; align-items: center; justify-content: center; width: 1.125rem; height: 1.125rem;
   margin-right: var(--space-2); border-radius: 50%; background: var(--color-danger); color: var(--color-surface); font-size: var(--text-xs); }
 .ibx-field--readonly .ibx-field__input { background: var(--color-bg); border-style: dashed; }
@@ -563,6 +582,28 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-stepper__step--current .ibx-stepper__mark { border-width: 2px; border-color: var(--color-primary); }
 .ibx-setting-class { display: inline-flex; gap: var(--space-1); align-items: center; }
 .ibx-setting__value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ibx-setting__citation, .ibx-setting__key { font-size: var(--text-sm); color: var(--color-text-muted); }
+/* The generated settings page (PR-FBX-15 part (5), R1-D-514). */
+.ibx-settings > * + * { margin-top: var(--space-6); }
+.ibx-settings-search { margin: 0; }
+.ibx-settings-search__row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-1); }
+.ibx-settings-search__input { flex: 1 1 20rem; }
+.ibx-settings-search__status { margin: var(--space-1) 0 0; color: var(--color-text-muted); }
+.ibx-settings-search__status:empty { margin: 0; }
+.ibx-settings__home > * + * { margin-top: var(--space-6); }
+.ibx-settings-attention__count { font-variant-numeric: tabular-nums; font-weight: 700; font-size: var(--text-lg); }
+.ibx-settings-sections > * + * { margin-top: var(--space-6); }
+.ibx-settings-hidden > summary, .ibx-settings-customise > summary { cursor: pointer; font-weight: 600; min-height: var(--control-min, 2.75rem); display: flex; align-items: center; }
+.ibx-settings-filters__list { flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.ibx-settings-filters__list > li { display: contents; }
+.ibx-settings-filter { gap: var(--space-2); }
+.ibx-settings-filter__count { font-variant-numeric: tabular-nums; }
+.ibx-settings-customise__list { margin: var(--space-3) 0; padding: 0; list-style: none; }
+.ibx-settings-customise__item { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; justify-content: space-between;
+  padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }
+.ibx-settings-customise__name { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-weight: 600; }
+.ibx-settings-customise__actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
+.ibx-settings-empty { color: var(--color-text-muted); }
 .ibx-review { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .ibx-review__title { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
 .ibx-review__subtitle { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-base); }

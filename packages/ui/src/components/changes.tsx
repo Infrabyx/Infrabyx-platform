@@ -14,19 +14,29 @@ const en = messages("en-IN");
 
 export type SettingClass = "regulatory" | "commercial";
 
-const CLASS_ICON: Record<SettingClass, string> = {
+const CLASS_ICON: Record<SettingClass | "fixed", string> = {
   regulatory: "\u{1F512}\uFE0E",
   commercial: "\u270E",
+  fixed: "\u25A0",
 };
 
-/** A setting's class as icon and word (lock: regulatory floor; pencil: commercial). */
-export function SettingClassBadge({ value, t = en }: { value: SettingClass; t?: Messages }) {
+/**
+ * A setting's class as icon and word (lock: regulatory floor; pencil: commercial; square: fixed,
+ * which nobody changes on screen; R1-D-514).
+ */
+export function SettingClassBadge({
+  value,
+  t = en,
+}: {
+  value: SettingClass | "fixed";
+  t?: Messages;
+}) {
   return (
     <span className={`ibx-setting-class ibx-setting-class--${value}`}>
       <span className="ibx-setting-class__icon" aria-hidden="true">
         {CLASS_ICON[value]}
       </span>
-      {t.t(value === "regulatory" ? "ui.setting.regulatory" : "ui.setting.commercial")}
+      {t.t(`ui.setting.${value}`)}
     </span>
   );
 }

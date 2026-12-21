@@ -78,6 +78,7 @@ beforeAll(async () => {
     notifier: {
       reminder: async (_tx, r, roles) => void notified.push(`reminder:${r.id}:${roles.join("|")}`),
       escalated: async (_tx, r, role) => void notified.push(`escalated:${r.id}:${role}`),
+      decided: async (_tx, r, outcome) => void notified.push(`decided:${r.id}:${outcome}`),
     },
   });
   ({ approvals, inbox, timers, workflow } = wired);
@@ -201,12 +202,26 @@ describe("approvals through the workflow (@IPB-02-AT-11, @IPB-02-AT-12)", () => 
     expect(await mine(checker)).toHaveLength(1);
     expect(await mine(owner)).toEqual([]);
     expect((await approvals.decide(checker, id, "approve")).currentLevel).toBe(2);
+    // The maker hears the outcome once, when the last level approves (R1-D-511).
+    expect(notified.filter((n) => n.startsWith(`decided:${id}`))).toEqual([]);
     expect(await mine(checker)).toEqual([]);
     const next = await mine(owner);
     expect(next).toHaveLength(1);
     expect(next[0]!.title).toMatch(/level 2 of 2/);
     expect((await approvals.decide(owner, id, "approve")).state).toBe("executed");
     expect(await mine(owner)).toEqual([]);
+    expect(notified.filter((n) => n.startsWith(`decided:${id}`))).toEqual([
+      `decided:${id}:approved`,
+    ]);
+    const rej = await make({
+      action: "loans.sanction",
+      riskClass: "R2",
+      payload: { loan: "ln_11" },
+    });
+    await approvals.decide(checker, rej.id, "reject", "Collateral missing");
+    expect(notified.filter((n) => n.startsWith(`decided:${rej.id}`))).toEqual([
+      `decided:${rej.id}:rejected`,
+    ]);
   });
 
   it("reminds at 24 h and escalates at 48 h to ORG_ADMIN by timer; expiry at 72 h for financial R3", async () => {

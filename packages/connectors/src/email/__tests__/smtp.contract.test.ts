@@ -9,7 +9,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mtlsTestAuthority } from "@infrabyx/crypto/mtls-test";
 import { sha256Hex } from "@infrabyx/crypto";
 import type { EmailMessage } from "@infrabyx/contracts/ports";
-import { SmtpEmail, smtpMime, type SmtpEmailOptions } from "../smtp.js";
+import {
+  SmtpEmail,
+  ZEPTOMAIL_IN,
+  smtpMime,
+  smtpRelayOptions,
+  type SmtpEmailOptions,
+} from "../smtp.js";
 
 const ca = mtlsTestAuthority({ CN: "Test Mail Root CA", O: "Test" });
 const leaf = ca.issue({ CN: "localhost" }, { extendedKeyUsage: ["serverAuth"] });
@@ -386,5 +392,79 @@ describe("SMTP adapter (PR-FBX-998)", () => {
     const body = mime.split("\r\n\r\n").slice(1).join("\r\n\r\n");
     expect(body.split("\r\n").some((l) => l.startsWith("."))).toBe(false);
     expect(mime).toContain("Date: Thu, 01 Jan 1970 00:00:00 +0000");
+  });
+});
+
+describe("ZeptoMail settings and a tenant's own sender (owner question #313, R1-D-513)", () => {
+  const lender = {
+    address: "loans@mail.lender-one.example.test",
+    domain: "mail.lender-one.example.test",
+    fromName: "Lender One",
+  };
+
+  it("mails from the tenant's verified sender, envelope and From alike", async () => {
+    const f = await fake({ mode: "starttls" });
+    const a = adapter(f, {
+      tenantSender: (t) => (t === "tnt_one" ? lender : null),
+    });
+    const r = await a.send(msg(), { tenantId: "tnt_one" });
+    expect(r.messageId).toMatch(/@mail\.lender-one\.example\.test>?$/);
+    expect(f.log).toContain("MAIL FROM:<loans@mail.lender-one.example.test>");
+    const body = f.bodies[0]!;
+    expect(body).toContain('From: "Lender One" <loans@mail.lender-one.example.test>');
+    expect(body).toContain("Reply-To: help@fx.example.test");
+    // No sender for the tenant, or no tenant on the call: the brand's.
+    await a.send(msg(), { tenantId: "tnt_two" });
+    await a.send(msg());
+    expect(f.log.filter((l) => l.startsWith("MAIL FROM:"))).toEqual([
+      "MAIL FROM:<loans@mail.lender-one.example.test>",
+      "MAIL FROM:<noreply@fx.example.test>",
+      "MAIL FROM:<noreply@fx.example.test>",
+    ]);
+  });
+
+  it("refuses an address off the tenant's domain before connecting", async () => {
+    const f = await fake({ mode: "starttls" });
+    const off = adapter(f, {
+      tenantSender: () => ({ ...lender, address: "loans@other.example.test" }),
+    });
+    expect(await code(off.send(msg(), { tenantId: "tnt_one" }))).toMatchObject({
+      code: "IPB-PORT-001",
+      reason: "sender_domain_mismatch",
+      definite: true,
+    });
+    const bad = adapter(f, { tenantSender: () => ({ ...lender, domain: "localhost" }) });
+    expect(await code(bad.send(msg(), { tenantId: "tnt_one" }))).toMatchObject({
+      reason: "invalid_request",
+    });
+    expect(f.connections).toBe(0);
+  });
+
+  it("maps the relay settings to the adapter, ZeptoMail India by default", () => {
+    expect(ZEPTOMAIL_IN).toEqual({
+      host: "smtp.zeptomail.in",
+      port: 587,
+      tls: "starttls",
+      residency: "IN",
+    });
+    expect(
+      smtpRelayOptions(
+        { host: ZEPTOMAIL_IN.host, port: 587, tls: "starttls", credentialPath: "email/smtp" },
+        { prefix: "secrets", env: "staging" },
+      ),
+    ).toEqual({
+      host: "smtp.zeptomail.in",
+      port: 587,
+      tls: "starttls",
+      usernamePath: "secrets/staging/email/smtp/username",
+      passwordPath: "secrets/staging/email/smtp/password",
+    });
+    for (const credentialPath of ["", "/abs", "a/../b", "Send-Mail-Token value"])
+      expect(() =>
+        smtpRelayOptions(
+          { host: "smtp.zeptomail.in", port: 587, tls: "starttls", credentialPath },
+          { prefix: "secrets", env: "staging" },
+        ),
+      ).toThrow(/SECRETS path/);
   });
 });

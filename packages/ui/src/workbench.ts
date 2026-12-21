@@ -152,6 +152,8 @@ ${S} .ibx-avatar { width: 2rem; height: 2rem; border-radius: 50%; font-size: var
 ${S} .ibx-switcher__menu { min-width: 14rem; max-width: calc(100vw - var(--space-8)); padding: var(--space-2);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); }
 ${S} .ibx-switcher--create .ibx-switcher__menu, ${S} .ibx-switcher--account .ibx-switcher__menu { left: auto; right: 0; }
+${S} .ibx-notify__panel { padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); }
+${S} .ibx-notify[open] > .ibx-notify__bell { color: var(--color-text); background: var(--color-hover); }
 ${S} .ibx-switcher__heading { padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-xs); font-weight: 600;
   letter-spacing: 0.08em; text-transform: uppercase; }
 ${S} .ibx-switcher__item { gap: var(--space-3); min-height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-sm);

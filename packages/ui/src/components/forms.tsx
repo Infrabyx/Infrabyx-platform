@@ -182,7 +182,16 @@ export interface FieldProps {
   helpKey: string;
   help?: HelpEntry;
   type?:
-    "text" | "email" | "tel" | "url" | "number" | "search" | "password" | "date" | "datetime-local";
+    | "text"
+    | "email"
+    | "tel"
+    | "url"
+    | "number"
+    | "search"
+    | "password"
+    | "date"
+    | "datetime-local"
+    | "time";
   autoComplete?: string;
   required?: boolean;
   hint?: string | undefined;
@@ -327,7 +336,12 @@ export function SelectField(p: {
   );
 }
 
-/** A consent or choice checkbox: unticked unless the person ticked it (`checked` from their input). */
+/**
+ * A consent or choice checkbox: unticked unless the person ticked it (`checked` from their input).
+ * `disabledReason` makes it unchangeable and says why, in text after it (a locked choice, or a
+ * channel not available yet); `postWhenDisabled` still posts its value through a hidden field, as
+ * a disabled box posts nothing.
+ */
 export function CheckboxField(p: {
   id: string;
   name?: string;
@@ -337,10 +351,17 @@ export function CheckboxField(p: {
   checked?: boolean;
   error?: string | undefined;
   value?: string;
+  disabledReason?: string;
+  postWhenDisabled?: boolean;
 }) {
   const errorId = p.error ? `${p.id}-error` : undefined;
+  const reasonId = p.disabledReason !== undefined ? `${p.id}-reason` : undefined;
+  const describedBy = [errorId, reasonId].filter(Boolean).join(" ") || undefined;
+  const disabled = p.disabledReason !== undefined;
   return (
-    <div className={`ibx-check${p.error ? " ibx-field--error" : ""}`}>
+    <div
+      className={`ibx-check${p.error ? " ibx-field--error" : ""}${disabled ? " ibx-check--disabled" : ""}`}
+    >
       {p.error ? (
         <p className="ibx-field__error" id={errorId}>
           {p.error}
@@ -354,13 +375,22 @@ export function CheckboxField(p: {
         value={p.value ?? "yes"}
         required={p.required}
         defaultChecked={p.checked === true}
+        disabled={disabled || undefined}
         aria-invalid={p.error ? true : undefined}
-        aria-describedby={errorId}
+        aria-describedby={describedBy}
         data-help-key={p.helpKey}
       />
       <label className="ibx-check__label" htmlFor={p.id}>
         {p.label}
       </label>
+      {disabled ? (
+        <p className="ibx-check__reason" id={reasonId}>
+          {p.disabledReason}
+        </p>
+      ) : null}
+      {disabled && p.postWhenDisabled && p.checked === true ? (
+        <input type="hidden" name={p.name ?? p.id} value={p.value ?? "yes"} />
+      ) : null}
     </div>
   );
 }

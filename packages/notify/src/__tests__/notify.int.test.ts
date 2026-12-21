@@ -22,6 +22,7 @@ import {
   readCatalogueFiles,
 } from "../catalogue.js";
 import { notifyApprovalNotifier } from "../approval-notifier.js";
+import { notifySettingsNotifier } from "../settings-notifier.js";
 import { PgPushTokenStore } from "../push-store.js";
 import { notifyOtpSender } from "../otp-sender.js";
 import { notifyContext, NotifyService } from "../service.js";
@@ -87,6 +88,8 @@ const contacts: Record<string, { email?: string; phone?: string }> = {
 const user = (id: string, tenantId = "tnt_a"): KernelContext =>
   withTenant(tenantId, ["ORG_MEMBER"], { principal: { id } });
 const admin = withTenant("tnt_a", ["ORG_ADMIN"], { principal: { id: "usr_admin" } });
+const svcCtxFor = (): KernelContext =>
+  withTenant("tnt_a", ["SVC_CONFIG"], { principal: { id: "svc_config", type: "service" } });
 const req = (cls: string, to: string[], key: string, over: Record<string, unknown> = {}) => ({
   class: cls,
   to: to.map((ref) => ({ ref })),
@@ -543,6 +546,95 @@ describe("idempotency, errors, reports and the approval notifier", () => {
     expect(
       (await svc.deliveryStatus(admin, n.rows[0]?.id as string)).map((d) => d.state).sort(),
     ).toEqual(["delivered", "sent"]);
+  });
+  it("approval.decided goes to the maker alone", async () => {
+    const notifier = notifyApprovalNotifier(svc, async () => []);
+    const r = { id: "apr_01M5XQT0PRXMKBEGFFSHNHTA62", action: "loans.sanction", makerId: "usr_dm" };
+    const checker = withTenant("tnt_a", ["ORG_CHECKER"], { principal: { id: "usr_ck" } });
+    await db.kernel.mutate(checker, (tx) => notifier.decided(tx, r, "returned"));
+    await expect(
+      db.kernel.mutate(checker, (tx) => notifier.decided(tx, r, "lost" as "approved")),
+    ).rejects.toThrow(RangeError);
+    const n = await db.admin.query<{ idempotency_key: string; recipients: string }>(
+      `select n.idempotency_key, string_agg(distinct d.recipient_ref, ',') as recipients
+         from notify.notification n join notify.delivery d on d.notification_id = n.id
+        where n.class_id = 'approval.decided' group by n.idempotency_key`,
+    );
+    expect(n.rows).toEqual([
+      {
+        idempotency_key: "approval.decided:apr_01M5XQT0PRXMKBEGFFSHNHTA62:returned",
+        recipients: "usr_dm",
+      },
+    ]);
+  });
+  it("settings.change_scheduled and change_effective reach the maker, checker and owner function", async () => {
+    now = new Date("2026-10-27T06:00:00Z"); // 11:30 IST: outside quiet hours, no digest wait
+    const notifier = notifySettingsNotifier(svc, async (_ctx, fn) =>
+      fn === "FN:CCO" ? ["usr_cco", "usr_sm"] : [],
+    );
+    const v = {
+      versionId: "stv_01M5XQT0PRXMKBEGFFSHNHTA64",
+      key: "fbx.loan.penal_rate",
+      effectiveFrom: "2027-01-01T00:00:00.000Z",
+      makerId: "usr_sm",
+      decidedBy: "usr_sc",
+      owner: "FN:CCO",
+    };
+    await db.kernel.mutate(user("usr_sc"), (tx) => notifier.scheduled(tx, v));
+    const svcCtx = withTenant("tnt_a", ["SVC_CONFIG"], {
+      principal: { id: "svc_config", type: "service" },
+    });
+    await db.kernel.mutate(svcCtx, (tx) => notifier.effective(tx, { ...v, decidedBy: null }));
+    const n = await db.admin.query<{ class_id: string; recipients: string }>(
+      `select n.class_id, string_agg(distinct d.recipient_ref, ',' order by d.recipient_ref) as recipients
+         from notify.notification n join notify.delivery d on d.notification_id = n.id
+        where n.class_id like 'settings.change_%' group by n.class_id order by n.class_id`,
+    );
+    expect(n.rows).toEqual([
+      { class_id: "settings.change_effective", recipients: "usr_cco,usr_sm" },
+      { class_id: "settings.change_scheduled", recipients: "usr_sc,usr_sm" },
+    ]);
+  });
+  it("unreadCount, markRead and markAllRead touch the caller's own messages only", async () => {
+    now = new Date("2026-10-27T06:00:00Z");
+    const decided = notifyApprovalNotifier(svc, async () => []);
+    const checker = withTenant("tnt_a", ["ORG_CHECKER"], { principal: { id: "usr_ck" } });
+    for (const [id, maker] of [
+      ["apr_01M5XQT0PRXMKBEGFFSHNHTA65", "usr_sm"],
+      ["apr_01M5XQT0PRXMKBEGFFSHNHTA66", "usr_sm"],
+      ["apr_01M5XQT0PRXMKBEGFFSHNHTA67", "usr_cco"],
+    ] as const)
+      await db.kernel.mutate(checker, (tx) =>
+        decided.decided(tx, { id, action: "loans.sanction", makerId: maker }, "approved"),
+      );
+    await svc.dispatchDue();
+    const me = user("usr_sm");
+    const other = user("usr_cco");
+    const mine = await svc.inapp(me, "usr_sm");
+    const unread = mine.filter((m) => !m.readAt);
+    expect(unread.length).toBeGreaterThanOrEqual(2);
+    expect(await svc.unreadCount(me)).toBe(unread.length);
+    const otherBefore = await svc.unreadCount(other);
+    const theirs = (await svc.inapp(other, "usr_cco")).map((m) => m.id);
+    expect(otherBefore).toBeGreaterThanOrEqual(1);
+    // Another person's id is left alone.
+    expect(await svc.markRead(me, [unread[0]!.id, ...theirs])).toBe(1);
+    expect(await svc.markRead(me, [unread[0]!.id])).toBe(0);
+    expect(await svc.unreadCount(me)).toBe(unread.length - 1);
+    expect(await svc.unreadCount(other)).toBe(otherBefore);
+    expect(await svc.markAllRead(me)).toBe(unread.length - 1);
+    expect(await svc.unreadCount(me)).toBe(0);
+    expect(await svc.unreadCount(other)).toBe(otherBefore);
+    const led = await db.admin.query<{ n: string }>(
+      "select count(*)::text as n from audit.ledger where action = 'notify.inapp.read' and tenant_id = 'tnt_a'",
+    );
+    expect(Number(led.rows[0]?.n)).toBe(2);
+    await expect(svc.markRead(me, [])).rejects.toThrow(RangeError);
+    await expect(svc.markRead(me, ["inm_nope"])).rejects.toThrow(RangeError);
+    await expect(svc.unreadCount(svcCtxFor())).rejects.toMatchObject({ code: "IPB-UX-011" });
+    // Another tenant sees none of them.
+    expect(await svc.unreadCount(user("usr_sm", "tnt_b"))).toBe(0);
+    now = new Date("2026-10-26T16:45:00Z");
   });
   it("verifySenderDomain reads SPF, DKIM and DMARC from the EMAIL adapter", async () => {
     expect(await svc.verifySenderDomain("ld", "example.test")).toEqual({

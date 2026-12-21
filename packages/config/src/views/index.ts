@@ -12,6 +12,8 @@ import { isPlatformRole } from "@infrabyx/contracts/roles";
 import { searchRefusal } from "@infrabyx/contracts/search-refusal";
 import { newId } from "@infrabyx/crypto";
 
+export * from "./preferences.js";
+
 export const SAVED_VIEW_ACTIONS = {
   create: "ux.saved_view.create",
   update: "ux.saved_view.update",

@@ -943,8 +943,71 @@ keys:
       default: false,
       change: [PLT_SUPER_ADMIN],
       mc: R4,
-      note: "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner picks a relay",
+      note: "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner's ZeptoMail test account exists and a session proves it",
       source: "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-507",
+    }
+  - {
+      key: int.email.smtp.host,
+      tier: PLATFORM,
+      type: string,
+      default: "smtp.zeptomail.in",
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "the relay's submission host, as its certificate names it: Zoho ZeptoMail's India data centre (owner question #313)",
+      source: "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-510, R1-D-513",
+    }
+  - {
+      key: int.email.smtp.port,
+      tier: PLATFORM,
+      type: int,
+      default: 587,
+      min: 1,
+      max: 65535,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "587 with STARTTLS, or 465 with implicit TLS",
+      source: "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-513",
+    }
+  - {
+      key: int.email.smtp.tls,
+      tier: PLATFORM,
+      type: enum,
+      values: [starttls, implicit],
+      default: starttls,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "TLS is always required; plaintext SMTP is never used",
+      source: "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-513",
+    }
+  - {
+      key: int.email.smtp.credential_path,
+      tier: PLATFORM,
+      type: string,
+      default: "email/smtp",
+      change: [PLT_SECURITY_OFFICER],
+      mc: R4,
+      note: "the SECRETS folder under int.secrets.path_prefix and the environment that holds username and password (for ZeptoMail the SMTP user name and a Send Mail token); a path, never a literal",
+      source: "IPB-01 §01.4.4.2 EMAIL; IPB-02 SECRETS; PR-FBX-998, R1-D-513",
+    }
+  - {
+      key: int.email.sender.address,
+      tier: TENANT,
+      type: string,
+      default: null,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "this tenant's own From address, on int.email.sender.domain; unset, the brand's sender is used",
+      source: "IPB-01 §01.4.4.2 EMAIL; owner question #313, R1-D-513",
+    }
+  - {
+      key: int.email.sender.domain,
+      tier: TENANT,
+      type: string,
+      default: null,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "this tenant's sender domain, verified at the relay before it is set; the adapter refuses an address off it",
+      source: "IPB-01 §01.4.4.2 EMAIL; owner question #313, R1-D-513",
     }
   - {
       key: "int.email.from.{brand}",
