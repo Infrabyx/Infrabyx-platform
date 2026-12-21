@@ -218,3 +218,40 @@ Plan (one `notify`, one `ui` and one `config` minor):
   quiet hours already in `notify`.
 
 **Size:** about 1,300 lines, one session.
+
+## 7. Part (1): product, branch and role levels (written 21 Dec 2026; R1-D-516; owner question #320)
+
+Not built in the sixty-ninth session: the session's context was nearly full after parts (5), §6.3 and §6.4, and
+this part changes the resolution chain every read uses, so it starts fresh in the next session from this plan.
+
+**What exists:** the chain PLATFORM → PLAN → BRAND → TENANT → ENTITY → UNIT → USER (`resolve.ts`,
+`@infrabyx/contracts/tiers`), with UNIT an organisation unit, department or function (PR-042), several units
+resolving outermost first; `setting_value` (config/0001) and `setting_version` (config/0007) check the tier list
+and the scope rule per tier; `explain` names the tier that supplied a value.
+
+**Plan** (`contracts`, `config` minors; migration `config/0009`, expand-only):
+
+- **Tiers:** PRODUCT, BRANCH and ROLE, in that order between ENTITY and UNIT, so the chain reads PLATFORM → PLAN →
+  BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER. PRODUCT is the lender's product (a loan
+  product's code), BRANCH a branch of the entity, ROLE one of the person's roles; all three are tenant-scoped and
+  need `tenant_id` like ENTITY.
+- **Opt-in per key**, as UNIT is: `productOverride`, `branchOverride`, `roleOverride` on `SettingDef` (and in
+  `settings-tree.yaml`); a key that does not declare one refuses that tier (`tierAllowed`), so no existing key
+  changes meaning.
+- **Several roles:** a person can hold more than one; each held role with a row is consulted in the order the
+  product's `ResolutionScope.roleIds` gives, and the floors and `tightenOnly` rules apply to each step, so the
+  strictest permitted value wins for a tighten-only key; for any other key the last role in the given order wins
+  (the product orders roles from least to most specific). At most 8 roles, as for units.
+- **Migration `config/0009`:** widen the `tier` checks of `config.setting_value` and `config.setting_version`
+  (drop and re-add the named constraints with the three tiers added; expand-only, no row changes) and the scope
+  rule (`tenant_id` and `scope_id` not null for the three).
+- **RLS:** unchanged in shape: the tenant policy covers the new tiers because they carry `tenant_id`.
+- **`explain`:** names the tier and the scope id (`PRODUCT:<code>`), and lists every consulted step.
+- **Tests by IPB ID:** IPB-07-38 (the chain order, each tier opt-in, several roles in order, tighten-only across
+  roles), RLS (another tenant's product rows unseen), the effective-dated versions at the new tiers, the migration
+  lint and checksums. **Size:** about 1,000 lines, one session.
+
+**Owner decisions needed (question #320, defaults as written):** (1) the order PRODUCT → BRANCH → ROLE between
+ENTITY and UNIT; (2) opt-in per key; (3) several roles in the order the product gives, strictest wins for
+tighten-only keys; (4) `contracts` minor: `SettingTier` gains three members, which a product with an exhaustive
+`switch` over it must handle (a compile error, not a runtime change), so it is called out in the changeset.
