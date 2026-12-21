@@ -44,6 +44,41 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.notify.approval.decided
+    term: "Request decided"
+    plain: "A request you made was approved, rejected or returned to you for changes. Open it to see what happens next."
+    effective_date: 2026-12-21
+    review_by: 2027-12-21
+    status: published
+    visibility: public
+  - key: hlp.notify.settings.change_scheduled
+    term: "Settings change scheduled"
+    plain: "A change to a setting was approved and will take effect on the date shown, not before."
+    effective_date: 2026-12-21
+    review_by: 2027-12-21
+    status: published
+    visibility: public
+  - key: hlp.notify.settings.change_effective
+    term: "Settings change in force"
+    plain: "A scheduled change to a setting has taken effect. The new value applies from now on, never to earlier dates."
+    effective_date: 2026-12-21
+    review_by: 2027-12-21
+    status: published
+    visibility: public
+  - key: hlp.notify.quiet_hours
+    term: "Quiet hours"
+    plain: "Hours when we hold notifications that can wait. Urgent ones, such as an approval you must decide, still reach you if your organisation allows it."
+    effective_date: 2026-12-21
+    review_by: 2027-12-21
+    status: published
+    visibility: public
+  - key: hlp.notify.digest
+    term: "Daily summary time"
+    plain: "Notifications that can wait are collected and sent together once a day, at this time."
+    effective_date: 2026-12-21
+    review_by: 2027-12-21
+    status: published
+    visibility: public
   - key: hlp.notify.inbox.escalated
     term: "Task escalated"
     plain: "A task in the work inbox waited too long and was passed to a more senior person."

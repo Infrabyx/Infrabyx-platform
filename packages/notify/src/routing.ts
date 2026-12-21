@@ -51,8 +51,20 @@ export function effectiveChannels(
   }
   const prefs = userPrefs[cls.id] ?? {};
   const chosen = base.filter((c) => prefs[c] !== false);
-  return chosen.length === 0 && cls.mandatory ? base : chosen;
+  if (chosen.length === 0 && cls.mandatory) return base;
+  // An action item keeps in-app even where a stored choice turned it off.
+  return isActionItemClass(cls) && base.includes("inapp") && !chosen.includes("inapp")
+    ? base.filter((c) => c === "inapp" || chosen.includes(c))
+    : chosen;
 }
+
+/**
+ * An action item (a maker-checker class: an approval to decide, its reminders and escalations, a
+ * decision on the person's own request): in-app stays on whatever the person chose (owner question
+ * #312, R1-D-511).
+ */
+export const isActionItemClass = (cls: Pick<NotificationClass, "category">): boolean =>
+  cls.category === "maker_checker";
 
 /** IPB-NTF-001: a user may not turn off every channel of a mandatory class. */
 export function assertPreferences(
@@ -62,6 +74,11 @@ export function assertPreferences(
 ): void {
   for (const cls of classes) {
     const p = prefs[cls.id];
+    if (p && isActionItemClass(cls) && p.inapp === false)
+      throw new IpbError("IPB-NTF-001", {
+        detail: "in-app stays on for action items",
+        meta: { class: cls.id, channel: "inapp" },
+      });
     if (!p || !cls.mandatory) continue;
     const routed = effectiveChannels(cls, orgRouting, {});
     if (routed.every((c) => p[c] === false))

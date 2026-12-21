@@ -5,6 +5,7 @@ import {
   assertPreferences,
   effectiveChannels,
   inQuietHours,
+  isActionItemClass,
   isCollectionClass,
   nextWallTime,
   timing,
@@ -49,6 +50,27 @@ describe("channel routing (IPB-07-25)", () => {
       assertPreferences([a], { "approval.requested": { inapp: false, email: false } }),
     ).toThrow(expect.objectContaining({ code: "IPB-NTF-001" }));
     expect(() => assertPreferences([a], { "approval.requested": { email: false } })).not.toThrow();
+  });
+});
+
+describe("action items keep in-app (owner question #312, R1-D-511)", () => {
+  it("@IPB-07-AT-22 in-app stays on for a maker-checker class; other channels may go off", () => {
+    const d = cls({ id: "approval.decided", category: "maker_checker", mandatory: true });
+    expect(effectiveChannels(d, {}, { "approval.decided": { inapp: false } })).toEqual([
+      "inapp",
+      "email",
+    ]);
+    expect(effectiveChannels(d, {}, { "approval.decided": { email: false } })).toEqual(["inapp"]);
+    expect(() => assertPreferences([d], { "approval.decided": { inapp: false } })).toThrow(
+      expect.objectContaining({
+        code: "IPB-NTF-001",
+        meta: { class: "approval.decided", channel: "inapp" },
+      }),
+    );
+    expect(isActionItemClass(d)).toBe(true);
+    const m = cls({ id: "inbox.mention", category: "transactional" });
+    expect(isActionItemClass(m)).toBe(false);
+    expect(effectiveChannels(m, {}, { "inbox.mention": { inapp: false } })).toEqual(["email"]);
   });
 });
 

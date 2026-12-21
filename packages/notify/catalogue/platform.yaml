@@ -67,6 +67,42 @@ classes:
     templates:
       email: { key: approval.escalated, locales: [en, hi] }
       inapp: { title_key: ntf.approval.escalated.title }
+  # The outcome of a request, to its maker (owner question #312, R1-D-511): `outcome` is approved,
+  # rejected or returned; never the payload.
+  - id: approval.decided
+    category: maker_checker
+    mandatory: true
+    urgent: true
+    resend: safe
+    default_channels: [inapp, email]
+    help_key: hlp.notify.approval.decided
+    variables: [action, id, outcome]
+    deep_link: /approvals/{id}
+    templates:
+      email: { key: approval.decided, locales: [en, hi] }
+      inapp: { title_key: ntf.approval.decided.title }
+  # A settings version approved for a later instant (PR-FBX-15 part (2)), to its maker and checker.
+  - id: settings.change_scheduled
+    category: transactional
+    resend: safe
+    default_channels: [inapp, email]
+    help_key: hlp.notify.settings.change_scheduled
+    variables: [key, id, effective_from]
+    deep_link: /settings/changes/{id}
+    templates:
+      email: { key: settings.change_scheduled, locales: [en, hi] }
+      inapp: { title_key: ntf.settings.change_scheduled.title }
+  # A scheduled settings version taking effect, to its maker and the key's owner function.
+  - id: settings.change_effective
+    category: transactional
+    resend: safe
+    default_channels: [inapp, email]
+    help_key: hlp.notify.settings.change_effective
+    variables: [key, id, effective_from]
+    deep_link: /settings/changes/{id}
+    templates:
+      email: { key: settings.change_effective, locales: [en, hi] }
+      inapp: { title_key: ntf.settings.change_effective.title }
   - id: inbox.escalated
     category: maker_checker
     mandatory: true
