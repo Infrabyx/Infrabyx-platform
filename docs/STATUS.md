@@ -153,9 +153,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   assembled by version PRs #697 and #699). Renovate's open PRs were not touched, as ordered: #540 (`@cerbos/http`
   0.30.3, opened 6 Dec, 13 days), #539 (pnpm 10.34.10, 6 Dec, 13 days), #494 (`ollama/ollama` 0.40.22, 29 Nov, 20
   days) and #258 (pin dependencies, 15 Nov, 34 days).
-- **Owner questions open:** #309 (part (2) as built), #310 (part (5)'s layout and the attention reads), #311 (UI
-  preferences, about 450 lines), #312 (notifications, about 1,300 lines), #313 (the SMTP adapter's defaults) and
-  #314 (parts (3) and (4) as built). **Owner tasks:** pick an SMTP relay and its test account (PR-FBX-998); the
+- **Owner questions from this session:** #309 to #314 accepted by the owner's message dated 19 Dec 2026, 10:00 IST
+  (R1-D-510): #311 and #312 built now; #313's relay is Zoho ZeptoMail, India data centre (residency `IN`).
+  **Owner tasks:** the ZeptoMail test account (PR-FBX-998); the
   translation review of the 91 Hindi drafts in `docs/translation-review.md`.
 - **Lock:** SESSION LOCK #262 set FREE at this handover.
 
