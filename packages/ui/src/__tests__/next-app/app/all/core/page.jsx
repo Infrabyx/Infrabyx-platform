@@ -57,6 +57,8 @@ import {
   LiveRegion,
   ModuleSwitcher,
   Notice,
+  NotificationCentre,
+  NotificationPreferences,
   OptionCardGroup,
   PageHeader,
   PageTabs,
@@ -538,6 +540,38 @@ export default function Page() {
           entries={[
             { effectiveFrom: "01-12-2026", value: "2.00", state: "proposed" },
             { effectiveFrom: "01-04-2026", value: "1.50", state: "current" },
+          ]}
+        />
+        <NotificationCentre
+          icon={<span aria-hidden="true">!</span>}
+          unread={1}
+          markAllReadAction="/notifications/read-all"
+          csrf={{ name: "csrf", value: "tok" }}
+          timeZone="Asia/Kolkata"
+          items={[
+            {
+              id: "inm_1",
+              title: "Request decided: loan sanction",
+              href: "/notifications/inm_1/open",
+              createdAt: "2026-12-21T10:00:00+05:30",
+              readAt: null,
+            },
+          ]}
+        />
+        <NotificationPreferences
+          action="/settings/notifications"
+          emailAvailable={false}
+          quietHours="21:00-08:00"
+          digestTime="08:30"
+          value={{}}
+          classes={[
+            {
+              id: "approval.decided",
+              label: "Request decided",
+              helpKey: "hlp.notify.approval.decided",
+              channels: ["inapp", "email"],
+              actionItem: true,
+            },
           ]}
         />
         <ActivityTimeline
