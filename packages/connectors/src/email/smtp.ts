@@ -20,6 +20,9 @@
 //   with `definite: true`), so the router neither retries nor fails over a refused recipient.
 // - With an idempotency key the Message-ID is derived from it, so a resend carries the same id for
 //   the provider's or the recipient's de-duplication; SMTP itself has none (at-least-once, PL2-D-64).
+// - The relay is Zoho ZeptoMail's India data centre (owner question #313; `ZEPTOMAIL_IN`), set
+//   through `int.email.smtp.*` (`smtpRelayOptions`); a tenant mails from its own verified domain
+//   (`tenantSender`, `int.email.sender.*`; R1-D-513).
 // Residency follows the chosen provider: GLOBAL needs a DPA reference (IPB-DEV-05).
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP, connect as netConnect, type Socket } from "node:net";
@@ -47,6 +50,64 @@ export interface SmtpBrand {
   replyTo?: string;
 }
 
+/**
+ * A tenant's own sender (`int.email.sender.address` and `int.email.sender.domain`; owner question
+ * #313, R1-D-513): each lender mails from its own domain, verified at the relay. The address's
+ * domain must be `domain`, or the send is refused.
+ */
+export interface SmtpTenantSender {
+  address: string;
+  domain: string;
+  fromName?: string;
+  replyTo?: string;
+}
+
+/** Zoho ZeptoMail's India data centre, the relay the owner chose (owner question #313, R1-D-510). */
+export const ZEPTOMAIL_IN = {
+  host: "smtp.zeptomail.in",
+  port: 587,
+  tls: "starttls",
+  residency: "IN",
+} as const;
+
+/** The `int.email.smtp.*` relay settings, as a product reads them from `@infrabyx/config`. */
+export interface SmtpRelaySettings {
+  /** `int.email.smtp.host` */
+  host: string;
+  /** `int.email.smtp.port` */
+  port: number;
+  /** `int.email.smtp.tls` */
+  tls: "implicit" | "starttls";
+  /** `int.email.smtp.credential_path`: the SECRETS folder holding `username` and `password`. */
+  credentialPath: string;
+}
+
+const CREDENTIAL_PATH = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*){0,7}$/;
+
+/**
+ * The adapter's relay options from the settings: the host, port and TLS mode, and the two SECRETS
+ * paths `<prefix>/<env>/<credentialPath>/username` and `.../password` (`int.secrets.path_prefix`).
+ */
+export function smtpRelayOptions(
+  s: SmtpRelaySettings,
+  secrets: { prefix: string; env: string },
+): Pick<SmtpEmailOptions, "host" | "port" | "tls" | "usernamePath" | "passwordPath"> {
+  const refuse = (detail: string) =>
+    new PortError("IPB-PORT-001", "EMAIL", { adapter: "smtp", detail });
+  if (!CREDENTIAL_PATH.test(s.credentialPath))
+    throw refuse("int.email.smtp.credential_path is a SECRETS path, never a literal");
+  for (const part of [secrets.prefix, secrets.env])
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(part)) throw refuse("invalid SECRETS prefix or env");
+  const base = `${secrets.prefix}/${secrets.env}/${s.credentialPath}`;
+  return {
+    host: s.host,
+    port: s.port,
+    tls: s.tls,
+    usernamePath: `${base}/username`,
+    passwordPath: `${base}/password`,
+  };
+}
+
 export interface SmtpEmailOptions {
   /** `int.email.smtp.enabled`, read on every send; off by default (unproven until the owner picks a relay). */
   enabled: () => Promise<boolean> | boolean;
@@ -62,6 +123,11 @@ export interface SmtpEmailOptions {
   /** e.g. `secrets/<env>/email/smtp/password` */
   passwordPath: string;
   brands: Readonly<Record<string, SmtpBrand>>;
+  /**
+   * The tenant's own sender, read per send for `call.tenantId` (`int.email.sender.*`); when it
+   * gives one, it replaces the brand's From. None, or no tenant on the call: the brand's.
+   */
+  tenantSender?: (tenantId: string) => Promise<SmtpTenantSender | null> | SmtpTenantSender | null;
   /** The provider's processing location: `IN` (default) or `GLOBAL` with `dpaRef`. */
   residency?: Residency;
   /** Vendor Assurance Room reference of the DPA (IPB-DEV-05); required when GLOBAL. */
@@ -312,6 +378,34 @@ export class SmtpEmail implements EmailPort {
     });
   }
 
+  /** The From of this send: the tenant's own verified sender when it has one, else the brand's. */
+  private async sender(b: SmtpBrand, call?: PortCall): Promise<SmtpBrand> {
+    if (!this.o.tenantSender || !call?.tenantId) return b;
+    const t = await this.o.tenantSender(call.tenantId);
+    if (!t) return b;
+    const refuse = (reason: string, detail: string) =>
+      new PortError("IPB-PORT-001", "EMAIL", {
+        adapter: "smtp",
+        detail,
+        meta: { reason, definite: true },
+      });
+    const domain = t.domain.toLowerCase();
+    if (!EHLO_NAME.test(domain) || !domain.includes("."))
+      throw refuse("invalid_request", "int.email.sender.domain is not a domain name");
+    if (!ADDR.test(t.address) || (t.replyTo !== undefined && !ADDR.test(t.replyTo)))
+      throw refuse("invalid_request", "the tenant's sender is not a plain address");
+    if (t.address.slice(t.address.lastIndexOf("@") + 1).toLowerCase() !== domain)
+      throw refuse(
+        "sender_domain_mismatch",
+        "the tenant's sender address is not on its sender domain (int.email.sender.*)",
+      );
+    return {
+      from: t.address,
+      ...(t.fromName ? { fromName: t.fromName } : {}),
+      ...(t.replyTo ? { replyTo: t.replyTo } : b.replyTo ? { replyTo: b.replyTo } : {}),
+    };
+  }
+
   private ehloName(): string {
     if (this.o.ehloName) return this.o.ehloName;
     const first = Object.values(this.o.brands)[0];
@@ -519,8 +613,9 @@ export class SmtpEmail implements EmailPort {
         detail: `brand ${m.brand} has no sender configured (int.email.from.<brand>)`,
       });
     if (!m.content) this.unsupported("sends rendered content only; render the template first");
+    const sender = await this.sender(b, call);
     const rcpts = [...m.to, ...(m.cc ?? [])];
-    const replyTo = m.replyTo ?? b.replyTo;
+    const replyTo = m.replyTo ?? sender.replyTo;
     for (const a of [...rcpts, ...(replyTo ? [replyTo] : [])])
       if (!ADDR.test(a))
         throw new PortError("IPB-PORT-001", "EMAIL", {
@@ -529,14 +624,14 @@ export class SmtpEmail implements EmailPort {
           meta: { reason: "invalid_request", definite: true },
         });
     const files = await loadAttachments(this.descriptor, m.attachments, this.o.storage, m.files);
-    const domain = b.from.split("@")[1]!;
+    const domain = sender.from.split("@")[1]!;
     const local = call?.idempotencyKey
       ? `ipb.${sha256Hex(`ipb/smtp-message-id/${call.idempotencyKey}`).slice(0, 32)}`
       : `ipb.${ulid().toLowerCase()}`;
     const messageId = `<${local}@${domain}>`;
     const mime = smtpMime({
-      from: b.from,
-      ...(b.fromName ? { fromName: b.fromName } : {}),
+      from: sender.from,
+      ...(sender.fromName ? { fromName: sender.fromName } : {}),
       to: m.to,
       ...(m.cc ? { cc: m.cc } : {}),
       ...(replyTo ? { replyTo } : {}),
@@ -559,7 +654,7 @@ export class SmtpEmail implements EmailPort {
       const ok = (step: string, r: Reply, ...codes: number[]) => {
         if (!codes.includes(r.code)) throw new SmtpReplyError(step, r);
       };
-      ok("mail", await c.send(`MAIL FROM:<${b.from}>`), 250);
+      ok("mail", await c.send(`MAIL FROM:<${sender.from}>`), 250);
       for (const r of rcpts) ok("rcpt", await c.send(`RCPT TO:<${r}>`), 250, 251);
       ok("data", await c.send("DATA"), 354);
       const done = c.read();

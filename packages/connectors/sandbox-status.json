@@ -38,7 +38,7 @@
     },
     "smtp": {
       "status": "unproven",
-      "needs": "an SMTP relay the owner picks, and its test account (PR-FBX-998, R1-D-507)",
+      "needs": "the owner's Zoho ZeptoMail test account, India data centre (owner question #313; PR-FBX-998, R1-D-507, R1-D-513)",
       "offBy": ["int.email.smtp.enabled"]
     },
     "msg91": {
