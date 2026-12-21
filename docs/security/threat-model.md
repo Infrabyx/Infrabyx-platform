@@ -1992,6 +1992,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.269 Per-user UI preferences (`config`, `ui`; PR-FBX-15 plan §6.3, R1-D-512)
+
+A new table `config.ui_preference` (migration `config/0008`), read and written by `UiPreferences`; no port,
+adapter or dependency.
+
+- **I (what is stored):** a page's own choices (section ids in an order, flags), `INTERNAL`. Every string in a
+  value is checked against the search refusals (Aadhaar, card and PAN patterns, `IPB-UX-003` with the class only),
+  so no protected identifier is kept; values are at most 4 KiB, four levels deep and 50 keys per surface.
+- **I/T (another person's choices):** forced RLS on `app.tenant_id` and `app.actor_id` for every read and write; no
+  administrator path. The one exception is erasure: a delete (and the read it needs) of a person's rows once their
+  `setting_erasure` row exists in the same tenant.
+- **R:** each change is ledgered (`ux.preference.set`, digests of the old and new value); a no-op writes nothing.
+- **E:** people only; agents, services and the platform scope are refused (`IPB-SEC-005`).
+- **D:** bounded size and count per person and surface; the primary key serves every query.
+
 ### 3.268 Notifications for settings and approvals, and mark read (`notify`, `config`, `workflow`, `ui`; PR-FBX-15 plan §6.4, R1-D-511)
 
 No new table, port, adapter or dependency. Three catalogue classes, a write to `notify.inapp_message.read_at`, a

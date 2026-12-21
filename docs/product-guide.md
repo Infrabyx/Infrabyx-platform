@@ -3952,6 +3952,19 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jj. Per-user UI preferences for a page's own choices (`@infrabyx/config` minor, migration `0008`; `@infrabyx/ui` minor; PR-FBX-15 plan §6.3; R1-D-512, owner question #316)
+
+- **Store:** `new UiPreferences({ kernel, audit })` from `@infrabyx/config/views`: `get(ctx, surface)` returns the
+  caller's values by key; `set(ctx, surface, key, value)`; `clear(ctx, surface, key?)` returns how many were
+  removed. A surface is a dotted lower-case name such as `fbx.settings.home`; a value is plain JSON of at most
+  4 KiB. People only; each person sees only their own. A protected identifier in a value is `IPB-UX-003`.
+- **Customise:** keep `{ order, pinned, hidden }` under a key such as `sections`. Arrange the page with
+  `arrangeSections(sections, value)` (pinned, shown, hidden); on a Customise post, store
+  `customiseSections(sectionIds, value, intent)`, where `intent` is `pin:<id>`, `unpin:<id>`, `hide:<id>`,
+  `show:<id>`, `up:<id>`, `down:<id>` or `reset`.
+- **Erasure:** `SettingsService.eraseUser` now deletes the person's preferences too (`preferences` in its result).
+- **Adopt:** run migration `config/0008`. No setting or environment variable.
+
 ## 7ji. Notifications for approvals and settings, the notification centre and preferences (`@infrabyx/notify`, `@infrabyx/ui`, `@infrabyx/config`, `@infrabyx/workflow`, `@infrabyx/hlp` minors; PR-FBX-15 plan §6.4; R1-D-511, owner question #315)
 
 - **Classes:** `approval.decided` (urgent, to the maker; variables `action`, `id`, `outcome`; link

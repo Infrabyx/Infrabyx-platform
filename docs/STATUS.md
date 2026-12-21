@@ -72,6 +72,9 @@ The owner's message dated 19 Dec 2026, 10:00 IST: answers #309 to #314 and a que
 - **Notifications (#312, plan §6.4):** the three catalogue classes, `unreadCount`, `markRead` and `markAllRead`,
   the decided and settings notifiers, and the `ui` notification centre and preferences, with Hindi drafts
   (R1-D-511, owner question #315; guide §7ji; threat model §3.268).
+- **Per-user UI preferences (#311, plan §6.3):** migration `config/0008`, `config.ui_preference` and
+  `UiPreferences`, erased with the person's USER settings; `arrangeSections` and `customiseSections` in `ui`
+  (R1-D-512, owner question #316; guide §7jj; threat model §3.269).
 
 ## Sixty-eighth session (19 Dec 05:14 IST to the morning, owner chat) — handover
 
