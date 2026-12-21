@@ -3952,6 +3952,23 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jl. The generated settings page (`@infrabyx/ui` minor; PR-FBX-15 part (5), plan §6.1; R1-D-514, owner question #318)
+
+- **Data:** build `SettingsSection[]` from the registry (`uiGroup`, labels, help) and `explain` (the value in
+  force, formatted): each `SettingsLine` has `key`, `label`, `href`, `kind` (`regulatory`, `commercial`, `fixed`),
+  `citation`, `value`, `effectiveFrom`, and from the version store `pending`, `scheduled`, `setupIncomplete` and
+  `changedRecently`; `action` is the step your server allows this caller (`propose`, `approve`, `withdraw`) with
+  the page that takes it. Never pass a sealed or CONFIDENTIAL value.
+- **Home:** `<SettingsHome sections attention arrangement searchAction query customise />`. `attention` comes from
+  `SettingsService.attention(ctx)` (four counts, each with a link to the filtered list); `arrangement` from
+  `UiPreferences.get(ctx, "<product>.settings.home").sections`; `query` from `?q=`.
+- **A section:** `<SettingsSectionView section filter query searchAction filterHrefs />`, with
+  `settingsFilterFrom(searchParams.get("filter"))` and one URL per filter.
+- **Customise:** handle the POST's `intent` with `customiseSections(ids, saved, intent)` and store the result with
+  `UiPreferences.set(ctx, surface, "sections", value)`; check the CSRF token as for any form.
+- **Adopt:** no setting or environment variable; the page needs `@infrabyx/config` 1.x with the attention reads and
+  migration `config/0008` for Customise.
+
 ## 7jk. ZeptoMail settings for the EMAIL adapter `smtp` (`@infrabyx/connectors` and `@infrabyx/config` minors; PR-FBX-998; R1-D-513, owner question #317)
 
 - **Relay:** read `int.email.smtp.host`, `.port`, `.tls` and `.credential_path` (defaults: ZeptoMail India,

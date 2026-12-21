@@ -79,6 +79,14 @@ The owner's message dated 19 Dec 2026, 10:00 IST: answers #309 to #314 and a que
   default), `int.email.sender.address` and `.domain` per tenant; `ZEPTOMAIL_IN`, `smtpRelayOptions` and
   `tenantSender` in `connectors`; the contract suite against the fake; `smtp` stays unproven until the owner's
   test account exists (R1-D-513, owner question #317; guide §7jk; threat model §3.266).
+- **The generated settings page (PR-FBX-15 part (5), plan §6.1):** `SettingsHome` and `SettingsSectionView` in
+  `ui`, in the owner's layout (search as you type, "Needs your attention", whole-box section cards with status
+  chips, rows with class, value, date, status and the maker-checker step, filter chips, Customise through
+  `customiseSections`), with Hindi drafts (R1-D-514, owner question #318; guide §7jl).
+- **Stop item (security waiver), owner question #319:** CVE-2026-154739 and CVE-2026-154740 (`sqlite-libs`, HIGH,
+  no fix) in the Keycloak base fail the required `containers` check on `main` and every code PR since 21 Dec. No
+  waiver taken: the owner's message makes a waiver a stop item. Nothing merges until the owner answers; the queue
+  waits in #704.
 
 ## Sixty-eighth session (19 Dec 05:14 IST to the morning, owner chat) — handover
 
