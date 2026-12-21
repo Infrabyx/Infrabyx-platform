@@ -37,6 +37,8 @@ export * from "./components/feedback.js";
 export * from "./components/changes.js";
 export * from "./components/notifications.js";
 export * from "./components/arrange.js";
+export * from "./components/settings-core.js";
+export * from "./components/settings-page.js";
 export * from "./components/vidhi.js";
 export * from "./components/upload.js";
 export * from "./search/index.js";

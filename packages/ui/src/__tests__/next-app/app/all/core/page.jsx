@@ -67,7 +67,17 @@ import {
   SearchResults,
   SelectField,
   SettingClassBadge,
+  SettingsAttentionBlock,
+  SettingsCustomise,
+  SettingsFilterChips,
+  SettingsHome,
+  SettingsLineRow,
+  SettingsLines,
   SettingsRow,
+  SettingsSearch,
+  SettingsSectionCards,
+  SettingsSectionChip,
+  SettingsSectionView,
   Sheet,
   SidebarFrame,
   SidebarMenuButton,
@@ -98,6 +108,49 @@ const icon = (d) => (
   </svg>
 );
 const HOME = icon("M3 11l9-7 9 7v9H3z");
+const SETTINGS_DEMO = [
+  {
+    id: "loans",
+    title: "Loan terms",
+    href: "/settings/loans",
+    lines: [
+      {
+        key: "demo.loan.penal_rate",
+        label: "Penal charge rate",
+        help: "Charged on overdue instalments.",
+        href: "/settings/k/demo.loan.penal_rate",
+        kind: "regulatory",
+        citation: "Example direction, para 4",
+        value: "2.00% a year",
+        effectiveFrom: "01-04-2026",
+        pending: { effectiveFrom: "01-01-2027" },
+        action: { kind: "approve", href: "/settings/v/demo-9" },
+      },
+    ],
+  },
+  {
+    id: "misc",
+    title: "Other",
+    href: "/settings/misc",
+    lines: [
+      {
+        key: "demo.misc.timezone",
+        label: "Time zone",
+        href: "/settings/k/demo.misc.timezone",
+        kind: "fixed",
+        value: "Asia/Kolkata",
+      },
+    ],
+  },
+];
+const SETTINGS_HREFS = {
+  all: "/settings/loans",
+  action: "/settings/loans?filter=action",
+  pending: "/settings/loans?filter=pending",
+  scheduled: "/settings/loans?filter=scheduled",
+  regulatory: "/settings/loans?filter=regulatory",
+  recent: "/settings/loans?filter=recent",
+};
 const PLUS = icon("M12 5v14M5 12h14");
 
 const TREE = [
@@ -573,6 +626,30 @@ export default function Page() {
               actionItem: true,
             },
           ]}
+        />
+        <SettingsSearch action="/all/core" scopeId="settings-demo" id="settings-demo-q" />
+        <div id="settings-demo">
+          <SettingsLines lines={SETTINGS_DEMO[0].lines} label="Loan terms" />
+        </div>
+        <SettingsAttentionBlock
+          pending={{ count: 1, href: "/settings?attention=pending" }}
+          drafts={{ count: 0, href: "/settings?attention=drafts" }}
+          scheduled={{ count: 0, href: "/settings?attention=scheduled" }}
+          setup={{ count: 0, href: "/settings?attention=setup" }}
+          withinDays={7}
+          level={3}
+        />
+        <SettingsSectionChip status="ok" />
+        <SettingsSectionCards sections={SETTINGS_DEMO} />
+        <SettingsLineRow line={SETTINGS_DEMO[0].lines[0]} />
+        <SettingsFilterChips lines={SETTINGS_DEMO[0].lines} hrefs={SETTINGS_HREFS} />
+        <SettingsCustomise sections={SETTINGS_DEMO} action="/settings/customise" />
+        <SettingsHome sections={SETTINGS_DEMO} searchAction="/settings" id="settings-home-demo" />
+        <SettingsSectionView
+          section={SETTINGS_DEMO[0]}
+          searchAction="/settings/loans"
+          filterHrefs={SETTINGS_HREFS}
+          id="settings-section-demo"
         />
         <ActivityTimeline
           items={[
