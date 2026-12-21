@@ -35,6 +35,7 @@ export * from "./components/notices.js";
 export * from "./components/mobile.js";
 export * from "./components/feedback.js";
 export * from "./components/changes.js";
+export * from "./components/notifications.js";
 export * from "./components/vidhi.js";
 export * from "./components/upload.js";
 export * from "./search/index.js";
