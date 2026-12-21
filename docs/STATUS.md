@@ -86,10 +86,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   `ui`, in the owner's layout (search as you type, "Needs your attention", whole-box section cards with status
   chips, rows with class, value, date, status and the maker-checker step, filter chips, Customise through
   `customiseSections`), with Hindi drafts (R1-D-514, owner question #318; guide §7jl).
-- **Stop item (security waiver), owner question #319:** CVE-2026-154739 and CVE-2026-154740 (`sqlite-libs`, HIGH,
-  no fix) in the Keycloak base fail the required `containers` check on `main` and every code PR since 21 Dec. No
-  waiver taken: the owner's message makes a waiver a stop item. Nothing merges until the owner answers; the queue
-  waits in #704.
+- **Security waiver, owner answer #319 (21 Dec 2026, "waive both to 15 Jan"):** CVE-2026-154739 and
+  CVE-2026-154740 (`sqlite-libs`, HIGH, no fix) in the Keycloak base, which failed the required `containers`
+  check on `main` and every code PR, are waived to 15 Jan 2027 in `infra/docker/trivyignore.yaml` (R1-D-517,
+  threat model §3.270), as a separate commit on #704 because the session has one branch.
 - **PR-FBX-15 part (1), product, branch and role levels: planned, not built** (R1-D-516, owner question #320;
   `docs/phases/R1-fbx-15-plan.md` §7). The context was nearly full after items 2a to 2d, and the change touches
   the resolution every read uses, so the next session builds it fresh from §7.

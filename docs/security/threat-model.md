@@ -1124,6 +1124,8 @@ The first vendor adapters for the ports of §3.10's BUREAU and AA_FIU entry. Dat
 - **Reassessed 12 Nov (R1-D-134):** the move to Keycloak 26.8.2-0 leaves both findings (and the four 20 Dec waivers) unchanged; the later 26.8.2 rebuilds (-1, -2) carry the same `sqlite-libs` build. The exposure analysis above stands.
 - **Aligned 30 Nov 2026 (owner answer #236, R1-D-362):** both waivers now end on 2026-12-20 with the other two `sqlite-libs` findings and CVE-2026-91403, since one fixed Keycloak image clears all of them; the exposure analysis above stands and the 15 Dec re-scan reviews them.
 
+- **Two more, 21 Dec 2026 (owner answer #319, R1-D-517):** CVE-2026-154739 and CVE-2026-154740 (FTS5 heap overflows in the same `sqlite-libs`) are waived to 2027-01-15 with the others; see §3.270.
+
 ### 3.113 The AV port and the ClamAV adapter (`contracts`, `connectors/av`; PR-LDC-41, R1-D-117)
 
 - **T (malware reaching a reader; IPB-02-44):** the platform never defined the AV port the upload pipeline needs, so each product scanned on its own. `FileScanPort.scan(ref)` answers `CLEAN`, `INFECTED` or `ERROR`, and `scanDecision` is the one mapping: only `CLEAN` releases a file; `INFECTED` is `IPB-SEC-011`; `ERROR` and anything unknown keep it quarantined (`IPB-SEC-015`). The adapter never throws for a scan that ran and failed, so a caller cannot release a file by catching an exception.
@@ -1991,6 +1993,16 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   no longer refuses valid actions, but a caller may now wait up to the ceiling for an answer (2 s for a 200 ms budget)
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
+
+### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)
+
+- **T and D (a crafted SQLite database with an FTS5 index):** CVE-2026-154739 and CVE-2026-154740 are heap
+  overflows in UBI 9 `sqlite-libs` of the Keycloak 26.8.2-3 base and of `infrabyx/keycloak-customer`, with no
+  fixed build; the newest 26.8.2-5 carries both. Keycloak keeps its state in PostgreSQL, opens no SQLite
+  database and builds no FTS5 index, so no input reaches either path (as §3.112). Waived to 2027-01-15 by the
+  owner (#319), with the other Keycloak waivers; removed with the first Keycloak image carrying a fixed
+  `sqlite-libs` once 7 days old (PL2-D-32), and never extended without the owner's yes. **Residual:** none beyond
+  the waiver window while the image opens no SQLite file.
 
 ### 3.269 Per-user UI preferences (`config`, `ui`; PR-FBX-15 plan §6.3, R1-D-512)
 
