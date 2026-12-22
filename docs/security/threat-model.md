@@ -2005,7 +2005,7 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 - **E (wider write reach):** three new levels a value can be stored at. Each is opt-in per key (no key declares one
   yet), tenant-scoped under the existing RLS policy, and written only by a role in the key's `change` list through
   the mutation kernel and ledger. BRANCH writes are limited to the caller's branches. **Residual:** PRODUCT and ROLE
-  writes take any well-formed id of the caller's tenant (owner question #324).
+  writes take any well-formed id of the caller's tenant (owner answer #324 accepted it, 22 Dec 2026; R1-D-526).
 - **T (loosening):** a write is tighten-checked against TENANT and ENTITY, and every read re-applies the floor and
   tighten rules at each step, so a PRODUCT, BRANCH or ROLE row can never loosen a stricter level, and one role cannot
   loosen another's tighter value.
