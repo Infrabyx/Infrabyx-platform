@@ -325,3 +325,40 @@ describe("ipb/block-needs-target (whole-block click, R1-D-483)", () => {
     });
   });
 });
+
+describe("ipb/no-native-date-input (R1-D-530)", () => {
+  it("refuses a native date or date-time input, and a Field of that type", () => {
+    jsx.run("no-native-date-input", ipb.rules["no-native-date-input"], {
+      valid: [
+        `<BusinessDatePicker id="d" label="Date" />`,
+        `<input type="text" />`,
+        `<input type="time" />`,
+        `<input type="hidden" name="date" value="2026-12-22" />`,
+        `<input type={kind} />`,
+        `<input {...props} />`,
+        `<Field id="a" label="Amount" type="number" />`,
+        `<Calendar type="date" />`,
+        { code: `<Field type="date" />`, options: [{ components: ["TextField"] }] },
+      ],
+      invalid: [
+        {
+          code: `<input type="date" />`,
+          errors: [{ messageId: "native", data: { name: "input", type: "date" } }],
+        },
+        {
+          code: `<input type="datetime-local" name="at" />`,
+          errors: [{ messageId: "native", data: { name: "input", type: "datetime-local" } }],
+        },
+        { code: `<input type={"DATE"} />`, errors: [{ messageId: "native" }] },
+        { code: "<input type={`date`} />", errors: [{ messageId: "native" }] },
+        { code: `<Field id="d" label="Due" type="date" />`, errors: [{ messageId: "native" }] },
+        { code: `<ui.Field type="datetime-local" />`, errors: [{ messageId: "native" }] },
+        {
+          code: `<TextField type="date" />`,
+          options: [{ components: ["TextField"] }],
+          errors: [{ messageId: "native", data: { name: "TextField", type: "date" } }],
+        },
+      ],
+    });
+  });
+});

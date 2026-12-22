@@ -11,6 +11,8 @@
 //   ipb/no-nested-interactive       nothing interactive inside a link, button or stretched block
 //   ipb/block-needs-target          ClickableCard, Tile and ListRow need href, action or onClick
 //                                   (or disabledReason, which says why the block has no target)
+//   ipb/no-native-date-input        no <input type="date"> or type="datetime-local" (nor a
+//                                   form Field with that type): use BusinessDatePicker (R1-D-530)
 //
 // These are PL0 placeholders: the detection is path/pattern based and will be tightened
 // when modules, Drizzle schemas and the port catalogue land (PL1–PL2). Rules are never
@@ -623,6 +625,46 @@ const blockNeedsTarget = {
   },
 };
 
+/** The native date controls the rule refuses (R1-D-530). */
+export const NATIVE_DATE_TYPES = ["date", "datetime-local"];
+/** Components that pass `type` to a native <input> (the `Field` of @infrabyx/ui). */
+export const DATE_FIELD_COMPONENTS = ["Field"];
+
+const noNativeDateInput = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        'No native date control: <input type="date"> and type="datetime-local" show the browser\'s own format and calendar; use BusinessDatePicker.',
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { components: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      native:
+        '<{{name}} type="{{type}}"> is the browser\'s native date control: use BusinessDatePicker from @infrabyx/ui (DD-MM-YYYY, the business calendar, holidays and cut-offs).',
+    },
+  },
+  create(context) {
+    const components = context.options[0]?.components ?? DATE_FIELD_COMPONENTS;
+    return {
+      JSXOpeningElement(node) {
+        const name = jsxName(node.name);
+        if (name !== "input" && !components.includes(lastName(name))) return;
+        const type = literal(attr(node, "type"));
+        if (typeof type !== "string") return; // absent or computed: cannot tell
+        const t = type.trim().toLowerCase();
+        if (!NATIVE_DATE_TYPES.includes(t)) return;
+        context.report({ node, messageId: "native", data: { name, type: t } });
+      },
+    };
+  },
+};
+
 const plugin = {
   meta: { name: "@infrabyx/eslint-plugin-ipb", version: "0.0.0" },
   rules: {
@@ -634,6 +676,7 @@ const plugin = {
     "no-click-handler-on-static": noClickHandlerOnStatic,
     "no-nested-interactive": noNestedInteractive,
     "block-needs-target": blockNeedsTarget,
+    "no-native-date-input": noNativeDateInput,
   },
 };
 
