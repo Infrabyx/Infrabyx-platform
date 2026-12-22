@@ -2027,7 +2027,7 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   signed-in editors and import files, never from the public API. **Residual:** `htmlToPortableText` sets no size
   limit of its own on the HTML before parsing; the caller's request body limit bounds it.
 
-### 3.276 Keycloak base: CVE-2026-149235 in NSS (the owner's conditional waiver not taken; R1-D-531)
+### 3.276 Keycloak base: CVE-2026-149235 in NSS (waived by the owner on the narrower condition; R1-D-531, R1-D-532)
 
 - **The finding:** CVE-2026-149235 (HIGH) in UBI 9 `nspr` 4.39.0-5.el9_6 and `nss`, `nss-softokn`,
   `nss-softokn-freebl`, `nss-sysinit`, `nss-util` 3.124.0-5.el9_6 of `infrabyx/keycloak-customer` (Keycloak
@@ -2062,8 +2062,12 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   provider list with no configuration file, so it is not configured over NSS; FIPS mode is off, so the
   `fips.provider` list (SunPKCS11 over `nss.fips.cfg`) is unused. The first part of the owner's condition fails, so
   **nothing is waived**. Owner question #328 asks how to go on.
-- **Effect meanwhile:** the required `containers` check fails on every PR that changes code until the owner decides
-  or a fixed image is out. **Residual:** NSS code is in the Keycloak process's memory. Only the FIPS-mode query calls
+- **Waived on the narrower condition, 22 Dec 2026 (owner answer #328 (a), R1-D-532).** The waiver ends on the earlier
+  of 15 Jan 2027 or 7 days after an image with a fixed `nss` is out, and is not renewed without the owner. It holds
+  only while `infra/docker/keycloak-nss-proof.sh` passes in `containers` before the scan. That script fails if
+  `libsoftokn3`, `libfreebl3` or `libj2pkcs11` is mapped, if a PKCS#11 provider is configured, or if FIPS mode is on.
+  No Java runtime setting is changed.
+- **Before the waiver:** the required `containers` check failed on every PR that changed code. **Residual:** NSS code is in the Keycloak process's memory. Only the FIPS-mode query calls
   it, at start-up, on no input from a request.
 
 ### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)

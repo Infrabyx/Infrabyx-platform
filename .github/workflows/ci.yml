@@ -250,6 +250,12 @@ jobs:
           docker build -t "infrabyx/keycloak-customer:ci-${GITHUB_SHA::12}" infra/keycloak/customer-otp
           # The TallyPrime agent (PR-FBX-46, R1-D-178): the tenant runs it; it listens on no port.
           docker build -f infra/docker/tally-agent/Dockerfile -t "infrabyx/tally-agent:ci-${GITHUB_SHA::12}" .
+      # CVE-2026-149235 (NSS in the Keycloak base; owner answer #328 (a), R1-D-532): before the scan,
+      # the live Keycloak JVM is shown to map no libsoftokn3, libfreebl3 or PKCS#11 library, to have no
+      # PKCS#11 provider configured, and to run with FIPS mode off. The waiver in trivyignore.yaml
+      # holds only while this step passes, and the step stays for as long as the waiver stands.
+      - name: Keycloak NSS reachability (CVE-2026-149235)
+        run: infra/docker/keycloak-nss-proof.sh "infrabyx/keycloak-customer:ci-${GITHUB_SHA::12}"
       - name: trivy image
         run: |
           for app in ${APPS//\//-} ${NODE_APPS//\//-} keycloak-customer tally-agent; do

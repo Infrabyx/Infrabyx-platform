@@ -76,6 +76,18 @@ vulnerabilities:
   - id: CVE-2026-154740
     statement: SQLite FTS5 heap overflow in UBI 9 sqlite-libs of the Keycloak base (3.34.1-11.el9_8 in 26.8.2-3, 3.34.1-12.el9_9 in 26.8.2-5; no fixed build); Keycloak opens no SQLite database and builds no FTS5 index. Waived 2026-12-21 by the owner to 15 Jan 2027 (#319, R1-D-517), never past it without the owner's yes
     expired_at: 2027-01-15
+  # NSS in the Keycloak base (UBI 9 nspr 4.39.0-5.el9_6; nss, nss-softokn, nss-softokn-freebl,
+  # nss-sysinit, nss-util 3.124.0-5.el9_6; no fixed build). Red Hat's OpenJDK maps libnss3, libnspr4
+  # and libnssutil3 only through libsystemconf, for its FIPS-mode query at start-up; libsoftokn3 and
+  # libfreebl3 are not loaded, SunPKCS11 has no NSS configuration, FIPS mode is off, and TLS and
+  # crypto use the JDK's own providers (threat model §3.276). Waived by the owner on that narrower
+  # condition (#328 (a), R1-D-532): it holds only while infra/docker/keycloak-nss-proof.sh passes in
+  # the `containers` job before the scan, and no Java runtime setting is changed for it. It ends the
+  # day an image with a fixed nss has been out 7 days, or on 15 Jan 2027 if that is earlier; never
+  # renewed without the owner's yes.
+  - id: CVE-2026-149235
+    statement: NSS race and use-after-free in UBI 9 nspr and nss, nss-softokn, nss-softokn-freebl, nss-sysinit, nss-util of the Keycloak base (no fixed build); the JVM maps libnss3 only for Red Hat's FIPS-mode query, no libsoftokn3 or libfreebl3, no PKCS#11 provider configured, FIPS off, proved in CI by keycloak-nss-proof.sh. Waived 2026-12-22 by the owner (#328 (a), R1-D-532) to the earlier of 7 days after a fixed nss image or 15 Jan 2027, never renewed without the owner's yes
+    expired_at: 2027-01-15
   # Removed on 21 Dec 2026 with the move to Keycloak 26.8.2-5 (index sha256:8671e6d0..., pushed 14 Dec;
   # R1-D-519): CVE-2026-136270 (glibc) and the four older sqlite-libs findings (CVE-2026-119373,
   # -119374, -119379, -119586) are fixed in its UBI 9 base (Trivy 0.76.0, database of 21 Dec 2026).
