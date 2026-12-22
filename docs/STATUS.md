@@ -70,6 +70,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   the Class of Activity list from the BSR-1 handbook attached on #262), recorded as R1-D-526. **The attachment was
   not found:** issue #262 had no comments at 14:30 IST and no other issue carried it, so BS 16 to 18 stay
   `CODE_LIST_NOT_HELD` and #323 stays open until the file is attached.
+- **pnpm audit (queue item 2; R1-D-527):** six findings in build and test tools (cross-spawn critical and two
+  high, Windows only; terser and semver moderate; minimatch low), each fixed by an override to a patched version
+  past the 7-day age with no loss of provenance. `pnpm audit` then reports no known vulnerabilities. **Nothing is
+  left unfixed**, so no waiver is needed.
 
 ## Sixty-ninth session (21 Dec 20:41 IST to 22 Dec 12:20 IST, owner chat) — handover
 
