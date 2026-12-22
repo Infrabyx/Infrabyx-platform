@@ -164,7 +164,12 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     ["0035_function_assignment_per_entity.sql", 1],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
-  config: [["0005_unit_tier.sql", 4]],
+  // PR-FBX-15 part (1) (R1-D-525): PRODUCT, BRANCH and ROLE in the tier and scope checks of
+  // setting_value, setting_change and setting_version.
+  config: [
+    ["0005_unit_tier.sql", 4],
+    ["0009_product_branch_role_tiers.sql", 6],
+  ],
   // PR-LDC-30 (R1-D-125, R1-D-133): not a widened check but the same kind of reviewed drop: the
   // concurrent GIN build drops only an invalid index a failed earlier run of this file left, then
   // builds it again; no data and no constraint is lost.
