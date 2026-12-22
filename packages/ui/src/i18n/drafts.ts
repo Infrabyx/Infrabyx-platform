@@ -166,6 +166,10 @@ export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
     "ui.chart.unit_lakh",
     "ui.chart.unit_crore",
     "ui.chart.trend",
+    "ui.search.none",
+    "ui.search.press_enter",
+    "ui.filters.bar",
+    "ui.filters.all",
   ],
 };
 

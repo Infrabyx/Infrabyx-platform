@@ -489,6 +489,8 @@ export function OptionCardGroup({
     <fieldset
       id={groupId}
       className={`ibx-options${error ? " ibx-options--error" : ""}${columns ? ` ibx-options--cols-${columns}` : ""}`}
+      // A plain fieldset is a "group", which may not carry aria-required (PR-FBX-990).
+      role={type === "radio" && required ? "radiogroup" : undefined}
       aria-describedby={ids(hintId, errorId)}
       aria-required={type === "radio" && required ? true : undefined}
     >

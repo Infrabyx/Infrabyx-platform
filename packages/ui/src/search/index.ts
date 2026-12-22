@@ -34,6 +34,18 @@ export function checkQuery(raw: string): QueryCheck {
   return { ok: true, query };
 }
 
+/**
+ * The query a list page may use from its URL (`FilterBar`, `TypeAheadList`; PR-FBX-1002): trimmed, or
+ * `undefined` when it is empty, longer than `MAX_QUERY_LENGTH` or a protected identifier. A filter may
+ * be shorter than a global search, so `MIN_QUERY_LENGTH` does not apply. The first value counts when
+ * the parameter repeats.
+ */
+export function listQuery(raw: string | readonly string[] | null | undefined): string | undefined {
+  const query = (typeof raw === "string" ? raw : raw?.[0])?.trim();
+  if (!query || query.length > MAX_QUERY_LENGTH || searchRefusal(query)) return undefined;
+  return query;
+}
+
 export interface SearchHit {
   /** INTERNAL text the caller may see: a record's name or reference, a page or setting title. */
   label: string;

@@ -3952,6 +3952,77 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jy. Required option cards, and the zstd cases with a `NextRequest` proxy (`ui`, `testing` patches; PR-FBX-990, PR-EQ-002, R1-D-538)
+
+- **`OptionCardGroup required`** with radios is now a `radiogroup`, so axe accepts its `aria-required`. FinbyxCl: turn
+  `required` back on in the portal's groups. A test that finds the group by the role `group` must look for
+  `radiogroup` when it is required.
+- **`nextProxyZstdContractCases({ toRequest: (r) => new NextRequest(r) })`** types the cases for a proxy that takes a
+  `NextRequest`: `c.run(proxy)` compiles as §7fk shows. EquatorCl: remove the run-time wrapper in each
+  `proxy.zstd.test.ts`.
+- **Adopt:** move `ui` and `testing`. No settings, migration or environment variable.
+
+## 7jx. Searching as the person types: `FilterBar` and `TypeAheadList` (`ui` minor, `contracts` patch; PR-FBX-1000, PR-FBX-1002, R1-D-537)
+
+**`FilterBar`** heads a list the server filters. The URL is the state.
+
+```tsx
+// page.tsx (server)
+const q = listQuery(params.q); // undefined when empty, too long or a protected identifier
+const loans = await findLoans({ q, status: params.status });
+
+<FilterBar
+  id="loans"
+  action="/loans"
+  query={params}
+  search={{ label: "Search loans", hint: "Borrower's name or loan reference" }}
+  rows={[{ key: "status", label: "Status", options: STATUSES }]}
+  count={loans.length}
+/>
+<LoansNavigate />
+
+// loans-navigate.tsx
+"use client";
+export function LoansNavigate() {
+  const router = useRouter();
+  return <FilterBarNavigate id="loans" navigate={(href) => router.replace(href, { scroll: false })} />;
+}
+```
+
+- Without `FilterBarNavigate`, and without script, Enter searches. A chip is a link in every case. A changed filter
+  drops `page` and `cursor` and keeps every other parameter. `filterHref` builds the same links elsewhere.
+- Keep the bar in the page while the list reloads (do not wrap it in the list's loading state), so the field keeps its
+  focus and the count is announced.
+
+**`TypeAheadList`** finds in rows the page already holds, such as a settings home. Nothing typed leaves the browser until
+Enter.
+
+```tsx
+<TypeAheadList
+  id="settings"
+  action="/settings"
+  label="Find a setting"
+  value={params.q}
+  items={settings.map((s) => ({
+    id: s.key,
+    row: { title: s.name, href: s.href },
+    text: `${s.name} ${s.key} ${s.citation}`,
+  }))}
+/>
+```
+
+- `text` is in the page's markup: put nothing in it that the row may not show. `idle="show"` shows every row before
+  anything is typed.
+
+**Protected identifiers.** Both use `TopSearch`'s check. An Aadhaar number, VID, PAN or card number is cleared with
+"Search by name or reference instead." and is not sent. A pause never sends text that may be part of one: five or more
+digits in a row, or the start of a PAN, wait for Enter, and the field says so. So a long loan number or a mobile number
+needs Enter. **Your server must still read the parameter with `listQuery`**, because a link can hold anything.
+
+- `searchRefusal`, `checkQuery` and saved views now also refuse an identifier written in the digits of an Indian script.
+- **Adopting:** bump `@infrabyx/ui` and `@infrabyx/contracts`. No migration, environment variable or setting. Finbyx can
+  remove `filter-bar.tsx`, `SearchAsYouType.tsx`, `SettingsFinder.tsx` and their styles.
+
 ## 7jw. The panel and fill tokens, a prefix on `Field`, and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
 
 - **Tokens** (light, dark and both high-contrast themes, every pair checked):

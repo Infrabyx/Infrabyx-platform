@@ -209,6 +209,8 @@ ${S} .ibx-chip:not(.ibx-chip--neutral) { border-color: transparent; }
 ${S} .ibx-fchip, ${S} .ibx-filterchips__clear { font-size: var(--text-xs); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-fchip:hover { border-width: 1px; padding: 0 var(--space-3); }
 ${S} .ibx-fchip:hover, ${S} .ibx-filterchips__clear:hover { background: var(--color-hover); }
+${S} .ibx-filterbar__chip { font-size: var(--text-sm); }
+${S} .ibx-filterbar__chip[aria-current="true"], ${S} .ibx-filterbar__chip[aria-current="true"]:hover { background: var(--color-primary-fill); }
 ${S} .ibx-fchip:active, ${S} .ibx-filterchips__clear:active { background: var(--color-pressed); }
 ${S} .ibx-option { border-radius: var(--radius-lg); border-color: var(--color-border); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-option:hover { background: var(--color-hover); border-color: var(--color-border-strong); box-shadow: none; }

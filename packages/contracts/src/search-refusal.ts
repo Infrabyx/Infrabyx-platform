@@ -33,6 +33,19 @@ export function luhnValid(digits: string): boolean {
   return sum % 10 === 0;
 }
 
+/** The zero of each script's digits used in India, and the Arabic ones; each runs zero to nine. */
+const SCRIPT_ZEROS = [
+  0x0660, 0x06f0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66,
+];
+
+/** Digits of those scripts as 0 to 9, so an identifier typed on such a keyboard is read as one. */
+const asciiDigits = (q: string): string =>
+  q.replace(/\p{Nd}/gu, (d) => {
+    const cp = d.codePointAt(0)!;
+    const zero = SCRIPT_ZEROS.find((z) => cp >= z && cp <= z + 9);
+    return zero === undefined ? d : String(cp - zero);
+  });
+
 /** Every digit run that could be an identifier, read with spaces and hyphens removed. */
 function digitCandidates(q: string): string[] {
   const out = new Set<string>();
@@ -57,7 +70,7 @@ const refuse = (patternClass: SearchPatternClass): SearchRefusal => ({
  * whatever the caller's role: IPB-07-17 has no exception.
  */
 export function searchRefusal(text: string): SearchRefusal | null {
-  const q = text.normalize("NFKC");
+  const q = asciiDigits(text.normalize("NFKC"));
   for (const digits of digitCandidates(q)) {
     if (digits.length === 12) return refuse("aadhaar_pattern");
     if (digits.length === 16 && verhoeffValid(digits)) return refuse("aadhaar_pattern");

@@ -48,3 +48,16 @@ describe("@IPB-07-AT-03 protected identifier patterns (IPB-07-17, IPB-UX-003)", 
     expect(searchRefusal(query)).toBeNull();
   });
 });
+
+describe("digits of the Indian scripts (PR-FBX-1002)", () => {
+  it.each([
+    ["Devanagari", "२३४५ ६७८९ ०१२४", "aadhaar_pattern"],
+    ["Bengali", "২৩৪৫৬৭৮৯০১২৪", "aadhaar_pattern"],
+    ["Tamil", "௨௩௪௫௬௭௮௯௦௧௨௪", "aadhaar_pattern"],
+    ["Arabic-Indic", "٢٣٤٥٦٧٨٩٠١٢٤", "aadhaar_pattern"],
+    ["Devanagari in a PAN", "ABCDE१२३४F", "pan_pattern"],
+  ])("refuses %s as it does 0 to 9", (_, text, cls) =>
+    expect(searchRefusal(text)?.patternClass).toBe(cls),
+  );
+  it("still allows a short number in them", () => expect(searchRefusal("ऋण १२३")).toBeNull());
+});
