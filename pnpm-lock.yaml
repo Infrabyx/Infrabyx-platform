@@ -383,8 +383,8 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       axe-core:
-        specifier: 4.14.0
-        version: 4.14.0
+        specifier: 4.14.1
+        version: 4.14.1
       html_codesniffer:
         specifier: 2.5.1
         version: 2.5.1
@@ -592,8 +592,8 @@ importers:
         specifier: 0.30.3
         version: 0.30.3(@bufbuild/protobuf@2.17.0)(@cerbos/api@0.11.3)
       '@gorules/zen-engine':
-        specifier: 2.1.7
-        version: 2.1.7
+        specifier: 2.1.12
+        version: 2.1.12
       '@infrabyx/config':
         specifier: workspace:*
         version: link:../config
@@ -1753,58 +1753,58 @@ packages:
     resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  '@gorules/zen-engine-darwin-arm64@2.1.7':
-    resolution: {integrity: sha512-QZI8qOeBDCFj38+Vl4DHnzGg2eshMQrk0E7OwWo+QLdkQlNMGZFj2Ebr005ZZv52tOr2tr1yaOQsk/cZc7AEpw==}
+  '@gorules/zen-engine-darwin-arm64@2.1.12':
+    resolution: {integrity: sha512-usMHdpyzP8b7tz4I162QvVoKj9EG4QLzNtHer/IeW7oTJ0W0SZ6iJUF/wcsNhlH3n9DE3vMmEW9tQOO0lyce5A==}
     engines: {node: '>= 14'}
     cpu: [arm64]
     os: [darwin]
 
-  '@gorules/zen-engine-darwin-x64@2.1.7':
-    resolution: {integrity: sha512-Hkmm0wcUzwE39B79xqdYLJv8g4vxcvp1LmMJXYse4/i03xt+gNh/aprKWnV1S9U1tNKLUrhD1uSHtuJ3wXS8fQ==}
+  '@gorules/zen-engine-darwin-x64@2.1.12':
+    resolution: {integrity: sha512-Bx3vBXVOGQO6rk2pdvwIoUWY6Skj2jqRKub/0ZBwdkRGa+XDb8FoBwOc0LRmP6MKX01o6TIbqft5U0FKmLGUmA==}
     engines: {node: '>= 14'}
     cpu: [x64]
     os: [darwin]
 
-  '@gorules/zen-engine-linux-arm64-gnu@2.1.7':
-    resolution: {integrity: sha512-34gtUJYH89nVDdRsn5VY9fpSW4pkO44HgStS/gnWqPkw6H6T70Kf0IEwwJ2k1+/SB9SomivFa/SAzB6eYiJXiw==}
+  '@gorules/zen-engine-linux-arm64-gnu@2.1.12':
+    resolution: {integrity: sha512-XL0ebwUcSvmQlxIMouWycdTYDSOlVtXfdSI9w2ehCu+JoJpPu50t5HsOZFaLZmhXygYCx9G5orJU0MhPbE3SNg==}
     engines: {node: '>= 14'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@gorules/zen-engine-linux-arm64-musl@2.1.7':
-    resolution: {integrity: sha512-JpRdffzgVB/AHH4klcr73KcGRkd9P8wz5X7gn6C1Dbm4X0Z3I1XQ2s0MiaSPhriHjuL07HL7IGYZXLzjC3JVGQ==}
+  '@gorules/zen-engine-linux-arm64-musl@2.1.12':
+    resolution: {integrity: sha512-O71jsebPpZlFix92vkSD6MGoQioW0XZEn7GVmozD2rAaw+GcbkVzUV1sRJp47oDKL3bOKTcfbEoGuzEZrFk0yQ==}
     engines: {node: '>= 14'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@gorules/zen-engine-linux-x64-gnu@2.1.7':
-    resolution: {integrity: sha512-Qh5BSnNP4vCZ8v3/hbNZqtuc6icPk67L4Czq5L+I07KsjvFRLFTRKEMrHAfbjIduLUOSHgVqAaiagrf6QNN5UA==}
+  '@gorules/zen-engine-linux-x64-gnu@2.1.12':
+    resolution: {integrity: sha512-j6XtpJHufaqimnlAw4IN4l/UCCAaA0qGaxlhNdmmw6f7GqYhOTQfZYMTllhkLaQR95Sx/utvnU6rI6ZCGNQMvw==}
     engines: {node: '>= 14'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@gorules/zen-engine-linux-x64-musl@2.1.7':
-    resolution: {integrity: sha512-mWCGMqDNN5UC8Fpfhd49fCgNRYIyZE1MZlW/cCsxhDasGna7sk7wbJ4LUg2QOS5lN9PeXpoTp+l0pYsknk2nFA==}
+  '@gorules/zen-engine-linux-x64-musl@2.1.12':
+    resolution: {integrity: sha512-WflO68goe5ygB9pcWKDDnVKAQBbldYP3LSp2CO0T/Ov5kpWfjyLz0nj0N+Z0dN7NmKakUFRHYFB29ORSWJ1maA==}
     engines: {node: '>= 14'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@gorules/zen-engine-wasm32-wasip1@2.1.7':
-    resolution: {integrity: sha512-vtEEmsi31O68+TV6rcj3InLbrZTC6aDzPVW33wx9OUImqEj+V/Pt/opn+lmmk2c/0fKH62Sixry2rUJ1Q3VddA==}
+  '@gorules/zen-engine-wasm32-wasip1@2.1.12':
+    resolution: {integrity: sha512-mvZBRRwXDgpt3lFubRtRiJ/fJPAncOsqWjBAYBGDVIpqdQYsIEOWBFchIRh6EatHaIVEgfAxjttTIv+9J++WNg==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
 
-  '@gorules/zen-engine-win32-x64-msvc@2.1.7':
-    resolution: {integrity: sha512-wBWpiSxPBVRmFZwWU5AAL8z1I2fK4BfzziyeqdhHo4kRNZMdNKIfxP6gz4/DEb7FL7jLArlYv1kCnWpGh5znng==}
+  '@gorules/zen-engine-win32-x64-msvc@2.1.12':
+    resolution: {integrity: sha512-dRwlpKqOcehg0gX00UQyJ5GotCxiEwb1nr3IVY1qJchTHOtLXiH3MSffyDnerkDv042BKNJxbmgJqaCR+NVcZA==}
     engines: {node: '>= 14'}
     cpu: [x64]
     os: [win32]
 
-  '@gorules/zen-engine@2.1.7':
-    resolution: {integrity: sha512-yO5tdHjRNRbFpKJ1jLnGJmSO17OAH8nP17I4VhfG+jQmP0M+iGd8XuFxu9m9sTEe3httF+QMkY0sVQw2B+TGvQ==}
+  '@gorules/zen-engine@2.1.12':
+    resolution: {integrity: sha512-cNa3uti5+rIKA/dNv0DyaPWAW3YU5UxNva+oXram3PM/iZ6MUa4+YnhD/Xfx7drcpEYO1URf74NwP0KbQjIuNg==}
     engines: {node: '>= 14'}
 
   '@grpc/grpc-js@1.14.6':
@@ -2252,6 +2252,13 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
       '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
+
+  '@napi-rs/wasm-runtime@1.2.7':
+    resolution: {integrity: sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    peerDependencies:
+      '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
+      '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
 
   '@nestjs/common@11.2.7':
     resolution: {integrity: sha512-CGOa0I/5Ac43ydfpjztozOrvgDWYBdY9ktkO0OrRqRo1d8n5cphtrTGYHOwKLMIel0BpSYZoQymJ9Dywv/BzLw==}
@@ -3214,8 +3221,8 @@ packages:
   async@3.2.6:
     resolution: {integrity: sha512-htCUDlxyyCLMgaM3xXg0C0LW2xqfuQ6p05pCEIsXuyQ+a1koYKTuBMzRNwmybfLgvJDMd0r1LTn4+E0Ti6C2AA==}
 
-  axe-core@4.14.0:
-    resolution: {integrity: sha512-9WTZxEjsZ7b13TH8JPmbV2z8CHbl80/2hm3XPEG4JgNdQLK81IBRXmSxHfMAOkSqQeRxT/0dwNDz2GOm3zzpcQ==}
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
     engines: {node: '>=4'}
 
   b4a@1.9.0:
@@ -6199,45 +6206,45 @@ snapshots:
 
   '@gar/promise-retry@1.0.3': {}
 
-  '@gorules/zen-engine-darwin-arm64@2.1.7':
+  '@gorules/zen-engine-darwin-arm64@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-darwin-x64@2.1.7':
+  '@gorules/zen-engine-darwin-x64@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-linux-arm64-gnu@2.1.7':
+  '@gorules/zen-engine-linux-arm64-gnu@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-linux-arm64-musl@2.1.7':
+  '@gorules/zen-engine-linux-arm64-musl@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-linux-x64-gnu@2.1.7':
+  '@gorules/zen-engine-linux-x64-gnu@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-linux-x64-musl@2.1.7':
+  '@gorules/zen-engine-linux-x64-musl@2.1.12':
     optional: true
 
-  '@gorules/zen-engine-wasm32-wasip1@2.1.7':
+  '@gorules/zen-engine-wasm32-wasip1@2.1.12':
     dependencies:
       '@emnapi/core': 2.0.0-alpha.6
       '@emnapi/runtime': 2.0.0-alpha.6
       '@napi-rs/async-runtime': 0.2.0
-      '@napi-rs/wasm-runtime': 1.2.5(@emnapi/core@2.0.0-alpha.6)(@emnapi/runtime@2.0.0-alpha.6)
+      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@2.0.0-alpha.6)(@emnapi/runtime@2.0.0-alpha.6)
     optional: true
 
-  '@gorules/zen-engine-win32-x64-msvc@2.1.7':
+  '@gorules/zen-engine-win32-x64-msvc@2.1.12':
     optional: true
 
-  '@gorules/zen-engine@2.1.7':
+  '@gorules/zen-engine@2.1.12':
     optionalDependencies:
-      '@gorules/zen-engine-darwin-arm64': 2.1.7
-      '@gorules/zen-engine-darwin-x64': 2.1.7
-      '@gorules/zen-engine-linux-arm64-gnu': 2.1.7
-      '@gorules/zen-engine-linux-arm64-musl': 2.1.7
-      '@gorules/zen-engine-linux-x64-gnu': 2.1.7
-      '@gorules/zen-engine-linux-x64-musl': 2.1.7
-      '@gorules/zen-engine-wasm32-wasip1': 2.1.7
-      '@gorules/zen-engine-win32-x64-msvc': 2.1.7
+      '@gorules/zen-engine-darwin-arm64': 2.1.12
+      '@gorules/zen-engine-darwin-x64': 2.1.12
+      '@gorules/zen-engine-linux-arm64-gnu': 2.1.12
+      '@gorules/zen-engine-linux-arm64-musl': 2.1.12
+      '@gorules/zen-engine-linux-x64-gnu': 2.1.12
+      '@gorules/zen-engine-linux-x64-musl': 2.1.12
+      '@gorules/zen-engine-wasm32-wasip1': 2.1.12
+      '@gorules/zen-engine-win32-x64-msvc': 2.1.12
 
   '@grpc/grpc-js@1.14.6':
     dependencies:
@@ -6623,6 +6630,13 @@ snapshots:
       '@emnapi/core': 2.0.0-alpha.6
       '@emnapi/runtime': 2.0.0-alpha.6
       '@tybys/wasm-util': 0.10.4
+
+  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@2.0.0-alpha.6)(@emnapi/runtime@2.0.0-alpha.6)':
+    dependencies:
+      '@emnapi/core': 2.0.0-alpha.6
+      '@emnapi/runtime': 2.0.0-alpha.6
+      '@tybys/wasm-util': 0.10.4
+    optional: true
 
   '@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
@@ -7596,7 +7610,7 @@ snapshots:
 
   async@3.2.6: {}
 
-  axe-core@4.14.0: {}
+  axe-core@4.14.1: {}
 
   b4a@1.9.0: {}
 
