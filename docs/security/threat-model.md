@@ -2017,6 +2017,17 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   what the caller may see. **Residual:** four digits may be sent by a pause, and a number that passes no check (a
   mistyped card number, say) is sent on Enter, as in `TopSearch`.
 
+### 3.281 The client's address behind trusted proxies (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
+
+- **S, D (a rate limit avoided with a forged header):** `clientAddress` never lets an entry the client wrote decide the
+  key. The contract cases send forged headers through a product's own wiring, and fail for the usual first-entry
+  reading. The public site's form key no longer holds the first entry or the User-Agent.
+- **D (a shared key):** when no trusted proxy names the client, all such requests share one key and may be limited
+  together. That is the safe side, and shows a wrong proxy count quickly.
+- **Residual:** a count set too high trusts the client's text again; the guide says how to count. An IPv6 client can
+  move within its own /64.
+- **I:** the address is personal data. `RateLimiter` stores only a keyed hash of it; the helper logs and stores nothing.
+
 ### 3.279 A prefix on `Field` and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
 
 - **T (a cleared error taken as a passed check):** changing a choice removes the server's error from the page, not from

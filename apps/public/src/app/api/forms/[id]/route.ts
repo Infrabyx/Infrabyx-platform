@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       fields,
       consent: consent === "yes" || consent === "on",
       ...(honeypot ? { honeypot } : {}),
-      clientKey: clientKey(req),
+      clientKey: clientKey(req, site.env.APP_TRUSTED_PROXIES),
       ...(cid && /^[A-Za-z0-9_-]{16,64}$/.test(cid) ? { cid } : {}),
       region: "IN",
       gpc: req.headers.get("sec-gpc") === "1",
