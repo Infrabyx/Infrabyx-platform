@@ -222,7 +222,8 @@ Plan (one `notify`, one `ui` and one `config` minor):
 ## 7. Part (1): product, branch and role levels (written 21 Dec 2026; R1-D-516; owner question #320)
 
 **Built 22 Dec 2026** (R1-D-525; owner answer #320 accepted the plan as written). The write rule the plan left open is
-owner question #324 (default: BRANCH only for the caller's branches; PRODUCT and ROLE for any id of the tenant).
+owner question #324, accepted on 22 Dec 2026 (R1-D-526): BRANCH only for the caller's branches; PRODUCT and ROLE
+for any id of the tenant.
 
 **What exists:** the chain PLATFORM → PLAN → BRAND → TENANT → ENTITY → UNIT → USER (`resolve.ts`,
 `@infrabyx/contracts/tiers`), with UNIT an organisation unit, department or function (PR-042), several units

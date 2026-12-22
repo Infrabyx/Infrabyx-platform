@@ -63,6 +63,14 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Seventieth session (22 Dec 14:30 IST, owner chat) — handover
+
+- **Lock:** SESSION LOCK #262 taken at 14:30 IST (FREE since 12:18 IST).
+- **The owner's message of 22 Dec 2026, 14:35 IST:** owner answers #322 and #324 accepted, #323 answered (build
+  the Class of Activity list from the BSR-1 handbook attached on #262), recorded as R1-D-526. **The attachment was
+  not found:** issue #262 had no comments at 14:30 IST and no other issue carried it, so BS 16 to 18 stay
+  `CODE_LIST_NOT_HELD` and #323 stays open until the file is attached.
+
 ## Sixty-ninth session (21 Dec 20:41 IST to 22 Dec 12:20 IST, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 taken at 20:41 IST (no other holder); heartbeats at each push; set FREE at this
