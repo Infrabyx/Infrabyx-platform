@@ -14,6 +14,8 @@ Updated: 2026-12-21 (sixty-ninth session, resumed: owner answer #319 (waive both
 
 Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below expire this quarter and are reviewed on the dates shown; the file holds the longer-standing ones too.
 
+**Cleared on 21 Dec 2026 (R1-D-519; guide §7jm):** CVE-2026-136270 (glibc) and CVE-2026-119373, -119374, -119379 and -119586 (`sqlite-libs`), by Keycloak's 26.8.2-5 rebuild, now pinned in the customer image, Compose and `TEST_IMAGES.keycloak`; and CVE-2026-76844 (`zlib1g`), no longer reported by Trivy. Their six waivers are gone: copy the new `trivyignore.yaml` and rebuild your Keycloak image.
+
 **Fixed on 17 Dec 2026 (R1-D-481; guide §7io):** CVE-2026-150246 (HIGH, shadow `login` and `passwd` in the Debian 12 base), new on 16 Dec, by Debian's `1:4.13.1+dfsg1-0+deb12u1` (15 Dec), now pinned in `infra/docker/debian-fixes.sh`; no waiver was taken. Copy the script again and rebuild your images.
 
 **Fixed on 9 Dec 2026 (R1-D-407; guide §7gz):** CVE-2026-136270 (HIGH, glibc `libc6` and `libc-bin` in the Debian 12 base), new on 9 Dec, by Debian's `2.36-9+deb12u15` (6 Dec), now pinned in `infra/docker/debian-fixes.sh`; no waiver was taken. Copy the script again and rebuild your images.
@@ -28,11 +30,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | -------------------------------- | ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------ |
 | CVE-2026-91403 (accepted risk)   | Keycloak base (OpenJDK)       | 2027-01-15 (owner #253 (a))                                         | every re-scan; 15 Dec done: no broker (R1-D-402)                                                  | R1-D-109, R1-D-402 |
 | CVE-2026-102554                  | Keycloak jars (Guava 33.6.0)  | 2027-01-15 (owner #252)                                             | each session (15 Dec clean)                                                                       | R1-D-109, R1-D-399 |
-| CVE-2026-119373, CVE-2026-119586 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #252)                                             | each session (15 Dec clean)                                                                       | R1-D-109, R1-D-399 |
-| CVE-2026-119374, CVE-2026-119379 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #236, then #252)                                  | each session (15 Dec clean)                                                                       | R1-D-362, R1-D-399 |
 | CVE-2026-154739, CVE-2026-154740 | Keycloak base (`sqlite-libs`) | 2027-01-15 (owner #319)                                             | each session; removed with the first fixed Keycloak image once 7 days old                         | R1-D-515, R1-D-517 |
-| CVE-2026-136270                  | Keycloak base (glibc, UBI 9)  | 2027-01-10 (standing 30-day rule)                                   | 21 Dec (Keycloak 26.8.2-5 eligible); each session                                                 | R1-D-434           |
-| CVE-2026-76844                   | Debian 12 base (zlib1g)       | 2027-01-04 (extended 30 days, owner #236)                           | weekly (14 Dec: no fix); removed the day Debian publishes a fix                                   | R1-D-106, R1-D-362 |
 | CVE-2026-91094                   | Debian 12 base (dpkg)         | 2027-01-15 (standing 30-day rule; not renewed without the owner)    | weekly with CVE-2026-76844; removed the day Debian publishes a fix                                | R1-D-477, R1-D-479 |
 | CVE-2026-146838                  | Debian 12 base (glibc)        | the earlier of Debian's fixed package or 2027-01-15 (owner, 19 Dec) | weekly with CVE-2026-76844; removed the day Debian publishes a fix; not renewed without the owner | R1-D-502           |
 
@@ -114,13 +112,16 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   #704 merged ([#704](https://github.com/Infrabyx/Infrabyx-platform/pull/704), `ae1f30e`) and its version PR
   ([#705](https://github.com/Infrabyx/Infrabyx-platform/pull/705), `955940c`); release run 655 (50864489238)
   published 21 versions, BOM signed, 22 `Verified OK`, registry checksums compared.
-- **Next, in order:** (1) pnpm 10.34.10 (#539), a security PR; (2) the Keycloak 26.8.2-5 security PR with the
-  waiver clean-up above (CVE-2026-136270, the four older `sqlite-libs` waivers and CVE-2026-76844 removed); (3)
-  PR-FBX-15 part (1) from plan §7; (4) the dated checks: Debian weekly by 30 Dec; CVE-2026-76844's review (4 Jan)
-  ends with its removal; ask the owner before any renewal of CVE-2026-91094 or CVE-2026-146838 on 15 Jan; the
+- **22 Dec, after midnight:** pnpm 10.34.10 merged ([#707](https://github.com/Infrabyx/Infrabyx-platform/pull/707),
+  `771cea4`); the Keycloak 26.8.2-5 move with the six waivers removed in its own security PR (R1-D-519, guide
+  §7jm); then `parse5` 8.1.1 in `cms` (PR-FBX-1003, HIGH GHSA-wp8c-jm64-5g84), a security PR of its own.
+- **Next, in order:** (1) the version PR with the `connectors`, `testing` and `cms` patches; (2) `pnpm audit`'s
+  moderate and low findings (`terser` via `@temporalio/worker`, `semver` via `next`/`sharp`, `minimatch` via
+  `unleash-client`) under the 7-day policy; (3)
+  PR-FBX-15 part (1) from plan §7; (4) the dated checks: Debian weekly by 30 Dec; ask the owner before any renewal of CVE-2026-91094 or CVE-2026-146838 on 15 Jan; the
   sqlite waivers end 15 Jan.
-- **Branch and PR state:** #703, #704 and #705 merged; `claude/great-dijkstra-u0jfhv` restarted from `main` for
-  the Renovate carry and this record.
+- **Branch and PR state:** #703 to #707 merged; `claude/great-dijkstra-u0jfhv` restarted from `main` for each
+  later PR.
 - **Owner questions from this session:** #315 to #318 and #320 (defaults taken, as built or planned), #319
   (answered 21 Dec) and #321 (Renovate #258).
 

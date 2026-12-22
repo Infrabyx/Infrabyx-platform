@@ -117,7 +117,7 @@ End users who are not staff (borrowers, clients, parties) sign in with a one-tim
    - `IPB-IDN-001` with `meta.reason` `code` or `challenge` means a wrong or expired code.
 5. **Requests.** The API guard calls `verifyRequest({ authorization, dpopProof, method, url })` and gets `VerifiedCustomerClaims` (`tid`, `sub`, product roles, `deviceId`, `mfa: false`). `url` must be the URL the app called, as the public sees it. A Bearer token is refused.
 6. **Refresh and sign-out.** Call `refreshSession({ tenantId, refreshToken, dpopProof })`; each refresh token works once. A current refresh token sent with another key signs the device out. `listDevices` and `revokeDevice` back the app's "signed-in devices" screen. A revoked device is refused everywhere within 15 s.
-7. **Upgrade note.** Rebuild the image whenever the platform moves the Keycloak pin. It moved to Keycloak's 26.8.2-3 rebuild on 1 Dec 2026 (R1-D-375, guide §7gp): `keycloak/keycloak:26.8.2-3@sha256:7e66a96e…`, with Red Hat's fixed OpenJDK. Before it: `26.8.2-0@sha256:3879c623…` (12 Nov, R1-D-134). Pin it by digest, not by the `26.8.2` tag, which Keycloak has since moved to later rebuilds. Rebuild now, and run the IdP with the same digest wherever you pinned 26.8.1-2. Before that it moved to the 26.8.1-2 rebuild on 7 Nov 2026 (R1-D-110). The rebuild clears CVE-2026-91415; four base-image findings stay waived to 20 Dec 2026 by the owner (#124, R1-D-109; CVE-2026-91403 is an accepted risk, see the threat model) until a Keycloak or UBI release carries their fixes (`infra/docker/trivyignore.yaml`), so carry the same waivers in your own image scan.
+7. **Upgrade note.** Rebuild the image whenever the platform moves the Keycloak pin. It moved to Keycloak's 26.8.2-5 rebuild on 21 Dec 2026 (R1-D-519, guide §7jm): `keycloak/keycloak:26.8.2-5@sha256:8671e6d0…`, which clears CVE-2026-136270 and four `sqlite-libs` findings. Before it, it moved to the 26.8.2-3 rebuild on 1 Dec 2026 (R1-D-375, guide §7gp): `keycloak/keycloak:26.8.2-3@sha256:7e66a96e…`, with Red Hat's fixed OpenJDK. Before it: `26.8.2-0@sha256:3879c623…` (12 Nov, R1-D-134). Pin it by digest, not by the `26.8.2` tag, which Keycloak has since moved to later rebuilds. Rebuild now, and run the IdP with the same digest wherever you pinned 26.8.1-2. Before that it moved to the 26.8.1-2 rebuild on 7 Nov 2026 (R1-D-110). The rebuild clears CVE-2026-91415; four base-image findings stay waived to 20 Dec 2026 by the owner (#124, R1-D-109; CVE-2026-91403 is an accepted risk, see the threat model) until a Keycloak or UBI release carries their fixes (`infra/docker/trivyignore.yaml`), so carry the same waivers in your own image scan.
 8. **Retention (#86).** Schedule `new CustomerSignInRetention({ store, settings }).sweep(tenantSweep)` daily (`connectors/0005`, R1-D-23). It deletes challenges 24 hours after they expire, guard counters once their lockout window ends, and devices 12 months after last use (`int.identity.customer.retention.*`). Call `forgetDevices` when a customer closes the account: it signs out and deletes every device at once. The database refuses to delete live state (restrictive policies keep a floor below the settings).
 9. **Changing or retiring a login (PR-UDF-034, R1-D-51).** For a signed-in customer, call `startLoginChange({ tenantId, userId, channel, currentLogin, newLogin, dpopProof })`. It sends one code to each number; the new number must belong to no account. Then call `confirmLoginChange({ …, challengeId, oldCode, newCode, dpopProof })` with a proof by the same device key. The account keeps its id, devices and subject, and the old number can open a new account. When a number is reported recycled or an account closes, call `retireLogin({ tenantId, userId, channel, login })`: its devices are forgotten, the account is disabled and the number is free. Use the same NOTIFY class as sign-in codes. Udofin can retire its successor link (`borrower_idp_successor`, UDF-D-123).
 
@@ -3951,6 +3951,19 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Adopt:** migrations `export` 0004 and 0005; map `REF-EXPORT-1.8` (or your own with `asOf` and `reversalOf`); full-tenant
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
+
+## 7jm. Keycloak 26.8.2-5: rebuild, and drop six waivers (`@infrabyx/testing` patch; R1-D-519)
+
+- **The pin:** from this release the platform pins Keycloak's 26.8.2-5 rebuild,
+  `keycloak/keycloak:26.8.2-5@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406` (pushed 14 Dec
+  2026), in the customer image (`infra/keycloak/customer-otp`), Compose and the IDENTITY test image
+  (`TEST_IMAGES.keycloak`). Keycloak's version is still 26.8.2; only the UBI 9 base is newer.
+- **Fixed:** CVE-2026-136270 (glibc) and CVE-2026-119373, CVE-2026-119374, CVE-2026-119379 and CVE-2026-119586
+  (`sqlite-libs`). **Still waived to 15 Jan 2027:** CVE-2026-91403, CVE-2026-102554, CVE-2026-154739 and
+  CVE-2026-154740. **CVE-2026-76844** (`zlib1g`, Debian 12) is no longer reported by Trivy, and its waiver is gone.
+- **Adopt:** rebuild your Keycloak customer image from `infra/keycloak/customer-otp` as it is in this release, or
+  move your Compose and stock Keycloak pins to the digest above; copy `infra/docker/trivyignore.yaml` into your
+  image scan (the six entries above are removed). No setting, migration or environment variable.
 
 ## 7jl. The generated settings page (`@infrabyx/ui` minor; PR-FBX-15 part (5), plan §6.1; R1-D-514, owner question #318)
 
