@@ -1,5 +1,12 @@
 # @infrabyx/tenancy
 
+## 1.39.8
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+
 ## 1.39.7
 
 ### Patch Changes

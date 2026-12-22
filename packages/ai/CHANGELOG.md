@@ -1,5 +1,14 @@
 # @infrabyx/ai
 
+## 1.3.28
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+  - @infrabyx/audit@1.14.26
+  - @infrabyx/tenancy@1.39.8
+
 ## 1.3.27
 
 ### Patch Changes

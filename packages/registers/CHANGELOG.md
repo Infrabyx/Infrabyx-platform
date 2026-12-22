@@ -1,5 +1,12 @@
 # @infrabyx/registers
 
+## 1.3.17
+
+### Patch Changes
+
+- @infrabyx/tenancy@1.39.8
+- @infrabyx/regcalc@1.11.0
+
 ## 1.3.16
 
 ### Patch Changes
