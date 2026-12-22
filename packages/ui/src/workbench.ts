@@ -33,6 +33,13 @@ ${S} .ibx-header__end { gap: var(--space-1); flex-wrap: nowrap; }
   ${S} .ibx-topsearch { flex-basis: 100%; }
   ${S} .ibx-header__end { margin-left: 0; }
 }
+@media (max-width: 48rem) {
+  /* The compact bar (R1-D-530) keeps one row: its tools are not a row of their own. */
+  ${S} .ibx-header--compact { padding: var(--space-1) var(--space-2); }
+  ${S} .ibx-header--compact .ibx-header__tools { display: contents; }
+  ${S} .ibx-header--compact .ibx-header__end { margin-left: auto; }
+  ${S} .ibx-header__search:popover-open .ibx-topsearch { flex-basis: auto; }
+}
 
 /* The sidebar's frame: workspace box, context line, navigation, Settings and Help at the foot. */
 ${S} .ibx-sideframe { gap: var(--space-2); padding: var(--space-3); }

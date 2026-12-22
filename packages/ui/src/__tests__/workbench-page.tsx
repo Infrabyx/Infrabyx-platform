@@ -15,6 +15,7 @@ import {
   PageHeader,
   PageTabs,
   SidebarFrame,
+  SidebarMenuButton,
   SidebarNav,
   TopSearch,
   WorkspaceSwitcher,
@@ -148,7 +149,13 @@ export const SIDEBAR_TREE: NavTree = TREE.map((e) =>
 
 export type Variant = "classic" | "switcher" | "grouped";
 
-function Page({ variant }: { variant: Variant }) {
+export function WorkbenchPage({
+  variant,
+  compact = false,
+}: {
+  variant: Variant;
+  compact?: boolean;
+}) {
   const ws = { key: "ops", label: "Example Co", description: "Operations", href: "/ws/ops" };
   const nav =
     variant === "classic" ? (
@@ -160,8 +167,35 @@ function Page({ variant }: { variant: Variant }) {
     );
   return (
     <AppShell
+      sidebarDrawer={compact}
+      {...(compact
+        ? {
+            menuExtras: (
+              <>
+                <BusinessDateChip date="2026-11-30" display="30-11-2026" icon={ICON.calendar} />
+                <CreateMenu
+                  id="create-menu-drawer"
+                  icon={ICON.plus}
+                  sections={[
+                    {
+                      id: "new",
+                      items: [{ id: "app", label: "Application", href: "/new/application" }],
+                    },
+                  ]}
+                />
+              </>
+            ),
+          }
+        : {})}
       header={
         <Header
+          compact={compact}
+          start={compact ? <SidebarMenuButton /> : undefined}
+          narrowUtilities={
+            compact ? (
+              <IconButton label="Work inbox" icon={ICON.inbox} href="/inbox" badge={7} />
+            ) : undefined
+          }
           switcher={variant === "switcher" ? <ModuleSwitcher tree={TREE} /> : undefined}
           businessDate={
             <BusinessDateChip date="2026-11-30" display="30-11-2026" icon={ICON.calendar} />
@@ -267,7 +301,18 @@ function Page({ variant }: { variant: Variant }) {
 }
 
 /** The whole document: the token pack, the default stylesheet, then the workbench style. */
-export function workbenchDocument(o: { product: Product; theme: Theme; variant: Variant }): string {
-  const body = renderToStaticMarkup(<Page variant={o.variant} />);
-  return `<!doctype html><html lang="en-IN" data-theme="${o.theme}" data-ibx-style="workbench" data-density="compact"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Collections · Example Co</title><style>${themeCss(o.product)}\n${COMPONENT_CSS}\n${WORKBENCH_CSS}</style></head><body>${body}</body></html>`;
+export function workbenchDocument(o: {
+  product: Product;
+  theme: Theme;
+  variant: Variant;
+  /** The compact top bar with the sidebar as a drawer (R1-D-530). */
+  compact?: boolean;
+  /** `false`: the default stylesheet alone, without the workbench style. */
+  workbench?: boolean;
+}): string {
+  const body = renderToStaticMarkup(
+    <WorkbenchPage variant={o.variant} compact={o.compact ?? false} />,
+  );
+  const style = o.workbench === false ? "" : ' data-ibx-style="workbench"';
+  return `<!doctype html><html lang="en-IN" data-theme="${o.theme}"${style} data-density="compact"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Collections · Example Co</title><style>${themeCss(o.product)}\n${COMPONENT_CSS}\n${o.workbench === false ? "" : WORKBENCH_CSS}</style></head><body>${body}</body></html>`;
 }
