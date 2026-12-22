@@ -3952,6 +3952,37 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jv. A choice of checker roles and a second approval step per setting key (`config`, `contracts` minors; PR-FBX-987, R1-D-533)
+
+The owner approved this on 22 Dec 2026 (#325) as an additive opt-in per key.
+
+- **What:** `SettingDef.checkerLevels`, in place of `checkerRole`, on a key under maker-checker (`mc` or `mcDeactivate`).
+  - It holds 1 to 5 levels, decided in order. Each level has 1 to 16 `checkerRoles` (any one of them decides) and
+    `checkers`, the number of distinct people needed (1 to 3, default 1).
+  - The settings service passes it as the approval request's `levels`. A change and a submitted version are decided
+    level by level, and every checker is a different person from the maker and from each other.
+- **It only narrows:** the approvals kernel refuses a level 1 whose roles are not among the action's checker roles, or
+  that needs fewer checkers than the key's risk class asks for. A key cannot use it to pass with fewer checks than
+  the platform's rule.
+- **Example (FinbyxCl RK8):** the role owner, then the CRO or the CFO:
+
+  ```ts
+  { key: "fbx.risk.dashboard.template.{role}.extra_tiles", mc: "R2",
+    checkerLevels: [{ checkerRoles: ["FBX_TEMPLATE_OWNER"] }, { checkerRoles: ["FBX_CRO", "FBX_CFO"] }] }
+  ```
+
+  "The role owner" is a person per template. Name it as a role your tenancy grants, so the platform resolves no
+  person itself.
+
+- **Definition checks:** `definitionErrors` refuses `checkerLevels` without maker-checker, together with
+  `checkerRole`, with 0 or more than 5 levels, a level with 0 or more than 16 roles, a name that is not a role, a role
+  named twice in a level, or `checkers` outside 1 to 3.
+- **Settings home:** `attention().pending[].checkers[]` gains `checkerLevels` (each level's roles and checkers) for
+  such keys. `checkerRole` is `null` there.
+- **Registry YAML:** `checker_levels: [{ checker_roles: [...], checkers: 2 }]` in `settings-tree.yaml` form.
+- **Adopting:** bump `@infrabyx/config` and `@infrabyx/contracts`. Nothing else changes: no migration, environment
+  variable or settings key. A key without `checkerLevels` behaves as before.
+
 ## 7ju. No native date inputs: `ipb/no-native-date-input` (`testing` minor; owner, 22 Dec 2026; R1-D-530)
 
 - **What:** the rule refuses `<input type="date">` and `type="datetime-local"` (a literal type, any case), and the

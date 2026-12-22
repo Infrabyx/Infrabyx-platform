@@ -2000,6 +2000,19 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.277 A choice of checker roles and a second approval step per setting key (`config`, `contracts` minors; PR-FBX-987, R1-D-533)
+
+- **E (a key that loosens the platform's maker-checker):** a key's `checkerLevels` is passed to the approval request
+  as `levels`. The approvals kernel accepts levels only if they tighten the action's rule: level 1's roles must be
+  among the action's checker roles, and it must need at least the checkers the risk class asks for. Every checker is
+  a different person, never the maker, an earlier checker or an agent. Any rejection ends the request.
+  `definitionErrors` refuses the field on a key without maker-checker, so a definition cannot use it to add a checker
+  where none was required.
+- **T (a level edited after the request):** the levels are stored with the request when it is raised. A later
+  registry change does not alter a pending request.
+- **Residual:** who holds a role is the tenancy's grant. A tenant that grants both roles of a two-level key to one
+  person still needs two different people, because the kernel refuses the same checker twice.
+
 ### 3.275 The compact top bar and `ipb/no-native-date-input` (`ui`, `testing` minors; R1-D-530)
 
 - **No new data flow, port or secret.** The bar moves existing parts; the search sheet is the same `TopSearch` form

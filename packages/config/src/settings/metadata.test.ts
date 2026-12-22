@@ -58,6 +58,18 @@ const checked: SettingDef = {
   uiGroup: "pricing",
 };
 const plainMc: SettingDef = { ...base, key: "fbx.loan.tenor_max", mc: "R4" };
+// PR-FBX-987: the role owner, then the CRO or the CFO (FinbyxCl's RK8 rule).
+const leveled: SettingDef = {
+  ...base,
+  key: "fbx.risk.dashboard_extra_tiles",
+  class: "COMMERCIAL",
+  mc: "R2",
+  checkerLevels: [
+    { checkerRoles: ["FBX_TEMPLATE_OWNER"] },
+    { checkerRoles: ["FBX_CRO", "FBX_CFO"] },
+  ],
+  uiGroup: "risk",
+};
 const stepped: SettingDef = {
   ...base,
   key: "fbx.loan.write_off_limit",
@@ -102,6 +114,7 @@ function setup(now = new Date("2027-01-04T05:00:00.000Z")) {
       fixed,
       checked,
       plainMc,
+      leveled,
       stepped,
       tenantOnly,
       needed,
@@ -154,6 +167,27 @@ describe("@IPB-07-AT setting metadata: registration", () => {
     expect(bad({ class: "OTHER" as never })).toMatch(/class is one of/);
     expect(bad({ owner: "CCO" })).toMatch(/FN:CCO/);
     expect(bad({ checkerRole: "FBX_CCO" })).toMatch(/needs maker-checker/);
+    const levels = (l: unknown) => ({
+      mc: "R2" as const,
+      checkerLevels: l as NonNullable<SettingDef["checkerLevels"]>,
+    });
+    expect(bad({ checkerLevels: [{ checkerRoles: ["FBX_CRO"] }] })).toMatch(
+      /checkerLevels needs maker-checker/,
+    );
+    expect(bad(levels([{ checkerRoles: ["FBX_CRO"] }]))).toBe("");
+    expect(bad({ ...levels([{ checkerRoles: ["FBX_CRO"] }]), checkerRole: "FBX_CCO" })).toMatch(
+      /replaces checkerRole/,
+    );
+    expect(bad(levels([]))).toMatch(/1 to 5 levels/);
+    expect(bad(levels(Array.from({ length: 6 }, () => ({ checkerRoles: ["FBX_CRO"] }))))).toMatch(
+      /1 to 5 levels/,
+    );
+    expect(bad(levels([{ checkerRoles: [] }]))).toMatch(/\[0\] has 1 to 16 checkerRoles/);
+    expect(bad(levels([{ checkerRoles: ["cro"] }]))).toMatch(/\[0\] holds role names/);
+    expect(bad(levels([{ checkerRoles: ["FBX_CRO", "FBX_CRO"] }]))).toMatch(/names a role twice/);
+    expect(
+      bad(levels([{ checkerRoles: ["FBX_CRO"] }, { checkerRoles: ["FBX_CFO"], checkers: 4 }])),
+    ).toMatch(/\[1\]\.checkers is 1 to 3/);
     expect(bad({ uiGroup: "Pricing Rules" })).toMatch(/uiGroup/);
     expect(bad({ levelsAllowed: [] })).toMatch(/levelsAllowed/);
     expect(bad({ levelsAllowed: ["TENANT", "TENANT"] })).toMatch(/levelsAllowed/);
@@ -240,6 +274,34 @@ describe("@IPB-07-AT setting metadata: classes, checker role, step-up and tiers"
     expect(await s.svc.set(s.head, plainMc.key, T, 120)).toMatchObject({ status: "pending" });
     expect(s.approvals.requests[2]).toMatchObject({ riskClass: "R4" });
     expect(s.approvals.requests[2]!.levels).toBeUndefined();
+  });
+
+  it("passes a key's checkerLevels as the approval request's levels, in order (PR-FBX-987)", async () => {
+    const s = setup();
+    expect(await s.svc.set(s.head, leveled.key, T, 3)).toMatchObject({ status: "pending" });
+    expect(s.approvals.requests[0]).toMatchObject({
+      riskClass: "R2",
+      levels: [{ checkerRoles: ["FBX_TEMPLATE_OWNER"] }, { checkerRoles: ["FBX_CRO", "FBX_CFO"] }],
+    });
+    expect(s.approvals.requests[0]!.levels![0]).not.toHaveProperty("checkers");
+    const v = await s.svc.propose(s.head, leveled.key, T, 4);
+    await s.svc.submit(s.head, v.id);
+    expect(s.approvals.requests[1]!.levels).toEqual(s.approvals.requests[0]!.levels);
+    const a = await s.svc.attention(s.head);
+    expect(a.pending).toContainEqual({
+      uiGroup: "risk",
+      count: 2,
+      checkers: [
+        {
+          riskClass: "R2",
+          checkerRole: null,
+          checkerLevels: [
+            { checkerRoles: ["FBX_TEMPLATE_OWNER"], checkers: 1 },
+            { checkerRoles: ["FBX_CRO", "FBX_CFO"], checkers: 1 },
+          ],
+        },
+      ],
+    });
   });
 
   it("needs a fresh MFA step-up from a person for a stepUp key", async () => {
