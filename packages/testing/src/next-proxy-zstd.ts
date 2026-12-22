@@ -11,12 +11,12 @@
 import { expect } from "vitest";
 import type { ContractCase } from "./contract.js";
 
-/** A proxy as a product exports it: a Fetch `Request` (Next passes a `NextRequest`) in, a response or nothing out. */
-export type NextProxyLike = (
-  request: Request,
+/** A proxy as a product exports it: its request (`R`: Next passes a `NextRequest`) in, a response or nothing out. */
+export type NextProxyLike<R extends Request = Request> = (
+  request: R,
 ) => Response | undefined | null | void | Promise<Response | undefined | null | void>;
 
-export interface NextProxyZstdFixtures {
+export interface NextProxyZstdFixtures<R extends Request = Request> {
   /** The origin the requests are built on; default `https://app.example.test`. */
   origin?: string;
   /** A path the proxy matches that is not a health probe; default `/v1/applications`. */
@@ -25,27 +25,28 @@ export interface NextProxyZstdFixtures {
   healthPaths?: readonly string[];
   /** The problem code expected; default `IPB-SEC-010` (`UDF-SEC-010` with a product prefix). */
   code?: string;
-  /** Build the request the proxy receives (e.g. wrap it in a `NextRequest`); default as is. */
-  toRequest?(request: Request): Request;
+  /** Build the request the proxy receives (e.g. wrap it in a `NextRequest`), which types the proxy; default as is. */
+  toRequest?(request: Request): R;
 }
 
 const REFUSED = ["zstd", "ZSTD", "gzip, zstd", "x-zstd", " Zstd "] as const;
 const ALLOWED = ["gzip", "deflate", "br", "identity", "gzip, br"] as const;
 
-export function nextProxyZstdContractCases(
-  fx: NextProxyZstdFixtures = {},
-): Array<ContractCase<NextProxyLike>> {
+export function nextProxyZstdContractCases<R extends Request = Request>(
+  fx: NextProxyZstdFixtures<R> = {},
+): Array<ContractCase<NextProxyLike<R>>> {
   const origin = fx.origin ?? "https://app.example.test";
   const path = fx.path ?? "/v1/applications";
   const healthPaths = fx.healthPaths ?? ["/health/live", "/health/ready"];
   const code = fx.code ?? "IPB-SEC-010";
-  const build = (p: string, encoding: string | undefined, method = "POST"): Request => {
+  const build = (p: string, encoding: string | undefined, method = "POST"): R => {
     const headers = new Headers({ "content-type": "application/json" });
     if (encoding !== undefined) headers.set("content-encoding", encoding);
     const init: RequestInit = { method, headers };
     if (method !== "GET" && method !== "HEAD") init.body = "x".repeat(64);
     const req = new Request(new URL(p, origin), init);
-    return fx.toRequest ? fx.toRequest(req) : req;
+    // Without `toRequest`, `R` is `Request` itself.
+    return fx.toRequest ? fx.toRequest(req) : (req as R);
   };
   const expectRefused = async (res: unknown, req: Request, expectedPath: string) => {
     expect(res).toBeInstanceOf(Response);

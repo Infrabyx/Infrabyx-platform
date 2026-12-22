@@ -160,6 +160,7 @@ function Page({ drawer }: PageOptions) {
             legend="Reminder channel"
             name="channel"
             defaultValue="sms"
+            required
             columns={3}
             options={[
               { value: "sms", label: "Text message", description: "Sent at 10:00." },

@@ -3952,6 +3952,16 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jy. Required option cards, and the zstd cases with a `NextRequest` proxy (`ui`, `testing` patches; PR-FBX-990, PR-EQ-002, R1-D-538)
+
+- **`OptionCardGroup required`** with radios is now a `radiogroup`, so axe accepts its `aria-required`. FinbyxCl: turn
+  `required` back on in the portal's groups. A test that finds the group by the role `group` must look for
+  `radiogroup` when it is required.
+- **`nextProxyZstdContractCases({ toRequest: (r) => new NextRequest(r) })`** types the cases for a proxy that takes a
+  `NextRequest`: `c.run(proxy)` compiles as §7fk shows. EquatorCl: remove the run-time wrapper in each
+  `proxy.zstd.test.ts`.
+- **Adopt:** move `ui` and `testing`. No settings, migration or environment variable.
+
 ## 7jx. Searching as the person types: `FilterBar` and `TypeAheadList` (`ui` minor, `contracts` patch; PR-FBX-1000, PR-FBX-1002, R1-D-537)
 
 **`FilterBar`** heads a list the server filters. The URL is the state.

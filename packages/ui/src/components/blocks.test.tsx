@@ -207,7 +207,9 @@ describe("OptionCardGroup: native inputs, the label is the card", () => {
         ]}
       />,
     );
-    expect(out).toMatch(/^<fieldset class="ibx-options" aria-required="true"><legend/);
+    expect(out).toMatch(
+      /^<fieldset class="ibx-options" role="radiogroup" aria-required="true"><legend/,
+    );
     expect(count(out, /<label class="ibx-option/g)).toBe(2);
     const [emi, bullet] = out.match(/<input [^>]*>/g)!;
     for (const a of ['type="radio"', 'name="mode"', 'value="emi"', 'checked=""', 'required=""'])
