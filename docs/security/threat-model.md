@@ -2000,6 +2000,14 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.272 The commercial code lists (`returns-packs`, `returns-kernel` minors; PR-FBX-101, R1-D-522)
+
+- **T (source document):** the lists come from a guide downloaded from a CIC's member page; the generator refuses
+  any file whose SHA-256 is not the cited one, and the generated packs are covered by the manifest digests and the
+  release attestation as before. **Residual:** the 3.10 lists are derived, not read (`[VERIFY]`).
+- **I (findings):** `checkCommercialCodes` reports line, segment and field only, never the value (R1-D-401 (5)).
+- **No new data flow:** the packs are static data; the check is a pure function over lines the product already holds.
+
 ### 3.271 `parse5` in `cms`: GHSA-wp8c-jm64-5g84 fixed (PR-FBX-1003, R1-D-520)
 
 - **D (crafted HTML):** `htmlToPortableText` parses imported or pasted HTML with `parse5`; 8.0.1 could spend

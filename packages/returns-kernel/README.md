@@ -29,6 +29,15 @@ the previous cycle's file, para 10(2)(iii), with each account's reason and the m
 `incrementalReasonsCsv` writes the reasons file). `checkCommercialFile` checks any file. Records are
 segment rows (`{ accountKey, segment, fields }`); a cell is text, a `Decimal`, `{ date }` or `null`.
 
+**Commercial code lists (PR-FBX-101, R1-D-522):** the commercial packs carry the guide's catalogues
+(`pack.codes`, 21 lists: section 8 and GS field 3's Guarantor Type), each with its section and the fields
+that take it. `isCommercialCode(list, value)` says whether a value is a code of a list (its values, a code
+it also accepts, such as state 09, or a range, such as asset classification 1000 to 1999).
+`checkCommercialCodes(lines, { pack })` reports each non-blank coded field outside its list as
+`code_unknown` (line, segment and field; never the value); it is separate from `checkCommercialFile`,
+which keeps the oracle's checks exactly, so a product runs both. Class of Activity (BS 16 to 18, RBI's BSR
+codes) is not a list yet. A kernel older than 1.3.0 refuses a pack with code lists (the schema is strict).
+
 **Commercial named fields (PR 3):** `commercialRecordFromFields({ pack, accountKey, segment, fields })`
 builds a segment row from values keyed by the pack's own field names (`commercialFieldNames(pack,
 segment)` lists them), formatted as the oracle's `norm`: dates in any usual form to DDMMYYYY, whole

@@ -35,6 +35,17 @@ IPB-09.
   - **Delivery:** Annex II's note asks for SFTP to the CICs. The pack and the kernel only write files;
     no transport is added (the product delivers them).
 
+- **Commercial code lists (pack version 1.1.0; PR-FBX-101, R1-D-522):** both commercial packs carry
+  `codes`, the guide's 20 catalogues of section 8 and GS field 3's Guarantor Type, each list with its section,
+  the fields that take it, its values and the guide's notes. They are read by `scripts/format-packs.py` from
+  the Commercial 3.11 guide as the CICs publish it to their members (Experian's Bureau Membership page serves
+  `Commercial-UCRF-3.11_16_Nov_26.pdf`, SHA-256 `b17d7778…e648`, the file the 3.11 pack already cites), checked
+  against that digest first. Only codes and labels are carried. **3.10's lists** are 3.11's with the changes
+  the 3.11 revision list names reversed: Legal Constitution 85 (Self Help Group) and Relationship 55 restored,
+  Relationship 54 renamed back, Credit Type 9036 restored, Account Status 25 to 28 and Guarantor Types 5 to 8
+  out. `[VERIFY: the 3.10 guide]`. **Class of Activity** (BS 16 to 18) is RBI's BSR-1 activity code list, not
+  the guide's; it is not carried until the handbook is held.
+
 - **Consumer 3.74** is not read from its own guide (not held): it is the 3.75 pack with the changes the
   3.75 guide's Document History lists for version 3.75 reversed, all of them catalogue values (account
   type 83, ownership indicators 6 and 7, credit facility statuses 18 and 19 out; ownership indicator 2

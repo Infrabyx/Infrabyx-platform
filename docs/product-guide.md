@@ -3952,6 +3952,19 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jo. Commercial code lists (`returns-packs` 1.3.0, `returns-kernel` 1.3.0; PR-FBX-101, R1-D-522)
+
+- **What:** both commercial packs carry `codes`: the 3.11 guide's 20 catalogues (section 8) and GS field 3's
+  Guarantor Type, each `{ section, title, fields, values, alsoAccepted?, ranges?, notes }`. 3.10's lists are 3.11's
+  with the 3.11 revision list reversed (`[VERIFY]`). Class of Activity (BS 16 to 18) is not a list yet (owner
+  question #323).
+- **Use:** map and validate entry with `pack.codes.<name>.values` and `isCommercialCode(list, value)`; before filing,
+  run `checkCommercialCodes(lines, { pack })` beside `checkCommercialFile` (the second keeps the oracle's checks; the
+  first adds `code_unknown` per coded field outside its list). Choose the pack in force for the reference date as
+  before (`selectFormatPack`).
+- **Adopt:** move both packages together (the kernel pins the packs exactly; a kernel before 1.3.0 refuses packs with
+  code lists). FinbyxCl: the `CODE_LIST_NOT_HELD` hold can lift for every coded field but BS 16 to 18.
+
 ## 7jn. OpenTofu version pins: exact in stacks, ranges in modules (owner answer #321; R1-D-521)
 
 - **Rule:** pin `required_version` exactly in your top-level stacks (`infra/terraform/envs/<product>/<env>/`) to the

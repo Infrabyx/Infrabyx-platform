@@ -115,6 +115,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **22 Dec, after midnight:** pnpm 10.34.10 merged ([#707](https://github.com/Infrabyx/Infrabyx-platform/pull/707),
   `771cea4`); the Keycloak 26.8.2-5 move with the six waivers removed in its own security PR (R1-D-519, guide
   §7jm); then `parse5` 8.1.1 in `cms` (PR-FBX-1003, HIGH GHSA-wp8c-jm64-5g84), a security PR of its own.
+- **22 Dec, morning (owner's queue of 07:45 IST):** #709 (Keycloak 26.8.2-5) and #711 (`parse5`) merged; Renovate
+  #710 and #494 closed as carried; owner answers #315 to #318, #320 and #321 recorded
+  ([#712](https://github.com/Infrabyx/Infrabyx-platform/pull/712), R1-D-521; #258 closed). **PR-FBX-101** (urgent):
+  the commercial code lists in both commercial packs, read from the published 3.11 guide, with the kernel's
+  `checkCommercialCodes` (`returns-packs` and `returns-kernel` minors; R1-D-522; owner questions #322, the plan and
+  size, and #323, the BSR handbook Class of Activity needs).
 - **Next, in order:** (1) the version PR with the `connectors`, `testing` and `cms` patches; (2) `pnpm audit`'s
   moderate and low findings (`terser` via `@temporalio/worker`, `semver` via `next`/`sharp`, `minimatch` via
   `unleash-client`) under the 7-day policy; (3)

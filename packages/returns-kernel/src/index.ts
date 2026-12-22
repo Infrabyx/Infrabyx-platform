@@ -12,6 +12,7 @@ export {
   selectFormatPack,
   type CanonicalDigest,
   type Cic,
+  type CommercialCodeList,
   type CommercialFormatPack,
   type CommercialSegmentId,
   type ConsumerFormatPack,
@@ -28,6 +29,11 @@ export {
   readCommercialFile,
   type CheckCommercialOptions,
 } from "./commercial/check.js";
+export {
+  checkCommercialCodes,
+  isCommercialCode,
+  type CheckCommercialCodesOptions,
+} from "./commercial/codes.js";
 export {
   commercialFanOut,
   commercialFile,
