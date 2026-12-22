@@ -223,6 +223,47 @@ describe.skipIf(!exe)("R4 charts and icons in Chromium (R1-D-494)", () => {
     await page.context().close();
   }, 30_000);
 
+  it("never cuts a bar chart's labels: each sits whole in the label column at 1440 and 390 px", async () => {
+    for (const width of [1440, 390]) {
+      const page = await open({ width });
+      const got = await page.evaluate(() =>
+        ["branch", "dpd"].map((id) => {
+          const svg = document.querySelector(`#${id} .ibx-viz__svg`) as SVGSVGElement;
+          const edge = Number(svg.querySelector("line")?.getAttribute("x1"));
+          const box = svg.getBoundingClientRect();
+          const labels = [...svg.querySelectorAll(".ibx-viz__tick")].map((t) => {
+            const b = (t as SVGTextElement).getBBox();
+            const r = t.getBoundingClientRect();
+            return {
+              text:
+                [...t.querySelectorAll("tspan")].map((s) => s.textContent).join(" ") ||
+                t.textContent ||
+                "",
+              left: b.x,
+              right: b.x + b.width,
+              onScreen: r.left >= box.left - 0.5 && r.right <= box.right + 0.5,
+              lines: t.querySelectorAll("tspan").length || 1,
+            };
+          });
+          return { id, edge, labels };
+        }),
+      );
+      for (const chart of got)
+        for (const l of chart.labels) {
+          expect(l.left, `${width} ${chart.id} ${l.text}`).toBeGreaterThanOrEqual(0);
+          expect(l.right, `${width} ${chart.id} ${l.text}`).toBeLessThanOrEqual(chart.edge);
+          expect(l.onScreen, `${width} ${chart.id} ${l.text}`).toBe(true);
+        }
+      const dpd = got.find((c) => c.id === "dpd")!;
+      expect(dpd.labels.map((l) => l.text)).toContain("SMA-0 (1–30 days), 1 account");
+      expect(
+        dpd.labels.map((l) => l.lines),
+        JSON.stringify(dpd),
+      ).toEqual([1, 1, 2]);
+      await page.context().close();
+    }
+  }, 60_000);
+
   it("has no sideways page scroll at 1280, 1440 and 390 px", async () => {
     for (const style of STYLES)
       for (const width of [1280, 1440, 390]) {

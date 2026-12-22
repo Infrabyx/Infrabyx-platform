@@ -3952,6 +3952,13 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jp. Bar chart labels size their column or wrap (`ui` patch; R1-D-524)
+
+- **What:** `HorizontalBarChart`'s label column is the widest label's estimated width (at least 96, as before, and
+  at most 45% of the chart); a longer label wraps between words to two lines and its row grows. A label is never cut;
+  the tooltip and the table keep it whole.
+- **Adopt:** move `ui`; nothing to change. Short labels draw exactly as before.
+
 ## 7jo. Commercial code lists (`returns-packs` 1.3.0, `returns-kernel` 1.3.0; PR-FBX-101, R1-D-522)
 
 - **What:** both commercial packs carry `codes`: the 3.11 guide's 20 catalogues (section 8) and GS field 3's
