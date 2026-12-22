@@ -9,11 +9,21 @@
 // - on submit every field is checked; if any fails, nothing is posted, the summary at the top lists
 //   each error as a link to its field, and focus moves to the summary;
 // - a summary the server rendered gets focus when the page loads;
+// - a radio or checkbox group is one field (PR-FBX-1001): its server error may name the group's name,
+//   its fieldset or a wrapper around it, and clears everywhere as soon as a choice changes;
 // - nothing the person typed is ever cleared.
 // Messages come from each field's `data-msg-*` attributes (`Field`'s `validation`), so no function
 // crosses from the server. The summary's strings come in as props.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { isControl, messageFor, type Control } from "./validity.js";
+import {
+  clearGroup,
+  groupNamed,
+  groupOf,
+  isControl,
+  messageFor,
+  namesGroup,
+  type Control,
+} from "./validity.js";
 
 export interface SummaryError {
   fieldId: string;
@@ -84,6 +94,19 @@ export function ValidatedFormView({
     if (isControl(e.target) && e.target.id) dirty.current.add(e.target.id);
   };
 
+  // A group's error belongs to the group, not to the choice that was clicked, so leaving a control
+  // never matched it. The server found it; any change answers it until the next post.
+  const onChange = (e: FormEvent<HTMLFormElement>) => {
+    const form = e.currentTarget;
+    const g = groupOf(e.target, form);
+    if (!g) return;
+    clearGroup(g);
+    setSummary((s) => {
+      const rest = s.filter((x) => !namesGroup(x.fieldId, g, form));
+      return rest.length === s.length ? s : rest;
+    });
+  };
+
   const onBlur = (e: FormEvent<HTMLFormElement>) => {
     const el = e.target;
     if (!isControl(el) || !el.id) return;
@@ -122,6 +145,7 @@ export function ValidatedFormView({
       method={method}
       noValidate
       onInput={onInput}
+      onChange={onChange}
       onBlur={onBlur}
       onSubmit={onSubmit}
     >
@@ -143,7 +167,12 @@ export function ValidatedFormView({
               <a
                 href={`#${x.fieldId}`}
                 onClick={(ev) => {
-                  const el = document.getElementById(x.fieldId);
+                  const form = ev.currentTarget.closest("form");
+                  const g = form ? groupNamed(x.fieldId, form) : undefined;
+                  const el = g
+                    ? (g.inputs.find((i) => i.checked && !i.disabled) ??
+                      g.inputs.find((i) => !i.disabled))
+                    : document.getElementById(x.fieldId);
                   if (!el) return;
                   ev.preventDefault();
                   el.scrollIntoView({ block: "center" });

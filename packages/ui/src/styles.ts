@@ -97,6 +97,13 @@ img { max-width: 100%; height: auto; }
   font: inherit; color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border-strong);
   border-radius: var(--radius-sm); }
 .ibx-field--error .ibx-field__input { border-color: var(--color-danger); }
+.ibx-field__affix { display: flex; align-items: stretch; max-width: 36rem; }
+.ibx-field__prefix { display: inline-flex; flex: none; align-items: center; padding: 0 var(--space-3); color: var(--color-text-muted);
+  background: var(--color-surface-raised); border: 2px solid var(--color-border-strong); border-right: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm); font-variant-numeric: tabular-nums; }
+.ibx-field__affix .ibx-field__input { flex: 1 1 auto; width: auto; min-width: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ibx-field--error .ibx-field__prefix { border-color: var(--color-danger); }
+.ibx-nowrap { white-space: nowrap; }
 .ibx-check { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-start; margin: 0 0 var(--space-4); }
 .ibx-check__input { width: 1.5rem; height: 1.5rem; margin: 0.125rem 0 0; accent-color: var(--color-primary); }
 .ibx-check__label { flex: 1 1 20rem; }

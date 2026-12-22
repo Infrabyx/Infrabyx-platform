@@ -3952,6 +3952,24 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jw. The panel and fill tokens, a prefix on `Field`, and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
+
+- **Tokens** (light, dark and both high-contrast themes, every pair checked):
+  - `--color-panel` for a dark panel such as an amount due, with `--color-on-panel` and `--color-on-panel-muted` for its
+    text. The panel is dark in every theme.
+  - `--color-primary-fill` with `--color-on-primary-fill`, for a large area in the brand's colour. In the dark theme
+    `--color-primary` is a pale link colour; use the fill for a filled area.
+  - `--color-border-control` for the edge of a control you draw yourself (3:1 on every surface).
+  - `--color-primary-tint` already ships and serves the handoff's token of that name.
+- **`Field` `prefix`:** `<Field id="mobile" name="mobile" label="Mobile number" prefix="+91" type="tel" inputMode="numeric" />`.
+  It is read with the label and never posted, so the server adds it.
+- **`ValidatedForm` and groups:** return the group's error with any of these as `fieldId`: the group's `name`, the
+  fieldset's `id` (`OptionCardGroup` now takes `id`), a choice's id, or a wrapper that holds only that group. The error
+  leaves the cards and the summary as soon as a choice changes.
+- **`BusinessDatePicker`:** "DD-MM-YYYY, IST" no longer wraps.
+- **Adopting:** bump `@infrabyx/ui`. No existing screen changes. Finbyx can remove `ClearGroupError.tsx`, `nobreak.ts`,
+  the hand-written `+91` field and any local copy of the four tokens.
+
 ## 7jv. A choice of checker roles and a second approval step per setting key (`config`, `contracts` minors; PR-FBX-987, R1-D-533)
 
 The owner approved this on 22 Dec 2026 (#325) as an additive opt-in per key.

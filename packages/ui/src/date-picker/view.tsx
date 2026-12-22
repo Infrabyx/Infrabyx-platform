@@ -117,7 +117,7 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
           </div>
           <Text slot="description" className="ibx-field__hint">
             {p.hint ? `${p.hint} ` : ""}
-            {p.strings.format}
+            <span className="ibx-nowrap">{p.strings.format}</span>
           </Text>
           <FieldError className="ibx-field__error">
             {({ validationErrors }) => serverError ?? validationErrors.join(" ")}

@@ -81,6 +81,48 @@ describe("Button: R2b states, markup unchanged without them (R1-D-487)", () => {
   });
 });
 
+describe("Field: a prefix before the input (PR-FBX-983)", () => {
+  it("shows the prefix, reads it with the label, and posts only what is typed", () => {
+    const out = html(
+      <Field
+        id="mobile"
+        label="Mobile number"
+        helpKey="k"
+        type="tel"
+        inputMode="numeric"
+        prefix="+91"
+        defaultValue="9000000001"
+      />,
+    );
+    expect(out).toContain('<span class="ibx-field__prefix" aria-hidden="true">+91</span>');
+    expect(out).toContain('<span class="ibx-visually-hidden">, +91</span>');
+    expect(out).toContain('inputMode="numeric"');
+    expect(out).toContain('value="9000000001"');
+    expect(out.match(/<label[^>]*>.*?<\/label>/)![0]).toContain(", +91");
+  });
+
+  it("leaves the markup unchanged without one", () => {
+    expect(html(<Field id="a" label="A" helpKey="k" />)).not.toContain("ibx-field__prefix");
+    expect(html(<Field id="a" label="A" helpKey="k" />)).not.toContain("ibx-field__affix");
+  });
+});
+
+describe("BusinessDatePicker: the format stays on one line (PR-FBX-1001 (b))", () => {
+  it("puts DD-MM-YYYY, IST in its own span, which the styles never wrap", () => {
+    const out = html(
+      <BusinessDatePicker
+        id="d"
+        label="Date"
+        helpKey="k"
+        businessDate="2026-12-22"
+        hint="The day the instalment is due."
+      />,
+    );
+    expect(out).toContain('<span class="ibx-nowrap">DD-MM-YYYY, IST</span>');
+    expect(COMPONENT_CSS).toMatch(/\.ibx-nowrap \{ white-space: nowrap; \}/);
+  });
+});
+
 describe("Field: inline-check messages and read-only (R1-D-487)", () => {
   it("carries the messages and an empty, hidden error line to fill", () => {
     const out = html(
