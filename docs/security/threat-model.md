@@ -2027,6 +2027,45 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   signed-in editors and import files, never from the public API. **Residual:** `htmlToPortableText` sets no size
   limit of its own on the HTML before parsing; the caller's request body limit bounds it.
 
+### 3.276 Keycloak base: CVE-2026-149235 in NSS (the owner's conditional waiver not taken; R1-D-531)
+
+- **The finding:** CVE-2026-149235 (HIGH) in UBI 9 `nspr` 4.39.0-5.el9_6 and `nss`, `nss-softokn`,
+  `nss-softokn-freebl`, `nss-sysinit`, `nss-util` 3.124.0-5.el9_6 of `infrabyx/keycloak-customer` (Keycloak
+  26.8.2-5). Trivy reports it "affected", with no fixed package.
+- **The owner's condition (#326, 22 Dec 2026):** waive to the earlier of 15 Jan 2027 or 7 days after an image with a
+  fixed `nss` is out, once the running Keycloak's Java process is shown to load no `libnss3`, `libsoftokn3` or
+  `libfreebl3` and to have no SunPKCS11/NSS provider configured.
+- **The proof (the `containers` job of #724, 22 Dec 2026, on the CI-built image).** Keycloak was started with
+  `start-dev`, the bootstrap admin signed in once, then the live JVM (pid 1) was read:
+
+  ```
+  $ docker exec <kc> grep -E 'libnss3|libsoftokn3|libfreebl3|libnspr4|libnssutil3|libsmime3|libssl3|libj2pkcs11|libsystemconf' /proc/1/maps   (paths, de-duplicated)
+  /usr/lib/jvm/java-21-openjdk-21.0.13.1.2-1.2.el9.x86_64/lib/libsystemconf.so
+  /usr/lib64/libnspr4.so
+  /usr/lib64/libnss3.so
+  /usr/lib64/libnssutil3.so
+  $ docker exec <kc> grep -E '^(security\.provider|fips\.provider|security\.useSystemPropertiesFile)' $JAVA_HOME/conf/security/java.security
+  security.provider.1=SUN … security.provider.11=JdkSASL
+  security.provider.12=SunPKCS11
+  fips.provider.1=SunPKCS11 ${java.home}/conf/security/nss.fips.cfg … fips.provider.7=XMLDSig
+  security.useSystemPropertiesFile=true
+  $ docker exec <kc> jcmd 1 VM.system_properties | grep -iE 'java\.security|fips|pkcs11|nss'
+  java.security.egd=file\:/dev/urandom
+  $ docker exec <kc> cat /proc/sys/crypto/fips_enabled
+  absent
+  ```
+
+  A second run with `JAVA_OPTS_APPEND=-Dcom.redhat.fips=false` mapped the same four libraries.
+
+- **What it shows:** `libnss3` **is mapped**. Red Hat's OpenJDK loads it through `libsystemconf.so`, which it uses to
+  read the system's FIPS mode at start-up. `libsoftokn3` and `libfreebl3` are not mapped. `SunPKCS11` is in the
+  provider list with no configuration file, so it is not configured over NSS; FIPS mode is off, so the
+  `fips.provider` list (SunPKCS11 over `nss.fips.cfg`) is unused. The first part of the owner's condition fails, so
+  **nothing is waived**. Owner question #328 asks how to go on.
+- **Effect meanwhile:** the required `containers` check fails on every PR that changes code until the owner decides
+  or a fixed image is out. **Residual:** NSS code is in the Keycloak process's memory. Only the FIPS-mode query calls
+  it, at start-up, on no input from a request.
+
 ### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)
 
 - **T and D (a crafted SQLite database with an FTS5 index):** CVE-2026-154739 and CVE-2026-154740 are heap
