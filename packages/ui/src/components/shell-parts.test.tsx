@@ -130,6 +130,20 @@ describe("workspace switcher", () => {
       "<details",
     );
   });
+  it("shows the label beside the name when asked, read once (PR-FBX-986)", () => {
+    const hidden = html(<WorkspaceSwitcher assigned={ws} current={ws[0]!} />);
+    expect(hidden).toContain('<span class="ibx-visually-hidden">Workspace: </span>');
+    expect(hidden).not.toContain("ibx-workspace__label");
+    for (const assigned of [ws, [ws[0]!]]) {
+      const out = html(<WorkspaceSwitcher assigned={assigned} current={ws[0]!} labelVisible />);
+      expect(out).toContain(
+        '<span class="ibx-workspace__label">Workspace<span class="ibx-visually-hidden">: </span></span>',
+      );
+      // Shown once as text; the menu landmark keeps its own name.
+      expect(out.match(/>Workspace/g)?.length).toBe(1);
+      expect(out).not.toContain(">Workspace: <");
+    }
+  });
   it("shows each workspace's description under its label in the menu (PR-FBX-993)", () => {
     const described = [
       { key: "M", label: "Lending", href: "/ws/M", description: "Finbyx · credit officer" },

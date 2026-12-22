@@ -157,27 +157,63 @@ export function PageTabs({
   const at = currentNavModule(tree);
   const pages = at?.module.pages ?? [];
   if (!at || pages.length < 2) return null;
+  const items = (list: readonly NavPage[]) =>
+    list.map((p) => (
+      <NavLinkItem
+        key={p.id}
+        node={p}
+        prefix={id}
+        className="ibx-pagetabs"
+        current={p.current ? "page" : undefined}
+        t={t}
+        inline
+      />
+    ));
+  const sections = pageSections(pages);
   return (
     <nav
       id={id}
-      className="ibx-pagetabs"
+      className={sections ? "ibx-pagetabs ibx-pagetabs--sections" : "ibx-pagetabs"}
       aria-label={t.t("ui.nav.page_tabs", { module: at.module.label })}
     >
-      <ul className="ibx-pagetabs__list">
-        {pages.map((p) => (
-          <NavLinkItem
-            key={p.id}
-            node={p}
-            prefix={id}
-            className="ibx-pagetabs"
-            current={p.current ? "page" : undefined}
-            t={t}
-            inline
-          />
-        ))}
-      </ul>
+      {sections ? (
+        sections.map((s, i) => {
+          const labelId = `${id}-section-${i}`;
+          return (
+            <div className="ibx-pagetabs__section" key={labelId}>
+              {s.label ? (
+                <span className="ibx-pagetabs__heading" id={labelId}>
+                  {s.label}
+                </span>
+              ) : null}
+              <ul className="ibx-pagetabs__list" aria-labelledby={s.label ? labelId : undefined}>
+                {items(s.pages)}
+              </ul>
+            </div>
+          );
+        })
+      ) : (
+        <ul className="ibx-pagetabs__list">{items(pages)}</ul>
+      )}
     </nav>
   );
+}
+
+/**
+ * The page tabs' sub-sections (PR-FBX-985): runs of consecutive pages with the same `section`, in order;
+ * `null` when no page has one. A page without a section between labelled runs makes an unlabelled run.
+ */
+export function pageSections(
+  pages: readonly NavPage[],
+): { label: string | undefined; pages: NavPage[] }[] | null {
+  if (!pages.some((p) => p.section)) return null;
+  const runs: { label: string | undefined; pages: NavPage[] }[] = [];
+  for (const p of pages) {
+    const last = runs.at(-1);
+    if (last && last.label === (p.section || undefined)) last.pages.push(p);
+    else runs.push({ label: p.section || undefined, pages: [p] });
+  }
+  return runs;
 }
 
 type SectionHead = { label: string; icon?: ReactNode | undefined; hint?: string | undefined };

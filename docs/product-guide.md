@@ -3983,6 +3983,26 @@ start={<SidebarMenuButton />} narrowUtilities={inbox} … />} …>`. For staff s
   inside the screen, no sideways scroll; the sheet takes focus and Esc returns it; the drawer shows the date and
   Create; axe finds nothing with the bar, the sheet and the drawer shown; at 1280 px the full bar.
 
+## 7js. Page tabs in labelled sections, and a visible workspace label (`ui` minor; PR-FBX-985, PR-FBX-986, R1-D-528)
+
+- **Sections:** give a module's pages a `section` (`NavPage.section`). `PageTabs` then shows one list per run of
+  consecutive pages with the same section, each named by its visible label (`aria-labelledby`). The classes, links
+  and `aria-current` stay the same. A page without a section among sectioned ones makes an unlabelled list. A module
+  with no sections renders exactly as before. `pageSections(pages)` gives the runs, for a product's own layout.
+- **Workspace label:** `<WorkspaceSwitcher labelVisible />` shows "Workspace" beside the current name. A screen
+  reader still hears it once. Off by default.
+- **Adopt:** move `ui`. FinbyxCl can drop `SectionedPageTabs.tsx` and the `aria-hidden` caption in `TopBar.tsx`.
+
+## 7jr. An event's trace ID from a request ID (`config` minor; PR-FBX-984, R1-D-528)
+
+- **What:** every platform event built through `@infrabyx/config/events` (settings, flags, rules, tenancy,
+  workflow and the rest) now accepts any `ctx.traceId`. A W3C trace ID (32 hex) is kept, in lower case. Any other
+  value, such as `req-<uuidv7>`, maps to the first 32 hex digits of SHA-256 over `trace:<id>`: the same for the same
+  request. The audit ledger keeps `ctx.traceId` as sent. `eventTraceIdOf(id)` gives the mapping.
+- **Before:** a context whose trace ID was not a W3C trace ID made the event, and so the whole change, fail.
+- **Adopt:** move `config`. FinbyxCl can drop `eventTraced` (`apps/api/src/modules/common/trace.ts`). Its prefix was
+  `fbx-request:`, so events written before the move carry a different derived ID for the same request.
+
 ## 7jq. PRODUCT, BRANCH and ROLE setting levels (`contracts` and `config` minors; PR-FBX-15 part (1), R1-D-525)
 
 - **What:** the chain is PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER. A key

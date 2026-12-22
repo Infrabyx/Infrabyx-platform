@@ -19,6 +19,7 @@ import {
   messages,
   ModuleSwitcher,
   PageTabs,
+  pageSections,
   SidebarNav,
   Tooltip,
   TOOLTIP_IDLE,
@@ -152,6 +153,34 @@ describe("PR-FBX-976: sidebar, page tabs and grouped sections", () => {
     );
     expect(out).not.toContain('role="tab');
     expect(html(<PageTabs tree={[{ id: "x", label: "X", href: "/x", current: true }]} />)).toBe("");
+  });
+
+  it("splits page tabs into labelled sections when pages carry one (PR-FBX-985)", () => {
+    const pages = [
+      { id: "a", label: "Capital", href: "/r/a", section: "Capital", current: true },
+      { id: "b", label: "Ratios", href: "/r/b", section: "Capital" },
+      { id: "c", label: "Limits", href: "/r/c", section: "Exposure" },
+      { id: "d", label: "Notes", href: "/r/d" },
+    ];
+    const tree: NavTree = [{ id: "risk", label: "Risk", href: "/r", current: true, pages }];
+    const out = html(<PageTabs tree={tree} />);
+    expect(out).toContain('class="ibx-pagetabs ibx-pagetabs--sections" aria-label="Pages in Risk"');
+    expect(out).toContain(
+      '<span class="ibx-pagetabs__heading" id="page-tabs-section-0">Capital</span>',
+    );
+    expect(out).toContain('<ul class="ibx-pagetabs__list" aria-labelledby="page-tabs-section-1">');
+    expect(count(out, /<ul class="ibx-pagetabs__list"/g)).toBe(3);
+    // The last run has no section: an unlabelled list, with no dangling reference.
+    expect(count(out, /aria-labelledby=/g)).toBe(2);
+    expect(out).toContain('href="/r/a" aria-current="page">Capital</a>');
+    expect(pageSections(pages)?.map((s) => [s.label, s.pages.length])).toEqual([
+      ["Capital", 2],
+      ["Exposure", 1],
+      [undefined, 1],
+    ]);
+    // Without sections, one list as before.
+    expect(pageSections(TREE.flatMap(() => []))).toBeNull();
+    expect(html(<PageTabs tree={TREE} />)).not.toContain("ibx-pagetabs__section");
   });
 
   it("renders grouped sections that share a name, with the current group open", () => {
