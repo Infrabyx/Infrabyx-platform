@@ -3952,6 +3952,14 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jn. OpenTofu version pins: exact in stacks, ranges in modules (owner answer #321; R1-D-521)
+
+- **Rule:** pin `required_version` exactly in your top-level stacks (`infra/terraform/envs/<product>/<env>/`) to the
+  OpenTofu release you run (the platform's CI builds `1.13.1`); leave the shared modules' range (`>= 1.10.0`) as it is.
+- **Renovate:** the platform's `renovate.json` no longer manages `required_version` (it proposed Terraform's version
+  numbers, which OpenTofu refuses at `init`); copy the rule, and move your stack pin by hand when you move OpenTofu.
+- **Adopt:** no package changes; edit your stacks' `terraform` block.
+
 ## 7jm. Keycloak 26.8.2-5: rebuild, and drop six waivers (`@infrabyx/testing` patch; R1-D-519)
 
 - **The pin:** from this release the platform pins Keycloak's 26.8.2-5 rebuild,

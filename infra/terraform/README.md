@@ -51,6 +51,13 @@ OpenTofu modules per cloud with one output contract (IPB-01-34, §01.4.9; PL6 pl
 - **Registry:** Artifact Registry (Docker) with immutable tags, CMEK, untagged versions cleaned up after 30 days.
 - **Break-glass:** off by default; Kubernetes Engine admin for named members under an IAM condition that expires at `expires_at`.
 
+## Version pins (owner answer #321, R1-D-521)
+
+The shared modules keep `required_version = ">= 1.10.0"`, so a product's stack chooses its OpenTofu release; the
+top-level stacks (`envs/<product>/<env>/`, and `envs/example/preview` here) pin OpenTofu exactly, today `1.13.1`,
+the release `scripts/ci/infra-tools.sh` builds. Renovate does not manage `required_version` (it would propose
+Terraform's numbering, which OpenTofu refuses at `init`); move the stack pin by hand with the CI toolchain.
+
 ## Tests (`infra` CI job)
 
 `tofu fmt -check`, `tofu init -backend=false` and `tofu validate` for every module and the example stack (with a throwaway `TF_VAR_state_passphrase` per run, since the encryption key is needed at init); `tofu test` in each `platform` (mock providers: no credentials, no resources; `@IPB-01-AT-14`); `tflint --recursive` with `.tflint.hcl` (the Terraform recommended preset and the three cloud rulesets); `trivy config`; and `pnpm infra:test` for the contract file check.
