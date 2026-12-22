@@ -104,6 +104,12 @@
       "matchPackageNames": ["node", "pnpm"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "Terraform/OpenTofu required_version (owner answer #321, R1-D-521): shared modules keep a version range; the top-level stacks under infra/terraform/envs pin OpenTofu exactly, moved by hand with scripts/ci/infra-tools.sh. Renovate would propose Terraform's numbering, which OpenTofu refuses at init",
+      "matchManagers": ["terraform"],
+      "matchDepTypes": ["required_version"],
+      "enabled": false
     }
   ]
 }
