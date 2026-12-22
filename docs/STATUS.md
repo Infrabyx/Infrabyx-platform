@@ -126,8 +126,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   1.7.29 and `testing` 1.65.6; BOM (972 components) signed keyless, 5 `Verified OK` (the BOM and four tarball
   attestations), registry checksums compared. Posted on FinbyxCl #375. PR-FBX-101 merged as
   [#713](https://github.com/Infrabyx/Infrabyx-platform/pull/713) (`6c58b87`); its own version PR follows.
-- **Then:** `@gorules/zen-engine` 2.1.12 and `axe-core` 4.14.1 carried (Renovate #701, #702; R1-D-523) and the bar
-  chart's label column (R1-D-524, guide §7jp), in one PR.
+- **Then:** `axe-core` 4.14.1 carried (Renovate #702) and the bar chart's label column (R1-D-524, guide §7jp), in one
+  PR; `@gorules/zen-engine` held at 2.1.7, as 2.1.10 and later fail a product's clean install on unmet `@emnapi` peers
+  (LDC-70; Renovate #701 closed with the reason; R1-D-523).
 - **Next, in order:** (1) the version PR with the `connectors`, `testing` and `cms` patches; (2) `pnpm audit`'s
   moderate and low findings (`terser` via `@temporalio/worker`, `semver` via `next`/`sharp`, `minimatch` via
   `unleash-client`) under the 7-day policy; (3)
