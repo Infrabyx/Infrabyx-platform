@@ -2000,6 +2000,13 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.278 `semver` under `bullmq`: GHSA-rfgr-cjwv-66j6 fixed (PR-FBX-1004, R1-D-534)
+
+- **D (crafted version range):** `semver` 7.8.5 parses some ranges in quadratic time (moderate). `connectors` installed
+  it through `bullmq` 6.3.17, which only compares the Redis or Valkey server's reported version and parses no range, so
+  no user input reached the slow path. Fixed by `bullmq` 6.7.14, which pins 7.8.6. **Residual:** none known; `pnpm audit`
+  reports no finding.
+
 ### 3.277 A choice of checker roles and a second approval step per setting key (`config`, `contracts` minors; PR-FBX-987, R1-D-533)
 
 - **E (a key that loosens the platform's maker-checker):** a key's `checkerLevels` is passed to the approval request
