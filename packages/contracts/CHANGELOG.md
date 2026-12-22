@@ -1,5 +1,11 @@
 # @infrabyx/contracts
 
+## 1.85.0
+
+### Minor Changes
+
+- 16f53c0: `SettingsAttention.pending[].checkers[]` gains an optional `checkerLevels` (each level's `checkerRoles` and `checkers`) for keys that set `SettingDef.checkerLevels` (FinbyxCl PR-FBX-987, R1-D-533).
+
 ## 1.84.0
 
 ### Minor Changes
