@@ -48,6 +48,14 @@ export interface SettingDef {
    * USER; PR-042). Declared per key (`unit_override` in settings-tree.yaml); off by default.
    */
   unitOverride?: boolean;
+  /**
+   * The key may be set per lender product (PRODUCT, a product code), per branch (BRANCH) and per role
+   * (ROLE), between ENTITY and UNIT (PR-FBX-15 part (1), owner answer #320). Declared per key
+   * (`product_override`, `branch_override`, `role_override` in settings-tree.yaml); off by default.
+   */
+  productOverride?: boolean;
+  branchOverride?: boolean;
+  roleOverride?: boolean;
   /** Roles that may change; "self" = the owning user; "pipeline"/"system" = no human writes. */
   change: readonly string[];
   mc: false | "R2" | "R4" | "R5";
@@ -91,7 +99,7 @@ export interface SettingDef {
   checkerRole?: string;
   /** The settings page's section, a lowercase slug (default: the key's first segment). */
   uiGroup?: string;
-  /** The tiers it may be set at, narrowing what `tier`, `userOverride` and `unitOverride` allow. */
+  /** The tiers it may be set at, narrowing what `tier` and the `…Override` flags allow. */
   levelsAllowed?: readonly SettingTier[];
   /** Every write needs an MFA step-up of at most 300 seconds, passed by the caller. */
   stepUp?: boolean;
@@ -104,7 +112,10 @@ export interface SettingDef {
   note?: string;
 }
 
-/** Where a stored value applies. `scopeId` is the plan, brand, tenant, entity, unit or user id; null for PLATFORM. */
+/**
+ * Where a stored value applies. `scopeId` is the plan, brand, tenant, entity, product code, branch,
+ * role, unit or user id; null for PLATFORM.
+ */
 export interface SettingScopeRef {
   tier: SettingTier;
   scopeId: string | null;
@@ -116,6 +127,16 @@ export interface ResolutionScope {
   brandId?: string;
   tenantId?: string;
   entityId?: string;
+  /** The lender product the read is for (a product code); PRODUCT values apply only when given. */
+  productCode?: string;
+  /** The branch the read is for (default: the context's `branchId`); BRANCH values apply only then. */
+  branchId?: string;
+  /**
+   * The person's roles, least to most specific; ROLE values apply only for the roles given, in this
+   * order: for a tighten-only key no role may loosen another, so the strictest permitted value wins;
+   * for any other key the last role given with a value wins. At most 8.
+   */
+  roleIds?: readonly string[];
   /** Organisation units, outermost first; an inner unit overrides an outer one. */
   unitIds?: readonly string[];
   userId?: string;

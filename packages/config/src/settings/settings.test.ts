@@ -723,3 +723,143 @@ describe("UNIT scopes below ENTITY (PR-042, IPB-07-38 as amended; R1-D-95)", () 
     expect(tierAllowed({ ...unitIdle, tier: "USER" }, "UNIT")).toBe(true);
   });
 });
+
+describe("@IPB-07-AT-38 PRODUCT, BRANCH and ROLE scopes (PR-FBX-15 part (1), owner answer #320; R1-D-525)", () => {
+  // A tighten-only ENTITY key (at most 30) that opts into all three, a plain one, and a non-tighten one.
+  const lvl: SettingDef = {
+    ...entityIdle,
+    key: "trust.levels.idle_minutes",
+    tier: "ENTITY",
+    productOverride: true,
+    branchOverride: true,
+    roleOverride: true,
+    unitOverride: true,
+  };
+  const plain: SettingDef = { ...entityIdle, key: "trust.levels.plain" };
+  const loose: SettingDef = {
+    key: "trust.levels.greeting",
+    tier: "TENANT",
+    type: "string",
+    default: "hello",
+    locked: false,
+    userOverride: false,
+    roleOverride: true,
+    change: ["ORG_ADMIN"],
+    mc: false,
+    source: "test fixture",
+  };
+  const admin = ctxFor(["ORG_ADMIN"], { entityId: "ent_1", branchIds: ["br_north"] });
+  it("resolves ENTITY → PRODUCT → BRANCH → ROLE → UNIT, each only when the read names it", async () => {
+    const { svc } = setup([lvl]);
+    await svc.set(admin, lvl.key, { tier: "ENTITY", scopeId: "ent_1" }, 28);
+    await svc.set(admin, lvl.key, { tier: "PRODUCT", scopeId: "GOLD" }, 25);
+    await svc.set(admin, lvl.key, { tier: "BRANCH", scopeId: "br_north" }, 20);
+    await svc.set(admin, lvl.key, { tier: "ROLE", scopeId: "credit_officer" }, 15);
+    await svc.set(
+      ctxFor(["ORG_ADMIN"], { entityId: "ent_1", unitIds: ["ou_risk"] }),
+      lvl.key,
+      { tier: "UNIT", scopeId: "ou_risk" },
+      10,
+    );
+    // Nothing named: ENTITY answers, as before this change.
+    const none = ctxFor([], { entityId: "ent_1" });
+    expect(await svc.explain(none, lvl.key)).toMatchObject({ value: 28, from: "ENTITY" });
+    expect(await svc.explain(none, lvl.key, { productCode: "GOLD" })).toMatchObject({
+      value: 25,
+      from: "PRODUCT",
+      fromScopeId: "GOLD",
+    });
+    const all = { productCode: "GOLD", branchId: "br_north", roleIds: ["credit_officer"] };
+    const r = await svc.explain(none, lvl.key, all);
+    expect(r).toMatchObject({ value: 15, from: "ROLE", fromScopeId: "credit_officer" });
+    expect(r.consulted?.map((c) => `${c.tier}:${c.scopeId ?? ""}`)).toEqual([
+      "PLATFORM:",
+      "TENANT:tnt_a",
+      "ENTITY:ent_1",
+      "PRODUCT:GOLD",
+      "BRANCH:br_north",
+      "ROLE:credit_officer",
+    ]);
+    // The branch defaults to the context's own.
+    expect(
+      (await svc.explain(ctxFor([], { entityId: "ent_1", branchId: "br_north" }), lvl.key)).value,
+    ).toBe(20);
+    // UNIT stays after ROLE.
+    expect(
+      (await svc.explain(ctxFor([], { entityId: "ent_1", unitIds: ["ou_risk"] }), lvl.key, all))
+        .value,
+    ).toBe(10);
+  });
+  it("several roles in the product's order: tighten-only keeps the strictest, others the last", async () => {
+    const { svc } = setup([lvl, loose]);
+    await svc.set(admin, lvl.key, { tier: "ROLE", scopeId: "teller" }, 12);
+    await svc.set(admin, lvl.key, { tier: "ROLE", scopeId: "branch_head" }, 20);
+    const none = ctxFor([], { entityId: "ent_1" });
+    // A later role cannot loosen an earlier one's tighter value: 12 holds either way.
+    for (const roleIds of [
+      ["teller", "branch_head"],
+      ["branch_head", "teller"],
+    ])
+      expect((await svc.explain(none, lvl.key, { roleIds })).value).toBe(12);
+    await svc.set(admin, loose.key, { tier: "ROLE", scopeId: "teller" }, "hi teller");
+    await svc.set(admin, loose.key, { tier: "ROLE", scopeId: "branch_head" }, "hi head");
+    expect((await svc.explain(none, loose.key, { roleIds: ["teller", "branch_head"] })).value).toBe(
+      "hi head",
+    );
+    expect((await svc.explain(none, loose.key, { roleIds: ["branch_head", "teller"] })).value).toBe(
+      "hi teller",
+    );
+    await expect(
+      svc.explain(none, lvl.key, { roleIds: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }),
+    ).rejects.toThrow(/at most 8 roles/);
+    await expect(svc.explain(none, lvl.key, { roleIds: ["a", "a"] })).rejects.toThrow(/twice/);
+    await expect(svc.explain(none, lvl.key, { productCode: "GOLD LOAN" })).rejects.toThrow(
+      /product code/,
+    );
+  });
+  it("stays tighten-only against the tenant and entity, and refuses what a key does not declare", async () => {
+    const { svc } = setup([lvl, plain]);
+    await svc.set(admin, lvl.key, { tier: "ENTITY", scopeId: "ent_1" }, 20);
+    for (const target of [
+      { tier: "PRODUCT", scopeId: "GOLD" },
+      { tier: "BRANCH", scopeId: "br_north" },
+      { tier: "ROLE", scopeId: "teller" },
+    ] as const) {
+      expect(await codeAsync(svc.set(admin, lvl.key, target, 25))).toBe("IPB-UX-008");
+      expect(await svc.set(admin, lvl.key, target, 18)).toMatchObject({ status: "applied" });
+      expect(await codeAsync(svc.set(admin, plain.key, target, 10))).toBe("IPB-UX-008");
+    }
+  });
+  it("writes BRANCH only for the caller's branches, and PRODUCT and ROLE only with a changing role", async () => {
+    const { svc } = setup([lvl]);
+    expect(
+      await codeAsync(svc.set(admin, lvl.key, { tier: "BRANCH", scopeId: "br_south" }, 10)),
+    ).toBe("IPB-UX-011");
+    const head = ctxFor(["ORG_ADMIN"], { entityId: "ent_1", allBranches: true });
+    expect(await svc.set(head, lvl.key, { tier: "BRANCH", scopeId: "br_south" }, 10)).toMatchObject(
+      {
+        status: "applied",
+      },
+    );
+    const member = ctxFor(["ORG_MEMBER"], { entityId: "ent_1", branchIds: ["br_north"] });
+    for (const target of [
+      { tier: "PRODUCT", scopeId: "GOLD" },
+      { tier: "BRANCH", scopeId: "br_north" },
+      { tier: "ROLE", scopeId: "teller" },
+    ] as const)
+      expect(await codeAsync(svc.set(member, lvl.key, target, 10))).toBe("IPB-UX-011");
+    expect(
+      await codeAsync(svc.set(admin, lvl.key, { tier: "PRODUCT", scopeId: "bad code" }, 10)),
+    ).toBe("IPB-UX-011");
+  });
+  it("tierAllowed: each tier only with its flag, and only for TENANT, ENTITY or USER keys", () => {
+    for (const t of ["PRODUCT", "BRANCH", "ROLE"] as const) {
+      expect(tierAllowed(lvl, t)).toBe(true);
+      expect(tierAllowed(plain, t)).toBe(false);
+      expect(tierAllowed({ ...lvl, tier: "PLAN" }, t)).toBe(false);
+    }
+    expect(tierAllowed(loose, "ROLE")).toBe(true);
+    expect(tierAllowed(loose, "PRODUCT")).toBe(false);
+    expect(() => new SettingsRegistry([{ ...lvl, tier: "PLAN" }])).toThrow(/productOverride/);
+  });
+});

@@ -48,10 +48,14 @@ export interface KernelContext {
   userAgent?: string;
   /**
    * The branch the change is made in (Finbyx PR-FBX-10 item 1; R1-D-26), recorded in the ledger and
-   * the statutory capture. It must be one of `branchIds` unless `allBranches` is set.
+   * the statutory capture. It must be one of `branchIds` unless `allBranches` is set. A setting read
+   * resolves BRANCH values for it unless its resolution scope names another branch.
    */
   branchId?: string;
-  /** Branches whose rows the principal may see; `tenancy.branch_allowed()` refuses any other. */
+  /**
+   * Branches whose rows the principal may see; `tenancy.branch_allowed()` refuses any other. Also the
+   * branches whose BRANCH setting values the principal may write (PR-FBX-15 part (1), R1-D-525).
+   */
   branchIds?: readonly string[];
   /** Every branch of the tenant (for example head office); takes the place of `branchIds`. */
   allBranches?: boolean;

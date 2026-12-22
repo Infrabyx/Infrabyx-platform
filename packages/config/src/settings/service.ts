@@ -18,6 +18,7 @@ import type {
   SettingVersion,
   SettingVersionStatus,
 } from "@infrabyx/contracts/tiers";
+import { isTenantScopedTier } from "@infrabyx/contracts/tiers";
 import { canonicalDigest, type SecretKey } from "@infrabyx/crypto";
 import { internalEvent } from "../events.js";
 import { defaultRegistry, type SettingsRegistry } from "./registry.js";
@@ -27,6 +28,9 @@ import {
   resolve,
   scopeChain,
   tierAllowed,
+  isScopeId,
+  roleChain,
+  scopeId,
   unitChain,
   type Resolution,
 } from "./resolve.js";
@@ -242,7 +246,14 @@ export class SettingsService {
   ): Promise<Resolution & { def: SettingDef }> {
     if (opts.asOf !== undefined) {
       const at = await this.valueAt(ctx, key, scope, opts.asOf);
-      return { value: at.value, from: at.from, ignored: at.ignored, def: at.def };
+      return {
+        value: at.value,
+        from: at.from,
+        ...(at.fromScopeId !== undefined ? { fromScopeId: at.fromScopeId } : {}),
+        ignored: at.ignored,
+        consulted: this.refsFor(ctx, scope),
+        def: at.def,
+      };
     }
     const def = this.registry.require(key);
     const refs = this.refsFor(ctx, scope);
@@ -252,7 +263,7 @@ export class SettingsService {
       if (!versions) return stored;
       return overlayDue(stored, await versions.scheduledDue(tx, key, refs, this.now()));
     });
-    return { ...resolve(def, inChainOrder(rows, refs)), def };
+    return { ...resolve(def, inChainOrder(rows, refs)), consulted: refs, def };
   }
 
   /**
@@ -288,10 +299,15 @@ export class SettingsService {
 
   private refsFor(ctx: KernelContext, scope: ResolutionScope): SettingScopeRef[] {
     const units = unitChain(scope.unitIds ?? ctx.unitIds);
+    const productCode = scopeId(scope.productCode, "product code");
+    const branchId = scopeId(scope.branchId ?? ctx.branchId, "branch id");
     return scopeChain({
       tenantId: ctx.tenantId,
       ...(ctx.entityId ? { entityId: ctx.entityId } : {}),
       ...scope,
+      ...(productCode ? { productCode } : {}),
+      ...(branchId ? { branchId } : {}),
+      roleIds: roleChain(scope.roleIds),
       unitIds: units,
     });
   }
@@ -1236,13 +1252,7 @@ export class SettingsService {
     mcRequestId: string | null,
   ): Promise<number> {
     const key = def.key;
-    const tenantId =
-      target.tier === "TENANT" ||
-      target.tier === "ENTITY" ||
-      target.tier === "UNIT" ||
-      target.tier === "USER"
-        ? ctx.tenantId
-        : null;
+    const tenantId = isTenantScopedTier(target.tier) ? ctx.tenantId : null;
     const { old, version } = await this.o.store.write(tx, {
       key,
       tier: target.tier,
@@ -1337,11 +1347,27 @@ export class SettingsService {
         return;
       case "TENANT":
       case "ENTITY":
+      case "PRODUCT":
+      case "BRANCH":
+      case "ROLE":
       case "UNIT":
         if (target.tier === "TENANT" && target.scopeId !== ctx.tenantId)
           throw deny("outside the caller's tenant");
         if (target.tier === "ENTITY" && target.scopeId !== ctx.entityId)
           throw deny("outside the caller's legal entity");
+        // A BRANCH value only for a branch the caller works in, as a UNIT value only for the
+        // caller's own units; a PRODUCT or ROLE value for any product or role of the caller's tenant
+        // (the row is the tenant's, under its RLS policy), by a role the key lets change it (R1-D-525).
+        if (
+          target.tier === "BRANCH" &&
+          !(
+            isScopeId(target.scopeId) &&
+            (ctx.allBranches || ctx.branchIds?.includes(target.scopeId))
+          )
+        )
+          throw deny("outside the caller's branches");
+        if ((target.tier === "PRODUCT" || target.tier === "ROLE") && !isScopeId(target.scopeId))
+          throw deny(`a ${target.tier} value names its id, 1 to 64 of [A-Za-z0-9_-]`);
         if (target.tier === "UNIT" && !unitChain(ctx.unitIds).includes(target.scopeId ?? ""))
           throw deny("outside the caller's organisation units");
         break;
@@ -1368,6 +1394,9 @@ export class SettingsService {
         return;
       case "TENANT":
       case "ENTITY":
+      case "PRODUCT":
+      case "BRANCH":
+      case "ROLE":
       case "UNIT": {
         if (scope.tier === "TENANT" && scope.scopeId !== ctx.tenantId)
           throw deny("outside the caller's tenant");
@@ -1465,9 +1494,7 @@ function assertImmediate(def: SettingDef): void {
 }
 
 function tenantOfTier(ctx: KernelContext, tier: SettingScopeRef["tier"]): string | null {
-  return tier === "TENANT" || tier === "ENTITY" || tier === "UNIT" || tier === "USER"
-    ? ctx.tenantId
-    : null;
+  return isTenantScopedTier(tier) ? ctx.tenantId : null;
 }
 
 const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>

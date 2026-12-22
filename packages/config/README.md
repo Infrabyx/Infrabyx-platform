@@ -46,7 +46,7 @@ export const env = await loadAndValidate(envSchema, {
 `settings-tree.yaml` is the source: the 20 binding nodes of IPB-07 §07.4.2 in order, the console-only nodes, and every key from IPB-01 §01.5, IPB-02 §02.5, IPB-07 §07.5 and IPB-11 §11.5 with tier, type, default, bounds, `locked`, `tighten`, `user_override`, roles and maker-checker class. `pnpm gen:registry` emits `src/settings/registry.generated.ts`; `pnpm check:registry` fails CI on drift. Keys of later phases are registered by those phases (D-11).
 
 - `SettingsService.get(ctx, key)` is typed by key; an unregistered key fails typecheck and throws `IPB-UX-007`.
-- Resolution PLATFORM → PLAN → BRAND → TENANT → ENTITY → USER (IPB-07-38); a key's `tier` is the lowest tier where it may be set.
+- Resolution PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER (IPB-07-38 as amended for PR-042 and for PR-FBX-15 part (1), owner answer #320); a key's `tier` is the lowest tier where it may be set. PRODUCT (a lender product code), BRANCH, ROLE and UNIT are opt-in per key (`product_override`, `branch_override`, `role_override`, `unit_override`) and apply only when the read names them: `get(ctx, key, { productCode, branchId, roleIds })` (the branch defaults to `ctx.branchId`; roles in the product's order, least to most specific, at most 8; for a tighten-only key no role may loosen another, so the strictest wins). `explain()` adds `fromScopeId` and `consulted`, every scope read. A BRANCH value is written only for one of `ctx.branchIds` (or with `ctx.allBranches`); PRODUCT and ROLE values for any id of the caller's tenant, by a role the key lists (R1-D-525).
 - `set()` refuses locked keys (`IPB-SEC-020`), tiers below the key's tier, out-of-bound values and loosening of tighten-only keys (`IPB-UX-008`), and principals without a listed role (`IPB-UX-011`). It writes through `MutationKernel.mutate` with an audit entry and `SettingChanged`/`UserPreferenceChanged` in the same transaction; maker-checker keys become an approval request instead, and the approvals engine calls `applyApproved()`.
 - Stores: `PgSettingsStore` (`config.setting_value`, RLS) and `MemorySettingsStore`.
 
@@ -76,6 +76,6 @@ export const env = await loadAndValidate(envSchema, {
 
 ## Migrations
 
-`migrations/0001_init.sql` creates schema `config`: `setting_value`, `flag_value`, `flag_snapshot`, `outbox`, `inbox`, all with RLS enabled and forced. `0002_saved_views.sql` adds `saved_view` and `table_layout`, with RLS forced and personal rows on `app.actor_id`. Applied by `infrabyx-migrate` from `@infrabyx/tenancy` after the tenancy and audit migrations.
+`migrations/0001_init.sql` creates schema `config`: `setting_value`, `flag_value`, `flag_snapshot`, `outbox`, `inbox`, all with RLS enabled and forced. `0002_saved_views.sql` adds `saved_view` and `table_layout`, with RLS forced and personal rows on `app.actor_id`. `0009_product_branch_role_tiers.sql` (expand-only) admits the PRODUCT, BRANCH and ROLE tiers in the value, change and version tables, each with its tenant. Applied by `infrabyx-migrate` from `@infrabyx/tenancy` after the tenancy and audit migrations.
 
 `internalEvent()` (`@infrabyx/config/events`) builds internal CloudEvents envelopes for the outbox.
