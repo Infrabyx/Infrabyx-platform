@@ -4,10 +4,10 @@
 import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
-import { MAX_TOP_LEVEL_NAV, SIDEBAR_ID } from "./limits.js";
-import { DrawerFocusOut } from "./overlay-client.js";
+import { MAX_TOP_LEVEL_NAV, SEARCH_SHEET_ID, SIDEBAR_ID } from "./limits.js";
+import { DrawerFocusOut, SheetFocus } from "./overlay-client.js";
 
-export { MAX_TOP_LEVEL_NAV };
+export { MAX_TOP_LEVEL_NAV, SEARCH_SHEET_ID };
 const en = messages("en-IN");
 
 export interface NavLink {
@@ -75,7 +75,45 @@ export interface HeaderProps {
   account?: ReactNode;
   /** Language switch, log in, primary call to action (IPB-04 §04.4.5). */
   actions?: ReactNode;
+  /**
+   * Below 48rem, one row of 56 px (R1-D-530): `start`, the brand, a search button, the utilities
+   * and the account menu. The button opens `search` as a sheet at the top of the screen (a native
+   * popover: Esc, a click outside and focus return without script; focus moves to the field). The
+   * switcher, the business date and Create are hidden there when the shell's drawer carries them
+   * (`AppShell`'s `menuExtras`); without it they stay and the bar wraps. From 48rem, unchanged.
+   * For a shell with `sidebarDrawer` whose links are in the sidebar (not `nav`, not `actions`).
+   */
+  compact?: boolean;
+  /**
+   * In a `compact` header below 48rem, the icon buttons shown in place of `utilities` (the inbox
+   * alone, say); put the rest in `menuExtras`. By default `utilities`.
+   */
+  narrowUtilities?: ReactNode;
   t?: Messages;
+}
+
+/** The search button of a `compact` header: shown below 48rem only, it opens the search sheet. */
+function SearchButton({ t }: { t: Messages }) {
+  return (
+    <button
+      type="button"
+      className="ibx-iconbutton ibx-searchbutton"
+      popoverTarget={SEARCH_SHEET_ID}
+    >
+      <svg
+        className="ibx-searchbutton__icon"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M16 16l4.5 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+      <span className="ibx-visually-hidden">{t.t("ui.search.label")}</span>
+    </button>
+  );
 }
 
 export function Header({
@@ -89,63 +127,115 @@ export function Header({
   utilities,
   account,
   actions,
+  compact = false,
+  narrowUtilities,
   t = en,
 }: HeaderProps) {
   if (nav && nav.length > MAX_TOP_LEVEL_NAV)
     throw new IpbError("IPB-UX-002", {
       detail: `${nav.length} top-level nav items; at most ${MAX_TOP_LEVEL_NAV}`,
     });
+  if (!compact) {
+    return (
+      <header className="ibx-header">
+        {start}
+        <Brand brand={brand} />
+        <TopNav nav={nav} t={t} />
+        {switcher || search ? (
+          <div className="ibx-header__tools">
+            {switcher}
+            {businessDate}
+            {search}
+          </div>
+        ) : businessDate ? (
+          <div className="ibx-header__tools">{businessDate}</div>
+        ) : null}
+        {create || utilities || account ? (
+          <div className="ibx-header__end">
+            {create}
+            {utilities ? <div className="ibx-header__utilities">{utilities}</div> : null}
+            {account}
+          </div>
+        ) : null}
+        {actions ? <div className="ibx-header__actions">{actions}</div> : null}
+      </header>
+    );
+  }
+  // Compact: the same parts in the same order from 48rem; `.ibx-header__wide` (display: contents)
+  // marks what the drawer carries below it, and the search sits in a popover the button opens.
+  const narrow = narrowUtilities !== undefined;
   return (
-    <header className="ibx-header">
+    <header className="ibx-header ibx-header--compact">
       {start}
-      {brand ? (
-        <a className="ibx-header__brand" href={brand.href}>
-          {brand.logoSrc ? (
-            <img
-              className="ibx-header__logo"
-              src={brand.logoSrc}
-              alt={brand.logoAlt ?? brand.name}
-            />
-          ) : (
-            <span className="ibx-header__name">{brand.name}</span>
-          )}
-        </a>
-      ) : null}
-      {nav ? (
-        <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
-          <ul className="ibx-nav__list">
-            {nav.map((item) => (
-              <li key={item.href}>
-                <a
-                  className="ibx-nav__link"
-                  href={item.href}
-                  aria-current={item.current ? "page" : undefined}
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      ) : null}
-      {switcher || search ? (
+      <Brand brand={brand} />
+      <TopNav nav={nav} t={t} />
+      {switcher || search || businessDate ? (
         <div className="ibx-header__tools">
-          {switcher}
-          {businessDate}
-          {search}
-        </div>
-      ) : businessDate ? (
-        <div className="ibx-header__tools">{businessDate}</div>
-      ) : null}
-      {create || utilities || account ? (
-        <div className="ibx-header__end">
-          {create}
-          {utilities ? <div className="ibx-header__utilities">{utilities}</div> : null}
-          {account}
+          {switcher ? <div className="ibx-header__wide">{switcher}</div> : null}
+          {businessDate ? <div className="ibx-header__wide">{businessDate}</div> : null}
+          {search ? (
+            <div className="ibx-header__search" id={SEARCH_SHEET_ID} popover="auto">
+              {search}
+              <SheetFocus sheetId={SEARCH_SHEET_ID} />
+            </div>
+          ) : null}
         </div>
       ) : null}
+      <div className="ibx-header__end">
+        {search ? <SearchButton t={t} /> : null}
+        {create ? <div className="ibx-header__wide">{create}</div> : null}
+        {utilities ? (
+          <div
+            className={
+              narrow ? "ibx-header__utilities ibx-header__utilities--wide" : "ibx-header__utilities"
+            }
+          >
+            {utilities}
+          </div>
+        ) : null}
+        {narrow ? (
+          <div className="ibx-header__utilities ibx-header__utilities--narrow">
+            {narrowUtilities}
+          </div>
+        ) : null}
+        {account}
+      </div>
       {actions ? <div className="ibx-header__actions">{actions}</div> : null}
     </header>
+  );
+}
+
+function Brand({ brand }: { brand: HeaderProps["brand"] }) {
+  if (!brand) return null;
+  return (
+    <a className="ibx-header__brand" href={brand.href}>
+      {brand.logoSrc ? (
+        <img className="ibx-header__logo" src={brand.logoSrc} alt={brand.logoAlt ?? brand.name} />
+      ) : (
+        <span className="ibx-header__name">{brand.name}</span>
+      )}
+    </a>
+  );
+}
+
+function TopNav({ nav, t }: { nav: HeaderProps["nav"]; t: Messages }) {
+  if (!nav) return null;
+  return (
+    <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
+      <ul className="ibx-nav__list">
+        {nav.map((item) => (
+          <li key={item.href}>
+            <a
+              className="ibx-nav__link"
+              href={item.href}
+              aria-current={item.current ? "page" : undefined}
+            >
+              {item.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -190,6 +280,12 @@ export interface AppShellProps {
    * Focus leaving the drawer by keyboard closes it and returns to the menu button (P14-B093).
    */
   sidebarDrawer?: boolean;
+  /**
+   * At the top of the drawer, below 48rem only (R1-D-530): what a `compact` header hides there,
+   * such as the business date, Create (give it its own `id`, as the header's copy keeps its own)
+   * and the module switcher. Needs `sidebar` and `sidebarDrawer`. From 48rem it is not shown.
+   */
+  menuExtras?: ReactNode;
   t?: Messages;
 }
 
@@ -204,8 +300,11 @@ export function AppShell({
   tabs,
   head,
   sidebarDrawer = false,
+  menuExtras,
   t = en,
 }: AppShellProps) {
+  if (menuExtras !== undefined && !(sidebar && sidebarDrawer))
+    throw new Error("AppShell: menuExtras needs a sidebar with sidebarDrawer (R1-D-530)");
   const main = (
     <main id="main" className="ibx-main" tabIndex={-1}>
       {head}
@@ -222,6 +321,11 @@ export function AppShell({
         <div className="ibx-shell">
           {sidebarDrawer ? (
             <div className="ibx-shell__side ibx-shell__side--drawer" id={SIDEBAR_ID} popover="auto">
+              {menuExtras !== undefined ? (
+                <section className="ibx-shell__menuextras" aria-label={t.t("ui.sidebar.menu")}>
+                  {menuExtras}
+                </section>
+              ) : null}
               {sidebar}
               <DrawerFocusOut drawerId={SIDEBAR_ID} />
             </div>

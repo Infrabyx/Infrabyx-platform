@@ -347,3 +347,90 @@ describe("the style is opt-in (R1-D-480)", () => {
       expect(m[1]).toContain("var(--duration-");
   });
 });
+
+describe("the compact top bar (R1-D-530)", () => {
+  const search = <TopSearch action="/search" />;
+  const date = <BusinessDateChip date="2026-11-30" display="30-11-2026" />;
+  const create = (
+    <CreateMenu sections={[{ id: "n", items: [{ id: "a", label: "Application", href: "/a" }] }]} />
+  );
+
+  it("leaves the full bar as it was when compact is not set", () => {
+    const html = renderToStaticMarkup(
+      <Header search={search} businessDate={date} create={create} />,
+    );
+    expect(html).not.toContain("ibx-header--compact");
+    expect(html).not.toContain("ibx-searchbutton");
+    expect(html).not.toContain("popover");
+    expect(html).not.toContain("ibx-header__wide");
+  });
+
+  it("adds a search button that opens the search as a popover sheet, and marks what the drawer carries", () => {
+    const html = renderToStaticMarkup(
+      <Header
+        compact
+        search={search}
+        businessDate={date}
+        create={create}
+        utilities={<IconButton label="Help" icon="?" href="/help" />}
+        narrowUtilities={<IconButton label="Work inbox" icon="i" href="/inbox" badge={3} />}
+      />,
+    );
+    expect(html).toContain('class="ibx-header ibx-header--compact"');
+    expect(html).toMatch(
+      /<button type="button" class="ibx-iconbutton ibx-searchbutton" popovertarget="ibx-search-sheet">/i,
+    );
+    expect(html).toContain('<span class="ibx-visually-hidden">Search</span></button>');
+    expect(html).toMatch(/<div class="ibx-header__search" id="ibx-search-sheet" popover="auto">/);
+    expect(html.match(/ibx-header__wide/g)).toHaveLength(2);
+    expect(html).toContain("ibx-header__utilities ibx-header__utilities--wide");
+    expect(html).toContain("ibx-header__utilities ibx-header__utilities--narrow");
+    // The search button comes first in the end group, before the utilities and the account.
+    expect(html.indexOf("ibx-searchbutton")).toBeLessThan(html.indexOf("ibx-header__utilities"));
+  });
+
+  it("has no search button without a search, and one utilities group without narrowUtilities", () => {
+    const html = renderToStaticMarkup(
+      <Header compact utilities={<IconButton label="Help" icon="?" href="/help" />} />,
+    );
+    expect(html).not.toContain("ibx-searchbutton");
+    expect(html).toContain('<div class="ibx-header__utilities">');
+  });
+
+  it("puts menuExtras in a named region at the top of the drawer, and only with a drawer", () => {
+    const html = renderToStaticMarkup(
+      <AppShell
+        header={<Header compact />}
+        footer={<footer />}
+        sidebar={<nav aria-label="Main">x</nav>}
+        sidebarDrawer
+        menuExtras={date}
+      >
+        body
+      </AppShell>,
+    );
+    expect(html).toMatch(
+      /id="ibx-sidebar" popover="auto"><section class="ibx-shell__menuextras" aria-label="Menu">/,
+    );
+    expect(() =>
+      renderToStaticMarkup(
+        <AppShell header={<Header />} footer={<footer />} menuExtras={date}>
+          body
+        </AppShell>,
+      ),
+    ).toThrow(/menuExtras needs a sidebar with sidebarDrawer/);
+  });
+
+  it("styles the compact bar below 48rem only, and hides the drawer copy from 48rem", () => {
+    const narrow = COMPONENT_CSS.slice(COMPONENT_CSS.indexOf("The compact top bar (R1-D-530)"));
+    expect(narrow).toContain(
+      ".ibx-searchbutton, .ibx-header__utilities--narrow, .ibx-shell__menuextras { display: none; }",
+    );
+    expect(narrow).toMatch(
+      /@media \(max-width: 48rem\) \{\s+\.ibx-header--compact \{[^}]*min-height: 3\.5rem/,
+    );
+    expect(narrow).toContain(
+      "body:has(.ibx-shell__menuextras) .ibx-header--compact .ibx-header__wide { display: none; }",
+    );
+  });
+});
