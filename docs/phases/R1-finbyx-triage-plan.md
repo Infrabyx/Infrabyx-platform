@@ -165,3 +165,51 @@ design system (PR-FBX-988, pre-pilot priority 1), and PR-FBX-984 is a defect tha
    the platform's R2 rule (any checker other than the maker).
 3. **PR-FBX-983's token values** come from FinbyxCl's design handoff, not the spec. Default: build them with the
    handoff's values, each checked against the contrast pairs the theme already tests.
+
+### 7.3 Plan: search as the person types (PR-FBX-1000 and PR-FBX-1002, one `ui` minor)
+
+**Approved to build without a stop** by the owner on 23 Dec 2026, 00:30 IST (R1-D-535), as long as it is additive and
+opt-in: two new components and one new check; nothing that exists changes its markup or behaviour.
+
+**Two uses, one search field.** Both are a `GET` form with one search field, no button when script runs, and the URL as
+the state. They differ in who filters:
+
+| Component       | Who filters                                    | What leaves the browser                                          |
+| --------------- | ---------------------------------------------- | ---------------------------------------------------------------- |
+| `TypeAheadList` | The browser, over rows the server already sent | Nothing until Enter                                              |
+| `FilterBar`     | The server, from the URL                       | The query, after each pause, once the product wires a navigation |
+
+**Interfaces.**
+
+- `TypeAheadList` (server component): `id`, `action`, `label`, `name` (default `q`), `hint`, `value`, `idle` (`hide` or
+  `show` the rows while the field is empty; default `hide`), and `items` of `{ id, row, text? }`. `row` is a `ListRow`'s
+  props, so every row is a whole block; `text` is what is searched (default: the title and description).
+- `FilterBar` (server component): `id`, `action`, `query` (the page's current query), `search` (`name`, `label`, `hint`)
+  and `rows` of `{ key, label, options }`, and `count` (the size of the filtered list, announced politely).
+- `FilterBarNavigate` (client): `id` and `navigate(href)`. A function cannot cross from a server component, and `ui` has no
+  Next.js dependency, so the product writes a three-line client component that passes `router.replace`. Without it, the
+  bar still works on Enter.
+- `listQuery(raw)` in `@infrabyx/ui/search`: the query a server may use, or `undefined` when it is empty, too long or a
+  protected identifier.
+
+**Protected identifiers.** The check is TopSearch's (`searchRefusal`, R1-D-497), with three additions that searching as
+the person types needs:
+
+1. **Cleared:** at once for a PAN or a paste, on Enter, on leaving the field, and after a 1.5 s pause for typed digits. A
+   run of twelve digits is not cleared on the twelfth key, because 14-digit loan account numbers pass through it.
+2. **Never sent in part:** a pause in the middle of an Aadhaar number would send its first digits. So text with a run of five
+   or more digits, or the first six characters of a PAN, is not sent by a pause. The field says "Press Enter to search",
+   and Enter runs the full check. After a refusal, further digits are held the same way.
+3. **Without script:** the field has a `pattern`, so the browser itself refuses to submit 12 to 19 digits or a PAN. The
+   server component never repeats a refused value in the field or in a chip's link.
+
+`searchRefusal` also reads digits of the Indian scripts, so an identifier typed on a Hindi keyboard is refused
+everywhere the check runs.
+
+**Chips.** Each filter is a labelled group of links: "All" and each value, the chosen one with `aria-current="true"`, a
+tick and a filled look. A link keeps the other filters and the search, and drops `page` and `cursor`. No drop-downs.
+
+**Tests.** Unit: the link builder, `listQuery`, the partial check, the markup. Browser: each identifier class typed key by
+key, pasted, submitted and left in the field, with every request and URL recorded; a pause mid-number; the count
+announced; the chips; without script; 360 and 1280 px without sideways scroll, targets of 44 px, and axe in light and
+dark. **Exit:** screenshots at 360 and 1280 px in the PR; the guide section; FinbyxCl's shims named for removal.

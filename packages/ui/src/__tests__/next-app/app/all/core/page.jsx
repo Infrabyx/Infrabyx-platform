@@ -43,6 +43,7 @@ import {
   Field,
   FieldError,
   FileDrop,
+  FilterBar,
   FilterChips,
   Footer,
   GroupedNav,
@@ -98,7 +99,9 @@ import {
   VidhiPanel,
   WizardPage,
   WorkspaceSwitcher,
+  TypeAheadList,
 } from "@infrabyx/ui";
+import { LoansNavigate } from "./loans-navigate.jsx";
 
 export const dynamic = "force-dynamic";
 
@@ -670,6 +673,23 @@ export default function Page() {
       <Sheet title="Filters" closeHref="/all/core" id="sheet">
         <p>Synthetic filters.</p>
       </Sheet>
+      <FilterBar
+        id="loans"
+        action="/all/core"
+        query={{ status: "overdue" }}
+        search={{ label: "Search loans" }}
+        rows={[
+          { key: "status", label: "Status", options: [{ value: "overdue", label: "Overdue" }] },
+        ]}
+        count={2}
+      />
+      <LoansNavigate />
+      <TypeAheadList
+        id="finder"
+        action="/all/core"
+        label="Find a setting"
+        items={[{ id: "grace", row: { title: "Grace period", href: "/settings/grace" } }]}
+      />
       <VidhiPanel
         id="vidhi"
         dataClass="Confidential"

@@ -328,6 +328,25 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
 .ibx-fchip:hover .ibx-fchip__label, .ibx-filterchips__clear:hover { text-decoration: underline; }
 .ibx-fchip:hover { border-width: 2px; padding: 0 calc(var(--space-3) - 1px); }
 .ibx-fchip__x { font-weight: 700; }
+.ibx-filterbar, .ibx-typeahead { --control-min: 2.75rem; min-width: 0; }
+.ibx-filterbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: 0 0 var(--space-4); }
+.ibx-livesearch__row { display: flex; gap: var(--space-2); align-items: center; }
+.ibx-livesearch__input { flex: 1 1 auto; min-width: 0; }
+.ibx-livesearch__note, .ibx-livesearch__count { margin: var(--space-1) 0 0; color: var(--color-text-muted); }
+.ibx-typeahead > .ibx-livesearch__count { margin: 0 0 var(--space-2); }
+.ibx-filterbar .ibx-livesearch__note:empty, .ibx-filterbar .ibx-livesearch__count, .ibx-livesearch__note:empty, .ibx-typeahead > .ibx-livesearch__count:empty { margin: 0; }
+.ibx-filterbar__filter { display: grid; gap: var(--space-1) var(--space-3); min-width: 0; }
+.ibx-filterbar__label { font-size: var(--text-sm); font-weight: 600; }
+.ibx-filterbar__chips { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ibx-filterbar__chips > li { min-width: 0; }
+.ibx-filterbar__chip { justify-content: center; min-width: var(--control-min); max-width: 100%; overflow-wrap: anywhere; }
+.ibx-filterbar__chip[aria-current="true"] { background: var(--color-primary-fill); border-color: var(--color-primary-fill); color: var(--color-on-primary-fill); font-weight: 600; }
+.ibx-filterbar__chip[aria-current="true"]::before { content: "\2713"; content: "\2713" / ""; }
+.ibx-filterbar__chip:hover { text-decoration: underline; }
+@media (min-width: 48rem) {
+  .ibx-filterbar__filter { grid-template-columns: 8rem minmax(0, 1fr); align-items: start; }
+  .ibx-filterbar__label { padding-top: 0.75rem; }
+}
 .ibx-options { min-width: 0; margin: 0 0 var(--space-4); padding: 0; border: 0; }
 .ibx-options__legend { margin: 0 0 var(--space-2); padding: 0; font-weight: 600; }
 .ibx-options__list { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }

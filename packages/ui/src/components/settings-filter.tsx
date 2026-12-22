@@ -14,6 +14,7 @@ export function SettingsLiveFilter({
   matches,
   matchesOne,
   none,
+  settle = 0,
 }: {
   inputId: string;
   /** The element holding the rows, the home parts and the results. */
@@ -24,6 +25,8 @@ export function SettingsLiveFilter({
   matches: string;
   matchesOne: string;
   none: string;
+  /** Milliseconds without typing before the count is announced (default: at once). */
+  settle?: number;
 }) {
   useEffect(() => {
     const input = document.getElementById(inputId);
@@ -32,10 +35,12 @@ export function SettingsLiveFilter({
     if (!(input instanceof HTMLInputElement) || !scope || !status) return;
     const all = (sel: string) => Array.from(scope.querySelectorAll<HTMLElement>(sel));
     let last: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const apply = () => {
       const q = input.value.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200);
       if (q === last) return;
       last = q;
+      clearTimeout(timer);
       // Under two characters is no search: the page as it is without one.
       if (q.length < 2) {
         for (const el of all("[data-ibx-search], [data-ibx-hide-on-search]")) el.hidden = false;
@@ -53,13 +58,18 @@ export function SettingsLiveFilter({
       }
       for (const el of all("[data-ibx-hide-on-search]")) el.hidden = true;
       for (const el of all("[data-ibx-show-on-search]")) el.hidden = false;
-      status.textContent =
+      const text =
         count === 0 ? none : count === 1 ? matchesOne : matches.replace("{count}", String(count));
+      if (settle > 0) timer = setTimeout(() => (status.textContent = text), settle);
+      else status.textContent = text;
     };
     input.addEventListener("input", apply);
     if (input.value) apply();
     else last = "";
-    return () => input.removeEventListener("input", apply);
-  }, [inputId, scopeId, statusId, matches, matchesOne, none]);
+    return () => {
+      clearTimeout(timer);
+      input.removeEventListener("input", apply);
+    };
+  }, [inputId, scopeId, statusId, matches, matchesOne, none, settle]);
   return null;
 }

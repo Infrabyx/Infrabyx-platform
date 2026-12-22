@@ -2000,6 +2000,23 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.280 Searching as the person types (`ui` minor, `contracts` patch; PR-FBX-1000, PR-FBX-1002, R1-D-537)
+
+- **I (a protected identifier in a URL, a log or history):** `FilterBar` puts the search text in the URL, which
+  `TopSearch` does not. The same check runs before anything is sent, and an identifier is cleared from the field. Text
+  that may be part of one is not sent by a pause; Enter sends it only after the full check. Without script the field's
+  `pattern` refuses it. The browser tests record every request and URL for each class.
+- **I (an identifier in a link someone else made):** the server component repeats a refused value neither in the field
+  nor in a chip's link, and `listQuery` answers `undefined` for it. A product that reads the parameter itself skips
+  this; the guide says to use `listQuery`.
+- **I (digits of other scripts):** `searchRefusal` now reads the digits of the Indian scripts and Arabic digits, so such
+  an identifier is refused in every search and saved view.
+- **T (a link built from the query):** `filterHref` encodes every key and value and starts with the page's own
+  `action`, so a parameter cannot change where a chip goes.
+- **I (the finder's search text):** `TypeAheadList` puts each row's `text` in the page. It is the product's, trimmed to
+  what the caller may see. **Residual:** four digits may be sent by a pause, and a number that passes no check (a
+  mistyped card number, say) is sent on Enter, as in `TopSearch`.
+
 ### 3.279 A prefix on `Field` and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
 
 - **T (a cleared error taken as a passed check):** changing a choice removes the server's error from the page, not from
