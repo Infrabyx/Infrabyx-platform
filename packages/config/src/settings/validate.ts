@@ -252,6 +252,15 @@ function metadataErrors(def: SettingDef): string[] {
     )
       out.push(`${k}: levelsAllowed is a non-empty list of distinct tiers`);
   }
+  // PRODUCT, BRANCH and ROLE values (PR-FBX-15 part (1), owner answer #320): opt-in flags, only on a
+  // key set below the platform tiers (a TENANT, ENTITY or USER key), as `unitOverride`.
+  for (const f of ["productOverride", "branchOverride", "roleOverride"] as const) {
+    const v = def[f];
+    if (v === undefined) continue;
+    if (typeof v !== "boolean") out.push(`${k}: ${f} is true or false`);
+    else if (v && tierRank(def.tier) < tierRank("TENANT"))
+      out.push(`${k}: ${f} needs a key set at TENANT or below`);
+  }
   if (def.stepUp !== undefined && typeof def.stepUp !== "boolean")
     out.push(`${k}: stepUp is true or false`);
   if (def.required !== undefined && typeof def.required !== "boolean")

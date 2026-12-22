@@ -3952,6 +3952,18 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jq. PRODUCT, BRANCH and ROLE setting levels (`contracts` and `config` minors; PR-FBX-15 part (1), R1-D-525)
+
+- **What:** the chain is PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER. A key
+  opts in per level with `product_override`, `branch_override` or `role_override` in its settings tree.
+- **Read:** `settings.get(ctx, key, { productCode, branchId, roleIds })`. The branch defaults to `ctx.branchId`. Pass
+  roles least to most specific (at most 8): for a tighten-only key the strictest permitted value wins, otherwise the
+  last role with a value. `explain()` adds `fromScopeId` and `consulted`.
+- **Write:** `set(ctx, key, { tier: "PRODUCT", scopeId: "GOLD" }, value)`. BRANCH only for one of `ctx.branchIds` (or
+  with `ctx.allBranches`), PRODUCT and ROLE for any id of the tenant; all by a role in the key's `change` list.
+- **Adopt:** apply migration `config/0009` (expand-only) with `infrabyx-migrate`; handle the three new `SettingTier`
+  members in any exhaustive `switch` and in consumers of `SettingChanged`. No settings or environment changes.
+
 ## 7jp. Bar chart labels size their column or wrap (`ui` patch; R1-D-524)
 
 - **What:** `HorizontalBarChart`'s label column is the widest label's estimated width (at least 96, as before, and

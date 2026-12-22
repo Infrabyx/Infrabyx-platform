@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { AppEnv, isProdGuarded, isSeedRefused, isStagingGuarded, NO_SUPABASE_ENVS } from "./env.js";
 import { RoleSchema, isAgentRole, mfaRequired, PLATFORM_ROLES, TENANT_ROLES } from "./roles.js";
-import { RISK_POLICY, TENANT_DELETE_POLICY, displayTier, SETTING_TIERS } from "./tiers.js";
+import {
+  RISK_POLICY,
+  TENANT_DELETE_POLICY,
+  displayTier,
+  isTenantScopedTier,
+  SETTING_TIERS,
+} from "./tiers.js";
 
 describe("environment catalogue (IPB-09-15) and guard groups (IPB-11 §11.2)", () => {
   it("has exactly the nine binding environments", () => {
@@ -62,16 +68,24 @@ describe("roles (PL1-D-05)", () => {
 });
 
 describe("tiers and risk classes (IPB-07-38, IPB-02 §02.4.6.1)", () => {
-  it("orders tiers PLATFORM → USER, with UNIT between ENTITY and USER (PR-042)", () => {
+  it("orders tiers PLATFORM → USER: PRODUCT, BRANCH and ROLE after ENTITY, UNIT before USER (#320)", () => {
     expect(SETTING_TIERS).toEqual([
       "PLATFORM",
       "PLAN",
       "BRAND",
       "TENANT",
       "ENTITY",
+      "PRODUCT",
+      "BRANCH",
+      "ROLE",
       "UNIT",
       "USER",
     ]);
+    for (const t of ["PRODUCT", "BRANCH", "ROLE"] as const) {
+      expect(displayTier(t)).toBe("ORG");
+      expect(isTenantScopedTier(t)).toBe(true);
+    }
+    expect(isTenantScopedTier("BRAND")).toBe(false);
     expect(displayTier("ENTITY")).toBe("ORG");
     expect(displayTier("UNIT")).toBe("ORG");
     expect(displayTier("PLAN")).toBe("PLATFORM");

@@ -130,6 +130,10 @@ const defs = doc.keys.map((k) => {
     ...(k.tighten !== undefined ? { tighten: k.tighten } : {}),
     userOverride: Boolean(k.user_override),
     ...(k.unit_override ? { unitOverride: true } : {}),
+    // PR-FBX-15 part (1), owner answer #320 (R1-D-525).
+    ...(k.product_override ? { productOverride: true } : {}),
+    ...(k.branch_override ? { branchOverride: true } : {}),
+    ...(k.role_override ? { roleOverride: true } : {}),
     change: k.change ?? [],
     mc: k.mc ?? false,
     ...(k.mc_deactivate ? { mcDeactivate: k.mc_deactivate } : {}),

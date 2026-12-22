@@ -3,6 +3,7 @@
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
 import type { SettingTier, SettingVersion, SettingVersionStatus } from "@infrabyx/contracts/tiers";
+import { isTenantScopedTier } from "@infrabyx/contracts/tiers";
 import type { SettingChange, SettingHistoryPage, SettingScopeRef, StoredSetting } from "./types.js";
 
 export interface SettingWrite {
@@ -528,8 +529,7 @@ export class MemorySettingVersions implements SettingVersionStore {
     limit: number,
     tenantOwned: boolean,
   ): Promise<Array<{ key: string; ref: SettingScopeRef }>> {
-    const owned = (t: SettingTier) =>
-      t === "TENANT" || t === "ENTITY" || t === "UNIT" || t === "USER";
+    const owned = (t: SettingTier) => isTenantScopedTier(t);
     return this.scopes()
       .filter((s) => owned(s.ref.tier) === tenantOwned)
       .filter((s) => !this.rows.some((r) => sameScope(r, s.key, s.ref)))
@@ -880,9 +880,7 @@ const toVersion = (r: VersionRow): SettingVersion => ({
 });
 const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 const tenantOfRef = (tx: Tx, ref: SettingScopeRef): string | null =>
-  ref.tier === "TENANT" || ref.tier === "ENTITY" || ref.tier === "UNIT" || ref.tier === "USER"
-    ? tx.ctx.tenantId
-    : null;
+  isTenantScopedTier(ref.tier) ? tx.ctx.tenantId : null;
 
 /** Versions on config.setting_version (migrations/0007), under forced RLS and its trigger. */
 export class PgSettingVersions implements SettingVersionStore {

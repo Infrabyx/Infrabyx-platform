@@ -2000,6 +2000,18 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.273 PRODUCT, BRANCH and ROLE setting levels (`contracts`, `config` minors; PR-FBX-15 part (1), R1-D-525)
+
+- **E (wider write reach):** three new levels a value can be stored at. Each is opt-in per key (no key declares one
+  yet), tenant-scoped under the existing RLS policy, and written only by a role in the key's `change` list through
+  the mutation kernel and ledger. BRANCH writes are limited to the caller's branches. **Residual:** PRODUCT and ROLE
+  writes take any well-formed id of the caller's tenant (owner question #324).
+- **T (loosening):** a write is tighten-checked against TENANT and ENTITY, and every read re-applies the floor and
+  tighten rules at each step, so a PRODUCT, BRANCH or ROLE row can never loosen a stricter level, and one role cannot
+  loosen another's tighter value.
+- **I:** `explain` reports which scope supplied the value and the scopes read; these are ids the caller passed or
+  holds, from its own tenant.
+
 ### 3.272 The commercial code lists (`returns-packs`, `returns-kernel` minors; PR-FBX-101, R1-D-522)
 
 - **T (source document):** the lists come from a guide downloaded from a CIC's member page; the generator refuses

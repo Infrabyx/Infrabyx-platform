@@ -1,5 +1,7 @@
 // Settings tiers (IPB-07-38, amended by the owner for PR-042 on 4 Nov 2026: UNIT, an organisation
-// unit, department or function, between ENTITY and USER) and action risk classes (IPB-02 §02.4.6.1).
+// unit, department or function, between ENTITY and USER; and for PR-FBX-15 part (1), owner answer #320
+// of 22 Dec 2026: PRODUCT, BRANCH and ROLE between ENTITY and UNIT) and action risk classes (IPB-02
+// §02.4.6.1).
 import { z } from "zod";
 
 /** Registry tiers in precedence order: earlier tiers set floors/ceilings, later tiers override within them. */
@@ -9,6 +11,9 @@ export const SETTING_TIERS = [
   "BRAND",
   "TENANT",
   "ENTITY",
+  "PRODUCT",
+  "BRANCH",
+  "ROLE",
   "UNIT",
   "USER",
 ] as const;
@@ -16,6 +21,23 @@ export const SettingTier = z.enum(SETTING_TIERS);
 export type SettingTier = z.infer<typeof SettingTier>;
 
 export const tierRank = (t: SettingTier): number => SETTING_TIERS.indexOf(t);
+
+/**
+ * Tiers whose values belong to one tenant (stored with its `tenant_id`, under its RLS policy): TENANT,
+ * ENTITY, PRODUCT (a lender's product code), BRANCH (a branch of the entity), ROLE (one of a person's
+ * roles), UNIT and USER.
+ */
+export const TENANT_SCOPED_TIERS = [
+  "TENANT",
+  "ENTITY",
+  "PRODUCT",
+  "BRANCH",
+  "ROLE",
+  "UNIT",
+  "USER",
+] as const satisfies readonly SettingTier[];
+export const isTenantScopedTier = (t: SettingTier): boolean =>
+  (TENANT_SCOPED_TIERS as readonly SettingTier[]).includes(t);
 
 /**
  * Effective-dated setting versions (config/0007; Finbyx PR-FBX-15 part (2), R1-D-500, R1-D-503). A
@@ -125,8 +147,8 @@ export type DisplayTier = (typeof DISPLAY_TIERS)[number];
 
 export function displayTier(t: SettingTier): DisplayTier {
   if (t === "USER") return "USER";
-  if (t === "TENANT" || t === "ENTITY" || t === "UNIT") return "ORG";
-  return "PLATFORM";
+  if (t === "PLATFORM" || t === "PLAN" || t === "BRAND") return "PLATFORM";
+  return "ORG";
 }
 
 /** Action risk classes (IPB-02 §02.4.6.1). */

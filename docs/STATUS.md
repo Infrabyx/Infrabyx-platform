@@ -129,6 +129,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Then:** `axe-core` 4.14.1 carried (Renovate #702) and the bar chart's label column (R1-D-524, guide §7jp), in one
   PR; `@gorules/zen-engine` held at 2.1.7, as 2.1.10 and later fail a product's clean install on unmet `@emnapi` peers
   (LDC-70; Renovate #701 closed with the reason; R1-D-523).
+- **Release, 22 Dec 09:36 IST:** version PR [#715](https://github.com/Infrabyx/Infrabyx-platform/pull/715) (`f6dbb7a`);
+  release run 663 (50968833584) published `returns-packs` 1.3.0 and `returns-kernel` 1.3.0 (PR-FBX-101); BOM (972
+  components) signed keyless, 3 `Verified OK` (the BOM and two tarball attestations), registry checksums compared.
+  Posted on FinbyxCl #375. [#714](https://github.com/Infrabyx/Infrabyx-platform/pull/714) merged (`d1f7fef`); #702
+  closed as carried.
+- **PR-FBX-15 part (1):** PRODUCT, BRANCH and ROLE setting levels (`contracts` and `config` minors, migration
+  `config/0009`; R1-D-525, guide §7jq, threat model §3.273); the write rule is owner question #324 (default taken).
 - **Next, in order:** (1) the version PR with the `connectors`, `testing` and `cms` patches; (2) `pnpm audit`'s
   moderate and low findings (`terser` via `@temporalio/worker`, `semver` via `next`/`sharp`, `minimatch` via
   `unleash-client`) under the 7-day policy; (3)
