@@ -547,6 +547,35 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
   .ibx-shell__side--drawer::backdrop { background: color-mix(in srgb, var(--color-text) 40%, transparent); }
 }
 
+/* The compact top bar (R1-D-530): below 48rem one row of 56 px (menu, brand, search button, the
+   utilities, account); the search opens as a sheet at the top (a native popover); what the drawer
+   carries (menuExtras) leaves the bar. From 48rem the same parts sit as in the full bar. */
+.ibx-searchbutton, .ibx-header__utilities--narrow, .ibx-shell__menuextras { display: none; }
+.ibx-header__wide { display: contents; }
+.ibx-header__search { display: contents; }
+.ibx-header__search[popover] { position: static; inset: auto; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
+  overflow: visible; border: 0; color: inherit; background: transparent; }
+@media (max-width: 48rem) {
+  .ibx-header--compact { flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-height: 3.5rem; box-sizing: border-box;
+    padding: var(--space-1) var(--space-2); }
+  .ibx-header--compact .ibx-header__brand { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ibx-header--compact .ibx-header__logo { max-width: 100%; }
+  .ibx-header--compact .ibx-header__tools { display: contents; }
+  .ibx-header--compact .ibx-header__end { flex: none; flex-wrap: nowrap; gap: var(--space-1); margin-left: auto; }
+  .ibx-header--compact .ibx-header__utilities { flex-wrap: nowrap; }
+  .ibx-header--compact .ibx-searchbutton { display: inline-flex; }
+  .ibx-header--compact .ibx-header__utilities--wide { display: none; }
+  .ibx-header--compact .ibx-header__utilities--narrow { display: flex; }
+  body:has(.ibx-shell__menuextras) .ibx-header--compact .ibx-header__wide { display: none; }
+  .ibx-header__search[popover]:not(:popover-open) { display: none; }
+  .ibx-header__search:popover-open { position: fixed; inset: 0 0 auto 0; z-index: 50; display: flex; width: auto; padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); box-shadow: var(--shadow-2); }
+  .ibx-header__search:popover-open > .ibx-topsearch { flex: 1 1 auto; }
+  .ibx-header__search::backdrop { background: color-mix(in srgb, var(--color-text) 40%, transparent); }
+  .ibx-shell__menuextras { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border); }
+}
+
 /* R3 (R1-D-489): the confirmation dialog, toasts, the autosave chip, the stepper, settings rows, the
    maker-checker review, effective-dated history, the activity timeline, the Vidhi panel and the file
    drop zone. Structure and accessibility only; the workbench look is in workbench.css. */

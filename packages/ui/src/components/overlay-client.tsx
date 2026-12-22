@@ -132,3 +132,22 @@ export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
   }, [drawerId]);
   return null;
 }
+
+/**
+ * The compact header's search sheet (R1-D-530), a native popover: when it opens, focus moves to its
+ * search field, so a person types at once. Esc, a click outside and focus return to the search
+ * button are the popover's own, without script.
+ */
+export function SheetFocus({ sheetId }: { sheetId: string }) {
+  useEffect(() => {
+    const sheet = document.getElementById(sheetId);
+    if (!sheet) return;
+    const onToggle = (e: Event) => {
+      if ((e as ToggleEvent).newState !== "open") return;
+      sheet.querySelector<HTMLElement>("input:not([type=hidden])")?.focus({ preventScroll: true });
+    };
+    sheet.addEventListener("toggle", onToggle);
+    return () => sheet.removeEventListener("toggle", onToggle);
+  }, [sheetId]);
+  return null;
+}
