@@ -122,3 +122,46 @@ by `tenancy`'s `FeedPseudonyms` (PR-FBX-90, guide §7hq); to confirm with Finbyx
    nullable values, which §6.5 does not allow. Default: after the pilot; FinbyxCl's shim stays.
 4. **PR-FBX-979 (1)** and **PR-FBX-95 (1)** are locked-list items (approval policy; SHA-1 for a C-item): nothing is
    built without a fresh yes.
+
+## 7. Survey of 22 Dec 2026: open requests not yet built (owner question #325, R1-D-528)
+
+**Asked by the owner on 22 Dec 2026, 14:35 IST (queue item 3):** survey FinbyxCl's `docs/platform-requests.md` for
+open PR-FBX requests not yet built, rank them with pilot blockers first, plan the top three as owner questions with
+sizes, and build any whose default is safe. **Read:** FinbyxCl's default branch at `43f8619` (22 Dec 2026, 14:05 IST),
+read-only. The rows filed since §6 (PR-FBX-983 to 1000 and 101) were checked against the platform's code, STATUS and
+DECISIONS; so were the four October and November rows with no platform record.
+
+**Already met (not every row is marked yet):** PR-FBX-88 (`CapitalRatioComputedData`, `contracts`), 988 (`ui` 1.15.x,
+R1-D-480), 989 (`IdentityPort.displayNameOf`, R1-D-492), 991 and 992 (`ui` 1.10 and 1.11.1), 993 (`ui` 1.13.0), 998
+(`connectors` 1.54.0), 999 (`crypto` 1.21.0), 101 (`returns-packs` 1.3.0), and PR-FBX-15 parts (1) to (5). **Partly
+met:** PR-FBX-983. `primary-tint` and `Field`'s `inputMode` exist; `panel`, `primary-fill`, `border-control` and a
+prefix slot do not.
+
+**No pilot blocker is open.** No open row is marked pre-pilot by the owner. PR-FBX-985, 986 and 983 follow the
+design system (PR-FBX-988, pre-pilot priority 1), and PR-FBX-984 is a defect that a shim covers.
+
+### 7.1 Ranked
+
+| Rank | Request           | Package                                           | Size   | Default                                                                                                                              | State                                                                                                          |
+| ---- | ----------------- | ------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 1    | PR-FBX-984        | `config` minor                                    | S      | An event's `traceid` is derived from a non-W3C trace ID (first 32 hex of SHA-256 over `trace:<id>`); the ledger keeps the ID as sent | Built; its PR waits for #326                                                                                   |
+| 2    | PR-FBX-985        | `ui` minor                                        | S      | `NavPage.section`; `PageTabs` renders one labelled list per run of pages                                                             | Built; its PR waits for #326                                                                                   |
+| 3    | PR-FBX-986        | `ui` minor                                        | XS     | `WorkspaceSwitcher labelVisible`, off by default, read once                                                                          | Built; its PR waits for #326                                                                                   |
+| 4    | PR-FBX-983        | `ui` minor                                        | S      | The three tokens with the handoff's light and dark values, and a `prefix` slot on `Field`                                            | Next; values from FinbyxCl's handoff file                                                                      |
+| 5    | PR-FBX-1000       | `ui` minor                                        | M      | A client filter over server-rendered rows, a polite count, and a plain GET form without script                                       | Plan first                                                                                                     |
+| 6    | PR-FBX-987        | `config` minor                                    | M      | **Locked list (maker-checker policy):** a key naming who may check it. Nothing is built without the owner's yes                      | Owner question #325 (2)                                                                                        |
+| 7    | PR-FBX-47         | `contracts` minor                                 | M to L | A `RouteContract`, an OpenAPI 3.1 generator from Zod 4's `toJSONSchema`, and a drift check (IPB-10-02)                               | Plan first; FinbyxCl's shim covers it                                                                          |
+| 8    | PR-FBX-16, 17, 18 | `rules`, `tenancy`/`workflow`, new reference data | L each | Rule layers; an `executeAt` on approvals and a workflow designer; national reference data                                            | After the pilot. 17 (1) is partly met by effective-dated settings (PR-FBX-15 part (2)). 18 needs data licences |
+
+**After the pilot, unchanged** (§3, §6.2, R1-D-451, #296): PR-FBX-94 and 940, 917, 918, 919, 922, 929 to 932, 943,
+944, 979 to 982 and 95.
+
+### 7.2 Decisions for the owner (question #325)
+
+1. **Ranking and the three built.** Default: as above, with 984, 985 and 986 built as minors. They are released once
+   the `containers` check passes again (CVE-2026-149235 in the Keycloak base, owner question #326). Reverse:
+   each is additive (a new export, an optional field, an optional prop), so a later minor can change it.
+2. **PR-FBX-987** is on the locked list (approval and maker-checker policy). Default: not built. FinbyxCl's keys keep
+   the platform's R2 rule (any checker other than the maker).
+3. **PR-FBX-983's token values** come from FinbyxCl's design handoff, not the spec. Default: build them with the
+   handoff's values, each checked against the contrast pairs the theme already tests.
