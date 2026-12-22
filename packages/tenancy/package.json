@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/tenancy",
-  "version": "1.39.9",
+  "version": "1.39.10",
   "description": "Tenant/entity context, RLS helpers, RLS lint",
   "license": "UNLICENSED",
   "private": false,
