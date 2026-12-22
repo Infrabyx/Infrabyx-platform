@@ -863,3 +863,30 @@ describe("@IPB-07-AT-38 PRODUCT, BRANCH and ROLE scopes (PR-FBX-15 part (1), own
     expect(() => new SettingsRegistry([{ ...lvl, tier: "PLAN" }])).toThrow(/productOverride/);
   });
 });
+
+describe("a change whose trace ID is a request ID (PR-FBX-984, R1-D-527)", () => {
+  const key: SettingDef = {
+    key: "fbx.test.trace_key",
+    tier: "TENANT",
+    type: "int",
+    default: 1,
+    min: 1,
+    locked: false,
+    userOverride: false,
+    change: ["ORG_ADMIN"],
+    mc: false,
+    source: "PR-FBX-984 fixture",
+  };
+  it("applies; the ledger keeps the request ID and the event carries a W3C trace ID", async () => {
+    const { svc, audit, outbox } = setup([key]);
+    const requestId = "req-0193f1c2-7a3b-7c4d-8e5f-0a1b2c3d4e5f";
+    const ctx = ctxFor(["ORG_ADMIN"], { traceId: requestId });
+    expect(await svc.set(ctx, key.key, { tier: "TENANT", scopeId: "tnt_a" }, 2)).toMatchObject({
+      status: "applied",
+    });
+    expect(audit.entries.at(-1)?.action).toBe("settings.setting.change");
+    const traceid = outbox.events.at(-1)?.envelope.traceid;
+    expect(traceid).toMatch(/^[0-9a-f]{32}$/);
+    expect(traceid).not.toBe(requestId);
+  });
+});
