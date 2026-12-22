@@ -55,6 +55,8 @@ img { max-width: 100%; height: auto; }
 .ibx-pagetabs__link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-2); color: var(--color-text); }
 .ibx-pagetabs__link[aria-current="page"] { font-weight: 700; box-shadow: inset 0 -0.25rem 0 var(--color-primary); }
 .ibx-pagetabs__item > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-1); }
+.ibx-pagetabs__section { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.ibx-pagetabs__heading { flex: none; min-width: 9rem; padding: 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--color-text-muted); }
 .ibx-groupnav { padding: var(--space-4) var(--space-3); }
 .ibx-groupnav__summary { display: block; min-height: 2.75rem; padding: var(--space-2) var(--space-3); cursor: pointer; font-weight: 600; list-style: none; }
 .ibx-groupnav__summary::-webkit-details-marker { display: none; }
@@ -249,6 +251,7 @@ img { max-width: 100%; height: auto; }
 .ibx-pagehead__actions .ibx-button { gap: var(--space-2); }
 .ibx-sideframe { display: flex; flex-direction: column; gap: var(--space-3); min-height: 100%; }
 .ibx-sideframe__foot { margin-top: auto; border-top: 1px solid var(--color-border); }
+.ibx-workspace__label { flex: none; font-size: var(--text-sm); color: var(--color-text-muted); }
 .ibx-workspace__description { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
 
 /* Whole-block targets (R1-D-483): one stretched link or button per block, secondary actions above

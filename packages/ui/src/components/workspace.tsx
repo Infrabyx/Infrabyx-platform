@@ -32,6 +32,7 @@ export function WorkspaceSwitcher({
   current,
   homeHref = "/",
   mark,
+  labelVisible = false,
   t = en,
 }: {
   assigned: readonly Workspace[];
@@ -39,8 +40,21 @@ export function WorkspaceSwitcher({
   homeHref?: string;
   /** A decorative mark (a logo) before the current workspace's name (R1-D-480). */
   mark?: ReactNode;
+  /**
+   * Shows the "Workspace" label beside the current name instead of only to assistive technology, still read
+   * once (FinbyxCl PR-FBX-986, R1-D-528). Off by default.
+   */
+  labelVisible?: boolean;
   t?: Messages;
 }) {
+  const label = labelVisible ? (
+    <span className="ibx-workspace__label">
+      {t.t("ui.workspace.label")}
+      <span className="ibx-visually-hidden">: </span>
+    </span>
+  ) : (
+    <span className="ibx-visually-hidden">{t.t("ui.workspace.label")}: </span>
+  );
   const shown = (w: Workspace) =>
     mark === undefined && w.description === undefined ? (
       w.label
@@ -68,14 +82,14 @@ export function WorkspaceSwitcher({
   if (assigned.length < 2)
     return (
       <p className="ibx-workspace">
-        <span className="ibx-visually-hidden">{t.t("ui.workspace.label")}: </span>
+        {label}
         {shown(current)}
       </p>
     );
   return (
     <details className="ibx-workspace ibx-disclosure">
       <summary className="ibx-workspace__summary">
-        <span className="ibx-visually-hidden">{t.t("ui.workspace.label")}: </span>
+        {label}
         {shown(current)}
       </summary>
       <nav aria-label={t.t("ui.workspace.label")}>

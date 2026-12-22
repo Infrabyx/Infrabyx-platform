@@ -2007,6 +2007,16 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   the one script added only moves focus into the search field when the sheet opens.
 - **S/T:** none new. The lint rule reads source text only, at lint time.
 
+### 3.274 Event trace IDs from request IDs; sectioned page tabs (`config`, `ui` minors; PR-FBX-984 to 986, R1-D-528)
+
+- **R (traceability):** before, a change whose context carried a request ID rather than a W3C trace ID failed, so a
+  product worked around it by rewriting the context, and the ledger lost the ID it was sent. Now the ledger keeps the
+  ID as sent, and the event carries a derived trace ID: the first 32 hex digits of SHA-256 over `trace:<id>`, the same
+  for the same request. The digest is a correlation ID, not a control. It hides nothing that needs keeping secret,
+  since the request ID is already in the ledger.
+- **I (disclosure):** none new. The derived ID carries no more than the request ID. The `ui` changes render labels
+  the product already passes.
+
 ### 3.273 PRODUCT, BRANCH and ROLE setting levels (`contracts`, `config` minors; PR-FBX-15 part (1), R1-D-525)
 
 - **E (wider write reach):** three new levels a value can be stored at. Each is opt-in per key (no key declares one

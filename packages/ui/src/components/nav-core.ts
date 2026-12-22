@@ -28,6 +28,12 @@ export interface NavPage {
   icon?: ReactNode;
   /** A count after the label: a pill in the sidebar and menus, "· n" on a page tab (R1-D-480). */
   count?: number;
+  /**
+   * The labelled sub-section of the module's page tabs this page belongs to (FinbyxCl PR-FBX-985, R1-D-528).
+   * Consecutive pages with the same section make one list, named by its visible label; a module whose pages
+   * carry no section shows one list, as before. Ignored outside `PageTabs`.
+   */
+  section?: string;
 }
 
 /** A module: a link, and its pages when it has more than one. */
