@@ -2000,6 +2000,13 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.271 `parse5` in `cms`: GHSA-wp8c-jm64-5g84 fixed (PR-FBX-1003, R1-D-520)
+
+- **D (crafted HTML):** `htmlToPortableText` parses imported or pasted HTML with `parse5`; 8.0.1 could spend
+  excessive work on an incorrect low-surrogate pair (HIGH). Fixed by pinning 8.1.1. The input comes from
+  signed-in editors and import files, never from the public API. **Residual:** `htmlToPortableText` sets no size
+  limit of its own on the HTML before parsing; the caller's request body limit bounds it.
+
 ### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)
 
 - **T and D (a crafted SQLite database with an FTS5 index):** CVE-2026-154739 and CVE-2026-154740 are heap
