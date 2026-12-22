@@ -105,7 +105,12 @@ export interface SettingsAttention {
   pending: Array<{
     uiGroup: string;
     count: number;
-    checkers: Array<{ riskClass: "R2" | "R4" | "R5"; checkerRole: string | null }>;
+    checkers: Array<{
+      riskClass: "R2" | "R4" | "R5";
+      checkerRole: string | null;
+      /** The key's `checkerLevels` in order, when it has them (PR-FBX-987). */
+      checkerLevels?: Array<{ checkerRoles: string[]; checkers: number }>;
+    }>;
   }>;
   /** The caller's own DRAFT versions, newest first. */
   myDrafts: Array<{ versionId: string; key: string; uiGroup: string; createdAt: string }>;
