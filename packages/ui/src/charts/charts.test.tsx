@@ -259,6 +259,37 @@ describe("HorizontalBarChart, DonutChart, GaugeChart, Sparkline", () => {
     expect(out).toContain("<title>Branch B: ₹44,85,00,000.00</title>");
   });
 
+  it("bars: the label column sizes to its labels, and a longer label wraps to two lines, never cut", () => {
+    const bars = (labels: string[]) =>
+      html(
+        <HorizontalBarChart
+          id="sma"
+          title="Accounts by days past due"
+          summary="Most accounts are standard."
+          measure={{ kind: "count" }}
+          categoryHeader="Bucket"
+          data={labels.map((label, i) => ({ label, value: 10 - i }))}
+          {...frame}
+        />,
+      );
+    const lineX = (out: string) => Number(/<line x1="([\d.]+)" x2="\1" y1="6"/.exec(out)?.[1]);
+    // Short labels keep the old 96-unit column.
+    expect(lineX(bars(["Branch A", "Branch B"]))).toBe(96);
+    // A label like FinbyxCl's fits on one line in a wider column.
+    const one = bars(["SMA-0 (1–30 days), 1 account", "Standard, 12 accounts"]);
+    expect(one).toContain(">SMA-0 (1–30 days), 1 account</text>");
+    expect(lineX(one)).toBeGreaterThan(96);
+    expect(lineX(one)).toBeLessThanOrEqual(198);
+    // A label too long for 45% of the view wraps, between words, to two lines; nothing is dropped.
+    const long = "Sub-standard, 90 to 365 days past due, 4 accounts";
+    const two = bars([long, "Standard, 12 accounts"]);
+    const spans = [...two.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((m) => m[1]);
+    expect(spans).toHaveLength(2);
+    expect(spans.join(" ")).toBe(long);
+    expect(lineX(two)).toBeLessThanOrEqual(198);
+    expect(two).toContain(`<title>${long}: 10</title>`);
+  });
+
   it("donut: four categories at most, Other in its own colour, the total in the centre", () => {
     const data = [
       { label: "Business", value: 46 * CR, href: "/mix/business" },

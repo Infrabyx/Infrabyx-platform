@@ -119,6 +119,20 @@ export function R4Page() {
         }))}
         {...src}
       />
+      <HorizontalBarChart
+        id="dpd"
+        title="Accounts by days past due"
+        subtitle="Accounts · long labels size the column or wrap"
+        summary="Accounts by days past due: 12 standard accounts, 1 in SMA-0, 4 sub-standard."
+        measure={{ kind: "count" }}
+        categoryHeader="Bucket"
+        data={[
+          ["Standard, 12 accounts", 12],
+          ["SMA-0 (1–30 days), 1 account", 1],
+          ["Sub-standard, 90 to 365 days past due, 4 accounts", 4],
+        ].map(([l, v]) => ({ label: l as string, value: v as number }))}
+        {...src}
+      />
       <DonutChart
         id="mix"
         title="Product mix"

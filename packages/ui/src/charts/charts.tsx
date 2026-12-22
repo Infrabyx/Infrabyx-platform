@@ -201,6 +201,45 @@ export function ColumnChart({
   );
 }
 
+// The bar chart's label column. Widths are estimated in view-box units at the charts' 12px text, generously, so a
+// label measured in the browser is never wider than its estimate (a few per cent over; tested at 1440 and 390 px): the column sizes to
+// its widest label up to 45% of the view, and a longer label wraps, between words, to two balanced lines (more only
+// when two cannot hold it); a single word longer than the column widens it, up to 60%.
+const LABEL_FONT = 12;
+const LABEL_LINE = 14;
+const LABEL_PAD = 16;
+const charWidth = (ch: string) =>
+  /[\sil.,:;'|!()[\]{}]/.test(ch)
+    ? 0.3
+    : /[MW@%&mw]/.test(ch)
+      ? 0.86
+      : /[A-Z0-9₹–—]/.test(ch)
+        ? 0.62
+        : 0.53;
+/** A label's estimated width, in view-box units. */
+const labelWidth = (s: string) =>
+  Math.ceil([...s].reduce((w, ch) => w + charWidth(ch), 0) * LABEL_FONT);
+
+/** A label's lines in a column `width` wide: one line, two balanced lines, or more where two cannot hold it. */
+function wrapLabel(label: string, width: number): string[] {
+  if (labelWidth(label) <= width) return [label];
+  const words = label.split(" ");
+  let best: string[] | null = null;
+  for (let i = 1; i < words.length; i++) {
+    const two = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+    if (!best || Math.max(...two.map(labelWidth)) < Math.max(...best.map(labelWidth))) best = two;
+  }
+  if (best && Math.max(...best.map(labelWidth)) <= width) return best;
+  const lines: string[] = [];
+  for (const w of words) {
+    const last = lines.at(-1);
+    if (last !== undefined && labelWidth(`${last} ${w}`) <= width)
+      lines[lines.length - 1] = `${last} ${w}`;
+    else lines.push(w);
+  }
+  return lines;
+}
+
 /** Horizontal bars, longest first is the caller's order: branches, products, regions (never a map). */
 export function HorizontalBarChart({
   data,
@@ -209,9 +248,16 @@ export function HorizontalBarChart({
   t = en,
   ...frame
 }: Common & { data: readonly Datum[]; categoryHeader: string }) {
-  const rowH = 34;
-  const height = data.length * rowH + 16;
-  const labelW = 96;
+  const widest = Math.max(0, ...data.map((d) => labelWidth(d.label)));
+  const column = Math.min(Math.max(96, widest + LABEL_PAD), Math.round(VIEW.w * 0.45));
+  const lines = data.map((d) => wrapLabel(d.label, column - LABEL_PAD));
+  const longestLine = Math.max(0, ...lines.flat().map(labelWidth));
+  const labelW = Math.min(Math.max(column, longestLine + LABEL_PAD), Math.round(VIEW.w * 0.6));
+  const rows = lines.map((l) => Math.max(34, l.length * LABEL_LINE + 12));
+  const tops = rows.map((_, i) => 12 + rows.slice(0, i).reduce((a, b) => a + b, 0));
+  /** The top of a row's bar, centred in its row (18 high). */
+  const barTop = (i: number) => (tops[i] as number) + ((rows[i] as number) - 34) / 2;
+  const height = rows.reduce((a, b) => a + b, 0) + 16;
   const top = Math.max(0, ...data.map((d) => scaled(measure, d.value)));
   const ticks = niceTicks(0, top);
   const max = ticks.at(-1)!;
@@ -226,21 +272,31 @@ export function HorizontalBarChart({
         decor: (
           <>
             <line x1={labelW} x2={labelW} y1={6} y2={height - 6} className="ibx-viz__grid" />
-            {data.map((d, i) => (
-              <text
-                key={d.label}
-                x={labelW - 8}
-                y={12 + i * rowH + 13}
-                textAnchor="end"
-                className="ibx-viz__tick"
-              >
-                {d.label}
-              </text>
-            ))}
+            {data.map((d, i) => {
+              const l = lines[i] as string[];
+              const first = barTop(i) + 13 - ((l.length - 1) * LABEL_LINE) / 2;
+              return (
+                <text
+                  key={d.label}
+                  x={labelW - 8}
+                  y={first}
+                  textAnchor="end"
+                  className="ibx-viz__tick"
+                >
+                  {l.length === 1
+                    ? d.label
+                    : l.map((line, k) => (
+                        <tspan key={k} x={labelW - 8} dy={k === 0 ? 0 : LABEL_LINE}>
+                          {line}
+                        </tspan>
+                      ))}
+                </text>
+              );
+            })}
           </>
         ),
         marks: data.map((d, i) => {
-          const y0 = 12 + i * rowH;
+          const y0 = barTop(i);
           const x1 = Math.max(labelW + 2, x(scaled(measure, d.value)));
           return (
             <Mark
@@ -259,7 +315,7 @@ export function HorizontalBarChart({
           <Tip
             key={d.label}
             x={x(scaled(measure, d.value)) / 2 + labelW / 2}
-            y={12 + i * rowH}
+            y={barTop(i)}
             head={d.label}
             body={exactFigure(measure, d.value)}
           />
@@ -268,7 +324,7 @@ export function HorizontalBarChart({
           <text
             key={d.label}
             x={x(scaled(measure, d.value)) + 6}
-            y={12 + i * rowH + 13}
+            y={barTop(i) + 13}
             className="ibx-viz__value"
           >
             {shortFigure(measure, d.value)}
