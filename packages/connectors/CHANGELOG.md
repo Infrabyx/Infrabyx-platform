@@ -1,5 +1,13 @@
 # @infrabyx/connectors
 
+## 1.55.3
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+  - @infrabyx/tenancy@1.39.8
+
 ## 1.55.2
 
 ### Patch Changes

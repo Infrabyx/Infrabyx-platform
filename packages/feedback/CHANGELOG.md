@@ -1,5 +1,16 @@
 # @infrabyx/feedback
 
+## 1.1.40
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+  - @infrabyx/ui@1.18.0
+  - @infrabyx/ai@1.3.28
+  - @infrabyx/tenancy@1.39.8
+
 ## 1.1.39
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @infrabyx/audit
 
+## 1.14.26
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+
 ## 1.14.25
 
 ### Patch Changes

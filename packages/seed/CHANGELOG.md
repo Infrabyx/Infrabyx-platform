@@ -1,5 +1,14 @@
 # @infrabyx/seed
 
+## 1.5.8
+
+### Patch Changes
+
+- Updated dependencies [c4c3bdb]
+  - @infrabyx/config@1.33.0
+  - @infrabyx/audit@1.14.26
+  - @infrabyx/tenancy@1.39.8
+
 ## 1.5.7
 
 ### Patch Changes
