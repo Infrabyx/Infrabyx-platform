@@ -121,6 +121,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   the commercial code lists in both commercial packs, read from the published 3.11 guide, with the kernel's
   `checkCommercialCodes` (`returns-packs` and `returns-kernel` minors; R1-D-522; owner questions #322, the plan and
   size, and #323, the BSR handbook Class of Activity needs).
+- **Release, 22 Dec 08:56 IST:** version PR [#708](https://github.com/Infrabyx/Infrabyx-platform/pull/708) (`ee63723`);
+  release run 661 (50961033433) published `cms` 1.4.39 (`parse5` 8.1.1, PR-FBX-1003), `connectors` 1.55.1, `rules`
+  1.7.29 and `testing` 1.65.6; BOM (972 components) signed keyless, 5 `Verified OK` (the BOM and four tarball
+  attestations), registry checksums compared. Posted on FinbyxCl #375. PR-FBX-101 merged as
+  [#713](https://github.com/Infrabyx/Infrabyx-platform/pull/713) (`6c58b87`); its own version PR follows.
+- **Then:** `@gorules/zen-engine` 2.1.12 and `axe-core` 4.14.1 carried (Renovate #701, #702; R1-D-523) and the bar
+  chart's label column (R1-D-524, guide §7jp), in one PR.
 - **Next, in order:** (1) the version PR with the `connectors`, `testing` and `cms` patches; (2) `pnpm audit`'s
   moderate and low findings (`terser` via `@temporalio/worker`, `semver` via `next`/`sharp`, `minimatch` via
   `unleash-client`) under the 7-day policy; (3)
