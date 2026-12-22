@@ -1,5 +1,23 @@
 # @infrabyx/testing
 
+## 1.66.3
+
+### Patch Changes
+
+- a4ef7cd: Two defects from the products' request lists (R1-D-538).
+
+  - `ui`: a required radio `OptionCardGroup` is now a `radiogroup`, so its `aria-required` is allowed and axe finds nothing (FinbyxCl PR-FBX-990). Turn `required` back on where you left it off.
+  - `testing`: `nextProxyZstdContractCases` takes a proxy typed with `NextRequest`, from what `toRequest` returns (EquatorCl PR-EQ-002). `c.run(proxy)` type-checks as the guide shows; remove the wrapper. No behaviour change.
+
+- Updated dependencies [a4ef7cd]
+  - @infrabyx/contracts@1.85.1
+  - @infrabyx/audit@1.14.28
+  - @infrabyx/config@1.34.1
+  - @infrabyx/crypto@1.21.3
+  - @infrabyx/fakes@1.22.9
+  - @infrabyx/seed@1.5.10
+  - @infrabyx/tenancy@1.39.10
+
 ## 1.66.2
 
 ### Patch Changes
