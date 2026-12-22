@@ -1,5 +1,13 @@
 # @infrabyx/ui
 
+## 1.16.1
+
+### Patch Changes
+
+- d1f7fef: `HorizontalBarChart`'s label column sizes to its labels (from 96 up to 45% of the chart) and a longer label wraps, between words, to two balanced lines, so a label such as "SMA-0 (1–30 days), 1 account" is never cut; rows with two lines grow to hold them (FinbyxCl; R1-D-524).
+- Updated dependencies [808c93e]
+  - @infrabyx/contracts@1.84.0
+
 ## 1.16.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @infrabyx/a11y
 
+## 1.2.23
+
+### Patch Changes
+
+- d1f7fef: `axe-core` 4.14.1 (Renovate #702, carried under R1-D-359 (7); R1-D-523).
+- Updated dependencies [808c93e]
+  - @infrabyx/contracts@1.84.0
+
 ## 1.2.22
 
 ### Patch Changes

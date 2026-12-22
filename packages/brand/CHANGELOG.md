@@ -1,5 +1,18 @@
 # @infrabyx/brand
 
+## 1.3.38
+
+### Patch Changes
+
+- Updated dependencies [d1f7fef]
+- Updated dependencies [808c93e]
+- Updated dependencies [808c93e]
+  - @infrabyx/ui@1.16.1
+  - @infrabyx/config@1.32.0
+  - @infrabyx/contracts@1.84.0
+  - @infrabyx/tenancy@1.39.7
+  - @infrabyx/crypto@1.21.1
+
 ## 1.3.37
 
 ### Patch Changes
