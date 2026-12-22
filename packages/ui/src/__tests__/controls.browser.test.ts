@@ -49,6 +49,7 @@ async function open(o: {
   style?: (typeof STYLES)[number];
   width?: number;
   serverErrors?: boolean;
+  groups?: boolean;
   strictCsp?: boolean;
 }): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: o.width ?? 1280, height: 900 } });
@@ -59,6 +60,7 @@ async function open(o: {
       theme: o.theme ?? "light",
       style: o.style ?? "workbench",
       ...(o.serverErrors ? { serverErrors: true } : {}),
+      ...(o.groups ? { groups: true } : {}),
       ...(o.strictCsp ? { strictCsp: true } : {}),
     }),
     { waitUntil: "load" },
@@ -374,6 +376,98 @@ describe.skipIf(!exe)("R2b form controls in Chromium (R1-D-487)", () => {
     expect(await posts(page)).toBe(0);
     expect(await page.getAttribute(".ibx-button--loading", "aria-busy")).toBe("true");
     await page.context().close();
+  });
+
+  it("PR-FBX-1001 (a) treats a radio or checkbox group as one field: a choice clears its error everywhere", async () => {
+    const page = await open({ groups: true });
+    const group = (name: string) =>
+      page.evaluate((n) => {
+        const inputs = [...document.querySelectorAll<HTMLInputElement>(`input[name="${n}"]`)];
+        const set = inputs[0]!.closest("fieldset")!;
+        const line = set.querySelector<HTMLElement>(".ibx-field__error");
+        return {
+          look: set.classList.contains("ibx-options--error"),
+          line: !!line && !line.hidden && line.getClientRects().length > 0,
+          invalid: inputs.filter((i) => i.getAttribute("aria-invalid") === "true").length,
+          describedByLine: (set.getAttribute("aria-describedby") ?? "")
+            .split(" ")
+            .includes(line?.id ?? "?"),
+          hint: !!set.getAttribute("aria-describedby"),
+        };
+      }, name);
+    const shown = { look: true, line: true, invalid: 2, describedByLine: true, hint: true };
+    const clear = { look: false, line: false, invalid: 0, describedByLine: false, hint: false };
+    for (const n of ["repay", "channels", "plan-code"]) expect(await group(n), n).toEqual(shown);
+    const all = [
+      "#repay-field Choose how to pay",
+      "#channels Choose at least one channel",
+      "#plan Choose a plan",
+    ];
+    expect((await summary(page)).links).toEqual(all);
+
+    // The summary's link takes the person to the group's first choice, whatever the error names.
+    for (const [link, name] of [
+      ["#repay-field", "repay"],
+      ["#channels", "channels"],
+      ["#plan", "plan-code"],
+    ] as const) {
+      await page.click(`#app-summary a[href="${link}"]`);
+      expect(
+        await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name),
+      ).toBe(name);
+    }
+    // Leaving the group without a choice clears nothing.
+    await page.focus("#mobile");
+    expect((await summary(page)).links).toEqual(all);
+
+    // A choice clears that group only: the summary's entry, the line, the look, aria-invalid. Its
+    // hint stays described.
+    await page.check('input[name="repay"][value="part"]');
+    expect(await group("repay")).toEqual({ ...clear, hint: true });
+    expect((await summary(page)).links).toEqual(all.slice(1));
+    expect(await group("channels")).toEqual(shown);
+    await page.check('input[name="channels"][value="email"]');
+    expect(await group("channels")).toEqual(clear);
+    await page.check('input[name="plan-code"][value="b"]');
+    expect(await group("plan-code")).toEqual(clear);
+    expect(await summary(page)).toEqual({ shown: false, links: [] });
+    await page.context().close();
+  });
+
+  it("PR-FBX-1001 (b) keeps the date format on one line at 390 and 360 px, in both styles", async () => {
+    for (const style of STYLES)
+      for (const width of [390, 360]) {
+        const page = await open({ style, width });
+        const lines = await page.evaluate(() => {
+          const span = [...document.querySelectorAll(".ibx-datepicker .ibx-nowrap")].at(-1);
+          return { text: span?.textContent, lines: span?.getClientRects().length };
+        });
+        expect(lines, `${style} ${width}`).toEqual({ text: "DD-MM-YYYY, IST", lines: 1 });
+        await page.context().close();
+      }
+  });
+
+  it("PR-FBX-983 puts Field's prefix beside the input, 44 px high, axe clean, posting only the number", async () => {
+    for (const style of STYLES) {
+      const page = await open({ style, width: 360, groups: true });
+      const box = await page.evaluate(() => {
+        const i = document.getElementById("mobile")!.getBoundingClientRect();
+        const p = document.querySelector(".ibx-field__prefix")!.getBoundingClientRect();
+        return { gap: i.left - p.right, h: i.height, ph: p.height };
+      });
+      expect(Math.abs(box.gap)).toBeLessThanOrEqual(1);
+      expect(box.h).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(box.h - box.ph)).toBeLessThanOrEqual(1);
+      await page.fill("#mobile", "9000000001");
+      expect(
+        await page.evaluate(() =>
+          new FormData(document.getElementById("app") as HTMLFormElement).get("mobile"),
+        ),
+      ).toBe("9000000001");
+      const findings = await axeScan(page, { route: `/${style}#prefix`, theme: "light" });
+      expect(findings, formatFindings(findings)).toEqual([]);
+      await page.context().close();
+    }
   });
 
   it("keeps React Aria's native date input hidden under a strict CSP", async () => {

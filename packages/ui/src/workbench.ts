@@ -249,6 +249,7 @@ ${S} .ibx-field { margin-bottom: var(--space-5); }
 ${S} .ibx-field__label { font-size: var(--text-sm); }
 ${S} .ibx-field__hint, ${S} .ibx-field__error { font-size: var(--text-sm); }
 ${S} .ibx-field__input, ${S} .ibx-datepicker__group { min-height: var(--control-min); border-width: 1px; }
+${S} .ibx-field__prefix { border-width: 1px; border-right-width: 0; font-size: var(--text-sm); }
 ${S} .ibx-datepicker__group { --dp-border: 1px; }
 ${S} .ibx-field__input:hover, ${S} .ibx-datepicker__group:hover { border-color: var(--color-text); }
 ${S} .ibx-field--error .ibx-field__input { box-shadow: inset 0 0 0 1px var(--color-danger); }

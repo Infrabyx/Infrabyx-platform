@@ -2,13 +2,23 @@
 // page: server-rendered by `controlsDocument` (controls-doc.tsx), then hydrated by the client bundle
 // the test builds from `controls-client.tsx`.
 // Synthetic and generic: no product's names, screens or icons.
-import { Banner, Button, Field, InfoPopover, SelectField, StickyActionBar } from "../index.js";
+import {
+  Banner,
+  Button,
+  Field,
+  InfoPopover,
+  OptionCardGroup,
+  SelectField,
+  StickyActionBar,
+} from "../index.js";
 import { BusinessDatePicker } from "../date-picker/index.js";
 import { AmountField, ValidatedForm, type SummaryError } from "../form/index.js";
 
 export interface ControlsPageProps {
   /** Errors as the server would return them after a refused post. */
   serverErrors?: boolean;
+  /** Adds a radio and a checkbox group, each with the server's error (PR-FBX-1001). */
+  groups?: boolean;
 }
 
 const PLUS = (
@@ -23,7 +33,7 @@ const PLUS = (
   </svg>
 );
 
-export function ControlsPage({ serverErrors }: ControlsPageProps) {
+export function ControlsPage({ serverErrors, groups }: ControlsPageProps) {
   const errors: SummaryError[] = serverErrors
     ? [
         { fieldId: "borrower", message: "Enter the borrower's name" },
@@ -33,6 +43,12 @@ export function ControlsPage({ serverErrors }: ControlsPageProps) {
         },
       ]
     : [];
+  if (groups)
+    errors.push(
+      { fieldId: "repay-field", message: "Choose how to pay" },
+      { fieldId: "channels", message: "Choose at least one channel" },
+      { fieldId: "plan", message: "Choose a plan" },
+    );
   return (
     <>
       <Banner tone="info" name="SANDBOX" printWatermark="SANDBOX">
@@ -122,6 +138,51 @@ export function ControlsPage({ serverErrors }: ControlsPageProps) {
             nonBusinessDates={["2026-11-24"]}
             required
           />
+          {groups ? (
+            <>
+              <Field
+                id="mobile"
+                label="Mobile number"
+                helpKey="app.mobile"
+                type="tel"
+                inputMode="numeric"
+                prefix="+91"
+              />
+              {/* The error names a wrapper around the group, the group's name, or its own id. */}
+              <div id="repay-field">
+                <OptionCardGroup
+                  legend="How to pay"
+                  name="repay"
+                  options={[
+                    { value: "full", label: "Full payment" },
+                    { value: "part", label: "Part payment" },
+                  ]}
+                  hint="You can change this later."
+                  error="Choose how to pay"
+                />
+              </div>
+              <OptionCardGroup
+                legend="Channels"
+                name="channels"
+                type="checkbox"
+                options={[
+                  { value: "sms", label: "SMS" },
+                  { value: "email", label: "Email" },
+                ]}
+                error="Choose at least one channel"
+              />
+              <OptionCardGroup
+                id="plan"
+                legend="Plan"
+                name="plan-code"
+                options={[
+                  { value: "a", label: "Plan A" },
+                  { value: "b", label: "Plan B" },
+                ]}
+                error="Choose a plan"
+              />
+            </>
+          ) : null}
           <StickyActionBar status="Saved 10:42 IST">
             <Button loading loadingLabel="Saving">
               Save

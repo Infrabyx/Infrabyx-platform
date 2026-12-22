@@ -449,6 +449,7 @@ export interface OptionCard {
  * (standard §2.7).
  */
 export function OptionCardGroup({
+  id: groupId,
   legend,
   name,
   type = "radio",
@@ -459,6 +460,8 @@ export function OptionCardGroup({
   error,
   columns,
 }: {
+  /** The fieldset's id, for the error summary's link (PR-FBX-1001); `name` works there too. */
+  id?: string;
   legend: ReactNode;
   name: string;
   type?: "radio" | "checkbox";
@@ -484,6 +487,7 @@ export function OptionCardGroup({
   const errorId = error ? `${id}-err` : undefined;
   return (
     <fieldset
+      id={groupId}
       className={`ibx-options${error ? " ibx-options--error" : ""}${columns ? ` ibx-options--cols-${columns}` : ""}`}
       aria-describedby={ids(hintId, errorId)}
       aria-required={type === "radio" && required ? true : undefined}

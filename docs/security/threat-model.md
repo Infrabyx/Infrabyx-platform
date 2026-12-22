@@ -2000,6 +2000,14 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.279 A prefix on `Field` and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
+
+- **T (a cleared error taken as a passed check):** changing a choice removes the server's error from the page, not from
+  the server: the next post is validated as before, and nothing the person typed or chose is changed.
+- **S (a prefix read as part of the value):** `prefix` is shown and never posted, so a server that does not add it
+  stores the number without it, never a wrong one.
+- **I:** the new tokens and props carry no data. **Residual:** none known.
+
 ### 3.278 `semver` under `bullmq`: GHSA-rfgr-cjwv-66j6 fixed (PR-FBX-1004, R1-D-534)
 
 - **D (crafted version range):** `semver` 7.8.5 parses some ranges in quadratic time (moderate). `connectors` installed

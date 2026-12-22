@@ -194,6 +194,54 @@ const CHART_GRID: Readonly<Record<Theme, string>> = {
   hc_dark: "#9CA3AF",
 };
 
+/**
+ * The edge of a control (PR-FBX-983): between `border` and `border-strong`, at 3:1 or more on every
+ * surface (SC 1.4.11). Neutral, so the same for every product. The values are the design handoff's.
+ */
+const BORDER_CONTROL: Readonly<Record<Theme, string>> = {
+  light: "#64748B",
+  dark: "#8492A6",
+  hc_light: "#0F172A",
+  hc_dark: "#E2E8F0",
+};
+
+type PanelFill = Record<
+  "primary-fill" | "on-primary-fill" | "panel" | "on-panel" | "on-panel-muted",
+  string
+>;
+
+/** Finbyx's panel and filled primary, from its design handoff (PR-FBX-983); others are derived. */
+const FBX_PANEL_FILL: Readonly<Record<Theme, PanelFill>> = {
+  light: {
+    "primary-fill": "#1E3A8A",
+    "on-primary-fill": "#FFFFFF",
+    panel: "#0E1C47",
+    "on-panel": "#FFFFFF",
+    "on-panel-muted": "#B6C4E6",
+  },
+  dark: {
+    "primary-fill": "#3B63CC",
+    "on-primary-fill": "#FFFFFF",
+    panel: "#13224A",
+    "on-panel": "#F1F5FB",
+    "on-panel-muted": "#B6C4E6",
+  },
+  hc_light: {
+    "primary-fill": "#172554",
+    "on-primary-fill": "#FFFFFF",
+    panel: "#0E1C47",
+    "on-panel": "#FFFFFF",
+    "on-panel-muted": "#E2E8F0",
+  },
+  hc_dark: {
+    "primary-fill": "#BFDBFE",
+    "on-primary-fill": "#000000",
+    panel: "#0B1220",
+    "on-panel": "#FFFFFF",
+    "on-panel-muted": "#E2E8F0",
+  },
+};
+
 /** Fixed scales (IPB-07-03, -04; IPB-06-21). */
 export const SCALES = {
   space: { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40, 12: 48, 16: 64 },
@@ -251,6 +299,12 @@ export type ColourToken =
   | "primary-tint"
   | "hover"
   | "pressed"
+  | "primary-fill"
+  | "on-primary-fill"
+  | "panel"
+  | "on-panel"
+  | "on-panel-muted"
+  | "border-control"
   | "chart-1"
   | "chart-2"
   | "chart-3"
@@ -314,6 +368,14 @@ export const DECLARED_PAIRS: readonly ContrastPair[] = [
   { fg: "text", bg: "pressed", kind: "text" },
   { fg: "primary", bg: "pressed", kind: "text" },
   { fg: "focus", bg: "pressed", kind: "ui" },
+  // PR-FBX-983: the filled primary, the dark panel with its own text, and the edge of a control.
+  { fg: "on-primary-fill", bg: "primary-fill", kind: "text" },
+  { fg: "primary-fill", bg: "surface", kind: "ui" },
+  { fg: "on-panel", bg: "panel", kind: "text" },
+  { fg: "on-panel-muted", bg: "panel", kind: "text" },
+  { fg: "border-control", bg: "bg", kind: "ui" },
+  { fg: "border-control", bg: "surface", kind: "ui" },
+  { fg: "border-control", bg: "surface-raised", kind: "ui" },
   // No accent/surface pair: the accent is never text, an icon, a border or a focus ring (PL5-D-05).
   // The chart marks a reader must tell from the card (R4, R1-D-494; SC 1.4.11): each series, "Other"
   // and the three darkest sequential steps. Steps 1 and 2 sit between a 1 px surface gap and the next
@@ -376,6 +438,36 @@ function chartColours(theme: Theme, surface: string): Record<ChartToken, string>
 }
 
 /**
+ * The panel and the filled primary of a brand colour (PR-FBX-983). The panel is the brand's hue,
+ * dark in every theme, so its text is light. The fill is the theme's primary, except in the dark
+ * theme, where the primary is a pale link colour: there it is the brand's hue at a lightness that
+ * carries white text and still stands out from the surface.
+ */
+function panelFill(brand: string, primary: string, theme: Theme, surface: string): PanelFill {
+  const textMin = pairFloor("text", theme);
+  const muted = isHighContrast(theme) ? "#E2E8F0" : "#D1D5DB";
+  const dark = theme === "dark" || theme === "hc_dark";
+  let panel = tintOf(brand, Math.min(lightnessOf(brand), dark ? 0.18 : 0.167), 0.7);
+  if (contrastRatio(muted, panel) < textMin) panel = nearestCompliant(panel, "#FFFFFF", 12);
+  let fill = primary;
+  if (theme === "dark") {
+    const steps = Array.from({ length: 199 }, (_, i) => tintOf(brand, (199 - i) / 200, 0.7));
+    fill =
+      steps.find(
+        (c) =>
+          contrastRatio("#FFFFFF", c) >= textMin && contrastRatio(c, surface) >= CONTRAST_MIN.ui,
+      ) ?? primary;
+  }
+  return {
+    "primary-fill": fill,
+    "on-primary-fill": onColour(fill, textMin),
+    panel,
+    "on-panel": "#FFFFFF",
+    "on-panel-muted": muted,
+  };
+}
+
+/**
  * The token set of a product in a theme. `override` is a tenant's white-label layer (IPB-07-32):
  * only primary and accent; derived colours are recomputed and the contrast guard in `brand`
  * refuses an override this function had to move.
@@ -403,7 +495,7 @@ export function buildTheme(
   }
   const base: Omit<
     Record<ColourToken, string>,
-    "primary-tint" | "hover" | "pressed" | ChartToken
+    "primary-tint" | "hover" | "pressed" | "border-control" | keyof PanelFill | ChartToken
   > = {
     primary,
     "on-primary": onColour(primary, textMin),
@@ -454,6 +546,10 @@ export function buildTheme(
   const colours: Record<ColourToken, string> = {
     ...base,
     ...chartColours(theme, closestSurface(theme)),
+    ...(product === "FBX" && id.primary === PRODUCT_IDENTITY.FBX.primary
+      ? FBX_PANEL_FILL[theme]
+      : panelFill(id.primary, primary, theme, n.surface)),
+    "border-control": BORDER_CONTROL[theme],
     "primary-tint": tint,
     hover: mix(5, ["text", "text-muted", "primary", "focus"]),
     pressed: mix(10, ["text", "primary", "focus"]),

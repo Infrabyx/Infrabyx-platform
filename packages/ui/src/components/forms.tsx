@@ -210,6 +210,11 @@ export interface FieldProps {
    * sanction"), shown under the label; `true` shows "Read-only".
    */
   readOnly?: boolean | string;
+  /**
+   * PR-FBX-983: short fixed text before what is typed ("+91"). It is read with the label and never
+   * posted: the server adds it. Not shown on a `multiline` field.
+   */
+  prefix?: string;
   t?: Messages;
 }
 
@@ -240,11 +245,23 @@ export function Field(p: FieldProps) {
   ]
     .filter(Boolean)
     .join(" ");
+  const input = (
+    <input
+      className="ibx-field__input"
+      type={p.type ?? "text"}
+      autoComplete={p.autoComplete}
+      pattern={p.pattern}
+      inputMode={p.inputMode}
+      {...common}
+    />
+  );
+  const prefix = p.multiline ? undefined : p.prefix;
   return (
     <div className={className}>
       <div className="ibx-field__label-row">
         <label className="ibx-field__label" htmlFor={p.id}>
           {p.label}
+          {prefix ? <span className="ibx-visually-hidden">{`, ${prefix}`}</span> : null}
           {p.readOnly ? null : (
             <span className="ibx-field__req">
               {" "}
@@ -267,15 +284,15 @@ export function Field(p: FieldProps) {
       <FieldError id={errorId} error={p.error} live={p.validation !== undefined} />
       {p.multiline ? (
         <textarea className="ibx-field__input" rows={5} {...common} />
+      ) : prefix ? (
+        <span className="ibx-field__affix">
+          <span className="ibx-field__prefix" aria-hidden="true">
+            {prefix}
+          </span>
+          {input}
+        </span>
       ) : (
-        <input
-          className="ibx-field__input"
-          type={p.type ?? "text"}
-          autoComplete={p.autoComplete}
-          pattern={p.pattern}
-          inputMode={p.inputMode}
-          {...common}
-        />
+        input
       )}
     </div>
   );
