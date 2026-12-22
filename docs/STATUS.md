@@ -63,6 +63,16 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Seventy-first session (22 Dec 16:55 IST, owner chat) — in progress
+
+- **Lock:** #262 taken 16:55 IST (FREE since 15:21 IST).
+- **Owner addendum (22 Dec 16:50 IST), ahead of the PR-FBX survey items:** the compact top bar (`Header compact`,
+  `narrowUtilities`, `AppShell` `menuExtras`) and the opt-in lint rule `ipb/no-native-date-input`, one `ui` and
+  `testing` minor (R1-D-530; plan `docs/phases/R1-mobile-topbar-plan.md`; owner question #327: `compact` by default
+  in the next minor?). Browser-tested at 360 and 390 px and at 1280 px, in both styles.
+- **Blocker:** the PR runs `containers`, which fails on CVE-2026-149235 in the Keycloak base until #326 is answered or
+  a fixed `nss` ships (R1-D-529). The release follows the merge.
+
 ## Seventieth session (22 Dec 14:30 IST, owner chat) — handover
 
 - **Lock:** SESSION LOCK #262 taken at 14:30 IST (FREE since 12:18 IST); heartbeat at each push; set FREE at this

@@ -3952,6 +3952,37 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ju. No native date inputs: `ipb/no-native-date-input` (`testing` minor; owner, 22 Dec 2026; R1-D-530)
+
+- **What:** the rule refuses `<input type="date">` and `type="datetime-local"` (a literal type, any case), and the
+  same types on `Field` (`{ components: [...] }` names your own wrappers instead). A computed `type` is not checked.
+- **Why:** the native control shows the browser's own format and calendar; `BusinessDatePicker` shows DD-MM-YYYY,
+  the business calendar, holidays and cut-offs, and is checked for keyboard and screen readers.
+- **Adopt (opt-in now):** add `"ipb/no-native-date-input": "error"` beside the other `ipb/` rules in your
+  `eslint.config.mjs`, and replace what it finds with `BusinessDatePicker`. It is planned to be on by default from
+  the next `testing` minor, when this guide's product config lists it and the platform's own studio forms move off
+  native inputs.
+
+## 7jt. The compact top bar below 48rem (`ui` minor; owner, 22 Dec 2026; R1-D-530)
+
+- **What:** `<Header compact …>`: below 48rem one row of 56 px: `start` (the `SidebarMenuButton`), the brand, a
+  search button, the utilities and the account menu. The search button opens `search` (your `TopSearch`) as a sheet
+  at the top of the screen, a native popover: focus moves to the field; Esc, a tap outside and focus return to the
+  button need no script. From 48rem the bar is exactly as before (the business date stays a chip).
+- **The drawer:** `AppShell`'s `menuExtras` sits at the top of the sidebar drawer below 48rem (a region named
+  "Menu"), and is not shown from 48rem. Put the business date and Create there (give that `CreateMenu` its own
+  `id`, such as `create-menu-drawer`), and the module switcher if your bar has one. The compact bar hides its
+  switcher, business date and Create below 48rem only when the drawer carries `menuExtras`; without it they stay
+  and the bar wraps. `menuExtras` needs `sidebar` and `sidebarDrawer` (it throws otherwise).
+- **The icons:** `narrowUtilities` replaces `utilities` below 48rem (the inbox with its badge, say); put the rest
+  (notifications, help) in `menuExtras`. Without it, all of `utilities` stay.
+- **Adopt:** `<AppShell sidebarDrawer menuExtras={<>{date}{createInDrawer}</>} header={<Header compact
+start={<SidebarMenuButton />} narrowUtilities={inbox} … />} …>`. For staff shells whose links are in the sidebar;
+  leave `compact` off on public pages (`nav`, `actions`). No settings or environment changes.
+- **Tested:** in a browser at 360 and 390 px, in the default and workbench styles: one row of 52 to 60 px, each part
+  inside the screen, no sideways scroll; the sheet takes focus and Esc returns it; the drawer shows the date and
+  Create; axe finds nothing with the bar, the sheet and the drawer shown; at 1280 px the full bar.
+
 ## 7jq. PRODUCT, BRANCH and ROLE setting levels (`contracts` and `config` minors; PR-FBX-15 part (1), R1-D-525)
 
 - **What:** the chain is PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER. A key

@@ -2000,6 +2000,13 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   where it was refused at the budget before. **Residual:** the figure is ZEN's own; a ZEN that under-reported its work
   would be decided late, bounded by the ceiling.
 
+### 3.275 The compact top bar and `ipb/no-native-date-input` (`ui`, `testing` minors; R1-D-530)
+
+- **No new data flow, port or secret.** The bar moves existing parts; the search sheet is the same `TopSearch` form
+  (POSTed, never in a URL, its protected-identifier guard unchanged). The sheet and the drawer are native popovers;
+  the one script added only moves focus into the search field when the sheet opens.
+- **S/T:** none new. The lint rule reads source text only, at lint time.
+
 ### 3.273 PRODUCT, BRANCH and ROLE setting levels (`contracts`, `config` minors; PR-FBX-15 part (1), R1-D-525)
 
 - **E (wider write reach):** three new levels a value can be stored at. Each is opt-in per key (no key declares one
