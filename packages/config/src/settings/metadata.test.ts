@@ -324,7 +324,12 @@ describe("@IPB-07-AT settings attention (the 05:45 addendum's reads)", () => {
     ]);
     expect(a.scheduledSoon.map((x) => x.versionId)).toEqual([soon.id]);
     expect(a.setupIncomplete).toContainEqual({ uiGroup: "organisation", keys: [needed.key] });
-    expect(JSON.stringify(a)).not.toMatch(/120|150|140/);
+    // No value is disclosed. Version ids and timestamps are blanked first: a random id or a
+    // millisecond field can hold these digits by chance.
+    const noIds = JSON.stringify(a, (_k, v: unknown) =>
+      typeof v === "string" && /^stv_|^\d{4}-\d\d-\d\dT/.test(v) ? "" : v,
+    );
+    expect(noIds).not.toMatch(/120|150|140/);
     expect((await s.svc.attention(s.head, { withinDays: 8 })).scheduledSoon).toHaveLength(2);
     // The other maker sees its own draft only.
     expect((await s.svc.attention(s.other)).myDrafts.map((d) => d.createdAt)).toHaveLength(1);
