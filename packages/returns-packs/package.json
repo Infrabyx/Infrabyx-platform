@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/returns-packs",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Effective-dated format packs for the credit information files (Commercial and Consumer UCRF, and RBI's WD/LD Annex I and II), versioned data with a SHA-256 manifest, read by @infrabyx/returns-kernel (ADR-0018)",
   "license": "UNLICENSED",
   "private": false,
