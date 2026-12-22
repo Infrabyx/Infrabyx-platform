@@ -55,6 +55,23 @@ const commercialSegment = z.strictObject({
 const COMMERCIAL_SEGMENTS = ["HD", "BS", "AS", "RS", "CR", "GS", "SS", "CD", "TS"] as const;
 export type CommercialSegmentId = (typeof COMMERCIAL_SEGMENTS)[number];
 
+// A commercial code list (PR-FBX-101, R1-D-522): the guide's catalogue (section 8, or a field's own values such as GS
+// field 3), the fields that take it as "SEG.no", its values, and the codes accepted besides them (`alsoAccepted`) or
+// as a range of codes (`ranges`, such as asset classification's 1000 to 1999 days past due).
+const commercialCode = z.string().regex(/^[0-9A-Z]{1,4}$/);
+const commercialCodeList = z.strictObject({
+  section: z.string().regex(/^(8\.\d+|[A-Z]{2}\.\d+)$/),
+  title: z.string().min(1),
+  fields: z.array(z.string().regex(/^(BS|AS|RS|CR|GS|SS|CD)\.\d+$/)).min(1),
+  values: z.record(commercialCode, z.string().min(1)),
+  alsoAccepted: z.record(commercialCode, z.string().min(1)).optional(),
+  ranges: z
+    .array(z.strictObject({ from: commercialCode, to: commercialCode, label: z.string().min(1) }))
+    .optional(),
+  notes: z.array(z.string().min(1)),
+});
+export type CommercialCodeList = z.infer<typeof commercialCodeList>;
+
 const CommercialPack = z
   .strictObject({
     ...common,
@@ -68,6 +85,7 @@ const CommercialPack = z
         typeof commercialSegment
       >,
     ),
+    codes: z.record(z.string().regex(/^[a-z_]+$/), commercialCodeList).optional(),
     fileExtensions: z.strictObject({
       cibil: z.enum(["tap", "txt"]),
       crif: z.enum(["tap", "txt"]),
@@ -83,6 +101,21 @@ const CommercialPack = z
       });
       if (seg.fields[0]?.name.toLowerCase() !== "segment identifier")
         ctx.addIssue({ code: "custom", message: `${id} field 1 is not the segment identifier` });
+    }
+    for (const [name, list] of Object.entries(p.codes ?? {})) {
+      const codes = [...Object.keys(list.values), ...Object.keys(list.alsoAccepted ?? {})];
+      const longest = Math.max(...codes.map((c) => c.length));
+      if (codes.length === 0)
+        ctx.addIssue({ code: "custom", message: `code list ${name} has no values` });
+      for (const ref of list.fields) {
+        const [seg, no] = ref.split(".") as [CommercialSegmentId, string];
+        const f = p.segments[seg]?.fields[Number(no) - 1];
+        if (!f || f.max < longest)
+          ctx.addIssue({
+            code: "custom",
+            message: `code list ${name} names ${ref}, which cannot hold it`,
+          });
+      }
     }
     const flags = { BS: 1, AS: 2, RS: 3, CR: 4, GS: 5, SS: 6, CD: 7 } as const;
     for (const [id, flag] of Object.entries(flags))

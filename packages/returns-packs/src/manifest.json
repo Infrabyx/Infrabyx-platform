@@ -3,14 +3,14 @@
     {
       "file": "packs/ucrf-commercial-3.10.json",
       "id": "ucrf-commercial-3.10",
-      "packVersion": "1.0.0",
-      "sha256": "4d20a1dc4630cd01ffcf3aae6fef723a6b848d40f28e5f72a5c6e5a7c495eddb"
+      "packVersion": "1.1.0",
+      "sha256": "782c926827af53b9ae01a0b4ba355459d38a8c27a424f257661817ce3f0ed694"
     },
     {
       "file": "packs/ucrf-commercial-3.11.json",
       "id": "ucrf-commercial-3.11",
-      "packVersion": "1.0.0",
-      "sha256": "18a670350439f41adeb9d2019e2b2dab2f498fab3485b160715edc2d5a90f6ac"
+      "packVersion": "1.1.0",
+      "sha256": "4db8df6d61854afbb2d0715c3ee3450a25e0d6df8cdc97b2a4797cb1333545cf"
     },
     {
       "file": "packs/ucrf-consumer-3.74.json",
