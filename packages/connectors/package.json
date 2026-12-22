@@ -251,7 +251,7 @@
     "@temporalio/proto": "1.25.0",
     "@temporalio/worker": "1.25.0",
     "@temporalio/workflow": "1.25.0",
-    "bullmq": "6.3.17",
+    "bullmq": "6.7.14",
     "docxtemplater": "3.71.1",
     "ioredis": "6.0.0",
     "json-rules-engine": "7.3.1",
