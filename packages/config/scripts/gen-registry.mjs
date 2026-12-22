@@ -153,6 +153,14 @@ const defs = doc.keys.map((k) => {
     ...(k.floor !== undefined ? { floor: k.floor } : {}),
     ...(k.owner !== undefined ? { owner: k.owner } : {}),
     ...(k.checker_role !== undefined ? { checkerRole: k.checker_role } : {}),
+    ...(k.checker_levels !== undefined
+      ? {
+          checkerLevels: k.checker_levels.map((l) => ({
+            checkerRoles: l.checker_roles,
+            ...(l.checkers !== undefined ? { checkers: l.checkers } : {}),
+          })),
+        }
+      : {}),
     ...(k.ui_group !== undefined ? { uiGroup: k.ui_group } : {}),
     ...(k.levels_allowed !== undefined ? { levelsAllowed: k.levels_allowed } : {}),
     ...(k.step_up !== undefined ? { stepUp: k.step_up } : {}),

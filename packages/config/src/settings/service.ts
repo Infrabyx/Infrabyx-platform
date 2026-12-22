@@ -995,7 +995,20 @@ export class SettingsService {
           const riskClass = def?.mc || def?.mcDeactivate;
           if (riskClass) {
             const checkerRole = def?.checkerRole ?? null;
-            g.checkers.set(`${riskClass}/${checkerRole ?? ""}`, { riskClass, checkerRole });
+            const levels = def?.checkerLevels?.length
+              ? def.checkerLevels.map((l) => ({
+                  checkerRoles: [...l.checkerRoles],
+                  checkers: l.checkers ?? 1,
+                }))
+              : undefined;
+            g.checkers.set(
+              `${riskClass}/${checkerRole ?? ""}/${levels ? JSON.stringify(levels) : ""}`,
+              {
+                riskClass,
+                checkerRole,
+                ...(levels ? { checkerLevels: levels } : {}),
+              },
+            );
           }
           pending.set(uiGroup, g);
         } else if (v.effectiveFrom && Date.parse(v.effectiveFrom) <= until) {
@@ -1479,8 +1492,18 @@ export class SettingsService {
   }
 }
 
-/** A key's `checkerRole` as the request's first level: it narrows the action's checkers, never widens. */
+/**
+ * A key's `checkerLevels` (PR-FBX-987), or its `checkerRole` as the request's only level: either narrows the action's
+ * checkers, never widens them (the approvals kernel enforces it).
+ */
 function checkerLevels(def: SettingDef): { levels?: ApprovalLevelInput[] } {
+  if (def.checkerLevels?.length)
+    return {
+      levels: def.checkerLevels.map((l) => ({
+        checkerRoles: [...l.checkerRoles],
+        ...(l.checkers !== undefined ? { checkers: l.checkers } : {}),
+      })),
+    };
   return def.checkerRole ? { levels: [{ checkerRoles: [def.checkerRole] }] } : {};
 }
 

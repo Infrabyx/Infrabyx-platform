@@ -241,6 +241,29 @@ function metadataErrors(def: SettingDef): string[] {
     if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerRole needs maker-checker (mc)`);
     if (!ROLE.test(def.checkerRole)) out.push(`${k}: checkerRole is a role name`);
   }
+  if (def.checkerLevels !== undefined) {
+    const levels = def.checkerLevels;
+    if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerLevels needs maker-checker (mc)`);
+    if (def.checkerRole !== undefined)
+      out.push(`${k}: checkerLevels replaces checkerRole; set one`);
+    if (!Array.isArray(levels) || levels.length < 1 || levels.length > 5)
+      out.push(`${k}: checkerLevels has 1 to 5 levels`);
+    else
+      levels.forEach((l, i) => {
+        const roles = l?.checkerRoles as readonly string[] | undefined;
+        if (!Array.isArray(roles) || roles.length < 1 || roles.length > 16)
+          out.push(`${k}: checkerLevels[${i}] has 1 to 16 checkerRoles`);
+        else if (!roles.every((r) => typeof r === "string" && ROLE.test(r)))
+          out.push(`${k}: checkerLevels[${i}] holds role names`);
+        else if (new Set(roles).size !== roles.length)
+          out.push(`${k}: checkerLevels[${i}] names a role twice`);
+        if (
+          l?.checkers !== undefined &&
+          !(Number.isInteger(l.checkers) && l.checkers >= 1 && l.checkers <= 3)
+        )
+          out.push(`${k}: checkerLevels[${i}].checkers is 1 to 3`);
+      });
+  }
   if (def.uiGroup !== undefined && !UI_GROUP.test(def.uiGroup))
     out.push(`${k}: uiGroup is a lowercase slug of 1 to 40 characters`);
   if (def.levelsAllowed !== undefined) {

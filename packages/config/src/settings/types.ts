@@ -24,6 +24,14 @@ export type SettingType =
 
 export type Tighten = "min" | "max" | "superset" | "subset" | true | false;
 
+/** One approval level of a key's `checkerLevels` (PR-FBX-987). */
+export interface SettingCheckerLevel {
+  /** Roles that may decide at this level (any one); 1 to 16 role names. */
+  checkerRoles: readonly string[];
+  /** Distinct checkers needed at this level, 1 to 3 (default 1). */
+  checkers?: number;
+}
+
 export interface SettingDef {
   key: string;
   tier: SettingTier;
@@ -97,6 +105,13 @@ export interface SettingDef {
    * as its first level, so it narrows the action's checkers and never widens them.
    */
   checkerRole?: string;
+  /**
+   * Keys under maker-checker only, in place of `checkerRole` (PR-FBX-987): the approval request's levels, decided in
+   * order. 1 to 5 levels, each with 1 to 16 roles (any one of them decides) and 1 to 3 distinct checkers. Like
+   * `checkerRole`, they narrow the action's checkers and never widen them: the approvals kernel refuses a level 1 whose
+   * roles are not among the action's checker roles or that needs fewer checkers than the risk class asks for.
+   */
+  checkerLevels?: readonly SettingCheckerLevel[];
   /** The settings page's section, a lowercase slug (default: the key's first segment). */
   uiGroup?: string;
   /** The tiers it may be set at, narrowing what `tier` and the `…Override` flags allow. */

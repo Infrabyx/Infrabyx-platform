@@ -29,6 +29,8 @@
 #   floor      REGULATORY_FLOOR only: the loosest value any tier may hold (default: the key's default)
 #   owner      the function that answers for it, e.g. FN:CCO
 #   checker_role  keys under mc only: the role that must check a change (narrows the action's checkers)
+#   checker_levels  keys under mc only, in place of checker_role: [{checker_roles: [ROLE, ...], checkers: 1-3}, ...],
+#                 1 to 5 levels decided in order (PR-FBX-987)
 #   ui_group   the settings page's section, a lowercase slug (default: the key's first segment)
 #   levels_allowed  the tiers it may be set at (narrows tier and the *_override flags)
 #   step_up    every write by a person needs an MFA step-up within 300 seconds
