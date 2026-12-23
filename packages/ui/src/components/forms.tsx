@@ -20,6 +20,7 @@ export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
  *   (`type="button"`, no name or value) and says why, in text after it linked by `aria-describedby`
  *   (standard §2.4: "reason in help text").
  * - `icon`: a decorative leading icon; the label carries the meaning.
+ * - `formNoValidate`: posts a `ValidatedForm` without its check ("Back" in a form of several steps).
  */
 export function Button({
   variant = "secondary",
@@ -32,6 +33,7 @@ export function Button({
   loadingLabel,
   disabledReason,
   icon,
+  formNoValidate,
   t = en,
   ...data
 }: {
@@ -45,6 +47,7 @@ export function Button({
   loadingLabel?: string;
   disabledReason?: string;
   icon?: ReactNode;
+  formNoValidate?: boolean;
   t?: Messages;
   [dataAttr: `data-${string}`]: string | undefined;
 }) {
@@ -64,6 +67,7 @@ export function Button({
       type={inert ? "button" : type}
       name={inert ? undefined : name}
       value={inert ? undefined : value}
+      formNoValidate={inert ? undefined : formNoValidate}
       disabled={disabled}
       aria-disabled={inert ? true : undefined}
       aria-busy={loading ? true : undefined}

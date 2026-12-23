@@ -215,6 +215,12 @@ export class SettingsService {
       throw new RangeError("utcOffsetMinutes is an integer from -840 to 840");
   }
 
+  /** The definition of `key`; a templated one with the key itself, which is what is stored. */
+  private defOf(key: string): SettingDef {
+    const def = this.registry.require(key);
+    return def.pattern === undefined ? def : { ...def, key };
+  }
+
   private now(): Date {
     return this.o.now?.() ?? new Date();
   }
@@ -339,7 +345,7 @@ export class SettingsService {
     scope: SettingScopeRef,
     page: { limit?: number; cursor?: string } = {},
   ): Promise<SettingHistoryPage> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     this.assertHistoryReadable(ctx, def, scope);
     const store = this.o.store;
     if (!store.history) throw new Error("this settings store keeps no change history");
@@ -430,7 +436,7 @@ export class SettingsService {
     value: unknown,
     opts: WriteOptions = {},
   ): Promise<SetResult> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     this.assertWritable(ctx, def, target, opts.stepUp);
     assertImmediate(def);
     assertValid(def, value);
@@ -455,7 +461,7 @@ export class SettingsService {
     value: unknown,
     opts: WriteOptions = {},
   ): Promise<SetResult> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     if (target.tier !== "UNIT" && target.tier !== "TENANT")
       throw new IpbError("IPB-UX-008", {
         detail: `${key}: only UNIT and TENANT values are written inside a caller's transaction`,
@@ -607,7 +613,7 @@ export class SettingsService {
     value: unknown,
     opts: ProposeOptions = {},
   ): Promise<SettingVersion> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     this.assertWritable(ctx, def, target, opts.stepUp);
     if (value !== null) assertValid(def, value);
     const reason = checkReason(opts.reason, false);
@@ -650,7 +656,7 @@ export class SettingsService {
             detail: `${v.key}: only the version's maker submits it`,
             meta: { key: v.key, version_id: v.id },
           });
-        const def = this.registry.require(v.key);
+        const def = this.defOf(v.key);
         const target = { tier: v.tier, scopeId: v.scopeId };
         this.assertWritable(ctx, def, target, opts.stepUp);
         if (v.value !== null) {
@@ -853,7 +859,7 @@ export class SettingsService {
       ctx,
       async (tx) => {
         const v = await this.lockVersion(tx, versionId, ["DRAFT", "PENDING_APPROVAL", "SCHEDULED"]);
-        const def = this.registry.require(v.key);
+        const def = this.defOf(v.key);
         const target = { tier: v.tier, scopeId: v.scopeId };
         if (v.status !== "SCHEDULED") {
           if (v.createdBy !== ctx.principal.id)
@@ -922,7 +928,7 @@ export class SettingsService {
         detail: "the withdrawal's payload does not match its version",
         meta: { version_id: v.id },
       });
-    const def = this.registry.require(v.key);
+    const def = this.defOf(v.key);
     this.assertNotReached(def, v);
     const moved = await this.needVersions().update(tx, v.id, {
       status: "WITHDRAWN",
@@ -1058,7 +1064,7 @@ export class SettingsService {
     target: SettingScopeRef,
     page: { status?: readonly SettingVersionStatus[]; limit?: number; cursor?: string } = {},
   ): Promise<SettingVersionPage> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     this.assertHistoryReadable(ctx, def, target);
     const versions = this.needVersions();
     const limit = Math.floor(page.limit ?? 50);
@@ -1103,7 +1109,7 @@ export class SettingsService {
         async (tx) => {
           const v = await versions.get(tx, d.id, true);
           if (!v || v.status !== "SCHEDULED") return false;
-          const def = this.registry.require(v.key);
+          const def = this.defOf(v.key);
           // No checker approved it, and by now the key needs one (its value became true since, or the
           // registry changed): it closes instead of taking effect (config/0010, R1-D-548).
           const ref = { tier: v.tier, scopeId: v.scopeId };
@@ -1180,7 +1186,7 @@ export class SettingsService {
    * one whose changes need maker-checker (set it through `set` once the tenant exists).
    */
   async setInitial(tx: Tx, key: string, value: unknown): Promise<number> {
-    const def = this.registry.require(key);
+    const def = this.defOf(key);
     const ctx = tx.ctx;
     if (ctx.scope !== "platform")
       throw new IpbError("IPB-UX-011", {
@@ -1221,7 +1227,7 @@ export class SettingsService {
 
   /** Executor for an approved change, called by the approvals engine inside its transaction. */
   async applyApproved(tx: Tx, payload: SettingChangePayload, requestId: string): Promise<number> {
-    const def = this.registry.require(payload.key);
+    const def = this.defOf(payload.key);
     if (payload.value !== null) assertValid(def, payload.value);
     const target = { tier: payload.tier, scopeId: payload.scopeId };
     if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);

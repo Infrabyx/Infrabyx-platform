@@ -255,6 +255,19 @@ export function inboxSubjectResourceId(source: string, subject: string): string 
   return `sha256:${sha256Hex(JSON.stringify([source, subject]))}`;
 }
 
+/** `setPosition` was asked to move a subject's position back (PR-UDF-142). */
+export class InboxPositionBehindError extends Error {
+  readonly code = "position_behind";
+  constructor(
+    /** Where the position is now. */
+    readonly lastSeq: number,
+    requested: number,
+  ) {
+    super(`the position is at ${lastSeq} and does not go back to ${requested}`);
+    this.name = "InboxPositionBehindError";
+  }
+}
+
 export class EcosystemInbox {
   private readonly inbox: string;
   private readonly position: string;
@@ -518,34 +531,93 @@ export class EcosystemInbox {
 
   /**
    * Processes the tenant's ready events in `seq` order per subject, each in its own transaction
-   * with `handle`; parks events ahead of a gap and skips those at or below the position.
+   * with `handle`; parks events ahead of a gap and skips those at or below the position. When a late
+   * event fills the gap in front of a break, the subject's waiting events are pending again and are
+   * processed in the same run (PR-UDF-142).
    */
   async drain(
     ctx: KernelContext,
     handle: (tx: Tx, event: InboxEvent) => Promise<void>,
     opts: { limit?: number } = {},
-  ): Promise<{ processed: number; parked: number; skipped: number; failed: number }> {
-    const out = { processed: 0, parked: 0, skipped: 0, failed: 0 };
-    const keys = await this.o.kernel.read(
-      ctx,
-      async (tx) =>
-        (
-          await tx.query<{ source: string; subject: string }>(
-            `select distinct source, subject from ${this.inbox}
-              where state in ('received', 'parked') order by source, subject limit $1`,
-            [opts.limit ?? 100],
-          )
-        ).rows,
+  ): Promise<{
+    processed: number;
+    parked: number;
+    skipped: number;
+    failed: number;
+    /** Events of a break that are pending again because the gap filled; absent when none (PR-UDF-142). */
+    released?: number;
+  }> {
+    const out: Awaited<ReturnType<EcosystemInbox["drain"]>> = {
+      processed: 0,
+      parked: 0,
+      skipped: 0,
+      failed: 0,
+    };
+    const limit = opts.limit ?? 100;
+    const read = (sql: string) =>
+      this.o.kernel.read(
+        ctx,
+        async (tx) => (await tx.query<{ source: string; subject: string }>(sql, [limit])).rows,
+      );
+    // A break whose first event is next already: its gap filled before the break was committed.
+    const stuck = await read(
+      `select b.source, b.subject from ${this.inbox} b
+         left join ${this.position} p
+           on p.tenant_id = b.tenant_id and p.source = b.source and p.subject = b.subject
+        where b.state = 'break' and b.seq <= coalesce(p.last_seq, ${this.firstSeq - 1}) + 1
+        group by b.source, b.subject order by b.source, b.subject limit $1`,
     );
-    for (const k of keys) {
-      for (;;) {
-        const step = await this.step(ctx, k.source, k.subject, handle);
-        if (step === "none") break;
-        out[step]++;
-        if (step === "parked" || step === "failed") break;
-      }
+    for (const k of stuck) {
+      const n = await this.releaseStuck(ctx, k.source, k.subject);
+      if (n) out.released = (out.released ?? 0) + n;
     }
+    // Subjects with a new event first, so those that only wait never keep the others out.
+    const keys = await read(
+      `select source, subject from ${this.inbox} where state in ('received', 'parked')
+        group by source, subject
+        order by bool_or(state = 'received') desc, source, subject limit $1`,
+    );
+    for (const k of keys) await this.drainSubject(ctx, k, handle, out);
     return out;
+  }
+
+  private async drainSubject(
+    ctx: KernelContext,
+    k: { source: string; subject: string },
+    handle: (tx: Tx, event: InboxEvent) => Promise<void>,
+    out: Awaited<ReturnType<EcosystemInbox["drain"]>>,
+  ): Promise<void> {
+    for (;;) {
+      const { step, released } = await this.step(ctx, k.source, k.subject, handle);
+      if (step === "none") return;
+      if (released) out.released = (out.released ?? 0) + released;
+      out[step]++;
+      if (step === "parked" || step === "failed") return;
+    }
+  }
+
+  private async releaseStuck(ctx: KernelContext, source: string, subject: string): Promise<number> {
+    const action = `${this.o.schema}.eco_inbox.release`;
+    try {
+      return await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const released = await this.release(tx, source, subject);
+          if (!released) throw new NothingToDo("none");
+          await this.o.audit.record(tx, {
+            action,
+            resourceType: this.inbox,
+            resourceId: inboxSubjectResourceId(source, subject),
+            after: { source, subject, released },
+          });
+          return released;
+        },
+        { action },
+      );
+    } catch (e) {
+      if (e instanceof NothingToDo) return 0;
+      throw e;
+    }
   }
 
   /** One event of one subject: the lowest pending `seq`, handled, skipped or parked. */
@@ -554,7 +626,10 @@ export class EcosystemInbox {
     source: string,
     subject: string,
     handle: (tx: Tx, event: InboxEvent) => Promise<void>,
-  ): Promise<"processed" | "parked" | "skipped" | "failed" | "none"> {
+  ): Promise<{
+    step: "processed" | "parked" | "skipped" | "failed" | "none";
+    released?: number;
+  }> {
     const action = `${this.o.schema}.eco_inbox.process`;
     try {
       return await this.o.kernel.mutate(
@@ -592,21 +667,35 @@ export class EcosystemInbox {
               where tenant_id = $1 and source = $2 and event_id = $3`,
             [tx.ctx.tenantId, source, row.event_id, result, this.now()],
           );
+          const released = result === "parked" ? 0 : await this.release(tx, source, subject);
           await this.o.audit.record(tx, {
             action,
             resourceType: this.inbox,
             resourceId: row.event_id,
-            after: { subject, seq, result, expected: last + 1 },
+            after: { subject, seq, result, expected: last + 1, ...(released ? { released } : {}) },
           });
-          return result;
+          return { step: result, released };
         },
         { action },
       );
     } catch (err) {
-      if (err instanceof NothingToDo) return err.result;
+      if (err instanceof NothingToDo) return { step: err.result };
       // The handler failed and its transaction rolled back: count the attempt in its own one.
-      return this.recordFailure(ctx, source, subject, err);
+      return { step: await this.recordFailure(ctx, source, subject, err) };
     }
+  }
+
+  /** Makes a break's events pending again once the first of them is next; returns how many. */
+  private async release(tx: Tx, source: string, subject: string): Promise<number> {
+    const last = await this.lastSeq(tx, source, subject);
+    const r = await tx.query(
+      `update ${this.inbox} set state = 'received', parked_at = null
+        where source = $1 and subject = $2 and state = 'break'
+          and (select min(seq) from ${this.inbox}
+                where source = $1 and subject = $2 and state = 'break') <= $3`,
+      [source, subject, last + 1],
+    );
+    return r.rowCount ?? 0;
   }
 
   private async recordFailure(
@@ -680,7 +769,8 @@ export class EcosystemInbox {
     for (const g of stale) {
       const afterSeq = await this.o.kernel.read(ctx, (tx) => this.lastSeq(tx, g.source, g.subject));
       await o.replay({ source: g.source, subject: g.subject, afterSeq });
-      await this.drain(ctx, o.handle);
+      const done = { processed: 0, parked: 0, skipped: 0, failed: 0 };
+      await this.drainSubject(ctx, g, o.handle, done);
       if (await this.markBreak(ctx, g.source, g.subject, cutoff, o.raiseBreak)) breaks++;
     }
     return { replayed: stale.length, breaks };
@@ -698,19 +788,25 @@ export class EcosystemInbox {
       .mutate(
         ctx,
         async (tx) => {
+          // The position first: a worker that fills the gap now either has moved it already, or
+          // waits for this break and then releases it. Its own event row is never waited for.
+          const last = await this.lockedSeq(tx, source, subject);
           const rows = (
             await tx.query<{ event_id: string; seq: string }>(
               `select event_id, seq from ${this.inbox}
               where source = $1 and subject = $2 and state = 'parked' and parked_at <= $3
-              order by seq for update`,
-              [source, subject, cutoff],
+                and not exists (select 1 from ${this.inbox} f
+                                 where f.source = $1 and f.subject = $2
+                                   and f.state in ('received', 'parked') and f.seq <= $4)
+              order by seq for update skip locked`,
+              [source, subject, cutoff, last + 1],
             )
           ).rows;
           if (!rows.length) throw new NothingToDo("none");
           const b: ReconciliationBreak = {
             source,
             subject,
-            expectedSeq: (await this.lastSeq(tx, source, subject)) + 1,
+            expectedSeq: last + 1,
             parkedSeqs: rows.map((r) => Number(r.seq)),
             eventIds: rows.map((r) => r.event_id),
           };
@@ -738,7 +834,9 @@ export class EcosystemInbox {
   /**
    * Sets a subject's position after an operator reconciles it from the owner's snapshot (Spec §3.5:
    * `GET /v1/[aggregate]/{id}` with the last `seq`); its `break` and `failed` events are pending
-   * again, and those at or below `lastSeq` will be skipped.
+   * again, and those at or below `lastSeq` will be skipped. The position is locked while it moves,
+   * and never goes back: a `lastSeq` below the current one, which another worker may just have moved
+   * on, is refused with `InboxPositionBehindError` and nothing changes (PR-UDF-142).
    */
   async setPosition(
     ctx: KernelContext,
@@ -751,11 +849,16 @@ export class EcosystemInbox {
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const before = await this.lastSeq(tx, source, subject);
+        const before = await this.lockedSeq(tx, source, subject);
+        if (lastSeq < before) throw new InboxPositionBehindError(before, lastSeq);
         await this.setLast(tx, source, subject, lastSeq);
+        // An event a worker holds is left to that worker: waiting for it could deadlock.
         const reopened = await tx.query(
           `update ${this.inbox} set state = 'received', parked_at = null, attempts = 0
-            where source = $1 and subject = $2 and state in ('break', 'failed', 'parked')`,
+            where (tenant_id, source, event_id) in (
+              select tenant_id, source, event_id from ${this.inbox}
+               where source = $1 and subject = $2 and state in ('break', 'failed', 'parked')
+                 for update skip locked)`,
           [source, subject],
         );
         await this.o.audit.record(tx, {
@@ -904,11 +1007,27 @@ export class EcosystemInbox {
     return r.rows[0] ? Number(r.rows[0].last_seq) : this.firstSeq - 1;
   }
 
+  /** The position, held until the transaction ends; a subject without one gets its first. */
+  private async lockedSeq(tx: Tx, source: string, subject: string): Promise<number> {
+    await tx.query(
+      `insert into ${this.position} (tenant_id, source, subject, last_seq, updated_at)
+       values ($1, $2, $3, $4, $5) on conflict (tenant_id, source, subject) do nothing`,
+      [tx.ctx.tenantId, source, subject, this.firstSeq - 1, this.now()],
+    );
+    const r = await tx.query<{ last_seq: string }>(
+      `select last_seq from ${this.position} where source = $1 and subject = $2 for update`,
+      [source, subject],
+    );
+    return Number(r.rows[0]!.last_seq);
+  }
+
+  /** Moves the position on, never back: `setPosition` may have passed an event still in its handler. */
   private async setLast(tx: Tx, source: string, subject: string, seq: number): Promise<void> {
     await tx.query(
       `insert into ${this.position} (tenant_id, source, subject, last_seq, updated_at)
        values ($1, $2, $3, $4, $5)
-       on conflict (tenant_id, source, subject) do update set last_seq = excluded.last_seq, updated_at = excluded.updated_at`,
+       on conflict (tenant_id, source, subject) do update
+         set last_seq = greatest(eco_position.last_seq, excluded.last_seq), updated_at = excluded.updated_at`,
       [tx.ctx.tenantId, source, subject, seq, this.now()],
     );
   }

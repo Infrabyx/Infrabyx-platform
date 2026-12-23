@@ -8,6 +8,8 @@
 //   its error line under the label is filled or cleared, with `aria-invalid` and `aria-describedby`;
 // - on submit every field is checked; if any fails, nothing is posted, the summary at the top lists
 //   each error as a link to its field, and focus moves to the summary;
+// - a button with `formNoValidate` ("Back") posts without that check (PR-OH-27); the server still
+//   checks what it stores;
 // - a summary the server rendered gets focus when the page loads;
 // - a radio or checkbox group is one field (PR-FBX-1001): its server error may name the group's name,
 //   its fieldset or a wrapper around it, and clears everywhere as soon as a choice changes;
@@ -200,6 +202,10 @@ export function ValidatedFormView({
   };
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    // "Back" in a form of several steps: the button leaves the check out, as in the browser.
+    const by = (e.nativeEvent as SubmitEvent).submitter;
+    if ((by instanceof HTMLButtonElement || by instanceof HTMLInputElement) && by.formNoValidate)
+      return;
     const found = checkAll(e.currentTarget);
     if (!found.length) return;
     e.preventDefault();

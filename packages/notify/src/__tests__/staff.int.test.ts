@@ -298,6 +298,27 @@ describe("outcomes, idempotency and the receipt (PR-UDF-052)", () => {
     const rc = await svc.deliveryReceipt(caller("tnt_a"), r.notificationId);
     expect(rc?.recipients.map((x) => [x.recipient, x.reached])).toEqual([[C1, true]]);
   });
+  it("leaves the other channels and recipients to another dispatcher (PR-FBX-1005)", async () => {
+    const r = await db.kernel.mutate(
+      caller("tnt_a"),
+      (tx) => svc.enqueueStaff(tx, alert("staff-alert-0017", { roles: ["FN:CCO"] })),
+      { action: "notify.notification.create" },
+    );
+    const waiting = async () =>
+      (
+        await db.admin.query<{ channel: string }>(
+          "select channel from notify.delivery where notification_id = $1 and state = 'queued' order by channel",
+          [r.notificationId],
+        )
+      ).rows.map((x) => x.channel);
+    expect(await svc.dispatchDue({ channels: [] })).toEqual({ delivered: 0, digests: 0 });
+    await svc.dispatchDue({ refPrefixes: ["prt_", "usr%"] });
+    expect(await waiting()).toEqual(["email", "inapp"]);
+    await svc.dispatchDue({ channels: ["inapp"], refPrefixes: ["usr_"] });
+    expect(await waiting()).toEqual(["email"]);
+    await svc.dispatchDue(50);
+    expect(await waiting()).toEqual([]);
+  });
   it("sends once per idempotency key", async () => {
     const first = await svc.notifyStaff(caller("tnt_a"), alert("staff-alert-0008"));
     const sent = emails.length;

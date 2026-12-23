@@ -2078,6 +2078,16 @@ host, dependency or data flow.
 - **T (another version is installed):** versions are pinned exactly, and the build fails on any other.
 - **Residual:** the base findings without a Debian 12 fix keep their waivers and expiry dates.
 
+### 3.289 Five defects of 23 Dec 2026 (`tenancy`, `notify`, `config`, `ui` patches; R1-D-550)
+
+No new table, port, host or dependency.
+
+- **T (an inbox position goes back and events run twice):** the position row is locked while it moves, a lower number is
+  refused, and a worker still in its handler cannot undo the move.
+- **D (events stay in `break` after the gap fills):** they are released in the transaction that fills it, and ledgered.
+  A break is marked under the position lock, so it cannot be missed; one left from before is found by the next `drain`.
+- **T (a form posts unchecked values):** `formNoValidate` skips the browser's check only, which was never a control.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched
