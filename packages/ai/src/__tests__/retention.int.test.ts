@@ -2,6 +2,7 @@
 // migration applied: routine runs go after 180 days with each deletion ledgered; held runs stay.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newId } from "@infrabyx/crypto";
+import type { AuditEntryInput } from "@infrabyx/contracts/kernel";
 import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { RunRetention, runSweepContext } from "../retention.js";
@@ -110,8 +111,18 @@ describe("AI run retention (PL4-D-05)", () => {
 });
 
 describe("the sweep asks the product which runs it holds (PR-OH-24 of 23 Dec, R1-D-547)", () => {
+  const entries: AuditEntryInput[] = [];
   const retention = (legalHoldCheck: LegalHoldCheck) =>
-    new RunRetention({ kernel: db.kernel, audit: db.audit, legalHoldCheck });
+    new RunRetention({
+      kernel: db.kernel,
+      audit: {
+        record: (tx, e) => {
+          entries.push(e);
+          return db.audit.record(tx, e);
+        },
+      },
+      legalHoldCheck,
+    });
 
   it("fails and deletes nothing without an answer; then skips the held runs and deletes the rest", async () => {
     const T = "tnt_ret_hold";
@@ -136,6 +147,8 @@ describe("the sweep asks the product which runs it holds (PR-OH-24 of 23 Dec, R1
       return q.records.map((x) => x.id).filter((id) => held.includes(id));
     }).sweep({ batch: 1 });
     expect(r).toEqual({ deleted: 2 });
+    const purges = entries.filter((e) => e.action === "ai.run.purge");
+    expect(purges.map((e) => (e.after as { held_in_batch: number }).held_in_batch)).toEqual([3, 0]);
     for (const id of free) expect(await exists(id)).toBe(false);
     for (const id of [linked, ...held]) expect(await exists(id)).toBe(true);
     // A run kept for its linked record needs no question; the person is the run's principal.

@@ -2039,7 +2039,8 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   asked about rolls the batch back and fails the job. The shared cases refuse a function that hides its register's error.
 - **T (a consent that reads as given because its withdrawal was deleted):** a held consent record keeps the same person's
   later ones, and a held grant keeps its withdrawal.
-- **R:** a purge's ledger entry counts the held records it passed over. A run in which everything was held writes none.
+- **R:** a purge's ledger entry counts the held records its batch passed over. A run in which everything was held writes
+  none, and the export sweep, which records each deleted archive by itself, counts none.
 - **I (who learns of a hold):** the function runs as the job's service principal in one tenant and is given ids and, where
   the record names one, the person. No reason or matter comes back.
 - **D (held records that stop the job):** they are passed over and never fill a batch or use up a limit. **Residual:** a

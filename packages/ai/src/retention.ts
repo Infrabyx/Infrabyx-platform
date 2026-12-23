@@ -221,7 +221,11 @@ export class RunRetention {
               action: "ai.run.purge",
               resourceType: "ai_run",
               resourceId: id,
-              after: { reason: "retention", retention_days: days },
+              after: {
+                reason: "retention",
+                retention_days: days,
+                ...(unheld ? { held_in_batch: unheld.held - before } : {}),
+              },
             });
           return ids.length;
         },
