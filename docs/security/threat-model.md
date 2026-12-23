@@ -2029,6 +2029,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 - **S (a step-up that never ages):** `iat` is renewed without the person; `auth_time` is not, and is now on the verified
   claims. **Residual:** a product that still counts from `iat` accepts an older sign-in.
 
+### 3.282 One worker per delivery, fifteen checkers, and the forms checks (`notify`, `tenancy`, `ui` minors; R1-D-542, R1-D-543)
+
+- **T, R (one message sent twice by two workers):** a delivery is claimed in a committed, ledgered transaction before any
+  vendor call, and an in-app message is unique per delivery. **Residual:** a worker that stops after the vendor took the
+  message and before the outcome is stored leaves a claim that runs out, and the message is sent again with the same
+  idempotency key, as before.
+- **D (a claim kept by a stopped worker):** a claim lasts ten minutes and is given up at once on an error.
+- **D (a person who turns off the last working channel):** a channel switched off by its kill flag no longer counts for a
+  mandatory class.
+- **E (approvals):** the wider check on `required_checkers` only lets a stricter request be stored; who may check, and how
+  many must, is still decided by the engine.
+- **T (a browser check taken for the real one):** the date and card-group checks help the person; the server's check still
+  decides, and nothing typed is changed or dropped.
+
 ### 3.281 The client's address behind trusted proxies (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 
 - **S, D (a rate limit avoided with a forged header):** neither `clientAddress` nor `clientLimitKey` lets an entry the
