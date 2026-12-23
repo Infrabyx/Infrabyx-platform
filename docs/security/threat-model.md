@@ -3328,6 +3328,15 @@ New flow: a person writes about their own data; the tenant's desk reads it, asks
 - **S (mail without a verified sender):** the exception covers only a default pack with no identity at all, and only when the
   product says it sends no e-mail.
 
+### 3.315 Links to other websites, typed confirmations and the client address on its own (`ui`, `tenancy`; PR-EQ-042, 045, 048, R1-D-589)
+
+- **S (a page opened in a new tab reaches back):** every `newTab` entry has `rel="noopener"`, and says that it leaves the page.
+- **T (an act confirmed without the word):** the browser's check can be skipped by anyone who posts by hand, so the product's
+  server repeats it with `confirmWordMatches`. The word is a guard against a slip, not an authority; the kernel still decides
+  who may act. The same holds for a bulk action shown as off.
+- **S (a forged client address):** the new import path is the same function with the same trusted-proxy rule; only the database
+  driver is left out.
+
 ### 3.319 Staff keys known only from events, and off without a checker (`tenancy/0048`, `config/0012`, `passkeyEventsOf`; owner answer #347, R1-D-594)
 
 - **R (a key added, used and removed between two reads):** the job reads the identity provider's own events and announces an "added" event that no known key accounts for. One key accounts for one event, of its own kind and at its own date, and keeps that event's id, so two keys added within the same seconds are still two. **S (an event that names an older key):** the browser sends the key id of an "added" event unchecked; it is neither used nor passed on. **D (events turned off, or a flood of them):** a realm that keeps none is told apart from one where nothing happened; the job says so and the readiness warns. A failing event store never stops the listing, so a key that stays is announced all the same. A person who makes thousands of events (password changes write the same type) only slows the reading of their own: it goes on from where it stopped, and the result names them until it is through. Events deleted before they were read are named as a gap. **Residual:** somebody who administers the realm itself can turn the events off or delete them; the readiness then warns, but what was deleted is lost.

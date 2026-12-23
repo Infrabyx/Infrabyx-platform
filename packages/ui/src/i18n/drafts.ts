@@ -9,6 +9,14 @@
  */
 export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
   "hi-IN": [
+    "ui.nav.new_tab",
+    "ui.tabbar.more",
+    "ui.dialog.type_word_wrong",
+    "ui.dialog.type_word",
+    "ui.switch.off",
+    "ui.switch.on",
+    "ui.settings.attention.who",
+    "ui.settings.customise_back",
     "ui.table.density_spacious",
     "ui.setting.fixed",
     "ui.settings.search_label",

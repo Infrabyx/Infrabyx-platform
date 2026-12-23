@@ -46,6 +46,9 @@ function scaleDeclarations(): string {
   lines.push(`--row-height: ${rem(SCALES.density.comfortable.row)};`);
   lines.push(`--control-min: ${rem(SCALES.density.comfortable.control)};`);
   lines.push(`--target-min: ${rem(SCALES.target.min)};`);
+  // The scrim behind a dialog, drawer or sheet: dark in every theme (PR-EQ-036); a light one would
+  // brighten a dark page behind the thing that needs attention.
+  lines.push("--scrim: rgb(0 0 0 / 0.55);");
   lines.push("--shadow-1: 0 1px 2px rgb(0 0 0 / 0.12);");
   lines.push("--shadow-2: 0 4px 12px rgb(0 0 0 / 0.16);");
   return lines.join(" ");

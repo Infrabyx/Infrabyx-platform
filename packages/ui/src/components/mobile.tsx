@@ -34,6 +34,7 @@ export function TabBar({
   items,
   label,
   height = 56,
+  more,
   t = en,
 }: {
   items: readonly TabBarItem[];
@@ -41,11 +42,18 @@ export function TabBar({
   label?: string;
   /** 56 (default) or 64 px (PR-FBX-996); the page's bottom padding and toasts follow it. */
   height?: TabBarHeight;
+  /**
+   * A last entry that opens the sidebar drawer (`AppShell` with `sidebarDrawer`), which comes up from
+   * the bottom with `drawerFrom="bottom"` (PR-EQ-036). It counts towards the five. `skipTarget`: this
+   * is the page's only button for the drawer, so the skip link leads here.
+   */
+  more?: { label?: string; icon?: ReactNode; skipTarget?: boolean };
   t?: Messages;
 }) {
-  if (items.length > MAX_TAB_BAR_ITEMS) {
+  const count = items.length + (more ? 1 : 0);
+  if (count > MAX_TAB_BAR_ITEMS) {
     throw new Error(
-      `TabBar: at most ${MAX_TAB_BAR_ITEMS} destinations (standard §8); got ${items.length}`,
+      `TabBar: at most ${MAX_TAB_BAR_ITEMS} destinations (standard §8); got ${count}`,
     );
   }
   if (height !== 56 && height !== 64) throw new Error(`TabBar: height is 56 or 64; got ${height}`);
@@ -71,6 +79,30 @@ export function TabBar({
             </a>
           </li>
         ))}
+        {more ? (
+          <li>
+            <button
+              type="button"
+              id={more.skipTarget ? MENU_BUTTON_ID : undefined}
+              className="ibx-tabbar__link ibx-tabbar__more"
+              popoverTarget={SIDEBAR_ID}
+            >
+              <span className="ibx-tabbar__icon" aria-hidden="true">
+                {more.icon ?? (
+                  <svg viewBox="0 0 24 24" focusable="false">
+                    <path
+                      d="M5 12h.01M12 12h.01M19 12h.01"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                )}
+              </span>
+              <span className="ibx-tabbar__label">{more.label ?? t.t("ui.tabbar.more")}</span>
+            </button>
+          </li>
+        ) : null}
       </ul>
     </nav>
   );

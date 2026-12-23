@@ -3,6 +3,7 @@
 // `DataTable` (root export) keeps rows, links, actions, sorting links and selection checkboxes; the
 // table for long lists is `@infrabyx/ui/virtual-table`.
 import type { ReactNode } from "react";
+import { Button, type ButtonVariant } from "../components/forms.js";
 import { messages, type Messages } from "../i18n/messages.js";
 import { BulkActionBarView } from "./bulk-bar.js";
 
@@ -10,6 +11,19 @@ export type { BulkActionBarStrings, BulkActionBarViewProps } from "./bulk-bar.js
 export { BulkActionBarView };
 
 const en = messages("en-IN");
+
+/** One action on the selected rows (PR-EQ-042). */
+export interface BulkAction {
+  /** Posted as `name` (default `intent`) with this value. */
+  value: string;
+  name?: string;
+  label: string;
+  variant?: ButtonVariant;
+  /** What it does to the rows, in one short sentence, shown under the button and read with it. */
+  consequence?: string;
+  /** Why it is off for this person or this list; the button then posts nothing. */
+  disabledReason?: string;
+}
 
 /**
  * The bar of actions on the selected rows: the form `DataTable`'s `selection.form` (or a
@@ -23,6 +37,7 @@ export function BulkActionBar({
   name = "ids",
   csrfToken,
   label,
+  actions = [],
   children,
   t = en,
 }: {
@@ -33,7 +48,10 @@ export function BulkActionBar({
   csrfToken?: string;
   /** The form's name; "Actions on selected rows" by default. */
   label?: string;
-  children: ReactNode;
+  /** The actions, each with its consequence and, when it is off, why. */
+  actions?: readonly BulkAction[];
+  /** Submit buttons of the product's own, after `actions`. */
+  children?: ReactNode;
   t?: Messages;
 }) {
   return (
@@ -52,6 +70,31 @@ export function BulkActionBar({
         clear: t.t("ui.table.clear_selection"),
       }}
     >
+      {actions.map((a) => {
+        const about = a.consequence
+          ? `${formId}-${a.name ?? "intent"}-${a.value}-about`
+          : undefined;
+        return (
+          <span className="ibx-bulkbar__action" key={`${a.name ?? "intent"}=${a.value}`}>
+            <Button
+              type="submit"
+              name={a.name ?? "intent"}
+              value={a.value}
+              {...(a.variant ? { variant: a.variant } : {})}
+              {...(about ? { describedBy: about } : {})}
+              {...(a.disabledReason !== undefined ? { disabledReason: a.disabledReason } : {})}
+              t={t}
+            >
+              {a.label}
+            </Button>
+            {about ? (
+              <span className="ibx-bulkbar__about" id={about}>
+                {a.consequence}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
       {children}
     </BulkActionBarView>
   );

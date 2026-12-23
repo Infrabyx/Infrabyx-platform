@@ -32,10 +32,13 @@ export {
   type LinkMenuSection,
 } from "./components/link-menu.js";
 export * from "./components/topbar.js";
+export * from "./components/topbar-panel.js";
+export * from "./text-scale.js";
 export * from "./components/blocks.js";
 export * from "./components/notices.js";
 export * from "./components/mobile.js";
 export * from "./components/feedback.js";
+export { DialogKeys } from "./components/feedback-client.js";
 export * from "./components/changes.js";
 export * from "./components/notifications.js";
 export * from "./components/arrange.js";

@@ -72,6 +72,7 @@ export function ModuleSwitcherMenu({
     hint: m.hint,
     icon: m.icon,
     count: m.count,
+    newTab: m.newTab,
     current: m === current,
   });
   let loose = 0;

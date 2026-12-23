@@ -288,6 +288,8 @@ export interface AppShellProps {
    * Focus leaving the drawer by keyboard closes it and returns to the menu button (P14-B093).
    */
   sidebarDrawer?: boolean;
+  /** Where the drawer comes from below 48rem: the side (default), or the bottom as a sheet (PR-EQ-036). */
+  drawerFrom?: "side" | "bottom";
   /**
    * At the top of the drawer, below 48rem only (R1-D-530): what a `compact` header hides there,
    * such as the business date, Create (give it its own `id`, as the header's copy keeps its own)
@@ -308,6 +310,7 @@ export function AppShell({
   tabs,
   head,
   sidebarDrawer = false,
+  drawerFrom = "side",
   menuExtras,
   t = en,
 }: AppShellProps) {
@@ -328,7 +331,11 @@ export function AppShell({
       {sidebar ? (
         <div className="ibx-shell">
           {sidebarDrawer ? (
-            <div className="ibx-shell__side ibx-shell__side--drawer" id={SIDEBAR_ID} popover="auto">
+            <div
+              className={`ibx-shell__side ibx-shell__side--drawer${drawerFrom === "bottom" ? " ibx-shell__side--bottom" : ""}`}
+              id={SIDEBAR_ID}
+              popover="auto"
+            >
               {menuExtras !== undefined ? (
                 <section className="ibx-shell__menuextras" aria-label={t.t("ui.sidebar.menu")}>
                   {menuExtras}

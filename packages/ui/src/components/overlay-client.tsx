@@ -115,6 +115,13 @@ export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
     const drawer = document.getElementById(drawerId);
     if (!drawer || typeof drawer.hidePopover !== "function") return;
     const isOpen = () => drawer.matches(":popover-open");
+    const selector = `[popovertarget="${CSS.escape(drawerId)}"]`;
+    // The menu button or the tab bar's "More": focus goes back to the one that was pressed.
+    let opener: HTMLElement | null = null;
+    const onPress = (e: Event) => {
+      const el = e.target instanceof Element ? e.target.closest<HTMLElement>(selector) : null;
+      if (el) opener = el;
+    };
     const onFocusOut = (e: FocusEvent) => {
       const to = e.relatedTarget;
       if (!(to instanceof Node) || drawer.contains(to) || !isOpen()) return;
@@ -122,13 +129,16 @@ export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
       setTimeout(() => {
         if (!isOpen() || drawer.contains(document.activeElement)) return;
         drawer.hidePopover();
-        document
-          .querySelector<HTMLElement>(`[popovertarget="${CSS.escape(drawerId)}"]`)
-          ?.focus({ preventScroll: true });
+        const back = opener?.isConnected ? opener : document.querySelector<HTMLElement>(selector);
+        back?.focus({ preventScroll: true });
       }, 0);
     };
     drawer.addEventListener("focusout", onFocusOut);
-    return () => drawer.removeEventListener("focusout", onFocusOut);
+    document.addEventListener("click", onPress, true);
+    return () => {
+      drawer.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("click", onPress, true);
+    };
   }, [drawerId]);
   return null;
 }

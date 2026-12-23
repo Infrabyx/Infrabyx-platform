@@ -20,6 +20,7 @@ import {
   ButtonLink,
   ChangeReview,
   CheckboxField,
+  DialogKeys,
   ClickToLoad,
   ClickableCard,
   ColumnChooser,
@@ -59,6 +60,9 @@ import {
   ModuleSwitcher,
   Notice,
   NotificationCentre,
+  SwitchField,
+  SwitchForm,
+  TopBarPanel,
   NotificationPreferences,
   OptionCardGroup,
   PageHeader,
@@ -70,6 +74,7 @@ import {
   SettingClassBadge,
   SettingsAttentionBlock,
   SettingsCustomise,
+  SettingsCustomisePage,
   SettingsFilterChips,
   SettingsHome,
   SettingsLineRow,
@@ -338,6 +343,7 @@ export default function Page() {
             ]}
           />
           <CheckboxField id="f-consent" label="I agree" helpKey="hlp.consent" />
+          <SwitchField id="f-hints" label="Show hints" helpKey="hlp.hints" checked />
           <OptionCardGroup
             legend="Product"
             name="product"
@@ -598,6 +604,18 @@ export default function Page() {
             { effectiveFrom: "01-04-2026", value: "1.50", state: "current" },
           ]}
         />
+        <SwitchForm action="/mode" name="simple" label="Simple view" on={false} />
+        <TopBarPanel
+          id="places"
+          label="Places"
+          text="North desk"
+          action="/switch"
+          rows={[
+            { id: "n", title: "North desk", post: { name: "place", value: "n" }, selected: true },
+            { id: "s", title: "South desk", href: "/south" },
+          ]}
+        />
+        <DialogKeys dialogId="no-such-dialog" />
         <NotificationCentre
           icon={<span aria-hidden="true">!</span>}
           unread={1}
@@ -647,6 +665,11 @@ export default function Page() {
         <SettingsLineRow line={SETTINGS_DEMO[0].lines[0]} />
         <SettingsFilterChips lines={SETTINGS_DEMO[0].lines} hrefs={SETTINGS_HREFS} />
         <SettingsCustomise sections={SETTINGS_DEMO} action="/settings/customise" />
+        <SettingsCustomisePage
+          sections={SETTINGS_DEMO}
+          action="/settings/customise"
+          backHref="/settings"
+        />
         <SettingsHome sections={SETTINGS_DEMO} searchAction="/settings" id="settings-home-demo" />
         <SettingsSectionView
           section={SETTINGS_DEMO[0]}

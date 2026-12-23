@@ -34,12 +34,77 @@ export interface ConfirmDialogProps {
   /** The page without the dialog. */
   cancelHref: string;
   cancelLabel?: string;
+  /**
+   * A word the person types before confirming (PR-EQ-042), for the few acts that cannot be undone.
+   * The browser refuses the post without it, with or without script, and the product's server checks
+   * it again with `confirmWordMatches` and renders the dialog with `error` when it is wrong.
+   */
+  typeWord?: { word: string; name?: string; error?: string };
   /** Destructive: the confirming button in the danger style and focus on Cancel. */
   destructive?: boolean;
   id?: string;
   /** The control that opened the dialog, focused again when it closes. */
   returnFocusId?: string;
   t?: Messages;
+}
+
+/** The posted name of the typed word, unless the product names its own. */
+export const CONFIRM_WORD_FIELD = "confirm_word";
+
+/** Whether the posted text is the word the dialog asked for: spaces around it do not count, case does. */
+export function confirmWordMatches(word: string, posted: unknown): boolean {
+  return (
+    word.trim() !== "" &&
+    typeof posted === "string" &&
+    posted.trim().normalize("NFC") === word.trim().normalize("NFC")
+  );
+}
+
+/** The word as an HTML `pattern`: every character stands for itself. */
+const wordPattern = (word: string) =>
+  `\\s*${word.trim().replace(/[\^$\\.*+?()[\]{}|/]/g, "\\$&")}\\s*`;
+
+function TypeWord({
+  id,
+  word,
+  name = CONFIRM_WORD_FIELD,
+  error,
+  t,
+}: {
+  id: string;
+  word: string;
+  name?: string;
+  error?: string;
+  t: Messages;
+}) {
+  if (word.trim() === "") throw new Error("ConfirmDialog: typeWord needs a word");
+  const fid = `${id}-word`;
+  return (
+    <div className={`ibx-field ibx-dialog__word${error ? " ibx-field--error" : ""}`}>
+      <label className="ibx-field__label" htmlFor={fid}>
+        {t.t("ui.dialog.type_word", { word: word.trim() })}
+      </label>
+      {error ? (
+        <p className="ibx-field__error" id={`${fid}-error`}>
+          {error}
+        </p>
+      ) : null}
+      <input
+        className="ibx-field__input"
+        id={fid}
+        name={name}
+        type="text"
+        required
+        pattern={wordPattern(word)}
+        title={t.t("ui.dialog.type_word_wrong", { word: word.trim() })}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${fid}-error` : undefined}
+      />
+    </div>
+  );
 }
 
 /** A modal confirmation for an irreversible or regulated act (standard §5). */
@@ -65,6 +130,7 @@ export function ConfirmDialog(p: ConfirmDialogProps) {
       </div>
       <form className="ibx-dialog__actions" method="post" action={p.action}>
         {p.csrfToken ? <input type="hidden" name="csrf" value={p.csrfToken} /> : null}
+        {p.typeWord ? <TypeWord id={id} t={t} {...p.typeWord} /> : null}
         <a
           className="ibx-button ibx-button--secondary"
           href={overlayCloseHref(p.cancelHref, p.returnFocusId)}

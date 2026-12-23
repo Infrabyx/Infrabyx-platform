@@ -16,7 +16,7 @@ import {
   type MenuKeyResult,
   type MenuState,
 } from "./nav-core.js";
-import { NavLabel } from "./nav-label.js";
+import { NavLabel, newTabLink } from "./nav-label.js";
 
 const en = messages("en-IN");
 
@@ -29,6 +29,8 @@ export interface LinkMenuItem {
   /** Decorative. */
   icon?: ReactNode | undefined;
   count?: number | undefined;
+  /** Opens another website: a new tab, with a mark and the words saying so (PR-EQ-048). */
+  newTab?: boolean | undefined;
   /** `aria-current="page"`. */
   current?: boolean | undefined;
 }
@@ -105,8 +107,9 @@ export function LinkMenu({
           href={m.href}
           aria-current={m.current ? "page" : undefined}
           aria-describedby={hintId}
+          {...newTabLink(m.newTab)}
         >
-          <NavLabel label={m.label} icon={m.icon} count={m.count} t={t} />
+          <NavLabel label={m.label} icon={m.icon} count={m.count} t={t} newTab={m.newTab} />
         </a>
         {m.hint ? (
           <span className="ibx-nav-hint" id={hintId}>

@@ -440,6 +440,11 @@ export interface OptionCard {
   description?: ReactNode;
   /** Decorative. */
   icon?: ReactNode;
+  /**
+   * A picture as wide as the card, above its text (PR-EQ-037): a layout, a colour scheme. Decorative,
+   * so the label and description say what it shows.
+   */
+  picture?: ReactNode;
   /** Why it cannot be chosen; the option is then disabled. */
   disabledReason?: string;
 }
@@ -516,9 +521,14 @@ export function OptionCardGroup({
           const d = o.description || o.disabledReason ? `${id}-${i}-d` : undefined;
           return (
             <label
-              className={`ibx-option${o.disabledReason ? " ibx-option--disabled" : ""}`}
+              className={`ibx-option${o.picture ? " ibx-option--picture" : ""}${o.disabledReason ? " ibx-option--disabled" : ""}`}
               key={o.value}
             >
+              {o.picture ? (
+                <span className="ibx-option__picture" aria-hidden="true">
+                  {o.picture}
+                </span>
+              ) : null}
               <input
                 className="ibx-option__input"
                 type={type}

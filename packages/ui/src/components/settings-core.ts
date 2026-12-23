@@ -53,6 +53,13 @@ export interface SettingsSection {
   id: string;
   title: string;
   description?: string;
+  /** A decorative icon on the section's card (PR-EQ-038). */
+  icon?: ReactNode;
+  /**
+   * The state in a few words of the product's own ("2 changes wait for a checker"), in place of the
+   * status word on the card; its colour and icon still follow the section's rows.
+   */
+  state?: string;
   /** The section's own page. */
   href: string;
   lines: readonly SettingsLine[];
