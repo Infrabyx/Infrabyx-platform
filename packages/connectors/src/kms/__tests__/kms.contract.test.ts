@@ -5,8 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditService, verifyAnchorFile, type AnchorFile } from "@infrabyx/audit";
 import type { KmsPort, StoragePort } from "@infrabyx/contracts/ports";
-import { randomBytes, sha256, toHex } from "@infrabyx/crypto";
-import { FieldCrypto } from "@infrabyx/tenancy";
+import { newId, randomBytes, sha256, toHex } from "@infrabyx/crypto";
+import { FieldCrypto, SealedFieldCrypto, fieldCryptoForTenant } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
   defineContractSuite,
@@ -200,6 +200,40 @@ const cases = (k: () => { symmetric: string; signing: string }, anchorTenant: st
       );
       expect(ct.byteLength).toBeGreaterThan(0);
       await expect(p.createTenantKey("bad tenant")).rejects.toMatchObject({ code: "IPB-PORT-003" });
+    },
+  },
+  {
+    name: "PR-EQ-027 a sealed store has its own key; a missing one is refused and never made",
+    async run(p: KmsPort) {
+      const [t, u] = [newId("tnt"), newId("tnt")];
+      const at = { table: "posh.complaint", column: "body", rowId: "cmp_1" };
+      const sealed = new SealedFieldCrypto(p, t, "posh");
+      const refused = { code: "IPB-KMS-001" };
+      // Twice: the first refusal must not have made the key.
+      for (let i = 0; i < 2; i++)
+        await expect(sealed.encryptField(t, "REGULATED", "x", at)).rejects.toMatchObject(refused);
+      const a = await p.createSealedStoreKey!(t, "posh");
+      expect((await p.createSealedStoreKey!(t, "posh")).keyId).toBe(a.keyId);
+      const ids = [
+        a.keyId,
+        (await p.createSealedStoreKey!(t, "legal")).keyId,
+        (await p.createSealedStoreKey!(u, "posh")).keyId,
+        (await p.createTenantKey(t)).keyId,
+      ];
+      expect(new Set(ids).size).toBe(4);
+      const s = await sealed.encryptField(t, "REGULATED", "statement", at);
+      expect(await sealed.decryptFieldText(t, s, at)).toBe("statement");
+      // Its ciphertext under any of the tenant's other key ids is refused by the KMS itself.
+      const first = fieldCryptoForTenant(p, t);
+      await expect(first.decryptField(t, { ...s, keyId: first.keyId }, at)).rejects.toThrow();
+      const legal = new SealedFieldCrypto(p, t, "legal");
+      await expect(legal.decryptField(t, { ...s, keyId: legal.keyId }, at)).rejects.toMatchObject(
+        refused,
+      );
+      for (const bad of ["Posh", "p", "a-b"])
+        await expect(p.createSealedStoreKey!(t, bad)).rejects.toMatchObject({
+          code: "IPB-PORT-003",
+        });
     },
   },
   {

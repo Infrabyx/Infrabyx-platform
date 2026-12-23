@@ -2181,6 +2181,14 @@ Schemas, a fake and contract cases; no new port, store or transport.
 | Amounts and PAN of a certificate in event logs                       | The schema refuses such fields; they stay in the signed document                                                                                                                                                     |
 | A replayed or changed message                                        | The keys of the Specification; the fake refuses another body under the same key, so products test it                                                                                                                 |
 
+### 3.297 The sealed store (`tenancy/0042`, `SealedStore`, `SealedFieldCrypto`; PR-EQ-027, R1-D-559)
+
+- **I (the application, or a fault in it, reads sealed rows):** the schema's rights belong to `sealed_<store>` alone, which no application or service role is a member of; the store has its own login and pool. Values are sealed under a key of their own, whose policy can name one service. **I (the ledger gives a complaint away):** the entry has a fixed action and an opaque access id, without digest, business id, store or purpose; the detail is in `tenancy.sealed_access`, read only by the store's role through a purpose declared for it. What remains: the actor and the time, the time of a related core row, and PostgreSQL's row statistics.
+- **E (staff, support, an agent or a borrowed session):** refused before the database is reached; a purpose names the roles that may use it, never a platform role. **E (the boundary is opened later):** `rls-lint` checks grants, role memberships, views, definer functions and capture against every registered store, and registration refuses a role of that name with more rights.
+- **R (a read nobody sees):** the store builds the statement from declared names, writes the log row and the ledger entry in the same transaction, and answers rows only after the commit. The log is append-only, for one store and one actor.
+- **T/D (the second key is missing):** refused with `IPB-KMS-001` at once, since no data key is kept; no other key is tried and none is made.
+- **Out of scope:** the database's owner, the KMS's administrator, and a person who may read a row and copies it.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

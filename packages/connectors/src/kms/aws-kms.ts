@@ -4,7 +4,13 @@
 // customer-managed key per tenant (alias `alias/ipb/tenant/<id>`, annual rotation); HMAC_256 keys
 // with GenerateMac for tenant feed pseudonyms (PR-FBX-90); deletion only with 30 days. Decrypt fails closed with IPB-KMS-001; there is no plaintext fallback.
 import { PortError } from "@infrabyx/contracts/errors";
-import type { AdapterDescriptor, DataKey, KmsPort, PortHealth } from "@infrabyx/contracts/ports";
+import {
+  SEALED_STORE_NAME,
+  type AdapterDescriptor,
+  type DataKey,
+  type KmsPort,
+  type PortHealth,
+} from "@infrabyx/contracts/ports";
 import { sha256 } from "@infrabyx/crypto";
 import {
   HEALTH_CONTEXT,
@@ -238,7 +244,40 @@ export class AwsKms implements KmsPort {
         adapter: "aws-kms",
         detail: "invalid tenant id",
       });
-    const alias = `alias/ipb/tenant/${tenantId}`;
+    return this.aliasedKey(
+      `alias/ipb/tenant/${tenantId}`,
+      `Tenant key for REGULATED fields (C-15)`,
+      [
+        { TagKey: "ipb:tenant_id", TagValue: tenantId },
+        { TagKey: "ipb:purpose", TagValue: "tenant-regulated" },
+      ],
+    );
+  }
+
+  /** The tenant's own CMK for one sealed store (PR-EQ-027); idempotent through its alias. */
+  async createSealedStoreKey(tenantId: string, store: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId) || !SEALED_STORE_NAME.test(store))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "aws-kms",
+        detail: "invalid tenant id or sealed store name",
+      });
+    return this.aliasedKey(
+      `alias/ipb/sealed/${store}/${tenantId}`,
+      `Tenant key for one sealed store (PR-EQ-027)`,
+      [
+        { TagKey: "ipb:tenant_id", TagValue: tenantId },
+        { TagKey: "ipb:purpose", TagValue: "tenant-sealed" },
+        { TagKey: "ipb:sealed_store", TagValue: store },
+      ],
+    );
+  }
+
+  /** A symmetric CMK with yearly rotation behind `alias`; the one there already, if any. */
+  private async aliasedKey(
+    alias: string,
+    description: string,
+    tags: { TagKey: string; TagValue: string }[],
+  ): Promise<{ keyId: string }> {
     try {
       const d = await this.client.send(new this.k.DescribeKeyCommand({ KeyId: alias }));
       return { keyId: d.KeyMetadata?.KeyId as string };
@@ -249,11 +288,8 @@ export class AwsKms implements KmsPort {
       new this.k.CreateKeyCommand({
         KeySpec: "SYMMETRIC_DEFAULT",
         KeyUsage: "ENCRYPT_DECRYPT",
-        Description: `Tenant key for REGULATED fields (C-15)`,
-        Tags: [
-          { TagKey: "ipb:tenant_id", TagValue: tenantId },
-          { TagKey: "ipb:purpose", TagValue: "tenant-regulated" },
-        ],
+        Description: description,
+        Tags: tags,
       }),
     );
     const keyId = c.KeyMetadata?.KeyId as string;

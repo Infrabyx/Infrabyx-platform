@@ -3954,6 +3954,34 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kq. A sealed store with its own key (`@infrabyx/tenancy`, `@infrabyx/contracts`, `@infrabyx/crypto`, `@infrabyx/connectors` minors; migration `tenancy` 0042; PR-EQ-027; R1-D-559)
+
+For data that the rest of the product must not reach, such as Equator's POSH complaints. Nobody else needs to act: run
+migration 0042 and carry on.
+
+1. **The schema.** Every table has `tenant_id` and forced RLS. In your own migration, after creating the tables:
+   `select tenancy.register_sealed_store('posh_sealed', 'posh');`. It makes the role `sealed_posh`, takes every right in the
+   schema from the application's roles, and gives that role SELECT and INSERT. Call it again after each new table. Grant UPDATE
+   yourself on a table that changes. The migration's login must be allowed to create roles, as for `tenancy` 0001.
+2. **The login and the pool.** Create a login that is a member of `sealed_posh` and of nothing else, with its own secret, and
+   give `SealedStore` a pool that uses it. The application's login cannot assume the role.
+3. **The key.** Call `kms.createSealedStoreKey(tenantId, "posh")` when a tenant is **set up**. A key made at the first complaint
+   would show that there is one. AWS: `alias/ipb/sealed/posh/<tenant>`, tagged `ipb:sealed_store`, so a key policy can limit it
+   to one service. Vault: `sealed-posh-<tenant>`. Allow the application to make and use these key names.
+4. **Encrypt.** `new SealedFieldCrypto(kms, tenantId, "posh")` has the calls of `FieldCrypto`. A missing or disabled key is
+   `IPB-KMS-001`, and no other key is tried. It asks the KMS each time, so expect one KMS call for each field. `LocalKms`
+   derives keys from their names, so it cannot show a missing one.
+5. **Read and write.** `new SealedStore({ store, schema, tables, purposes, pool, audit })`. Declare the tables with their id and
+   columns, and the purposes with the operations and the roles that may use them. `read({ purpose, table, columns, where, limit })`
+   answers rows by id, `write({ purpose, changes })` is all or nothing, and `log({ purpose, rowId?, before? })` shows who used the
+   store. Agents, support, platform staff, impersonation and break-glass are refused.
+6. **Two pools are two transactions.** Write the sealed record first, under an id that makes a repeat harmless, then the core row.
+7. **What still shows.** The ledger says that a person used a sealed store, and when: not which store, why, or which row. A core
+   row written at the same moment can also hint. The database's owner and the KMS's administrator are outside this boundary.
+8. **Lint.** `infrabyx-rls-lint` now reports `sealed-store` when a grant, a role, a view, a function or a capture opens a store again.
+9. **Moving to it** (Equator). Read each old value with the key it has, write it through the store with the new one, check it, and
+   only then remove the old. Plan the removal as a deletion under your own retention rule.
+
 ## 7kp. The lender's events on a booked loan (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing` minors; PR-UDF-113, 118, 119, 122, 124 to 126, 135, 137, 138; R1-D-558)
 
 No migration, no setting. Udofin receives most of these; Finbyx sends them.

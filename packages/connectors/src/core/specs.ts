@@ -49,6 +49,8 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     // ever fails over (a key made in the secondary would never MAC in the primary).
     mac: { kind: "read", noFailover: true },
     createTenantMacKey: { kind: "write", noFailover: true },
+    // PR-EQ-027: a sealed store's key lives in the primary KMS only.
+    createSealedStoreKey: { kind: "write", noFailover: true },
     scheduleKeyDeletion: { kind: "write" },
   },
   OBSERVABILITY: {},

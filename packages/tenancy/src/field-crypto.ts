@@ -4,10 +4,15 @@
 // { tenant_id, purpose: "field" } (PL2-D-50); v1 fields stay readable and `rewrapField` upgrades them.
 import type { DataClass } from "@infrabyx/contracts/data-class";
 import { PortError } from "@infrabyx/contracts/errors";
-import type { KmsEncryptionContext, KmsPort } from "@infrabyx/contracts/ports";
+import {
+  SEALED_STORE_NAME,
+  type KmsEncryptionContext,
+  type KmsPort,
+} from "@infrabyx/contracts/ports";
 import {
   FieldEnvelope,
   fieldAad,
+  localSealedStoreKeyId,
   localTenantKeyId,
   type EnvelopeOptions,
   type SealedField,
@@ -179,4 +184,123 @@ export function fieldCryptoForTenant(
   opts?: FieldCryptoForTenantOptions,
 ): TenantFieldCrypto {
   return new TenantFieldCrypto(kms, tenantId, opts);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A second key per tenant for a sealed store (Equator PR-EQ-027; owner, 23 Dec 2026; R1-D-559).
+// The same envelope and the same context as above; what separates the store is the key itself.
+
+/** The key each adapter's `createSealedStoreKey(tenantId, store)` makes. */
+const SEALED_KEY_IDS: ReadonlyMap<string, (tenantId: string, store: string) => string> = new Map([
+  ["local", localSealedStoreKeyId],
+  ["aws-kms", (t: string, s: string) => `alias/ipb/sealed/${s}/${t}`],
+  ["vault-transit", (t: string, s: string) => `sealed-${s}-${t}`],
+]);
+
+/**
+ * The key id of a tenant's sealed store on this KMS adapter. Refuses a malformed tenant id or store
+ * name (`RangeError`) and an adapter without a convention (`IPB-PORT-001`).
+ */
+export function sealedStoreKeyId(
+  kms: Pick<KmsPort, "descriptor">,
+  tenantId: string,
+  store: string,
+): string {
+  if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId))
+    throw new RangeError("a tenant id is tnt_ followed by a ULID");
+  if (typeof store !== "string" || !SEALED_STORE_NAME.test(store))
+    throw new RangeError("a sealed store name is a lower-case letter and 1 to 30 of a-z 0-9 _");
+  const { port, adapter } = kms.descriptor;
+  const keyIdFor = port === "KMS" ? SEALED_KEY_IDS.get(adapter) : undefined;
+  if (!keyIdFor)
+    throw new PortError("IPB-PORT-001", "KMS", {
+      adapter,
+      detail: "no sealed-store key-id convention for this KMS adapter",
+      meta: { reason: "unsupported" },
+    });
+  return keyIdFor(tenantId, store);
+}
+
+/**
+ * Field encryption for one tenant's sealed store (PR-EQ-027). It knows that one key id only: a value
+ * under any other key, the tenant's field key included, is refused before the KMS is called, and
+ * there is nowhere to name another. Each seal and each open asks the KMS (no data key is kept), so a
+ * key that is missing, disabled or out of reach is refused at once, always as `IPB-KMS-001`.
+ */
+export class SealedFieldCrypto extends FieldCrypto {
+  readonly keyId: string;
+
+  constructor(
+    kms: KmsPort,
+    readonly tenantId: string,
+    readonly store: string,
+  ) {
+    const keyId = sealedStoreKeyId(kms, tenantId, store);
+    super({
+      kms: failClosed(kms),
+      ttlMs: 0,
+      maxUses: 1,
+      keyIdFor: (t: string) => {
+        if (t !== tenantId) throw new Error("this SealedFieldCrypto is bound to another tenant");
+        return keyId;
+      },
+    });
+    this.keyId = keyId;
+  }
+
+  override async encryptField(
+    tenantId: string,
+    cls: DataClass,
+    plaintext: string | Uint8Array,
+    at: FieldLocation,
+  ): Promise<SealedField> {
+    try {
+      return await super.encryptField(tenantId, cls, plaintext, at);
+    } finally {
+      this.clear();
+    }
+  }
+
+  override async decryptField(
+    tenantId: string,
+    sealed: SealedField,
+    at: FieldLocation,
+  ): Promise<Uint8Array> {
+    // Format 1 names no tenant to the KMS; no sealed store ever wrote it.
+    if (this.formatVersion(sealed) !== 2) throw new Error("a sealed store holds format 2 only");
+    try {
+      return await super.decryptField(tenantId, sealed, at);
+    } finally {
+      this.clear();
+    }
+  }
+
+  override async rewrapField(): Promise<SealedField> {
+    throw new Error("a sealed store holds format 2 only: there is nothing to upgrade");
+  }
+}
+
+/** The KMS as the envelope uses it, with every failure as the refusal IPB-KMS-001. */
+function failClosed(kms: KmsPort): KmsPort {
+  const closed = async <T>(call: () => Promise<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (e) {
+      if (e instanceof PortError && e.code === "IPB-KMS-001") throw e;
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: kms.descriptor.adapter,
+        detail: "the sealed store's key did not answer; no other key is tried",
+        meta: { reason: "sealed_key_unavailable" },
+      });
+    }
+  };
+  return Object.create(kms, {
+    generateDataKey: {
+      value: (keyId: string, aad?: Uint8Array) => closed(() => kms.generateDataKey(keyId, aad)),
+    },
+    decrypt: {
+      value: (keyId: string, ciphertext: Uint8Array, aad?: Uint8Array) =>
+        closed(() => kms.decrypt(keyId, ciphertext, aad)),
+    },
+  }) as KmsPort;
 }

@@ -16,6 +16,7 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   KMS_MAC_MAX_BYTES,
   KMS_SIGN_MAX_BYTES,
+  SEALED_STORE_NAME,
   type DataKey,
   type KmsPort,
   type PortHealth,
@@ -41,6 +42,9 @@ export const LOCAL_KMS_KEYS = {
 } as const;
 
 export const localTenantKeyId = (tenantId: string): string => `local:tenant:${tenantId}`;
+/** The tenant's key for one sealed store (PR-EQ-027). */
+export const localSealedStoreKeyId = (tenantId: string, store: string): string =>
+  `local:sealed:${store}:${tenantId}`;
 
 function derive(info: string, counter = 0): Uint8Array {
   return new Uint8Array(
@@ -236,6 +240,16 @@ export class LocalKms implements KmsPort {
 
   async createTenantKey(tenantId: string): Promise<{ keyId: string }> {
     return { keyId: localTenantKeyId(tenantId) };
+  }
+
+  /** Derived from its name like every local key, so a missing one cannot be seen here. */
+  async createSealedStoreKey(tenantId: string, store: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId) || !SEALED_STORE_NAME.test(store))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "local",
+        detail: "invalid tenant id or sealed store name",
+      });
+    return { keyId: localSealedStoreKeyId(tenantId, store) };
   }
 
   async scheduleKeyDeletion(keyId: string, days: number): Promise<{ deletionDate: string }> {

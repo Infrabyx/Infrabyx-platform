@@ -19,7 +19,8 @@ export interface RlsFinding {
     | "no-auth-schema"
     | "no-bypassrls"
     | "definer-function"
-    | "external-read";
+    | "external-read"
+    | "sealed-store";
   object: string;
   message: string;
 }
@@ -192,6 +193,93 @@ export async function lintRls(db: Queryable, o: RlsLintOptions = {}): Promise<Rl
       });
   }
   if (external) findings.push(...(await lintExternal(db, schemaFilter, params)));
+  findings.push(...(await lintSealed(db)));
+  return findings;
+}
+
+/**
+ * Sealed stores (tenancy/0042, PR-EQ-027), whatever `schemas` names: `register_sealed_store` checks a
+ * schema once, and a later grant, role membership, capture, view or function could open it again.
+ */
+async function lintSealed(db: Queryable): Promise<RlsFinding[]> {
+  const there = await db.query<{ ok: boolean; capture: boolean }>(
+    `select to_regclass('tenancy.sealed_store') is not null as ok,
+            to_regclass('audit.capture_table') is not null as capture`,
+  );
+  if (!there.rows[0]?.ok) return [];
+  const findings: RlsFinding[] = [];
+  const add = (object: string, message: string) =>
+    findings.push({ rule: "sealed-store", object, message });
+  const APP = `(r.rolname in ('app_rw', 'app_ro', 'app_external', 'capture_writer') or r.rolname like 'svc\\_%')`;
+
+  const roles = await db.query<{ rolname: string }>(
+    `select rolname from pg_roles r
+      where rolname like 'sealed\\_%'
+        and (rolcanlogin or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication
+             or exists (select 1 from pg_auth_members m where m.member = r.oid))`,
+  );
+  for (const r of roles.rows)
+    add(r.rolname, "a sealed store's role logs in, has an elevated right or belongs to a role");
+  const members = await db.query<{ member: string; role: string }>(
+    `select r.rolname as member, s.rolname as role from pg_roles r, pg_roles s
+      where s.rolname like 'sealed\\_%' and ${APP} and pg_has_role(r.oid, s.oid, 'MEMBER')`,
+  );
+  for (const m of members.rows) add(m.member, `is a member of ${m.role}`);
+
+  const rights = await db.query<{ role: string; object: string }>(
+    `select r.rolname as role, n.nspname as object
+       from tenancy.sealed_store s join pg_namespace n on n.nspname = s.schema_name
+       join pg_roles r on ${APP} or (r.rolname like 'sealed\\_%' and r.rolname <> 'sealed_' || s.store)
+      where has_schema_privilege(r.oid, n.oid, 'USAGE') or has_schema_privilege(r.oid, n.oid, 'CREATE')
+     union
+     select r.rolname, n.nspname || '.' || c.relname
+       from tenancy.sealed_store s join pg_namespace n on n.nspname = s.schema_name
+       join pg_class c on c.relnamespace = n.oid and c.relkind in ('r', 'p', 'v', 'm', 'f')
+       join pg_roles r on ${APP} or (r.rolname like 'sealed\\_%' and r.rolname <> 'sealed_' || s.store)
+      where has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+         or has_any_column_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE')`,
+  );
+  for (const x of rights.rows) add(x.object, `${x.role} has a right in a sealed store`);
+
+  const tables = await db.query<{ name: string }>(
+    `select n.nspname || '.' || c.relname as name
+       from tenancy.sealed_store s join pg_namespace n on n.nspname = s.schema_name
+       join pg_class c on c.relnamespace = n.oid
+      where c.relkind in ('v', 'm', 'f')
+         or (c.relkind in ('r', 'p')
+             and (not c.relrowsecurity or not c.relforcerowsecurity
+                  or not exists (select 1 from pg_attribute a
+                                  where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped)))`,
+  );
+  for (const t of tables.rows)
+    add(t.name, "a sealed store holds only tables with tenant_id and forced row level security");
+  const views = await db.query<{ name: string }>(
+    `select distinct vn.nspname || '.' || v.relname as name
+       from tenancy.sealed_store s join pg_namespace n on n.nspname = s.schema_name
+       join pg_class c on c.relnamespace = n.oid
+       join pg_depend d on d.refobjid = c.oid and d.classid = 'pg_rewrite'::regclass
+       join pg_rewrite w on w.oid = d.objid
+       join pg_class v on v.oid = w.ev_class and v.oid <> c.oid
+       join pg_namespace vn on vn.oid = v.relnamespace
+      where vn.nspname <> n.nspname`,
+  );
+  for (const v of views.rows) add(v.name, "a view outside a sealed store reads it");
+  const definers = await db.query<{ name: string }>(
+    `select pn.nspname || '.' || p.proname as name
+       from tenancy.sealed_store s cross join pg_proc p
+       join pg_namespace pn on pn.oid = p.pronamespace
+      where case when p.prosecdef and p.prokind in ('f', 'p')
+                 then pg_get_functiondef(p.oid) ~ ('\\m' || s.schema_name || '\\M') else false end`,
+  );
+  for (const f of definers.rows) add(f.name, "a SECURITY DEFINER function names a sealed store");
+  if (there.rows[0].capture) {
+    const captured = await db.query<{ name: string }>(
+      `select t.rel_name as name from audit.capture_table t
+         join tenancy.sealed_store s on split_part(t.rel_name, '.', 1) = s.schema_name`,
+    );
+    for (const c of captured.rows)
+      add(c.name, "capture copies a sealed store's rows where app_rw reads them");
+  }
   return findings;
 }
 

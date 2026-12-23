@@ -62,6 +62,9 @@ export const KMS_MAC_MAX_BYTES = 4096;
 /** Why a MAC key cannot MAC: every adapter fails closed with IPB-PORT-001 and one of these. */
 export type KmsMacRefusal = "key_unknown" | "not_a_mac_key" | "key_version_unknown";
 
+/** A sealed store's name (PR-EQ-027): a lower-case letter, then 1 to 30 of a-z 0-9 _. */
+export const SEALED_STORE_NAME = /^[a-z][a-z0-9_]{1,30}$/;
+
 export interface KmsPort extends Port {
   encrypt(keyId: string, plaintext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
   decrypt(keyId: string, ciphertext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
@@ -111,6 +114,13 @@ export interface KmsPort extends Port {
   createTenantMacKey?(tenantId: string): Promise<{ keyId: string }>;
   /** One customer-managed key per tenant for REGULATED fields (IPB-01 KMS reference). */
   createTenantKey(tenantId: string): Promise<{ keyId: string }>;
+  /**
+   * The tenant's key for one sealed store (Equator PR-EQ-027; R1-D-559): apart from its field key,
+   * with its own id (`sealedStoreKeyId` in `@infrabyx/tenancy`) and its own rotation. Idempotent.
+   * `store` matches `SEALED_STORE_NAME`. Make it when the tenant is set up. Optional: an adapter
+   * without it holds no sealed store.
+   */
+  createSealedStoreKey?(tenantId: string, store: string): Promise<{ keyId: string }>;
   /** Scheduled, never immediate; ≥ 30 days and maker-checker approved upstream (IPB-02-20). */
   scheduleKeyDeletion(keyId: string, days: number): Promise<{ deletionDate: string }>;
   listAlgorithms(): Promise<string[]>;
