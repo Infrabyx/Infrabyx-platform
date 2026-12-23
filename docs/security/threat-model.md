@@ -2032,8 +2032,8 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched
-  a managed provider to the account's tenant. **Residual:** a provider an operator configured by hand is not guarded,
-  and its alias is passed on as it is; absence proves nothing.
+  a managed provider to the account's tenant. A provider configured by hand, or removed since, is never named.
+  **Residual:** a sign-in through a hand-configured provider is still accepted, without `idp`; absence proves nothing.
 - **E (asking for a factor as a way in):** `requireSecondFactor` assigns no role and removes no factor. It refuses a
   person of another tenant (`IPB-IDN-001`) and only adds an enrolment action. **Residual:** the first factor is set up
   by whoever holds the password, as at any first sign-in; the API's own floor refuses the role until then.
