@@ -44,6 +44,16 @@ export const VerifiedClaims = z.object({
    * that can tell (Keycloak with `identityBrokers`), so absence alone never proves a local sign-in.
    */
   idp: z.string().min(1).max(255).optional(),
+  /**
+   * The Ecosystem Spec's staff claims (v1.2 §4.6; OperationsHub PR-OH-14): the staff organisation,
+   * the legal entities the person works for, and the grants the session holds. Read only by an
+   * adapter with `staffClaims` on; absent means the token did not say, never "all" or "none".
+   */
+  org_id: z.string().min(1).max(128).optional(),
+  entity_scope: z.array(z.string().min(1).max(128)).max(200).optional(),
+  grant_ids: z.array(z.string().min(1).max(128)).max(200).optional(),
+  /** The claims a product named in its adapter's `extraClaims`, each checked by its own schema. */
+  ext: z.record(z.string(), z.unknown()).optional(),
   /** Session id, checked against revoked sessions (IPB-02-05). */
   sid: z.string().optional(),
   exp: z.number().int(),
@@ -122,6 +132,34 @@ export interface IdentitySessionRefresh extends Port {
   verifyToken(jwt: string): Promise<VerifiedClaims>;
 }
 
+/** What a person's own factor and session calls look at. */
+export type OwnSessionClaims = Pick<VerifiedClaims, "sub" | "tid" | "sid" | "act" | "auth_time">;
+
+/** One second factor or passkey; never its secret or key. */
+export interface IdentityFactor {
+  id: string;
+  type: "totp" | "passkey";
+  /** The name the person gave it. */
+  label?: string;
+  createdAt?: string;
+}
+
+/** One open session. The IP address is left out on purpose. */
+export interface IdentitySession {
+  id: string;
+  current: boolean;
+  /** The applications the session is signed in to, by client id. */
+  clients: string[];
+  startedAt: string;
+  lastActiveAt: string;
+}
+
+export interface SignInEvent {
+  at: string;
+  outcome: "signed_in" | "failed" | "signed_out";
+  client?: string;
+}
+
 export interface IdentityPort extends Port, IdentityProvisioning {
   /**
    * The refresh-token grant with rotation and reuse detection (PR-LDC-03, R1-D-77); see
@@ -155,6 +193,43 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    * display name. Optional: an adapter without it refuses with IPB-PORT-001 `unsupported`.
    */
   displayNameOf?(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined>;
+  /**
+   * The display names of up to 100 people of tenant `tid`, by their `sub`, for a screen that shows
+   * who did something (FinbyxCl PR-FBX-108). Names only. A person of another tenant, an unknown id
+   * and a person without a name are left out, and the answer does not say which. `tid` is the
+   * caller's own verified tenant; the product decides who may ask and limits how often. Optional:
+   * an adapter without it refuses with IPB-PORT-001 `unsupported`.
+   */
+  displayNamesOf?(tid: string, subs: readonly string[]): Promise<Record<string, string>>;
+  /**
+   * A person's own second factors and passkeys (EquatorCl PR-EQ-007). Each of these five methods
+   * takes the person's verified claims, checks the tenant, and refuses claims with `act` (someone
+   * acting for the person) with IPB-SEC-001. All optional: an adapter without one refuses with
+   * IPB-PORT-001 `unsupported`.
+   */
+  listFactors?(claims: OwnSessionClaims): Promise<IdentityFactor[]>;
+  /**
+   * Remove one of the person's own factors. Needs a sign-in at most 300 seconds old (IPB-SEC-001,
+   * `meta.step_up`). `roles` are all roles the person holds as the product knows them, those of
+   * `tenancy.membership` included. Refused with IPB-IDN-001: `not_found`, or `last_factor` where a
+   * role needs a second factor or where nothing would be left to sign in with. The person's other
+   * sessions end.
+   */
+  removeFactor?(
+    claims: OwnSessionClaims,
+    roles: readonly string[],
+    factorId: string,
+  ): Promise<{ sessionsEnded: number }>;
+  /** The person's own open sessions, newest first; `current` marks this one (PR-EQ-015). */
+  listSessions?(claims: OwnSessionClaims): Promise<IdentitySession[]>;
+  /** End one of the person's own sessions; IPB-IDN-001 `not_found` for any other. */
+  revokeSession?(claims: OwnSessionClaims, sessionId: string): Promise<void>;
+  /**
+   * The person's own sign-ins, failed sign-ins and sign-outs, newest first, at most 200. `days` is
+   * 1 to 30. Refused with IPB-PORT-001 `not_enabled` where the realm keeps no such events. The
+   * product records each read in its audit ledger.
+   */
+  signInHistory?(claims: OwnSessionClaims, o: { days: number }): Promise<SignInEvent[]>;
   /**
    * Tell the IdP that a person now holds `roles`, so that it asks for a second factor at their next
    * sign-in when one of them is on the factor floor and none is set up (EquatorCl PR-EQ-029 (3)).

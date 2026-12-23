@@ -3,6 +3,7 @@
 // to the PL1 VerifiedClaims schema; revoked sessions and users are refused on every replica within
 // 60 s (IPB-02-05, PL2-D-53); privileged roles without MFA are refused at the API (IPB-02-02).
 import { lookup } from "node:dns/promises";
+import type { z } from "zod";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import {
@@ -35,7 +36,10 @@ const refused = (reason: string, detail: string): never => {
 const MFA_AMR = new Set(["otp", "mfa", "hwk", "swk", "sc", "user", "webauthn", "passkey", "totp"]);
 
 /** Map a verified token payload to VerifiedClaims. Principal type travels as `ptyp`. */
-export function toVerifiedClaims(raw: Record<string, unknown>): VerifiedClaims {
+export function toVerifiedClaims(
+  raw: Record<string, unknown>,
+  o: StaffClaimOptions = {},
+): VerifiedClaims {
   const roles = (Array.isArray(raw.roles) ? raw.roles : []).filter(
     (r): r is string => typeof r === "string" && RoleSchema.safeParse(r).success,
   );
@@ -63,6 +67,12 @@ export function toVerifiedClaims(raw: Record<string, unknown>): VerifiedClaims {
       ? { auth_time: raw.auth_time }
       : {}),
     ...(typeof raw.sid === "string" ? { sid: raw.sid } : {}),
+    ...(o.staffClaims
+      ? Object.fromEntries(
+          STAFF_CLAIMS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]] as const),
+        )
+      : {}),
+    ...(o.extraClaims ? { ext: extraClaims(raw, o.extraClaims) } : {}),
     exp: raw.exp,
     iat: raw.iat,
   };
@@ -73,6 +83,93 @@ export function toVerifiedClaims(raw: Record<string, unknown>): VerifiedClaims {
       `token claims do not match the platform schema: ${r.error.issues[0]?.path.join(".")}`,
     );
   return r.data!;
+}
+
+/** Claims beyond the platform's own, read only when an adapter is told to (PR-OH-14). */
+export interface StaffClaimOptions {
+  /** Read `org_id`, `entity_scope` and `grant_ids` (Ecosystem Spec v1.2 §4.6). */
+  staffClaims?: boolean;
+  /**
+   * Your product's own claims, each with the schema it must meet, put under `claims.ext`. An absent
+   * claim is parsed as `undefined`, so mark an optional one `.optional()`. A claim that fails its
+   * schema refuses the token.
+   */
+  extraClaims?: Readonly<Record<string, z.ZodType>>;
+}
+const STAFF_CLAIMS = ["org_id", "entity_scope", "grant_ids"] as const;
+/** Claims with a meaning of their own; a product's extra claim may not take their name. */
+const TAKEN_CLAIMS: ReadonlySet<string> = new Set([
+  ...Object.keys(VerifiedClaims.shape),
+  ...["ptyp", "iss", "aud", "nbf", "jti", "azp", "cnf", "nonce", "scope", "client_id", "events"],
+]);
+
+/** A name that is taken or unusable is a mistake in the set-up, so it throws at start. */
+export function checkExtraClaims(extra: StaffClaimOptions["extraClaims"]): void {
+  const names = Object.keys(extra ?? {});
+  if (names.length > 16) throw new TypeError("extraClaims: at most 16 claims");
+  for (const n of names)
+    if (!/^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$/.test(n) || TAKEN_CLAIMS.has(n))
+      throw new TypeError(`extraClaims: "${n}" is not a name a product can use`);
+}
+
+function extraClaims(
+  raw: Record<string, unknown>,
+  schemas: NonNullable<StaffClaimOptions["extraClaims"]>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, schema] of Object.entries(schemas)) {
+    const r = schema.safeParse(raw[name]);
+    if (!r.success) refused("claims", `the token's ${name} claim does not match its schema`);
+    if (r.data !== undefined) out[name] = r.data;
+  }
+  return out;
+}
+
+/** `displayNamesOf` for an adapter that reads one person at a time: at most eight at once. */
+export async function namesOf(
+  subs: readonly string[],
+  read: (sub: string) => Promise<string | undefined>,
+): Promise<Record<string, string>> {
+  const ids = [...new Set(subs)];
+  if (ids.length > 100) throw new RangeError("displayNamesOf: at most 100 people at a time");
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 8)
+    await Promise.all(
+      ids.slice(i, i + 8).map(async (id) => {
+        // An id is a path segment at the IdP: anything else is nobody's.
+        const name = /^[A-Za-z0-9_-]{1,128}$/.test(id) ? await read(id) : undefined;
+        if (name) out.set(id, name);
+      }),
+    );
+  return Object.fromEntries(out);
+}
+
+/** Seconds a sign-in may lie ahead of this clock. */
+const AUTH_TIME_SKEW_SECONDS = 30;
+
+/**
+ * A staff route that needs a recent sign-in (OperationsHub PR-OH-25): the person authenticated at
+ * most `maxAgeSeconds` ago, counted from `auth_time`. `iat` never counts, because a silent renewal
+ * gives a new one. A missing `auth_time`, an old one and one more than 30 seconds ahead are all
+ * refused with `IPB-SEC-001` in step-up form, and the answer does not say which it was;
+ * `stepUpChallenge` turns it into the RFC 9470 401. A customer's session: `assertCustomerStepUp`.
+ */
+export function assertRecentSignIn(
+  claims: Pick<VerifiedClaims, "auth_time">,
+  o: { maxAgeSeconds: number; now?: number },
+): void {
+  if (!Number.isInteger(o.maxAgeSeconds) || o.maxAgeSeconds < 60 || o.maxAgeSeconds > 86_400)
+    throw new TypeError("assertRecentSignIn: maxAgeSeconds is a whole number from 60 to 86400");
+  const t = claims.auth_time;
+  const age =
+    typeof t === "number" && Number.isFinite(t)
+      ? Math.floor((o.now ?? Date.now()) / 1000) - t
+      : Number.NaN;
+  if (age >= -AUTH_TIME_SKEW_SECONDS && age <= o.maxAgeSeconds) return;
+  throw new IpbError("IPB-SEC-001", {
+    detail: "sign in again to do this",
+    meta: { step_up: true, max_age: o.maxAgeSeconds },
+  });
 }
 
 /**
@@ -139,16 +236,31 @@ export function assertMfaForRoles(
 }
 
 /**
- * The RFC 9470 answer for a step-up `IPB-SEC-001` from `assertMfaForRoles`: status 401 and
+ * The RFC 9470 answer for a step-up `IPB-SEC-001` from `assertMfaForRoles` or `assertRecentSignIn`: status 401 and
  * `WWW-Authenticate: Bearer error="insufficient_user_authentication", ..., acr_values="..."`.
  * Returns null for any other error, which keeps its own status.
  */
-export function stepUpChallenge(
-  e: unknown,
-): { status: 401; headers: { "www-authenticate": string }; requiredAcr: string } | null {
+export function stepUpChallenge(e: unknown): {
+  status: 401;
+  headers: { "www-authenticate": string };
+  /** Empty when only the age of the sign-in matters (`assertRecentSignIn`). */
+  requiredAcr: string;
+  /** Seconds; send it as `max_age` when you start the sign-in again. */
+  maxAge?: number;
+} | null {
   if (!(e instanceof IpbError) || e.code !== "IPB-SEC-001" || e.meta?.step_up !== true) return null;
   // A customer step-up (PR-UDF-056) answers with the DPoP scheme: `customerStepUpChallenge`.
   if (e.meta.customer === true) return null;
+  const age = e.meta.max_age;
+  if (e.meta.required_acr === undefined && Number.isInteger(age))
+    return {
+      status: 401,
+      requiredAcr: "",
+      maxAge: age as number,
+      headers: {
+        "www-authenticate": `Bearer error="insufficient_user_authentication", error_description="A recent sign-in is required", max_age=${age as number}`,
+      },
+    };
   const acr = e.meta.required_acr;
   if (typeof acr !== "string" || !ACR_VALUES.test(acr)) return null;
   const description =
@@ -591,7 +703,7 @@ export function brokerInfo(b: BrokerRecord): IdentityProviderInfo {
 
 // ---- verifier -----------------------------------------------------------------------------------
 
-export interface TokenVerifierOptions {
+export interface TokenVerifierOptions extends StaffClaimOptions {
   issuer: string;
   audience: string | readonly string[];
   jwksUrl: string;
@@ -609,6 +721,7 @@ export class TokenVerifier {
   private readonly jwks: JwksCache;
 
   constructor(private readonly o: TokenVerifierOptions) {
+    checkExtraClaims(o.extraClaims);
     this.jwks = new JwksCache({
       fetchJwks: async () => {
         const r = await o.egress(o.jwksUrl);
@@ -639,7 +752,7 @@ export class TokenVerifier {
       },
       this.o.now?.() ?? Date.now(),
     );
-    const v = toVerifiedClaims(this.o.mapClaims ? this.o.mapClaims(claims) : claims);
+    const v = toVerifiedClaims(this.o.mapClaims ? this.o.mapClaims(claims) : claims, this.o);
     if (await this.o.revocations?.isRevoked(v))
       refused("revoked", "session or user has been revoked");
     return { claims: v, raw: claims };

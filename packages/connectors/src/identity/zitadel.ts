@@ -50,6 +50,8 @@ import {
   type RefreshFamily,
   type RefreshTokenLedger,
   type RevocationStore,
+  type StaffClaimOptions,
+  namesOf,
 } from "./common.js";
 
 type Egress = ReturnType<typeof createEgress>;
@@ -138,7 +140,7 @@ export function zitadelProjectRoles(
 export const scimUserId = (orgId: string, externalId: string): string =>
   `ext${sha256Hex(`${orgId}:${externalId}`).slice(0, 40)}`;
 
-export interface ZitadelIdentityOptions {
+export interface ZitadelIdentityOptions extends StaffClaimOptions {
   /** Issuer and API base, e.g. https://id.example.in (AUTH_ISSUER_URL). */
   baseUrl: string;
   /** Organisation of this product's users; project holding the platform roles. */
@@ -253,6 +255,8 @@ export class ZitadelIdentity implements IdentityPort {
       algorithms: ["ES256"],
       mapClaims: zitadelClaims,
       ...(o.jwksCacheSeconds !== undefined ? { jwksCacheSeconds: o.jwksCacheSeconds } : {}),
+      ...(o.staffClaims ? { staffClaims: true } : {}),
+      ...(o.extraClaims ? { extraClaims: o.extraClaims } : {}),
       revocations: o.revocations,
       ...(o.now ? { now: o.now } : {}),
     });
@@ -442,6 +446,17 @@ export class ZitadelIdentity implements IdentityPort {
       });
     const name = (user.human?.profile?.displayName ?? "").trim();
     return name || undefined;
+  }
+
+  /** Names of people of one tenant, a few reads at a time (PR-FBX-108). */
+  displayNamesOf(tid: string, subs: readonly string[]): Promise<Record<string, string>> {
+    return namesOf(subs, (sub) =>
+      this.displayNameOf({ sub, tid }).catch((e: unknown) => {
+        const m = (e as PortError).meta;
+        if (m?.reason === "tenant_mismatch" || m?.status === 404) return undefined;
+        throw e;
+      }),
+    );
   }
 
   /**
