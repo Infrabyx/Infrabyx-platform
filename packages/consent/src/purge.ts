@@ -7,7 +7,8 @@
 // cookie expired, or, for a marketing lead's form consent, 3 years after its end 24 months past the
 // last interaction unless the person has an active relationship (#57); never under legal hold. Any
 // other delete is refused for every caller. Status rows whose consent records are all gone leave
-// 24 months after their last change, unless held (#57).
+// 24 months after their last change, unless held (#57). A tenant's first run since `consent/0007`
+// reports what is due and deletes nothing (owner, 23 Dec 2026; #337 (2)).
 //
 // `sweepPurposes()` is #95's purge (OWNER-QUESTIONS #95, the owner's approval of this deletion;
 // R1-plan M41; R1-D-72): purpose-consent records and their notice versions are kept 8 years after
@@ -79,6 +80,74 @@ const PURPOSE_DUE = `not exists (
                            and w.purpose = r.purpose and w.action = 'withdrawn'
                            and w.recorded_at >= r.recorded_at and w.recorded_at >= now() - interval '8 years')`;
 
+/**
+ * The consent records `r` that may go: the restrictive policy of `consent/0002`, which decides, and
+ * one clause that only keeps more: a choice stays with an earlier one under the platform's legal
+ * hold, which would otherwise read as still standing (as `keepWith` does for the product's holds).
+ */
+const RECORD_DUE = `not exists (
+                        select 1 from consent.subject_status h
+                         where h.tenant_id = r.tenant_id and h.legal_hold
+                           and h.subject_ref = coalesce(r.principal_ref, 'cid:' || r.cid))
+                  and (
+                    exists (
+                        select 1 from consent.record n
+                         where n.tenant_id = r.tenant_id and n.recorded_at > r.recorded_at
+                           and coalesce(n.brand_pack_id, '') = coalesce(r.brand_pack_id, '')
+                           and ((r.cid is not null and n.cid = r.cid)
+                                or (r.principal_ref is not null and n.principal_ref = r.principal_ref))
+                           and n.recorded_at < now() - interval '3 years')
+                    or (r.method in ('CMP_BANNER', 'PREFERENCE_CENTRE')
+                        and r.recorded_at < now() - interval '3 years' - interval '365 days')
+                    or (r.method = 'FORM' and 'LEAD_CONTACT' = any(r.purposes)
+                        and not exists (
+                          select 1 from consent.subject_status s
+                           where s.tenant_id = r.tenant_id and s.active_relationship
+                             and s.subject_ref = coalesce(r.principal_ref, 'cid:' || r.cid))
+                        and greatest(r.recorded_at, coalesce((
+                          select s.last_interaction_at from consent.subject_status s
+                           where s.tenant_id = r.tenant_id
+                             and s.subject_ref = coalesce(r.principal_ref, 'cid:' || r.cid)), r.recorded_at))
+                            < now() - interval '24 months' - interval '3 years'))
+                  and r.recorded_at < now() - interval '3 years'
+                  and not exists (
+                        select 1 from consent.record e
+                          join consent.subject_status h
+                            on h.tenant_id = e.tenant_id and h.legal_hold
+                           and h.subject_ref = coalesce(e.principal_ref, 'cid:' || e.cid)
+                         where e.tenant_id = r.tenant_id and e.recorded_at <= r.recorded_at and e.id <> r.id
+                           and coalesce(e.brand_pack_id, '') = coalesce(r.brand_pack_id, '')
+                           and ((r.cid is not null and e.cid = r.cid)
+                                or (r.principal_ref is not null and e.principal_ref = r.principal_ref)))`;
+
+/** The status rows `s` that may go: the restrictive policy of `consent/0004`, which decides. */
+const SUBJECT_DUE = `not s.legal_hold and s.updated_at < now() - interval '24 months'
+                  and not exists (
+                        select 1 from consent.record r
+                         where r.tenant_id = s.tenant_id
+                           and coalesce(r.principal_ref, 'cid:' || r.cid) = s.subject_ref)
+                  and not exists (
+                        select 1 from consent.purpose_record p
+                         where p.tenant_id = s.tenant_id and p.subject_ref = s.subject_ref)`;
+
+/** The ledger action of a tenant's first run: what has become due, and nothing deleted. */
+export const PURGE_REPORT_ACTION = "consent.purge.report";
+const REPORTED = Symbol("reported");
+
+/** What `sweep` did. */
+export interface ConsentSweepResult {
+  /** Consent records deleted. */
+  deleted: number;
+  /** Status rows deleted. */
+  subjects: number;
+  /**
+   * The tenants this run only reported on, with what is due there (OWNER-QUESTIONS #337 (2)): the
+   * next run deletes it. Records your product holds are counted here and never deleted. Absent when
+   * no tenant had its first run.
+   */
+  reported?: Array<{ tenantId: string; records: number; subjects: number }>;
+}
+
 const purgeContext = (tenantId: string): KernelContext => ({
   tenantId,
   principal: { id: CONSENT_PURGE_PRINCIPAL_ID, type: "service", roles: ["SVC_CONSENT_RETENTION"] },
@@ -134,8 +203,12 @@ export class ConsentPurge {
     );
   }
 
-  async sweep(o: { batch?: number } = {}): Promise<{ deleted: number; subjects: number }> {
-    const batch = Math.min(o.batch ?? 500, 1000);
+  /**
+   * The daily purge. A tenant's first run since `consent/0007` deletes nothing: it reports how many
+   * records and status rows are due (`reported`, and a `consent.purge.report` ledger entry).
+   */
+  async sweep(o: { batch?: number } = {}): Promise<ConsentSweepResult> {
+    const batch = Math.max(1, Math.min(o.batch ?? 500, 1000));
     const records = await this.reader.read<{ tenant_id: string }>(
       "consent.record",
       `select tenant_id from consent.record where recorded_at < now() - interval '3 years' group by tenant_id order by tenant_id`,
@@ -144,19 +217,95 @@ export class ConsentPurge {
       "consent.subject_status",
       `select tenant_id from consent.subject_status where updated_at < now() - interval '24 months' group by tenant_id order by tenant_id`,
     );
-    let deleted = 0;
-    for (const t of records) {
-      const unheld = this.unheld(t.tenant_id, "consent.record");
-      for (;;) {
-        const n = await this.purgeBatch(t.tenant_id, batch, unheld);
-        deleted += n;
-        if (n < batch) break;
+    const tenants = [...new Set([...records, ...statuses].map((x) => x.tenant_id))].sort();
+    const reported: NonNullable<ConsentSweepResult["reported"]> = [];
+    const errors: unknown[] = [];
+    const out: ConsentSweepResult = { deleted: 0, subjects: 0 };
+    for (const tenantId of tenants)
+      try {
+        const due = await this.report(tenantId);
+        if (due) {
+          reported.push({ tenantId, ...due });
+          continue;
+        }
+        const unheld = this.unheld(tenantId, "consent.record");
+        // Where the last batch ended: kept records before it are not read again.
+        const from = { at: "-infinity" };
+        for (;;) {
+          const n = await this.purgeBatch(tenantId, batch, unheld, from);
+          out.deleted += n;
+          if (n < batch) break;
+        }
+        for (;;) {
+          const n = await this.purgeSubjects(tenantId, batch);
+          out.subjects += n;
+          if (n < batch) break;
+        }
+      } catch (e) {
+        // One tenant that fails never stops the purge of the others.
+        errors.push(e);
       }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "the purge failed for several tenants");
+    return { ...out, ...(reported.length ? { reported } : {}) };
+  }
+
+  /**
+   * A tenant's first run: counts what is due, once; undefined when it was reported an hour ago or
+   * more. Within the hour the same report is answered, so a run beside the first one, or a retry
+   * of it, deletes nothing either.
+   */
+  private async report(
+    tenantId: string,
+  ): Promise<{ records: number; subjects: number } | undefined> {
+    const ctx = purgeContext(tenantId);
+    const seen = await this.reportOf(ctx);
+    if (seen) return seen.settled ? undefined : { records: seen.records, subjects: seen.subjects };
+    try {
+      return await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const due = (
+            await tx.query<{ records: number; subjects: number }>(
+              `select (select count(*)::int from consent.record r where ${RECORD_DUE}) as records,
+                      (select count(*)::int from consent.subject_status s where ${SUBJECT_DUE}) as subjects`,
+            )
+          ).rows[0]!;
+          const ins = await tx.query(
+            `insert into consent.purge_report (tenant_id, records, subjects)
+             values ($1, $2, $3) on conflict (tenant_id) do nothing`,
+            [tenantId, due.records, due.subjects],
+          );
+          // Another worker reported it meanwhile: that is still this tenant's first run.
+          if (!ins.rowCount) throw REPORTED;
+          await this.o.audit.record(tx, {
+            action: PURGE_REPORT_ACTION,
+            resourceType: "consent_record",
+            resourceId: "batch",
+            after: { records: due.records, subjects: due.subjects, deleted: 0 },
+          });
+          return due;
+        },
+        { action: PURGE_REPORT_ACTION },
+      );
+    } catch (e) {
+      if (e !== REPORTED) throw e;
+      const other = await this.reportOf(ctx);
+      return other && { records: other.records, subjects: other.subjects };
     }
-    let subjects = 0;
-    for (const t of [...new Set(statuses.map((x) => x.tenant_id))])
-      subjects += await this.purgeSubjects(t, batch);
-    return { deleted, subjects };
+  }
+
+  private reportOf(ctx: KernelContext) {
+    return this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        (
+          await tx.query<{ records: number; subjects: number; settled: boolean }>(
+            `select records, subjects, reported_at <= now() - interval '1 hour' as settled
+               from consent.purge_report`,
+          )
+        ).rows[0],
+    );
   }
 
   /**
@@ -446,19 +595,20 @@ export class ConsentPurge {
           const free = await unheld?.pick(tx, size, async (exclude, n) =>
             (
               await tx.query<{ subject_ref: string }>(
-                `select subject_ref from consent.subject_status
-                  where updated_at < now() - interval '24 months' and subject_ref <> all($2::text[])
-                  order by updated_at, subject_ref limit $1`,
+                `select s.subject_ref from consent.subject_status s
+                  where ${SUBJECT_DUE} and s.subject_ref <> all($2::text[])
+                  order by s.updated_at, s.subject_ref limit $1`,
                 [n, exclude],
               )
             ).rows.map((x) => ({ id: x.subject_ref, subjectRefs: [x.subject_ref] })),
           );
-          // The restrictive policy decides which rows may go; this only bounds the batch.
+          // The restrictive policy decides which rows may go; the same test here picks the batch, so
+          // rows that must stay never fill it.
           const r = await tx.query(
             `delete from consent.subject_status where ctid in (
-               select ctid from consent.subject_status where updated_at < now() - interval '24 months'
-                  and ($2::text[] is null or subject_ref = any($2::text[]))
-                order by updated_at limit $1)`,
+               select s.ctid from consent.subject_status s where ${SUBJECT_DUE}
+                  and ($2::text[] is null or s.subject_ref = any($2::text[]))
+                order by s.updated_at limit $1)`,
             [size, free ?? null],
           );
           if (!r.rowCount) throw NOTHING_DUE;
@@ -485,10 +635,12 @@ export class ConsentPurge {
   private async purgeBatch(
     tenantId: string,
     size: number,
-    unheld?: UnheldRecords,
+    unheld: UnheldRecords | undefined,
+    from: { at: string },
   ): Promise<number> {
+    let upto = from.at;
     try {
-      return await this.o.kernel.mutate(
+      const n = await this.o.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
           const before = unheld?.held ?? 0;
@@ -500,11 +652,12 @@ export class ConsentPurge {
                 principal_ref: string | null;
                 pack: string;
               }>(
-                `select id, cid, principal_ref, coalesce(brand_pack_id, '') as pack
-                   from consent.record
-                  where recorded_at < now() - interval '3 years' and id <> all($2::text[])
-                  order by recorded_at, id limit $1`,
-                [n, exclude],
+                `select r.id, r.cid, r.principal_ref, coalesce(r.brand_pack_id, '') as pack
+                   from consent.record r
+                  where ${RECORD_DUE} and r.id <> all($2::text[])
+                    and r.recorded_at >= $3::timestamptz
+                  order by r.recorded_at, r.id limit $1`,
+                [n, exclude, from.at],
               )
             ).rows.map((x) => {
               const subjectRefs = [
@@ -515,16 +668,21 @@ export class ConsentPurge {
               return { id: x.id, subjectRefs, keepWith: subjectRefs.map((r) => `${x.pack} ${r}`) };
             }),
           );
-          // The restrictive policy decides which rows may go; this only bounds the batch.
-          const r = await tx.query<{ id: string }>(
-            `delete from consent.record where id in (
-               select id from consent.record where recorded_at < now() - interval '3 years'
-                  and ($2::text[] is null or id = any($2::text[]))
-                order by recorded_at, id limit $1)
-             returning id`,
-            [size, free ?? null],
+          // The restrictive policy decides which rows may go; the same test here picks the batch, so
+          // records that must stay never fill it (OWNER-QUESTIONS #337 (2)).
+          const r = await tx.query<{ id: string; upto: string }>(
+            `with gone as (
+               delete from consent.record where id in (
+                 select r.id from consent.record r where ${RECORD_DUE}
+                    and ($2::text[] is null or r.id = any($2::text[]))
+                    and r.recorded_at >= $3::timestamptz
+                  order by r.recorded_at, r.id limit $1)
+               returning id, recorded_at)
+             select id, (select max(recorded_at)::text from gone) as upto from gone`,
+            [size, free ?? null, from.at],
           );
           if (!r.rows.length) throw NOTHING_DUE;
+          upto = r.rows[0]!.upto;
           await this.o.audit.record(tx, {
             action: "consent.record.purge",
             resourceType: "consent_record",
@@ -539,6 +697,8 @@ export class ConsentPurge {
         },
         { action: "consent.record.purge" },
       );
+      from.at = upto;
+      return n;
     } catch (e) {
       if (e === NOTHING_DUE) return 0;
       throw e;

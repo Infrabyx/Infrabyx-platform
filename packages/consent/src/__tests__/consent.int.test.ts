@@ -23,6 +23,10 @@ const code = (p: Promise<unknown>) =>
     (e: { code?: string }) => e.code ?? String(e),
   );
 
+/** The report of the first run is an hour old: the next run deletes. */
+const reportSettled = () =>
+  db.admin.query("update consent.purge_report set reported_at = now() - interval '61 minutes'");
+
 beforeAll(async () => {
   db = await startPostgres();
   texts = new ConsentTexts({ kernel: db.kernel, audit: db.audit });
@@ -230,7 +234,18 @@ describe("the consent purge (OWNER-QUESTIONS #48)", () => {
       [ids[2]],
     );
     await db.admin.query("alter table consent.record enable trigger record_append_only");
-    const r = await new ConsentPurge({ kernel: db.kernel, audit: db.audit }).sweep();
+    const purge = new ConsentPurge({ kernel: db.kernel, audit: db.audit });
+    // The first run of a tenant reports and deletes nothing (OWNER-QUESTIONS #337 (2)).
+    expect(await purge.sweep()).toEqual({
+      deleted: 0,
+      subjects: 0,
+      reported: [{ tenantId: "tnt_platform", records: 1, subjects: 0 }],
+    });
+    // A second run within the hour, or a retry, still only reports.
+    expect((await purge.sweep()).reported).toHaveLength(1);
+    await reportSettled();
+    const r = await purge.sweep();
+    expect(r.reported).toBeUndefined();
     expect(r.deleted).toBe(1);
     expect(
       (

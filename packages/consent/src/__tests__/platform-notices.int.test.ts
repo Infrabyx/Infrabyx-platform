@@ -480,6 +480,12 @@ describe("OWNER-QUESTIONS #95: the purpose-consent purge sweep (R1-D-72)", () =>
       [T],
     );
     const purge = new ConsentPurge({ kernel: db.kernel, audit: db.audit });
+    // The tenant's first run only reports.
+    expect((await purge.sweep()).reported).toMatchObject([{ tenantId: T, subjects: 5 }]);
+    expect(await subjects.status(admin(T), "per_ended")).not.toBeNull();
+    await db.admin.query(
+      "update consent.purge_report set reported_at = now() - interval '61 minutes'",
+    );
     await purge.sweep();
     // per_ended (no record left) goes under #57's rule; per_ended_recent (a record left) stays.
     expect(await subjects.status(admin(T), "per_ended")).toBeNull();
