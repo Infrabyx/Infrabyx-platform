@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/contracts",
-  "version": "1.86.0",
+  "version": "1.87.0",
   "description": "Port interfaces, Zod schemas, event-catalogue types",
   "license": "UNLICENSED",
   "private": false,
