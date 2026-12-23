@@ -3,7 +3,7 @@
 // beyond their blocks (careers, group companies, trust, contact) add it here.
 import type { Metadata } from "next";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
-import { jobPostingLd, type PublishedContent } from "@infrabyx/cms";
+import { jobPostingLd, ldJson, type PublishedContent } from "@infrabyx/cms";
 import { Breadcrumb, Notice } from "@infrabyx/ui";
 import { PageBlocks, Rich } from "../../render/blocks.tsx";
 import { TrustCentreView } from "../../render/trust.tsx";
@@ -118,8 +118,8 @@ export default async function CmsPage({ params, searchParams }: Params) {
           type="application/ld+json"
           nonce={ctx.nonce}
           dangerouslySetInnerHTML={{
-            // JSON-LD with `<` escaped, so the payload cannot close the element.
-            __html: JSON.stringify(
+            // Escaped, so the payload cannot close the element.
+            __html: ldJson(
               jobPostingLd({
                 title: c.title,
                 description: b.department,
@@ -129,7 +129,7 @@ export default async function CmsPage({ params, searchParams }: Params) {
                 hiringOrganization: ctx.pack.body.legal_entity.name,
                 location: b.location,
               }),
-            ).replace(/</g, "\\u003c"),
+            ),
           }}
         />
       </article>

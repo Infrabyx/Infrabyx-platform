@@ -155,6 +155,14 @@ export {
   type DpopResult,
 } from "./dpop.js";
 export {
+  DpopKey,
+  createDpopKey,
+  createDpopProof,
+  sealDpopKey,
+  openDpopKey,
+  type DpopProofRequest,
+} from "./dpop-client.js";
+export {
   signAgentRequest,
   verifyAgentRequest,
   agentRequestKid,

@@ -210,10 +210,17 @@ export const videoObjectLd = (o: {
 const JSON_LD_UNSAFE = /[<>&\u2028\u2029]/g;
 const jsonLdEscape = (c: string) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
+/**
+ * The text of a JSON-LD script element, for a page that renders the element itself (a React server
+ * component's `dangerouslySetInnerHTML`; Equator PR-EQ-017): `ldScript`'s payload, escaped the same way.
+ */
+export const ldJson = (ld: unknown): string =>
+  JSON.stringify(ld).replace(JSON_LD_UNSAFE, jsonLdEscape);
+
 /** A JSON-LD object as a script element; `<`, `>`, `&`, U+2028 and U+2029 are `\u` escapes, so the
  * payload cannot close the tag or open a comment (PR-EQ-005). */
 export const ldScript = (ld: unknown, nonce?: string) =>
-  `<script type="application/ld+json"${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${JSON.stringify(ld).replace(JSON_LD_UNSAFE, jsonLdEscape)}</script>`;
+  `<script type="application/ld+json"${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${ldJson(ld)}</script>`;
 
 // --- Generated files ----------------------------------------------------------------------
 

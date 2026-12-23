@@ -11,6 +11,9 @@ export {
   // PAYMENTS (PR-UDF-120).
   FAKE_CHECKOUT_HOST,
   FakePayments,
+  // Messages kept in memory (PR-EQ-014).
+  RecordingEmail,
+  RecordingSms,
 } from "@infrabyx/fakes";
 
 export { MemoryFlagProvider, MemorySnapshotStore } from "@infrabyx/config/flags";

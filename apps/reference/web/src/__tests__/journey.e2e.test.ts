@@ -81,6 +81,20 @@ async function keycloakLogin(p: Page, who: { email: string; password: string }) 
   await p.waitForLoadState("domcontentloaded");
 }
 
+/**
+ * What Keycloak shows when a sign-in step does not leave it: the page, its message and the clock.
+ * Enrolment has come back to the same page now and then (#520, #769) with nothing in the log.
+ */
+async function keycloakAnswer(p: Page): Promise<string> {
+  const texts = await p
+    .locator('[id^="input-error"], .pf-v5-c-alert, .pf-c-alert, [role="alert"], #kc-error-message')
+    .allTextContents()
+    .catch(() => []);
+  const said = texts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const { pathname, searchParams } = new URL(p.url());
+  return `page ${pathname} (${searchParams.get("execution") ?? "no action"}), message: ${said.join(" | ") || "none"}`;
+}
+
 describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
   const who = existsSync(CREDENTIALS) ? owner() : { email: "", password: "" };
   let secret = new Uint8Array();
@@ -114,9 +128,17 @@ describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
     enrolStep = t.step;
     await page.locator("#totp").fill(t.code);
     if (await page.locator("#userLabel").count()) await page.locator("#userLabel").fill("journey");
+    // Whether the page still holds the secret the code was made from (never the secret itself).
+    const same = (await page.locator('input[name="totpSecret"]').getAttribute("value")) === raw;
     // Keycloak's save button on the authenticator setup page (`#saveTOTPBtn` in its login themes).
     await page.locator('#saveTOTPBtn, form#kc-totp-settings-form [type="submit"]').first().click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(`${BASE}/`).catch(async (cause: unknown) => {
+      const steps = Math.floor(Date.now() / 30_000) - enrolStep;
+      throw new Error(
+        `Keycloak did not finish the enrolment: ${await keycloakAnswer(page)}; same secret on the page: ${same}; 30-second steps since the code: ${steps}`,
+        { cause },
+      );
+    });
   });
 
   it("@IPB-02-AT-02 the API refuses the enrolment session, which has no second factor yet", async () => {

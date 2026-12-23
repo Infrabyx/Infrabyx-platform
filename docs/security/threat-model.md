@@ -2205,6 +2205,10 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 - **I (answers kept longer than needed):** off by default; where a product turns it on, the stored answers stay in the tenant's own rows under the same forced RLS, for at most 3650 days, and the days belong in that product's retention schedule. **T (a kept key answering a new request):** an expired key never answers; a new request deletes and replaces it, as before.
 
+### 3.301 A server's DPoP keys, local mail and recorded messages (PR-EQ-011, 014, 017, R1-D-563)
+
+- **I (a session's signing key leaking):** the private key is not a property of `DpopKey`, so it is in no log or JSON, and it leaves the module only sealed (AES-256-GCM, a sub-key of its own) with the session id as associated data: a sealed key copied to another session does not open. **S (a stolen token used without the key):** as in the verifier, a proof is for one method, URL, token and `jti`. **I (codes sent in the clear or kept in memory):** the plain SMTP adapter and the recording fakes refuse every environment but local, dev and test, and the adapter resolves its host first and refuses any public address. **T (script injection through JSON-LD):** `ldJson` is the same escaping `ldScript` uses, tested on the same hostile input.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

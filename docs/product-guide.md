@@ -3954,6 +3954,25 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ku. DPoP proofs on a server, local mail, and the JSON-LD text (`@infrabyx/crypto`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/cms` minors; PR-EQ-011, 014, 017; R1-D-563)
+
+```ts
+const key = createDpopKey(); // one per customer session; it shows only its public half
+const dpop = createDpopProof({ key, htm: "POST", htu: tokenEndpoint }); // a new one per request
+const kept = sealDpopKey(key, sessionStoreKey, sessionId); // for the session store your replicas share
+openDpopKey(kept, sessionStoreKey, sessionId);
+
+// The local stack's Mailpit (its page is on port 58025):
+new MailpitEmail({ env, brands: { equator: { from: "no-reply@equator.example" } } });
+const sms = new RecordingSms({ env: "test" }); // sms.lastTo("+91…")?.vars; RecordingEmail likewise
+
+<script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: ldJson(ld) }} />;
+```
+
+- **DPoP:** `accessToken` adds `ath`; `nonce` is for a server that answered `use_dpop_nonce`. In a browser keep `browserDpop`.
+- **Mailpit and the fakes** throw above `test`. From another container set `host: "mailpit", port: 1025`.
+- **Adopt:** EquatorCl drops its WebCrypto signer, `DevOtpMailbox` and `serializeJsonLd`. No migration, setting or environment variable.
+
 ## 7kt. Keeping expired idempotency keys (`@infrabyx/tenancy` minor; PR-FBX-23; R1-D-562)
 
 ```ts
