@@ -190,13 +190,20 @@ export function sanitiseSvg(input: string | Uint8Array): SanitisedSvg {
           el.removeChild(c);
           continue;
         }
-        // CSS is read from the text of <style> alone: drop everything else first, then check what is left.
-        if (name === "style")
+        // <style>, <title> and <desc> hold text only. CSS is read from the text alone, so the rest goes
+        // before the check; and inside <title> and <desc> an HTML page reads tags as HTML, not as SVG.
+        if (name === "style" || name === "title" || name === "desc") {
           for (const x of [...nodes(c.childNodes)])
             if (x.nodeType !== 3) {
-              removed.push(`${x.nodeType === 1 ? `<${x.nodeName}>` : x.nodeName} in <style>`);
+              removed.push(`${x.nodeType === 1 ? `<${x.nodeName}>` : x.nodeName} in <${name}>`);
               c.removeChild(x);
             }
+          // An empty one is written `<style/>`, which an HTML page may read as never closed.
+          if (!(c.textContent ?? "").trim()) {
+            el.removeChild(c);
+            continue;
+          }
+        }
         if (name === "style" && EXTERNAL_CSS.test(c.textContent ?? "")) {
           removed.push("<style> with an external reference");
           el.removeChild(c);

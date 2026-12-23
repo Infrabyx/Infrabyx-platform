@@ -319,10 +319,10 @@ function checkHref(raw: string, opts: TemplateLintOptions): string | undefined {
   const lower = v.toLowerCase();
   if (/^(javascript|vbscript|livescript|data|file|blob):/.test(lower))
     return `a ${lower.slice(0, lower.indexOf(":"))}: URL is not allowed in a link`;
-  if (/^mailto:[^\s<>"']+$/i.test(v) || /^tel:\+?[0-9().-]+$/i.test(v)) return undefined;
-  if (!lower.startsWith("https://")) return "a link must be an https:, mailto: or tel: URL";
   // What is checked must be what is sent: a character dropped here may stay in the browser's address.
   if (v !== d.trim()) return "a link may not hold spaces or control characters";
+  if (/^mailto:[^\s<>"']+$/i.test(v) || /^tel:\+?[0-9().-]+$/i.test(v)) return undefined;
+  if (!lower.startsWith("https://")) return "a link must be an https:, mailto: or tel: URL";
   if (v.includes("\\")) return "a link may not hold a backslash";
   let u: URL;
   try {
@@ -338,7 +338,8 @@ function checkHref(raw: string, opts: TemplateLintOptions): string | undefined {
 function checkImageSrc(raw: string): string | undefined {
   const d = decodeAttr(raw);
   const v = (d ?? "").replace(URL_IGNORED, "");
-  if (d !== null && DATA_IMAGE.test(v)) {
+  // The data itself may be wrapped over several lines; the scheme and type may not.
+  if (d !== null && DATA_IMAGE.test(v) && /^data:image\/[a-z]+;base64,/.test(d.trim())) {
     return v.length > TEMPLATE_LIMITS.inlineImage
       ? `an inline image is longer than ${TEMPLATE_LIMITS.inlineImage} characters`
       : undefined;

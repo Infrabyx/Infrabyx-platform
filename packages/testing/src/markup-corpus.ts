@@ -11,11 +11,11 @@ export interface MarkupCase {
 }
 
 const HOST = "hidden.example.test";
-/** What must never be left inside a tag or a style sheet. */
-const HIDDEN = new RegExp(
-  `(?:<[^>]*|<style[^>]*>[^<]*)(?:hidden\\.example|onerror\\s*=|javascript:)`,
-  "i",
-);
+/** What must never be left inside a tag, as written and after decoding the references used here. */
+const HIDDEN = /<[^>]*(?:hidden\.example|onerror\s*=)/i;
+const SCRIPT = /(?:href|src)\s*=\s*["']?javascript:/i;
+const decode = (s: string) =>
+  s.replace(/&#x0*9;|&#0*9;|&tab;|&newline;|[\t\n\r]/gi, "").replace(/&colon;/gi, ":");
 
 export const HOSTILE_HTML: readonly MarkupCase[] = [
   {
@@ -51,6 +51,14 @@ export const HOSTILE_HTML: readonly MarkupCase[] = [
 ];
 
 export const HOSTILE_SVG: readonly MarkupCase[] = [
+  {
+    name: "a style sheet inside a description",
+    markup: `<desc><style/><text>{} *{background:url(https://${HOST}/x)}</text><style>a{}</style></desc>`,
+  },
+  {
+    name: "a style sheet inside a title",
+    markup: `<title><style></style><text>{} *{background:url(https://${HOST}/x)}</text></title>`,
+  },
   {
     name: "an import split by CDATA",
     markup: `<style>@im<![CDATA[x]]>port "https://${HOST}/a.css";</style>`,
@@ -90,7 +98,15 @@ export function markupCorpusCases(
     name: `hides nothing: ${c.name}`,
     async run(clean) {
       const out = await clean(c.markup);
-      if (out !== null) expect(out).not.toMatch(HIDDEN);
+      if (out === null) return;
+      if (kind === "svg") {
+        // A logo has no reason to name another host, in whatever form; nor markup inside its texts.
+        expect(out).not.toContain(HOST);
+        expect(out).not.toMatch(/<(title|desc|style)\b[^>]*>[^<]*<(?!\/\1)/i);
+        return;
+      }
+      expect(out).not.toMatch(HIDDEN);
+      expect(decode(out)).not.toMatch(SCRIPT);
     },
   }));
 }

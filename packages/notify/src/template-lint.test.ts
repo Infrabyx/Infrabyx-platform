@@ -129,6 +129,8 @@ describe("PR-LDC-27 template lint", () => {
     ['<a href="https://good.example.test&Lt;/">x</a>', /character references/],
     ['<a href="https://good.example.test/?a=1&amp">x</a>', /character references/],
     ['<a href="https://good.exa&#32;mple.test/">x</a>', /spaces or control/],
+    ['<img src="d ata:image/png;base64,AAAA">', /inline PNG|remote images/],
+    ['<a href="m ailto:x@example.test">x</a>', /spaces or control/],
     ['<a hr\u212aef="x">x</a>', /is not allowed/],
     ['<a href="https://app.example.test\\@evil.example.test/">x</a>', /backslash/],
   ])("refuses %s", (html, message) => {

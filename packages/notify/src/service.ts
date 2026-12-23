@@ -105,6 +105,7 @@ import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/
 import type { Catalogue } from "./catalogue.js";
 import { assertPreferences, effectiveChannels, isCollectionClass, timing } from "./routing.js";
 import { renderEmailTemplate } from "./template-lint.js";
+import { TemplateUnavailable } from "./template-unavailable.js";
 import {
   MAX_STAFF_RECIPIENTS,
   assertStaffVars,
@@ -956,12 +957,11 @@ export class NotifyService implements NotifyPort {
         const sent = await this.callChannel(ctx, d, n, cls, address, attempt);
         return this.settle(ctx, d, sent.delivered ? "delivered" : "sent", { attempt, ...sent });
       } catch (e) {
-        if (!unknownOutcome(e))
-          return this.settle(ctx, d, "failed", {
-            attempt,
-            error: codeOf(e),
-            ...(await this.refusedTemplate(ctx, cls, d, n, e)),
-          });
+        if (!unknownOutcome(e)) {
+          const state = await this.settle(ctx, d, "failed", { attempt, error: codeOf(e) });
+          await this.tellOfRefusal(ctx, cls, d, n, e);
+          return state;
+        }
         if (cls.resend === "safe" && attempt < 2) continue;
         if (cls.resend === "safe")
           return this.settle(ctx, d, "failed", { attempt, error: codeOf(e) });
@@ -1357,7 +1357,6 @@ export class NotifyService implements NotifyPort {
       error?: string;
       inboxItemId?: string;
       attachments?: AttachmentReceipt[];
-      refused?: RefusedTemplate;
     },
   ): Promise<DeliveryState> {
     await this.o.kernel.mutate(
@@ -1394,7 +1393,6 @@ export class NotifyService implements NotifyPort {
             ...(o.attachments ? { attachments: o.attachments.map((a) => a.sha256) } : {}),
           },
         });
-        if (o.refused) await this.tellOwner(tx, ctx, d, o.refused);
       },
       { action: `notify.delivery.${state}` },
     );
@@ -1413,12 +1411,50 @@ export class NotifyService implements NotifyPort {
     const ch = d.channel;
     if (!TEMPLATE_REFUSALS.has(reason) || !this.o.templates) return {};
     if (ch !== "email" && ch !== "sms" && ch !== "whatsapp") return {};
-    const t = await this.o.templates(ctx, cls, ch, n.locale);
-    // The catalogue's own template is the product's to mend, not the tenant's.
-    if (t === undefined) return {};
-    return {
-      refused: { classId: cls.id, channel: ch, locale: n.locale ?? "", reason, ...t?.source },
-    };
+    let source: ResolvedTemplate["source"];
+    try {
+      const t = await this.o.templates(ctx, cls, ch, n.locale);
+      // The catalogue's own template is the product's to mend, not the tenant's.
+      if (t === undefined) return {};
+      source = t?.source;
+    } catch (again) {
+      source = again instanceof TemplateUnavailable ? again.source : undefined;
+    }
+    return { refused: { classId: cls.id, channel: ch, reason, ...source } };
+  }
+
+  /**
+   * After the delivery has settled, and in a transaction of its own: a notice that cannot be written
+   * (a Work Inbox that is down) must never keep the delivery, or the queue behind it, waiting. It is
+   * tried again at the next refused delivery.
+   */
+  private async tellOfRefusal(
+    ctx: KernelContext,
+    cls: NotificationClass,
+    d: DeliveryRow,
+    n: NotificationRow,
+    e: unknown,
+  ): Promise<void> {
+    const { refused } = await this.refusedTemplate(ctx, cls, d, n, e);
+    if (!refused) return;
+    const action = "notify.template.refused";
+    try {
+      await this.o.kernel.mutate(ctx, (tx) => this.tellOwner(tx, ctx, d, refused), { action });
+    } catch (failed) {
+      await this.o.kernel
+        .mutate(
+          ctx,
+          (tx) =>
+            this.o.audit.record(tx, {
+              action: "notify.template.notice_failed",
+              resourceType: "notification_template",
+              resourceId: refused.templateId ?? "none",
+              after: { class_id: cls.id, channel: d.channel, error: codeOf(failed) },
+            }),
+          { action: "notify.template.notice_failed" },
+        )
+        .catch(() => undefined);
+    }
   }
 
   /**
@@ -1434,12 +1470,12 @@ export class NotifyService implements NotifyPort {
   ): Promise<void> {
     const ref = r.templateId ?? "none";
     const first = await tx.query(
-      `insert into notify.template_notice as t (tenant_id, class_id, channel, locale, template_ref)
-       values ($1, $2, $3, $4, $5)
-       on conflict (tenant_id, class_id, channel, locale, template_ref) do update set noticed_at = now()
+      `insert into notify.template_notice as t (tenant_id, class_id, channel, template_ref)
+       values ($1, $2, $3, $4)
+       on conflict (tenant_id, class_id, channel, template_ref) do update set noticed_at = now()
          where t.noticed_at < now() - interval '24 hours'
        returning class_id`,
-      [ctx.tenantId, r.classId, r.channel, r.locale, ref],
+      [ctx.tenantId, r.classId, r.channel, ref],
     );
     if (!first.rowCount) return;
     const title = `Not sent: the ${r.channel} template of ${r.classId} is refused`;
@@ -1481,7 +1517,7 @@ export class NotifyService implements NotifyPort {
       action: "notify.template.refused",
       resourceType: "notification_template",
       resourceId: ref,
-      after: { class_id: r.classId, channel: r.channel, locale: r.locale, reason: r.reason },
+      after: { class_id: r.classId, channel: r.channel, reason: r.reason },
     });
   }
 
@@ -2825,7 +2861,6 @@ const TEMPLATE_REFUSALS: ReadonlySet<string> = new Set([
 interface RefusedTemplate {
   classId: string;
   channel: "email" | "sms" | "whatsapp";
-  locale: string;
   reason: string;
   templateId?: string;
   ownerId?: string;

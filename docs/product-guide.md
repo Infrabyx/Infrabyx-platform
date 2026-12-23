@@ -3967,8 +3967,7 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **It never stops in silence.** The person who proposed the template and the role `ORG_ADMIN` each get a critical Work Inbox
   item (action hint `correct_template`, link `/notifications/templates/<id>`), again after a day while it still fails. Pass
   `humanQueue` to `NotifyService` for this; without it the owner gets an in-app message instead. The ledger holds
-  `notify.template.refused` with the reason. The same holds for an SMS or WhatsApp template that is no longer registered; there
-  only the administrators are told. A resolver of your own may name `source: { templateId, ownerId }`.
+  `notify.template.refused` with the reason. The same holds for an SMS or WhatsApp template that is no longer registered. A resolver of your own may name `source: { templateId, ownerId }`.
 - **Logos (`sanitiseSvg`).** Styles that load a file through a CSS escape, a word split by a comment or an element, `image-set`,
   `@font-face` or similar are removed. Clean the logos you already store once more: `sanitiseSvg(stored)` must report nothing.
 - **Your own fields.** Run `markupCorpusCases("html")` or `("svg")` from `@infrabyx/testing` against every place of yours where a

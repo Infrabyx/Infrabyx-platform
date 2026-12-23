@@ -470,4 +470,54 @@ describe("R1-D-592 a refused template is never silent", () => {
       },
     ]);
   });
+
+  it("a notice that cannot be written never holds the delivery, and is tried again", async () => {
+    await db.admin.query("delete from notify.template_notice");
+    let down = true;
+    const raised: Item[] = [];
+    const flaky = new NotifyService(
+      options({
+        humanQueue: {
+          raise: async (_tx: unknown, item: Item) => {
+            if (down) throw new Error("inbox down");
+            raised.push(item);
+            return { id: "ibx_00000000000000000000000000" };
+          },
+        },
+      }),
+    );
+    // One version serves other languages by fallback, however odd the language asked for.
+    const a = await send(flaky, "tnt_a", "en-" + "x".repeat(60));
+    expect((await states(flaky, "tnt_a", a.notificationId)).email).toBe("failed:IPB-PORT-001");
+    expect((await db.admin.query("select 1 from notify.template_notice")).rowCount).toBe(0);
+    down = false;
+    for (const l of ["en", "hi-IN", "ta-IN"]) await send(flaky, "tnt_a", l);
+    expect(raised.filter((x) => x.title.includes("email"))).toHaveLength(2);
+  });
+
+  it("the person who chose an SMS template that is no longer registered is told", async () => {
+    await db.admin.query("delete from notify.template_notice");
+    const raised: Item[] = [];
+    const s = new NotifyService(
+      options({
+        humanQueue: {
+          raise: async (_tx: unknown, item: Item) => {
+            raised.push(item);
+            return { id: "ibx_00000000000000000000000000" };
+          },
+        },
+      }),
+    );
+    const kept = registeredSms.splice(0, 1);
+    try {
+      const r = await send(s, "tnt_a");
+      expect((await states(s, "tnt_a", r.notificationId)).sms).toBe("failed:IPB-PORT-001");
+    } finally {
+      registeredSms.push(...kept);
+    }
+    expect(raised.filter((x) => x.title.includes("sms")).map((x) => x.assignee.kind)).toEqual([
+      "user",
+      "role",
+    ]);
+  });
 });

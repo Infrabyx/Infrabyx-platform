@@ -345,6 +345,12 @@ describe("pack body", () => {
 
 describe("R1-D-592 nothing is hidden in a logo", () => {
   for (const c of markupCorpusCases("svg")) it(c.name, () => c.run((svg) => sanitiseSvg(svg).svg));
+  it("drops an empty style and keeps the text of a title", () => {
+    const w = (x: string) => `<svg xmlns="http://www.w3.org/2000/svg">${x}</svg>`;
+    expect(sanitiseSvg(w("<style/><title>A<tspan>b</tspan></title>")).svg).toBe(
+      w("<title>A</title>"),
+    );
+  });
   it("keeps an ordinary style and local references", () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:url(#g);stroke:#123456}</style><rect class="a" style="fill:url(#g)"/></svg>';
