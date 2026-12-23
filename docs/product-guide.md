@@ -3954,6 +3954,17 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kh. Debian's util-linux fix (security; every product that builds an image; PR-OH-26, R1-D-549)
+
+- **Do this:** copy `infra/docker/debian-fixes.sh` and `infra/docker/trivyignore.yaml` again, and rebuild your images. No
+  package release carries it, and there is no migration or setting.
+- **What it fixes:** CVE-2026-53613. The script now installs `2.38.1-5+deb12u4` of `libblkid1`, `libmount1`,
+  `libsmartcols1`, `libuuid1`, `mount`, `util-linux` and `util-linux-extra`, and `1:2.38.1-5+deb12u4` of `bsdutils`.
+- **Drop these six waivers** if you keep your own ignore file: CVE-2026-53613, CVE-2026-53615, CVE-2026-76642,
+  CVE-2026-78408, CVE-2026-78409 and CVE-2026-78410. A scan of the rebuilt base reports none of them.
+- **Your base must be the same:** Debian 12 (`node:24.22.3-bookworm-slim`). The script stops the build if another version
+  lands.
+
 ## 7kg. The database refuses a locked or unapproved setting (`config`, `tenancy` patches; security, PR-EQ-030, R1-D-548)
 
 - **What it does:** once you load your rules, PostgreSQL refuses any statement that gives a locked setting a value, or
