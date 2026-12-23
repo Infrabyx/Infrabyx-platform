@@ -21,6 +21,11 @@
 // platform notices go once no record in any tenant cites them (the foreign key decides), in one
 // `consent.purpose_notice.purge` entry in the platform tenant. Re-running it finds nothing more.
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import {
+  UnheldRecords,
+  type LegalHoldCheck,
+  type LegalHoldResource,
+} from "@infrabyx/contracts/legal-hold";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { canonicalDigest, newId } from "@infrabyx/crypto";
 import { ServiceReader } from "@infrabyx/tenancy";
@@ -59,6 +64,21 @@ export interface PurposeSweepResult {
   platformNotices: number;
 }
 
+/** The purpose records `r` that may go; the restrictive policy of `consent/0005` has the last word. */
+const PURPOSE_DUE = `not exists (
+                        select 1 from consent.subject_status h
+                         where h.tenant_id = r.tenant_id and h.subject_ref = r.subject_ref and h.legal_hold)
+                  and exists (
+                        select 1 from consent.subject_status s
+                         where s.tenant_id = r.tenant_id and s.subject_ref = r.subject_ref
+                           and not s.active_relationship and s.relationship_ended_at is not null
+                           and greatest(s.relationship_ended_at, r.recorded_at) < now() - interval '8 years')
+                  and not exists (
+                        select 1 from consent.purpose_record w
+                         where w.tenant_id = r.tenant_id and w.subject_ref = r.subject_ref
+                           and w.purpose = r.purpose and w.action = 'withdrawn'
+                           and w.recorded_at >= r.recorded_at and w.recorded_at >= now() - interval '8 years')`;
+
 const purgeContext = (tenantId: string): KernelContext => ({
   tenantId,
   principal: { id: CONSENT_PURGE_PRINCIPAL_ID, type: "service", roles: ["SVC_CONSENT_RETENTION"] },
@@ -70,6 +90,8 @@ export class ConsentPurge {
     private readonly o: {
       kernel: MutationKernel;
       audit: AuditSink;
+      /** Which due records the product holds; the purge leaves them (PR-OH-24 of 23 Dec, R1-D-547). */
+      legalHoldCheck?: LegalHoldCheck;
       onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
     },
   ) {
@@ -80,6 +102,36 @@ export class ConsentPurge {
       principalId: CONSENT_PURGE_PRINCIPAL_ID,
       ...(o.onRead ? { onRead: o.onRead } : {}),
     });
+  }
+
+  private unheld(tenantId: string, resourceType: LegalHoldResource): UnheldRecords | undefined {
+    const check = this.o.legalHoldCheck;
+    return check && new UnheldRecords(check, { tenantId, resourceType });
+  }
+
+  /** The due purpose records the product does not hold; undefined when it is not asked. */
+  private pickPurposes(
+    tx: Tx,
+    size: number,
+    unheld: UnheldRecords | undefined,
+    within: readonly string[] | null,
+  ): Promise<string[]> | undefined {
+    return unheld?.pick(tx, size, async (exclude, n) =>
+      (
+        await tx.query<{ id: string; subject_ref: string; purpose: string }>(
+          `select r.id, r.subject_ref, r.purpose from consent.purpose_record r
+            where ${PURPOSE_DUE}
+              and ($2::text[] is null or r.id = any($2::text[])) and r.id <> all($3::text[])
+            order by r.recorded_at, (r.action = 'withdrawn'), r.id limit $1`,
+          [n, within, exclude],
+        )
+      ).rows.map((x) => ({
+        id: x.id,
+        subjectRefs: [x.subject_ref],
+        // A grant kept without its withdrawal would read as a consent that still stands.
+        keepWith: [`${x.purpose} ${x.subject_ref}`],
+      })),
+    );
   }
 
   async sweep(o: { batch?: number } = {}): Promise<{ deleted: number; subjects: number }> {
@@ -93,12 +145,14 @@ export class ConsentPurge {
       `select tenant_id from consent.subject_status where updated_at < now() - interval '24 months' group by tenant_id order by tenant_id`,
     );
     let deleted = 0;
-    for (const t of records)
+    for (const t of records) {
+      const unheld = this.unheld(t.tenant_id, "consent.record");
       for (;;) {
-        const n = await this.purgeBatch(t.tenant_id, batch);
+        const n = await this.purgeBatch(t.tenant_id, batch, unheld);
         deleted += n;
         if (n < batch) break;
       }
+    }
     let subjects = 0;
     for (const t of [...new Set(statuses.map((x) => x.tenant_id))])
       subjects += await this.purgeSubjects(t, batch);
@@ -121,13 +175,15 @@ export class ConsentPurge {
     );
     const out: PurposeSweepResult = { records: 0, tenantNotices: 0, platformNotices: 0 };
     const platformNotices = new Set<string>();
-    for (const tenantId of [...new Set(ended.map((t) => t.tenant_id))].sort())
+    for (const tenantId of [...new Set(ended.map((t) => t.tenant_id))].sort()) {
+      const unheld = this.unheld(tenantId, "consent.purpose_record");
       for (;;) {
-        const r = await this.purgePurposeBatch(tenantId, batch, platformNotices);
+        const r = await this.purgePurposeBatch(tenantId, batch, platformNotices, unheld);
         out.records += r.records;
         out.tenantNotices += r.notices;
         if (r.records < batch) break;
       }
+    }
     if (platformNotices.size)
       out.platformNotices = await this.purgePlatformNotices(platformNotices);
     return out;
@@ -157,26 +213,21 @@ export class ConsentPurge {
       async (tx) => {
         if (!tx.unit) throw new Error("a dry run needs a kernel with savepoint units");
         let rows: Array<{ id: string; purpose: string; recorded_at: Date }> = [];
+        const free = await this.pickPurposes(
+          tx,
+          max,
+          this.unheld(tenantId, "consent.purpose_record"),
+          null,
+        );
         const u = await tx.unit(async (t) => {
           const r = await t.query<{ id: string; purpose: string; recorded_at: Date }>(
             `delete from consent.purpose_record where id in (
                select r.id from consent.purpose_record r
-                where not exists (
-                        select 1 from consent.subject_status h
-                         where h.tenant_id = r.tenant_id and h.subject_ref = r.subject_ref and h.legal_hold)
-                  and exists (
-                        select 1 from consent.subject_status s
-                         where s.tenant_id = r.tenant_id and s.subject_ref = r.subject_ref
-                           and not s.active_relationship and s.relationship_ended_at is not null
-                           and greatest(s.relationship_ended_at, r.recorded_at) < now() - interval '8 years')
-                  and not exists (
-                        select 1 from consent.purpose_record w
-                         where w.tenant_id = r.tenant_id and w.subject_ref = r.subject_ref
-                           and w.purpose = r.purpose and w.action = 'withdrawn'
-                           and w.recorded_at >= r.recorded_at and w.recorded_at >= now() - interval '8 years')
+                where ${PURPOSE_DUE}
+                  and ($2::text[] is null or r.id = any($2::text[]))
                 order by r.recorded_at, (r.action = 'withdrawn'), r.id limit $1)
              returning id, purpose, recorded_at`,
-            [max],
+            [max, free ?? null],
           );
           rows = r.rows;
           throw DRY_RUN;
@@ -244,8 +295,9 @@ export class ConsentPurge {
       throw new Error(`dry run ${o.dryRunId} is older than ${PURPOSE_DRY_RUN_VALID_HOURS} hours`);
     const out: PurposeSweepResult = { records: 0, tenantNotices: 0, platformNotices: 0 };
     const platformNotices = new Set<string>();
+    const unheld = this.unheld(tenantId, "consent.purpose_record");
     for (;;) {
-      const r = await this.purgePurposeBatch(tenantId, batch, platformNotices, {
+      const r = await this.purgePurposeBatch(tenantId, batch, platformNotices, unheld, {
         dryRunId: o.dryRunId,
         ids: dry.record_ids,
       });
@@ -262,34 +314,26 @@ export class ConsentPurge {
     tenantId: string,
     size: number,
     platformNotices: Set<string>,
+    unheld?: UnheldRecords,
     live?: { dryRunId: string; ids: readonly string[] },
   ): Promise<{ records: number; notices: number }> {
     try {
       return await this.o.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const within = live ? [...live.ids] : null;
+          const free = await this.pickPurposes(tx, size, unheld, within);
           // The restrictive policy decides which rows may go; the same test here only picks the
           // batch. Oldest first, a grant before a withdrawal recorded at the same instant.
           const r = await tx.query<{ id: string; notice_id: string | null; purpose: string }>(
             `delete from consent.purpose_record where id in (
                select r.id from consent.purpose_record r
-                where not exists (
-                        select 1 from consent.subject_status h
-                         where h.tenant_id = r.tenant_id and h.subject_ref = r.subject_ref and h.legal_hold)
-                  and exists (
-                        select 1 from consent.subject_status s
-                         where s.tenant_id = r.tenant_id and s.subject_ref = r.subject_ref
-                           and not s.active_relationship and s.relationship_ended_at is not null
-                           and greatest(s.relationship_ended_at, r.recorded_at) < now() - interval '8 years')
-                  and not exists (
-                        select 1 from consent.purpose_record w
-                         where w.tenant_id = r.tenant_id and w.subject_ref = r.subject_ref
-                           and w.purpose = r.purpose and w.action = 'withdrawn'
-                           and w.recorded_at >= r.recorded_at and w.recorded_at >= now() - interval '8 years')
+                where ${PURPOSE_DUE}
                   and ($2::text[] is null or r.id = any($2::text[]))
                 order by r.recorded_at, (r.action = 'withdrawn'), r.id limit $1)
              returning id, notice_id, purpose`,
-            [size, live ? [...live.ids] : null],
+            [size, free ?? within],
           );
           if (!r.rows.length) throw NOTHING_DUE;
           const cited = [...new Set(r.rows.map((x) => x.notice_id).filter((x) => x !== null))];
@@ -305,7 +349,12 @@ export class ConsentPurge {
             action: PURPOSE_PURGE_ACTION,
             resourceType: "purpose_consent",
             resourceId: "batch",
-            after: { rule: PURPOSE_RULE, records: r.rows.length, notices },
+            after: {
+              rule: PURPOSE_RULE,
+              records: r.rows.length,
+              notices,
+              ...(unheld ? { held: unheld.held - before } : {}),
+            },
           });
           // One entry per record deleted (PR-FBX-37): its id and purpose, never personal data.
           for (const x of r.rows)
@@ -389,16 +438,28 @@ export class ConsentPurge {
 
   /** Status rows with no consent record left, 24 months after their last change (#57). */
   private async purgeSubjects(tenantId: string, size: number): Promise<number> {
+    const unheld = this.unheld(tenantId, "consent.subject_status");
     try {
       return await this.o.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
+          const free = await unheld?.pick(tx, size, async (exclude, n) =>
+            (
+              await tx.query<{ subject_ref: string }>(
+                `select subject_ref from consent.subject_status
+                  where updated_at < now() - interval '24 months' and subject_ref <> all($2::text[])
+                  order by updated_at, subject_ref limit $1`,
+                [n, exclude],
+              )
+            ).rows.map((x) => ({ id: x.subject_ref, subjectRefs: [x.subject_ref] })),
+          );
           // The restrictive policy decides which rows may go; this only bounds the batch.
           const r = await tx.query(
             `delete from consent.subject_status where ctid in (
                select ctid from consent.subject_status where updated_at < now() - interval '24 months'
+                  and ($2::text[] is null or subject_ref = any($2::text[]))
                 order by updated_at limit $1)`,
-            [size],
+            [size, free ?? null],
           );
           if (!r.rowCount) throw NOTHING_DUE;
           await this.o.audit.record(tx, {
@@ -408,6 +469,7 @@ export class ConsentPurge {
             after: {
               rule: "no consent record left; 24 months after the last change",
               count: r.rowCount,
+              ...(unheld ? { held: unheld.held } : {}),
             },
           });
           return r.rowCount;
@@ -420,18 +482,47 @@ export class ConsentPurge {
     }
   }
 
-  private async purgeBatch(tenantId: string, size: number): Promise<number> {
+  private async purgeBatch(
+    tenantId: string,
+    size: number,
+    unheld?: UnheldRecords,
+  ): Promise<number> {
     try {
       return await this.o.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const free = await unheld?.pick(tx, size, async (exclude, n) =>
+            (
+              await tx.query<{
+                id: string;
+                cid: string | null;
+                principal_ref: string | null;
+                pack: string;
+              }>(
+                `select id, cid, principal_ref, coalesce(brand_pack_id, '') as pack
+                   from consent.record
+                  where recorded_at < now() - interval '3 years' and id <> all($2::text[])
+                  order by recorded_at, id limit $1`,
+                [n, exclude],
+              )
+            ).rows.map((x) => {
+              const subjectRefs = [
+                ...(x.principal_ref ? [x.principal_ref] : []),
+                ...(x.cid ? [`cid:${x.cid}`] : []),
+              ];
+              // A choice kept without the later one that changed it would read as still standing.
+              return { id: x.id, subjectRefs, keepWith: subjectRefs.map((r) => `${x.pack} ${r}`) };
+            }),
+          );
           // The restrictive policy decides which rows may go; this only bounds the batch.
           const r = await tx.query<{ id: string }>(
             `delete from consent.record where id in (
                select id from consent.record where recorded_at < now() - interval '3 years'
+                  and ($2::text[] is null or id = any($2::text[]))
                 order by recorded_at, id limit $1)
              returning id`,
-            [size],
+            [size, free ?? null],
           );
           if (!r.rows.length) throw NOTHING_DUE;
           await this.o.audit.record(tx, {
@@ -441,6 +532,7 @@ export class ConsentPurge {
             after: {
               rule: "life of consent + 3 years; form leads end 24 months after the last interaction",
               ids: r.rows.map((x) => x.id).sort(),
+              ...(unheld ? { held: unheld.held - before } : {}),
             },
           });
           return r.rows.length;

@@ -18,6 +18,7 @@ import type {
   OutboxWriter,
 } from "@infrabyx/contracts/kernel";
 import { AccessibilityIssueSlaBreachedData, FEEDBACK_EVENTS } from "@infrabyx/contracts";
+import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { internalEvent } from "@infrabyx/config/events";
 import { ServiceReader } from "@infrabyx/tenancy";
 import type { FeedbackService } from "./service.js";
@@ -67,6 +68,8 @@ export class FeedbackSweep {
       product: string;
       service: FeedbackService;
       outbox?: OutboxWriter;
+      /** Which due records the product holds; the purge leaves them (PR-OH-24 of 23 Dec, R1-D-547). */
+      legalHoldCheck?: LegalHoldCheck;
       now?: () => Date;
       onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
     },
@@ -186,33 +189,60 @@ export class FeedbackSweep {
         group by tenant_id order by tenant_id`,
     );
     let deleted = 0;
-    for (const t of tenants)
+    const check = this.o.legalHoldCheck;
+    for (const t of tenants) {
+      const unheld =
+        check && new UnheldRecords(check, { tenantId: t.tenant_id, resourceType: "feedback.item" });
       for (;;) {
-        const n = await this.purgeBatch(t.tenant_id, batch);
+        const n = await this.purgeBatch(t.tenant_id, batch, unheld);
         deleted += n;
         if (n < batch) break;
       }
+    }
     return { deleted };
   }
 
-  private async purgeBatch(tenantId: string, size: number): Promise<number> {
+  private async purgeBatch(
+    tenantId: string,
+    size: number,
+    unheld?: UnheldRecords,
+  ): Promise<number> {
     try {
       return await this.o.kernel.mutate(
         sweepContext(tenantId),
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const ids = await unheld?.pick(tx, size, async (exclude, n) =>
+            (
+              await tx.query<{ id: string; user_id: string | null; cid: string | null }>(
+                `select id, user_id, cid from feedback.item
+                  where closed_at < now() - interval '3 years' and id <> all($2::text[])
+                  order by closed_at, id limit $1`,
+                [n, exclude],
+              )
+            ).rows.map((x) => ({
+              id: x.id,
+              subjectRefs: [...(x.user_id ? [x.user_id] : []), ...(x.cid ? [`cid:${x.cid}`] : [])],
+            })),
+          );
           const r = await tx.query<{ id: string }>(
             `delete from feedback.item where id in (
                select id from feedback.item where closed_at < now() - interval '3 years'
+                  and ($2::text[] is null or id = any($2::text[]))
                 order by closed_at, id limit $1)
              returning id`,
-            [size],
+            [size, ids ?? null],
           );
           if (!r.rows.length) throw NOTHING_DUE;
           await this.o.audit.record(tx, {
             action: "feedback.item.purge",
             resourceType: "feedback_item",
             resourceId: "batch",
-            after: { rule: "3 years after closure", ids: r.rows.map((x) => x.id).sort() },
+            after: {
+              rule: "3 years after closure",
+              ids: r.rows.map((x) => x.id).sort(),
+              ...(unheld ? { held: unheld.held - before } : {}),
+            },
           });
           return r.rows.length;
         },

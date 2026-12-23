@@ -16,6 +16,7 @@ export * from "./routing.js";
 export * from "./connector-manifest.js";
 export * from "./export.js";
 export * from "./vidhi.js";
+export * from "./legal-hold.js";
 export * from "./search-refusal.js";
 // `verhoeffValid` comes through ./search-refusal.js (the same function).
 export {

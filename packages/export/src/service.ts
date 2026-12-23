@@ -33,6 +33,7 @@
 // - archives stay downloadable for the tenant's `dat.export.archive_retention_days` (7 to 3,650,
 //   default 30), read when the archive is made.
 import { IpbError } from "@infrabyx/contracts/errors";
+import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import {
   DATA_CLASSES,
   highestClass,
@@ -310,6 +311,11 @@ export interface ExportServiceOptions {
    * archive is made and the job's step is retried; an answer that takes too long counts as that.
    */
   legalHolds?: (q: LegalHoldQuery) => Promise<LegalHoldStatement | null>;
+  /**
+   * Which expired archives are under legal hold now: the sweep keeps them and their files (PR-OH-24
+   * of 23 Dec, R1-D-547). An expired archive stays refused for download, held or not.
+   */
+  legalHoldCheck?: LegalHoldCheck;
   /** Milliseconds to wait for `legalHolds` (default 60,000). */
   legalHoldTimeoutMs?: number;
 }
@@ -528,6 +534,9 @@ function codeOf(e: unknown): string {
     ? code
     : "IPB-API-500";
 }
+
+/** The product holds the expired archive: its deletion is rolled back. */
+const HELD = Symbol("held");
 
 export class ExportService {
   private readonly sweeper: ServiceReader;
@@ -2027,16 +2036,28 @@ export class ExportService {
         enqueued++;
       }
     }
-    const old = await this.sweeper.read<{ id: string; tenant_id: string }>(
-      "export.archive",
-      `select a.id, a.tenant_id from export.archive a
-        where coalesce(a.expires_at, a.created_at + make_interval(days => $1)) <= now()
-          and not exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
-        order by a.created_at limit $2`,
-      [ARCHIVE_AVAILABLE_DAYS, limit],
-    );
     let deleted = 0;
-    for (const a of old) if (await this.deleteExpired(a.tenant_id, a.id)) deleted++;
+    const held: string[] = [];
+    for (;;) {
+      const old = await this.sweeper.read<{ id: string; tenant_id: string }>(
+        "export.archive",
+        `select a.id, a.tenant_id from export.archive a
+          where coalesce(a.expires_at, a.created_at + make_interval(days => $1)) <= now()
+            and not exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
+            and a.id <> all($3::text[])
+          order by a.created_at limit $2`,
+        [ARCHIVE_AVAILABLE_DAYS, limit, held],
+      );
+      const before = held.length;
+      for (const a of old) {
+        if (deleted >= limit) break;
+        const r = await this.deleteExpired(a.tenant_id, a.id);
+        if (r === "held") held.push(a.id);
+        else if (r === "deleted") deleted++;
+      }
+      // Held archives do not use up the limit: read on behind them.
+      if (held.length === before || deleted >= limit) break;
+    }
     // Staged parts a worker left behind when it stopped between ending a job and deleting them.
     const ended = await this.sweeper.read<{ id: string; tenant_id: string }>(
       "export.export_job",
@@ -2124,7 +2145,10 @@ export class ExportService {
     );
   }
 
-  private async deleteExpired(tenantId: string, archiveId: string): Promise<boolean> {
+  private async deleteExpired(
+    tenantId: string,
+    archiveId: string,
+  ): Promise<"deleted" | "held" | "gone"> {
     const ctx = exportWorkerContext(tenantId);
     const a = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{ storage_key: string; sha256: string; expires_at: Date }>(
@@ -2137,11 +2161,19 @@ export class ExportService {
       );
       return r.rows[0];
     });
-    if (!a) return false;
+    if (!a) return "gone";
+    const check = this.o.legalHoldCheck;
     try {
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
+          if (check) {
+            const unheld = new UnheldRecords(check, { tenantId, resourceType: "export.archive" });
+            const free = await unheld.pick(tx, 1, async (held) =>
+              held.includes(archiveId) ? [] : [{ id: archiveId }],
+            );
+            if (!free.length) throw HELD;
+          }
           // The deletion row goes first: its primary key makes a concurrent sweep fail here.
           await tx.query(
             `insert into export.archive_deletion (archive_id, tenant_id, reason)
@@ -2159,10 +2191,11 @@ export class ExportService {
         { action: "export.archive.delete" },
       );
     } catch (e) {
-      if ((e as { code?: unknown }).code === "23505") return false;
+      if (e === HELD) return "held";
+      if ((e as { code?: unknown }).code === "23505") return "gone";
       throw e;
     }
-    return true;
+    return "deleted";
   }
 
   // ---------------------------------------------------------------------------------------------

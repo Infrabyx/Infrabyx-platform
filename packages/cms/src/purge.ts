@@ -5,7 +5,9 @@
 // ids. PostgreSQL refuses any delete outside the 90-day rule (migration `cms/0001`), whatever the
 // caller. A media file leaves storage only when no remaining media row uses its key; its
 // renditions (#53) leave with it.
-import type { AuditSink, MutationKernel } from "@infrabyx/contracts/kernel";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
+import type { AuditSink, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { askLegalHolds, UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import type { StoragePort } from "@infrabyx/contracts/ports";
 import { cmsServiceContext } from "./repo.js";
 
@@ -19,9 +21,36 @@ export interface PurgeResult {
   media: string[];
 }
 
+const NOTHING_DUE = Symbol("nothing due");
+
+/**
+ * A page whose child is held stays too, whether the child is due or not: deleting it would clear the
+ * child's `parent_id` (on delete set null), which changes the held page.
+ */
+const withChildren =
+  (check: LegalHoldCheck): LegalHoldCheck =>
+  async (q, tx) => {
+    const held = await askLegalHolds(check, q, tx);
+    const children = (
+      await tx.query<{ id: string; parent_id: string }>(
+        "select id, parent_id from cms.content_item where parent_id = any($1::text[]) order by id",
+        [q.records.map((r) => r.id)],
+      )
+    ).rows;
+    const kept = await askLegalHolds(check, { ...q, records: children }, tx);
+    for (const c of children) if (kept.has(c.id)) held.add(c.parent_id);
+    return [...held];
+  };
+
 export class CmsPurge {
   constructor(
-    private readonly o: { kernel: MutationKernel; audit: AuditSink; storage?: StoragePort },
+    private readonly o: {
+      kernel: MutationKernel;
+      audit: AuditSink;
+      storage?: StoragePort;
+      /** Which due records the product holds; the purge leaves them (PR-OH-24 of 23 Dec, R1-D-547). */
+      legalHoldCheck?: LegalHoldCheck;
+    },
   ) {}
 
   async sweep(o: { batch?: number } = {}): Promise<PurgeResult> {
@@ -43,13 +72,39 @@ export class CmsPurge {
         ).rowCount,
     );
     if (!due) return result;
-    await this.o.kernel.mutate(
+    const check = this.o.legalHoldCheck;
+    let held = 0;
+    /** The due rows of one table the product does not hold; null when it is not asked. */
+    const unheld = async (tx: Tx, table: "content_item" | "redirect" | "media") => {
+      if (!check) return null;
+      const u = new UnheldRecords(table === "content_item" ? withChildren(check) : check, {
+        tenantId: PLATFORM_TENANT_ID,
+        resourceType: `cms.${table}`,
+      });
+      const ids = await u.pick(
+        tx,
+        batch,
+        async (exclude, n) =>
+          (
+            await tx.query<{ id: string }>(
+              `select id from cms.${table} where deleted_at < ${cutoff} and id <> all($2::text[])
+                order by deleted_at, id limit $1`,
+              [n, exclude],
+            )
+          ).rows,
+      );
+      held += u.held;
+      return ids;
+    };
+    const purge = this.o.kernel.mutate(
       ctx,
       async (tx) => {
         const items = (
           await tx.query<{ id: string }>(
-            `select id from cms.content_item where deleted_at < ${cutoff} order by deleted_at limit $1 for update`,
-            [batch],
+            `select id from cms.content_item where deleted_at < ${cutoff}
+                and ($2::text[] is null or id = any($2::text[]))
+              order by deleted_at limit $1 for update`,
+            [batch, await unheld(tx, "content_item")],
           )
         ).rows.map((r) => r.id);
         if (items.length) {
@@ -70,8 +125,10 @@ export class CmsPurge {
         }
         result.redirects = (
           await tx.query<{ id: string }>(
-            `delete from cms.redirect where id in (select id from cms.redirect where deleted_at < ${cutoff} limit $1) returning id`,
-            [batch],
+            `delete from cms.redirect where id in (
+               select id from cms.redirect where deleted_at < ${cutoff}
+                  and ($2::text[] is null or id = any($2::text[])) limit $1) returning id`,
+            [batch, await unheld(tx, "redirect")],
           )
         ).rows.map((r) => r.id);
         const media = await tx.query<{
@@ -79,9 +136,11 @@ export class CmsPurge {
           storage_key: string;
           renditions: { key: string }[];
         }>(
-          `delete from cms.media where id in (select id from cms.media where deleted_at < ${cutoff} limit $1)
+          `delete from cms.media where id in (
+             select id from cms.media where deleted_at < ${cutoff}
+                and ($2::text[] is null or id = any($2::text[])) limit $1)
            returning id, storage_key, renditions`,
-          [batch],
+          [batch, await unheld(tx, "media")],
         );
         result.media = media.rows.map((r) => r.id);
         for (const m of media.rows) {
@@ -92,22 +151,28 @@ export class CmsPurge {
           // Renditions are written per upload, so no other row shares their keys (#53).
           for (const r of m.renditions) storageKeys.push(r.key);
         }
-        if (result.items.length || result.redirects.length || result.media.length)
-          await this.o.audit.record(tx, {
-            action: "cms.purge.sweep",
-            resourceType: "cms",
-            resourceId: "soft_deleted",
-            after: {
-              period_days: CMS_PURGE_DAYS,
-              items: result.items,
-              revisions: result.revisions,
-              redirects: result.redirects,
-              media: result.media,
-            },
-          });
+        if (!result.items.length && !result.redirects.length && !result.media.length)
+          throw NOTHING_DUE;
+        await this.o.audit.record(tx, {
+          action: "cms.purge.sweep",
+          resourceType: "cms",
+          resourceId: "soft_deleted",
+          after: {
+            period_days: CMS_PURGE_DAYS,
+            items: result.items,
+            revisions: result.revisions,
+            redirects: result.redirects,
+            media: result.media,
+            ...(check ? { held } : {}),
+          },
+        });
       },
       { action: "cms.purge.sweep" },
     );
+    // Everything due is held (or another sweep took it): nothing was written, nothing to ledger.
+    await purge.catch((e: unknown) => {
+      if (e !== NOTHING_DUE) throw e;
+    });
     // After commit: the files of purged media that no remaining row uses.
     for (const key of storageKeys) await this.o.storage?.delete(key);
     return result;

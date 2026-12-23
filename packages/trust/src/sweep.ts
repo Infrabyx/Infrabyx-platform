@@ -5,12 +5,13 @@
 //           OH are retried (at most 10 times).
 //   purge   acknowledgements of a document version that ended (superseded, expired or withdrawn)
 //           more than 10 years ago are deleted, one ledgered batch per tenant; never under legal
-//           hold. `trust.retention.years` can lengthen the period, never shorten it below 10.
+//           hold, the platform's own or the product's (`legalHoldCheck`). `trust.retention.years` can lengthen the period, never shorten it below 10.
 //   legalHold  a PLT_LEGAL_REVIEWER places or lifts a hold on a tenant's acknowledgements of a
 //           document; the purge skips held rows (IPB-08 §08.4.9).
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
+import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { ServiceReader } from "@infrabyx/tenancy";
 import type { TrustRoom } from "./room.js";
 
@@ -33,6 +34,8 @@ export class TrustSweep {
       room: TrustRoom;
       /** `trust.retention.years` (default and floor 10, per #48). */
       retentionYears?: number;
+      /** Which due records the product holds; the purge leaves them (PR-OH-24 of 23 Dec, R1-D-547). */
+      legalHoldCheck?: LegalHoldCheck;
       now?: () => Date;
       onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
     },
@@ -117,29 +120,53 @@ export class TrustSweep {
       [years],
     );
     let deleted = 0;
-    for (const t of tenants)
+    const check = this.o.legalHoldCheck;
+    for (const t of tenants) {
+      const unheld =
+        check &&
+        new UnheldRecords(check, { tenantId: t.tenant_id, resourceType: "trust.acknowledgement" });
       for (;;) {
-        const n = await this.purgeBatch(t.tenant_id, years, batch);
+        const n = await this.purgeBatch(t.tenant_id, years, batch, unheld);
         deleted += n;
         if (n < batch) break;
       }
+    }
     return { deleted };
   }
 
-  private async purgeBatch(tenantId: string, years: number, size: number): Promise<number> {
+  private async purgeBatch(
+    tenantId: string,
+    years: number,
+    size: number,
+    unheld?: UnheldRecords,
+  ): Promise<number> {
     try {
       return await this.o.kernel.mutate(
         tenantContext(tenantId),
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const ids = await unheld?.pick(tx, size, async (exclude, n) =>
+            (
+              await tx.query<{ id: string; user_id: string }>(
+                `select a.id, a.user_id from trust.acknowledgement a
+                   join trust.mirror_document d on d.vad_id = a.vad_id and d.version = a.version
+                  where not a.legal_hold and d.ended_at < now() - make_interval(years => $2)
+                    and a.id <> all($3::text[])
+                  order by a.acknowledged_at, a.id limit $1`,
+                [n, years, exclude],
+              )
+            ).rows.map((x) => ({ id: x.id, subjectRefs: [x.user_id] })),
+          );
           // The restrictive policy enforces the 10-year floor and the legal hold; this bounds the batch.
           const r = await tx.query<{ id: string }>(
             `delete from trust.acknowledgement where id in (
                select a.id from trust.acknowledgement a
                  join trust.mirror_document d on d.vad_id = a.vad_id and d.version = a.version
                 where not a.legal_hold and d.ended_at < now() - make_interval(years => $2)
+                  and ($3::text[] is null or a.id = any($3::text[]))
                 order by a.acknowledged_at, a.id limit $1)
              returning id`,
-            [size, years],
+            [size, years, ids ?? null],
           );
           if (!r.rows.length) throw NOTHING_DUE;
           await this.o.audit.record(tx, {
@@ -149,6 +176,7 @@ export class TrustSweep {
             after: {
               rule: `${years} years after the version ended`,
               ids: r.rows.map((x) => x.id).sort(),
+              ...(unheld ? { held: unheld.held - before } : {}),
             },
           });
           return r.rows.length;

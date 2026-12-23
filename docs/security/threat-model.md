@@ -2027,7 +2027,26 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   have is refused.
 - **I (who learns of a hold):** the archive names datasets only, never a person, a matter or a reason. Whoever may open
   the archive learns that a hold exists.
-- **Open:** clean-up jobs know only their own holds (`docs/phases/R1-legal-hold-cleanup-plan.md`).
+- **Clean-up jobs:** closed by §3.286.
+
+### 3.286 Clean-up jobs ask the product what it holds (`contracts`, `consent`, `cms`, `feedback`, `trust`, `ai`, `export`, `testing` minors; PR-OH-24 of 23 Dec, R1-D-547)
+
+- **T (a held record destroyed by a retention job):** each job asks the product in the transaction of the delete and
+  leaves what it names. It can only delete less: the retention periods, PostgreSQL's delete rules and the platform's own
+  holds still apply. **Residual:** a product that gives no function is not protected, and a hold placed after the
+  question and before the commit comes too late for that batch.
+- **T (a hold on a person that is missed):** a record that names a person twice (a user and a visitor cookie) gives both.
+- **T (a held page changed by a delete beside it):** the parent of a held page stays, so its place is not cleared.
+- **T (a failure read as "nothing is held"):** a function that throws, answers with no list or names a record it was not
+  asked about rolls the batch back and fails the job. The shared cases refuse a function that hides its register's error.
+- **T (a consent that reads as given because its withdrawal was deleted):** a held consent record keeps the same person's
+  later ones, and a held grant keeps its withdrawal.
+- **R:** a purge's ledger entry counts the held records its batch passed over. A run in which everything was held writes
+  none, and the export sweep, which records each deleted archive by itself, counts none.
+- **I (who learns of a hold):** the function runs as the job's service principal in one tenant and is given ids and, where
+  the record names one, the person. No reason or matter comes back.
+- **D (held records that stop the job):** they are passed over and never fill a batch or use up a limit. **Residual:** a
+  function that does not return holds the job's transaction open.
 
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
