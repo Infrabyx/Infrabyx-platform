@@ -10,6 +10,7 @@
 // Aadhaar number.
 import { expect } from "vitest";
 import {
+  AML_LIST_CODES,
   AadhaarOfflineCheck,
   AadhaarOtpRequest,
   AadhaarOtpVerify,
@@ -70,6 +71,9 @@ export {
   syntheticUid,
   DIGILOCKER_CONTRACT_RETURN_URL,
   KYC_FAKE_FIXTURES,
+  type FakeAmlEntry,
+  type FakeAmlLists,
+  fakeAmlLists,
   FakeKyc,
 } from "@infrabyx/fakes";
 const AADHAAR_LIKE = /(?<![0-9])[0-9]{12}(?![0-9])/;
@@ -1294,6 +1298,12 @@ export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> 
         const clean = await p.amlScreen({ name: fx.aml.cleanName, kind: "individual" });
         expect(clean.hits).toEqual([]);
         expect(clean.lists.length).toBeGreaterThan(0);
+        // PR-EQ-024: a list named as screened has a code of the set and a date that has come.
+        for (const l of clean.screened ?? []) {
+          expect(AML_LIST_CODES).toContain(l.list);
+          expect(l.listDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+          expect(Date.parse(l.listDate)).toBeLessThan(Date.now() + 86_400_000);
+        }
       },
     },
   ];

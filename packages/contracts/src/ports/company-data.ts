@@ -5,10 +5,13 @@
 // IPB-01 (terms of use). The data is public register data (IPB-01: PUBLIC/INTERNAL, `IN`
 // preferred), but director names and DINs identify people, so results are never logged in full.
 // Every result carries `asOf`, the date of the register data it reflects, so a stale cache served
-// on failover is labelled (IPB-01). Amounts are integer paise. IPB-01's `getFilings`,
-// `gstinLookup` and `watch` are added, optional, with the first adapter that provides them.
+// on failover is labelled (IPB-01). Amounts are integer paise. IPB-01's `getFilings` and `watch` are
+// added, optional, with the first adapter that provides them. `gstinLookup`, `verifyBusinessPan`,
+// `lookupUdyam` and `lookupLei` (Equator PR-EQ-023, R1-D-569) are optional: a source may provide some
+// of them only, and the fake provides all four. No adapter of any of them exists yet.
 import { z } from "zod";
 import type { Port, PortCall } from "./common.js";
+import type { NameMatch } from "./kyc.js";
 import { classed } from "./payload-class.js";
 
 const internal = <T extends z.ZodType>(s: T): T => classed(s, "INTERNAL");
@@ -29,6 +32,36 @@ export const LlpinLookup = z.object({ llpin: internal(z.string().regex(LLPIN)) }
 export const CompanyIdLookup = z
   .object({ companyId: internal(z.string().regex(new RegExp(`${CIN.source}|${LLPIN.source}`))) })
   .strict();
+
+/**
+ * GSTIN: 2-digit state code, the holder's PAN, an entity character, `Z` and a check character. The
+ * form only: a wrong check character is an answer of the register (`null`), not a refusal here.
+ */
+export const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+/**
+ * The PAN of a business. Its fourth letter names the holder's kind; `P`, an individual, is refused:
+ * a person's PAN is checked by the KYC port (`verifyPan`), with that person's consent.
+ */
+export const BUSINESS_PAN = /^[A-Z]{3}[ABCFGHJLT][A-Z][0-9]{4}[A-Z]$/;
+/** Udyam registration number (MSME), e.g. `UDYAM-KA-03-0000001`. */
+export const UDYAM = /^UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}$/;
+/** Legal Entity Identifier (ISO 17442): 18 letters or digits and 2 check digits. */
+export const LEI = /^[0-9A-Z]{18}[0-9]{2}$/;
+
+const confidential = <T extends z.ZodType>(s: T): T => classed(s, "CONFIDENTIAL");
+const regulated = <T extends z.ZodType>(s: T): T => classed(s, "REGULATED");
+
+/** CONFIDENTIAL: a GSTIN holds its holder's PAN, a person's own in a sole proprietorship. */
+export const GstinLookup = z.object({ gstin: confidential(z.string().regex(GSTIN)) }).strict();
+export const BusinessPanCheck = z
+  .object({
+    pan: regulated(z.string().regex(BUSINESS_PAN)),
+    /** The name to compare; the source answers how well it matches, never the name it holds. */
+    name: confidential(z.string().trim().min(1).max(200)),
+  })
+  .strict();
+export const UdyamLookup = z.object({ udyam: confidential(z.string().regex(UDYAM)) }).strict();
+export const LeiLookup = z.object({ lei: internal(z.string().regex(LEI)) }).strict();
 
 /** True for a well-formed CIN or LLPIN. */
 export function isCompanyId(id: string): boolean {
@@ -142,6 +175,57 @@ export interface ChargeList extends CompanyDataEvidence {
   charges: Charge[];
 }
 
+export const GSTIN_STATUSES = ["active", "suspended", "cancelled", "other"] as const;
+export type GstinStatus = (typeof GSTIN_STATUSES)[number];
+
+export interface GstinRecord extends CompanyDataEvidence {
+  gstin: string;
+  /** For a sole proprietorship this is a person's name. */
+  legalName: string;
+  tradeName: string | null;
+  status: GstinStatus;
+  statusText: string;
+  /** The GST state code, the GSTIN's first two digits (`29` is Karnataka). */
+  stateCode: string;
+  registeredOn: string;
+  cancelledOn: string | null;
+}
+
+/** The PAN is not repeated in the answer, and neither is the name on the source's record. */
+export interface BusinessPanResult extends CompanyDataEvidence {
+  status: "valid" | "invalid" | "not_found";
+  /** `mismatch` unless the status is `valid`. */
+  nameMatch: NameMatch;
+}
+
+export const UDYAM_STATUSES = ["active", "suspended", "cancelled", "other"] as const;
+export type UdyamStatus = (typeof UDYAM_STATUSES)[number];
+export const UDYAM_CLASSES = ["micro", "small", "medium"] as const;
+export type UdyamClass = (typeof UDYAM_CLASSES)[number];
+
+export interface UdyamRecord extends CompanyDataEvidence {
+  udyam: string;
+  name: string;
+  status: UdyamStatus;
+  statusText: string;
+  enterpriseClass: UdyamClass;
+  registeredOn: string;
+}
+
+/** The LEI's registration status, normalised. Only `issued` is one that is kept up to date. */
+export const LEI_STATUSES = ["issued", "lapsed", "merged", "retired", "other"] as const;
+export type LeiStatus = (typeof LEI_STATUSES)[number];
+
+export interface LeiRecord extends CompanyDataEvidence {
+  lei: string;
+  legalName: string;
+  status: LeiStatus;
+  statusText: string;
+  /** The entity's own register number (a CIN for an Indian company), when the record has one. */
+  registrationId: string | null;
+  nextRenewalOn: string | null;
+}
+
 /**
  * COMPANY_DATA lookups. A malformed identifier is refused before any source is called; an
  * identifier the register does not know is `null` from a lookup and `IPB-PORT-001` with
@@ -153,4 +237,12 @@ export interface CompanyDataPort extends Port {
   /** `companyId` is a CIN or an LLPIN (an LLP's designated partners). */
   getDirectors(companyId: string, call?: PortCall): Promise<DirectorList>;
   getCharges(companyId: string, call?: PortCall): Promise<ChargeList>;
+  /** Optional (PR-EQ-023), as are the three below; check that the adapter has the method. */
+  gstinLookup?(gstin: string, call?: PortCall): Promise<GstinRecord | null>;
+  verifyBusinessPan?(
+    req: z.infer<typeof BusinessPanCheck>,
+    call?: PortCall,
+  ): Promise<BusinessPanResult>;
+  lookupUdyam?(udyam: string, call?: PortCall): Promise<UdyamRecord | null>;
+  lookupLei?(lei: string, call?: PortCall): Promise<LeiRecord | null>;
 }

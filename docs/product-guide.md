@@ -3954,6 +3954,43 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7la. Sanction lists by code and date, and screening again (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/connectors` minors; PR-EQ-024; R1-D-570)
+
+```ts
+const required = AML_LIST_CODES; // UNSC, OFAC, EU, UK, MHA_UAPA
+const answer = await kyc.amlScreen({ name, kind: "individual" });
+const { complete, missing, stale } = amlCoverage(answer, { required, maxAgeDays: 2 });
+// Only when `complete` is true does an answer without hits mean "clear".
+
+const job = new AmlRescreen({ port: kyc, source, required, maxListAgeDays: 2 });
+await job.run(tenantId); // once a day, for each tenant
+```
+
+- **`source` is yours:** `page(tenantId, after, limit)` returns customers in the order of `ref`, each with its last screening, and
+  `record(tenantId, outcome)` saves the outcome and its ledger entry in one transaction. Keep `amlHitKey` of each hit.
+- **Outcomes:** `clear`, `hit` or `incomplete` (a required list missing or too old). `newHits` are those the last screening lacked.
+- **Send a hit to a person.** The job never freezes an account or refuses a customer.
+- **Failures:** a failed call is counted and that customer stays due; after five in a row the run stops with `stopped: true`. Alert on it.
+- **Tests:** `new FakeKyc({ aml: fakeAmlLists("2026-12-22") })`. Leave a list out of `lists` to play one that did not answer.
+- **No provider yet:** no adapter of the platform provides `amlScreen`, so this runs against the fake or an adapter of your own.
+- **Adopt:** replace your own list codes with `AML_LIST_CODES` and your coverage check with `amlCoverage`. No migration or setting.
+
+## 7kz. A GSTIN, a business PAN, a Udyam number and an LEI (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing` minors; PR-EQ-023; R1-D-569)
+
+```ts
+const gst = await companyData.gstinLookup?.(gstin); // name, trade name, state code, status; null when not found
+const pan = await companyData.verifyBusinessPan?.({ pan, name }); // status and nameMatch only
+const msme = await companyData.lookupUdyam?.(udyam); // name, class, status
+const lei = await companyData.lookupLei?.(leiCode); // legal name, status, next renewal
+```
+
+- **Optional methods:** `undefined` from `?.` means the adapter has no such lookup. Keep your reviewer's check for that case.
+- **Status, not only presence:** a cancelled GSTIN and a lapsed LEI are found, with their status. Every answer has `vendorRef` and `asOf`.
+- **A person's PAN is refused** (fourth letter `P`, sole proprietors too): use KYC `verifyPan`. A proprietor's GSTIN holds that PAN and
+  gives a person's name, so treat it as personal data.
+- **Tests:** `FakeCompanyData` knows `Fixture Struck Off Private Limited` by its CIN `U51909MH2012PTC000003` and by all four numbers.
+- **No provider yet:** only the fake answers. Adopt when you want your code ready for one. No migration or setting.
+
 ## 7ky. Keycloak's pages in your look, and the hardware passkey level (`@infrabyx/connectors`, `@infrabyx/testing` minors, and the Keycloak customer image; PR-EQ-031; R1-D-567)
 
 ```ts

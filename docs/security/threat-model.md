@@ -2228,6 +2228,10 @@ Schemas, a fake and contract cases; no new port, store or transport.
 - **S (markup in the realm's name):** the display name is plain text and the HTML variant is emptied. The theme loads nothing from another site; its two scripts only name fields and buttons.
 - **Residual:** a signed-in staff person can enrol a further key of a listed model without an administrator (OWNER-QUESTIONS #343). An elevation still needs a second administrator. **Residual:** the product's `brand/` folder is trusted content of its image build.
 
+### 3.306 Business numbers and sanction lists (PR-EQ-023, PR-EQ-024, R1-D-569, R1-D-570)
+
+- **I (a person's PAN by the company door):** the port refuses a PAN whose fourth letter is `P`, and a business PAN's answer repeats neither the PAN nor the name held. A sole proprietor's GSTIN still holds the PAN, so it is CONFIDENTIAL and never sent to a source that may take less. **S / R (a sanctioned person read as clear):** an answer counts only when every required list is named with a date that can be read and is recent; anything else is `incomplete` and is asked again. **I (names in logs):** the re-screening job counts a failed call and does not pass its error on, since a provider may quote the name. **D (a provider that is down):** five failures in a row end the run, and the customers stay due. **E:** the job has no way to act on a customer. **Residual:** the lists' dates are the provider's word; no provider is connected, and choosing one needs its own check.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched
