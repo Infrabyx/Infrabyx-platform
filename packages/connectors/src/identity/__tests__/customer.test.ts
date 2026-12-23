@@ -452,6 +452,22 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     expect((await p.listDevices("tnt_a", userId)).map((d) => d.id)).toEqual(rest.map((d) => d.id));
     await p.forgetDevices("tnt_a", userId);
     expect(await p.listDevices("tnt_a", userId)).toEqual([]);
+
+    // PR-EQ-013: one device that fails does not keep the others signed in, and a retry finishes.
+    await signIn();
+    await signIn();
+    const [stuck] = await p.listDevices("tnt_a", userId);
+    const revoke = store.revokeDevice.bind(store);
+    store.revokeDevice = async (tenantId, id, ...rest) => {
+      if (id === stuck!.id) throw new Error("store down");
+      return revoke(tenantId, id, ...rest);
+    };
+    await expect(p.signOutEverywhere("tnt_a", userId)).rejects.toThrow("store down");
+    expect((await p.listDevices("tnt_a", userId)).map((d) => d.id)).toEqual([stuck!.id]);
+    store.revokeDevice = revoke;
+    expect(await p.signOutEverywhere("tnt_a", userId)).toEqual({ signedOut: 1 });
+    expect(await p.signOutEverywhere("tnt_b", userId)).toEqual({ signedOut: 0 });
+    expect(store.events.map((e) => e.action)).toContain("identity.customer.sign_out_everywhere");
   });
 });
 

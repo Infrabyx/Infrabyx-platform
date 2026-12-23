@@ -2095,6 +2095,17 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
   linked only through another record. Hold the person as well.
 - **T (a form posts unchecked values):** `formNoValidate` skips the browser's check only, which was never a control.
 
+### 3.290 Sign out of every device, keeping the account (`contracts`, `connectors` minors; PR-EQ-013, R1-D-552)
+
+`CustomerIdentityPort.signOutEverywhere`. No new table, host, setting or dependency.
+
+- **E (a lost or copied device stays signed in):** the customer ends every session at once; each device is revoked in the
+  store and in the session revocations, then deleted.
+- **D (one failing device keeps the others signed in):** each is tried, and the call throws at the end.
+- **S (someone signs another person out):** the product passes the verified claims of the request. The effect is a new
+  sign-in; nothing is disclosed or lost.
+- **Residual:** a sign-in finished with a valid code while the call runs stays signed in.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

@@ -325,8 +325,8 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
       async run(p) {
         const a = await signIn(p, ctx);
         const sub = (await call(p, a.device, a.session.accessToken)).sub;
-        const b = await signIn(p, ctx, { login: a.login, device: testDevice() }).catch(
-          async (e: unknown) => {
+        const signInAgain = () =>
+          signIn(p, ctx, { login: a.login, device: testDevice() }).catch(async (e: unknown) => {
             // The resend interval applies per account: wait it out once.
             if ((e as { code?: string }).code !== "IPB-SEC-019") throw e;
             const wait = Number(
@@ -334,8 +334,8 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
             );
             await new Promise((r) => setTimeout(r, wait * 1000 + 200));
             return signIn(p, ctx, { login: a.login, device: testDevice() });
-          },
-        );
+          });
+        const b = await signInAgain();
         expect(b.session.device.id).not.toBe(a.session.device.id);
         await p.revokeDevice("tnt_a", sub, a.session.device.id);
         await expect(call(p, a.device, a.session.accessToken)).rejects.toMatchObject({
@@ -354,8 +354,24 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
         const list = await p.listDevices("tnt_a", sub);
         expect(list.map((d) => d.id)).toEqual([b.session.device.id]);
         expect(list[0]?.revokedAt).toBeUndefined();
-        await p.forgetDevices("tnt_a", sub);
+        // PR-EQ-013: signed out everywhere, and the account is the same one at the next sign-in.
+        expect(await p.signOutEverywhere!("tnt_a", sub)).toEqual({ signedOut: 1 });
         await expect(call(p, b.device, b.session.accessToken)).rejects.toMatchObject({
+          code: "IPB-IDN-001",
+        });
+        await expect(
+          p.refreshSession({
+            tenantId: "tnt_a",
+            refreshToken: b.session.refreshToken,
+            dpopProof: b.device.proof(t.htm, t.htu),
+          }),
+        ).rejects.toMatchObject({ meta: { reason: "refresh" } });
+        expect(await p.listDevices("tnt_a", sub)).toEqual([]);
+        expect(await p.signOutEverywhere!("tnt_a", sub)).toEqual({ signedOut: 0 });
+        const c = await signInAgain();
+        expect((await call(p, c.device, c.session.accessToken)).sub).toBe(sub);
+        await p.forgetDevices("tnt_a", sub);
+        await expect(call(p, c.device, c.session.accessToken)).rejects.toMatchObject({
           code: "IPB-IDN-001",
         });
         expect(await p.listDevices("tnt_a", sub)).toEqual([]);

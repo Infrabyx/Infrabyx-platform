@@ -394,6 +394,15 @@ export interface CustomerIdentityPort extends Port {
    * refresh token is dead) and deleted at once (owner answer #86).
    */
   revokeDevice(tenantId: string, userId: string, deviceId: string): Promise<void>;
+  /**
+   * "Sign out everywhere": every device of the account is signed out, the calling one included, as
+   * `revokeDevice` does for one, and the account stays open (EquatorCl PR-EQ-013). The person signs
+   * in again with a new code. `signedOut` is how many devices were signed out; 0 when none was. If
+   * one device fails, the others are still signed out and the call throws: call it again. Pass the
+   * request's own verified `tid` and `sub`. Optional: an adapter without it refuses with
+   * IPB-PORT-001 `unsupported`.
+   */
+  signOutEverywhere?(tenantId: string, userId: string): Promise<{ signedOut: number }>;
   /** The customer closed the account: every device is signed out and deleted at once. */
   forgetDevices(tenantId: string, userId: string): Promise<void>;
   /**
