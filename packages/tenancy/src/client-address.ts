@@ -64,8 +64,8 @@ const lastEntries = (h: ClientAddressInput["forwardedFor"], n: number): string[]
 };
 
 /**
- * The client's address, or `null` when nothing trustworthy names one: use one shared key then, not
- * a key from the header. With fewer entries than the trusted proxies append, or an entry that is not
+ * The client's full address, for the audit ledger; `clientLimitKey` is the one for a rate limit.
+ * `null` when nothing trustworthy names one: never fall back to the header's own text. With fewer entries than the trusted proxies append, or an entry that is not
  * an address, the answer falls back towards the socket, never to the client's own text.
  */
 export function clientAddress(input: ClientAddressInput, trust: ProxyTrust): string | null {
@@ -90,4 +90,21 @@ export function clientAddress(input: ClientAddressInput, trust: ProxyTrust): str
     at = next;
   }
   return at;
+}
+
+/**
+ * What a rate limit is keyed on (owner, 23 Dec 2026; R1-D-541): an IPv4 address as it is, an IPv6
+ * address as its /64, because one subscriber usually holds at least a /64. An IPv4-mapped IPv6
+ * address counts as its IPv4 address. `null` as in `clientAddress`: use one shared key and log a
+ * warning without an address, since the proxy setting is probably wrong.
+ */
+export function clientLimitKey(input: ClientAddressInput, trust: ProxyTrust): string | null {
+  const address = clientAddress(input, trust);
+  if (!address || isIP(address) !== 6) return address;
+  const [head = "", tail] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  const after = tail ? tail.split(":") : [];
+  if (tail !== undefined)
+    groups.push(...Array<string>(8 - groups.length - after.length).fill("0"), ...after);
+  return `${new URL(`http://[${groups.slice(0, 4).join(":")}::]/`).hostname.slice(1, -1)}/64`;
 }

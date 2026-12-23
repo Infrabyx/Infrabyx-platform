@@ -2019,14 +2019,19 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 
 ### 3.281 The client's address behind trusted proxies (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 
-- **S, D (a rate limit avoided with a forged header):** `clientAddress` never lets an entry the client wrote decide the
-  key. The contract cases send forged headers through a product's own wiring, and fail for the usual first-entry
-  reading. The public site's form key no longer holds the first entry or the User-Agent.
+- **S, D (a rate limit avoided with a forged header):** neither `clientAddress` nor `clientLimitKey` lets an entry the
+  client wrote decide the key. The contract cases send forged headers through a product's own wiring, and fail for the
+  usual first-entry reading. The public site's form key no longer holds the first entry or the User-Agent.
+- **D (a rate limit avoided within one IPv6 subscriber's range):** the key is the /64 (R1-D-541). An IPv4-mapped address
+  counts as its IPv4 address, so it is not a second identity.
 - **D (a shared key):** when no trusted proxy names the client, all such requests share one key and may be limited
-  together. That is the safe side, and shows a wrong proxy count quickly.
-- **Residual:** a count set too high trusts the client's text again; the guide says how to count. An IPv6 client can
-  move within its own /64.
-- **I:** the address is personal data. `RateLimiter` stores only a keyed hash of it; the helper logs and stores nothing.
+  together. That is the safe side; the site logs a warning without an address, at most once in ten minutes.
+- **S (a wrong proxy count):** from staging upwards the site does not start until `APP_TRUSTED_PROXIES` is set. With 0
+  the header is ignored; the socket's address comes from Node itself and overwrites any header of that name a visitor
+  sent, and is not read when that hook is absent.
+- **Residual:** a count set too high trusts the client's text again; the guide says how to count. A subscriber with
+  more than a /64 has one key for each /64.
+- **I:** the address is personal data. `RateLimiter` stores only a keyed hash of it; the helpers log and store nothing.
 
 ### 3.279 A prefix on `Field` and choice groups in `ValidatedForm` (`ui` minor; PR-FBX-983, PR-FBX-1001, R1-D-536)
 
