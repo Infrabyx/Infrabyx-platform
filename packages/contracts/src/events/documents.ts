@@ -112,6 +112,22 @@ export const RE_CUSTOMER_DOCUMENT_TYPES = Object.freeze([
 ] as const);
 export type ReCustomerDocumentType = (typeof RE_CUSTOMER_DOCUMENT_TYPES)[number];
 
+/**
+ * Shared spellings for the documents a lender issues after the disbursal (Udofin PR-UDF-138,
+ * R1-D-558), as `DocumentShared.type`; `type` stays an open code. A list of its own, so that code
+ * covering every `ReCustomerDocumentType` still compiles. The NOC's own event is `NOCIssued`.
+ */
+export const RE_SERVICING_DOCUMENT_TYPES = Object.freeze([
+  "STATEMENT_OF_ACCOUNT",
+  "REPAYMENT_SCHEDULE",
+  "PAYMENT_RECEIPT",
+  "PENAL_CHARGE_NOTICE",
+  "COOLING_OFF_EXIT_CONFIRMATION",
+  "FORECLOSURE_STATEMENT",
+  "NO_OBJECTION_CERTIFICATE",
+] as const);
+export type ReServicingDocumentType = (typeof RE_SERVICING_DOCUMENT_TYPES)[number];
+
 const ref = z.string().regex(/^[A-Za-z0-9_.:-]{3,128}$/);
 const code = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);

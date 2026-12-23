@@ -26,6 +26,8 @@ export const PendingReleaseAction = z
 export const NOCIssuedData = z
   .object({
     loan_id: ref,
+    /** The LSP's own application reference, where the loan came through one (PR-UDF-122). */
+    lsp_application_ref: ref.optional(),
     /** The NOC's reference in the producer's document store. */
     noc_ref: ref,
     /** SHA-256 of the issued NOC's bytes. */

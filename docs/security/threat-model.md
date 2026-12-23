@@ -2168,6 +2168,19 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
 **Residual.** Whoever holds one of the two logins **and** a signed-in device can remove the other login. The notice tells
 the person, and support can act on it. An older replica does not know second logins, hence the order in the guide.
 
+### 3.296 The lender's events on a booked loan (`contracts/events`; R1-D-558)
+
+Schemas, a fake and contract cases; no new port, store or transport.
+
+| Threat                                                               | Control                                                                                                                                                                                                              |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A forged transfer notice sends a borrower's money to another account | The event is not a signed one in the Specification. The guide says that a product shows its payment instruction only from a message whose signature verified; signing it always is proposed (PR-073)                 |
+| A link in a lender's text leads a borrower to a false payment page   | Texts for borrowers refuse web and payment links                                                                                                                                                                     |
+| Personal data in an event                                            | Text, references to people and unknown fields are searched for an Aadhaar number, PAN, e-mail and phone number. A fixed list of bank and lender references is not, so a product must not put a person's number there |
+| A mandate that pays the LSP                                          | `beneficiary.kind` is the lender or a co-lender escrow, nothing else                                                                                                                                                 |
+| Amounts and PAN of a certificate in event logs                       | The schema refuses such fields; they stay in the signed document                                                                                                                                                     |
+| A replayed or changed message                                        | The keys of the Specification; the fake refuses another body under the same key, so products test it                                                                                                                 |
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

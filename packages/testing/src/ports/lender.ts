@@ -31,6 +31,13 @@ import {
   SanctionLetterIssuedData,
   OriginationOffer,
   EcosystemEnvelope,
+  LOAN_EVENTS,
+  LOAN_EVENTS_SCHEMA_VERSION,
+  SERVICING_EVENTS,
+  loanEventIdempotencyKey,
+  loanEventSubject,
+  servicingIdempotencyKey,
+  type LoanEventName,
   ORIGINATION_EVENTS,
   ORIGINATION_REGULATED,
   ORIGINATION_SCHEMA_VERSION,
@@ -48,14 +55,21 @@ import {
   localRegulatedSigner,
   RegulatedKeyRing,
 } from "@infrabyx/crypto";
-import type { FakeLender, FakeLenderScript, LenderMessage } from "@infrabyx/fakes";
+import type {
+  FakeLender,
+  FakeLenderScript,
+  FakeLoanEventName,
+  LenderMessage,
+} from "@infrabyx/fakes";
 export {
   FakeLender,
   LenderRefusal,
   type DocumentMessage,
   type FakeLenderOptions,
   type FakeLenderScript,
+  type FakeLoanEventName,
   type LenderMessage,
+  type LoanMessage,
 } from "@infrabyx/fakes";
 import { scanTextForAadhaar } from "../aadhaar-scan/index.js";
 import type { ContractCase } from "../contract.js";
@@ -81,6 +95,10 @@ export type LenderUnderTest = Pick<
       | "eStampCompleted"
       | "failDisbursement"
       | "returnDisbursement"
+      | "loanEvent"
+      | "loanOutbox"
+      | "interestCertificate"
+      | "takeLoanEvent"
     >
   >;
 
@@ -127,31 +145,74 @@ export function lspEvent(
   data: Record<string, unknown>,
   o: { tenantId?: string; at?: Date; seq?: number } = {},
 ): EcosystemEnvelope {
-  const spec = ORIGINATION_EVENTS[name];
+  return lspEnvelope(
+    ORIGINATION_EVENTS[name].type,
+    originationSubject(name, data),
+    ORIGINATION_SCHEMA_VERSION,
+    data,
+    o,
+  );
+}
+
+/** As `lspEvent`, for an event on a loan or application (`LOAN_EVENTS`; R1-D-558). */
+export function lspLoanEvent(
+  name: LoanEventName,
+  data: Record<string, unknown>,
+  o: { tenantId?: string; at?: Date; seq?: number } = {},
+): EcosystemEnvelope {
+  const { type } = LOAN_EVENTS[name];
+  return lspEnvelope(type, loanEventSubject(data), LOAN_EVENTS_SCHEMA_VERSION, data, o);
+}
+
+function lspEnvelope(
+  type: string,
+  subject: string,
+  schemaver: string,
+  data: Record<string, unknown>,
+  o: { tenantId?: string; at?: Date; seq?: number },
+): EcosystemEnvelope {
   const tenant = o.tenantId ?? "tnt_udofin_test";
-  const subject = originationSubject(name, data);
   const seq = o.seq ?? (lspSeqs.get(subject) ?? 0) + 1;
   if (o.seq === undefined) lspSeqs.set(subject, seq);
   return EcosystemEnvelope.parse({
     specversion: "1.0",
     id: uuidv7(),
     source: `urn:infrabyx:udofin:${tenant}`,
-    type: spec.type,
+    type,
     subject,
     time: (o.at ?? new Date()).toISOString(),
     datacontenttype: "application/json",
-    dataschema: `https://registry.infrabyx.example/schemas/${spec.type}/${ORIGINATION_SCHEMA_VERSION}.json`,
+    dataschema: `https://registry.infrabyx.example/schemas/${type}/${schemaver}.json`,
     tenantid: tenant,
     reid: "re_test",
     productfamily: "lending",
     consentref: "cpr_contract",
     dataclass: "FINANCIAL",
-    schemaver: ORIGINATION_SCHEMA_VERSION,
+    schemaver,
     seq,
     environment: "test",
     data,
   });
 }
+
+/** Every event on a booked loan that the lender sends (R1-D-558). */
+const LENDER_LOAN_EVENTS = [
+  "ScheduleIssued",
+  "ScheduleChanged",
+  "DueReminderTrigger",
+  "DPDChanged",
+  "AssetClassificationChanged",
+  "PaymentReceived",
+  "PaymentBounced",
+  "LoanTransferred",
+  "ServicerChanged",
+  "CollectionAllocated",
+  "RecoveryAgentNoticeSent",
+  "CollectionDeallocated",
+  "InterestCertificateIssued",
+  "LoanClosed",
+  "NOCIssued",
+] as const satisfies readonly FakeLoanEventName[];
 
 const application = (ref: string) =>
   lspEvent("ApplicationSubmitted", {
@@ -1223,6 +1284,139 @@ export function lenderContractCases(
             expect(disbursed.event.seq).toBe(1);
           }
         }
+      },
+    },
+    {
+      name: "every event on a booked loan is valid, on the loan's own stream, and signed only where regulated",
+      async run(l) {
+        if (!l.loanEvent) return;
+        const { applicationId } = await executed(l, "APP-LOAN-1");
+        const { loanId } = await l.disburse(applicationId);
+        const first = l.outbox().filter((m) => m.event.subject === loanId).length;
+        const keys = new Set<string>();
+        for (const [i, name] of LENDER_LOAN_EVENTS.entries()) {
+          const m = await l.loanEvent(name, loanId);
+          const spec = name === "NOCIssued" ? SERVICING_EVENTS.NOCIssued : LOAN_EVENTS[name];
+          expect(m.event.type, name).toBe(spec.type);
+          expect(spec.schema.safeParse(m.event.data).success, name).toBe(true);
+          expect(m.event.data.lsp_application_ref, name).toBe("APP-LOAN-1");
+          expect(m.event.subject, name).toBe(loanId);
+          expect(m.event.seq, name).toBe(first + i + 1);
+          keys.add(
+            `${name}|${
+              name === "NOCIssued"
+                ? servicingIdempotencyKey(name, m.event.data)
+                : loanEventIdempotencyKey(name, m.event.data)
+            }`,
+          );
+          expect(m.jws !== undefined, name).toBe(spec.regulated);
+          if (m.jws)
+            expect(
+              (
+                await verifyRegulatedMessage(m.event as unknown as Record<string, unknown>, m.jws, {
+                  keys: l.keys,
+                  replay: new MemoryReplayStore(),
+                })
+              ).ok,
+              name,
+            ).toBe(true);
+          expectNoAadhaarLike(m);
+        }
+        expect(keys.size).toBe(LENDER_LOAN_EVENTS.length);
+        expect(l.loanOutbox?.().map((m) => m.name)).toEqual([...LENDER_LOAN_EVENTS]);
+        await expect(l.loanEvent("LoanClosed", "ln_unknown")).rejects.toMatchObject({
+          reason: "loan_unknown",
+        });
+      },
+    },
+    {
+      name: "an interest certificate comes final or provisional, under either Act, as a document whose hash is the event's",
+      async run(l) {
+        if (!l.interestCertificate || !l.getDocument || !l.fetchDocument) return;
+        const { applicationId } = await executed(l, "APP-CERT-1");
+        const { loanId } = await l.disburse(applicationId);
+        let version = 0;
+        for (const act of ["ITA_1961", "ITA_2025"] as const)
+          for (const provisional of [true, false]) {
+            const m = await l.interestCertificate(loanId, "2026-27", { act, provisional });
+            expect(m.event.data).toMatchObject({
+              income_tax_act: act,
+              provisional,
+              version: ++version,
+            });
+            const d = await l.getDocument(String(m.event.data.document_id));
+            expect(sha256Hex(await l.fetchDocument(d.url))).toBe(m.event.data.document_sha256);
+          }
+      },
+    },
+    {
+      name: "the LSP's mandate, fraud report and collection activity are taken once; another body under the key is refused",
+      async run(l) {
+        if (!l.takeLoanEvent) return;
+        const { applicationId } = await executed(l, "APP-LSP-1");
+        const { loanId } = await l.disburse(applicationId);
+        const at = new Date().toISOString();
+        const id = sha256Hex(loanId).slice(0, 12);
+        const sent: Array<[LoanEventName, Record<string, unknown>, Record<string, unknown>]> = [
+          [
+            "MandateRegistered",
+            {
+              loan_id: loanId,
+              lsp_mandate_ref: `mnd_${id}`,
+              umrn: `UMRN${id.toUpperCase()}`,
+              type: "ENACH",
+              sponsor_bank: "bank_fake",
+              limits: { max_amount_paise: 1_000_000, frequency: "MONTHLY", currency: "INR" },
+              validity: { from: at.slice(0, 10) },
+              beneficiary: { kind: "RE", ref: "re_fake" },
+              registered_at: at,
+            },
+            { type: "UPI_AUTOPAY" },
+          ],
+          [
+            "RiskSignalRaised",
+            {
+              loan_id: loanId,
+              signal_id: `sig_${id}`,
+              type: "DIGITAL_PAYMENT_FRAUD_REPORTED",
+              category: "FAKE_PAYMENT_LINK",
+              evidence: "The borrower reports a payment link that did not come from us.",
+              reported_at: at,
+              payable: { schedule_version: 1, instalment_no: 1 },
+            },
+            { category: "OTHER" },
+          ],
+          [
+            "CollectionActivityLogged",
+            {
+              loan_id: loanId,
+              attempt_id: `att_${id}`,
+              allocation_id: "alc_contract_1",
+              channel: "CALL",
+              outcome: "NO_ANSWER",
+              attempted_at: at,
+              policy_check_id: "pol_contract_1",
+            },
+            { outcome: "ANSWERED" },
+          ],
+        ];
+        for (const [name, data, other] of sent) {
+          await l.takeLoanEvent(lspLoanEvent(name, data));
+          await l.takeLoanEvent(lspLoanEvent(name, data));
+          await expect(
+            l.takeLoanEvent(lspLoanEvent(name, { ...data, ...other })),
+          ).rejects.toMatchObject({ reason: "idempotency_conflict" });
+        }
+        // An event that only the lender sends is not taken from an LSP.
+        await expect(
+          l.takeLoanEvent(
+            lspLoanEvent("LoanClosed", {
+              loan_id: loanId,
+              closed_on: at.slice(0, 10),
+              closure_type: "MATURITY",
+            }),
+          ),
+        ).rejects.toMatchObject({ reason: "wrong_type" });
       },
     },
   ];

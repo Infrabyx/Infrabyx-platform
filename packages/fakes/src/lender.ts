@@ -44,7 +44,13 @@
 // document. `CoolingOffExitAnswered` is signed (v1.6). A payout can fail before it settles
 // (`failDisbursement`) or come back after it settled (`returnDisbursement`): `DisbursementFailed`,
 // signed since PR-053 (PR-UDF-092, R1-D-344, R1-D-350), the return naming the payout's UTR.
+// R1-D-558 (PR-UDF-113, 118, 119, 122, 124 to 126, 135, 137): `loanEvent` sends any of the lender's
+// events on a disbursed loan (`LOAN_EVENTS` and `NOCIssued`) with synthetic data made from it, into
+// `loanOutbox()`, a list of its own so that `LenderMessage.name` stays the origination names;
+// `takeLoanEvent` takes the LSP's `MandateRegistered`, `RiskSignalRaised` and
+// `CollectionActivityLogged`, each key once.
 import {
+  CERTIFICATE_PARTICULARS,
   DOCUMENT_EVENTS,
   DOCUMENTS_SCHEMA_VERSION,
   DOCUMENT_URL_MAX_TTL_SECONDS,
@@ -57,11 +63,18 @@ import {
   EcosystemEnvelope,
   EligibilityCheckAnswer,
   EligibilityCheckRequest,
+  LOAN_EVENTS,
+  LOAN_EVENTS_SCHEMA_VERSION,
   ORIGINATION_EVENTS,
   ORIGINATION_SCHEMA_VERSION,
+  SERVICING_EVENTS,
+  SERVICING_SCHEMA_VERSION,
   STAMP_EVIDENCE_MODE_OF,
+  loanEventIdempotencyKey,
+  loanEventSubject,
   originationIdempotencyKey,
   originationSubject,
+  type LoanEventName,
   type OriginationEventName,
 } from "@infrabyx/contracts/events";
 import {
@@ -154,6 +167,24 @@ export interface LenderMessage {
   event: EcosystemEnvelope;
   /** The detached compact JWS (`X-Infrabyx-JWS`), present on regulated messages only. */
   jws?: string;
+}
+
+/** An event on a booked loan that the lender sends (R1-D-558). */
+export type FakeLoanEventName =
+  | Exclude<LoanEventName, "MandateRegistered" | "RiskSignalRaised" | "CollectionActivityLogged">
+  | "NOCIssued";
+
+/** One such event the lender sent; `jws` on `InterestCertificateIssued` only (§3.6). */
+export interface LoanMessage {
+  name: FakeLoanEventName;
+  event: EcosystemEnvelope;
+  jws?: string;
+}
+
+/** Which interest certificate the fake issues: final or provisional, under either Act. */
+export interface FakeCertificateVariant {
+  provisional?: boolean;
+  act?: "ITA_1961" | "ITA_2025";
 }
 
 /** One document the lender shared (`DocumentShared`, §6.13). Its bytes come through `getDocument`. */
@@ -252,6 +283,10 @@ export class FakeLender {
   private readonly byKfs = new Map<string, Application>();
   private readonly byLoan = new Map<string, Application>();
   private readonly shared: DocumentMessage[] = [];
+  private readonly loanSent: LoanMessage[] = [];
+  private readonly loanTaken = new Map<string, { body: string; event: EcosystemEnvelope }>();
+  /** Counters per loan and kind: schedule versions, reminders, payments, certificates. */
+  private readonly counts = new Map<string, number>();
   private readonly docs = new Map<string, StoredDocument>();
   private readonly urls = new Map<string, { documentId: string; expires: number }>();
   private readonly evidence = new Set<string>();
@@ -281,6 +316,16 @@ export class FakeLender {
   /** Every `DocumentShared` the lender has sent, oldest first (test hook; not in `outbox`). */
   sharedDocuments(): readonly DocumentMessage[] {
     return this.shared;
+  }
+
+  /** Every event on a booked loan the lender has sent, oldest first (test hook; not in `outbox`). */
+  loanOutbox(): readonly LoanMessage[] {
+    return this.loanSent;
+  }
+
+  /** The events on loans taken from the LSP, each once (test hook). */
+  loanEventsTaken(): readonly EcosystemEnvelope[] {
+    return [...this.loanTaken.values()].map((t) => t.event);
   }
 
   /**
@@ -931,6 +976,272 @@ export class FakeLender {
       event: this.envelope(spec.type, documentId, DOCUMENTS_SCHEMA_VERSION, data),
     });
     return d;
+  }
+
+  /**
+   * Sends one event on a loan the fake disbursed (R1-D-558), with synthetic data made from the loan;
+   * `over` replaces fields. The figures are plausible test values, not a lender's computation.
+   */
+  async loanEvent(
+    name: FakeLoanEventName,
+    loanId: string,
+    over: Record<string, unknown> = {},
+  ): Promise<LoanMessage> {
+    const app = this.byLoan.get(loanId);
+    if (!app) throw new LenderRefusal("loan_unknown");
+    const noc = name === "NOCIssued";
+    const spec = noc ? SERVICING_EVENTS.NOCIssued : LOAN_EVENTS[name];
+    const data = {
+      loan_id: loanId,
+      lsp_application_ref: app.lspRef,
+      ...(await this.loanData(name, app, loanId, over)),
+      ...over,
+    };
+    spec.schema.parse(data);
+    const event = this.envelope(
+      spec.type,
+      loanEventSubject(data),
+      noc ? SERVICING_SCHEMA_VERSION : LOAN_EVENTS_SCHEMA_VERSION,
+      data,
+    );
+    const msg: LoanMessage = { name, event };
+    if (spec.regulated)
+      msg.jws = await signRegulatedMessage({
+        event: event as unknown as Record<string, unknown>,
+        kid: this.signer.kid,
+        sign: this.signer.sign,
+        now: this.now(),
+      });
+    this.loanSent.push(msg);
+    return msg;
+  }
+
+  /**
+   * The interest certificate of a tax year: a real synthetic PDF, shared like the lender's other
+   * documents, and its signed event. A second call for the same year is the next version.
+   */
+  async interestCertificate(
+    loanId: string,
+    taxYear: string,
+    v: FakeCertificateVariant = {},
+  ): Promise<LoanMessage> {
+    return this.loanEvent("InterestCertificateIssued", loanId, {
+      tax_year: taxYear,
+      provisional: v.provisional ?? false,
+      income_tax_act: v.act ?? "ITA_2025",
+    });
+  }
+
+  /**
+   * Takes an LSP's event on a loan or application. A repeat with the same data is taken once; the
+   * same key with other data is refused `idempotency_conflict`, an unknown loan `loan_unknown`.
+   */
+  async takeLoanEvent(raw: unknown): Promise<void> {
+    const e = EcosystemEnvelope.parse(raw);
+    const name = (Object.keys(LOAN_EVENTS) as LoanEventName[]).find(
+      (n) => LOAN_EVENTS[n].type === e.type && LOAN_EVENTS[n].direction === "LSP_TO_LENDER",
+    );
+    if (!name) throw new LenderRefusal("wrong_type");
+    LOAN_EVENTS[name].schema.parse(e.data);
+    if (e.subject !== loanEventSubject(e.data)) throw new LenderRefusal("subject_mismatch");
+    const loan = e.data.loan_id;
+    if (loan !== undefined && !this.byLoan.has(String(loan)))
+      throw new LenderRefusal("loan_unknown");
+    const key = `${name}|${loanEventIdempotencyKey(name, e.data)}`;
+    const body = canonicalize(e.data);
+    const before = this.loanTaken.get(key);
+    if (before && before.body !== body) throw new LenderRefusal("idempotency_conflict");
+    if (!before) this.loanTaken.set(key, { body, event: e });
+  }
+
+  private count(key: string): number {
+    const c = (this.counts.get(key) ?? 0) + 1;
+    this.counts.set(key, c);
+    return c;
+  }
+
+  private async loanData(
+    name: FakeLoanEventName,
+    app: Application,
+    loanId: string,
+    over: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const now = this.now();
+    const at = now.toISOString();
+    const today = at.slice(0, 10);
+    const emi = fakeEmiPaise(app.amountPaise, app.tenorMonths, app.aprBp);
+    const start = app.disbursedAt ?? now;
+    const due = (i: number) => addMonths(start, i).toISOString().slice(0, 10);
+    const instalments = Array.from({ length: app.tenorMonths }, (_, i) => ({
+      instalment_no: i + 1,
+      due_date: due(i + 1),
+      amount_paise: emi,
+      interest_from: i === 0 ? start.toISOString().slice(0, 10) : due(i),
+      principal_basis_paise: app.amountPaise,
+    }));
+    const position = {
+      as_of: at,
+      outstanding_paise: app.amountPaise,
+      overdue_paise: 0,
+      next_due_date: due(1),
+      next_due_paise: emi,
+    };
+    const payable = { schedule_version: 1, instalment_no: 1 };
+    const wording = {
+      wording_ref: "wrd_fake_1",
+      texts: [
+        { language: "en", text: "Your loan account has changed. Contact us with questions." },
+      ],
+    };
+    switch (name) {
+      case "ScheduleIssued":
+        this.counts.set(`${loanId}|schedule`, 1);
+        return { schedule_version: 1, instalments, issued_at: at, position };
+      case "ScheduleChanged": {
+        const c = this.count(`${loanId}|schedule`);
+        return {
+          schedule_version: Math.max(2, c),
+          reason_code: "RATE_RESET",
+          effective_date: today,
+          changed_at: at,
+          instalments,
+          borrower_wording: wording,
+          position,
+        };
+      }
+      case "DueReminderTrigger":
+        return {
+          due_date: due(1),
+          seq: this.count(`${loanId}|reminder`),
+          amount_paise: emi,
+          template_id: "tpl_fake_due",
+          triggered_at: at,
+          position,
+        };
+      case "DPDChanged":
+        return { dpd: 1, as_of: today, position };
+      case "AssetClassificationChanged":
+        return {
+          from: "STANDARD",
+          to: "SMA_0",
+          as_of: today,
+          borrower_wording: {
+            ...wording,
+            examples: [{ on: today, asset_class: "SMA_0", texts: wording.texts }],
+          },
+          position,
+        };
+      case "LoanClosed":
+        return { closed_on: today, closure_type: "MATURITY", closed_at: at };
+      case "NOCIssued": {
+        const pdf = pdfOf("No-objection certificate", [`Loan ${loanId}`, "All dues are paid."]);
+        const d = await this.share(app, "NO_OBJECTION_CERTIFICATE", pdf, "application/pdf");
+        return {
+          noc_ref: d.documentId,
+          document_sha256: d.sha256,
+          issued_at: at,
+          pending_release_actions: [],
+        };
+      }
+      case "PaymentReceived":
+        return {
+          utr: `FAKE${hex(randomBytes(6)).toUpperCase()}`,
+          rail: "NACH",
+          amount_paise: emi,
+          collected_by: "RE",
+          received_at: at,
+          payable,
+          settles: [{ ...payable, applied_paise: emi, settled: true }],
+          position,
+        };
+      case "PaymentBounced":
+        return {
+          instrument: "NACH",
+          instrument_ref: "UMRNFAKE0000000001",
+          presentation_no: this.count(`${loanId}|presentation`),
+          return_reason_code: "INSUFFICIENT_FUNDS",
+          return_reason_text: "The account did not have enough money on the due date.",
+          returned_at: at,
+          amount_paise: emi,
+          charges: [
+            { code: "BOUNCE_CHARGE", amount_paise: 50_000, text: "Bounce charge", in_kfs: false },
+          ],
+          payable,
+        };
+      case "LoanTransferred":
+        return {
+          transfer_id: this.id("trf"),
+          transferee: "re_fake_transferee",
+          effective_date: today,
+          mode: "ASSIGNMENT",
+          share_bp: 10_000,
+          servicer: this.o.reId ?? "re_fake",
+          notice_ref: this.id("ntc"),
+          transferred_at: at,
+        };
+      case "ServicerChanged":
+        return {
+          change_id: this.id("chg"),
+          servicer: "re_fake_servicer",
+          effective_date: today,
+          notice_ref: this.id("ntc"),
+          changed_at: at,
+        };
+      case "CollectionAllocated":
+        return {
+          allocation_id: this.id("alc"),
+          appointment_ref: "apt_fake_1",
+          agency_ref: "agy_fake_1",
+          agent_refs: ["agt_fake_1"],
+          bucket: "SMA_0",
+          contact_rules: { from: "08:00", to: "19:00", channels: ["CALL"], languages: ["en"] },
+          territory: "MH",
+          allocated_at: at,
+        };
+      case "CollectionDeallocated":
+      case "RecoveryAgentNoticeSent": {
+        const last = this.loanSent
+          .filter((m) => m.name === "CollectionAllocated" && m.event.data.loan_id === loanId)
+          .at(-1);
+        const allocation = over.allocation_id ?? last?.event.data.allocation_id;
+        if (allocation === undefined) throw new LenderRefusal("allocation_unknown");
+        if (name === "CollectionDeallocated")
+          return { allocation_id: allocation, reason_code: "CURE", effective_at: at };
+        return {
+          allocation_id: allocation,
+          borrower_ref: "cus_fake_1",
+          agency_ref: "agy_fake_1",
+          agent_refs: ["agt_fake_1"],
+          channel: "EMAIL",
+          notice_ref: this.id("ntc"),
+          sent_at: at,
+          delivery: { status: "DELIVERED", delivered_at: at },
+        };
+      }
+      case "InterestCertificateIssued": {
+        const year = String(over.tax_year ?? "2026-27");
+        const act = String(over.income_tax_act ?? "ITA_2025");
+        const provisional = over.provisional === true;
+        const pdf = pdfOf(`${provisional ? "Provisional interest" : "Interest"} certificate`, [
+          `Loan ${loanId}`,
+          `Year ${year}`,
+          act === "ITA_1961" ? "Income-tax Act, 1961" : "Income-tax Act, 2025",
+        ]);
+        const d = await this.share(app, "INTEREST_CERTIFICATE", pdf, "application/pdf");
+        return {
+          tax_year: year,
+          version: this.count(`${loanId}|certificate|${year}`),
+          certificate_type: "HOME_LOAN_INTEREST",
+          document_id: d.documentId,
+          document_version: d.version,
+          document_sha256: d.sha256,
+          issued_at: at,
+          provisional,
+          income_tax_act: act,
+          contains: [...CERTIFICATE_PARTICULARS],
+        };
+      }
+    }
   }
 
   /** Validates an incoming message: its envelope, its type and its data. */

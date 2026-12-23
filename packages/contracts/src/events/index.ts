@@ -17,4 +17,5 @@ export * from "./collateral-events.js";
 export * from "./grievance-events.js";
 export * from "./portability-events.js";
 export * from "./servicing-events.js";
+export * from "./loan-events.js";
 export * from "./reconciliation-events.js";
