@@ -6,6 +6,7 @@
 // (migration `ai/0002`). The owner of the linked record releases the hold when the record itself
 // is deleted; the run then falls under the 180-day rule.
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { NotFoundError, ServiceReader } from "@infrabyx/tenancy";
 import type { SettingsReader } from "./kill.js";
@@ -64,6 +65,8 @@ export interface RunRetentionOptions {
   audit: AuditSink;
   /** Reads `ai.obs.run_retention_days` (platform tier); the floor applies when unreadable. */
   settings?: SettingsReader;
+  /** Which due records the product holds; the purge leaves them (PR-OH-24 of 23 Dec, R1-D-547). */
+  legalHoldCheck?: LegalHoldCheck;
   onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
 }
 
@@ -155,9 +158,17 @@ export class RunRetention {
       [days],
     );
     let deleted = 0;
+    const check = this.o.legalHoldCheck;
     for (const t of tenants) {
+      const unheld =
+        check && new UnheldRecords(check, { tenantId: t.tenant_id, resourceType: "ai.run" });
       while (deleted < limit) {
-        const n = await this.purgeBatch(t.tenant_id, days, Math.min(batch, limit - deleted));
+        const n = await this.purgeBatch(
+          t.tenant_id,
+          days,
+          Math.min(batch, limit - deleted),
+          unheld,
+        );
         deleted += n;
         if (n < batch) break;
       }
@@ -165,21 +176,42 @@ export class RunRetention {
     return { deleted };
   }
 
-  private async purgeBatch(tenantId: string, days: number, size: number): Promise<number> {
+  private async purgeBatch(
+    tenantId: string,
+    days: number,
+    size: number,
+    unheld?: UnheldRecords,
+  ): Promise<number> {
     if (size <= 0) return 0;
     try {
       return await this.o.kernel.mutate(
         runSweepContext(tenantId),
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const free = await unheld?.pick(tx, size, async (exclude, n) =>
+            (
+              await tx.query<{ id: string; person: string | null }>(
+                `select r.id, case when r.principal_type = 'user' then r.principal_id end as person
+                   from ai.run r
+                  where r.created_at < now() - make_interval(days => $1)
+                    and not exists (select 1 from ai.run_hold h
+                                     where h.run_id = r.id and h.released_at is null)
+                    and r.id <> all($3::text[])
+                  order by r.created_at, r.id limit $2`,
+                [days, n, exclude],
+              )
+            ).rows.map((x) => ({ id: x.id, ...(x.person ? { subjectRef: x.person } : {}) })),
+          );
           const r = await tx.query<{ id: string }>(
             `delete from ai.run where id in (
                select r.id from ai.run r
                 where r.created_at < now() - make_interval(days => $1)
                   and not exists (select 1 from ai.run_hold h
                                    where h.run_id = r.id and h.released_at is null)
+                  and ($3::text[] is null or r.id = any($3::text[]))
                 order by r.created_at, r.id limit $2)
              returning id`,
-            [days, size],
+            [days, size, free ?? null],
           );
           // Nothing due (held runs, or a concurrent sweep took them): roll back, ledger nothing.
           if (!r.rows.length) throw NOTHING_DUE;
