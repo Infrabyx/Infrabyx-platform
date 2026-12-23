@@ -292,6 +292,39 @@ describe("KeycloakIdentity.requireMfaEnrolment (PR-FBX-49)", () => {
   });
 });
 
+describe("KeycloakIdentity.requireSecondFactor (PR-EQ-029 (3))", () => {
+  const people = () =>
+    keycloak([
+      { id: "new-maker", roles: [], actions: ["UPDATE_PASSWORD"] },
+      { id: "enrolled", roles: [], creds: ["password", "otp"] },
+    ]);
+  it("asks a person who now holds a floor role for the factor, once, keeping other actions", async () => {
+    const kc = people();
+    const k = adapter(kc.rec.fetch);
+    const who = { sub: "new-maker", tid: "tnt_a" };
+    expect(await k.requireSecondFactor(who, ["PRD_VIEWER"])).toEqual({ asked: false });
+    expect(kc.state.get("new-maker")!.rep.requiredActions).toEqual(["UPDATE_PASSWORD"]);
+    expect(await k.requireSecondFactor(who, ["PRD_VIEWER", "PRD_MAKER"])).toEqual({ asked: true });
+    expect(kc.state.get("new-maker")!.rep).toMatchObject({
+      attributes: { tenant_id: ["tnt_a"] },
+      requiredActions: ["UPDATE_PASSWORD", "CONFIGURE_TOTP"],
+    });
+    expect(await k.requireSecondFactor(who, ["PRD_MAKER"])).toEqual({ asked: false });
+  });
+
+  it("leaves a person with a factor alone, and refuses a person of another tenant", async () => {
+    const kc = people();
+    const k = adapter(kc.rec.fetch);
+    expect(await k.requireSecondFactor({ sub: "enrolled", tid: "tnt_a" }, ["PRD_MAKER"])).toEqual({
+      asked: false,
+    });
+    await expect(
+      k.requireSecondFactor({ sub: "new-maker", tid: "tnt_b" }, ["PRD_MAKER"]),
+    ).rejects.toMatchObject({ code: "IPB-IDN-001", meta: { reason: "tenant_mismatch" } });
+    expect(kc.state.get("new-maker")!.rep.requiredActions).toEqual(["UPDATE_PASSWORD"]);
+  });
+});
+
 describe("Zitadel and the floor (PR-FBX-49)", () => {
   const b = (v: string) => Buffer.from(v).toString("base64");
   const now = Math.floor(Date.now() / 1000);

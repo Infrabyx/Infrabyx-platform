@@ -91,6 +91,28 @@ describe("@IPB-11-AT-02 @IPB-11-AT-03 platform seed", () => {
     expect(r.totals.unchanged).toBeGreaterThan(0);
     expect(await dump(a)).toBe(before);
   });
+  it("keeps the roles a product granted, and adds a persona role that is missing (PR-EQ-029 (1))", async () => {
+    const key = ["tnt_platform", personaUserId(SUPER_ADMIN_EMAIL)];
+    const roles = async () =>
+      (
+        await a.admin.query(
+          "select roles from tenancy.membership where tenant_id = $1 and user_id = $2",
+          key,
+        )
+      ).rows[0].roles as string[];
+    const grant = (r: string[]) =>
+      a.admin.query(
+        "update tenancy.membership set roles = $3 where tenant_id = $1 and user_id = $2",
+        [...key, r],
+      );
+    await grant(["PLT_SUPER_ADMIN", "EQ_OFFICER"]);
+    expect((await runSeed(opts(a))).totals.updated).toBe(0);
+    expect(await roles()).toEqual(["PLT_SUPER_ADMIN", "EQ_OFFICER"]);
+    await grant(["EQ_OFFICER"]);
+    expect((await runSeed(opts(a))).totals.updated).toBe(1);
+    expect(await roles()).toEqual(["EQ_OFFICER", "PLT_SUPER_ADMIN"]);
+    await grant(["PLT_SUPER_ADMIN"]);
+  });
   it("is deterministic: two databases seeded from the same seed are byte-identical (IPB-11-23)", async () => {
     await runSeed(opts(b));
     expect(await dump(b)).toBe(await dump(a));

@@ -92,6 +92,7 @@ export const platformSeedModule = defineSeedModule({
             table: "tenancy.membership",
             key: { tenant_id: ctx.tenantIds[tenant], user_id: p.userId },
             values: { roles: personaRolesOf(p), product_scope: [...(p.productScope ?? [])] },
+            addTo: ["roles"],
           });
         }
       });

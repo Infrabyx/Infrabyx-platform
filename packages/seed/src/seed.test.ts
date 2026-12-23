@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -235,6 +235,23 @@ describe("@IPB-11-AT-04 seed credentials never reach logs or git", () => {
       expect(r.identity.users.get(l.idpSubject)?.userId).toBe(l.userId);
     }
   });
+  it("excludes the file from git in a worktree, whose .git is a file (PR-EQ-029 (2))", async () => {
+    const main = await mkdtemp(join(tmpdir(), "seedmain-"));
+    const tree = await mkdtemp(join(tmpdir(), "seedtree-"));
+    const own = join(main, ".git", "worktrees", "tree");
+    await mkdir(own, { recursive: true });
+    await writeFile(join(own, "commondir"), "../..\n");
+    await writeFile(join(tree, ".git"), `gitdir: ${own}\n`);
+    await run({
+      repoRoot: tree,
+      filePath: "./SEED_CREDENTIALS.worktree.md",
+      noFile: false,
+    }).finally(() => rm("./SEED_CREDENTIALS.worktree.md", { force: true }));
+    // Git reads `info/exclude` from the common directory only, never from the worktree's own.
+    expect(await readFile(join(main, ".git", "info", "exclude"), "utf8")).toBe(
+      "SEED_CREDENTIALS.worktree.md\n",
+    );
+  });
   it("writes a 0600 file, one vault entry per persona, one stdout line and no password anywhere else", async () => {
     const r = await run();
     const personas = personasFor("FBX");
@@ -405,7 +422,6 @@ describe("@IPB-11-AT-04 seed credentials are idempotent (PR-FBX-75)", () => {
 
   it("a file that is not current is regenerated, and existing users are reset to the new passwords", async () => {
     const f = await first();
-    const { writeFile } = await import("node:fs/promises");
     await writeFile(
       f.o.filePath,
       f.text.replace(/^\| [^|]+ \| [^|]+ \| test\.member@finbyx\.test \|.*$\n/m, ""),

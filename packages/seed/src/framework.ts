@@ -44,6 +44,11 @@ export interface UpsertSpec {
   id?: { column?: string; prefix: string };
   /** Columns sent as JSON text (jsonb columns). */
   json?: readonly string[];
+  /**
+   * Array columns the seed only adds to: on an existing row a missing value is appended and a value
+   * the row already has is kept, so a run never takes away what the product granted (PR-EQ-029).
+   */
+  addTo?: readonly string[];
 }
 
 export interface SeedWriter {
@@ -204,9 +209,11 @@ class Writer implements SeedWriter {
       );
       outcome = "inserted";
     } else {
-      const changed = Object.keys(spec.values ?? {}).filter(
-        (c) => norm(row[c]) !== norm((spec.values as Record<string, unknown>)[c]),
-      );
+      const values: Record<string, unknown> = { ...spec.values };
+      for (const c of spec.addTo ?? [])
+        if (Array.isArray(row[c]) && Array.isArray(values[c]))
+          values[c] = [...new Set([...(row[c] as unknown[]), ...(values[c] as unknown[])])];
+      const changed = Object.keys(values).filter((c) => norm(row[c]) !== norm(values[c]));
       if (changed.length === 0) outcome = "unchanged";
       else {
         const sets = changed.map(
@@ -214,7 +221,7 @@ class Writer implements SeedWriter {
         );
         await this.tx.query(`update ${t} set ${sets.join(", ")} where ${where}`, [
           ...keyNames.map((c) => param(c, lookup[c])),
-          ...changed.map((c) => param(c, (spec.values as Record<string, unknown>)[c])),
+          ...changed.map((c) => param(c, values[c])),
         ]);
         outcome = "updated";
       }

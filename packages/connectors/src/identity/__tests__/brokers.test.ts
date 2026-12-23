@@ -346,6 +346,11 @@ describe("KeycloakIdentity brokers (recorded Keycloak 26 Admin API)", () => {
     expect((await p.verifyToken(signedAccessToken({ ...claims, idp: "partner" }))).tid).toBe(
       "tnt_b",
     );
+    // PR-EQ-025 (1): the session says which provider the person came through, or nothing.
+    expect(await p.verifyToken(signedAccessToken({ ...claims, idp: "partner" }))).toMatchObject({
+      idp: "partner",
+    });
+    expect(await p.verifyToken(signedAccessToken(claims))).not.toHaveProperty("idp");
   });
 
   it("a hand-configured broker's alias is not taken over; without a resolver an OIDC broker is refused", async () => {

@@ -9,7 +9,7 @@
 // record, every persona gets a new password, and a user the IdP already holds (IPB-PORT-004 on create)
 // has its password reset through `IdentityProvisioning.setPassword`.
 import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   PRODUCT_EMAIL_LABEL,
   SEED_REFUSED_ENVS,
@@ -156,8 +156,19 @@ function render(
   return lines.join("\n");
 }
 
+/** Git's common directory. A worktree's `.git` is a file that names its own directory (PR-EQ-029). */
+async function gitCommonDir(repoRoot: string): Promise<string> {
+  const dotGit = join(repoRoot, ".git");
+  const link = await readFile(dotGit, "utf8").catch(() => "");
+  const own = /^gitdir: (.+)$/m.exec(link)?.[1]?.trim();
+  if (!own) return dotGit;
+  const gitDir = resolve(repoRoot, own);
+  const common = await readFile(join(gitDir, "commondir"), "utf8").catch(() => ".");
+  return resolve(gitDir, common.trim());
+}
+
 async function excludeFromGit(repoRoot: string, filePath: string): Promise<void> {
-  const exclude = join(repoRoot, ".git", "info", "exclude");
+  const exclude = join(await gitCommonDir(repoRoot), "info", "exclude");
   const entry = filePath.replace(/^\.\//, "");
   let current = "";
   try {
@@ -221,6 +232,9 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
     // The `uid` claim: the context's principal id is this persona's tenancy.user id (PR-EQ-010).
     userId: p.userId,
   });
+
+  // Excluded before anything is written, so a repository this cannot write to changes nothing.
+  if (o.repoRoot && !o.noFile) await excludeFromGit(o.repoRoot, o.filePath);
 
   // 1. The current record, kept unless `rotate` (PR-FBX-75 (a)).
   const existingText = o.noFile ? null : await readText(o.filePath);
@@ -370,7 +384,6 @@ export async function generateCredentials(o: CredentialsOptions): Promise<Creden
   const at = (o.now ?? new Date()).toISOString();
   await writeFile(o.filePath, render(o, rows, at, earlier?.log ?? []), { mode: 0o600 });
   await chmod(o.filePath, 0o600);
-  if (o.repoRoot) await excludeFromGit(o.repoRoot, o.filePath);
   out(`Wrote ${rows.length} credentials to ${o.filePath} (run ${runShort})`);
   o.onGenerated?.(onGenerated);
   return { count: rows.length, path: o.filePath, kept: false, created };

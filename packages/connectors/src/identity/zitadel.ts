@@ -444,6 +444,17 @@ export class ZitadelIdentity implements IdentityPort {
     return name || undefined;
   }
 
+  /**
+   * PR-EQ-029 (3): nothing to ask for. The organisation's login policy forces a factor on every
+   * user, with no way to skip setting one up (`forceMfa`, `mfaInitSkipLifetime: 0s`).
+   */
+  async requireSecondFactor(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+  ): Promise<{ asked: boolean }> {
+    await this.displayNameOf(user); // refuses a user of another tenant
+    return { asked: false };
+  }
+
   async linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void> {
     await this.api("POST", `/v2/users/${encodeURIComponent(userId)}/links`, {
       idpLink: { idpId: idp.alias, userId: idp.subject, userName: idp.subject },
