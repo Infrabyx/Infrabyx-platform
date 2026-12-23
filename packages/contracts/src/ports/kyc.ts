@@ -98,6 +98,23 @@ export const DigilockerPull = z
   })
   .strict();
 
+/** What `digilockerAttributes` can answer about a document, besides its type and evidence. */
+export const DIGILOCKER_ATTRIBUTES = ["name", "dob", "issuer", "idLast4"] as const;
+export type DigilockerAttribute = (typeof DIGILOCKER_ATTRIBUTES)[number];
+
+/** Verified details from DigiLocker instead of whole documents (Equator PR-EQ-021; R1-D-566). */
+export const DigilockerAttributes = z
+  .object({
+    /** The consent session the customer completed with DigiLocker. */
+    consentSession: regulated(z.string().min(8).max(200)),
+    docTypes: z.array(z.enum(DIGILOCKER_DOC_TYPES)).min(1).max(5),
+    /** Only these come back. */
+    attributes: z.array(z.enum(DIGILOCKER_ATTRIBUTES)).min(1).max(4),
+    /** Also store each document's file and return its reference (default false: no file is fetched). */
+    includeFiles: z.boolean().optional(),
+  })
+  .strict();
+
 /**
  * Start a DigiLocker consent session (PR-UDF-040; R1-D-193). The adapter builds the vendor's
  * request, so a product never does. `returnUrl` is where DigiLocker sends the customer back: it
@@ -809,6 +826,27 @@ export interface DigilockerDocument {
   signatureValid?: boolean | null;
 }
 
+/**
+ * One document's attributes (PR-EQ-021): only those asked for, REGULATED. `evidence.vendorRef` is
+ * the verification reference. No field carries a 12-digit run.
+ */
+export interface DigilockerAttributeSet {
+  docType: (typeof DIGILOCKER_DOC_TYPES)[number];
+  evidence: KycEvidence;
+  /** As `DigilockerDocument.signatureValid`: `null` when the vendor does not report it. */
+  signatureValid: boolean | null;
+  name?: string;
+  /** ISO 8601 date. */
+  dob?: string;
+  issuer?: string;
+  /** The last four characters of the document's number; never more of it. */
+  idLast4?: string;
+  /** Attributes asked for that the vendor did not report; nothing is guessed or read from a file. */
+  missing: DigilockerAttribute[];
+  /** Only with `includeFiles`. */
+  file?: KycFileRef;
+}
+
 export interface CkycSearchResult extends KycEvidence {
   found: boolean;
   ckycNumber?: string;
@@ -962,6 +1000,19 @@ export interface KycPort extends Port {
     req: z.infer<typeof DigilockerPull>,
     call?: PortCall,
   ): Promise<DigilockerDocument[]>;
+  /**
+   * The attributes asked for from a completed consent session's documents, as the vendor reports
+   * them, and no file unless `includeFiles` (PR-EQ-021). It uses the session up as
+   * `digilockerPull` does, with the same refusals: call one or the other. Idempotent on
+   * `call.idempotencyKey` for 24 hours; a retry asks the vendor again, because the platform keeps no
+   * attribute. The same key for another request, or for `digilockerPull`, is `IPB-PORT-004`. Optional
+   * on the interface so an implementer outside the platform does not break in a minor; the fake
+   * provides it, and an adapter without DigiLocker refuses it `unsupported`.
+   */
+  digilockerAttributes?(
+    req: z.infer<typeof DigilockerAttributes>,
+    call?: PortCall,
+  ): Promise<DigilockerAttributeSet[]>;
   /**
    * Aadhaar OTP e-KYC, step one (PR-UDF-041; see `AadhaarOtpRequest`): UIDAI sends an OTP to the
    * resident's linked mobile, and the answer is the transaction to verify and its expiry. Refusals,

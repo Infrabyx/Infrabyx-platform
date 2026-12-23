@@ -107,6 +107,7 @@ const UNSUPPORTED = [
   "verifyAadhaarOffline",
   "startDigilocker",
   "digilockerPull",
+  "digilockerAttributes",
   "ckycSearch",
   "ckycDownload",
   "startVcip",
@@ -677,6 +678,9 @@ export class IdfyKyc implements KycPort {
   }
   digilockerPull(): Promise<never> {
     return this.unsupported("digilockerPull");
+  }
+  digilockerAttributes(): Promise<never> {
+    return this.unsupported("digilockerAttributes");
   }
   ckycSearch(): Promise<never> {
     return this.unsupported("ckycSearch");

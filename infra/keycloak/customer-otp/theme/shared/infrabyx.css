@@ -1,0 +1,186 @@
+/* PatternFly 5 and Keycloak's own styles, set from the product's tokens (brand/brand.css). No
+   colour, typeface or radius is written here: a product changes brand/, never this file. */
+:root {
+  --pf-v5-global--FontFamily--text: var(--font-body);
+  --pf-v5-global--FontFamily--text--vf: var(--font-body);
+  --pf-v5-global--FontFamily--heading: var(--font-heading);
+  --pf-v5-global--FontFamily--heading--vf: var(--font-heading);
+  --pf-v5-global--FontFamily--monospace: var(--font-mono);
+  --pf-v5-global--FontFamily--monospace--vf: var(--font-mono);
+  --pf-v5-global--BorderRadius--sm: var(--radius-sm);
+
+  --pf-v5-global--BackgroundColor--100: var(--color-surface);
+  --pf-v5-global--BackgroundColor--150: var(--color-surface);
+  --pf-v5-global--BackgroundColor--200: var(--color-bg);
+  --pf-v5-global--BackgroundColor--light-100: var(--color-surface);
+  --pf-v5-global--BackgroundColor--light-200: var(--color-bg);
+  --pf-v5-global--BackgroundColor--light-300: var(--color-bg);
+  --pf-v5-global--BackgroundColor--dark-100: var(--color-surface);
+  --pf-v5-global--BorderColor--100: var(--color-border);
+  --pf-v5-global--BorderColor--200: var(--color-border-control);
+  --pf-v5-global--BorderColor--300: var(--color-border);
+  --pf-v5-global--BorderColor--dark-100: var(--color-border);
+  --pf-v5-global--BorderColor--light-100: var(--color-border);
+
+  --pf-v5-global--Color--100: var(--color-text);
+  --pf-v5-global--Color--200: var(--color-text-muted);
+  --pf-v5-global--Color--dark-100: var(--color-text);
+  --pf-v5-global--Color--dark-200: var(--color-text-muted);
+  --pf-v5-global--Color--light-100: var(--color-on-primary);
+  --pf-v5-global--icon--Color--light: var(--color-text-muted);
+  --pf-v5-global--icon--Color--dark: var(--color-text);
+  --pf-v5-global--link--Color: var(--color-link);
+  --pf-v5-global--link--Color--hover: var(--color-link);
+  --pf-v5-global--link--Color--dark: var(--color-link);
+  --pf-v5-global--link--Color--dark--hover: var(--color-link);
+  --pf-v5-global--link--Color--visited: var(--color-link);
+
+  --pf-v5-global--primary-color--100: var(--color-primary);
+  --pf-v5-global--primary-color--200: var(--color-primary);
+  --pf-v5-global--primary-color--dark-100: var(--color-primary);
+  --pf-v5-global--active-color--100: var(--color-primary);
+  --pf-v5-global--danger-color--100: var(--color-danger);
+  --pf-v5-global--danger-color--200: var(--color-danger);
+  --pf-v5-global--success-color--100: var(--color-success);
+  --pf-v5-global--success-color--200: var(--color-success);
+  --pf-v5-global--warning-color--100: var(--color-warning);
+  --pf-v5-global--warning-color--200: var(--color-warning);
+  --pf-v5-global--info-color--100: var(--color-info);
+  --pf-v5-global--info-color--200: var(--color-info);
+
+  --keycloak-bg-logo-url: none;
+  --keycloak-card-top-color: var(--color-primary);
+}
+
+body,
+.login-pf body {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* The product's logo, then the realm's display name as text. */
+.pf-v5-c-login {
+  --pf-v5-c-login--BackgroundColor: var(--color-bg);
+}
+#kc-header-wrapper {
+  color: var(--color-text) !important;
+  font-family: var(--font-heading);
+  font-size: var(--text-xl, 1.25rem);
+  letter-spacing: normal;
+  text-transform: none;
+}
+#kc-header-wrapper::before {
+  content: "";
+  display: block;
+  block-size: 3rem;
+  margin-block-end: var(--space-2, 0.5rem);
+  background: url("brand/logo.svg") no-repeat center / contain;
+}
+.pf-v5-c-login__main {
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface);
+}
+
+/* Keyboard focus as in the products (IPB-06-21). */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Buttons, fields and links people press: 44 px on touch (IPB-06). */
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--Color: var(--color-on-primary);
+  --pf-v5-c-button--m-primary--hover--Color: var(--color-on-primary);
+  --pf-v5-c-button--m-primary--focus--Color: var(--color-on-primary);
+  --pf-v5-c-button--m-primary--active--Color: var(--color-on-primary);
+}
+.pf-v5-c-button,
+.pf-v5-c-form-control {
+  min-block-size: var(--control-min);
+}
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--after--BorderBottomColor: var(--color-border-control);
+  --pf-v5-c-form-control--before--BorderTopColor: var(--color-border-control);
+  --pf-v5-c-form-control--before--BorderRightColor: var(--color-border-control);
+  --pf-v5-c-form-control--before--BorderLeftColor: var(--color-border-control);
+}
+.pf-v5-c-form-control > :is(select, input) {
+  align-self: center;
+}
+.pf-v5-c-login__main a:not(.pf-v5-c-button) {
+  text-decoration: underline;
+}
+
+/* Messages: the kit's text and background pairs. */
+.pf-v5-c-alert.pf-m-danger {
+  --pf-v5-c-alert--BackgroundColor: var(--color-danger-bg);
+  --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-danger-bg);
+  --pf-v5-c-alert__title--Color: var(--color-danger);
+}
+.pf-v5-c-alert.pf-m-warning {
+  --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-warning-bg);
+  --pf-v5-c-alert__title--Color: var(--color-warning);
+}
+.pf-v5-c-alert.pf-m-success {
+  --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-success-bg);
+  --pf-v5-c-alert__title--Color: var(--color-success);
+}
+.pf-v5-c-alert.pf-m-info {
+  --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-info-bg);
+  --pf-v5-c-alert__title--Color: var(--color-info);
+}
+
+/* A QR code needs its light quiet zone on every theme. */
+#kc-totp-secret-qr-code,
+.kc-qr-code img {
+  background: #fff;
+  padding: 0.5rem;
+}
+
+/* Account pages: a light header with the product's text colour. */
+.pf-v5-c-masthead {
+  --pf-v5-c-masthead--BackgroundColor: var(--color-surface);
+  /* PatternFly draws this header for a dark ground; here it is a surface like any other. */
+  --pf-v5-global--Color--100: var(--color-text);
+  --pf-v5-global--Color--200: var(--color-text-muted);
+  --pf-v5-global--Color--light-100: var(--color-text);
+  --pf-v5-global--Color--light-200: var(--color-text-muted);
+  --pf-v5-global--BorderColor--100: var(--color-border-control);
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+.pf-v5-c-masthead :is(.pf-v5-c-button.pf-m-plain, .pf-v5-c-menu-toggle) {
+  --pf-v5-c-button--m-plain--Color: var(--color-text);
+  --pf-v5-c-button--m-plain--hover--Color: var(--color-text);
+  --pf-v5-c-menu-toggle--Color: var(--color-text);
+  --pf-v5-c-menu-toggle--m-plain--Color: var(--color-text);
+  --pf-v5-c-menu-toggle--m-plain--hover--Color: var(--color-text);
+  color: var(--color-text);
+}
+.pf-v5-c-form-control:is(.pf-m-disabled, .pf-m-readonly) {
+  --pf-v5-c-form-control--m-disabled--BackgroundColor: var(--color-bg);
+  --pf-v5-c-form-control--m-disabled--Color: var(--color-text-muted);
+  --pf-v5-c-form-control--m-readonly--BackgroundColor: var(--color-bg);
+}
+.pf-v5-c-page__sidebar {
+  --pf-v5-c-page__sidebar--BackgroundColor: var(--color-surface);
+}
+.pf-v5-c-nav {
+  --pf-v5-c-nav__link--Color: var(--color-text);
+  --pf-v5-c-nav__link--hover--Color: var(--color-text);
+  --pf-v5-c-nav__link--focus--Color: var(--color-text);
+  --pf-v5-c-nav__link--m-current--Color: var(--color-primary);
+  --pf-v5-c-nav__link--hover--BackgroundColor: var(--color-hover);
+  --pf-v5-c-nav__link--focus--BackgroundColor: var(--color-hover);
+  --pf-v5-c-nav__link--m-current--BackgroundColor: var(--color-primary-tint);
+  --pf-v5-c-nav__link--m-current--after--BorderColor: var(--color-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

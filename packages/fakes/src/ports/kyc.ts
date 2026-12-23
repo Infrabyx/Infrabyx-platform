@@ -17,6 +17,7 @@ import {
   CkycDownload,
   CkycSearch,
   DIGILOCKER_RETURN_URL_REFUSED,
+  DigilockerAttributes,
   DigilockerPull,
   FaceMatch,
   KYC_MODE_UNSUPPORTED,
@@ -40,6 +41,8 @@ import {
   type AdapterDescriptor,
   type BankAccountMode,
   type BankAccountResult,
+  type DigilockerAttribute,
+  type DigilockerAttributeSet,
   type DigilockerDocument,
   type KycFileRef,
   type KycPort,
@@ -645,7 +648,39 @@ export class FakeKyc implements KycPort {
 
   async digilockerPull(raw: Parameters<KycPort["digilockerPull"]>[0], call?: PortCall) {
     const r = DigilockerPull.parse(raw);
-    const request = JSON.stringify([r.consentSession, [...r.docTypes].sort()]);
+    return this.pullDocs(r, JSON.stringify([r.consentSession, [...r.docTypes].sort()]), call);
+  }
+
+  async digilockerAttributes(
+    raw: Parameters<NonNullable<KycPort["digilockerAttributes"]>>[0],
+    call?: PortCall,
+  ): Promise<DigilockerAttributeSet[]> {
+    const r = DigilockerAttributes.parse(raw);
+    const request = [r.consentSession, [...r.docTypes].sort(), [...r.attributes].sort()];
+    const docs = this.pullDocs(r, JSON.stringify([...request, r.includeFiles === true]), call);
+    return docs.map((d) => {
+      const all: Record<DigilockerAttribute, string> = {
+        name: "Asha Verma",
+        dob: "1990-01-31",
+        issuer: d.issuer,
+        idLast4: d.docType === "PANCR" ? "234F" : "0124",
+      };
+      return {
+        docType: d.docType,
+        evidence: d.evidence!,
+        signatureValid: d.signatureValid ?? null,
+        ...Object.fromEntries(r.attributes.map((a) => [a, all[a]])),
+        missing: [],
+        ...(r.includeFiles ? { file: d.file } : {}),
+      };
+    });
+  }
+
+  private pullDocs(
+    r: Pick<Parameters<KycPort["digilockerPull"]>[0], "consentSession" | "docTypes">,
+    request: string,
+    call?: PortCall,
+  ): DigilockerDocument[] {
     const key = call?.idempotencyKey;
     const prior = key === undefined ? undefined : this.pulls.get(key);
     if (prior) {

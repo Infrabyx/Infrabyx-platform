@@ -26,7 +26,7 @@ import {
 export const KYC_METHOD_FNS = {
   pan: ["verifyPan"],
   aadhaar_offline: ["verifyAadhaarOffline"],
-  digilocker: ["startDigilocker", "digilockerPull"],
+  digilocker: ["startDigilocker", "digilockerPull", "digilockerAttributes"],
   ckyc_search: ["ckycSearch"],
   ckyc_download: ["ckycDownload"],
   vcip: ["startVcip", "launchVcip", "vcipStatus", "verifyWebhook", "handleWebhook"],
@@ -87,7 +87,7 @@ export function kycMethodRouter(o: KycMethodRouterOptions): KycPort {
       .filter(
         (a) =>
           a.descriptor.capabilities?.[fn] !== "unsupported" &&
-          // An optional method an adapter outside the platform does not have (startDigilocker,
+          // An optional method an adapter outside the platform does not have (startDigilocker, digilockerAttributes,
           // aadhaarOtpRequest, aadhaarOtpVerify, launchVcip, verifyWebhook).
           typeof a[fn] === "function",
       );

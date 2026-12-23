@@ -17,6 +17,7 @@ import {
   BankAccountCheck,
   CkycDownload,
   CkycSearch,
+  DigilockerAttributes,
   DigilockerPull,
   FaceMatch,
   LivenessCheck,
@@ -98,6 +99,10 @@ export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> 
   const start = (p: KycPort) => {
     expect(typeof p.startDigilocker).toBe("function");
     return (p.startDigilocker as NonNullable<KycPort["startDigilocker"]>).bind(p);
+  };
+  const attrs = (p: KycPort) => {
+    expect(typeof p.digilockerAttributes).toBe("function");
+    return (p.digilockerAttributes as NonNullable<KycPort["digilockerAttributes"]>).bind(p);
   };
   // A fresh key per run (the platform adapters keep a key for 24 hours).
   const key = () => `dl-contract-${Date.now().toString(36)}-${++dlKey}`;
@@ -233,6 +238,7 @@ export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> 
           PanCheck,
           AadhaarOfflineCheck,
           DigilockerPull,
+          DigilockerAttributes,
           CkycSearch,
           CkycDownload,
           LivenessCheck,
@@ -420,6 +426,59 @@ export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> 
             ),
           ),
         ).toEqual({ code: "IPB-PORT-001", reason: "consent_used" });
+      },
+    },
+    {
+      name: "digilockerAttributes (PR-EQ-021): only what was asked for, and a file only when asked; it uses the session up; a keyed retry answers the same",
+      method: "digilockerAttributes",
+      invoke: (p) =>
+        attrs(p)({
+          consentSession: fx.digilockerConsent(),
+          docTypes: ["PANCR"],
+          attributes: ["name"],
+        }),
+      async run(p) {
+        const idempotencyKey = key();
+        const consentSession = fx.digilockerConsent();
+        const req = {
+          consentSession,
+          docTypes: ["PANCR", "ADHAR"] as ("PANCR" | "ADHAR")[],
+          attributes: ["name", "dob"] as ("name" | "dob")[],
+        };
+        const first = await attrs(p)(req, { idempotencyKey });
+        expect(first.map((d) => d.docType).sort()).toEqual(["ADHAR", "PANCR"]);
+        for (const d of first) {
+          expect(Object.keys(d)).not.toEqual(expect.arrayContaining(["file"]));
+          expect(Object.keys(d)).not.toEqual(expect.arrayContaining(["issuer"]));
+          expect(Object.keys(d)).not.toEqual(expect.arrayContaining(["idLast4"]));
+          for (const a of req.attributes) expect(d[a] === undefined).toBe(d.missing.includes(a));
+          if (d.dob) expect(d.dob).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+          expect(d.evidence.vendorRef).not.toBe("");
+          expect(d.evidence.adapter).toBe(p.descriptor.adapter);
+        }
+        const timeless = (ds: typeof first) =>
+          ds.map((d) => ({ ...d, evidence: { ...d.evidence, checkedAt: "" } }));
+        expect(timeless(await attrs(p)(req, { idempotencyKey }))).toEqual(timeless(first));
+        for (const other of [
+          { ...req, attributes: ["name" as const] },
+          { ...req, includeFiles: true },
+        ])
+          await expect(attrs(p)(other, { idempotencyKey })).rejects.toMatchObject({
+            code: "IPB-PORT-004",
+          });
+        expect(
+          await refusal(p.digilockerPull({ consentSession, docTypes: ["PANCR", "ADHAR"] })),
+        ).toEqual({ code: "IPB-PORT-001", reason: "consent_used" });
+        const [full] = await attrs(p)({
+          consentSession: fx.digilockerConsent(),
+          docTypes: ["PANCR"],
+          attributes: ["idLast4", "issuer"],
+          includeFiles: true,
+        });
+        expect(full?.file?.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(full?.name).toBeUndefined();
+        if (full?.idLast4) expect(full.idLast4).toMatch(/^[A-Za-z0-9]{4}$/);
+        noAadhaar([first, { ...full, file: undefined }]);
       },
     },
     {

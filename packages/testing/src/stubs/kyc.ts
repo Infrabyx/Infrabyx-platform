@@ -68,6 +68,21 @@ export async function startDigioKycStub(): Promise<DigioKycStub> {
                 issuer: "digilocker-stub",
                 ...(f.doc_type === "DRVLC" ? {} : { signature_valid: true }),
               })),
+              // PR-EQ-021: no birth date for the PAN, so "not reported" is seen.
+              details: Object.fromEntries(
+                k.files.flatMap((f) =>
+                  f.doc_type === "ADHAR"
+                    ? [
+                        [
+                          "aadhaar",
+                          { name: "Asha Verma", dob: "31/01/1990", id_number: "xxxxxxxx0124" },
+                        ],
+                      ]
+                    : f.doc_type === "PANCR"
+                      ? [["pan", { name: "ASHA VERMA", id_number: "ABCPE1234F" }]]
+                      : [],
+                ),
+              ),
             },
           ],
         },

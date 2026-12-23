@@ -17,9 +17,25 @@ RUN mkdir classes \
     && javac --release 21 -Xlint:all -Werror -cp "/keycloak-lib/*" -d classes @sources.txt \
     && cp -r src/META-INF classes/ \
     && jar --create --file ipb-customer-otp.jar --date 2026-10-29T00:00:00Z -C classes .
+# The `infrabyx` theme for Keycloak's own pages (PR-EQ-031): theme/ is the platform's, brand/ is the
+# product's (colours, logo, favicon, fonts, and texts in its approved languages).
+COPY theme/ theme/
+COPY brand/ brand/
+RUN test -s brand/brand.css && test -s brand/logo.svg && test -s brand/favicon.svg \
+    && for t in login account; do \
+         mkdir -p "themes/infrabyx/$t/resources/ipb/brand" "themes/infrabyx/$t/messages" \
+         && cp "theme/$t/theme.properties" "themes/infrabyx/$t/" \
+         && cp theme/shared/infrabyx.css theme/shared/*.js "themes/infrabyx/$t/resources/ipb/" \
+         && cp -r brand/. "themes/infrabyx/$t/resources/ipb/brand/" \
+         && rm -rf "themes/infrabyx/$t/resources/ipb/brand/messages" \
+         && if [ -d "brand/messages/$t" ]; then cp "brand/messages/$t"/*.properties "themes/infrabyx/$t/messages/"; fi \
+         || exit 1; \
+       done \
+    && chmod -R a=rX themes
 
 FROM keycloak
 COPY --from=compile --chown=1000:0 /build/ipb-customer-otp.jar /opt/keycloak/providers/ipb-customer-otp.jar
+COPY --from=compile --chown=1000:0 /build/themes/infrabyx /opt/keycloak/themes/infrabyx
 # The bundled breached-password list for the `passwordBlacklist` policy (PR-LDC-04, R1-D-83): a
 # realm applied with `passwordBlacklist: KEYCLOAK_PASSWORD_BLACKLIST` refuses its passwords. Read
 # from the image only; Keycloak calls no third party. Source and licence: password-blacklists/.
