@@ -11,6 +11,8 @@ import {
   StatementAnalysisRequest,
   WhatsappSessionMessage,
   WhatsappTemplateMessage,
+  assertCheckoutUrl,
+  type AdapterDescriptor,
 } from "@infrabyx/contracts/ports";
 
 export interface MethodSpec {
@@ -23,6 +25,8 @@ export interface MethodSpec {
   idempotent?: { keyArg: number | "call"; money?: boolean };
   /** Never moves to the secondary: it acts on something the primary (or pinned PA) owns (P-08). */
   noFailover?: boolean;
+  /** Refuses an answer before the caller sees it. */
+  checkResult?: (descriptor: AdapterDescriptor, result: unknown) => void;
 }
 
 const read: MethodSpec = { kind: "read" };
@@ -135,7 +139,15 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
       idempotent: { keyArg: 1, money: true },
       noFailover: true,
     },
-    createCheckoutSession: { kind: "write", noFailover: true },
+    createCheckoutSession: {
+      kind: "write",
+      noFailover: true,
+      // PR-UDF-120 (2): a checkout page only on a host the adapter publishes.
+      checkResult: (d, r) => {
+        const url = (r as { url?: unknown } | null | undefined)?.url;
+        if (url !== undefined) assertCheckoutUrl(d, String(url));
+      },
+    },
     capture: { kind: "write", noFailover: true },
     verifySignature: { kind: "read", noFailover: true },
     reconcile: read,

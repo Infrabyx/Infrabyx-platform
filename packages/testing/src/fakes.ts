@@ -8,6 +8,9 @@ export {
   MemoryEsignEnvelopeStore,
   type MemoryStorageKeyRefs,
   type MemoryStorageOptions,
+  // PAYMENTS (PR-UDF-120).
+  FAKE_CHECKOUT_HOST,
+  FakePayments,
 } from "@infrabyx/fakes";
 
 export { MemoryFlagProvider, MemorySnapshotStore } from "@infrabyx/config/flags";

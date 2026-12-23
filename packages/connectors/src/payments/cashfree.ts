@@ -10,6 +10,8 @@
 //   refunds. A refund whose outcome is unknown is never reported absent.
 // - P-09: webhooks verify `x-webhook-signature` (base64 HMAC of timestamp ‖ raw body, ±5 min);
 //   a checkout return is checked by fetching the order server-side.
+// - PR-UDF-120: `expiresAt` is sent as `order_expiry_time` (Cashfree takes 15 minutes to 30 days ahead
+//   [VERIFY] and refuses the rest); a late payment still arrives by webhook.
 // - Amounts go to Cashfree as rupee decimals built with integer arithmetic only (P-04).
 // - Cashfree needs the customer's phone (and email for mandates) on orders: the caller supplies a
 //   resolver; contact details go only to this IN adapter.
@@ -19,8 +21,10 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   OrderSpec,
   RefundSpec,
+  assertNotExpired,
   decimalToMinor,
   minorToDecimal,
+  ORDER_EXPIRED,
   type AdapterDescriptor,
   type LookupResult,
   type Order,
@@ -74,6 +78,11 @@ export interface CashfreeOptions {
 }
 
 const HOSTS = { sandbox: "sandbox.cashfree.com", production: "api.cashfree.com" } as const;
+/** The hosted checkout's own hosts [VERIFY on the sandbox leg]. */
+const CHECKOUT_HOSTS = {
+  sandbox: ["payments-test.cashfree.com"],
+  production: ["payments.cashfree.com"],
+} as const;
 const ORDER_STATUS: Readonly<Record<string, PaymentStatus>> = {
   ACTIVE: "created",
   PAID: "captured",
@@ -108,6 +117,7 @@ interface CfOrder {
   order_currency: string;
   order_status: string;
   payment_session_id?: string;
+  order_expiry_time?: string;
 }
 interface CfRefund {
   refund_id: string;
@@ -145,16 +155,18 @@ function toJson(body: unknown): string {
 }
 
 export class CashfreePayments implements PaymentsPort {
-  readonly descriptor: AdapterDescriptor = {
-    port: "PAYMENTS",
-    adapter: "cashfree",
-    residency: "IN",
-    maxDataClass: "REGULATED",
-    capabilities: { reconcile: "emulated" },
-  };
+  readonly descriptor: AdapterDescriptor;
   private readonly egress;
 
   constructor(private readonly o: CashfreeOptions) {
+    this.descriptor = {
+      port: "PAYMENTS",
+      adapter: "cashfree",
+      residency: "IN",
+      maxDataClass: "REGULATED",
+      capabilities: { reconcile: "emulated" },
+      checkoutHosts: CHECKOUT_HOSTS[o.environment],
+    };
     assertCredentialMode(this.descriptor, o.env, o.environment === "production" ? "live" : "test", {
       healthProbe: o.healthProbe === true,
     });
@@ -226,6 +238,11 @@ export class CashfreePayments implements PaymentsPort {
   async createOrder(spec: OrderSpec, idempotencyKey: string, _call?: PortCall): Promise<Order> {
     await assertNotKilled(this.descriptor, this.o.killed, "createOrder");
     const s = OrderSpec.parse(spec);
+    assertNotExpired("cashfree", s.expiresAt, (this.o.now ?? Date.now)());
+    const made = (o: Order): Order => ({
+      ...o,
+      ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}),
+    });
     const orderId = reference("ipb_", idempotencyKey);
     const contact = await this.o.customerContact(s.customerRef);
     const r = await this.call(
@@ -237,24 +254,25 @@ export class CashfreePayments implements PaymentsPort {
         order_currency: s.currency,
         customer_details: { customer_id: s.customerRef, customer_phone: contact.phone },
         ...(s.notes ? { order_tags: s.notes } : {}),
+        ...(s.expiresAt ? { order_expiry_time: s.expiresAt } : {}),
       },
       idempotencyKey,
     );
     // 409: our order id already exists, created by an earlier attempt: return that order.
-    if (r.status === 409) return this.order(await this.getOrder(orderId), s.amountMinor);
+    if (r.status === 409) return made(this.order(await this.getOrder(orderId), s.amountMinor));
     if (r.status === 422)
       throw new PortError("IPB-PORT-004", "PAYMENTS", {
         adapter: "cashfree",
         detail: "idempotency key reused with a different request",
       });
     if (r.status >= 300) throw vendorError("PAYMENTS", "cashfree", r.status, "createOrder");
-    return this.order(r.json<CfOrder>(), s.amountMinor);
+    return made(this.order(r.json<CfOrder>(), s.amountMinor));
   }
 
   async createCheckoutSession(
     orderId: string,
     returnUrls: { success: string; cancel: string },
-  ): Promise<{ sessionRef: string; url?: string }> {
+  ): Promise<{ sessionRef: string; url?: string; expiresAt?: string }> {
     await assertNotKilled(this.descriptor, this.o.killed, "createCheckoutSession");
     for (const u of [returnUrls.success, returnUrls.cancel])
       if (new URL(u).protocol !== "https:")
@@ -267,9 +285,15 @@ export class CashfreePayments implements PaymentsPort {
       throw new PortError("IPB-PORT-001", "PAYMENTS", {
         adapter: "cashfree",
         detail: `the order is ${o.order_status}, not open for payment`,
-        meta: { reason: "order_not_active", definite: true },
+        meta: {
+          reason: o.order_status === "EXPIRED" ? ORDER_EXPIRED : "order_not_active",
+          definite: true,
+        },
       });
-    return { sessionRef: o.payment_session_id };
+    return {
+      sessionRef: o.payment_session_id,
+      ...(o.order_expiry_time ? { expiresAt: o.order_expiry_time } : {}),
+    };
   }
 
   /** Cashfree's return carries no signature: the order is fetched server-side (P-09). */

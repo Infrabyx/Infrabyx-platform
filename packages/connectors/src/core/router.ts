@@ -362,6 +362,7 @@ export class Router {
           detail: `${method} requires an idempotency key (P-05)`,
         });
       } else result = await exec();
+      spec.checkResult?.(slot.adapter.descriptor, result);
       if (slot.breaker.onSuccess() === "closed")
         await this.o.events?.emit("AdapterRecovered", { port, adapter: slot.instance.adapter });
       span?.end("ok");

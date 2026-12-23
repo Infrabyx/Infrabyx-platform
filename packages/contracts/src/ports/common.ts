@@ -38,6 +38,11 @@ export interface AdapterDescriptor {
   capabilities?: Readonly<Record<string, Capability>>;
   /** Vendor Assurance Room reference of the DPA; required for GLOBAL adapters that receive recipients (IPB-DEV-05). */
   dpaRef?: string;
+  /**
+   * PAYMENTS: the exact hosts a hosted checkout of this adapter may be on (Udofin PR-UDF-120 (2)).
+   * A checkout URL on any other host, or from an adapter that publishes none, is refused.
+   */
+  checkoutHosts?: readonly string[];
 }
 
 export interface Port {
