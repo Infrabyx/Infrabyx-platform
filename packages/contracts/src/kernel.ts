@@ -407,7 +407,7 @@ export interface ApprovalRequestInput {
    */
   diff?: { before: Record<string, unknown> | null; after: Record<string, unknown> };
   /**
-   * Ordered approval levels (PR-LDC-38, owner answer #125): 1 to 5 levels decided in order. They
+   * Ordered approval levels (PR-LDC-38, owner answer #125): 1 to 10 levels decided in order. They
    * only tighten the action's rule: level 1's roles must be among the action's checker roles and it
    * needs at least the checkers the risk class asks for; every checker is a different person (never
    * the maker, an earlier checker or an agent); any rejection ends the request; the delay runs from
@@ -421,6 +421,13 @@ export interface ApprovalLevelInput {
   checkerRoles: readonly string[];
   /** Distinct checkers needed at this level, 1 to 3 (default 1). */
   checkers?: number;
+  /**
+   * The legal entity whose own officer decides this level (Operations Hub PR-OH-22; R1-D-582): the
+   * reference a per-entity function is assigned for (`TenantFunctions.assign`). `checkerRoles` then
+   * names functions only (`FN:…`), and the engine reads from the platform's table that the checker
+   * holds one of them for exactly this entity; a tenant-wide holder is refused.
+   */
+  entityRef?: string;
 }
 
 /** Maker-checker gateway used by config for settings that require approval (IPB-07-39). */

@@ -107,7 +107,7 @@ export interface SettingDef {
   checkerRole?: string;
   /**
    * Keys under maker-checker only, in place of `checkerRole` (PR-FBX-987): the approval request's levels, decided in
-   * order. 1 to 5 levels, each with 1 to 16 roles (any one of them decides) and 1 to 3 distinct checkers. Like
+   * order. 1 to 10 levels, each with 1 to 16 roles (any one of them decides) and 1 to 3 distinct checkers. Like
    * `checkerRole`, they narrow the action's checkers and never widen them: the approvals kernel refuses a level 1 whose
    * roles are not among the action's checker roles or that needs fewer checkers than the risk class asks for.
    */

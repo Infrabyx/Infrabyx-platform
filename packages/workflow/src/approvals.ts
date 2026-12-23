@@ -12,10 +12,12 @@ import type {
   OutboxWriter,
   Tx,
 } from "@infrabyx/contracts/kernel";
+import { MANDATE_APPROVAL_ACTION } from "@infrabyx/contracts/ports";
 import { internalEvent } from "@infrabyx/config/events";
 import { newId, type SecretKey } from "@infrabyx/crypto";
 import {
   APPROVAL_ESCALATION_HOURS,
+  APPROVAL_ESCALATION_ROLE,
   APPROVAL_REMINDER_HOURS,
   ConflictError,
   NotFoundError,
@@ -38,13 +40,24 @@ const PENDING_TIMERS: readonly TimerKind[] = [
  * `inbox.escalated` for escalated inbox items (UNDETERMINED rule decisions, PL3-D-21).
  */
 export interface ApprovalNotifier {
-  reminder(tx: Tx, r: ApprovalRecord, checkerRoles: readonly string[]): Promise<void>;
+  reminder(
+    tx: Tx,
+    r: ApprovalRecord,
+    checkerRoles: readonly string[],
+    people?: readonly string[],
+  ): Promise<void>;
   escalated(tx: Tx, r: ApprovalRecord, role: string): Promise<void>;
   /**
    * A request, or its next level, waits for these roles or named functions (`approval.requested`;
-   * OperationsHub PR-OH-22 (1), R1-D-565).
+   * OperationsHub PR-OH-22 (1), R1-D-565). `people`: at a level that names a legal entity, the
+   * user ids to tell instead of the roles (R1-D-582).
    */
-  requested?(tx: Tx, r: ApprovalRecord, checkerRoles: readonly string[]): Promise<void>;
+  requested?(
+    tx: Tx,
+    r: ApprovalRecord,
+    checkerRoles: readonly string[],
+    people?: readonly string[],
+  ): Promise<void>;
   itemEscalated?(
     tx: Tx,
     item: InboxItem,
@@ -102,6 +115,10 @@ const toSca = (r: ScaRow): ScheduledAction => ({
   lastErrorCode: r.last_error_code,
 });
 
+/** Whether settling `r` settles its scheduled action: still waiting, or stopped (R1-D-583). */
+const open = (sca: ScaRow, r: ApprovalRecord): boolean =>
+  sca.state === "scheduled" || (sca.state === "failed" && r.runStoppedAt !== null);
+
 export type BulkResult =
   { id: string; ok: true; state: string } | { id: string; ok: false; code: string };
 
@@ -136,11 +153,34 @@ export class ApprovalWorkflow implements ApprovalObserver {
     return fns.length ? fns : this.approvals.checkerRolesFor(tx.ctx, action);
   }
 
+  /**
+   * Who is asked now: the officers of the open level's entity by name (R1-D-582), so that another
+   * entity's officer is not asked to decide what they may not, or else `roles`. An entity with
+   * nobody in office goes to ORG_ADMIN, who can appoint one.
+   */
+  private async askNow(
+    tx: Tx,
+    r: ApprovalRecord,
+    roles: readonly string[],
+  ): Promise<{
+    to: InboxItem["assignee"][];
+    people?: readonly string[];
+    roles: readonly string[];
+  }> {
+    const people = await this.approvals.checkerPeopleNow(tx, r);
+    if (!people) return { to: roles.map((id) => ({ kind: "role", id })), roles };
+    if (people.length) return { to: people.map((id) => ({ kind: "user", id })), people, roles };
+    return {
+      to: [{ kind: "role", id: APPROVAL_ESCALATION_ROLE }],
+      roles: [APPROVAL_ESCALATION_ROLE],
+    };
+  }
+
   private async raiseApproval(tx: Tx, r: ApprovalRecord): Promise<void> {
     const level =
       r.levels && r.currentLevel ? ` level ${r.currentLevel} of ${r.levels.length}` : "";
-    const roles = await this.approvals.checkersNow(tx.ctx, r);
-    for (const role of roles)
+    const ask = await this.askNow(tx, r, await this.approvals.checkersNow(tx.ctx, r));
+    for (const assignee of ask.to)
       await this.o.inbox.raise(
         tx,
         {
@@ -148,7 +188,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
           productModule: "approvals",
           recordRef: r.id,
           title: `Approval needed: ${r.action} (${r.riskClass})${level}`,
-          assignee: { kind: "role", id: role },
+          assignee,
           severity: r.riskClass === "R4" || r.riskClass === "R5" ? "warning" : "info",
           actionHint: "decide",
           deepLink: `/approvals/${r.id}`,
@@ -157,7 +197,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
         },
         { excludePrincipal: r.makerId },
       );
-    await this.o.notifier?.requested?.(tx, r, roles);
+    await this.o.notifier?.requested?.(tx, r, ask.roles, ask.people);
   }
 
   // ------------------------------------------------------------------ observer (same transaction)
@@ -184,7 +224,11 @@ export class ApprovalWorkflow implements ApprovalObserver {
     }
     if (r.state === "pending" && r.levels && r.currentLevel && r.currentLevelApprovals === 0) {
       // The previous level is complete: its items close and the next level's open.
-      await this.o.inbox.resolveFor(tx, "approvals", r.id, "approved", ["approval"]);
+      // A reminder that named one entity's officers ends with their level.
+      await this.o.inbox.resolveFor(tx, "approvals", r.id, "approved", [
+        "approval",
+        ...(r.levels.some((l) => l.entityRef) ? (["due"] as const) : []),
+      ]);
       await this.raiseApproval(tx, r);
       return;
     }
@@ -229,7 +273,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   async onExecuted(tx: Tx, r: ApprovalRecord): Promise<void> {
     const sca = await this.scheduledFor(tx, r.id);
-    if (sca && sca.state === "scheduled") {
+    if (sca && open(sca, r)) {
       await this.setSca(tx, sca.id, "executed");
       await this.emit(tx, "ScheduledActionExecuted", {
         scheduled_action_id: sca.id,
@@ -244,7 +288,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   async onCancelled(tx: Tx, r: ApprovalRecord): Promise<void> {
     const sca = await this.scheduledFor(tx, r.id);
-    if (sca && sca.state === "scheduled") {
+    if (sca && open(sca, r)) {
       await this.setSca(tx, sca.id, "cancelled");
       await this.emit(tx, "ScheduledActionCancelled", {
         scheduled_action_id: sca.id,
@@ -257,13 +301,47 @@ export class ApprovalWorkflow implements ApprovalObserver {
     await this.closed(tx, r, "cancelled");
   }
 
+  /**
+   * The approver of a delayed change no longer passed the check (PR-OH-24; R1-D-583): its timer ends
+   * for good and the people who may run or cancel it are asked.
+   */
+  async onStopped(tx: Tx, r: ApprovalRecord): Promise<void> {
+    const sca = await this.scheduledFor(tx, r.id);
+    if (sca && sca.state === "scheduled") {
+      await tx.query("update workflow.scheduled_action set last_error_code = $2 where id = $1", [
+        sca.id,
+        r.runStopReason,
+      ]);
+      await this.setSca(tx, sca.id, "failed");
+      await this.o.timers.cancel(tx, sca.id, ["approval.execute"]);
+    }
+    await this.o.inbox.resolveFor(tx, "approvals", r.id, "stopped", ["due"]);
+    const ask = await this.askNow(tx, r, await this.approvals.checkersNow(tx.ctx, r));
+    for (const assignee of ask.to)
+      await this.o.inbox.raise(
+        tx,
+        {
+          type: "job_failed",
+          productModule: "approvals",
+          recordRef: r.id,
+          title: `Not run: ${r.action}. Its approver may no longer approve it; run it or cancel it`,
+          assignee,
+          severity: "critical",
+          actionHint: "review_failed",
+          deepLink: sca ? `/audit/scheduled-actions/${sca.id}` : `/approvals/${r.id}`,
+          helpKey: "hlp.approvals.scheduled_failed",
+        },
+        { excludePrincipal: r.makerId },
+      );
+  }
+
   async onExpired(tx: Tx, r: ApprovalRecord): Promise<void> {
     await this.closed(tx, r, "expired");
   }
 
   async onReminded(tx: Tx, r: ApprovalRecord): Promise<void> {
-    const roles = await this.recipients(tx, r.action);
-    for (const role of roles)
+    const ask = await this.askNow(tx, r, await this.recipients(tx, r.action));
+    for (const assignee of ask.to)
       await this.o.inbox.raise(
         tx,
         {
@@ -271,7 +349,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
           productModule: "approvals",
           recordRef: r.id,
           title: `Reminder: ${r.action} is waiting for a decision`,
-          assignee: { kind: "role", id: role },
+          assignee,
           actionHint: "decide",
           deepLink: `/approvals/${r.id}`,
           helpKey: "hlp.approvals.reminder",
@@ -279,7 +357,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
         },
         { excludePrincipal: r.makerId },
       );
-    await this.o.notifier?.reminder(tx, r, roles);
+    await this.o.notifier?.reminder(tx, r, ask.roles, ask.people);
   }
 
   async onEscalated(tx: Tx, r: ApprovalRecord, role: string): Promise<void> {
@@ -319,11 +397,12 @@ export class ApprovalWorkflow implements ApprovalObserver {
     });
   }
 
-  /** Execute a scheduled action by hand; before `execute_at` it is IPB-UX-005 (@IPB-07-AT-07). */
+  /**
+   * Execute a scheduled action by hand; before `execute_at` it is IPB-UX-005 (@IPB-07-AT-07). Also
+   * one that was stopped because its approver failed the check (R1-D-583).
+   */
   async executeScheduled(ctx: KernelContext, id: string): Promise<ApprovalRecord> {
-    const sca = await this.loadSca(ctx, id);
-    if (sca.state !== "scheduled")
-      throw new ConflictError(`scheduled action ${id} is ${sca.state}`);
+    const sca = await this.openSca(ctx, id);
     if (sca.executeAt.getTime() > Date.now())
       throw new IpbError("IPB-UX-005", {
         meta: { scheduled_action_id: id, execute_at: sca.executeAt.toISOString() },
@@ -339,9 +418,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   /** Cancel a scheduled action until it runs: the maker, ORG_OWNER or PLT_SECURITY_OFFICER. */
   async cancelScheduled(ctx: KernelContext, id: string): Promise<ApprovalRecord> {
-    const sca = await this.loadSca(ctx, id);
-    if (sca.state !== "scheduled")
-      throw new ConflictError(`scheduled action ${id} is ${sca.state}`);
+    const sca = await this.openSca(ctx, id);
     return this.approvals.cancel(ctx, sca.approvalId);
   }
 
@@ -385,11 +462,22 @@ export class ApprovalWorkflow implements ApprovalObserver {
     });
     if (!sca || sca.state !== "scheduled") return "stale";
     try {
-      await this.approvals.execute(ctx, sca.approval_id);
+      const r = await this.approvals.get(ctx, sca.approval_id);
+      if (r.state !== "approved" || r.runStoppedAt) return "stale";
+      // A mandate approval is used by the mandate adapter only: its timer has nothing to run.
+      if (r.action === MANDATE_APPROVAL_ACTION) return "stale";
+      // In the approver's name where the request says so; a failed check stops it (`onStopped`).
+      if (r.runDelayedAs === "approver")
+        await this.approvals.executeAsApprover(ctx, r.id, { kind: "timer", ref: sca.id });
+      else await this.approvals.execute(ctx, r.id);
       return "done";
     } catch (e) {
-      if (e instanceof ConflictError || (e as { code?: string }).code === "IPB-UX-012")
-        return "stale";
+      // A conflict or "expired" means "already settled" only when the request says so: an executor may
+      // throw either, and that is a failure to retry and report (R1-D-583).
+      if (e instanceof ConflictError || (e as { code?: string }).code === "IPB-UX-012") {
+        const now = await this.approvals.get(ctx, sca.approval_id);
+        if (now.state !== "approved" || now.runStoppedAt) return "stale";
+      }
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
@@ -474,6 +562,17 @@ export class ApprovalWorkflow implements ApprovalObserver {
       resourceId: id,
       after: { state },
     });
+  }
+
+  /** A scheduled action a person may still run or cancel: waiting for its time, or stopped. */
+  private async openSca(ctx: KernelContext, id: string): Promise<ScheduledAction> {
+    const sca = await this.loadSca(ctx, id);
+    if (
+      sca.state === "scheduled" ||
+      (sca.state === "failed" && (await this.approvals.get(ctx, sca.approvalId)).runStoppedAt)
+    )
+      return sca;
+    throw new ConflictError(`scheduled action ${id} is ${sca.state}`);
   }
 
   private async loadSca(ctx: KernelContext, id: string): Promise<ScheduledAction> {

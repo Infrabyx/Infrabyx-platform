@@ -63,6 +63,24 @@ describe("approval.decided and the settings classes (owner question #312, R1-D-5
       "approval.decided:apr_1:approved",
     ]);
   });
+  it("a level of one entity's officers: only the people named are told, never the maker", async () => {
+    sent.length = 0;
+    const asked: string[] = [];
+    const n = notifyApprovalNotifier(
+      notify,
+      async (_c, role) => {
+        asked.push(role);
+        return ["usr_everyone"];
+      },
+      { requested: true },
+    );
+    const r = { id: "apr_2", action: "loans.sanction", makerId: "usr_m", currentLevel: 1 };
+    await n.requested(tx("usr_m"), r, ["FN:HEAD"], ["usr_head", "usr_m"]);
+    await n.requested(tx("usr_m"), { ...r, id: "apr_3" }, ["FN:HEAD"], []);
+    await n.reminder!(tx("svc_t", "service"), r, ["FN:HEAD"], ["usr_head"]);
+    expect(sent.map((x) => x.to.map((t) => t.ref))).toEqual([["usr_head"], ["usr_head"]]);
+    expect(asked).toEqual([]);
+  });
   it("settings notices go to people only, once each, and never carry the value", async () => {
     sent.length = 0;
     const members = async (_ctx: KernelContext, fn: string) =>

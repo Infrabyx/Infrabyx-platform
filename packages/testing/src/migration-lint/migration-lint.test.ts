@@ -164,6 +164,8 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     ["0035_function_assignment_per_entity.sql", 1],
     // PR-OH-16 of 23 Dec (R1-D-543): the checkers a request may need, 1 to 3 widened to 1 to 15.
     ["0040_approval_required_checkers.sql", 1],
+    // PR-OH-22 of 2 Dec (R1-D-582): up to ten levels, so the level and checker counts are wider.
+    ["0046_approval_ten_levels.sql", 3],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
   // PR-FBX-15 part (1) (R1-D-525): PRODUCT, BRANCH and ROLE in the tier and scope checks of
@@ -195,6 +197,17 @@ describe("PL1 migrations", () => {
       expect(r.findings.filter((f) => !reviewed(f))).toEqual([]);
       expect(r.findings.filter(reviewed).length).toBe(widened.reduce((a, [, k]) => a + k, 0));
       expect(r.files.length).toBeGreaterThan(0);
+      // A file without a recorded checksum is not protected. `tenancy` 0038 was missed and stays so: the
+      // secret scan reads its name beside the checksum as a key, and a shipped file keeps its name.
+      const sums = JSON.parse(
+        await readFile(
+          join(import.meta.dirname, "../../..", p, "migrations/checksums.json"),
+          "utf8",
+        ),
+      ) as Record<string, string>;
+      expect(r.files.filter((f) => !(f in sums))).toEqual(
+        p === "tenancy" ? ["0038_feed_key.sql"] : [],
+      );
     });
   }
 });

@@ -3,7 +3,12 @@
 import type { AuditSink, MutationKernel, OutboxWriter } from "@infrabyx/contracts/kernel";
 import type { TimerEngine } from "@infrabyx/contracts/ports";
 import type { SecretKey } from "@infrabyx/crypto";
-import { ApprovalsEngine, type FieldCrypto, type ServiceReadRecord } from "@infrabyx/tenancy";
+import {
+  ApprovalsEngine,
+  type ApprovalsEngineOptions,
+  type FieldCrypto,
+  type ServiceReadRecord,
+} from "@infrabyx/tenancy";
 import { ApprovalWorkflow, type ApprovalNotifier } from "./approvals.js";
 import { InboxService, type InboxMakerNames } from "./inbox.js";
 import { settingsApprovalPolicy, type SettingsReader } from "./policy.js";
@@ -26,6 +31,11 @@ export interface CreateWorkflowOptions {
   onServiceRead?: (r: ServiceReadRecord) => void;
   /** The inbox makers' display names (PR-FBX-994): the product's own lookup. */
   makerNames?: InboxMakerNames;
+  /**
+   * A person's status and roles now, for actions with `runDelayedAs: "approver"` (OperationsHub
+   * PR-OH-24; R1-D-583): from the source the product signs people in with.
+   */
+  approverNow?: NonNullable<ApprovalsEngineOptions["approverNow"]>;
 }
 
 export function createWorkflow(o: CreateWorkflowOptions): {
@@ -68,6 +78,7 @@ export function createWorkflow(o: CreateWorkflowOptions): {
     ...shared,
     ...(o.fieldCrypto ? { fieldCrypto: o.fieldCrypto } : {}),
     ...(policy ? { tenantPolicy: policy.tenantPolicy } : {}),
+    ...(o.approverNow ? { approverNow: o.approverNow } : {}),
     observers: [wf],
   });
   wf.attach(approvals);

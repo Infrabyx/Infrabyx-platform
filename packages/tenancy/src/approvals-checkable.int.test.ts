@@ -337,17 +337,17 @@ describe("R1-D-200 ApprovalsEngine.listCheckable (PR-UDF-047)", () => {
 });
 
 describe("the most checkers a policy allows (PR-OH-16)", () => {
-  it("stores a request with five levels of three checkers, and still refuses none or more", async () => {
+  it("stores a request with ten levels of three checkers, and still refuses none or more", async () => {
     const t = await tenant();
     const id = await raise(t, {
-      levels: Array.from({ length: 5 }, () => ({ checkerRoles: ["ORG_CHECKER"], checkers: 3 })),
+      levels: Array.from({ length: 10 }, () => ({ checkerRoles: ["ORG_CHECKER"], checkers: 3 })),
     });
     const stored = await db.admin.query<{ required_checkers: number }>(
       "select required_checkers from tenancy.approval_request where id = $1",
       [id],
     );
-    expect(stored.rows[0]?.required_checkers).toBe(15);
-    for (const n of [0, 16])
+    expect(stored.rows[0]?.required_checkers).toBe(30);
+    for (const n of [0, 31])
       await expect(
         db.admin.query("update tenancy.approval_request set required_checkers = $2 where id = $1", [
           id,
