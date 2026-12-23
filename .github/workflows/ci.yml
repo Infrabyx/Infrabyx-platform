@@ -485,7 +485,14 @@ jobs:
           # A clean install warns nothing about peers (LDC-70): the product's install log is read,
           # since its pnpm 10 has no `pnpm peers check`.
           set -o pipefail
-          pnpm install 2>&1 | tee "$RUNNER_TEMP/product-install.log"
+          # A set of packages released together can lie across the 7-day age, so that nothing
+          # resolves (R1-D-576): then once more as of the start of that day (UTC), older still.
+          if ! pnpm install 2>&1 | tee "$RUNNER_TEMP/product-install.log"; then
+            grep -q "minimumReleaseAge" "$RUNNER_TEMP/product-install.log"
+            age=$(( 10080 + $(date -u +%-H) * 60 + $(date -u +%-M) ))
+            rm -rf node_modules apps/*/node_modules packages/*/node_modules pnpm-lock.yaml
+            pnpm install --config.minimumReleaseAge="$age" 2>&1 | tee "$RUNNER_TEMP/product-install.log"
+          fi
           if grep -q "Issues with peer dependencies" "$RUNNER_TEMP/product-install.log"; then
             echo "the product's clean install reports peer dependency issues (LDC-70)"; exit 1
           fi

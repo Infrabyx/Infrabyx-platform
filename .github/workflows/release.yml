@@ -137,45 +137,33 @@ jobs:
       # and the attestation bundle go to the package's GitHub release (docs/product-guide.md §6).
       # The tarballs are downloaded with GITHUB_TOKEN (the job's `packages` permission), never the
       # publish token: GitHub Packages counts a download in Actions against the organisation's
-      # data-transfer allowance unless it uses GITHUB_TOKEN (#238, R1-D-360).
+      # data-transfer allowance unless it uses GITHUB_TOKEN (#238, R1-D-360). The step ends only when
+      # every tarball is found in the public signing log by its SHA-256 (PR-EQ-044, R1-D-577).
       - name: Attest the published packages (cosign keyless)
         if: steps.changesets.outputs.published == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
+          ATTEST_BOM: ${{ runner.temp }}/bom.cdx.json
         run: |
-          ID="https://github.com/${GITHUB_WORKFLOW_REF}"
-          mkdir -p "$RUNNER_TEMP/attest" && cd "$RUNNER_TEMP/attest"
-          for p in $(node -e 'for (const x of JSON.parse(process.env.PUBLISHED)) console.log(`${x.name}@${x.version}`)'); do
-            # A version just published can take a moment to be served; try for up to a minute.
-            rm -f pack.json
-            for i in 1 2 3 4 5 6; do
-              npm pack "$p" --registry https://npm.pkg.github.com --json > pack.json && break
-              sleep 10
-            done
-            tgz="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("pack.json", "utf8"))[0].filename)')"
-            cosign attest-blob --yes --type cyclonedx --predicate "$RUNNER_TEMP/bom.cdx.json" \
-              --bundle "$tgz.cdx.sigstore.json" "$tgz"
-            cosign verify-blob-attestation --type cyclonedx --bundle "$tgz.cdx.sigstore.json" \
-              --certificate-identity "$ID" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$tgz"
-            gh release upload "$p" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/bom.cdx.json" \
-              "$RUNNER_TEMP/bom.cdx.json.sigstore.json" "$tgz.cdx.sigstore.json"
-            echo "- $p: $tgz attested" >> "$GITHUB_STEP_SUMMARY"
-          done
+          ATTEST_PACKAGES="$(node -e 'console.log(JSON.parse(process.env.PUBLISHED).map((x) => `${x.name}@${x.version}`).join(" "))')" \
+            node scripts/attest-packages.mjs
       # Gate evidence (PL2-D-67): the registry's own shasum and integrity for each published version,
       # and its visibility (#137 (2), R1-D-186), in the job summary, so a gate report can quote them.
       # `npm view` reads the registry with GITHUB_TOKEN (R1-D-360); the publish token is passed
       # only for the REST API's visibility field, which is not a package download.
       - name: Registry checksums
-        if: steps.changesets.outputs.published == 'true'
+        if: ${{ !cancelled() && steps.changesets.outputs.published == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VISIBILITY_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
-        run: node scripts/registry-dist.mjs >> "$GITHUB_STEP_SUMMARY"
+        # The table is also in the job's log, where a session can read it.
+        run: |
+          set -o pipefail
+          node scripts/registry-dist.mjs | tee -a "$GITHUB_STEP_SUMMARY"
   attest-published:
     # workflow_dispatch only: the BOM at the release commit, signed, and each listed tarball as the
     # registry serves it (downloaded with GITHUB_TOKEN, #238, R1-D-360) attested and verified, then
@@ -240,41 +228,18 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PACKAGES: ${{ inputs.packages }}
+          ATTEST_PACKAGES: ${{ inputs.packages }}
+          ATTEST_BOM: ${{ runner.temp }}/bom.cdx.json
+        # Main's copy of the script: the checkout is the release commit, which can be older than it.
         run: |
-          ID="https://github.com/${GITHUB_WORKFLOW_REF}"
-          mkdir -p "$RUNNER_TEMP/attest" && cd "$RUNNER_TEMP/attest"
-          for p in $PACKAGES; do
-            case "$p" in @infrabyx/*@*) ;; *) echo "not an @infrabyx name@version: $p"; exit 1 ;; esac
-            npm pack "$p" --registry https://npm.pkg.github.com --json > pack.json
-            tgz="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("pack.json", "utf8"))[0].filename)')"
-            cosign attest-blob --yes --type cyclonedx --predicate "$RUNNER_TEMP/bom.cdx.json" \
-              --bundle "$tgz.cdx.sigstore.json" "$tgz"
-            cosign verify-blob-attestation --type cyclonedx --bundle "$tgz.cdx.sigstore.json" \
-              --certificate-identity "$ID" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$tgz"
-            # The release job can publish and then fail creating a GitHub release (a GitHub 500 in
-            # release run 46672865697, R1-D-383): create it here on its existing tag, with the
-            # package's CHANGELOG section as Changesets writes it. --verify-tag never makes a tag.
-            if ! gh release view "$p" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-              v="${p##*@}"
-              d="packages/${p#@infrabyx/}"
-              d="${d%@*}"
-              awk -v v="## $v" '$0 == v { on = 1; next } on && /^## / { exit } on' \
-                "$GITHUB_WORKSPACE/$d/CHANGELOG.md" > notes.md
-              gh release create "$p" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$p" \
-                --notes-file notes.md
-              echo "- $p: GitHub release created on its tag" >> "$GITHUB_STEP_SUMMARY"
-            fi
-            gh release upload "$p" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/bom.cdx.json" \
-              "$RUNNER_TEMP/bom.cdx.json.sigstore.json" "$tgz.cdx.sigstore.json"
-            echo "- $p: $tgz attested" >> "$GITHUB_STEP_SUMMARY"
-          done
+          git show "$GITHUB_SHA:scripts/attest-packages.mjs" > "$RUNNER_TEMP/attest-packages.mjs"
+          node "$RUNNER_TEMP/attest-packages.mjs"
       - name: Registry checksums
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGES: ${{ inputs.packages }}
         run: |
+          set -o pipefail
           node -e 'console.log(JSON.stringify(process.env.PACKAGES.trim().split(/\s+/).map((s) => { const i = s.lastIndexOf("@"); return { name: s.slice(0, i), version: s.slice(i + 1) }; })))' > "$RUNNER_TEMP/published.json"
-          PUBLISHED="$(cat "$RUNNER_TEMP/published.json")" node scripts/registry-dist.mjs >> "$GITHUB_STEP_SUMMARY"
+          PUBLISHED="$(cat "$RUNNER_TEMP/published.json")" node scripts/registry-dist.mjs | tee -a "$GITHUB_STEP_SUMMARY"

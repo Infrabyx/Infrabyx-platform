@@ -52,6 +52,8 @@ cosign verify-blob-attestation --type cyclonedx --bundle infrabyx-tenancy-<versi
 
 The bundles are attached to each package's GitHub release.
 
+**The bundle is the proof; the search is a convenience.** `verify-blob-attestation` checks the log's signed proof that the bundle carries, and needs no search. The log's search by SHA-256 is an index beside the log, and it can miss an entry that the log holds. The platform's release job ends only when that search finds every tarball (PR-EQ-044), and attests a tarball again when it does not. A product's gate should rest on the bundle, and treat an empty search as a question to raise, not as a missing signature.
+
 **Keyless signing from a private repository is public.** Every signature writes a certificate to Rekor, a public, append-only log that cannot be redacted. The certificate names the repository, the workflow file and the ref (for example `https://github.com/Infrabyx/<repo>/.github/workflows/release.yml@refs/heads/main`), and the log entry carries the artefact's digest and the time. For a private product repository this discloses the repository's name and release cadence. A product that must not disclose them signs with a KMS key instead: `cosign sign --key awskms:///<key-arn>` (or `gcpkms://`, `azurekms://`, `hashivault://`), with `--tlog-upload=false` if nothing may reach Rekor, and lists the key's public key in its Kyverno attestors (`keys:` instead of `keyless:`).
 
 ## 7. Before go-live
