@@ -428,6 +428,12 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-notify-prefs__legend { padding: 0 var(--space-1); font-weight: 700; }
 .ibx-notify-prefs__channels { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); }
 .ibx-notify-prefs__channels .ibx-check { flex: 1 1 14rem; }
+.ibx-notify-prefs__table { margin: 0 0 var(--space-4); }
+.ibx-notify-prefs__table th[scope="row"] { font-weight: 400; }
+.ibx-table .ibx-notify-prefs__group { padding-top: var(--space-4); }
+.ibx-notify-prefs__tick { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin-left: calc(-1 * var(--space-2)); cursor: pointer; }
+.ibx-notify-prefs__tick .ibx-check__input { margin: 0; }
+.ibx-notify-prefs__always, .ibx-notify-prefs__required { display: block; font-size: var(--text-sm); color: var(--color-text-muted); }
 .ibx-field__error::before { content: "!" / ""; display: inline-flex; align-items: center; justify-content: center; width: 1.125rem; height: 1.125rem;
   margin-right: var(--space-2); border-radius: 50%; background: var(--color-danger); color: var(--color-surface); font-size: var(--text-xs); }
 .ibx-field--readonly .ibx-field__input { background: var(--color-bg); border-style: dashed; }

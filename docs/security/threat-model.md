@@ -2209,6 +2209,14 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 - **I (a session's signing key leaking):** the private key is not a property of `DpopKey`, so it is in no log or JSON, and it leaves the module only sealed (AES-256-GCM, a sub-key of its own) with the session id as associated data: a sealed key copied to another session does not open. **S (a stolen token used without the key):** as in the verifier, a proof is for one method, URL, token and `jti`. **I (codes sent in the clear or kept in memory):** the plain SMTP adapter and the recording fakes refuse every environment but local, dev and test, and the adapter resolves its host first and refuses any public address. **T (script injection through JSON-LD):** `ldJson` is the same escaping `ldScript` uses, tested on the same hostile input.
 
+### 3.302 Refused setting changes and digest entries (PR-UDF-143, PR-FBX-1005 (b), R1-D-564)
+
+- **R (a try below a regulatory floor that nobody sees):** the refusal is in the hash-chained ledger with the person, the key, the scope and the limit. **I (a secret in the ledger):** the entry never has the value. **D (a flood of entries):** only a principal who may write the key reaches the check, and each try is one row under that person's name. **I (another person's digest):** `digestEntries` reads by the caller's own id under forced RLS; another person's message id answers an empty list.
+
+### 3.303 Approval notices and the review of emergency access (PR-OH-22 (1), PR-OH-23 of 23 Dec, R1-D-565)
+
+- **R (emergency access nobody reviewed):** a grant shows whether its review was done, when and by whom, to the platform and to each tenant it touched; the requester cannot review their own, and neither can anyone before it ended (service and database). **I (another tenant's grants):** `breakglass_tenant_log` is a definer function that answers only the grants scoped to, or used in, the transaction's own tenant, and nothing in a platform context; the full list is for the tenant's owner and administrators. **I (an approval's content by email):** the notice carries the action and the request's id only. **E:** a notice gives no right to decide; `decide` checks the checker again.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

@@ -140,6 +140,8 @@ export interface NotificationPreferenceClass {
   mandatory?: boolean;
   /** An action item (a maker-checker class): in-app is locked on (R1-D-511). */
   actionItem?: boolean;
+  /** Table layout: the heading this class stands under, in the order the headings first appear. */
+  group?: string;
 }
 
 export interface NotificationPreferencesProps {
@@ -156,22 +158,18 @@ export interface NotificationPreferencesProps {
   csrf?: { name: string; value: string };
   /** A field's error, by field name (`quiet_from`, `quiet_to`, `digest_time`, `class.<id>`). */
   errors?: Readonly<Record<string, string>>;
+  /** `cards` (default): a box per class. `table`: a row per class, a column per channel (PR-FBX-1006). */
+  layout?: "cards" | "table";
   id?: string;
   t?: Messages;
 }
 
-/**
- * The person's choices per class. Posts `ch.<class>.<channel>=yes` for each ticked channel and nothing for
- * the others, so read a posted name as ticked, whatever its value (a
- * locked in-app box posts through a hidden field), `quiet_from`, `quiet_to` and `digest_time`.
- */
-export function NotificationPreferences(p: NotificationPreferencesProps) {
-  const t = p.t ?? en;
-  const id = p.id ?? "notify-prefs";
-  const [from = "", to = ""] = p.quietHours.split("-");
+type PreferenceBody = { p: NotificationPreferencesProps; id: string; t: Messages };
+
+/** One box per class, each with its own notes (the default). */
+function PreferenceCards({ p, id, t }: PreferenceBody) {
   return (
-    <form method="post" action={p.action} className="ibx-notify-prefs" id={id} noValidate>
-      {p.csrf ? <input type="hidden" name={p.csrf.name} value={p.csrf.value} /> : null}
+    <>
       {p.classes.map((c) => {
         const chosen = p.value[c.id] ?? {};
         const channels = CHANNEL_ORDER.filter((ch) => c.channels.includes(ch));
@@ -234,6 +232,154 @@ export function NotificationPreferences(p: NotificationPreferencesProps) {
           </fieldset>
         );
       })}
+    </>
+  );
+}
+
+const domId = (...parts: string[]) => parts.join("-").replace(/[^A-Za-z0-9_-]/g, "-");
+
+/**
+ * A row per class and a column per channel (PR-FBX-1006). Each checkbox takes its name from its row
+ * and column headings, so it reads "Mentions Email"; the notes stand once, above the table.
+ */
+function PreferenceTable({ p, id, t }: PreferenceBody) {
+  const columns = CHANNEL_ORDER.filter((ch) => p.classes.some((c) => c.channels.includes(ch)));
+  const groups = new Map<string, NotificationPreferenceClass[]>();
+  for (const c of p.classes) {
+    const g = c.group ?? "";
+    groups.set(g, [...(groups.get(g) ?? []), c]);
+  }
+  const emailOff = columns.includes("email") && !p.emailAvailable;
+  const cell = (c: NotificationPreferenceClass, ch: NotificationChannel): ReactNode => {
+    if (!c.channels.includes(ch))
+      return (
+        <>
+          <span aria-hidden="true">–</span>
+          <span className="ibx-visually-hidden">{t.t("ui.notify.not_used")}</span>
+        </>
+      );
+    const box = domId(id, c.id, ch);
+    const name = `ch.${c.id}.${ch}`;
+    const locked = ch === "inapp" && c.actionItem === true;
+    const unavailable = ch === "email" && emailOff;
+    const error = p.errors?.[`class.${c.id}`] ? domId(id, c.id, "error") : undefined;
+    const described = [
+      locked ? `${box}-reason` : undefined,
+      unavailable ? `${id}-email-note` : undefined,
+      error,
+    ].filter(Boolean);
+    return (
+      <>
+        <label className="ibx-notify-prefs__tick" htmlFor={box}>
+          <input
+            className="ibx-check__input"
+            type="checkbox"
+            id={box}
+            name={name}
+            value="yes"
+            defaultChecked={locked || (!unavailable && p.value[c.id]?.[ch] !== false)}
+            disabled={locked || unavailable || undefined}
+            aria-labelledby={`${domId(id, c.id, "row")} ${domId(id, "col", ch)}`}
+            aria-describedby={described.join(" ") || undefined}
+            aria-invalid={error ? true : undefined}
+            data-help-key={c.helpKey}
+          />
+        </label>
+        {locked ? (
+          <>
+            <span className="ibx-notify-prefs__always" id={`${box}-reason`}>
+              {t.t("ui.notify.always_on")}
+            </span>
+            <input type="hidden" name={name} value="yes" />
+          </>
+        ) : null}
+      </>
+    );
+  };
+  return (
+    <>
+      {emailOff ? (
+        <p className="ibx-field__hint" id={`${id}-email-note`}>
+          {t.t("ui.notify.email_unavailable")}
+        </p>
+      ) : null}
+      {p.classes.some((c) => c.mandatory) ? (
+        <p className="ibx-field__hint">{t.t("ui.notify.mandatory")}</p>
+      ) : null}
+      <div className="ibx-table-wrap">
+        <table className="ibx-table ibx-notify-prefs__table">
+          <caption className="ibx-visually-hidden">{t.t("ui.notify.title")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t.t("ui.notify.class_heading")}</th>
+              {columns.map((ch) => (
+                <th key={ch} scope="col" id={domId(id, "col", ch)}>
+                  {t.t(`ui.notify.channel.${ch}`)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {[...groups].map(([group, classes]) => (
+            <tbody key={group}>
+              {group ? (
+                <tr>
+                  <th
+                    scope="rowgroup"
+                    colSpan={columns.length + 1}
+                    className="ibx-notify-prefs__group"
+                  >
+                    {group}
+                  </th>
+                </tr>
+              ) : null}
+              {classes.map((c) => {
+                const error = p.errors?.[`class.${c.id}`];
+                return (
+                  <tr key={c.id} data-help-key={c.helpKey}>
+                    <th scope="row">
+                      <span id={domId(id, c.id, "row")}>{c.label}</span>
+                      {c.mandatory ? (
+                        <span className="ibx-notify-prefs__required">
+                          {t.t("ui.notify.required")}
+                        </span>
+                      ) : null}
+                      {error ? (
+                        <span className="ibx-field__error" id={domId(id, c.id, "error")}>
+                          {error}
+                        </span>
+                      ) : null}
+                    </th>
+                    {columns.map((ch) => (
+                      <td key={ch}>{cell(c, ch)}</td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The person's choices per class. Posts `ch.<class>.<channel>=yes` for each ticked channel and nothing for
+ * the others, so read a posted name as ticked, whatever its value (a
+ * locked in-app box posts through a hidden field), `quiet_from`, `quiet_to` and `digest_time`.
+ */
+export function NotificationPreferences(p: NotificationPreferencesProps) {
+  const t = p.t ?? en;
+  const id = p.id ?? "notify-prefs";
+  const [from = "", to = ""] = p.quietHours.split("-");
+  return (
+    <form method="post" action={p.action} className="ibx-notify-prefs" id={id} noValidate>
+      {p.csrf ? <input type="hidden" name={p.csrf.name} value={p.csrf.value} /> : null}
+      {p.layout === "table" ? (
+        <PreferenceTable p={p} id={id} t={t} />
+      ) : (
+        <PreferenceCards p={p} id={id} t={t} />
+      )}
       <fieldset className="ibx-notify-prefs__timing">
         <legend className="ibx-notify-prefs__legend">{t.t("ui.notify.quiet_hours")}</legend>
         <p className="ibx-field__hint">{t.t("ui.notify.quiet_hours_hint")}</p>

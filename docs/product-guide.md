@@ -3954,6 +3954,53 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kw. "An approval waits for you", and how emergency access ended (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/notify` minors; migration `tenancy` 0044; PR-OH-22 (1), PR-OH-23 of 23 Dec; R1-D-565)
+
+```ts
+// With @infrabyx/workflow (approval.decided is sent already):
+createWorkflow({
+  ...options,
+  notifier: notifyApprovalNotifier(notify, members, { requested: true }),
+});
+// Without it, both notices, as an observer of the engine:
+const approvals = new ApprovalsEngine({
+  ...rest,
+  observers: [approvalNotices(notify, members, () => approvals)],
+});
+
+await breakGlass.review(officerCtx, grantId); // once, after it ended, by somebody who did not ask for it
+const uses = await breakGlassNotices.list(tenantCtx); // now with revokedAt, reviewedAt, reviewedBy
+const all = await breakGlassTenantApproval.requests(ownerCtx); // every request about this tenant, newest first
+```
+
+- **`members(ctx, role)`** must answer named functions (`FN:CRO`) as well as roles: where an action requires a function, its holders
+  are the ones asked.
+- **Never both:** use the notifier or the observer, not the two together.
+- **Reviews:** the reviewer is a `PLT_SUPER_ADMIN` or `PLT_SECURITY_OFFICER`. Keep the findings in the ticket (`reviewTicketRef`).
+- **Adopt:** migration `tenancy` 0044. OperationsHub removes `NoticeService`'s two messages when it turns these on, and shows the end
+  and the review on its page. Write the email template `approval.requested` in English and Hindi. No setting or environment variable.
+
+## 7kv. Refused settings, a digest's entries, and preferences as a table (`@infrabyx/config`, `@infrabyx/notify`, `@infrabyx/ui` minors; migration `notify` 0010; PR-UDF-143, PR-FBX-1005 (b), PR-FBX-1006; R1-D-564)
+
+```tsx
+// `set`, `propose` and `submit` record a refusal by a limit themselves. In your own transaction:
+try {
+  await kernel.mutate(ctx, (tx) => settings.setIn(tx, ctx, key, value, target));
+} catch (e) {
+  await settings.recordRefusal(ctx, e); // false, and nothing written, for any other error
+  throw e;
+}
+
+const entries = await notify.digestEntries(ctx, messageId); // [{ title, deepLink, classId, createdAt, … }]
+
+<NotificationPreferences layout="table" classes={[{ ...mention, group: "Inbox" }]} {...rest} />;
+```
+
+- **Refusals:** look for the ledger action `settings.setting.refused` with the business id `limit:floor`, `limit:ceiling`,
+  `limit:regulatory_floor` or `limit:tighten`. The value is never in it.
+- **Digest entries:** only the recipient reads them; a digest sent before 0010 answers an empty list.
+- **Adopt:** migration `notify` 0010. FinbyxCl replaces its `PreferencesForm` (same field names). No setting or environment variable.
+
 ## 7ku. DPoP proofs on a server, local mail, and the JSON-LD text (`@infrabyx/crypto`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/cms`, `@infrabyx/config` minors; PR-EQ-011, 014, 017; R1-D-563)
 
 ```ts

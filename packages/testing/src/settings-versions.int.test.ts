@@ -153,6 +153,44 @@ describe("effective-dated settings on PostgreSQL (PR-FBX-15, R1-D-503)", () => {
     ]);
   });
 
+  it("PR-UDF-143 records a change a limit refused: setting, tier, who and which limit, no value", async () => {
+    const admin = withTenant("tnt_a", ["ORG_ADMIN"], { principal: { id: "usr_admin" } });
+    const refused = async () =>
+      (
+        await db.admin.query<Record<string, unknown>>(
+          `select actor_id, resource_id, business_ids from audit.ledger
+            where action = 'settings.setting.refused' order by seq`,
+        )
+      ).rows.map((r) => [r.actor_id, r.resource_id, r.business_ids]);
+    const row = async () =>
+      (await db.admin.query("select 1 from config.setting_version where key = $1", [fee.key]))
+        .rowCount;
+    const before = await row();
+    expect(await code(svc.set(admin, IDLE, T, 4_000))).toBe("IPB-UX-008");
+    expect(await code(svc.propose(maker, fee.key, T, -7, { reason: "Too low" }))).toBe(
+      "IPB-UX-008",
+    );
+    // Not a limit: a wrong type and a role that may not change the key leave no such entry.
+    expect(await code(svc.propose(maker, fee.key, T, "x", { reason: "Text" }))).toBe("IPB-UX-008");
+    expect(await code(svc.set(maker, IDLE, T, 4_000))).toBe("IPB-UX-011");
+    expect(await refused()).toEqual([
+      ["usr_admin", `${IDLE}@TENANT:tnt_a`, ["limit:ceiling"]],
+      ["usr_maker", `${fee.key}@TENANT:tnt_a`, ["limit:floor"]],
+    ]);
+    expect(await row()).toBe(before);
+    // A write in the caller's own transaction: recorded by the caller once that has rolled back.
+    const e = await db.kernel
+      .mutate(admin, (tx) => svc.setIn(tx, IDLE, T, 4_000))
+      .then(
+        () => null,
+        (x: unknown) => x,
+      );
+    expect(await refused()).toHaveLength(2);
+    expect(await svc.recordRefusal(admin, e)).toBe(true);
+    expect(await svc.recordRefusal(admin, new Error("other"))).toBe(false);
+    expect(await refused()).toHaveLength(3);
+  });
+
   it("carries the date through maker-checker and refuses a forged or late approval", async () => {
     clock = ist("2026-12-24T11:00:00.000").getTime(); // Thursday
     const d = await svc.propose(maker, rate.key, T, 1250, { reason: "Benchmark rate revised" });

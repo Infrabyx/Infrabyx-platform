@@ -103,6 +103,47 @@ export interface DecidedBreakGlassGrant extends Omit<
   decidedAt: Date;
 }
 
+/** One request for emergency access that concerns this tenant (OperationsHub PR-OH-23; tenancy/0044). */
+export interface BreakGlassTenantRequest {
+  grantId: string;
+  requesterId: string;
+  approverId: string | null;
+  reason: string;
+  durationMinutes: number;
+  /** Null: an unscoped grant that was used here. */
+  scope: { modules: string[] | null; access: "read" | "read_write" } | null;
+  /** The platform side's state as read now: `expired` is an active grant past its expiry. */
+  state: "requested" | "active" | "expired" | "revoked";
+  requestedAt: Date;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+  reviewTicketRef: string | null;
+  reviewedAt: Date | null;
+  reviewedBy: string | null;
+  /** Its use in this tenant; null when it was never used here. */
+  use: { firstUsedAt: Date; lastUsedAt: Date; uses: number } | null;
+}
+
+interface LogRow {
+  grant_id: string;
+  requester_id: string;
+  approver_id: string | null;
+  reason: string;
+  duration_minutes: number;
+  scope_modules: string[] | null;
+  scope_access: "read" | "read_write" | null;
+  state: BreakGlassTenantRequest["state"];
+  requested_at: Date;
+  expires_at: Date | null;
+  revoked_at: Date | null;
+  review_ticket_ref: string | null;
+  reviewed_at: Date | null;
+  reviewed_by: string | null;
+  first_used_at: Date | null;
+  last_used_at: Date;
+  uses: number;
+}
+
 /** What a product's guard tests: whether the tenant's approval of the grant is live now. */
 export interface BreakGlassTenantStatus {
   tenantApproved: boolean;
@@ -332,6 +373,52 @@ export class BreakGlassTenantApproval {
         ];
       });
     });
+  }
+
+  /**
+   * Every request for emergency access that names this tenant or was used in it, newest first,
+   * whatever its state and the tenant's decision, for the tenant's managers (PR-OH-23). `limit` is
+   * 1 to 5000 (default 500).
+   */
+  async requests(
+    ctx: KernelContext,
+    opts: { limit?: number } = {},
+  ): Promise<BreakGlassTenantRequest[]> {
+    assertManager(ctx);
+    const limit = opts.limit ?? 500;
+    if (!(Number.isInteger(limit) && limit >= 1 && limit <= 5000))
+      throw new RangeError("limit is 1 to 5000");
+    const rows = await this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        (
+          await tx.query<LogRow>(
+            `select l.*, case when l.state = 'active' and l.expires_at <= now() then 'expired'
+                              else l.state end as state
+               from tenancy.breakglass_tenant_log() l
+              order by l.requested_at desc, l.grant_id desc limit $1`,
+            [limit],
+          )
+        ).rows,
+    );
+    return rows.map((r) => ({
+      grantId: r.grant_id,
+      requesterId: r.requester_id,
+      approverId: r.approver_id,
+      reason: r.reason,
+      durationMinutes: r.duration_minutes,
+      scope: r.scope_access ? { modules: r.scope_modules, access: r.scope_access } : null,
+      state: r.state,
+      requestedAt: r.requested_at,
+      expiresAt: r.expires_at,
+      revokedAt: r.revoked_at,
+      reviewTicketRef: r.review_ticket_ref,
+      reviewedAt: r.reviewed_at,
+      reviewedBy: r.reviewed_by,
+      use: r.first_used_at
+        ? { firstUsedAt: r.first_used_at, lastUsedAt: r.last_used_at, uses: r.uses }
+        : null,
+    }));
   }
 
   /**

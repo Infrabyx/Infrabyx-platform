@@ -37,6 +37,7 @@ async function open(o: {
   style?: (typeof STYLES)[number];
   width?: number;
   empty?: boolean;
+  layout?: "cards" | "table";
 }): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: o.width ?? 1280, height: 900 } });
   const page = await ctx.newPage();
@@ -46,6 +47,7 @@ async function open(o: {
       theme: o.theme ?? "light",
       style: o.style ?? "default",
       empty: o.empty ?? false,
+      layout: o.layout ?? "cards",
     }),
     { waitUntil: "load" },
   );
@@ -79,6 +81,9 @@ describe.skipIf(!exe)(
             await empty.locator(".ibx-notify__bell").click();
             findings.push(...(await axeScan(empty, { route: `/${style}/empty`, theme })));
             await empty.context().close();
+            const table = await open({ product, theme, style, layout: "table" });
+            findings.push(...(await axeScan(table, { route: `/${style}/table`, theme })));
+            await table.context().close();
           }
           expect(formatFindings(findings)).toBe("");
         }, 240_000);
@@ -139,6 +144,35 @@ describe.skipIf(!exe)(
       const email = page.getByRole("checkbox", { name: "Email" }).first();
       expect(await email.isDisabled()).toBe(true);
       expect(await email.getAttribute("aria-describedby")).toBeTruthy();
+      await page.context().close();
+    }, 30_000);
+
+    it("PR-FBX-1006 table layout: each box is named by its class and channel, and posts the same", async () => {
+      const page = await open({ layout: "table", width: 390 });
+      const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
+      expect(await box("Request decided In the app").isDisabled()).toBe(true);
+      expect(await box("Mentions Email").isDisabled()).toBe(true);
+      await box("Mentions In the app").uncheck();
+      const posted = () =>
+        page.evaluate(() =>
+          [
+            ...new FormData(
+              document.querySelector("form.ibx-notify-prefs") as HTMLFormElement,
+            ).keys(),
+          ].filter((x) => x.startsWith("ch.")),
+        );
+      expect(await posted()).toEqual(["ch.approval.decided.inapp"]);
+      // The whole cell-sized label ticks the box, at least 44 px each way.
+      const label = page.locator(".ibx-notify-prefs__tick").nth(2);
+      const size = (await label.boundingBox())!;
+      expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+      await label.click({ position: { x: 3, y: 3 } });
+      expect(await posted()).toEqual(["ch.approval.decided.inapp", "ch.inbox.mention.inapp"]);
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over).toBeLessThanOrEqual(0);
+      if (process.env["IPB_SHOT"]) await page.screenshot({ path: process.env["IPB_SHOT"] });
       await page.context().close();
     }, 30_000);
 

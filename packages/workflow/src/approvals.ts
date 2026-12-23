@@ -40,6 +40,11 @@ const PENDING_TIMERS: readonly TimerKind[] = [
 export interface ApprovalNotifier {
   reminder(tx: Tx, r: ApprovalRecord, checkerRoles: readonly string[]): Promise<void>;
   escalated(tx: Tx, r: ApprovalRecord, role: string): Promise<void>;
+  /**
+   * A request, or its next level, waits for these roles or named functions (`approval.requested`;
+   * OperationsHub PR-OH-22 (1), R1-D-565).
+   */
+  requested?(tx: Tx, r: ApprovalRecord, checkerRoles: readonly string[]): Promise<void>;
   itemEscalated?(
     tx: Tx,
     item: InboxItem,
@@ -123,23 +128,19 @@ export class ApprovalWorkflow implements ApprovalObserver {
   }
 
   /**
-   * Whom an approval's inbox items go to: the holders of the named functions the action requires
+   * Whom an approval's later items go to: the holders of the named functions the action requires
    * (`FN:CRO`, …; R1-D-39), or else its checker roles.
    */
-  private async recipients(tx: Tx, action: string, r?: ApprovalRecord): Promise<readonly string[]> {
-    // Ordered levels (PR-LDC-38): a later level goes to its own roles only.
-    if (r?.levels && r.currentLevel && r.currentLevel > 1)
-      return r.levels[r.currentLevel - 1]!.checkerRoles;
+  private async recipients(tx: Tx, action: string): Promise<readonly string[]> {
     const fns = await this.approvals.checkerFunctionsFor(tx.ctx, action);
-    if (fns.length) return fns;
-    if (r?.levels && r.currentLevel === 1) return r.levels[0]!.checkerRoles;
-    return this.approvals.checkerRolesFor(tx.ctx, action);
+    return fns.length ? fns : this.approvals.checkerRolesFor(tx.ctx, action);
   }
 
   private async raiseApproval(tx: Tx, r: ApprovalRecord): Promise<void> {
     const level =
       r.levels && r.currentLevel ? ` level ${r.currentLevel} of ${r.levels.length}` : "";
-    for (const role of await this.recipients(tx, r.action, r))
+    const roles = await this.approvals.checkersNow(tx.ctx, r);
+    for (const role of roles)
       await this.o.inbox.raise(
         tx,
         {
@@ -156,6 +157,7 @@ export class ApprovalWorkflow implements ApprovalObserver {
         },
         { excludePrincipal: r.makerId },
       );
+    await this.o.notifier?.requested?.(tx, r, roles);
   }
 
   // ------------------------------------------------------------------ observer (same transaction)
