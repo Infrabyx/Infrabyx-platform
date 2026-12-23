@@ -3954,9 +3954,22 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
-## 7ki. Five defects fixed (`tenancy`, `notify`, `config`, `ui` patches; PR-UDF-142, PR-FBX-1005 (a), PR-OH-27; R1-D-550)
+## 7ki. Six defects fixed (`tenancy`, `notify`, `consent`, `config`, `ui` patches; PR-UDF-142, PR-FBX-1005 (a), PR-OH-27, #337 (2); R1-D-550, R1-D-551)
 
-- **Migration:** `tenancy` 0041 (an index on the inbox tables of your schemas).
+- **Migrations:** `consent` 0007 and `tenancy` 0041 (an index on the inbox tables of your schemas).
+- **Every product that runs `ConsentPurge.sweep`: adopt migration `consent` 0007 first.** The job could fill its batch
+  with records that must stay, so due records behind them were never deleted. It now picks due records only.
+  - The first run for each tenant after the upgrade deletes no consent record and no subject status row. It answers
+    `reported: [{ tenantId, records, subjects }]` and writes a `consent.purge.report` ledger entry with the counts.
+  - **Read those counts before the next run,** which deletes. A run within an hour of the report, such as a retry,
+    only repeats it. If you keep legal holds, pass `legalHoldCheck` (§7kf) by
+    then. The counts include records your check will hold.
+  - The deletion rules are the same. A choice made after one under the platform's legal hold now stays with it.
+  - A status row whose last record goes in that run goes with it, so the next run can delete more status rows than
+    the report says.
+  - One tenant that fails no longer stops the others; the error is thrown at the end.
+  - A test that expects a delete must sweep, set `consent.purge_report.reported_at` back an hour as the database owner,
+    and sweep again.
 - **Ecosystem inbox (`EcosystemInbox`):** when a late event fills the gap in front of a break, the waiting events are
   pending again and the same `drain` processes them. `drain` then also answers `released`. Close your own record of the
   break when you see it.

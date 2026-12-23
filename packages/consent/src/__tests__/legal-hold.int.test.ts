@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuditEntryInput } from "@infrabyx/contracts/kernel";
 import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { newId } from "@infrabyx/crypto";
-import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
+import { platformContext, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { ConsentPurge, ConsentSubjects, PurposeConsents } from "../index.js";
 
 let db: TestDatabase;
@@ -57,6 +57,10 @@ async function choice(cid: string, years: number, person?: string): Promise<stri
   return id;
 }
 
+/** The report of the first run is an hour old: the next run deletes. */
+const reportSettled = () =>
+  db.admin.query("update consent.purge_report set reported_at = now() - interval '61 minutes'");
+
 beforeAll(async () => {
   db = await startPostgres();
 });
@@ -73,6 +77,17 @@ describe("ConsentPurge.sweep asks the product (PR-OH-24 of 23 Dec)", () => {
     const changed = await choice(a, 8, "usr_person");
     const free = [await choice(b, 7), await choice(b, 6)];
     const all = [accepted, changed, ...free];
+    // The first run counts what is due and asks no one, because it deletes nothing.
+    expect(await purge(down).sweep()).toEqual({
+      deleted: 0,
+      subjects: 0,
+      reported: [{ tenantId: T, records: 4, subjects: 0 }],
+    });
+    expect(entries.filter((e) => e.action === "consent.purge.report").map((e) => e.after)).toEqual([
+      { records: 4, subjects: 0, deleted: 0 },
+    ]);
+    expect(entries.some((e) => e.action === "consent.record.purge")).toBe(false);
+    await reportSettled();
     await expect(purge(down).sweep()).rejects.toThrow("register down");
     expect(await left("record", "id", all)).toEqual([...all].sort());
 
@@ -111,6 +126,57 @@ describe("ConsentPurge.sweep asks the product (PR-OH-24 of 23 Dec)", () => {
     expect(asked.get(refs[0]!)).toEqual([refs[0]]);
     expect((await purge(check).sweep()).subjects).toBe(0);
     expect((await purge().sweep()).subjects).toBe(1);
+  });
+});
+
+describe("the purge reaches due records behind ones that must stay (OWNER-QUESTIONS #337 (2))", () => {
+  it("deletes only what is due, whatever the size of the batch", async () => {
+    const lead = async (ref: string, years: number, purposes = ["LEAD_CONTACT"]) => {
+      const id = newId("cns");
+      await db.admin.query(
+        `insert into consent.record (id, tenant_id, principal_ref, method, purposes, functional,
+           analytics, marketing, text_key, text_version, text_shown, region, gpc, recorded_at)
+         values ($1, $2, $3, 'FORM', $4, false, false, true, 'consent.contact_form', '1.0', 'x',
+                 'IN', false, now() - make_interval(years => $5))`,
+        [id, T, ref, purposes, years],
+      );
+      return id;
+    };
+    const subjects = new ConsentSubjects({ kernel: db.kernel, audit: db.audit });
+    // Older than the due ones, and never due: the relationship continues.
+    const stay: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const ref = `form:customer${i}@example.org`;
+      stay.push(await lead(ref, 12));
+      await subjects.setRelationship(withTenant(T), ref, true);
+    }
+    const due = [await lead("form:a@example.org", 7), await lead("form:b@example.org", 6)];
+    // The visitor's first choice is under the platform's hold, the signed-in later one is not.
+    const cid = "PlatPlatPlatPlatPlat01";
+    const first = await choice(cid, 9);
+    const later = await choice(cid, 8, "usr_other");
+    await subjects.legalHold(platformContext(["PLT_LEGAL_REVIEWER"], "tnt_platform", "usr_legal"), {
+      tenantId: T,
+      subjectRef: `cid:${cid}`,
+      on: true,
+      reason: "Court order 14/2026",
+    });
+    expect((await purge().sweep({ batch: 2 })).deleted).toBe(2);
+    const all = [...stay, ...due, first, later];
+    expect(await left("record", "id", all)).toEqual([...stay, first, later].sort());
+
+    // A status row that must stay does not stop the ones behind it either.
+    await db.admin.query(
+      "update consent.subject_status set updated_at = now() - interval '9 years' where subject_ref like 'form:customer%'",
+    );
+    for (const ref of ["form:a@example.org", "form:b@example.org"]) {
+      await subjects.recordInteraction(withTenant(T), ref, new Date());
+      await db.admin.query(
+        "update consent.subject_status set updated_at = now() - interval '3 years' where subject_ref = $1",
+        [ref],
+      );
+    }
+    expect((await purge().sweep({ batch: 1 })).subjects).toBe(2);
   });
 });
 
