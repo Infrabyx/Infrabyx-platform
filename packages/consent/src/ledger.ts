@@ -200,7 +200,7 @@ export class PgConsentLedger implements ConsentPort {
             where r.tenant_id = $1 and r.principal_ref = $2
             order by p.purpose, r.recorded_at desc, r.id desc),
          purposes as (
-           select distinct on (r.purpose) r.purpose, r.action = 'granted' as granted, r.id,
+           select distinct on (r.purpose) r.purpose, (r.action = 'granted' and (r.expires_at is null or r.expires_at > now())) as granted, r.id,
                   r.recorded_at,
                   case when r.notice_id is null then null
                        else r.notice_id || '@' || r.notice_version end as shown,
