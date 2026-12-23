@@ -1,6 +1,8 @@
 // PR-EQ-016 (R1-D-539): the client's address behind trusted proxies, for a rate-limit key. The
 // left of `X-Forwarded-For` is whatever the client sent, so only entries a trusted proxy appended
 // may decide the answer.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { clientAddress, clientLimitKey } from "./client-address.js";
 
@@ -120,5 +122,18 @@ describe("clientLimitKey: IPv6 per /64, IPv4 per address (owner, 23 Dec 2026; R1
     expect(clientAddress({ forwardedFor: "2001:db8:1:2::7" }, { proxies: 1 })).toBe(
       "2001:db8:1:2::7",
     );
+  });
+});
+
+describe("PR-EQ-045: @infrabyx/tenancy/client-address", () => {
+  it("is exported on its own and imports nothing but Node's own modules", async () => {
+    const root = join(import.meta.dirname, "..");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
+      exports: Record<string, { default?: string }>;
+    };
+    expect(pkg.exports["./client-address"]?.default).toBe("./dist/client-address.js");
+    const src = await readFile(join(root, "src/client-address.ts"), "utf8");
+    const imports = [...src.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]);
+    expect(imports).toEqual(["node:net"]);
   });
 });

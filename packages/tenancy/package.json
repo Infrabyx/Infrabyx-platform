@@ -28,6 +28,10 @@
       "types": "./dist/nest/index.d.ts",
       "default": "./dist/nest/index.js"
     },
+    "./client-address": {
+      "types": "./dist/client-address.d.ts",
+      "default": "./dist/client-address.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

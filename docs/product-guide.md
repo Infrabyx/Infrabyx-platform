@@ -3956,6 +3956,11 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ln. The client's address in an app without a database (`@infrabyx/tenancy` minor; PR-EQ-045)
+
+`import { clientAddress, clientLimitKey } from "@infrabyx/tenancy/client-address"` loads no PostgreSQL driver. The names at
+`@infrabyx/tenancy` stay.
+
 ## 7ll. Publishing rules: your own check, platform checkers, dates ahead and full answers (`@infrabyx/rules` minor; PR-EQ-043; R1-D-591)
 
 No migration. Nothing changes until you use a part, except that a second version may now wait for its date.
