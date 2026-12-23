@@ -15,9 +15,14 @@ alter table notify.delivery add column if not exists claimed_until timestamptz;
 comment on column notify.delivery.claimed_until is 'dataclass:INTERNAL';
 
 alter table notify.inapp_message add column if not exists delivery_id text;
-alter table notify.inapp_message drop constraint if exists inapp_message_delivery_id_check;
-alter table notify.inapp_message add constraint inapp_message_delivery_id_check
-  check (delivery_id is null or delivery_id ~ '^dlv_[0-9A-HJKMNP-TV-Z]{26}$') not valid;
+do $$ begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'notify.inapp_message'::regclass
+                    and conname = 'inapp_message_delivery_id_check') then
+    alter table notify.inapp_message add constraint inapp_message_delivery_id_check
+      check (delivery_id is null or delivery_id ~ '^dlv_[0-9A-HJKMNP-TV-Z]{26}$') not valid;
+  end if;
+end $$;
 alter table notify.inapp_message validate constraint inapp_message_delivery_id_check;
 comment on column notify.inapp_message.delivery_id is 'dataclass:INTERNAL';
 

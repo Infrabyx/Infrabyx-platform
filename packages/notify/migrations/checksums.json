@@ -7,5 +7,5 @@
   "0006_register_outbox.sql": "c2ccb57c3f939e26b07f0e87b732c0c172141492f97444328fca9dc5c7d93f0f",
   "0007_reply.sql": "1775c13b59ad48aaa66a80aa5a726728ecf9174197bf32f6b7dad2d8018bf299",
   "0008_email_attachments.sql": "fc29bc598085db0e3a2629cb1155e5201c869a6a9f57842960b47d4c7e3baf4d",
-  "0009_delivery_claim.sql": "ce410e340634f60b77e75ba8d429073810f3d0d39d6b1178f9c235bbf8c1fd8f"
+  "0009_delivery_claim.sql": "058436fbbe5a4986eead9712cfe0533f27ef8c7c1ef01c8c9a2493c38e8b9858"
 }
