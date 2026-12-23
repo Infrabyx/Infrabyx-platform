@@ -1,5 +1,13 @@
 # @infrabyx/cms
 
+## 1.4.46
+
+### Patch Changes
+
+- Updated dependencies [e5e8f9d]
+  - @infrabyx/tenancy@1.40.0
+  - @infrabyx/brand@1.3.44
+
 ## 1.4.45
 
 ### Patch Changes

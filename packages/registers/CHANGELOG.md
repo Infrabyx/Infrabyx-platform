@@ -1,5 +1,13 @@
 # @infrabyx/registers
 
+## 1.3.20
+
+### Patch Changes
+
+- Updated dependencies [e5e8f9d]
+  - @infrabyx/tenancy@1.40.0
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.3.19
 
 ### Patch Changes

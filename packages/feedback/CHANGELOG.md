@@ -1,5 +1,13 @@
 # @infrabyx/feedback
 
+## 1.1.44
+
+### Patch Changes
+
+- Updated dependencies [e5e8f9d]
+  - @infrabyx/tenancy@1.40.0
+  - @infrabyx/ai@1.3.31
+
 ## 1.1.43
 
 ### Patch Changes

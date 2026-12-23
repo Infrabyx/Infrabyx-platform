@@ -1,5 +1,13 @@
 # @infrabyx/trust
 
+## 1.1.31
+
+### Patch Changes
+
+- Updated dependencies [e5e8f9d]
+  - @infrabyx/tenancy@1.40.0
+  - @infrabyx/ai@1.3.31
+
 ## 1.1.30
 
 ### Patch Changes
