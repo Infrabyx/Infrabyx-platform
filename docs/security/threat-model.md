@@ -3259,6 +3259,17 @@ change adds a version-pinned key id, a length bound on `sign`, a startup check a
 - **Infrastructure:** the Terraform `signing_keys` are optional and empty by default; the key policy stays with the
   deployer. AWS does not rotate an asymmetric key, so a rotation is a new key and a new `kid`.
 
+### 3.318 Markup from outside read differently by a check and by a browser (`notify`, `brand`, `cms`; R1-D-592)
+
+- **S, T (a hidden link, image or style sheet in an approved template or logo):** the email check splits a tag only at HTML's own
+  space characters and refuses character references that a browser reads as something else, links with spaces inside and
+  backslashes. The logo cleaner checks a style only after everything but its text is gone, and refuses CSS escapes and every
+  function or rule that loads a file. The CMS parses with a standard HTML parser and writes out only what it checked.
+- **D, R (messages that stop in silence):** a refused tenant template tells the person who proposed it and the administrators, at
+  most once a day per version, and is ledgered. The notice holds the class and channel, never the message or the address.
+- **Who could have done it:** a tenant's own maker, with that tenant's second person approving.
+- **One corpus** (`markupCorpusCases`) runs against the email check, the logo cleaner, the CMS import and the policy renderer.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

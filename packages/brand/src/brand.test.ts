@@ -10,6 +10,7 @@ import {
   emailDomain,
   type BrandPackBodyInput,
 } from "./shape.js";
+import { markupCorpusCases } from "@infrabyx/testing";
 import { sanitiseSvg } from "./svg.js";
 import { assistantName, brandedTitle, emailSubject, term } from "./terminology.js";
 
@@ -339,5 +340,14 @@ describe("pack body", () => {
     expect(changedLegalFields(a, c)).toEqual(["legal_entity"]);
     expect(changedLegalFields(null, a)).toEqual(["legal_entity", "email_identity"]);
     expect(emailDomain(a)).toBe("example.test");
+  });
+});
+
+describe("R1-D-592 nothing is hidden in a logo", () => {
+  for (const c of markupCorpusCases("svg")) it(c.name, () => c.run((svg) => sanitiseSvg(svg).svg));
+  it("keeps an ordinary style and local references", () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:url(#g);stroke:#123456}</style><rect class="a" style="fill:url(#g)"/></svg>';
+    expect(sanitiseSvg(svg)).toEqual({ svg, removed: [] });
   });
 });

@@ -3956,6 +3956,25 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lm. Security: text that tenants write is checked as a browser reads it (`@infrabyx/notify`, `brand`, `testing`; R1-D-592)
+
+**Migration `notify` 0011 runs before the new version starts.** No code change is needed.
+
+- **Emails (`TenantTemplateStore`).** A tenant's HTML template that hides something behind unusual spaces or character
+  references is refused. The check runs when a template is proposed, when it is approved and at every delivery, so an approved
+  template that fails stops sending until a corrected version is approved. After the update, run each HTML template you
+  seed or test with through `lintEmailTemplate`, and look at the links and images of any it refuses.
+- **It never stops in silence.** The person who proposed the template and the role `ORG_ADMIN` each get a critical Work Inbox
+  item (action hint `correct_template`, link `/notifications/templates/<id>`), again after a day while it still fails. Pass
+  `humanQueue` to `NotifyService` for this; without it the owner gets an in-app message instead. The ledger holds
+  `notify.template.refused` with the reason. The same holds for an SMS or WhatsApp template that is no longer registered; there
+  only the administrators are told. A resolver of your own may name `source: { templateId, ownerId }`.
+- **Logos (`sanitiseSvg`).** Styles that load a file through a CSS escape, a word split by a comment or an element, `image-set`,
+  `@font-face` or similar are removed. Clean the logos you already store once more: `sanitiseSvg(stored)` must report nothing.
+- **Your own fields.** Run `markupCorpusCases("html")` or `("svg")` from `@infrabyx/testing` against every place of yours where a
+  customer may enter such text: `for (const c of markupCorpusCases("html")) it(c.name, () => c.run(clean))`, where `clean`
+  returns what you would store or show, or `null` when you refuse it.
+
 ## 7lb. Emergency access with a passkey, new staff keys, and removing a guarded setting (`@infrabyx/tenancy`, `@infrabyx/config`, `@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify`, `@infrabyx/hlp` minors; security; #338 (3), #342, #343; R1-D-575, R1-D-578, R1-D-579)
 
 **Change your code if you use `BreakGlass`.** `request` and `approve` now take the caller's verified claims as the second argument, as

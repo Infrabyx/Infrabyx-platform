@@ -262,30 +262,46 @@ const CSS_VALUE = /^[#a-zA-Z0-9\s.,%'"!()+-]*$/;
 const CSS_FORBIDDEN =
   /url|expression|image\(|image-set|javascript|behavio|binding|var\(|attr\(|env\(/i;
 const DATA_IMAGE = /^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** What separates attributes in HTML. JavaScript's `\s` holds more (for example U+00A0), and a browser does not. */
+const HTML_SPACE = /[\t\n\f\r ]/;
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
+  AMP: "&",
   lt: "<",
+  LT: "<",
   gt: ">",
+  GT: ">",
   quot: '"',
+  QUOT: '"',
   apos: "'",
   nbsp: " ",
 };
 
 /**
  * An attribute value as the browser reads it. Numeric references and the basic named ones are
- * decoded; any other named reference makes it `null` (refused where a URL or CSS is checked).
+ * decoded; any other makes it `null` (refused where a URL or CSS is checked). So does a reference a
+ * browser reads as another character than its number (0x80 to 0x9F, surrogates) and a named one
+ * without its semicolon.
  */
 function decodeAttr(v: string): string | null {
   let bad = false;
-  const out = v.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);?/g, (_, e: string) => {
-    if (e[0] === "#") {
-      const cp = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ((bad = true), "");
-    }
-    const n = NAMED_ENTITIES[e.toLowerCase()];
-    if (n === undefined) bad = true;
-    return n ?? "";
-  });
+  const out = v.replace(
+    /&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*)(;?)/g,
+    (_, e: string, end: string) => {
+      if (e[0] === "#") {
+        const cp = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        const same =
+          cp > 0 &&
+          cp <= 0x10ffff &&
+          !(cp >= 0x80 && cp <= 0x9f) &&
+          !(cp >= 0xd800 && cp <= 0xdfff);
+        return same ? String.fromCodePoint(cp) : ((bad = true), "");
+      }
+      const n = end && Object.hasOwn(NAMED_ENTITIES, e) ? NAMED_ENTITIES[e] : undefined;
+      if (n === undefined) bad = true;
+      return n ?? "";
+    },
+  );
   return bad ? null : out;
 }
 
@@ -305,6 +321,9 @@ function checkHref(raw: string, opts: TemplateLintOptions): string | undefined {
     return `a ${lower.slice(0, lower.indexOf(":"))}: URL is not allowed in a link`;
   if (/^mailto:[^\s<>"']+$/i.test(v) || /^tel:\+?[0-9().-]+$/i.test(v)) return undefined;
   if (!lower.startsWith("https://")) return "a link must be an https:, mailto: or tel: URL";
+  // What is checked must be what is sent: a character dropped here may stay in the browser's address.
+  if (v !== d.trim()) return "a link may not hold spaces or control characters";
+  if (v.includes("\\")) return "a link may not hold a backslash";
   let u: URL;
   try {
     u = new URL(v);
@@ -353,7 +372,7 @@ function checkAttr(
   opts: TemplateLintOptions,
 ): string | undefined {
   if (/^on/i.test(name)) return `event-handler attribute ${name} is not allowed`;
-  if (!/^[a-z][a-z0-9-]*$/.test(name)) return `attribute ${name} is not allowed`;
+  if (!/^[a-z][a-z0-9-]*$/.test(name)) return `attribute ${JSON.stringify(name)} is not allowed`;
   const aria = /^aria-[a-z]+$/.test(name);
   if (!aria && !GLOBAL_ATTRS.has(name) && !TAG_ATTRS[tag]?.has(name))
     return `attribute ${name} is not allowed on <${tag}>`;
@@ -403,7 +422,7 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       i = end < 0 ? n : end + 1;
       continue;
     }
-    const close = /^<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/.exec(html.slice(i, i + 64));
+    const close = /^<\/([a-zA-Z][a-zA-Z0-9-]*)[\t\n\f\r ]*>/.exec(html.slice(i, i + 64));
     if (close) {
       const tag = (close[1] as string).toLowerCase();
       if (!ALLOWED_TAGS.has(tag))
@@ -425,7 +444,7 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
     const seen = new Set<string>();
     let ended = false;
     while (i < n) {
-      while (i < n && /\s/.test(html[i] as string)) i++;
+      while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       if (html.startsWith("/>", i)) {
         i += 2;
         ended = true;
@@ -436,19 +455,20 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
         ended = true;
         break;
       }
-      const an = /^[^\s"'>/=<]+/.exec(html.slice(i, i + 128));
+      const an = /^[^\t\n\f\r "'>/=<]+/.exec(html.slice(i, i + 128));
       if (!an) {
         add(`<${tag}> holds a malformed attribute`);
         i += 1;
         continue;
       }
-      const name = an[0].toLowerCase();
+      // ASCII only: `toLowerCase` would turn a look-alike letter into a plain one.
+      const name = an[0].replace(/[A-Z]/g, (c) => c.toLowerCase());
       i += an[0].length;
-      while (i < n && /\s/.test(html[i] as string)) i++;
+      while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       let value: string | undefined;
       if (html[i] === "=") {
         i += 1;
-        while (i < n && /\s/.test(html[i] as string)) i++;
+        while (i < n && HTML_SPACE.test(html[i] as string)) i++;
         const q = html[i];
         if (q === '"' || q === "'") {
           const end = html.indexOf(q, i + 1);
@@ -460,7 +480,7 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
           value = html.slice(i + 1, end);
           i = end + 1;
         } else {
-          const uq = /^[^\s"'=<>`]+/.exec(html.slice(i));
+          const uq = /^[^\t\n\f\r "'=<>`]+/.exec(html.slice(i));
           value = uq ? uq[0] : "";
           i += value.length;
         }

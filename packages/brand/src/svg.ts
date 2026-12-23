@@ -141,8 +141,12 @@ const ATTRIBUTES = new Set([
   "lengthAdjust",
 ]);
 
-/** `url(...)` pointing anywhere but a local fragment, and CSS imports or expressions. */
-const EXTERNAL_CSS = /url\(\s*(?!['"]?#)|@import|expression\s*\(|javascript:/i;
+/**
+ * `url(...)` pointing anywhere but a local fragment, every other CSS function or rule that loads a
+ * file, and a backslash: CSS reads `\75rl` as `url`, so an escape would hide any of them.
+ */
+const EXTERNAL_CSS =
+  /url\([\t\n\f\r ]*(?!['"]?#)|image-set\s*\(|image\s*\(|src\s*\(|@import|@font-face|@namespace|expression\s*\(|javascript:|\\/i;
 
 export interface SanitisedSvg {
   svg: string;
@@ -186,6 +190,13 @@ export function sanitiseSvg(input: string | Uint8Array): SanitisedSvg {
           el.removeChild(c);
           continue;
         }
+        // CSS is read from the text of <style> alone: drop everything else first, then check what is left.
+        if (name === "style")
+          for (const x of [...nodes(c.childNodes)])
+            if (x.nodeType !== 3) {
+              removed.push(`${x.nodeType === 1 ? `<${x.nodeName}>` : x.nodeName} in <style>`);
+              c.removeChild(x);
+            }
         if (name === "style" && EXTERNAL_CSS.test(c.textContent ?? "")) {
           removed.push("<style> with an external reference");
           el.removeChild(c);
@@ -229,7 +240,7 @@ function cleanAttributes(el: Element, removed: string[]): void {
     else if (!ATTRIBUTES.has(a.name)) why = "attribute not allowed";
     else if (
       (a.name === "href" || a.name === "xlink:href") &&
-      !/^#[A-Za-z_][\w.-]*$/.test(a.value.trim())
+      !/^[\t\n\f\r ]*#[A-Za-z_][\w.-]*[\t\n\f\r ]*$/.test(a.value)
     )
       why = "external reference";
     else if (a.ns === XLINK_NS && a.name !== "xlink:href") why = "attribute not allowed";

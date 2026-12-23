@@ -1,4 +1,5 @@
 // Tenant template lint, variable whitelist and SMS/WhatsApp selection (PR-LDC-27; R1-plan M58).
+import { HOSTILE_HTML, markupCorpusCases } from "@infrabyx/testing";
 import { describe, expect, it } from "vitest";
 import type { KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import { NotificationClass } from "@infrabyx/contracts/ports";
@@ -117,8 +118,26 @@ describe("PR-LDC-27 template lint", () => {
     ["1 < 2", /bare </],
     ['<p title="a" title="b">x</p>', /repeats the attribute/],
     ['<base href="https://evil.example.test/">', /<base> is not allowed/],
+    // What a browser reads and `\s` or a lenient decoder does not (R1-D-592).
+    ['<a title=\u00a0" href=https://evil.example.test/ x">x</a>', /.+/],
+    ['<img alt=\u00a0" src=https://evil.example.test/p.png onerror=alert(1) x">', /.+/],
+    ['<img alt=\ufeff" src=https://evil.example.test/p.png x">', /.+/],
+    ['<img alt=\u2028" src=https://evil.example.test/p.png x">', /.+/],
+    ['<p\u00a0title="a">x</p>', /is not allowed/],
+    ['<a href="https://go&#x9a;od.example.test/">x</a>', /character references/],
+    ['<a href="https://go&#154;od.example.test/">x</a>', /character references/],
+    ['<a href="https://good.example.test&Lt;/">x</a>', /character references/],
+    ['<a href="https://good.example.test/?a=1&amp">x</a>', /character references/],
+    ['<a href="https://good.exa&#32;mple.test/">x</a>', /spaces or control/],
+    ['<a hr\u212aef="x">x</a>', /is not allowed/],
+    ['<a href="https://app.example.test\\@evil.example.test/">x</a>', /backslash/],
   ])("refuses %s", (html, message) => {
     expect(lint(html).join(" | ")).toMatch(message);
+  });
+  it("still reads the spaces, line breaks and references HTML has", () => {
+    expect(
+      lint('<a\n\thref = " https://app.example.test/?a=1&amp;b=&#50; "\r\n title=x >x</a ><br />'),
+    ).toEqual([]);
   });
   it("accepts ordinary email HTML", () => {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hearing</title></head>
@@ -329,4 +348,12 @@ describe("PR-LDC-27 SMS and WhatsApp overrides select registered templates only"
       ),
     ).rejects.toMatchObject({ code: "IPB-UX-011" });
   });
+});
+
+describe("R1-D-592 the shared corpus of hidden links and images", () => {
+  for (const c of markupCorpusCases("html"))
+    it(c.name, async () => {
+      expect(lintHtml(HOSTILE_HTML.find((h) => c.name.endsWith(h.name))!.markup)).not.toEqual([]);
+      await c.run((html) => (lintHtml(html).length ? null : html));
+    });
 });

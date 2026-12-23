@@ -956,7 +956,12 @@ export class NotifyService implements NotifyPort {
         const sent = await this.callChannel(ctx, d, n, cls, address, attempt);
         return this.settle(ctx, d, sent.delivered ? "delivered" : "sent", { attempt, ...sent });
       } catch (e) {
-        if (!unknownOutcome(e)) return this.settle(ctx, d, "failed", { attempt, error: codeOf(e) });
+        if (!unknownOutcome(e))
+          return this.settle(ctx, d, "failed", {
+            attempt,
+            error: codeOf(e),
+            ...(await this.refusedTemplate(ctx, cls, d, n, e)),
+          });
         if (cls.resend === "safe" && attempt < 2) continue;
         if (cls.resend === "safe")
           return this.settle(ctx, d, "failed", { attempt, error: codeOf(e) });
@@ -1352,6 +1357,7 @@ export class NotifyService implements NotifyPort {
       error?: string;
       inboxItemId?: string;
       attachments?: AttachmentReceipt[];
+      refused?: RefusedTemplate;
     },
   ): Promise<DeliveryState> {
     await this.o.kernel.mutate(
@@ -1388,10 +1394,95 @@ export class NotifyService implements NotifyPort {
             ...(o.attachments ? { attachments: o.attachments.map((a) => a.sha256) } : {}),
           },
         });
+        if (o.refused) await this.tellOwner(tx, ctx, d, o.refused);
       },
       { action: `notify.delivery.${state}` },
     );
     return state;
+  }
+
+  /** The tenant's own template behind a definite failure, when it was the template that was refused. */
+  private async refusedTemplate(
+    ctx: KernelContext,
+    cls: NotificationClass,
+    d: DeliveryRow,
+    n: NotificationRow,
+    e: unknown,
+  ): Promise<{ refused?: RefusedTemplate }> {
+    const reason = e instanceof IpbError ? String(e.meta?.reason ?? "") : "";
+    const ch = d.channel;
+    if (!TEMPLATE_REFUSALS.has(reason) || !this.o.templates) return {};
+    if (ch !== "email" && ch !== "sms" && ch !== "whatsapp") return {};
+    const t = await this.o.templates(ctx, cls, ch, n.locale);
+    // The catalogue's own template is the product's to mend, not the tenant's.
+    if (t === undefined) return {};
+    return {
+      refused: { classId: cls.id, channel: ch, locale: n.locale ?? "", reason, ...t?.source },
+    };
+  }
+
+  /**
+   * Tell the person who proposed the template, and the organisation's administrators in case that
+   * person has left, that its messages are not going out (R1-D-592): one Work Inbox item each, again
+   * after a day while it still fails. Without a Work Inbox the owner gets an in-app message.
+   */
+  private async tellOwner(
+    tx: Tx,
+    ctx: KernelContext,
+    d: DeliveryRow,
+    r: RefusedTemplate,
+  ): Promise<void> {
+    const ref = r.templateId ?? "none";
+    const first = await tx.query(
+      `insert into notify.template_notice as t (tenant_id, class_id, channel, locale, template_ref)
+       values ($1, $2, $3, $4, $5)
+       on conflict (tenant_id, class_id, channel, locale, template_ref) do update set noticed_at = now()
+         where t.noticed_at < now() - interval '24 hours'
+       returning class_id`,
+      [ctx.tenantId, r.classId, r.channel, r.locale, ref],
+    );
+    if (!first.rowCount) return;
+    const title = `Not sent: the ${r.channel} template of ${r.classId} is refused`;
+    const deepLink = r.templateId
+      ? `/notifications/templates/${r.templateId}`
+      : "/notifications/templates";
+    const people = [
+      ...(r.ownerId ? [{ kind: "user" as const, id: r.ownerId }] : []),
+      { kind: "role" as const, id: "ORG_ADMIN" },
+    ];
+    if (this.o.humanQueue)
+      for (const assignee of people)
+        await this.o.humanQueue.raise(tx, {
+          type: "task",
+          productModule: "notify",
+          recordRef: r.templateId ?? d.id,
+          title,
+          assignee,
+          severity: "critical",
+          actionHint: "correct_template",
+          deepLink,
+          helpKey: "hlp.notify.template_refused",
+        });
+    else if (r.ownerId)
+      await tx.query(
+        `insert into notify.inapp_message (id, tenant_id, user_ref, notification_id, class_id, title, deep_link)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          newId("inm"),
+          ctx.tenantId,
+          r.ownerId,
+          d.notification_id,
+          r.classId,
+          title.slice(0, 200),
+          deepLink,
+        ],
+      );
+    await this.o.audit.record(tx, {
+      action: "notify.template.refused",
+      resourceType: "notification_template",
+      resourceId: ref,
+      after: { class_id: r.classId, channel: r.channel, locale: r.locale, reason: r.reason },
+    });
   }
 
   /** `hold` class with an unknown outcome: never resent; a person confirms or discards (PL2-D-65). */
@@ -2724,6 +2815,22 @@ type Given = ResolvedTemplate | null | undefined | typeof RESOLVE;
  * A resolver's answer for one channel (R1-D-69): `undefined` defers to the catalogue; `null` or a
  * template of another channel fails the delivery closed (IPB-04-28).
  */
+/** Why a tenant's own template stops its delivery; the person who owns it is told. */
+const TEMPLATE_REFUSALS: ReadonlySet<string> = new Set([
+  "template_invalid",
+  "template_missing",
+  "template_variable_missing",
+  "content_unsupported",
+]);
+interface RefusedTemplate {
+  classId: string;
+  channel: "email" | "sms" | "whatsapp";
+  locale: string;
+  reason: string;
+  templateId?: string;
+  ownerId?: string;
+}
+
 function checked<C extends "email" | "sms" | "whatsapp">(
   cls: NotificationClass,
   channel: C,

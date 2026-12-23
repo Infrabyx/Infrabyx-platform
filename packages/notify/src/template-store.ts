@@ -644,10 +644,11 @@ function changeOf(r: Row): TemplateChange {
 
 function resolvedFrom(cls: NotificationClass, t: TenantTemplate): ResolvedTemplate | undefined {
   if (t.kind === "revert") return undefined;
+  const source = { templateId: t.id, ownerId: t.proposedBy };
   if (t.email)
-    return { channel: "email", key: cls.templates.email?.key ?? cls.id, content: t.email };
-  if (t.sms) return { channel: "sms", ...t.sms };
-  if (t.whatsapp) return { channel: "whatsapp", ...t.whatsapp };
+    return { channel: "email", key: cls.templates.email?.key ?? cls.id, content: t.email, source };
+  if (t.sms) return { channel: "sms", ...t.sms, source };
+  if (t.whatsapp) return { channel: "whatsapp", ...t.whatsapp, source };
   return undefined;
 }
 
