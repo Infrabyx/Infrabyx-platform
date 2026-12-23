@@ -8,7 +8,15 @@ ARG TAG=RELEASE.2025-09-07T16-13-09Z
 ARG COMMIT=07c3a429bfed433e49018cb0f78a52145d4bedeb
 WORKDIR /src
 RUN git -c advice.detachedHead=false clone --depth 1 --branch "$TAG" https://github.com/minio/minio.git . \
-    && test "$(git rev-parse HEAD)" = "$COMMIT" \
+    && test "$(git rev-parse HEAD)" = "$COMMIT"
+# The module proxy can break a download off half way, and `go` does not try it again (ci run 2225).
+# `go list -deps` fetches exactly what the build needs and keeps what it has, so only the missing
+# modules are asked for again; go.sum still checks each one. The build itself runs once.
+RUN for i in 1 2 3 4 5; do \
+        CGO_ENABLED=0 go list -deps . > /dev/null && break; \
+        test "$i" != 5 || exit 1; \
+        echo "Go modules: attempt $i failed; trying again"; sleep $((i * 5)); \
+    done \
     && CGO_ENABLED=0 GOFLAGS=-trimpath go build -o /out/minio .
 
 # The pinned Node base doubles as the runtime (bookworm-slim, no new base image) and gives the

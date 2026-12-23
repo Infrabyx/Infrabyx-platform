@@ -31,6 +31,13 @@ else
     echo "::error title=MinIO::tag $TAG is at $got, pinned $COMMIT; refusing to build"
     exit 1
   fi
+  # A broken download from the module proxy is tried again, as in infra/compose/minio/Dockerfile.
+  for i in 1 2 3 4 5; do
+    (cd "$SRC" && CGO_ENABLED=0 go list -deps . >/dev/null) && break
+    [ "$i" != 5 ] || exit 1
+    echo "Go modules: attempt $i failed; trying again"
+    sleep $((i * 5))
+  done
   (cd "$SRC" && CGO_ENABLED=0 GOFLAGS=-trimpath go build -o "$BIN" .)
   echo "MinIO $TAG built from source at $COMMIT"
 fi

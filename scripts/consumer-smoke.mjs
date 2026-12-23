@@ -67,12 +67,27 @@ writeFileSync(join(app, ".npmrc"), "registry=https://registry.npmjs.org/\n");
 // The 7-day rule (PL2-D-32), as pnpm's minimumReleaseAge applies it to the workspace: npm resolves
 // only versions published at least 7 days ago, so a package published minutes before a release
 // never runs its install scripts here, next to the release job's signing identity.
-const before = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-run(
-  "npm",
-  ["install", "--no-audit", "--no-fund", "--ignore-scripts=false", `--before=${before}`],
-  app,
-);
+//
+// A set of packages released together (the AWS clients, over about four minutes) can lie across that
+// moment, so that a package is old enough and its exact dependency is not, and nothing resolves
+// (ci run 51422537014; R1-D-576). Then the install is tried once more as of the start of that day
+// (UTC): every version is then older still, never younger.
+const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+const install = (before) =>
+  run(
+    "npm",
+    ["install", "--no-audit", "--no-fund", "--ignore-scripts=false", `--before=${before}`],
+    app,
+  );
+try {
+  install(weekAgo);
+} catch {
+  const startOfDay = `${weekAgo.slice(0, 10)}T00:00:00.000Z`;
+  console.log(`install as of ${weekAgo} failed; trying as of ${startOfDay}`);
+  rmSync(join(app, "node_modules"), { recursive: true, force: true });
+  rmSync(join(app, "package-lock.json"), { force: true });
+  install(startOfDay);
+}
 
 // 3. Enumerate exports.
 const listFiles = (dir) =>
