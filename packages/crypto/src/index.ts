@@ -56,6 +56,7 @@ export { generateSeedPassword, isValidSeedPassword, SEED_PASSWORD_LENGTH } from 
 export {
   LocalKms,
   LOCAL_KMS_KEYS,
+  localSealedStoreKeyId,
   localTenantKeyId,
   localDevKey,
   devKeyFingerprint,

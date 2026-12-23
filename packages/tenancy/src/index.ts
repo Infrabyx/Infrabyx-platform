@@ -20,6 +20,7 @@ export * from "./external.js";
 export * from "./support.js";
 export * from "./impersonation.js";
 export * from "./field-crypto.js";
+export * from "./sealed-store.js";
 export * from "./mask.js";
 export { assertManifestsRls, lintRls, type RlsFinding } from "./rls-lint/index.js";
 export * from "./functions.js";

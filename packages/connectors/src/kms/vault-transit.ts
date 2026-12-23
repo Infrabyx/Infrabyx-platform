@@ -5,7 +5,13 @@
 // unsupported here (C-15: deletion is scheduled, never immediate). `hmac` keys MAC through
 // `/hmac/<name>/sha2-256` for tenant feed pseudonyms (PR-FBX-90).
 import { PortError } from "@infrabyx/contracts/errors";
-import type { AdapterDescriptor, DataKey, KmsPort, PortHealth } from "@infrabyx/contracts/ports";
+import {
+  SEALED_STORE_NAME,
+  type AdapterDescriptor,
+  type DataKey,
+  type KmsPort,
+  type PortHealth,
+} from "@infrabyx/contracts/ports";
 import { randomBytes, toBase64Url, toHex, verifyRecord } from "@infrabyx/crypto";
 import { createEgress, type EgressResponse } from "../core/http.js";
 import type { VaultAuth } from "../secrets/vault.js";
@@ -380,7 +386,20 @@ export class VaultTransit implements KmsPort {
         adapter: "vault-transit",
         detail: "invalid tenant id",
       });
-    const keyId = `tenant-${tenantId}`;
+    return this.rotatingKey(`tenant-${tenantId}`);
+  }
+
+  /** The tenant's own key for one sealed store (PR-EQ-027), rotated yearly on its own. */
+  async createSealedStoreKey(tenantId: string, store: string): Promise<{ keyId: string }> {
+    if (!TENANT.test(tenantId) || !SEALED_STORE_NAME.test(store))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "vault-transit",
+        detail: "invalid tenant id or sealed store name",
+      });
+    return this.rotatingKey(`sealed-${store}-${tenantId}`);
+  }
+
+  private async rotatingKey(keyId: string): Promise<{ keyId: string }> {
     const c = await this.call("POST", `keys/${this.key(keyId)}`, { type: "aes256-gcm96" });
     if (c.status !== 200 && c.status !== 204) this.fail(c.status, "create key");
     const r = await this.call("POST", `keys/${this.key(keyId)}/config`, {
