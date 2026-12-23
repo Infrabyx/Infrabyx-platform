@@ -4,7 +4,7 @@ For a product still pinned to the releases of 1 to 3 December 2026: `ui` 1.4.x, 
 
 **In short:** one change that bumps every `@infrabyx/*` package, 20 migrations, one environment variable to set if you run a copy of the public site, no removed or renamed export. The new look is opt-in.
 
-**Tested** on 23 December 2026: a scaffolded product pinned to the 1 December versions, with a migrated database, was moved to the current versions by the steps below. The packages were built from this repository with the version numbers in the table and served by a local registry. The migrator applied 18 files after the 128 already there, and then the two added later that day (`tenancy/0040`, `notify/0009`); `rls-lint` was clean, one `contracts` was left, and build, lint, typecheck and test passed in every app (20 of 20), before those last two and the versions of run 693. They passed again with the three steps of §4 on.
+**Tested** on 23 December 2026: a scaffolded product pinned to the 1 December versions, with a migrated database, was moved to the current versions by the steps below. The packages were built from this repository with the version numbers in the table and served by a local registry. The migrator applied 18 files after the 128 already there, and then the two added later that day (`tenancy/0040`, `notify/0009`); `rls-lint` was clean, one `contracts` was left, and build, lint, typecheck and test passed in every app (20 of 20), before those last two and the versions of runs 693 and 696. They passed again with the three steps of §4 on.
 
 ## 1. Bump every package together
 
@@ -12,19 +12,19 @@ The packages pin each other exactly, so there is no order to install them in: mo
 
 | Package      | From (1 to 3 Dec) | To      | Package          | From (1 to 3 Dec) | To     |
 | ------------ | ----------------- | ------- | ---------------- | ----------------- | ------ |
-| `a11y`       | 1.2.1             | 1.2.26  | `notify`         | 1.8.1             | 1.10.0 |
-| `ai`         | 1.3.1             | 1.3.32  | `regcalc`        | 1.6.0             | 1.11.0 |
-| `audit`      | 1.14.1            | 1.14.29 | `registers`      | 1.1.1             | 1.3.21 |
-| `brand`      | 1.3.1             | 1.3.45  | `returns-kernel` | new               | 1.3.0  |
-| `cms`        | 1.4.2             | 1.4.47  | `returns-packs`  | new               | 1.3.0  |
-| `config`     | 1.25.1            | 1.34.2  | `rules`          | 1.7.1             | 1.7.36 |
-| `connectors` | 1.42.0            | 1.56.0  | `seed`           | 1.3.0             | 1.6.0  |
-| `consent`    | 1.4.1             | 1.4.45  | `tenancy`        | 1.34.0            | 1.41.0 |
-| `contracts`  | 1.62.0            | 1.86.0  | `testing`        | 1.49.2            | 1.67.1 |
-| `crypto`     | 1.16.1            | 1.21.4  | `trust`          | 1.1.1             | 1.1.32 |
-| `export`     | 1.13.1            | 1.20.0  | `ui`             | 1.4.1             | 1.21.0 |
-| `fakes`      | 1.15.1            | 1.22.10 | `vidhi`          | 1.1.1             | 1.1.32 |
-| `feedback`   | 1.1.1             | 1.1.45  | `workflow`       | 1.8.1             | 1.13.6 |
+| `a11y`       | 1.2.1             | 1.2.27  | `notify`         | 1.8.1             | 1.10.1 |
+| `ai`         | 1.3.1             | 1.4.0   | `regcalc`        | 1.6.0             | 1.11.0 |
+| `audit`      | 1.14.1            | 1.14.30 | `registers`      | 1.1.1             | 1.3.22 |
+| `brand`      | 1.3.1             | 1.3.46  | `returns-kernel` | new               | 1.3.0  |
+| `cms`        | 1.4.2             | 1.5.0   | `returns-packs`  | new               | 1.3.0  |
+| `config`     | 1.25.1            | 1.34.3  | `rules`          | 1.7.1             | 1.7.37 |
+| `connectors` | 1.42.0            | 1.56.1  | `seed`           | 1.3.0             | 1.6.1  |
+| `consent`    | 1.4.1             | 1.5.0   | `tenancy`        | 1.34.0            | 1.41.1 |
+| `contracts`  | 1.62.0            | 1.87.0  | `testing`        | 1.49.2            | 1.68.0 |
+| `crypto`     | 1.16.1            | 1.21.5  | `trust`          | 1.1.1             | 1.2.0  |
+| `export`     | 1.13.1            | 1.21.0  | `ui`             | 1.4.1             | 1.21.1 |
+| `fakes`      | 1.15.1            | 1.22.11 | `vidhi`          | 1.1.1             | 1.1.33 |
+| `feedback`   | 1.1.1             | 1.2.0   | `workflow`       | 1.8.1             | 1.13.7 |
 | `hlp`        | 1.2.0             | 1.3.0   |                  |                   |        |
 
 Then run `pnpm install`, and `pnpm why @infrabyx/contracts` to see that one version is left. Remove any local `semver` override: `connectors` now installs 7.8.6.
@@ -110,6 +110,7 @@ From `ui` 1.18.1, `contracts` 1.85.0, `tenancy` 1.39.9 and `connectors` 1.55.4, 
 - **Security:** remove any `semver` override (`connectors` 1.55.5 or later), and key every address-based limit with `clientLimitKey` from `tenancy` 1.40.0. Prove it with `clientAddressContractCases` (guide §7jz). Equator can drop `packages/client-address`.
 - **A required group of radio cards** passes axe from `ui` 1.20.0: put `required` back, and look for the role `radiogroup` in tests (guide §7jy).
 - **Archives and legal holds:** pass `legalHolds` if you keep holds, and record your golden archive again (guide §7ke). Archives already handed out still carry the old sentence.
+- **Clean-up jobs:** pass `legalHoldCheck` to every clean-up job you run, if you keep holds (guide §7kf).
 - **Sign-in providers:** save each tenant's Keycloak provider again to hide it from the shared page (guide §7ka).
 - **Local code you can drop:**
   - Equator: `DateGuard`, the disclosure rule in `web-css.ts`, `steady-submit.tsx`, its own card group, the colours and shapes of `@eq/theme`, `restoreRoles`, and its own reading of `idp` and `auth_time`. Keep `ai`, `sealed`, the fonts and `--content-width` (guide §7kb, §7kd).
