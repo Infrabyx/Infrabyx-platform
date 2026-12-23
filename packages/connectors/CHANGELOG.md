@@ -1,5 +1,19 @@
 # @infrabyx/connectors
 
+## 1.60.0
+
+### Minor Changes
+
+- 9b562f4: `holdsNoRecord`: adding a second login may close an account that has that login when nobody ever signed in to it and it holds no record (owner answer #340 (2); migration `connectors` 0020). Off until a product gives the function. R1-D-581; guide §7lc.
+
+### Patch Changes
+
+- Updated dependencies [9b562f4]
+  - @infrabyx/contracts@1.91.1
+  - @infrabyx/config@1.36.2
+  - @infrabyx/crypto@1.22.3
+  - @infrabyx/tenancy@1.43.2
+
 ## 1.59.1
 
 ### Patch Changes
