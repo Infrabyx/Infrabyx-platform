@@ -1,0 +1,235 @@
+// A person's own factors, sessions and sign-in history on Keycloak (PR-EQ-007, PR-EQ-015).
+import { describe, expect, it } from "vitest";
+import { MemoryRevocationStore } from "../common.js";
+import { ipbRealm, KeycloakIdentity } from "../keycloak.js";
+import { recordedFetch, type Route } from "./recorded-idp.js";
+
+const KC = "https://kc.example.test";
+const NOW = Date.UTC(2026, 11, 23, 10);
+const sec = Math.floor(NOW / 1000);
+const claims = { sub: "u-1", tid: "tnt_a", sid: "s-1", auth_time: sec - 60 };
+const user = { id: "u-1", username: "a", enabled: true, attributes: { tenant_id: ["tnt_a"] } };
+const OTP = { id: "c-otp", type: "otp", userLabel: "Phone", createdDate: NOW, secretData: "never" };
+const KEY = { id: "c-key", type: "webauthn-passwordless" };
+const PW = { id: "c-pw", type: "password" };
+
+function setup(
+  o: { creds?: object[]; roles?: string[]; events?: Route[2]; after?: object[] } = {},
+) {
+  let removed = false;
+  const at = "/admin/realms/r";
+  const rec = recordedFetch([
+    [
+      "POST",
+      "/realms/r/protocol/openid-connect/token",
+      { status: 200, body: { access_token: "t", expires_in: 300 } },
+    ],
+    ["GET", `${at}/users/u-1`, { status: 200, body: user }],
+    ["PUT", `${at}/users/u-1`, { status: 204 }],
+    [
+      "GET",
+      `${at}/users/u-1/role-mappings/realm`,
+      { status: 200, body: (o.roles ?? []).map((name) => ({ name })) },
+    ],
+    [
+      "GET",
+      `${at}/users/u-1/credentials`,
+      () => ({ status: 200, body: removed && o.after ? o.after : (o.creds ?? [PW, OTP, KEY]) }),
+    ],
+    [
+      "DELETE",
+      /^\/admin\/realms\/r\/users\/u-1\/credentials\/[^/]+$/,
+      () => {
+        removed = true;
+        return { status: 204 };
+      },
+    ],
+    [
+      "GET",
+      `${at}/users/u-1/sessions`,
+      {
+        status: 200,
+        body: [
+          {
+            id: "s-1",
+            ipAddress: "10.0.0.1",
+            start: NOW - 9000,
+            lastAccess: NOW - 5000,
+            clients: { x: "web" },
+          },
+          {
+            id: "s-2",
+            ipAddress: "10.0.0.2",
+            start: NOW - 8000,
+            lastAccess: NOW - 1000,
+            clients: { x: "web", y: "app" },
+          },
+        ],
+      },
+    ],
+    ["DELETE", /^\/admin\/realms\/r\/sessions\/[^/]+$/, { status: 404 }],
+    ["GET", `${at}/events`, o.events ?? { status: 403 }],
+  ] as Route[]);
+  const revocations = new MemoryRevocationStore();
+  const p = new KeycloakIdentity({
+    baseUrl: KC,
+    realm: "r",
+    clientId: "api",
+    clientSecret: "x",
+    adminClientId: "adm",
+    adminClientSecret: "y",
+    audience: "api",
+    revocations,
+    fetchImpl: rec.fetch,
+    now: () => NOW,
+  });
+  const did = (m: string) =>
+    rec.calls
+      .filter((c) => c.method === m && !c.path.includes("/token"))
+      .map((c) => c.path.replace(`${at}/`, ""));
+  const revoked = (sid: string) =>
+    revocations.isRevoked({ tid: "tnt_a", sub: "u-1", sid, iat: sec - 10 });
+  return { p, did, revoked, calls: rec.calls };
+}
+const reason = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: { code: string; meta?: { reason?: string } }) => e.meta?.reason ?? e.code,
+  );
+
+describe("a person's own factors (PR-EQ-007)", () => {
+  it("lists factors without the password or any secret", async () => {
+    const list = await setup().p.listFactors(claims);
+    expect(list).toEqual([
+      { id: "c-otp", type: "totp", label: "Phone", createdAt: new Date(NOW).toISOString() },
+      { id: "c-key", type: "passkey" },
+    ]);
+  });
+
+  it("removes one and ends the person's other sessions", async () => {
+    const { p, did, revoked } = setup();
+    expect(await p.removeFactor(claims, ["ORG_ADMIN"], "c-otp")).toEqual({ sessionsEnded: 1 });
+    expect(did("DELETE")).toEqual(["users/u-1/credentials/c-otp", "sessions/s-2"]);
+    expect([await revoked("s-1"), await revoked("s-2")]).toEqual([false, true]);
+  });
+
+  it("refuses the last factor of a role on the floor, from the product or from the IdP", async () => {
+    const one = { creds: [PW, OTP] };
+    const a = setup(one);
+    expect(await reason(a.p.removeFactor(claims, ["ORG_ADMIN"], "c-otp"))).toBe("last_factor");
+    const b = setup({ ...one, roles: ["ORG_ADMIN"] });
+    expect(await reason(b.p.removeFactor(claims, [], "c-otp"))).toBe("last_factor");
+    expect([...a.did("DELETE"), ...b.did("DELETE")]).toEqual([]);
+    expect(await reason(setup(one).p.removeFactor(claims, [], "c-otp"))).toBeNull();
+  });
+
+  it("refuses the last way to sign in, an unknown factor and the password", async () => {
+    expect(await reason(setup({ creds: [KEY] }).p.removeFactor(claims, [], "c-key"))).toBe(
+      "last_factor",
+    );
+    expect(await reason(setup({ creds: [KEY, OTP] }).p.removeFactor(claims, [], "c-key"))).toBe(
+      "last_factor",
+    );
+    for (const id of ["c-pw", "c-other", "../x"])
+      expect(await reason(setup().p.removeFactor(claims, [], id))).toBe("not_found");
+  });
+
+  it("asks for a new factor when two removals at once left none", async () => {
+    const { p, calls } = setup({ after: [PW] });
+    await p.removeFactor(claims, ["ORG_ADMIN"], "c-otp");
+    const put = calls.find((c) => c.method === "PUT");
+    expect(JSON.stringify(put)).toContain("CONFIGURE_TOTP");
+  });
+
+  it("needs a sign-in of the last five minutes, and the person", async () => {
+    const { p, calls } = setup();
+    expect(await reason(p.removeFactor({ ...claims, auth_time: sec - 301 }, [], "c-otp"))).toBe(
+      "IPB-SEC-001",
+    );
+    expect(calls).toHaveLength(0);
+    const acting = { ...claims, act: { sub: "u-9", sid: "s-9" } };
+    for (const call of [
+      p.removeFactor(acting, [], "c-otp"),
+      p.listFactors(acting),
+      p.listSessions(acting),
+      p.revokeSession(acting, "s-2"),
+      p.signInHistory(acting, { days: 1 }),
+    ])
+      expect(await reason(call)).toBe("acting");
+    expect(await reason(p.listFactors({ ...claims, tid: "tnt_b" }))).toBe("tenant_mismatch");
+  });
+});
+
+describe("a person's own sessions (PR-EQ-015)", () => {
+  it("lists them newest first, without IP addresses", async () => {
+    const list = await setup().p.listSessions(claims);
+    expect(list.map((s) => [s.id, s.current, s.clients])).toEqual([
+      ["s-2", false, ["app", "web"]],
+      ["s-1", true, ["web"]],
+    ]);
+    expect(JSON.stringify(list)).not.toContain("10.0.0");
+  });
+
+  it("ends one of the person's own and refuses another's", async () => {
+    const { p, revoked, did } = setup();
+    expect(await reason(p.revokeSession(claims, "s-7"))).toBe("not_found");
+    expect(did("DELETE")).toEqual([]);
+    await p.revokeSession(claims, "s-2"); // the IdP answers 404: it ended meanwhile
+    expect(await revoked("s-2")).toBe(true);
+    expect(await revoked("s-7")).toBe(false);
+  });
+
+  it("reads the sign-in history of the person, within the days asked", async () => {
+    const ev = (type: string, ago: number, userId = "u-1") => ({
+      type,
+      userId,
+      time: NOW - ago,
+      clientId: "web",
+      ipAddress: "10.0.0.1",
+      details: { username: "a" },
+    });
+    const { p, calls } = setup({
+      events: {
+        status: 200,
+        body: [
+          ev("LOGOUT", 1000),
+          ev("LOGIN_ERROR", 3000),
+          ev("LOGIN", 2000),
+          ev("LOGIN", 5, "u-2"),
+          ev("LOGIN", 90_000_000),
+          ev("UPDATE_EMAIL", 10),
+        ],
+      },
+    });
+    const list = await p.signInHistory(claims, { days: 1 });
+    expect(list.map((e) => e.outcome)).toEqual(["signed_out", "signed_in", "failed"]);
+    expect(Object.keys(list[0]!).sort()).toEqual(["at", "client", "outcome"]);
+    const url = new URL(calls.at(-1)!.path, KC);
+    expect(url.searchParams.getAll("type")).toEqual(["LOGIN", "LOGIN_ERROR", "LOGOUT"]);
+    expect(url.searchParams.get("user")).toBe("u-1");
+    expect(url.searchParams.get("dateFrom")).toBe("2026-12-21");
+    expect(await reason(setup().p.signInHistory(claims, { days: 7 }))).toBe("not_enabled");
+    for (const days of [0, 31, 1.5])
+      await expect(p.signInHistory(claims, { days })).rejects.toThrow(RangeError);
+  });
+
+  it("the realm keeps events only when asked, and only three kinds", () => {
+    const spec = {
+      realm: "r",
+      profile: "tenant" as const,
+      apiClient: { clientId: "api", redirectUris: [] },
+      adminClientId: "adm",
+      audience: "api",
+      passkeys: false,
+    };
+    expect(ipbRealm(spec)).not.toHaveProperty("eventsEnabled");
+    expect(ipbRealm({ ...spec, signInEventDays: 0 })).toMatchObject({ eventsEnabled: false });
+    expect(ipbRealm({ ...spec, signInEventDays: 30 })).toMatchObject({
+      eventsEnabled: true,
+      eventsExpiration: 2_592_000,
+      enabledEventTypes: ["LOGIN", "LOGIN_ERROR", "LOGOUT"],
+    });
+    for (const signInEventDays of [31, -1, 1.5])
+      expect(() => ipbRealm({ ...spec, signInEventDays })).toThrow(RangeError);
+  });
+});

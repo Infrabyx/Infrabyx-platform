@@ -163,6 +163,15 @@ export class FixtureIdentity implements IdentityPort, IdentityFlow {
   }
 
   /** A persona's label as its display name (PR-FBX-989); the tenant is checked as the IdPs do. */
+  async displayNamesOf(tid: string, subs: readonly string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const sub of subs) {
+      const name = await this.displayNameOf({ sub, tid }).catch(() => undefined);
+      if (name) out[sub] = name;
+    }
+    return out;
+  }
+
   async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
     const persona = (Object.keys(FIXTURE_PERSONAS) as FixturePersona[]).find(
       (p) => fixtureUserId(p) === claims.sub,

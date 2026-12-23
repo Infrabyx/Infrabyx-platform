@@ -3954,6 +3954,62 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7km. A person's own factors, sessions and sign-in history (`@infrabyx/contracts`, `@infrabyx/connectors` minors; PR-EQ-007, PR-EQ-015; R1-D-555)
+
+```ts
+const factors = await identity.listFactors!(claims); // [{ id, type: "totp" | "passkey", label?, createdAt? }]
+await identity.removeFactor!(claims, rolesOfThePerson, factors[0].id); // sign-in of the last 5 minutes
+const sessions = await identity.listSessions!(claims); // [{ id, current, clients, startedAt, lastActiveAt }]
+await identity.revokeSession!(claims, sessions[1].id);
+const history = await identity.signInHistory!(claims, { days: 30 }); // [{ at, outcome, client? }], at most 200
+```
+
+- **Whose:** each call takes the person's verified claims and works on that person only. Someone acting for them (`act`)
+  is refused.
+- **Removing a factor:** an old sign-in answers `IPB-SEC-001`; `stepUpChallenge` starts the sign-in again. Pass **every**
+  role the person holds, those of `tenancy.membership` included, because the identity service does not see them. The last
+  factor of a role on the floor is refused, and so is the last thing the person can sign in with (`last_factor`). Their
+  other sessions end; tell them so on the page.
+- **Adding a factor** stays on the Keycloak page. **Recovery codes** are not there: IPB-02-02 does not list them.
+- **History is off** until `applyRealm` gets `signInEventDays` (1 to 30). The realm then keeps sign-ins, failed sign-ins
+  and sign-outs for that many days. Keycloak stores the IP address with each one, so name it in your privacy notice and
+  in your record of processing. The IP address is never in the answer. Without the option the call answers
+  `not_enabled`. Set 0 to turn the events off again. Write an audit entry for each read.
+- **Adopt:** Keycloak only; test for the method, because the Zitadel adapter does not have it. No migration.
+
+## 7kl. A recent sign-in, staff claims of your own, and names of colleagues (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/testing` minors; PR-OH-25, PR-OH-14, PR-FBX-108; R1-D-554)
+
+```ts
+// A route that needs a sign-in of the last five minutes.
+try {
+  assertRecentSignIn(claims, { maxAgeSeconds: 300 });
+} catch (e) {
+  const answer = stepUpChallenge(e); // 401 with WWW-Authenticate; start sign-in again with max_age=300
+}
+
+// The same rule against your own guard, in your tests.
+for (const c of recentSignInContractCases({ maxAgeSeconds: 300 })) it(c.name, () => c.run(myGuard));
+
+// Claims beyond the platform's own: read only when you ask for them.
+new KeycloakIdentity({ ...options, staffClaims: true, extraClaims: { desk: z.enum(["A", "B"]) } });
+// claims.org_id, claims.entity_scope, claims.grant_ids; claims.ext?.desk
+
+// Who captured this document? At most 100 ids; people of other tenants are left out.
+const names = await identity.displayNamesOf!(
+  claims.tid,
+  rows.map((r) => r.captured_by_sub),
+);
+```
+
+- **`auth_time`:** the age counts from it, never from `iat`. A session without it is refused, so check first that your
+  client's tokens carry it (Keycloak: the `basic` client scope).
+- **Extra claims:** one that does not meet its schema refuses the token, so mark an optional claim `.optional()`. An
+  absent `entity_scope` means that the token did not say, never "all".
+- **Names:** pass the caller's own verified `tid`. Decide who may ask, limit how often, and keep the answer in memory
+  only. The ids are the identity service's (`sub`), not `usr_…`. FinbyxCl: move the Work Inbox's `makerNames` here,
+  since `displayNameOf` is for the person who is signed in.
+- **Adopt:** nothing changes until you use them. No migration or setting.
+
 ## 7kk. Evidence on a consent record, and one itemised notice for several purposes (`@infrabyx/consent`, `@infrabyx/contracts` minors; PR-EQ-008; R1-D-553)
 
 ```ts

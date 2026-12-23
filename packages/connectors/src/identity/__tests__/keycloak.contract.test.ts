@@ -90,6 +90,7 @@ beforeAll(async () => {
     audience: AUDIENCE,
     passkeys: true,
     identityBrokers: true,
+    signInEventDays: 30,
   };
   secrets = await KeycloakIdentity.applyRealm({
     baseUrl: base,
@@ -267,6 +268,11 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             code: "IPB-IDN-001",
             meta: { reason: "tenant_mismatch" },
           });
+          // Names of a tenant's people; another tenant's and an unknown id are left out (PR-FBX-108).
+          expect(await kp.displayNamesOf(c.tid, [c.sub, c.sub, "nobody", "../users"])).toEqual({
+            [c.sub]: "Renamed",
+          });
+          expect(await kp.displayNamesOf("tnt_b", [c.sub])).toEqual({});
           expect(await kp.scimSync([{ op: "deactivate", externalId: ext }])).toEqual([
             { externalId: ext, ok: true },
           ]);
@@ -462,6 +468,76 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
     }),
     { leg: "hermetic" },
   );
+
+  it("a person sees and ends their own sessions, reads their history and removes a factor (PR-EQ-007, PR-EQ-015)", async () => {
+    const p = adapter();
+    const user = email("own");
+    const password = pw();
+    await p.provisionUser({
+      email: user,
+      displayName: "Own Sessions",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: password, temporary: false },
+      mfaRequired: false,
+    });
+    const signIn = async (wrongFirst = false) => {
+      let wrong = wrongFirst;
+      const r = await new KeycloakLoginDriver(issuer(), API).login((page, html) => {
+        if (page === "login") {
+          const value = wrong ? pw() : password;
+          wrong = false;
+          return { username: user, password: value, credentialId: "" };
+        }
+        if (page === "configure_totp") {
+          const secret = keycloakTotpSecret(html);
+          return {
+            totp: totp(secret),
+            totpSecret: new TextDecoder().decode(secret),
+            userLabel: "Phone",
+          };
+        }
+        throw new Error(`unexpected page ${page}`);
+      });
+      const t = await p.authenticate({
+        kind: "oidc_code",
+        value: r.code,
+        redirectUri: r.redirectUri,
+        codeVerifier: r.codeVerifier,
+      });
+      return { t, claims: await p.verifyToken(t.accessToken) };
+    };
+    const one = await signIn();
+    const two = await signIn(true);
+    const mine = await p.listSessions(two.claims);
+    expect(mine.map((s) => [s.id, s.current]).sort()).toEqual(
+      [
+        [one.claims.sid, false],
+        [two.claims.sid, true],
+      ].sort(),
+    );
+    expect(mine[0]!.clients).toEqual([API]);
+    await p.revokeSession(two.claims, one.claims.sid!);
+    await expect(p.verifyToken(one.t.accessToken)).rejects.toMatchObject({ code: "IPB-IDN-001" });
+    expect(await p.listSessions(two.claims)).toHaveLength(1);
+
+    const outcomes = (await p.signInHistory(two.claims, { days: 1 })).map((e) => e.outcome);
+    expect(outcomes.filter((o) => o === "signed_in")).toHaveLength(2);
+    expect(outcomes).toContain("failed");
+
+    // Asked to set up a second factor at the third sign-in.
+    await p.requireSecondFactor(two.claims, ["ORG_ADMIN"]);
+    const three = await signIn();
+    const factors = await p.listFactors(three.claims);
+    expect(factors).toMatchObject([{ type: "totp", label: "Phone" }]);
+    await expect(p.removeFactor(three.claims, ["ORG_ADMIN"], factors[0]!.id)).rejects.toMatchObject(
+      { meta: { reason: "last_factor" } },
+    );
+    expect(await p.removeFactor(three.claims, [], factors[0]!.id)).toEqual({ sessionsEnded: 1 });
+    expect(await p.listFactors(three.claims)).toEqual([]);
+    await expect(p.verifyToken(two.t.accessToken)).rejects.toMatchObject({ code: "IPB-IDN-001" });
+    await expect(p.verifyToken(three.t.accessToken)).resolves.toBeDefined();
+  });
 
   it("a renewed staff token keeps the time the person signed in (PR-EQ-027 (4))", async () => {
     const p = adapter();

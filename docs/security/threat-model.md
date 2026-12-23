@@ -2118,6 +2118,27 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
   audit entry has the method and channel, never those values. Forced RLS keeps each tenant to its own rows.
 - **T (an expired consent is relied on):** `consentState` and the CONSENT port's `latestByPrincipal` compare with the database clock.
 
+### 3.292 A recent sign-in, extra claims and names (PR-OH-25, PR-OH-14, PR-FBX-108; R1-D-554)
+
+- **E (an old session does something sensitive):** `assertRecentSignIn` counts from `auth_time` and refuses a session
+  that has none. A silent renewal does not make it younger.
+- **S (a claim is trusted that was never checked):** extra claims come only from a verified token, each meets the
+  product's schema or the token is refused, and none may take the name of a claim of the platform.
+- **I (names of other tenants):** `displayNamesOf` checks each person's tenant at the identity service and leaves the
+  others out without saying so. It answers names only, for at most 100 ids, and refuses an id that is not a plain token.
+
+### 3.293 A person's own factors, sessions and sign-in history (PR-EQ-007, PR-EQ-015; R1-D-555)
+
+- **E (a stolen session weakens the account):** removing a factor needs a sign-in of the last 300 seconds, checked in the
+  adapter, never by the caller. The last factor of a role on the floor stays, with the product's roles and the identity
+  service's both counted. If two removals meet, the person is asked for a new factor.
+- **E (someone else's session):** a session or factor is found only in the person's own list; any other id answers
+  `not_found`. Claims with `act` are refused.
+- **D (locking oneself out):** the last password or passkey cannot be removed.
+- **I (IP addresses):** Keycloak stores one with each kept event, for at most 30 days, and only where the product turned
+  it on. The adapter never returns it. The admin client can read events only then.
+- **T (a session outlives its end):** the revocation is recorded before the identity service is called.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

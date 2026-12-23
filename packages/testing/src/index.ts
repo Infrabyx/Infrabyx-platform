@@ -21,6 +21,7 @@ export * from "./ai-corpus.js";
 export * from "./web.js";
 export * from "./next-proxy-zstd.js";
 export * from "./client-address.js";
+export * from "./recent-sign-in.js";
 export * from "./legal-hold.js";
 export * from "./seed-persona-roles.js";
 export * from "./keycloak-login.js";
