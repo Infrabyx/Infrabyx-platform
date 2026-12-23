@@ -17,7 +17,7 @@ export const WORKBENCH_CSS = String.raw`
 ${S} { --wb-side: 15rem; --wb-bar: 2px; }
 
 /* Frame: the sidebar fixed on the left at 48rem and wider; the top bar sticky over the content. */
-${S} .ibx-main { max-width: none; padding: var(--space-4) var(--space-6) var(--space-8); }
+${S} .ibx-main { max-width: var(--main-width, none); padding: var(--space-4) var(--space-6) var(--space-8); }
 ${S} .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); }
 @media (min-width: 48.0625rem) {
   ${R}:has(.ibx-shell__side) body { padding-left: var(--wb-side); }
@@ -49,7 +49,7 @@ ${S} .ibx-sideframe__context { display: flex; gap: var(--space-2); align-items: 
 ${S} .ibx-sideframe__foot { padding-top: var(--space-2); }
 ${S} .ibx-workspace { margin: 0; }
 ${S} .ibx-workspace__summary, ${S} p.ibx-workspace { display: flex; align-items: center; gap: var(--space-3);
-  min-height: var(--control-min); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  min-height: var(--control-min); padding: var(--space-2); border: 1px solid var(--control-edge, var(--color-border)); border-radius: var(--radius-sm);
   background: var(--color-surface); list-style: none; }
 ${S} .ibx-workspace__summary { cursor: pointer; }
 ${S} .ibx-workspace__summary::-webkit-details-marker { display: none; }
@@ -81,7 +81,7 @@ ${S} .ibx-sidenav__link, ${S} .ibx-groupnav__link, ${S} .ibx-groupnav__summary {
   border-radius: var(--radius-sm); color: var(--color-text); font-weight: 400; text-decoration: none;
   transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-sidenav__link:hover, ${S} .ibx-groupnav__link:hover, ${S} .ibx-groupnav__summary:hover { background: var(--color-hover); }
-${S} .ibx-sidenav__link:hover .ibx-nav-label, ${S} .ibx-groupnav__link:hover .ibx-nav-label { text-decoration: underline; }
+${S} .ibx-sidenav__link:hover .ibx-nav-label, ${S} .ibx-groupnav__link:hover .ibx-nav-label { text-decoration: var(--nav-hover-line, underline); }
 ${S} .ibx-sidenav__link:active, ${S} .ibx-groupnav__link:active, ${S} .ibx-groupnav__summary:active { background: var(--color-pressed); }
 ${S} .ibx-sidenav__link[aria-current], ${S} .ibx-groupnav__link[aria-current] { background: var(--color-primary-tint);
   color: var(--color-primary); font-weight: 600; box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
@@ -112,16 +112,16 @@ ${S} .ibx-groupnav__entry--heading > .ibx-sidenav__heading { margin-top: var(--s
 ${S} .ibx-pagetabs { margin: 0 0 var(--space-4); border-bottom: 1px solid var(--color-border); }
 ${S} .ibx-pagetabs__list { position: relative; flex-wrap: nowrap; gap: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
   scroll-padding-inline: var(--space-8);
-  background:
+  background: var(--pagetabs-edge,
     linear-gradient(to right, var(--color-bg) 40%, transparent) left center / var(--space-8) 100% no-repeat local,
     linear-gradient(to left, var(--color-bg) 40%, transparent) right center / var(--space-8) 100% no-repeat local,
     linear-gradient(to right, color-mix(in srgb, var(--color-text) 22%, transparent), transparent) left center / var(--space-3) 100% no-repeat scroll,
-    linear-gradient(to left, color-mix(in srgb, var(--color-text) 22%, transparent), transparent) right center / var(--space-3) 100% no-repeat scroll; }
+    linear-gradient(to left, color-mix(in srgb, var(--color-text) 22%, transparent), transparent) right center / var(--space-3) 100% no-repeat scroll); }
 ${S} .ibx-pagetabs__item { flex: none; }
 ${S} .ibx-pagetabs__link { min-height: var(--control-min); padding: 0 var(--space-3); white-space: nowrap; text-decoration: none;
   color: var(--color-text-muted); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-pagetabs__link:hover { color: var(--color-text); background: var(--color-hover); }
-${S} .ibx-pagetabs__link:hover .ibx-nav-label { text-decoration: underline; }
+${S} .ibx-pagetabs__link:hover .ibx-nav-label { text-decoration: var(--nav-hover-line, underline); }
 ${S} .ibx-pagetabs__link:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 ${S} .ibx-pagetabs__link[aria-current="page"] { color: var(--color-primary); font-weight: 600;
   box-shadow: inset 0 calc(-1 * var(--wb-bar)) 0 var(--color-primary); }
@@ -130,7 +130,7 @@ ${S} .ibx-pagetabs__item > .ibx-nav-hint { padding: 0 var(--space-3) var(--space
 /* Top bar parts. */
 ${S} .ibx-bizdate { flex: none; min-height: var(--control-min); padding: 0 var(--space-2); border: 1px solid var(--color-border);
   border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
-${S} .ibx-topsearch { flex: 1 1 12rem; min-height: var(--control-min); padding: 0 var(--space-2); border: 1px solid var(--color-border);
+${S} .ibx-topsearch { flex: 1 1 12rem; min-height: var(--control-min); padding: 0 var(--space-2); border: 1px solid var(--control-edge, var(--color-border));
   border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-muted); }
 ${S} .ibx-topsearch:focus-within { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }
 ${S} .ibx-topsearch__input { min-height: calc(var(--control-min) - 2px); padding: 0; border: 0; background: transparent; }
@@ -138,7 +138,7 @@ ${S} .ibx-topsearch__input:focus, ${S} .ibx-topsearch__input:focus-visible { out
 ${S} .ibx-topsearch__input::placeholder { color: var(--color-text-muted); opacity: 1; }
 ${S} .ibx-topsearch__key { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); }
 ${S} .ibx-header .ibx-switcher__button { gap: var(--space-2); min-height: var(--control-min); padding: 0 var(--space-3);
-  border-width: 1px; border-color: var(--color-border); border-radius: var(--radius-sm); font-size: var(--text-sm); white-space: nowrap; }
+  border-width: 1px; border-color: var(--control-edge, var(--color-border)); border-radius: var(--radius-sm); font-size: var(--text-sm); white-space: nowrap; }
 ${S} .ibx-header .ibx-switcher__button:hover { background: var(--color-hover); }
 ${S} .ibx-iconbutton { border: 0; border-radius: var(--radius-sm); color: var(--color-text-muted);
   transition: background-color var(--duration-fast) ease-out; }
@@ -189,12 +189,12 @@ ${S} .ibx-pagehead__actions .ibx-button { min-height: var(--control-min); paddin
 
 /* Whole-block components (R1-D-483): cards on the raised surface with the large radius and one
    elevation step; hover lifts one step; the selected block carries the 2 px accent bar. */
-${S} .ibx-block { --ibx-block-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+${S} .ibx-block { --ibx-block-radius: var(--radius-lg); box-shadow: var(--shadow-block, var(--shadow-1));
   transition: background-color var(--duration-fast) ease-out, box-shadow var(--duration-fast) ease-out; }
-${S} .ibx-block:hover { background: var(--color-hover); box-shadow: var(--shadow-2); }
-${S} .ibx-block:has(.ibx-block__link:active) { background: var(--color-pressed); box-shadow: var(--shadow-1); }
+${S} .ibx-block:hover { background: var(--color-hover); box-shadow: var(--shadow-block-hover, var(--shadow-2)); }
+${S} .ibx-block:has(.ibx-block__link:active) { background: var(--color-pressed); box-shadow: var(--shadow-block, var(--shadow-1)); }
 ${S} .ibx-block--selected, ${S} .ibx-block--selected:hover { background: var(--color-primary-tint); border-color: var(--color-border);
-  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary), var(--shadow-1); }
+  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary), var(--shadow-block, var(--shadow-1)); }
 ${S} .ibx-block--disabled, ${S} .ibx-block--disabled:hover { box-shadow: none; }
 ${S} .ibx-block__title { font-size: var(--text-sm); }
 ${S} .ibx-block__desc, ${S} .ibx-block__eyebrow { font-size: var(--text-xs); }
@@ -204,7 +204,7 @@ ${S} .ibx-row { --ibx-block-radius: 0; min-height: var(--row-height); padding: v
 ${S} .ibx-row:hover { box-shadow: none; }
 ${S} .ibx-row.ibx-block--selected { box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
 ${S} .ibx-blocklist__heading { font-size: var(--text-sm); }
-${S} .ibx-chip { min-height: 1.25rem; border-radius: var(--radius-sm); font-size: var(--text-xs); }
+${S} .ibx-chip { min-height: 1.25rem; border-radius: var(--radius-chip, var(--radius-sm)); font-size: var(--text-xs); }
 ${S} .ibx-chip:not(.ibx-chip--neutral) { border-color: transparent; }
 ${S} .ibx-fchip, ${S} .ibx-filterchips__clear { font-size: var(--text-xs); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-fchip:hover { border-width: 1px; padding: 0 var(--space-3); }
@@ -212,7 +212,7 @@ ${S} .ibx-fchip:hover, ${S} .ibx-filterchips__clear:hover { background: var(--co
 ${S} .ibx-filterbar__chip { font-size: var(--text-sm); }
 ${S} .ibx-filterbar__chip[aria-current="true"], ${S} .ibx-filterbar__chip[aria-current="true"]:hover { background: var(--color-primary-fill); }
 ${S} .ibx-fchip:active, ${S} .ibx-filterchips__clear:active { background: var(--color-pressed); }
-${S} .ibx-option { border-radius: var(--radius-lg); border-color: var(--color-border); transition: background-color var(--duration-fast) ease-out; }
+${S} .ibx-option { border-radius: var(--radius-lg); border-color: var(--control-edge, var(--color-border)); transition: background-color var(--duration-fast) ease-out; }
 ${S} .ibx-option:hover { background: var(--color-hover); border-color: var(--color-border-strong); box-shadow: none; }
 ${S} .ibx-option:active { background: var(--color-pressed); }
 ${S} .ibx-option:has(:checked) { background: var(--color-primary-tint); border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
@@ -277,11 +277,11 @@ ${S} .ibx-bulkbar--active { border-color: var(--color-border-strong); box-shadow
 ${S} .ibx-segmented__item { min-height: 2.25rem; }
 ${S} .ibx-segmented__item[aria-current] { border-color: var(--color-border-strong); background: var(--color-hover); color: var(--color-text); }
 ${S} .ibx-chooser > summary, ${S} .ibx-views > summary { min-height: 2.25rem; }
-${S} .ibx-sheet { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+${S} .ibx-sheet { border-radius: var(--radius-dialog, var(--radius-lg)) var(--radius-dialog, var(--radius-lg)) 0 0; }
 ${S} .ibx-sheet__close:hover { background: var(--color-hover); }
 
 /* R3 (R1-D-489): dialog, toasts, autosave, stepper, settings rows, review, history, timeline, Vidhi, file drop. */
-${S} .ibx-dialog { border-radius: var(--radius-lg); }
+${S} .ibx-dialog { border-radius: var(--radius-dialog, var(--radius-lg)); }
 ${S} .ibx-toast { border-radius: var(--radius-lg); }
 ${S} .ibx-toast__dismiss:hover, ${S} .ibx-vidhi__close:hover { background: var(--color-hover); }
 ${S} .ibx-autosave { min-height: 1.5rem; background: var(--color-surface); }

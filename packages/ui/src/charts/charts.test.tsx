@@ -19,7 +19,7 @@ import {
   exactFigure,
 } from "./index.js";
 import { DOMAIN_ICON_DATA, DOMAIN_ICONS, DomainIcon } from "../icons/index.js";
-import { buildTheme, contrastFailures, PRODUCTS, THEMES } from "../tokens/index.js";
+import { buildTheme, contrastFailures, PRODUCTS, THEMES, themeCss } from "../tokens/index.js";
 import { messages } from "../i18n/messages.js";
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
@@ -360,6 +360,15 @@ describe("chart tokens and stylesheet", () => {
     const ld = buildTheme("LD", "light", { primary: "#7A1F5C" }).colours;
     for (const k of ["chart-1", "chart-2", "chart-3", "chart-4", "chart-seq-5"] as const)
       expect(ld[k]).toBe(fbx[k]);
+    // Equator's brand has no green or teal: its fourth series, and only that, is its own ochre.
+    const eq = buildTheme("EQ", "light").colours;
+    for (const k of ["chart-1", "chart-2", "chart-3", "chart-other", "chart-seq-5"] as const)
+      expect(eq[k]).toBe(fbx[k]);
+    expect(eq["chart-4"]).toBe("#855B00");
+    // Print uses the light palette, whatever theme is on screen: Equator's own fourth series too.
+    expect(CHARTS_CSS).toContain("--color-chart-4: var(--chart-4-print, #008F9C);");
+    expect(themeCss("EQ")).toContain("--chart-4-print: #855B00;");
+    expect(themeCss("FBX")).not.toContain("--chart-4-print");
     // The sheet's values, except series 3 in light, moved to 3:1 against the surface.
     expect(fbx["chart-1"]).toBe("#2A4DB0");
     expect(fbx["chart-3"]).toBe("#5D8EED");
@@ -374,9 +383,9 @@ describe("chart tokens and stylesheet", () => {
     );
     // Numbers never animate; colours come from tokens only (the print block sets the light ones).
     expect(CHARTS_CSS).not.toMatch(/@keyframes|transition|animation/);
-    expect(CHARTS_CSS.replace(/--color-[\w-]+: #[0-9A-F]{6};/g, "")).not.toMatch(
-      /#[0-9A-Fa-f]{3,8}\b/,
-    );
+    expect(
+      CHARTS_CSS.replace(/--color-[\w-]+: (var\(--chart-4-print, )?#[0-9A-F]{6}\)?;/g, ""),
+    ).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/);
   });
 });
 

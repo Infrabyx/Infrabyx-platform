@@ -6,7 +6,7 @@ export const COMPONENT_CSS = String.raw`
 html { font-size: 100%; -webkit-text-size-adjust: 100%; scroll-padding-top: var(--space-6); }
 body { margin: 0; background: var(--color-bg); color: var(--color-text); font-family: var(--font-body);
   font-size: var(--text-base); line-height: 1.5; }
-h1, h2, h3, h4 { font-family: var(--font-heading); line-height: 1.25; margin: 0 0 var(--space-3); }
+h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: var(--font-weight-heading, 700); line-height: 1.25; margin: 0 0 var(--space-3); }
 h1 { font-size: var(--text-3xl); } h2 { font-size: var(--text-2xl); } h3 { font-size: var(--text-xl); }
 :where(:lang(hi)):not(code, kbd, pre, samp) { font-family: var(--font-body); line-height: 1.5; }
 :where(:lang(hi)):is(h1, h2, h3, h4) { font-family: var(--font-heading); }
@@ -38,7 +38,7 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-nav__link[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
 .ibx-header__tools { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .ibx-header__actions { margin-left: auto; display: flex; gap: var(--space-3); align-items: center; }
-.ibx-main { display: block; padding: var(--space-6); max-width: 72rem; margin: 0 auto; }
+.ibx-main { display: block; padding: var(--space-6); max-width: var(--main-width, 72rem); margin: 0 auto; }
 .ibx-main:focus { outline: none; }
 .ibx-breadcrumb { padding: var(--space-3) var(--space-6) 0; max-width: 72rem; margin: 0 auto; }
 .ibx-breadcrumb__list { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
@@ -47,7 +47,7 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-nav-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
 .ibx-shell { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); align-items: start; }
 .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); min-height: 100%; }
-.ibx-shell > .ibx-main { margin: 0; max-width: none; }
+.ibx-shell > .ibx-main { margin: 0; max-width: var(--main-width, none); }
 .ibx-sidenav { padding: var(--space-4) var(--space-3); }
 .ibx-sidenav__group + .ibx-sidenav__group, .ibx-sidenav__list + .ibx-sidenav__group, .ibx-sidenav__group + .ibx-sidenav__list { margin-top: var(--space-4); }
 .ibx-sidenav__heading { font-size: var(--text-sm); font-weight: 700; color: var(--color-text-muted); margin: 0 0 var(--space-1); padding: 0 var(--space-3); }
@@ -563,7 +563,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-tabbar__icon { display: inline-flex; width: 1.5rem; height: 1.5rem; }
 .ibx-tabbar__icon > svg { width: 100%; height: 100%; }
 .ibx-sheet { position: fixed; inset: auto 0 0 0; z-index: 45; display: flex; flex-direction: column; max-height: 85vh; border: 1px solid var(--color-border);
-  border-bottom: 0; border-radius: var(--radius-lg, 0.75rem) var(--radius-lg, 0.75rem) 0 0; background: var(--color-surface); box-shadow: var(--shadow-2); }
+  border-bottom: 0; border-radius: var(--radius-dialog, var(--radius-lg, 0.75rem)) var(--radius-dialog, var(--radius-lg, 0.75rem)) 0 0; background: var(--color-surface); box-shadow: var(--shadow-2); }
 .ibx-sheet::before { content: ""; flex: none; align-self: center; width: 2.5rem; height: 0.25rem; margin-top: var(--space-2); border-radius: 999px; background: var(--color-border-strong); }
 .ibx-sheet__head { display: flex; gap: var(--space-3); align-items: flex-start; justify-content: space-between; padding: var(--space-2) var(--space-4); }
 .ibx-sheet__title { margin: 0; font-size: var(--text-lg); }
@@ -621,7 +621,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
    maker-checker review, effective-dated history, the activity timeline, the Vidhi panel and the file
    drop zone. Structure and accessibility only; the workbench look is in workbench.css. */
 .ibx-dialog { width: min(32rem, calc(100% - 2 * var(--space-4))); max-height: calc(100% - 2 * var(--space-8)); padding: var(--space-6); overflow-y: auto;
-  border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text); background: var(--color-surface); box-shadow: var(--shadow-2); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-dialog, var(--radius-md)); color: var(--color-text); background: var(--color-surface); box-shadow: var(--shadow-2); }
 .ibx-dialog:not(:modal) { position: fixed; inset: 0; z-index: 60; margin: auto; height: fit-content; }
 .ibx-dialog::backdrop { background: color-mix(in srgb, var(--color-text) 40%, transparent); }
 .ibx-dialog__title { margin: 0 0 var(--space-3); font-size: var(--text-lg); }

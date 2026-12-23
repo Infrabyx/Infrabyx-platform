@@ -37,6 +37,13 @@ export const VerifiedClaims = z.object({
    * and leaves this one (PR-EQ-027 (4)).
    */
   auth_time: z.number().int().nonnegative().optional(),
+  /**
+   * The alias of the tenant's identity provider the person signed in through (PR-EQ-025 (1)), as
+   * the adapter verified it; absent for a sign-in on the platform's own page, and for a provider
+   * the adapter cannot tie to the tenant (configured by hand, or removed since). Set by an adapter
+   * that can tell (Keycloak with `identityBrokers`), so absence alone never proves a local sign-in.
+   */
+  idp: z.string().min(1).max(255).optional(),
   /** Session id, checked against revoked sessions (IPB-02-05). */
   sid: z.string().optional(),
   exp: z.number().int(),
@@ -148,6 +155,19 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    * display name. Optional: an adapter without it refuses with IPB-PORT-001 `unsupported`.
    */
   displayNameOf?(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined>;
+  /**
+   * Tell the IdP that a person now holds `roles`, so that it asks for a second factor at their next
+   * sign-in when one of them is on the factor floor and none is set up (EquatorCl PR-EQ-029 (3)).
+   * Call it after a role grant the IdP does not see, such as one kept in `tenancy.membership`; it
+   * assigns no role, and the API's own floor still refuses the role until the factor is used. `sub`
+   * must be a user of tenant `tid`, or IPB-IDN-001 with `meta.reason: "tenant_mismatch"`. `asked`
+   * is true when the request was added now. Optional: an adapter without it refuses with
+   * IPB-PORT-001 `unsupported`.
+   */
+  requireSecondFactor?(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    roles: readonly string[],
+  ): Promise<{ asked: boolean }>;
   linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void>;
   /** Client-credentials or RFC 8693 token exchange (impersonation `act`). */
   issueToken(

@@ -333,6 +333,10 @@ describe("@IPB-01-15 IDENTITY hermetic leg: zitadel v4.19.5", () => {
             code: "IPB-IDN-001",
             meta: { reason: "tenant_mismatch" },
           });
+          // The login policy already forces a factor on everyone (PR-EQ-029 (3)).
+          expect(await p.requireSecondFactor!({ sub: id, tid: "tnt_a" }, ["ORG_ADMIN"])).toEqual({
+            asked: false,
+          });
           await p.setPassword(user, generateSeedPassword(), false);
         },
       },

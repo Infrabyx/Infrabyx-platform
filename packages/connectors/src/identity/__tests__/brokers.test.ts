@@ -346,6 +346,11 @@ describe("KeycloakIdentity brokers (recorded Keycloak 26 Admin API)", () => {
     expect((await p.verifyToken(signedAccessToken({ ...claims, idp: "partner" }))).tid).toBe(
       "tnt_b",
     );
+    // PR-EQ-025 (1): `idp` names the tenant's own provider only. An alias the adapter cannot tie to
+    // the tenant (configured by hand, or removed since) is not vouched for.
+    for (const idp of ["partner", "removed-sso"])
+      expect(await p.verifyToken(signedAccessToken({ ...claims, idp }))).not.toHaveProperty("idp");
+    expect(await p.verifyToken(signedAccessToken(claims))).not.toHaveProperty("idp");
   });
 
   it("a hand-configured broker's alias is not taken over; without a resolver an OIDC broker is refused", async () => {

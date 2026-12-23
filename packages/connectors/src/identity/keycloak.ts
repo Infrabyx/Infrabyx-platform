@@ -854,22 +854,38 @@ export class KeycloakIdentity implements IdentityPort {
       }
     }
     let flagged = 0;
-    for (const [id, roles] of holders) {
-      const { data: creds } = await this.api<Array<{ type: string }>>(
-        "GET",
-        `/users/${id}/credentials`,
-      );
-      if (creds.some((c) => c.type === "otp" || c.type.startsWith("webauthn"))) continue;
-      const { data: u } = await this.api<KcUser>("GET", `/users/${id}`);
-      const action = this.mfaAction(roles);
-      if (u.requiredActions?.includes(action)) continue;
-      await this.api("PUT", `/users/${id}`, {
-        ...u,
-        requiredActions: [...new Set([...(u.requiredActions ?? []), action])],
-      });
-      flagged++;
-    }
+    for (const [id, roles] of holders) if (await this.askForFactor(id, roles)) flagged++;
     return { checked: holders.size, flagged };
+  }
+
+  /** One person's half of the sweep above, for roles granted outside the IdP (PR-EQ-029 (3)). */
+  async requireSecondFactor(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    roles: readonly string[],
+  ): Promise<{ asked: boolean }> {
+    const u = await this.userOfTenant(user);
+    return { asked: mfaRequiredBy(this.floor, roles) && (await this.askForFactor(u.id, roles, u)) };
+  }
+
+  /** Adds the enrolment action unless the user has a factor or the action already. */
+  private async askForFactor(
+    id: string,
+    roles: readonly string[],
+    known?: KcUser,
+  ): Promise<boolean> {
+    const { data: creds } = await this.api<Array<{ type: string }>>(
+      "GET",
+      `/users/${id}/credentials`,
+    );
+    if (creds.some((c) => c.type === "otp" || c.type.startsWith("webauthn"))) return false;
+    const u = known ?? (await this.api<KcUser>("GET", `/users/${id}`)).data;
+    const action = this.mfaAction(roles);
+    if (u.requiredActions?.includes(action)) return false;
+    await this.api("PUT", `/users/${id}`, {
+      ...u,
+      requiredActions: [...new Set([...(u.requiredActions ?? []), action])],
+    });
+    return true;
   }
 
   async setPassword(email: string, password: string, temporary: boolean): Promise<void> {
@@ -898,8 +914,8 @@ export class KeycloakIdentity implements IdentityPort {
     };
   }
 
-  /** The session's own display name (PR-FBX-989): one read of the user, tenant checked. */
-  async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
+  /** The user `sub`, refused unless it belongs to tenant `tid`. */
+  private async userOfTenant(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<KcUser> {
     const { data: u } = await this.api<KcUser>("GET", `/users/${encodeURIComponent(claims.sub)}`);
     if ((u.attributes?.tenant_id?.[0] ?? "") !== claims.tid)
       throw new PortError("IPB-IDN-001", "IDENTITY", {
@@ -907,6 +923,12 @@ export class KeycloakIdentity implements IdentityPort {
         detail: "the user is not in the session's tenant",
         meta: { reason: "tenant_mismatch", definite: true },
       });
+    return u;
+  }
+
+  /** The session's own display name (PR-FBX-989): one read of the user, tenant checked. */
+  async displayNameOf(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<string | undefined> {
+    const u = await this.userOfTenant(claims);
     const name = (u.attributes?.display_name?.[0] ?? u.firstName ?? "").trim();
     return name || undefined;
   }
@@ -1283,7 +1305,8 @@ export class KeycloakIdentity implements IdentityPort {
           "the account belongs to another tenant than the identity provider it signed in with",
         meta: { reason: "idp_tenant" },
       });
-    return claims;
+    // Only the tenant's own provider is vouched for; another alias proves nothing (PR-EQ-025 (1)).
+    return broker?.managed ? { ...claims, idp } : claims;
   }
 
   async removeIdentityProvider(tenantId: string, alias: string): Promise<{ removed: boolean }> {

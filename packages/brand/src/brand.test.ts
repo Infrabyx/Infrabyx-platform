@@ -166,7 +166,7 @@ describe("contrast guard", () => {
   const PRODUCT_ACCENTS = {
     LD: "#E07A1F",
     LDC: "#C9A227",
-    EQ: "#F26B5B",
+    EQ: "#FFA500",
     FBX: "#10B981",
     UDF: "#F59E0B",
     OH: "#2563EB",
