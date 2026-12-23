@@ -3954,6 +3954,24 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ka. Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027 (4), R1-D-544)
+
+**Security.** For products that use `upsertIdentityProvider` (§7ai).
+
+- **Save every existing provider once more (Keycloak).** The realm's own sign-in page listed each tenant's provider by
+  name. The adapter now hides it, but only when it saves: call `upsertIdentityProvider` again for each one
+  `listIdentityProviders` returns. Sign-in with `kc_idp_hint` does not change.
+- **Private addresses are refused** with `IPB-SEC-018` and `meta.reason`: `url` (not https), `ip_literal`, `host` (a
+  one-label name) or `private_address`. One private answer is enough. The Keycloak adapter also checks the endpoints
+  in the document the tenant's provider serves.
+- **Keep the identity service's own egress rules.** The check cannot fix the address the identity service uses later, nor follow a redirect,
+  and a name your API cannot resolve is not refused. In production, the realm's outgoing connections should reach
+  public addresses only.
+- **`auth_time` on `VerifiedClaims`** is when the person signed in; a silent renewal gives a new `iat` and leaves it.
+  Pass it on: `{ mfa: claims.mfa, iat: claims.iat, authTime: claims.auth_time }`. EquatorCl can stop reading it from
+  the token itself.
+- **Adopt:** move `contracts` and `connectors` together. No migration, setting or environment variable.
+
 ## 7jz. The client's address behind your proxies, for a rate limit (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 
 **Security.** The first entry of `X-Forwarded-For` is whatever the client sent. A limit keyed on it can be avoided with a

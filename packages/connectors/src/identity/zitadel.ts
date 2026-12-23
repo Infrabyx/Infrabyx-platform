@@ -39,12 +39,14 @@ import {
   discoverBroker,
   MemoryRefreshTokenLedger,
   oauthError,
+  assertBrokerAddresses,
   parseBrokerSpec,
   refreshRefused,
   resolveBrokerSecret,
   TokenVerifier,
   type BrokerRecord,
   type BrokerSecretResolver,
+  type HostLookup,
   type RefreshFamily,
   type RefreshTokenLedger,
   type RevocationStore,
@@ -164,6 +166,8 @@ export interface ZitadelIdentityOptions {
    * brokers are refused with IPB-PORT-001.
    */
   resolveSecret?: BrokerSecretResolver;
+  /** Resolves a tenant provider's host names for the private-address check (PR-EQ-025 (2)). */
+  lookupHost?: HostLookup;
   jwksCacheSeconds?: number;
   allowLoopbackHttp?: boolean;
   /** Tests only: recorded HTTP fixtures. */
@@ -812,6 +816,11 @@ export class ZitadelIdentity implements IdentityPort {
     raw: IdentityProviderSpec,
   ): Promise<{ alias: string; created: boolean }> {
     const spec = parseBrokerSpec(raw, "zitadel", this.o.allowLoopbackHttp);
+    await assertBrokerAddresses([spec.protocol === "oidc" ? spec.discoveryUrl : spec.metadataUrl], {
+      adapter: "zitadel",
+      allowLoopbackHttp: this.o.allowLoopbackHttp,
+      lookupHost: this.o.lookupHost,
+    });
     const same = claimBroker(spec, await this.brokers(true), "zitadel");
     // Another protocol under the same alias is a new IdP in Zitadel.
     let idpId = same && same.protocol === spec.protocol ? same.idpId : undefined;

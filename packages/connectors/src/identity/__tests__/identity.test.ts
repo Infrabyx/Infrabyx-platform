@@ -63,6 +63,12 @@ function verifier(revocations = new MemoryRevocationStore()) {
 }
 
 describe("toVerifiedClaims", () => {
+  it("keeps the time the person authenticated, for the age of a step-up (PR-EQ-027 (4))", () => {
+    expect(toVerifiedClaims({ ...base, auth_time: 1_700_000_000 }).auth_time).toBe(1_700_000_000);
+    expect(toVerifiedClaims(base)).not.toHaveProperty("auth_time");
+    for (const bad of ["1700000000", -1, 1.5, null])
+      expect(toVerifiedClaims({ ...base, auth_time: bad })).not.toHaveProperty("auth_time");
+  });
   it("keeps platform roles only, defaults the type to user, derives mfa from amr", () => {
     expect(toVerifiedClaims(base)).toMatchObject({
       sub: "u-1",
