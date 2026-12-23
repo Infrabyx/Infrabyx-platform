@@ -1,5 +1,16 @@
 # @infrabyx/seed
 
+## 1.6.1
+
+### Patch Changes
+
+- Updated dependencies [40ca52d]
+  - @infrabyx/contracts@1.87.0
+  - @infrabyx/audit@1.14.30
+  - @infrabyx/config@1.34.3
+  - @infrabyx/crypto@1.21.5
+  - @infrabyx/tenancy@1.41.1
+
 ## 1.6.0
 
 ### Minor Changes
