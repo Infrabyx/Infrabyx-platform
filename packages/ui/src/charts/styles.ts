@@ -26,7 +26,10 @@ function printTokens(): string {
   const keys = Object.keys(c).filter(
     (k) => k.startsWith("chart-") || ["surface", "text", "text-muted", "border"].includes(k),
   ) as (keyof typeof c)[];
-  return keys.map((k) => `--color-${k}: ${c[k]};`).join(" ");
+  // The fourth series may be a product's own (PR-EQ-019): its light value, as `themeCss` gives it.
+  const value = (k: (typeof keys)[number]) =>
+    k === "chart-4" ? `var(--chart-4-print, ${c[k]})` : c[k];
+  return keys.map((k) => `--color-${k}: ${value(k)};`).join(" ");
 }
 
 export const CHARTS_CSS = String.raw`

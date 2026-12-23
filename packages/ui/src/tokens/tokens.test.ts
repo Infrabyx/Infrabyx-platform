@@ -1,6 +1,7 @@
 // @IPB-06-AT-10: every declared pair meets its floor in all four themes, for every product.
 import { describe, expect, it } from "vitest";
 import { COMPONENT_CSS } from "../styles.js";
+import { WORKBENCH_CSS } from "../workbench.js";
 import {
   buildTheme,
   contrastFailures,
@@ -204,3 +205,134 @@ function hsl(h: number, s: number, l: number): string {
   };
   return `#${f(0)}${f(8)}${f(4)}`;
 }
+
+describe("Equator's own theme and a product's whole token set (PR-EQ-019)", () => {
+  const eq = (t: (typeof THEMES)[number]) => buildTheme("EQ", t).colours;
+  const setsOf = (p: "EQ" | "OH") =>
+    Object.fromEntries(THEMES.map((t) => [t, buildTheme(p, t)])) as Record<
+      (typeof THEMES)[number],
+      ReturnType<typeof buildTheme>
+    >;
+
+  it("carries the owner's colours of 30 November in light and dark", () => {
+    expect(eq("light")).toMatchObject({
+      primary: "#0000FF",
+      "on-primary": "#FFFFFF",
+      accent: "#FFA500",
+      "on-accent": "#1A1A1A",
+      bg: "#FAFAF8",
+      surface: "#FFFFFF",
+      text: "#1A1A1A",
+      "text-muted": "#5C5C5C",
+      border: "#DCDCDC",
+      "border-strong": "#767676",
+      focus: "#0000FF",
+      success: "#1A1A1A",
+      warning: "#855B00",
+      danger: "#B3261E",
+      info: "#2F5D8A",
+      "chart-4": "#855B00",
+    });
+    expect(eq("dark")).toMatchObject({
+      primary: "#9DAAFF",
+      "on-primary": "#0A0A3D",
+      accent: "#FFB733",
+      "on-accent": "#1A1A1A",
+      bg: "#121212",
+      surface: "#1C1C1C",
+      text: "#EDEDED",
+      "text-muted": "#A8A8A8",
+      border: "#333333",
+      "border-strong": "#8A8A8A",
+      focus: "#9DAAFF",
+      success: "#EDEDED",
+      warning: "#E3B341",
+      danger: "#FF8A80",
+      info: "#8AB4E8",
+      "chart-4": "#E3B341",
+    });
+  });
+
+  it("mixes its tints from its own colours, as strong as the text on them allows", () => {
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    // At most 8% of #9DAAFF in #1C1C1C: a quiet row, not a navy one.
+    channels(eq("dark")["primary-tint"]).forEach((c, i) => {
+      expect(c).toBeGreaterThan(0x1c);
+      expect(c).toBeLessThanOrEqual([0x27, 0x28, 0x2f][i]!);
+    });
+  });
+
+  it("has no green and no teal in any theme", () => {
+    for (const t of THEMES)
+      for (const [name, hex] of Object.entries(eq(t))) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [
+          number,
+          number,
+          number,
+        ];
+        expect(g > r + 24 && g >= b - 8, `${t} ${name} ${hex}`).toBe(false);
+      }
+  });
+
+  it("a tenant's own primary still leads: the fixed colours apply to Equator's brand only", () => {
+    const own = buildTheme("EQ", "dark", { primary: "#9F1239" });
+    expect(own.colours.primary).not.toBe("#9DAAFF");
+    expect(contrastFailures(own)).toEqual([]);
+  });
+
+  it("border on a surface is decoration; every other product keeps it at 3:1", () => {
+    for (const p of PRODUCTS)
+      for (const t of THEMES) {
+        const set = buildTheme(p, t);
+        expect(set.pairs).toContainEqual({ fg: "border", bg: "surface", kind: "decorative" });
+        if (p !== "EQ")
+          expect(contrastRatio(set.colours.border, set.colours.surface)).toBeGreaterThanOrEqual(3);
+      }
+  });
+
+  it("a product may give a whole token set: its colours, fonts and shape reach the sheet", () => {
+    const sets = setsOf("OH");
+    for (const t of THEMES)
+      sets[t] = {
+        ...sets[t],
+        fonts: { ...sets[t].fonts, body: '"Own Sans", sans-serif' },
+        shape: { "radius-dialog": "1rem" },
+      };
+    sets.light = { ...sets.light, colours: { ...sets.light.colours, info: "#123456" } };
+    const css = themeCss(sets);
+    expect(css).toContain("--color-info: #123456;");
+    expect(css).toContain("--radius-dialog: 1rem;");
+    expect(css).toContain(
+      ':lang(hi) { --font-body: "Own Sans", "Noto Sans Devanagari", sans-serif;',
+    );
+    expect(themeCss(setsOf("EQ"))).toBe(themeCss("EQ"));
+  });
+
+  it("refuses a set below a contrast floor, and a value that is not one", () => {
+    const pale = setsOf("OH");
+    pale.dark = { ...pale.dark, colours: { ...pale.dark.colours, "text-muted": "#333333" } };
+    expect(() => themeCss(pale)).toThrow(/dark: text-muted on surface/);
+    const odd = setsOf("OH");
+    odd.light = { ...odd.light, shape: { "radius-chip": "1px; } body { display: none" } };
+    expect(() => themeCss(odd)).toThrow(/radius-chip/);
+  });
+
+  it("the shape tokens default to today's values and Equator sets its own", () => {
+    const all = COMPONENT_CSS + WORKBENCH_CSS;
+    for (const v of [
+      "var(--radius-chip, var(--radius-sm))",
+      "var(--radius-dialog, var(--radius-lg))",
+      "var(--shadow-block, var(--shadow-1))",
+      "var(--shadow-block-hover, var(--shadow-2))",
+      "var(--nav-hover-line, underline)",
+      "var(--font-weight-heading, 700)",
+      "var(--main-width, 72rem)",
+      "var(--main-width, none)",
+      "var(--control-edge, var(--color-border))",
+    ])
+      expect(all, v).toContain(v);
+    expect(all).toMatch(/var\(--pagetabs-edge,\s*linear-gradient/);
+    expect(themeCss("OH")).not.toContain("--radius-chip");
+    expect(themeCss("EQ")).toContain("--control-edge: var(--color-border-strong);");
+  });
+});

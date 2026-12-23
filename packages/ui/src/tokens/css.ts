@@ -4,9 +4,10 @@
 // (IPB-06-34); `data-focus="enhanced"` widens the focus ring (IPB-06-21).
 import {
   buildTheme,
+  contrastFailures,
   devanagariStack,
-  PRODUCT_IDENTITY,
   SCALES,
+  SHAPE_TOKENS,
   THEMES,
   type Product,
   type Theme,
@@ -42,15 +43,52 @@ function scaleDeclarations(): string {
   return lines.join(" ");
 }
 
-/** The complete token stylesheet for one product, all four themes. */
-export function themeCss(product: Product): string {
-  const sets = Object.fromEntries(THEMES.map((t) => [t, buildTheme(product, t)])) as Record<
-    Theme,
-    TokenSet
-  >;
+function shapeDeclarations(set: TokenSet): string {
+  return SHAPE_TOKENS.flatMap((k) => {
+    const v = set.shape?.[k];
+    if (v === undefined) return [];
+    if (!v.trim() || /[;{}<>]/.test(v)) throw new Error(`themeCss: ${k} is not a CSS value: ${v}`);
+    return [`--${k}: ${v};`];
+  }).join(" ");
+}
+
+/** A product's own sets pass the same contrast check as the platform's (IPB-07 §07.4.1). */
+function checked(sets: Readonly<Record<Theme, TokenSet>>): Readonly<Record<Theme, TokenSet>> {
+  const low = THEMES.flatMap((t) =>
+    contrastFailures(sets[t]).map(
+      (f) => `${t}: ${f.fg} on ${f.bg} is ${f.ratio.toFixed(2)}:1, needs ${f.min}:1`,
+    ),
+  );
+  if (low.length) throw new Error(`themeCss: below the contrast floor. ${low.join("; ")}`);
+  return sets;
+}
+
+/**
+ * The complete token stylesheet, all four themes: a product's, or a whole set of its own (PR-EQ-019).
+ * Start each theme of an own set from `buildTheme(product, theme)` and change what the design system
+ * fixes: colours, fonts, `shape`. A set below a contrast floor is refused. The values come from the
+ * product's code, never from a person or a tenant (those go through `@infrabyx/brand`).
+ */
+export function themeCss(source: Product | Readonly<Record<Theme, TokenSet>>): string {
+  const sets =
+    typeof source === "string"
+      ? (Object.fromEntries(THEMES.map((t) => [t, buildTheme(source, t)])) as Record<
+          Theme,
+          TokenSet
+        >)
+      : checked(source);
+  const { product, fonts } = sets.light;
+  // Print shows every chart in the light palette; a fourth series that is not the palette's own
+  // reaches it by this name (`charts.css`).
+  const fourth = sets.light.colours["chart-4"];
+  const print =
+    fourth === buildTheme("GRP", "light").colours["chart-4"] ? "" : ` --chart-4-print: ${fourth};`;
+  const shape = shapeDeclarations(sets.light);
   const out: string[] = [];
   out.push(`/* @infrabyx/ui tokens: ${product} (IPB-07 §07.4.1) */`);
-  out.push(`:root { ${scaleDeclarations()} ${tokenDeclarations(sets.light)} }`);
+  out.push(
+    `:root { ${scaleDeclarations()} ${shape ? `${shape} ` : ""}${tokenDeclarations(sets.light)}${print} }`,
+  );
   out.push(
     `@media (prefers-color-scheme: dark) { :root:not([data-theme]) { ${tokenDeclarations(sets.dark)} } }`,
   );
@@ -72,9 +110,8 @@ export function themeCss(product: Product): string {
     `@media (pointer: coarse) { :root, [data-density] { --control-min: ${rem(SCALES.target.touch)}; --target-min: ${rem(SCALES.target.touch)}; } }`,
   );
   // Devanagari (PR-FBX-977): Noto after the brand family wherever the language is Hindi.
-  const id = PRODUCT_IDENTITY[product];
   out.push(
-    `:lang(hi) { --font-body: ${devanagariStack(id.body)}; --font-heading: ${devanagariStack(id.heading)}; }`,
+    `:lang(hi) { --font-body: ${devanagariStack(fonts.body)}; --font-heading: ${devanagariStack(fonts.heading)}; }`,
   );
   out.push(
     "@media (prefers-reduced-motion: reduce) { :root:not([data-motion]) { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; } }",

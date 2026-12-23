@@ -48,11 +48,12 @@ export const PRODUCT_IDENTITY: Readonly<Record<Product, ProductIdentity>> = {
     heading: stack("IBM Plex Sans", SYSTEM_SANS),
     mono: stack("IBM Plex Mono", SYSTEM_MONO),
   },
+  // The owner's design system of 30 November 2026 (Equator EQ-BRAND-01, PR-EQ-019).
   EQ: {
-    primary: "#0E6E6E",
-    accent: "#F26B5B",
-    body: stack("Manrope", SYSTEM_SANS),
-    heading: stack("Manrope", SYSTEM_SANS),
+    primary: "#0000FF",
+    accent: "#FFA500",
+    body: stack("Manrope", `"Noto Sans Devanagari", ${SYSTEM_SANS}`),
+    heading: stack("Manrope", `"Noto Sans Devanagari", ${SYSTEM_SANS}`),
     mono: stack("JetBrains Mono", SYSTEM_MONO),
   },
   FBX: {
@@ -164,9 +165,132 @@ const NEUTRALS: Readonly<Record<Theme, Neutrals>> = {
   },
 };
 
+/** What a product's own design system fixes in a theme, over the neutrals and the brand pair. */
+interface OwnTheme {
+  neutrals: Partial<Neutrals>;
+  /** The brand pair as designed for this theme; not used when a tenant sets its own colours. */
+  brand?: Record<"primary" | "on-primary" | "accent" | "on-accent", string>;
+  /** Status backgrounds and the current row: that colour mixed into the surface (IPB-07-32: computed). */
+  mixTints?: boolean;
+  /** The fourth chart series, where the palette's would break the brand. */
+  chart4: string;
+}
+
+const EQ_LIGHT = { text: "#1A1A1A", warning: "#855B00", danger: "#B3261E", info: "#2F5D8A" };
+const EQ_DARK = { text: "#EDEDED", warning: "#E3B341", danger: "#FF8A80", info: "#8AB4E8" };
+const eqStatus = (c: typeof EQ_LIGHT, bg: string): Neutrals["status"] => ({
+  // Success is a tick and a word in the text colour: the brand has no green.
+  success: [c.text, bg],
+  warning: [c.warning, bg],
+  danger: [c.danger, bg],
+  info: [c.info, bg],
+});
+
+/**
+ * Equator (PR-EQ-019): the owner's values, copied and never adjusted here. The owner names light and
+ * dark; the high-contrast pair keeps the platform's black and white, without its green.
+ */
+const OWN_THEMES: Partial<Readonly<Record<Product, Readonly<Record<Theme, OwnTheme>>>>> = {
+  EQ: {
+    light: {
+      neutrals: {
+        bg: "#FAFAF8",
+        surface: "#FFFFFF",
+        surfaceRaised: "#FFFFFF",
+        text: EQ_LIGHT.text,
+        textMuted: "#5C5C5C",
+        border: "#DCDCDC",
+        borderStrong: "#767676",
+        focus: "#0000FF",
+        status: eqStatus(EQ_LIGHT, "#FFFFFF"),
+      },
+      brand: {
+        primary: "#0000FF",
+        "on-primary": "#FFFFFF",
+        accent: "#FFA500",
+        "on-accent": "#1A1A1A",
+      },
+      mixTints: true,
+      chart4: EQ_LIGHT.warning,
+    },
+    dark: {
+      neutrals: {
+        bg: "#121212",
+        surface: "#1C1C1C",
+        surfaceRaised: "#1C1C1C",
+        text: EQ_DARK.text,
+        textMuted: "#A8A8A8",
+        border: "#333333",
+        borderStrong: "#8A8A8A",
+        focus: "#9DAAFF",
+        status: eqStatus(EQ_DARK, "#1C1C1C"),
+      },
+      brand: {
+        primary: "#9DAAFF",
+        "on-primary": "#0A0A3D",
+        accent: "#FFB733",
+        "on-accent": "#1A1A1A",
+      },
+      mixTints: true,
+      chart4: EQ_DARK.warning,
+    },
+    hc_light: {
+      neutrals: { status: { ...NEUTRALS.hc_light.status, success: ["#000000", "#FFFFFF"] } },
+      chart4: EQ_LIGHT.warning,
+    },
+    hc_dark: {
+      neutrals: { status: { ...NEUTRALS.hc_dark.status, success: ["#FFFFFF", "#000000"] } },
+      chart4: EQ_DARK.warning,
+    },
+  },
+};
+
+/** Values a style writes itself unless a token set gives them (PR-EQ-019 (3)). */
+export const SHAPE_TOKENS = [
+  "radius-sm",
+  "radius-md",
+  "radius-lg",
+  /** Status chips. */
+  "radius-chip",
+  /** Dialogs, and the top corners of sheets. */
+  "radius-dialog",
+  "shadow-1",
+  /** A block (card), at rest and under the pointer; "0 0 transparent" for none. */
+  "shadow-block",
+  "shadow-block-hover",
+  /** The shading at the edge of a tab bar that scrolls: a `background`, or "none". */
+  "pagetabs-edge",
+  /** The `text-decoration` of a navigation label under the pointer. */
+  "nav-hover-line",
+  "font-weight-heading",
+  /** The widest the main content grows. */
+  "main-width",
+  /** The edge of the top bar's controls and of option cards. */
+  "control-edge",
+] as const;
+export type ShapeToken = (typeof SHAPE_TOKENS)[number];
+export type Shape = Readonly<Partial<Record<ShapeToken, string>>>;
+
+const PRODUCT_SHAPE: Partial<Readonly<Record<Product, Shape>>> = {
+  EQ: {
+    "radius-sm": "0.75rem",
+    "radius-md": "0.75rem",
+    "radius-lg": "0.75rem",
+    "radius-chip": "999px",
+    "radius-dialog": "1rem",
+    "shadow-1": "0 0 transparent",
+    "shadow-block-hover": "0 0 transparent",
+    "pagetabs-edge": "none",
+    "nav-hover-line": "none",
+    "font-weight-heading": "600",
+    "main-width": "70rem",
+    "control-edge": "var(--color-border-strong)",
+  },
+};
+
 /**
  * The chart palette (R4, R1-D-494): one per theme, never a product's or a tenant's (a locked item of
- * the generator contract). Four categorical series in a fixed order that follows the entity, "Other",
+ * the generator contract; the one exception is Equator's fourth series, PR-EQ-019). Four categorical series in a fixed order that follows the entity, "Other",
  * a one-hue sequential ramp for magnitude and ageing buckets (step 5 is the worst, and is hatched
  * where it means NPA), and the grid. The values are the data-visualisation sheet's, validated there
  * for colour-blind separation; `buildTheme` moves a series colour that falls short of 3:1 against a
@@ -269,6 +393,7 @@ export const DEVANAGARI_LINE_HEIGHT = 1.5;
 export function devanagariStack(stack: string): string {
   const family = /(^|,)\s*serif\s*$/.test(stack) ? DEVANAGARI.serif : DEVANAGARI.sans;
   const first = stack.match(/^\s*("[^"]*"|[^,]+)\s*(,|$)/);
+  if (stack.includes(`"${family}"`)) return stack;
   if (!first) return `"${family}", ${stack}`;
   const rest = stack.slice(first[0].length).trim();
   return rest ? `${first[1]}, "${family}", ${rest}` : `${first[1]}, "${family}"`;
@@ -317,7 +442,8 @@ export type ColourToken =
   | "chart-seq-5"
   | "chart-grid";
 
-export type PairKind = "text" | "ui";
+/** `decorative`: a line that carries no meaning and marks no control, so it has no floor (SC 1.4.11). */
+export type PairKind = "text" | "ui" | "decorative";
 export interface ContrastPair {
   fg: ColourToken;
   bg: ColourToken;
@@ -329,6 +455,8 @@ export interface TokenSet {
   theme: Theme;
   colours: Readonly<Record<ColourToken, string>>;
   fonts: { body: string; heading: string; mono: string };
+  /** The product's own shape, read from the light set; the styles' defaults apply where absent. */
+  shape?: Shape;
   /** Every pair a component may place together, with the floor it must meet. */
   pairs: readonly ContrastPair[];
 }
@@ -350,7 +478,8 @@ export const DECLARED_PAIRS: readonly ContrastPair[] = [
   { fg: "warning", bg: "warning-bg", kind: "text" },
   { fg: "danger", bg: "danger-bg", kind: "text" },
   { fg: "info", bg: "info-bg", kind: "text" },
-  { fg: "border", bg: "surface", kind: "ui" },
+  // Dividers and card edges (PR-EQ-019 (4)). A control's edge is `border-control` or `border-strong`.
+  { fg: "border", bg: "surface", kind: "decorative" },
   { fg: "border-strong", bg: "surface", kind: "ui" },
   { fg: "focus", bg: "bg", kind: "ui" },
   { fg: "focus", bg: "surface", kind: "ui" },
@@ -400,6 +529,7 @@ const isHighContrast = (t: Theme) => t === "hc_light" || t === "hc_dark";
 
 /** The floor a pair must meet in a theme. */
 export function pairFloor(kind: PairKind, theme: Theme): number {
+  if (kind === "decorative") return 1;
   if (kind === "ui") return CONTRAST_MIN.ui;
   return isHighContrast(theme) ? CONTRAST_MIN.enhanced : CONTRAST_MIN.text;
 }
@@ -407,8 +537,7 @@ export function pairFloor(kind: PairKind, theme: Theme): number {
 type ChartToken = Extract<ColourToken, `chart-${string}`>;
 
 /** The surface a mark must stand out from: the one it contrasts with least. */
-function closestSurface(theme: Theme): string {
-  const n = NEUTRALS[theme];
+function closestSurface(n: Neutrals): string {
   return [n.bg, n.surface, n.surfaceRaised].reduce((worst, s) =>
     contrastRatio("#808080", s) < contrastRatio("#808080", worst) ? s : worst,
   );
@@ -478,29 +607,44 @@ export function buildTheme(
   override: Partial<Pick<ProductIdentity, "primary" | "accent">> = {},
 ): TokenSet {
   const id = { ...PRODUCT_IDENTITY[product], ...override };
-  const n = NEUTRALS[theme];
+  const own = OWN_THEMES[product]?.[theme];
+  const n: Neutrals = { ...NEUTRALS[theme], ...own?.neutrals };
+  const brand =
+    id.primary === PRODUCT_IDENTITY[product].primary &&
+    id.accent === PRODUCT_IDENTITY[product].accent
+      ? own?.brand
+      : undefined;
   const textMin = pairFloor("text", theme);
   // The primary is also the link colour, so it must read as text on every surface.
   const darkest = [n.bg, n.surface, n.surfaceRaised].reduce((worst, s) =>
     contrastRatio(id.primary, s) < contrastRatio(id.primary, worst) ? s : worst,
   );
-  const primary = nearestCompliant(id.primary, darkest, textMin);
+  const primary = brand?.primary ?? nearestCompliant(id.primary, darkest, textMin);
   // The accent is a fill only (badges, highlights, chart fills, decorative bands; PL5-D-05): it
   // need not stand out from the surface, but text on it must meet the text floor. A mid-tone that
   // neither white nor dark text can meet (7:1 in high contrast) moves away from the surface.
-  let accent = toHex(parseHex(id.accent));
+  let accent = brand?.accent ?? toHex(parseHex(id.accent));
   if (contrastRatio(onColour(accent, textMin), accent) < textMin) {
     const lightSurface = contrastRatio(n.surface, "#000000") > contrastRatio(n.surface, "#FFFFFF");
     accent = nearestCompliant(accent, lightSurface ? "#FFFFFF" : "#000000", textMin);
   }
+  const statusBg = (name: keyof Neutrals["status"]): string => {
+    const [fg, bg] = n.status[name];
+    if (!own?.mixTints) return bg;
+    const tints = Array.from({ length: 10 }, (_, i) => mixColour(fg, n.surface, (10 - i) / 100));
+    return (
+      tints.find((c) => contrastRatio(fg, c) >= textMin && contrastRatio(n.text, c) >= textMin) ??
+      bg
+    );
+  };
   const base: Omit<
     Record<ColourToken, string>,
     "primary-tint" | "hover" | "pressed" | "border-control" | keyof PanelFill | ChartToken
   > = {
     primary,
-    "on-primary": onColour(primary, textMin),
+    "on-primary": brand?.["on-primary"] ?? onColour(primary, textMin),
     accent,
-    "on-accent": onColour(accent, textMin),
+    "on-accent": brand?.["on-accent"] ?? onColour(accent, textMin),
     bg: n.bg,
     surface: n.surface,
     "surface-raised": n.surfaceRaised,
@@ -511,13 +655,13 @@ export function buildTheme(
     focus: n.focus,
     link: primary,
     success: n.status.success[0],
-    "success-bg": n.status.success[1],
+    "success-bg": statusBg("success"),
     warning: n.status.warning[0],
-    "warning-bg": n.status.warning[1],
+    "warning-bg": statusBg("warning"),
     danger: n.status.danger[0],
-    "danger-bg": n.status.danger[1],
+    "danger-bg": statusBg("danger"),
     info: n.status.info[0],
-    "info-bg": n.status.info[1],
+    "info-bg": statusBg("info"),
   };
   // The state backgrounds (R1-D-480): the current row is the primary's hue at a lightness just off
   // the surface; hover and pressed are the text colour mixed into the surface. Each is as strong as
@@ -535,7 +679,9 @@ export function buildTheme(
   const surfaceL = lightnessOf(n.surface);
   const light = surfaceL > 0.5;
   const tint = firstPassing(
-    steps(4).map((k) => tintOf(primary, light ? surfaceL - k / 100 : surfaceL + k / 100, 0.6)),
+    own?.mixTints
+      ? steps(8).map((pct) => mixColour(primary, n.surface, pct / 100))
+      : steps(4).map((k) => tintOf(primary, light ? surfaceL - k / 100 : surfaceL + k / 100, 0.6)),
     ["primary", "text", "text-muted", "focus"],
   );
   const mix = (from: number, readers: readonly ColourToken[]) =>
@@ -545,7 +691,8 @@ export function buildTheme(
     );
   const colours: Record<ColourToken, string> = {
     ...base,
-    ...chartColours(theme, closestSurface(theme)),
+    ...chartColours(theme, closestSurface(n)),
+    ...(own ? { "chart-4": nearestCompliant(own.chart4, n.surface, CONTRAST_MIN.ui) } : {}),
     ...(product === "FBX" && id.primary === PRODUCT_IDENTITY.FBX.primary
       ? FBX_PANEL_FILL[theme]
       : panelFill(id.primary, primary, theme, n.surface)),
@@ -559,6 +706,7 @@ export function buildTheme(
     theme,
     colours,
     fonts: { body: id.body, heading: id.heading, mono: id.mono },
+    ...(PRODUCT_SHAPE[product] ? { shape: PRODUCT_SHAPE[product] } : {}),
     pairs: DECLARED_PAIRS,
   };
 }
