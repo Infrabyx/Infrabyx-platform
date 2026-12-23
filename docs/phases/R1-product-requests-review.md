@@ -98,7 +98,7 @@ Read again on 23 December, after §1 to §5 were written. LawDocs and LawDocsCom
 
 **Already met before the row was read:** the `aria-required` part of PR-EQ-022 (1), and PR-OH-19 of 23 Dec (`ui` 1.20.0); PR-FBX-1003 (`cms` 1.4.39).
 
-**Fixed the same day, in the next release**
+**Fixed the same day, released by run 693**
 
 | Request                                                                                   | What was wrong                                                                                                                                                                            | Fix                                                                                   |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
