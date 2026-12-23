@@ -75,22 +75,27 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   0019 runs before the new version starts, because every customer sign-in reads its table. ComplyCl and LawDocsCl get their
   message through the owner.
 
-| Migrations by release | In order                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| run 700               | `config` 0010, then `infrabyx-migrate --settings` once every copy has the version       |
-| run 704               | `consent` 0007 (before `ConsentPurge.sweep` runs), `tenancy` 0041                       |
-| run 707               | `consent` 0008                                                                          |
-| run 724               | `tenancy` 0042, 0043, 0044; `connectors` 0018, **0019 before the start**; `notify` 0010 |
+| Migrations by release | In order                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| run 700               | `config` 0010, then `infrabyx-migrate --settings` once every copy has the version              |
+| run 704               | `consent` 0007 (before `ConsentPurge.sweep` runs), `tenancy` 0041                              |
+| run 707               | `consent` 0008                                                                                 |
+| run 724               | `tenancy` 0042, 0043, 0044; `connectors` 0018, **0019 before the start**; `notify` 0010        |
+| run 727               | `config` 0011, `tenancy` 0045; then `infrabyx-migrate --settings` again if the guard is loaded |
+| the release of #778   | `notify` 0011                                                                                  |
 
+- **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
+  #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
+  checksums equal, 24 of 24. Not announced on its own (owner). **Break-glass callers must change:** `request` and `approve`
+  take the verified claims, and `outbox` is required.
+- **Then [#778](https://github.com/Infrabyx/Infrabyx-platform/pull/778), security (R1-D-592; guide §7lm; `notify` 0011):** tenant HTML
+  emails and logos are read as a browser reads them, and the owner of a refused template is told. A second reader found six
+  more points before the merge, all corrected in it. Published by the version PR [#779](https://github.com/Infrabyx/Infrabyx-platform/pull/779), `6ff20cd`: the release that is announced.
 - **Merged since, for the next release:**
-  - #338 (3), #342 and #343 (R1-D-575, 578, 579; guide §7lb; migrations `config` 0011 and `tenancy` 0045). **Products that use
-    break-glass must change their calls:** `request` and `approve` take the verified claims, and `outbox` is required.
-    Published by the version PR #777.
-  - Security: checks of tenant HTML emails and logos read text as a browser does, and the owner of a refused template is told
-    (R1-D-592; guide §7lm; migration `notify` 0011). Raised by the second reader of PR-EQ-040.
+  - #340 (2) (R1-D-581; guide §7lc; migration `connectors` 0020): a login whose account nobody ever used can be linked.
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
-- **Next, in this order:** the security fix above, on its own; #340 (2); PR-OH-22 with PR-OH-24; #345; the #344
+- **Next, in this order:** PR-OH-22 with PR-OH-24; #345; the #344
   sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.
