@@ -105,6 +105,25 @@ export const NotificationClass = z
               .array(z.string().regex(/^[a-z][a-zA-Z0-9_]*$/))
               .max(10)
               .optional(),
+            /**
+             * The DLT template registered for another language, by language tag (`hi`, `hi-IN`), each with
+             * its own variable order (PR-EQ-040). The entry for the recipient's locale is used, then the
+             * one for its language, then the template above. `vars` omitted: the order above.
+             */
+            by_locale: z
+              .record(
+                z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/),
+                z
+                  .object({
+                    dlt_template_id: z.string(),
+                    vars: z
+                      .array(z.string().regex(/^[a-z][a-zA-Z0-9_]*$/))
+                      .max(10)
+                      .optional(),
+                  })
+                  .strict(),
+              )
+              .optional(),
           })
           .strict()
           .optional(),

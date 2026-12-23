@@ -3971,6 +3971,26 @@ No migration. Nothing changes until you use a part, except that a second version
 - **A draft's answers:** `simulate(ctx, { ruleSetId, version }, inputs, { answers: true })` adds `answers`, one for each input
   in the same order: outcome, outputs, matched rows and reason. They are not stored; keep them yourself if you need them.
 
+## 7lk. Notification templates: drafts, link variables, the logo and SMS by language (`@infrabyx/notify` minor; PR-EQ-040; R1-D-590)
+
+**Migration `notify` 0012**, a new table: run it before the code that saves drafts.
+
+- **Drafts:** `store.saveDraft(ctx, change, { revision })` keeps an unfinished template (0 for a new one) and returns
+  `findings`, what a proposal would be refused for. `draft`, `drafts` and `discardDraft` read and remove it.
+  `proposeDraft(ctx, approvals, key, revision)` sends it to the checker with every usual check. A revision that is not the
+  latest is refused.
+- **A link from a variable:** write `<a href="{{link}}">`, with nothing else in the attribute. Name the hosts in **both**
+  places: `lint: { linkHosts }` of `TenantTemplateStore`, and `emailTemplates: { linkHosts }` of `NotifyService`. Without them
+  such a template is refused. A value that is not an https address on those hosts fails the delivery
+  (`template_link_refused`). **Links written out in a template are now checked against the same hosts at delivery, once you
+  name them in `NotifyService`:** check your tenants' active templates first.
+- **The brand's logo:** `<img src="{{brand_logo}}" alt="Your brand">`. Give `lint: { brandLogo: true }` to the store and
+  `emailTemplates: { logo: async (ctx) => ({ url }) }` to the service; the address is public and https. Return `null` for a
+  tenant with no logo: the alt text takes its place.
+- **SMS by language:** in the class, `templates.sms.by_locale: { hi: { dlt_template_id, vars } }`. The recipient's locale is
+  used, then its language, then the class's own template. Leave `vars` out to keep the class's order. The sender and the DLT
+  entity stay the same.
+
 ## 7lj. Frame, text size, settings, confirmations and navigation parts (`@infrabyx/ui` minor; PR-EQ-036, 037, 038, 042, 048; R1-D-589)
 
 No migration. Each part is optional. **Two things change for everybody:** the scrim behind dialogs, drawers and sheets is now

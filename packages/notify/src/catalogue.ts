@@ -74,6 +74,9 @@ export function lintCatalogues(
         if (declared.size !== c.variables.length) at("variables lists a name twice");
         for (const [ch, vars] of [
           ["sms", c.templates.sms?.vars],
+          ...Object.entries(c.templates.sms?.by_locale ?? {}).map(
+            ([l, t]) => [`sms (${l})`, t.vars] as const,
+          ),
           ["whatsapp", c.templates.whatsapp?.vars],
         ] as const)
           for (const v of vars ?? [])
