@@ -3956,6 +3956,33 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7li. A tenant's typeface, portal name and PNG logo; drafts and withdrawal (`@infrabyx/brand` minor; migration `brand` 0004; PR-EQ-033, PR-EQ-034, PR-EQ-047; R1-D-588)
+
+Run migration `brand` 0004 first. All of it is off until you offer it, and goes through the same second-person approval as the
+logo.
+
+```ts
+const layers = new TenantBrandLayers({
+  // …as before
+  media, // needed for a PNG logo
+  typefaces: [{ id: "plain", label: "Plain", sans: "'Plain Sans', sans-serif" }],
+  bannedPortalNames: ["example group"],
+});
+```
+
+- **Typeface:** the tenant sends the `id` (`typeface`). Host the font files yourself. `resolveForTenant` puts the stack in
+  `body.tokens.font` and returns `typeface`.
+- **Portal name:** `portal_name`, at most 60 characters. Show `portalName ?? body.app_name`. `portalNameProblem(name, yourWords)`
+  gives the reason for the form. The platform's own words (`PORTAL_NAME_BANNED`) always apply.
+- **PNG logo:** `uploadPng(ctx, bytes)` then `logo_png: { light, dark? }`, instead of `logo`. At most 2 MB, at least 48 pixels
+  each way, stored at most 1,280 wide. **Show `logoPng` when it is set**; `body.logo` is then the pack's.
+- **Draft:** `saveDraft(ctx, body, { revision })` (0 for a new one) keeps it and returns the `problem` a proposal would meet;
+  `draft`, `discardDraft`, `proposeDraft`. One for each tenant.
+- **Withdraw:** `withdraw(ctx, version)`, by the person who proposed it, while it waits.
+- **No e-mail:** the `sendsNoEmail` hook of `BrandStudio` lets the **default** pack go out without an e-mail identity.
+- `events` may now hold `tenant_typeface_dropped` and `tenant_portal_name_dropped`: the value is no longer on your list and is
+  not served.
+
 ## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
 
 The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.

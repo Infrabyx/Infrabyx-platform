@@ -3,6 +3,8 @@
 // the guards at the proposal and again when applied, host uniqueness and per-host resolution.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
+import { storageKey, type MediaPort } from "@infrabyx/contracts/ports";
+import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
@@ -15,6 +17,25 @@ import { contrastGuard } from "../contrast.js";
 import { BrandStudio } from "../studio.js";
 import type { BrandPackBodyInput, MediaRef } from "../shape.js";
 import { TenantBrandLayers, TENANT_LAYER_ACTION } from "../tenant-layer.js";
+
+/** Reads a PNG header and answers with labelled bytes, like the MEDIA fixture. */
+const media = {
+  descriptor: { capabilities: { rasteriseSvg: "unsupported" } },
+  reencode: async (r: Parameters<MediaPort["reencode"]>[0]) => {
+    const v = new DataView(r.bytes.buffer, r.bytes.byteOffset);
+    const [w, h] = [v.getUint32(16), v.getUint32(20)];
+    const width = Math.min(w, r.widths[0]!);
+    return [
+      {
+        format: "png",
+        mime: "image/png",
+        width,
+        height: Math.round((width * h) / w),
+        bytes: new TextEncoder().encode(`png:${width}`),
+      },
+    ];
+  },
+} as unknown as MediaPort;
 
 let db: TestDatabase;
 let studio: BrandStudio;
@@ -106,6 +127,16 @@ beforeAll(async () => {
     approvals,
     storage,
     brandProduct: "LDC",
+    media,
+    typefaces: [
+      {
+        id: "plain",
+        label: "Plain",
+        sans: "'Plain Sans', sans-serif",
+        serif: "'Plain Serif', serif",
+      },
+    ],
+    bannedPortalNames: ["official"],
     hooks: {
       emailIdentityVerified: async (_ctx, d) => verifiedEmail.has(d),
       domainVerified: async () => true,
@@ -442,5 +473,181 @@ describe("tenant brand layer: maker-checker, guards, isolation and resolution", 
     expect(c?.status).toBe("active");
     expect(await code(layers.propose(makerC, { subdomain: "firm-b" }))).toBe("IPB-BRD-002");
     expect(await code(layers.propose(makerC, { subdomain: "admin" }))).toBe("ZodError");
+  });
+});
+
+// Equator PR-EQ-033, 034 and 047 (R1-D-588).
+describe("typeface, portal name, PNG logo, draft and withdrawal", () => {
+  const png = (w: number, h: number) => {
+    const b = new Uint8Array(64);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    new DataView(b.buffer).setUint32(16, w);
+    new DataView(b.buffer).setUint32(20, h);
+    return b;
+  };
+  const makerD = withTenant("tnt_d", ["ORG_ADMIN"], { principal: { id: "usr_d_admin" } });
+  const ownerD = withTenant("tnt_d", ["ORG_OWNER"], { principal: { id: "usr_d_owner" } });
+  const checkerD = withTenant("tnt_d", ["ORG_CHECKER"], { principal: { id: "usr_d_checker" } });
+  /** Another copy of the service with other options, on the same approvals. */
+  const other = (o: Partial<ConstructorParameters<typeof TenantBrandLayers>[0]>) =>
+    new TenantBrandLayers({
+      kernel: db.kernel,
+      audit: db.audit,
+      approvals: Object.assign(Object.create(approvals) as ApprovalsEngine, { register: () => {} }),
+      storage,
+      brandProduct: "LDC",
+      hooks: { emailIdentityVerified: async () => true },
+      ...o,
+    });
+
+  beforeAll(async () => {
+    await db.admin.query(
+      "insert into tenancy.tenant (id, product, name) values ('tnt_d', 'LDC', 'D') on conflict do nothing",
+    );
+  });
+
+  it("serves an approved typeface and portal name, and drops them when the product withdraws them", async () => {
+    expect(await code(other({}).propose(makerD, { typeface: "plain" }))).toBe("IPB-CMS-001");
+    expect(await code(layers.propose(makerD, { typeface: "Comic Sans; url(x)" }))).toBe("ZodError");
+    expect(await code(layers.propose(makerD, { portal_name: "Supreme Court Portal" }))).toBe(
+      "IPB-CMS-001",
+    );
+    expect(await code(layers.propose(makerD, { portal_name: "Example Official" }))).toBe(
+      "IPB-CMS-001",
+    );
+    const p = await layers.propose(makerD, {
+      typeface: "plain",
+      portal_name: "Courtyard Homes Help",
+    });
+    expect((await layers.resolveForTenant(makerD)).portalName).toBeNull();
+    await approve(checkerD, p.approvalId);
+    const on = await layers.resolveForTenant(makerD);
+    expect(on).toMatchObject({
+      portalName: "Courtyard Homes Help",
+      typeface: { id: "plain" },
+      events: [],
+    });
+    expect(on.body.tokens.font).toEqual({
+      sans: "'Plain Sans', sans-serif",
+      serif: "'Plain Serif', serif",
+      mono: "JetBrains Mono",
+    });
+    expect(on.body.app_name).toBe("Example Compliance");
+    const off = await other({ bannedPortalNames: ["homes"] }).resolveForTenant(makerD);
+    expect(off).toMatchObject({ portalName: null, typeface: null });
+    expect(off.body.tokens.font.sans).toBe("Inter");
+    expect(off.events.map((e) => e.code)).toEqual([
+      "tenant_typeface_dropped",
+      "tenant_portal_name_dropped",
+    ]);
+  });
+
+  it("a PNG logo is always written again, never stored as it came", async () => {
+    const up = await layers.uploadPng(makerD, png(3000, 1500));
+    expect(up).toMatchObject({ width: 1280, height: 640 });
+    expect(new TextDecoder().decode(storage.objects.get(up.ref.key)!.body)).toBe("png:1280");
+    expect(await code(layers.uploadPng(makerD, png(20, 20)))).toBe("IPB-SEC-013");
+    expect(await code(layers.uploadPng(makerD, new TextEncoder().encode("<svg/>")))).toBe(
+      "IPB-SEC-010",
+    );
+    expect(await code(layers.uploadPng(makerD, new Uint8Array(2 * 1024 * 1024 + 1)))).toBe(
+      "IPB-SEC-013",
+    );
+    expect(await code(other({}).uploadPng(makerD, png(100, 100)))).toBe("IPB-UX-011");
+    expect(
+      await code(
+        other({ media, reencodeEnabled: async () => false }).uploadPng(makerD, png(100, 100)),
+      ),
+    ).toBe("IPB-UX-011");
+    // A PNG put there another way, or another tenant's, is refused.
+    const key = storageKey("tnt_d", "brand", ulid(), "png");
+    await storage.put(key, png(100, 100), {
+      contentType: "image/png",
+      bucketClass: "PUBLIC_ASSETS",
+    });
+    const raw = { key, sha256: sha256Hex(png(100, 100)), content_type: "image/png" };
+    expect(await code(layers.propose(makerD, { logo_png: { light: raw } }))).toBe("IPB-BRD-001");
+    expect(await code(layers.propose(makerC, { logo_png: { light: up.ref } }))).toBe(
+      "IPB-STOR-001",
+    );
+    const svg = (await layers.uploadSvg(makerD, LOGO)).ref;
+    expect(await code(layers.propose(makerD, { logo: { svg }, logo_png: { light: up.ref } }))).toBe(
+      "ZodError",
+    );
+    const p = await layers.propose(makerD, { logo_png: { light: up.ref } });
+    await approve(checkerD, p.approvalId);
+    expect((await layers.resolveForTenant(makerD)).logoPng).toEqual({ light: up.ref, dark: null });
+  });
+
+  it("a draft is kept with its problem, never served, and proposed once", async () => {
+    const before = await layers.resolveForTenant(makerD);
+    const a = await layers.saveDraft(makerD, { portal_name: "Govt. Help Desk" }, { revision: 0 });
+    expect(a.problem?.code).toBe("IPB-CMS-001");
+    expect(a.draft).toMatchObject({ revision: 1, updatedBy: "usr_d_admin" });
+    expect(await code(layers.saveDraft(ownerD, {}, { revision: 0 }))).toBe("ConflictError");
+    const b = await layers.saveDraft(ownerD, { portal_name: "Example Help Desk" }, { revision: 1 });
+    expect([b.problem, b.draft.revision]).toEqual([null, 2]);
+    expect(await layers.draft(makerB)).toBeNull();
+    expect(await code(layers.draft(checkerD))).toBe("IPB-UX-011");
+    expect(await layers.resolveForTenant(makerD)).toEqual(before);
+    expect(await code(layers.proposeDraft(makerD, 1))).toBe("ConflictError");
+    const p = await layers.proposeDraft(makerD, 2);
+    expect(await layers.draft(makerD)).toBeNull();
+    // Only the person who proposed it takes it back, and only while it waits.
+    expect(await code(layers.withdraw(ownerD, p.version))).toBe("IPB-UX-011");
+    expect((await layers.withdraw(makerD, p.version)).status).toBe("withdrawn");
+    expect((await approvals.get(makerD, p.approvalId)).state).toBe("cancelled");
+    expect(await code(approve(checkerD, p.approvalId))).not.toBeNull();
+    expect(await code(layers.withdraw(makerD, p.version))).toBe("ConflictError");
+    expect(await layers.resolveForTenant(makerD)).toEqual(before);
+    await layers.saveDraft(makerD, {}, { revision: 0 });
+    await layers.discardDraft(ownerD, 1);
+    expect(await layers.draft(makerD)).toBeNull();
+    expect((await ledger("tnt_d", "brand.tenant_layer.%")).map((r) => r.action)).toEqual(
+      expect.arrayContaining([
+        "brand.tenant_layer.draft_save",
+        "brand.tenant_layer.draft_discard",
+        "brand.tenant_layer.withdraw",
+      ]),
+    );
+  });
+
+  it("only the default pack of a product that sends no e-mail goes out without an identity", async () => {
+    const quiet = (sends: boolean) =>
+      new BrandStudio({
+        kernel: db.kernel,
+        audit: db.audit,
+        product: "OH",
+        storage,
+        hooks: {
+          emailIdentityVerified: async () => false,
+          policySetPublished: async () => true,
+          sendsNoEmail: (_c, product) => !sends && product === "OH",
+        },
+      });
+    const revision = async (isDefault: boolean, email: boolean) => {
+      const s = quiet(false);
+      const { id } = await s.createPack(pltMaker, {
+        product: "OH",
+        label: `p${isDefault}${email}`,
+        isDefault,
+      });
+      const { email_identity, ...rest } = packBody({
+        logo: { svg: (await s.uploadLogo(pltMaker, id, LOGO)).ref },
+      });
+      return s.saveDraft(pltMaker, id, {
+        body: email ? { ...rest, email_identity } : rest,
+        hosts: [{ host: `h${isDefault}${email}.example`, role: "APP", verified: true }],
+      });
+    };
+    const main = await revision(true, false);
+    expect(await code(quiet(true).submit(pltMaker, main.id))).toBe("IPB-BRD-005");
+    expect(await code(quiet(false).submit(pltMaker, main.id))).toBeNull();
+    expect(await code(quiet(false).submit(pltMaker, (await revision(false, false)).id))).toBe(
+      "IPB-BRD-005",
+    );
+    expect(await code(quiet(false).submit(pltMaker, (await revision(false, true)).id))).toBe(
+      "IPB-BRD-005",
+    );
   });
 });

@@ -13,3 +13,4 @@ export * from "./studio.js";
 export * from "./raster.js";
 export * from "./tenant-shape.js";
 export * from "./tenant-layer.js";
+export * from "./names.js";

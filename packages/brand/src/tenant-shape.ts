@@ -4,6 +4,7 @@
 // come from the pack. Pure: no storage, no database (the guards that need them are in
 // `tenant-layer.ts`).
 import { z } from "zod";
+import { PORTAL_NAME_MAX } from "./names.js";
 import { BrandPackBody, MediaRef } from "./shape.js";
 
 /** The colour token names a pack defines; a tenant may set only these. */
@@ -168,10 +169,39 @@ export const TenantLayerBody = z
      * Unique group-wide like a domain; DNS and certificates are the product's deployment.
      */
     subdomain: label.optional(),
+    /**
+     * The id of a typeface on the product's own list (PR-EQ-033, `TenantBrandLayerOptions.typefaces`):
+     * never a font name, a file or an address, so a page loads nothing the product does not host.
+     */
+    typeface: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "the id of an approved typeface")
+      .optional(),
+    /** The portal's display name (PR-EQ-034): plain text, checked by `portalNameProblem`. */
+    portal_name: plainText(PORTAL_NAME_MAX, false).optional(),
+    /**
+     * A PNG logo (PR-EQ-047), stored through `TenantBrandLayers.uploadPng` only, instead of the SVG
+     * one. The favicon stays the tenant's SVG favicon or the pack's.
+     */
+    logo_png: z.object({ light: MediaRef, dark: MediaRef.optional() }).strict().optional(),
   })
-  .strict();
+  .strict()
+  .refine((l) => !(l.logo && l.logo_png), {
+    path: ["logo_png"],
+    message: "a layer has an SVG logo or a PNG one, not both",
+  });
 export type TenantLayerBody = z.infer<typeof TenantLayerBody>;
 export type TenantLayerBodyInput = z.input<typeof TenantLayerBody>;
+
+/** A typeface the product hosts itself and offers to its tenants (PR-EQ-033). */
+export interface TenantTypeface {
+  id: string;
+  /** Shown in the picker. */
+  label: string;
+  /** The font stack, as in the pack's `tokens.font.sans`. */
+  sans: string;
+  serif?: string;
+}
 
 /** The fields a layer sets, in a stable order (the checker's diff and the ledger). */
 export const layerFields = (l: TenantLayerBody): string[] =>
@@ -200,7 +230,7 @@ export function layerColours(
 export function applyTenantLayer(
   pack: BrandPackBody,
   layer: TenantLayerBody | null,
-  o: { colours?: boolean } = {},
+  o: { colours?: boolean; typeface?: TenantTypeface | null } = {},
 ): BrandPackBody {
   if (!layer) return pack;
   return BrandPackBody.parse({
@@ -208,6 +238,13 @@ export function applyTenantLayer(
     tokens: {
       ...pack.tokens,
       colour: o.colours === false ? pack.tokens.colour : layerColours(pack.tokens.colour, layer),
+      font: o.typeface
+        ? {
+            ...pack.tokens.font,
+            sans: o.typeface.sans,
+            ...(o.typeface.serif ? { serif: o.typeface.serif } : {}),
+          }
+        : pack.tokens.font,
     },
     logo: layer.logo ?? pack.logo,
     email_identity: layer.email_identity
