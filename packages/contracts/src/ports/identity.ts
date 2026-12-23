@@ -283,6 +283,12 @@ export function customerLogin(channel: CustomerOtpChannel, login: string): strin
   return channel === "email" ? CustomerEmail.parse(v.toLowerCase()) : CustomerPhone.parse(v);
 }
 
+/**
+ * What a code is for, when it is not for signing in: proving a contact point, or adding a second
+ * login to an account. The message must say so, so that nobody reads it out as something else.
+ */
+export type CustomerOtpPurpose = "contact" | "login_link";
+
 /** One code to deliver. `to` is the login being proven; it is never stored by the sender. */
 export interface CustomerOtpMessage {
   tenantId: string;
@@ -291,6 +297,8 @@ export interface CustomerOtpMessage {
   channel: CustomerOtpChannel;
   to: string;
   code: string;
+  /** Absent for a sign-in, step-up or login-change code. A sender that cannot say it must refuse. */
+  purpose?: CustomerOtpPurpose;
   expiresAt: Date;
   locale?: string;
   /** Stable per challenge, so a retried send is the same message. */

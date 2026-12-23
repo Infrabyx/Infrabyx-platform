@@ -783,6 +783,26 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     ...over,
   });
 
+  it("a code of another purpose goes out only on a class of its own (PR-EQ-012)", async () => {
+    const before = smsVars.length;
+    await expect(
+      sender().send({ ...msg("otp-key-0100"), purpose: "contact" }),
+    ).rejects.toMatchObject({ code: "IPB-NTF-003", meta: { purpose: "contact" } });
+    expect(smsVars).toHaveLength(before);
+    await notifyOtpSender({
+      notify: svc,
+      classes: {},
+      purposeClasses: { contact: { sms: "security.sign_in_code" } },
+      recipientRef: (m) => `usr:${m.userId}`,
+      context: () => ctx,
+    }).send({ ...msg("otp-key-0101"), purpose: "contact" });
+    const rows = await db.admin.query<{ recipient_ref: string }>(
+      `select d.recipient_ref from notify.notification n
+         join notify.delivery d on d.notification_id = n.id where n.idempotency_key = 'otp-key-0101'`,
+    );
+    expect(rows.rows).toEqual([{ recipient_ref: "usr:kc-user-1" }]);
+  });
+
   it("sends the code at once, records the delivery, and stores neither the code nor the address", async () => {
     await sender().send(msg("otp-key-0001"));
     expect(smsVars.at(-1)).toEqual(["493817", "5"]);

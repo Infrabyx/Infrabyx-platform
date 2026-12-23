@@ -564,6 +564,25 @@ export interface BrokerRecord extends IdentityProviderInfo {
   idpId?: string;
 }
 
+/** The path segment of every secret that `SecretHandover` stores: `…/idp-handover/<tenant>/<alias>/<ticket>`. */
+export const SECRET_HANDOVER_SEGMENT = "idp-handover";
+
+/**
+ * A handed-over secret serves only the tenant and provider it was handed over for. Without this, one
+ * tenant could name another's reference beside an address of its own, and be sent the secret.
+ */
+function handoverRefAllowed(ref: string, spec: { tenantId: string; alias: string }): boolean {
+  const parts = (parseSecretRef(ref)?.path ?? "").split("/");
+  const at = parts.findIndex((p) => p.toLowerCase() === SECRET_HANDOVER_SEGMENT);
+  if (at < 0) return true;
+  return (
+    parts.length === at + 4 &&
+    parts[at] === SECRET_HANDOVER_SEGMENT &&
+    parts[at + 1] === spec.tenantId &&
+    parts[at + 2] === spec.alias
+  );
+}
+
 /** Validate a broker spec (schema, then the adapter's URL rule) before any call. */
 export function parseBrokerSpec(
   raw: unknown,
@@ -576,6 +595,12 @@ export function parseBrokerSpec(
     throw new PortError("IPB-SEC-018", "IDENTITY", {
       adapter,
       detail: "an identity provider's discovery or metadata URL must be https",
+    });
+  if (spec.protocol === "oidc" && !handoverRefAllowed(spec.clientSecretRef, spec))
+    throw new PortError("IPB-IDN-001", "IDENTITY", {
+      adapter,
+      detail: "the client secret was handed over for another tenant or identity provider",
+      meta: { reason: "secret_ref", definite: true },
     });
   return spec;
 }
