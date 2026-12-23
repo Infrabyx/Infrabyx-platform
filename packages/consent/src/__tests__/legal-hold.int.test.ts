@@ -22,13 +22,13 @@ const purge = (legalHoldCheck?: LegalHoldCheck) =>
     },
     ...(legalHoldCheck ? { legalHoldCheck } : {}),
   });
-const asked = new Map<string, string | undefined>();
+const asked = new Map<string, readonly string[]>();
 const holding =
   (type: string, ids: readonly string[]): LegalHoldCheck =>
   async (q) => {
     expect(q.tenantId).toBe(T);
     if (q.resourceType !== type) return [];
-    for (const x of q.records) asked.set(x.id, x.subjectRef);
+    for (const x of q.records) asked.set(x.id, x.subjectRefs);
     return q.records.map((x) => x.id).filter((id) => ids.includes(id));
   };
 const down: LegalHoldCheck = async () => {
@@ -81,8 +81,15 @@ describe("ConsentPurge.sweep asks the product (PR-OH-24 of 23 Dec)", () => {
     expect(r.deleted).toBe(2);
     // Alone, the first record would read as a consent that still stands.
     expect(await left("record", "id", all)).toEqual([accepted, changed].sort());
-    expect(asked.get(accepted)).toBe(`cid:${a}`);
+    expect(asked.get(accepted)).toEqual([`cid:${a}`]);
     expect(held("consent.record.purge")).toEqual([2, 0]);
+    // A signed-in choice names the person and the visitor: a hold on either is seen.
+    await purge(holding("consent.record", [accepted, changed])).sweep();
+    await purge(async (q) => {
+      for (const x of q.records) asked.set(x.id, x.subjectRefs);
+      return q.records.map((x) => x.id);
+    }).sweep();
+    expect(asked.get(changed)).toEqual(["usr_person", `cid:${a}`]);
 
     expect((await purge().sweep()).deleted).toBe(2);
     expect(held("consent.record.purge").at(-1)).toBeUndefined();
@@ -101,7 +108,7 @@ describe("ConsentPurge.sweep asks the product (PR-OH-24 of 23 Dec)", () => {
     const check = holding("consent.subject_status", [refs[0]!]);
     expect((await purge(check).sweep({ batch: 1 })).subjects).toBe(1);
     expect(await left("subject_status", "subject_ref", refs)).toEqual([refs[0]]);
-    expect(asked.get(refs[0]!)).toBe(refs[0]);
+    expect(asked.get(refs[0]!)).toEqual([refs[0]]);
     expect((await purge(check).sweep()).subjects).toBe(0);
     expect((await purge().sweep()).subjects).toBe(1);
   });
@@ -163,7 +170,7 @@ describe("the purpose-consent purge asks the product (PR-OH-24 of 23 Dec)", () =
 
     const report = await purge(holding("consent.purpose_record", [kept[0]])).dryRunPurposes(T);
     expect(report.records.map((x) => x.id).sort()).toEqual([...late, ...free].sort());
-    expect(asked.get(kept[0])).toBe("per_held");
+    expect(asked.get(kept[0])).toEqual(["per_held"]);
 
     // Held between the dry run and the live run: it stays too.
     const now = holding("consent.purpose_record", [kept[0], late[0]]);

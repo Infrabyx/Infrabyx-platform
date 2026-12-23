@@ -214,13 +214,16 @@ export class FeedbackSweep {
           const before = unheld?.held ?? 0;
           const ids = await unheld?.pick(tx, size, async (exclude, n) =>
             (
-              await tx.query<{ id: string; subject: string }>(
-                `select id, coalesce(user_id, 'cid:' || cid) as subject from feedback.item
+              await tx.query<{ id: string; user_id: string | null; cid: string | null }>(
+                `select id, user_id, cid from feedback.item
                   where closed_at < now() - interval '3 years' and id <> all($2::text[])
                   order by closed_at, id limit $1`,
                 [n, exclude],
               )
-            ).rows.map((x) => ({ id: x.id, subjectRef: x.subject })),
+            ).rows.map((x) => ({
+              id: x.id,
+              subjectRefs: [...(x.user_id ? [x.user_id] : []), ...(x.cid ? [`cid:${x.cid}`] : [])],
+            })),
           );
           const r = await tx.query<{ id: string }>(
             `delete from feedback.item where id in (

@@ -7,7 +7,7 @@
 // renditions (#53) leave with it.
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { AuditSink, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
-import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { askLegalHolds, UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import type { StoragePort } from "@infrabyx/contracts/ports";
 import { cmsServiceContext } from "./repo.js";
 
@@ -22,6 +22,25 @@ export interface PurgeResult {
 }
 
 const NOTHING_DUE = Symbol("nothing due");
+
+/**
+ * A page whose child is held stays too, whether the child is due or not: deleting it would clear the
+ * child's `parent_id` (on delete set null), which changes the held page.
+ */
+const withChildren =
+  (check: LegalHoldCheck): LegalHoldCheck =>
+  async (q, tx) => {
+    const held = await askLegalHolds(check, q, tx);
+    const children = (
+      await tx.query<{ id: string; parent_id: string }>(
+        "select id, parent_id from cms.content_item where parent_id = any($1::text[]) order by id",
+        [q.records.map((r) => r.id)],
+      )
+    ).rows;
+    const kept = await askLegalHolds(check, { ...q, records: children }, tx);
+    for (const c of children) if (kept.has(c.id)) held.add(c.parent_id);
+    return [...held];
+  };
 
 export class CmsPurge {
   constructor(
@@ -58,7 +77,7 @@ export class CmsPurge {
     /** The due rows of one table the product does not hold; null when it is not asked. */
     const unheld = async (tx: Tx, table: "content_item" | "redirect" | "media") => {
       if (!check) return null;
-      const u = new UnheldRecords(check, {
+      const u = new UnheldRecords(table === "content_item" ? withChildren(check) : check, {
         tenantId: PLATFORM_TENANT_ID,
         resourceType: `cms.${table}`,
       });

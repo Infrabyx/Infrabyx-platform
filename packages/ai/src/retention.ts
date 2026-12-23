@@ -200,7 +200,7 @@ export class RunRetention {
                   order by r.created_at, r.id limit $2`,
                 [days, n, exclude],
               )
-            ).rows.map((x) => ({ id: x.id, ...(x.person ? { subjectRef: x.person } : {}) })),
+            ).rows.map((x) => ({ id: x.id, subjectRefs: x.person ? [x.person] : [] })),
           );
           const r = await tx.query<{ id: string }>(
             `delete from ai.run where id in (

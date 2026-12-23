@@ -60,6 +60,8 @@ For each job: a held record stays and its neighbour goes; a batch made only of h
 
 - No row lock while the function is asked: the job's role may not lock consent records. The delete repeats every condition.
 - A held consent record also keeps the same person's later records; a held grant keeps its withdrawal (OWNER-QUESTIONS #337).
+- `subjectRefs`, a list, in place of `subjectRef`: a signed-in person's cookie choice names both the person and the visitor.
+- The parent of a held page stays, because deleting it would change the held page.
 - An answer that is no list, or names a record the job did not ask about, fails the job like an error.
 
 ## 7. Rollback

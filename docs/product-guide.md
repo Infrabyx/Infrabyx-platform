@@ -3965,10 +3965,14 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   const legalHoldCheck: LegalHoldCheck = async ({ tenantId, resourceType, records }, tx) => {
     const { rows } = await tx.query<{ id: string }>(
       `select id from holds.register
-        where tenant_id = $1 and resource_type = $2 and id = any($3) and lifted_at is null`,
-      [tenantId, resourceType, records.map((r) => r.id)],
+        where tenant_id = $1 and lifted_at is null
+          and ((resource_type = $2 and id = any($3)) or (resource_type = 'person' and id = any($4)))`,
+      [tenantId, resourceType, records.map((r) => r.id), records.flatMap((r) => r.subjectRefs)],
     );
-    return rows.map((r) => r.id);
+    const held = new Set(rows.map((r) => r.id));
+    return records
+      .filter((r) => held.has(r.id) || r.subjectRefs.some((p) => held.has(p)))
+      .map((r) => r.id);
   };
   new FeedbackSweep({ kernel, audit, product, service, legalHoldCheck });
   ```
@@ -3977,12 +3981,13 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 
 - **What it is asked:** at most 1,000 records a call, just before the delete and in its transaction, as the job's service
   principal in that tenant. That principal needs read access to your register.
-- **Holds on a person:** `subjectRef` is the person where the record names one: a user id, the reference your product
-  gave to `consent`, or `cid:…` for a visitor. `cms` and `export` records name no person.
+- **Holds on a person:** `subjectRefs` is every reference by which the record names a person: a user id, the reference
+  your product gave to `consent`, and `cid:…` for a visitor. A signed-in person's cookie choice has two. Compare all of
+  them. `cms` and `export` records name no person, so their list is empty.
 - **Answer only with ids you were asked about.** Let an error through: an empty list means "nothing is held". When the
   function throws, or names another id, nothing of that batch is deleted and the job fails.
-- **What stays with a held record:** the same person's later consent records, and the withdrawal after a held grant. If
-  you hold a page, hold its images and its parent page too: `cms` asks about each by itself.
+- **What stays with a held record:** the same person's later consent records, and the withdrawal after a held grant; the
+  parent of a held page. `cms` asks about images by themselves: if you hold a page, hold its images too.
 - **Expired archives:** a held one keeps its file and is still refused for download. In `consent`'s two-step purge the
   dry run leaves held records out, and the live run asks again.
 - **Not asked about:** retired search indexes (copies of text you still have), one-time codes, KYC and idempotency rows.
@@ -3992,8 +3997,11 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   for (const c of legalHoldCheckContractCases({
     tenantId,
     resourceType: "feedback.item",
-    held: [{ id: heldItem }, { id: anItem, subjectRef: heldPerson }],
-    free: { id: anotherItem },
+    held: [
+      { id: heldItem, subjectRefs: [] },
+      { id: anItem, subjectRefs: [heldPerson] },
+    ],
+    free: { id: anotherItem, subjectRefs: [] },
     inTransaction: (fn) => kernel.read(jobContext, fn),
   }))
     it(c.name, () => c.run(legalHoldCheck));

@@ -114,4 +114,21 @@ describe("the 90-day purge asks the product what it holds (PR-OH-24 of 23 Dec)",
     expect((await purge().sweep()).items).toEqual([held.item]);
     expect(await stored(held.media)).toBe(false);
   });
+
+  it("keeps the parent of a held page, due or not, and deletes the page behind it", async () => {
+    const parent = await item(300);
+    const child = await item(1);
+    const other = await item(200);
+    await db.admin.query("update cms.content_item set parent_id = $2 where id = $1", [
+      child,
+      parent,
+    ]);
+    const check: LegalHoldCheck = async (q) =>
+      q.records.map((x) => x.id).filter((id) => id === child);
+    // Without its parent the held page would lose its place: PostgreSQL clears `parent_id`.
+    expect((await purge(check).sweep({ batch: 1 })).items).toEqual([other]);
+    const r = await db.admin.query("select parent_id from cms.content_item where id = $1", [child]);
+    expect(r.rows).toEqual([{ parent_id: parent }]);
+    expect((await purge(async () => []).sweep()).items).toEqual([parent]);
+  });
 });

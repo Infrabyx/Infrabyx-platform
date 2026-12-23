@@ -81,18 +81,36 @@ describe("UnheldRecords", () => {
     expect(sizes).toEqual([1000, 1000, 500]);
   });
 
+  it("keeps the later records only, whatever the batch size", async () => {
+    const all: LegalHoldCandidate[] = [
+      { id: "grant", keepWith: ["p"] },
+      { id: "withdrawal", keepWith: ["p"] },
+    ];
+    for (const size of [1, 10]) {
+      const p = picker(holding("withdrawal"));
+      expect(await p.pick(tx, size, table(all))).toEqual(["grant"]);
+    }
+  });
+
   it("tells the product the tenant, the kind, the ids and the person, and passes the transaction", async () => {
     const seen: unknown[] = [];
     const p = picker(async (q, t) => {
       seen.push(q, t === tx);
       return [];
     });
-    await p.pick(tx, 5, table([{ id: "a", subjectRef: "usr_1", keepWith: ["x"] }, { id: "b" }]));
+    await p.pick(
+      tx,
+      5,
+      table([{ id: "a", subjectRefs: ["usr_1", "cid:v"], keepWith: ["x"] }, { id: "b" }]),
+    );
     expect(seen).toEqual([
       {
         tenantId: "tnt_a",
         resourceType: "feedback.item",
-        records: [{ id: "a", subjectRef: "usr_1" }, { id: "b" }],
+        records: [
+          { id: "a", subjectRefs: ["usr_1", "cid:v"] },
+          { id: "b", subjectRefs: [] },
+        ],
       },
       true,
     ]);

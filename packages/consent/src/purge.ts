@@ -127,7 +127,7 @@ export class ConsentPurge {
         )
       ).rows.map((x) => ({
         id: x.id,
-        subjectRef: x.subject_ref,
+        subjectRefs: [x.subject_ref],
         // A grant kept without its withdrawal would read as a consent that still stands.
         keepWith: [`${x.purpose} ${x.subject_ref}`],
       })),
@@ -451,7 +451,7 @@ export class ConsentPurge {
                   order by updated_at, subject_ref limit $1`,
                 [n, exclude],
               )
-            ).rows.map((x) => ({ id: x.subject_ref, subjectRef: x.subject_ref })),
+            ).rows.map((x) => ({ id: x.subject_ref, subjectRefs: [x.subject_ref] })),
           );
           // The restrictive policy decides which rows may go; this only bounds the batch.
           const r = await tx.query(
@@ -506,15 +506,14 @@ export class ConsentPurge {
                   order by recorded_at, id limit $1`,
                 [n, exclude],
               )
-            ).rows.map((x) => ({
-              id: x.id,
-              subjectRef: x.principal_ref ?? `cid:${x.cid}`,
+            ).rows.map((x) => {
+              const subjectRefs = [
+                ...(x.principal_ref ? [x.principal_ref] : []),
+                ...(x.cid ? [`cid:${x.cid}`] : []),
+              ];
               // A choice kept without the later one that changed it would read as still standing.
-              keepWith: [
-                ...(x.cid ? [`${x.pack} cid:${x.cid}`] : []),
-                ...(x.principal_ref ? [`${x.pack} ${x.principal_ref}`] : []),
-              ],
-            })),
+              return { id: x.id, subjectRefs, keepWith: subjectRefs.map((r) => `${x.pack} ${r}`) };
+            }),
           );
           // The restrictive policy decides which rows may go; this only bounds the batch.
           const r = await tx.query<{ id: string }>(

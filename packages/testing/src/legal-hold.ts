@@ -30,20 +30,25 @@ export function legalHoldCheckContractCases(
   fx: LegalHoldCheckFixtures,
 ): Array<ContractCase<LegalHoldCheck>> {
   if (!fx.held.length) throw new RangeError("the cases need at least one held record");
-  const ask = (check: LegalHoldCheck, records: readonly Asked[]) =>
-    fx.inTransaction((tx) =>
-      check({ tenantId: fx.tenantId, resourceType: fx.resourceType, records }, tx),
-    );
+  /** The ids it names, each once: the jobs accept an answer that repeats one. */
+  const ask = async (check: LegalHoldCheck, records: readonly Asked[]) => [
+    ...new Set(
+      await fx.inTransaction((tx) =>
+        check({ tenantId: fx.tenantId, resourceType: fx.resourceType, records }, tx),
+      ),
+    ),
+  ];
   const held = fx.held.map((r) => r.id);
   const others = Array.from({ length: LEGAL_HOLD_BATCH - 1 }, (_, i) => ({
     id: `${fx.free.id}_${i}`,
+    subjectRefs: [],
   }));
   return [
     {
       name: "names each held record and not its neighbour",
       run: async (check) => {
         for (const r of fx.held) expect(await ask(check, [fx.free, r])).toEqual([r.id]);
-        expect([...(await ask(check, [...fx.held, fx.free]))].sort()).toEqual([...held].sort());
+        expect((await ask(check, [...fx.held, fx.free])).sort()).toEqual([...held].sort());
       },
     },
     {

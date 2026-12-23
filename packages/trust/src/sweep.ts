@@ -155,7 +155,7 @@ export class TrustSweep {
                   order by a.acknowledged_at, a.id limit $1`,
                 [n, years, exclude],
               )
-            ).rows.map((x) => ({ id: x.id, subjectRef: x.user_id })),
+            ).rows.map((x) => ({ id: x.id, subjectRefs: [x.user_id] })),
           );
           // The restrictive policy enforces the 10-year floor and the legal hold; this bounds the batch.
           const r = await tx.query<{ id: string }>(

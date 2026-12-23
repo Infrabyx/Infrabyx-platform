@@ -140,10 +140,10 @@ describe("the sweep asks the product which runs it holds (PR-OH-24 of 23 Dec, R1
     ).rejects.toThrow("register down");
     for (const id of [...held, ...free]) expect(await exists(id)).toBe(true);
 
-    const asked = new Map<string, string | undefined>();
+    const asked = new Map<string, readonly string[]>();
     const r = await retention(async (q) => {
       expect(q).toMatchObject({ tenantId: T, resourceType: "ai.run" });
-      for (const x of q.records) asked.set(x.id, x.subjectRef);
+      for (const x of q.records) asked.set(x.id, x.subjectRefs);
       return q.records.map((x) => x.id).filter((id) => held.includes(id));
     }).sweep({ batch: 1 });
     expect(r).toEqual({ deleted: 2 });
@@ -153,7 +153,7 @@ describe("the sweep asks the product which runs it holds (PR-OH-24 of 23 Dec, R1
     for (const id of [linked, ...held]) expect(await exists(id)).toBe(true);
     // A run kept for its linked record needs no question; the person is the run's principal.
     expect([...asked.keys()].sort()).toEqual([...held, ...free].sort());
-    expect(asked.get(held[0]!)).toBe("usr_x");
+    expect(asked.get(held[0]!)).toEqual(["usr_x"]);
     // Held runs do not use up the sweep's limit.
     const next = await run(T, 200);
     expect(

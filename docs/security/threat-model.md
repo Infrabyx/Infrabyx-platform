@@ -2035,6 +2035,8 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   leaves what it names. It can only delete less: the retention periods, PostgreSQL's delete rules and the platform's own
   holds still apply. **Residual:** a product that gives no function is not protected, and a hold placed after the
   question and before the commit comes too late for that batch.
+- **T (a hold on a person that is missed):** a record that names a person twice (a user and a visitor cookie) gives both.
+- **T (a held page changed by a delete beside it):** the parent of a held page stays, so its place is not cleared.
 - **T (a failure read as "nothing is held"):** a function that throws, answers with no list or names a record it was not
   asked about rolls the batch back and fails the job. The shared cases refuse a function that hides its register's error.
 - **T (a consent that reads as given because its withdrawal was deleted):** a held consent record keeps the same person's

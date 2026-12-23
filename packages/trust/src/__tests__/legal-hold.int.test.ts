@@ -72,17 +72,17 @@ describe("the purge asks the product which acknowledgements it holds (PR-OH-24 o
     expect(await left(all)).toEqual([...all].sort());
 
     entries.length = 0;
-    const asked = new Map<string, string | undefined>();
+    const asked = new Map<string, readonly string[]>();
     const r = await sweep(async (q) => {
       expect(q).toMatchObject({ tenantId: T, resourceType: "trust.acknowledgement" });
-      for (const x of q.records) asked.set(x.id, x.subjectRef);
+      for (const x of q.records) asked.set(x.id, x.subjectRefs);
       return q.records.map((x) => x.id).filter((id) => held.includes(id));
     }).purge({ batch: 1 });
     expect(r).toEqual({ deleted: 2 });
     expect(await left(all)).toEqual([own, ...held].sort());
     // The platform's own hold needs no question.
     expect([...asked.keys()].sort()).toEqual([...held, ...free].sort());
-    expect(asked.get(held[0]!)).toBe(PERSON);
+    expect(asked.get(held[0]!)).toEqual([PERSON]);
     const purges = entries.filter((e) => e.action === "trust.acknowledgement.purge");
     expect(purges.map((e) => (e.after as { held: number }).held)).toEqual([2, 0]);
 

@@ -5,8 +5,8 @@ import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { legalHoldCheckContractCases } from "./legal-hold.js";
 
-const HELD = { id: "fbk_held", subjectRef: "usr_a" };
-const PERSON = { id: "fbk_person", subjectRef: "usr_held" };
+const HELD = { id: "fbk_held", subjectRefs: ["usr_a"] };
+const PERSON = { id: "fbk_person", subjectRefs: ["cid:x", "usr_held"] };
 /** A register read through the transaction, as a product's own would be. */
 const tx = {
   ctx: { tenantId: "tnt_a" },
@@ -22,17 +22,19 @@ const tx = {
 const right: LegalHoldCheck = async (q, t) => {
   const { rows } = await t.query<{ id?: string; person?: string }>("select …", [
     q.records.map((r) => r.id),
-    q.records.map((r) => r.subjectRef ?? ""),
+    q.records.flatMap((r) => r.subjectRefs),
   ]);
   return q.records
-    .filter((r) => rows.some((x) => x.id === r.id || (x.person && x.person === r.subjectRef)))
+    .filter((r) =>
+      rows.some((x) => x.id === r.id || (x.person && r.subjectRefs.includes(x.person))),
+    )
     .map((r) => r.id);
 };
 const cases = legalHoldCheckContractCases({
   tenantId: "tnt_a",
   resourceType: "feedback.item",
   held: [HELD, PERSON],
-  free: { id: "fbk_free", subjectRef: "usr_b" },
+  free: { id: "fbk_free", subjectRefs: ["usr_b"] },
   inTransaction: (fn) => fn(tx),
 });
 async function failing(check: LegalHoldCheck): Promise<string[]> {
@@ -75,7 +77,7 @@ describe("legalHoldCheckContractCases (PR-OH-24 of 23 Dec)", () => {
       tenantId: "tnt_a",
       resourceType: "feedback.item",
       held: [HELD],
-      free: { id: "fbk_free" },
+      free: { id: "fbk_free", subjectRefs: [] },
       inTransaction: (fn) => fn(tx),
       readsTransaction: false,
     });
@@ -88,7 +90,7 @@ describe("legalHoldCheckContractCases (PR-OH-24 of 23 Dec)", () => {
         tenantId: "tnt_a",
         resourceType: "feedback.item",
         held: [],
-        free: { id: "x" },
+        free: { id: "x", subjectRefs: [] },
         inTransaction: (fn) => fn(tx),
       }),
     ).toThrow(/held/);

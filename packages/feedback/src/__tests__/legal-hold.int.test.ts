@@ -88,16 +88,16 @@ describe("the purge asks the product which items it holds (PR-OH-24 of 23 Dec)",
       [T, held],
     );
     entries.length = 0;
-    const asked = new Map<string, string | undefined>();
+    const asked = new Map<string, readonly string[]>();
     const r = await sweep(async (q, tx) => {
-      for (const x of q.records) asked.set(x.id, x.subjectRef);
+      for (const x of q.records) asked.set(x.id, x.subjectRefs);
       return register(q, tx);
     }).purge({ batch: 1 });
     // The two free items and the one the failing answer left in the test before.
     expect(r.deleted).toBe(3);
     expect(await left([...held, ...free])).toEqual([...held].sort());
-    expect(asked.get(held[0]!)).toBe(PERSON);
-    expect(asked.get(held[2]!)).toBe(`cid:${VISITOR}`);
+    expect(asked.get(held[0]!)).toEqual([PERSON]);
+    expect(asked.get(held[2]!)).toEqual([`cid:${VISITOR}`]);
     const purges = entries.filter((e) => e.action === "feedback.item.purge");
     expect(purges.map((e) => (e.after as { held: number }).held)).toEqual([0, 3, 0]);
   });
@@ -125,8 +125,8 @@ describe("the shared cases on a register read through the kernel's transaction",
   for (const c of legalHoldCheckContractCases({
     tenantId: T,
     resourceType: "feedback.item",
-    held: [{ id: held }],
-    free: { id: newId("fbk") },
+    held: [{ id: held, subjectRefs: [] }],
+    free: { id: newId("fbk"), subjectRefs: [] },
     inTransaction: (fn) =>
       db.kernel.read(
         { tenantId: T, principal: { id: "svc_feedback_sla", type: "service", roles: [] } },
