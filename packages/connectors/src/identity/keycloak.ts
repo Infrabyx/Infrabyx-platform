@@ -1305,7 +1305,8 @@ export class KeycloakIdentity implements IdentityPort {
           "the account belongs to another tenant than the identity provider it signed in with",
         meta: { reason: "idp_tenant" },
       });
-    return { ...claims, idp };
+    // Only the tenant's own provider is vouched for; another alias proves nothing (PR-EQ-025 (1)).
+    return broker?.managed ? { ...claims, idp } : claims;
   }
 
   async removeIdentityProvider(tenantId: string, alias: string): Promise<{ removed: boolean }> {

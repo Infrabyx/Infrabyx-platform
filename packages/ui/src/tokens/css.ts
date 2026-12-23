@@ -5,6 +5,7 @@
 import {
   buildTheme,
   contrastFailures,
+  DECLARED_PAIRS,
   devanagariStack,
   SCALES,
   SHAPE_TOKENS,
@@ -16,12 +17,19 @@ import {
 
 const rem = (px: number) => `${px / 16}rem`;
 
+/** The value, or an error when it could end its declaration or open a comment. */
+function cssValue(name: string, v: string): string {
+  if (!v.trim() || /[;{}<>]|\/\*/.test(v))
+    throw new Error(`themeCss: ${name} is not a CSS value: ${v}`);
+  return v;
+}
+
 export function tokenDeclarations(set: TokenSet): string {
   const lines: string[] = [];
   for (const [k, v] of Object.entries(set.colours)) lines.push(`--color-${k}: ${v};`);
-  lines.push(`--font-body: ${set.fonts.body};`);
-  lines.push(`--font-heading: ${set.fonts.heading};`);
-  lines.push(`--font-mono: ${set.fonts.mono};`);
+  lines.push(`--font-body: ${cssValue("font-body", set.fonts.body)};`);
+  lines.push(`--font-heading: ${cssValue("font-heading", set.fonts.heading)};`);
+  lines.push(`--font-mono: ${cssValue("font-mono", set.fonts.mono)};`);
   lines.push(
     `color-scheme: ${set.theme === "dark" || set.theme === "hc_dark" ? "dark" : "light"};`,
   );
@@ -46,20 +54,21 @@ function scaleDeclarations(): string {
 function shapeDeclarations(set: TokenSet): string {
   return SHAPE_TOKENS.flatMap((k) => {
     const v = set.shape?.[k];
-    if (v === undefined) return [];
-    if (!v.trim() || /[;{}<>]/.test(v)) throw new Error(`themeCss: ${k} is not a CSS value: ${v}`);
-    return [`--${k}: ${v};`];
+    return v === undefined ? [] : [`--${k}: ${cssValue(k, v)};`];
   }).join(" ");
 }
 
 /** A product's own sets pass the same contrast check as the platform's (IPB-07 §07.4.1). */
 function checked(sets: Readonly<Record<Theme, TokenSet>>): Readonly<Record<Theme, TokenSet>> {
-  for (const t of THEMES)
+  for (const t of THEMES) {
+    if (sets[t].theme !== t)
+      throw new Error(`themeCss: ${t}: the set given is for ${sets[t].theme}`);
     for (const [name, colour] of Object.entries(sets[t].colours))
       if (!/^#[0-9A-F]{6}$/i.test(colour))
         throw new Error(`themeCss: ${t}: ${name} is not a #RRGGBB colour: ${colour}`);
+  }
   const low = THEMES.flatMap((t) =>
-    contrastFailures(sets[t]).map(
+    contrastFailures({ ...sets[t], pairs: DECLARED_PAIRS }).map(
       (f) => `${t}: ${f.fg} on ${f.bg} is ${f.ratio.toFixed(2)}:1, needs ${f.min}:1`,
     ),
   );

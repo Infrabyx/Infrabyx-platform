@@ -39,7 +39,8 @@ export const VerifiedClaims = z.object({
   auth_time: z.number().int().nonnegative().optional(),
   /**
    * The alias of the tenant's identity provider the person signed in through (PR-EQ-025 (1)), as
-   * the adapter verified it; absent for a sign-in on the platform's own page. Set by an adapter
+   * the adapter verified it; absent for a sign-in on the platform's own page, and for a provider
+   * the adapter cannot tie to the tenant (configured by hand, or removed since). Set by an adapter
    * that can tell (Keycloak with `identityBrokers`), so absence alone never proves a local sign-in.
    */
   idp: z.string().min(1).max(255).optional(),

@@ -315,6 +315,23 @@ describe("Equator's own theme and a product's whole token set (PR-EQ-019)", () =
     const odd = setsOf("OH");
     odd.light = { ...odd.light, shape: { "radius-chip": "1px; } body { display: none" } };
     expect(() => themeCss(odd)).toThrow(/radius-chip/);
+    const open = setsOf("OH");
+    open.light = { ...open.light, shape: { "radius-chip": "1px /* wider" } };
+    expect(() => themeCss(open)).toThrow(/radius-chip/);
+    for (const f of ["body", "heading", "mono"] as const) {
+      const font = setsOf("OH");
+      font.dark = {
+        ...font.dark,
+        fonts: { ...font.dark.fonts, [f]: "x; } body { display: none" },
+      };
+      expect(() => themeCss(font)).toThrow(new RegExp(`font-${f}`));
+    }
+    // A set checks against its own floor, whatever it says of itself.
+    const swapped = setsOf("OH");
+    swapped.hc_dark = swapped.dark;
+    expect(() => themeCss(swapped)).toThrow(/hc_dark: the set given is for dark/);
+    const unpaired = { ...pale, dark: { ...pale.dark, pairs: [] } };
+    expect(() => themeCss(unpaired)).toThrow(/dark: text-muted on surface/);
     const worse = setsOf("OH");
     worse.light = {
       ...worse.light,

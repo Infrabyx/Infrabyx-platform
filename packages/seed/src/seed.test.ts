@@ -252,6 +252,17 @@ describe("@IPB-11-AT-04 seed credentials never reach logs or git", () => {
       "SEED_CREDENTIALS.worktree.md\n",
     );
   });
+  it("excludes the file by its path in the repository, from a subfolder or by an absolute path", async () => {
+    const root = await mkdtemp(join(tmpdir(), "seedroot-"));
+    await mkdir(join(root, ".git", "info"), { recursive: true });
+    const pkg = join(root, "apps", "api");
+    await mkdir(pkg, { recursive: true });
+    await run({ repoRoot: pkg, filePath: join(pkg, "SEED_CREDENTIALS.md"), noFile: false });
+    expect(await readFile(join(root, ".git", "info", "exclude"), "utf8")).toBe(
+      "apps/api/SEED_CREDENTIALS.md\n",
+    );
+    await expect(stat(join(pkg, ".git"))).rejects.toThrow();
+  });
   it("writes a 0600 file, one vault entry per persona, one stdout line and no password anywhere else", async () => {
     const r = await run();
     const personas = personasFor("FBX");

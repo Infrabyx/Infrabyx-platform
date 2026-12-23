@@ -8,8 +8,8 @@
 // and only a missing user is created, with the recorded password. With `rotate`, or without a current
 // record, every persona gets a new password, and a user the IdP already holds (IPB-PORT-004 on create)
 // has its password reset through `IdentityProvisioning.setPassword`.
-import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { appendFile, chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   PRODUCT_EMAIL_LABEL,
   SEED_REFUSED_ENVS,
@@ -156,6 +156,14 @@ function render(
   return lines.join("\n");
 }
 
+/** The nearest folder at or above `from` that holds `.git`, or `from` when there is none. */
+async function gitRoot(from: string): Promise<string> {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (await stat(join(dir, ".git")).catch(() => null)) return dir;
+    if (dir === dirname(dir)) return resolve(from);
+  }
+}
+
 /** Git's common directory. A worktree's `.git` is a file that names its own directory (PR-EQ-029). */
 async function gitCommonDir(repoRoot: string): Promise<string> {
   const dotGit = join(repoRoot, ".git");
@@ -167,9 +175,12 @@ async function gitCommonDir(repoRoot: string): Promise<string> {
   return resolve(gitDir, common.trim());
 }
 
-async function excludeFromGit(repoRoot: string, filePath: string): Promise<void> {
-  const exclude = join(await gitCommonDir(repoRoot), "info", "exclude");
-  const entry = filePath.replace(/^\.\//, "");
+async function excludeFromGit(from: string, filePath: string): Promise<void> {
+  const root = await gitRoot(from);
+  // Git matches a pattern against the path inside the repository.
+  const entry = relative(root, resolve(from, filePath)).split(sep).join("/");
+  if (entry.startsWith("../") || isAbsolute(entry)) return; // outside the repository
+  const exclude = join(await gitCommonDir(root), "info", "exclude");
   let current = "";
   try {
     current = await readFile(exclude, "utf8");
