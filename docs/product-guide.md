@@ -3954,6 +3954,67 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kn. Prove a contact point, and hand a client secret straight to SECRETS (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify` minors; migration `connectors` 0018; PR-EQ-012, PR-EQ-025 (3); R1-D-556)
+
+**A mobile number or an email address, for staff and customers:**
+
+```ts
+const contact = new ContactVerification({ store, sender, settings }); // the store and sender of customer sign-in
+const c = await contact.start({
+  tenantId,
+  principalId,
+  session: claims.sid,
+  channel: "sms",
+  address: "+919800000001",
+});
+const ok = await contact.confirm({
+  tenantId,
+  principalId,
+  session: claims.sid,
+  channel: "sms",
+  address: "+919800000001",
+  challengeId: c.challengeId,
+  code,
+});
+// { channel, address, verifiedAt }: save it with the person.
+```
+
+- **Your sender must know the purpose:** give `notifyOtpSender` `purposeClasses: { contact: { sms: "security.contact_code",
+email: "security.contact_code" } }` and add that class with texts that say what the code is for. Without it the code is
+  refused, never sent with the sign-in text. For staff also pass `recipientRef`. A sender of your own must look at
+  `message.purpose`.
+- The code works for that person, in that session, for that address, once. Codes are counted per person and per address,
+  apart from sign-in, so a wrong one here never locks anybody out.
+- It proves that the person can read messages at the address. It proves no identity and signs nobody in.
+- **A product with staff only** also runs the customer sign-in retention job (`CustomerSignInRetention`), or the code
+  rows stay.
+
+**A tenant's client secret, without staff seeing it:**
+
+```ts
+const handover = new SecretHandover({
+  kernel,
+  audit,
+  secrets,
+  pathPrefix: "secrets/prod/identity/keycloak",
+  context,
+});
+const inv = await handover.invite(ctx, { alias: "acme-sso" }); // { id, ticket, clientSecretRef, expiresAt }
+// On a route that takes the ticket and the value, and nothing else:
+await handover.accept(ticket, value); // { clientSecretRef }
+await handover.state(ctx, inv.id); // "waiting" | "stored" | "failed" | "expired"
+```
+
+- Put `clientSecretRef` in the identity provider's settings, for your checker to approve. Every ticket has a path of its
+  own, so a later hand-over never changes a secret that was approved.
+- A ticket works once, for 15 minutes. If SECRETS fails, it is spent: invite again. Put the ticket in the page's
+  fragment (`#`), not in the query, so that it stays out of access logs.
+- **Keep the body out of your logs.** The value passes through your process, because a browser cannot write to a vault
+  without a credential. The platform does not log it, audit it or return it.
+- Saving an identity provider with a reference that was handed over for another tenant or provider is refused
+  (`secret_ref`). References you keep elsewhere are yours to check, as before.
+- **Adopt:** run the `connectors` migrations. Nothing else changes until you use them.
+
 ## 7km. A person's own factors, sessions and sign-in history (`@infrabyx/contracts`, `@infrabyx/connectors` minors; PR-EQ-007, PR-EQ-015; R1-D-555)
 
 ```ts

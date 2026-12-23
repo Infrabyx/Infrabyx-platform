@@ -45,7 +45,7 @@ Linking is off until `int.identity.customer.second_login.enabled`. Turning it of
 | Staff can never link                          | The calls take the verified customer claims. A staff token has no device, and claims with `act` are refused                                                                       |
 | The second login has its own account          | Refused (`login_taken`), said only after its code was proved; nothing is merged                                                                                                   |
 
-- Migration `connectors` 0018: `customer_second_login (tenant_id, login_hash, user_id, channel, hint, linked_at)`, forced RLS, one row per login and per account. The hash of a phone number can be guessed, so it is CONFIDENTIAL. A row goes when its login is removed or the account closes, and by nothing else.
+- Migration `connectors` 0019: `customer_second_login (tenant_id, login_hash, user_id, channel, hint, linked_at)`, forced RLS, one row per login and per account. The hash of a phone number can be guessed, so it is CONFIDENTIAL. A row goes when its login is removed or the account closes, and by nothing else.
 - **One lock** per tenant and login hash covers sign-in for an unknown login, linking and login change. So a sign-in cannot open an account for a login while it is being linked.
 - **Existing methods look at which login is named.** `confirmLoginChange` for the second login changes the row and leaves the first alone. `retireLogin` for the second login removes that login only and leaves the account open.
 - **Removing the first login** moves the account to the second and then deletes the row. A row whose login is the account's own means that this stopped half-way; the next call finishes it.
@@ -57,7 +57,7 @@ Linking is off until `int.identity.customer.second_login.enabled`. Turning it of
 
 ## 5. A tenant's client secret, straight into SECRETS (PR-EQ-025 (3))
 
-- `SecretHandover` in `connectors`, with a table for tickets (migration 0019, forced RLS): `invite(ctx, { alias })` makes a ticket for one use, valid 15 minutes, of which only the hash is kept. `accept(ticket, value)` claims it in one statement, writes the value to SECRETS and answers only the reference.
+- `SecretHandover` in `connectors`, with a table for tickets (migration 0018, forced RLS): `invite(ctx, { alias })` makes a ticket for one use, valid 15 minutes, of which only the hash is kept. `accept(ticket, value)` claims it in one statement, writes the value to SECRETS and answers only the reference.
 - **A new path for each ticket**, with tenant, alias and ticket in it. So a second hand-over never changes the secret behind a reference that a checker approved.
 - `upsertIdentityProvider` refuses a hand-over reference whose tenant or alias is not that of the provider being saved.
 - Nothing reads the value back, and it is never logged, in an error, an audit entry or an event. At most 4,096 printable characters.

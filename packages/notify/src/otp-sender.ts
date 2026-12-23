@@ -5,27 +5,42 @@
 // failure, a sandbox tenant's `sandboxed` delivery, R1-D-87) is refused with IPB-NTF-004 (kill switch) or IPB-NTF-003, so the customer sees that no code is on its way.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
-import type { CustomerOtpChannel, CustomerOtpSender } from "@infrabyx/contracts/ports";
+import type {
+  CustomerOtpChannel,
+  CustomerOtpPurpose,
+  CustomerOtpSender,
+} from "@infrabyx/contracts/ports";
 import type { NotifyService } from "./service.js";
 
 export function notifyOtpSender(o: {
   notify: Pick<NotifyService, "sendOneTimeCode">;
   /** The product's security class per channel, e.g. `{ sms: "security.sign_in_code" }`. */
   classes: Partial<Record<CustomerOtpChannel, string>>;
+  /**
+   * The classes of codes that are not for signing in, per purpose and channel, e.g.
+   * `{ contact: { sms: "security.contact_code" } }`: their templates say what the code is for. A code
+   * of a purpose without a class is refused, never sent with the sign-in text.
+   */
+  purposeClasses?: Partial<Record<CustomerOtpPurpose, Partial<Record<CustomerOtpChannel, string>>>>;
+  /**
+   * The reference a delivery is recorded against. Default `cus:<userId>`. A product whose staff also
+   * prove contact points names them here.
+   */
+  recipientRef?(message: { tenantId: string; userId: string }): string;
   /** The service context NOTIFY records the delivery under, for the customer's tenant. */
   context(tenantId: string): KernelContext;
 }): CustomerOtpSender {
   return {
     async send(m) {
-      const cls = o.classes[m.channel];
+      const cls = (m.purpose ? o.purposeClasses?.[m.purpose] : o.classes)?.[m.channel];
       if (!cls)
         throw new IpbError("IPB-NTF-003", {
-          detail: `no sign-in code class for ${m.channel}`,
-          meta: { channel: m.channel },
+          detail: `no ${m.purpose ?? "sign-in"} code class for ${m.channel}`,
+          meta: { channel: m.channel, ...(m.purpose ? { purpose: m.purpose } : {}) },
         });
       const state = await o.notify.sendOneTimeCode(o.context(m.tenantId), {
         class: cls,
-        recipientRef: `cus:${m.userId}`,
+        recipientRef: o.recipientRef?.(m) ?? `cus:${m.userId}`,
         channel: m.channel,
         address: m.to,
         code: m.code,

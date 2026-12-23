@@ -1,0 +1,94 @@
+// Proving a contact point (PR-EQ-012; R1-D-556).
+import { describe, expect, it } from "vitest";
+import type { CustomerOtpMessage } from "@infrabyx/contracts";
+import { ContactVerification } from "../contact-verification.js";
+import { MemoryCustomerAuthStore } from "../customer.js";
+
+const me = {
+  tenantId: "tnt_a",
+  principalId: "usr_1",
+  session: "s-1",
+  channel: "email" as const,
+  address: "Asha@Example.test ",
+};
+function setup() {
+  let now = Date.UTC(2026, 11, 23);
+  const sent: CustomerOtpMessage[] = [];
+  const store = new MemoryCustomerAuthStore();
+  const v = new ContactVerification({
+    store,
+    sender: { send: async (m) => void sent.push(m) },
+    now: () => now,
+  });
+  return { v, store, sent, pass: (s: number) => (now += s * 1000), at: () => now };
+}
+const reason = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: { meta?: { reason?: string } }) => e.meta?.reason ?? String(e),
+  );
+const wrong = (code: string) => (code === "000000" ? "000001" : "000000");
+
+describe("ContactVerification", () => {
+  it("proves an address once and says what the code is for", async () => {
+    const { v, sent, store, at } = setup();
+    const c = await v.start(me);
+    expect(sent[0]).toMatchObject({ to: "asha@example.test", purpose: "contact", userId: "usr_1" });
+    // Neither the address nor the code is stored.
+    const kept = JSON.stringify(await store.getChallenge("tnt_a", c.challengeId));
+    expect(kept).not.toMatch(/asha|usr_1/i);
+    expect(kept).not.toContain(sent[0]!.code);
+    const done = { ...me, challengeId: c.challengeId, code: sent[0]!.code };
+    expect(await v.confirm(done)).toEqual({
+      channel: "email",
+      address: "asha@example.test",
+      verifiedAt: new Date(at()).toISOString(),
+    });
+    expect(await reason(v.confirm(done))).toBe("challenge");
+  });
+
+  it("refuses another person, session, address, tenant and an old code", async () => {
+    const { v, sent, pass } = setup();
+    const c = await v.start(me);
+    const ok = { ...me, challengeId: c.challengeId, code: sent[0]!.code };
+    for (const other of [
+      { principalId: "usr_2" },
+      { session: "s-2" },
+      { tenantId: "tnt_b" },
+      { channel: "sms" as const, address: "+919800000001" },
+    ])
+      expect(await reason(v.confirm({ ...ok, ...other }))).toBe("challenge");
+    expect(await reason(v.confirm({ ...ok, address: "other@example.test" }))).toBe("code");
+    pass(3600);
+    expect(await reason(v.confirm(ok))).toBe("challenge");
+  });
+
+  it("limits codes per person and per address, apart from sign-in", async () => {
+    const { v, sent, store } = setup();
+    await v.start(me);
+    expect(await reason(v.start({ ...me, address: "b@example.test" }))).toBe("resend_interval");
+    expect(await reason(v.start({ ...me, principalId: "usr_2" }))).toBe("resend_interval");
+    expect(sent).toHaveLength(1);
+    // The sign-in guard of the same person is untouched.
+    const { customerIdentitySettings } = await import("../customer.js");
+    await store.reserveSend("tnt_a", "usr_1", customerIdentitySettings(), Date.UTC(2026, 11, 23));
+  });
+
+  it("wrong codes use the code up", async () => {
+    const { v, sent } = setup();
+    const c = await v.start(me);
+    const bad = { ...me, challengeId: c.challengeId, code: wrong(sent[0]!.code) };
+    const seen: Array<string | null> = [];
+    for (let i = 0; i < 7; i++) seen.push(await reason(v.confirm(bad)));
+    expect(seen[0]).toBe("code");
+    expect(seen.at(-1)).not.toBe("code");
+    expect(await reason(v.confirm({ ...bad, code: sent[0]!.code }))).not.toBeNull();
+  });
+
+  it("refuses what is not an address", async () => {
+    const { v } = setup();
+    expect(await reason(v.start({ ...me, address: "nobody" }))).toBe("address");
+    expect(await reason(v.start({ ...me, channel: "sms", address: "98000" }))).toBe("address");
+    await expect(v.start({ ...me, session: "" })).rejects.toThrow(RangeError);
+  });
+});

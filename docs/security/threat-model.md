@@ -2139,6 +2139,20 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
   it on. The adapter never returns it. The admin client can read events only then.
 - **T (a session outlives its end):** the revocation is recorded before the identity service is called.
 
+### 3.294 Proving a contact point, and handing over a client secret (PR-EQ-012, PR-EQ-025 (3); R1-D-556)
+
+- **S (a code for one thing is used for another):** contact codes carry their own purpose; sign-in, step-up and login
+  change refuse them, and the other way round. The message says what the code is for, or is not sent.
+- **S (a code is used elsewhere):** it is bound to the person, their session, the channel and the address.
+- **D (messages to a stranger; lock-out):** codes are counted per person and per address. These guards are apart from
+  sign-in. Someone can use up an address's codes for a while; that stops only its verification.
+- **I (the client secret):** the value goes to SECRETS and nowhere else. An adapter's error is replaced, because it could
+  quote the value. It is in the product's memory for a moment, and in a request log if the product writes bodies there.
+- **E (another tenant's secret):** a handed-over reference serves only the tenant and provider in its path. Otherwise a
+  tenant could name another's reference beside its own token address, and be sent the secret.
+- **T (a secret changes after approval):** each ticket has a new path, and the database lets it be used once.
+- **R / D (guessed tickets):** 256 random bits; a wrong ticket writes nothing, so nobody can fill the ledger.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched
