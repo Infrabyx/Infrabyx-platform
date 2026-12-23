@@ -193,6 +193,17 @@ describe("restricted folders (PR-FBX-903, owner #257 and #269)", () => {
     expect(csv).toMatch(
       /07 People\/restricted-hr\.zip\.enc,[0-9a-f]{64},\d+,text\/plain,,,,,[^,]*,[^,]*,,Y,/,
     );
+    // A held record inside the sealed folder marks the sealed file (PR-OH-24 of 23 Dec).
+    const held = await buildArchive(
+      await input({
+        profile: PEOPLE,
+        restrictedKeys: keys,
+        legalHold: { datasets: ["membership"] },
+      }),
+    );
+    expect(held.files.get("00 Start Here/export-manifest.csv")!.toString("utf8")).toMatch(
+      /07 People\/restricted-hr\.zip\.enc,.*,Y,[a-z]+,Y,N\r\n/,
+    );
     // No plaintext of the folder anywhere in the outer archive.
     for (const b of built.files.values()) expect(b.includes(Buffer.from("usr_b"))).toBe(false);
 

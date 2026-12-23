@@ -31,5 +31,11 @@
   "0030_ecosystem_inbox_original_regulated.sql": "bf474bfea9ee3716abf7088566bf0efec5eef8e893e6480ebccb988727cf4807",
   "0031_breakglass_tenant_approval.sql": "ecd1f77070b0ff3a0a3a104126c584569c25c817903a415974c7b154f259ad2a",
   "0032_breakglass_tenant_read_two_approvers.sql": "4e2cb5e37f389218b58e9fe9efe11e4429ee5edc577af7b4081c9e6bfee3fe32",
-  "0033_ecosystem_inbox_unsigned_original.sql": "4bcbd02682a887078e7c3800b58202d06c2c943ea17314334e7fb4f60834e4dc"
+  "0033_ecosystem_inbox_unsigned_original.sql": "4bcbd02682a887078e7c3800b58202d06c2c943ea17314334e7fb4f60834e4dc",
+  "0034_support_refusal_reason_breakglass_decided.sql": "7b09ca9a28b3906d054208bb9dcd3fed2a3de153c0c4ae0326e5d77a048bf7a1",
+  "0035_function_assignment_per_entity.sql": "dac030a3ea99dc1cfc5984309ef4547573347150d00cb78a8f93b526622f7885",
+  "0036_function_assignment_attribute.sql": "fd881a9dc37fe6efcf4f050e2e8b9e8d51531850eb1a7e7b623c384fc939f790",
+  "0037_entity_allowed.sql": "adcfa2cfffe3d5d5c335a76aabe6c233677494650672188b38f331af37dc1aba",
+  "0039_entity_ecosystem_id.sql": "c3147b061d5c9ce9221b427aba51177572765e5d9e00d199d0d464e9bad8dd47",
+  "0040_approval_required_checkers.sql": "b2b20afd538d1b838b0ca8f5015d82a6d262c3d594daedf31139336a7d5ec52b"
 }

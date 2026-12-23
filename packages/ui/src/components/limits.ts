@@ -7,5 +7,8 @@ export const MAX_TOP_LEVEL_NAV = 7;
 /** The sidebar's id when `AppShell` has `sidebarDrawer` (R2c): `SidebarMenuButton`'s target. */
 export const SIDEBAR_ID = "ibx-sidebar";
 
+/** The id of the button that opens it. */
+export const MENU_BUTTON_ID = "sidebar-menu";
+
 /** The search sheet's id in a `compact` header (R1-D-530): the search button's popover target. */
 export const SEARCH_SHEET_ID = "ibx-search-sheet";

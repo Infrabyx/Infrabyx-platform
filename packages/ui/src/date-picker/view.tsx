@@ -7,7 +7,7 @@
 // segments and days, Up and Down change a segment, PageUp and PageDown change the month, Esc closes
 // the calendar and focus returns to the button. Strings come in as props from the server wrapper.
 import { parseDate, type CalendarDate, type DateValue } from "@internationalized/date";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Calendar,
@@ -25,6 +25,8 @@ import {
   Popover,
   Text,
 } from "react-aria-components";
+import { CHECK_EVENT, FIXED_EVENT, PROBLEM_ATTR, WIDGET_ATTR } from "../form/picker.js";
+import { afterPress, watchPresses } from "../form/press.js";
 import { displayIso } from "./iso.js";
 
 export interface BusinessDatePickerStrings {
@@ -35,6 +37,10 @@ export interface BusinessDatePickerStrings {
   openCalendar: string;
   previousMonth: string;
   nextMonth: string;
+  /** The date is required and empty. */
+  missing: string;
+  /** Some of its parts are filled and some are not. */
+  incomplete: string;
   /** "Struck dates are non-business days. Business date 30-11-2026." */
   legend: string;
   /** With "{date}" where the chosen date goes. */
@@ -70,8 +76,25 @@ export interface BusinessDatePickerViewProps {
 /** 0 Sunday … 6 Saturday for a calendar date, independent of the locale's first day. */
 const weekday = (d: DateValue) => new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay();
 
+type Filled = "none" | "part" | "all";
+
+/** How much of the typed date is there, read from its parts: React Aria reports only a whole date. */
+function filledIn(root: Element): Filled {
+  const parts = root.querySelectorAll(".ibx-datepicker__input [role=spinbutton]");
+  const empty = root.querySelectorAll(".ibx-datepicker__input [role=spinbutton][data-placeholder]");
+  if (empty.length === 0) return "all";
+  return empty.length === parts.length ? "none" : "part";
+}
+
 export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
   const [serverError, setServerError] = useState(p.error);
+  const [value, setValue] = useState<DateValue | null>(
+    p.defaultValue ? parseDate(p.defaultValue) : null,
+  );
+  const [filled, setFilled] = useState<Filled>(p.defaultValue ? "all" : "none");
+  // An empty or half-typed date is an error only once the person has left it or tried to send it.
+  const [checked, setChecked] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const closed = new Set(p.nonBusinessDates ?? []);
   const off = new Set(p.weeklyOff ?? []);
   const nonBusiness = (d: DateValue) => closed.has(d.toString()) || off.has(weekday(d));
@@ -85,14 +108,61 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
       return p.strings.notBusinessDay.replace("{date}", displayIso(v.toString()));
     return null;
   };
+  const gap =
+    filled === "part"
+      ? p.strings.incomplete
+      : filled === "none" && p.required
+        ? p.strings.missing
+        : undefined;
+  const problem = gap ?? validate(value) ?? undefined;
+  const shown = serverError ?? (checked ? gap : undefined);
+
+  useEffect(() => {
+    watchPresses();
+    const el = root.current;
+    if (!el) return;
+    const read = () => setFilled(filledIn(el));
+    const parts = new MutationObserver(read);
+    parts.observe(el, { subtree: true, childList: true, attributeFilter: ["data-placeholder"] });
+    read();
+    const check = () => setChecked(true);
+    el.addEventListener(CHECK_EVENT, check);
+    return () => {
+      parts.disconnect();
+      el.removeEventListener(CHECK_EVENT, check);
+    };
+  }, []);
+
+  const had = useRef(problem);
+  useEffect(() => {
+    if (had.current && !problem) {
+      setChecked(false);
+      root.current?.dispatchEvent(new Event(FIXED_EVENT, { bubbles: true }));
+    }
+    had.current = problem;
+  }, [problem]);
+
   return (
     <I18nProvider locale={p.locale}>
       {/* The wrapper styles the hidden native date input React Aria adds for autofill, whose inline
           style a strict CSP drops from server-rendered markup. */}
-      <div className="ibx-datepicker-wrap">
+      <div
+        className="ibx-datepicker-wrap"
+        ref={root}
+        {...{ [WIDGET_ATTR]: p.id, [PROBLEM_ATTR]: problem }}
+        onBlur={(e) => {
+          const to = e.relatedTarget;
+          if (to instanceof Element && (root.current?.contains(to) || to.closest("[role=dialog]")))
+            return;
+          afterPress(() => {
+            // Leaving an untouched field says nothing; a half-typed date is said at once.
+            if (root.current && filledIn(root.current) === "part") setChecked(true);
+          });
+        }}
+      >
         <DatePicker<CalendarDate>
           id={p.id}
-          className={`ibx-field ibx-datepicker${serverError ? " ibx-field--error" : ""}`}
+          className={`ibx-field ibx-datepicker${shown ? " ibx-field--error" : ""}`}
           name={p.name}
           {...(p.defaultValue ? { defaultValue: parseDate(p.defaultValue) } : {})}
           placeholderValue={parseDate(p.businessDate)}
@@ -100,12 +170,15 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
           {...(max ? { maxValue: max } : {})}
           {...(p.allowNonBusinessDays ? {} : { isDateUnavailable: nonBusiness })}
           isRequired={p.required === true}
-          {...(serverError ? { isInvalid: true } : {})}
+          {...(shown ? { isInvalid: true } : {})}
           validate={validate}
           validationBehavior="aria"
           shouldForceLeadingZeros
           firstDayOfWeek="mon"
-          onChange={() => setServerError(undefined)}
+          onChange={(v) => {
+            setValue(v);
+            setServerError(undefined);
+          }}
           data-help-key={p.helpKey}
         >
           <div className="ibx-field__label-row">
@@ -120,14 +193,20 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
             <span className="ibx-nowrap">{p.strings.format}</span>
           </Text>
           <FieldError className="ibx-field__error">
-            {({ validationErrors }) => serverError ?? validationErrors.join(" ")}
+            {({ validationErrors }) => shown ?? validationErrors.join(" ")}
           </FieldError>
           <Group className="ibx-datepicker__group">
-            <DateInput className="ibx-datepicker__input">
+            {/* React Aria's own style attributes are left out: a strict CSP refuses them in server
+                markup, and the stylesheet carries the same rules (PR-OH-18, PR-EQ-022 (2)). */}
+            <DateInput
+              className="ibx-datepicker__input"
+              render={({ style: _, ...rest }) => <div {...rest} />}
+            >
               {(segment) => (
                 <DateSegment
                   segment={segment.type === "literal" ? { ...segment, text: "-" } : segment}
                   className="ibx-datepicker__segment"
+                  render={({ style: _, ...rest }) => <span {...rest} />}
                 />
               )}
             </DateInput>

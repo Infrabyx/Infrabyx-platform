@@ -3954,6 +3954,68 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ke. Archives and legal holds (`export` minor; PR-OH-24 of 23 Dec, R1-D-546)
+
+- **What was wrong:** every archive's README said "No record in this archive is under legal hold" and its manifest said
+  `legal_hold: N`. The platform never asked. **Archives made before this release still say so.** If you had a hold in
+  force when you handed one out, tell the person who has it.
+- **Tell the archive what you hold.** The function is asked once per archive, just before it is packaged:
+
+  ```ts
+  new ExportService({
+    // …
+    legalHolds: async ({ tenantId, datasets }) => ({
+      datasets: await holds.datasetsWithHeldRecords(tenantId, datasets),
+    }),
+  });
+  ```
+
+  Return `{ datasets: [] }` to confirm that nothing is held, and `null` when you do not know. If it throws, or takes
+  longer than 60 seconds (`legalHoldTimeoutMs`), no archive is made and the job tries again, up to three times. A job
+  the earlier version had packaged but not delivered is packaged again. Names must be datasets of your export map.
+
+- **If you do nothing,** the README says that your product has not confirmed it, and the manifest's `legal_hold` is
+  blank. Whoever reads that column must accept `Y`, `N` and blank.
+- **The reference map is `REF-EXPORT-1.11`** (same datasets and fields). If you keep a golden archive of your own,
+  record it again: the README and the manifest differ.
+- **Clean-up jobs still know only their own holds.** If your product keeps holds, do not start the `consent`, `cms`,
+  `feedback` or `trust` purges yet. The plan is `docs/phases/R1-legal-hold-cleanup-plan.md`.
+
+## 7kc. One worker per message, and up to 15 checkers (`notify`, `tenancy` minors; PR-OH-16, PR-OH-22 of 23 Dec, R1-D-543)
+
+- **Run the migrations first:** `tenancy/0040` (a wider check) and `notify/0009` (two columns, one index built
+  concurrently). The new `notify` code reads the new columns.
+- **Two workers may run `dispatchDue` at once.** Each delivery is claimed for ten minutes before it is sent, and an
+  in-app message is stored once per delivery. A worker that stops gives the message up when its claim runs out.
+  OperationsHub: remove the database lock around the call.
+- **The ledger has one more row per delivery,** `notify.delivery.claim`. A test that lists the actions needs it.
+- **`setPreferences`** refuses (`IPB-NTF-001`) a choice that leaves a mandatory class only channels that are switched
+  off by `kill.msg.<channel>`. OperationsHub: remove the check in the Hub's API.
+- **Approvals:** up to five levels of three checkers can be stored. Nothing else about approvals changes.
+
+## 7kb. Forms: dates, card groups and the lost first press (`ui` minor; PR-EQ-020, 022, 026, PR-OH-15 to 22 of 23 Dec, R1-D-542)
+
+```tsx
+<ValidatedForm id="f" action="/requests">
+  <BusinessDatePicker id="ends" validation={{ incomplete: "Enter the whole end date" }} … />
+  <SelectField id="kind" required validation={{ valueMissing: "Choose the kind" }} … />
+  <OptionCardGroup id="plan" name="plan" required validation={{ valueMissing: "Choose a plan" }} … />
+</ValidatedForm>
+```
+
+- **Now refused in the browser:** a date typed in part (also when the field is optional), an empty required date, a date
+  out of range or on a day that cannot be chosen, and a required radio card group with no choice. Without `validation`
+  the kit's own words are used, in English and Hindi. Keep the server's checks.
+- **The first press on the submit button counts,** even when leaving the field removes an error and moves the button.
+- **Shell and pages:** `.ibx-disclosure` has a marker; `EmptyState` takes `headingLevel`; "Skip to navigation" goes to
+  the menu button (`#sidebar-menu`) when the navigation is in a drawer; a checkbox's label stays beside its box.
+- **Content security policy:** the date picker's own parts have no inline `style`. React Aria's hidden native input
+  and one injected `<style>` remain; a strict policy refuses them without harm. Do not loosen the policy.
+- **`NotificationPreferences` posts `yes`,** not `on` as its description said. Read a posted name as ticked, whatever its value.
+- **Remove your own fixes.** EquatorCl: `DateGuard`, `steady-submit.tsx`, the disclosure rule in `web-css.ts`.
+  OperationsHub: `FieldWords`, `SteadySubmit`, the focusable frame around pickers, the empty-state title rule.
+- No migration, setting or environment variable.
+
 ## 7ka. Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027 (4), R1-D-544)
 
 **Security.** For products that use `upsertIdentityProvider` (§7ai).

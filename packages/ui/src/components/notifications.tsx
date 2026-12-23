@@ -161,7 +161,8 @@ export interface NotificationPreferencesProps {
 }
 
 /**
- * The person's choices per class. Posts `ch.<class>.<channel>=on` for each ticked channel (a
+ * The person's choices per class. Posts `ch.<class>.<channel>=yes` for each ticked channel and nothing for
+ * the others, so read a posted name as ticked, whatever its value (a
  * locked in-app box posts through a hidden field), `quiet_from`, `quiet_to` and `digest_time`.
  */
 export function NotificationPreferences(p: NotificationPreferencesProps) {

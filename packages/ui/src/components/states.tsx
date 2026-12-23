@@ -24,6 +24,11 @@ export interface EmptyStateProps {
   /** Set when filters hid every row: the link that clears them. */
   clearFiltersHref?: string;
   helpKey?: string;
+  /**
+   * Make the title a heading of this level, where the page's outline has a place for it. Without
+   * it the title is a paragraph at body size (PR-OH-17).
+   */
+  headingLevel?: 2 | 3 | 4;
   /** A decorative icon or illustration above the title (R1-D-483). */
   icon?: ReactNode;
   t?: Messages;
@@ -40,6 +45,7 @@ export function EmptyState(p: EmptyStateProps) {
         </p>
       </div>
     );
+  const Title = p.headingLevel ? (`h${p.headingLevel}` as const) : "p";
   return (
     <div className="ibx-state ibx-state--empty" data-help-key={p.helpKey}>
       {p.icon ? (
@@ -47,7 +53,7 @@ export function EmptyState(p: EmptyStateProps) {
           {p.icon}
         </span>
       ) : null}
-      <p className="ibx-state__title">{t.t("ui.state.empty")}</p>
+      <Title className="ibx-state__title">{t.t("ui.state.empty")}</Title>
       <p>{p.purpose}</p>
       <div className="ibx-state__actions">
         {p.action ? (

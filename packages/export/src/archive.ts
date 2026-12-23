@@ -124,6 +124,17 @@ export interface ArchiveInput {
    * dataset in a restricted folder whose class has no key here is refused.
    */
   restrictedKeys?: ReadonlyMap<RestrictedFolderClass, Uint8Array>;
+  /**
+   * What the product answered about legal holds (PR-OH-24 of 23 Dec). Absent: it did not answer,
+   * and the archive says so; it never states that nothing is held on its own account.
+   */
+  legalHold?: LegalHoldStatement;
+}
+
+/** The product's statement of what is under legal hold, by dataset. */
+export interface LegalHoldStatement {
+  /** Datasets of the export map with a record under hold; empty confirms that none is. */
+  datasets: readonly string[];
 }
 
 /** An archive's kind and place in its chain (archive standard 1.1, PR-FBX-913). */
@@ -288,6 +299,8 @@ interface ReadmeLayout {
   /** Unrestricted data folders and their datasets. */
   byDataFolder: ReadonlyMap<string, string[]>;
   restricted: readonly RestrictedFolderEntry[];
+  /** Datasets of this archive the product reports under legal hold. */
+  held: readonly string[];
 }
 
 function readme(
@@ -385,7 +398,12 @@ function readme(
     [
       "Retention and legal hold",
       [
-        "No record in this archive is under legal hold. Keep the archive as your own retention policy requires; the producing system keeps its own copies under its retention schedule.",
+        i.legalHold === undefined
+          ? `${i.product} has not confirmed whether any record in this archive is under legal hold. Ask your organisation's administrator before you delete this archive or any part of it.`
+          : layout.held.length
+            ? `When this archive was made, these datasets held records under legal hold: ${layout.held.join(", ")}. Do not delete or change this archive until the hold is lifted.`
+            : `No record in this archive is under legal hold; ${i.product} confirmed this when the archive was made. A hold placed later is not shown here.`,
+        "Keep the archive as your own retention policy requires; the producing system keeps its own copies under its retention schedule.",
       ],
     ],
     [
@@ -706,6 +724,13 @@ function sealFolder(
  */
 export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]): PackagedArchive {
   const root = rootName(i);
+  // A misspelt dataset would pass a held record off as free, so it is refused.
+  const unknown = (i.legalHold?.datasets ?? []).filter((d) => !Object.hasOwn(i.map.entities, d));
+  if (unknown.length)
+    throw new Error(`legal hold: not in export map ${i.map.map_version}: ${unknown.join(", ")}`);
+  const heldHere = new Set(
+    parts.map((p) => p.dataset).filter((d) => i.legalHold?.datasets.includes(d)),
+  );
   const guard = pathGuard(root);
   const profile = i.profile ?? PLATFORM_REFERENCE_V1;
   const all = new Map<string, Buffer>();
@@ -814,6 +839,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
     profile,
     byDataFolder,
     restricted: sealedFolders.map((s) => s.entry),
+    held: [...heldHere].sort(),
   });
   put(`${START}/README.txt`, r.txt);
   put(`${START}/README.md`, r.md);
@@ -856,6 +882,9 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
             e.path,
           );
         const sealed = sealedFolders.find((s) => s.entry.file === e.path);
+        const isHeld = sealed
+          ? sealed.entry.datasets.some((d) => heldHere.has(d))
+          : ds !== null && heldHere.has(ds[1] ?? AUDIT_ENTITY);
         return {
           path: e.path,
           sha256: e.sha256,
@@ -870,7 +899,8 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
           source_ids: "",
           restricted: sealed ? "Y" : "N",
           retention_class: "audit",
-          legal_hold: "N",
+          // Blank when the product did not answer: neither Y nor N would be true.
+          legal_hold: i.legalHold === undefined ? "" : isHeld ? "Y" : "N",
           upsi: "N",
         };
       }),

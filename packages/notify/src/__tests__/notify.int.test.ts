@@ -85,6 +85,7 @@ const contacts: Record<string, { email?: string; phone?: string }> = {
   usr_m: { email: "marketing.m@example.test" },
   usr_b: { email: "bounce.b@example.test" },
 };
+let contactsDown = false;
 const user = (id: string, tenantId = "tnt_a"): KernelContext =>
   withTenant(tenantId, ["ORG_MEMBER"], { principal: { id } });
 const admin = withTenant("tnt_a", ["ORG_ADMIN"], { principal: { id: "usr_admin" } });
@@ -134,6 +135,17 @@ const product = {
       },
     },
     {
+      id: "loan.notice",
+      category: "regulatory",
+      mandatory: true,
+      urgent: true,
+      resend: "hold",
+      default_channels: ["inapp", "email"],
+      help_key: "ntf.loan.notice",
+      deep_link: "/loans/{id}",
+      templates: { email: { key: "loan.notice", locales: ["en"] } },
+    },
+    {
       id: "security.sign_in_code",
       category: "security",
       mandatory: true,
@@ -175,6 +187,7 @@ beforeAll(async () => {
     ]),
     contacts: {
       async resolve(r, ch) {
+        if (contactsDown) throw new Error("contacts down");
         const c = contacts[r.ref];
         const address = ch === "email" ? c?.email : c?.phone;
         return address ? { address } : null;
@@ -240,6 +253,19 @@ describe("@IPB-07-AT-22 digest-first and quiet hours", () => {
     const m = await svc.send(admin, req("inbox.mention", ["usr_u"], "mention-0002"));
     expect(m.deliveries.map((d) => d.channel)).toEqual(["inapp"]);
   });
+  it("a channel that is switched off does not count as one that still reaches the person (PR-OH-22 (2))", async () => {
+    const off = { "loan.notice": { inapp: false } };
+    killed.add("kill.msg.email");
+    try {
+      await expect(svc.setPreferences(user("usr_u"), "usr_u", off)).rejects.toMatchObject({
+        code: "IPB-NTF-001",
+      });
+    } finally {
+      killed.delete("kill.msg.email");
+    }
+    await svc.setPreferences(user("usr_u"), "usr_u", off);
+    await svc.setPreferences(user("usr_u"), "usr_u", { "inbox.mention": { email: false } });
+  });
   it("the dispatcher sends one digest per recipient and channel", async () => {
     now = new Date("2026-10-27T03:01:00Z");
     const r = await svc.dispatchDue();
@@ -256,6 +282,87 @@ describe("@IPB-07-AT-22 digest-first and quiet hours", () => {
       true,
     );
     now = new Date("2026-10-26T16:45:00Z");
+  });
+});
+
+describe("two workers and one queue (PR-OH-22 (4))", () => {
+  const queued = async (key: string, cls = "loan.notice") => {
+    const m = await svc.send(admin, req(cls, ["usr_u"], key));
+    await db.admin.query(
+      "update notify.delivery set state = 'queued', claimed_until = null where notification_id = $1",
+      [m.notificationId],
+    );
+    await db.admin.query("delete from notify.inapp_message where notification_id = $1", [
+      m.notificationId,
+    ]);
+    return m;
+  };
+  const rows = async (id: string) =>
+    (await db.admin.query("select 1 from notify.inapp_message where notification_id = $1", [id]))
+      .rowCount;
+
+  it("deliver one message once, whichever worker takes it", async () => {
+    const m = await queued("two-workers-1");
+    const before = sent.length;
+    const ids = m.deliveries.map((d) => d.deliveryId);
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => ids.map((id) => svc.deliver(admin, id))).flat(),
+    );
+    expect(results.filter(Boolean)).toHaveLength(2);
+    expect(await rows(m.notificationId)).toBe(1);
+    expect(sent.length - before).toBe(1);
+  });
+
+  it("two dispatchers at once send each due message and each digest once", async () => {
+    const m = await queued("two-workers-2");
+    const before = sent.length;
+    await Promise.all([svc.dispatchDue(), svc.dispatchDue(), svc.dispatchDue()]);
+    expect(await rows(m.notificationId)).toBe(1);
+    expect(sent.length - before).toBe(1);
+
+    const d = await svc.send(admin, req("inbox.mention", ["usr_c"], "two-workers-digest"));
+    await db.admin.query(
+      "update notify.delivery set send_after = now() where notification_id = $1",
+      [d.notificationId],
+    );
+    const digests = async () =>
+      Number(
+        (
+          await db.admin.query<{ n: string }>(
+            "select count(*) n from notify.notification where class_id = 'digest.daily'",
+          )
+        ).rows[0]?.n,
+      );
+    const had = await digests();
+    await Promise.all([svc.dispatchDue(1), svc.dispatchDue(), svc.dispatchDue()]);
+    expect((await digests()) - had).toBe(2); // one in-app, one email
+  });
+
+  it("a message whose worker stopped is taken again once its claim has run out", async () => {
+    const m = await queued("two-workers-3");
+    const id = m.deliveries.find((d) => d.channel === "inapp")!.deliveryId;
+    const claim = (until: string) =>
+      db.admin.query(
+        `update notify.delivery set claimed_until = now() + interval '${until}' where id = $1`,
+        [id],
+      );
+    await claim("5 minutes");
+    expect(await svc.deliver(admin, id)).toBeNull();
+    await claim("-1 second");
+    expect(await svc.deliver(admin, id)).toBe("delivered");
+    expect(await rows(m.notificationId)).toBe(1);
+  });
+
+  it("lets go of a message when delivery stops on an error, so the next run takes it", async () => {
+    const m = await queued("two-workers-4");
+    const id = m.deliveries.find((d) => d.channel === "email")!.deliveryId;
+    contactsDown = true;
+    try {
+      await expect(svc.deliver(admin, id)).rejects.toThrow("contacts down");
+    } finally {
+      contactsDown = false;
+    }
+    expect(await svc.deliver(admin, id)).toBe("sent");
   });
 });
 
@@ -706,6 +813,23 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     const before = smsVars.length;
     await sender().send(msg("otp-key-0001"));
     expect(smsVars.length).toBe(before);
+  });
+
+  it("never sends the stored placeholder when the sender stopped before the code went out", async () => {
+    await sender().send(msg("otp-key-0005"));
+    const left = await db.admin.query<{ id: string }>(
+      `update notify.delivery d set state = 'queued', claimed_until = now() - interval '1 minute'
+         from notify.notification n
+        where n.id = d.notification_id and n.idempotency_key = 'otp-key-0005' returning d.id`,
+    );
+    const before = smsVars.length;
+    expect(await svc.deliver(ctx, left.rows[0]!.id)).toBe("failed");
+    expect(smsVars.length).toBe(before);
+    const row = await db.admin.query<{ last_error_code: string }>(
+      "select last_error_code from notify.delivery where id = $1",
+      [left.rows[0]!.id],
+    );
+    expect(row.rows[0]!.last_error_code).toBe("code_lost");
   });
 
   it("refuses a channel without a class, a non-security class and a killed channel", async () => {

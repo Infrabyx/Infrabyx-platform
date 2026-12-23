@@ -2017,6 +2017,18 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   what the caller may see. **Residual:** four digits may be sent by a pause, and a number that passes no check (a
   mistyped card number, say) is sent on Enter, as in `TopSearch`.
 
+### 3.285 What an archive says about legal holds (`export` minor; PR-OH-24 of 23 Dec, R1-D-546)
+
+- **R (a false statement in a signed archive):** the README and the signed manifest said that nothing was held, without
+  asking. They now repeat the product's answer, or say that there is none. **Residual:** the answer is as good as the
+  product's register, and a hold placed after packaging is not shown. Archives made earlier keep the old sentence.
+- **T (a hold passed off as none):** a function that fails or does not answer makes no archive, a package an earlier
+  version staged without asking is made again, and a dataset name the export map does not
+  have is refused.
+- **I (who learns of a hold):** the archive names datasets only, never a person, a matter or a reason. Whoever may open
+  the archive learns that a hold exists.
+- **Open:** clean-up jobs know only their own holds (`docs/phases/R1-legal-hold-cleanup-plan.md`).
+
 ### 3.283 Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027, R1-D-544)
 
 - **I (one tenant's provider shown to another's visitors):** the realm's own sign-in page named every tenant's provider.
@@ -2028,6 +2040,20 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   its answer afterwards, or a redirect it follows, is stopped only by the realm's own egress rules; a name this service cannot resolve is passed on.
 - **S (a step-up that never ages):** `iat` is renewed without the person; `auth_time` is not, and is now on the verified
   claims. **Residual:** a product that still counts from `iat` accepts an older sign-in.
+
+### 3.282 One worker per delivery, fifteen checkers, and the forms checks (`notify`, `tenancy`, `ui` minors; R1-D-542, R1-D-543)
+
+- **T, R (one message sent twice by two workers):** a delivery is claimed in a committed, ledgered transaction before any
+  vendor call, and an in-app message is unique per delivery. **Residual:** a worker that stops after the vendor took the
+  message and before the outcome is stored leaves a claim that runs out, and the message is sent again with the same
+  idempotency key, as before.
+- **D (a claim kept by a stopped worker):** a claim lasts ten minutes and is given up at once on an error.
+- **D (a person who turns off the last working channel):** a channel switched off by its kill flag no longer counts for a
+  mandatory class.
+- **E (approvals):** the wider check on `required_checkers` only lets a stricter request be stored; who may check, and how
+  many must, is still decided by the engine.
+- **T (a browser check taken for the real one):** the date and card-group checks help the person; the server's check still
+  decides, and nothing typed is changed or dropped.
 
 ### 3.281 The client's address behind trusted proxies (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 

@@ -22,6 +22,12 @@ img { max-width: 100%; height: auto; }
 .ibx-skip__link { position: absolute; left: var(--space-2); top: -10rem; z-index: 100; padding: var(--space-2) var(--space-4);
   background: var(--color-surface); color: var(--color-link); border: 2px solid var(--color-border-strong); }
 .ibx-skip__link:focus { top: var(--space-2); }
+.ibx-skip__link--narrow { display: none; }
+@media (max-width: 48rem) {
+  .ibx-skip__link--wide { display: none; }
+  body:has(#sidebar-menu) .ibx-skip__link--narrow { display: inline; }
+}
+body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip__link:is([href="#navigation"], [href="#sidebar-menu"]) { display: none; }
 
 .ibx-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
@@ -106,7 +112,8 @@ img { max-width: 100%; height: auto; }
 .ibx-nowrap { white-space: nowrap; }
 .ibx-check { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-start; margin: 0 0 var(--space-4); }
 .ibx-check__input { width: 1.5rem; height: 1.5rem; margin: 0.125rem 0 0; accent-color: var(--color-primary); }
-.ibx-check__label { flex: 1 1 20rem; }
+.ibx-check__label { flex: 1 1 0; min-width: min(8rem, 60%); }
+.ibx-check > .ibx-field__error { flex: 1 1 100%; }
 .ibx-error-summary { border: 3px solid var(--color-danger); padding: var(--space-4); margin: 0 0 var(--space-6); background: var(--color-surface); }
 .ibx-error-summary__title { font-size: var(--text-lg); color: var(--color-danger); }
 .ibx-error { border-left: 4px solid var(--color-danger); padding: var(--space-3) var(--space-4); background: var(--color-danger-bg); color: var(--color-text); }
@@ -174,6 +181,9 @@ img { max-width: 100%; height: auto; }
 .ibx-kbd { font-family: var(--font-mono); padding: 0 var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
 
 .ibx-disclosure > summary { display: inline-flex; align-items: center; min-height: 2.75rem; cursor: pointer; font-weight: 600; }
+.ibx-disclosure > summary::before { content: "" / ""; flex: none; box-sizing: border-box; width: 0.5rem; height: 0.5rem; margin: 0 var(--space-3) 0 var(--space-1);
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--duration-fast); }
+.ibx-disclosure[open] > summary::before { transform: rotate(45deg); }
 .ibx-palette__row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .ibx-palette__row .ibx-field__input { flex: 1 1 18rem; }
 .ibx-palette__heading { font-size: var(--text-lg); margin-top: var(--space-4); }
@@ -192,6 +202,7 @@ img { max-width: 100%; height: auto; }
 .ibx-page__toolbar { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0 0 var(--space-4); }
 .ibx-state { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-6); background: var(--color-surface); }
 .ibx-state__title { font-size: var(--text-lg); font-weight: 700; }
+p.ibx-state__title { font-size: inherit; }
 .ibx-state--error, .ibx-state--denied { border-color: var(--color-danger); }
 .ibx-state__ref { color: var(--color-text-muted); font-size: var(--text-sm); }
 .ibx-skeleton { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -456,6 +467,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-info__ref { margin: var(--space-3) 0 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--color-border); font-size: var(--text-sm); }
 .ibx-info__ref-title { font-weight: 700; margin: 0 0 var(--space-1); }
 .ibx-info__more { margin: var(--space-3) 0 0; font-size: var(--text-sm); }
+.ibx-datepicker .ibx-field__hint, .ibx-datepicker .ibx-field__error { display: block; }
 .ibx-datepicker__group { display: flex; align-items: center; width: 100%; max-width: 14rem; min-height: var(--control-min, 2.75rem);
   padding: 0 0 0 var(--space-3); color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border-strong);
   border-radius: var(--radius-sm); }

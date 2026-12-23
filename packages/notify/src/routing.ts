@@ -66,11 +66,15 @@ export function effectiveChannels(
 export const isActionItemClass = (cls: Pick<NotificationClass, "category">): boolean =>
   cls.category === "maker_checker";
 
-/** IPB-NTF-001: a user may not turn off every channel of a mandatory class. */
+/**
+ * IPB-NTF-001: a user may not turn off every channel of a mandatory class. A channel in `off` (its
+ * `kill.msg.<channel>` is on) reaches nobody, so it does not count as one left on (PR-OH-22 (2)).
+ */
 export function assertPreferences(
   classes: ReadonlyArray<NotificationClass>,
   prefs: ChannelMatrix,
   orgRouting: Readonly<Record<string, unknown>> = {},
+  off: ReadonlySet<NotifyChannel> = new Set(),
 ): void {
   for (const cls of classes) {
     const p = prefs[cls.id];
@@ -80,7 +84,10 @@ export function assertPreferences(
         meta: { class: cls.id, channel: "inapp" },
       });
     if (!p || !cls.mandatory) continue;
-    const routed = effectiveChannels(cls, orgRouting, {});
+    const all = effectiveChannels(cls, orgRouting, {});
+    const working = all.filter((c) => !off.has(c));
+    // With every channel switched off there is nothing to keep but the choice itself.
+    const routed = working.length ? working : all;
     if (routed.every((c) => p[c] === false))
       throw new IpbError("IPB-NTF-001", { meta: { class: cls.id } });
   }

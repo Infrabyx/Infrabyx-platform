@@ -309,6 +309,8 @@ export function SelectField(p: {
   required?: boolean;
   hint?: string | undefined;
   error?: string | undefined;
+  /** Messages for the inline check, as on `Field` (PR-OH-20). */
+  validation?: FieldMessages;
   t?: Messages;
 }) {
   const t = p.t ?? en;
@@ -328,11 +330,7 @@ export function SelectField(p: {
           {p.hint}
         </p>
       ) : null}
-      {p.error ? (
-        <p className="ibx-field__error" id={errorId}>
-          {p.error}
-        </p>
-      ) : null}
+      <FieldError id={`${p.id}-error`} error={p.error} live={p.validation !== undefined} />
       <select
         className="ibx-field__input"
         id={p.id}
@@ -342,6 +340,7 @@ export function SelectField(p: {
         aria-invalid={p.error ? true : undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         data-help-key={p.helpKey}
+        {...fieldMessageAttributes(p.validation)}
       >
         {p.options.map((o) => (
           <option key={o.value} value={o.value}>

@@ -36,12 +36,15 @@ export interface BusinessDatePickerProps {
   weeklyOff?: readonly number[];
   /** Let a non-business day be chosen (still struck); off by default. */
   allowNonBusinessDays?: boolean;
+  /** The page's own words for an empty required date and for one typed in part (PR-OH-20). */
+  validation?: { valueMissing?: string; incomplete?: string };
   t?: Messages;
 }
 
 /** A date field with typed DD-MM-YYYY entry and a business-day calendar (standard §5). */
 export function BusinessDatePicker(p: BusinessDatePickerProps) {
   const t = p.t ?? en;
+  const struck = !!(p.nonBusinessDates?.length || p.weeklyOff?.length);
   return (
     <BusinessDatePickerView
       id={p.id}
@@ -66,7 +69,11 @@ export function BusinessDatePicker(p: BusinessDatePickerProps) {
         openCalendar: t.t("ui.date.open_calendar", { label: p.label }),
         previousMonth: t.t("ui.date.previous_month"),
         nextMonth: t.t("ui.date.next_month"),
-        legend: t.t("ui.date.legend", { date: displayIso(p.businessDate) }),
+        missing: p.validation?.valueMissing ?? t.t("ui.date.missing"),
+        incomplete: p.validation?.incomplete ?? t.t("ui.date.incomplete"),
+        legend: t.t(struck ? "ui.date.legend" : "ui.date.legend_plain", {
+          date: displayIso(p.businessDate),
+        }),
         notBusinessDay: t.t("ui.date.not_business_day"),
         beforeMin: p.min ? t.t("ui.date.before_min", { min: displayIso(p.min) }) : "",
         afterMax: p.max ? t.t("ui.date.after_max", { max: displayIso(p.max) }) : "",

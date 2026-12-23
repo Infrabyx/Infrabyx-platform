@@ -186,6 +186,7 @@ describe("@IPB-07-25 @IPB-01-15 PR-UDF-055 borrower email with byte-identical at
     );
     expect(ledger.rows.map((x) => x.action)).toEqual([
       "notify.notification.create",
+      "notify.delivery.claim",
       "notify.delivery.sent",
     ]);
     expect(JSON.stringify(ledger.rows)).not.toContain("Sanction");

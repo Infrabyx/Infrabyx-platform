@@ -288,3 +288,9 @@ docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generi
 docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generic-api-key:1219
 docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generic-api-key:1275
 docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generic-api-key:1331
+#
+# 2026-12-23: the SHA-256 checksum of migration tenancy/0038 in checksums.json, read by
+# generic-api-key because the file name "0038_feed_key.sql" holds the word "key". It is a file
+# digest, not a credential. The migration has shipped, so it keeps its name; the next commit leaves
+# its line out of checksums.json.
+2ca611a77f3a5e7f76e2e22920dbadbbbc6522a2:packages/tenancy/migrations/checksums.json:generic-api-key:39

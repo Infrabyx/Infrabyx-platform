@@ -348,16 +348,23 @@ describe("pdf-text: refusals", () => {
     });
   });
 
-  it("PR-LDC-39: refuses a decompression bomb (ratio, stream and total limits)", async () => {
+  // One case per limit: each starts its own worker, and a busy CI runner needs a few seconds for it.
+  it("PR-LDC-39: refuses a decompression bomb by its ratio", async () => {
     // 24 MiB of zeros from about 24 KiB: over the ratio limit (200) long before the stream limit.
     const ratio = await refusal(extract(pagesDoc([bomb(24)])));
     expect(ratio).toMatchObject({ code: "IPB-SEC-013", meta: { reason: "limit" } });
     expect(String(ratio)).toMatch(/ratio/);
+  });
+
+  it("PR-LDC-39: refuses a decompression bomb by the per-stream limit", async () => {
     // With the ratio allowed, the per-stream limit stops it.
     const big = await refusal(
       extract(pagesDoc([bomb(24)]), { maxRatio: 1000, maxStreamBytes: 4 * 1024 * 1024 }),
     );
     expect(String(big)).toMatch(/inflates past/);
+  });
+
+  it("PR-LDC-39: refuses a decompression bomb by the total limit", async () => {
     // Two streams within the per-stream and ratio limits, over the total.
     const total = await refusal(
       extract(pagesDoc([noise(3), noise(3)]), { maxTotalInflateBytes: 5 * 1024 * 1024 }),

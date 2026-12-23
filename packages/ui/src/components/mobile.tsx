@@ -4,7 +4,7 @@
 import { useId, type ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 import { overlayCloseHref } from "./blocks.js";
-import { SIDEBAR_ID } from "./limits.js";
+import { MENU_BUTTON_ID, SIDEBAR_ID } from "./limits.js";
 import { OverlayKeys } from "./overlay-client.js";
 
 export { SIDEBAR_ID };
@@ -138,7 +138,13 @@ export function SidebarMenuButton({
   t?: Messages;
 }) {
   return (
-    <button type="button" className="ibx-iconbutton ibx-menubutton" popoverTarget={target}>
+    <button
+      type="button"
+      // The skip link's target while the drawer is closed (PR-OH-15).
+      id={target === SIDEBAR_ID ? MENU_BUTTON_ID : undefined}
+      className="ibx-iconbutton ibx-menubutton"
+      popoverTarget={target}
+    >
       <svg
         className="ibx-menubutton__icon"
         viewBox="0 0 24 24"

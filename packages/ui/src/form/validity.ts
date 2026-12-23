@@ -83,6 +83,20 @@ export function groupNamed(fieldId: string, form: HTMLFormElement): ChoiceGroup 
   return undefined;
 }
 
+/** Shows a group's error: the reverse of `clearGroup`, in the line the group renders. */
+export function showGroup(g: ChoiceGroup, message: string): void {
+  for (const x of g.inputs) x.setAttribute("aria-invalid", "true");
+  if (!g.box) return;
+  if (g.box.classList.contains("ibx-options")) g.box.classList.add("ibx-options--error");
+  const line = g.box.querySelector<HTMLElement>(".ibx-field__error");
+  if (!line) return;
+  line.textContent = message;
+  line.hidden = false;
+  const described = (g.box.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  if (line.id && !described.includes(line.id))
+    g.box.setAttribute("aria-describedby", [...described, line.id].join(" "));
+}
+
 /** Clears a group's error: its line, its error look, `aria-invalid` and the described-by link. */
 export function clearGroup(g: ChoiceGroup): void {
   for (const x of g.inputs) x.removeAttribute("aria-invalid");
