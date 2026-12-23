@@ -400,3 +400,124 @@ describe("@R1-M58 an EMAIL adapter that cannot send content", () => {
     expect(emailSent.length).toBe(before);
   });
 });
+
+describe("R1-D-592 a refused template is never silent", () => {
+  type Item = {
+    type: string;
+    recordRef: string;
+    title: string;
+    assignee: { kind: string; id: string };
+  };
+  it("tells the person who proposed it and the administrators, once a day per version", async () => {
+    // The test above already had this version refused.
+    await db.admin.query("delete from notify.template_notice");
+    await db.admin.query("delete from notify.inapp_message where title like 'Not sent:%'");
+    const raised: Item[] = [];
+    const queue = {
+      raise: async (_tx: unknown, item: Item) => {
+        raised.push(item);
+        return { id: "ibx_00000000000000000000000000" };
+      },
+    };
+    const withQueue = new NotifyService(options({ humanQueue: queue }));
+    const active = (
+      await db.admin.query<{ id: string; proposed_by: string }>(
+        "select id, proposed_by from notify.tenant_template where tenant_id = 'tnt_a' and class_id = $1 and channel = 'email' and state = 'active'",
+        [CLASS],
+      )
+    ).rows[0]!;
+    // Approved under the older, weaker check: what the store holds no longer passes.
+    const spoil = (html: string) =>
+      db.admin.query(
+        `do $$ begin
+           set local session_replication_role = replica;
+           update notify.tenant_template set body_html = ${"'" + html.replaceAll("'", "''") + "'"} where id = '${active.id}';
+         end $$`,
+      );
+    await spoil('<a title=\u00a0" href=https://hidden.example.test/ x">x</a>');
+    const before = emailSent.length;
+    for (let i = 0; i < 3; i++) {
+      const r = await send(withQueue, "tnt_a");
+      expect((await states(withQueue, "tnt_a", r.notificationId)).email).toBe(
+        "failed:IPB-PORT-001",
+      );
+    }
+    expect(emailSent.length).toBe(before);
+    expect(raised.map((x) => [x.type, x.recordRef, x.assignee.kind, x.assignee.id])).toEqual([
+      ["task", active.id, "user", active.proposed_by],
+      ["task", active.id, "role", "ORG_ADMIN"],
+    ]);
+    // Still refused a day later: told again.
+    await db.admin.query(
+      "update notify.template_notice set noticed_at = now() - interval '25 hours'",
+    );
+    await send(withQueue, "tnt_a");
+    expect(raised).toHaveLength(4);
+    // Another organisation is not told, and its own messages go out.
+    await send(withQueue, "tnt_b");
+    expect(raised).toHaveLength(4);
+    // Without a Work Inbox the owner gets an in-app message.
+    await db.admin.query("delete from notify.template_notice");
+    await send(svc, "tnt_a");
+    const m = await db.admin.query(
+      "select title, deep_link from notify.inapp_message where user_ref = $1 and title like 'Not sent:%'",
+      [active.proposed_by],
+    );
+    expect(m.rows).toEqual([
+      {
+        title: `Not sent: the email template of ${CLASS} is refused`,
+        deep_link: `/notifications/templates/${active.id}`,
+      },
+    ]);
+  });
+
+  it("a notice that cannot be written never holds the delivery, and is tried again", async () => {
+    await db.admin.query("delete from notify.template_notice");
+    let down = true;
+    const raised: Item[] = [];
+    const flaky = new NotifyService(
+      options({
+        humanQueue: {
+          raise: async (_tx: unknown, item: Item) => {
+            if (down) throw new Error("inbox down");
+            raised.push(item);
+            return { id: "ibx_00000000000000000000000000" };
+          },
+        },
+      }),
+    );
+    // One version serves other languages by fallback, however odd the language asked for.
+    const a = await send(flaky, "tnt_a", "en-" + "x".repeat(60));
+    expect((await states(flaky, "tnt_a", a.notificationId)).email).toBe("failed:IPB-PORT-001");
+    expect((await db.admin.query("select 1 from notify.template_notice")).rowCount).toBe(0);
+    down = false;
+    for (const l of ["en", "hi-IN", "ta-IN"]) await send(flaky, "tnt_a", l);
+    expect(raised.filter((x) => x.title.includes("email"))).toHaveLength(2);
+  });
+
+  it("the person who chose an SMS template that is no longer registered is told", async () => {
+    await db.admin.query("delete from notify.template_notice");
+    const raised: Item[] = [];
+    const s = new NotifyService(
+      options({
+        humanQueue: {
+          raise: async (_tx: unknown, item: Item) => {
+            raised.push(item);
+            return { id: "ibx_00000000000000000000000000" };
+          },
+        },
+      }),
+    );
+    const kept = registeredSms.splice(0, 1);
+    try {
+      const r = await send(s, "tnt_a");
+      expect((await states(s, "tnt_a", r.notificationId)).sms).toBe("failed:IPB-PORT-001");
+    } finally {
+      registeredSms.push(...kept);
+    }
+    expect(raised.filter((x) => x.title.includes("sms")).map((x) => x.assignee.kind)).toEqual([
+      "user",
+      "role",
+    ]);
+  });
+});

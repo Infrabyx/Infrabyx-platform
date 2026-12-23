@@ -85,7 +85,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Merged since, for the next release:**
   - #338 (3), #342 and #343 (R1-D-575, 578, 579; guide §7lb; migrations `config` 0011 and `tenancy` 0045). **Products that use
     break-glass must change their calls:** `request` and `approve` take the verified claims, and `outbox` is required.
-- **Next, in this order:** #340 (2); PR-OH-22 with PR-OH-24; #345; the #344
+    Published by the version PR #777.
+  - Security: checks of tenant HTML emails and logos read text as a browser does, and the owner of a refused template is told
+    (R1-D-592; guide §7lm; migration `notify` 0011). Raised by the second reader of PR-EQ-040.
+- **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
+  present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
+- **Next, in this order:** the security fix above, on its own; #340 (2); PR-OH-22 with PR-OH-24; #345; the #344
   sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.

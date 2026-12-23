@@ -496,7 +496,10 @@ export interface ContactResolver {
  * the SMS DLT template with its sender and entity ids, the WhatsApp template's name and language,
  * or the email template key; `vars` gives the template's positional order (PR-UDF-025).
  */
-export type ResolvedTemplate =
+export type ResolvedTemplate = {
+  /** The tenant's stored version behind it, and who proposed it: told when NOTIFY refuses it (R1-D-592). */
+  source?: { templateId: string; ownerId: string };
+} & (
   | {
       channel: "sms";
       dltTemplateId: string;
@@ -514,7 +517,8 @@ export type ResolvedTemplate =
        * template, `key` staying the logical template name.
        */
       content?: EmailTemplateContent;
-    };
+    }
+);
 
 /** A tenant's email template: a subject, a required plain-text part and an optional HTML part. */
 export interface EmailTemplateContent {

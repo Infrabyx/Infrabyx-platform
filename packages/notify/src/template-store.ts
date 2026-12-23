@@ -32,6 +32,7 @@ import {
   type TemplateFinding,
   type TemplateLintOptions,
 } from "./template-lint.js";
+import { TemplateUnavailable } from "./template-unavailable.js";
 
 export const TEMPLATE_CHANGE_ACTION = "notify.template.change";
 /**
@@ -644,10 +645,11 @@ function changeOf(r: Row): TemplateChange {
 
 function resolvedFrom(cls: NotificationClass, t: TenantTemplate): ResolvedTemplate | undefined {
   if (t.kind === "revert") return undefined;
+  const source = { templateId: t.id, ownerId: t.proposedBy };
   if (t.email)
-    return { channel: "email", key: cls.templates.email?.key ?? cls.id, content: t.email };
-  if (t.sms) return { channel: "sms", ...t.sms };
-  if (t.whatsapp) return { channel: "whatsapp", ...t.whatsapp };
+    return { channel: "email", key: cls.templates.email?.key ?? cls.id, content: t.email, source };
+  if (t.sms) return { channel: "sms", ...t.sms, source };
+  if (t.whatsapp) return { channel: "whatsapp", ...t.whatsapp, source };
   return undefined;
 }
 
@@ -655,7 +657,7 @@ function resolvedFrom(cls: NotificationClass, t: TenantTemplate): ResolvedTempla
  * `TemplateResolver` over the tenant store (R1-D-69 contract): the tenant's active version for the
  * class, channel and locale (its own locale, then its language, then the class's first locale); a
  * `revert` or no version defers to `fallback`, else `undefined` (the catalogue). It never returns
- * `null` for a missing template; it returns `null` (the delivery fails closed, nothing sent) only
+ * `null` for a missing template; it throws `TemplateUnavailable` (the delivery fails closed, nothing sent)
  * when an active SMS or WhatsApp selection is no longer registered for the tenant.
  */
 export class TenantTemplateResolver {
@@ -681,10 +683,11 @@ export class TenantTemplateResolver {
     if (!t) return this.o.fallback ? this.o.fallback(ctx, cls, channel, locale) : undefined;
     if (t.channel === "sms") {
       const reg = await this.o.registry?.sms(ctx, t.dltTemplateId);
-      if (!reg || reg.senderId !== t.senderId || reg.dltEntityId !== t.dltEntityId) return null;
+      if (!reg || reg.senderId !== t.senderId || reg.dltEntityId !== t.dltEntityId)
+        throw new TemplateUnavailable("sms", cls.id, t.source);
     }
     if (t.channel === "whatsapp" && !(await this.o.registry?.whatsapp(ctx, t.name, t.lang)))
-      return null;
+      throw new TemplateUnavailable("whatsapp", cls.id, t.source);
     return t;
   };
 }

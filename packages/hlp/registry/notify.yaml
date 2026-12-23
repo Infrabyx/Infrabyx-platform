@@ -9,6 +9,13 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.notify.template_refused
+    term: "Message template refused"
+    plain: "Messages that use this template of yours are not going out, because it no longer passes the safety check or cannot be sent. Correct it and have it approved, or go back to the standard text."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
   - key: hlp.notify.security.login_alert
     term: "New sign-in alert"
     plain: "We tell you when your account is signed in to from a new device or place, so you can act if it was not you."
