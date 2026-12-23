@@ -1,5 +1,35 @@
 # @infrabyx/cms
 
+## 1.6.0
+
+### Minor Changes
+
+- cf611ea: DPoP proofs on a server (`createDpopKey`, `createDpopProof`, `sealDpopKey`, `openDpopKey`; PR-EQ-011); the EMAIL adapter `mailpit` for the local stack, off until the new setting `int.email.mailpit.enabled` is on, and the fakes `RecordingSms` and `RecordingEmail` (PR-EQ-014); `ldJson` (PR-EQ-017). R1-D-563; guide §7ku.
+
+### Patch Changes
+
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [a8b1a9b]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [cf611ea]
+- Updated dependencies [551b4f4]
+  - @infrabyx/tenancy@1.42.0
+  - @infrabyx/contracts@1.89.0
+  - @infrabyx/config@1.35.0
+  - @infrabyx/ui@1.22.0
+  - @infrabyx/crypto@1.22.0
+  - @infrabyx/brand@1.3.50
+
 ## 1.5.3
 
 ### Patch Changes

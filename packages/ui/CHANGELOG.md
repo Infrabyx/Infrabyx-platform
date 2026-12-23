@@ -1,5 +1,26 @@
 # @infrabyx/ui
 
+## 1.22.0
+
+### Minor Changes
+
+- 860c06b: A refused setting change is recorded (`settings.setting.refused`, `recordRefusal`; PR-UDF-143); `digestEntries` reads what an in-app digest carried (migration 0010; PR-FBX-1005 (b)); `NotificationPreferences` has a table layout with groups (PR-FBX-1006). R1-D-564; guide §7kv.
+
+### Patch Changes
+
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [551b4f4]
+  - @infrabyx/contracts@1.89.0
+
 ## 1.21.3
 
 ### Patch Changes

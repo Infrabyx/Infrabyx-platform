@@ -1,5 +1,21 @@
 # @infrabyx/contracts
 
+## 1.89.0
+
+### Minor Changes
+
+- ff3ad79: COMPANY_DATA: optional `gstinLookup`, `verifyBusinessPan` (name match only), `lookupUdyam` and `lookupLei`, with the fake, contract cases and a struck-off company; no adapter (PR-EQ-023). R1-D-569; guide §7kz.
+- 5908443: `ContactVerification` proves a mobile number or email address for staff and customers (PR-EQ-012); `SecretHandover` takes a tenant's client secret straight into SECRETS (PR-EQ-025 (3)); `notifyOtpSender` gains `purposeClasses` and `recipientRef`. Migration `connectors` 0018. R1-D-556; guide §7kn.
+- c6de14b: A customer can add a second login to the account and remove one again (PR-EQ-013): `startLoginLink`, `confirmLoginLink`, `startLoginUnlink`, `confirmLoginUnlink`, `secondLogin`; `CustomerOtpSender.notice` and `noticeClasses`. Off until `int.identity.customer.second_login.enabled`. Migration `connectors` 0019 must run before this version starts: every customer sign-in reads its table. R1-D-557; guide §7ko.
+- f04db8d: `KycPort.digilockerAttributes`: only the DigiLocker attributes asked for, and no file unless asked (Equator PR-EQ-021; R1-D-566; guide §7kx).
+- 081e3ab: The lender's events on a booked loan (PR-UDF-113, 118, 119, 122, 124, 125, 126, 135, 137, 138): `LOAN_EVENTS` with 17 schemas (schedules, dues, DPD, asset class, closure, payments, mandates, transfers, fraud reports, collections, interest certificates), `loanEventIdempotencyKey`, `loanEventSubject`, `RE_SERVICING_DOCUMENT_TYPES`; `NOCIssued` may carry `lsp_application_ref`. `FakeLender.loanEvent`, `loanOutbox`, `interestCertificate`, `takeLoanEvent`; `lspLoanEvent` and three contract cases. R1-D-558; guide §7kp.
+- 3b36958: A person's own factors, sessions and sign-in history on Keycloak: `listFactors`, `removeFactor`, `listSessions`, `revokeSession`, `signInHistory` (PR-EQ-007, PR-EQ-015). R1-D-555; guide §7km.
+- e602cba: PAYMENTS: an optional order expiry (`OrderSpec.expiresAt`), and a checkout page only on a host the adapter publishes (`AdapterDescriptor.checkoutHosts`, `assertCheckoutUrl`); a late capture is still reported. `FakePayments` in `fakes`; the gateway stubs keep an expiry (PR-UDF-120). R1-D-561; guide §7ks.
+- 3b36958: `assertRecentSignIn` with shared contract cases (PR-OH-25), staff and product claims behind `staffClaims` and `extraClaims` (PR-OH-14), and `displayNamesOf` for a tenant's people (PR-FBX-108). R1-D-554; guide §7kl.
+- ff3ad79: KYC `amlScreen`: `AML_LIST_CODES`, the date of each list that answered (`screened`) and `amlCoverage`; `AmlRescreen` screens customers again when they are due; the fake plays near matches and a missing list (PR-EQ-024). R1-D-570; guide §7la.
+- 909c96f: A sealed store (PR-EQ-027): `SealedStore`, a product schema that only its own database role and pool reach, with every read and write logged by purpose; `SealedFieldCrypto` and `sealedStoreKeyId`, the tenant's own key for it, with no fall-back; `KmsPort.createSealedStoreKey?` on AWS KMS, Vault Transit and `LocalKms`; `tenancy.register_sealed_store` (migration 0042); the `sealed-store` rule in the RLS lint. Opt-in. R1-D-559; guide §7kq.
+- 551b4f4: Time-limited elevation for platform staff (PR-EQ-028): `StaffElevation` (request, approve, decline, end, open, list), `assertHardwarePasskey`, `KernelContext.elevationGrantId`, the kernel's check on every transaction with the options `requireStaffElevation` and `elevatedActions` (off by default), the event `StaffElevationGranted` and the mandatory notice class `staff.elevation` (migration 0043). R1-D-560; guide §7kr.
+
 ## 1.88.0
 
 ### Minor Changes

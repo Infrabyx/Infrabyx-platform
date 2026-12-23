@@ -1,5 +1,33 @@
 # @infrabyx/tenancy
 
+## 1.42.0
+
+### Minor Changes
+
+- 860c06b: `approval.requested` when a request or its next level opens (`notifyApprovalNotifier(…, { requested: true })`, `approvalNotices`, `ApprovalsEngine.checkersNow`; PR-OH-22 (1) of 23 Dec); `BreakGlass.review`, the end and review of a grant on `BreakGlassUse`, and `BreakGlassTenantApproval.requests` (migration `tenancy` 0044; PR-OH-23 of 23 Dec). R1-D-565; guide §7kw.
+- a8b1a9b: `IdempotencyExpiry` takes `retainDays` (default 0, as before): expired keys are kept that many days as a log (PR-FBX-23). R1-D-562; guide §7kt.
+- 909c96f: A sealed store (PR-EQ-027): `SealedStore`, a product schema that only its own database role and pool reach, with every read and write logged by purpose; `SealedFieldCrypto` and `sealedStoreKeyId`, the tenant's own key for it, with no fall-back; `KmsPort.createSealedStoreKey?` on AWS KMS, Vault Transit and `LocalKms`; `tenancy.register_sealed_store` (migration 0042); the `sealed-store` rule in the RLS lint. Opt-in. R1-D-559; guide §7kq.
+- 551b4f4: Time-limited elevation for platform staff (PR-EQ-028): `StaffElevation` (request, approve, decline, end, open, list), `assertHardwarePasskey`, `KernelContext.elevationGrantId`, the kernel's check on every transaction with the options `requireStaffElevation` and `elevatedActions` (off by default), the event `StaffElevationGranted` and the mandatory notice class `staff.elevation` (migration 0043). R1-D-560; guide §7kr.
+
+### Patch Changes
+
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [cf611ea]
+- Updated dependencies [551b4f4]
+  - @infrabyx/contracts@1.89.0
+  - @infrabyx/config@1.35.0
+  - @infrabyx/crypto@1.22.0
+
 ## 1.41.4
 
 ### Patch Changes
