@@ -66,6 +66,7 @@ import {
   type InboundReply,
   type NotificationAttachment,
   type NotificationClass,
+  NOTIFY_CHANNELS,
   type NotifyChannel,
   type NotifyPort,
   type PortCall,
@@ -138,6 +139,11 @@ const KIND: Record<"email" | "sms" | "whatsapp", AddressKind> = {
   sms: "phone",
   whatsapp: "phone",
 };
+/** How long a worker has a delivery to itself; longer than any vendor call with its retry. */
+const CLAIM_MINUTES = 10;
+/** A queued delivery that is due and that no worker has. */
+const DUE =
+  "id = $1 and state = 'queued' and send_after <= now() and (claimed_until is null or claimed_until <= now())";
 const PLATFORM_REASONS = new Set(["hard_bounce", "complaint", "invalid"]);
 /**
  * Whether a delivery on this channel is held back in this transaction's tenant (R1-D-87): every
@@ -728,9 +734,10 @@ export class NotifyService implements NotifyPort {
         );
         const d = (
           await tx.query<DeliveryRow>(
-            `insert into notify.delivery (id, tenant_id, notification_id, recipient_ref, channel, state, resend_class, send_after)
-             values ($1, $2, $3, $4, $5, 'queued', 'hold', now()) returning *`,
-            [newId("dlv"), tx.ctx.tenantId, id, m.recipientRef, m.channel],
+            `insert into notify.delivery (id, tenant_id, notification_id, recipient_ref, channel, state, resend_class, send_after, claimed_until)
+             values ($1, $2, $3, $4, $5, 'queued', 'hold', now(), now() + make_interval(mins => $6)) returning *`,
+            // Taken by this call from the start: a dispatcher has no code to send.
+            [newId("dlv"), tx.ctx.tenantId, id, m.recipientRef, m.channel, CLAIM_MINUTES],
           )
         ).rows[0] as DeliveryRow;
         await this.o.audit.record(tx, {
@@ -767,12 +774,79 @@ export class NotifyService implements NotifyPort {
     }
   }
 
-  /** Deliver one queued delivery that is due (dispatcher, or right after `send`). */
+  /**
+   * Deliver one queued delivery that is due (dispatcher, or right after `send`). `null` when it is
+   * not due, already settled, or another worker has it (PR-OH-22 (4)).
+   */
   async deliver(ctx: KernelContext, deliveryId: string): Promise<DeliveryState | null> {
+    if (!(await this.claim(ctx, deliveryId))) return null;
+    try {
+      return await this.deliverClaimed(ctx, deliveryId);
+    } catch (e) {
+      // Stopped before an outcome was recorded: the next run may take it at once.
+      await this.unclaim(ctx, deliveryId).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /**
+   * Take a due delivery for this worker. Committed before any vendor call, so another worker sees
+   * it; it runs out after `CLAIM_MINUTES`, so a worker that stopped does not keep the message.
+   */
+  private async claim(ctx: KernelContext, deliveryId: string): Promise<boolean> {
+    const due = await this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        (await tx.query(`select 1 from notify.delivery where ${DUE}`, [deliveryId])).rowCount,
+    );
+    if (!due) return false;
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query(
+          `update notify.delivery
+              set claimed_until = now() + make_interval(mins => $2), updated_at = now()
+            where ${DUE}`,
+          [deliveryId, CLAIM_MINUTES],
+        );
+        await this.o.audit.record(tx, {
+          action: "notify.delivery.claim",
+          resourceType: "delivery",
+          resourceId: deliveryId,
+          after: { claimed: r.rowCount === 1 },
+        });
+        return r.rowCount === 1;
+      },
+      { action: "notify.delivery.claim" },
+    );
+  }
+
+  private async unclaim(ctx: KernelContext, deliveryId: string): Promise<void> {
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          "update notify.delivery set claimed_until = null, updated_at = now() where id = $1 and state = 'queued'",
+          [deliveryId],
+        );
+        await this.o.audit.record(tx, {
+          action: "notify.delivery.release",
+          resourceType: "delivery",
+          resourceId: deliveryId,
+        });
+      },
+      { action: "notify.delivery.release" },
+    );
+  }
+
+  private async deliverClaimed(
+    ctx: KernelContext,
+    deliveryId: string,
+  ): Promise<DeliveryState | null> {
     const loaded = await this.o.kernel.read(ctx, async (tx) => {
       const d = (
         await tx.query<DeliveryRow>(
-          "select * from notify.delivery where id = $1 and state = 'queued' and send_after <= now()",
+          "select * from notify.delivery where id = $1 and state = 'queued'",
           [deliveryId],
         )
       ).rows[0];
@@ -838,9 +912,11 @@ export class NotifyService implements NotifyPort {
           ctx,
           async (tx) => {
             const id = newId("inm");
-            await tx.query(
-              `insert into notify.inapp_message (id, tenant_id, user_ref, notification_id, class_id, title, deep_link)
-               values ($1, $2, $3, $4, $5, $6, $7)`,
+            // Once per delivery, and so once per notification and person (PR-OH-22 (4)).
+            const r = await tx.query(
+              `insert into notify.inapp_message (id, tenant_id, user_ref, notification_id, class_id, title, deep_link, delivery_id)
+               values ($1, $2, $3, $4, $5, $6, $7, $8)
+               on conflict (delivery_id) where delivery_id is not null do nothing`,
               [
                 id,
                 ctx.tenantId,
@@ -849,12 +925,13 @@ export class NotifyService implements NotifyPort {
                 cls.id,
                 this.title(cls, "inapp", n),
                 n.deep_link,
+                d.id,
               ],
             );
             await this.o.audit.record(tx, {
               action: "notify.inapp.create",
               resourceType: "inapp_message",
-              resourceId: id,
+              resourceId: r.rowCount ? id : "existing",
             });
           },
           { action: "notify.inapp.create" },
@@ -1267,7 +1344,7 @@ export class NotifyService implements NotifyPort {
           helpKey: "hlp.notify.held_resend",
         });
         await tx.query(
-          `update notify.delivery set state = 'held', attempt = $2, last_error_code = $3, inbox_item_id = $4, updated_at = now()
+          `update notify.delivery set state = 'held', claimed_until = null, attempt = $2, last_error_code = $3, inbox_item_id = $4, updated_at = now()
             where id = $1`,
           [d.id, attempt, error, item?.id ?? null],
         );
@@ -1378,17 +1455,39 @@ export class NotifyService implements NotifyPort {
   }): Promise<void> {
     const ctx = serviceContext(g.tenantId);
     const day = this.now().toISOString().slice(0, 10);
+    const waiting = "from notify.delivery where id = any($1::text[]) and state = 'digested'";
+    const left = await this.o.kernel.read(
+      ctx,
+      async (tx) => (await tx.query(`select 1 ${waiting} limit 1`, [g.ids])).rowCount,
+    );
+    if (!left) return;
     const res = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        // Only the entries no other worker is sending: each is in one digest (PR-OH-22 (4)).
+        const ids = (
+          await tx.query<{ id: string }>(
+            `select id ${waiting} order by send_after, id for update skip locked`,
+            [g.ids],
+          )
+        ).rows.map((r) => r.id);
+        if (!ids.length) {
+          await this.o.audit.record(tx, {
+            action: "notify.digest.send",
+            resourceType: "notification",
+            resourceId: "none",
+            after: { entries: 0, channel: g.channel },
+          });
+          return null;
+        }
         const n = await this.write(
           tx,
           {
             class: "digest.daily",
             to: [{ ref: g.ref }],
-            vars: { count: g.ids.length },
+            vars: { count: ids.length },
             deepLink: "/inbox",
-            idempotencyKey: `digest:${g.ref}:${g.channel}:${day}:${g.ids.length}:${g.ids[0]}`,
+            idempotencyKey: `digest:${g.ref}:${g.channel}:${day}:${ids.length}:${ids[0]}`,
           },
           {
             req: {} as NotificationRequest,
@@ -1400,33 +1499,35 @@ export class NotifyService implements NotifyPort {
         const sandboxed = sandboxes(tx.ctx, g.channel);
         await tx.query(
           "update notify.delivery set state = $2, updated_at = now() where id = any($1::text[]) and state = 'digested'",
-          [g.ids, sandboxed ? "sandboxed" : "sent"],
+          [ids, sandboxed ? "sandboxed" : "sent"],
         );
         await this.o.audit.record(tx, {
           action: "notify.digest.send",
           resourceType: "notification",
           resourceId: n.result.notificationId,
-          after: { entries: g.ids.length, channel: g.channel, ...(sandboxed ? { sandboxed } : {}) },
+          after: { entries: ids.length, channel: g.channel, ...(sandboxed ? { sandboxed } : {}) },
         });
         if (!sandboxed)
           await this.emit(tx, "NotificationDigestSent", {
             user_id: g.ref,
             channel: g.channel,
-            entry_count: g.ids.length,
+            entry_count: ids.length,
             digest_date: day,
           });
         return n;
       },
       { action: "notify.digest.send" },
     );
-    for (const id of res.due) await this.deliver(ctx, id);
+    for (const id of res?.due ?? []) await this.deliver(ctx, id);
   }
 
   // -------------------------------------------------------------------------------- preferences
 
   async setPreferences(ctx: KernelContext, userId: string, prefs: ChannelMatrix): Promise<void> {
     const org = ((await this.setting(ctx, "ntf.org.routing")) ?? {}) as Record<string, unknown>;
-    assertPreferences(this.o.catalogue.all(), prefs, org);
+    const off = new Set<NotifyChannel>();
+    for (const c of NOTIFY_CHANNELS) if (await this.killed(c)) off.add(c);
+    assertPreferences(this.o.catalogue.all(), prefs, org, off);
     if (!this.o.settings?.set)
       throw new Error("NotifyService needs settings.set to store preferences");
     await this.o.settings.set(ctx, "ntf.user.channels", { tier: "USER", scopeId: userId }, prefs);
