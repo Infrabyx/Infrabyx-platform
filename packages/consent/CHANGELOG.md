@@ -1,5 +1,21 @@
 # @infrabyx/consent
 
+## 1.6.0
+
+### Minor Changes
+
+- f2c33b4: Purpose records can keep evidence (channel, screen text, guardian with verification, expiry), purposes can name their lawful basis, and one itemised notice set can cover several purposes, with an optional legal approval. Migration `consent` 0008 (Equator PR-EQ-008; R1-D-553; guide §7kk).
+
+### Patch Changes
+
+- Updated dependencies [f2c33b4]
+- Updated dependencies [bf4e9d4]
+  - @infrabyx/contracts@1.88.0
+  - @infrabyx/config@1.34.6
+  - @infrabyx/crypto@1.21.6
+  - @infrabyx/tenancy@1.41.4
+  - @infrabyx/ui@1.21.3
+
 ## 1.5.2
 
 ### Patch Changes
