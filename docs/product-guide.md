@@ -3954,6 +3954,51 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kf. Clean-up jobs that skip what you hold (`contracts`, `consent`, `cms`, `feedback`, `trust`, `ai`, `export`, `testing` minors; PR-OH-24 of 23 Dec, R1-D-547)
+
+- **If your product keeps legal holds,** give every clean-up job you run this function before you start it. Without it a
+  job works as before and knows only the platform's own holds.
+
+  ```ts
+  import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+
+  const legalHoldCheck: LegalHoldCheck = async ({ tenantId, resourceType, records }, tx) => {
+    const { rows } = await tx.query<{ id: string }>(
+      `select id from holds.register
+        where tenant_id = $1 and resource_type = $2 and id = any($3) and lifted_at is null`,
+      [tenantId, resourceType, records.map((r) => r.id)],
+    );
+    return rows.map((r) => r.id);
+  };
+  new FeedbackSweep({ kernel, audit, product, service, legalHoldCheck });
+  ```
+
+  The same option is on `ConsentPurge`, `CmsPurge`, `TrustSweep`, `RunRetention` and `ExportService`.
+
+- **What it is asked:** at most 1,000 records a call, just before the delete and in its transaction, as the job's service
+  principal in that tenant. That principal needs read access to your register.
+- **Holds on a person:** `subjectRef` is the person where the record names one: a user id, the reference your product
+  gave to `consent`, or `cid:…` for a visitor. `cms` and `export` records name no person.
+- **Answer only with ids you were asked about.** Let an error through: an empty list means "nothing is held". When the
+  function throws, or names another id, nothing of that batch is deleted and the job fails.
+- **What stays with a held record:** the same person's later consent records, and the withdrawal after a held grant. If
+  you hold a page, hold its images and its parent page too: `cms` asks about each by itself.
+- **Expired archives:** a held one keeps its file and is still refused for download. In `consent`'s two-step purge the
+  dry run leaves held records out, and the live run asks again.
+- **Not asked about:** retired search indexes (copies of text you still have), one-time codes, KYC and idempotency rows.
+- **Prove your function** in your own tests, against your own register:
+
+  ```ts
+  for (const c of legalHoldCheckContractCases({
+    tenantId,
+    resourceType: "feedback.item",
+    held: [{ id: heldItem }, { id: anItem, subjectRef: heldPerson }],
+    free: { id: anotherItem },
+    inTransaction: (fn) => kernel.read(jobContext, fn),
+  }))
+    it(c.name, () => c.run(legalHoldCheck));
+  ```
+
 ## 7ke. Archives and legal holds (`export` minor; PR-OH-24 of 23 Dec, R1-D-546)
 
 - **What was wrong:** every archive's README said "No record in this archive is under legal hold" and its manifest said
@@ -3978,8 +4023,7 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   blank. Whoever reads that column must accept `Y`, `N` and blank.
 - **The reference map is `REF-EXPORT-1.11`** (same datasets and fields). If you keep a golden archive of your own,
   record it again: the README and the manifest differ.
-- **Clean-up jobs still know only their own holds.** If your product keeps holds, do not start the `consent`, `cms`,
-  `feedback` or `trust` purges yet. The plan is `docs/phases/R1-legal-hold-cleanup-plan.md`.
+- **Clean-up jobs** ask your product with a function of their own: §7kf.
 
 ## 7kd. Equator's theme, your own token set, the provider claim and seeds that keep roles (`ui`, `connectors`, `contracts`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 

@@ -1,6 +1,6 @@
 # Plan: clean-up jobs skip records the product holds
 
-**For:** PR-OH-24 of 23 Dec (OperationsHub), second part. **State:** waiting for the owner's approval (OWNER-QUESTIONS #336); nothing is built. **Size:** M, one PR.
+**For:** PR-OH-24 of 23 Dec (OperationsHub), second part. **State:** approved by the owner ("Build legal-hold check", 23 Dec 2026) and built (R1-D-547, guide §7kf). **Size:** M, one PR.
 
 **IPB files read:** IPB-02 §02.4, IPB-08 (IPB-08-37), IPB-01 §01.4.
 
@@ -24,7 +24,7 @@ type LegalHoldCheck = (
 ) => Promise<readonly string[]>;
 ```
 
-1. The job selects and locks a batch, as today.
+1. The job selects a batch, as today.
 2. It asks the function in the same transaction, just before the delete. A product with its register in the same database reads it through `tx`.
 3. It deletes the rest of the batch and moves past the held records. They must not stop the job or be counted as an empty batch.
 4. The purge's ledger entry gains the number of held records it skipped.
@@ -50,12 +50,18 @@ No migration, setting or new role. Packages: `contracts`, `consent`, `cms`, `fee
 
 For each job: a held record stays and its neighbour goes; a batch made only of held records does not end the run; a function that throws deletes nothing; without the function the result is today's. One shared case list in `testing`, so a product can run it against its own function.
 
-## 5. Decisions for the owner
+## 5. Decisions for the owner (all three approved as recommended, 23 Dec 2026)
 
 1. **Build it as above?** Recommended: yes. It touches retention, so it does not start without your word.
 2. **The two exclusions in §3.** Recommended: as listed.
 3. **A product that gives no function.** Recommended: the job runs as today. The alternative, refusing to run, would break products that keep no holds.
 
-## 6. Rollback
+## 6. As built, where it differs
+
+- No row lock while the function is asked: the job's role may not lock consent records. The delete repeats every condition.
+- A held consent record also keeps the same person's later records; a held grant keeps its withdrawal (OWNER-QUESTIONS #337).
+- An answer that is no list, or names a record the job did not ask about, fails the job like an error.
+
+## 7. Rollback
 
 Revert the PR. No data is changed; records kept because of a hold are deleted by the next run if they are due.
