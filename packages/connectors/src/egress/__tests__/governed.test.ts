@@ -24,13 +24,15 @@ function openssl(args: string[]): void {
   execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
 }
 
+// P-256, not RSA: making an RSA key takes a random time, past the hook limit on a busy runner.
+const newKey = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
+
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "ibx-egress-"));
   openssl([
     "req",
     "-x509",
-    "-newkey",
-    "rsa:2048",
+    ...newKey,
     "-nodes",
     "-keyout",
     "ca.key",
@@ -43,8 +45,7 @@ beforeAll(async () => {
   ]);
   openssl([
     "req",
-    "-newkey",
-    "rsa:2048",
+    ...newKey,
     "-nodes",
     "-keyout",
     "leaf.key",
