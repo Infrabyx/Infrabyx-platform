@@ -82,7 +82,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 707               | `consent` 0008                                                                                 |
 | run 724               | `tenancy` 0042, 0043, 0044; `connectors` 0018, **0019 before the start**; `notify` 0010        |
 | run 727               | `config` 0011, `tenancy` 0045; then `infrabyx-migrate --settings` again if the guard is loaded |
-| the release of #778   | `notify` 0011                                                                                  |
+| run 729               | `notify` 0011                                                                                  |
+| the release of #780   | `connectors` 0020                                                                              |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -91,11 +92,17 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Then [#778](https://github.com/Infrabyx/Infrabyx-platform/pull/778), security (R1-D-592; guide §7lm; `notify` 0011):** tenant HTML
   emails and logos are read as a browser reads them, and the owner of a refused template is told. A second reader found six
   more points before the merge, all corrected in it. Published by the version PR [#779](https://github.com/Infrabyx/Infrabyx-platform/pull/779), `6ff20cd`: the release that is announced.
+- **Run 729** (release run 51462272941; version PR #779) published it: 24 tarballs attested, each in the public log (entries
+  4572361715 to 4572386777); registry checksums equal, 24 of 24. **The one adoption note is posted** to EquatorCl, FinbyxCl,
+  UdofinCl and OperationsHub (24 Dec, 05:08 IST), with each product's own list of migrations. ComplyCl's and LawDocsCl's messages
+  go to the owner.
+- **[#780](https://github.com/Infrabyx/Infrabyx-platform/pull/780), `9b562f4`:** #340 (2) (R1-D-581; guide §7lc; `connectors` 0020). It also gives a
+  unit test's setup a minute on a busy runner, and ends a race in the form test that failed on `main`.
 - **Merged since, for the next release:**
-  - #340 (2) (R1-D-581; guide §7lc; migration `connectors` 0020): a login whose account nobody ever used can be linked.
+  - PR-OH-22 and PR-OH-24 (R1-D-582, R1-D-583; guide §7ld; migrations `tenancy` 0046 and 0047).
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
-- **Next, in this order:** PR-OH-22 with PR-OH-24; #345; the #344
+- **Next, in this order:** #345; the #344
   sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.
