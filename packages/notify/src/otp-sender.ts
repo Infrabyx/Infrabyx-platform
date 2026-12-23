@@ -13,7 +13,8 @@ import type {
 import type { NotifyService } from "./service.js";
 
 export function notifyOtpSender(o: {
-  notify: Pick<NotifyService, "sendOneTimeCode">;
+  notify: Pick<NotifyService, "sendOneTimeCode"> &
+    Partial<Pick<NotifyService, "sendSecurityNotice">>;
   /** The product's security class per channel, e.g. `{ sms: "security.sign_in_code" }`. */
   classes: Partial<Record<CustomerOtpChannel, string>>;
   /**
@@ -23,6 +24,12 @@ export function notifyOtpSender(o: {
    */
   purposeClasses?: Partial<Record<CustomerOtpPurpose, Partial<Record<CustomerOtpChannel, string>>>>;
   /**
+   * The security classes, per channel, that tell a person a login was added to or removed from their
+   * account (PR-EQ-013). Their variables: `event` (`login_linked`, `login_unlinked`) and `hint` (the
+   * login, masked). Without them the sender has no `notice`, and adding a login is refused.
+   */
+  noticeClasses?: Partial<Record<CustomerOtpChannel, string>>;
+  /**
    * The reference a delivery is recorded against. Default `cus:<userId>`. A product whose staff also
    * prove contact points names them here.
    */
@@ -30,7 +37,34 @@ export function notifyOtpSender(o: {
   /** The service context NOTIFY records the delivery under, for the customer's tenant. */
   context(tenantId: string): KernelContext;
 }): CustomerOtpSender {
+  const { notify, noticeClasses } = o;
+  const notice: CustomerOtpSender["notice"] =
+    noticeClasses && notify.sendSecurityNotice
+      ? async (m) => {
+          const cls = noticeClasses[m.channel];
+          if (!cls)
+            throw new IpbError("IPB-NTF-003", {
+              detail: `no login notice class for ${m.channel}`,
+              meta: { channel: m.channel },
+            });
+          const state = await notify.sendSecurityNotice!(o.context(m.tenantId), {
+            class: cls,
+            recipientRef: o.recipientRef?.(m) ?? `cus:${m.userId}`,
+            channel: m.channel,
+            address: m.to,
+            vars: { event: m.event, hint: m.hint },
+            ...(m.locale ? { locale: m.locale } : {}),
+            idempotencyKey: m.idempotencyKey,
+          });
+          if (state !== "sent" && state !== "delivered")
+            throw new IpbError(state === "killed" ? "IPB-NTF-004" : "IPB-NTF-003", {
+              detail: "the notice was not sent",
+              meta: { channel: m.channel, state },
+            });
+        }
+      : undefined;
   return {
+    ...(notice ? { notice } : {}),
     async send(m) {
       const cls = (m.purpose ? o.purposeClasses?.[m.purpose] : o.classes)?.[m.channel];
       if (!cls)

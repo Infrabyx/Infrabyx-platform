@@ -773,6 +773,16 @@ keys:
       source: "PR-UDF-055, R1-D-224; IPB-02 §02.4.6.2 auth.otp",
     }
   - {
+      key: int.identity.customer.second_login.enabled,
+      tier: "PLATFORM",
+      type: "bool",
+      default: false,
+      change: ["PLT_SECURITY_OFFICER"],
+      mc: "R4",
+      note: "a signed-in customer may add a second login to the account, with a code to each; turn it on after every replica runs a version that knows it. Off stops new links only",
+      source: "PR-EQ-013, R1-D-557; IPB-02 §02.4.6.2 auth.otp",
+    }
+  - {
       key: int.authz.pdp_url,
       tier: "PLATFORM",
       type: "string",

@@ -158,6 +158,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       "app_rw:customer_device",
       "app_rw:customer_otp_challenge",
       "app_rw:customer_otp_guard",
+      "app_rw:customer_second_login",
       "app_rw:customer_verified_email",
     ]);
     const floors = await db.admin.query<{ tablename: string; permissive: string; cmd: string }>(
@@ -178,6 +179,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       { relname: "customer_device", relforcerowsecurity: true },
       { relname: "customer_otp_challenge", relforcerowsecurity: true },
       { relname: "customer_otp_guard", relforcerowsecurity: true },
+      { relname: "customer_second_login", relforcerowsecurity: true },
       { relname: "customer_verified_email", relforcerowsecurity: true },
     ]);
   });
@@ -449,7 +451,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
         { action: "identity.customer.verified_email.delete" },
       ),
     ).rejects.toThrow(/permission denied/);
-    // The whole set of connectors tables app_rw may delete from: 0016 adds one, nothing else.
+    // The whole set of connectors tables app_rw may delete from: 0016 and 0019 add one each.
     const del = await db.admin.query<{ t: string }>(
       `select table_name as t from information_schema.role_table_grants
         where table_schema = 'connectors' and grantee = 'app_rw' and privilege_type = 'DELETE'
@@ -459,6 +461,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
       "customer_device",
       "customer_otp_challenge",
       "customer_otp_guard",
+      "customer_second_login",
       "customer_verified_email",
       "idempotency_record",
       "kyc_aadhaar_otp_verify",
@@ -698,5 +701,82 @@ describe("the step-up of a device session (connectors/0017; PR-UDF-056, R1-D-244
     );
     t += 1000;
     expect((await reader.activeDevice("tnt_a", "kc-step-2", jkt))?.stepUpAt).toBe(t - 1000);
+  });
+});
+
+describe("the second login (connectors/0019; PR-EQ-013, R1-D-557)", () => {
+  const row = (login: string, userId: string) => ({
+    loginHash: sha256Hex(login),
+    userId,
+    channel: "email" as const,
+    hint: "a•••@example.test",
+    linkedAt: 1_766_000_000_000,
+  });
+
+  it("one per login and one per account; the ledger names neither the login nor its hash", async () => {
+    const st = store().secondLogins;
+    const a = row("a", "kc-2l-1");
+    expect(await st.link("tnt_a", a)).toBe(true);
+    expect(await st.link("tnt_a", { ...a, userId: "kc-2l-2" })).toBe(false);
+    expect(await st.link("tnt_a", row("b", "kc-2l-1"))).toBe(false);
+    expect(await st.byLogin("tnt_a", a.loginHash)).toEqual(a);
+    expect(await st.ofAccount("tnt_a", "kc-2l-1")).toEqual(a);
+    // Another tenant sees nothing, and may use the same login.
+    expect(await st.byLogin("tnt_b", a.loginHash)).toBeUndefined();
+    expect(await st.link("tnt_b", a)).toBe(true);
+    const race = await Promise.all(
+      ["kc-2l-3", "kc-2l-4"].map((u) => store().secondLogins.link("tnt_a", row("race", u))),
+    );
+    expect(race.sort()).toEqual([false, true]);
+  });
+
+  it("a row is pending until it is confirmed, once and within a minute; an abandoned one gives way", async () => {
+    const st = store().secondLogins;
+    const p = row("pending", "kc-2l-8");
+    const at = p.linkedAt;
+    expect(await st.link("tnt_a", p)).toBe(true);
+    expect((await st.byLogin("tnt_a", p.loginHash))?.confirmedAt).toBeUndefined();
+    expect(await st.confirm("tnt_a", "kc-2l-9", p.loginHash, at)).toBe(false);
+    expect(await st.confirm("tnt_a", "kc-2l-8", p.loginHash, at + 61_000)).toBe(false);
+    const again = { ...p, userId: "kc-2l-9" };
+    expect(await st.link("tnt_a", { ...again, linkedAt: at + 170_000 })).toBe(false);
+    expect(await st.link("tnt_a", { ...again, linkedAt: at + 181_000 })).toBe(true);
+    expect(await st.confirm("tnt_a", "kc-2l-9", p.loginHash, at + 182_000)).toBe(true);
+    expect(await st.confirm("tnt_a", "kc-2l-9", p.loginHash, at + 183_000)).toBe(false);
+    // A confirmed row never gives way.
+    expect(await st.link("tnt_a", { ...p, linkedAt: at + 9_000_000 })).toBe(false);
+  });
+
+  it("is replaced and removed by its account only, in one step", async () => {
+    const st = store().secondLogins;
+    const [x, y, z] = [row("x", "kc-2l-5"), row("y", "kc-2l-5"), row("z", "kc-2l-6")];
+    await st.link("tnt_a", x);
+    await st.link("tnt_a", z);
+    // `z` is taken: the old one is still there.
+    expect(await st.replace("tnt_a", x.loginHash, { ...z, userId: "kc-2l-5" })).toBe(false);
+    expect(await st.ofAccount("tnt_a", "kc-2l-5")).toEqual(x);
+    expect(await st.replace("tnt_a", x.loginHash, y)).toBe(true);
+    expect(await st.byLogin("tnt_a", x.loginHash)).toBeUndefined();
+    expect(await st.unlink("tnt_a", "kc-2l-6", y.loginHash, "removed")).toBe(false);
+    expect(await st.unlink("tnt_a", "kc-2l-5", y.loginHash, "removed")).toBe(true);
+    expect(await st.ofAccount("tnt_a", "kc-2l-5")).toBeUndefined();
+  });
+
+  it("no other delete and no update, even for the application", async () => {
+    const a = row("guard", "kc-2l-7");
+    await store().secondLogins.link("tnt_a", a);
+    const run = (sql: string) =>
+      db.kernel
+        .mutate(withTenant("tnt_a"), (tx) => tx.query(sql, [a.loginHash]), { action: "test.other" })
+        .then(
+          () => null,
+          (e: { code?: string }) => e.code,
+        );
+    expect(await run("delete from connectors.customer_second_login where login_hash = $1")).toBe(
+      "42501",
+    );
+    expect(
+      await run("update connectors.customer_second_login set user_id = 'x' where login_hash = $1"),
+    ).toBe("42501");
   });
 });

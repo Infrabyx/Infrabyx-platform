@@ -113,6 +113,81 @@ describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 
     });
   const htu = () => `${base}/realms/${REALM}/protocol/openid-connect/token`;
 
+  it("a second login leads to the same account, and takes over when the first is removed (PR-EQ-013)", async () => {
+    const own = new MemoryCustomerAuthStore();
+    const notices: string[] = [];
+    const p = new KeycloakCustomerIdentity({
+      baseUrl: base,
+      realm: REALM,
+      clientId: spec.apiClientId,
+      clientSecret: secrets.clientSecret,
+      adminClientId: spec.adminClientId,
+      adminClientSecret: secrets.adminClientSecret,
+      audience: spec.audience,
+      store: own,
+      replay,
+      revocations,
+      sender: { ...mail.sender, notice: async (m) => void notices.push(m.event) },
+      customerRoles: ROLES,
+      allowLoopbackHttp: true,
+      secondLogin: true,
+    });
+    // The resend interval is another test's business.
+    const noWait = () => (own as unknown as { guards: Map<string, unknown> }).guards.clear();
+    const phone = { channel: "sms" as const, login: "+919800004321" };
+    const email = { channel: "email" as const, login: "second.login@example.test" };
+    const d = testDevice();
+    const proof = () => d.proof("POST", htu());
+    const signIn = async (r: typeof phone | typeof email) => {
+      noWait();
+      const c = await p.startChallenge({ tenantId: "tnt_2l", ...r, dpopProof: proof() });
+      const s = await p.verifyChallenge({
+        tenantId: "tnt_2l",
+        challengeId: c.challengeId,
+        code: mail.inbox.get(r.login)!,
+        dpopProof: proof(),
+      });
+      const url = "https://api.example.test/v1/me";
+      return p.verifyRequest({
+        authorization: `DPoP ${s.accessToken}`,
+        dpopProof: d.proof("GET", url, { accessToken: s.accessToken }),
+        method: "GET",
+        url,
+        fresh: true,
+      });
+    };
+    let claims = await signIn(phone);
+    const { sub } = claims;
+    noWait();
+    const pair = { current: phone, added: email };
+    const c = await p.startLoginLink({ claims, ...pair, dpopProof: proof() });
+    await p.confirmLoginLink({
+      claims,
+      ...pair,
+      challengeId: c.challengeId,
+      currentCode: mail.inbox.get(phone.login)!,
+      addedCode: mail.inbox.get(email.login)!,
+      dpopProof: proof(),
+    });
+    claims = await signIn(email);
+    expect(claims.sub).toBe(sub);
+    noWait();
+    const gone = { removed: phone, stays: email };
+    const u = await p.startLoginUnlink({ claims, ...gone, dpopProof: proof() });
+    expect(
+      await p.confirmLoginUnlink({
+        claims,
+        ...gone,
+        challengeId: u.challengeId,
+        code: mail.inbox.get(email.login)!,
+        dpopProof: proof(),
+      }),
+    ).toEqual({ noticed: true });
+    expect((await signIn(email)).sub).toBe(sub);
+    expect((await signIn(phone)).sub).not.toBe(sub);
+    expect(notices).toEqual(["login_linked", "login_linked", "login_unlinked", "login_unlinked"]);
+  });
+
   it("the extension: no code without the API client's secret, without DPoP, or for a public client", async () => {
     const p = adapter();
     const login = "+919800001234";

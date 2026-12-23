@@ -285,9 +285,9 @@ export function customerLogin(channel: CustomerOtpChannel, login: string): strin
 
 /**
  * What a code is for, when it is not for signing in: proving a contact point, or adding a second
- * login to an account. The message must say so, so that nobody reads it out as something else.
+ * login to an account or removing one. The message must say so, so that nobody reads it out as something else.
  */
-export type CustomerOtpPurpose = "contact" | "login_link";
+export type CustomerOtpPurpose = "contact" | "login_link" | "login_unlink";
 
 /** One code to deliver. `to` is the login being proven; it is never stored by the sender. */
 export interface CustomerOtpMessage {
@@ -308,6 +308,41 @@ export interface CustomerOtpMessage {
 /** Delivery of one-time codes; `@infrabyx/notify` provides the NOTIFY implementation. */
 export interface CustomerOtpSender {
   send(message: CustomerOtpMessage): Promise<void>;
+  /**
+   * Tell the person that a login was added to or removed from their account (PR-EQ-013). It goes to
+   * both logins. Optional, but adding or removing a login is refused without it.
+   */
+  notice?(message: CustomerLoginNotice): Promise<void>;
+}
+
+/** A notice about an account's logins. `to` is never stored by the sender. */
+export interface CustomerLoginNotice {
+  tenantId: string;
+  userId: string;
+  event: "login_linked" | "login_unlinked";
+  channel: CustomerOtpChannel;
+  to: string;
+  /** The login that was added or removed, masked. */
+  hint: string;
+  locale?: string;
+  idempotencyKey: string;
+}
+
+/** What the login calls look at in the request's verified customer claims. */
+export type CustomerLoginClaims = Pick<VerifiedCustomerClaims, "tid" | "sub" | "deviceId" | "act">;
+export interface CustomerLoginRef {
+  channel: CustomerOtpChannel;
+  login: string;
+}
+/** A done change of logins. `noticed` is false when a notice could not be sent: send your own. */
+export interface CustomerLoginChanged {
+  noticed: boolean;
+}
+export interface CustomerSecondLogin {
+  channel: CustomerOtpChannel;
+  /** Masked: the last four digits, or the first letter and the domain. */
+  hint: string;
+  linkedAt: string;
 }
 
 /** Where the device's sign-in and refresh proofs point: the IdP's token endpoint. */
@@ -515,8 +550,60 @@ export interface CustomerIdentityPort extends Port {
     dpopProof: string;
   }): Promise<void>;
   /**
+   * Add a second login to the signed-in customer's account (EquatorCl PR-EQ-013; R1-D-557): one code
+   * to a login the account has, one to the new login. Off until
+   * `int.identity.customer.second_login.enabled` (IPB-PORT-001 `disabled`). Optional: an adapter,
+   * store or sender without it refuses with IPB-PORT-001 `unsupported`.
+   */
+  startLoginLink?(req: {
+    claims: CustomerLoginClaims;
+    current: CustomerLoginRef;
+    added: CustomerLoginRef;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerChallenge>;
+  /**
+   * Finish it with both codes, on the device that started it. Refused with IPB-IDN-001
+   * `login_taken` when the new login has an account of its own: nothing is merged.
+   */
+  confirmLoginLink?(req: {
+    claims: CustomerLoginClaims;
+    current: CustomerLoginRef;
+    added: CustomerLoginRef;
+    challengeId: string;
+    currentCode: string;
+    addedCode: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerLoginChanged>;
+  /**
+   * Remove one of an account's two logins: a code goes to the login that stays, which is the fresh
+   * step-up. The last login cannot be removed (IPB-IDN-001 `last_login`). Works with linking off.
+   */
+  startLoginUnlink?(req: {
+    claims: CustomerLoginClaims;
+    removed: CustomerLoginRef;
+    stays: CustomerLoginRef;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerChallenge>;
+  /** Finish it with the code. The person's other devices are signed out. */
+  confirmLoginUnlink?(req: {
+    claims: CustomerLoginClaims;
+    removed: CustomerLoginRef;
+    stays: CustomerLoginRef;
+    challengeId: string;
+    code: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerLoginChanged>;
+  /** The account's second login, masked; `undefined` when it has one login. */
+  secondLogin?(claims: CustomerLoginClaims): Promise<CustomerSecondLogin | undefined>;
+  /**
    * Free a login for a new account (the account closed): devices forgotten, the verified email
-   * deleted (ledgered, reason `account_closed`; R1-D-235), the account disabled, its id kept.
+   * deleted (ledgered, reason `account_closed`; R1-D-235), the account disabled, its id kept. Named
+   * with the account's second login, it removes that login and signs every device out, and the
+   * account stays open (R1-D-557).
    */
   retireLogin?(req: {
     tenantId: string;

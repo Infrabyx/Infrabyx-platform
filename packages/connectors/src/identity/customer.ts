@@ -28,7 +28,12 @@ import {
   type CustomerDevice,
   type CustomerIdentityPort,
   type CustomerOtpChannel,
+  type CustomerLoginChanged,
+  type CustomerLoginClaims,
+  type CustomerLoginNotice,
+  type CustomerLoginRef,
   type CustomerOtpSender,
+  type CustomerSecondLogin,
   type CustomerSession,
   type DpopTarget,
   type PortHealth,
@@ -485,7 +490,48 @@ export interface CustomerAuthStore {
    * without it the step-up is `unsupported`.
    */
   recordStepUp?(tenantId: string, deviceId: string, acr: CustomerAcr, at: number): Promise<boolean>;
+  /**
+   * The second logins of accounts (`connectors/0019`; PR-EQ-013, R1-D-557). Optional for stores
+   * written before 1.x of these methods; without them linking is `unsupported`.
+   */
+  secondLogins?: SecondLoginStore;
 }
+
+/** Every change is ledgered with the account's hash and the channel, never the login or its hash. */
+export interface SecondLoginStore {
+  byLogin(tenantId: string, loginHash: string): Promise<SecondLoginRecord | undefined>;
+  ofAccount(tenantId: string, userId: string): Promise<SecondLoginRecord | undefined>;
+  /**
+   * Write a pending row, first removing pending ones that a stopped process left (older than three
+   * minutes) for this login or account. False when either is taken.
+   */
+  link(tenantId: string, r: SecondLoginRecord): Promise<boolean>;
+  /** Confirm a pending row no older than a minute; false when it is gone or too old. */
+  confirm(tenantId: string, userId: string, loginHash: string, at: number): Promise<boolean>;
+  /** Remove the account's row for this login; false when there is none. */
+  unlink(tenantId: string, userId: string, loginHash: string, reason: string): Promise<boolean>;
+  /** Swap the account's second login `from` for `to`; false when `from` is gone or `to` is taken. */
+  replace(tenantId: string, from: string, to: SecondLoginRecord): Promise<boolean>;
+}
+
+/** Ledgered actions on the second login (`connectors/0019`; the 0019 triggers name them). */
+const LINK_ACTION = "identity.customer.login.link";
+const CONFIRM_LINK_ACTION = "identity.customer.login.confirm";
+const UNLINK_ACTION = "identity.customer.login.unlink";
+const REPLACE_ACTION = "identity.customer.login.replace";
+
+export interface SecondLoginRecord {
+  loginHash: string;
+  userId: string;
+  channel: CustomerOtpChannel;
+  hint: string;
+  linkedAt: number;
+  /** Unset while the link is being made: such a row leads nowhere yet. */
+  confirmedAt?: number;
+}
+/** A pending row can be confirmed this long, and is respected a little longer (clock skew). */
+const LINK_CONFIRM_MS = 60_000;
+const LINK_PENDING_MS = 180_000;
 
 /** The kernel action and ledger entry of a recorded step-up (`connectors/0017`). */
 export const CUSTOMER_STEP_UP_ACTION = "identity.customer.device.step_up";
@@ -500,6 +546,7 @@ export const VERIFIED_EMAIL_ERASURE_REF = /^[A-Za-z0-9_.:-]{1,128}$/;
 const accountHash = (userId: string) => sha256Hex(`customer:${userId}`);
 /** Thrown inside a purge transaction that found nothing due, so it rolls back unledgered. */
 const NOTHING_DUE = Symbol("nothing due");
+const LOGIN_TAKEN = Symbol("login taken");
 
 function attemptChecks(
   c: ChallengeRecord | undefined,
@@ -555,6 +602,53 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     this.events.push({ tenantId, userId: d?.userId ?? "", action: CUSTOMER_STEP_UP_ACTION });
     return ok;
   }
+
+  private readonly second = new Map<string, SecondLoginRecord>();
+  readonly secondLogins: SecondLoginStore = {
+    byLogin: async (tenantId, loginHash) => this.second.get(`${tenantId}|${loginHash}`),
+    ofAccount: async (tenantId, userId) =>
+      [...this.second].find(([k, r]) => k.startsWith(`${tenantId}|`) && r.userId === userId)?.[1],
+    link: async (tenantId, r) => {
+      for (const [k, x] of [...this.second])
+        if (
+          k.startsWith(`${tenantId}|`) &&
+          x.confirmedAt === undefined &&
+          x.linkedAt <= r.linkedAt - LINK_PENDING_MS &&
+          (x.userId === r.userId || x.loginHash === r.loginHash)
+        )
+          this.second.delete(k);
+      // Checked and set without a pause, as the database's two unique keys do it.
+      const free =
+        !this.second.has(`${tenantId}|${r.loginHash}`) &&
+        ![...this.second].some(([k, x]) => k.startsWith(`${tenantId}|`) && x.userId === r.userId);
+      if (free) this.second.set(`${tenantId}|${r.loginHash}`, r);
+      this.events.push({ tenantId, userId: r.userId, action: LINK_ACTION });
+      return free;
+    },
+    confirm: async (tenantId, userId, loginHash, at) => {
+      const k = `${tenantId}|${loginHash}`;
+      const r = this.second.get(k);
+      this.events.push({ tenantId, userId, action: CONFIRM_LINK_ACTION });
+      if (r?.userId !== userId || r.confirmedAt !== undefined || r.linkedAt < at - LINK_CONFIRM_MS)
+        return false;
+      this.second.set(k, { ...r, confirmedAt: at });
+      return true;
+    },
+    unlink: async (tenantId, userId, loginHash) => {
+      const k = `${tenantId}|${loginHash}`;
+      this.events.push({ tenantId, userId, action: UNLINK_ACTION });
+      return this.second.get(k)?.userId === userId && this.second.delete(k);
+    },
+    replace: async (tenantId, from, to) => {
+      const k = `${tenantId}|${from}`;
+      if (this.second.get(k)?.userId !== to.userId) return false;
+      if (this.second.has(`${tenantId}|${to.loginHash}`)) return false;
+      this.second.delete(k);
+      this.second.set(`${tenantId}|${to.loginHash}`, to);
+      this.events.push({ tenantId, userId: to.userId, action: REPLACE_ACTION });
+      return true;
+    },
+  };
 
   private guard(tenantId: string, userId: string, now: number): GuardState {
     return this.guards.get(`${tenantId}|${accountHash(userId)}`) ?? freshGuard(now);
@@ -810,6 +904,133 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         iso(g.lockedUntil),
       ],
     );
+  }
+
+  /** `connectors/0019`. Lookups run under the tenant's RLS, as every read here. */
+  readonly secondLogins: SecondLoginStore = {
+    byLogin: (tenantId, loginHash) => this.secondLogin(tenantId, "login_hash", loginHash),
+    ofAccount: (tenantId, userId) => this.secondLogin(tenantId, "user_id", userId),
+    link: (tenantId, r) =>
+      this.changeSecond(tenantId, LINK_ACTION, r.userId, { channel: r.channel }, async (tx) => {
+        await tx.query(
+          `delete from connectors.customer_second_login
+            where tenant_id = $1 and (login_hash = $2 or user_id = $3)
+              and confirmed_at is null and linked_at <= $4`,
+          [tenantId, r.loginHash, r.userId, iso(r.linkedAt - LINK_PENDING_MS)],
+        );
+        return this.insertSecond(tx, tenantId, r);
+      }),
+    confirm: (tenantId, userId, loginHash, at) =>
+      this.changeSecond(tenantId, CONFIRM_LINK_ACTION, userId, {}, async (tx) => {
+        const x = await tx.query(
+          `update connectors.customer_second_login set confirmed_at = $4
+            where tenant_id = $1 and user_id = $2 and login_hash = $3
+              and confirmed_at is null and linked_at >= $5 returning user_id`,
+          [tenantId, userId, loginHash, iso(at), iso(at - LINK_CONFIRM_MS)],
+        );
+        return x.rows.length === 1;
+      }),
+    unlink: (tenantId, userId, loginHash, reason) =>
+      this.changeSecond(tenantId, UNLINK_ACTION, userId, { reason }, (tx) =>
+        this.deleteSecond(tx, tenantId, userId, loginHash),
+      ),
+    replace: async (tenantId, from, to) => {
+      try {
+        return await this.changeSecond(
+          tenantId,
+          REPLACE_ACTION,
+          to.userId,
+          { channel: to.channel },
+          async (tx) => {
+            if (!(await this.deleteSecond(tx, tenantId, to.userId, from))) return false;
+            // Taken meanwhile: roll the removal back.
+            if (!(await this.insertSecond(tx, tenantId, to))) throw LOGIN_TAKEN;
+            return true;
+          },
+        );
+      } catch (e) {
+        if (e === LOGIN_TAKEN) return false;
+        throw e;
+      }
+    },
+  };
+
+  private async secondLogin(
+    tenantId: string,
+    by: "login_hash" | "user_id",
+    value: string,
+  ): Promise<SecondLoginRecord | undefined> {
+    const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
+      (tx as unknown as Q).query<{
+        login_hash: string;
+        user_id: string;
+        channel: CustomerOtpChannel;
+        hint: string;
+        linked_at: Date;
+        confirmed_at: Date | null;
+      }>(
+        `select login_hash, user_id, channel, hint, linked_at, confirmed_at
+           from connectors.customer_second_login where tenant_id = $1 and ${by} = $2`,
+        [tenantId, value],
+      ),
+    );
+    const x = r.rows[0];
+    return x
+      ? {
+          loginHash: x.login_hash,
+          userId: x.user_id,
+          channel: x.channel,
+          hint: x.hint,
+          linkedAt: ms(x.linked_at)!,
+          ...(x.confirmed_at ? { confirmedAt: ms(x.confirmed_at)! } : {}),
+        }
+      : undefined;
+  }
+
+  private changeSecond(
+    tenantId: string,
+    action: string,
+    userId: string,
+    detail: Record<string, unknown>,
+    fn: (tx: Q) => Promise<boolean>,
+  ): Promise<boolean> {
+    return this.mutate(tenantId, action, async (tx) => {
+      const done = await fn(tx);
+      await this.o.audit.record(tx as never, {
+        action,
+        resourceType: "identity.customer_account",
+        resourceId: accountHash(userId),
+        after: { ...detail, done },
+      });
+      return done;
+    });
+  }
+
+  private async insertSecond(tx: Q, tenantId: string, r: SecondLoginRecord): Promise<boolean> {
+    const x = await tx.query(
+      `insert into connectors.customer_second_login
+         (tenant_id, login_hash, user_id, channel, hint, linked_at, confirmed_at)
+       values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning user_id`,
+      [
+        tenantId,
+        r.loginHash,
+        r.userId,
+        r.channel,
+        r.hint,
+        iso(r.linkedAt),
+        r.confirmedAt === undefined ? null : iso(r.confirmedAt),
+      ],
+    );
+    return x.rows.length === 1;
+  }
+
+  private async deleteSecond(tx: Q, tenantId: string, userId: string, loginHash: string) {
+    const x = await tx.query(
+      `delete from connectors.customer_second_login
+        where tenant_id = $1 and user_id = $2 and login_hash = $3 returning user_id`,
+      [tenantId, userId, loginHash],
+    );
+    return x.rows.length === 1;
   }
 
   async reserveSend(tenantId: string, userId: string, s: CustomerIdentitySettings, now: number) {
@@ -1366,6 +1587,12 @@ export interface CustomerIdentityBaseOptions {
    * `int.identity.customer.email_capture.enabled` (default off; `readCustomerEmailCapture`).
    */
   emailCapture?: boolean;
+  /**
+   * Adding a second login (PR-EQ-013; R1-D-557): the value of
+   * `int.identity.customer.second_login.enabled` (default off; `readCustomerSecondLogin`). Off stops
+   * new links only: a linked login keeps leading to its account, and can be removed.
+   */
+  secondLogin?: boolean;
   now?: () => number;
 }
 
@@ -1379,6 +1606,16 @@ export async function readCustomerEmailCapture(
   return (await get(CUSTOMER_EMAIL_CAPTURE_SETTING)) === true;
 }
 
+/** The setting that lets customers add a second login (PR-EQ-013; R1-D-557). */
+export const CUSTOMER_SECOND_LOGIN_SETTING = "int.identity.customer.second_login.enabled";
+
+/** Read it through a settings getter; anything but `true` is off. */
+export async function readCustomerSecondLogin(
+  get: (key: string) => Promise<unknown>,
+): Promise<boolean> {
+  return (await get(CUSTOMER_SECOND_LOGIN_SETTING)) === true;
+}
+
 const DPOP_SCHEME = /^DPoP\s+([A-Za-z0-9._~+/-]+=*)$/i;
 /** `idpRef.purpose` of a login-change challenge (PR-UDF-034); sign-in challenges have none. */
 const LOGIN_CHANGE = "login_change";
@@ -1386,6 +1623,17 @@ const LOGIN_CHANGE = "login_change";
 const EMAIL_VERIFY = "email_verify";
 /** `idpRef.purpose` of a step-up challenge (PR-UDF-056); `idpRef.device` names its device. */
 const STEP_UP = "step_up";
+/** `idpRef.purpose` of the codes that add and remove a login (PR-EQ-013). */
+const LOGIN_LINK = "login_link";
+const LOGIN_UNLINK = "login_unlink";
+const linkCodeHash = (salt: string, part: string, code: string) =>
+  sha256Hex(`ipb-login-link:${salt}:${part}:${code}`);
+/** Enough for the person to know which login is meant, and no more. */
+export const loginHint = (channel: CustomerOtpChannel, login: string): string => {
+  if (channel !== "email") return `•••• ${login.slice(-4)}`;
+  const at = login.lastIndexOf("@");
+  return `${login.slice(0, 1)}•••${login.slice(at)}`.slice(0, 80);
+};
 const stepUpCodeHash = (salt: string, code: string) => sha256Hex(`ipb-step-up:${salt}:${code}`);
 const sixDigits = () => String(randomInt(1_000_000)).padStart(6, "0");
 const codeHash = (salt: string, code: string) => sha256Hex(`ipb-login-change:${salt}:${code}`);
@@ -1400,6 +1648,8 @@ const loginChangeUnsupported = (adapter: string): PortError =>
     detail: `${adapter} cannot change or retire a customer login`,
     meta: { reason: "unsupported" },
   });
+
+type NoticeSender = (m: CustomerLoginNotice) => Promise<void>;
 
 export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   abstract readonly descriptor: AdapterDescriptor;
@@ -1442,6 +1692,61 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   protected abstract idpRefresh(refreshToken: string, dpopProof: string): Promise<IdpTokens | null>;
   /** End the IdP session of a device (best effort; the platform refusal does not depend on it). */
   protected abstract idpEndSession(userId: string, session: string): Promise<void>;
+  /** True where the IdP can send a code for an account to a login it does not know (PR-EQ-013). */
+  protected readonly secondLoginSupported: boolean = false;
+
+  /** The account a login leads to: its second login's first, then the IdP's. Creates nothing. */
+  private async accountOf(
+    tenantId: string,
+    channel: CustomerOtpChannel,
+    login: string,
+  ): Promise<string | undefined> {
+    return (
+      (await this.linkedTo(tenantId, login)) ?? (await this.idpFindUser(tenantId, channel, login))
+    );
+  }
+
+  private async linkedTo(tenantId: string, login: string): Promise<string | undefined> {
+    const r = await this.base.store.secondLogins?.byLogin(tenantId, loginHash(tenantId, login));
+    return this.settled(r)?.userId;
+  }
+
+  /** The row once it counts. One being made refuses for a moment; an abandoned one is nothing. */
+  private settled(r: SecondLoginRecord | undefined): SecondLoginRecord | undefined {
+    if (!r || r.confirmedAt !== undefined) return r;
+    if (r.linkedAt <= this.now - LINK_PENDING_MS) return undefined;
+    throw customerRefused("busy", "this login is being added to an account; try again shortly");
+  }
+
+  /** The login an account has at the IdP (`null`: this adapter cannot say). */
+  protected idpAccountLogin(
+    _tenantId: string,
+    _userId: string,
+  ): Promise<string | null | undefined> {
+    return Promise.resolve(null);
+  }
+
+  /** Does the login a code was sent to still lead to the account? (It may have been removed.) */
+  private async stillLeads(tenantId: string, hash: string, userId: string): Promise<boolean> {
+    const r = await this.base.store.secondLogins?.byLogin(tenantId, hash);
+    if (r?.confirmedAt !== undefined) return r.userId === userId;
+    const own = await this.idpAccountLogin(tenantId, userId);
+    return own === null || (own !== undefined && sameHash(loginHash(tenantId, own), hash));
+  }
+
+  /** Sign devices out, every one tried; the failures are returned, not thrown. */
+  private async signOutDevices(tenantId: string, userId: string, keep?: string) {
+    const errors: unknown[] = [];
+    for (const d of await this.base.store.listDevices(tenantId, userId))
+      if (d.id !== keep)
+        try {
+          await this.unbind(d);
+        } catch (e) {
+          errors.push(e);
+        }
+    return errors;
+  }
+
   /** The account that holds `login` in the tenant, without creating one (PR-UDF-034). */
   protected idpFindUser(
     _tenantId: string,
@@ -1527,7 +1832,21 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       );
     }
     const jkt = await this.signInProof(req.dpopProof);
-    const userId = await this.resolveUser(req.tenantId, req.channel, login);
+    // Linking writes a pending row, asks the IdP, confirms, and asks again. So an account opened
+    // here meanwhile is seen by the link, or this second look sees the row (R1-D-557).
+    let userId = await this.linkedTo(req.tenantId, login);
+    if (userId === undefined) {
+      const own = await this.resolveUser(req.tenantId, req.channel, login);
+      userId = (await this.linkedTo(req.tenantId, login)) ?? own;
+      // The login belongs to the linked account: the one just opened for it is closed, unused.
+      if (userId !== own)
+        await this.idpRetireLogin({
+          tenantId: req.tenantId,
+          userId: own,
+          channel: req.channel,
+          login,
+        });
+    }
     const { resendAfter } = await this.base.store.reserveSend(
       req.tenantId,
       userId,
@@ -1546,7 +1865,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       userId,
       channel: req.channel,
       jkt,
-      idpRef: ref,
+      idpRef: { ...ref, ipb_login: loginHash(req.tenantId, login) },
       attempts: 0,
       expiresAt,
     });
@@ -1613,6 +1932,18 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       lastUsedAt: this.now,
     };
     await this.base.store.createDevice(device);
+    // Asked after the device exists, so a removal of the login either signs it out or is seen here.
+    const sentTo = c.idpRef.ipb_login;
+    if (sentTo !== undefined) {
+      const leads = await this.stillLeads(req.tenantId, sentTo, c.userId).catch(async (e) => {
+        await this.unbind(device);
+        throw e;
+      });
+      if (!leads) {
+        await this.unbind(device);
+        throw customerRefused("challenge", "this login no longer leads to the account");
+      }
+    }
     return this.session(tokens, device);
   }
 
@@ -1745,9 +2076,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   }): Promise<CustomerChallenge> {
     const { from, to } = this.loginPair(req);
     const jkt = await this.signInProof(req.dpopProof);
-    if ((await this.idpFindUser(req.tenantId, req.channel, from)) !== req.userId)
+    if ((await this.accountOf(req.tenantId, req.channel, from)) !== req.userId)
       throw customerRefused("login", "the current login is not this account's");
-    if ((await this.idpFindUser(req.tenantId, req.channel, to)) !== undefined)
+    if ((await this.accountOf(req.tenantId, req.channel, to)) !== undefined)
       throw customerRefused("login_taken", "the new login belongs to another account");
     const { resendAfter } = await this.base.store.reserveSend(
       req.tenantId,
@@ -1834,15 +2165,43 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       sameHash(ref.to, loginHash(req.tenantId, to));
     await this.base.store.settle(req.tenantId, c.id, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "a code is wrong");
-    if ((await this.idpFindUser(req.tenantId, req.channel, to)) !== undefined)
-      throw customerRefused("login_taken", "the new login belongs to another account");
-    await this.idpChangeLogin({
-      tenantId: req.tenantId,
-      userId: req.userId,
-      channel: req.channel,
-      from,
-      to,
-    });
+    // Still this account's: a login removed since the codes were sent changes nothing.
+    if ((await this.accountOf(req.tenantId, req.channel, from)) !== req.userId)
+      throw customerRefused("login", "the current login is not this account's");
+    const taken = () => customerRefused("login_taken", "the new login belongs to another account");
+    if ((await this.accountOf(req.tenantId, req.channel, to)) !== undefined) throw taken();
+    const move = (a: string, b: string) =>
+      this.idpChangeLogin({
+        tenantId: req.tenantId,
+        userId: req.userId,
+        channel: req.channel,
+        from: a,
+        to: b,
+      });
+    const second = this.base.store.secondLogins;
+    if (second && (await this.linkedTo(req.tenantId, from)) === req.userId) {
+      // The second login changes; the first one, at the IdP, stays as it is.
+      const row = (login: string): SecondLoginRecord => ({
+        loginHash: loginHash(req.tenantId, login),
+        userId: req.userId,
+        channel: req.channel,
+        hint: loginHint(req.channel, login),
+        linkedAt: this.now,
+        confirmedAt: this.now,
+      });
+      const [a, b] = [row(from), row(to)];
+      if (!(await second.replace(req.tenantId, a.loginHash, b))) throw taken();
+      if ((await this.idpFindUser(req.tenantId, req.channel, to)) !== undefined) {
+        await second.replace(req.tenantId, b.loginHash, a);
+        throw taken();
+      }
+    } else {
+      await move(from, to);
+      if ((await this.linkedTo(req.tenantId, to)) !== undefined) {
+        await move(to, from); // linked to an account meanwhile
+        throw taken();
+      }
+    }
     await this.base.store.recordAccountEvent?.(
       req.tenantId,
       req.userId,
@@ -1868,6 +2227,23 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     } catch {
       throw customerRefused("login", "a valid login is needed");
     }
+    const second = this.base.store.secondLogins;
+    const hash = loginHash(req.tenantId, login);
+    if (second && (await second.byLogin(req.tenantId, hash))?.userId === req.userId) {
+      // The second login only (a recycled number, say). Whoever holds it now may be signed in, so
+      // every device is signed out; the account and its first login stay.
+      // Before the row goes, so that a failure can be retried; and after it, for a late sign-in.
+      const signOut = async () => {
+        const errors = await this.signOutDevices(req.tenantId, req.userId);
+        if (errors.length) throw new AggregateError(errors, "some devices were not signed out");
+      };
+      await signOut();
+      await second.unlink(req.tenantId, req.userId, hash, "retired");
+      await signOut();
+      // After a removal of the first login that stopped half-way, this login is the IdP's as well:
+      // then it is the account's only one, and the account closes.
+      if ((await this.idpFindUser(req.tenantId, req.channel, login)) !== req.userId) return;
+    }
     if ((await this.idpFindUser(req.tenantId, req.channel, login)) !== req.userId)
       throw customerRefused("login", "the login is not this account's");
     const deleteEmail = this.emailDeletion();
@@ -1876,12 +2252,18 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // frees the login, so a retry after an IdP failure still finds the account (and the second
     // deletion finds nothing and does not fail).
     await deleteEmail?.(req.tenantId, req.userId, "account_closed");
+    const dropOther = async () => {
+      const other = await second?.ofAccount(req.tenantId, req.userId);
+      if (other) await second!.unlink(req.tenantId, req.userId, other.loginHash, "account_closed");
+    };
+    await dropOther();
     await this.idpRetireLogin({
       tenantId: req.tenantId,
       userId: req.userId,
       channel: req.channel,
       login,
     });
+    await dropOther(); // one linked meanwhile
     await this.base.store.recordAccountEvent?.(
       req.tenantId,
       req.userId,
@@ -2119,7 +2501,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     }
     const jkt = await this.signInProof(req.dpopProof);
     await this.stepUpDevice(req.tenantId, req.userId, req.deviceId, jkt);
-    if ((await this.idpFindUser(req.tenantId, req.channel, login)) !== req.userId)
+    if ((await this.accountOf(req.tenantId, req.channel, login)) !== req.userId)
       throw customerRefused("login", "the login is not this account's");
     const { resendAfter } = await this.base.store.reserveSend(
       req.tenantId,
@@ -2200,6 +2582,360 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     if (!(await record(req.tenantId, req.deviceId, "otp", at)))
       throw customerRefused("device", "the device was signed out");
     return { deviceId: req.deviceId, acr: "otp", authTime: new Date(at).toISOString() };
+  }
+
+  // ---- a second login (PR-EQ-013; R1-D-557) -------------------------------------------------------
+
+  private secondLoginParts(): { second: SecondLoginStore; notice: NoticeSender } {
+    const second = this.base.store.secondLogins;
+    const notice = this.base.sender.notice?.bind(this.base.sender);
+    if (!this.secondLoginSupported || !second || !notice)
+      throw new PortError("IPB-PORT-001", "IDENTITY", {
+        adapter: this.descriptor.adapter,
+        detail: !this.secondLoginSupported
+          ? "this identity provider cannot give an account a second login"
+          : !second
+            ? "the customer store keeps no second login"
+            : "the code sender cannot send a notice about logins",
+        meta: { reason: "unsupported" },
+      });
+    return { second, notice };
+  }
+
+  private linkingOn(): void {
+    if (this.base.secondLogin !== true)
+      throw new PortError("IPB-PORT-001", "IDENTITY", {
+        adapter: this.descriptor.adapter,
+        detail: `adding a second login is off (${CUSTOMER_SECOND_LOGIN_SETTING})`,
+        meta: { reason: "disabled" },
+      });
+  }
+
+  /** The person themselves, on an active device of the account, proved by its key. */
+  private async loginDevice(
+    c: CustomerLoginClaims,
+    dpopProof: string,
+    expected?: string,
+  ): Promise<string> {
+    if (c.act) throw customerRefused("acting", "only the person can change their logins");
+    const jkt = await this.signInProof(dpopProof, expected);
+    await this.stepUpDevice(c.tid, c.sub, c.deviceId, jkt);
+    return jkt;
+  }
+
+  private loginRef(r: CustomerLoginRef): CustomerLoginRef {
+    try {
+      return { channel: r.channel, login: customerLogin(r.channel, r.login) };
+    } catch {
+      throw customerRefused(
+        "login",
+        r.channel === "email" ? "an email address is needed" : "an E.164 mobile number is needed",
+      );
+    }
+  }
+
+  /** Save one challenge bound to the device and both logins, then send its codes. */
+  private async loginCodes(
+    c: CustomerLoginClaims,
+    jkt: string,
+    purpose: typeof LOGIN_LINK | typeof LOGIN_UNLINK,
+    logins: { one: CustomerLoginRef; two: CustomerLoginRef },
+    to: ReadonlyArray<"one" | "two">,
+    resendAfter: number,
+    locale?: string,
+  ): Promise<CustomerChallenge> {
+    const salt = toBase64Url(randomBytes(16));
+    const id = toBase64Url(randomBytes(16));
+    // A step-up for this is at most five minutes old, whatever the sign-in codes' life is.
+    const expiresAt = this.now + Math.min(this.s.codeTtlSeconds, 300) * 1000;
+    const codes = to.map((part) => ({ part, code: sixDigits(), ...logins[part] }));
+    await this.base.store.saveChallenge({
+      id,
+      tenantId: c.tid,
+      userId: c.sub,
+      channel: logins.one.channel,
+      jkt,
+      idpRef: {
+        purpose,
+        salt,
+        device: c.deviceId,
+        oneLogin: loginHash(c.tid, logins.one.login),
+        twoLogin: loginHash(c.tid, logins.two.login),
+        ...Object.fromEntries(codes.map((x) => [x.part, linkCodeHash(salt, x.part, x.code)])),
+      },
+      attempts: 0,
+      expiresAt,
+    });
+    for (const x of codes)
+      await this.base.sender.send({
+        tenantId: c.tid,
+        userId: c.sub,
+        channel: x.channel,
+        to: x.login,
+        code: x.code,
+        purpose,
+        expiresAt: new Date(expiresAt),
+        ...(locale ? { locale } : {}),
+        idempotencyKey: `otp:${id}:${x.part}`,
+      });
+    return {
+      challengeId: id,
+      expiresAt: new Date(expiresAt).toISOString(),
+      resendAfter: new Date(resendAfter).toISOString(),
+    };
+  }
+
+  /** Check the codes on the device that asked for them; every wrong try counts for the account. */
+  private async checkLoginCodes(
+    c: CustomerLoginClaims,
+    dpopProof: string,
+    challengeId: string,
+    purpose: string,
+    logins: { one: CustomerLoginRef; two: CustomerLoginRef },
+    codes: Partial<Record<"one" | "two", string>>,
+  ): Promise<void> {
+    const pending = await this.base.store.getChallenge(c.tid, challengeId);
+    if (
+      !pending ||
+      pending.idpRef.purpose !== purpose ||
+      pending.userId !== c.sub ||
+      pending.idpRef.device !== c.deviceId ||
+      pending.consumedAt !== undefined ||
+      pending.expiresAt <= this.now
+    )
+      throw customerRefused("challenge", "the codes have expired or were used; ask for new ones");
+    await this.loginDevice(c, dpopProof, pending.jkt);
+    const { idpRef: ref } = await this.base.store.attempt(c.tid, challengeId, this.s, this.now);
+    const ok =
+      sameHash(ref.oneLogin, loginHash(c.tid, logins.one.login)) &&
+      sameHash(ref.twoLogin, loginHash(c.tid, logins.two.login)) &&
+      Object.entries(codes).every(
+        ([part, code]) =>
+          /^[0-9]{6}$/.test(code) && sameHash(ref[part], linkCodeHash(ref.salt ?? "", part, code)),
+      );
+    await this.base.store.settle(c.tid, challengeId, ok, this.s, this.now);
+    if (!ok) throw customerRefused("code", "a code is wrong");
+  }
+
+  /** Tell both logins. The change is done by now, so a failure is reported, not thrown. */
+  private async tellBoth(
+    c: CustomerLoginClaims,
+    notice: NoticeSender,
+    event: CustomerLoginNotice["event"],
+    about: CustomerLoginRef,
+    logins: readonly CustomerLoginRef[],
+    key: string,
+    locale?: string,
+  ): Promise<CustomerLoginChanged> {
+    const r = await Promise.allSettled(
+      logins.map(async (l, i) =>
+        notice({
+          tenantId: c.tid,
+          userId: c.sub,
+          event,
+          channel: l.channel,
+          to: l.login,
+          hint: loginHint(about.channel, about.login),
+          ...(locale ? { locale } : {}),
+          idempotencyKey: `notice:${key}:${i}`,
+        }),
+      ),
+    );
+    return { noticed: r.every((x) => x.status === "fulfilled") };
+  }
+
+  async secondLogin(claims: CustomerLoginClaims): Promise<CustomerSecondLogin | undefined> {
+    const r = await this.base.store.secondLogins?.ofAccount(claims.tid, claims.sub);
+    if (r?.confirmedAt === undefined) return undefined;
+    return {
+      channel: r.channel,
+      hint: r.hint,
+      linkedAt: new Date(r.linkedAt).toISOString(),
+    };
+  }
+
+  async startLoginLink(req: {
+    claims: CustomerLoginClaims;
+    current: CustomerLoginRef;
+    added: CustomerLoginRef;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerChallenge> {
+    const { second } = this.secondLoginParts();
+    this.linkingOn();
+    const c = req.claims;
+    const one = this.loginRef(req.current);
+    const two = this.loginRef(req.added);
+    if (one.login === two.login) throw customerRefused("login", "the new login is the current one");
+    const jkt = await this.loginDevice(c, req.dpopProof);
+    if ((await this.accountOf(c.tid, one.channel, one.login)) !== c.sub)
+      throw customerRefused("login", "the current login is not this account's");
+    if (this.settled(await second.ofAccount(c.tid, c.sub)))
+      throw customerRefused("two_logins", "the account has two logins; remove one first");
+    // Nothing is said here about the new login: whether it has an account is told only to
+    // someone who proved it.
+    const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now);
+    const to = `login-to:${loginHash(c.tid, two.login)}`;
+    const b = await this.base.store.reserveSend(c.tid, to, this.s, this.now);
+    const resend = Math.max(a.resendAfter, b.resendAfter);
+    return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], resend, req.locale);
+  }
+
+  async confirmLoginLink(req: {
+    claims: CustomerLoginClaims;
+    current: CustomerLoginRef;
+    added: CustomerLoginRef;
+    challengeId: string;
+    currentCode: string;
+    addedCode: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerLoginChanged> {
+    const { second, notice } = this.secondLoginParts();
+    this.linkingOn();
+    const c = req.claims;
+    const one = this.loginRef(req.current);
+    const two = this.loginRef(req.added);
+    const codes = { one: req.currentCode, two: req.addedCode };
+    await this.checkLoginCodes(c, req.dpopProof, req.challengeId, LOGIN_LINK, { one, two }, codes);
+    const taken = () =>
+      customerRefused("login_taken", "the new login has an account of its own; it is not merged");
+    if ((await this.accountOf(c.tid, one.channel, one.login)) !== c.sub)
+      throw customerRefused("login", "the current login is not this account's");
+    if ((await this.accountOf(c.tid, two.channel, two.login)) !== undefined) throw taken();
+    const hash = loginHash(c.tid, two.login);
+    const linked = await second.link(c.tid, {
+      loginHash: hash,
+      userId: c.sub,
+      channel: two.channel,
+      hint: loginHint(two.channel, two.login),
+      linkedAt: this.now,
+    });
+    if (!linked)
+      throw (await second.ofAccount(c.tid, c.sub))
+        ? customerRefused("two_logins", "the account has two logins; remove one first")
+        : taken();
+    // The row is pending: it leads nowhere until this login is known to have no account.
+    const undo = (reason: string) => second.unlink(c.tid, c.sub, hash, reason);
+    const holder = () => this.idpFindUser(c.tid, two.channel, two.login);
+    try {
+      if ((await holder()) !== undefined) throw taken();
+      if ((await this.idpFindUser(c.tid, one.channel, one.login)) !== c.sub)
+        throw customerRefused("login", "the current login is not this account's");
+      if (!(await second.confirm(c.tid, c.sub, hash, this.now)))
+        throw customerRefused("busy", "this took too long; ask for new codes");
+    } catch (e) {
+      await undo("not_linked").catch(() => undefined); // a pending row lapses by itself
+      throw e;
+    }
+    // An account that a sign-in opened since the first look was never used: every sign-in saw the
+    // row. It is closed. If that fails the link stands; removing a login then says `login_taken`.
+    const opened = await holder().catch(() => undefined);
+    if (opened !== undefined && opened !== c.sub)
+      await this.idpRetireLogin({
+        tenantId: c.tid,
+        userId: opened,
+        channel: two.channel,
+        login: two.login,
+      }).catch(() => undefined);
+    return this.tellBoth(c, notice, "login_linked", two, [one, two], req.challengeId, req.locale);
+  }
+
+  /** The account's two logins as named, or a refusal. `first` is the one at the IdP. */
+  private async unlinkable(
+    c: CustomerLoginClaims,
+    second: SecondLoginStore,
+    removed: CustomerLoginRef,
+    stays: CustomerLoginRef,
+  ): Promise<"first" | "second"> {
+    const row = this.settled(await second.ofAccount(c.tid, c.sub));
+    if (!row) throw customerRefused("last_login", "the account's only login cannot be removed");
+    const [r, s] = [loginHash(c.tid, removed.login), loginHash(c.tid, stays.login)];
+    const first = r === row.loginHash ? stays : s === row.loginHash ? removed : undefined;
+    if (!first || (await this.idpFindUser(c.tid, first.channel, first.login)) !== c.sub) {
+      // The removal of the first login stopped after the IdP moved: only the row is left to delete.
+      if (
+        s === row.loginHash &&
+        (await this.idpFindUser(c.tid, stays.channel, stays.login)) === c.sub
+      )
+        return "first";
+      throw customerRefused("login", "these are not the two logins of this account");
+    }
+    return first === removed ? "first" : "second";
+  }
+
+  async startLoginUnlink(req: {
+    claims: CustomerLoginClaims;
+    removed: CustomerLoginRef;
+    stays: CustomerLoginRef;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerChallenge> {
+    const { second } = this.secondLoginParts();
+    const c = req.claims;
+    const one = this.loginRef(req.stays);
+    const two = this.loginRef(req.removed);
+    const jkt = await this.loginDevice(c, req.dpopProof);
+    await this.unlinkable(c, second, two, one);
+    const { resendAfter } = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now);
+    // The code goes to the login that stays: whoever holds only the other one cannot do this.
+    return this.loginCodes(c, jkt, LOGIN_UNLINK, { one, two }, ["one"], resendAfter, req.locale);
+  }
+
+  async confirmLoginUnlink(req: {
+    claims: CustomerLoginClaims;
+    removed: CustomerLoginRef;
+    stays: CustomerLoginRef;
+    challengeId: string;
+    code: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerLoginChanged> {
+    const { second, notice } = this.secondLoginParts();
+    const c = req.claims;
+    const one = this.loginRef(req.stays);
+    const two = this.loginRef(req.removed);
+    const codes = { one: req.code };
+    await this.checkLoginCodes(
+      c,
+      req.dpopProof,
+      req.challengeId,
+      LOGIN_UNLINK,
+      { one, two },
+      codes,
+    );
+    const which = await this.unlinkable(c, second, two, one);
+    // Other devices go first, while a failure still changes nothing and can be tried again.
+    const before = await this.signOutDevices(c.tid, c.sub, c.deviceId);
+    if (before.length) throw new AggregateError(before, "some devices were not signed out");
+    if (which === "first") {
+      const holder = await this.idpFindUser(c.tid, one.channel, one.login);
+      if (holder !== undefined && holder !== c.sub)
+        throw customerRefused("login_taken", "the login that stays has an account of its own");
+      const move = (from: string, to: string) =>
+        this.idpChangeLogin({ tenantId: c.tid, userId: c.sub, channel: one.channel, from, to });
+      // The IdP takes the second login first; until the row goes, both lead to this account.
+      if (holder === undefined) await move(two.login, one.login);
+      if (!(await second.unlink(c.tid, c.sub, loginHash(c.tid, one.login), "first_removed"))) {
+        // The login that stays was retired meanwhile: the first one stays instead.
+        if (holder === undefined) await move(one.login, two.login);
+        throw customerRefused("login", "these are not the two logins of this account");
+      }
+    } else if (!(await second.unlink(c.tid, c.sub, loginHash(c.tid, two.login), "removed")))
+      throw customerRefused("login", "these are not the two logins of this account");
+    // Again, for a sign-in that was under way. The notices go out whatever happens here.
+    const late = await this.signOutDevices(c.tid, c.sub, c.deviceId);
+    const told = await this.tellBoth(
+      c,
+      notice,
+      "login_unlinked",
+      two,
+      [one, two],
+      req.challengeId,
+      req.locale,
+    );
+    if (late.length) throw new AggregateError(late, "some devices were not signed out");
+    return told;
   }
 
   private loginPair(req: { channel: CustomerOtpChannel; currentLogin: string; newLogin: string }): {
