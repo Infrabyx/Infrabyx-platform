@@ -150,6 +150,8 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-table tbody tr { height: var(--row-height, 2.75rem); }
 .ibx-table--compact { --row-height: 2.25rem; }
 .ibx-table--compact th, .ibx-table--compact td { padding-top: var(--space-1); padding-bottom: var(--space-1); }
+.ibx-table--spacious { --row-height: 3.5rem; }
+.ibx-table--spacious th, .ibx-table--spacious td, [data-density="spacious"] .ibx-table:not(.ibx-table--compact) :is(th, td) { padding-top: var(--space-3); padding-bottom: var(--space-3); }
 .ibx-table thead th { position: sticky; top: 0; background: var(--color-surface); }
 .ibx-grid, .ibx-mapper { margin: 0 0 var(--space-4); }
 .ibx-grid__caption { font-weight: 700; margin: 0 0 var(--space-1); }
@@ -158,6 +160,7 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-grid__head, .ibx-grid__body { width: max-content; min-width: 100%; }
 .ibx-grid__row { display: flex; min-height: 2.75rem; border-bottom: 1px solid var(--color-border); }
 .ibx-grid--compact .ibx-grid__row { min-height: 2.25rem; }
+.ibx-grid--spacious .ibx-grid__row { min-height: 3.5rem; }
 .ibx-grid__cell { flex: 1 0 10rem; width: 10rem; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ibx-grid__cell.ibx-num { justify-content: flex-end; }
@@ -340,6 +343,7 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
 .ibx-fchip:hover { border-width: 2px; padding: 0 calc(var(--space-3) - 1px); }
 .ibx-fchip__x { font-weight: 700; }
 .ibx-filterbar, .ibx-typeahead { --control-min: 2.75rem; min-width: 0; }
+[data-density="spacious"] :is(.ibx-filterbar, .ibx-typeahead) { --control-min: 3.25rem; }
 .ibx-filterbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: 0 0 var(--space-4); }
 .ibx-livesearch__row { display: flex; gap: var(--space-2); align-items: center; }
 .ibx-livesearch__input { flex: 1 1 auto; min-width: 0; }

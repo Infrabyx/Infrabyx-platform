@@ -18,6 +18,7 @@ import {
   type RefObject,
 } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
+import type { Density } from "../tokens/themes.js";
 import {
   assignMapping,
   cancelGrab,
@@ -50,7 +51,7 @@ import {
 } from "./data-grid-core.js";
 
 /** Row heights by density (IPB-07-13); the grid measures the real height after render. */
-const ROW_HEIGHT = { compact: 36, comfortable: 44 } as const;
+const ROW_HEIGHT = { compact: 36, comfortable: 44, spacious: 56 } as const;
 
 export interface DataGridProps {
   id: string;
@@ -64,7 +65,7 @@ export interface DataGridProps {
   /** Called with valid values only; refused edits never reach it. */
   onCellChange?: (rowId: string, columnKey: string, value: GridValue) => void;
   onSelectionChange?: (ids: readonly string[]) => void;
-  density?: "compact" | "comfortable";
+  density?: Density;
   /** Data rows in view (default 10); PageUp and PageDown move this many. */
   viewportRows?: number;
   /** Rows rendered beyond the view on each side (default 5). */

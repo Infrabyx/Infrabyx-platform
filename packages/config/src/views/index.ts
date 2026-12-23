@@ -63,7 +63,8 @@ export interface Viewer {
 export interface TableLayout {
   table: string;
   columns: readonly string[];
-  density: "compact" | "comfortable";
+  /** `spacious` since config/0013, for a product that offers it (PR-EQ-032). */
+  density: "compact" | "comfortable" | "spacious";
 }
 
 export interface SavedViewsOptions {
@@ -317,8 +318,8 @@ export class SavedViews {
     assertTable(table);
     if (layout) {
       assertColumns(layout.columns);
-      if (layout.density !== "compact" && layout.density !== "comfortable")
-        throw new RangeError("density is compact or comfortable");
+      if (!["compact", "comfortable", "spacious"].includes(layout.density))
+        throw new RangeError("density is compact, comfortable or spacious");
     }
     await this.o.kernel.mutate(
       ctx,

@@ -3,6 +3,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import { CONSOLE_TREE, SETTINGS_TREE } from "./registry.generated.js";
 import { SettingsRegistry, defaultRegistry } from "./registry.js";
 import { resolve } from "./resolve.js";
+import { withSpaciousDensity } from "./density.js";
 import { tierAllowed } from "./tier-rules.js";
 import { SettingsService } from "./service.js";
 import { MemorySettingsStore } from "./store.js";
@@ -245,6 +246,32 @@ describe("a person's own value inside the caller's transaction (PR-EQ-046)", () 
       );
     expect(await inTx("ux.density", "usr_other")).toBe("IPB-UX-011");
     expect(await inTx("trust.auth.session_idle_minutes", "usr_maker")).toBe("IPB-UX-008");
+  });
+});
+
+describe("the spacious density (PR-EQ-032)", () => {
+  const me = { tier: "USER" as const, scopeId: "usr_maker" };
+  it("is refused unless the product offers it", async () => {
+    const plain = setup();
+    expect(await codeAsync(plain.svc.set(ctxFor([]), "ux.density", me, "spacious"))).toBe(
+      "IPB-UX-008",
+    );
+    const registry = new SettingsRegistry(withSpaciousDensity(defaultRegistry.all()));
+    const { store, kernel, audit, outbox, approvals } = setup();
+    const svc = new SettingsService({
+      store,
+      kernel,
+      audit,
+      outbox,
+      approvals,
+      product: "FBX",
+      registry,
+    });
+    expect(await svc.set(ctxFor([]), "ux.density", me, "spacious")).toMatchObject({
+      status: "applied",
+    });
+    expect(registry.require("ux.density").default).toBe("comfortable");
+    expect(defaultRegistry.require("ux.density").values).toEqual(["comfortable", "compact"]);
   });
 });
 

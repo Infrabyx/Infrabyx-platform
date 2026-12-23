@@ -4,6 +4,7 @@
 // and the picker lists the person's views and the shared ones as links that apply them.
 import { messages, type Messages } from "../i18n/messages.js";
 import type { Column } from "./data.js";
+import type { Density } from "../tokens/themes.js";
 
 const en = messages("en-IN");
 
@@ -42,6 +43,7 @@ export function ColumnChooser({
   columns,
   visible,
   density = "comfortable",
+  offerSpacious = false,
   csrfToken,
   t = en,
 }: {
@@ -50,10 +52,14 @@ export function ColumnChooser({
   columns: readonly Column[];
   /** The visible keys, in order (absent: all). */
   visible?: readonly string[] | null;
-  density?: "compact" | "comfortable";
+  density?: Density;
+  /** Offer "spacious" as well (PR-EQ-032); always offered when it is the current one. */
+  offerSpacious?: boolean;
   csrfToken?: string;
   t?: Messages;
 }) {
+  const densities: Density[] = ["comfortable", "compact"];
+  if (offerSpacious || density === "spacious") densities.push("spacious");
   const pinned = columns.find((c) => c.rowHeader) ?? columns[0];
   const shown = new Set(visible ?? columns.map((c) => c.key));
   // The visible columns in order (the pinned one first, even if the layout omits it), then the
@@ -117,7 +123,7 @@ export function ColumnChooser({
         </fieldset>
         <fieldset className="ibx-chooser__set">
           <legend>{t.t("ui.table.density")}</legend>
-          {(["comfortable", "compact"] as const).map((d) => (
+          {densities.map((d) => (
             <div className="ibx-check" key={d}>
               <input
                 className="ibx-check__input"
