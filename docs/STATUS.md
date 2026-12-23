@@ -14,6 +14,8 @@ Updated: 2026-12-23 (seventy-fifth session, owner's message of 23 Dec 14:45 IST:
 
 Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below expire this quarter and are reviewed on the dates shown; the file holds the longer-standing ones too.
 
+**Fixed on 23 Dec 2026 (R1-D-549; guide §7kh):** CVE-2026-53613 (util-linux in the Debian 12 base), by Debian's `2.38.1-5+deb12u4`, now pinned in `infra/docker/debian-fixes.sh`. The rebuilt base is also clean of CVE-2026-53615, -76642, -78408, -78409 and -78410, so all six waivers are gone. Copy the script and `trivyignore.yaml` again and rebuild your images.
+
 **Cleared on 21 Dec 2026 (R1-D-519; guide §7jm):** CVE-2026-136270 (glibc) and CVE-2026-119373, -119374, -119379 and -119586 (`sqlite-libs`), by Keycloak's 26.8.2-5 rebuild, now pinned in the customer image, Compose and `TEST_IMAGES.keycloak`; and CVE-2026-76844 (`zlib1g`), no longer reported by Trivy. Their six waivers are gone: copy the new `trivyignore.yaml` and rebuild your Keycloak image.
 
 **Fixed on 17 Dec 2026 (R1-D-481; guide §7io):** CVE-2026-150246 (HIGH, shadow `login` and `passwd` in the Debian 12 base), new on 16 Dec, by Debian's `1:4.13.1+dfsg1-0+deb12u1` (15 Dec), now pinned in `infra/docker/debian-fixes.sh`; no waiver was taken. Copy the script again and rebuild your images.

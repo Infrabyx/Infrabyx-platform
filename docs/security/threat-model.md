@@ -2068,6 +2068,16 @@ and a trigger on `config.setting_value`. No new port, host or dependency.
   registry says; `settingGuardStatus` shows it. Stored values are not checked again. For a setting where only switching
   off needs a checker, the stored value can be removed without one, as in the service (OWNER-QUESTIONS #338 (3)).
 
+### 3.288 util-linux in the Debian 12 base (images only; PR-OH-26, R1-D-549)
+
+`infra/docker/debian-fixes.sh` pins Debian's fixed util-linux packages (CVE-2026-53613), and six waivers go. No new port,
+host, dependency or data flow.
+
+- **E (a flaw in `mount` or `nsenter` inside the container):** fixed in the image. The controls the waivers relied on stay:
+  UID 10001, no capabilities, no-new-privileges and a read-only root.
+- **T (another version is installed):** versions are pinned exactly, and the build fails on any other.
+- **Residual:** the base findings without a Debian 12 fix keep their waivers and expiry dates.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

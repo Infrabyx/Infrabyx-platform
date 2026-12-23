@@ -8,24 +8,6 @@
 # app runs as UID 10001 with every capability dropped, no-new-privileges and a read-only root, and
 # never runs the affected tools itself.
 vulnerabilities:
-  - id: CVE-2026-53613
-    statement: util-linux mount TOCTOU (bsdutils, libblkid1, libmount1, libsmartcols1, libuuid1, mount, util-linux); the container never mounts and has no CAP_SYS_ADMIN. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
-  - id: CVE-2026-53615
-    statement: util-linux DOS partition parser overflow (same packages); the app parses no partition tables. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
-  - id: CVE-2026-76642
-    statement: util-linux X-mount post-hooks (same packages); the container never mounts. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
-  - id: CVE-2026-78408
-    statement: util-linux nsenter --join-cgroup (same packages); nsenter is never run and needs capabilities the container does not have. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
-  - id: CVE-2026-78409
-    statement: util-linux X-mount.subdir symlink escape (same packages); the container never mounts. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
-  - id: CVE-2026-78410
-    statement: util-linux restricted bind mounts (same packages); the container never mounts. Waived 2026-10-27, no Debian 12 fix
-    expired_at: 2027-01-25
   - id: CVE-2026-41992
     statement: gzip (fix deferred in Debian 12); the app never runs gzip on input. Waived 2026-10-27
     expired_at: 2027-01-25
