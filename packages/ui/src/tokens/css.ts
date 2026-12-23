@@ -54,6 +54,10 @@ function shapeDeclarations(set: TokenSet): string {
 
 /** A product's own sets pass the same contrast check as the platform's (IPB-07 §07.4.1). */
 function checked(sets: Readonly<Record<Theme, TokenSet>>): Readonly<Record<Theme, TokenSet>> {
+  for (const t of THEMES)
+    for (const [name, colour] of Object.entries(sets[t].colours))
+      if (!/^#[0-9A-F]{6}$/i.test(colour))
+        throw new Error(`themeCss: ${t}: ${name} is not a #RRGGBB colour: ${colour}`);
   const low = THEMES.flatMap((t) =>
     contrastFailures(sets[t]).map(
       (f) => `${t}: ${f.fg} on ${f.bg} is ${f.ratio.toFixed(2)}:1, needs ${f.min}:1`,

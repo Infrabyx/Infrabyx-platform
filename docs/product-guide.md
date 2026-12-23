@@ -3981,6 +3981,42 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Clean-up jobs still know only their own holds.** If your product keeps holds, do not start the `consent`, `cms`,
   `feedback` or `trust` purges yet. The plan is `docs/phases/R1-legal-hold-cleanup-plan.md`.
 
+## 7kd. Equator's theme, your own token set, the provider claim and seeds that keep roles (`ui`, `connectors`, `contracts`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
+
+- **Equator:** `themeCss("EQ")` now is the owner's theme of 30 November, shape included. Remove the swapped colour
+  blocks and `SHAPE_CSS` of `@eq/theme`. Keep your `ai` and `sealed` colours, your fonts' files and
+  `--content-width`, which the platform does not have.
+- **A whole token set of your own:** start each theme from the platform's and change what your design system fixes.
+
+  ```ts
+  import { buildTheme, themeCss, THEMES } from "@infrabyx/ui/tokens";
+  const own = (t) => {
+    const base = buildTheme("OH", t);
+    return {
+      ...base,
+      shape: { "radius-chip": "999px" },
+      colours: { ...base.colours, info: "#1D4ED8" },
+    };
+  };
+  themeCss(Object.fromEntries(THEMES.map((t) => [t, own(t)])));
+  ```
+
+  It throws when a declared pair is below its floor, so build it at start-up or in a test. It is for values in your
+  code: a tenant's colours still go through `@infrabyx/brand`.
+
+- **Shape tokens,** set in `shape` or in your own `:root` rule: `--radius-chip`, `--radius-dialog`, `--shadow-block`,
+  `--shadow-block-hover` (write "0 0 transparent" for none), `--pagetabs-edge`, `--nav-hover-line`,
+  `--font-weight-heading`, `--main-width`, `--control-edge`.
+- **`claims.idp`** is the alias of the tenant's provider the person signed in through. Keycloak sets it when the realm
+  was applied with `identityBrokers: true`. Its absence does not prove a sign-in on the platform's own page: Zitadel
+  never sets it.
+- **After you grant a role the identity provider does not see** (one kept in `tenancy.membership`), call
+  `identity.requireSecondFactor?.({ sub, tid }, roles)`, where `sub` is the identity provider's id
+  (`tenancy.user.idp_subject`). A session already open is not changed; your API refuses the role until the factor is
+  used, as before.
+- **Seeds:** remove `restoreRoles`. A role you want gone from a seeded person must now be removed by you; the seed no
+  longer does it. For your own modules: `upsert({ …, addTo: ["roles"] })`.
+
 ## 7kc. One worker per message, and up to 15 checkers (`notify`, `tenancy` minors; PR-OH-16, PR-OH-22 of 23 Dec, R1-D-543)
 
 - **Run the migrations first:** `tenancy/0040` (a wider check) and `notify/0009` (two columns, one index built

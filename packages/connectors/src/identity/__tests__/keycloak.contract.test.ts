@@ -628,6 +628,21 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
       allowLoopbackHttp: true,
       mfaFloor: floor,
     });
+    // One person, whose floor role this realm was never told of (PR-EQ-029 (3)).
+    const quiet = email("quiet");
+    const { id: quietId } = await withFloor.provisionUser({
+      email: quiet,
+      displayName: "Quiet Person",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: pw(), temporary: false },
+      mfaRequired: false,
+    });
+    const who = { sub: quietId, tid: "tnt_a" };
+    expect(await withFloor.requireSecondFactor(who, ["ORG_MEMBER"])).toEqual({ asked: false });
+    expect(await withFloor.requireSecondFactor(who, ["ORG_ADMIN"])).toEqual({ asked: true });
+    expect(await withFloor.requireSecondFactor(who, ["ORG_ADMIN"])).toEqual({ asked: false });
+
     const swept = await withFloor.requireMfaEnrolment();
     expect(swept.flagged).toBeGreaterThanOrEqual(1);
     expect((await withFloor.requireMfaEnrolment()).flagged).toBe(0);

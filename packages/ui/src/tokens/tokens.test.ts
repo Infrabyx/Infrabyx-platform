@@ -315,6 +315,12 @@ describe("Equator's own theme and a product's whole token set (PR-EQ-019)", () =
     const odd = setsOf("OH");
     odd.light = { ...odd.light, shape: { "radius-chip": "1px; } body { display: none" } };
     expect(() => themeCss(odd)).toThrow(/radius-chip/);
+    const worse = setsOf("OH");
+    worse.light = {
+      ...worse.light,
+      colours: { ...worse.light.colours, "chart-grid": "red; } body { display: none" },
+    };
+    expect(() => themeCss(worse)).toThrow(/chart-grid/);
   });
 
   it("the shape tokens default to today's values and Equator sets its own", () => {

@@ -2029,6 +2029,21 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   the archive learns that a hold exists.
 - **Open:** clean-up jobs know only their own holds (`docs/phases/R1-legal-hold-cleanup-plan.md`).
 
+### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
+
+- **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched
+  a managed provider to the account's tenant. **Residual:** a provider an operator configured by hand is not guarded,
+  and its alias is passed on as it is; absence proves nothing.
+- **E (asking for a factor as a way in):** `requireSecondFactor` assigns no role and removes no factor. It refuses a
+  person of another tenant (`IPB-IDN-001`) and only adds an enrolment action. **Residual:** the first factor is set up
+  by whoever holds the password, as at any first sign-in; the API's own floor refuses the role until then.
+- **T (style injection through a token set):** the values are the product's code, not input. A shape value that could
+  close the rule is refused, colours must be six-digit hex, and a set below a contrast floor is refused.
+- **E (a role that stays):** a seed run no longer resets a persona's roles, so a role granted by hand in a seeded
+  environment stays until it is removed. Seeds never run in `prod`, `dr` or `pre-prod`.
+- **I (the credentials file committed from a worktree):** the file is excluded in git's common directory, before it is
+  written. It was written first, and the exclusion failed.
+
 ### 3.283 Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027, R1-D-544)
 
 - **I (one tenant's provider shown to another's visitors):** the realm's own sign-in page named every tenant's provider.
