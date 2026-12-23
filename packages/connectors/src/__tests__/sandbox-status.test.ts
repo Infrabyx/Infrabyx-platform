@@ -145,6 +145,7 @@ describe("sandbox-status.json (IPB-DEV-04 gate B)", () => {
         );
       expect(problems(port, adapter, "dev"), `${adapter} in dev`).toBe("");
     }
+    expect(problems("EMAIL", "mailpit", "prod")).toContain("adapter mailpit is unproven");
     expect(problems("IDENTITY", "keycloak", "prod")).toBe("");
   });
 

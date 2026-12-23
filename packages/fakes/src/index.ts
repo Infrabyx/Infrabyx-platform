@@ -29,6 +29,7 @@ export * from "./ports/identity.js";
 export * from "./ports/kyc.js";
 export * from "./ports/mandate-approvals.js";
 export * from "./ports/media.js";
+export * from "./ports/messages.js";
 export * from "./ports/odr.js";
 export * from "./ports/payments.js";
 export * from "./ports/pdf-text.js";

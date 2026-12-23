@@ -153,12 +153,12 @@ const ADDR = /^[^\s<>()[\]\\,;:"]+@[^\s<>()[\]\\,;:"]+$/;
 const EHLO_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/;
 const MAX_REPLY_BYTES = 64 * 1024;
 
-interface Reply {
+export interface Reply {
   code: number;
   lines: string[];
 }
 
-class SmtpReplyError extends Error {
+export class SmtpReplyError extends Error {
   constructor(
     readonly step: string,
     readonly reply: Reply,
@@ -168,7 +168,7 @@ class SmtpReplyError extends Error {
 }
 
 /** Line-oriented reader of SMTP replies over a socket that may be swapped for its TLS wrapper. */
-class Conversation {
+export class Conversation {
   private buf = "";
   private waiters: Array<{ resolve: (r: Reply) => void; reject: (e: Error) => void }> = [];
   private failed: Error | undefined;

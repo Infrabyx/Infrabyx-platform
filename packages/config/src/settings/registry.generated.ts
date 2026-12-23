@@ -1395,6 +1395,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the SMTP submission adapter (TLS 1.2+ required, implicit or STARTTLS; credentials from SECRETS; public addresses only); off and unproven until the owner's ZeptoMail test account exists and a session proves it"
   },
   {
+    "key": "int.email.mailpit.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 EMAIL; PR-EQ-014, R1-D-563",
+    "note": "plain SMTP to the local stack's Mailpit; the adapter itself refuses every environment but local, dev and test, whatever this says"
+  },
+  {
     "key": "int.email.smtp.host",
     "tier": "PLATFORM",
     "type": "string",
@@ -7593,6 +7607,7 @@ export type SettingValueMap = {
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
   "int.email.smtp.enabled": boolean;
+  "int.email.mailpit.enabled": boolean;
   "int.email.smtp.host": string;
   "int.email.smtp.port": number;
   "int.email.smtp.tls": "starttls" | "implicit";

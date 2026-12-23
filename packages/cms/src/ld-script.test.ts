@@ -1,7 +1,7 @@
 // @IPB-02 (XSS) ldScript escapes every character that could end the script element early or be
 // read as markup inside it (PR-EQ-005; R1-D-377).
 import { describe, expect, it } from "vitest";
-import { ldScript } from "./seo.js";
+import { ldJson, ldScript } from "./seo.js";
 
 const body = (html: string) => /^<script[^>]*>([\s\S]*)<\/script>$/.exec(html)![1]!;
 
@@ -17,6 +17,10 @@ describe("@IPB-02 ldScript (PR-EQ-005)", () => {
     expect(inner).toContain("\\u003c/script\\u003e");
     expect(inner).toContain("\\u003c!-- \\u0026 --\\u003e");
     expect(inner).toContain("a\\u2028b\\u2029c");
+  });
+
+  it("ldJson is exactly the text inside the element (PR-EQ-017)", () => {
+    expect(ldJson(hostile)).toBe(body(ldScript(hostile, "n")));
   });
 
   it("round-trips: the JSON a parser reads is the original object", () => {

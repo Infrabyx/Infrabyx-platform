@@ -1,8 +1,8 @@
 // Tests only (`@infrabyx/crypto/dpop-test`; Finbyx PR-FBX-906; R1-D-454): a customer device for
 // tests. It holds a throwaway ES256 (P-256) key pair and makes the DPoP proofs (RFC 9449) a mobile
 // app makes with it, so a product can test its sign-in, refresh and API calls against
-// `verifyDpopProof` without a device. The platform itself only verifies proofs; nothing in production
-// signs one, and the key never leaves the process. Products import it through `@infrabyx/testing`
+// `verifyDpopProof` without a device. In production a browser signs with `dpop-browser` and a server
+// with `createDpopProof`; this key never leaves the process. Products import it through `@infrabyx/testing`
 // (`dpopTestDevice`), since `ipb/no-direct-crypto` (IPB-12-05) keeps `node:crypto` in this package.
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { accessTokenHash, jwkThumbprint, type DpopJwk } from "./dpop.js";
