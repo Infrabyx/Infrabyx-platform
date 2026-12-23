@@ -1,5 +1,24 @@
 # @infrabyx/cms
 
+## 1.6.2
+
+### Patch Changes
+
+- e40a59c: Security (R1-D-592; guide §7lm): the checks of text that people outside the product write read it as a browser does.
+
+  - `notify`: a tenant's own HTML email. A template that uses unusual spaces or character references to hide something is refused when it is proposed, and an active one stops its delivery. The person who proposed it and the organisation's administrators are told, in the Work Inbox or, without one, in the app (migration `notify` 0011).
+  - `brand`: the SVG logo cleaner drops styles that load a file through an escape, a split word or `image-set`.
+  - `testing`: `markupCorpusCases("html" | "svg")`, for every field of yours that takes such text. `cms` runs it and needed no change.
+  - `contracts`: `ResolvedTemplate.source`, optional. `hlp`: the entry `hlp.notify.template_refused`.
+
+- Updated dependencies [e40a59c]
+  - @infrabyx/brand@1.3.52
+  - @infrabyx/contracts@1.91.0
+  - @infrabyx/config@1.36.1
+  - @infrabyx/crypto@1.22.2
+  - @infrabyx/tenancy@1.43.1
+  - @infrabyx/ui@1.22.2
+
 ## 1.6.1
 
 ### Patch Changes
