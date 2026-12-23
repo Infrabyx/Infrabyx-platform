@@ -12,6 +12,7 @@ import { AmountInput, type AmountInputMessages } from "./amount-input.js";
 import { ValidatedFormView, type SummaryError } from "./validated-form.js";
 
 export { checkAmount, wordsFor, type AmountInputMessages } from "./amount-core.js";
+export { checkFields, type CheckFieldsOptions } from "./check.js";
 export { messageFor } from "./validity.js";
 export type { SummaryError } from "./validated-form.js";
 
