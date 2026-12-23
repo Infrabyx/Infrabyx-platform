@@ -141,6 +141,8 @@ const KIND: Record<"email" | "sms" | "whatsapp", AddressKind> = {
 };
 /** How long a worker has a delivery to itself; longer than any vendor call with its retry. */
 const CLAIM_MINUTES = 10;
+/** What a one-time code's row holds in place of the code (IPB-02-23). */
+const REDACTED_CODE = "[redacted]";
 /** A queued delivery that is due and that no worker has. */
 const DUE =
   "id = $1 and state = 'queued' and send_after <= now() and (claimed_until is null or claimed_until <= now())";
@@ -700,7 +702,7 @@ export class NotifyService implements NotifyPort {
       1,
       Math.round((m.expiresAt.getTime() - this.now().getTime()) / 60_000),
     );
-    const stored = { code: "[redacted]", expires_minutes: minutes };
+    const stored = { code: REDACTED_CODE, expires_minutes: minutes };
     const res = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -861,6 +863,9 @@ export class NotifyService implements NotifyPort {
     });
     if (!loaded) return null;
     const { d, n, sandbox } = loaded;
+    // The sender stopped before its one-time code went out: the code is gone, so nothing is sent.
+    if (n.vars?.code === REDACTED_CODE)
+      return this.settle(ctx, d, "failed", { error: "code_lost" });
     // A sandbox tenant: recorded and ledgered, never handed to an adapter (R1-D-87).
     if (sandbox) return this.settle(ctx, d, "sandboxed", {});
     const cls = this.o.catalogue.get(n.class_id);

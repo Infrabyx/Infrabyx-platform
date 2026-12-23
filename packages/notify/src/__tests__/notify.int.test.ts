@@ -815,6 +815,23 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     expect(smsVars.length).toBe(before);
   });
 
+  it("never sends the stored placeholder when the sender stopped before the code went out", async () => {
+    await sender().send(msg("otp-key-0005"));
+    const left = await db.admin.query<{ id: string }>(
+      `update notify.delivery d set state = 'queued', claimed_until = now() - interval '1 minute'
+         from notify.notification n
+        where n.id = d.notification_id and n.idempotency_key = 'otp-key-0005' returning d.id`,
+    );
+    const before = smsVars.length;
+    expect(await svc.deliver(ctx, left.rows[0]!.id)).toBe("failed");
+    expect(smsVars.length).toBe(before);
+    const row = await db.admin.query<{ last_error_code: string }>(
+      "select last_error_code from notify.delivery where id = $1",
+      [left.rows[0]!.id],
+    );
+    expect(row.rows[0]!.last_error_code).toBe("code_lost");
+  });
+
   it("refuses a channel without a class, a non-security class and a killed channel", async () => {
     await expect(sender().send(msg("otp-key-0002", { channel: "email" }))).rejects.toMatchObject({
       code: "IPB-NTF-003",
