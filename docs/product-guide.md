@@ -3973,7 +3973,7 @@ const rights = new RightsRequests({
   settings,
   product: "EQR",
   deskRoles: ["ORG_DPO"],
-  assertStepUp: (ctx) => requireRecentSignIn(ctx),
+  assertStepUp: (ctx) => mySession.assertRecentSignIn(ctx),
   erasure: (tx, ref) => myErasures.find(tx, ref), // { personRef, approvedBy, completedAt } or null
   parts: [
     { key: "profile", load: (tx, personRef) => profileOf(tx, personRef) },
@@ -3986,12 +3986,12 @@ const rights = new RightsRequests({
 - **The desk:** `queue`, `detail`, `preview`, `ask`, `reply`. Pass the `version` you read; a `ConflictError` means read again.
 - **Two dates:** `priv.requests.answer_days` (30) and `priv.requests.outer_days` (90, can only be shortened). The first stands
   still while a question waits for the person. Reminders come 7 days before the first and 5 days before the second.
-- **An erasure** is closed as done only with `erasureRef`: your own erasure of that person, carried out, approved by at least
+- **An erasure** is closed as done only with `erasureRef`: your own erasure of that person, carried out since they asked, approved by at least
   one person who is not the caller. Whoever approved it cannot close the request, and the database checks this too.
 - **No data protection officer:** the reminders go to every `ORG_OWNER`, and say that one must be appointed. By default the
   platform reads the memberships and named functions; name `deskAppointed` if your roles live elsewhere.
 - **The summary:** open to the person for seven days after the reply, after a step-up. A part with `review` is held back until
-  you name it in `releaseParts`. If `complete` is false, say on the screen that something is missing. Not offered to somebody
+  you name it in `releaseParts`. `complete` is false when a part failed or is held, no part is registered, or the request was partly fulfilled: say so on the screen. Not offered to somebody
   who signed in with a one-time code only (`codeOnly`).
 - **Staff who are also customers under another reference:** name `isSelf`, or they could answer their own request.
 - **Moving your own register over:** `importOpen` as a service principal, with your row's id as `sourceRef`. Every date stays

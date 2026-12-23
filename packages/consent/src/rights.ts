@@ -86,6 +86,7 @@ export const RIGHTS_ACTIONS = {
 } as const;
 
 const MODULE = "consent";
+const FINAL_DATE = "The final date of a data request is near";
 const ENTRY_TABLE = "consent.rights_entry";
 const DAY = 86_400_000;
 const REQUEST_ID = /^rrq_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -155,7 +156,7 @@ export interface RightsSummaryPart {
 export interface RightsSummary {
   requestId: string;
   preparedAt: string;
-  /** False when a part failed or is held back: never present it as everything. */
+  /** False when a part failed or is held back, or the request was partly fulfilled. */
   complete: boolean;
   parts: Array<{ key: string; state: "ok" | "failed" | "held"; data?: unknown }>;
 }
@@ -263,7 +264,6 @@ interface Body {
 
 const invalid = (field: string, detail: string) =>
   new IpbError("IPB-CMS-001", { detail, meta: { field } });
-const isPersonType = (t: string): boolean => t === "user" || t === "external";
 
 export class RightsRequests {
   private readonly crypto = new Map<string, TenantFieldCrypto>();
@@ -322,8 +322,31 @@ export class RightsRequests {
     return (await principalUserId(tx)) ?? tx.ctx.principal.id;
   }
 
+  /**
+   * Every reference one person may be stored under here: a token without `uid` gives the identity
+   * provider's subject where a later one gives the user id, so neither alone says who somebody is.
+   */
+  private async aliases(tx: Tx, refs: readonly string[]): Promise<string[]> {
+    const r = await tx.query<{ id: string; idp_subject: string | null }>(
+      `select id, idp_subject from tenancy."user" where id = any($1) or idp_subject = any($1)`,
+      [[...refs]],
+    );
+    return [...new Set([...refs, ...r.rows.flatMap((u) => [u.id, u.idp_subject ?? u.id])])];
+  }
+
+  private async selfRefs(tx: Tx): Promise<string[]> {
+    const p = tx.ctx.principal;
+    return this.aliases(tx, [p.id, ...(p.subject ? [p.subject] : []), await this.self(tx)]);
+  }
+
+  private async samePerson(tx: Tx, a: string, b: string): Promise<boolean> {
+    const of = await this.aliases(tx, [a]);
+    return (await this.aliases(tx, [b])).some((x) => of.includes(x));
+  }
+
   private async isSelf(tx: Tx, personRef: string): Promise<boolean> {
-    if (personRef === tx.ctx.principal.id || personRef === (await this.self(tx))) return true;
+    const mine = await this.selfRefs(tx);
+    if ((await this.aliases(tx, [personRef])).some((x) => mine.includes(x))) return true;
     return (await this.o.isSelf?.(tx, personRef)) === true;
   }
 
@@ -335,7 +358,7 @@ export class RightsRequests {
   }
 
   private assertPerson(ctx: KernelContext): void {
-    if (!isPersonType(ctx.principal.type))
+    if (ctx.principal.type !== "user")
       throw new IpbError("IPB-SEC-004", { detail: "only a person asks about their own data" });
   }
 
@@ -486,7 +509,8 @@ export class RightsRequests {
   /** The caller's own request; anybody else's is not found. */
   private async mineRow(tx: Tx, id: string, lock: boolean): Promise<Row> {
     const row = await this.load(tx, id, lock);
-    if (row.person_ref !== (await this.self(tx))) throw new NotFoundError("data request");
+    if (!(await this.selfRefs(tx)).includes(row.person_ref))
+      throw new NotFoundError("data request");
     return row;
   }
 
@@ -503,18 +527,35 @@ export class RightsRequests {
     const r = await tx.query<{ ok: boolean }>(
       `select exists (
          select 1 from tenancy."user" u
-          where u.status = 'active' and u.type = 'user' and u.id <> $2 and u.idp_subject <> $2
+          where u.status = 'active' and u.id <> all($2) and u.idp_subject <> all($2)
             and (exists (select 1 from tenancy.membership m
                           where m.user_id = u.id and m.tenant_id = $3 and m.roles && $1::text[])
               or exists (select 1 from tenancy.function_assignment a
                           where a.user_id = u.id and a.tenant_id = $3 and a.revoked_at is null
                             and a.function = any($1::text[])))) as ok`,
-      [[...this.o.deskRoles], except, tx.ctx.tenantId],
+      [[...this.o.deskRoles], await this.aliases(tx, [except]), tx.ctx.tenantId],
     );
     return r.rows[0]?.ok === true;
   }
 
-  /** One item for each desk role, or for the owners while nobody can answer. */
+  /**
+   * The person as the Work Inbox knows them: it compares principal ids, and the entries keep the one
+   * they last wrote under.
+   */
+  private async inboxRef(tx: Tx, r: Row): Promise<string> {
+    const e = await tx.query<{ author_ref: string }>(
+      `select author_ref from consent.rights_entry
+        where request_id = $1 and kind in ('request', 'answer') order by seq desc limit 1`,
+      [r.id],
+    );
+    return e.rows[0]?.author_ref ?? r.person_ref;
+  }
+
+  /**
+   * One item for each desk role, or for the owners while nobody can answer. The desk's item is
+   * hidden from the person; the owners' is not, since it asks for an appointment, and the person may
+   * be the only owner.
+   */
   private async tellDesk(
     tx: Tx,
     r: Row,
@@ -523,6 +564,7 @@ export class RightsRequests {
     severity: "info" | "warning" = "info",
   ) {
     const appointed = await this.appointed(tx, r.person_ref);
+    const person = await this.inboxRef(tx, r);
     for (const role of appointed ? this.o.deskRoles : [RIGHTS_FALLBACK_ROLE])
       await this.o.inbox.raise(tx, {
         type: "task",
@@ -537,7 +579,9 @@ export class RightsRequests {
         deepLink: this.o.links?.desk?.(r.id) ?? `/admin/privacy/${r.id}`,
         helpKey: "hlp.consent.request_desk",
         dueAt: due.toISOString(),
-        excludePrincipal: r.person_ref,
+        ...(appointed ? { excludePrincipal: person } : {}),
+        // Never the person's reference, which the inbox would take from the line above.
+        makerId: r.id,
       });
   }
 
@@ -547,7 +591,7 @@ export class RightsRequests {
       productModule: MODULE,
       recordRef: r.id,
       title,
-      assignee: { kind: "user", id: r.person_ref },
+      assignee: { kind: "user", id: await this.inboxRef(tx, r) },
       severity: "info",
       actionHint: "read_data_request",
       deepLink: this.o.links?.person?.(r.id) ?? `/account/privacy/requests/${r.id}`,
@@ -577,9 +621,9 @@ export class RightsRequests {
     this.assertPerson(ctx);
     return this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<Row>(
-        `select ${COLUMNS} from consent.rights_request where person_ref = $1
+        `select ${COLUMNS} from consent.rights_request where person_ref = any($1)
           order by created_at desc, id desc limit 100`,
-        [await this.self(tx)],
+        [await this.selfRefs(tx)],
       );
       return r.rows.map((x) => this.view(x));
     });
@@ -609,25 +653,38 @@ export class RightsRequests {
       async (tx) => {
         const person = await this.self(tx);
         const now = this.now();
+        const refs = await this.selfRefs(tx);
+        const findOpen = async () =>
+          (
+            await tx.query<Row>(
+              `select ${COLUMNS} from consent.rights_request
+                where person_ref = any($1) and kind = $2 and status <> 'closed'
+                order by created_at limit 1 for update`,
+              [refs, input.kind],
+            )
+          ).rows[0];
+        let have = await findOpen();
         // Two sends at once meet at the unique index: the second waits, then joins.
-        const made = await tx.query<Row>(
-          `insert into consent.rights_request
-             (id, tenant_id, person_ref, kind, code_only, created_at, outer_due_at, own_due_at)
-           values ($1, $2, $3, $4, $5, $6, $7, $8)
-           on conflict (tenant_id, person_ref, kind) where status <> 'closed' do nothing
-           returning ${COLUMNS}`,
-          [
-            newId("rrq"),
-            ctx.tenantId,
-            person,
-            input.kind,
-            input.codeOnly === true,
-            now,
-            new Date(now.getTime() + days.outer * DAY),
-            new Date(now.getTime() + days.answer * DAY),
-          ],
-        );
-        const row = made.rows[0];
+        const made = have
+          ? null
+          : await tx.query<Row>(
+              `insert into consent.rights_request
+                 (id, tenant_id, person_ref, kind, code_only, created_at, outer_due_at, own_due_at)
+               values ($1, $2, $3, $4, $5, $6, $7, $8)
+               on conflict (tenant_id, person_ref, kind) where status <> 'closed' do nothing
+               returning ${COLUMNS}`,
+              [
+                newId("rrq"),
+                ctx.tenantId,
+                person,
+                input.kind,
+                input.codeOnly === true,
+                now,
+                new Date(now.getTime() + days.outer * DAY),
+                new Date(now.getTime() + days.answer * DAY),
+              ],
+            );
+        const row = made?.rows[0];
         if (row) {
           await this.addEntry(tx, row.id, "request", body);
           await this.schedule(tx, row);
@@ -644,12 +701,7 @@ export class RightsRequests {
           });
           return { request: this.view(row), joined: false };
         }
-        const open = await tx.query<Row>(
-          `select ${COLUMNS} from consent.rights_request
-            where person_ref = $1 and kind = $2 and status <> 'closed' for update`,
-          [person, input.kind],
-        );
-        const have = open.rows[0];
+        have ??= await findOpen();
         if (!have) throw new ConflictError("the earlier request was just answered; ask again");
         const after = await this.resume(tx, have);
         await this.addEntry(tx, have.id, "request", body);
@@ -746,7 +798,11 @@ export class RightsRequests {
         parts.push({ key: p.key, state: "failed" });
       }
     }
-    const complete = parts.every((p) => p.state === "ok");
+    // No registered part, or a reply that held something back, is never everything.
+    const complete =
+      parts.length > 0 &&
+      row.outcome !== "partly_fulfilled" &&
+      parts.every((p) => p.state === "ok");
     // Handing it over is in the ledger: which parts and how each ended, never their content.
     await this.o.kernel.mutate(
       ctx,
@@ -845,6 +901,9 @@ export class RightsRequests {
         const after = u.rows[0]!;
         await this.record(tx, RIGHTS_ACTIONS.ask, id, { kind: row.kind });
         await this.o.inbox.resolveFor(tx, MODULE, id, "asked");
+        // Its timer may be spent, and the final date runs on while the person thinks.
+        if (row.outer_due_at.getTime() - this.now().getTime() <= RIGHTS_PINNED_DAYS * DAY)
+          await this.tellDesk(tx, after, FINAL_DATE, row.outer_due_at, "warning");
         await this.tellPerson(tx, after, "Answer a question about your data request");
         return this.view(after);
       },
@@ -939,20 +998,34 @@ export class RightsRequests {
     if (ref === undefined || !REF.test(ref))
       throw invalid("erasureRef", "name the approved erasure that was carried out");
     const e = await this.o.erasure?.(tx, ref);
-    if (!e || e.personRef !== row.person_ref || !e.completedAt || !e.approvedBy.length)
+    if (
+      !e?.completedAt ||
+      !e.approvedBy.length ||
+      e.completedAt < row.created_at ||
+      e.completedAt > this.now() ||
+      !(await this.samePerson(tx, e.personRef, row.person_ref))
+    )
       throw invalid(
         "erasureRef",
-        "no erasure of this person was approved and carried out under it",
+        "no erasure of this person was approved and carried out under it since they asked",
       );
-    const approvedBy = [...new Set(e.approvedBy)].sort();
-    for (const by of approvedBy)
+    const approvedBy = new Set<string>();
+    for (const by of e.approvedBy) {
       if (await this.isSelf(tx, by))
         throw new IpbError("IPB-SEC-007", {
           detail: "whoever approved the erasure does not close it",
         });
-    if (approvedBy.includes(row.person_ref))
-      throw new IpbError("IPB-SEC-007", { detail: "nobody approves an erasure of their own data" });
-    return { ref, approvedBy };
+      if (await this.samePerson(tx, by, row.person_ref))
+        throw new IpbError("IPB-SEC-007", {
+          detail: "nobody approves an erasure of their own data",
+        });
+      const u = await tx.query<{ id: string }>(
+        `select id from tenancy."user" where id = $1 or idp_subject = $1 order by (id = $1) desc limit 1`,
+        [by],
+      );
+      approvedBy.add(u.rows[0]?.id ?? by);
+    }
+    return { ref, approvedBy: [...approvedBy].sort() };
   }
 
   private async close(
@@ -1018,13 +1091,7 @@ export class RightsRequests {
         });
         if (!applies) return "stale";
         await (outer
-          ? this.tellDesk(
-              tx,
-              row,
-              "The final date of a data request is near",
-              row.outer_due_at,
-              "warning",
-            )
+          ? this.tellDesk(tx, row, FINAL_DATE, row.outer_due_at, "warning")
           : this.tellDesk(tx, row, "A data request is due within a week", row.own_due_at));
         return "done";
       },
@@ -1047,13 +1114,28 @@ export class RightsRequests {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        const repeated = async () => {
+          const had = await tx.query<{ id: string }>(
+            "select id from consent.rights_request where source_ref = $1",
+            [i.sourceRef],
+          );
+          const have = had.rows[0]?.id;
+          if (have !== undefined)
+            await this.record(tx, RIGHTS_ACTIONS.import, have, {
+              source: i.sourceRef,
+              repeated: true,
+            });
+          return have;
+        };
+        const before = await repeated();
+        if (before !== undefined) return { id: before, created: false };
         const id = newId("rrq");
-        const open = await tx.query<{ source_ref: string | null }>(
-          `select source_ref from consent.rights_request
-            where person_ref = $1 and kind = $2 and status <> 'closed'`,
-          [i.personRef, i.kind],
+        const open = await tx.query(
+          `select 1 from consent.rights_request
+            where person_ref = any($1) and kind = $2 and status <> 'closed'`,
+          [await this.aliases(tx, [i.personRef]), i.kind],
         );
-        if (open.rows[0] && open.rows[0].source_ref !== i.sourceRef)
+        if (open.rows.length)
           throw new ConflictError("this person already has an open request of this kind here");
         const made = await tx.query<Row>(
           `insert into consent.rights_request
@@ -1078,13 +1160,8 @@ export class RightsRequests {
         );
         const row = made.rows[0];
         if (!row) {
-          const had = await tx.query<{ id: string }>(
-            "select id from consent.rights_request where source_ref = $1",
-            [i.sourceRef],
-          );
-          const id = had.rows[0]!.id;
-          await this.record(tx, RIGHTS_ACTIONS.import, id, { source: i.sourceRef, repeated: true });
-          return { id, created: false };
+          // Another run of the job was first.
+          return { id: (await repeated())!, created: false };
         }
         for (const e of i.entries)
           await this.addEntry(

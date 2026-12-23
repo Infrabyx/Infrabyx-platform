@@ -308,7 +308,6 @@ describe("an erasure needs two people and never runs from here", () => {
     erasures.set("e_open", { ...e, completedAt: null });
     erasures.set("e_nobody", { ...e, approvedBy: [] });
     erasures.set("e_mine", { ...e, approvedBy: [DPO2, DPO] });
-    erasures.set("e_mine_sub", { ...e, approvedBy: [`sub-${DPO}`] });
     erasures.set("e_self", { ...e, approvedBy: [p.principal.id] });
     erasures.set("e_ok", e);
     for (const ref of [undefined, "e_none", "e_other", "e_open", "e_nobody"])
@@ -514,6 +513,166 @@ describe("moving a register over", () => {
     expect(await code(desk.importOpen(dpo, old()))).toBe("IPB-SEC-004");
     const w = await desk.importOpen(service, old({ waitingSince: days(-2) }));
     expect(await items(w.id)).toEqual([]);
+  });
+});
+
+describe("one person under two references, and the edges a second reader found", () => {
+  const sub = (id: string, roles: string[]) => as(`sub-${id}`, roles);
+  const token = (id: string, roles: string[]): KernelContext =>
+    withTenant(T, roles, { principal: { id, subject: `sub-${id}` } });
+  const refuse = { outcome: "refused", reason: "not_a_right", text: "No, not this time." } as const;
+
+  it("whoever approved an erasure under one id cannot close it under the other", async () => {
+    const p = as(newId("usr"));
+    const { request } = await desk.receive(p, { kind: "erasure", text: null });
+    const close = (c: KernelContext, erasureRef: string) =>
+      desk.reply(c, request.id, {
+        version: 1,
+        outcome: "fulfilled",
+        text: "Your data was erased.",
+        erasureRef,
+      });
+    erasures.set("x_sub", {
+      personRef: p.principal.id,
+      approvedBy: [`sub-${DPO}`],
+      completedAt: now,
+    });
+    erasures.set("x_id", { personRef: p.principal.id, approvedBy: [DPO], completedAt: now });
+    for (const c of [dpo, sub(DPO, ["ORG_DPO"]), token(DPO, ["ORG_DPO"])])
+      for (const ref of ["x_sub", "x_id"]) expect(await code(close(c, ref))).toBe("IPB-SEC-007");
+    expect((await close(dpo2, "x_sub")).outcome).toBe("fulfilled");
+    const row = await db.admin.query(
+      "select erasure_approved_by from consent.rights_request where id = $1",
+      [request.id],
+    );
+    expect(row.rows).toEqual([{ erasure_approved_by: [DPO] }]);
+  });
+
+  it("an erasure from before the request, or dated ahead, does not answer it", async () => {
+    const p = as(newId("usr"));
+    const { request } = await desk.receive(p, { kind: "erasure", text: null });
+    for (const at of [days(-300), days(1)]) {
+      erasures.set("x_when", { personRef: p.principal.id, approvedBy: [DPO2], completedAt: at });
+      expect(
+        await code(
+          desk.reply(dpo, request.id, {
+            version: 1,
+            outcome: "fulfilled",
+            text: "Your data was erased.",
+            erasureRef: "x_when",
+          }),
+        ),
+      ).toBe("IPB-CMS-001");
+    }
+  });
+
+  it("a person who asked before they had an account finds their request, and cannot answer it", async () => {
+    const id = newId("usr");
+    const { request } = await desk.receive(sub(id, ["ORG_MEMBER"]), { kind: "access", text: null });
+    await user(id, ["ORG_DPO"]);
+    const later = token(id, ["ORG_DPO"]);
+    expect(await code(desk.reply(later, request.id, { version: 1, ...refuse }))).toBe(
+      "IPB-SEC-007",
+    );
+    expect((await desk.mine(later)).map((r) => r.id)).toEqual([request.id]);
+    const more = await desk.receive(later, { kind: "access", text: "And my orders" });
+    expect([more.joined, more.request.id]).toEqual([true, request.id]);
+    await db.admin.query("update tenancy.user set status = 'disabled' where id = $1", [id]);
+  });
+
+  it("the inbox knows staff whose token has no user id: hidden from them, answered to them", async () => {
+    const me = sub(DPO, ["ORG_DPO"]);
+    const { request } = await desk.receive(me, { kind: "access", text: null });
+    const seen = async (c: KernelContext) =>
+      (await inbox.list(c, { recordRef: request.id })).map((i) => i.title);
+    expect(await seen(me)).toEqual([]);
+    expect(await seen(dpo2)).toHaveLength(1);
+    const maker = await db.admin.query(
+      "select maker_id from workflow.inbox_item where record_ref = $1",
+      [request.id],
+    );
+    expect(maker.rows).toEqual([{ maker_id: request.id }]);
+    await desk.reply(dpo2, request.id, { version: 1, ...refuse });
+    expect(await seen(me)).toEqual(["Read the reply to your data request"]);
+  });
+
+  it("a sole owner without a data protection officer is told about their own request", async () => {
+    await db.admin.query("update tenancy.user set status = 'disabled' where id = any($1)", [
+      [DPO, DPO2],
+    ]);
+    try {
+      const owner = as(OWNER, ["ORG_OWNER"]);
+      const { request } = await desk.receive(owner, { kind: "access", text: null });
+      expect(await inbox.list(owner, { recordRef: request.id })).toHaveLength(1);
+    } finally {
+      await db.admin.query("update tenancy.user set status = 'active' where id = any($1)", [
+        [DPO, DPO2],
+      ]);
+    }
+  });
+
+  it("a summary without parts, or of a request partly fulfilled, is never complete", async () => {
+    for (const parts of [[], [{ key: "profile", load: async () => 1 }]]) {
+      const r = make({ parts }, parts.length ? "EQC" : "EQD");
+      const p = as(newId("usr"));
+      const { request } = await r.receive(p, { kind: "access", text: null });
+      await r.reply(dpo, request.id, {
+        version: 1,
+        text: "Some of it is on hold.",
+        ...(parts.length
+          ? { outcome: "partly_fulfilled", reason: "legal_hold" }
+          : { outcome: "fulfilled" }),
+      });
+      expect((await r.summary(p, request.id)).complete).toBe(false);
+    }
+  });
+
+  it("a question close to the final date leaves the desk's warning", async () => {
+    const { request } = await desk.receive(as(newId("usr")), { kind: "access", text: null });
+    now = days(86);
+    await desk.ask(dpo, request.id, { version: 1, text: "Which account?" });
+    expect((await items(request.id)).map((i) => i.title)).toContain(
+      "The final date of a data request is near",
+    );
+  });
+
+  it("a timer set again while it fires keeps its new time", async () => {
+    const p = as(newId("usr"));
+    const { request } = await desk.receive(p, { kind: "access", text: null });
+    const later = days(40);
+    timers.on("eqr.probe.again", async (c, t) => {
+      await db.kernel.mutate(c, async (tx) => {
+        await timers.schedule(tx, "eqr.probe.again", t.ref, later);
+        await db.audit.record(tx, { action: "test.x", resourceType: "x", resourceId: "x" });
+      });
+      return "done";
+    });
+    await db.kernel.mutate(p, async (tx) => {
+      await timers.schedule(tx, "eqr.probe.again", request.id, days(-1));
+      await db.audit.record(tx, { action: "test.x", resourceType: "x", resourceId: "x" });
+    });
+    expect(await timers.fire(T, "eqr.probe.again", request.id)).toBe(true);
+    expect((await timersOf(request.id)).find((t) => t.kind === "eqr.probe.again")).toMatchObject({
+      state: "scheduled",
+      fire_at: later,
+    });
+  });
+
+  it("a repeated import still changes nothing after the person asked again", async () => {
+    const i: RightsImport = {
+      sourceRef: "dsr_again",
+      personRef: newId("usr"),
+      kind: "access",
+      createdAt: days(-5),
+      outerDueAt: days(80),
+      dueAt: days(20),
+      waitingSince: null,
+      entries: [{ kind: "request", authorRef: "usr_a", at: days(-5), text: null }],
+    };
+    const a = await desk.importOpen(service, i);
+    await desk.withdraw(as(i.personRef), a.id);
+    await desk.receive(as(i.personRef), { kind: "access", text: null });
+    expect(await desk.importOpen(service, i)).toEqual({ id: a.id, created: false });
   });
 });
 
