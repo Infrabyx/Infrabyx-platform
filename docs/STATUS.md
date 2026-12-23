@@ -105,9 +105,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
     (OWNER-QUESTIONS #337 (2)).
 - **Releases verified** (signed BOM, attestations, registry checksums) and posted on FinbyxCl #375: runs 683, 685, 688,
   693 and 696.
-- **`main` was red three times, each with a known cause:** ci runs 2144 (`containers` race, fixed by #738), 2146 (the PDF
+- **`main` was red four times, each with a known cause:** ci runs 2144 (`containers` race, fixed by #738), 2146 (the PDF
   test above, split in #744) and 2155 (gitleaks took a migration's checksum on my open branch for a secret; `main`'s own
-  commits scan clean, and #744 records it as reviewed). `main` is green since #744 (last: ci run 2174).
+  commits scan clean, and #744 records it as reviewed). Run 2177, on the
+  handover itself, failed because a `connectors` test made two RSA keys within its 10-second start-up limit; it now makes
+  P-256 keys, which take a hundredth of a second.
 - **Debian weekly check, 23 Dec:** nothing new. The waivers for CVE-2026-91094 and CVE-2026-146838 stay.
 - **Keycloak, my own scans of 23 Dec (Trivy, database of 23 Dec 01:45 UTC):**
   - 26.8.4-1 clears CVE-2026-154739, CVE-2026-154740, CVE-2026-102554 and its own CVE-2026-146838, as you said.
