@@ -2,9 +2,9 @@
 
 For a product still pinned to the releases of 1 to 3 December 2026: `ui` 1.4.x, `contracts` 1.62 to 1.64, `config` 1.25.x, `tenancy` 1.34.x. By the evening of 22 December, Equator, Operations Hub and Udofin had all moved to `ui` 1.18.1, `contracts` 1.85.0 and `tenancy` 1.39.9: read [the last section](#6-if-you-are-already-on-the-releases-of-22-december) first.
 
-**In short:** one change that bumps every `@infrabyx/*` package, 18 migrations, one environment variable to set if you run a copy of the public site, no removed or renamed export. The new look is opt-in.
+**In short:** one change that bumps every `@infrabyx/*` package, 20 migrations, one environment variable to set if you run a copy of the public site, no removed or renamed export. The new look is opt-in.
 
-**Tested** on 23 December 2026: a scaffolded product pinned to the 1 December versions, with a migrated database, was moved to the current versions by the steps below. The packages were built from this repository with the version numbers in the table and served by a local registry. The migrator applied 18 files after the 128 already there, `rls-lint` was clean, one `contracts` was left, and build, lint, typecheck and test passed in every app (20 of 20). They passed again with the three steps of §4 on.
+**Tested** on 23 December 2026: a scaffolded product pinned to the 1 December versions, with a migrated database, was moved to the current versions by the steps below. The packages were built from this repository with the version numbers in the table and served by a local registry. The migrator applied 18 files after the 128 already there, and then the two added later that day (`tenancy/0040`, `notify/0009`); `rls-lint` was clean, one `contracts` was left, and build, lint, typecheck and test passed in every app (20 of 20), before those last two and the versions of run 693. They passed again with the three steps of §4 on.
 
 ## 1. Bump every package together
 
@@ -12,19 +12,19 @@ The packages pin each other exactly, so there is no order to install them in: mo
 
 | Package      | From (1 to 3 Dec) | To      | Package          | From (1 to 3 Dec) | To     |
 | ------------ | ----------------- | ------- | ---------------- | ----------------- | ------ |
-| `a11y`       | 1.2.1             | 1.2.25  | `notify`         | 1.8.1             | 1.9.5  |
-| `ai`         | 1.3.1             | 1.3.31  | `regcalc`        | 1.6.0             | 1.11.0 |
-| `audit`      | 1.14.1            | 1.14.28 | `registers`      | 1.1.1             | 1.3.20 |
-| `brand`      | 1.3.1             | 1.3.44  | `returns-kernel` | new               | 1.3.0  |
-| `cms`        | 1.4.2             | 1.4.46  | `returns-packs`  | new               | 1.3.0  |
-| `config`     | 1.25.1            | 1.34.1  | `rules`          | 1.7.1             | 1.7.35 |
-| `connectors` | 1.42.0            | 1.55.7  | `seed`           | 1.3.0             | 1.5.11 |
-| `consent`    | 1.4.1             | 1.4.44  | `tenancy`        | 1.34.0            | 1.40.0 |
-| `contracts`  | 1.62.0            | 1.85.1  | `testing`        | 1.49.2            | 1.67.0 |
-| `crypto`     | 1.16.1            | 1.21.3  | `trust`          | 1.1.1             | 1.1.31 |
-| `export`     | 1.13.1            | 1.19.8  | `ui`             | 1.4.1             | 1.20.0 |
-| `fakes`      | 1.15.1            | 1.22.9  | `vidhi`          | 1.1.1             | 1.1.31 |
-| `feedback`   | 1.1.1             | 1.1.44  | `workflow`       | 1.8.1             | 1.13.5 |
+| `a11y`       | 1.2.1             | 1.2.26  | `notify`         | 1.8.1             | 1.10.0 |
+| `ai`         | 1.3.1             | 1.3.32  | `regcalc`        | 1.6.0             | 1.11.0 |
+| `audit`      | 1.14.1            | 1.14.29 | `registers`      | 1.1.1             | 1.3.21 |
+| `brand`      | 1.3.1             | 1.3.45  | `returns-kernel` | new               | 1.3.0  |
+| `cms`        | 1.4.2             | 1.4.47  | `returns-packs`  | new               | 1.3.0  |
+| `config`     | 1.25.1            | 1.34.2  | `rules`          | 1.7.1             | 1.7.36 |
+| `connectors` | 1.42.0            | 1.56.0  | `seed`           | 1.3.0             | 1.6.0  |
+| `consent`    | 1.4.1             | 1.4.45  | `tenancy`        | 1.34.0            | 1.41.0 |
+| `contracts`  | 1.62.0            | 1.86.0  | `testing`        | 1.49.2            | 1.67.1 |
+| `crypto`     | 1.16.1            | 1.21.4  | `trust`          | 1.1.1             | 1.1.32 |
+| `export`     | 1.13.1            | 1.20.0  | `ui`             | 1.4.1             | 1.21.0 |
+| `fakes`      | 1.15.1            | 1.22.10 | `vidhi`          | 1.1.1             | 1.1.32 |
+| `feedback`   | 1.1.1             | 1.1.45  | `workflow`       | 1.8.1             | 1.13.6 |
 | `hlp`        | 1.2.0             | 1.3.0   |                  |                   |        |
 
 Then run `pnpm install`, and `pnpm why @infrabyx/contracts` to see that one version is left. Remove any local `semver` override: `connectors` now installs 7.8.6.
@@ -36,6 +36,8 @@ Run `infrabyx-migrate --db <url> --require-all`, then `infrabyx-rls-lint --db <u
 | Package     | Migrations       | What they add                                                                                                  |
 | ----------- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
 | `tenancy`   | `0035`, `0036`   | A function held per legal entity, and an attribute on an assignment. **Outside a transaction**                 |
+| `tenancy`   | `0040`           | A request may need up to 15 checkers                                                                           |
+| `notify`    | `0009`           | One worker per queued message. **Outside a transaction**                                                       |
 | `tenancy`   | `0037` to `0039` | The legal-entity check for row-level security, the tenant feed key's epochs, and a legal entity's ecosystem id |
 | `config`    | `0007` to `0009` | Effective-dated setting versions, per-user page preferences, and the PRODUCT, BRANCH and ROLE levels           |
 | `workflow`  | `0009`           | Checklists and obligations per legal entity. **Outside a transaction**                                         |
@@ -44,7 +46,7 @@ Run `infrabyx-migrate --db <url> --require-all`, then `infrabyx-rls-lint --db <u
 | `registers` | `0003`, `0004`   | The period lock, and rows completed from your own records                                                      |
 | `registers` | `0005`           | One current row per source record. **Outside a transaction**                                                   |
 
-The four marked files build an index concurrently. If one stops part-way, run `infrabyx-migrate` again.
+The five marked files build an index concurrently. If one stops part-way, run `infrabyx-migrate` again.
 
 ## 3. What changes without opting in
 
@@ -52,6 +54,8 @@ The four marked files build an index concurrently. If one stops part-way, run `i
 - **A full-tenant export needs a second ORG_OWNER's approval** with an MFA step-up. An export job that needs no approval starts as `approved`, not `requested`. A tenant with one ORG_OWNER must name a second before its next full export (guide §7hp).
 - **Searches refuse protected identifiers in the browser** (`TopSearch`, `CommandPalette`), and an identifier written in the digits of an Indian script is refused too.
 - **Seed credentials are kept** unless you pass `--rotate` (guide §7gn).
+- **Archives no longer say "no record is under legal hold" unless you confirmed it.** Give `ExportService` the `legalHolds` function if you keep holds (guide §7ke). The export map is `REF-EXPORT-1.11`: record your golden archive again.
+- **Tenant sign-in providers** at private addresses are refused, and hidden from the realm's shared page once each is saved again (guide §7ka).
 - **If you use `regcalc`:** a ratio exactly on a "more than" or "below" limit is now RED (guide §7hg). Check your golden results.
 - **Rules:** the time limit counts the engine's own work, so a slow machine no longer turns a valid decision into `UNDETERMINED` (guide §7hd).
 
@@ -101,8 +105,13 @@ To go back, redeploy the earlier build. The migrations stay: they only add.
 
 ## 6. If you are already on the releases of 22 December
 
-From `ui` 1.18.1, `contracts` 1.85.0, `tenancy` 1.39.9 and `connectors` 1.55.4, there is no migration and no settings key. Bump every package together again (§1), then:
+From `ui` 1.18.1, `contracts` 1.85.0, `tenancy` 1.39.9 and `connectors` 1.55.4, there is no settings key and there are two migrations: `tenancy/0040` and `notify/0009` (outside a transaction). Bump every package together again (§1), migrate, deploy, then:
 
 - **Security:** remove any `semver` override (`connectors` 1.55.5 or later), and key every address-based limit with `clientLimitKey` from `tenancy` 1.40.0. Prove it with `clientAddressContractCases` (guide §7jz). Equator can drop `packages/client-address`.
 - **A required group of radio cards** passes axe from `ui` 1.20.0: put `required` back, and look for the role `radiogroup` in tests (guide §7jy).
+- **Archives and legal holds:** pass `legalHolds` if you keep holds, and record your golden archive again (guide §7ke). Archives already handed out still carry the old sentence.
+- **Sign-in providers:** save each tenant's Keycloak provider again to hide it from the shared page (guide §7ka).
+- **Local code you can drop:**
+  - Equator: `DateGuard`, the disclosure rule in `web-css.ts`, `steady-submit.tsx`, its own card group, the colours and shapes of `@eq/theme`, `restoreRoles`, and its own reading of `idp` and `auth_time`. Keep `ai`, `sealed`, the fonts and `--content-width` (guide §7kb, §7kd).
+  - Operations Hub: `FieldWords`, the picker frames, `SteadySubmit`, the title rule, and the database lock around the dispatcher (guide §7kb, §7kc).
 - **Optional:** `FilterBar` and `TypeAheadList` (guide §7jx).
