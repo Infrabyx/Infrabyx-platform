@@ -583,15 +583,20 @@ describe("typeface, portal name, PNG logo, draft and withdrawal", () => {
     const before = await layers.resolveForTenant(makerD);
     const a = await layers.saveDraft(makerD, { portal_name: "Govt. Help Desk" }, { revision: 0 });
     expect(a.problem?.code).toBe("IPB-CMS-001");
-    expect(a.draft).toMatchObject({ revision: 1, updatedBy: "usr_d_admin" });
+    expect(a.draft).toMatchObject({ updatedBy: "usr_d_admin" });
     expect(await code(layers.saveDraft(ownerD, {}, { revision: 0 }))).toBe("ConflictError");
-    const b = await layers.saveDraft(ownerD, { portal_name: "Example Help Desk" }, { revision: 1 });
-    expect([b.problem, b.draft.revision]).toEqual([null, 2]);
+    const b = await layers.saveDraft(
+      ownerD,
+      { portal_name: "Example Help Desk" },
+      { revision: a.draft.revision },
+    );
+    expect(b.problem).toBeNull();
+    expect(b.draft.revision).toBeGreaterThan(a.draft.revision);
     expect(await layers.draft(makerB)).toBeNull();
     expect(await code(layers.draft(checkerD))).toBe("IPB-UX-011");
     expect(await layers.resolveForTenant(makerD)).toEqual(before);
-    expect(await code(layers.proposeDraft(makerD, 1))).toBe("ConflictError");
-    const p = await layers.proposeDraft(makerD, 2);
+    expect(await code(layers.proposeDraft(makerD, a.draft.revision))).toBe("ConflictError");
+    const p = await layers.proposeDraft(makerD, b.draft.revision);
     expect(await layers.draft(makerD)).toBeNull();
     // Only the person who proposed it takes it back, and only while it waits.
     expect(await code(layers.withdraw(ownerD, p.version))).toBe("IPB-UX-011");
@@ -600,8 +605,10 @@ describe("typeface, portal name, PNG logo, draft and withdrawal", () => {
     expect(await code(approve(checkerD, p.approvalId))).not.toBeNull();
     expect(await code(layers.withdraw(makerD, p.version))).toBe("ConflictError");
     expect(await layers.resolveForTenant(makerD)).toEqual(before);
-    await layers.saveDraft(makerD, {}, { revision: 0 });
-    await layers.discardDraft(ownerD, 1);
+    const c = await layers.saveDraft(makerD, {}, { revision: 0 });
+    // A later draft never has an earlier one's revision, so an old page cannot touch it.
+    expect(await code(layers.proposeDraft(makerD, a.draft.revision))).toBe("ConflictError");
+    await layers.discardDraft(ownerD, c.draft.revision);
     expect(await layers.draft(makerD)).toBeNull();
     expect((await ledger("tnt_d", "brand.tenant_layer.%")).map((r) => r.action)).toEqual(
       expect.arrayContaining([

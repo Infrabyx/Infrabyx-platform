@@ -550,7 +550,7 @@ export class TenantBrandLayers {
                values ($1, $2, $3::jsonb, $4) on conflict (tenant_id) do nothing returning 1`
             : `update brand.tenant_layer_draft
                   set pack_id = $2, body = $3::jsonb, updated_by = $4, updated_at = now(),
-                      revision = revision + 1
+                      revision = nextval('brand.tenant_layer_draft_revision')
                 where tenant_id = $1 and revision = $5 returning 1`,
           [
             ctx.tenantId,
