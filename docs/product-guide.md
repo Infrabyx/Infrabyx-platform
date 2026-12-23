@@ -3977,7 +3977,7 @@ new KeycloakCustomerIdentity({
 - **Accounts opened before you adopted this** count as used, because nothing proves the opposite.
 - **Look everywhere:** invitations, cases, consents, messages and drafts that name the account. While your function runs, nobody can
   sign in to the account, so answer within a few seconds.
-## 7lm. Security: the check of tenant HTML emails is stricter (`@infrabyx/notify` patch; R1-D-592)
+
 ## 7lm. Security: text that tenants write is checked as a browser reads it (`@infrabyx/notify`, `brand`, `testing`; R1-D-592)
 
 **Migration `notify` 0011 runs before the new version starts.** No code change is needed.

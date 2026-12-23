@@ -205,7 +205,8 @@ describe.skipIf(!exe)("forms defects of 23 Dec 2026 in Chromium (R1-D-542)", () 
     await page.waitForTimeout(120);
     await page.mouse.up();
     await expect.poll(async () => (await posts(page)).length).toBe(1);
-    expect(await links(page)).toEqual([]);
+    // The field is checked once the press has ended, in a task after the post (form/press.ts).
+    await expect.poll(() => links(page)).toEqual([]);
     // Pressed and let go elsewhere: the field is still checked.
     await page.locator("#who").fill("");
     await page.mouse.move(b.x + 5, b.y + 3);
