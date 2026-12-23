@@ -3954,6 +3954,30 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kp. The lender's events on a booked loan (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing` minors; PR-UDF-113, 118, 119, 122, 124 to 126, 135, 137, 138; R1-D-558)
+
+No migration, no setting. Udofin receives most of these; Finbyx sends them.
+
+1. **The schemas.** `LOAN_EVENTS` in `@infrabyx/contracts/events` has 17 events of §6.2 to §6.7 and §6.20, each with its type,
+   schema, key and direction. `loanEventIdempotencyKey(name, data)` and `loanEventSubject(data)` give the key and the
+   envelope's `subject`. `NOCIssued` stays in `SERVICING_EVENTS` and may now carry `lsp_application_ref`.
+2. **Money is integer paise.** Udofin's interim events use decimal strings: convert them when you change over.
+3. **Show the lender's figures as they come.** Do not add them up. `position` has its own `as_of`: show that time beside it.
+   `settles[].settled` is the lender's statement that an instalment is paid.
+4. **A payment instruction moves money.** `LoanTransferred` need not be signed. Show its `payment_instruction` to a
+   borrower only when the message has a signature that verified; otherwise ask the lender.
+5. **The interest certificate** is signed. It names the document and lists in `contains` what the certificate states. Read
+   the amounts from the document, after checking its hash. A higher `version` replaces the earlier one.
+6. **Open codes.** `closure_type`, `reason_code`, `asset_class`, `rail` and others accept any upper-case code. The exported
+   lists give the spellings; handle an unknown one. `beneficiary.kind` and `income_tax_act` are closed.
+7. **No personal data.** An event with a phone number, PAN, e-mail or Aadhaar number in a text, a person's reference or an
+   unknown field is refused.
+8. **Documents.** `RE_SERVICING_DOCUMENT_TYPES` has the names of the seven documents a lender issues after the disbursal.
+9. **Tests.** `FakeLender.loanEvent(name, loanId, over?)` sends any of them for a loan it disbursed (`loanOutbox()`),
+   `interestCertificate(loanId, year, { provisional, act })` the four kinds of certificate, and `takeLoanEvent(event)`
+   takes a mandate, a fraud report or a collection activity. `lspLoanEvent` makes the envelope. `lenderContractCases`
+   has three new cases; an endpoint without these methods skips them.
+
 ## 7ko. A second login on one customer account (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify`, `@infrabyx/config` minors; migration `connectors` 0019; PR-EQ-013; R1-D-557)
 
 A signed-in customer can add a second login (say, an email address beside the mobile number) and then sign in with
