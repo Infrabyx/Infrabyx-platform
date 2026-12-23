@@ -538,6 +538,56 @@ describe("kill switches: activate at once, deactivate through a checker (IPB-03-
     expect((await store.read(null, "ai.kill.tenant", [target]))[0]?.value).toBe(true);
   });
 
+  it("asks for a checker when removing the value would switch the setting off (owner answer #338 (3))", async () => {
+    const { svc, store, approvals } = setup([
+      {
+        key: "trust.entity.alerts",
+        tier: "ENTITY",
+        type: "bool",
+        default: true,
+        locked: false,
+        userOverride: false,
+        change: ["ORG_ADMIN", "ORG_OWNER"],
+        mc: false,
+        mcDeactivate: "R2",
+        source: "test fixture",
+      },
+    ]);
+    const owner = ctxFor(["ORG_OWNER"], { entityId: "ent_1" });
+    const tenant = { tier: "TENANT" as const, scopeId: "tnt_a" };
+    // The default is off: removing the stored true switches it off.
+    await svc.set(owner, "ai.kill.tenant", tenant, true);
+    expect(await svc.set(owner, "ai.kill.tenant", tenant, null)).toMatchObject({
+      status: "pending",
+    });
+    expect(approvals.requests.at(-1)).toMatchObject({ riskClass: "R2", payload: { value: null } });
+    expect((await store.read(null, "ai.kill.tenant", [tenant]))[0]?.value).toBe(true);
+
+    // The default is on: removing the entity's true leaves it on, so nobody has to approve.
+    const entity = { tier: "ENTITY" as const, scopeId: "ent_1" };
+    const remove = async () => {
+      await svc.set(owner, "trust.entity.alerts", entity, true);
+      return svc.set(owner, "trust.entity.alerts", entity, null);
+    };
+    expect(await remove()).toMatchObject({ status: "applied" });
+    // The tenant's own false would take over.
+    await svc.set(owner, "trust.entity.alerts", tenant, false);
+    expect(await remove()).toMatchObject({ status: "pending" });
+    // Another unit's false: whether that unit is around this one is not known here.
+    const unit = { tier: "UNIT" as const, scopeId: "unt_child" };
+    expect(await store.outer(null, "trust.entity.alerts", "UNIT", "tnt_a")).toHaveLength(2);
+    const base = { key: "trust.entity.alerts", updatedBy: "usr_x" };
+    await store.write(null, { ...base, ...unit, value: false } as never);
+    expect(await store.outer(null, "trust.entity.alerts", "UNIT", "tnt_a")).toHaveLength(3);
+    // A store that cannot say what takes over: ask.
+    await svc.set(owner, "trust.entity.alerts", tenant, true);
+    expect(await svc.set(owner, "trust.entity.alerts", entity, null)).toMatchObject({
+      status: "applied",
+    });
+    Object.assign(store, { outer: undefined });
+    expect(await remove()).toMatchObject({ status: "pending" });
+  });
+
   it("marks the kill switches and the PL5 switch-off-needs-a-checker keys with mcDeactivate", () => {
     const keys = defaultRegistry
       .all()

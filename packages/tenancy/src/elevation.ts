@@ -18,13 +18,11 @@ import { newId, type SecretKey } from "@infrabyx/crypto";
 import { PLATFORM_TENANT_ID } from "./context.js";
 import { elevationRecord } from "./elevation-gate.js";
 import { ConflictError, NotFoundError } from "./errors.js";
+import { assertHardwarePasskey } from "./hardware-passkey.js";
 import { scopeModules } from "./scope-guard.js";
+import type { StaffKeys } from "./staff-keys.js";
 
 export const ELEVATION_MAX_MINUTES = 240;
-/** The `acr` an identity provider issues only for a hardware-bound passkey it has checked. */
-export const HARDWARE_PASSKEY_ACR = "aal3";
-/** How recently the passkey was used, in seconds. */
-export const HARDWARE_PASSKEY_MAX_AGE_S = 300;
 /** Modules a read-write grant never covers: what is written there would outlast it. */
 export const ELEVATION_NEVER_WRITES = ["tenancy", "audit", "config", "connectors"] as const;
 
@@ -65,6 +63,18 @@ export interface StaffElevationGrant {
   expiresAt: Date | null;
   openedAt: Date | null;
   endedAt: Date | null;
+  /**
+   * The hardware keys and passkeys on the account of the person who asked, newest first, for the
+   * approver to look at (owner answer #343). Null: never read (`StaffKeys` is not in use).
+   */
+  requesterKeys: StaffKeyDates[] | null;
+}
+
+export interface StaffKeyDates {
+  /** When it was added to the account, by the identity provider's clock. */
+  addedAt: Date;
+  /** `passkey` signs in alone and can prove `aal3`; `second_factor` follows a password. */
+  kind: "passkey" | "second_factor";
 }
 
 export interface StaffElevationOptions {
@@ -77,6 +87,11 @@ export interface StaffElevationOptions {
   pseudonymKey?: SecretKey;
   /** A product may lower 240, never raise it. */
   maxMinutes?: number;
+  /**
+   * Reads the asker's keys from the identity provider before a request is kept, so that a key added a
+   * minute ago is announced and shown to the approver. While it cannot be read, nobody can ask.
+   */
+  keys?: Pick<StaffKeys, "syncPerson">;
   now?: () => number;
 }
 
@@ -95,10 +110,16 @@ interface Row {
   expires_at: Date | null;
   opened_at: Date | null;
   ended_at: Date | null;
+  requester_keys: Array<{ added_at: string; kind: StaffKeyDates["kind"] }> | null;
 }
 const COLUMNS = `id, requester_id, approver_id, reason, minutes, scope_tenant_id, scope_modules,
   scope_access, state, (state = 'active' and expires_at > clock_timestamp()) as live,
-  requested_at, expires_at, opened_at, ended_at`;
+  requested_at, expires_at, opened_at, ended_at,
+  case when exists (select 1 from tenancy.staff_key_read r where r.user_id = requester_user_id) then
+    (select coalesce(jsonb_agg(jsonb_build_object('added_at', k.added_at, 'kind', k.kind)
+                               order by k.added_at desc, k.key_id), '[]'::jsonb)
+       from tenancy.staff_key k where k.user_id = requester_user_id and k.removed_at is null)
+  end as requester_keys`;
 const toGrant = (r: Row): StaffElevationGrant => ({
   id: r.id,
   requesterId: r.requester_id,
@@ -112,6 +133,8 @@ const toGrant = (r: Row): StaffElevationGrant => ({
   expiresAt: r.expires_at,
   openedAt: r.opened_at,
   endedAt: r.ended_at,
+  requesterKeys:
+    r.requester_keys?.map((k) => ({ addedAt: new Date(k.added_at), kind: k.kind })) ?? null,
 });
 const scopeData = (g: StaffElevationGrant) => ({
   tenant_id: g.scope.tenantId,
@@ -121,37 +144,6 @@ const scopeData = (g: StaffElevationGrant) => ({
 
 const refuse = (detail: string, refusal: string) =>
   new IpbError("IPB-SEC-005", { detail: `staff elevation: ${detail}`, meta: { refusal } });
-
-/**
- * Refuses unless the verified claims show that this very person used a hardware passkey in the last
- * five minutes: `acr` is `aal3`, `amr` has `hwk`, and `auth_time` is there, recent and not ahead of the
- * clock. All three are needed. `amr` alone cannot tell a hardware key from one that syncs between
- * devices; and Keycloak moves `auth_time` for a whole session when another client signs in with a
- * password, while the first client's `acr` stays, so only the missing `hwk` shows it. The claims come from the IDENTITY adapter's `verifyToken`, never from a request's body.
- */
-export function assertHardwarePasskey(
-  ctx: KernelContext,
-  claims: VerifiedClaims,
-  nowMs = Date.now(),
-): void {
-  const p = ctx.principal;
-  if (
-    (claims.uid ?? claims.sub) !== p.id ||
-    (p.subject !== undefined && p.subject !== claims.sub) ||
-    claims.tid !== ctx.tenantId ||
-    claims.typ !== "user" ||
-    claims.act ||
-    claims.bg
-  )
-    throw refuse("the passkey was shown by somebody else", "passkey_person");
-  const age = claims.auth_time === undefined ? NaN : nowMs / 1000 - claims.auth_time;
-  if (
-    claims.acr !== HARDWARE_PASSKEY_ACR ||
-    !claims.amr?.includes("hwk") ||
-    !(age >= -5 && age <= HARDWARE_PASSKEY_MAX_AGE_S)
-  )
-    throw refuse("use your hardware passkey again", "passkey");
-}
 
 function assertStaff(ctx: KernelContext): void {
   if (
@@ -203,6 +195,7 @@ export class StaffElevation {
     const never = modules.filter((m) => (ELEVATION_NEVER_WRITES as readonly string[]).includes(m));
     if (access === "read_write" && never.length)
       throw refuse(`read-write never covers ${never.join(", ")}`, "module");
+    await this.o.keys?.syncPerson(ctx, ctx.principal.id);
     return this.step(ctx, "request", async (tx) => {
       const t = await tx.query("select 1 from tenancy.tenant where id = $1", [q.scope.tenantId]);
       if (!t.rows[0]) throw new NotFoundError("tenant");

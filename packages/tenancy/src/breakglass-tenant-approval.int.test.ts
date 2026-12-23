@@ -16,7 +16,7 @@ import {
 import { PgOutbox } from "./outbox.js";
 import { lintRls } from "./rls-lint/index.js";
 import { SupportAccess, supportContext } from "./support.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 interface Entry extends AuditEntryInput {
   tenantId: string;
@@ -56,7 +56,7 @@ const bgIn = (tenantId: string, grantId: string): KernelContext => ({
   breakGlassGrantId: grantId,
   principal: { id: "usr_sa1", type: "breakglass", roles: ["PLT_SUPER_ADMIN"] },
 });
-const bg = () => new BreakGlass({ kernel, audit, product: "FBX" });
+const bg = () => new BreakGlass({ kernel, audit, outbox, product: "FBX" });
 const tenant = () => new BreakGlassTenantApproval({ kernel, audit, outbox, product: "FBX" });
 const readDocs = (k: PgKernel, ctx: KernelContext) =>
   k.read(ctx, async (tx) => (await tx.query<{ id: string }>("select id from docs.file")).rows);
@@ -64,6 +64,7 @@ const readDocs = (k: PgKernel, ctx: KernelContext) =>
 async function request(scope?: BreakGlassScope, minutes = 60): Promise<string> {
   const g = await bg().request(
     platform("usr_sa1", ["PLT_SUPER_ADMIN"]),
+    passkeyClaims(platform("usr_sa1", ["PLT_SUPER_ADMIN"])),
     "incident INC-55 on a lender tenant",
     minutes,
     scope,
@@ -72,7 +73,11 @@ async function request(scope?: BreakGlassScope, minutes = 60): Promise<string> {
 }
 async function grant(scope?: BreakGlassScope, minutes = 60): Promise<string> {
   const id = await request(scope, minutes);
-  await bg().approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), id);
+  await bg().approve(
+    platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+    passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+    id,
+  );
   return id;
 }
 const uses = async (grantId: string, tenantId = "tnt_a"): Promise<number> =>
@@ -202,7 +207,7 @@ describe("@IPB-02-06 a scoped break-glass grant approved by its tenant (PR-FBX-5
       after: { state: "approved", access: "read", window_minutes: 90 },
     });
     const ev = await db.admin.query(
-      "select envelope->>'type' as type, tenant_id, envelope->'data'->>'grant_id' as grant_id from tenancy.outbox where envelope->'data'->>'grant_id' = $1",
+      "select envelope->>'type' as type, tenant_id, envelope->'data'->>'grant_id' as grant_id from tenancy.outbox where tenant_id = 'tnt_a' and envelope->'data'->>'grant_id' = $1",
       [id],
     );
     expect(ev.rows).toEqual([
@@ -230,7 +235,7 @@ describe("@IPB-02-06 a scoped break-glass grant approved by its tenant (PR-FBX-5
     expect(
       (
         await db.admin.query(
-          "select 1 from tenancy.outbox where envelope->'data'->>'grant_id' = $1",
+          "select 1 from tenancy.outbox where tenant_id = 'tnt_a' and envelope->'data'->>'grant_id' = $1",
           [id],
         )
       ).rows,

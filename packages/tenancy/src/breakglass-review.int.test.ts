@@ -5,8 +5,9 @@ import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/co
 import { BreakGlass, BreakGlassTenantNotices, type BreakGlassScope } from "./breakglass.js";
 import { BreakGlassTenantApproval } from "./breakglass-tenant.js";
 import { PgKernel } from "./kernel.js";
+import { PgOutbox } from "./outbox.js";
 import { lintRls } from "./rls-lint/index.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 const actions: string[] = [];
 const audit: AuditSink = {
@@ -16,6 +17,7 @@ const audit: AuditSink = {
     return { id: "led_x" };
   },
 };
+const outbox = new PgOutbox();
 let db: TestDb;
 let kernel: PgKernel;
 const platform = (id: string, role: string): KernelContext => ({
@@ -29,9 +31,9 @@ const owner = (tenantId: string): KernelContext => ({
   tenantId,
   principal: { id: `usr_owner_${tenantId}`, type: "user", roles: ["ORG_OWNER"] },
 });
-const bg = () => new BreakGlass({ kernel, audit, product: "OH" });
+const bg = () => new BreakGlass({ kernel, audit, outbox, product: "OH" });
 const ask = async (scope?: BreakGlassScope) =>
-  (await bg().request(asker, "incident INC-23 on one tenant", 60, scope)).id;
+  (await bg().request(asker, passkeyClaims(asker), "incident INC-23 on one tenant", 60, scope)).id;
 const touch = (tenantId: string, id: string) =>
   kernel.read(
     {
@@ -57,7 +59,7 @@ describe("PR-OH-23: how emergency access ended", () => {
   it("is reviewed once, after it ended, by somebody who did not ask for it; the tenant sees it", async () => {
     const id = await ask({ tenantId: "tnt_a" });
     await expect(bg().review(officer, id)).rejects.toThrow(/never approved/);
-    await bg().approve(officer, id);
+    await bg().approve(officer, passkeyClaims(officer), id);
     await touch("tnt_a", id);
     await expect(bg().review(officer, id)).rejects.toThrow(/has not ended/);
     const ended = await bg().revoke(officer, id);
@@ -82,7 +84,7 @@ describe("PR-OH-23: how emergency access ended", () => {
     const set = (sql: string) =>
       db.admin.query(`update tenancy.breakglass_grant set ${sql} where id = $1`, [id]);
     await expect(set("reviewed_at = now(), reviewed_by = 'usr_so'")).rejects.toThrow(/review/);
-    await bg().approve(officer, id);
+    await bg().approve(officer, passkeyClaims(officer), id);
     await expect(set("reviewed_at = now(), reviewed_by = 'usr_so'")).rejects.toThrow(/review/);
     await set("expires_at = now() - interval '1 second'");
     await expect(set("reviewed_at = now(), reviewed_by = 'usr_sa1'")).rejects.toThrow(/review/);
@@ -93,10 +95,10 @@ describe("PR-OH-23: how emergency access ended", () => {
   it("a tenant's managers list every request that names it or was used in it, and no other", async () => {
     const waiting = await ask({ tenantId: "tnt_b", modules: ["docs"] });
     const wide = await ask();
-    await bg().approve(officer, wide);
+    await bg().approve(officer, passkeyClaims(officer), wide);
     await touch("tnt_b", wide);
     const lapsed = await ask({ tenantId: "tnt_b" });
-    await bg().approve(officer, lapsed);
+    await bg().approve(officer, passkeyClaims(officer), lapsed);
     await db.admin.query(
       "update tenancy.breakglass_grant set expires_at = now() - interval '1 second' where id = $1",
       [lapsed],

@@ -30,6 +30,20 @@ entries:
     review_by: 2027-12-23
     status: published
     visibility: public
+  - key: hlp.notify.staff.break_glass
+    term: "Emergency access approved"
+    plain: "We tell the data protection officer at once when a member of our staff is given emergency access: who asked, who approved, for how long and to what."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
+  - key: hlp.notify.staff.key_added
+    term: "New security key on a staff account"
+    plain: "We tell the security officer and the other administrators when a new security key or passkey appears on the account of a member of our staff. If you did not expect it, ask that person at once."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
   - key: hlp.notify.approval.requested
     term: "Approval requested"
     plain: "Someone has asked you to approve a request. Open it to review the details and approve or reject it."

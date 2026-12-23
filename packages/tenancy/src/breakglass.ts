@@ -3,6 +3,10 @@
 // post-use review ticket. Its own table rather than an approval request: R4's 60-minute delay
 // would defeat an emergency grant (PL1-D-13).
 //
+// Both people show a hardware passkey used in the last five minutes, as for staff elevation, and the
+// data protection officer is told when it is approved, through `BreakGlassGranted` (owner answer #342;
+// R1-D-578). `staffAccessReadiness` warns beforehand when nobody could use it.
+//
 // A grant may carry a scope that only narrows it (LawDocsComply PR-LDC-08 (c); R1-D-75; tenancy/0016):
 // one tenant, optionally a list of modules (schemas), and read or read-write. The kernel enforces it
 // on every transaction: another tenant, a write under `read`, or a statement naming a module outside
@@ -16,11 +20,14 @@ import type {
   OutboxWriter,
   Tx,
 } from "@infrabyx/contracts/kernel";
+import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { internalEvent } from "@infrabyx/config/events";
 import { newId, type SecretKey } from "@infrabyx/crypto";
 import { PLATFORM_TENANT_ID } from "./context.js";
 import { ConflictError, NotFoundError } from "./errors.js";
+import { assertHardwarePasskey } from "./hardware-passkey.js";
 import { scopeModules } from "./scope-guard.js";
+import type { StaffKeys } from "./staff-keys.js";
 
 export const BREAKGLASS_MAX_MINUTES = 240;
 const REQUESTER_ROLE = "PLT_SUPER_ADMIN";
@@ -57,10 +64,17 @@ export interface BreakGlassOptions {
   kernel: MutationKernel;
   audit: AuditSink;
   product: string;
-  outbox?: OutboxWriter;
+  /** Required: `BreakGlassGranted` is the notice to the data protection officer. */
+  outbox: OutboxWriter;
   pseudonymKey?: SecretKey;
   /** Ceiling from the settings registry (trust.breakglass.max_minutes); never above 240. */
   maxMinutes?: number;
+  /**
+   * Reads the keys of whoever asks or approves at that moment, so that a key added a minute ago is
+   * announced. An emergency does not wait for it: a failed read is left to the hourly job.
+   */
+  keys?: Pick<StaffKeys, "syncPerson">;
+  now?: () => number;
 }
 
 interface Row {
@@ -114,16 +128,25 @@ function assertPlatform(ctx: KernelContext, roles: readonly string[]): void {
 }
 
 export class BreakGlass {
-  constructor(private readonly o: BreakGlassOptions) {}
+  constructor(private readonly o: BreakGlassOptions) {
+    if (!o.outbox) throw new Error("break-glass needs an outbox: the DPO is told through it");
+  }
 
-  /** `scope` narrows the grant to one tenant, its modules and read or read-write (R1-D-75). */
+  /**
+   * `claims` are the caller's own, from the IDENTITY adapter's `verifyToken` after a sign-in with
+   * `acr_values=aal3`. `scope` narrows the grant to one tenant, its modules and read or read-write
+   * (R1-D-75).
+   */
   async request(
     ctx: KernelContext,
+    claims: VerifiedClaims,
     reason: string,
     durationMinutes: number,
     scope?: BreakGlassScope,
   ): Promise<BreakGlassGrant> {
     assertPlatform(ctx, [REQUESTER_ROLE]);
+    assertHardwarePasskey(ctx, claims, (this.o.now ?? Date.now)());
+    await this.readKeys(ctx);
     const max = Math.min(this.o.maxMinutes ?? BREAKGLASS_MAX_MINUTES, BREAKGLASS_MAX_MINUTES);
     if (!(durationMinutes >= 1 && durationMinutes <= max))
       throw new RangeError(`break-glass lasts 1–${max} minutes`);
@@ -167,9 +190,14 @@ export class BreakGlass {
     );
   }
 
-  /** Second-person approval; self-approval is refused with IPB-SEC-009 (@IPB-02-AT-10). */
-  async approve(ctx: KernelContext, id: string): Promise<BreakGlassGrant> {
+  /**
+   * Second-person approval, with the approver's own passkey; self-approval is refused with
+   * IPB-SEC-009 (@IPB-02-AT-10). The DPO is told in the same transaction.
+   */
+  async approve(ctx: KernelContext, claims: VerifiedClaims, id: string): Promise<BreakGlassGrant> {
     assertPlatform(ctx, APPROVER_ROLES);
+    assertHardwarePasskey(ctx, claims, (this.o.now ?? Date.now)());
+    await this.readKeys(ctx);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -268,6 +296,10 @@ export class BreakGlass {
     );
   }
 
+  private async readKeys(ctx: KernelContext): Promise<void> {
+    await this.o.keys?.syncPerson(ctx, ctx.principal.id).catch(() => undefined);
+  }
+
   private async load(tx: Tx, id: string): Promise<Row> {
     const r = await tx.query<Row>(
       "select * from tenancy.breakglass_grant where id = $1 for update",
@@ -282,7 +314,6 @@ export class BreakGlass {
     event: "BreakGlassGranted" | "BreakGlassRevoked",
     data: Record<string, unknown>,
   ): Promise<void> {
-    if (!this.o.outbox) return;
     const envelope = internalEvent({
       product: this.o.product,
       event,
@@ -359,7 +390,11 @@ const NOTHING_NEW = Symbol("nothing new");
  * tenant once per grant, for the product to notify the tenant's administrators.
  */
 export class BreakGlassTenantNotices {
-  constructor(private readonly o: Omit<BreakGlassOptions, "maxMinutes">) {}
+  constructor(
+    private readonly o: Omit<BreakGlassOptions, "maxMinutes" | "keys" | "now" | "outbox"> & {
+      outbox?: OutboxWriter;
+    },
+  ) {}
 
   list(ctx: KernelContext): Promise<BreakGlassUse[]> {
     return this.o.kernel.read(ctx, async (tx) =>

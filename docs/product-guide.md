@@ -3956,6 +3956,41 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lb. Emergency access with a passkey, new staff keys, and removing a guarded setting (`@infrabyx/tenancy`, `@infrabyx/config`, `@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify`, `@infrabyx/hlp` minors; security; #338 (3), #342, #343; R1-D-575, R1-D-578, R1-D-579)
+
+**Change your code if you use `BreakGlass`.** `request` and `approve` now take the caller's verified claims as the second argument, as
+`StaffElevation` does, and refuse without a hardware passkey used in the last five minutes. `outbox` is required. Your typecheck
+points at each call.
+
+```ts
+const keys = new StaffKeys({ kernel, audit, outbox, product: "EQ", identity }); // the staff realm's adapter
+const bg = new BreakGlass({ kernel, audit, outbox, product: "EQ", keys });
+// `claims` is what verifyToken returned after a sign-in with acr_values=aal3 (§7ky).
+const g = await bg.request(ctx, claims, "Payments stopped, incident 17", 60, scope);
+await bg.approve(officerCtx, officerClaims, g.id); // the DPO is told in the same transaction
+
+await keys.sync(); // hourly, in your worker
+const staff = new StaffElevation({ kernel, audit, outbox, product: "EQ", keys });
+
+await warnStaffAccess(kernel, staffKeysContext(), (message, meta) => logger.warn(meta, message)); // at start-up
+const { warnings } = await staffAccessReadiness(kernel, ctx); // in the admin area
+```
+
+- **Before you upgrade:** give at least two people a hardware passkey: one `PLT_SUPER_ADMIN`, and a second `PLT_SUPER_ADMIN` or a
+  `PLT_SECURITY_OFFICER`. Two administrators are better, because elevation needs them. **Without this, nobody can use break-glass after
+  the upgrade.** The security officer may still approve, never their own request.
+- **The warning:** show each code of `warnings` in your admin area with its text from `STAFF_ACCESS_WARNINGS` (English and Hindi), in an
+  `Alert`. Until `StaffKeys.sync` has run once the only answer is `keys_never_read`.
+- **Two notices to send,** both mandatory: `BreakGlassGranted` to the `PLT_DPO` people with the class `staff.break_glass`, and
+  `StaffKeyAdded` to its `recipient_ids` with `staff.key_added`. Write their email templates and the strings
+  `ntf.staff.break_glass.title` and `ntf.staff.key_added.title` in English and Hindi. The first run announces no key that was there already.
+- **An elevation's approver** sees `requesterKeys`: when each key on that person's account was added. Show it beside the request. With
+  `keys` set, nobody can ask while the identity provider does not answer.
+- **Settings where only switching off needs a checker** (`mcDeactivate`): removing the stored `true` now needs a checker as well, when the
+  value that takes over is not certainly on. Your screen gets `status: "pending"` there, as it does for switching off.
+- **Migrations:** `tenancy` 0045 and `config` 0011. If you loaded the settings guard (§7kg), run `infrabyx-migrate --settings` again after
+  0011; until then the database does not check a removal.
+
 ## 7la. Sanction lists by code and date, and screening again (`@infrabyx/contracts`, `@infrabyx/fakes`, `@infrabyx/testing`, `@infrabyx/connectors` minors; PR-EQ-024; R1-D-570)
 
 ```ts

@@ -10,7 +10,7 @@ import { BreakGlass, type BreakGlassScope } from "./breakglass.js";
 import { BreakGlassTenantApproval } from "./breakglass-tenant.js";
 import { BREAKGLASS_TENANT_APPROVAL_REFUSAL, PgKernel } from "./kernel.js";
 import { PgOutbox } from "./outbox.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 class RecordingAudit implements AuditSink {
   readonly actions: string[] = [];
@@ -53,14 +53,19 @@ const minutesOf = (from: Date | null, to: Date | null): number =>
   Math.round(((to?.getTime() ?? 0) - (from?.getTime() ?? 0)) / 60_000);
 
 async function grant(scope: BreakGlassScope, minutes = 60): Promise<string> {
-  const bg = new BreakGlass({ kernel: one, audit, product: "UDF" });
+  const bg = new BreakGlass({ kernel: one, audit, outbox, product: "UDF" });
   const g = await bg.request(
     platform("usr_sa1", ["PLT_SUPER_ADMIN"]),
+    passkeyClaims(platform("usr_sa1", ["PLT_SUPER_ADMIN"])),
     "incident INC-223 on a lender tenant",
     minutes,
     scope,
   );
-  await bg.approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), g.id);
+  await bg.approve(
+    platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+    passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+    g.id,
+  );
   return g.id;
 }
 const raised = async (grantId: string): Promise<number> =>

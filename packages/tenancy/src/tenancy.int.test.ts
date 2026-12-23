@@ -12,7 +12,7 @@ import { migrate } from "./migrate/index.js";
 import { OutboxRelay, PgInbox, PgOutbox, type RelayedEvent } from "./outbox.js";
 import { assertManifestsRls, lintRls } from "./rls-lint/index.js";
 import { internalEvent } from "@infrabyx/config/events";
-import { TENANCY_SOURCE, freshDb, type TestDb } from "./__tests__/pg.js";
+import { TENANCY_SOURCE, freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 class RecordingAudit implements AuditSink {
   readonly entries: Array<AuditEntryInput & { tenantId: string }> = [];
@@ -323,9 +323,13 @@ describe("@IPB-02-AT-10 break-glass dual approval", () => {
   beforeAll(() => void (bg = new BreakGlass({ kernel, audit, outbox, product: "LD" })));
   it("refuses self-approval, issues a review ticket, and the bg token stops working at expiry", async () => {
     const a = platform("usr_sa1", ["PLT_SUPER_ADMIN"]);
-    const g = await bg.request(a, "production incident INC-42", 240);
-    expect(await err(bg.approve(a, g.id))).toBe("IPB-SEC-009");
-    const active = await bg.approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), g.id);
+    const g = await bg.request(a, passkeyClaims(a), "production incident INC-42", 240);
+    expect(await err(bg.approve(a, passkeyClaims(a), g.id))).toBe("IPB-SEC-009");
+    const active = await bg.approve(
+      platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+      passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+      g.id,
+    );
     expect(active.state).toBe("active");
     expect(active.reviewTicketRef).toMatch(/^rvw_/);
     const bgCtx = user("usr_sa1", ["PLT_SUPER_ADMIN"], {
@@ -339,7 +343,9 @@ describe("@IPB-02-AT-10 break-glass dual approval", () => {
       [g.id],
     );
     expect(await err(kernel.read(bgCtx, async () => "ok"))).toBe("IPB-SEC-009");
-    expect(await err(bg.request(a, "too long for a grant", 241))).toBe("RangeError");
+    expect(await err(bg.request(a, passkeyClaims(a), "too long for a grant", 241))).toBe(
+      "RangeError",
+    );
   });
 });
 
@@ -461,6 +467,7 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0042_sealed_store.sql",
       "@infrabyx/tenancy/0043_staff_elevation.sql",
       "@infrabyx/tenancy/0044_breakglass_review.sql",
+      "@infrabyx/tenancy/0045_staff_keys.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");

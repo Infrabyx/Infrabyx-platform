@@ -10,7 +10,7 @@ import { PgKernel } from "./kernel.js";
 import { PgOutbox } from "./outbox.js";
 import { lintRls } from "./rls-lint/index.js";
 import { SUPPORT_ACCESS_REFUSAL_MAX, SupportAccess, supportContext } from "./support.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 interface Entry extends AuditEntryInput {
   tenantId: string;
@@ -44,12 +44,13 @@ const member = (tenantId: string, id: string, roles = ["ORG_OWNER"]): KernelCont
 const ownerA = member("tnt_a", "usr_owner_a");
 const adminA = member("tnt_a", "usr_admin_a", ["ORG_ADMIN"]);
 const ownerB = member("tnt_b", "usr_owner_b");
-const bg = () => new BreakGlass({ kernel, audit, product: "FBX" });
+const bg = () => new BreakGlass({ kernel, audit, outbox, product: "FBX" });
 const tenant = () => new BreakGlassTenantApproval({ kernel, audit, outbox, product: "FBX" });
 
 async function request(scope?: BreakGlassScope, minutes = 60): Promise<string> {
   const g = await bg().request(
     platform("usr_sa1", ["PLT_SUPER_ADMIN"]),
+    passkeyClaims(platform("usr_sa1", ["PLT_SUPER_ADMIN"])),
     "incident INC-55 on a lender tenant",
     minutes,
     scope,
@@ -58,7 +59,11 @@ async function request(scope?: BreakGlassScope, minutes = 60): Promise<string> {
 }
 async function grant(scope?: BreakGlassScope, minutes = 60): Promise<string> {
   const id = await request(scope, minutes);
-  await bg().approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), id);
+  await bg().approve(
+    platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+    passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+    id,
+  );
   return id;
 }
 

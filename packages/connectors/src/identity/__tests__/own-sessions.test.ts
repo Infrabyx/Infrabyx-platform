@@ -106,6 +106,16 @@ describe("a person's own factors (PR-EQ-007)", () => {
     ]);
   });
 
+  it("lists a staff person's passkeys for the platform's own job, in their tenant only (#343)", async () => {
+    const key2 = { id: "c-2f", type: "webauthn", userLabel: "never", createdDate: NOW };
+    const { p } = setup({ creds: [PW, OTP, KEY, key2] });
+    expect(await p.passkeysOf("tnt_a", "u-1")).toEqual([
+      { id: "c-key", kind: "passkey" },
+      { id: "c-2f", kind: "second_factor", createdAt: new Date(NOW).toISOString() },
+    ]);
+    expect(await reason(p.passkeysOf("tnt_b", "u-1"))).toBe("tenant_mismatch");
+  });
+
   it("removes one and ends the person's other sessions", async () => {
     const { p, did, revoked } = setup();
     expect(await p.removeFactor(claims, ["ORG_ADMIN"], "c-otp")).toEqual({ sessionsEnded: 1 });

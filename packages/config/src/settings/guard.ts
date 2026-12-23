@@ -13,6 +13,8 @@ export interface SettingRule {
   isPattern: boolean;
   position: number;
   rule: SettingRuleKind;
+  /** Whether a bool key's registered default is on; null for any other type (config/0011). */
+  defaultOn: boolean | null;
 }
 
 /** What the guard needs of a database client: `pg`'s `Client`, `PoolClient` or the kernel's `Tx`. */
@@ -49,7 +51,13 @@ export function settingRules(registry: SettingsRegistry): SettingRule[] {
     const key = d.pattern ?? d.key;
     // Of two templated keys with one pattern the registry finds the first.
     if (!rules.has(key))
-      rules.set(key, { key, isPattern: d.pattern !== undefined, position, rule: kindOf(d) });
+      rules.set(key, {
+        key,
+        isPattern: d.pattern !== undefined,
+        position,
+        rule: kindOf(d),
+        defaultOn: d.type === "bool" ? d.default === true : null,
+      });
   });
   return [...rules.values()];
 }
@@ -68,6 +76,7 @@ export async function syncSettingGuard(
     rules.map((r) => r.isPattern),
     rules.map((r) => r.position),
     rules.map((r) => r.rule),
+    rules.map((r) => r.defaultOn),
   ];
   await client.query("begin");
   try {
@@ -75,13 +84,13 @@ export async function syncSettingGuard(
     await client.query("lock table config.setting_rule in share row exclusive mode");
     await client.query("delete from config.setting_rule where key <> all($1::text[])", [cols[0]]);
     await client.query(
-      `insert into config.setting_rule (key, is_pattern, position, rule)
-       select * from unnest($1::text[], $2::boolean[], $3::integer[], $4::text[])
+      `insert into config.setting_rule (key, is_pattern, position, rule, default_on)
+       select * from unnest($1::text[], $2::boolean[], $3::integer[], $4::text[], $5::boolean[])
        on conflict (key) do update
          set is_pattern = excluded.is_pattern, position = excluded.position, rule = excluded.rule,
-             synced_at = now()
-       where (setting_rule.is_pattern, setting_rule.position, setting_rule.rule)
-             is distinct from (excluded.is_pattern, excluded.position, excluded.rule)`,
+             default_on = excluded.default_on, synced_at = now()
+       where (setting_rule.is_pattern, setting_rule.position, setting_rule.rule, setting_rule.default_on)
+             is distinct from (excluded.is_pattern, excluded.position, excluded.rule, excluded.default_on)`,
       cols,
     );
     // Also proves that PostgreSQL reads every pattern: a bad one fails here, not in a later write.
@@ -100,9 +109,18 @@ export async function settingGuardStatus(
   registry: SettingsRegistry,
 ): Promise<SettingGuardStatus> {
   const stored = (await client.query(
-    "select key, is_pattern, position, rule from config.setting_rule",
-  )) as { rows: Array<{ key: string; is_pattern: boolean; position: number; rule: string }> };
-  const line = (isPattern: boolean, rule: string) => `${isPattern}|${rule}`;
+    "select key, is_pattern, position, rule, default_on from config.setting_rule",
+  )) as {
+    rows: Array<{
+      key: string;
+      is_pattern: boolean;
+      position: number;
+      rule: string;
+      default_on: boolean | null;
+    }>;
+  };
+  const line = (isPattern: boolean, rule: string, on: boolean | null) =>
+    `${isPattern}|${rule}|${on}`;
   const have = new Map(stored.rows.map((r) => [r.key, r]));
   const want = settingRules(registry);
   const differing = want
@@ -110,7 +128,7 @@ export async function settingGuardStatus(
       const h = have.get(w.key);
       return (
         !h ||
-        line(h.is_pattern, h.rule) !== line(w.isPattern, w.rule) ||
+        line(h.is_pattern, h.rule, h.default_on) !== line(w.isPattern, w.rule, w.defaultOn) ||
         (w.isPattern && h.position !== w.position)
       );
     })

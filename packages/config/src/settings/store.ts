@@ -3,7 +3,7 @@
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
 import type { SettingTier, SettingVersion, SettingVersionStatus } from "@infrabyx/contracts/tiers";
-import { isTenantScopedTier } from "@infrabyx/contracts/tiers";
+import { SETTING_TIERS, isTenantScopedTier, tierRank } from "@infrabyx/contracts/tiers";
 import type { SettingChange, SettingHistoryPage, SettingScopeRef, StoredSetting } from "./types.js";
 
 export interface SettingWrite {
@@ -42,6 +42,18 @@ export function historyCursor(cursor: string | undefined): number | undefined {
 
 export interface SettingsStore {
   read(tx: Tx | null, key: string, refs: readonly SettingScopeRef[]): Promise<StoredSetting[]>;
+  /**
+   * Every stored row of `key` in the tiers outside `tier`, whichever plan, entity or branch it is
+   * for: the platform's own, and `tenantId`'s when given. For `UNIT`, which can nest, also every
+   * unit's row, the asked one's included. A store without it makes every removal of
+   * an explicit true of an `mcDeactivate` key ask for a checker (owner answer #338 (3)).
+   */
+  outer?(
+    tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+  ): Promise<StoredSetting[]>;
   /** Upsert (or delete when value is null); returns the previous value. */
   write(tx: Tx | null, w: SettingWrite): Promise<{ old: unknown; version: number }>;
   /** Keep a change in the per-value history (PR-LDC-17, R1-D-82); a store without it keeps none. */
@@ -246,6 +258,20 @@ export class MemorySettingsStore implements SettingsStore {
     return refs
       .map((r) => this.rows.get(this.id(key, r.tier, r.scopeId)))
       .filter((r): r is StoredSetting => r !== undefined);
+  }
+  async outer(
+    _tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+  ): Promise<StoredSetting[]> {
+    return [...this.rows.values()].filter(
+      (r) =>
+        r.key === key &&
+        (tierRank(r.tier) < tierRank(tier) || (tier === "UNIT" && r.tier === "UNIT")) &&
+        (!isTenantScopedTier(r.tier) ||
+          (tenantId !== null && (r.tier !== "TENANT" || r.scopeId === tenantId))),
+    );
   }
   async write(_tx: Tx | null, w: SettingWrite): Promise<{ old: unknown; version: number }> {
     const id = this.id(w.key, w.tier, w.scopeId);
@@ -679,6 +705,22 @@ export class PgSettingsStore implements SettingsStore {
       value: r.value,
       version: r.version,
     }));
+  }
+
+  async outer(
+    tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+  ): Promise<StoredSetting[]> {
+    if (!tx) throw new Error("PgSettingsStore needs a transaction");
+    const res = await tx.query<StoredSetting>(
+      `select key, tier, scope_id as "scopeId", value, version
+         from config.setting_value
+        where key = $1 and tier = any($2::text[]) and (tenant_id is null or tenant_id = $3)`,
+      [key, SETTING_TIERS.slice(0, tierRank(tier) + (tier === "UNIT" ? 1 : 0)), tenantId],
+    );
+    return [...res.rows];
   }
 
   async write(tx: Tx | null, w: SettingWrite): Promise<{ old: unknown; version: number }> {
