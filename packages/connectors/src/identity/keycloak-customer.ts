@@ -192,6 +192,8 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
   readonly issuer: string;
   readonly signInProofTarget: DpopTarget;
   protected readonly nativeBinding = true;
+  /** Codes are issued for the account, and the platform delivers them (R1-D-557). */
+  protected override readonly secondLoginSupported = true;
   protected readonly verifier: TokenVerifier;
   private readonly egress: Egress;
   private adminToken: { value: string; until: number } | null = null;
@@ -438,6 +440,13 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
     login: string,
   ): Promise<string | undefined> {
     return (await this.byLogin(tenantId, login))?.id;
+  }
+
+  protected override async idpAccountLogin(tenantId: string, userId: string) {
+    const u = await this.userById(userId);
+    return u.enabled && u.attributes?.tenant_id?.[0] === tenantId
+      ? u.attributes.customer_login?.[0]
+      : undefined;
   }
 
   private async userById(userId: string): Promise<KcUser> {

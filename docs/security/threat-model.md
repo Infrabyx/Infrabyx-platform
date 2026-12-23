@@ -2153,6 +2153,21 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
 - **T (a secret changes after approval):** each ticket has a new path, and the database lets it be used once.
 - **R / D (guessed tickets):** 256 random bits; a wrong ticket writes nothing, so nobody can fill the ledger.
 
+### 3.295 A second login on one customer account (`connectors/0019`; PR-EQ-013, R1-D-557)
+
+| Threat                                                           | Control                                                                                                                                                                                                              |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone with a borrowed, signed-in phone adds their own login    | A code to a login the account already has is needed as well; both logins get a notice; staff and acting staff are refused                                                                                            |
+| Someone takes over another person's account by linking its login | A login that has an account is refused at the end and never merged. The row stays pending, and leads nowhere, until the IdP has been asked again; an account that a racing sign-in opens after that is closed unused |
+| Finding out who is a customer by trying logins                   | `login_taken` is said only after the code sent to that login was right; sends are limited per account and per new login                                                                                              |
+| Someone who holds one login removes the other                    | The code goes to the login that stays, on an active device bound by its key; the last login cannot be removed; both logins get a notice                                                                              |
+| Reading logins from the table                                    | Only a SHA-256 of tenant and login, and a masked hint. A phone number's hash can be guessed, so the column is CONFIDENTIAL; RLS is forced per tenant; the ledger names neither login nor hash                        |
+| A code asked for before a login was removed, entered after it    | Every sign-in checks, after its device exists, that the login still leads to the account; otherwise the device is signed out and the sign-in refused                                                                 |
+| Rows deleted outside the flow                                    | A trigger allows a delete only in the kernel actions that remove or replace a login; the only update is the one confirmation of a pending row                                                                        |
+
+**Residual.** Whoever holds one of the two logins **and** a signed-in device can remove the other login. The notice tells
+the person, and support can act on it. An older replica does not know second logins, hence the order in the guide.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

@@ -702,17 +702,64 @@ export class NotifyService implements NotifyPort {
     },
   ): Promise<DeliveryState> {
     const cls = this.o.catalogue.get(m.class);
-    if (cls.category !== "security" || !cls.templates[m.channel])
-      throw new IpbError("IPB-NTF-003", {
-        detail: "one-time codes go out through a security class with a template for the channel",
-        meta: { class: cls.id, channel: m.channel },
-      });
     if (!/^[0-9]{4,10}$/.test(m.code)) throw new RangeError("a one-time code is 4 to 10 digits");
     const minutes = Math.max(
       1,
       Math.round((m.expiresAt.getTime() - this.now().getTime()) / 60_000),
     );
-    const stored = { code: REDACTED_CODE, expires_minutes: minutes };
+    return this.sendToAddress(
+      ctx,
+      cls,
+      m,
+      { code: m.code, expires_minutes: minutes },
+      { code: REDACTED_CODE, expires_minutes: minutes },
+      { one_time_code: true },
+    );
+  }
+
+  /**
+   * Send a security notice now to an address that the caller holds and NOTIFY does not, such as a
+   * login that was just removed from an account (PR-EQ-013; R1-D-557). As `sendOneTimeCode`: a
+   * `security` class, one channel, the address never stored, no resend. `vars` are stored, so they
+   * hold nothing that identifies the address beyond a masked hint.
+   */
+  async sendSecurityNotice(
+    ctx: KernelContext,
+    m: {
+      class: string;
+      recipientRef: string;
+      channel: "sms" | "whatsapp" | "email";
+      address: string;
+      vars: Record<string, string | number>;
+      locale?: string;
+      idempotencyKey: string;
+    },
+  ): Promise<DeliveryState> {
+    const cls = this.o.catalogue.get(m.class);
+    return this.sendToAddress(ctx, cls, m, m.vars, m.vars, { security_notice: true });
+  }
+
+  /** The common part: recorded with `stored`, sent with `live`, the address kept nowhere. */
+  private async sendToAddress(
+    ctx: KernelContext,
+    cls: NotificationClass,
+    m: {
+      recipientRef: string;
+      channel: "sms" | "whatsapp" | "email";
+      address: string;
+      locale?: string;
+      idempotencyKey: string;
+    },
+    live: Record<string, string | number>,
+    stored: Record<string, string | number>,
+    ledger: Record<string, boolean>,
+  ): Promise<DeliveryState> {
+    if (cls.category !== "security" || !cls.templates[m.channel])
+      throw new IpbError("IPB-NTF-003", {
+        detail:
+          "one-time codes and security notices go out through a security class with a template for the channel",
+        meta: { class: cls.id, channel: m.channel },
+      });
     const res = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -756,7 +803,7 @@ export class NotifyService implements NotifyPort {
           action: "notify.notification.create",
           resourceType: "notification",
           resourceId: id,
-          after: { class: cls.id, recipients: 1, deliveries: { queued: 1 }, one_time_code: true },
+          after: { class: cls.id, recipients: 1, deliveries: { queued: 1 }, ...ledger },
         });
         return { d, replay: false, sandbox: sandboxes(tx.ctx, m.channel) };
       },
@@ -775,7 +822,7 @@ export class NotifyService implements NotifyPort {
       id: d.notification_id,
       class_id: cls.id,
       deep_link: cls.deep_link,
-      vars: { code: m.code, expires_minutes: minutes },
+      vars: live,
       locale: m.locale ?? null,
     };
     try {

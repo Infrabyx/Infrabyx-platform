@@ -1124,6 +1124,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "a signed-in customer may prove an email address with a one-time code; the address is recorded on the account (codes, tries and lockout as the sign-in codes')"
   },
   {
+    "key": "int.identity.customer.second_login.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "PR-EQ-013, R1-D-557; IPB-02 §02.4.6.2 auth.otp",
+    "note": "a signed-in customer may add a second login to the account, with a code to each; turn it on after every replica runs a version that knows it. Off stops new links only"
+  },
+  {
     "key": "int.authz.pdp_url",
     "tier": "PLATFORM",
     "type": "string",
@@ -7562,6 +7576,7 @@ export type SettingValueMap = {
   "int.identity.customer.dpop.max_age_seconds": number;
   "int.identity.customer.dpop.max_skew_seconds": number;
   "int.identity.customer.email_capture.enabled": boolean;
+  "int.identity.customer.second_login.enabled": boolean;
   "int.authz.pdp_url": string | null;
   "int.authz.bundle_version": string | null;
   "int.authz.decision_cache_seconds": number;

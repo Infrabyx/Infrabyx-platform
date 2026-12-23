@@ -3954,6 +3954,34 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ko. A second login on one customer account (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify`, `@infrabyx/config` minors; migration `connectors` 0019; PR-EQ-013; R1-D-557)
+
+A signed-in customer can add a second login (say, an email address beside the mobile number) and then sign in with
+either. Keycloak only; Zitadel refuses with `unsupported`.
+
+1. **Adopt.** Run migration `connectors` 0019 **before** the new version starts, even if you never use this: every
+   customer sign-in reads the new table. Give `notifyOtpSender` a `purposeClasses` entry for `login_link` and
+   `login_unlink`, and `noticeClasses`: a `security` class per channel whose variables are `event` (`login_linked`,
+   `login_unlinked`) and `hint` (the login, masked). A sender without `notice` cannot link.
+2. **Turn it on last.** `int.identity.customer.second_login.enabled` (platform, default off). Set it only after **every**
+   replica runs this version: an older one does not look the second login up, and would open a new account for it. Pass
+   the value as `secondLogin` (`readCustomerSecondLogin`). Off stops new links; linked logins keep working and can be
+   removed. For the same reason, do not go back to an older version while links exist.
+3. **Add.** `startLoginLink({ claims, current, added, dpopProof })` sends one code to each login;
+   `confirmLoginLink(…, currentCode, addedCode)` finishes on the same device. `claims` are those `verifyRequest`
+   returned. Staff, and staff acting for a customer, are refused.
+4. **Remove.** `startLoginUnlink({ claims, removed, stays, dpopProof })` sends a code to the login that **stays**; that
+   code is the fresh step-up. `confirmLoginUnlink` signs the customer's other devices out.
+5. **Refusals** (`meta.reason` of IPB-IDN-001): `login_taken` (the new login has an account of its own; nothing is
+   merged, and it is said only after both codes were right), `busy` (that login is being added at this moment; try again), `two_logins`, `last_login`, `acting`, `code`, `challenge`.
+6. **Notices.** Both logins are told when a login is added or removed by the customer. `startLoginChange` and
+   `retireLogin` send none, as before: tell the customer yourself. The result's `noticed` is `false` when one could not be sent:
+   the change stands and NOTIFY does not try again, so tell the customer in the app.
+7. **Existing calls.** `startLoginChange`, `retireLogin` and `startStepUp` accept either login. `retireLogin` with the
+   second login removes that login only and signs every device out; with the first it closes the account, as before.
+
+`secondLogin(claims)` gives the channel and the masked login for the account page.
+
 ## 7kn. Prove a contact point, and hand a client secret straight to SECRETS (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/notify` minors; migration `connectors` 0018; PR-EQ-012, PR-EQ-025 (3); R1-D-556)
 
 **A mobile number or an email address, for staff and customers:**

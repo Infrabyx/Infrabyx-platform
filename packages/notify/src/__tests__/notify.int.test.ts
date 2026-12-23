@@ -783,6 +783,33 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     ...over,
   });
 
+  it("a login notice goes to the address given and stores only the masked login (PR-EQ-013)", async () => {
+    expect(sender().notice).toBeUndefined();
+    const s = notifyOtpSender({
+      notify: svc,
+      classes: {},
+      noticeClasses: { sms: "security.sign_in_code" },
+      context: () => ctx,
+    });
+    const m = {
+      tenantId: "tnt_a",
+      userId: "kc-user-1",
+      event: "login_linked" as const,
+      to: "+919800000078",
+      hint: "•••• 0042",
+    };
+    await s.notice!({ ...m, channel: "sms", idempotencyKey: "notice-key-0001" });
+    const rows = await db.admin.query<{ j: string }>(
+      `select row_to_json(n)::text || row_to_json(d)::text as j from notify.notification n
+         join notify.delivery d on d.notification_id = n.id where n.idempotency_key = 'notice-key-0001'`,
+    );
+    expect(rows.rows[0]!.j).toContain("login_linked");
+    expect(rows.rows[0]!.j).not.toContain("9800000078");
+    await expect(
+      s.notice!({ ...m, channel: "email", idempotencyKey: "notice-key-0002" }),
+    ).rejects.toMatchObject({ code: "IPB-NTF-003" });
+  });
+
   it("a code of another purpose goes out only on a class of its own (PR-EQ-012)", async () => {
     const before = smsVars.length;
     await expect(

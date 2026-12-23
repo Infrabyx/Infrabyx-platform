@@ -51,6 +51,7 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   };
   readonly signInProofTarget: DpopTarget;
   protected readonly nativeBinding = false;
+  protected override readonly secondLoginSupported = true;
   private readonly ttl: number;
   private readonly accounts = new Map<string, string>();
   private readonly codes = new Map<string, string>();
@@ -111,6 +112,12 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   }
   protected override async idpFindUser(tenantId: string, _c: CustomerOtpChannel, login: string) {
     return this.accounts.get(`${tenantId}|${login}`);
+  }
+  protected override async idpAccountLogin(tenantId: string, userId: string) {
+    const k = [...this.accounts].find(
+      ([k, u]) => u === userId && k.startsWith(`${tenantId}|`),
+    )?.[0];
+    return k?.slice(tenantId.length + 1);
   }
   protected override async idpChangeLogin(a: {
     tenantId: string;
