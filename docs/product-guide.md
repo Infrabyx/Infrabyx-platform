@@ -3954,6 +3954,24 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kj. Customers sign out of every device and keep the account (`contracts`, `connectors` minors; PR-EQ-013, R1-D-552)
+
+```ts
+// A signed-in customer presses "Sign out everywhere".
+const me = await customers.verifyRequest({ authorization, dpopProof, method, url, fresh: true });
+const { signedOut } = await customers.signOutEverywhere(me.tid, me.sub);
+```
+
+- **What it does:** every device is signed out and deleted, the calling one included. Its tokens and its refresh token
+  stop working, as with `revokeDevice`: at once where the call ran, within 60 seconds on your other copies. The account,
+  its login and its verified email stay. The next sign-in needs a new code and has the same `sub`.
+- **Pass the request's own `tid` and `sub`,** never an id from the body. Protect the route against cross-site posts as
+  you do your other changes.
+- **If it throws,** the other devices are signed out already. Call it again.
+- **The ledger** has the entries for each device and one `identity.customer.sign_out_everywhere` for the account.
+- **Keep `forgetDevices` for closing an account.** It is unchanged.
+- **Adopt:** nothing to migrate or set. An adapter of your own without the method refuses it (`unsupported`).
+
 ## 7ki. Six defects fixed (`tenancy`, `notify`, `consent`, `config`, `ui` patches; PR-UDF-142, PR-FBX-1005 (a), PR-OH-27, #337 (2); R1-D-550, R1-D-551)
 
 - **Migrations:** `consent` 0007 and `tenancy` 0041 (an index on the inbox tables of your schemas).

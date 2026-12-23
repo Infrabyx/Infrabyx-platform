@@ -446,7 +446,7 @@ export interface CustomerAuthStore {
   purge(tenantId: string, c: CustomerRetentionCutoffs, limit: number): Promise<CustomerPurgeCounts>;
   /**
    * Ledger an account event without personal data (PR-UDF-034: `identity.customer.login.change`,
-   * `identity.customer.login.retire`). Optional for stores written before 1.x of this method.
+   * `identity.customer.login.retire`; PR-EQ-013: `identity.customer.sign_out_everywhere`). Optional for stores written before 1.x of this method.
    */
   recordAccountEvent?(tenantId: string, userId: string, action: string): Promise<void>;
   /**
@@ -1698,6 +1698,31 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         detail: "no such device for this customer",
         meta: { reason: "not_found", definite: true },
       });
+    await this.unbind(d);
+  }
+
+  async signOutEverywhere(tenantId: string, userId: string): Promise<{ signedOut: number }> {
+    let signedOut = 0;
+    const errors: unknown[] = [];
+    for (const d of await this.base.store.listDevices(tenantId, userId))
+      try {
+        await this.unbind(d);
+        if (d.revokedAt === undefined) signedOut++;
+      } catch (e) {
+        // One device that fails never keeps the others signed in.
+        errors.push(e);
+      }
+    await this.base.store.recordAccountEvent?.(
+      tenantId,
+      userId,
+      "identity.customer.sign_out_everywhere",
+    );
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "some devices were not signed out");
+    return { signedOut };
+  }
+
+  private async unbind(d: DeviceRecord): Promise<void> {
     await this.revoke(d, "sign_out");
     // Unbinding forgets the device at once (owner answer #86, R1-D-23).
     await this.base.store.deleteDevice(d.tenantId, d.id, "unbound");
