@@ -159,6 +159,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       "app_rw:customer_otp_challenge",
       "app_rw:customer_otp_guard",
       "app_rw:customer_second_login",
+      "app_rw:customer_unused_account",
       "app_rw:customer_verified_email",
     ]);
     const floors = await db.admin.query<{ tablename: string; permissive: string; cmd: string }>(
@@ -180,6 +181,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       { relname: "customer_otp_challenge", relforcerowsecurity: true },
       { relname: "customer_otp_guard", relforcerowsecurity: true },
       { relname: "customer_second_login", relforcerowsecurity: true },
+      { relname: "customer_unused_account", relforcerowsecurity: true },
       { relname: "customer_verified_email", relforcerowsecurity: true },
     ]);
   });
@@ -462,6 +464,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
       "customer_otp_challenge",
       "customer_otp_guard",
       "customer_second_login",
+      "customer_unused_account",
       "customer_verified_email",
       "idempotency_record",
       "kyc_aadhaar_otp_verify",
@@ -778,5 +781,71 @@ describe("the second login (connectors/0019; PR-EQ-013, R1-D-557)", () => {
     expect(
       await run("update connectors.customer_second_login set user_id = 'x' where login_hash = $1"),
     ).toBe("42501");
+  });
+});
+
+describe("accounts nobody signed in to (connectors/0020; owner answer #340 (2), R1-D-581)", () => {
+  const at = Date.now();
+  const device = (userId: string, n: string) => ({
+    id: newId("dev"),
+    tenantId: "tnt_a",
+    userId,
+    jkt: "j".repeat(43),
+    idpSession: `s-${userId}-${n}`,
+    refreshHash: sha256Hex(`r-${userId}-${n}`),
+    createdAt: at,
+    lastUsedAt: at,
+  });
+
+  it("the first device ends the evidence for good, whoever writes it", async () => {
+    const st = store();
+    const u = st.unusedAccounts;
+    await u.opened("tnt_a", "kc-un-1", at);
+    // Another tenant cannot claim it.
+    expect(await u.claim("tnt_b", "kc-un-1", at)).toBe(false);
+    const d = device("kc-un-1", "1");
+    await st.createDevice(d);
+    expect(await u.claim("tnt_a", "kc-un-1", at)).toBe(false);
+    // Not even once the device is gone; and nothing brings the row back while there is one.
+    await u.opened("tnt_a", "kc-un-1", at);
+    expect(await u.claim("tnt_a", "kc-un-1", at)).toBe(false);
+    // An account it was never told about counts as used.
+    expect(await u.claim("tnt_a", "kc-un-unknown", at)).toBe(false);
+  });
+
+  it("a claim keeps sign-ins out until it is ended, and lapses after three minutes", async () => {
+    const st = store();
+    const u = st.unusedAccounts;
+    await u.opened("tnt_a", "kc-un-2", at);
+    expect(await u.claim("tnt_a", "kc-un-2", at)).toBe(true);
+    expect(await u.claim("tnt_a", "kc-un-2", at)).toBe(false);
+    await expect(st.createDevice(device("kc-un-2", "1"))).rejects.toMatchObject({ code: "55006" });
+    await u.settle("tnt_a", "kc-un-2", false);
+    expect(await u.claim("tnt_a", "kc-un-2", at)).toBe(true);
+    await db.admin.query(
+      `update connectors.customer_unused_account set claimed_at = now() - interval '4 minutes'
+        where user_id = 'kc-un-2'`,
+    );
+    await st.createDevice(device("kc-un-2", "2"));
+    const left = await db.admin.query(
+      "select 1 from connectors.customer_unused_account where user_id = 'kc-un-2'",
+    );
+    expect(left.rows).toEqual([]);
+  });
+
+  it("a sign-in and a claim at the same moment: one of them wins", async () => {
+    for (let i = 0; i < 8; i++) {
+      const id = `kc-un-race-${i}`;
+      const st = store();
+      await st.unusedAccounts.opened("tnt_a", id, at);
+      const [claimed, signedIn] = await Promise.all([
+        st.unusedAccounts.claim("tnt_a", id, at),
+        st.createDevice(device(id, "1")).then(
+          () => true,
+          () => false,
+        ),
+      ]);
+      expect([claimed, signedIn].filter(Boolean)).toHaveLength(1);
+    }
   });
 });

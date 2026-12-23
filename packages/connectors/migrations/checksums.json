@@ -17,5 +17,6 @@
   "0016_customer_verified_email_delete.sql": "f942be929bac8dda230f2523a874565629befc83cae97730947774db3dede2e5",
   "0017_customer_device_step_up.sql": "fba613149bb0ac47303e9a6fa9256cb582fae065aa6e862f3c7f511278199de2",
   "0018_sign_in_handover.sql": "2a03c006d4cdafd8a91ca2d9c3ed8bf64cc262115aaf60eb6509e9fe1d33bf90",
-  "0019_customer_second_login.sql": "71f47984eeebedb69774ac5851c7a7da2b0b6a4a93d2be590dbc60863ae9de1e"
+  "0019_customer_second_login.sql": "71f47984eeebedb69774ac5851c7a7da2b0b6a4a93d2be590dbc60863ae9de1e",
+  "0020_customer_unused_account.sql": "8efd8a1e979896d7f1f277db1df53f057a229740b833dd4672a6147c962782bc"
 }

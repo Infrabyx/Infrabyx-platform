@@ -2246,6 +2246,11 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 - **E (switching a guarded setting off by removing it):** where only switching off needs a checker, removing a stored `true` needs one too, unless what takes over is certainly on. The service and the database guard hold the same rule; a doubt (a plan, an entity, a branch or another unit that is off, or a store that cannot say) asks for the checker.
 
+### 3.310 Closing an account nobody ever used, to link its login (`connectors/0020`, `holdsNoRecord`; owner answer #340 (2), R1-D-581)
+
+- **T (a real account closed):** only positive evidence counts. A row says that the account was opened and never signed in to; PostgreSQL deletes it with the first device, whichever version of the application writes that, and an account without a row counts as used. Keycloak must show no sign-in method, session, link or personal data, and the product must answer that it holds no record. **Residual:** the product's function is trusted; one that overlooks a table closes an account that table names. The account is disabled, not deleted, so it can be found again.
+- **E (a sign-in under way during the closing):** a claim comes first. It and the first device wait for each other on the row, so either the sign-in stands and the link is refused, or the sign-in fails. An abandoned claim lapses after three minutes. **I (finding out which logins have accounts):** nothing is asked or said before both codes were right.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

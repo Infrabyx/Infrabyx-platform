@@ -3956,6 +3956,28 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lc. Linking a login whose account nobody ever used (`@infrabyx/connectors` minor; migration `connectors` 0020; #340 (2); R1-D-581)
+
+Someone types their email address once at sign-in and never enters the code. That opened an empty account, and until now the
+address could not be added as a second login (`login_taken`, §7ko). It can be, if you say how to check your own records:
+
+```ts
+new KeycloakCustomerIdentity({
+  ...options,
+  secondLogin,
+  // True only when NO table of yours names this account. In doubt, answer false.
+  holdsNoRecord: async ({ tenantId, userId }) => !(await anyRecordOf(tenantId, userId)),
+});
+```
+
+- **Adopt:** run migration `connectors` 0020 first, then pass `holdsNoRecord`. Without it nothing changes.
+- **What happens:** after both codes were right, the platform closes that account and links the login. It does so only if the account
+  was opened after you adopted this, nobody ever finished a sign-in to it, Keycloak shows nothing on it, and your function answers
+  `true`. In every other case the answer is still `login_taken`, and nothing is merged.
+- **Accounts opened before you adopted this** count as used, because nothing proves the opposite.
+- **Look everywhere:** invitations, cases, consents, messages and drafts that name the account. While your function runs, nobody can
+  sign in to the account, so answer within a few seconds.
+## 7lm. Security: the check of tenant HTML emails is stricter (`@infrabyx/notify` patch; R1-D-592)
 ## 7lm. Security: text that tenants write is checked as a browser reads it (`@infrabyx/notify`, `brand`, `testing`; R1-D-592)
 
 **Migration `notify` 0011 runs before the new version starts.** No code change is needed.
@@ -4299,7 +4321,7 @@ either. Keycloak only; Zitadel refuses with `unsupported`.
 4. **Remove.** `startLoginUnlink({ claims, removed, stays, dpopProof })` sends a code to the login that **stays**; that
    code is the fresh step-up. `confirmLoginUnlink` signs the customer's other devices out.
 5. **Refusals** (`meta.reason` of IPB-IDN-001): `login_taken` (the new login has an account of its own; nothing is
-   merged, and it is said only after both codes were right), `busy` (that login is being added at this moment; try again), `two_logins`, `last_login`, `acting`, `code`, `challenge`.
+   merged, and it is said only after both codes were right; for an account nobody ever used see §7lc), `busy` (that login is being added at this moment; try again), `two_logins`, `last_login`, `acting`, `code`, `challenge`.
 6. **Notices.** Both logins are told when a login is added or removed by the customer. `startLoginChange` and
    `retireLogin` send none, as before: tell the customer yourself. The result's `noticed` is `false` when one could not be sent:
    the change stands and NOTIFY does not try again, so tell the customer in the app.

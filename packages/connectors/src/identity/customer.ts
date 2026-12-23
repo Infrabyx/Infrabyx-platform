@@ -495,6 +495,21 @@ export interface CustomerAuthStore {
    * written before 1.x of these methods; without them linking is `unsupported`.
    */
   secondLogins?: SecondLoginStore;
+  /** Accounts nobody ever signed in to (`connectors/0020`, R1-D-581); without it none is closed. */
+  unusedAccounts?: UnusedAccountStore;
+}
+
+/**
+ * Which accounts were opened by a request for a code and never signed in to. An account it does not
+ * know counts as used. Every change is ledgered with the account's hash.
+ */
+export interface UnusedAccountStore {
+  /** The account was just opened. Changes nothing once the account has a device. */
+  opened(tenantId: string, userId: string, at: number): Promise<void>;
+  /** Take the account for closing: from now on no device can be written for it. False if it was used. */
+  claim(tenantId: string, userId: string, at: number): Promise<boolean>;
+  /** End the claim: the account was closed, or stays as it was. */
+  settle(tenantId: string, userId: string, closed: boolean): Promise<void>;
 }
 
 /** Every change is ledgered with the account's hash and the channel, never the login or its hash. */
@@ -513,6 +528,11 @@ export interface SecondLoginStore {
   /** Swap the account's second login `from` for `to`; false when `from` is gone or `to` is taken. */
   replace(tenantId: string, from: string, to: SecondLoginRecord): Promise<boolean>;
 }
+
+/** Ledgered actions on an account nobody signed in to (`connectors/0020`). */
+const UNUSED_ACTION = "identity.customer.unused_account";
+/** A claim lapses after this long; the trigger of `connectors/0020` has the same time. */
+const UNUSED_CLAIM_MS = 180_000;
 
 /** Ledgered actions on the second login (`connectors/0019`; the 0019 triggers name them). */
 const LINK_ACTION = "identity.customer.login.link";
@@ -602,6 +622,28 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     this.events.push({ tenantId, userId: d?.userId ?? "", action: CUSTOMER_STEP_UP_ACTION });
     return ok;
   }
+
+  private readonly unused = new Map<string, { claimedAt?: number }>();
+  readonly unusedAccounts: UnusedAccountStore = {
+    opened: async (tenantId, userId) => {
+      if (![...this.devices.values()].some((d) => d.tenantId === tenantId && d.userId === userId))
+        this.unused.set(`${tenantId}|${userId}`, {});
+      this.events.push({ tenantId, userId, action: `${UNUSED_ACTION}.opened` });
+    },
+    claim: async (tenantId, userId, at) => {
+      const u = this.unused.get(`${tenantId}|${userId}`);
+      this.events.push({ tenantId, userId, action: `${UNUSED_ACTION}.claim` });
+      if (!u || (u.claimedAt !== undefined && u.claimedAt > at - UNUSED_CLAIM_MS)) return false;
+      u.claimedAt = at;
+      return true;
+    },
+    settle: async (tenantId, userId, closed) => {
+      const k = `${tenantId}|${userId}`;
+      if (closed) this.unused.delete(k);
+      else if (this.unused.has(k)) this.unused.set(k, {});
+      this.events.push({ tenantId, userId, action: `${UNUSED_ACTION}.settle` });
+    },
+  };
 
   private readonly second = new Map<string, SecondLoginRecord>();
   readonly secondLogins: SecondLoginStore = {
@@ -696,6 +738,11 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     }
   }
   async createDevice(d: DeviceRecord) {
+    const k = `${d.tenantId}|${d.userId}`;
+    const claimedAt = this.unused.get(k)?.claimedAt;
+    if (claimedAt !== undefined && claimedAt > d.createdAt - UNUSED_CLAIM_MS)
+      throw new Error("the account is being closed");
+    this.unused.delete(k);
     this.devices.set(d.id, { ...d });
   }
   async deviceByRefresh(tenantId: string, refreshHash: string) {
@@ -904,6 +951,64 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         iso(g.lockedUntil),
       ],
     );
+  }
+
+  /** `connectors/0020`. The table's trigger ends the evidence at the first sign-in, not this code. */
+  readonly unusedAccounts: UnusedAccountStore = {
+    opened: (tenantId, userId, at) =>
+      this.unused(tenantId, "opened", userId, {}, async (tx) => {
+        await tx.query(
+          `insert into connectors.customer_unused_account (tenant_id, user_id, opened_at)
+           select $1, $2, $3 where not exists (
+             select 1 from connectors.customer_device where tenant_id = $1 and user_id = $2)
+           on conflict do nothing`,
+          [tenantId, userId, iso(at)],
+        );
+      }),
+    claim: (tenantId, userId) =>
+      // The database's clock, which the trigger reads too.
+      this.unused(tenantId, "claim", userId, {}, async (tx) => {
+        const x = await tx.query(
+          `update connectors.customer_unused_account set claimed_at = clock_timestamp()
+            where tenant_id = $1 and user_id = $2
+              and (claimed_at is null or claimed_at <= clock_timestamp() - interval '3 minutes')
+              and not exists (
+                select 1 from connectors.customer_device where tenant_id = $1 and user_id = $2)
+            returning user_id`,
+          [tenantId, userId],
+        );
+        return x.rows.length === 1;
+      }),
+    settle: (tenantId, userId, closed) =>
+      this.unused(tenantId, "settle", userId, { closed }, async (tx) => {
+        await tx.query(
+          closed
+            ? "delete from connectors.customer_unused_account where tenant_id = $1 and user_id = $2"
+            : `update connectors.customer_unused_account set claimed_at = null
+                where tenant_id = $1 and user_id = $2`,
+          [tenantId, userId],
+        );
+      }),
+  };
+
+  private unused<T>(
+    tenantId: string,
+    step: "opened" | "claim" | "settle",
+    userId: string,
+    detail: Record<string, unknown>,
+    fn: (tx: Q) => Promise<T>,
+  ): Promise<T> {
+    const action = `${UNUSED_ACTION}.${step}`;
+    return this.mutate(tenantId, action, async (tx) => {
+      const out = await fn(tx);
+      await this.o.audit.record(tx as never, {
+        action,
+        resourceType: "identity.customer_account",
+        resourceId: accountHash(userId),
+        after: { ...detail, ...(typeof out === "boolean" ? { done: out } : {}) },
+      });
+      return out;
+    });
   }
 
   /** `connectors/0019`. Lookups run under the tenant's RLS, as every read here. */
@@ -1593,6 +1698,14 @@ export interface CustomerIdentityBaseOptions {
    * new links only: a linked login keeps leading to its account, and can be removed.
    */
   secondLogin?: boolean;
+  /**
+   * Whether your product holds no record of any kind for this account (owner answer #340 (2),
+   * R1-D-581). When given, adding a second login may close an account that has that login, that
+   * nobody ever signed in to and for which this answers `true`; in every other case the login is
+   * refused as `login_taken`. It is asked only after both codes were right. Look in every table that
+   * names an account, and answer `false` when in doubt. Run migration `connectors` 0020 first.
+   */
+  holdsNoRecord?: (account: { tenantId: string; userId: string }) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -1745,6 +1858,42 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
           errors.push(e);
         }
     return errors;
+  }
+
+  /** An adapter calls this when it has just opened an account for a login. */
+  protected async accountOpened(tenantId: string, userId: string): Promise<void> {
+    if (this.base.holdsNoRecord)
+      await this.base.store.unusedAccounts?.opened(tenantId, userId, this.now);
+  }
+
+  /** Whether the IdP too shows an account that was only opened: no sign-in method, session or data. */
+  protected idpUntouched(_tenantId: string, _userId: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  /**
+   * Close the account that has the login being added, if nobody ever signed in to it and it holds
+   * nothing (owner answer #340 (2)). The claim comes first: it keeps every sign-in out while the
+   * IdP and the product are asked, so their answers still hold when the account is closed.
+   */
+  private async closeUnused(tenantId: string, userId: string, l: CustomerLoginRef) {
+    const unused = this.base.store.unusedAccounts;
+    const empty = this.base.holdsNoRecord;
+    if (!unused || !empty || !(await unused.claim(tenantId, userId, this.now))) return false;
+    let closed = false;
+    try {
+      if (
+        (await this.idpUntouched(tenantId, userId)) &&
+        (await empty({ tenantId, userId })) === true
+      ) {
+        await this.idpRetireLogin({ tenantId, userId, ...l });
+        closed = true;
+      }
+    } finally {
+      // A claim that cannot be ended lapses by itself.
+      await unused.settle(tenantId, userId, closed).catch(() => undefined);
+    }
+    return closed;
   }
 
   /** The account that holds `login` in the tenant, without creating one (PR-UDF-034). */
@@ -2802,7 +2951,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       customerRefused("login_taken", "the new login has an account of its own; it is not merged");
     if ((await this.accountOf(c.tid, one.channel, one.login)) !== c.sub)
       throw customerRefused("login", "the current login is not this account's");
-    if ((await this.accountOf(c.tid, two.channel, two.login)) !== undefined) throw taken();
+    // An account that may be closed is looked at once the login is held by the pending row.
+    if (this.base.holdsNoRecord && this.base.store.unusedAccounts) {
+      if ((await this.linkedTo(c.tid, two.login)) !== undefined) throw taken();
+    } else if ((await this.accountOf(c.tid, two.channel, two.login)) !== undefined) throw taken();
     const hash = loginHash(c.tid, two.login);
     const linked = await second.link(c.tid, {
       loginHash: hash,
@@ -2819,9 +2971,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const undo = (reason: string) => second.unlink(c.tid, c.sub, hash, reason);
     const holder = () => this.idpFindUser(c.tid, two.channel, two.login);
     try {
-      if ((await holder()) !== undefined) throw taken();
       if ((await this.idpFindUser(c.tid, one.channel, one.login)) !== c.sub)
         throw customerRefused("login", "the current login is not this account's");
+      const has = await holder();
+      if (has !== undefined && (has === c.sub || !(await this.closeUnused(c.tid, has, two))))
+        throw taken();
+      if (has !== undefined && (await holder()) !== undefined) throw taken();
       if (!(await second.confirm(c.tid, c.sub, hash, this.now)))
         throw customerRefused("busy", "this took too long; ask for new codes");
     } catch (e) {

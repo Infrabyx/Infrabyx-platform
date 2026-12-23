@@ -131,6 +131,7 @@ describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 
       customerRoles: ROLES,
       allowLoopbackHttp: true,
       secondLogin: true,
+      holdsNoRecord: async ({ userId }) => userId !== "",
     });
     // The resend interval is another test's business.
     const noWait = () => (own as unknown as { guards: Map<string, unknown> }).guards.clear();
@@ -138,7 +139,7 @@ describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 
     const email = { channel: "email" as const, login: "second.login@example.test" };
     const d = testDevice();
     const proof = () => d.proof("POST", htu());
-    const signIn = async (r: typeof phone | typeof email) => {
+    const signIn = async (r: { channel: "sms" | "email"; login: string }) => {
       noWait();
       const c = await p.startChallenge({ tenantId: "tnt_2l", ...r, dpopProof: proof() });
       const s = await p.verifyChallenge({
@@ -156,6 +157,8 @@ describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 
         fresh: true,
       });
     };
+    // The address was typed once and never proved: that account is closed below (#340 (2)).
+    await p.startChallenge({ tenantId: "tnt_2l", ...email, dpopProof: proof() });
     let claims = await signIn(phone);
     const { sub } = claims;
     noWait();
@@ -171,6 +174,25 @@ describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 
     });
     claims = await signIn(email);
     expect(claims.sub).toBe(sub);
+    // An account someone did sign in to is never closed.
+    const other = { channel: "email" as const, login: "third.login@example.test" };
+    const theirs = await signIn(other);
+    const me = await signIn({ channel: "sms", login: "+919800004322" });
+    noWait();
+    const taken = { current: { channel: "sms" as const, login: "+919800004322" }, added: other };
+    const t = await p.startLoginLink({ claims: me, ...taken, dpopProof: proof() });
+    await expect(
+      p.confirmLoginLink({
+        claims: me,
+        ...taken,
+        challengeId: t.challengeId,
+        currentCode: mail.inbox.get("+919800004322")!,
+        addedCode: mail.inbox.get(other.login)!,
+        dpopProof: proof(),
+      }),
+    ).rejects.toMatchObject({ meta: { reason: "login_taken" } });
+    expect((await signIn(other)).sub).toBe(theirs.sub);
+    claims = await signIn(email);
     noWait();
     const gone = { removed: phone, stays: email };
     const u = await p.startLoginUnlink({ claims, ...gone, dpopProof: proof() });
