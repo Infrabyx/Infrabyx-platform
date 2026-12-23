@@ -36,6 +36,12 @@ export interface KernelContext {
   /** Break-glass grant id when the token carries `bg:true` (IPB-02-06). */
   breakGlassGrantId?: string;
   /**
+   * The staff elevation (`elv_…`) a member of platform staff works under in one customer tenant
+   * (Equator PR-EQ-028; R1-D-560). Only `StaffElevation.open` gives such a context; the kernel checks
+   * the grant on every transaction. Never together with break-glass.
+   */
+  elevationGrantId?: string;
+  /**
    * The external grant (`xgr_…`) an `external` principal reads under (R1-D-29); required for that
    * principal type and refused on any other. The kernel checks it is active, the principal's own
    * and in this tenant on every transaction.

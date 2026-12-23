@@ -2189,6 +2189,14 @@ Schemas, a fake and contract cases; no new port, store or transport.
 - **T/D (the second key is missing):** refused with `IPB-KMS-001` at once, since no data key is kept; no other key is tried and none is made.
 - **Out of scope:** the database's owner, the KMS's administrator, and a person who may read a row and copies it.
 
+### 3.298 Staff elevation (`tenancy/0043`, `StaffElevation`, `requireStaffElevation`; PR-EQ-028, R1-D-560)
+
+- **E (one administrator elevates alone):** the database takes the approver from the transaction's actor and refuses the requester, by user and not only by id, and anyone whose membership does not say `PLT_SUPER_ADMIN` now. Two administrators and a DPO must exist. **Residual:** a person who can write platform memberships can name a second administrator; that change is ledgered and has its own approval.
+- **S (a stolen session):** asking, approving and opening each need `aal3` used in the last five minutes, by the same person as the context, and `hwk` among the methods of the session's last sign-in, so a password sign-in that renews the session does not count. **Residual:** a copy of the opened context works until it ends; it must stay on the server.
+- **E (more than was approved):** one tenant, named modules, read or read-write, checked by the kernel on every transaction; what was asked never changes. Read-write never covers the schemas whose content would outlast the grant. **T (it outlives its end):** checked by the wall clock at the start and before the commit; a statement already running is not cut off, and its result is rolled back.
+- **R (nobody knows):** each step is in the platform's ledger, the opening also in the customer tenant's, before the first read; the DPO's event is written with the approval. **Residual:** a product must deliver that event.
+- **Residual:** the option is off by default, so a product that builds a tenant context for staff by itself is refused only once it turns it on. Break-glass keeps its own rules (OWNER-QUESTIONS #342).
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

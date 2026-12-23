@@ -103,6 +103,7 @@ function assertBranchContext(ctx: KernelContext): void {
 export function assertValidContext(ctx: KernelContext): void {
   if (!ctx.tenantId) throw new Error("context has no tenant");
   assertBranchContext(ctx);
+  if (ctx.elevationGrantId !== undefined) assertElevatedContext(ctx);
   if (ctx.principal.type === "external" || ctx.externalGrantId !== undefined) {
     assertExternalContext(ctx);
     return;
@@ -132,6 +133,30 @@ export function assertValidContext(ctx: KernelContext): void {
   ) {
     throw new IpbError("IPB-SEC-005", { detail: "a platform context needs a PLT_* role" });
   }
+}
+
+const ELEVATION_GRANT_ID = /^elv_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/**
+ * Platform staff under an elevation (Equator PR-EQ-028; R1-D-560): a named person with a platform role
+ * other than support, in one customer tenant, as themselves. Break-glass is another path.
+ */
+function assertElevatedContext(ctx: KernelContext): void {
+  if (
+    !ELEVATION_GRANT_ID.test(ctx.elevationGrantId ?? "") ||
+    ctx.principal.type !== "user" ||
+    !ctx.principal.roles.some(isPlatformRole) ||
+    isSupportContext(ctx) ||
+    ctx.scope === "platform" ||
+    ctx.tenantId === PLATFORM_TENANT_ID ||
+    ctx.act ||
+    ctx.breakGlassGrantId ||
+    ctx.externalGrantId !== undefined
+  )
+    throw new IpbError("IPB-SEC-005", {
+      detail:
+        "an elevation is for named platform staff in one customer tenant, without impersonation, break-glass or another grant",
+    });
 }
 
 /**
