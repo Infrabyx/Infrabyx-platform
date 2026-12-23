@@ -1,5 +1,30 @@
 # @infrabyx/ui
 
+## 1.21.0
+
+### Minor Changes
+
+- 8dc439d: The Equator theme, a product's whole token set, and tokens for shape (EquatorCl PR-EQ-019; R1-D-545; guide §7kd).
+
+  - **Equator only:** the `EQ` theme now carries the owner's colours of 30 November 2026 in all four themes, in place of teal, coral and green, with its shape (12 px corners, chip pills, no card shadow) and its own fourth chart series. No other product's page changes.
+  - `themeCss` also takes a whole set of your own, one `TokenSet` per theme, started from `buildTheme`. It refuses a set below a contrast floor.
+  - New optional tokens where the styles wrote a value themselves: `--radius-chip`, `--radius-dialog`, `--shadow-block`, `--shadow-block-hover`, `--pagetabs-edge`, `--nav-hover-line`, `--font-weight-heading`, `--main-width`, `--control-edge`. Unset, they give today's look.
+  - `border` on `surface` is now declared as decoration, with no contrast floor. Use `border-control` or `border-strong` for the edge of a control. A `switch` over `PairKind` has one more value, `decorative`.
+
+- 189d97c: Forms and shell defects from EquatorCl and OperationsHub (PR-EQ-020, PR-EQ-022 (2), PR-EQ-026 (2), and PR-OH-15, 17, 18, 20, 21, 22 (3) of 23 Dec; R1-D-542; guide §7kb).
+
+  - `BusinessDatePicker`: a date typed in part is an error and `ValidatedForm` does not post it; an empty required date is found in the browser; the summary's link focuses the first part; the hint and error are on lines of their own; "Struck dates…" is left out when none can be struck; no inline `style` on its parts. New prop `validation`.
+  - `ValidatedForm`: the first press on the submit button is no longer lost when an error goes away; it checks required radio card groups before the post.
+  - `SelectField` and `OptionCardGroup` take `validation`, like `Field`.
+  - `.ibx-disclosure` shows a marker that turns; `EmptyState`'s title is body size or, with `headingLevel`, a heading; "Skip to navigation" goes to the menu button when the navigation is in a closed drawer and is left out when there is none; a checkbox's label stays beside its box on a phone.
+  - The `/form` client grows by 1.3 kB (gzipped) for the new checks.
+
+### Patch Changes
+
+- Updated dependencies [a4db9c6]
+- Updated dependencies [8dc439d]
+  - @infrabyx/contracts@1.86.0
+
 ## 1.20.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @infrabyx/fakes
 
+## 1.22.10
+
+### Patch Changes
+
+- Updated dependencies [a4db9c6]
+- Updated dependencies [8dc439d]
+  - @infrabyx/contracts@1.86.0
+  - @infrabyx/config@1.34.2
+  - @infrabyx/crypto@1.21.4
+
 ## 1.22.9
 
 ### Patch Changes

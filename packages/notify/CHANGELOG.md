@@ -1,5 +1,25 @@
 # @infrabyx/notify
 
+## 1.10.0
+
+### Minor Changes
+
+- 189d97c: Queue and approval defects from OperationsHub (PR-OH-16 and PR-OH-22 (2), (4) of 23 Dec; R1-D-543; guide §7kc). **Two migrations: `tenancy/0040`, `notify/0009`. Run them before the new code.**
+
+  - `notify`: a worker claims a delivery before it sends it, so two workers never send one message twice; an in-app message is stored once per delivery; each digest entry goes into one digest. The ledger has a new action, `notify.delivery.claim`.
+  - `notify`: `setPreferences` no longer counts a channel that is switched off (`kill.msg.<channel>`) as one that still reaches the person for a mandatory class.
+  - `tenancy`: a request with levels can need up to 15 checkers (five levels of three), as the engine already allowed; the table's check stopped at 3.
+
+### Patch Changes
+
+- Updated dependencies [a4db9c6]
+- Updated dependencies [8dc439d]
+- Updated dependencies [189d97c]
+  - @infrabyx/contracts@1.86.0
+  - @infrabyx/tenancy@1.41.0
+  - @infrabyx/config@1.34.2
+  - @infrabyx/crypto@1.21.4
+
 ## 1.9.5
 
 ### Patch Changes
