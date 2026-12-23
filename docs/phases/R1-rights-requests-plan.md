@@ -1,6 +1,6 @@
 # Plan: one register of data principal requests (PR-EQ-026 (1))
 
-**Status: plan only** (owner, 23 Dec 2026, 14:45 IST). Every product needs a place to receive what people ask about their own data under
+**Status: approved as recommended** (owner, 24 Dec 2026, 01:15 IST, #345) **and built** (R1-D-587): steps 1 and 2 of §4, and `importOpen` for step 3. Every product needs a place to receive what people ask about their own data under
 the Digital Personal Data Protection Act 2023, ss. 11 to 14: access, correction, erasure, a nominee, a grievance. Equator has built its own
 (`apps/api/src/modules/privacy/requests.ts` in EquatorCl), and Udofin plans one. This is the shared one.
 

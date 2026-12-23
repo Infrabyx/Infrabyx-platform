@@ -3956,7 +3956,49 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
-## 7ld. A level decided by one entity's officer, and a delayed approval in its approver's name (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/contracts`, `@infrabyx/notify`, `@infrabyx/config` minors; migration `tenancy` 0046; PR-OH-22, PR-OH-24; R1-D-582, R1-D-583)
+## 7lh. What people ask about their own data (`@infrabyx/consent`, `@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/hlp` minors; migration `consent` 0009; PR-EQ-026 (1), #345; R1-D-587)
+
+`RightsRequests` is one register and one desk for access, correction, erasure, nomination and grievance requests (DPDP Act
+2023, ss. 11 to 14). Run migration `consent` 0009 first. Nothing changes until you build it. **It never deletes, corrects or
+sends anything.**
+
+```ts
+const rights = new RightsRequests({
+  kernel,
+  audit,
+  inbox, // InboxService
+  timers, // WorkflowTimers
+  kms,
+  outbox,
+  settings,
+  product: "EQR",
+  deskRoles: ["ORG_DPO"],
+  assertStepUp: (ctx) => requireRecentSignIn(ctx),
+  erasure: (tx, ref) => myErasures.find(tx, ref), // { personRef, approvedBy, completedAt } or null
+  parts: [
+    { key: "profile", load: (tx, personRef) => profileOf(tx, personRef) },
+    { key: "case.notes", review: true, load: (tx, personRef) => notesAbout(tx, personRef) },
+  ],
+});
+```
+
+- **The person:** `receive`, `mine`, `mineOne`, `answer`, `withdraw`, `summary`. A second request of a kind joins the open one.
+- **The desk:** `queue`, `detail`, `preview`, `ask`, `reply`. Pass the `version` you read; a `ConflictError` means read again.
+- **Two dates:** `priv.requests.answer_days` (30) and `priv.requests.outer_days` (90, can only be shortened). The first stands
+  still while a question waits for the person. Reminders come 7 days before the first and 5 days before the second.
+- **An erasure** is closed as done only with `erasureRef`: your own erasure of that person, carried out, approved by at least
+  one person who is not the caller. Whoever approved it cannot close the request, and the database checks this too.
+- **No data protection officer:** the reminders go to every `ORG_OWNER`, and say that one must be appointed. By default the
+  platform reads the memberships and named functions; name `deskAppointed` if your roles live elsewhere.
+- **The summary:** open to the person for seven days after the reply, after a step-up. A part with `review` is held back until
+  you name it in `releaseParts`. If `complete` is false, say on the screen that something is missing. Not offered to somebody
+  who signed in with a one-time code only (`codeOnly`).
+- **Staff who are also customers under another reference:** name `isSelf`, or they could answer their own request.
+- **Moving your own register over:** `importOpen` as a service principal, with your row's id as `sourceRef`. Every date stays
+  as it was, and a repeat changes nothing. Then make your old tables read only.
+- Closed requests are kept as long as the consent ledger.
+
+## 7ld. A level decided by one entity's officer, and a delayed approval in its approver's name (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/contracts`, `@infrabyx/notify`, `@infrabyx/config` minors; migrations `tenancy` 0046, 0047; PR-OH-22, PR-OH-24; R1-D-582, R1-D-583)
 
 Run migrations `tenancy` 0046 and 0047 first. Both parts are off until you name them, and only when **every** process runs the new
 version. A request may now have up to **ten** levels.

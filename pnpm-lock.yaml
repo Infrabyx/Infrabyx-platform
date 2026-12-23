@@ -746,6 +746,9 @@ importers:
       '@infrabyx/testing':
         specifier: workspace:*
         version: link:../testing
+      '@infrabyx/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0

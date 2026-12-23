@@ -7537,6 +7537,40 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "mc": "R2",
     "source": "Ecosystem §6.1 (A) rule; PL5 plan §3.6",
     "note": "off until every product owner records v1.2 approval (PL5 #46)"
+  },
+  {
+    "key": "priv.requests.answer_days",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 30,
+    "min": 1,
+    "max": 90,
+    "locked": false,
+    "tighten": "max",
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R2",
+    "source": "DPDP Act 2023 ss.11-14; PR-EQ-026, R1-D-587",
+    "note": "days to answer a request about personal data; stands still while the person has a question"
+  },
+  {
+    "key": "priv.requests.outer_days",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 90,
+    "min": 1,
+    "max": 90,
+    "locked": false,
+    "tighten": "max",
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R2",
+    "source": "DPDP Rules 2025 r.14(3); PR-EQ-026, R1-D-587",
+    "note": "the outer date of such a request; never moves, and can only be shortened"
   }
 ];
 
@@ -8006,6 +8040,8 @@ export type SettingValueMap = {
   "res.review.legal_required_kinds": string[];
   "res.export.formats_allowed": JsonValue;
   "eco.v12.emit_enabled": boolean;
+  "priv.requests.answer_days": number;
+  "priv.requests.outer_days": number;
 } & {
   [k: `int.${string}.primary`]: string | null;
   [k: `int.${string}.secondary`]: string | null;

@@ -3282,6 +3282,26 @@ change adds a version-pinned key id, a length bound on `sign`, a startup check a
 - **Who could have done it:** a tenant's own maker, with that tenant's second person approving.
 - **One corpus** (`markupCorpusCases`) runs against the email check, the logo cleaner, the CMS import and the policy renderer.
 
+### 3.313 The register of data principal requests (`consent/0009`; PR-EQ-026 (1), #345, R1-D-587)
+
+New flow: a person writes about their own data; the tenant's desk reads it, asks, replies, and may let them see a summary.
+
+- **I (the person's words):** every entry is sealed with the tenant's field key and bound to its row. The ledger, events,
+  inbox and queue carry ids and kinds only; the queue shows six characters of the reference. Opening a request is in the
+  ledger. An Aadhaar-like number is refused. **Residual:** other personal data in free text is the person's own choice.
+- **I (the summary):** only the person fetches it, after a step-up, for seven days, never after a sign-in with a one-time code
+  alone. Parts that may name others are held until the desk releases them. **Residual:** what a part returns is the product's
+  responsibility; the platform cannot see that it holds somebody else's data when the part is not marked `review`.
+- **E (answering one's own request, or an agent answering):** only a user with a desk role answers. The person is compared by
+  user id, by subject and by the product's `isSelf`; the table refuses a close by the person's own reference. **Residual:**
+  staff who are customers under another reference are recognised only when the product names `isSelf`.
+- **T, R (an erasure claimed but not done):** closing as done needs the product's own completed erasure of that person,
+  approved by somebody else; the table keeps the reference and the approvers and refuses an approver as closer. Nothing here
+  erases. **Residual:** the product's look-up is trusted to tell the truth.
+- **T (dates):** the outer date is fixed at the request, at most 90 days, and no path moves it. A closed request and its
+  entries cannot change, and nothing can be deleted.
+- **D:** one open request of a kind per person, 100 entries at most, 4,000 characters each.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

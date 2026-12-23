@@ -91,6 +91,8 @@ export const ID_PREFIXES = {
   cns: "consent receipt (Ecosystem entity 29)",
   cpn: "a tenant's notice for a product consent purpose (PR-FBX-26)",
   cst: "a tenant's itemised consent notice set (PR-EQ-008)",
+  rrq: "a person's request about their own data (PR-EQ-026)",
+  rre: "one entry of a person's request about their own data (PR-EQ-026)",
   cpr: "a product-purpose consent record (PR-FBX-26)",
   ctx: "consent text version",
   acc: "policy acceptance record",

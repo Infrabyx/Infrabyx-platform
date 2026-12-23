@@ -5252,3 +5252,29 @@ keys:
       note: "off until every product owner records v1.2 approval (PL5 #46)",
       source: "Ecosystem §6.1 (A) rule; PL5 plan §3.6",
     }
+  - {
+      key: priv.requests.answer_days,
+      tier: TENANT,
+      type: int,
+      default: 30,
+      min: 1,
+      max: 90,
+      tighten: "max",
+      change: [ORG_ADMIN],
+      mc: R2,
+      note: "days to answer a request about personal data; stands still while the person has a question",
+      source: "DPDP Act 2023 ss.11-14; PR-EQ-026, R1-D-587",
+    }
+  - {
+      key: priv.requests.outer_days,
+      tier: TENANT,
+      type: int,
+      default: 90,
+      min: 1,
+      max: 90,
+      tighten: "max",
+      change: [ORG_ADMIN],
+      mc: R2,
+      note: "the outer date of such a request; never moves, and can only be shortened",
+      source: "DPDP Rules 2025 r.14(3); PR-EQ-026, R1-D-587",
+    }

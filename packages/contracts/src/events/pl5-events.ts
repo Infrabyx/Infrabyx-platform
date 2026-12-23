@@ -46,6 +46,9 @@ export const CONSENT_EVENTS = {
   ConsentRecorded: { module: "web", name: "ConsentRecorded" },
   /** A product purpose granted or withdrawn (`PurposeConsents`, PR-FBX-26; R1-D-38). */
   PurposeConsentChanged: { module: "web", name: "PurposeConsentChanged" },
+  /** A person asked about their own data, and that request ended (`RightsRequests`, PR-EQ-026). */
+  RightsRequestReceived: { module: "web", name: "RightsRequestReceived" },
+  RightsRequestClosed: { module: "web", name: "RightsRequestClosed" },
   AcceptanceRecorded: { module: "pol", name: "AcceptanceRecorded" },
   AcknowledgementRecorded: { module: "pol", name: "AcknowledgementRecorded" },
   AcceptanceRefused: { module: "pol", name: "AcceptanceRefused" },
@@ -201,6 +204,30 @@ export const PurposeConsentChangedData = z
     purpose: z.string().regex(/^[a-z]{2,5}\.[a-z0-9_]+(\.[a-z0-9_]+){0,3}$/),
     granted: z.boolean(),
     notice_version: z.number().int().positive().nullable(),
+  })
+  .strict();
+
+/** What people may ask about their own data (DPDP Act 2023, ss. 11 to 14; PR-EQ-026). */
+export const RIGHTS_REQUEST_KINDS = [
+  "access",
+  "correction",
+  "erasure",
+  "nomination",
+  "grievance",
+] as const;
+export type RightsRequestKind = (typeof RIGHTS_REQUEST_KINDS)[number];
+export const RIGHTS_OUTCOMES = ["fulfilled", "partly_fulfilled", "refused"] as const;
+export type RightsOutcome = (typeof RIGHTS_OUTCOMES)[number];
+
+/** Ids and kinds only: who asked, and what they wrote, stay in the register. */
+export const RightsRequestReceivedData = z
+  .object({ request_id: Id("rrq"), kind: z.enum(RIGHTS_REQUEST_KINDS) })
+  .strict();
+export const RightsRequestClosedData = z
+  .object({
+    request_id: Id("rrq"),
+    kind: z.enum(RIGHTS_REQUEST_KINDS),
+    outcome: z.enum([...RIGHTS_OUTCOMES, "withdrawn"]),
   })
   .strict();
 
