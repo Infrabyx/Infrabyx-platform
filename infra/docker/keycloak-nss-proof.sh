@@ -27,11 +27,15 @@ id="$(docker run -d --cap-drop ALL --security-opt no-new-privileges -p "127.0.0.
   -e KC_BOOTSTRAP_ADMIN_USERNAME=proof -e "KC_BOOTSTRAP_ADMIN_PASSWORD=$pass" "$image" start-dev)" ||
   fail "the image did not start"
 trap 'docker rm -f "$id" >/dev/null 2>&1 || true' EXIT
+# Text is captured first and given to grep as a here-string: with pipefail, `… | grep -q` fails
+# when grep stops at its match while the writer still writes (keycloak-nss-proof.test.mjs).
+started() { grep -q 'Listening on' <<<"$(docker logs "$id" 2>&1)"; }
+up=""
 for _ in $(seq 1 240); do
-  docker logs "$id" 2>&1 | grep -q 'Listening on' && break
+  started && up=1 && break
   sleep 1
 done
-docker logs "$id" 2>&1 | grep -q 'Listening on' || { docker logs --tail 40 "$id"; fail "Keycloak did not start"; }
+[ -n "$up" ] || { docker logs --tail 40 "$id"; fail "Keycloak did not start"; }
 token=""
 for _ in $(seq 1 30); do
   token="$(curl -fsS -d grant_type=password -d client_id=admin-cli -d username=proof \
@@ -50,7 +54,7 @@ pid="$(docker exec "$id" jcmd -l | grep QuarkusEntryPoint | cut -d' ' -f1)"
 echo "\$ docker exec <kc> grep -E '$LIBS' /proc/$pid/maps   (paths, de-duplicated)"
 maps="$(docker exec "$id" cat "/proc/$pid/maps" | grep -E "$LIBS" | sed -E 's/.* //' | sort -u)"
 if [ -n "$maps" ]; then echo "$maps"; else echo "(none of these libraries is mapped)"; fi
-if echo "$maps" | grep -qE "$GATE"; then fail "$(echo "$maps" | grep -E "$GATE" | tr '\n' ' ')mapped"; fi
+if grep -qE "$GATE" <<<"$maps"; then fail "$(echo "$maps" | grep -E "$GATE" | tr '\n' ' ')mapped"; fi
 
 # 2. The security configuration the JVM reads: java.security, the crypto-policy file and overrides.
 props="$(docker exec "$id" jcmd "$pid" VM.system_properties)"
@@ -76,8 +80,8 @@ done
 echo "\$ docker exec <kc> jcmd $pid VM.system_properties | grep -iE 'java\\.security|fips|pkcs11|nss'"
 over="$(echo "$props" | grep -iE 'java\.security|fips|pkcs11|nss')"
 if [ -n "$over" ]; then echo "$over"; else echo "(none)"; fi
-echo "$over" | grep -qiE 'pkcs11|nss' && fail "a PKCS#11 or NSS property is set on the JVM"
-echo "$over" | grep -qiE '^[^=]*fips[^=]*=true' && fail "FIPS mode is on (JVM property)"
+grep -qiE 'pkcs11|nss' <<<"$over" && fail "a PKCS#11 or NSS property is set on the JVM"
+grep -qiE '^[^=]*fips[^=]*=true' <<<"$over" && fail "FIPS mode is on (JVM property)"
 echo "\$ docker exec <kc> cat /proc/sys/crypto/fips_enabled"
 fips="$(docker exec "$id" cat /proc/sys/crypto/fips_enabled 2>/dev/null || echo absent)"
 echo "$fips"

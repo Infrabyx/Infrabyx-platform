@@ -11,6 +11,7 @@ export * from "./outbox.js";
 export * from "./tenant-sweep.js";
 export * from "./eco-inbox.js";
 export * from "./idempotency.js";
+export * from "./client-address.js";
 export * from "./rate-limit.js";
 export * from "./approvals/index.js";
 export * from "./breakglass.js";

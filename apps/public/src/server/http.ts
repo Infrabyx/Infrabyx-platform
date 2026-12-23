@@ -2,6 +2,7 @@
 // the controllers' fetches), the parsed form body, the cookies, and the client key the rate limits
 // use (a hash of the address, never stored).
 import { sha256Hex } from "@infrabyx/crypto";
+import { clientAddress } from "@infrabyx/tenancy";
 
 /** True when the post came from this site (Origin, or Sec-Fetch-Site for older browsers). */
 export function sameOrigin(req: Request): boolean {
@@ -48,9 +49,17 @@ export function cookieMap(req: Request): Record<string, string> {
 export const headerMap = (req: Request): Record<string, string> =>
   Object.fromEntries([...req.headers.entries()].map(([k, v]) => [k.toLowerCase(), v]));
 
-export const clientKey = (req: Request) =>
+/**
+ * The form limiter's key (PR-EQ-016): the visitor's address as the trusted proxies saw it, or one
+ * shared key when none names it. Nothing the visitor chooses is in it: not the left of
+ * `X-Forwarded-For`, not the User-Agent.
+ */
+export const clientKey = (req: Request, trustedProxies: number) =>
   sha256Hex(
-    `${req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local"}|${req.headers.get("user-agent") ?? ""}`,
+    clientAddress(
+      { forwardedFor: req.headers.get("x-forwarded-for") },
+      { proxies: trustedProxies },
+    ) ?? "unknown",
   );
 
 /** The path of the page the post came from, or a fallback (never another origin). */

@@ -1,0 +1,91 @@
+// PR-EQ-016 (R1-D-539): the client's address behind trusted proxies, for a rate-limit key. The
+// left of `X-Forwarded-For` is whatever the client sent, so only entries a trusted proxy appended
+// may decide the answer.
+import { describe, expect, it } from "vitest";
+import { clientAddress } from "./client-address.js";
+
+const C = "203.0.113.7";
+const FORGED = ["198.51.100.1", "10.0.0.2, 10.0.0.3", "junk", ",,,", `${C}, 10.0.0.2`, "::1"];
+
+describe("clientAddress with a count of proxies (PR-EQ-016)", () => {
+  it("takes the entry the outermost trusted proxy appended, with a socket peer", () => {
+    expect(clientAddress({ forwardedFor: C, peer: "10.0.0.2" }, { proxies: 1 })).toBe(C);
+    expect(
+      clientAddress({ forwardedFor: `${C}, 10.0.0.1`, peer: "10.0.0.2" }, { proxies: 2 }),
+    ).toBe(C);
+  });
+
+  it("works without a peer, as in Next.js", () => {
+    expect(clientAddress({ forwardedFor: C }, { proxies: 1 })).toBe(C);
+    expect(clientAddress({ forwardedFor: `${C}, 10.0.0.1` }, { proxies: 2 })).toBe(C);
+  });
+
+  it("is never changed by what the client sent", () => {
+    for (const f of FORGED) {
+      expect(clientAddress({ forwardedFor: `${f}, ${C}` }, { proxies: 1 })).toBe(C);
+      expect(
+        clientAddress({ forwardedFor: `${f}, ${C}, 10.0.0.1`, peer: "10.0.0.2" }, { proxies: 2 }),
+      ).toBe(C);
+    }
+  });
+
+  it("with no proxy trusts only the socket", () => {
+    expect(clientAddress({ forwardedFor: "198.51.100.1", peer: C }, { proxies: 0 })).toBe(C);
+    expect(clientAddress({ forwardedFor: "198.51.100.1" }, { proxies: 0 })).toBeNull();
+  });
+
+  it("falls back to the peer, else null, when the header is shorter than the proxies or not an address", () => {
+    for (const forwardedFor of [undefined, null, "", "junk", "999.1.1.1", "fe80::1%eth0"]) {
+      expect(clientAddress({ forwardedFor, peer: "10.0.0.2" }, { proxies: 1 })).toBe("10.0.0.2");
+      expect(clientAddress({ forwardedFor }, { proxies: 1 })).toBeNull();
+    }
+    expect(clientAddress({ forwardedFor: C }, { proxies: 2 })).toBeNull();
+  });
+
+  it("refuses a count that is not a whole number from 0 to 10", () => {
+    for (const proxies of [-1, 1.5, 11, Number.NaN])
+      expect(() => clientAddress({ forwardedFor: C }, { proxies })).toThrow(RangeError);
+  });
+});
+
+describe("clientAddress with a list of proxy networks (PR-EQ-016)", () => {
+  const trust = { networks: ["10.0.0.0/8", "2001:db8:1::/48", "192.0.2.10"] };
+
+  it("walks from the socket to the first address that is not a proxy", () => {
+    const f = `198.51.100.1, ${C}, 10.0.0.1`;
+    expect(clientAddress({ forwardedFor: f, peer: "10.0.0.2" }, trust)).toBe(C);
+    expect(clientAddress({ forwardedFor: C, peer: "2001:db8:1::5" }, trust)).toBe(C);
+    expect(clientAddress({ forwardedFor: C, peer: "::ffff:192.0.2.10" }, trust)).toBe(C);
+  });
+
+  it("ignores the header when the socket itself is not a proxy", () => {
+    expect(clientAddress({ forwardedFor: "10.0.0.9", peer: C }, trust)).toBe(C);
+  });
+
+  it("stops at an entry that is not an address, at the last proxy it could read", () => {
+    expect(clientAddress({ forwardedFor: `${C}, junk`, peer: "10.0.0.2" }, trust)).toBe("10.0.0.2");
+    expect(clientAddress({ forwardedFor: "10.0.0.1", peer: "10.0.0.2" }, trust)).toBe("10.0.0.1");
+  });
+
+  it("needs the peer, and well-formed networks", () => {
+    expect(() => clientAddress({ forwardedFor: C }, trust)).toThrow(/peer/);
+    for (const n of ["10.0.0.0/33", "junk/8", "2001:db8::/129", "", "10.0.0.0/", "10.0.0.0/8/8"])
+      expect(() => clientAddress({ peer: C }, { networks: [n] })).toThrow(RangeError);
+  });
+});
+
+describe("one form per address", () => {
+  it("drops ports, unwraps IPv4-mapped IPv6 and compresses IPv6", () => {
+    const one = (v: string) => clientAddress({ forwardedFor: v }, { proxies: 1 });
+    expect(one(`${C}:51234`)).toBe(C);
+    expect(one(`::ffff:${C}`)).toBe(C);
+    expect(one("[2001:DB8:0:0::7]:443")).toBe("2001:db8::7");
+    expect(one("2001:0db8::0007")).toBe("2001:db8::7");
+  });
+
+  it("reads a header that arrives as a list, and only its end", () => {
+    expect(clientAddress({ forwardedFor: ["198.51.100.1", C] }, { proxies: 1 })).toBe(C);
+    const long = `${"198.51.100.1, ".repeat(5000)}${C}`;
+    expect(clientAddress({ forwardedFor: long }, { proxies: 1 })).toBe(C);
+  });
+});

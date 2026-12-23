@@ -29,6 +29,13 @@ export const siteEnvSchema = z.object({
     sens: "C",
     port: "APP",
   }),
+  APP_TRUSTED_PROXIES: envVar(z.coerce.number().int().min(0).max(10).default(1), {
+    desc: "Proxies in front of the site that append to X-Forwarded-For (0 to 10), for the form limit",
+    example: "1",
+    required: "opt",
+    sens: "C",
+    port: "APP",
+  }),
   DB_URL: envVar(envUrl(), {
     desc: "PostgreSQL URL of the platform database (read through the kernel as app_rw)",
     example: "postgres://app@localhost:5432/group",

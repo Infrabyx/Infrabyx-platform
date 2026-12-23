@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     submitter: {
       tenantId: PLATFORM_TENANT_ID,
       cid,
-      clientKey: clientKey(req),
+      clientKey: clientKey(req, site.env.APP_TRUSTED_PROXIES),
       ...(req.headers.get("user-agent") ? { userAgent: req.headers.get("user-agent")! } : {}),
     },
   });

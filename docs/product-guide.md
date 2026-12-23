@@ -3952,6 +3952,33 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7jz. The client's address behind your proxies, for a rate limit (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
+
+**Security.** The first entry of `X-Forwarded-For` is whatever the client sent. A limit keyed on it can be avoided with a
+new value for each request. `clientAddress` reads only what your own proxies appended.
+
+```ts
+import { clientAddress } from "@infrabyx/tenancy";
+
+// Next.js has no socket peer: say how many proxies stand in front of the app.
+const address = clientAddress({ forwardedFor: req.headers.get("x-forwarded-for") }, { proxies: 1 });
+// An API with a socket can name the proxies' networks instead.
+clientAddress(
+  { forwardedFor: req.headers["x-forwarded-for"], peer: req.socket.remoteAddress },
+  { networks: ["10.0.0.0/8"] },
+);
+await limiter.hit(ctx, "udf.login", address ?? "unknown", rule);
+```
+
+- **`null`** means no trusted proxy names the client. Use one shared key, never a value from the header.
+- **Count correctly:** a CDN in front of one ingress is 2. Too low, and all visitors share the CDN's address; too high,
+  and the client's text is trusted again.
+- **Leave the User-Agent out of the key:** the client chooses it too.
+- **Prove your wiring:** `for (const c of clientAddressContractCases({ proxies: ["10.0.0.1"], peer: false })) it(c.name, () => c.run(yourReader));`
+- **Adopt:** move `tenancy` and `testing`. If you copied `clientKey` from the scaffold's `apps/public/src/server/http.ts`,
+  copy it again with `APP_TRUSTED_PROXIES` (new, optional, default 1). EquatorCl can drop `packages/client-address`.
+  No migration or settings key.
+
 ## 7jy. Required option cards, and the zstd cases with a `NextRequest` proxy (`ui`, `testing` patches; PR-FBX-990, PR-EQ-002, R1-D-538)
 
 - **`OptionCardGroup required`** with radios is now a `radiogroup`, so axe accepts its `aria-required`. FinbyxCl: turn
