@@ -9,8 +9,9 @@ import { newId } from "@infrabyx/crypto";
 import { BreakGlass, BreakGlassTenantNotices, type BreakGlassScope } from "./breakglass.js";
 import { EXTERNAL_GRANTEE_KINDS, ExternalGrants } from "./external.js";
 import { BREAKGLASS_SCOPE_REFUSED_ACTION, PgKernel } from "./kernel.js";
+import { PgOutbox } from "./outbox.js";
 import { lintRls } from "./rls-lint/index.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 interface Entry extends AuditEntryInput {
   tenantId: string;
@@ -30,6 +31,7 @@ class RecordingAudit implements AuditSink {
   }
 }
 
+const outbox = new PgOutbox();
 let db: TestDb;
 let kernel: PgKernel;
 const audit = new RecordingAudit();
@@ -48,16 +50,21 @@ const bgIn = (tenantId: string, grantId: string): KernelContext => ({
   breakGlassGrantId: grantId,
   principal: { id: "usr_sa1", type: "breakglass", roles: ["PLT_SUPER_ADMIN"] },
 });
-const bg = () => new BreakGlass({ kernel, audit, product: "LDC" });
+const bg = () => new BreakGlass({ kernel, audit, outbox, product: "LDC" });
 
 async function grant(scope?: BreakGlassScope): Promise<string> {
   const g = await bg().request(
     platform("usr_sa1", ["PLT_SUPER_ADMIN"]),
+    passkeyClaims(platform("usr_sa1", ["PLT_SUPER_ADMIN"])),
     "incident INC-9 on tenant A",
     60,
     scope,
   );
-  await bg().approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), g.id);
+  await bg().approve(
+    platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+    passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+    g.id,
+  );
   return g.id;
 }
 
@@ -155,18 +162,23 @@ describe("@IPB-02-06 a scoped break-glass (PR-LDC-08 (c), R1-D-75)", () => {
   it("request validates the scope: a known tenant, valid modules, read by default", async () => {
     const sa = platform("usr_sa1", ["PLT_SUPER_ADMIN"]);
     await expect(
-      bg().request(sa, "incident INC-9 on tenant A", 60, { tenantId: "tnt_nope" }),
+      bg().request(sa, passkeyClaims(sa), "incident INC-9 on tenant A", 60, {
+        tenantId: "tnt_nope",
+      }),
     ).rejects.toThrow(/tenant not found/);
     await expect(
-      bg().request(sa, "incident INC-9 on tenant A", 60, { tenantId: "tnt_a", modules: [] }),
+      bg().request(sa, passkeyClaims(sa), "incident INC-9 on tenant A", 60, {
+        tenantId: "tnt_a",
+        modules: [],
+      }),
     ).rejects.toThrow(RangeError);
     await expect(
-      bg().request(sa, "incident INC-9 on tenant A", 60, {
+      bg().request(sa, passkeyClaims(sa), "incident INC-9 on tenant A", 60, {
         tenantId: "tnt_a",
         modules: ["Docs; drop"],
       }),
     ).rejects.toThrow(RangeError);
-    const g = await bg().request(sa, "incident INC-9 on tenant A", 60, {
+    const g = await bg().request(sa, passkeyClaims(sa), "incident INC-9 on tenant A", 60, {
       tenantId: "tnt_a",
       modules: ["docs", "docs"],
     });

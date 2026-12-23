@@ -18,7 +18,7 @@ import type {
   SettingVersion,
   SettingVersionStatus,
 } from "@infrabyx/contracts/tiers";
-import { isTenantScopedTier } from "@infrabyx/contracts/tiers";
+import { isTenantScopedTier, tierRank } from "@infrabyx/contracts/tiers";
 import { canonicalDigest, type SecretKey } from "@infrabyx/crypto";
 import { internalEvent } from "../events.js";
 import { defaultRegistry, type SettingsRegistry } from "./registry.js";
@@ -42,7 +42,13 @@ import {
   type SettingVersionStore,
   type SettingsStore,
 } from "./store.js";
-import type { ResolutionScope, SettingDef, SettingHistoryPage, SettingScopeRef } from "./types.js";
+import type {
+  ResolutionScope,
+  SettingDef,
+  SettingHistoryPage,
+  SettingScopeRef,
+  StoredSetting,
+} from "./types.js";
 import { assertValid, citationText, floorError, tightenError } from "./validate.js";
 import {
   checkReason,
@@ -277,13 +283,15 @@ export class SettingsService {
       const stored = await this.o.store.read(tx, key, refs);
       if (!versions) return stored;
       const due = await versions.scheduledDue(tx, key, refs, this.now());
-      return overlayDue(
-        stored,
+      const inForce: SettingAt[] = [];
+      for (const d of due)
         // One that still needs a checker does not count as in force; `activateDue` withdraws it.
-        due.filter(
-          (d) => d.approvalRequestId !== null || !needsChecker(def, d.value, stored, d.ref),
-        ),
-      );
+        if (
+          d.approvalRequestId !== null ||
+          !(await this.needsChecker(tx, ctx, def, d.value, stored, d.ref))
+        )
+          inForce.push(d);
+      return overlayDue(stored, inForce);
     });
     return { ...resolve(def, inChainOrder(rows, refs)), consulted: refs, def };
   }
@@ -527,7 +535,7 @@ export class SettingsService {
   ): Promise<SetResult> {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
-    const riskClass = def.mc || (await this.deactivationClass(tx, def, target, value));
+    const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, value));
     const versions = this.o.store.versions;
     // The immediate path keeps one ledger entry, `settings.setting.change`: the version row is its
     // readable side, as the change row is (config/0007, R1-D-503).
@@ -711,7 +719,7 @@ export class SettingsService {
             assertWithin(def, target, v.value);
             await this.assertTighten(tx, ctx, def, target, v.value);
           }
-          const riskClass = def.mc || (await this.deactivationClass(tx, def, target, v.value));
+          const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, v.value));
           if (riskClass) {
             if (!this.o.approvals)
               throw new Error(
@@ -1164,7 +1172,14 @@ export class SettingsService {
           const ref = { tier: v.tier, scopeId: v.scopeId };
           if (
             v.approvalRequestId === null &&
-            needsChecker(def, v.value, await this.o.store.read(tx, def.key, [ref]), ref)
+            (await this.needsChecker(
+              tx,
+              ctx,
+              def,
+              v.value,
+              await this.o.store.read(tx, def.key, [ref]),
+              ref,
+            ))
           ) {
             const closed = await versions.update(tx, v.id, { status: "WITHDRAWN", decidedAt: now });
             await this.ledgerVersion(tx, "withdraw", closed, { needs_approval: true });
@@ -1327,16 +1342,50 @@ export class SettingsService {
     );
   }
 
-  /** `mcDeactivate` keys: switching an explicit true at this scope to false needs a checker. */
+  /**
+   * `mcDeactivate` keys: taking an explicit true at this scope to false needs a checker, and so does
+   * removing it (null) when that would switch the setting off (owner answer #338 (3)).
+   */
   private async deactivationClass(
     tx: Tx,
+    ctx: KernelContext,
     def: SettingDef,
     target: SettingScopeRef,
     value: unknown,
   ): Promise<SettingDef["mcDeactivate"] | false> {
-    if (!def.mcDeactivate || value !== false) return false;
-    const [cur] = await this.o.store.read(tx, def.key, [target]);
-    return cur?.value === true ? def.mcDeactivate : false;
+    if (!def.mcDeactivate || (value !== false && value !== null)) return false;
+    const stored = await this.o.store.read(tx, def.key, [target]);
+    return (await this.switchesOff(tx, ctx, def, value, stored, target)) ? def.mcDeactivate : false;
+  }
+
+  /** Whether a value with no approval may not take effect at `ref`, given what is stored there. */
+  private async needsChecker(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    value: unknown,
+    stored: readonly StoredSetting[],
+    ref: SettingScopeRef,
+  ): Promise<boolean> {
+    if (def.locked || def.mc) return true;
+    return !!def.mcDeactivate && (await this.switchesOff(tx, ctx, def, value, stored, ref));
+  }
+
+  /** Whether `value` (null: removed) in place of a stored true at `ref` switches the setting off. */
+  private async switchesOff(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    value: unknown,
+    stored: readonly StoredSetting[],
+    ref: SettingScopeRef,
+  ): Promise<boolean> {
+    if (stored.find((r) => sameRef(r, ref))?.value !== true) return false;
+    if (value === false) return true;
+    if (value !== null) return false;
+    const outer = await this.o.store.outer?.(tx, def.key, ref.tier, tenantOfTier(ctx, ref.tier));
+    // A store that cannot say what takes over: ask a checker.
+    return !outer || !takeoverOn(def, outer);
   }
 
   private async write(
@@ -1643,24 +1692,22 @@ function tenantOfTier(ctx: KernelContext, tier: SettingScopeRef["tier"]): string
 const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>
   a.tier === b.tier && a.scopeId === b.scopeId;
 
-/** Stored rows with each scope's due SCHEDULED version in place of its stored value. */
-/** Whether a value with no approval may not take effect at `ref`, given what is stored there. */
-function needsChecker(
-  def: SettingDef,
-  value: unknown,
-  stored: readonly import("./types.js").StoredSetting[],
-  ref: SettingScopeRef,
-): boolean {
-  if (def.locked || def.mc) return true;
-  return (
-    !!def.mcDeactivate && value === false && stored.find((r) => sameRef(r, ref))?.value === true
-  );
+/**
+ * Whether what takes over from a removed value is certainly on, given the rows of the tiers outside
+ * it. The nearest row that applies for certain (the tenant's, else the platform's, else the default)
+ * must be on, and no row of a tier in between (a plan, an entity, a branch…), nor another unit
+ * for a unit's value, may be off, because the removal is not told which of those apply. `config.setting_takeover_off` (config/0011) is the same rule.
+ */
+function takeoverOn(def: SettingDef, outer: readonly StoredSetting[]): boolean {
+  const base =
+    outer.find((r) => r.tier === "TENANT") ?? outer.find((r) => r.tier === "PLATFORM") ?? null;
+  if ((base ? base.value : def.default) !== true) return false;
+  const from = base ? tierRank(base.tier) : -1;
+  return !outer.some((r) => tierRank(r.tier) > from && r.value !== true);
 }
 
-function overlayDue(
-  stored: readonly import("./types.js").StoredSetting[],
-  due: readonly SettingAt[],
-): import("./types.js").StoredSetting[] {
+/** Stored rows with each scope's due SCHEDULED version in place of its stored value. */
+function overlayDue(stored: readonly StoredSetting[], due: readonly SettingAt[]): StoredSetting[] {
   if (due.length === 0) return [...stored];
   const out = stored.filter((r) => !due.some((d) => sameRef(r, d.ref)));
   for (const d of due)

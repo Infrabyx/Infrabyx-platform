@@ -32,6 +32,8 @@ export const PLATFORM_EVENTS = {
   SupportAccessRevoked: { module: "security", name: "SupportAccessRevoked" },
   // PR-EQ-028 (R1-D-560): a second administrator approved a time-limited elevation; the notice to the DPO.
   StaffElevationGranted: { module: "security", name: "StaffElevationGranted" },
+  // Owner answer #343 (R1-D-579): a new hardware key or passkey on a platform staff account.
+  StaffKeyAdded: { module: "security", name: "StaffKeyAdded" },
   ImpersonationStarted: { module: "security", name: "ImpersonationStarted" },
   ImpersonationEnded: { module: "security", name: "ImpersonationEnded" },
   LedgerAnchorWritten: { module: "security", name: "LedgerAnchorWritten" },

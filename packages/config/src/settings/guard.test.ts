@@ -57,6 +57,7 @@ describe("the settings guard's rules (PR-EQ-030)", () => {
       is_pattern: false,
       position,
       rule,
+      default_on: false,
     });
     expect(await settingGuardStatus(client([]), registry)).toEqual({
       inSync: false,
@@ -76,5 +77,12 @@ describe("the settings guard's rules (PR-EQ-030)", () => {
         registry,
       ),
     ).toEqual({ inSync: true, empty: false, differing: [] });
+    // Rules loaded before config/0011 do not say whether the default is on: load them again.
+    expect(
+      await settingGuardStatus(
+        client([{ ...row("a.one", "open", 0), default_on: null }, row("a.two", "locked", 1)]),
+        registry,
+      ),
+    ).toEqual({ inSync: false, empty: false, differing: ["a.one"] });
   });
 });

@@ -41,6 +41,32 @@ classes:
     templates:
       email: { key: staff.elevation, locales: [en, hi] }
       inapp: { title_key: ntf.staff.elevation.title }
+  - id: staff.break_glass
+    category: security
+    mandatory: true
+    urgent: true
+    bypass_quiet_hours: true
+    resend: safe
+    default_channels: [inapp, email]
+    help_key: hlp.notify.staff.break_glass
+    variables: [id, until]
+    deep_link: /security/break-glass/{id}
+    templates:
+      email: { key: staff.break_glass, locales: [en, hi] }
+      inapp: { title_key: ntf.staff.break_glass.title }
+  - id: staff.key_added
+    category: security
+    mandatory: true
+    urgent: true
+    bypass_quiet_hours: true
+    resend: safe
+    default_channels: [inapp, email]
+    help_key: hlp.notify.staff.key_added
+    variables: [id, added]
+    deep_link: /security/staff-keys/{id}
+    templates:
+      email: { key: staff.key_added, locales: [en, hi] }
+      inapp: { title_key: ntf.staff.key_added.title }
   - id: approval.requested
     category: maker_checker
     mandatory: true

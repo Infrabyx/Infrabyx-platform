@@ -3,6 +3,8 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import type { KernelContext } from "@infrabyx/contracts/kernel";
+import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { randomBytes, toHex } from "@infrabyx/crypto";
 import { migrate, type MigrationSource } from "../migrate/index.js";
 
@@ -85,3 +87,21 @@ export async function pauseMigrations(): Promise<pg.Client> {
   await root.query("select pg_advisory_lock(hashtext('infrabyx:test-migrate'))");
   return root;
 }
+
+/** Verified claims of the context's own person who has just used a hardware passkey (R1-D-578). */
+export const passkeyClaims = (
+  ctx: KernelContext,
+  over: Partial<VerifiedClaims> = {},
+): VerifiedClaims => ({
+  sub: ctx.principal.subject ?? ctx.principal.id,
+  uid: ctx.principal.id,
+  tid: ctx.tenantId,
+  typ: "user",
+  roles: ctx.principal.roles as VerifiedClaims["roles"],
+  acr: "aal3",
+  amr: ["pwd", "hwk"],
+  auth_time: Math.floor(Date.now() / 1000),
+  iat: 1,
+  exp: 9_999_999_999,
+  ...over,
+});

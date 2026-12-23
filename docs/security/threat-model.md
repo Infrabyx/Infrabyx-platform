@@ -2195,7 +2195,7 @@ Schemas, a fake and contract cases; no new port, store or transport.
 - **S (a stolen session):** asking, approving and opening each need `aal3` used in the last five minutes, by the same person as the context, and `hwk` among the methods of the session's last sign-in, so a password sign-in that renews the session does not count. **Residual:** a copy of the opened context works until it ends; it must stay on the server.
 - **E (more than was approved):** one tenant, named modules, read or read-write, checked by the kernel on every transaction; what was asked never changes. Read-write never covers the schemas whose content would outlast the grant. **T (it outlives its end):** checked by the wall clock at the start and before the commit; a statement already running is not cut off, and its result is rolled back.
 - **R (nobody knows):** each step is in the platform's ledger, the opening also in the customer tenant's, before the first read; the DPO's event is written with the approval. **Residual:** a product must deliver that event.
-- **Residual:** the option is off by default, so a product that builds a tenant context for staff by itself is refused only once it turns it on. Break-glass keeps its own rules (OWNER-QUESTIONS #342).
+- **Residual:** the option is off by default, so a product that builds a tenant context for staff by itself is refused only once it turns it on. Break-glass asks for the same passkey since § 3.307.
 
 ### 3.299 An order's expiry and the checkout's host (PR-UDF-120, R1-D-561)
 
@@ -2226,11 +2226,25 @@ Schemas, a fake and contract cases; no new port, store or transport.
 - **S (a software key that names an allowed model):** the realm asks for the maker's attestation. Keycloak refuses no attestation, self attestation, a maker it does not trust and a model not on the list; a live contract case covers each except the untrusted maker, which was tried by hand. **S (an old touch passed off as new):** the level has no lifetime, so each `aal3` sign-in asks for the key; a password sign-in through another client renews `auth_time` but removes `hwk`, which the elevation check needs.
 - **T (a half-built sign-in flow):** the flow is built whole and read back before it is bound; one that was changed is replaced, and meanwhile the realm signs people in without `aal3`.
 - **S (markup in the realm's name):** the display name is plain text and the HTML variant is emptied. The theme loads nothing from another site; its two scripts only name fields and buttons.
-- **Residual:** a signed-in staff person can enrol a further key of a listed model without an administrator (OWNER-QUESTIONS #343). An elevation still needs a second administrator. **Residual:** the product's `brand/` folder is trusted content of its image build.
+- **Residual:** a signed-in staff person can enrol a further key of a listed model without an administrator; § 3.308 announces it. An elevation still needs a second administrator. **Residual:** the product's `brand/` folder is trusted content of its image build.
 
 ### 3.306 Business numbers and sanction lists (PR-EQ-023, PR-EQ-024, R1-D-569, R1-D-570)
 
 - **I (a person's PAN by the company door):** the port refuses a PAN whose fourth letter is `P`, and a business PAN's answer repeats neither the PAN nor the name held. A sole proprietor's GSTIN still holds the PAN, so it is CONFIDENTIAL and never sent to a source that may take less. **S / R (a sanctioned person read as clear):** an answer counts only when every required list is named with a date that can be read and is recent; anything else is `incomplete` and is asked again. **I (names in logs):** the re-screening job counts a failed call and does not pass its error on, since a provider may quote the name. **D (a provider that is down):** five failures in a row end the run, and the customers stay due. **E:** the job has no way to act on a customer. **Residual:** the lists' dates are the provider's word; no provider is connected, and choosing one needs its own check.
+
+### 3.307 Break-glass with a hardware passkey, and a warning before a lock-out (`tenancy`; owner answer #342, R1-D-578)
+
+- **S (a stolen session opens emergency access):** asking and approving each need `aal3` and `hwk` of the last five minutes from that very person, checked before anything is written. **R (the DPO learns late or never):** the notice is written in the transaction of the approval, and the service does not start without an outbox. **Residual:** a product must deliver the event, and with no DPO appointed nobody is told; the readiness check says so.
+- **D (everyone locked out in an emergency):** `staffAccessReadiness` says beforehand, at start-up and in the admin area, when too few people hold a passkey, when the keys were never or not lately read, and when there is no DPO. There is no way round the passkey. **Residual:** while the identity provider is down nobody can show a passkey, so break-glass waits for it, as every sign-in does.
+
+### 3.308 New keys on staff accounts (`tenancy/0045`, `StaffKeys`, `passkeysOf`; owner answer #343, R1-D-579)
+
+- **S (somebody adds their own key to a staff account and keeps it):** the job reads the keys of every member of the platform tenant, and a new one is in the ledger and announced to the security officers and the other administrators, never only to the person. An elevation reads the asker's keys at that moment and shows their dates to the approver, so a key added a minute ago is seen; break-glass reads them too, but does not wait for the identity provider. A listing that a later read has overtaken is dropped. **T (hiding a key):** the application's role can delete no row and change no date. **Residual:** a key that is added, used and removed again between two reads leaves no trace here, because the identity provider lists only what is there (OWNER-QUESTIONS #347); and the platform announces a key, it does not stop it.
+- **I (what is kept):** the credential's id, its kind and its dates; never the key, its public half or the name the person gave it. The rows are the platform tenant's own under forced RLS. **E (reading another person's factors):** `passkeysOf` is for the job, checks the tenant and has no route.
+
+### 3.309 Removing a value that keeps a setting on (`config/0011`; owner answer #338 (3), R1-D-575)
+
+- **E (switching a guarded setting off by removing it):** where only switching off needs a checker, removing a stored `true` needs one too, unless what takes over is certainly on. The service and the database guard hold the same rule; a doubt (a plan, an entity, a branch or another unit that is off, or a store that cannot say) asks for the checker.
 
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 

@@ -9,12 +9,14 @@ import { resolve } from "node:path";
 import { encodeCbor } from "@infrabyx/crypto/app-attest-test";
 import { KeycloakLoginDriver, startService, type StartedService } from "@infrabyx/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MemoryRevocationStore } from "../common.js";
 import { KEYCLOAK_STAFF_FLOW, KeycloakIdentity, type KeycloakRealmSpec } from "../keycloak.js";
 
 const REALM = "ipb-staff";
 const admin = { username: "ipb-bootstrap", password: `Aa1!${randomBytes(12).toString("hex")}` };
 const PASSWORD = `Aa1!${randomBytes(12).toString("hex")}`;
 const MODEL = "2f6a1c0e-5d3b-4a8e-9c71-0b5e8d4f7a21";
+const TENANT = "01900000-0000-7000-8000-000000000001";
 const OTHER_MODEL = "9b1d7e34-0c2a-4f6b-8e55-3a7c9d1f2b60";
 const sha256 = (b: Uint8Array | string) => createHash("sha256").update(b).digest();
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
@@ -156,6 +158,19 @@ const apply = (s: KeycloakRealmSpec) =>
     spec: s,
   });
 
+const identity = () =>
+  new KeycloakIdentity({
+    baseUrl: base,
+    realm: REALM,
+    clientId: "ipb-api",
+    clientSecret: secrets.clientSecret,
+    adminClientId: "ipb-admin",
+    adminClientSecret: secrets.adminClientSecret,
+    audience: spec.audience,
+    revocations: new MemoryRevocationStore(),
+    allowLoopbackHttp: true,
+  });
+
 beforeAll(async () => {
   kc = await startService("keycloak", {
     ports: [8080],
@@ -202,7 +217,7 @@ const person = async (enrol: boolean): Promise<string> => {
     firstName: "A",
     lastName: "B",
     enabled: true,
-    attributes: { tenant_id: ["01900000-0000-7000-8000-000000000001"], principal_type: ["user"] },
+    attributes: { tenant_id: [TENANT], principal_type: ["user"] },
     credentials: [{ type: "password", value: PASSWORD, temporary: false }],
     requiredActions: enrol ? ["webauthn-register-passwordless"] : [],
   });
@@ -286,6 +301,13 @@ describe("the staff realm (PR-EQ-031)", () => {
 
     const first = await signIn(d, username, k, { acr_values: "aal3" });
     expect(first.pages).toEqual(["passkey"]);
+    // The job that watches staff accounts reads the same credential from Keycloak (#343).
+    const users = await api<Array<{ id: string }>>("GET", `/users?username=${username}`);
+    const seen = await identity().passkeysOf(TENANT, users[0]!.id);
+    expect(seen).toEqual([
+      { id: expect.any(String), kind: "passkey", createdAt: expect.any(String) },
+    ]);
+    expect(Math.abs(Date.parse(seen[0]!.createdAt!) - Date.now())).toBeLessThan(120_000);
     expect((await exchange(first)).claims).toMatchObject({
       acr: "aal3",
       amr: expect.arrayContaining(["hwk"]) as string[],

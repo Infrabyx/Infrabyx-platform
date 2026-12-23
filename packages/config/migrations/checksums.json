@@ -8,5 +8,6 @@
   "0007_setting_version.sql": "e9a304d18e0cfcaf3ddd2bbb83fdfd369eb41aafcde1e0ed45c4ed62d454c22d",
   "0008_ui_preference.sql": "6790d87b685cbdf73c7a949ec9da05a71d40cb1c1cde8e216bbc952f30b699dd",
   "0009_product_branch_role_tiers.sql": "995be25837bc000258314cf2b2f8b6a6180c85d1c28ab191eaa693a496bff8f7",
-  "0010_setting_guard.sql": "bb0a71c0e9f14c06fbc5fa93ba74a38760bb33a4c1b54dc832ca39571f926c12"
+  "0010_setting_guard.sql": "bb0a71c0e9f14c06fbc5fa93ba74a38760bb33a4c1b54dc832ca39571f926c12",
+  "0011_setting_guard_removal.sql": "f9943be48f5eaedab6853c4404a0ed23a74145e68ee7b54097459b30b5105a73"
 }

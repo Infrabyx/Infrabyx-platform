@@ -22,6 +22,7 @@ import {
   VerifiedDomain,
   type AdapterDescriptor,
   type IdentityFactor,
+  type IdentityPasskey,
   type IdentityPort,
   type IdentityProviderInfo,
   type IdentityProviderSpec,
@@ -1171,6 +1172,18 @@ export class KeycloakIdentity implements IdentityPort {
       ...(c.userLabel ? { label: c.userLabel } : {}),
       ...(c.createdDate ? { createdAt: new Date(c.createdDate).toISOString() } : {}),
     }));
+  }
+
+  /** For the job that watches staff accounts (owner answer #343). */
+  async passkeysOf(tid: string, sub: string): Promise<IdentityPasskey[]> {
+    const u = await this.userOfTenant({ tid, sub });
+    return (await this.credentials(u.id))
+      .filter((c) => c.type.startsWith("webauthn"))
+      .map((c) => ({
+        id: c.id,
+        kind: c.type === "webauthn-passwordless" ? "passkey" : "second_factor",
+        ...(c.createdDate ? { createdAt: new Date(c.createdDate).toISOString() } : {}),
+      }));
   }
 
   async removeFactor(

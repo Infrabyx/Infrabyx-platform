@@ -144,6 +144,15 @@ export interface IdentityFactor {
   createdAt?: string;
 }
 
+/** A passkey or security key on an account; never its secret, its public key or its name. */
+export interface IdentityPasskey {
+  id: string;
+  /** `passkey` signs in alone (and can prove `aal3`); `second_factor` follows a password. */
+  kind: "passkey" | "second_factor";
+  /** When it was added, by the identity provider's clock; absent when it does not say. */
+  createdAt?: string;
+}
+
 /** One open session. The IP address is left out on purpose. */
 export interface IdentitySession {
   id: string;
@@ -230,6 +239,13 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    * product records each read in its audit ledger.
    */
   signInHistory?(claims: OwnSessionClaims, o: { days: number }): Promise<SignInEvent[]>;
+  /**
+   * The passkeys and security keys on the account of `sub`, a person of tenant `tid`, for the
+   * platform's own job that watches staff accounts (`StaffKeys` in `@infrabyx/tenancy`; owner answer
+   * #343). Never for a screen about another person. IPB-IDN-001 `tenant_mismatch` for a person of
+   * another tenant. Optional: an adapter without it refuses with IPB-PORT-001 `unsupported`.
+   */
+  passkeysOf?(tid: string, sub: string): Promise<IdentityPasskey[]>;
   /**
    * Tell the IdP that a person now holds `roles`, so that it asks for a second factor at their next
    * sign-in when one of them is on the factor floor and none is set up (EquatorCl PR-EQ-029 (3)).

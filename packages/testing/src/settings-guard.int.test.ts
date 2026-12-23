@@ -53,6 +53,8 @@ const offKey: SettingDef = {
   default: false,
   mcDeactivate: "R2",
 };
+/** On unless somebody says otherwise. */
+const onKey: SettingDef = { ...offKey, key: "eqr.alerts.on", default: true };
 const pattern: SettingDef = {
   ...base,
   key: "eqr.panel.{id}.limit",
@@ -61,7 +63,7 @@ const pattern: SettingDef = {
 };
 /** An exact key that the governed pattern also matches: the registry finds the exact one. */
 const shadow: SettingDef = { ...base, key: "eqr.panel.free.limit" };
-const defs = [open, governed, locked, offKey, pattern, shadow];
+const defs = [open, governed, locked, offKey, onKey, pattern, shadow];
 const registry = new SettingsRegistry([...defaultRegistry.all(), ...defs]);
 
 const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
@@ -107,6 +109,9 @@ const unguarded = async (work: () => Promise<unknown>) => {
     await syncSettingGuard(db.admin, registry);
   }
 };
+/** Every stored value of a key gone, for the next case. */
+const wipe = (key: string) =>
+  unguarded(() => db.admin.query("delete from config.setting_value where key = $1", [key]));
 /** The request's own version made ACTIVE by hand, without the engine. */
 const forceActive = async (key: string, request: string) => {
   await retire(key);
@@ -320,8 +325,95 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     expect(await stored(offKey.key)).toBe(true);
   });
 
+  it("asks a checker for a removal that switches a setting off, and for no other (#338 (3))", async () => {
+    const remove = async (key: string) => {
+      const d = await svc.propose(maker, key, T, null, { reason: "Back to the default" });
+      return svc.submit(maker, d.id);
+    };
+    const platform = (key: string, value: unknown) =>
+      db.admin.query(
+        `insert into config.setting_value (id, key, tier, value, updated_by)
+         values ($1, $2, 'PLATFORM', $3::jsonb, 'usr_p')
+         on conflict (key, tier, scope_id) do update set value = excluded.value`,
+        [newId("set"), key, JSON.stringify(value)],
+      );
+    const noChecker = /no approved request/;
+
+    // The default is off, so removing the explicit true switches it off.
+    expect(await stored(offKey.key)).toBe(true);
+    await expect(clear(offKey.key)).rejects.toThrow(noChecker);
+    const r = await remove(offKey.key);
+    expect(r.status).toBe("pending");
+    expect(await stored(offKey.key)).toBe(true);
+    await engine.decide(checker, (r as { requestId: string }).requestId, "approve");
+    expect(await stored(offKey.key)).toBeUndefined();
+
+    // An explicit false, or a true under a platform value that is on, goes without one.
+    await svc.set(maker, offKey.key, T, false);
+    expect((await remove(offKey.key)).status).toBe("applied");
+    await svc.set(maker, offKey.key, T, true);
+    await platform(offKey.key, true);
+    expect((await remove(offKey.key)).status).toBe("applied");
+    await wipe(offKey.key);
+
+    // The default is on: free, unless a tier outside this one says off.
+    await svc.set(maker, onKey.key, T, true);
+    expect((await remove(onKey.key)).status).toBe("applied");
+    await svc.set(maker, onKey.key, T, true);
+    await clear(onKey.key);
+    await svc.set(maker, onKey.key, T, true);
+    await platform(onKey.key, false);
+    expect((await remove(onKey.key)).status).toBe("pending");
+    await expect(clear(onKey.key)).rejects.toThrow(noChecker);
+    // A plan's value counts too: which plan the tenant has is not known here.
+    await platform(onKey.key, true);
+    await db.admin.query(
+      `insert into config.setting_value (id, key, tier, scope_id, value, updated_by)
+       values ($1, $2, 'PLAN', 'pln_free', 'false'::jsonb, 'usr_p')`,
+      [newId("set"), onKey.key],
+    );
+    expect((await remove(onKey.key)).status).toBe("pending");
+    await expect(clear(onKey.key)).rejects.toThrow(noChecker);
+
+    // Units nest, so for a unit's value another unit that is off counts.
+    await wipe(onKey.key);
+    const takeover = async () =>
+      (
+        await db.admin.query<{ off: boolean }>(
+          "select config.setting_takeover_off($1, 'UNIT', 'tnt_a') as off",
+          [onKey.key],
+        )
+      ).rows[0]?.off;
+    expect(await takeover()).toBe(false);
+    await db.admin.query(
+      `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
+       values ($1, $2, 'UNIT', 'unt_parent', 'tnt_a', 'false'::jsonb, 'usr_p')`,
+      [newId("set"), onKey.key],
+    );
+    expect(await takeover()).toBe(true);
+
+    // A removal dated ahead meets the same rule, and SQL cannot write one as in force.
+    await svc.set(maker, offKey.key, T, true);
+    await expect(
+      raw(
+        `insert into config.setting_version
+           (id, key, tier, scope_id, tenant_id, value, effective_from, status, created_by)
+         values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', null, now() - interval '1 minute', 'SCHEDULED', 'usr_maker')`,
+        [newId("stv"), offKey.key],
+      ),
+    ).rejects.toThrow(noChecker);
+
+    // Rules loaded before config/0011 refuse no removal until they are loaded again.
+    await db.admin.query("update config.setting_rule set default_on = null");
+    expect((await settingGuardStatus(db.admin, registry)).inSync).toBe(false);
+    await clear(offKey.key);
+    await syncSettingGuard(db.admin, registry);
+    await wipe(onKey.key);
+    await svc.set(maker, offKey.key, T, true);
+  });
+
   it("withdraws a scheduled version that no checker approved once the key needs one", async () => {
-    await db.admin.query("delete from config.setting_value where key = $1", [offKey.key]);
+    await wipe(offKey.key);
     const d = await svc.propose(maker, offKey.key, T, false, {
       effectiveFrom: new Date(Date.now() + 3_600_000).toISOString(),
       reason: "Off in an hour",

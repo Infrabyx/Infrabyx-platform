@@ -16,7 +16,7 @@ Tenant context, the transaction kernel, RLS tooling, outbox/inbox, the maker-che
 ## Approvals, break-glass, impersonation
 
 - `ApprovalsEngine` implements `ApprovalGateway`: `request` (inside the caller's mutation), `decide`, `execute`, `cancel`, `register(action, { checkerRoles, execute, delayMinutes })`. Risk classes per IPB-02 §02.4.6.1: R4 waits ≥ 60 min, R5 ≥ 72 h, tenant delete needs two checkers and 7 days. Checker ≠ maker in code (`IPB-SEC-007`) and in the database (composite FK + CHECK). Agents never check. Executing inside the window fails `IPB-SEC-008`. CONFIDENTIAL/REGULATED payloads are stored field-encrypted.
-- `BreakGlass`: request by `PLT_SUPER_ADMIN`, approval by a second `PLT_SUPER_ADMIN` or `PLT_SECURITY_OFFICER` (`IPB-SEC-009` on self-approval), ≤ 4 h, review ticket reference, `BreakGlassGranted` alert event.
+- `BreakGlass`: request by `PLT_SUPER_ADMIN`, approval by a second `PLT_SUPER_ADMIN` or `PLT_SECURITY_OFFICER` (`IPB-SEC-009` on self-approval), both with a hardware passkey of the last five minutes, ≤ 4 h, review ticket reference, `BreakGlassGranted` alert event, which is the notice to the DPO. `StaffKeys` announces new keys on staff accounts; `staffAccessReadiness` warns when too few people hold one.
 - `Impersonation`: `PLT_SUPER_ADMIN`, ticket reference, ≤ 60 min, ledgered in the target tenant and listed for its `ORG_OWNER`.
 
 ## Data protection

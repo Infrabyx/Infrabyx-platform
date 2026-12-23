@@ -82,7 +82,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 707               | `consent` 0008                                                                          |
 | run 724               | `tenancy` 0042, 0043, 0044; `connectors` 0018, **0019 before the start**; `notify` 0010 |
 
-- **Next, in this order:** #338 (3), #342 and #343 as one security minor; #340 (2); PR-OH-22 with PR-OH-24; #345; the #344
+- **Merged since, for the next release:**
+  - #338 (3), #342 and #343 (R1-D-575, 578, 579; guide §7lb; migrations `config` 0011 and `tenancy` 0045). **Products that use
+    break-glass must change their calls:** `request` and `approve` take the verified claims, and `outbox` is required.
+- **Next, in this order:** #340 (2); PR-OH-22 with PR-OH-24; #345; the #344
   sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.

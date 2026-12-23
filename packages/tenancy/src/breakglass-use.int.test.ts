@@ -7,7 +7,7 @@ import { BreakGlass, BreakGlassTenantNotices } from "./breakglass.js";
 import { PgKernel } from "./kernel.js";
 import { PgOutbox } from "./outbox.js";
 import { lintRls } from "./rls-lint/index.js";
-import { freshDb, type TestDb } from "./__tests__/pg.js";
+import { freshDb, passkeyClaims, type TestDb } from "./__tests__/pg.js";
 
 class RecordingAudit implements AuditSink {
   readonly actions: string[] = [];
@@ -52,10 +52,15 @@ describe("@IPB-02-06 break-glass visible to the tenant (R1-D-28)", () => {
     const bg = new BreakGlass({ kernel, audit, outbox, product: "FBX" });
     const g = await bg.request(
       platform("usr_sa1", ["PLT_SUPER_ADMIN"]),
+      passkeyClaims(platform("usr_sa1", ["PLT_SUPER_ADMIN"])),
       "incident INC-7 on tenant A",
       60,
     );
-    await bg.approve(platform("usr_so", ["PLT_SECURITY_OFFICER"]), g.id);
+    await bg.approve(
+      platform("usr_so", ["PLT_SECURITY_OFFICER"]),
+      passkeyClaims(platform("usr_so", ["PLT_SECURITY_OFFICER"])),
+      g.id,
+    );
     expect(await kernel.read(bgIn("tnt_a", g.id), async () => "read")).toBe("read");
     expect(await kernel.read(bgIn("tnt_a", g.id), async () => "again")).toBe("again");
     const notices = new BreakGlassTenantNotices({ kernel, audit, outbox, product: "FBX" });
