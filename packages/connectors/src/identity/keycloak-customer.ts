@@ -178,6 +178,9 @@ interface KcUser {
   id: string;
   username: string;
   enabled: boolean;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
   attributes?: Record<string, string[]>;
 }
 
@@ -354,6 +357,7 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
           );
         await this.api("POST", `/users/${id}/role-mappings/realm`, roles);
       }
+      await this.accountOpened(tenantId, id);
       return id;
     }
     this.fail(409, "no free username for this login");
@@ -496,6 +500,26 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
   }
 
   /** PR-UDF-034: the account is disabled and its login cleared; its id and username stay. */
+  protected override async idpUntouched(tenantId: string, userId: string): Promise<boolean> {
+    const u = await this.userById(userId);
+    const own = ["tenant_id", "principal_type", "customer_login"];
+    if (
+      !u.enabled ||
+      u.attributes?.tenant_id?.[0] !== tenantId ||
+      !Object.keys(u.attributes).every((k) => own.includes(k)) ||
+      u.email ||
+      u.firstName ||
+      u.lastName
+    )
+      return false;
+    const at = `/users/${encodeURIComponent(userId)}`;
+    for (const path of ["credentials", "sessions", "federated-identity", "consents"]) {
+      const { status, data } = await this.api<unknown>("GET", `${at}/${path}`);
+      if (status !== 200 || !Array.isArray(data) || data.length > 0) return false;
+    }
+    return true;
+  }
+
   protected async idpRetireLogin(a: {
     tenantId: string;
     userId: string;

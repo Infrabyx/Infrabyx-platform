@@ -144,6 +144,99 @@ describe("adding a second login (PR-EQ-013)", () => {
     expect(await f.idp.secondLogin(me.claims)).toBeUndefined();
   });
 
+  describe("a login whose account nobody ever signed in to (owner answer #340 (2))", () => {
+    const withCheck = (empty = async () => true) => {
+      const asked: string[] = [];
+      const f = setup({
+        holdsNoRecord: async (a) => {
+          asked.push(a.userId);
+          return empty();
+        },
+      });
+      // Someone typed the address once and never entered the code.
+      const typed = () =>
+        f.idp.startChallenge({ tenantId: T, ...MAIL, dpopProof: f.proof(testDevice()) });
+      return { ...f, typed, asked };
+    };
+
+    it("closes that account after both codes, and links the login", async () => {
+      const f = withCheck();
+      await f.typed();
+      const me = await f.signIn(PHONE);
+      const confirm = await f.link(me, PHONE, MAIL);
+      expect(await reason(confirm({ addedCode: "x" }))).toBe("code");
+      expect(f.asked).toEqual([]);
+      expect(await confirm()).toEqual({ noticed: true });
+      expect(f.asked).toHaveLength(1);
+      expect((await f.signIn(MAIL)).claims.sub).toBe(me.claims.sub);
+    });
+
+    it("refuses an account someone signed in to, even once every device is signed out", async () => {
+      const f = withCheck();
+      const her = await f.signIn(MAIL);
+      await f.idp.revokeDevice(T, her.claims.sub, her.claims.deviceId);
+      const me = await f.signIn(PHONE);
+      expect(await reason((await f.link(me, PHONE, MAIL))())).toBe("login_taken");
+      expect(f.asked).toEqual([]);
+      expect((await f.signIn(MAIL)).claims.sub).toBe(her.claims.sub);
+    });
+
+    it("refuses when the product holds a record, cannot say, or gives no check", async () => {
+      for (const [f, why] of [
+        [withCheck(async () => false), "login_taken"],
+        [withCheck(async () => Promise.reject(new Error("no answer"))), "Error: no answer"],
+      ] as const) {
+        await f.typed();
+        const me = await f.signIn(PHONE);
+        expect(await reason((await f.link(me, PHONE, MAIL))())).toBe(why);
+        expect(await f.idp.secondLogin(me.claims)).toBeUndefined();
+        // The account is as it was: its owner can sign in.
+        expect((await f.signIn(MAIL)).claims.sub).not.toBe(me.claims.sub);
+      }
+      const f = setup();
+      await f.idp.startChallenge({ tenantId: T, ...MAIL, dpopProof: f.proof(testDevice()) });
+      const me = await f.signIn(PHONE);
+      expect(await reason((await f.link(me, PHONE, MAIL))())).toBe("login_taken");
+    });
+
+    it("a sign-in under way either wins or is refused, never both", async () => {
+      const start = async (f: ReturnType<typeof withCheck>, d: TestDevice) => {
+        f.wait();
+        const c = await f.idp.startChallenge({ tenantId: T, ...MAIL, dpopProof: f.proof(d) });
+        const code = f.code(MAIL.login);
+        return () =>
+          f.idp.verifyChallenge({
+            tenantId: T,
+            challengeId: c.challengeId,
+            code,
+            dpopProof: f.proof(d),
+          });
+      };
+      // While the product is asked: the account is held, so the sign-in fails and the link stands.
+      let during: () => Promise<unknown> = async () => undefined;
+      let seen: string | null = null;
+      const f = withCheck(async () => {
+        seen = await reason(during());
+        return true;
+      });
+      const me = await f.signIn(PHONE);
+      during = await start(f, testDevice());
+      expect(await (await f.link(me, PHONE, MAIL))()).toEqual({ noticed: true });
+      expect(seen).toContain("being closed");
+      // Just before the claim: the sign-in stands and the link is refused.
+      const g = withCheck();
+      const you = await g.signIn(PHONE);
+      const go = await start(g, testDevice());
+      const confirm = await g.link(you, PHONE, MAIL);
+      const real = g.store.unusedAccounts.claim;
+      g.store.unusedAccounts.claim = async (...a) => {
+        await go();
+        return real(...a);
+      };
+      expect(await reason(confirm())).toBe("login_taken");
+    });
+  });
+
   it("two accounts cannot link one login", async () => {
     const f = setup();
     const a = await f.signIn(PHONE);

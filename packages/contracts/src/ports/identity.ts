@@ -580,7 +580,8 @@ export interface CustomerIdentityPort extends Port {
   }): Promise<CustomerChallenge>;
   /**
    * Finish it with both codes, on the device that started it. Refused with IPB-IDN-001
-   * `login_taken` when the new login has an account of its own: nothing is merged.
+   * `login_taken` when the new login has an account of its own: nothing is merged. An adapter may
+   * close such an account when nobody ever signed in to it and it holds no record of any kind.
    */
   confirmLoginLink?(req: {
     claims: CustomerLoginClaims;

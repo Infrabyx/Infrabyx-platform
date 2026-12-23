@@ -107,6 +107,7 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
     if (!id) {
       id = `fake-${toBase64Url(randomBytes(12))}`;
       this.accounts.set(k, id);
+      await this.accountOpened(tenantId, id);
     }
     return id;
   }
@@ -127,6 +128,9 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   }) {
     this.accounts.delete(`${a.tenantId}|${a.from}`);
     this.accounts.set(`${a.tenantId}|${a.to}`, a.userId);
+  }
+  protected override async idpUntouched() {
+    return true;
   }
   protected override async idpRetireLogin(a: { tenantId: string; login: string }) {
     this.accounts.delete(`${a.tenantId}|${a.login}`);

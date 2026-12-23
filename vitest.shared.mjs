@@ -23,7 +23,8 @@ export function packageConfig() {
       include: integration ? ["src/**/*.int.test.ts"] : ["src/**/*.test.ts"],
       exclude: integration ? ["dist/**"] : ["src/**/*.int.test.ts", "dist/**"],
       testTimeout: integration ? 120_000 : 10_000,
-      hookTimeout: integration ? 300_000 : 10_000,
+      // Setup only (a throwaway RSA key, a bundle): on a busy runner it may wait for a processor.
+      hookTimeout: integration ? 300_000 : 60_000,
       fileParallelism: !integration,
     },
   });
