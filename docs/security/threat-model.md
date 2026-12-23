@@ -2201,6 +2201,10 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 - **S (a customer sent to somebody else's payment page):** the router compares a checkout URL's scheme and exact host with the adapter's own list before the caller sees it; a user name, a password or a port in the URL is refused, and so is any URL from an adapter that lists no host. **R (a late payment lost):** nothing on the webhook or reconciliation path reads the expiry, so a capture after it is always reported; a contract case per gateway proves it. **T (paying an old price):** an expired order opens no checkout. With Razorpay a page already open can still pay until Checkout's `timeout`, and the product sees it as a late payment. **E:** a refund of a late payment still needs its approved request.
 
+### 3.300 Expired idempotency keys kept as a log (PR-FBX-23, R1-D-562)
+
+- **I (answers kept longer than needed):** off by default; where a product turns it on, the stored answers stay in the tenant's own rows under the same forced RLS, for at most 3650 days, and the days belong in that product's retention schedule. **T (a kept key answering a new request):** an expired key never answers; a new request deletes and replaces it, as before.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

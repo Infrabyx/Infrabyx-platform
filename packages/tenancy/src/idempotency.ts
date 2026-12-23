@@ -151,15 +151,26 @@ export async function idempotent<T>(
   return { ...out, replayed: false };
 }
 
-/** The per-tenant expiry job (daily through `TenantSweep`): deletes expired keys in batches. */
+/**
+ * The per-tenant expiry job (daily through `TenantSweep`): deletes expired keys in batches.
+ * `retainDays` (Finbyx PR-FBX-23; default 0, as before) keeps the rows that many days after they
+ * expire, as a log. An expired key is free for a new request either way, and that request replaces
+ * the row.
+ */
 export class IdempotencyExpiry {
   constructor(
     private readonly o: {
       kernel: MutationKernel;
       audit: AuditSink;
       batch?: number;
+      /** Whole days, 0 to 3650. */
+      retainDays?: number;
     },
-  ) {}
+  ) {
+    const d = o.retainDays ?? 0;
+    if (!Number.isInteger(d) || d < 0 || d > 3650)
+      throw new RangeError("retainDays is a whole number of days, 0 to 3650");
+  }
 
   async purgeTenant(ctx: KernelContext): Promise<number> {
     const batch = Math.min(this.o.batch ?? 1000, 10_000);
@@ -170,16 +181,19 @@ export class IdempotencyExpiry {
         async (tx) => {
           const r = await tx.query<{ key: string }>(
             `delete from tenancy.idempotency_key where key in (
-               select key from tenancy.idempotency_key where expires_at < now()
+               select key from tenancy.idempotency_key where expires_at < now() - make_interval(days => $2)
                 order by expires_at limit $1)
              returning key`,
-            [batch],
+            [batch, this.o.retainDays ?? 0],
           );
           await this.o.audit.record(tx, {
             action: "api.idempotency.expire",
             resourceType: "api.idempotency_key",
             resourceId: "expired",
-            after: { deleted: r.rows.length },
+            after: {
+              deleted: r.rows.length,
+              ...(this.o.retainDays ? { retain_days: this.o.retainDays } : {}),
+            },
           });
           return r.rows.length;
         },
