@@ -196,6 +196,141 @@ export interface KeycloakRealmSpec {
    * the IP address with each event. 0 turns the events off again; omitted, the realm is left as it is.
    */
   signInEventDays?: number;
+  /**
+   * Keycloak's own pages (password, second factor, required actions, account) in the product's
+   * colours, logo, name and languages (EquatorCl PR-EQ-031, R1-D-567). Omitted, the realm keeps
+   * the look, name and languages it has. Needs the `infrabyx` theme, which the Keycloak customer
+   * image carries (`infra/keycloak/customer-otp`).
+   */
+  pages?: KeycloakPages;
+  /**
+   * The `aal3` level that staff elevation asks for (PR-EQ-028, PR-EQ-031; R1-D-567): a sign-in with
+   * `acr_values=aal3` asks, every time, for a passkey of one of these hardware models, and only then
+   * does the token say `acr: aal3`. Staff realms only, since the list then binds every passkey of
+   * the realm. The list holds the AAGUIDs of the models the operator issues; Keycloak must also
+   * trust their makers' attestation roots (`KC_TRUSTSTORE_PATHS`), or it refuses the key. Give a
+   * person the `webauthn-register-passwordless` required action to enrol. Omitted, nothing changes.
+   */
+  hardwarePasskeys?: { aaguids: readonly string[] };
+}
+
+/** The browser flow of a realm with `hardwarePasskeys`. */
+export const KEYCLOAK_STAFF_FLOW = "ipb-staff-browser";
+
+const AAGUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function hardwarePasskeySettings(spec: KeycloakRealmSpec): Record<string, unknown> {
+  const aaguids = spec.hardwarePasskeys?.aaguids;
+  if (!aaguids) return {};
+  if (spec.profile !== "staff")
+    throw new TypeError("hardwarePasskeys is for a realm with the staff profile");
+  // All zeros is what a key that will not name its model sends.
+  if (aaguids.length === 0 || !aaguids.every((a) => AAGUID.test(a) && /[1-9a-f]/.test(a)))
+    throw new RangeError("hardwarePasskeys.aaguids is a list of lower-case, non-zero AAGUIDs");
+  return {
+    webAuthnPolicyPasswordlessAttestationConveyancePreference: "direct",
+    webAuthnPolicyPasswordlessAcceptableAaguids: [...aaguids],
+    attributes: { "acr.loa.map": JSON.stringify({ aal1: 1, aal3: 3 }) },
+  };
+}
+
+type StaffStep = {
+  requirement: "REQUIRED" | "ALTERNATIVE" | "CONDITIONAL";
+  provider?: string;
+  config?: Record<string, string>;
+  flow?: string;
+  steps?: StaffStep[];
+};
+
+/**
+ * Keycloak's own sign-in (cookie, SSO, password, then the second factor a person has) as level 1,
+ * and the hardware passkey as level 3. Level 3 has no lifetime (`loa-max-age` 0), so a passkey shown
+ * earlier in the session never counts again. A person with no such passkey stays at level 1.
+ */
+function staffFlowSteps(sessionSeconds: number): StaffStep[] {
+  const level = (n: number, maxAge: number): StaffStep => ({
+    requirement: "REQUIRED",
+    provider: "conditional-level-of-authentication",
+    config: { "loa-condition-level": String(n), "loa-max-age": String(maxAge) },
+  });
+  const configured: StaffStep = {
+    requirement: "REQUIRED",
+    provider: "conditional-user-configured",
+  };
+  return [
+    { requirement: "ALTERNATIVE", provider: "auth-cookie" },
+    { requirement: "ALTERNATIVE", provider: "identity-provider-redirector" },
+    {
+      requirement: "ALTERNATIVE",
+      flow: `${KEYCLOAK_STAFF_FLOW} forms`,
+      steps: [
+        {
+          requirement: "CONDITIONAL",
+          flow: `${KEYCLOAK_STAFF_FLOW} level 1`,
+          steps: [
+            level(1, sessionSeconds),
+            { requirement: "REQUIRED", provider: "auth-username-password-form" },
+            {
+              requirement: "CONDITIONAL",
+              flow: `${KEYCLOAK_STAFF_FLOW} second factor`,
+              steps: [configured, { requirement: "REQUIRED", provider: "auth-otp-form" }],
+            },
+          ],
+        },
+        {
+          requirement: "CONDITIONAL",
+          flow: `${KEYCLOAK_STAFF_FLOW} level 3`,
+          steps: [
+            level(3, 0),
+            configured,
+            { requirement: "REQUIRED", provider: "webauthn-authenticator-passwordless" },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+export interface KeycloakPages {
+  /** The name people read above the form, 1 to 60 characters; plain text. */
+  displayName: string;
+  /**
+   * The languages the product has approved, by Keycloak's locale codes (`en`, `hi`). With one
+   * language no language menu is shown. Keycloak has no text of its own in an Indian language:
+   * put the product's approved file in `brand/messages/`, or the pages fall back to English.
+   */
+  languages: readonly string[];
+  /** Default: the first language. */
+  defaultLanguage?: string;
+}
+
+/** The theme of the Keycloak customer image that reads a product's `brand/` folder (PR-EQ-031). */
+export const KEYCLOAK_THEME = "infrabyx";
+
+/** The realm fields of `pages`; a value Keycloak would show or accept wrongly is refused first. */
+export function keycloakPageSettings(p: KeycloakPages): Record<string, unknown> {
+  const name = p.displayName.trim();
+  if (name.length < 1 || name.length > 60 || /[<>&\p{Cc}]/u.test(name))
+    throw new RangeError("pages.displayName is 1 to 60 characters of plain text");
+  if (
+    p.languages.length === 0 ||
+    new Set(p.languages).size !== p.languages.length ||
+    !p.languages.every((l) => /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/.test(l))
+  )
+    throw new RangeError("pages.languages is a list of different locale codes, such as en or hi");
+  const fallback = p.defaultLanguage ?? p.languages[0]!;
+  if (!p.languages.includes(fallback))
+    throw new RangeError("pages.defaultLanguage is not one of pages.languages");
+  return {
+    displayName: name,
+    // Keycloak shows this one first if it is set, as HTML.
+    displayNameHtml: "",
+    loginTheme: KEYCLOAK_THEME,
+    accountTheme: KEYCLOAK_THEME,
+    internationalizationEnabled: true,
+    supportedLocales: [...p.languages],
+    defaultLocale: fallback,
+  };
 }
 
 /** The events `signInHistory` reads, and the only ones the realm then keeps. */
@@ -388,6 +523,7 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     ...KEYCLOAK_IPB_SETTINGS,
     passwordPolicy: keycloakPasswordPolicy(spec.passwordBlacklist),
     ...KEYCLOAK_SESSION_PROFILES[spec.profile],
+    ...(spec.pages ? keycloakPageSettings(spec.pages) : {}),
     permanentLockout: false,
     waitIncrementSeconds: 60,
     maxFailureWaitSeconds: 900,
@@ -414,6 +550,7 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     webAuthnPolicyPasswordlessPasskeysEnabled: spec.passkeys,
     webAuthnPolicyRpId: spec.rpId ?? "",
     webAuthnPolicySignatureAlgorithms: ["ES256"],
+    ...hardwarePasskeySettings(spec),
     roles: {
       realm: [
         { name: MFA_MARKER_ROLE, description: "IPB-02-02 marker; not a platform role" },
@@ -1712,12 +1849,91 @@ export class KeycloakIdentity implements IdentityPort {
       if (a.name === "firstName" || a.name === "lastName") delete a.required;
     await call("PUT", `/${realm}/users/profile`, profile);
 
+    // The staff browser flow (`hardwarePasskeys`, R1-D-567): built whole, and bound only when whole.
+    // One that differs is taken out of use first, so that until the new one is ready the realm signs
+    // people in without `aal3`, never with a half-built level.
+    if (o.spec.hardwarePasskeys) {
+      type Exec = {
+        id: string;
+        level: number;
+        displayName?: string;
+        providerId?: string;
+        requirement: string;
+        authenticationFlow?: boolean;
+        authenticationConfig?: string;
+      };
+      const auth = `/${realm}/authentication`;
+      const execsOf = (alias: string) =>
+        call<Exec[]>("GET", `${auth}/flows/${encodeURIComponent(alias)}/executions`);
+      const steps = staffFlowSteps(KEYCLOAK_SESSION_PROFILES[o.spec.profile].ssoSessionMaxLifespan);
+      const plan = (list: StaffStep[], depth = 0): string[] =>
+        list.flatMap((s) => [
+          [depth, s.flow ?? s.provider, s.requirement, s.config?.["loa-max-age"] ?? ""].join("|"),
+          ...plan(s.steps ?? [], depth + 1),
+        ]);
+      const found = async (): Promise<string[]> =>
+        Promise.all(
+          (await execsOf(KEYCLOAK_STAFF_FLOW)).map(async (e) => {
+            const isLevel = e.providerId === "conditional-level-of-authentication";
+            const config =
+              isLevel && e.authenticationConfig
+                ? await call<{ config?: Record<string, string> }>(
+                    "GET",
+                    `${auth}/config/${e.authenticationConfig}`,
+                  )
+                : undefined;
+            const name = e.authenticationFlow ? e.displayName : e.providerId;
+            return [e.level, name, e.requirement, config?.config?.["loa-max-age"] ?? ""].join("|");
+          }),
+        );
+      const build = async (parent: string, list: StaffStep[]): Promise<void> => {
+        const path = `${auth}/flows/${encodeURIComponent(parent)}/executions`;
+        for (const s of list) {
+          const known = new Set((await execsOf(parent)).map((e) => e.id));
+          await (s.flow
+            ? call("POST", `${path}/flow`, { alias: s.flow, type: "basic-flow", description: "" })
+            : call("POST", `${path}/execution`, { provider: s.provider }));
+          const added = (await execsOf(parent)).find((e) => !known.has(e.id))!;
+          await call("PUT", path, { ...added, requirement: s.requirement });
+          if (s.config)
+            await call("POST", `${auth}/executions/${added.id}/config`, {
+              alias: `ipb-loa-${added.id.slice(0, 8)}`,
+              config: s.config,
+            });
+          if (s.steps) await build(s.flow!, s.steps);
+        }
+      };
+      const flows = await call<Array<{ id: string; alias: string }>>("GET", `${auth}/flows`);
+      const old = flows.find((f) => f.alias === KEYCLOAK_STAFF_FLOW);
+      if (!old || (await found()).join() !== plan(steps).join()) {
+        if (old) {
+          await call("PUT", `/${realm}`, { browserFlow: "browser" });
+          await call("DELETE", `${auth}/flows/${old.id}`);
+        }
+        await call("POST", `${auth}/flows`, {
+          alias: KEYCLOAK_STAFF_FLOW,
+          description: "IPB staff sign-in with the hardware passkey level (aal3)",
+          providerId: "basic-flow",
+          topLevel: true,
+          builtIn: false,
+        });
+        await build(KEYCLOAK_STAFF_FLOW, steps);
+        if ((await found()).join() !== plan(steps).join())
+          fail(500, "the staff sign-in flow read back different, and");
+      }
+      await call("PUT", `/${realm}`, { browserFlow: KEYCLOAK_STAFF_FLOW });
+    }
+
     // `amr` references on the built-in browser and direct-grant flows. Keycloak keeps a reference
     // while `authTime + maxAge >= now` (whole seconds), so the maximum age is the session's
     // lifetime: a factor proved in a session is reported for that session, and no longer. With 0
     // the reference survived only a code exchange in the same second as the step, and no refresh.
     const maxAge = String(KEYCLOAK_SESSION_PROFILES[o.spec.profile].ssoSessionMaxLifespan);
-    for (const flow of ["browser", "direct grant"]) {
+    for (const flow of [
+      "browser",
+      "direct grant",
+      ...(o.spec.hardwarePasskeys ? [KEYCLOAK_STAFF_FLOW] : []),
+    ]) {
       const execs = await call<
         Array<{ id: string; providerId?: string; authenticationConfig?: string }>
       >("GET", `/${realm}/authentication/flows/${encodeURIComponent(flow)}/executions`);

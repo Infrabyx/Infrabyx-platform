@@ -238,4 +238,35 @@ describe("connectors.kyc_digilocker_pull (PR-UDF-040, threat model §3.136)", ()
       ),
     ).rejects.toMatchObject({ meta: { reason: "consent_used" } });
   });
+
+  it("PR-EQ-021: the record of an attributes call holds no attribute; its key is good for that request only", async () => {
+    const p = new DigioKyc({
+      storage: new MemoryStorage(),
+      enabled: () => true,
+      clientId: () => dg.clientId,
+      clientSecret: () => dg.clientSecret,
+      consents: new MemoryReplayStore(),
+      currentTenant: () => "tnt_a",
+      pulls: store(),
+      baseUrl: dg.url,
+      allowLoopbackHttp: true,
+    });
+    const r = {
+      consentSession: dg.completedDigilocker(["ADHAR"]),
+      docTypes: ["ADHAR" as const],
+      attributes: ["name" as const, "dob" as const],
+    };
+    const call = { tenantId: "tnt_a", idempotencyKey: "dl-attr-1" };
+    const [first] = await p.digilockerAttributes(r, call);
+    expect(first).toMatchObject({ name: "Asha Verma", dob: "1990-01-31", missing: [] });
+    expect((await p.digilockerAttributes(r, call))[0]).toMatchObject({ name: "Asha Verma" });
+    await expect(
+      p.digilockerPull({ consentSession: r.consentSession, docTypes: r.docTypes }, call),
+    ).rejects.toMatchObject({ code: "IPB-PORT-004" });
+    const kept = JSON.stringify([
+      (await db.admin.query("select * from connectors.kyc_digilocker_pull")).rows,
+      (await db.admin.query("select * from audit.ledger where action like 'connectors.kyc%'")).rows,
+    ]);
+    expect(kept).not.toMatch(/Asha|1990-01-31/);
+  });
 });

@@ -25,6 +25,7 @@ import {
   mapDigioAadhaarOtpRefusal,
   mapDigioAadhaarOtpVerify,
   mapDigioDigilockerStart,
+  mapDigioDigilockerAttributes,
 } from "../digio.js";
 import { MemoryDigilockerPullStore } from "../digilocker-pulls.js";
 import { holdsAadhaarNumber, MemoryAadhaarOtpVerifyStore } from "../aadhaar-otp.js";
@@ -294,6 +295,60 @@ describe("PR-UDF-040 Digio DigiLocker start, evidence and keyed pulls", () => {
         { idempotencyKey: "k-crash-2" },
       ),
     ).rejects.toMatchObject({ meta: { reason: "consent_used" } });
+  });
+
+  it("PR-EQ-021: attributes come from the vendor's answer, with no file fetched or stored; what Digio leaves out is named", async () => {
+    const consentSession = dg.completedDigilocker(["PANCR", "ADHAR", "DRVLC"]);
+    const before = dg.requests.length;
+    const sets = await digio().digilockerAttributes({
+      consentSession,
+      docTypes: ["PANCR", "ADHAR", "DRVLC", "PSPRT"],
+      attributes: ["name", "dob", "idLast4", "issuer"],
+    });
+    expect(dg.requests.slice(before).filter((r) => r.path.includes("/media/"))).toEqual([]);
+    expect(sets.map(({ evidence, ...d }) => ({ ...d, ref: evidence.vendorRef }))).toEqual([
+      {
+        docType: "PANCR",
+        signatureValid: true,
+        name: "ASHA VERMA",
+        issuer: "digilocker-stub",
+        idLast4: "234F",
+        missing: ["dob"],
+        ref: consentSession,
+      },
+      {
+        docType: "ADHAR",
+        signatureValid: true,
+        name: "Asha Verma",
+        dob: "1990-01-31",
+        issuer: "digilocker-stub",
+        idLast4: "0124",
+        missing: [],
+        ref: consentSession,
+      },
+      // Shared, but Digio reports no details of it; the passport was not shared at all.
+      {
+        docType: "DRVLC",
+        signatureValid: null,
+        issuer: "digilocker-stub",
+        missing: ["name", "dob", "idLast4"],
+        ref: consentSession,
+      },
+    ]);
+  });
+
+  it("PR-EQ-021: a date that is not one is missing, and only four characters of a number leave the mapper", () => {
+    const map = (pan: Record<string, unknown>) =>
+      mapDigioDigilockerAttributes({ details: { pan } }, ["PANCR"], ["dob", "idLast4"])[0];
+    expect(map({ dob: "31/02/1990", id_number: "x" })).toEqual({
+      docType: "PANCR",
+      signatureValid: null,
+      missing: ["dob", "idLast4"],
+    });
+    expect(map({ dob: "1990-01-31", id_number: "234567890124" })).toMatchObject({
+      dob: "1990-01-31",
+      idLast4: "0124",
+    });
   });
 });
 

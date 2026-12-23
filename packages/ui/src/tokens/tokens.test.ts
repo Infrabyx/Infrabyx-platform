@@ -1,4 +1,5 @@
 // @IPB-06-AT-10: every declared pair meets its floor in all four themes, for every product.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMPONENT_CSS } from "../styles.js";
 import { WORKBENCH_CSS } from "../workbench.js";
@@ -357,5 +358,21 @@ describe("Equator's own theme and a product's whole token set (PR-EQ-019)", () =
     expect(all).toMatch(/var\(--pagetabs-edge,\s*linear-gradient/);
     expect(themeCss("OH")).not.toContain("--radius-chip");
     expect(themeCss("EQ")).toContain("--control-edge: var(--color-border-strong);");
+  });
+});
+
+describe("Keycloak's pages in a product's look (PR-EQ-031)", () => {
+  const dir = new URL("../../../../infra/keycloak/customer-otp/", import.meta.url);
+  it("ships the platform's own tokens as the brand a product replaces", () => {
+    expect(readFileSync(new URL("brand/brand.css", dir), "utf8")).toBe(themeCss("GRP"));
+  });
+  it("uses only tokens that every product's sheet has", () => {
+    const css = readFileSync(new URL("theme/shared/infrabyx.css", dir), "utf8");
+    const used = [...css.matchAll(/var\((--(?!pf-|keycloak-)[a-z0-9-]+)\)/g)].map((m) => m[1]!);
+    expect(used.length).toBeGreaterThan(40);
+    for (const product of ["EQ", "FBX", "LD", "LDC", "GRP"] as const) {
+      const sheet = themeCss(product);
+      expect(used.filter((name) => !sheet.includes(`${name}: `))).toEqual([]);
+    }
   });
 });

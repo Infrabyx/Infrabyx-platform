@@ -11,7 +11,8 @@
 // - starting a DigiLocker session (PR-UDF-040): `POST /client/kyc/v2/request/with_template` with the
 //   tenant's template, answered with the request id and an access token with its expiry; the
 //   customer signs in at Digio's gateway, which sends them back to the return address;
-// - a DigiLocker file's issuer signature result as `signature_valid` beside the file;
+// - a DigiLocker file's issuer signature result as `signature_valid` beside the file; the documents'
+//   name, birth date and number under the action's `details` (PR-EQ-021);
 // - Aadhaar OTP e-KYC (PR-UDF-041), as a KUA for a notified RE: `POST /client/kyc/v2/aadhaar_otp/
 //   request` with the number or VID and the consent, answered with the transaction and the OTP's
 //   expiry, then `POST /client/kyc/v2/aadhaar_otp/verify` with the transaction and the code,
@@ -41,6 +42,7 @@ import {
   aadhaarUidValid,
   BankAccountCheck,
   DIGILOCKER_RETURN_URL_REFUSED,
+  DigilockerAttributes,
   DigilockerPull,
   StartDigilocker,
   digilockerReturnUrlAllowed,
@@ -52,6 +54,9 @@ import {
   type AdapterDescriptor,
   type BankAccountResult,
   type BankAccountStatus,
+  type DIGILOCKER_DOC_TYPES,
+  type DigilockerAttribute,
+  type DigilockerAttributeSet,
   type DigilockerDocument,
   type DigilockerStart,
   type KycEvidence,
@@ -173,6 +178,18 @@ interface DigioAction {
   type?: string;
   status?: string;
   sub_files?: DigioFile[];
+  /** [VERIFY] The documents' details, by `DIGIO_DETAIL_KEYS`. */
+  details?: Record<string, unknown>;
+}
+/** A completed consent session, for one call. */
+interface DigilockerSession {
+  tenant: string;
+  action: DigioAction;
+  evidence: KycEvidence;
+  /** What an earlier call with the same key stored. */
+  stored?: DigilockerDocument[];
+  /** Records the documents under the call's key, if it has one. */
+  finish: (docs: DigilockerDocument[]) => Promise<DigilockerDocument[]>;
 }
 interface DigioKycResponse {
   id?: string;
@@ -237,6 +254,66 @@ export function mapDigioDigilockerStart(
   const u = new URL(`https://${o.gatewayHost}/`);
   u.hash = `/gateway/login/${id}/${token}/${id}?redirect_url=${encodeURIComponent(o.returnUrl)}`;
   return { consentSession: id, signInUrl: u.toString(), expiresAt: new Date(exp).toISOString() };
+}
+
+/** The files of the types asked for. */
+const digilockerFilesOf = (
+  a: DigioAction,
+  docTypes: DigilockerPullRequest["docTypes"],
+): DigioFile[] =>
+  (a.sub_files ?? []).filter((f) => docTypes.some((t) => t === f.doc_type) && f.file_id);
+
+/** [VERIFY] Where Digio puts each document's details in the DigiLocker action. */
+const DIGIO_DETAIL_KEYS: Record<(typeof DIGILOCKER_DOC_TYPES)[number], string> = {
+  ADHAR: "aadhaar",
+  PANCR: "pan",
+  DRVLC: "driving_licence",
+  VTRCD: "voter_id",
+  PSPRT: "passport",
+};
+
+/** `DD/MM/YYYY`, `DD-MM-YYYY` or ISO as an ISO date; undefined for anything else. */
+function isoDob(v: string): string | undefined {
+  const m = /^(\d{2})[/-](\d{2})[/-](\d{4})$/.exec(v);
+  const iso = m ? `${m[3]}-${m[2]}-${m[1]}` : v;
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00Z`) : undefined;
+  return d && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(iso) ? iso : undefined;
+}
+
+/**
+ * [VERIFY] The attributes asked for (PR-EQ-021) from the action's
+ * `details: { aadhaar: { name, dob, id_number }, pan: { … } }` and its files' issuer. A document the
+ * customer did not share is left out; an attribute Digio does not report is in `missing`.
+ */
+export function mapDigioDigilockerAttributes(
+  action: Pick<DigioAction, "sub_files" | "details">,
+  docTypes: readonly (typeof DIGILOCKER_DOC_TYPES)[number][],
+  attributes: readonly DigilockerAttribute[],
+): Omit<DigilockerAttributeSet, "evidence">[] {
+  const text = (v: unknown): string | undefined =>
+    typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, 200) : undefined;
+  const out: Omit<DigilockerAttributeSet, "evidence">[] = [];
+  for (const docType of new Set(docTypes)) {
+    const raw = action.details?.[DIGIO_DETAIL_KEYS[docType]];
+    const file = action.sub_files?.find((f) => f.doc_type === docType);
+    if (!file && (typeof raw !== "object" || raw === null)) continue;
+    const d = (raw ?? {}) as { name?: unknown; dob?: unknown; id_number?: unknown };
+    const dob = text(d.dob);
+    const found: Record<DigilockerAttribute, string | undefined> = {
+      name: text(d.name),
+      dob: dob === undefined ? undefined : isoDob(dob),
+      issuer: text(file?.issuer),
+      idLast4: /[A-Za-z0-9]{4}$/.exec(text(d.id_number) ?? "")?.[0],
+    };
+    const asked = [...new Set(attributes)];
+    out.push({
+      docType,
+      signatureValid: typeof file?.signature_valid === "boolean" ? file.signature_valid : null,
+      ...Object.fromEntries(asked.filter((a) => found[a]).map((a) => [a, found[a]])),
+      missing: asked.filter((a) => !found[a]),
+    });
+  }
+  return out;
 }
 
 // ---- Aadhaar OTP e-KYC: stub-shaped, to confirm against the sandbox ([VERIFY]) ------------------
@@ -491,6 +568,38 @@ export class DigioKyc implements KycPort {
   ): Promise<DigilockerDocument[]> {
     await this.guard();
     const r = DigilockerPull.parse(raw);
+    const s = await this.openDigilocker(r, call);
+    return s.stored ?? s.finish(await this.digilockerFiles(s, r.docTypes));
+  }
+
+  async digilockerAttributes(
+    raw: Parameters<NonNullable<KycPort["digilockerAttributes"]>>[0],
+    call?: PortCall,
+  ): Promise<DigilockerAttributeSet[]> {
+    await this.guard();
+    const r = DigilockerAttributes.parse(raw);
+    const attributes = { names: r.attributes, files: r.includeFiles === true };
+    const s = await this.openDigilocker({ ...r, attributes }, call);
+    // Mapped before a file is stored; the pull record gets the files' references, never a value.
+    const sets = mapDigioDigilockerAttributes(s.action, r.docTypes, r.attributes);
+    const docs =
+      s.stored ??
+      (await s.finish(attributes.files ? await this.digilockerFiles(s, r.docTypes) : []));
+    return sets.map((x) => {
+      const file = docs.find((d) => d.docType === x.docType)?.file;
+      return { ...x, evidence: s.evidence, ...(file ? { file } : {}) };
+    });
+  }
+
+  /**
+   * A completed consent session, claimed for this call (PR-UDF-040), or what an earlier call with
+   * the same key stored. `digilockerPull`'s retry needs no vendor call; `digilockerAttributes`'s
+   * reads the session again, because no attribute is kept.
+   */
+  private async openDigilocker(
+    r: Pick<DigilockerPullRequest, "consentSession" | "docTypes" | "attributes">,
+    call?: PortCall,
+  ): Promise<DigilockerSession> {
     const tenant = this.tenant(call);
     const keyed: DigilockerPullRequest | undefined =
       call?.idempotencyKey === undefined
@@ -501,10 +610,19 @@ export class DigioKyc implements KycPort {
             idempotencyKey: call.idempotencyKey,
             consentSession: r.consentSession,
             docTypes: r.docTypes,
+            ...(r.attributes ? { attributes: r.attributes } : {}),
           };
+    const finish = async (docs: DigilockerDocument[]) => docs;
     // A retry with the key: the stored documents, without a vendor call (PR-UDF-040).
     const prior = keyed ? await this.pulls.find(keyed) : { kind: "none" as const };
-    if (prior.kind === "done") return prior.documents;
+    if (prior.kind === "done" && !r.attributes)
+      return {
+        tenant,
+        action: {},
+        evidence: this.evidence(r.consentSession),
+        stored: prior.documents,
+        finish,
+      };
     if (prior.kind === "refused")
       throw refused("the consent session was already used", "consent_used");
     const res = (await this.call(
@@ -515,14 +633,18 @@ export class DigioKyc implements KycPort {
     const done = ["approved", "completed", "success"];
     if (!action || !done.includes((action.status ?? "").toLowerCase()))
       throw refused("the customer has not completed the DigiLocker step", "consent_incomplete");
-    const files = (action.sub_files ?? []).filter(
-      (f) => r.docTypes.some((t) => t === f.doc_type) && f.file_id,
-    );
     // Checked before the session is used, so a bad reply does not burn it.
-    for (const f of files)
+    for (const f of digilockerFilesOf(action, r.docTypes))
       for (const v of [f.issuer, f.issued_at, f.file_id])
         if (typeof v === "string" && AADHAAR_LIKE.test(v))
           throw vendorError(KYC, ADAPTER, 502, "the reply carried an Aadhaar-like number");
+    if (
+      r.attributes &&
+      uidLike(mapDigioDigilockerAttributes(action, r.docTypes, r.attributes.names))
+    )
+      throw vendorError(KYC, ADAPTER, 502, "the reply carried an Aadhaar-like number");
+    const session = { tenant, action, evidence: this.evidence(res.id ?? r.consentSession) };
+    if (prior.kind === "done") return { ...session, stored: prior.documents, finish };
     let pullId = prior.kind === "pending" ? prior.id : undefined;
     // Claimed only once the vendor confirms the session, so a refused pull does not burn it.
     const claim = () =>
@@ -532,12 +654,14 @@ export class DigioKyc implements KycPort {
       );
     if (!keyed) {
       if (!(await claim())) throw refused("the consent session was already used", "consent_used");
-    } else if (pullId) {
+      return { ...session, finish };
+    }
+    if (pullId) {
       // This key reserved the session before and did not finish: the claim, if any, was its own.
       await claim();
     } else {
       const res2 = await this.pulls.reserve(keyed);
-      if (res2.kind === "done") return res2.documents;
+      if (res2.kind === "done") return { ...session, stored: res2.documents, finish };
       if (res2.kind === "refused" || res2.kind === "session_taken")
         throw refused("the consent session was already used", "consent_used");
       if (res2.kind === "new" && !(await claim())) {
@@ -546,10 +670,18 @@ export class DigioKyc implements KycPort {
       }
       pullId = res2.id;
     }
-    const evidence = this.evidence(res.id ?? r.consentSession);
+    const id = pullId;
+    return { ...session, finish: (docs) => this.pulls.complete(keyed, id, docs) };
+  }
+
+  /** Fetch and store the files of a session's documents. */
+  private async digilockerFiles(
+    s: DigilockerSession,
+    docTypes: DigilockerPullRequest["docTypes"],
+  ): Promise<DigilockerDocument[]> {
     const out: DigilockerDocument[] = [];
-    for (const f of files) {
-      const docType = r.docTypes.find((t) => t === f.doc_type)!;
+    for (const f of digilockerFilesOf(s.action, docTypes)) {
+      const docType = docTypes.find((t) => t === f.doc_type)!;
       const media = await this.egress(
         `${this.base}/client/kyc/v2/media/${encodeURIComponent(f.file_id!)}`,
         { method: "GET", headers: { authorization: await this.basic() } },
@@ -557,7 +689,7 @@ export class DigioKyc implements KycPort {
       if (media.status !== 200) throw vendorError(KYC, ADAPTER, media.status, "Digio media");
       const pdf = Buffer.from(media.body.subarray(0, 5)).toString("latin1") === "%PDF-";
       const file = await this.store(
-        tenant,
+        s.tenant,
         media.body,
         pdf ? "pdf" : "xml",
         pdf ? "application/pdf" : "application/xml",
@@ -567,11 +699,11 @@ export class DigioKyc implements KycPort {
         file,
         issuer: (f.issuer ?? "digilocker").slice(0, 200),
         ...(f.issued_at ? { issuedAt: f.issued_at } : {}),
-        evidence,
+        evidence: s.evidence,
         signatureValid: typeof f.signature_valid === "boolean" ? f.signature_valid : null,
       });
     }
-    return keyed && pullId ? this.pulls.complete(keyed, pullId, out) : out;
+    return out;
   }
 
   async aadhaarOtpRequest(

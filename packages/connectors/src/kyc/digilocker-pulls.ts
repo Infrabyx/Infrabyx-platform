@@ -9,7 +9,11 @@
 // migration 0010); `MemoryDigilockerPullStore` serves tests and a single process.
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
-import type { DIGILOCKER_DOC_TYPES, DigilockerDocument } from "@infrabyx/contracts/ports";
+import type {
+  DIGILOCKER_DOC_TYPES,
+  DigilockerAttribute,
+  DigilockerDocument,
+} from "@infrabyx/contracts/ports";
 import { canonicalize, newId, sha256Hex } from "@infrabyx/crypto";
 
 /** Hours a pull record is kept (IPB-10-07). */
@@ -22,6 +26,11 @@ export interface DigilockerPullRequest {
   idempotencyKey: string;
   consentSession: string;
   docTypes: readonly (typeof DIGILOCKER_DOC_TYPES)[number][];
+  /**
+   * Set by `digilockerAttributes` (PR-EQ-021): the attributes and whether files were asked for, so
+   * the key is refused for any other request. The names only, never a value.
+   */
+  attributes?: { names: readonly DigilockerAttribute[]; files: boolean };
 }
 
 /** What an earlier pull with the same key left. */
@@ -61,6 +70,9 @@ const requestHash = (r: DigilockerPullRequest): string =>
     canonicalize({
       consent: digilockerConsentHash(r.consentSession),
       docTypes: [...new Set(r.docTypes)].sort(),
+      ...(r.attributes
+        ? { attributes: [...new Set(r.attributes.names)].sort(), files: r.attributes.files }
+        : {}),
     }),
   );
 

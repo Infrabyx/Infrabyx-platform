@@ -3954,6 +3954,54 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ky. Keycloak's pages in your look, and the hardware passkey level (`@infrabyx/connectors`, `@infrabyx/testing` minors, and the Keycloak customer image; PR-EQ-031; R1-D-567)
+
+```ts
+// Once, before you build the image: your own brand folder.
+writeFileSync("infra/keycloak/customer-otp/brand/brand.css", themeCss("EQ")); // @infrabyx/ui/tokens
+
+await KeycloakIdentity.applyRealm({
+  baseUrl,
+  masterAdmin,
+  spec: {
+    ...spec,
+    pages: { displayName: "Your product", languages: ["en", "hi"] },
+    hardwarePasskeys: { aaguids: ["<the AAGUID of each key model you issue>"] }, // staff realm only
+  },
+});
+```
+
+- **The image:** copy `infra/keycloak/customer-otp` again and replace `brand/`: `brand.css`, `logo.svg`, `favicon.svg`. Put font files
+  in `brand/fonts/` and their `@font-face` rules at the end of `brand.css`; nothing is loaded from another site.
+- **Languages:** Keycloak has no text in an Indian language. Put your approved translation in
+  `brand/messages/login/messages_hi.properties` and `brand/messages/account/messages_hi.properties`, with `locale_hi=हिन्दी` for the
+  menu. A missing line shows in English. List only languages you have approved.
+- **Look:** light, dark and high contrast follow the reader's device. Checked with axe and at 390 px on the sign-in, error, authenticator
+  and account pages; check yours after you change `brand/`.
+- **`aal3`:** send people to sign in with `acr_values=aal3` when they ask for, approve or open an elevation (§7kr). They touch their key every
+  time. A person without one comes back with `aal1` and is refused.
+- **Before you turn it on:** make Keycloak trust the key makers' attestation roots (`KC_TRUSTSTORE_PATHS`), or every key is refused. Take
+  the roots and AAGUIDs from the maker or the FIDO Metadata Service. Give each person the required action
+  `webauthn-register-passwordless`. Set `rpId`.
+- **Watch enrolments:** a signed-in person can also add a key of a listed model from the account pages (OWNER-QUESTIONS #343).
+- **Adopt:** rebuild the image, apply the realm. No migration, setting or environment variable of the platform's.
+
+## 7kx. DigiLocker details without the documents (`@infrabyx/contracts`, `connectors`, `fakes`, `testing` minors; no migration; PR-EQ-021; R1-D-566)
+
+```ts
+const [pan] = await kyc.digilockerAttributes!(
+  { consentSession, docTypes: ["PANCR"], attributes: ["name", "dob", "idLast4"] },
+  { tenantId, idempotencyKey },
+);
+// { docType: "PANCR", name: "…", idLast4: "234F", missing: ["dob"], signatureValid: true, evidence }
+```
+
+- **Use it instead of `digilockerPull`,** not after it: both use the consent session up. `includeFiles: true` gives the files too.
+- **Handle `missing`:** the vendor did not report that attribute. Ask the person for it; do not take it as verified.
+- **`evidence.vendorRef`** is the verification reference to keep.
+- **A document the person did not share** is not in the answer.
+- **Not live yet:** Digio's field names wait for its sandbox. IDfy refuses the method as `unsupported`; the fake answers it now.
+
 ## 7kw. "An approval waits for you", and how emergency access ended (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/notify` minors; migration `tenancy` 0044; PR-OH-22 (1), PR-OH-23 of 23 Dec; R1-D-565)
 
 ```ts
@@ -4083,8 +4131,8 @@ const kernel = new PgKernel({
 - **The end:** the kernel reads the grant on every transaction and again before the commit; nothing has to run at the end.
 - **The options:** with `requireStaffElevation`, a `PLT_*` person without a live elevation or break-glass is refused in a customer's
   tenant, for reads too (`IPB-SEC-005`, `meta.refusal` `elevation_required`), and the refusal is in the ledger.
-- **Not yet usable:** the Keycloak level `aal3` comes with PR-EQ-031. Do not turn `requireStaffElevation` on before it, or staff
-  without break-glass are shut out.
+- **The passkey:** the claims need `acr` `aal3`, `hwk` in `amr` and an `auth_time` of the last five minutes. The Keycloak side is §7ky; set it
+  up before you turn `requireStaffElevation` on, or staff without break-glass are shut out.
 - **Adopt:** migration `tenancy` 0043; send `StaffElevationGranted` to the `PLT_DPO` people with the class `staff.elevation` (write its
   email template and the string `ntf.staff.elevation.title` in English and Hindi); add the pages. No setting or environment variable.
 

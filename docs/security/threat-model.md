@@ -2217,6 +2217,17 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 - **R (emergency access nobody reviewed):** a grant shows whether its review was done, when and by whom, to the platform and to each tenant it touched; the requester cannot review their own, and neither can anyone before it ended (service and database). **I (another tenant's grants):** `breakglass_tenant_log` is a definer function that answers only the grants scoped to, or used in, the transaction's own tenant, and nothing in a platform context; the full list is for the tenant's owner and administrators. **I (an approval's content by email):** the notice carries the action and the request's id only. **E:** a notice gives no right to decide; `decide` checks the checker again.
 
+### 3.304 DigiLocker attributes (PR-EQ-021, R1-D-566)
+
+- **I (more personal data than needed):** a product gets only the attributes it names, and no document unless it asks. A number leaves the adapter as its last four characters; a reply with an Aadhaar-like number in an answered field is refused before the session is used. Attributes are not stored, logged or ledgered; the pull record holds hashes and references. **T (an unverified value taken as verified):** what the vendor does not report is listed in `missing`, never guessed or read from the file. **S (a session used twice):** the single-use claim is shared with `digilockerPull`, and a key is good for one request only.
+
+### 3.305 Keycloak's pages and the `aal3` level (PR-EQ-031, R1-D-567)
+
+- **S (a software key that names an allowed model):** the realm asks for the maker's attestation. Keycloak refuses no attestation, self attestation, a maker it does not trust and a model not on the list; a live contract case covers each except the untrusted maker, which was tried by hand. **S (an old touch passed off as new):** the level has no lifetime, so each `aal3` sign-in asks for the key; a password sign-in through another client renews `auth_time` but removes `hwk`, which the elevation check needs.
+- **T (a half-built sign-in flow):** the flow is built whole and read back before it is bound; one that was changed is replaced, and meanwhile the realm signs people in without `aal3`.
+- **S (markup in the realm's name):** the display name is plain text and the HTML variant is emptied. The theme loads nothing from another site; its two scripts only name fields and buttons.
+- **Residual:** a signed-in staff person can enrol a further key of a listed model without an administrator (OWNER-QUESTIONS #343). An elevation still needs a second administrator. **Residual:** the product's `brand/` folder is trusted content of its image build.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

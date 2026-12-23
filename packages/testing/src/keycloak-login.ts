@@ -11,7 +11,7 @@ import { createHmac } from "node:crypto";
 
 /**
  * Page kinds `keycloakPageKind` returns: `login`, `update_password`, `configure_totp`, `otp`,
- * `error:<message>` or `unknown`.
+ * `passkey_register`, `passkey`, `error:<message>` or `unknown`.
  */
 export type KeycloakPage = string;
 
@@ -80,13 +80,16 @@ export class KeycloakLoginDriver {
   /**
    * Log in with a password and answer each page with `answer` until the IdP redirects back with
    * an authorisation code. `answer` gets the page kind and its HTML and returns the form fields.
+   * `params` adds to the authorisation request (`acr_values`, `prompt`).
    */
   async login(
     answer: (page: KeycloakPage, html: string) => Record<string, string>,
+    params: Readonly<Record<string, string>> = {},
   ): Promise<KeycloakLoginResult> {
     const codeVerifier = toBase64Url(randomBytes(32));
     const challenge = toBase64Url(sha256(codeVerifier));
     const q = new URLSearchParams({
+      ...params,
       client_id: this.clientId,
       redirect_uri: this.redirectUri,
       response_type: "code",
@@ -132,6 +135,8 @@ function hiddenInputs(html: string): Record<string, string> {
 /** Which Keycloak login page `html` is. */
 export function keycloakPageKind(html: string): KeycloakPage {
   if (/id="kc-form-login"/.test(html)) return "login";
+  if (/<form id="register"[\s\S]*name="attestationObject"/.test(html)) return "passkey_register";
+  if (/<form id="webauth"/.test(html)) return "passkey";
   if (/name="password-new"/.test(html)) return "update_password";
   if (/name="totpSecret"/.test(html)) return "configure_totp";
   if (/id="kc-otp-login-form"|name="otp"/.test(html)) return "otp";
