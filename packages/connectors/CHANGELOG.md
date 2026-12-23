@@ -1,5 +1,20 @@
 # @infrabyx/connectors
 
+## 1.57.0
+
+### Minor Changes
+
+- bf4e9d4: `CustomerIdentityPort.signOutEverywhere(tenantId, userId)` signs a customer out of every device and keeps the account (Equator PR-EQ-013; R1-D-552; guide §7kj).
+
+### Patch Changes
+
+- Updated dependencies [f2c33b4]
+- Updated dependencies [bf4e9d4]
+  - @infrabyx/contracts@1.88.0
+  - @infrabyx/config@1.34.6
+  - @infrabyx/crypto@1.21.6
+  - @infrabyx/tenancy@1.41.4
+
 ## 1.56.3
 
 ### Patch Changes

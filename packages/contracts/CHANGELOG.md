@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.88.0
+
+### Minor Changes
+
+- f2c33b4: Purpose records can keep evidence (channel, screen text, guardian with verification, expiry), purposes can name their lawful basis, and one itemised notice set can cover several purposes, with an optional legal approval. Migration `consent` 0008 (Equator PR-EQ-008; R1-D-553; guide §7kk).
+- bf4e9d4: `CustomerIdentityPort.signOutEverywhere(tenantId, userId)` signs a customer out of every device and keeps the account (Equator PR-EQ-013; R1-D-552; guide §7kj).
+
 ## 1.87.0
 
 ### Minor Changes
