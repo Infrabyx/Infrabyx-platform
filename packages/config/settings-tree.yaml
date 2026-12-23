@@ -961,6 +961,16 @@ keys:
       source: "IPB-01 §01.4.4.2 EMAIL; PR-FBX-998, R1-D-507",
     }
   - {
+      key: int.email.mailpit.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "plain SMTP to the local stack's Mailpit; the adapter itself refuses every environment but local, dev and test, whatever this says",
+      source: "IPB-01 §01.4.4.2 EMAIL; PR-EQ-014, R1-D-563",
+    }
+  - {
       key: int.email.smtp.host,
       tier: PLATFORM,
       type: string,

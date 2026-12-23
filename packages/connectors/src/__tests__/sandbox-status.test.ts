@@ -104,8 +104,7 @@ describe("sandbox-status.json (IPB-DEV-04 gate B)", () => {
     for (const [name, a] of Object.entries(status.adapters)) {
       expect(["unproven", "proven"], name).toContain(a.status);
       expect(a.needs.length, name).toBeGreaterThan(10);
-      // Two adapters are for the local stack only and stay unproven for good.
-      if (a.status === "proven" || name === "minio" || name === "mailpit") continue;
+      if (a.status === "proven" || name === "minio") continue;
       if (Number.isInteger(a.issue)) continue;
       expect(a.offBy?.length, `${name}: an issue or offBy`).toBeGreaterThan(0);
       for (const key of a.offBy ?? []) {

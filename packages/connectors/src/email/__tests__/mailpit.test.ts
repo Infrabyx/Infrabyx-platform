@@ -48,8 +48,11 @@ const message: EmailMessage = {
   brand: "equator",
   content: { subject: "Your code", text: "Your code is 123456" },
 };
-const adapter = (port: number, over: { env?: AppEnv; host?: string } = {}) =>
-  new MailpitEmail({ env: "local", brands, host: "127.0.0.1", port, ...over });
+const adapter = (
+  port: number,
+  over: { env?: AppEnv; host?: string; enabled?: () => boolean } = {},
+) =>
+  new MailpitEmail({ env: "local", enabled: () => true, brands, host: "127.0.0.1", port, ...over });
 
 describe("PR-EQ-014: the local stack's mail", () => {
   it("puts a rendered message in the inbox", async () => {
@@ -60,6 +63,15 @@ describe("PR-EQ-014: the local stack's mail", () => {
     const text = s.body().split("\r\n\r\n")[1]!;
     expect(Buffer.from(text, "base64").toString()).toContain("Your code is 123456");
     expect((await adapter(s.port).health()).status).toBe("up");
+  });
+
+  it("is off until int.email.mailpit.enabled is on, and connects to nothing while off", async () => {
+    const s = await server();
+    await expect(adapter(s.port, { enabled: () => false }).send(message)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "adapter_disabled", definite: true },
+    });
+    expect(s.log).toEqual([]);
   });
 
   it("does not exist above test, and never leaves the local network", async () => {

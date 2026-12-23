@@ -25,6 +25,8 @@ const ADDR = /^[^\s<>()[\]\\,;:"]+@[^\s<>()[\]\\,;:"]+$/;
 
 export interface MailpitEmailOptions {
   env: AppEnv;
+  /** `int.email.mailpit.enabled`, read on every send; off by default. */
+  enabled: () => Promise<boolean> | boolean;
   brands: Readonly<Record<string, SmtpBrand>>;
   /** Default `localhost`; `mailpit` from another container of the stack. */
   host?: string;
@@ -112,6 +114,11 @@ export class MailpitEmail implements EmailPort {
 
   async send(message: EmailMessage, call?: PortCall): Promise<{ messageId: string }> {
     assertBodyClass(this.descriptor, call);
+    if (!(await this.o.enabled()))
+      throw this.refuse(
+        "the Mailpit adapter is off (int.email.mailpit.enabled); nothing was sent",
+        "adapter_disabled",
+      );
     const m = EmailMessage.parse(message);
     const b = this.o.brands[m.brand];
     if (!b) throw this.refuse(`brand ${m.brand} has no sender configured`, "brand");

@@ -87,7 +87,8 @@
     },
     "mailpit": {
       "status": "unproven",
-      "needs": "Nothing: it writes to the inbox of the local stack only (PR-EQ-014, R1-D-563) and must be refused above dev and test, always"
+      "needs": "Nothing: it writes to the inbox of the local stack only (PR-EQ-014, R1-D-563) and must be refused above dev and test, always",
+      "offBy": ["int.email.mailpit.enabled"]
     },
     "leegality": {
       "status": "unproven",
