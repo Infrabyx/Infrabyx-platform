@@ -40,6 +40,7 @@ import {
   claimBroker,
   discoverBroker,
   oauthError,
+  assertBrokerAddresses,
   parseBrokerSpec,
   refreshRefused,
   resolveBrokerSecret,
@@ -47,6 +48,7 @@ import {
   unverifiedJwtPayload,
   type BrokerRecord,
   type BrokerSecretResolver,
+  type HostLookup,
   type RevocationStore,
 } from "./common.js";
 
@@ -496,11 +498,27 @@ export interface KeycloakIdentityOptions {
    * brokers are refused with IPB-PORT-001.
    */
   resolveSecret?: BrokerSecretResolver;
+  /** Resolves a tenant provider's host names for the private-address check (PR-EQ-025 (2)). */
+  lookupHost?: HostLookup;
   allowLoopbackHttp?: boolean;
   /** Tests only: recorded HTTP fixtures. */
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
+
+/** The addresses in an imported document that Keycloak or a browser is sent to; ids are not. */
+const KEYCLOAK_BROKER_ADDRESS_KEYS = [
+  "authorizationUrl",
+  "tokenUrl",
+  "tokenIntrospectionUrl",
+  "userInfoUrl",
+  "jwksUrl",
+  "logoutUrl",
+  "singleSignOnServiceUrl",
+  "singleLogoutServiceUrl",
+  "artifactResolutionServiceUrl",
+  "metadataDescriptorUrl",
+] as const;
 
 /** How long `discoverIdentityProvider` reuses the broker list read from the Admin API. */
 const BROKER_CACHE_MS = 30_000;
@@ -1176,16 +1194,26 @@ export class KeycloakIdentity implements IdentityPort {
     raw: IdentityProviderSpec,
   ): Promise<{ alias: string; created: boolean }> {
     const spec = parseBrokerSpec(raw, "keycloak", this.o.allowLoopbackHttp);
+    const source = spec.protocol === "oidc" ? spec.discoveryUrl : spec.metadataUrl;
+    const check = {
+      adapter: "keycloak",
+      allowLoopbackHttp: this.o.allowLoopbackHttp,
+      lookupHost: this.o.lookupHost,
+    };
+    await assertBrokerAddresses([source], check);
     const same = claimBroker(spec, await this.brokers(true), "keycloak");
     const secret =
       spec.protocol === "oidc"
         ? await resolveBrokerSecret(spec, this.o.resolveSecret, "keycloak")
         : undefined;
-    const source = spec.protocol === "oidc" ? spec.discoveryUrl : spec.metadataUrl;
     const { data: imported } = await this.api<Record<string, string>>(
       "POST",
       "/identity-provider/import-config",
       { providerId: spec.protocol, fromUrl: source },
+    );
+    await assertBrokerAddresses(
+      KEYCLOAK_BROKER_ADDRESS_KEYS.flatMap((k) => (imported[k] ? [imported[k]] : [])),
+      check,
     );
     const config: Record<string, string> = {
       ...imported,
@@ -1211,6 +1239,9 @@ export class KeycloakIdentity implements IdentityPort {
       displayName: spec.displayName,
       providerId: spec.protocol,
       enabled: spec.enabled,
+      // The realm serves many tenants: without this its own sign-in page names every tenant's
+      // provider to any visitor. `kc_idp_hint` still reaches it (PR-EQ-025 (4)).
+      hideOnLogin: true,
       // Linking only (R1-D-78): the first brokered login finds the existing account and links it
       // once its user has signed in to it; no account is ever created and no profile reviewed.
       // An email from a tenant's IdP never proves an account by itself.

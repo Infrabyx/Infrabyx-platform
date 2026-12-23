@@ -2,6 +2,7 @@
 // @infrabyx/crypto under the issuer's own allow-list (ES256 for both IdPs, C-12); claims are mapped
 // to the PL1 VerifiedClaims schema; revoked sessions and users are refused on every replica within
 // 60 s (IPB-02-05, PL2-D-53); privileged roles without MFA are refused at the API (IPB-02-02).
+import { lookup } from "node:dns/promises";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@infrabyx/contracts";
 import { JwksCache, newId, sha256Hex, verifyJwt, type JwsAlgorithm } from "@infrabyx/crypto";
 import type { createEgress } from "../core/http.js";
+import { allAddressesPublic, checkPublicHostName, type ResolvedAddress } from "../egress/guard.js";
 
 type Egress = ReturnType<typeof createEgress>;
 
@@ -57,6 +59,9 @@ export function toVerifiedClaims(raw: Record<string, unknown>): VerifiedClaims {
     mfa: raw.mfa === true || amr.some((a) => MFA_AMR.has(a.toLowerCase())),
     ...(amr.length ? { amr: amr.slice(0, 16).filter((a) => a.length <= 32) } : {}),
     ...(typeof raw.acr === "string" && raw.acr.length <= 255 ? { acr: raw.acr } : {}),
+    ...(Number.isInteger(raw.auth_time) && (raw.auth_time as number) >= 0
+      ? { auth_time: raw.auth_time }
+      : {}),
     ...(typeof raw.sid === "string" ? { sid: raw.sid } : {}),
     exp: raw.exp,
     iat: raw.iat,
@@ -461,6 +466,57 @@ export function parseBrokerSpec(
       detail: "an identity provider's discovery or metadata URL must be https",
     });
   return spec;
+}
+
+/** Resolves a host name to every address it has (the default is the system's resolver). */
+export type HostLookup = (host: string) => Promise<readonly ResolvedAddress[]>;
+
+const LOOKUP_MS = 3_000;
+const systemLookup: HostLookup = (host) => lookup(host, { all: true, verbatim: true });
+
+/**
+ * Refuse an address of a tenant's identity provider that leads inside the network (IPB-02-43;
+ * PR-EQ-025 (2), (5)): the identity service calls these, so each must be https, a public host name
+ * and, where this service can resolve it, only public addresses. One private answer refuses it. A
+ * name that does not resolve here is left to the identity service: this service may have no
+ * resolver for outside names. The check cannot pin the address the identity service later uses, so
+ * its own egress rules stay necessary.
+ */
+export async function assertBrokerAddresses(
+  urls: readonly string[],
+  o: {
+    adapter: string;
+    allowLoopbackHttp?: boolean | undefined;
+    lookupHost?: HostLookup | undefined;
+  },
+): Promise<void> {
+  const refuse = (reason: string): never => {
+    throw new PortError("IPB-SEC-018", "IDENTITY", {
+      adapter: o.adapter,
+      detail: "an identity provider's addresses must be https and lead to public hosts",
+      meta: { reason },
+    });
+  };
+  const hosts = new Set<string>();
+  for (const url of urls) {
+    if (!URL.canParse(url) || !idpUrlAllowed(url, o.allowLoopbackHttp)) return refuse("url");
+    const u = new URL(url);
+    // Tests only: the loopback stub `allowLoopbackHttp` admits.
+    if (o.allowLoopbackHttp && idpUrlAllowed(`http://${u.host}`, true)) continue;
+    const name = checkPublicHostName(u.hostname);
+    if (!name.ok) return refuse(name.reason);
+    hosts.add(name.host);
+  }
+  await Promise.all(
+    [...hosts].map(async (host) => {
+      let timer: NodeJS.Timeout | undefined;
+      const answers = await Promise.race([
+        (o.lookupHost ?? systemLookup)(host).catch(() => []),
+        new Promise<[]>((r) => (timer = setTimeout(() => r([]), LOOKUP_MS))),
+      ]).finally(() => clearTimeout(timer));
+      if (answers.length && !allAddressesPublic(answers)) refuse("private_address");
+    }),
+  );
 }
 
 /**

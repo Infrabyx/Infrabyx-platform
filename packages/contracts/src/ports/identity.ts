@@ -31,6 +31,12 @@ export const VerifiedClaims = z.object({
   amr: z.array(z.string().max(32)).max(16).optional(),
   /** Authentication context class (OIDC `acr`), as the IdP reported it. */
   acr: z.string().max(255).optional(),
+  /**
+   * When the person authenticated (OIDC `auth_time`, seconds since the epoch), as the IdP reported
+   * it. Count the age of a step-up from this, not from `iat`: a silent renewal gives a new `iat`
+   * and leaves this one (PR-EQ-027 (4)).
+   */
+  auth_time: z.number().int().nonnegative().optional(),
   /** Session id, checked against revoked sessions (IPB-02-05). */
   sid: z.string().optional(),
   exp: z.number().int(),

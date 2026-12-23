@@ -2017,6 +2017,18 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   what the caller may see. **Residual:** four digits may be sent by a pause, and a number that passes no check (a
   mistyped card number, say) is sent on Enter, as in `TopSearch`.
 
+### 3.283 Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027, R1-D-544)
+
+- **I (one tenant's provider shown to another's visitors):** the realm's own sign-in page named every tenant's provider.
+  The Keycloak adapter now hides each one it saves; a contract case reads the page of a running realm. **Residual:** a
+  provider saved by an earlier version stays listed until it is saved again (guide §7ka).
+- **S, I (server-side request forgery through a tenant's address):** the identity service fetches the discovery or
+  metadata document and later calls the endpoints in it. Both are checked with the EGRESS guard's address list, and one
+  private answer refuses the save. **Residual:** the identity service resolves the name again, so a name that changes
+  its answer afterwards is stopped only by the realm's own egress rules; a name this service cannot resolve is passed on.
+- **S (a step-up that never ages):** `iat` is renewed without the person; `auth_time` is not, and is now on the verified
+  claims. **Residual:** a product that still counts from `iat` accepts an older sign-in.
+
 ### 3.281 The client's address behind trusted proxies (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 
 - **S, D (a rate limit avoided with a forged header):** neither `clientAddress` nor `clientLimitKey` lets an entry the

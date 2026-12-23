@@ -72,6 +72,15 @@ function keycloakAdmin() {
       "/admin/realms/ld/identity-provider/import-config",
       (r): RecordedReply => {
         const b = r.json as { providerId: string; fromUrl: string };
+        if (b.fromUrl.includes("/import/")) {
+          const [key, value] = decodeURIComponent(
+            b.fromUrl.split("/import/")[1]!.split("/")[0]!,
+          ).split("|");
+          return {
+            status: 200,
+            body: { authorizationUrl: "https://sso.example.test/authorize", [key!]: value },
+          };
+        }
         return b.providerId === "oidc"
           ? {
               status: 200,
@@ -196,8 +205,21 @@ function keycloakSignIn(kc: ReturnType<typeof keycloakAdmin>) {
   };
 }
 
+/** What each name resolves to in these tests; any other name does not resolve. */
+const HOSTS: Record<string, string[]> = {
+  "sso.example.test": ["93.184.215.14"],
+  "inside.example.test": ["10.0.0.5"],
+  "mixed.example.test": ["93.184.215.14", "169.254.169.254"],
+};
+const lookupHost = async (host: string) => {
+  const a = HOSTS[host];
+  if (!a) throw new Error("ENOTFOUND");
+  return a.map((address) => ({ address, family: 4 }));
+};
+
 const keycloak = (kc: ReturnType<typeof keycloakAdmin>, withResolver = true) =>
   new KeycloakIdentity({
+    lookupHost,
     baseUrl: "https://id.example.test",
     realm: "ld",
     clientId: "ipb-api",
@@ -368,6 +390,90 @@ describe("KeycloakIdentity brokers (recorded Keycloak 26 Admin API)", () => {
       code: "IPB-SEC-018",
     });
     expect(k.calls).toHaveLength(0);
+  });
+
+  it("hides every tenant's broker on the realm's sign-in page (PR-EQ-025 (4))", async () => {
+    const k = keycloakAdmin();
+    const spec = {
+      tenantId: "tnt_a",
+      alias: "acme-saml",
+      protocol: "saml" as const,
+      displayName: "Acme",
+      metadataUrl: METADATA,
+    };
+    await keycloak(k).upsertIdentityProvider(spec);
+    expect(k.idps.get("acme-saml")).toMatchObject({ hideOnLogin: true });
+    // One written before this version is hidden by its next change.
+    k.idps.get("acme-saml")!.hideOnLogin = false;
+    await keycloak(k).upsertIdentityProvider(spec);
+    expect(k.idps.get("acme-saml")).toMatchObject({ hideOnLogin: true });
+  });
+
+  const oidc = (discoveryUrl: string) => ({
+    tenantId: "tnt_a",
+    alias: "acme-sso",
+    protocol: "oidc" as const,
+    displayName: "Acme",
+    discoveryUrl,
+    clientId: "acme",
+    clientSecretRef: REF,
+  });
+
+  it("@IPB-02-43 refuses a document whose name resolves to a private address, before Keycloak reads it (PR-EQ-025 (2))", async () => {
+    for (const url of [
+      "https://inside.example.test/.well-known/openid-configuration",
+      "https://mixed.example.test/.well-known/openid-configuration",
+      "https://10.0.0.5/.well-known/openid-configuration",
+      "https://[::1]/.well-known/openid-configuration",
+      "https://intranet/.well-known/openid-configuration",
+    ]) {
+      const k = keycloakAdmin();
+      await expect(keycloak(k).upsertIdentityProvider(oidc(url)), url).rejects.toMatchObject({
+        code: "IPB-SEC-018",
+      });
+      expect(
+        k.calls.some((c) => c.path.endsWith("/import-config")),
+        url,
+      ).toBe(false);
+      expect(k.idps.size).toBe(0);
+    }
+  });
+
+  it("@IPB-02-43 checks every address inside the imported document the same way (PR-EQ-025 (5))", async () => {
+    for (const found of [
+      "tokenUrl|https://inside.example.test/token",
+      "jwksUrl|https://169.254.169.254/latest",
+      "userInfoUrl|http://sso.example.test/userinfo",
+      "singleSignOnServiceUrl|https://localhost/sso",
+      "tokenUrl|not a url",
+    ]) {
+      const k = keycloakAdmin();
+      await expect(
+        keycloak(k).upsertIdentityProvider(
+          oidc(
+            `https://sso.example.test/import/${encodeURIComponent(found)}/.well-known/openid-configuration`,
+          ),
+        ),
+        found,
+      ).rejects.toMatchObject({ code: "IPB-SEC-018" });
+      expect(k.idps.size, found).toBe(0);
+    }
+    // An issuer or entity id is a name, not an address anything calls.
+    const k = keycloakAdmin();
+    await keycloak(k).upsertIdentityProvider(
+      oidc(
+        `https://sso.example.test/import/${encodeURIComponent("issuer|http://acme/id")}/.well-known/openid-configuration`,
+      ),
+    );
+    expect(k.idps.size).toBe(1);
+  });
+
+  it("leaves a name this service cannot resolve to the identity service, which reads the document", async () => {
+    const k = keycloakAdmin();
+    await keycloak(k).upsertIdentityProvider(
+      oidc("https://unknown.example.test/.well-known/openid-configuration"),
+    );
+    expect(k.idps.size).toBe(1);
   });
 });
 
@@ -784,6 +890,7 @@ function zitadelSignIn(z: ReturnType<typeof zitadelAdmin>) {
 
 const zitadel = (z: ReturnType<typeof zitadelAdmin>) =>
   new ZitadelIdentity({
+    lookupHost,
     baseUrl: "https://zitadel.example.test",
     orgId: "org-1",
     projectId: "project-1",
@@ -866,6 +973,19 @@ describe("ZitadelIdentity brokers (recorded Zitadel v4 management API)", () => {
     expect(stored).not.toContain(SECRET);
     // Every header carries the organisation.
     expect(zz.calls.every((c) => c.headers["x-zitadel-orgid"] === "org-1")).toBe(true);
+
+    // A name that resolves to a private address never reaches Zitadel (PR-EQ-025 (2)).
+    const before = zz.calls.length;
+    await expect(
+      p.upsertIdentityProvider({
+        tenantId: "tnt_a",
+        alias: "inside",
+        protocol: "saml",
+        displayName: "Inside",
+        metadataUrl: "https://inside.example.test/metadata",
+      }),
+    ).rejects.toMatchObject({ code: "IPB-SEC-018" });
+    expect(zz.calls.length).toBe(before);
 
     // Disabled: off the login policy, same IdP; another protocol: a new IdP replaces it.
     await p.upsertIdentityProvider({

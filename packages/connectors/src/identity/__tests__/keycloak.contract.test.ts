@@ -463,6 +463,72 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
     { leg: "hermetic" },
   );
 
+  it("a renewed staff token keeps the time the person signed in (PR-EQ-027 (4))", async () => {
+    const p = adapter();
+    const user = email("authtime");
+    const password = pw();
+    await p.provisionUser({
+      email: user,
+      displayName: "Auth Time",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: password, temporary: false },
+      mfaRequired: false,
+    });
+    const r = await new KeycloakLoginDriver(issuer(), API).login((page) => {
+      if (page === "login") return { username: user, password, credentialId: "" };
+      throw new Error(`unexpected page ${page}`);
+    });
+    const t = await p.authenticate({
+      kind: "oidc_code",
+      value: r.code,
+      redirectUri: r.redirectUri,
+      codeVerifier: r.codeVerifier,
+    });
+    const first = await p.verifyToken(t.accessToken);
+    expect(first.auth_time).toBeGreaterThan(Date.now() / 1000 - 60);
+    await new Promise((done) => setTimeout(done, 2100));
+    const later = await p.verifyToken(
+      (await p.refreshSession({ refreshToken: t.refreshToken! })).accessToken,
+    );
+    expect(later.iat).toBeGreaterThan(first.iat);
+    expect(later.auth_time).toBe(first.auth_time);
+  });
+
+  it("a tenant's broker is not named on the realm's sign-in page, and still answers its own hint (PR-EQ-025 (4))", async () => {
+    await adapter().upsertIdentityProvider({
+      tenantId: "tnt_a",
+      alias: "hidden-sso",
+      protocol: "saml",
+      displayName: "Hidden Tenant Provider",
+      metadataUrl: "http://localhost:8080/realms/master/protocol/saml/descriptor",
+    });
+    const open = (hint?: string) =>
+      fetch(
+        `${issuer()}/protocol/openid-connect/auth?${new URLSearchParams({
+          client_id: API,
+          redirect_uri: "http://127.0.0.1/callback",
+          response_type: "code",
+          scope: "openid",
+          state: "s",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256",
+          ...(hint ? { kc_idp_hint: hint } : {}),
+        })}`,
+        { redirect: "manual" },
+      );
+    const page = await open();
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("<form");
+    expect(html).not.toContain("Hidden Tenant Provider");
+    expect(html).not.toContain("hidden-sso");
+    const hinted = await open("hidden-sso");
+    expect([302, 303]).toContain(hinted.status);
+    expect(hinted.headers.get("location")).toContain("/broker/hidden-sso/login");
+    await adapter().removeIdentityProvider("tnt_a", "hidden-sso");
+  });
+
   it("re-applying the realm brings the amr references to the session lifetime", async () => {
     const tr = await fetch(`${base}/realms/master/protocol/openid-connect/token`, {
       method: "POST",
