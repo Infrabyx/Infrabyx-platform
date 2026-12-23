@@ -1,5 +1,42 @@
 # @infrabyx/testing
 
+## 1.69.0
+
+### Minor Changes
+
+- ff3ad79: COMPANY_DATA: optional `gstinLookup`, `verifyBusinessPan` (name match only), `lookupUdyam` and `lookupLei`, with the fake, contract cases and a struck-off company; no adapter (PR-EQ-023). R1-D-569; guide §7kz.
+- f04db8d: `KycPort.digilockerAttributes`: only the DigiLocker attributes asked for, and no file unless asked (Equator PR-EQ-021; R1-D-566; guide §7kx).
+- f04db8d: IDENTITY (Keycloak): `KeycloakRealmSpec.pages` puts Keycloak's own pages in the product's name, look and languages (theme `infrabyx` in the customer image), and `hardwarePasskeys` gives a staff realm the `aal3` level that staff elevation asks for. `KeycloakLoginDriver` answers passkey pages (PR-EQ-031). R1-D-567; guide §7ky.
+- 081e3ab: The lender's events on a booked loan (PR-UDF-113, 118, 119, 122, 124, 125, 126, 135, 137, 138): `LOAN_EVENTS` with 17 schemas (schedules, dues, DPD, asset class, closure, payments, mandates, transfers, fraud reports, collections, interest certificates), `loanEventIdempotencyKey`, `loanEventSubject`, `RE_SERVICING_DOCUMENT_TYPES`; `NOCIssued` may carry `lsp_application_ref`. `FakeLender.loanEvent`, `loanOutbox`, `interestCertificate`, `takeLoanEvent`; `lspLoanEvent` and three contract cases. R1-D-558; guide §7kp.
+- e602cba: PAYMENTS: an optional order expiry (`OrderSpec.expiresAt`), and a checkout page only on a host the adapter publishes (`AdapterDescriptor.checkoutHosts`, `assertCheckoutUrl`); a late capture is still reported. `FakePayments` in `fakes`; the gateway stubs keep an expiry (PR-UDF-120). R1-D-561; guide §7ks.
+- 3b36958: `assertRecentSignIn` with shared contract cases (PR-OH-25), staff and product claims behind `staffClaims` and `extraClaims` (PR-OH-14), and `displayNamesOf` for a tenant's people (PR-FBX-108). R1-D-554; guide §7kl.
+- ff3ad79: KYC `amlScreen`: `AML_LIST_CODES`, the date of each list that answered (`screened`) and `amlCoverage`; `AmlRescreen` screens customers again when they are due; the fake plays near matches and a missing list (PR-EQ-024). R1-D-570; guide §7la.
+
+### Patch Changes
+
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [a8b1a9b]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [cf611ea]
+- Updated dependencies [551b4f4]
+  - @infrabyx/tenancy@1.42.0
+  - @infrabyx/contracts@1.89.0
+  - @infrabyx/fakes@1.23.0
+  - @infrabyx/config@1.35.0
+  - @infrabyx/crypto@1.22.0
+  - @infrabyx/audit@1.14.34
+  - @infrabyx/seed@1.6.5
+
 ## 1.68.3
 
 ### Patch Changes

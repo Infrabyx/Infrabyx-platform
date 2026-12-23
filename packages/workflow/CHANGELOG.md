@@ -1,5 +1,34 @@
 # @infrabyx/workflow
 
+## 1.14.0
+
+### Minor Changes
+
+- 860c06b: `approval.requested` when a request or its next level opens (`notifyApprovalNotifier(…, { requested: true })`, `approvalNotices`, `ApprovalsEngine.checkersNow`; PR-OH-22 (1) of 23 Dec); `BreakGlass.review`, the end and review of a grant on `BreakGlassUse`, and `BreakGlassTenantApproval.requests` (migration `tenancy` 0044; PR-OH-23 of 23 Dec). R1-D-565; guide §7kw.
+
+### Patch Changes
+
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [a8b1a9b]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [cf611ea]
+- Updated dependencies [551b4f4]
+  - @infrabyx/tenancy@1.42.0
+  - @infrabyx/contracts@1.89.0
+  - @infrabyx/config@1.35.0
+  - @infrabyx/crypto@1.22.0
+  - @infrabyx/export@1.21.4
+
 ## 1.13.10
 
 ### Patch Changes

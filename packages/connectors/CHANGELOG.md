@@ -1,5 +1,42 @@
 # @infrabyx/connectors
 
+## 1.58.0
+
+### Minor Changes
+
+- 5908443: `ContactVerification` proves a mobile number or email address for staff and customers (PR-EQ-012); `SecretHandover` takes a tenant's client secret straight into SECRETS (PR-EQ-025 (3)); `notifyOtpSender` gains `purposeClasses` and `recipientRef`. Migration `connectors` 0018. R1-D-556; guide §7kn.
+- c6de14b: A customer can add a second login to the account and remove one again (PR-EQ-013): `startLoginLink`, `confirmLoginLink`, `startLoginUnlink`, `confirmLoginUnlink`, `secondLogin`; `CustomerOtpSender.notice` and `noticeClasses`. Off until `int.identity.customer.second_login.enabled`. Migration `connectors` 0019 must run before this version starts: every customer sign-in reads its table. R1-D-557; guide §7ko.
+- f04db8d: `KycPort.digilockerAttributes`: only the DigiLocker attributes asked for, and no file unless asked (Equator PR-EQ-021; R1-D-566; guide §7kx).
+- f04db8d: IDENTITY (Keycloak): `KeycloakRealmSpec.pages` puts Keycloak's own pages in the product's name, look and languages (theme `infrabyx` in the customer image), and `hardwarePasskeys` gives a staff realm the `aal3` level that staff elevation asks for. `KeycloakLoginDriver` answers passkey pages (PR-EQ-031). R1-D-567; guide §7ky.
+- 3b36958: A person's own factors, sessions and sign-in history on Keycloak: `listFactors`, `removeFactor`, `listSessions`, `revokeSession`, `signInHistory` (PR-EQ-007, PR-EQ-015). R1-D-555; guide §7km.
+- e602cba: PAYMENTS: an optional order expiry (`OrderSpec.expiresAt`), and a checkout page only on a host the adapter publishes (`AdapterDescriptor.checkoutHosts`, `assertCheckoutUrl`); a late capture is still reported. `FakePayments` in `fakes`; the gateway stubs keep an expiry (PR-UDF-120). R1-D-561; guide §7ks.
+- 3b36958: `assertRecentSignIn` with shared contract cases (PR-OH-25), staff and product claims behind `staffClaims` and `extraClaims` (PR-OH-14), and `displayNamesOf` for a tenant's people (PR-FBX-108). R1-D-554; guide §7kl.
+- ff3ad79: KYC `amlScreen`: `AML_LIST_CODES`, the date of each list that answered (`screened`) and `amlCoverage`; `AmlRescreen` screens customers again when they are due; the fake plays near matches and a missing list (PR-EQ-024). R1-D-570; guide §7la.
+- 909c96f: A sealed store (PR-EQ-027): `SealedStore`, a product schema that only its own database role and pool reach, with every read and write logged by purpose; `SealedFieldCrypto` and `sealedStoreKeyId`, the tenant's own key for it, with no fall-back; `KmsPort.createSealedStoreKey?` on AWS KMS, Vault Transit and `LocalKms`; `tenancy.register_sealed_store` (migration 0042); the `sealed-store` rule in the RLS lint. Opt-in. R1-D-559; guide §7kq.
+- cf611ea: DPoP proofs on a server (`createDpopKey`, `createDpopProof`, `sealDpopKey`, `openDpopKey`; PR-EQ-011); the EMAIL adapter `mailpit` for the local stack, off until the new setting `int.email.mailpit.enabled` is on, and the fakes `RecordingSms` and `RecordingEmail` (PR-EQ-014); `ldJson` (PR-EQ-017). R1-D-563; guide §7ku.
+
+### Patch Changes
+
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [5908443]
+- Updated dependencies [c6de14b]
+- Updated dependencies [f04db8d]
+- Updated dependencies [a8b1a9b]
+- Updated dependencies [081e3ab]
+- Updated dependencies [3b36958]
+- Updated dependencies [e602cba]
+- Updated dependencies [3b36958]
+- Updated dependencies [860c06b]
+- Updated dependencies [ff3ad79]
+- Updated dependencies [909c96f]
+- Updated dependencies [cf611ea]
+- Updated dependencies [551b4f4]
+  - @infrabyx/tenancy@1.42.0
+  - @infrabyx/contracts@1.89.0
+  - @infrabyx/config@1.35.0
+  - @infrabyx/crypto@1.22.0
+
 ## 1.57.0
 
 ### Minor Changes
