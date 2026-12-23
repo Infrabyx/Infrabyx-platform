@@ -10,6 +10,7 @@ import {
   AadhaarOtpRequest,
   AadhaarOtpVerify,
   aadhaarUidValid,
+  AML_LIST_CODES,
   AmlParty,
   BANK_ACCOUNT_MODE_UNSUPPORTED,
   BANK_ACCOUNT_MODES,
@@ -39,6 +40,8 @@ import {
   type AadhaarOtpRefusal,
   type AadhaarOtpResult,
   type AdapterDescriptor,
+  type AmlListScreened,
+  type AmlResult,
   type BankAccountMode,
   type BankAccountResult,
   type DigilockerAttribute,
@@ -396,6 +399,61 @@ export const KYC_FAKE_FIXTURES: KycFixtures = {
   },
 };
 
+/** A name on one of the fake's lists (PR-EQ-024). */
+export interface FakeAmlEntry {
+  list: string;
+  name: string;
+  aliases?: readonly string[];
+  listRef: string;
+}
+
+/**
+ * What `FakeKyc({ aml })` plays: the lists that answer, each with its date, and the names on them.
+ * Leave a list out of `lists` to play one that did not answer; its names then give no hit.
+ */
+export interface FakeAmlLists {
+  lists: readonly AmlListScreened[];
+  entries: readonly FakeAmlEntry[];
+  /** Hits at or above this score are returned (default 0.8). */
+  threshold?: number;
+}
+
+/** All five lists, dated `listDate`, with invented names only. */
+export const fakeAmlLists = (listDate: string): FakeAmlLists => ({
+  lists: AML_LIST_CODES.map((list) => ({ list, listDate })),
+  entries: [
+    { list: "UNSC", name: "Listed Person", listRef: "fake-unsc-1" },
+    {
+      list: "MHA_UAPA",
+      name: "Fixture Banned Front",
+      aliases: ["Fixture Front"],
+      listRef: "fake-mha-1",
+    },
+    { list: "OFAC", name: "Zorvan Kestrelli", listRef: "fake-ofac-1" },
+    { list: "EU", name: "Zorvan Kestrelli", listRef: "fake-eu-1" },
+    { list: "UK", name: "Fixture Sanctioned Shipping", listRef: "fake-uk-1" },
+  ],
+});
+
+/** Letters that differ, over the longer name; the words' order does not matter. */
+function likeness(a: string, b: string): number {
+  const sorted = (s: string) => norm(s).split(" ").sort().join(" ");
+  const [x, y] = [sorted(a), sorted(b)];
+  if (!x || !y) return 0;
+  let prev = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= y.length; j++)
+      row[j] = Math.min(
+        prev[j]! + 1,
+        row[j - 1]! + 1,
+        prev[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1),
+      );
+    prev = row;
+  }
+  return 1 - prev[y.length]! / Math.max(x.length, y.length);
+}
+
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -538,6 +596,8 @@ export class FakeKyc implements KycPort {
        * the deliveries' replay store. Default: `FAKE_KYC_WEBHOOK.secret` and an in-memory store.
        */
       webhook?: { secrets?: readonly string[]; replay?: ReplayStore };
+      /** Dated lists, near matches and a list that does not answer (PR-EQ-024): `fakeAmlLists`. */
+      aml?: FakeAmlLists;
     } = {},
   ) {
     this.livenessModes = o.livenessModes ?? LIVENESS_MODES;
@@ -553,6 +613,7 @@ export class FakeKyc implements KycPort {
     if (!this.bankModes.includes(this.bankMode))
       throw new RangeError("the configured bank account mode is not one the fake honours");
     this.fx = o.fixtures ?? KYC_FAKE_FIXTURES;
+    this.aml = o.aml;
     this.notifiedEntity = o.notifiedEntity === true;
     this.now = o.now ?? (() => new Date());
     this.returnHosts = o.digilockerReturnHosts ?? [
@@ -568,6 +629,7 @@ export class FakeKyc implements KycPort {
     this.launchHosts = o.vcipHandoff?.launchHosts ?? [FAKE_VCIP_HANDOFF.launchHost];
   }
   private readonly now: () => Date;
+  private readonly aml: FakeAmlLists | undefined;
 
   private ev() {
     return {
@@ -1130,8 +1192,22 @@ export class FakeKyc implements KycPort {
     };
   }
 
-  async amlScreen(raw: Parameters<KycPort["amlScreen"]>[0]) {
+  async amlScreen(raw: Parameters<KycPort["amlScreen"]>[0]): Promise<AmlResult> {
     const r = AmlParty.parse(raw);
+    if (this.aml) {
+      const { lists, entries, threshold = 0.8 } = this.aml;
+      const answered = new Set<string>(lists.map((l) => l.list));
+      const hits = entries
+        .filter((e) => answered.has(e.list))
+        .map((e) => ({
+          list: e.list,
+          matchedName: e.name,
+          score: Math.max(...[e.name, ...(e.aliases ?? [])].map((n) => likeness(r.name, n))),
+          listRef: e.listRef,
+        }))
+        .filter((h) => h.score >= threshold);
+      return { ...this.ev(), hits, lists: [...answered], screened: structuredClone([...lists]) };
+    }
     const lists = ["UNSC", "MHA_UAPA"];
     const hits =
       norm(r.name) === norm(this.fx.aml.listedName)

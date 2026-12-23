@@ -5,11 +5,16 @@
 // integer paise, and every result labelled with the register date it reflects.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  BusinessPanCheck,
   CinLookup,
   CompanyIdLookup,
+  GstinLookup,
+  LeiLookup,
   LLPIN,
   LlpinLookup,
+  UdyamLookup,
   type AdapterDescriptor,
+  type BusinessPanResult,
   type Charge,
   type ChargeList,
   type CompanyDataEvidence,
@@ -17,7 +22,11 @@ import {
   type CompanyRecord,
   type Director,
   type DirectorList,
+  type GstinRecord,
+  type LeiRecord,
+  type NameMatch,
   type PortHealth,
+  type UdyamRecord,
 } from "@infrabyx/contracts/ports";
 
 /** Inputs a COMPANY_DATA adapter's contract run needs: identifiers its source knows. */
@@ -28,12 +37,115 @@ export interface CompanyDataFixtures {
   llp: { llpin: string; name: string };
   /** A well-formed CIN the register does not know. */
   unknownCin: string;
+  /**
+   * The optional lookups (PR-EQ-023). The contract cases need the part of each method the adapter
+   * provides: a number the source knows, and a well-formed one it does not.
+   */
+  gstin?: { gstin: string; legalName: string; unknown: string };
+  businessPan?: { pan: string; name: string; unknown: string };
+  udyam?: { udyam: string; name: string; unknown: string };
+  lei?: { lei: string; legalName: string; unknown: string };
 }
 
 export const COMPANY_DATA_FAKE_FIXTURES: CompanyDataFixtures = {
   company: { cin: "U62099KA2019PTC000001", name: "Fixture Analytics Private Limited" },
   llp: { llpin: "AAZ-0001", name: "Fixture Advisors LLP" },
   unknownCin: "U74999DL2020PTC999999",
+  gstin: {
+    gstin: "29AAACF0001A1Z0",
+    legalName: "Fixture Analytics Private Limited",
+    unknown: "07AAACF9999A1Z0",
+  },
+  businessPan: {
+    pan: "AAACF0001A",
+    name: "Fixture Analytics Private Limited",
+    unknown: "AAACF9999A",
+  },
+  udyam: {
+    udyam: "UDYAM-KA-03-0000001",
+    name: "Fixture Analytics Private Limited",
+    unknown: "UDYAM-DL-01-9999999",
+  },
+  lei: {
+    lei: "FAKE00FIXTURE0000100",
+    legalName: "Fixture Holdings Limited",
+    unknown: "FAKE00FIXTURE9999900",
+  },
+};
+
+/** The numbers of PR-EQ-023 that the fake knows. All are invented and none has a true check digit. */
+export interface FakeBusinessNumbers {
+  gstins: readonly Omit<GstinRecord, keyof CompanyDataEvidence>[];
+  pans: readonly { pan: string; name: string; valid: boolean }[];
+  udyams: readonly Omit<UdyamRecord, keyof CompanyDataEvidence>[];
+  leis: readonly Omit<LeiRecord, keyof CompanyDataEvidence>[];
+}
+
+export const FAKE_BUSINESS_NUMBERS: FakeBusinessNumbers = {
+  gstins: [
+    {
+      gstin: "29AAACF0001A1Z0",
+      legalName: "Fixture Analytics Private Limited",
+      tradeName: "Fixture Analytics",
+      status: "active",
+      statusText: "Active",
+      stateCode: "29",
+      registeredOn: "2019-07-01",
+      cancelledOn: null,
+    },
+    {
+      gstin: "27AAACF0003C1Z0",
+      legalName: "Fixture Struck Off Private Limited",
+      tradeName: null,
+      status: "cancelled",
+      statusText: "Cancelled suo-moto",
+      stateCode: "27",
+      registeredOn: "2017-07-01",
+      cancelledOn: "2022-03-31",
+    },
+  ],
+  pans: [
+    { pan: "AAACF0001A", name: "Fixture Analytics Private Limited", valid: true },
+    { pan: "AAACF0002B", name: "Fixture Holdings Limited", valid: true },
+    { pan: "AAACF0003C", name: "Fixture Struck Off Private Limited", valid: false },
+    { pan: "AAAFF0004D", name: "Fixture Advisors LLP", valid: true },
+  ],
+  udyams: [
+    {
+      udyam: "UDYAM-KA-03-0000001",
+      name: "Fixture Analytics Private Limited",
+      status: "active",
+      statusText: "Active",
+      enterpriseClass: "small",
+      registeredOn: "2020-08-10",
+    },
+    {
+      udyam: "UDYAM-MH-01-0000003",
+      name: "Fixture Struck Off Private Limited",
+      status: "cancelled",
+      statusText: "Cancelled",
+      enterpriseClass: "micro",
+      registeredOn: "2020-09-01",
+    },
+  ],
+  leis: [
+    {
+      lei: "FAKE00FIXTURE0000100",
+      legalName: "Fixture Holdings Limited",
+      status: "issued",
+      statusText: "ISSUED",
+      registrationId: "L65910MH1995PLC000002",
+      nextRenewalOn: "2027-03-31",
+    },
+    {
+      lei: "FAKE00FIXTURE0000300",
+      legalName: "Fixture Struck Off Private Limited",
+      status: "lapsed",
+      statusText: "LAPSED",
+      registrationId: "U51909MH2012PTC000003",
+      nextRenewalOn: "2021-06-30",
+    },
+  ],
 };
 
 export interface FakeCompanyEntity {
@@ -42,7 +154,10 @@ export interface FakeCompanyEntity {
   charges: Charge[];
 }
 
-/** The fake register: one private company, one listed company and one LLP, all fictional. */
+/**
+ * The fake register, all fictional: a private company, a listed company, an LLP and a company that
+ * was struck off (PR-EQ-023).
+ */
 export const FAKE_COMPANY_REGISTER: readonly FakeCompanyEntity[] = [
   {
     record: {
@@ -177,6 +292,36 @@ export const FAKE_COMPANY_REGISTER: readonly FakeCompanyEntity[] = [
     ],
     charges: [],
   },
+  {
+    record: {
+      kind: "company",
+      companyId: "U51909MH2012PTC000003",
+      name: "Fixture Struck Off Private Limited",
+      status: "strike_off",
+      statusText: "Strike Off",
+      listed: false,
+      companyClass: "Private",
+      incorporatedOn: "2012-05-09",
+      roc: "RoC-Mumbai",
+      registeredOffice: "4 Fixture Street, Mumbai, Maharashtra 400001",
+      authorisedCapitalPaise: 10_000_000,
+      paidUpCapitalPaise: 10_000_000,
+      contributionPaise: null,
+      lastAgmOn: "2018-09-28",
+      lastBalanceSheetOn: "2018-03-31",
+    },
+    directors: [
+      {
+        din: "00000007",
+        name: "Farhan Qureshi",
+        designation: "director",
+        designationText: "Director",
+        appointedOn: "2012-05-09",
+        ceasedOn: null,
+      },
+    ],
+    charges: [],
+  },
 ];
 
 const notFound = (companyId: string) =>
@@ -185,6 +330,21 @@ const notFound = (companyId: string) =>
     detail: "the register has no such company",
     meta: { reason: "not_found", definite: true, kind: LLPIN.test(companyId) ? "llp" : "company" },
   });
+
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+/** The fake's own rule: the same words, some of them, or none. */
+function fakeNameMatch(asked: string, held: string): NameMatch {
+  const a = words(asked);
+  const h = new Set(words(held));
+  if (a.length === h.size && a.every((w) => h.has(w))) return "match";
+  return a.some((w) => h.has(w)) ? "partial" : "mismatch";
+}
 
 /**
  * In-memory register. `asOf` is the register date every result reflects; `stale: true` plays the
@@ -195,8 +355,10 @@ export class FakeCompanyData implements CompanyDataPort {
     port: "COMPANY_DATA",
     adapter: "fake-company-data",
     residency: "IN",
-    maxDataClass: "INTERNAL",
+    // The check of a business PAN carries REGULATED data (PR-EQ-023).
+    maxDataClass: "REGULATED",
   };
+  private readonly numbers: FakeBusinessNumbers;
   private readonly byId: Map<string, FakeCompanyEntity>;
   private readonly now: () => Date;
   private readonly asOf: string;
@@ -207,12 +369,14 @@ export class FakeCompanyData implements CompanyDataPort {
   constructor(
     o: {
       register?: readonly FakeCompanyEntity[];
+      numbers?: FakeBusinessNumbers;
       asOf?: string;
       stale?: boolean;
       now?: () => Date;
     } = {},
   ) {
     this.byId = new Map((o.register ?? FAKE_COMPANY_REGISTER).map((e) => [e.record.companyId, e]));
+    this.numbers = o.numbers ?? FAKE_BUSINESS_NUMBERS;
     this.now = o.now ?? (() => new Date());
     this.asOf = o.asOf ?? "2026-11-01";
     this.stale = o.stale ?? false;
@@ -261,5 +425,36 @@ export class FakeCompanyData implements CompanyDataPort {
     const e = this.find(id);
     if (!e) throw notFound(id);
     return { ...this.ev(), companyId: id, charges: structuredClone(e.charges) };
+  }
+
+  private hit<T extends object>(row: T | undefined): (T & CompanyDataEvidence) | null {
+    this.calls++;
+    return row ? { ...structuredClone(row), ...this.ev() } : null;
+  }
+
+  async gstinLookup(gstin: string): Promise<GstinRecord | null> {
+    const r = GstinLookup.parse({ gstin });
+    return this.hit(this.numbers.gstins.find((x) => x.gstin === r.gstin));
+  }
+
+  async verifyBusinessPan(
+    raw: Parameters<NonNullable<CompanyDataPort["verifyBusinessPan"]>>[0],
+  ): Promise<BusinessPanResult> {
+    const r = BusinessPanCheck.parse(raw);
+    this.calls++;
+    const held = this.numbers.pans.find((x) => x.pan === r.pan);
+    if (!held?.valid)
+      return { ...this.ev(), status: held ? "invalid" : "not_found", nameMatch: "mismatch" };
+    return { ...this.ev(), status: "valid", nameMatch: fakeNameMatch(r.name, held.name) };
+  }
+
+  async lookupUdyam(udyam: string): Promise<UdyamRecord | null> {
+    const r = UdyamLookup.parse({ udyam });
+    return this.hit(this.numbers.udyams.find((x) => x.udyam === r.udyam));
+  }
+
+  async lookupLei(lei: string): Promise<LeiRecord | null> {
+    const r = LeiLookup.parse({ lei });
+    return this.hit(this.numbers.leis.find((x) => x.lei === r.lei));
   }
 }

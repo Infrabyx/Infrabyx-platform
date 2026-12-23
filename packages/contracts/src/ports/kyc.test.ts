@@ -11,6 +11,8 @@ import { findAadhaarLike } from "../aadhaar.js";
 import { toProblem, PortError } from "../errors.js";
 import {
   AADHAAR_OTP_REFUSALS,
+  amlCoverage,
+  type AmlResult,
   BANK_ACCOUNT_MODE_UNSUPPORTED,
   BANK_ACCOUNT_MODES,
   BANK_ACCOUNT_STATUSES,
@@ -534,5 +536,41 @@ describe("verifyKycWebhookWith (PR-UDF-046)", () => {
     const e = kycWebhookRefused("test-kyc", "signature_invalid");
     expect(e).toBeInstanceOf(PortError);
     expect(toProblem(e).status).toBe(401);
+  });
+});
+
+describe("amlCoverage (PR-EQ-024)", () => {
+  const now = new Date("2026-12-23T10:00:00Z");
+  const cover = (screened: AmlResult["screened"], maxAgeDays = 2) =>
+    amlCoverage(screened ? { screened } : {}, { required: ["UNSC", "MHA_UAPA"], maxAgeDays, now });
+
+  it("is complete only when every required list answered with a recent edition", () => {
+    const un = { list: "UNSC", listDate: "2026-12-23" } as const;
+    expect(cover([un, { list: "MHA_UAPA", listDate: "2026-12-21" }])).toEqual({
+      complete: true,
+      missing: [],
+      stale: [],
+    });
+    expect(cover([un])).toEqual({ complete: false, missing: ["MHA_UAPA"], stale: [] });
+    expect(cover([un, { list: "MHA_UAPA", listDate: "2026-12-20" }]).stale).toEqual(["MHA_UAPA"]);
+    expect(cover(undefined).missing).toEqual(["UNSC", "MHA_UAPA"]);
+  });
+
+  it("does not trust a date it cannot read, one still to come, or a newer entry over an old one", () => {
+    const un = { list: "UNSC", listDate: "2026-12-23" } as const;
+    for (const listDate of ["", "23-12-2026", "2026-13-40", "2027-01-01"])
+      expect(cover([un, { list: "MHA_UAPA", listDate }]).missing).toEqual(["MHA_UAPA"]);
+    expect(
+      cover([
+        un,
+        { list: "MHA_UAPA", listDate: "2026-01-01" },
+        { list: "MHA_UAPA", listDate: "2026-12-23" },
+      ]).stale,
+    ).toEqual(["MHA_UAPA"]);
+  });
+
+  it("refuses an empty list of lists and an age that is not whole days", () => {
+    expect(() => amlCoverage({}, { required: [], maxAgeDays: 1 })).toThrow(RangeError);
+    expect(() => amlCoverage({}, { required: ["EU"], maxAgeDays: 0.5 })).toThrow(RangeError);
   });
 });

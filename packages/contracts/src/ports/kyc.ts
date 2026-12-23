@@ -959,7 +959,23 @@ export interface OvdOcrResult extends KycEvidence {
   confidence: number;
 }
 
+/**
+ * The sanction lists by one code each (Equator PR-EQ-024, R1-D-570): the United Nations Security
+ * Council, OFAC (United States), the European Union, the United Kingdom, and the Ministry of Home
+ * Affairs' lists under the Unlawful Activities (Prevention) Act 1967. An adapter maps its
+ * provider's own names to these; a list outside the set (a PEP list, say) keeps the provider's name.
+ */
+export const AML_LIST_CODES = ["UNSC", "OFAC", "EU", "UK", "MHA_UAPA"] as const;
+export type AmlListCode = (typeof AML_LIST_CODES)[number];
+
+/** One list that answered, and the date (YYYY-MM-DD) of the edition the provider searched. */
+export interface AmlListScreened {
+  list: AmlListCode;
+  listDate: string;
+}
+
 export interface AmlHit {
+  /** An `AmlListCode`, or the provider's own name of a list outside the set. */
   list: string;
   matchedName: string;
   score: number;
@@ -969,6 +985,48 @@ export interface AmlHit {
 export interface AmlResult extends KycEvidence {
   hits: AmlHit[];
   lists: string[];
+  /**
+   * The lists that answered, with their dates. A list that did not answer is left out, never named
+   * without a date. Optional so an implementer outside the platform does not break in a minor;
+   * `amlCoverage` counts a list it does not find here as missing.
+   */
+  screened?: AmlListScreened[];
+}
+
+export interface AmlCoverage {
+  /** True when every required list answered with an edition that is not too old. */
+  complete: boolean;
+  missing: AmlListCode[];
+  stale: AmlListCode[];
+}
+
+const LIST_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Whether a screening covers the lists the caller needs. "No hits" means something only when it
+ * does. A list without a readable date, or dated more than a day ahead, counts as missing; one
+ * older than `maxAgeDays` as stale. An empty `required` is refused: it would pass everything.
+ */
+export function amlCoverage(
+  result: Pick<AmlResult, "screened">,
+  o: { required: readonly AmlListCode[]; maxAgeDays: number; now?: Date },
+): AmlCoverage {
+  if (o.required.length === 0) throw new RangeError("name at least one list");
+  if (!Number.isInteger(o.maxAgeDays) || o.maxAgeDays < 0)
+    throw new RangeError("maxAgeDays is a whole number of days, 0 or more");
+  const now = (o.now ?? new Date()).getTime();
+  const missing: AmlListCode[] = [];
+  const stale: AmlListCode[] = [];
+  for (const list of new Set(o.required)) {
+    // The oldest edition named for a list decides, so a second, newer entry cannot hide it.
+    const ages = (result.screened ?? [])
+      .filter((s) => s.list === list)
+      .map((s) => (LIST_DAY.test(s.listDate) ? (now - Date.parse(s.listDate)) / 86_400_000 : NaN));
+    if (ages.length === 0 || ages.some((a) => Number.isNaN(a) || a < -1)) missing.push(list);
+    // An edition of day D is `n` days old until the end of day D + n.
+    else if (Math.max(...ages) >= o.maxAgeDays + 1) stale.push(list);
+  }
+  return { complete: missing.length === 0 && stale.length === 0, missing, stale };
 }
 
 export interface KycPort extends Port {

@@ -1,5 +1,6 @@
 // PR-LDC-02 (R1-D-79): the COMPANY_DATA contract runs against the fake, as every adapter will.
 import { describe, expect, it } from "vitest";
+import type { CompanyDataPort } from "@infrabyx/contracts/ports";
 import { defineContractSuite } from "../contract.js";
 import {
   COMPANY_DATA_FAKE_FIXTURES,
@@ -37,5 +38,28 @@ describe("the COMPANY_DATA fake", () => {
     a.directors[0]!.name = "changed";
     const b = await f.getDirectors(COMPANY_DATA_FAKE_FIXTURES.company.cin);
     expect(b.directors[0]!.name).toBe("Asha Rao");
+  });
+
+  it("has a struck-off company, by every number a reviewer may be given (PR-EQ-023)", async () => {
+    const f = new FakeCompanyData();
+    expect(await f.lookupCin("U51909MH2012PTC000003")).toMatchObject({ status: "strike_off" });
+    expect(await f.gstinLookup("27AAACF0003C1Z0")).toMatchObject({ status: "cancelled" });
+    expect(
+      await f.verifyBusinessPan({ pan: "AAACF0003C", name: "Fixture Struck Off Private Limited" }),
+    ).toMatchObject({ status: "invalid", nameMatch: "mismatch" });
+    expect(await f.lookupUdyam("UDYAM-MH-01-0000003")).toMatchObject({ status: "cancelled" });
+    expect(await f.lookupLei("FAKE00FIXTURE0000300")).toMatchObject({ status: "lapsed" });
+  });
+
+  it("asks for the fixtures of an optional lookup the adapter provides, and passes one without", async () => {
+    const { gstin: _g, ...without } = COMPANY_DATA_FAKE_FIXTURES;
+    const run = (port: CompanyDataPort) =>
+      companyDataContractCases(without)
+        .find((c) => c.name.startsWith("a GSTIN"))!
+        .run(port);
+    await expect(run(new FakeCompanyData())).rejects.toThrow(/fixtures/);
+    const older = new FakeCompanyData();
+    Object.defineProperty(older, "gstinLookup", { value: undefined });
+    await run(older);
   });
 });
