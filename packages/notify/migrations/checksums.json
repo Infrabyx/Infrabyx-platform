@@ -10,5 +10,5 @@
   "0009_delivery_claim.sql": "058436fbbe5a4986eead9712cfe0533f27ef8c7c1ef01c8c9a2493c38e8b9858",
   "0010_digest_entries.sql": "57b2ad46f473faa86160aaaae265e751a35d1cd2defb266177ee79d173a049ed",
   "0011_template_notice.sql": "dfa0cd95c9071d1509ceb12c834fa1699307ab2ad11eddb0fbc227c05f81b425",
-  "0012_template_draft.sql": "f45b306927cbb2d0f31cfac52c7422d339f87f6afd6760239baf67e57d93494d"
+  "0012_template_draft.sql": "6f691c51adbd32f9e10b34aed1907f1a7c0c7897d95d06607bce17f40eed4425"
 }

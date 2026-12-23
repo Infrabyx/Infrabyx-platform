@@ -2884,6 +2884,8 @@ const TEMPLATE_REFUSALS: ReadonlySet<string> = new Set([
   "template_missing",
   "template_variable_missing",
   "content_unsupported",
+  "template_link_refused",
+  "template_logo_refused",
 ]);
 interface RefusedTemplate {
   classId: string;

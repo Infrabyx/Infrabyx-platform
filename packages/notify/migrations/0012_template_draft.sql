@@ -1,4 +1,4 @@
--- @infrabyx/notify 0011: the draft of a tenant's notification template (Equator PR-EQ-040; R1-D-590).
+-- @infrabyx/notify 0012: the draft of a tenant's notification template (Equator PR-EQ-040; R1-D-590).
 -- One for each class, channel and locale, kept while somebody works on it and removed when it is
 -- proposed or thrown away; it is never sent and never approved. Every change is in the audit ledger.
 -- Expand-only: one new table.
