@@ -1,0 +1,372 @@
+// @IPB-07-AT (settings) the database guard on setting values (config/0010; Equator PR-EQ-030,
+// R1-D-548), with the real approvals engine: what the service writes passes, and the application
+// role's own SQL is refused for a locked key, for a governed key without an approved request, and
+// for an approval that is pending, rejected, of another value or scope, or already used.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  PgSettingsStore,
+  SETTING_CHANGE_ACTION,
+  SettingsRegistry,
+  SettingsService,
+  defaultRegistry,
+  settingGuardStatus,
+  settingRules,
+  syncSettingGuard,
+  type SettingChangePayload,
+  type SettingDef,
+} from "@infrabyx/config/settings";
+import type { Tx } from "@infrabyx/contracts/kernel";
+import { newId } from "@infrabyx/crypto";
+import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
+import { withTenant } from "./context.js";
+import { startPostgres, type TestDatabase } from "./postgres.js";
+
+const base: SettingDef = {
+  key: "eqr.open.limit",
+  tier: "TENANT",
+  type: "int",
+  default: 1,
+  locked: false,
+  userOverride: false,
+  change: ["ORG_ADMIN"],
+  mc: false,
+  source: "PR-EQ-030 fixture",
+};
+const open = base;
+const governed: SettingDef = { ...base, key: "eqr.fee.cap", default: 100, mc: "R2" };
+const locked: SettingDef = {
+  ...base,
+  key: "eqr.audit.on",
+  type: "bool",
+  default: true,
+  locked: true,
+};
+const offKey: SettingDef = {
+  ...base,
+  key: "eqr.kill.switch",
+  type: "bool",
+  default: false,
+  mcDeactivate: "R2",
+};
+const pattern: SettingDef = {
+  ...base,
+  key: "eqr.panel.{id}.limit",
+  pattern: "^eqr\\.panel\\.([a-z0-9_-]+)\\.limit$",
+  mc: "R2",
+};
+/** An exact key that the governed pattern also matches: the registry finds the exact one. */
+const shadow: SettingDef = { ...base, key: "eqr.panel.free.limit" };
+const defs = [open, governed, locked, offKey, pattern, shadow];
+const registry = new SettingsRegistry([...defaultRegistry.all(), ...defs]);
+
+const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
+const maker = withTenant("tnt_a", ["ORG_ADMIN"], { principal: { id: "usr_maker" } });
+const checker = withTenant("tnt_a", ["ORG_CHECKER"], { principal: { id: "usr_checker" } });
+const sweeper = withTenant("tnt_a", [], { principal: { id: "svc_sweep", type: "service" } });
+
+let db: TestDatabase;
+let engine: ApprovalsEngine;
+let svc: SettingsService;
+let ahead = 0;
+
+/** The application role's own statement, ledgered so that only the guard can refuse it. */
+const raw = (sql: string, args: unknown[]) =>
+  db.kernel.mutate(
+    maker,
+    async (tx: Tx) => {
+      await db.audit.record(tx, { action: "test.raw", resourceType: "test", resourceId: "raw" });
+      return (await tx.query(sql, args)).rows;
+    },
+    { action: "test.raw" },
+  );
+const put = (key: string, value: unknown) =>
+  raw(
+    `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
+     values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', $3::jsonb, 'usr_maker')
+     on conflict (key, tier, scope_id) do update set value = excluded.value`,
+    [newId("set"), key, JSON.stringify(value)],
+  );
+const clear = (key: string) => raw("delete from config.setting_value where key = $1", [key]);
+const retire = (key: string) =>
+  raw(
+    `update config.setting_version set status = 'SUPERSEDED', superseded_at = now()
+      where key = $1 and status = 'ACTIVE'`,
+    [key],
+  );
+/** With the rules unloaded, as before a product loads them. */
+const unguarded = async (work: () => Promise<unknown>) => {
+  await db.admin.query("delete from config.setting_rule");
+  try {
+    await work();
+  } finally {
+    await syncSettingGuard(db.admin, registry);
+  }
+};
+/** The request's own version made ACTIVE by hand, without the engine. */
+const forceActive = async (key: string, request: string) => {
+  await retire(key);
+  await raw(
+    `update config.setting_version set status = 'ACTIVE', activated_at = now(), effective_from = now()
+      where mc_request_id = $1`,
+    [request],
+  );
+};
+/** An ACTIVE version written by hand, naming `request`. */
+const forgeVersion = async (key: string, value: unknown, request: string | null) => {
+  await retire(key);
+  return raw(
+    `insert into config.setting_version
+       (id, key, tier, scope_id, tenant_id, value, effective_from, status, mc_request_id, created_by, activated_at)
+     values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', $3::jsonb, now(), 'ACTIVE', $4, 'usr_maker', now())`,
+    [newId("stv"), key, JSON.stringify(value), request],
+  );
+};
+const stored = async (key: string) =>
+  (
+    await db.admin.query<{ value: unknown }>(
+      "select value from config.setting_value where key = $1",
+      [key],
+    )
+  ).rows[0]?.value;
+const change = async (key: string, value: unknown): Promise<string> => {
+  const r = await svc.set(maker, key, T, value);
+  if (r.status !== "pending") throw new Error(`${key} was ${r.status}`);
+  return r.requestId;
+};
+const cli = fileURLToPath(new URL("../../tenancy/dist/migrate/cli.js", import.meta.url));
+const migrateCli = (...args: string[]) =>
+  spawnSync("node", [cli, "--db", db.url, ...args], { encoding: "utf8" });
+const REFUSED = /under maker-checker; no approved request/;
+
+beforeAll(async () => {
+  db = await startPostgres();
+  await db.admin.query(
+    "insert into tenancy.tenant (id, product, name) values ('tnt_platform', 'PLATFORM', 'Infrabyx'), ('tnt_a', 'EQ', 'A')",
+  );
+  engine = new ApprovalsEngine({
+    kernel: db.kernel,
+    audit: db.audit,
+    outbox: new PgOutbox(),
+    product: "EQ",
+  });
+  svc = new SettingsService({
+    store: new PgSettingsStore(),
+    kernel: db.kernel,
+    audit: db.audit,
+    approvals: engine,
+    product: "EQ",
+    registry,
+    now: () => new Date(Date.now() + ahead),
+  });
+  engine.register(SETTING_CHANGE_ACTION, {
+    checkerRoles: ["ORG_CHECKER"],
+    execute: async (tx, payload, request) => {
+      await svc.applyApproved(tx, payload as unknown as SettingChangePayload, request.id);
+    },
+  });
+});
+afterAll(async () => db?.end());
+
+describe("the settings guard in the database (PR-EQ-030)", () => {
+  it("refuses nothing until the rules are loaded, and says so", async () => {
+    expect(await settingGuardStatus(db.admin, registry)).toMatchObject({
+      inSync: false,
+      empty: true,
+    });
+    await put(governed.key, 5);
+    await put(locked.key, false);
+    // Rows stored before the rules stay, and are removed by hand or by the next approved change.
+    expect(await syncSettingGuard(db.admin, registry)).toEqual({
+      rules: settingRules(registry).length,
+    });
+    expect(await stored(governed.key)).toBe(5);
+    expect(await stored(locked.key)).toBe(false);
+    expect(await settingGuardStatus(db.admin, registry)).toEqual({
+      inSync: true,
+      empty: false,
+      differing: [],
+    });
+  });
+
+  it("takes every change the service makes: open, governed, cleared and switched off", async () => {
+    expect((await svc.set(maker, open.key, T, 7)).status).toBe("applied");
+    const id = await change(governed.key, 120);
+    expect(await stored(governed.key)).toBe(5);
+    await engine.decide(checker, id, "approve");
+    expect(await stored(governed.key)).toBe(120);
+
+    expect((await svc.set(maker, shadow.key, T, 3)).status).toBe("applied");
+
+    expect((await svc.set(maker, offKey.key, T, true)).status).toBe("applied");
+    const off = await change(offKey.key, false);
+    expect(await stored(offKey.key)).toBe(true);
+    await engine.decide(checker, off, "approve");
+    expect(await stored(offKey.key)).toBe(false);
+
+    const draft = await svc.propose(maker, governed.key, T, null, {
+      reason: "Back to the default",
+    });
+    const s = await svc.submit(maker, draft.id);
+    await engine.decide(checker, (s as { requestId: string }).requestId, "approve");
+    expect(await stored(governed.key)).toBeUndefined();
+  });
+
+  it("refuses a value for a locked key, and lets one be removed", async () => {
+    await expect(put(locked.key, true)).rejects.toThrow(/eqr\.audit\.on is locked/);
+    await expect(
+      raw("update config.setting_value set value = 'true'::jsonb where key = $1", [locked.key]),
+    ).rejects.toThrow(/is locked/);
+    await clear(locked.key);
+    await expect(put(locked.key, false)).rejects.toThrow(/is locked/);
+  });
+
+  it("refuses a governed value with no request, a pending one, a rejected one or another value", async () => {
+    await expect(put(governed.key, 999)).rejects.toThrow(REFUSED);
+    await expect(put("eqr.panel.b2.limit", 1)).rejects.toThrow(REFUSED);
+    await put(shadow.key, 4);
+
+    const pending = await change(governed.key, 200);
+    await expect(put(governed.key, 200)).rejects.toThrow(REFUSED);
+    await engine.decide(checker, pending, "reject");
+    await expect(put(governed.key, 200)).rejects.toThrow(REFUSED);
+
+    const ok = await change(governed.key, 210);
+    await engine.decide(checker, ok, "approve");
+    await expect(put(governed.key, 211)).rejects.toThrow(REFUSED);
+    await expect(clear(governed.key)).rejects.toThrow(/no approved request clears it/);
+    await expect(
+      raw("update config.setting_value set key = $2 where key = $1", [
+        governed.key,
+        open.key + "2",
+      ]),
+    ).rejects.toThrow(/not moved/);
+    expect(await stored(governed.key)).toBe(210);
+  });
+
+  it("does not take an approval a second time, or one given for another change", async () => {
+    const first = await change(governed.key, 300);
+    await engine.decide(checker, first, "approve");
+    const second = await change(governed.key, 310);
+    await engine.decide(checker, second, "approve");
+    // The first approval was real, and is used.
+    await expect(forgeVersion(governed.key, 300, first)).rejects.toThrow(REFUSED);
+    await expect(forgeVersion("eqr.panel.c3.limit", 300, first)).rejects.toThrow(REFUSED);
+    // Nor the approval of the value in force, once that value was changed or removed.
+    await unguarded(() => clear(governed.key));
+    await expect(put(governed.key, 310)).rejects.toThrow(REFUSED);
+    // An approved state with no checker behind it.
+    const alone = await change(governed.key, 320);
+    await raw(
+      "update tenancy.approval_request set state = 'approved', approved_at = now() where id = $1",
+      [alone],
+    );
+    await expect(forceActive(governed.key, alone)).rejects.toThrow(REFUSED);
+  });
+
+  it("refuses a forged version that would read as the value in force", async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const forge = (key: string, value: unknown, extra = "") =>
+      raw(
+        `insert into config.setting_version
+           (id, key, tier, scope_id, tenant_id, value, effective_from, status, created_by ${extra && ", backfilled"})
+         values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', $3::jsonb, $4, 'SCHEDULED', 'usr_maker' ${extra})`,
+        [newId("stv"), key, JSON.stringify(value), past],
+      );
+    await expect(forge(governed.key, 777)).rejects.toThrow(REFUSED);
+    await expect(forge(governed.key, 777, ", true")).rejects.toThrow(REFUSED);
+    await expect(forge(locked.key, false)).rejects.toThrow(/is locked/);
+    expect((await svc.set(maker, offKey.key, T, true)).status).toBe("applied");
+    await expect(forge(offKey.key, false)).rejects.toThrow(REFUSED);
+    // Without the rules the service still does not read it as in force.
+    await unguarded(() => forge(offKey.key, false));
+    expect((await svc.explain(maker, offKey.key)).value).toBe(true);
+    expect(await svc.activateDue(sweeper)).toEqual({ activated: [] });
+  });
+
+  it("waits for the cooling-off delay and for the approved instant", async () => {
+    const slow = await change(governed.key, 400);
+    await raw("update tenancy.approval_request set delay_minutes = 60 where id = $1", [slow]);
+    await engine.decide(checker, slow, "approve");
+    await expect(forceActive(governed.key, slow)).rejects.toThrow(REFUSED);
+
+    const d = await svc.propose(maker, governed.key, T, 410, {
+      effectiveFrom: new Date(Date.now() + 3_600_000).toISOString(),
+      reason: "In an hour",
+    });
+    const s = (await svc.submit(maker, d.id)) as { requestId: string };
+    await engine.decide(checker, s.requestId, "approve");
+    await retire(governed.key);
+    await raw(
+      "update config.setting_version set status = 'ACTIVE', activated_at = now() where id = $1",
+      [d.id],
+    );
+    await expect(put(governed.key, 410)).rejects.toThrow(REFUSED);
+  });
+
+  it("refuses switching off without a checker, and allows switching on", async () => {
+    expect((await svc.set(maker, offKey.key, T, true)).status).toBe("applied");
+    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
+    expect(await stored(offKey.key)).toBe(true);
+  });
+
+  it("withdraws a scheduled version that no checker approved once the key needs one", async () => {
+    await db.admin.query("delete from config.setting_value where key = $1", [offKey.key]);
+    const d = await svc.propose(maker, offKey.key, T, false, {
+      effectiveFrom: new Date(Date.now() + 3_600_000).toISOString(),
+      reason: "Off in an hour",
+    });
+    expect((await svc.submit(maker, d.id)).status).toBe("scheduled");
+    await svc.set(maker, offKey.key, T, true);
+    ahead = 7_200_000;
+    expect(await svc.activateDue(sweeper)).toEqual({ activated: [] });
+    expect(await stored(offKey.key)).toBe(true);
+    const v = await db.admin.query("select status from config.setting_version where id = $1", [
+      d.id,
+    ]);
+    expect(v.rows[0].status).toBe("WITHDRAWN");
+  });
+
+  it("lets the application role read the rules and never write them", async () => {
+    const n = await raw("select count(*)::int as n from config.setting_rule", []);
+    expect((n[0] as { n: number }).n).toBeGreaterThan(300);
+    await expect(
+      raw("update config.setting_rule set rule = 'open' where key = $1", [governed.key]),
+    ).rejects.toThrow(/permission denied/);
+    await expect(raw("delete from config.setting_rule", [])).rejects.toThrow(/permission denied/);
+    await expect(
+      raw("alter table config.setting_value disable trigger setting_value_guard", []),
+    ).rejects.toThrow(/must be owner|not allowed|refuse/i);
+  });
+
+  it("is loaded by a non-superuser migration identity through infrabyx-migrate", async () => {
+    await db.admin.query("set role app_migrate");
+    try {
+      await syncSettingGuard(db.admin, new SettingsRegistry([open]));
+      const s = await settingGuardStatus(db.admin, registry);
+      expect(s).toMatchObject({ inSync: false, empty: false });
+      expect(s.differing).toContain(governed.key);
+    } finally {
+      await db.admin.query("reset role");
+    }
+    const dir = mkdtempSync(join(tmpdir(), "ipb-guard-"));
+    const file = join(dir, "settings.mjs");
+    writeFileSync(
+      file,
+      `export const settingsRegistry = ${JSON.stringify([...defaultRegistry.all(), ...defs])};\n`,
+    );
+    const run = migrateCli("--settings", file);
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toMatch(/settings guard: \d+ rules/);
+    expect(await settingGuardStatus(db.admin, registry)).toMatchObject({ inSync: true });
+    const wrong = migrateCli("--settings", file, "--settings-export", "nope");
+    expect([wrong.status, wrong.stderr]).toEqual([
+      1,
+      expect.stringMatching(/exports no settings registry named nope/),
+    ]);
+  });
+});

@@ -1,0 +1,125 @@
+// The rules of the database guard on `config.setting_value` (config/0010; Equator PR-EQ-030,
+// R1-D-548): which registered keys are locked and which are under maker-checker. The migration
+// identity loads them after the migrations (`infrabyx-migrate --settings`); the application role can
+// only read them. A product compares them with its registry in a start-up or health check.
+import type { SettingsRegistry } from "./registry.js";
+import type { SettingDef } from "./types.js";
+
+export type SettingRuleKind = "open" | "locked" | "governed" | "governed_off";
+
+export interface SettingRule {
+  /** The key, or the registry's regular expression of a templated key. */
+  key: string;
+  isPattern: boolean;
+  position: number;
+  rule: SettingRuleKind;
+}
+
+/** What the guard needs of a database client: `pg`'s `Client`, `PoolClient` or the kernel's `Tx`. */
+export interface GuardClient {
+  query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+export interface SettingGuardStatus {
+  /** The stored rules are exactly the registry's. */
+  inSync: boolean;
+  /** No rules are stored, so the guard refuses nothing. */
+  empty: boolean;
+  /** Keys whose rule is absent, different or no longer registered. */
+  differing: string[];
+}
+
+const kindOf = (d: SettingDef): SettingRuleKind =>
+  d.locked ? "locked" : d.mc ? "governed" : d.mcDeactivate ? "governed_off" : "open";
+
+/**
+ * What JavaScript and PostgreSQL read alike: escaped punctuation, `\\d`, `\\w` and plain groups. `\\b`,
+ * for one, is a word boundary in one and a backspace in the other, so the rule would never match.
+ */
+function assertPortable(key: string, pattern: string): void {
+  if (/\\[^.\-_/dw]|\(\?(?!:)|^\*/.test(pattern))
+    throw new RangeError(`${key}: PostgreSQL would read the pattern ${pattern} differently`);
+}
+
+/** Every registered key's rule, in the registry's own order of matching. */
+export function settingRules(registry: SettingsRegistry): SettingRule[] {
+  const rules = new Map<string, SettingRule>();
+  registry.all().forEach((d, position) => {
+    if (d.pattern !== undefined) assertPortable(d.key, d.pattern);
+    const key = d.pattern ?? d.key;
+    // Of two templated keys with one pattern the registry finds the first.
+    if (!rules.has(key))
+      rules.set(key, { key, isPattern: d.pattern !== undefined, position, rule: kindOf(d) });
+  });
+  return [...rules.values()];
+}
+
+/**
+ * Make `config.setting_rule` equal to the registry, in one transaction of its own. `client` is one
+ * connection (not a pool) as the migration identity. Values already stored are not checked.
+ */
+export async function syncSettingGuard(
+  client: GuardClient,
+  registry: SettingsRegistry,
+): Promise<{ rules: number }> {
+  const rules = settingRules(registry);
+  const cols = [
+    rules.map((r) => r.key),
+    rules.map((r) => r.isPattern),
+    rules.map((r) => r.position),
+    rules.map((r) => r.rule),
+  ];
+  await client.query("begin");
+  try {
+    // One loader at a time; readers keep the rules of before until this commits.
+    await client.query("lock table config.setting_rule in share row exclusive mode");
+    await client.query("delete from config.setting_rule where key <> all($1::text[])", [cols[0]]);
+    await client.query(
+      `insert into config.setting_rule (key, is_pattern, position, rule)
+       select * from unnest($1::text[], $2::boolean[], $3::integer[], $4::text[])
+       on conflict (key) do update
+         set is_pattern = excluded.is_pattern, position = excluded.position, rule = excluded.rule,
+             synced_at = now()
+       where (setting_rule.is_pattern, setting_rule.position, setting_rule.rule)
+             is distinct from (excluded.is_pattern, excluded.position, excluded.rule)`,
+      cols,
+    );
+    // Also proves that PostgreSQL reads every pattern: a bad one fails here, not in a later write.
+    await client.query("select count('' ~ key) from config.setting_rule where is_pattern");
+    await client.query("commit");
+    return { rules: rules.length };
+  } catch (e) {
+    await client.query("rollback").catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Compare the stored rules with the registry, for a start-up or health check. Reads only. */
+export async function settingGuardStatus(
+  client: GuardClient,
+  registry: SettingsRegistry,
+): Promise<SettingGuardStatus> {
+  const stored = (await client.query(
+    "select key, is_pattern, position, rule from config.setting_rule",
+  )) as { rows: Array<{ key: string; is_pattern: boolean; position: number; rule: string }> };
+  const line = (isPattern: boolean, rule: string) => `${isPattern}|${rule}`;
+  const have = new Map(stored.rows.map((r) => [r.key, r]));
+  const want = settingRules(registry);
+  const differing = want
+    .filter((w) => {
+      const h = have.get(w.key);
+      return (
+        !h ||
+        line(h.is_pattern, h.rule) !== line(w.isPattern, w.rule) ||
+        (w.isPattern && h.position !== w.position)
+      );
+    })
+    .map((w) => w.key);
+  const wanted = new Set(want.map((w) => w.key));
+  differing.push(...stored.rows.filter((r) => !wanted.has(r.key)).map((r) => r.key));
+  return {
+    inSync: differing.length === 0,
+    empty: stored.rows.length === 0,
+    differing: differing.sort(),
+  };
+}
