@@ -3956,6 +3956,21 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ll. Publishing rules: your own check, platform checkers, dates ahead and full answers (`@infrabyx/rules` minor; PR-EQ-043; R1-D-591)
+
+No migration. Nothing changes until you use a part, except that a second version may now wait for its date.
+
+- **Your own check:** `new RulesService({ publishCheck: async (tx, v) => { … } })` runs in the publishing transaction, for rule
+  sets (`v.kind === "ruleset"`) and schedules. Read your own tables through `tx` and throw to refuse. Nothing is published
+  then, and the approval can be run again once the cause is gone. Do not call outside services in it.
+- **Platform checkers:** `publishPlatformCheckerRoles: ["PLT_LEGAL_REVIEWER"]` replaces the security officer and the super
+  administrator for publications in a platform context. Name every role that may check.
+- **Several versions waiting:** publish each with a later `effectiveFrom` than the last one. An earlier date, or none, is
+  refused with `IPB-RULE-003`. `listRuleSets` and `listSchedules` give all of them in `scheduled`, the next one first.
+  `scheduledVersion` is the next one to come into force.
+- **A draft's answers:** `simulate(ctx, { ruleSetId, version }, inputs, { answers: true })` adds `answers`, one for each input
+  in the same order: outcome, outputs, matched rows and reason. They are not stored; keep them yourself if you need them.
+
 ## 7lj. Frame, text size, settings, confirmations and navigation parts (`@infrabyx/ui` minor; PR-EQ-036, 037, 038, 042, 048; R1-D-589)
 
 No migration. Each part is optional. **Two things change for everybody:** the scrim behind dialogs, drawers and sheets is now

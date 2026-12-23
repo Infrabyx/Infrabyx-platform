@@ -283,9 +283,11 @@ export interface ParameterScheduleSummary {
   /** The version in force now (published, or retired with its cut-over still ahead). */
   publishedVersion: number | null;
   draftVersion: number | null;
-  /** A version published with a future cut-over, and that instant. */
+  /** The next version to come into force, and that instant. */
   scheduledVersion: number | null;
   scheduledFrom: string | null;
+  /** Every version waiting for its date, the next one first (PR-EQ-043). */
+  scheduled?: { version: number; effectiveFrom: string }[];
 }
 
 export const RULE_SET_STATES = ["draft", "pending_approval", "published", "retired"] as const;
@@ -340,9 +342,11 @@ export interface RuleSetSummary {
   /** The version in force now (published, or retired with its cut-over still ahead). */
   publishedVersion: number | null;
   draftVersion: number | null;
-  /** A version published with a future cut-over, and that instant (PR-LDC-34). */
+  /** The next version to come into force, and that instant (PR-LDC-34). */
   scheduledVersion?: number | null;
   scheduledFrom?: string | null;
+  /** Every version waiting for its date, the next one first (PR-EQ-043). */
+  scheduled?: { version: number; effectiveFrom: string }[];
 }
 
 /** Publication options (PR-LDC-34): a future cut-over instant, carried on `RuleSetPublished`. */
@@ -350,7 +354,8 @@ export interface PublishOptions {
   /**
    * When the version comes into force: now or later, at most 366 days ahead. The product computes
    * it (for example 00:00 in the entity's time zone); the approver sees it in the request. If the
-   * request is approved after this instant, the version comes into force at approval.
+   * request is approved after this instant, the version comes into force at approval. Several
+   * versions may wait for their dates, published in the order of those dates (PR-EQ-043).
    */
   effectiveFrom?: Date | string;
 }
@@ -366,6 +371,23 @@ export interface SimulationReport {
     rowBefore?: string;
     rowAfter?: string;
   }[];
+  /** With `answers: true`: what the version answers to every input, in the inputs' order. */
+  answers?: SimulatedAnswer[];
+}
+
+/** One input's full answer in a simulation (PR-EQ-043). Returned to the caller, never stored. */
+export interface SimulatedAnswer {
+  outcome: DecisionOutcome;
+  outputs: Record<string, unknown>;
+  /** The matched rows. */
+  ruleIds: string[];
+  /** Why there is no answer, for example `engine_error` or `parameter_invalid`; else empty or a note. */
+  reason: string;
+}
+
+export interface SimulationOptions {
+  /** Return the version's full answer to every input as well. */
+  answers?: boolean;
 }
 
 export interface Explanation {
@@ -495,6 +517,7 @@ export interface RulesPort extends Port {
     ctx: KernelContext,
     ref: Required<Pick<RuleSetRef, "ruleSetId" | "version">>,
     inputs: unknown[],
+    opts?: SimulationOptions,
   ): Promise<SimulationReport>;
   explain(ctx: KernelContext, decisionId: string, opts?: ExplainOptions): Promise<Explanation>;
   /**

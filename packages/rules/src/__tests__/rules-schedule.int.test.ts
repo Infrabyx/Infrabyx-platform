@@ -535,7 +535,7 @@ describe("publication: platform scope, R4 maker-checker, immutability and the le
     const list = (await svc.listSchedules(staff)).find((s) => s.key === key);
     expect(list).toMatchObject({ publishedVersion: 1, scheduledVersion: 2 });
     expect(Date.parse(list!.scheduledFrom!)).toBe(at.getTime());
-    // One scheduled cut-over at a time.
+    // While one waits, the next must take effect after it (now is before it).
     const v3 = await svc.saveScheduleDraft(staff, key, schedule({ reason: "Third version" }));
     expect(await code(svc.publishSchedule(staff, key, v3.version))).toBe("IPB-RULE-003");
     expect(
