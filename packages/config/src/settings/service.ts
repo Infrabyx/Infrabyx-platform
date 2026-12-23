@@ -261,7 +261,14 @@ export class SettingsService {
     const rows = await this.o.kernel.read(ctx, async (tx) => {
       const stored = await this.o.store.read(tx, key, refs);
       if (!versions) return stored;
-      return overlayDue(stored, await versions.scheduledDue(tx, key, refs, this.now()));
+      const due = await versions.scheduledDue(tx, key, refs, this.now());
+      return overlayDue(
+        stored,
+        // One that still needs a checker does not count as in force; `activateDue` withdraws it.
+        due.filter(
+          (d) => d.approvalRequestId !== null || !needsChecker(def, d.value, stored, d.ref),
+        ),
+      );
     });
     return { ...resolve(def, inChainOrder(rows, refs)), consulted: refs, def };
   }
@@ -1073,7 +1080,9 @@ export class SettingsService {
   /**
    * Activate the SCHEDULED versions due at `now` that `ctx` can see (its tenant, or the platform
    * tiers in a platform context), earliest first, each in its own ledgered transaction; idempotent.
-   * Call it from the product's sweep or its activation timer, as a service principal.
+   * Call it from the product's sweep or its activation timer, as a service principal. A version that
+   * no checker approved, of a key that needs one by then, is withdrawn instead and not returned. A
+   * version that fails stays SCHEDULED; the others are still activated, and then its error is thrown.
    */
   async activateDue(
     ctx: KernelContext,
@@ -1087,13 +1096,25 @@ export class SettingsService {
     const now = this.now();
     const due = await this.o.kernel.read(ctx, (tx) => versions.due(tx, now, limit));
     const activated: string[] = [];
+    const failed: unknown[] = [];
     for (const d of due) {
-      const done = await this.o.kernel.mutate(
+      const run = this.o.kernel.mutate(
         ctx,
         async (tx) => {
           const v = await versions.get(tx, d.id, true);
           if (!v || v.status !== "SCHEDULED") return false;
           const def = this.registry.require(v.key);
+          // No checker approved it, and by now the key needs one (its value became true since, or the
+          // registry changed): it closes instead of taking effect (config/0010, R1-D-548).
+          const ref = { tier: v.tier, scopeId: v.scopeId };
+          if (
+            v.approvalRequestId === null &&
+            needsChecker(def, v.value, await this.o.store.read(tx, def.key, [ref]), ref)
+          ) {
+            const closed = await versions.update(tx, v.id, { status: "WITHDRAWN", decidedAt: now });
+            await this.ledgerVersion(tx, "withdraw", closed, { needs_approval: true });
+            return false;
+          }
           await this.activate(tx, ctx, def, v, v.approvalRequestId);
           const after = await versions.get(tx, v.id);
           if (after?.status === "ACTIVE" && this.o.versionObserver?.effective)
@@ -1105,8 +1126,15 @@ export class SettingsService {
         },
         { action: SETTING_VERSION_ACTIONS.activate },
       );
-      if (done) activated.push(d.id);
+      // One version that fails does not keep the later ones from their instant.
+      await run.then(
+        (done) => done && activated.push(d.id),
+        (e: unknown) => failed.push(e),
+      );
     }
+    if (failed.length === 1) throw failed[0];
+    if (failed.length > 1)
+      throw new AggregateError(failed, `${failed.length} setting versions were not activated`);
     return { activated };
   }
 
@@ -1524,6 +1552,19 @@ const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>
   a.tier === b.tier && a.scopeId === b.scopeId;
 
 /** Stored rows with each scope's due SCHEDULED version in place of its stored value. */
+/** Whether a value with no approval may not take effect at `ref`, given what is stored there. */
+function needsChecker(
+  def: SettingDef,
+  value: unknown,
+  stored: readonly import("./types.js").StoredSetting[],
+  ref: SettingScopeRef,
+): boolean {
+  if (def.locked || def.mc) return true;
+  return (
+    !!def.mcDeactivate && value === false && stored.find((r) => sameRef(r, ref))?.value === true
+  );
+}
+
 function overlayDue(
   stored: readonly import("./types.js").StoredSetting[],
   due: readonly SettingAt[],

@@ -72,6 +72,9 @@ migrations:
   command: ["node", "node_modules/@infrabyx/tenancy/dist/migrate/cli.js"]
   # Secret key holding the app_migrate database URL in the CSI mount.
   dbUrlFile: /mnt/secrets/db_migrate_url
+  # The built module in the image that exports the product's `settingsRegistry` (or `platform`): the
+  # job then loads the database guard on locked and maker-checker settings. Empty: the guard is off.
+  settingsModule: ""
 
 otel:
   endpoint: ""

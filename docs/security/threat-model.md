@@ -2048,6 +2048,26 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 - **D (held records that stop the job):** they are passed over and never fill a batch or use up a limit. **Residual:** a
   function that does not return holds the job's transaction open.
 
+### 3.287 The database guard on settings (`config`, `tenancy` patches; PR-EQ-030, R1-D-548)
+
+New table `config.setting_rule` (no tenant data; RLS forced; the application role reads it, only `app_migrate` writes it)
+and a trigger on `config.setting_value`. No new port, host or dependency.
+
+- **T / E (the application role writes a setting past the service):** a locked key takes no value. A value of a key under
+  maker-checker, and its removal, needs the scope's active version to carry it and to name a request approved by enough
+  checkers for the same key, scope and value, after its cooling-off delay and its approved instant. An approval that
+  another version or a recorded change names is refused.
+- **T (a forged version read as in force):** reads count a due scheduled version before the activation job stores it, so
+  a version meets the same rules when it is scheduled or becomes active.
+- **D (one refused version stops the sweep):** the other due versions are still activated, and then the error is thrown.
+- **E (the guard is switched off):** the application role can neither write the rules nor alter the trigger.
+- **D (a legitimate write refused):** the rules are loaded by the product, so an upgrade refuses nothing. The service's
+  own order (version, then value) passes. A copy of the app older than `config` 1.29.0 is refused: load after rollout.
+- **Residual:** the guard trusts the approval tables. A process that can forge or rewrite a request and its decisions there passes;
+  those tables' own rules (§3 on approvals) are the defence. An unloaded or stale rule set refuses less than the
+  registry says; `settingGuardStatus` shows it. Stored values are not checked again. For a setting where only switching
+  off needs a checker, the stored value can be removed without one, as in the service (OWNER-QUESTIONS #338 (3)).
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

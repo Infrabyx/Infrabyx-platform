@@ -30,7 +30,13 @@ spec:
           image: {{ include "infrabyx-app.image" . }}
           command:
             {{- toYaml .Values.migrations.command | nindent 12 }}
-          args: ["--db-file", {{ .Values.migrations.dbUrlFile | quote }}]
+          args:
+            - --db-file
+            - {{ .Values.migrations.dbUrlFile | quote }}
+            {{- with .Values.migrations.settingsModule }}
+            - --settings
+            - {{ . | quote }}
+            {{- end }}
           env:
             {{- include "infrabyx-app.env" . | nindent 12 }}
           securityContext:

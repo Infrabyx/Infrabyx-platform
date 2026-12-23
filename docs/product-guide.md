@@ -3954,6 +3954,37 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kg. The database refuses a locked or unapproved setting (`config`, `tenancy` patches; security, PR-EQ-030, R1-D-548)
+
+- **What it does:** once you load your rules, PostgreSQL refuses any statement that gives a locked setting a value, or
+  that writes or removes a value of a setting under maker-checker (`mc`) without an approved request for exactly that
+  change. For a setting with `mcDeactivate`, it refuses switching `true` to `false` that way.
+- **Adopt:** migration `config` 0010. Nothing changes until you load the rules. Do it after every running copy of your
+  app has `config` 1.29.0 or later; older copies store an approved value in an order the guard refuses.
+  If you roll your app back, run the older image's command again: rolling back the chart does not reload the rules.
+
+  ```bash
+  infrabyx-migrate --db-file /mnt/secrets/db_migrate_url --settings dist/settings.js
+  ```
+
+  The module exports your `SettingsRegistry`, or your list of definitions, as `settingsRegistry` (another name:
+  `--settings-export`). With the chart, set `migrations.settingsModule` to the module's path in the image. The rules
+  are loaded again at each run, so a changed registry takes effect with its deployment.
+
+- **Check it:** at start-up or in a health check, `settingGuardStatus(client, registry)` from `@infrabyx/config/settings`
+  answers `inSync`, `empty` and the keys that differ.
+- **Values already stored stay,** even one the guard would refuse today. Look for them once, before you load the rules.
+- **Your tests, seeds and data fixes:** a statement that writes `config.setting_value` directly for such a key is
+  refused after the rules are loaded, for every database role. Use `SettingsService`. A test clock more than five
+  minutes ahead of the database makes an activation look early, and it is refused.
+- **Key patterns:** loading stops at a templated key whose pattern PostgreSQL reads differently from JavaScript (`\b`,
+  look-ahead, named groups). Use character classes, plain groups, `\d` and `\w`.
+- **Your approvals must be the platform's** (`ApprovalsEngine` in `tenancy`): the guard reads its requests and
+  decisions. With an engine of your own, do not load the rules.
+- **Scheduled values:** `activateDue` now withdraws a scheduled value that no checker approved if its setting needs a
+  checker by the time it is due. The ledger entry says `needs_approval`. Until then, reads do not count it. If one
+  value fails, the others are still activated and the error is thrown at the end.
+
 ## 7kf. Clean-up jobs that skip what you hold (`contracts`, `consent`, `cms`, `feedback`, `trust`, `ai`, `export`, `testing` minors; PR-OH-24 of 23 Dec, R1-D-547)
 
 - **If your product keeps legal holds,** give every clean-up job you run this function before you start it. Without it a
