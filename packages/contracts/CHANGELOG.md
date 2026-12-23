@@ -1,5 +1,22 @@
 # @infrabyx/contracts
 
+## 1.86.0
+
+### Minor Changes
+
+- a4db9c6: Security: tenant sign-in providers (EquatorCl PR-EQ-025, PR-EQ-027 (4); R1-D-544; guide §7ka).
+
+  - `upsertIdentityProvider` (Keycloak) hides the provider on the realm's own sign-in page, which named every tenant's provider to any visitor. **Save each existing provider once more to hide it.** `kc_idp_hint` works as before.
+  - Both adapters refuse a provider address that is not a public host, or that resolves to a private address, before the identity service reads it. The Keycloak adapter checks the addresses inside the imported document too.
+  - `VerifiedClaims.auth_time`: when the person signed in. Count a step-up's age from it, not from `iat`, which a silent renewal also refreshes.
+
+- 8dc439d: Which provider a person came through, a factor for a newly granted role, and three seed defects (EquatorCl PR-EQ-025 (1), PR-EQ-029; R1-D-545; guide §7kd).
+
+  - `VerifiedClaims.idp`: the alias of the tenant's identity provider a session came through, set by the Keycloak adapter once it has checked it.
+  - `IdentityPort.requireSecondFactor(user, roles)`: call it after a role grant the identity provider does not see. It asks for a factor at the person's next sign-in when a role is on the floor and none is set up.
+  - **The platform seed no longer takes away roles a product granted:** it adds a persona's missing role and removes none. Your own seed modules get the same with `addTo` on `upsert`.
+  - `infrabyx-seed credentials` works in a git worktree, and excludes the file from git before it writes anything.
+
 ## 1.85.1
 
 ### Patch Changes
