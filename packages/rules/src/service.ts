@@ -304,6 +304,9 @@ export interface ParameterScheduleVersion {
   effectiveTo: string | null;
 }
 
+/** The last version published, and whether its date has come by the database clock. */
+type Last<T> = T & { in_force: boolean };
+
 interface RuleSetRow {
   id: string;
   tenant_id: string;
@@ -1056,9 +1059,12 @@ export class RulesService implements RulesPort {
   }
 
   /** The last version published: the one in force, or the last of those waiting. Locked. */
-  private async lastPublishedSchedule(tx: Tx, key: string): Promise<ScheduleVersionRow | null> {
-    const r = await tx.query<ScheduleVersionRow>(
-      `select * from rules.parameter_schedule_version where key = $1 and state = 'published' for update`,
+  private async lastPublishedSchedule(
+    tx: Tx,
+    key: string,
+  ): Promise<Last<ScheduleVersionRow> | null> {
+    const r = await tx.query<Last<ScheduleVersionRow>>(
+      `select *, effective_from <= now() as in_force from rules.parameter_schedule_version where key = $1 and state = 'published' for update`,
       [key],
     );
     return r.rows[0] ?? null;
@@ -2002,9 +2008,9 @@ export class RulesService implements RulesPort {
   }
 
   /** The last version published: the one in force, or the last of those waiting. Locked. */
-  private async lastPublished(tx: Tx, id: string): Promise<VersionRow | null> {
-    const r = await tx.query<VersionRow>(
-      `select * from rules.rule_set_version where rule_set_id = $1 and state = 'published' for update`,
+  private async lastPublished(tx: Tx, id: string): Promise<Last<VersionRow> | null> {
+    const r = await tx.query<Last<VersionRow>>(
+      `select *, effective_from <= now() as in_force from rules.rule_set_version where rule_set_id = $1 and state = 'published' for update`,
       [id],
     );
     return r.rows[0] ?? null;
@@ -2016,12 +2022,12 @@ export class RulesService implements RulesPort {
  * after the last one published, whether that is in force or still waiting.
  */
 function refuseBeforeLast(
-  last: { version: number; effective_from: Date | null } | null,
+  last: { version: number; effective_from: Date | null; in_force: boolean } | null,
   cut: Date | null,
   meta: Record<string, unknown>,
 ): void {
   const at = last?.effective_from;
-  if (!last || !at || at.getTime() < (cut?.getTime() ?? Date.now())) return;
+  if (!last || !at || (cut ? at.getTime() < cut.getTime() : last.in_force)) return;
   throw new IpbError("IPB-RULE-003", {
     detail: `version ${last.version} comes into force at ${at.toISOString()}; the next version must take effect after it`,
     meta: { ...meta, version: last.version },
