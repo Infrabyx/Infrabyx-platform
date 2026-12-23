@@ -1,5 +1,16 @@
 # @infrabyx/consent
 
+## 1.6.2
+
+### Patch Changes
+
+- Updated dependencies [5b2c685]
+  - @infrabyx/tenancy@1.43.0
+  - @infrabyx/config@1.36.0
+  - @infrabyx/contracts@1.90.0
+  - @infrabyx/crypto@1.22.1
+  - @infrabyx/ui@1.22.1
+
 ## 1.6.1
 
 ### Patch Changes
