@@ -162,6 +162,8 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     // the per-entity unique index concurrently, then drops 0011's narrower one; no data and no
     // row's validity is lost (the PR carries `migration:contract`).
     ["0035_function_assignment_per_entity.sql", 1],
+    // PR-OH-16 of 23 Dec (R1-D-543): the checkers a request may need, 1 to 3 widened to 1 to 15.
+    ["0040_approval_required_checkers.sql", 1],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
   // PR-FBX-15 part (1) (R1-D-525): PRODUCT, BRANCH and ROLE in the tier and scope checks of
