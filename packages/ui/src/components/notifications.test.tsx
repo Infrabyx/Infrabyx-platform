@@ -126,6 +126,54 @@ describe("NotificationPreferences (owner question #312, @IPB-07-AT-22)", () => {
     const en = messages("en-IN");
     for (const k of DRAFT_TRANSLATIONS["hi-IN"]!.filter((x) => x.startsWith("ui.notify.")))
       expect(hi.t(k)).not.toBe(en.t(k));
-    expect(DRAFT_TRANSLATIONS["hi-IN"]!.filter((x) => x.startsWith("ui.notify."))).toHaveLength(20);
+    expect(DRAFT_TRANSLATIONS["hi-IN"]!.filter((x) => x.startsWith("ui.notify."))).toHaveLength(24);
+  });
+  it("table layout: a row per class, a column per channel, notes once, same field names", () => {
+    const props = {
+      classes: [
+        { ...classes[0]!, group: "Approvals" },
+        { ...classes[1]!, group: "Inbox" },
+        {
+          id: "inbox.assigned",
+          label: "Assigned to you",
+          helpKey: "hlp.notify.inbox.assigned",
+          channels: ["inapp"] as const,
+          group: "Inbox",
+        },
+      ],
+      value: { "inbox.mention": { inapp: false } },
+      quietHours: "21:00-08:00",
+      digestTime: "08:30",
+      action: "/prefs",
+    };
+    const out = html(
+      <NotificationPreferences
+        {...props}
+        layout="table"
+        emailAvailable={false}
+        errors={{ "class.inbox.mention": "Keep one channel on" }}
+      />,
+    );
+    const names = (s: string) => [...s.matchAll(/ name="(ch\.[^"]+)"/g)].map((m) => m[1]).sort();
+    expect(names(out)).toEqual(
+      names(html(<NotificationPreferences {...props} emailAvailable={false} />)),
+    );
+    expect(out.match(/scope="rowgroup"/g)).toHaveLength(2);
+    expect(out.match(/scope="row"/g)).toHaveLength(3);
+    expect(out.match(/Not available yet: email starts/g)).toHaveLength(1);
+    expect(out.match(/Required: at least one channel stays on\./g)).toHaveLength(1);
+    expect(out).toContain(">Always on<");
+    expect(out).not.toContain("something you need to act on");
+    expect(out).toContain('<input type="hidden" name="ch.approval.decided.inapp" value="yes"/>');
+    const mention = out.match(/<input[^>]*name="ch\.inbox\.mention\.email"[^>]*>/)?.[0] ?? "";
+    expect(mention).toContain(
+      'aria-labelledby="notify-prefs-inbox-mention-row notify-prefs-col-email"',
+    );
+    expect(mention).toContain('disabled=""');
+    expect(mention).not.toContain("checked");
+    expect(mention).toContain(
+      'aria-describedby="notify-prefs-email-note notify-prefs-inbox-mention-error"',
+    );
+    expect(out).toContain("Not used");
   });
 });

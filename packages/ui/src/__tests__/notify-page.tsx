@@ -16,7 +16,13 @@ const bell = (
   </svg>
 );
 
-export function NotifyPage({ empty = false }: { empty?: boolean }) {
+export function NotifyPage({
+  empty = false,
+  layout = "cards",
+}: {
+  empty?: boolean;
+  layout?: "cards" | "table";
+}) {
   return (
     <>
       <header className="np-bar">
@@ -60,6 +66,7 @@ export function NotifyPage({ empty = false }: { empty?: boolean }) {
       <main id="main" className="np-main">
         <h1>Notification preferences</h1>
         <NotificationPreferences
+          layout={layout}
           action="/settings/notifications"
           csrf={{ name: "csrf", value: "token-1" }}
           emailAvailable={false}
@@ -70,6 +77,7 @@ export function NotifyPage({ empty = false }: { empty?: boolean }) {
             {
               id: "approval.decided",
               label: "Request decided",
+              group: "Approvals",
               helpKey: "hlp.notify.approval.decided",
               channels: ["inapp", "email"],
               mandatory: true,
@@ -78,6 +86,7 @@ export function NotifyPage({ empty = false }: { empty?: boolean }) {
             {
               id: "inbox.mention",
               label: "Mentions",
+              group: "Inbox",
               helpKey: "hlp.notify.inbox.mention",
               channels: ["email", "inapp"],
             },
@@ -93,8 +102,9 @@ export function notifyDocument(o: {
   theme: Theme;
   style: "default" | "workbench";
   empty?: boolean;
+  layout?: "cards" | "table";
 }): string {
-  const body = renderToString(<NotifyPage empty={o.empty ?? false} />);
+  const body = renderToString(<NotifyPage empty={o.empty ?? false} layout={o.layout ?? "cards"} />);
   const wb = o.style === "workbench";
   const layout =
     "body { margin: 0; } .np-bar { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4); } .np-main { padding: var(--space-4); max-width: 48rem; }";

@@ -76,6 +76,8 @@ beforeAll(async () => {
     fieldCrypto: new FieldCrypto({ kms: fakeKms(), keyIdFor: localTenantKeyId }),
     settings,
     notifier: {
+      requested: async (_tx, r, roles) =>
+        void notified.push(`requested:${r.id}:${r.currentLevel ?? 0}:${roles.join("|")}`),
       reminder: async (_tx, r, roles) => void notified.push(`reminder:${r.id}:${roles.join("|")}`),
       escalated: async (_tx, r, role) => void notified.push(`escalated:${r.id}:${role}`),
       decided: async (_tx, r, outcome) => void notified.push(`decided:${r.id}:${outcome}`),
@@ -202,6 +204,11 @@ describe("approvals through the workflow (@IPB-02-AT-11, @IPB-02-AT-12)", () => 
     expect(await mine(checker)).toHaveLength(1);
     expect(await mine(owner)).toEqual([]);
     expect((await approvals.decide(checker, id, "approve")).currentLevel).toBe(2);
+    // Each level's checkers are asked once, when their turn comes (PR-OH-22 (1)).
+    expect(notified.filter((n) => n.startsWith(`requested:${id}`))).toEqual([
+      `requested:${id}:1:ORG_CHECKER`,
+      `requested:${id}:2:ORG_OWNER`,
+    ]);
     // The maker hears the outcome once, when the last level approves (R1-D-511).
     expect(notified.filter((n) => n.startsWith(`decided:${id}`))).toEqual([]);
     expect(await mine(checker)).toEqual([]);
@@ -225,12 +232,12 @@ describe("approvals through the workflow (@IPB-02-AT-11, @IPB-02-AT-12)", () => 
   });
 
   it("reminds at 24 h and escalates at 48 h to ORG_ADMIN by timer; expiry at 72 h for financial R3", async () => {
-    notified.length = 0;
     const { id } = await make({
       action: "payments.refund",
       riskClass: "R3",
       payload: { paymentId: "pay_1" },
     });
+    notified.length = 0;
     await age(id, 25);
     expect(await timers.tick()).toBe(1);
     expect(notified).toEqual([`reminder:${id}:ORG_CHECKER|ORG_ADMIN|ORG_OWNER`]);

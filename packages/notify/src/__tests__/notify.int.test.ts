@@ -281,6 +281,23 @@ describe("@IPB-07-AT-22 digest-first and quiet hours", () => {
     expect((await svc.inapp(user("usr_u"), "usr_u")).some((x) => x.deepLink === "/inbox")).toBe(
       true,
     );
+    // PR-FBX-1005 (b): the person opens the digest and reads what it carried; nobody else does.
+    const digest = (await svc.inapp(user("usr_u"), "usr_u")).find((x) => x.deepLink === "/inbox")!;
+    const entries = await svc.digestEntries(user("usr_u"), digest.id);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) {
+      expect(e.classId).toBe("inbox.mention");
+      expect(e.title.length).toBeGreaterThan(0);
+      expect(e.deepLink).toMatch(/^\//);
+    }
+    expect(new Set(entries.map((e) => e.notificationId)).size).toBe(entries.length);
+    expect(await svc.digestEntries(user("usr_c"), digest.id)).toEqual([]);
+    const own = (await svc.inapp(user("usr_u"), "usr_u")).find((x) => x.deepLink !== "/inbox");
+    if (own) expect(await svc.digestEntries(user("usr_u"), own.id)).toEqual([]);
+    await expect(svc.digestEntries(user("usr_u"), "x")).rejects.toThrow(RangeError);
+    await expect(svc.digestEntries(svcCtxFor(), digest.id)).rejects.toMatchObject({
+      code: "IPB-UX-011",
+    });
     now = new Date("2026-10-26T16:45:00Z");
   });
 });

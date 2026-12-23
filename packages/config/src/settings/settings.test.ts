@@ -345,13 +345,20 @@ describe("SettingsService writes", () => {
     ).toBe("IPB-UX-011");
   });
   it("a lower tier may only tighten (IPB-UX-008)", async () => {
-    const { svc } = setup([entityIdle]);
+    const { svc, audit } = setup([entityIdle]);
     const admin = ctxFor(["ORG_ADMIN"], { entityId: "ent_1" });
     const k = entityIdle.key as "trust.auth.session_idle_minutes";
     await svc.set(admin, k, { tier: "TENANT", scopeId: "tnt_a" }, 20);
     expect(await codeAsync(svc.set(admin, k, { tier: "ENTITY", scopeId: "ent_1" }, 25))).toBe(
       "IPB-UX-008",
     );
+    // PR-UDF-143: the refusal is recorded, without the value.
+    expect(audit.entries.at(-1)).toMatchObject({
+      action: "settings.setting.refused",
+      resourceId: `${k}@ENTITY:ent_1`,
+      after: { limit: "tighten" },
+      businessIds: ["limit:tighten"],
+    });
     await svc.set(admin, k, { tier: "ENTITY", scopeId: "ent_1" }, 15);
     expect(await svc.get(admin, k)).toBe(15);
     expect(

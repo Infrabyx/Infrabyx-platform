@@ -329,6 +329,17 @@ function ownInbox(ctx: KernelContext): string {
   return ctx.principal.id;
 }
 
+/** One entry of an in-app digest (PR-FBX-1005 (b)). */
+export interface DigestEntry {
+  notificationId: string;
+  classId: string;
+  title: string;
+  deepLink: string;
+  createdAt: Date;
+}
+/** The most entries `digestEntries` answers. */
+export const DIGEST_ENTRIES_MAX = 200;
+
 /** Which due deliveries one run of `dispatchDue` takes; every one without these options. */
 export interface DispatchDueOptions {
   /** At most this many deliveries (default 200). */
@@ -1568,8 +1579,9 @@ export class NotifyService implements NotifyPort {
         // In a sandbox tenant the digest itself is `sandboxed` when delivered; so are its entries.
         const sandboxed = sandboxes(tx.ctx, g.channel);
         await tx.query(
-          "update notify.delivery set state = $2, updated_at = now() where id = any($1::text[]) and state = 'digested'",
-          [ids, sandboxed ? "sandboxed" : "sent"],
+          `update notify.delivery set state = $2, digest_notification_id = $3, updated_at = now()
+            where id = any($1::text[]) and state = 'digested'`,
+          [ids, sandboxed ? "sandboxed" : "sent", n.result.notificationId],
         );
         await this.o.audit.record(tx, {
           action: "notify.digest.send",
@@ -2468,6 +2480,41 @@ export class NotifyService implements NotifyPort {
         readAt: r.read_at,
       })),
     );
+  }
+
+  /**
+   * What one of the caller's own in-app digests carried (Finbyx PR-FBX-1005 (b)): each entry's title
+   * and link, oldest first, at most 200. Empty for a message that is not a digest, for a digest sent
+   * before notify/0010, and for another person's message.
+   */
+  async digestEntries(ctx: KernelContext, messageId: string): Promise<DigestEntry[]> {
+    const me = ownInbox(ctx);
+    if (typeof messageId !== "string" || !INAPP_ID.test(messageId))
+      throw new RangeError("not an in-app message id");
+    const rows = await this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        (
+          await tx.query<NotificationRow & { created_at: Date }>(
+            `select n.id, n.class_id, n.deep_link, n.vars, n.locale, n.created_at
+               from notify.inapp_message m
+               join notify.delivery d
+                 on d.tenant_id = m.tenant_id and d.digest_notification_id = m.notification_id
+                and d.recipient_ref = m.user_ref and d.channel = 'inapp'
+               join notify.notification n on n.id = d.notification_id
+              where m.id = $1 and m.user_ref = $2
+              order by n.created_at, n.id limit $3`,
+            [messageId, me, DIGEST_ENTRIES_MAX],
+          )
+        ).rows,
+    );
+    return rows.map((n) => ({
+      notificationId: n.id,
+      classId: n.class_id,
+      title: this.title(this.o.catalogue.get(n.class_id), "inapp", n),
+      deepLink: n.deep_link,
+      createdAt: n.created_at,
+    }));
   }
 
   /** How many of the caller's in-app messages are unread (the bell's badge; R1-D-511). */

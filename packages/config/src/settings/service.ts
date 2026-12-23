@@ -56,6 +56,15 @@ import {
 } from "./versions.js";
 
 export const SETTING_CHANGE_ACTION = "settings.setting.change";
+/** Ledger action of a change refused by a limit (Udofin PR-UDF-143). */
+export const SETTING_REFUSED_ACTION = "settings.setting.refused";
+/** Which limit refused a change: the key's `min`, its `max`, its regulatory floor, or `tighten`. */
+export type SettingLimit = "floor" | "ceiling" | "regulatory_floor" | "tighten";
+/** The refusals a limit raised, so they can be recorded once their transaction has ended. */
+const limitRefusals = new WeakMap<
+  object,
+  { key: string; target: SettingScopeRef; limit: SettingLimit }
+>();
 /** Tenant roles that read a TENANT or ENTITY setting's change history besides its changers. */
 export const HISTORY_READER_ROLES = ["ORG_OWNER", "ORG_ADMIN", "ORG_AUDITOR_RO"] as const;
 /** Ledger action of a DPDP erasure of a person's USER settings (#110, R1-D-95). */
@@ -439,10 +448,46 @@ export class SettingsService {
     const def = this.defOf(key);
     this.assertWritable(ctx, def, target, opts.stepUp);
     assertImmediate(def);
-    assertValid(def, value);
-    return this.o.kernel.mutate(ctx, (tx) => this.apply(tx, ctx, def, target, value), {
-      action: SETTING_CHANGE_ACTION,
+    return this.recordingRefusal(ctx, async () => {
+      assertWithin(def, target, value);
+      return this.o.kernel.mutate(ctx, (tx) => this.apply(tx, ctx, def, target, value), {
+        action: SETTING_CHANGE_ACTION,
+      });
     });
+  }
+
+  /**
+   * Record a change a limit refused (Udofin PR-UDF-143): one ledger entry in a transaction of its
+   * own, with the setting, the tier and scope (`resource_id`), who asked (`actor_id`) and the limit
+   * (a business id, `limit:<limit>`), never the value. `set`, `propose` and `submit` do it
+   * themselves. After `setIn`, `setInitial` or `applyApproved`, whose transaction is the caller's,
+   * call it once that transaction has rolled back. Any other error records nothing (false).
+   */
+  async recordRefusal(ctx: KernelContext, error: unknown): Promise<boolean> {
+    const f = error !== null && typeof error === "object" ? limitRefusals.get(error) : undefined;
+    if (!f) return false;
+    await this.o.kernel.mutate(
+      ctx,
+      (tx) =>
+        this.o.audit.record(tx, {
+          action: SETTING_REFUSED_ACTION,
+          resourceType: "setting",
+          resourceId: `${f.key}@${f.target.tier}:${f.target.scopeId ?? "platform"}`,
+          after: { limit: f.limit },
+          businessIds: [`limit:${f.limit}`],
+        }),
+      { action: SETTING_REFUSED_ACTION },
+    );
+    return true;
+  }
+
+  private async recordingRefusal<T>(ctx: KernelContext, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      await this.recordRefusal(ctx, e);
+      throw e;
+    }
   }
 
   /**
@@ -469,7 +514,7 @@ export class SettingsService {
       });
     this.assertWritable(tx.ctx, def, target, opts.stepUp);
     assertImmediate(def);
-    assertValid(def, value);
+    assertWithin(def, target, value);
     return this.apply(tx, tx.ctx, def, target, value);
   }
 
@@ -615,24 +660,26 @@ export class SettingsService {
   ): Promise<SettingVersion> {
     const def = this.defOf(key);
     this.assertWritable(ctx, def, target, opts.stepUp);
-    if (value !== null) assertValid(def, value);
     const reason = checkReason(opts.reason, false);
     const chosen =
       opts.effectiveFrom === undefined ? null : instantOf(opts.effectiveFrom, "effectiveFrom");
     if (chosen) await this.assertInstant(def, ctx.tenantId, chosen, this.now());
-    return this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        if (value !== null) await this.assertTighten(tx, ctx, def, target, value);
-        const v = await this.insertVersion(tx, ctx, def, target, value, {
-          effectiveFrom: chosen,
-          reason,
-        });
-        await this.ledgerVersion(tx, "propose", v);
-        return v;
-      },
-      { action: SETTING_VERSION_ACTIONS.propose, ...(reason ? { reason } : {}) },
-    );
+    return this.recordingRefusal(ctx, async () => {
+      if (value !== null) assertWithin(def, target, value);
+      return this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          if (value !== null) await this.assertTighten(tx, ctx, def, target, value);
+          const v = await this.insertVersion(tx, ctx, def, target, value, {
+            effectiveFrom: chosen,
+            reason,
+          });
+          await this.ledgerVersion(tx, "propose", v);
+          return v;
+        },
+        { action: SETTING_VERSION_ACTIONS.propose, ...(reason ? { reason } : {}) },
+      );
+    });
   }
 
   /**
@@ -647,61 +694,63 @@ export class SettingsService {
     opts: WriteOptions = {},
   ): Promise<SubmitResult> {
     const versions = this.needVersions();
-    return this.o.kernel.mutate(
-      ctx,
-      async (tx) => {
-        const v = await this.lockVersion(tx, versionId, ["DRAFT"]);
-        if (v.createdBy !== ctx.principal.id)
-          throw new IpbError("IPB-UX-011", {
-            detail: `${v.key}: only the version's maker submits it`,
-            meta: { key: v.key, version_id: v.id },
-          });
-        const def = this.defOf(v.key);
-        const target = { tier: v.tier, scopeId: v.scopeId };
-        this.assertWritable(ctx, def, target, opts.stepUp);
-        if (v.value !== null) {
-          assertValid(def, v.value);
-          await this.assertTighten(tx, ctx, def, target, v.value);
-        }
-        const riskClass = def.mc || (await this.deactivationClass(tx, def, target, v.value));
-        if (riskClass) {
-          if (!this.o.approvals)
-            throw new Error(
-              `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
-            );
-          const [cur] = await this.o.store.read(tx, def.key, [target]);
-          const payload: SettingChangePayload = {
-            key: def.key,
-            tier: v.tier,
-            scopeId: v.scopeId,
-            value: v.value,
-            versionId: v.id,
-            effectiveFrom: v.effectiveFrom,
-            reason: v.reason,
-          };
-          const when = v.effectiveFrom ?? `as soon as ${effectiveModeOf(def)} allows`;
-          const req = await this.o.approvals.request(tx, {
-            action: SETTING_CHANGE_ACTION,
-            riskClass,
-            payload: payload as unknown as Record<string, unknown>,
-            summary: `Change ${def.key} at ${v.tier}, effective ${when}`,
-            diff: {
-              before: cur ? { [def.key]: cur.value } : null,
-              after: { [def.key]: v.value, effective_from: v.effectiveFrom },
-            },
-            ...checkerLevels(def),
-          });
-          const moved = await versions.update(tx, v.id, {
-            status: "PENDING_APPROVAL",
-            mcRequestId: req.id,
-          });
-          await this.ledgerVersion(tx, "submit", moved);
-          return { status: "pending", versionId: v.id, requestId: req.id } as const;
-        }
-        await this.ledgerVersion(tx, "submit", v);
-        return this.decide(tx, ctx, def, v, null);
-      },
-      { action: SETTING_VERSION_ACTIONS.submit },
+    return this.recordingRefusal(ctx, () =>
+      this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          const v = await this.lockVersion(tx, versionId, ["DRAFT"]);
+          if (v.createdBy !== ctx.principal.id)
+            throw new IpbError("IPB-UX-011", {
+              detail: `${v.key}: only the version's maker submits it`,
+              meta: { key: v.key, version_id: v.id },
+            });
+          const def = this.defOf(v.key);
+          const target = { tier: v.tier, scopeId: v.scopeId };
+          this.assertWritable(ctx, def, target, opts.stepUp);
+          if (v.value !== null) {
+            assertWithin(def, target, v.value);
+            await this.assertTighten(tx, ctx, def, target, v.value);
+          }
+          const riskClass = def.mc || (await this.deactivationClass(tx, def, target, v.value));
+          if (riskClass) {
+            if (!this.o.approvals)
+              throw new Error(
+                `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
+              );
+            const [cur] = await this.o.store.read(tx, def.key, [target]);
+            const payload: SettingChangePayload = {
+              key: def.key,
+              tier: v.tier,
+              scopeId: v.scopeId,
+              value: v.value,
+              versionId: v.id,
+              effectiveFrom: v.effectiveFrom,
+              reason: v.reason,
+            };
+            const when = v.effectiveFrom ?? `as soon as ${effectiveModeOf(def)} allows`;
+            const req = await this.o.approvals.request(tx, {
+              action: SETTING_CHANGE_ACTION,
+              riskClass,
+              payload: payload as unknown as Record<string, unknown>,
+              summary: `Change ${def.key} at ${v.tier}, effective ${when}`,
+              diff: {
+                before: cur ? { [def.key]: cur.value } : null,
+                after: { [def.key]: v.value, effective_from: v.effectiveFrom },
+              },
+              ...checkerLevels(def),
+            });
+            const moved = await versions.update(tx, v.id, {
+              status: "PENDING_APPROVAL",
+              mcRequestId: req.id,
+            });
+            await this.ledgerVersion(tx, "submit", moved);
+            return { status: "pending", versionId: v.id, requestId: req.id } as const;
+          }
+          await this.ledgerVersion(tx, "submit", v);
+          return this.decide(tx, ctx, def, v, null);
+        },
+        { action: SETTING_VERSION_ACTIONS.submit },
+      ),
     );
   }
 
@@ -1206,8 +1255,8 @@ export class SettingsService {
         meta: { key, tier: "TENANT" },
       });
     assertImmediate(def);
-    assertValid(def, value);
     const target: SettingScopeRef = { tier: "TENANT", scopeId: ctx.tenantId };
+    assertWithin(def, target, value);
     await this.assertTighten(tx, ctx, def, target, value);
     if (this.o.store.versions) {
       const v = await this.insertVersion(tx, ctx, def, target, value, {
@@ -1228,8 +1277,8 @@ export class SettingsService {
   /** Executor for an approved change, called by the approvals engine inside its transaction. */
   async applyApproved(tx: Tx, payload: SettingChangePayload, requestId: string): Promise<number> {
     const def = this.defOf(payload.key);
-    if (payload.value !== null) assertValid(def, payload.value);
     const target = { tier: payload.tier, scopeId: payload.scopeId };
+    if (payload.value !== null) assertWithin(def, target, payload.value);
     if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);
     if (payload.versionId !== undefined) {
       // The version is the record: the payload must be the one the maker submitted.
@@ -1487,17 +1536,22 @@ export class SettingsService {
     // The regulatory floor binds every tier, PLATFORM included (PR-FBX-15 part (4), R1-D-509).
     const below = floorError(def, value);
     if (below)
-      throw new IpbError("IPB-UX-015", {
-        detail: `${def.key}: ${below} (${citationText(def)})`,
-        meta: {
-          key: def.key,
-          tier: target.tier,
-          reason: "floor_violation",
-          ...(def.citation
-            ? { instrument_ref: def.citation.instrumentRef, section: def.citation.section }
-            : {}),
-        },
-      });
+      throw refusedBy(
+        def,
+        target,
+        "regulatory_floor",
+        new IpbError("IPB-UX-015", {
+          detail: `${def.key}: ${below} (${citationText(def)})`,
+          meta: {
+            key: def.key,
+            tier: target.tier,
+            reason: "floor_violation",
+            ...(def.citation
+              ? { instrument_ref: def.citation.instrumentRef, section: def.citation.section }
+              : {}),
+          },
+        }),
+      );
     if (def.tighten === undefined || target.tier === "PLATFORM") return;
     const units = unitChain(ctx.unitIds);
     // A UNIT write inherits from the units outside it (the chain before it), not from itself.
@@ -1519,10 +1573,42 @@ export class SettingsService {
         : resolve(def, rows, target.tier).value;
     const why = tightenError(def, inherited, value);
     if (why)
-      throw new IpbError("IPB-UX-008", {
-        detail: `${def.key}: ${why}`,
-        meta: { key: def.key, tier: target.tier },
-      });
+      throw refusedBy(
+        def,
+        target,
+        "tighten",
+        new IpbError("IPB-UX-008", {
+          detail: `${def.key}: ${why}`,
+          meta: { key: def.key, tier: target.tier },
+        }),
+      );
+  }
+}
+
+function refusedBy(
+  def: SettingDef,
+  target: SettingScopeRef,
+  limit: SettingLimit,
+  e: IpbError,
+): IpbError {
+  limitRefusals.set(e, {
+    key: def.key,
+    target: { tier: target.tier, scopeId: target.scopeId },
+    limit,
+  });
+  return e;
+}
+
+/** `assertValid`, with a number past `min` or `max` marked as refused by that limit. */
+function assertWithin(def: SettingDef, target: SettingScopeRef, value: unknown): void {
+  try {
+    assertValid(def, value);
+  } catch (e) {
+    if (e instanceof IpbError && typeof value === "number") {
+      if (def.min !== undefined && value < def.min) refusedBy(def, target, "floor", e);
+      else if (def.max !== undefined && value > def.max) refusedBy(def, target, "ceiling", e);
+    }
+    throw e;
   }
 }
 

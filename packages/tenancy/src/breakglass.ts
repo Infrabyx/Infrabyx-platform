@@ -44,6 +44,11 @@ export interface BreakGlassGrant {
   durationMinutes: number;
   expiresAt: Date | null;
   reviewTicketRef: string | null;
+  /** When it was ended early, if it was. */
+  revokedAt: Date | null;
+  /** The mandatory review (IPB-02-06), once `review` recorded it. */
+  reviewedAt: Date | null;
+  reviewedBy: string | null;
   /** Null: unscoped (IPB-02-06 as before). */
   scope: { tenantId: string; modules: string[] | null; access: "read" | "read_write" } | null;
 }
@@ -66,6 +71,9 @@ interface Row {
   duration_minutes: number;
   expires_at: Date | null;
   review_ticket_ref: string | null;
+  revoked_at: Date | null;
+  reviewed_at: Date | null;
+  reviewed_by: string | null;
   scope_tenant_id: string | null;
   scope_modules: string[] | null;
   scope_access: "read" | "read_write" | null;
@@ -78,6 +86,9 @@ const toGrant = (r: Row): BreakGlassGrant => ({
   durationMinutes: r.duration_minutes,
   expiresAt: r.expires_at,
   reviewTicketRef: r.review_ticket_ref,
+  revokedAt: r.revoked_at,
+  reviewedAt: r.reviewed_at,
+  reviewedBy: r.reviewed_by,
   scope:
     r.scope_tenant_id && r.scope_access
       ? { tenantId: r.scope_tenant_id, modules: r.scope_modules, access: r.scope_access }
@@ -224,6 +235,39 @@ export class BreakGlass {
     );
   }
 
+  /**
+   * Record that the mandatory review is done (IPB-02-06; OperationsHub PR-OH-23): once, after the
+   * grant has expired or was revoked, by a PLT_SUPER_ADMIN or PLT_SECURITY_OFFICER who did not ask
+   * for it. The tenants it touched see the time and the reviewer; the findings stay in the ticket.
+   */
+  async review(ctx: KernelContext, id: string): Promise<BreakGlassGrant> {
+    assertPlatform(ctx, APPROVER_ROLES);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const row = await this.load(tx, id);
+        if (row.requester_id === ctx.principal.id)
+          throw new IpbError("IPB-SEC-009", { meta: { grant_id: id } });
+        if (!row.approver_id) throw new ConflictError(`grant ${id} was never approved`);
+        if (row.reviewed_at) throw new ConflictError(`grant ${id} is already reviewed`);
+        const r = await tx.query<Row>(
+          `update tenancy.breakglass_grant set reviewed_at = now(), reviewed_by = $2
+            where id = $1 and (state = 'revoked' or expires_at <= now()) returning *`,
+          [id, ctx.principal.id],
+        );
+        if (!r.rows[0]) throw new ConflictError(`grant ${id} has not ended`);
+        await this.o.audit.record(tx, {
+          action: "security.breakglass.review",
+          resourceType: "breakglass_grant",
+          resourceId: id,
+          after: { review_ticket_ref: row.review_ticket_ref },
+        });
+        return toGrant(r.rows[0]);
+      },
+      { action: "security.breakglass.review" },
+    );
+  }
+
   private async load(tx: Tx, id: string): Promise<Row> {
     const r = await tx.query<Row>(
       "select * from tenancy.breakglass_grant where id = $1 for update",
@@ -263,6 +307,11 @@ export interface BreakGlassUse {
   lastUsedAt: Date;
   uses: number;
   notifiedAt: Date | null;
+  /** When the grant was ended early, if it was (PR-OH-23; tenancy/0044). */
+  revokedAt: Date | null;
+  /** When its mandatory review was recorded, and by whom. */
+  reviewedAt: Date | null;
+  reviewedBy: string | null;
   /** The grant's scope in this tenant (R1-D-75); null when unscoped. */
   scope: { modules: string[] | null; access: "read" | "read_write" } | null;
 }
@@ -278,6 +327,9 @@ interface UseRow {
   last_used_at: Date;
   uses: number;
   notified_at: Date | null;
+  revoked_at: Date | null;
+  reviewed_at: Date | null;
+  reviewed_by: string | null;
   scope_modules: string[] | null;
   scope_access: "read" | "read_write" | null;
 }
@@ -292,6 +344,9 @@ const toUse = (r: UseRow): BreakGlassUse => ({
   lastUsedAt: r.last_used_at,
   uses: r.uses,
   notifiedAt: r.notified_at,
+  revokedAt: r.revoked_at,
+  reviewedAt: r.reviewed_at,
+  reviewedBy: r.reviewed_by,
   scope: r.scope_access ? { modules: r.scope_modules, access: r.scope_access } : null,
 });
 
@@ -309,7 +364,10 @@ export class BreakGlassTenantNotices {
   list(ctx: KernelContext): Promise<BreakGlassUse[]> {
     return this.o.kernel.read(ctx, async (tx) =>
       (
-        await tx.query<UseRow>("select * from tenancy.breakglass_use order by first_used_at desc")
+        await tx.query<UseRow>(
+          `select * from tenancy.breakglass_tenant_log()
+            where first_used_at is not null order by first_used_at desc`,
+        )
       ).rows.map(toUse),
     );
   }

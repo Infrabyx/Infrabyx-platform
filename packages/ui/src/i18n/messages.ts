@@ -80,6 +80,10 @@ const EN: Catalogue = {
   "ui.notify.email_unavailable":
     "Not available yet: email starts once your organisation's mail service is set up.",
   "ui.notify.mandatory": "Required: at least one channel stays on.",
+  "ui.notify.class_heading": "Notice",
+  "ui.notify.always_on": "Always on",
+  "ui.notify.not_used": "Not used",
+  "ui.notify.required": "Required",
   "ui.notify.quiet_hours": "Quiet hours and daily summary",
   "ui.notify.quiet_hours_hint":
     "Notifications that can wait are held during quiet hours and sent in your daily summary.",
@@ -380,6 +384,10 @@ const HI: Catalogue = {
   "ui.notify.email_unavailable":
     "अभी उपलब्ध नहीं: आपके संगठन की मेल सेवा तैयार होते ही ईमेल शुरू होगा।",
   "ui.notify.mandatory": "आवश्यक: कम से कम एक माध्यम चालू रहता है।",
+  "ui.notify.class_heading": "सूचना",
+  "ui.notify.always_on": "हमेशा चालू",
+  "ui.notify.not_used": "उपयोग में नहीं",
+  "ui.notify.required": "आवश्यक",
   "ui.notify.quiet_hours": "शांत समय और दैनिक सारांश",
   "ui.notify.quiet_hours_hint":
     "जो सूचनाएँ रुक सकती हैं, वे शांत समय में रोकी जाती हैं और आपके दैनिक सारांश में भेजी जाती हैं।",

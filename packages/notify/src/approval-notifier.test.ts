@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
-import { notifyApprovalNotifier } from "./approval-notifier.js";
+import type { ApprovalRecord } from "@infrabyx/tenancy";
+import { approvalNotices, notifyApprovalNotifier } from "./approval-notifier.js";
 import { notifySettingsNotifier } from "./settings-notifier.js";
 import type { NotifyService } from "./service.js";
 
@@ -30,6 +31,37 @@ describe("approval.decided and the settings classes (owner question #312, R1-D-5
       ],
     ]);
     await expect(n.decided(tx("usr_c"), r, "lost" as "approved")).rejects.toThrow(RangeError);
+  });
+  it("PR-OH-22 (1): approval.requested goes to the level whose turn it is, once per level, when asked for", async () => {
+    sent.length = 0;
+    const members = async (_c: KernelContext, role: string) =>
+      role === "ORG_CHECKER" ? ["usr_m", "usr_c"] : ["usr_c", "usr_o"];
+    const r = { id: "apr_1", action: "loans.sanction", makerId: "usr_m", currentLevel: null };
+    await notifyApprovalNotifier(notify, members).requested(tx("usr_m"), r, ["ORG_CHECKER"]);
+    expect(sent).toEqual([]);
+    const ob = approvalNotices(notify, members, () => ({
+      checkersNow: async (_c, x) => x.levels![(x.currentLevel ?? 1) - 1]!.checkerRoles,
+    }));
+    const levels = [
+      { checkerRoles: ["ORG_CHECKER"], checkers: 1 },
+      { checkerRoles: ["ORG_OWNER"], checkers: 2 },
+    ];
+    const rec = (over: Partial<ApprovalRecord>) =>
+      ({ ...r, state: "pending", levels, currentLevelApprovals: 0, ...over }) as ApprovalRecord;
+    await ob.onRequested!(tx("usr_m"), rec({ currentLevel: 1 }));
+    await ob.onDecided!(tx("usr_c"), rec({ currentLevel: 2 }), "approve");
+    await ob.onDecided!(tx("usr_o"), rec({ currentLevel: 2, currentLevelApprovals: 1 }), "approve");
+    await ob.onDecided!(tx("usr_p"), rec({ state: "approved", currentLevel: null }), "approve");
+    expect(sent.map((x) => [x.class, x.to.map((t) => t.ref)])).toEqual([
+      ["approval.requested", ["usr_c"]],
+      ["approval.requested", ["usr_o"]],
+      ["approval.decided", ["usr_m"]],
+    ]);
+    expect(sent.map((x) => (x as unknown as { idempotencyKey: string }).idempotencyKey)).toEqual([
+      "approval.requested:apr_1:1",
+      "approval.requested:apr_1:2",
+      "approval.decided:apr_1:approved",
+    ]);
   });
   it("settings notices go to people only, once each, and never carry the value", async () => {
     sent.length = 0;

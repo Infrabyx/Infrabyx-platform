@@ -4,8 +4,12 @@
 // timer's transaction (`enqueue`) and delivered by the dispatcher, so a rolled-back timer sends
 // nothing. Role members come from the product (the identity directory). The outcome of a request
 // goes to its maker as `approval.decided` (approved, rejected, or returned for changes by a product
-// that sends a request back; owner question #312, R1-D-511).
+// that sends a request back; owner question #312, R1-D-511). With `requested: true` the people whose
+// turn it is get `approval.requested` when a request, or its next level, opens (OperationsHub
+// PR-OH-22 (1); R1-D-565). A product that runs the engine without `@infrabyx/workflow` puts
+// `approvalNotices` among the engine's `observers` instead.
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
+import type { ApprovalObserver, ApprovalRecord } from "@infrabyx/tenancy";
 import type { NotifyService } from "./service.js";
 
 /** How a request ended for its maker. */
@@ -16,12 +20,23 @@ interface ApprovalLike {
   id: string;
   action: string;
   makerId: string;
+  currentLevel?: number | null;
+}
+
+export interface ApprovalNoticeOptions {
+  /**
+   * Send `approval.requested` too. Default false: the class is mandatory, so turning it on writes to
+   * every checker of every request.
+   */
+  requested?: boolean;
 }
 
 export function notifyApprovalNotifier(
   notify: NotifyService,
   members: (ctx: KernelContext, role: string) => Promise<readonly string[]>,
+  o: ApprovalNoticeOptions = {},
 ): {
+  requested(tx: Tx, r: ApprovalLike, roles: readonly string[]): Promise<void>;
   reminder(tx: Tx, r: ApprovalLike, roles: readonly string[]): Promise<void>;
   escalated(tx: Tx, r: ApprovalLike, role: string): Promise<void>;
   itemEscalated(
@@ -39,6 +54,21 @@ export function notifyApprovalNotifier(
     return [...refs].map((ref) => ({ ref }));
   };
   return {
+    async requested(tx, r, roles) {
+      if (!o.requested) return;
+      // Whoever completed the last level cannot decide the next one, so is not asked to.
+      const recipients = (await to(tx, roles, r.makerId)).filter(
+        (x) => x.ref !== tx.ctx.principal.id,
+      );
+      if (!recipients.length) return;
+      await notify.enqueue(tx, {
+        class: "approval.requested",
+        to: recipients,
+        vars: { action: r.action, id: r.id },
+        deepLink: `/approvals/${r.id}`,
+        idempotencyKey: `approval.requested:${r.id}:${r.currentLevel ?? 1}`,
+      });
+    },
     async reminder(tx, r, roles) {
       const recipients = await to(tx, roles, r.makerId);
       if (!recipients.length) return;
@@ -83,6 +113,31 @@ export function notifyApprovalNotifier(
         deepLink: `/inbox/${item.id}`,
         idempotencyKey: `inbox.escalated:${item.id}`,
       });
+    },
+  };
+}
+
+/**
+ * `approval.requested` and `approval.decided` for a product that runs the approvals engine without
+ * `@infrabyx/workflow`: put it among the engine's `observers`. Never beside `createWorkflow`, whose
+ * notifier sends the same. `engine` is read when a request opens, so it may be the engine that is
+ * being built.
+ */
+export function approvalNotices(
+  notify: NotifyService,
+  members: (ctx: KernelContext, role: string) => Promise<readonly string[]>,
+  engine: () => {
+    checkersNow(ctx: KernelContext, r: ApprovalRecord): Promise<readonly string[]>;
+  },
+): ApprovalObserver {
+  const n = notifyApprovalNotifier(notify, members, { requested: true });
+  const open = async (tx: Tx, r: ApprovalRecord) =>
+    n.requested(tx, r, await engine().checkersNow(tx.ctx, r));
+  return {
+    onRequested: open,
+    async onDecided(tx, r) {
+      if (r.state === "approved" || r.state === "rejected") await n.decided(tx, r, r.state);
+      else if (r.levels && r.currentLevelApprovals === 0) await open(tx, r);
     },
   };
 }

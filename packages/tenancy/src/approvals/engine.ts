@@ -1051,6 +1051,18 @@ export class ApprovalsEngine implements ApprovalGateway {
   }
 
   /**
+   * Whose turn it is to decide `r` now: the named functions its action requires, else the roles that
+   * may check it; at a later level, that level's own roles. For the people to tell, not a permission.
+   */
+  async checkersNow(ctx: KernelContext, r: ApprovalRecord): Promise<readonly string[]> {
+    const level = r.levels && r.currentLevel ? r.levels[r.currentLevel - 1]! : null;
+    if (level && r.currentLevel! > 1) return level.checkerRoles;
+    const fns = await this.checkerFunctionsFor(ctx, r.action);
+    if (fns.length) return fns;
+    return level ? level.checkerRoles : this.checkerRolesFor(ctx, r.action);
+  }
+
+  /**
    * Check and store a request's levels (PR-LDC-38, #125): 1 to 5, each 1 to 16 roles and 1 to 3
    * checkers; no agent role; level 1's roles among the action's checker roles and its checkers at
    * least the risk class's `base`. A level never loosens the action's rule, so a bad definition is
