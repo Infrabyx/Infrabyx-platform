@@ -89,3 +89,42 @@ PR-FBX-992 (the sidebar drawer) was missing too, and is met by `ui` 1.10.0.
 | PR-FBX-83, 94, 95, 910, 912, 917 to 919, 922, 929 to 932, 940, 943, 944, 979 to 982 | Finbyx's after-pilot list                                         | No change: after the pilot                                                                     |
 
 PR-UDF-106 (c), `ReconciliationBreakRaised`, is met by `contracts` 1.75.0. PR-OH-16 is met in part: `ui` 1.16.0 has the notification centre and 1.7.0 the grouped sidebar.
+
+## 6. Filed on 22 and 23 December
+
+Read again on 23 December, after §1 to §5 were written. LawDocs and LawDocsComply filed nothing new.
+
+**A number used twice.** The Hub's nine new rows are PR-OH-15 to 23, but those numbers already belong to the Hub's requests of 1 and 2 December (§5). This page and the guide write the new ones as "PR-OH-nn of 23 Dec". The Hub should renumber them, from PR-OH-26.
+
+**Already met before the row was read:** the `aria-required` part of PR-EQ-022 (1), and PR-OH-19 of 23 Dec (`ui` 1.20.0); PR-FBX-1003 (`cms` 1.4.39).
+
+**Fixed the same day, in the next release**
+
+| Request                                                                                   | What was wrong                                                                                                                    | Fix                                                                                   |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| PR-EQ-025 (2), (4), (5)                                                                   | **Security.** Every tenant's sign-in provider was named on the realm's own page; a tenant's address could lead inside the network | Decision R1-D-544, guide §7ka                                                         |
+| PR-EQ-027 (4), and the claim PR-OH-25 asks for                                            | **Security.** A step-up's age could only be counted from `iat`, which a silent renewal refreshes                                  | R1-D-544: `auth_time` on `VerifiedClaims`. PR-OH-25's shared contract case stays open |
+| PR-EQ-020; PR-EQ-022, the rest; PR-EQ-026 (2); PR-OH-15, 17, 18, 20, 21, 22 (3) of 23 Dec | Dates typed in part were lost, the first press on the submit button was lost, and seven smaller defects in the kit                | R1-D-542, guide §7kb. Two style refusals from React Aria itself remain                |
+| PR-OH-16, 22 (2) and (4) of 23 Dec                                                        | A fourth checker could not be stored; two workers could send one message twice; a switched-off channel counted as working         | R1-D-543, guide §7kc                                                                  |
+
+**New features, waiting for your answer**
+
+| Request                        | What it asks                                                            | Recommendation                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| PR-UDF-135, 137                | Schemas for the interest certificate and the collection events          | Build with the lender-events minor (PR-UDF-122)                                      |
+| PR-UDF-136                     | A signed loan snapshot, read by loan and sequence                       | Build after that minor; the plan must first settle its fields with the Specification |
+| PR-UDF-134                     | A sealed export for one person                                          | Plan first: it needs an approved sealing format (cryptography is on the locked list) |
+| PR-EQ-025 (1)                  | Which provider a person signed in through (`idp`)                       | Build with the identity plan (PR-EQ-007 and others)                                  |
+| PR-EQ-025 (3)                  | A tenant hands a client secret straight to SECRETS                      | Plan first, with the identity plan                                                   |
+| PR-FBX-108                     | Display names for a tenant's users, in a batch                          | Build with the identity plan; names only                                             |
+| PR-OH-22 (1) of 23 Dec         | Send `approval.requested` and `approval.decided`                        | Build: small, and the catalogue already names both                                   |
+| PR-OH-23 of 23 Dec             | When emergency access ended, and its review                             | Build: small; one migration with new columns                                         |
+| PR-EQ-019                      | Equator's colours of 30 November, and a way to supply a whole token set | Build (1) and (2) in the next `ui` minor; the rest with the workbench tokens         |
+| PR-EQ-023                      | Look up a GSTIN, a business PAN, a Udyam number and an LEI              | Build the port and the fakes; a live adapter needs a provider, which costs money     |
+| PR-EQ-024                      | Fixed sanction-list codes, list dates, a re-screening job               | Build the codes, dates and fakes; the provider for the MHA list is your choice       |
+| PR-EQ-021                      | DigiLocker returns only the attributes asked for                        | Build with PR-EQ-024, as one KYC minor                                               |
+| PR-EQ-026 (1)                  | A shared register of data principal requests                            | Plan first: every product needs one, and it touches retention                        |
+| PR-EQ-027 (1), (2), (3)        | A second field key per tenant, its own database role, a log of reads    | Plan first: cryptography is on the locked list. (3) can go ahead alone               |
+| PR-EQ-028                      | Time-limited elevation for platform staff                               | Plan first: approval policy, so it needs your decision                               |
+| PR-FBX-101 (Class of Activity) | One code list                                                           | Waits for the BSR-1 handbook (#323)                                                  |
+| PR-FBX-102                     | The credit bureaus' microfinance format                                 | Build when you can supply the bureaus' format document                               |
