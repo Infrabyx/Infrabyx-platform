@@ -17,9 +17,9 @@ import { REF_EXPORT_MAP } from "../maps.js";
 import { defineFolderProfile } from "../profiles.js";
 import { kmsArchiveSigner } from "../service.js";
 
-const GOLDEN = fileURLToPath(new URL("../../golden/REF-EXPORT-1.10/", import.meta.url));
+const GOLDEN = fileURLToPath(new URL("../../golden/REF-EXPORT-1.11/", import.meta.url));
 const GOLDEN_RESTRICTED = fileURLToPath(
-  new URL("../../golden/REF-EXPORT-1.10-restricted/", import.meta.url),
+  new URL("../../golden/REF-EXPORT-1.11-restricted/", import.meta.url),
 );
 /** The reference tenant with its members in a restricted `hr` folder (PR-FBX-903). */
 const RESTRICTED_PROFILE = defineFolderProfile({

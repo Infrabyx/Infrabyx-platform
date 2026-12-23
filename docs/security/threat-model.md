@@ -2017,6 +2017,17 @@ which counted the wait for a libuv pool thread and event-loop stalls.
   what the caller may see. **Residual:** four digits may be sent by a pause, and a number that passes no check (a
   mistyped card number, say) is sent on Enter, as in `TopSearch`.
 
+### 3.285 What an archive says about legal holds (`export` minor; PR-OH-24 of 23 Dec, R1-D-546)
+
+- **R (a false statement in a signed archive):** the README and the signed manifest said that nothing was held, without
+  asking. They now repeat the product's answer, or say that there is none. **Residual:** the answer is as good as the
+  product's register, and a hold placed after packaging is not shown. Archives made earlier keep the old sentence.
+- **T (a hold passed off as none):** a failing function makes no archive, and a dataset name the export map does not
+  have is refused.
+- **I (who learns of a hold):** the archive names datasets only, never a person, a matter or a reason. Whoever may open
+  the archive learns that a hold exists.
+- **Open:** clean-up jobs know only their own holds (`docs/phases/R1-legal-hold-cleanup-plan.md`).
+
 ### 3.283 Tenant sign-in providers: hidden, and only at public addresses (`connectors`, `contracts` minors; PR-EQ-025, PR-EQ-027, R1-D-544)
 
 - **I (one tenant's provider shown to another's visitors):** the realm's own sign-in page named every tenant's provider.

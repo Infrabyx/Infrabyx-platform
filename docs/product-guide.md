@@ -3954,6 +3954,32 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ke. Archives and legal holds (`export` minor; PR-OH-24 of 23 Dec, R1-D-546)
+
+- **What was wrong:** every archive's README said "No record in this archive is under legal hold" and its manifest said
+  `legal_hold: N`. The platform never asked. **Archives made before this release still say so.** If you had a hold in
+  force when you handed one out, tell the person who has it.
+- **Tell the archive what you hold.** The function is asked once per archive, just before it is packaged:
+
+  ```ts
+  new ExportService({
+    // …
+    legalHolds: async ({ tenantId, datasets }) => ({
+      datasets: await holds.datasetsWithHeldRecords(tenantId, datasets),
+    }),
+  });
+  ```
+
+  Return `{ datasets: [] }` to confirm that nothing is held, and `null` when you do not know. If it throws, no archive
+  is made and the job tries again. Names must be datasets of your export map.
+
+- **If you do nothing,** the README says that your product has not confirmed it, and the manifest's `legal_hold` is
+  blank. Whoever reads that column must accept `Y`, `N` and blank.
+- **The reference map is `REF-EXPORT-1.11`** (same datasets and fields). If you keep a golden archive of your own,
+  record it again: the README and the manifest differ.
+- **Clean-up jobs still know only their own holds.** If your product keeps holds, do not start the `consent`, `cms`,
+  `feedback` or `trust` purges yet. The plan is `docs/phases/R1-legal-hold-cleanup-plan.md`.
+
 ## 7kc. One worker per message, and up to 15 checkers (`notify`, `tenancy` minors; PR-OH-16, PR-OH-22 of 23 Dec, R1-D-543)
 
 - **Run the migrations first:** `tenancy/0040` (a wider check) and `notify/0009` (two columns, one index built

@@ -159,6 +159,60 @@ describe("ZIP writer", () => {
   });
 });
 
+describe("legal hold (OperationsHub PR-OH-24 of 23 Dec)", () => {
+  const read = async (over: Partial<ArchiveInput> = {}) => {
+    const a = await buildArchive(await input(over));
+    const rows = a.files
+      .get("00 Start Here/export-manifest.csv")!
+      .toString("utf8")
+      .trim()
+      .split("\r\n");
+    const at = rows[0]!.split(",").indexOf("legal_hold");
+    return {
+      readme: a.files.get("00 Start Here/README.txt")!.toString("utf8"),
+      md: a.files.get("00 Start Here/README.md")!.toString("utf8"),
+      // No field of these manifests holds a comma.
+      column: new Map(rows.slice(1).map((r) => [r.split(",")[0]!, r.split(",")[at]!])),
+    };
+  };
+
+  it("says nothing about holds is confirmed when the product has not answered", async () => {
+    const a = await read();
+    for (const text of [a.readme, a.md]) {
+      expect(text).not.toContain("No record in this archive is under legal hold");
+      expect(text).toContain("has not confirmed whether any record in this archive is under");
+    }
+    expect(new Set(a.column.values())).toEqual(new Set([""]));
+  });
+
+  it("says no record is held only when the product confirmed it", async () => {
+    const a = await read({ legalHold: { datasets: [] } });
+    expect(a.readme).toContain("No record in this archive is under legal hold");
+    expect(new Set(a.column.values())).toEqual(new Set(["N"]));
+  });
+
+  it("names the datasets under hold and marks their files", async () => {
+    const a = await read({ legalHold: { datasets: ["membership", "audit_event"] } });
+    expect(a.readme).not.toContain("No record in this archive is under legal hold");
+    expect(a.readme).toContain("under legal hold: audit_event, membership.");
+    expect(a.column.get("01 Data/membership.csv")).toBe("Y");
+    expect(a.column.get("01 Data/membership.jsonl")).toBe("Y");
+    expect(a.column.get("02 Audit Trail/audit-events-2026-09.jsonl")).toBe("Y");
+    expect(a.column.get("01 Data/tenant.csv")).toBe("N");
+    expect(a.column.get("00 Start Here/README.txt")).toBe("N");
+  });
+
+  it("leaves out a held dataset that this archive does not contain", async () => {
+    const a = await read({ legalHold: { datasets: ["approval_request"] } });
+    expect(a.readme).toContain("No record in this archive is under legal hold");
+    expect(a.readme).not.toContain("approval_request.");
+  });
+
+  it("refuses a dataset the export map does not have", async () => {
+    await expect(read({ legalHold: { datasets: ["memberships"] } })).rejects.toThrow(/memberships/);
+  });
+});
+
 describe("archive writer (Ecosystem §12.1, archive standard 1.0)", () => {
   it("lays out 00 Start Here, datasets and the audit trail with Windows-safe names", async () => {
     const a = await buildArchive(await input());

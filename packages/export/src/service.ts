@@ -90,6 +90,7 @@ import {
 } from "@infrabyx/tenancy";
 import {
   packageArchive,
+  type LegalHoldStatement,
   renderDataset,
   signPackage,
   zipArchive,
@@ -300,6 +301,19 @@ export interface ExportServiceOptions {
    * archive is made; the product reads it from the settings engine.
    */
   archiveRetentionDays?: (tenantId: string) => number | Promise<number>;
+  /**
+   * Which of these datasets hold a record under legal hold now (PR-OH-24 of 23 Dec). Asked once per
+   * archive, when it is packaged; `{ datasets: [] }` confirms that none does. Without the function,
+   * or when it answers null, the archive says that nothing was confirmed. When it throws, no
+   * archive is made and the job's step is retried.
+   */
+  legalHolds?: (q: LegalHoldQuery) => Promise<LegalHoldStatement | null>;
+}
+
+/** What `legalHolds` is asked: a tenant and the datasets of the archive being made. */
+export interface LegalHoldQuery {
+  tenantId: string;
+  datasets: string[];
 }
 
 /** A registered storage target, as `storageTargets` is given it (never a credential). */
@@ -1435,11 +1449,19 @@ export class ExportService {
         rendered.push(await this.stageOf<RenderedPart>(renderParts.get(name)?.stage_key));
       const i = input([]);
       if (step === "package") {
+        const legalHold = await this.o.legalHolds?.({
+          tenantId: ctx.tenantId,
+          datasets: rendered.map((r) => r.dataset).sort(),
+        });
         // Each restricted class gets a fresh data key, wrapped by the tenant's key; only the wrapped
         // key is staged, the plaintext key seals the folder here and is dropped.
         const keys = await this.restrictedKeys(ctx.tenantId, job.restricted_classes ?? []);
         const pkg = packageArchive(
-          { ...i, restrictedKeys: new Map(keys.map((k) => [k.cls, k.plaintext])) },
+          {
+            ...i,
+            restrictedKeys: new Map(keys.map((k) => [k.cls, k.plaintext])),
+            ...(legalHold ? { legalHold } : {}),
+          },
           rendered,
         );
         for (const k of keys) k.plaintext.fill(0);

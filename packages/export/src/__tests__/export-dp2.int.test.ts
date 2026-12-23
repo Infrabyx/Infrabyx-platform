@@ -14,7 +14,13 @@ import { platformSeedModule, runSeed } from "@infrabyx/seed";
 import { MemoryStorage, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { main as cli } from "../cli.js";
 import { REF_EXPORT_MAP } from "../maps.js";
-import { ExportService, kmsArchiveSigner, type ExportJob } from "../service.js";
+import type { LegalHoldStatement } from "../archive.js";
+import {
+  ExportService,
+  kmsArchiveSigner,
+  type ExportJob,
+  type LegalHoldQuery,
+} from "../service.js";
 import { readZip } from "../zip.js";
 
 const kms = new LocalKms();
@@ -42,7 +48,7 @@ const storage = new Proxy(mem, {
   },
 });
 
-// REF-EXPORT-1.10 plus a dataset with an as-of column and reversal entries, as a lender's ledger has.
+// REF-EXPORT-1.11 plus a dataset with an as-of column and reversal entries, as a lender's ledger has.
 const MAP: ExportMap = {
   ...REF_EXPORT_MAP,
   entities: {
@@ -354,6 +360,53 @@ describe("the incremental chain (PR-FBX-913 §3.2)", () => {
       out = `${x.stdout ?? ""}${x.stderr ?? ""}`;
     }
     expect(out).toMatch(/export_control_total_mismatch/);
+  });
+});
+
+describe("the product's legal holds (OperationsHub PR-OH-24 of 23 Dec)", () => {
+  const pack = async (legalHolds?: (q: LegalHoldQuery) => Promise<LegalHoldStatement | null>) => {
+    const { approvals: _a, ...opts } = (
+      svc as unknown as { o: ConstructorParameters<typeof ExportService>[0] }
+    ).o;
+    const s = new ExportService({ ...opts, ...(legalHolds ? { legalHolds } : {}) });
+    const job = await s.request(owner, {
+      scope: { type: "DATASET", ref: "tenant,membership" },
+    });
+    return { s, job };
+  };
+  const readmeOf = async (job: ExportJob) =>
+    (await archiveOf(job)).files.get("00 Start Here/README.txt")!.toString("utf8");
+
+  it("asks once per archive, by tenant and dataset, and writes the answer", async () => {
+    const asked: LegalHoldQuery[] = [];
+    const { s, job } = await pack(async (q) => {
+      asked.push(q);
+      return { datasets: ["membership"] };
+    });
+    const done = await s.run("tnt_demo", job.id);
+    expect(asked).toEqual([{ tenantId: "tnt_demo", datasets: ["membership", "tenant"] }]);
+    expect(await readmeOf(done)).toContain("under legal hold: membership.");
+  });
+
+  it("claims nothing when the product gives no function, or answers null", async () => {
+    for (const f of [undefined, async () => null]) {
+      const { s, job } = await pack(f);
+      expect(await readmeOf(await s.run("tnt_demo", job.id))).toContain("has not confirmed");
+    }
+  });
+
+  it("makes no archive while the answer cannot be had, and asks again on the retry", async () => {
+    let down = true;
+    const { s, job } = await pack(async () => {
+      if (down) throw new Error("holds register unavailable");
+      return { datasets: [] };
+    });
+    await expect(s.run("tnt_demo", job.id)).rejects.toThrow();
+    expect((await s.get(owner, job.id)).archiveId).toBeNull();
+    down = false;
+    expect(await readmeOf(await s.run("tnt_demo", job.id))).toContain(
+      "No record in this archive is under legal hold",
+    );
   });
 });
 
