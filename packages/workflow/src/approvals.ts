@@ -71,6 +71,9 @@ export interface ApprovalNotifier {
   decided?(tx: Tx, r: ApprovalRecord, outcome: "approved" | "rejected" | "returned"): Promise<void>;
 }
 
+/** How a request ended without its change being applied. */
+export type ApprovalClosure = "rejected" | "cancelled" | "expired";
+
 export interface ApprovalWorkflowOptions {
   kernel: MutationKernel;
   audit: AuditSink;
@@ -83,6 +86,8 @@ export interface ApprovalWorkflowOptions {
   reminderHours?: (ctx: KernelContext) => Promise<number>;
   /** `ux.bulk.confirm_threshold` for `decideMany` (IPB-07-14; default 20). */
   bulkThreshold?: (ctx: KernelContext) => Promise<number>;
+  /** Called in the closing transaction when a request is refused, cancelled or expires (PR-EQ-041). */
+  onClosed?: (tx: Tx, r: ApprovalRecord, outcome: ApprovalClosure) => Promise<void>;
   pseudonymKey?: SecretKey;
 }
 
@@ -538,9 +543,14 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   // ------------------------------------------------------------------ helpers
 
-  private async closed(tx: Tx, r: ApprovalRecord, resolution: string): Promise<void> {
+  private async closed(
+    tx: Tx,
+    r: ApprovalRecord,
+    resolution: ApprovalClosure | "executed",
+  ): Promise<void> {
     await this.o.timers.cancel(tx, r.id, PENDING_TIMERS);
     await this.o.inbox.resolveFor(tx, "approvals", r.id, resolution);
+    if (resolution !== "executed") await this.o.onClosed?.(tx, r, resolution);
   }
 
   private async scheduledFor(tx: Tx, approvalId: string): Promise<ScaRow | undefined> {

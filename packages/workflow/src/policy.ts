@@ -1,11 +1,17 @@
 // The tenant's tighten-only maker-checker keys (PL3-D-08) read from `@infrabyx/config` settings,
 // for `ApprovalsEngine({ tenantPolicy })` and `ApprovalWorkflow({ reminderHours, bulkThreshold })`.
-import type { KernelContext } from "@infrabyx/contracts/kernel";
+import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import type { TenantApprovalPolicy } from "@infrabyx/tenancy";
 
 /** The slice of `SettingsService` this needs. */
 export interface SettingsReader {
   get(ctx: KernelContext, key: string): Promise<unknown>;
+  /** Closes the setting versions a request carried (`SettingsService.closeRequest`; PR-EQ-041). */
+  closeRequest?(
+    tx: Tx,
+    requestId: string,
+    outcome: "rejected" | "cancelled" | "expired",
+  ): Promise<number>;
 }
 
 const ACTION_SEGMENT = /^[a-z0-9_-]+$/;

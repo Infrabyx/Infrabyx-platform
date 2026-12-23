@@ -344,6 +344,26 @@ describe("@IPB-07-AT maker-checker and the next business date (RBI RBC Direction
   });
 });
 
+describe("a request that ends without being applied (PR-EQ-041)", () => {
+  it.each([
+    ["rejected", "REJECTED"],
+    ["expired", "REJECTED"],
+    ["cancelled", "WITHDRAWN"],
+  ] as const)("%s closes its version as %s, once", async (outcome, status) => {
+    const s = setup(ist("2027-01-04T10:00:00.000"));
+    const v = await s.svc.propose(s.maker, rate.key, T, 1100);
+    await s.svc.submit(s.maker, v.id);
+    const close = () =>
+      s.kernel.mutate(s.checker, (tx) => s.svc.closeRequest(tx, "apr_1", outcome));
+    expect(await close()).toBe(1);
+    expect((await s.svc.versions(s.maker, rate.key, T)).items[0]?.status).toBe(status);
+    const entries = s.audit.entries.length;
+    // Nothing to close the second time, so nothing is ledgered and the kernel says so.
+    await expect(close()).rejects.toThrow(/without audit/);
+    expect(s.audit.entries).toHaveLength(entries);
+  });
+});
+
 describe("@IPB-07-AT withdrawal", () => {
   it("a DRAFT or pending version only by its maker; a SCHEDULED one through a checker", async () => {
     const s = setup(ist("2027-01-04T10:00:00.000"));
