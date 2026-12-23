@@ -451,7 +451,27 @@ function checkAttr(
 
 /** Lint an HTML part against the allow-list; returns every finding (empty means clean). */
 export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[] {
+  return readHtml(html, opts).findings;
+}
+
+/** An image that shows the brand's logo: where its tag and its source stand, and its alt text as written. */
+interface LogoImage {
+  tag: [number, number];
+  src: [number, number];
+  alt: string;
+}
+
+/**
+ * The one reader of tenant HTML: what the lint refuses, and where the link variables and logos are, so
+ * that rendering never looks for them in another way than the lint did.
+ */
+function readHtml(
+  html: string,
+  opts: TemplateLintOptions,
+): { findings: string[]; links: string[]; logos: LogoImage[] } {
   const out = new Set<string>();
+  const links: string[] = [];
+  const logos: LogoImage[] = [];
   const add = (m: string) => out.add(m);
   let i = 0;
   const n = html.length;
@@ -495,14 +515,15 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       continue;
     }
     const tag = (open[1] as string).toLowerCase();
+    const start = i;
     i += open[0].length;
     if (!ALLOWED_TAGS.has(tag))
       add(ACTIVE_TAGS.has(tag) ? `<${tag}> is not allowed` : `tag <${tag}> is not allowed`);
     // Attributes, to the end of the tag.
     const seen = new Set<string>();
     let ended = false;
-    let alt = false;
-    let logo = false;
+    let alt = "";
+    let logo: [number, number] | undefined;
     while (i < n) {
       while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       if (html.startsWith("/>", i)) {
@@ -527,6 +548,7 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       let value: string | undefined;
       let quoted = false;
+      let from = i;
       if (html[i] === "=") {
         i += 1;
         while (i < n && HTML_SPACE.test(html[i] as string)) i++;
@@ -538,7 +560,8 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
             i = n;
             break;
           }
-          value = html.slice(i + 1, end);
+          from = i + 1;
+          value = html.slice(from, end);
           quoted = true;
           i = end + 1;
         } else {
@@ -550,12 +573,18 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       if (seen.has(name)) add(`<${tag}> repeats the attribute ${name}`);
       seen.add(name);
       const f = checkAttr(tag, name, value, opts, quoted);
-      if (tag === "img" && name === "alt" && value?.trim()) alt = true;
-      if (tag === "img" && name === "src" && value?.includes(BRAND_LOGO_VARIABLE)) logo = true;
+      const whole = quoted ? WHOLE_PLACEHOLDER.exec(value as string)?.[1] : undefined;
+      if (whole && tag === "a" && name === "href") links.push(whole);
+      if (tag === "img" && name === "alt") alt = value ?? "";
+      if (whole === BRAND_LOGO_VARIABLE && tag === "img" && name === "src")
+        logo = [from, from + (value as string).length];
       if (f) add(f);
     }
     if (!ended) add(`<${tag}> is not closed with >`);
-    if (logo && !alt) add("the brand's logo needs an alt text");
+    if (logo) {
+      if (!alt.trim()) add("the brand's logo needs an alt text");
+      logos.push({ tag: [start, i], src: logo, alt });
+    }
     if (tag === "title" || RAW_TEXT.has(tag)) {
       const m = new RegExp(`</${tag}\\s*>`, "i").exec(html.slice(i));
       const body = m ? html.slice(i, i + m.index) : html.slice(i);
@@ -563,17 +592,27 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       i = m ? i + m.index : n;
     }
   }
-  return [...out];
+  return { findings: [...out], links, logos };
 }
 
 // ------------------------------------------------------------------------------ template lint
 
-/** One `<img …>` with its attributes, as the lint reads them. */
-const IMG_TAG = /<img(?:\s+[^\s"'>/=<]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi;
-const LOGO_SRC = new RegExp(
-  `(?<=\\ssrc\\s*=\\s*(["']))\\{\\{\\s*${BRAND_LOGO_VARIABLE}\\s*\\}\\}(?=\\1)`,
-  "gi",
-);
+/** `html` with each logo's source replaced, or with its whole tag where `text` gives one. */
+function replaceSpans(
+  html: string,
+  logos: readonly LogoImage[],
+  src: () => string,
+  text?: (l: LogoImage) => string,
+): string {
+  let out = "";
+  let at = 0;
+  for (const l of logos) {
+    const [from, to] = text ? l.tag : l.src;
+    out += html.slice(at, from) + (text ? text(l) : src());
+    at = to;
+  }
+  return out + html.slice(at);
+}
 
 /**
  * Lint a tenant email template for a class: every finding (empty means clean). `security`
@@ -606,13 +645,12 @@ export function lintEmailTemplate(
             : "control characters are not allowed",
       });
     // The brand's logo is not a variable of the class: only its image may name it.
-    const p = placeholders(
-      f === "html" ? v.replace(IMG_TAG, (tag) => tag.replace(LOGO_SRC, "")) : v,
-    );
+    const read = f === "html" ? readHtml(v, opts) : undefined;
+    const p = placeholders(read ? replaceSpans(v, read.logos, () => "") : v);
     count += p.names.length;
     if (p.malformed) out.push({ field: f, message: "a placeholder is malformed; write {{name}}" });
     for (const name of new Set(p.names))
-      if (!whitelist.has(name))
+      if (!whitelist.has(name) || name === BRAND_LOGO_VARIABLE)
         out.push({
           field: f,
           message: `unknown variable {{${name}}}: this class offers ${allowed.length ? allowed.join(", ") : "no variables"}`,
@@ -622,7 +660,7 @@ export function lintEmailTemplate(
           field: f,
           message: `a staff subject carries no personal data: {{${name}}} is not a subject variable (${opts.subjectVariables.length ? opts.subjectVariables.join(", ") : "none"})`,
         });
-    if (f === "html") for (const m of lintHtml(v, opts)) out.push({ field: f, message: m });
+    for (const m of read?.findings ?? []) out.push({ field: f, message: m });
   };
   field("subject", content.subject, TEMPLATE_LIMITS.subject, true);
   field("text", content.text, TEMPLATE_LIMITS.text, true);
@@ -643,7 +681,6 @@ const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "{": "&#123;",
   "}": "&#125;",
 };
-const LINK_HREF = /\shref\s*=\s*(["'])\{\{\s*([a-z][a-zA-Z0-9_]*)\s*\}\}\1/gi;
 
 /** The brand's logo as the product gives it for one email. */
 export interface EmailLogo {
@@ -691,9 +728,10 @@ export function renderEmailTemplate(
     });
   let html = content.html;
   if (html) {
-    for (const [, , name] of html.matchAll(LINK_HREF)) {
-      if (vars[name!] === undefined || vars[name!] === null) continue; // `fill` names it as missing
-      const problem = linkValueProblem(vars[name!], opts.linkHosts);
+    const read = readHtml(html, lintOptionsFor(cls, opts));
+    for (const name of read.links) {
+      if (vars[name] === undefined || vars[name] === null) continue; // `fill` names it as missing
+      const problem = linkValueProblem(vars[name], opts.linkHosts);
       if (problem)
         // The address itself stays out of the message: it may hold a one-time token.
         throw refused(
@@ -705,13 +743,13 @@ export function renderEmailTemplate(
       const problem = linkValueProblem(logo.url, [hostOf(logo.url)]);
       if (problem) throw refused("template_logo_refused", `the brand's logo: ${problem}`);
     }
-    html = html.replace(IMG_TAG, (tag) => {
-      if (!tag.match(LOGO_SRC)) return tag;
-      if (logo) return tag.replace(LOGO_SRC, () => escapeHtml(logo.url));
-      // No logo for this tenant: its alt text stands in its place, so the message still goes.
-      const alt = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(tag);
-      return escapeHtml(decodeAttr(alt?.[1] ?? alt?.[2] ?? alt?.[3] ?? "") ?? "");
-    });
+    // No logo for this tenant: its alt text stands in its place, so the message still goes.
+    html = replaceSpans(
+      html,
+      read.logos,
+      () => escapeHtml(logo?.url ?? ""),
+      logo ? undefined : (l) => l.alt.replace(/[<>"']/g, (c) => HTML_ESCAPES[c] as string),
+    );
   }
   const subject = fill(content.subject, (v) => v.replace(CONTROL_LINE_RUNS, " "))
     .trim()

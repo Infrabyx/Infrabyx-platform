@@ -2769,7 +2769,7 @@ export class NotifyService implements NotifyPort {
           body: `template ${cls.templates.email.key}`,
         };
       else if (ch === "sms" && cls.templates.sms)
-        channels.sms = { body: `DLT ${cls.templates.sms.dlt_template_id}` };
+        channels.sms = { body: `DLT ${catalogueSms(cls.templates.sms, locale).id}` };
       else if (ch === "whatsapp" && cls.templates.whatsapp)
         channels.whatsapp = { body: `template ${cls.templates.whatsapp.name}` };
     }

@@ -5,13 +5,19 @@
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
+-- A revision is never used again, also after a draft is removed and another begun: an old page cannot
+-- save over, propose or remove a draft it never showed.
+create sequence notify.template_draft_revision as integer;
+revoke all on sequence notify.template_draft_revision from public;
+grant usage on sequence notify.template_draft_revision to app_rw;
+
 create table notify.template_draft (
   tenant_id  text        not null check (tenant_id <> 'tnt_platform'),
   class_id   text        not null check (class_id ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'),
   channel    text        not null check (channel in ('email', 'sms', 'whatsapp')),
   locale     text        not null check (locale ~ '^[a-z]{2,3}(-[A-Z]{2})?$'),
   body       jsonb       not null check (jsonb_typeof(body) = 'object'),
-  revision   integer     not null default 1 check (revision > 0),
+  revision   integer     not null default nextval('notify.template_draft_revision') check (revision > 0),
   updated_by text        not null check (length(updated_by) between 1 and 200),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, class_id, channel, locale)

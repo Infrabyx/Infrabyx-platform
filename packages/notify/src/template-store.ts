@@ -464,7 +464,7 @@ export class TenantTemplateStore {
                values ($1, $2, $3, $4, $5::jsonb, $6)
                on conflict (tenant_id, class_id, channel, locale) do nothing returning ${DRAFT_COLUMNS}`
             : `update notify.template_draft
-                  set body = $5::jsonb, updated_by = $6, updated_at = now(), revision = revision + 1
+                  set body = $5::jsonb, updated_by = $6, updated_at = now(), revision = nextval('notify.template_draft_revision')
                 where tenant_id = $1 and class_id = $2 and channel = $3 and locale = $4
                   and revision = $7 returning ${DRAFT_COLUMNS}`,
           [...args, ctx.principal.id, ...(o.revision === 0 ? [] : [o.revision])],

@@ -103,6 +103,21 @@ describe("a variable as a link's whole address", () => {
     }
   });
 
+  it("checks the address however the tag is written", () => {
+    for (const h of [
+      '<a title="x"href="{{link}}">Open</a>',
+      "<a\n\tHREF = '{{ link }}'>Open</a>",
+      '<a title="> <a " href="{{link}}"/>',
+    ]) {
+      expect(messages(h), h).toEqual([]);
+      expect(
+        reason(() => html(h, { link: "javascript:alert(1)" })),
+        h,
+      ).toBe("template_link_refused");
+      expect(html(h, { link: "https://example.test/" }), h).toContain("https://example.test/");
+    }
+  });
+
   it("a missing address is named as missing", () => {
     expect(reason(() => html(LINK, {}))).toBe("template_variable_missing");
   });
@@ -117,6 +132,15 @@ describe("the brand's logo", () => {
       expect.stringMatching(/unknown variable/),
     ]);
     expect(messages('<a href="{{brand_logo}}">x</a>')).not.toEqual([]);
+    // Reserved, also against a class that would declare it.
+    const doc = {
+      catalogue: "t",
+      version: 1,
+      classes: [{ ...raw, variables: ["name", "link", "brand_logo"] }],
+    };
+    expect(lintCatalogues([{ file: "t", doc }]).map((f) => f.message)).toEqual([
+      "brand_logo is a reserved name",
+    ]);
   });
 
   it("is filled from the product, never from the notification's variables", () => {
@@ -132,6 +156,8 @@ describe("the brand's logo", () => {
 
   it("gives way to its alt text when there is none, so the message still goes", () => {
     expect(html(`<p>${LOGO}</p>`, { link: "x" }, null)).toBe("<p>A &amp; B &lt;1&gt;</p>");
+    for (const alt of ["AT&T", "Example&reg;"])
+      expect(html(`<img alt="${alt}"src='{{brand_logo}}'>`, { link: "x" }, null)).toBe(alt);
   });
 
   it("refuses a logo that is not a plain https address", () => {

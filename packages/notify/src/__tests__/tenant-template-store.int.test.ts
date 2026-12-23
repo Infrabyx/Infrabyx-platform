@@ -525,23 +525,27 @@ describe("R1-D-592 a refused template is never silent", () => {
 describe("PR-EQ-040: a template's draft", () => {
   const key = { class: CLASS, channel: "email", locale: "mr" } as const;
   const a = maker("tnt_a");
+  let rev = 0;
 
   it("is kept unfinished, with what a proposal would be refused for, and is never sent", async () => {
     const r = await store.saveDraft(a, { ...key, subject: "", text: "{{other}}" }, { revision: 0 });
-    expect(r.draft).toMatchObject({ revision: 1, updatedBy: a.principal.id, change: key });
+    rev = r.draft.revision;
+    expect(r.draft).toMatchObject({ updatedBy: a.principal.id, change: key });
     expect(r.findings.map((f) => f.field)).toEqual(["subject", "text"]);
     expect(await store.history(a, CLASS, "email", "mr")).toEqual([]);
-    await expect(store.proposeDraft(a, engine, key, 1)).rejects.toThrow(/refused/);
-    expect((await store.draft(a, key))?.revision).toBe(1);
+    await expect(store.proposeDraft(a, engine, key, rev)).rejects.toThrow(/refused/);
+    expect((await store.draft(a, key))?.revision).toBe(rev);
   });
 
   it("two people do not overwrite each other, and another tenant sees nothing", async () => {
     await expect(
       store.saveDraft(a, { ...key, subject: "x", text: "y" }, { revision: 0 }),
     ).rejects.toThrow(/changed/);
-    const r = await store.saveDraft(a, { ...key, subject: "S", text: "T" }, { revision: 1 });
-    expect([r.draft.revision, r.findings]).toEqual([2, []]);
-    await expect(store.discardDraft(a, key, 1)).rejects.toThrow(/changed/);
+    const r = await store.saveDraft(a, { ...key, subject: "S", text: "T" }, { revision: rev });
+    expect(r.findings).toEqual([]);
+    expect(r.draft.revision).toBeGreaterThan(rev);
+    await expect(store.discardDraft(a, key, rev)).rejects.toThrow(/changed/);
+    rev = r.draft.revision;
     expect(await store.draft(maker("tnt_b"), key)).toBeNull();
     expect(await store.drafts(maker("tnt_b"))).toEqual([]);
     expect(await store.drafts(a)).toHaveLength(1);
@@ -550,20 +554,20 @@ describe("PR-EQ-040: a template's draft", () => {
   it("needs a tenant's maker, a known field and a known class", async () => {
     const change = { ...key, subject: "S", text: "T" };
     await expect(
-      store.saveDraft(withTenant("tnt_a", ["ORG_MEMBER"]), change, { revision: 2 }),
+      store.saveDraft(withTenant("tnt_a", ["ORG_MEMBER"]), change, { revision: rev }),
     ).rejects.toMatchObject({ code: "IPB-UX-011" });
     await expect(
-      store.saveDraft(a, { ...change, revert: true } as never, { revision: 2 }),
+      store.saveDraft(a, { ...change, revert: true } as never, { revision: rev }),
     ).rejects.toThrow(/no field revert/);
     await expect(
-      store.saveDraft(a, { ...change, class: "no.such" }, { revision: 2 }),
+      store.saveDraft(a, { ...change, class: "no.such" }, { revision: rev }),
     ).rejects.toMatchObject({ code: "IPB-NTF-002" });
   });
 
   it("is gone once it is proposed, by one proposal only", async () => {
     const both = await Promise.allSettled([
-      store.proposeDraft(a, engine, key, 2),
-      store.proposeDraft(a, engine, key, 2),
+      store.proposeDraft(a, engine, key, rev),
+      store.proposeDraft(a, engine, key, rev),
     ]);
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await store.draft(a, key)).toBeNull();
@@ -580,8 +584,18 @@ describe("PR-EQ-040: a template's draft", () => {
     const smsKey = { class: CLASS, channel: "sms", locale: "mr" } as const;
     const r = await store.saveDraft(a, { ...smsKey, dltTemplateId: "12" }, { revision: 0 });
     expect(r.findings[0]?.message).toMatch(/not registered/);
-    await store.discardDraft(a, smsKey, 1);
+    await store.discardDraft(a, smsKey, r.draft.revision);
     expect(await store.draft(a, smsKey)).toBeNull();
+    // Another draft begun afterwards never has the old one's revision: an old page cannot touch it.
+    const next = await store.saveDraft(a, { ...smsKey, dltTemplateId: "34" }, { revision: 0 });
+    expect(next.draft.revision).not.toBe(r.draft.revision);
+    await expect(store.proposeDraft(a, engine, smsKey, r.draft.revision)).rejects.toThrow(
+      /changed/,
+    );
+    await expect(
+      store.saveDraft(a, { ...smsKey, dltTemplateId: "56" }, { revision: r.draft.revision }),
+    ).rejects.toThrow(/changed/);
+    await store.discardDraft(a, smsKey, next.draft.revision);
   });
 });
 
