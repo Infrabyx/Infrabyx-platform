@@ -294,3 +294,7 @@ docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generi
 # digest, not a credential. The migration has shipped, so it keeps its name; the next commit leaves
 # its line out of checksums.json.
 2ca611a77f3a5e7f76e2e22920dbadbbbc6522a2:packages/tenancy/migrations/checksums.json:generic-api-key:39
+#
+# 2026-12-23: the same digest again, written back by the checksum recorder in the first commit of
+# PR 755. The next commit takes the line out again.
+451189867a6b4eddfa119618995585294d72b2a2:packages/tenancy/migrations/checksums.json:generic-api-key:41

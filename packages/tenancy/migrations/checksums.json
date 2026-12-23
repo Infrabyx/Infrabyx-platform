@@ -38,6 +38,5 @@
   "0037_entity_allowed.sql": "adcfa2cfffe3d5d5c335a76aabe6c233677494650672188b38f331af37dc1aba",
   "0039_entity_ecosystem_id.sql": "c3147b061d5c9ce9221b427aba51177572765e5d9e00d199d0d464e9bad8dd47",
   "0040_approval_required_checkers.sql": "b2b20afd538d1b838b0ca8f5015d82a6d262c3d594daedf31139336a7d5ec52b",
-  "0038_feed_key.sql": "c949ecd2030640c7138cffbe1ddb0c473980dd856ca0f1f2a31177f53681f402",
   "0041_ecosystem_inbox_break_index.sql": "2d61c61324e0bdd9722cb254692fc4c2017022289eb9677ec2a80f6a9828b6e0"
 }
