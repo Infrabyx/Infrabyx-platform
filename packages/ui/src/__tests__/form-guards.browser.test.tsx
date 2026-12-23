@@ -176,6 +176,22 @@ describe.skipIf(!exe)("forms defects of 23 Dec 2026 in Chromium (R1-D-542)", () 
     await page.context().close();
   });
 
+  it("posts without the check from a button with formNoValidate (PR-OH-27)", async () => {
+    const page = await open();
+    await page.locator("#who").focus();
+    await page.getByRole("button", { name: "Back" }).click();
+    expect(await posts(page)).toHaveLength(1);
+    expect(await links(page)).toEqual([]);
+    // The other button still checks.
+    await send(page).click();
+    expect(await posts(page)).toHaveLength(1);
+    expect(await links(page)).not.toEqual([]);
+    // And a form already refused can still go back.
+    await page.getByRole("button", { name: "Back" }).click();
+    expect(await posts(page)).toHaveLength(2);
+    await page.context().close();
+  });
+
   it("does not lose the first press on the submit button when an error goes away (PR-EQ-026 (2), PR-OH-21)", async () => {
     const page = await open();
     await fillRest(page);

@@ -3954,6 +3954,26 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ki. Five defects fixed (`tenancy`, `notify`, `config`, `ui` patches; PR-UDF-142, PR-FBX-1005 (a), PR-OH-27; R1-D-550)
+
+- **Migration:** `tenancy` 0041 (an index on the inbox tables of your schemas).
+- **Ecosystem inbox (`EcosystemInbox`):** when a late event fills the gap in front of a break, the waiting events are
+  pending again and the same `drain` processes them. `drain` then also answers `released`. Close your own record of the
+  break when you see it.
+  - A break left behind although its gap had filled is released at the next `drain`, also one from before the
+    upgrade. `drain` takes subjects with a new event first.
+  - `setPosition` locks the position while it moves it. A number below the current one throws
+    `InboxPositionBehindError` (`code` `position_behind`, `lastSeq`), and nothing changes. The same number is accepted.
+  - Udofin can remove its own row lock (`reposition.ts`).
+- **`dispatchDue` for some deliveries only:** `notify.dispatchDue({ channels: ["inapp"], refPrefixes: ["usr_"] })` leaves
+  every other due delivery and digest entry to another dispatcher. `limit` goes in the same object; `dispatchDue(200)`
+  and `dispatchDue()` work as before. Together, your dispatchers must cover every channel and recipient. Finbyx can
+  remove `staffInappDispatcher`.
+- **"Back" in a `ValidatedForm`:** `<Button type="submit" name="step" value="back" formNoValidate>` posts without the
+  check in the browser. Your server must still check what it stores.
+- **Settings with a templated key** (`ai.kill.feature.{key}`): a change through `SettingsService` was stored under the
+  template's name and the database refused it. It is now stored under the key you pass.
+
 ## 7kh. Debian's util-linux fix (security; every product that builds an image; PR-OH-26, R1-D-549)
 
 - **Do this:** copy `infra/docker/debian-fixes.sh` and `infra/docker/trivyignore.yaml` again, and rebuild your images. No

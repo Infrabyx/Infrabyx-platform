@@ -457,6 +457,7 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0038_feed_key.sql",
       "@infrabyx/tenancy/0039_entity_ecosystem_id.sql",
       "@infrabyx/tenancy/0040_approval_required_checkers.sql",
+      "@infrabyx/tenancy/0041_ecosystem_inbox_break_index.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");

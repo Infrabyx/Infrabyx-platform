@@ -200,6 +200,12 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     await engine.decide(checker, id, "approve");
     expect(await stored(governed.key)).toBe(120);
 
+    // A templated key is stored, read and approved under the key itself.
+    const panel = await change("eqr.panel.a1.limit", 9);
+    await engine.decide(checker, panel, "approve");
+    expect(await stored("eqr.panel.a1.limit")).toBe(9);
+    expect((await svc.explain(maker, "eqr.panel.a1.limit")).value).toBe(9);
+    expect((await svc.explain(maker, "eqr.panel.a2.limit")).value).toBe(1);
     expect((await svc.set(maker, shadow.key, T, 3)).status).toBe("applied");
 
     expect((await svc.set(maker, offKey.key, T, true)).status).toBe("applied");

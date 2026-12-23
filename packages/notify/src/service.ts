@@ -329,6 +329,16 @@ function ownInbox(ctx: KernelContext): string {
   return ctx.principal.id;
 }
 
+/** Which due deliveries one run of `dispatchDue` takes; every one without these options. */
+export interface DispatchDueOptions {
+  /** At most this many deliveries (default 200). */
+  limit?: number;
+  /** Only these channels. */
+  channels?: readonly NotifyChannel[];
+  /** Only recipients whose reference starts with one of these (`["usr_"]`: signed-in users). */
+  refPrefixes?: readonly string[];
+}
+
 export class NotifyService implements NotifyPort {
   readonly descriptor: AdapterDescriptor = {
     port: "NOTIFY",
@@ -1412,9 +1422,13 @@ export class NotifyService implements NotifyPort {
   /**
    * Dispatcher (worker): deliver due queued rows and send due digests, across tenants. Reads ids as
    * the service reader SVC_NOTIFY_DISPATCH (queue columns only, each read ledgered per tenant,
-   * PL3-D-21); each delivery runs in its own tenant's context.
+   * PL3-D-21); each delivery runs in its own tenant's context. `channels` and `refPrefixes` leave
+   * the other due rows, digest entries included, to another dispatcher (Finbyx PR-FBX-1005 (a)).
    */
-  async dispatchDue(limit = 200): Promise<{ delivered: number; digests: number }> {
+  async dispatchDue(
+    o: number | DispatchDueOptions = {},
+  ): Promise<{ delivered: number; digests: number }> {
+    const { limit = 200, channels, refPrefixes } = typeof o === "number" ? { limit: o } : o;
     const due = await this.dispatcher.read<{
       id: string;
       tenant_id: string;
@@ -1424,8 +1438,12 @@ export class NotifyService implements NotifyPort {
     }>(
       "notify.delivery",
       `select id, tenant_id, state, recipient_ref, channel from notify.delivery
-        where state in ('queued', 'digested') and send_after <= now() order by send_after limit $1`,
-      [limit],
+        where state in ('queued', 'digested') and send_after <= now()
+          and ($2::text[] is null or channel = any($2::text[]))
+          and ($3::text[] is null
+               or exists (select 1 from unnest($3::text[]) p where starts_with(recipient_ref, p)))
+        order by send_after limit $1`,
+      [limit, channels ?? null, refPrefixes ?? null],
     );
     let delivered = 0;
     const digests = new Map<

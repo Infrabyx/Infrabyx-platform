@@ -86,6 +86,9 @@ export function FormGuardsPage() {
         <Button type="submit" variant="primary">
           Send
         </Button>
+        <Button type="submit" name="step" value="back" formNoValidate>
+          Back
+        </Button>
       </ValidatedForm>
       <details className="ibx-disclosure" id="more">
         <summary>More</summary>

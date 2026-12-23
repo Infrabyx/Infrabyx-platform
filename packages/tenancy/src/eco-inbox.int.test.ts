@@ -91,7 +91,7 @@ beforeAll(async () => {
   kernel = new PgKernel({ pool: db.pool });
   await db.admin.query(
     `insert into tenancy.tenant (id, product, name)
-     select t, 'UDF', t from unnest(array['tnt_a', 'tnt_b', 'tnt_order', 'tnt_late', 'tnt_fail', 'tnt_gap', 'tnt_replay', 'tnt_jws', 'tnt_jwsb']) as t`,
+     select t, 'UDF', t from unnest(array['tnt_a', 'tnt_b', 'tnt_order', 'tnt_late', 'tnt_fail', 'tnt_gap', 'tnt_replay', 'tnt_fill', 'tnt_move', 'tnt_race', 'tnt_hold', 'tnt_jws', 'tnt_jwsb']) as t`,
   );
 });
 afterAll(async () => db?.end());
@@ -219,6 +219,143 @@ describe("G2 Ecosystem inbox (Spec §3.5)", () => {
       inboxSubjectResourceId(SOURCE, "loan_gap"),
     ]);
     for (const a of ledgered) expect(a.resourceId).toMatch(/^[A-Za-z0-9_.:@/+=-]{1,255}$/);
+  });
+
+  it("a late event that fills a gap releases the break behind it (PR-UDF-142)", async () => {
+    const i = inbox();
+    const c = ctx("tnt_fill");
+    const seen: number[] = [];
+    const handle = async (_tx: Tx, e: InboxEvent) => void seen.push(e.seq);
+    const raised: ReconciliationBreak[] = [];
+    const ops = {
+      handle,
+      replay: async () => {},
+      raiseBreak: async (_tx: Tx, b: ReconciliationBreak) => void raised.push(b),
+    };
+    for (const s of [1, 4, 5, 8]) await i.receive(c, event("loan_fill", s));
+    await i.drain(c, handle);
+    clock = new Date(clock.getTime() + 16 * 60_000);
+    // Only the first waiting event is parked; the others wait behind it.
+    await i.sweep(c, ops);
+    await i.drain(c, handle);
+    clock = new Date(clock.getTime() + 16 * 60_000);
+    await i.sweep(c, ops);
+    const states = async () =>
+      Object.fromEntries((await i.list(c, SOURCE, "loan_fill")).map((e) => [e.seq, e.state]));
+    expect(await states()).toMatchObject({ 4: "break", 5: "break" });
+
+    // One of the two missing events fills nothing yet.
+    await i.receive(c, event("loan_fill", 2));
+    expect((await i.drain(c, handle)).released).toBeUndefined();
+    expect(await states()).toMatchObject({ 4: "break" });
+    await i.receive(c, event("loan_fill", 3));
+    const r = await i.drain(c, handle);
+    expect(r.released).toBeGreaterThanOrEqual(2);
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+    // The next gap starts its own parking time.
+    expect(await states()).toMatchObject({ 4: "processed", 5: "processed", 8: "parked" });
+    const n = raised.length;
+    await i.sweep(c, ops);
+    expect(raised).toHaveLength(n);
+    expect(
+      audit.entries.some(
+        (a) =>
+          a.tenantId === "tnt_fill" && (a.after as { released?: number }).released === r.released,
+      ),
+    ).toBe(true);
+  });
+
+  it("setPosition waits for a worker that is moving the position and never goes back (PR-UDF-142)", async () => {
+    const i = inbox();
+    const c = ctx("tnt_move");
+    await i.receive(c, event("loan_move", 1));
+    await i.receive(c, event("loan_move", 2));
+    let handled = () => {};
+    const inHandler = new Promise<void>((ok) => (handled = ok));
+    let go = () => {};
+    const gate = new Promise<void>((ok) => (go = ok));
+    const draining = i.drain(c, async (_tx, e) => {
+      if (e.seq !== 1) return;
+      handled();
+      await gate;
+    });
+    await inHandler;
+    // Moved past the event a worker is still handling: that worker does not take it back.
+    await i.setPosition(c, SOURCE, "loan_move", 5);
+    go();
+    await draining;
+    await i.receive(c, event("loan_move", 6));
+    expect(await i.drain(c, async () => {})).toMatchObject({ processed: 1, parked: 0 });
+    await expect(i.setPosition(c, SOURCE, "loan_move", 5)).rejects.toMatchObject({
+      code: "position_behind",
+      lastSeq: 6,
+    });
+    // The same position again only makes what waits pending.
+    await i.setPosition(c, SOURCE, "loan_move", 6);
+  });
+
+  it("a break marked while the gap fills is released, not left behind (PR-UDF-142)", async () => {
+    const i = inbox();
+    const c = ctx("tnt_race");
+    const none = async () => {};
+    for (const s of [1, 3]) await i.receive(c, event("loan_race", s));
+    await i.drain(c, none);
+    clock = new Date(clock.getTime() + 16 * 60_000);
+    // A worker has the missing event in its handler while the sweep looks at the gap.
+    await i.receive(c, event("loan_race", 2));
+    let handled = () => {};
+    const inHandler = new Promise<void>((ok) => (handled = ok));
+    let go = () => {};
+    const gate = new Promise<void>((ok) => (go = ok));
+    const seen: number[] = [];
+    const draining = i.drain(c, async (_tx, e) => {
+      seen.push(e.seq);
+      if (e.seq !== 2) return;
+      handled();
+      await gate;
+    });
+    await inHandler;
+    const raised: ReconciliationBreak[] = [];
+    await i.sweep(c, {
+      handle: none,
+      replay: none,
+      raiseBreak: async (_tx, b) => void raised.push(b),
+    });
+    expect(raised).toEqual([]);
+    go();
+    await draining;
+    expect(seen).toEqual([2, 3]);
+
+    // A break whose first event is next already (left by an earlier release) is released too.
+    await db.admin.query(
+      "update consumer.eco_inbox set state = 'break' where tenant_id = 'tnt_race' and seq = 3",
+    );
+    await db.admin.query(
+      "update consumer.eco_position set last_seq = 2 where tenant_id = 'tnt_race'",
+    );
+    expect(await i.drain(c, none)).toMatchObject({ released: 1, processed: 1 });
+  });
+
+  it("setPosition does not wait for an event a worker holds (PR-UDF-142)", async () => {
+    const i = inbox();
+    const c = ctx("tnt_hold");
+    for (const s of [1, 3]) await i.receive(c, event("loan_hold", s));
+    await i.drain(c, async () => {});
+    // Event 3 is parked and becomes next, and a worker takes it.
+    await i.setPosition(c, SOURCE, "loan_hold", 2);
+    await db.admin.query(
+      "update consumer.eco_inbox set state = 'parked' where tenant_id = 'tnt_hold' and seq = 3",
+    );
+    let failures = 0;
+    await i.drain(c, async () => {
+      // The operator moves the position while the worker is in its handler: neither waits forever.
+      await i.setPosition(c, SOURCE, "loan_hold", 2).catch(() => failures++);
+    });
+    expect(failures).toBe(0);
+    expect((await i.list(c, SOURCE, "loan_hold")).map((e) => e.state)).toEqual([
+      "processed",
+      "processed",
+    ]);
   });
 
   it("a replay that fills the gap clears it without a break", async () => {
