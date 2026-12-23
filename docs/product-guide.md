@@ -3964,7 +3964,7 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 - **Private addresses are refused** with `IPB-SEC-018` and `meta.reason`: `url` (not https), `ip_literal`, `host` (a
   one-label name) or `private_address`. One private answer is enough. The Keycloak adapter also checks the endpoints
   in the document the tenant's provider serves.
-- **Keep the identity service's own egress rules.** The check cannot fix the address the identity service uses later,
+- **Keep the identity service's own egress rules.** The check cannot fix the address the identity service uses later, nor follow a redirect,
   and a name your API cannot resolve is not refused. In production, the realm's outgoing connections should reach
   public addresses only.
 - **`auth_time` on `VerifiedClaims`** is when the person signed in; a silent renewal gives a new `iat` and leaves it.

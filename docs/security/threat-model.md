@@ -2025,7 +2025,7 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 - **S, I (server-side request forgery through a tenant's address):** the identity service fetches the discovery or
   metadata document and later calls the endpoints in it. Both are checked with the EGRESS guard's address list, and one
   private answer refuses the save. **Residual:** the identity service resolves the name again, so a name that changes
-  its answer afterwards is stopped only by the realm's own egress rules; a name this service cannot resolve is passed on.
+  its answer afterwards, or a redirect it follows, is stopped only by the realm's own egress rules; a name this service cannot resolve is passed on.
 - **S (a step-up that never ages):** `iat` is renewed without the person; `auth_time` is not, and is now on the verified
   claims. **Residual:** a product that still counts from `iat` accepts an older sign-in.
 
