@@ -2,7 +2,8 @@
 // the controllers' fetches), the parsed form body, the cookies, and the client key the rate limits
 // use (a hash of the address, never stored).
 import { sha256Hex } from "@infrabyx/crypto";
-import { clientAddress } from "@infrabyx/tenancy";
+import { clientLimitKey } from "@infrabyx/tenancy";
+import { socketPeer } from "./peer.ts";
 
 /** True when the post came from this site (Origin, or Sec-Fetch-Site for older browsers). */
 export function sameOrigin(req: Request): boolean {
@@ -49,18 +50,43 @@ export function cookieMap(req: Request): Record<string, string> {
 export const headerMap = (req: Request): Record<string, string> =>
   Object.fromEntries([...req.headers.entries()].map(([k, v]) => [k.toLowerCase(), v]));
 
+const WARN_EVERY_MS = 10 * 60_000;
+let warnedAt: number | undefined;
+/** For tests: the next unnamed visitor is logged again. */
+export const resetUnnamedWarning = () => {
+  warnedAt = undefined;
+};
+
 /**
- * The form limiter's key (PR-EQ-016): the visitor's address as the trusted proxies saw it, or one
- * shared key when none names it. Nothing the visitor chooses is in it: not the left of
- * `X-Forwarded-For`, not the User-Agent.
+ * The form limiter's key (PR-EQ-016): the visitor's address as the trusted proxies saw it, IPv6 per
+ * /64, or the socket's address when no proxy stands in front. Nothing the visitor chooses is in it:
+ * not the left of `X-Forwarded-For`, not the User-Agent. Visitors no trusted proxy names share one
+ * key; that is logged, without an address, because the setting is probably wrong.
  */
-export const clientKey = (req: Request, trustedProxies: number) =>
-  sha256Hex(
-    clientAddress(
-      { forwardedFor: req.headers.get("x-forwarded-for") },
-      { proxies: trustedProxies },
-    ) ?? "unknown",
+export function clientKey(
+  req: Request,
+  trustedProxies: number,
+  log: (line: string) => void = (l) => process.stderr.write(`${l}\n`),
+): string {
+  const key = clientLimitKey(
+    {
+      forwardedFor: req.headers.get("x-forwarded-for"),
+      peer: trustedProxies === 0 ? socketPeer(req) : null,
+    },
+    { proxies: trustedProxies },
   );
+  if (key === null && (warnedAt === undefined || Date.now() - warnedAt >= WARN_EVERY_MS)) {
+    warnedAt = Date.now();
+    log(
+      JSON.stringify({
+        level: "warn",
+        msg: "no trusted proxy names the visitor, so these visitors share one form limit; check APP_TRUSTED_PROXIES",
+        trusted_proxies: trustedProxies,
+      }),
+    );
+  }
+  return sha256Hex(key ?? "unknown");
+}
 
 /** The path of the page the post came from, or a fallback (never another origin). */
 export function refererPath(req: Request, fallback: string): string {

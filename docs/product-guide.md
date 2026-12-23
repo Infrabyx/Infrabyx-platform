@@ -3955,29 +3955,35 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 ## 7jz. The client's address behind your proxies, for a rate limit (`tenancy`, `testing` minors; PR-EQ-016, R1-D-539)
 
 **Security.** The first entry of `X-Forwarded-For` is whatever the client sent. A limit keyed on it can be avoided with a
-new value for each request. `clientAddress` reads only what your own proxies appended.
+new value for each request. `clientLimitKey` reads only what your own proxies appended.
 
 ```ts
-import { clientAddress } from "@infrabyx/tenancy";
+import { clientAddress, clientLimitKey } from "@infrabyx/tenancy";
 
-// Next.js has no socket peer: say how many proxies stand in front of the app.
-const address = clientAddress({ forwardedFor: req.headers.get("x-forwarded-for") }, { proxies: 1 });
+// Next.js behind a proxy has no socket peer: say how many proxies stand in front of the app.
+const key = clientLimitKey({ forwardedFor: req.headers.get("x-forwarded-for") }, { proxies: 1 });
+if (key === null) log.warn("no trusted proxy names the client; check the proxy count"); // no address in it
+await limiter.hit(ctx, "udf.login", key ?? "unknown", rule);
+
 // An API with a socket can name the proxies' networks instead.
-clientAddress(
-  { forwardedFor: req.headers["x-forwarded-for"], peer: req.socket.remoteAddress },
-  { networks: ["10.0.0.0/8"] },
-);
-await limiter.hit(ctx, "udf.login", address ?? "unknown", rule);
+const from = { forwardedFor: req.headers["x-forwarded-for"], peer: req.socket.remoteAddress };
+clientLimitKey(from, { networks: ["10.0.0.0/8"] });
+clientAddress(from, { networks: ["10.0.0.0/8"] }); // the full address, for the audit ledger
 ```
 
-- **`null`** means no trusted proxy names the client. Use one shared key, never a value from the header.
+- **What it is keyed on (owner, 23 Dec 2026):** IPv4 per address, IPv6 per /64, and an IPv4-mapped IPv6 address as its
+  IPv4 address. Do not key a limit on `clientAddress`: one IPv6 subscriber has a whole /64 of addresses.
+- **`null`** means no trusted proxy names the client. Use one shared key, never a value from the header, and log it.
 - **Count correctly:** a CDN in front of one ingress is 2. Too low, and all visitors share the CDN's address; too high,
-  and the client's text is trusted again.
+  and the client's text is trusted again. With 0 the header is ignored and only `peer` counts.
 - **Leave the User-Agent out of the key:** the client chooses it too.
 - **Prove your wiring:** `for (const c of clientAddressContractCases({ proxies: ["10.0.0.1"], peer: false })) it(c.name, () => c.run(yourReader));`
-- **Adopt:** move `tenancy` and `testing`. If you copied `clientKey` from the scaffold's `apps/public/src/server/http.ts`,
-  copy it again with `APP_TRUSTED_PROXIES` (new, optional, default 1). EquatorCl can drop `packages/client-address`.
-  No migration or settings key.
+  Your reader returns the limit key, hashed or not. With no proxy, pass `proxies: []`.
+- **Adopt:** move `tenancy` and `testing`. EquatorCl can drop `packages/client-address`. No migration or settings key.
+- **If you copied `clientKey` from the scaffold's public site, you must take this fix.** Copy again
+  `apps/public/src/server/{http,peer,env}.ts` and `src/instrumentation.ts`.
+- **New variable `APP_TRUSTED_PROXIES` (public site):** default 1 in local, dev, test and preview. From staging upwards
+  the site does not start without it, so set it before you deploy; 0 when no proxy stands in front.
 
 ## 7jy. Required option cards, and the zstd cases with a `NextRequest` proxy (`ui`, `testing` patches; PR-FBX-990, PR-EQ-002, R1-D-538)
 

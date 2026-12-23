@@ -1,8 +1,8 @@
 // The site's environment (IPB-11 §11.4; PL5 plan §9.3). Read once through `@infrabyx/config/env`,
 // which applies the production guards; no other file reads the process environment.
 import { z } from "zod";
-import { AppEnv } from "@infrabyx/contracts/env";
-import { envBool, envUrl, envVar, loadAndValidate } from "@infrabyx/config/env";
+import { AppEnv, isStagingGuarded } from "@infrabyx/contracts/env";
+import { GUARDS, envBool, envUrl, envVar, loadAndValidate, type Guard } from "@infrabyx/config/env";
 
 /** Environments where fixture adapters and directory storage may run (never demo, staging or above). */
 export const FIXTURE_ENVS = ["local", "dev", "test", "preview"] as const;
@@ -30,9 +30,9 @@ export const siteEnvSchema = z.object({
     port: "APP",
   }),
   APP_TRUSTED_PROXIES: envVar(z.coerce.number().int().min(0).max(10).default(1), {
-    desc: "Proxies in front of the site that append to X-Forwarded-For (0 to 10), for the form limit",
+    desc: "Proxies in front of the site that append to X-Forwarded-For (0 to 10; 0 uses the socket address), for the form limit; default 1 below staging",
     example: "1",
-    required: "opt",
+    required: "prod",
     sens: "C",
     port: "APP",
   }),
@@ -60,11 +60,32 @@ export const siteEnvSchema = z.object({
 });
 export type SiteEnv = z.output<typeof siteEnvSchema>;
 
+/** The platform's guards, and what to set when the proxy count is missing (owner, 23 Dec 2026; R1-D-541). */
+export const siteGuards: readonly Guard[] = [
+  ...GUARDS,
+  {
+    id: "trusted-proxies",
+    source: "R1-D-541",
+    phase: "raw",
+    applies: isStagingGuarded,
+    check: ({ env, raw }) =>
+      raw["APP_TRUSTED_PROXIES"]
+        ? []
+        : [
+            {
+              name: "APP_TRUSTED_PROXIES",
+              code: "IPB-ENV-011",
+              reason: `set the number of proxies in front of the site in ${env} (a CDN and an ingress are 2; 0 when none)`,
+            },
+          ],
+  },
+];
+
 let cached: Promise<SiteEnv> | undefined;
 
 /** The validated environment; exits with code 78 on a missing or refused value (IPB-11-08). */
 export function siteEnv(): Promise<SiteEnv> {
-  cached ??= loadAndValidate(siteEnvSchema).then((v) => {
+  cached ??= loadAndValidate(siteEnvSchema, { guards: siteGuards }).then((v) => {
     const fixtures = (FIXTURE_ENVS as readonly string[]).includes(v.APP_ENV);
     if (!fixtures && (v.APP_FIXTURE_ADAPTERS || v.STORAGE_DIR))
       throw new Error(

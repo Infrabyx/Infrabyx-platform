@@ -2,7 +2,7 @@
 // left of `X-Forwarded-For` is whatever the client sent, so only entries a trusted proxy appended
 // may decide the answer.
 import { describe, expect, it } from "vitest";
-import { clientAddress } from "./client-address.js";
+import { clientAddress, clientLimitKey } from "./client-address.js";
 
 const C = "203.0.113.7";
 const FORGED = ["198.51.100.1", "10.0.0.2, 10.0.0.3", "junk", ",,,", `${C}, 10.0.0.2`, "::1"];
@@ -87,5 +87,38 @@ describe("one form per address", () => {
     expect(clientAddress({ forwardedFor: ["198.51.100.1", C] }, { proxies: 1 })).toBe(C);
     const long = `${"198.51.100.1, ".repeat(5000)}${C}`;
     expect(clientAddress({ forwardedFor: long }, { proxies: 1 })).toBe(C);
+  });
+});
+
+describe("clientLimitKey: IPv6 per /64, IPv4 per address (owner, 23 Dec 2026; R1-D-541)", () => {
+  const key = (v: string) => clientLimitKey({ forwardedFor: v }, { proxies: 1 });
+
+  it("gives one key to every address of an IPv6 /64, and another to the next /64", () => {
+    expect(key("2001:db8:1:2::7")).toBe("2001:db8:1:2::/64");
+    expect(key("2001:db8:1:2:ffff:ffff:ffff:ffff")).toBe("2001:db8:1:2::/64");
+    expect(key("[2001:DB8:1:2:a::1]:443")).toBe("2001:db8:1:2::/64");
+    expect(key("2001:db8:1:3::7")).toBe("2001:db8:1:3::/64");
+    expect(key("2001:db8::1:2:3:4")).toBe("2001:db8::/64");
+    expect(key("1:0:0:2:3:4:5:6")).toBe("1:0:0:2::/64");
+    expect(key("::1")).toBe("::/64");
+  });
+
+  it("keeps IPv4 per address, and counts an IPv4-mapped address as its IPv4 address", () => {
+    expect(key(C)).toBe(C);
+    expect(key(`::ffff:${C}`)).toBe(C);
+    expect(key("::ffff:cb00:7107")).toBe(C);
+    expect(key("203.0.113.8")).toBe("203.0.113.8");
+  });
+
+  it("is null when nothing trustworthy names the client, and never the client's own text", () => {
+    expect(key("junk")).toBeNull();
+    expect(clientLimitKey({ forwardedFor: "2001:db8::1" }, { proxies: 0 })).toBeNull();
+    expect(key(`2001:db8:9:9::1, ${C}`)).toBe(C);
+  });
+
+  it("leaves the full address to clientAddress, for the audit ledger", () => {
+    expect(clientAddress({ forwardedFor: "2001:db8:1:2::7" }, { proxies: 1 })).toBe(
+      "2001:db8:1:2::7",
+    );
   });
 });
