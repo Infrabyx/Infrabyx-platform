@@ -11,10 +11,16 @@
 // - a summary the server rendered gets focus when the page loads;
 // - a radio or checkbox group is one field (PR-FBX-1001): its server error may name the group's name,
 //   its fieldset or a wrapper around it, and clears everywhere as soon as a choice changes;
+// - a required card group and a date picker are checked too, and a date typed in part is refused
+//   (PR-EQ-020, PR-OH-20);
+// - a check a press causes waits until the press ends, so an error line that goes away never moves
+//   the button from under it (PR-EQ-026 (2), PR-OH-21);
 // - nothing the person typed is ever cleared.
 // Messages come from each field's `data-msg-*` attributes (`Field`'s `validation`), so no function
 // crosses from the server. The summary's strings come in as props.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CHECK_EVENT, FIXED_EVENT, PROBLEM_ATTR, WIDGET_ATTR } from "./picker.js";
+import { afterPress, watchPresses } from "./press.js";
 import {
   clearGroup,
   groupNamed,
@@ -22,6 +28,7 @@ import {
   isControl,
   messageFor,
   namesGroup,
+  showGroup,
   type Control,
 } from "./validity.js";
 
@@ -40,6 +47,9 @@ export interface ValidatedFormViewProps {
   errors?: readonly SummaryError[];
   children: ReactNode;
 }
+
+const without = (s: readonly SummaryError[], fieldId: string) =>
+  s.filter((x) => x.fieldId !== fieldId);
 
 /** Fill or clear a field's error line; returns the message shown, if any. */
 function show(el: Control): string | undefined {
@@ -71,6 +81,53 @@ function show(el: Control): string | undefined {
   return message;
 }
 
+const FOCUSABLE =
+  "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), " +
+  "button:not(:disabled), a[href], [tabindex]:not([tabindex='-1']), [role=spinbutton]";
+
+/** The element to focus for an error's field: itself, or the first part of a composite one. */
+function focusTarget(el: HTMLElement): HTMLElement {
+  return el.matches(`${FOCUSABLE}, [tabindex]`)
+    ? el
+    : (el.querySelector<HTMLElement>(FOCUSABLE) ?? el);
+}
+
+/** Every failed check in the form, in the order of the page, each shown on its field. */
+function checkAll(form: HTMLFormElement): SummaryError[] {
+  const found: SummaryError[] = [];
+  const groups = new Set<string>();
+  const widgets = Array.from(form.querySelectorAll<HTMLElement>(`[${WIDGET_ATTR}]`));
+  const fields = [...Array.from(form.elements), ...widgets].sort((a, b) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+  );
+  for (const el of fields) {
+    const widget = el.getAttribute(WIDGET_ATTR);
+    if (widget) {
+      const message = el.getAttribute(PROBLEM_ATTR);
+      if (!message) continue;
+      el.dispatchEvent(new Event(CHECK_EVENT));
+      found.push({ fieldId: widget, message });
+      continue;
+    }
+    if (!isControl(el)) continue;
+    const g = groupOf(el, form);
+    if (g?.box?.classList.contains("ibx-options")) {
+      if (groups.has(g.name)) continue;
+      groups.add(g.name);
+      const failed = g.inputs.find((x) => messageFor(x) !== undefined);
+      if (!failed) continue;
+      const message = messageFor(failed)!;
+      showGroup(g, message);
+      found.push({ fieldId: g.box.id || g.name, message });
+      continue;
+    }
+    if (!el.id) continue;
+    const message = show(el);
+    if (message) found.push({ fieldId: el.id, message });
+  }
+  return found;
+}
+
 export function ValidatedFormView({
   id,
   action,
@@ -83,6 +140,19 @@ export function ValidatedFormView({
   const summaryRef = useRef<HTMLDivElement>(null);
   const dirty = useRef(new Set<string>());
   const focusSummary = useRef(errors.length > 0);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    watchPresses();
+    const form = formRef.current;
+    if (!form) return;
+    const fixed = (e: Event) => {
+      const id = e.target instanceof Element ? e.target.getAttribute(WIDGET_ATTR) : null;
+      if (id) setSummary((s) => (s.some((x) => x.fieldId === id) ? without(s, id) : s));
+    };
+    form.addEventListener(FIXED_EVENT, fixed);
+    return () => form.removeEventListener(FIXED_EVENT, fixed);
+  }, []);
 
   useEffect(() => {
     if (!focusSummary.current) return;
@@ -112,11 +182,15 @@ export function ValidatedFormView({
     if (!isControl(el) || !el.id) return;
     // Only a field the person changed, or one already showing an error, is checked on leaving it.
     if (!dirty.current.has(el.id) && el.getAttribute("aria-invalid") !== "true") return;
+    afterPress(() => el.isConnected && leave(el));
+  };
+
+  const leave = (el: Control) => {
     const message = show(el);
     // Keep the summary in step with fixes made after a failed submit.
     setSummary((s) => {
       if (!s.length) return s;
-      const rest = s.filter((x) => x.fieldId !== el.id);
+      const rest = without(s, el.id);
       const at = s.findIndex((x) => x.fieldId === el.id);
       if (!message) return rest;
       const next = [...rest];
@@ -126,12 +200,7 @@ export function ValidatedFormView({
   };
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
-    const found: SummaryError[] = [];
-    for (const el of Array.from(e.currentTarget.elements)) {
-      if (!isControl(el) || !el.id) continue;
-      const message = show(el);
-      if (message) found.push({ fieldId: el.id, message });
-    }
+    const found = checkAll(e.currentTarget);
     if (!found.length) return;
     e.preventDefault();
     focusSummary.current = true;
@@ -140,6 +209,7 @@ export function ValidatedFormView({
 
   return (
     <form
+      ref={formRef}
       id={id}
       action={action}
       method={method}
@@ -176,7 +246,7 @@ export function ValidatedFormView({
                   if (!el) return;
                   ev.preventDefault();
                   el.scrollIntoView({ block: "center" });
-                  el.focus();
+                  focusTarget(el).focus();
                 }}
               >
                 {x.message}

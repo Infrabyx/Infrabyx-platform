@@ -9,6 +9,7 @@
 import { Children, isValidElement, useId, type ReactNode } from "react";
 import { formatDateDisplay, isoDate } from "../i18n/format.js";
 import { messages, type Messages } from "../i18n/messages.js";
+import { FieldError, fieldMessageAttributes, type FieldMessages } from "./forms.js";
 import { OverlayKeys } from "./overlay-client.js";
 
 const en = messages("en-IN");
@@ -458,7 +459,9 @@ export function OptionCardGroup({
   required,
   hint,
   error,
+  validation,
   columns,
+  t = en,
 }: {
   /** The fieldset's id, for the error summary's link (PR-FBX-1001); `name` works there too. */
   id?: string;
@@ -472,6 +475,9 @@ export function OptionCardGroup({
   hint?: ReactNode;
   /** Inline validation message (also listed in the page's error summary). */
   error?: string;
+  /** Messages for `ValidatedForm`'s check of a required radio group (PR-OH-20, PR-EQ-022 (1)). */
+  validation?: FieldMessages;
+  t?: Messages;
   /** Cards per row on wide screens (default: as many as fit). */
   columns?: 1 | 2 | 3;
 }) {
@@ -485,6 +491,10 @@ export function OptionCardGroup({
   );
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-err` : undefined;
+  const checked = type === "radio" && required === true;
+  const words = checked
+    ? fieldMessageAttributes({ valueMissing: t.t("ui.options.missing"), ...validation })
+    : {};
   return (
     <fieldset
       id={groupId}
@@ -500,11 +510,7 @@ export function OptionCardGroup({
           {hint}
         </p>
       ) : null}
-      {error ? (
-        <p className="ibx-field__error" id={errorId}>
-          {error}
-        </p>
-      ) : null}
+      <FieldError id={`${id}-err`} error={error} live={checked} />
       <div className="ibx-options__list">
         {options.map((o, i) => {
           const d = o.description || o.disabledReason ? `${id}-${i}-d` : undefined;
@@ -523,6 +529,7 @@ export function OptionCardGroup({
                 required={type === "radio" && required ? true : undefined}
                 aria-describedby={d}
                 aria-invalid={error ? true : undefined}
+                {...words}
               />
               {o.icon ? (
                 <span className="ibx-option__icon" aria-hidden="true">

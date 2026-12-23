@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
-import { MAX_TOP_LEVEL_NAV, SEARCH_SHEET_ID, SIDEBAR_ID } from "./limits.js";
+import { MAX_TOP_LEVEL_NAV, MENU_BUTTON_ID, SEARCH_SHEET_ID, SIDEBAR_ID } from "./limits.js";
 import { DrawerFocusOut, SheetFocus } from "./overlay-client.js";
 
 export { MAX_TOP_LEVEL_NAV, SEARCH_SHEET_ID };
@@ -21,8 +21,11 @@ export function SkipLinks({
   t = en,
   filters,
   table,
+  drawer,
 }: {
   t?: Messages;
+  /** The navigation is in a drawer below 48rem: skip to the button that opens it there. */
+  drawer?: boolean;
   filters?: boolean;
   table?: boolean;
 }) {
@@ -31,9 +34,14 @@ export function SkipLinks({
       <a className="ibx-skip__link" href="#main">
         {t.t("ui.skip.main")}
       </a>
-      <a className="ibx-skip__link" href="#navigation">
+      <a className={`ibx-skip__link${drawer ? " ibx-skip__link--wide" : ""}`} href="#navigation">
         {t.t("ui.skip.navigation")}
       </a>
+      {drawer ? (
+        <a className="ibx-skip__link ibx-skip__link--narrow" href={`#${MENU_BUTTON_ID}`}>
+          {t.t("ui.skip.navigation")}
+        </a>
+      ) : null}
       {filters ? (
         <a className="ibx-skip__link" href="#filters">
           Skip to filters
@@ -314,7 +322,7 @@ export function AppShell({
   );
   return (
     <>
-      <SkipLinks t={t} />
+      <SkipLinks t={t} {...(sidebar && sidebarDrawer ? { drawer: true } : {})} />
       {header}
       {beforeMain}
       {sidebar ? (
