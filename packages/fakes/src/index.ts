@@ -30,6 +30,7 @@ export * from "./ports/kyc.js";
 export * from "./ports/mandate-approvals.js";
 export * from "./ports/media.js";
 export * from "./ports/odr.js";
+export * from "./ports/payments.js";
 export * from "./ports/pdf-text.js";
 export * from "./ports/rules.js";
 export * from "./ports/statement-analysis.js";

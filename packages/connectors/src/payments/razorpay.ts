@@ -10,12 +10,16 @@
 // - P-09: webhooks verify `X-Razorpay-Signature` over the raw body; checkout returns verify
 //   `razorpay_signature` over `order_id|payment_id`. Client-side success is never trusted.
 // - P-11: `reconcile` is read-only.
+// - PR-UDF-120: Razorpay's orders have no expiry of their own [VERIFY], so `expiresAt` is kept in the
+//   order's notes, no checkout opens after it, and the page passes what is left as Checkout's
+//   `timeout`. A payment captured late still arrives by webhook and in `reconcile`.
 // Vendor facts not yet proven against the test-mode API are marked [VERIFY] (sandbox leg).
 import type { AppEnv } from "@infrabyx/contracts/env";
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   OrderSpec,
   RefundSpec,
+  assertNotExpired,
   type AdapterDescriptor,
   type LookupResult,
   type Order,
@@ -95,6 +99,8 @@ interface RzpOrder {
   currency: string;
   receipt?: string;
   status: string;
+  /** An empty array when there are none. */
+  notes?: Record<string, string> | unknown[];
 }
 interface RzpRefund {
   id: string;
@@ -113,6 +119,10 @@ interface RzpPayment {
   created_at?: number;
 }
 
+const EXPIRY_NOTE = "ipb_expires_at";
+const expiryOf = (o: RzpOrder): string | undefined =>
+  Array.isArray(o.notes) ? undefined : o.notes?.[EXPIRY_NOTE];
+
 const unix = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
 export class RazorpayPayments implements PaymentsPort {
@@ -121,6 +131,7 @@ export class RazorpayPayments implements PaymentsPort {
     adapter: "razorpay",
     residency: "IN",
     maxDataClass: "REGULATED",
+    checkoutHosts: ["api.razorpay.com", "checkout.razorpay.com"],
   };
   private readonly egress;
 
@@ -163,6 +174,10 @@ export class RazorpayPayments implements PaymentsPort {
     return r.json<T>();
   }
 
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
   private order(o: RzpOrder, ours?: number): Order {
     if (o.currency !== "INR")
       throw new PortError("IPB-PORT-002", "PAYMENTS", {
@@ -170,6 +185,7 @@ export class RazorpayPayments implements PaymentsPort {
         detail: `unexpected currency ${o.currency}`,
       });
     if (ours !== undefined) assertSameAmount(this.descriptor, ours, o.amount);
+    const expiresAt = expiryOf(o);
     return {
       orderId: o.id,
       adapter: "razorpay",
@@ -177,26 +193,35 @@ export class RazorpayPayments implements PaymentsPort {
       currency: "INR",
       status: ORDER_STATUS[o.status] ?? "created",
       reference: o.receipt ?? "",
+      ...(expiresAt ? { expiresAt } : {}),
     };
   }
 
   async createOrder(spec: OrderSpec, idempotencyKey: string, _call?: PortCall): Promise<Order> {
     await assertNotKilled(this.descriptor, this.o.killed, "createOrder");
     const s = OrderSpec.parse(spec);
+    assertNotExpired("razorpay", s.expiresAt, this.now());
     const receipt = reference("ipb_", idempotencyKey);
     const o = await this.json<RzpOrder>("POST", "/orders", "createOrder", {
       amount: s.amountMinor,
       currency: s.currency,
       receipt,
-      notes: { ...s.notes, ipb_customer: s.customerRef },
+      notes: {
+        ...s.notes,
+        ipb_customer: s.customerRef,
+        ...(s.expiresAt ? { [EXPIRY_NOTE]: s.expiresAt } : {}),
+      },
     });
-    return this.order(o, s.amountMinor);
+    return {
+      ...this.order(o, s.amountMinor),
+      ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}),
+    };
   }
 
   async createCheckoutSession(
     orderId: string,
     returnUrls: { success: string; cancel: string },
-  ): Promise<{ sessionRef: string; url?: string }> {
+  ): Promise<{ sessionRef: string; url?: string; expiresAt?: string }> {
     await assertNotKilled(this.descriptor, this.o.killed, "createCheckoutSession");
     for (const u of [returnUrls.success, returnUrls.cancel])
       if (new URL(u).protocol !== "https:")
@@ -211,8 +236,10 @@ export class RazorpayPayments implements PaymentsPort {
         detail: "the order is already paid",
         meta: { reason: "order_paid", definite: true },
       });
+    const expiresAt = expiryOf(o);
+    assertNotExpired("razorpay", expiresAt, this.now());
     // Standard Checkout opens on the browser with key id and order id (hosted, SAQ A).
-    return { sessionRef: o.id };
+    return { sessionRef: o.id, ...(expiresAt ? { expiresAt } : {}) };
   }
 
   async verifySignature(payload: Readonly<Record<string, string>>): Promise<boolean> {

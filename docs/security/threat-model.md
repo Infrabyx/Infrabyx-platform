@@ -2197,6 +2197,10 @@ Schemas, a fake and contract cases; no new port, store or transport.
 - **R (nobody knows):** each step is in the platform's ledger, the opening also in the customer tenant's, before the first read; the DPO's event is written with the approval. **Residual:** a product must deliver that event.
 - **Residual:** the option is off by default, so a product that builds a tenant context for staff by itself is refused only once it turns it on. Break-glass keeps its own rules (OWNER-QUESTIONS #342).
 
+### 3.299 An order's expiry and the checkout's host (PR-UDF-120, R1-D-561)
+
+- **S (a customer sent to somebody else's payment page):** the router compares a checkout URL's scheme and exact host with the adapter's own list before the caller sees it; a user name, a password or a port in the URL is refused, and so is any URL from an adapter that lists no host. **R (a late payment lost):** nothing on the webhook or reconciliation path reads the expiry, so a capture after it is always reported; a contract case per gateway proves it. **T (paying an old price):** an expired order opens no checkout. With Razorpay a page already open can still pay until Checkout's `timeout`, and the product sees it as a late payment. **E:** a refund of a late payment still needs its approved request.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

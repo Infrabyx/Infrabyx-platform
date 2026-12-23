@@ -21,11 +21,21 @@ export interface StubRefund {
   status: string;
 }
 
+export interface StubOrder {
+  id: string;
+  amount: number;
+  reference: string;
+  status: string;
+  /** Razorpay's notes and Cashfree's `order_expiry_time`, as they were sent. */
+  notes?: Record<string, string>;
+  expiry?: string;
+}
+
 export interface PaymentsStub extends VendorStub {
   /** The key id (Razorpay) or app id (Cashfree) and the secret this stub accepts. */
   keyId: string;
   secret: string;
-  readonly orders: Map<string, { id: string; amount: number; reference: string; status: string }>;
+  readonly orders: Map<string, StubOrder>;
   readonly payments: Map<string, StubPayment>;
   readonly refunds: StubRefund[];
   readonly mandates: Map<string, { id: string; plan: string; reference: string }>;
@@ -34,7 +44,7 @@ export interface PaymentsStub extends VendorStub {
 }
 
 const baseState = () => ({
-  orders: new Map<string, { id: string; amount: number; reference: string; status: string }>(),
+  orders: new Map<string, StubOrder>(),
   payments: new Map<string, StubPayment>(),
   refunds: [] as StubRefund[],
   mandates: new Map<string, { id: string; plan: string; reference: string }>(),
@@ -60,7 +70,12 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
     if (r.headers.authorization !== expected) return rzpError(401, "Authentication failed");
     const p = r.path.replace(/^\/v1/, "");
     if (r.method === "POST" && p === "/orders") {
-      const b = r.json<{ amount: number; currency: string; receipt?: string }>();
+      const b = r.json<{
+        amount: number;
+        currency: string;
+        receipt?: string;
+        notes?: Record<string, string>;
+      }>();
       if (!Number.isInteger(b.amount) || b.amount < 100) return rzpError(400, "amount invalid");
       if ((b.receipt ?? "").length > 40) return rzpError(400, "receipt too long");
       const o = {
@@ -68,6 +83,7 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
         amount: b.amount,
         reference: b.receipt ?? "",
         status: "created",
+        notes: b.notes ?? {},
       };
       st.orders.set(o.id, o);
       return {
@@ -107,6 +123,7 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
               currency: "INR",
               receipt: o.reference,
               status: o.status,
+              notes: o.notes ?? [],
             },
           }
         : rzpError(400, "The id provided does not exist");
@@ -242,8 +259,8 @@ export async function startCashfreeStub(): Promise<PaymentsStub> {
   const st = baseState();
   const replay = new Map<string, { body: string; reply: StubReply }>();
   let seq = 0;
-  const view = (o: { id: string; amount: number; status: string }) =>
-    `{"order_id":"${o.id}","order_amount":${rupees(o.amount)},"order_currency":"INR","order_status":"${o.status}","payment_session_id":"session_${o.id}"}`;
+  const view = (o: StubOrder) =>
+    `{"order_id":"${o.id}","order_amount":${rupees(o.amount)},"order_currency":"INR","order_status":"${o.status}","payment_session_id":"session_${o.id}"${o.expiry ? `,"order_expiry_time":"${o.expiry}"` : ""}}`;
   const stub = await startStub((r): StubReply => {
     if (r.headers["x-client-id"] !== keyId || r.headers["x-client-secret"] !== secret)
       return cfError(401, "authentication_error", "authentication Failed");
@@ -263,7 +280,11 @@ export async function startCashfreeStub(): Promise<PaymentsStub> {
     };
     const p = r.path.replace(/^\/pg/, "");
     if (r.method === "POST" && p === "/orders") {
-      const b = r.json<{ order_id: string; customer_details?: { customer_phone?: string } }>();
+      const b = r.json<{
+        order_id: string;
+        order_expiry_time?: string;
+        customer_details?: { customer_phone?: string };
+      }>();
       const amount = paiseOf(raw, "order_amount");
       if (amount === null || amount < 100)
         return cfError(400, "invalid_request_error", "order_amount invalid");
@@ -271,7 +292,13 @@ export async function startCashfreeStub(): Promise<PaymentsStub> {
         return cfError(400, "invalid_request_error", "customer_phone required");
       if (st.orders.has(b.order_id))
         return cfError(409, "invalid_request_error", "order already exists");
-      const o = { id: b.order_id, amount, reference: b.order_id, status: "ACTIVE" };
+      const o: StubOrder = {
+        id: b.order_id,
+        amount,
+        reference: b.order_id,
+        status: "ACTIVE",
+        ...(b.order_expiry_time ? { expiry: b.order_expiry_time } : {}),
+      };
       st.orders.set(o.id, o);
       return remember({ status: 200, body: JSON.parse(view(o)) as unknown, headers: {} });
     }

@@ -3954,6 +3954,26 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ks. An order's expiry, and where a checkout page may be (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/testing` minors; PR-UDF-120; R1-D-561)
+
+```ts
+const order = await payments.createOrder(
+  { amountMinor: 50_000, currency: "INR", customerRef, expiresAt: "2026-12-24T18:00:00+05:30" },
+  idempotencyKey,
+);
+const page = await payments.createCheckoutSession(order.orderId, urls); // page.expiresAt
+// IPB-PORT-001 with meta.reason "order_expired" once the time has passed: make a new order.
+```
+
+- **No expiry set:** exactly as before.
+- **Late payments:** a payment captured after the expiry still arrives through `verifyWebhook` and `reconcile`. Compare its `at`
+  with your order's expiry and decide; never drop it.
+- **Razorpay:** pass the seconds left until `page.expiresAt` as Checkout's `timeout`. **Cashfree:** 15 minutes to 30 days ahead [VERIFY].
+- **Hosts:** an adapter lists its checkout hosts in `descriptor.checkoutHosts`; the router refuses any other (`IPB-SEC-018`). An
+  adapter of your own that returns a `url` must list them. Outside the router, call `assertCheckoutUrl(descriptor, url)`.
+- **Tests:** `FakePayments` has `pay(orderId, { late: true })` for a payment that was under way when the order expired.
+- **Adopt:** nothing is needed until you set `expiresAt`. No migration, setting or environment variable.
+
 ## 7kr. Time-limited elevation for platform staff (`@infrabyx/tenancy`, `@infrabyx/contracts`, `@infrabyx/notify`, `@infrabyx/hlp` minors; PR-EQ-028; R1-D-560)
 
 ```ts

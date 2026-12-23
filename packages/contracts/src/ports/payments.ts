@@ -4,7 +4,7 @@
 // engine of record) and never moves money out (PAYOUTS is a separate port).
 import { z } from "zod";
 import { PortError } from "../errors.js";
-import type { IdempotencyLookup, Port, PortCall } from "./common.js";
+import type { AdapterDescriptor, IdempotencyLookup, Port, PortCall } from "./common.js";
 import { MoneyAuthorisation } from "./money.js";
 import { classed } from "./payload-class.js";
 
@@ -27,6 +27,12 @@ export const OrderSpec = z.object({
   /** Our customer reference (an ID, never a name or contact detail). */
   customerRef: regulated(z.string().min(1)),
   notes: internal(z.record(z.string(), z.string()).optional()),
+  /**
+   * When the order stops being payable (PR-UDF-120 (1)), an instant with its offset. Absent: the
+   * gateway's own rule, as before. A payment captured after it is still reported by the webhook and
+   * the reconciliation, never dropped: whether to keep or refund it is the caller's decision.
+   */
+  expiresAt: internal(z.iso.datetime({ offset: true }).optional()),
 });
 export type OrderSpec = z.infer<typeof OrderSpec>;
 
@@ -57,6 +63,54 @@ export interface Order {
   status: PaymentStatus;
   /** Our reference sent to the PA (Razorpay `receipt`); a reference, not a uniqueness guarantee (PL2-D-08). */
   reference: string;
+  /** The expiry the order was made with, when one was set (PR-UDF-120). */
+  expiresAt?: string;
+}
+
+/** Why an order takes no checkout any more (`meta.reason` of `IPB-PORT-001`). */
+export const ORDER_EXPIRED = "order_expired";
+
+/** Refuses, definitely, an order whose expiry has passed. */
+export function assertNotExpired(
+  adapter: string,
+  expiresAt: string | undefined,
+  now: number,
+): void {
+  if (expiresAt !== undefined && !(Date.parse(expiresAt) > now))
+    throw new PortError("IPB-PORT-001", "PAYMENTS", {
+      adapter,
+      detail: "the order has expired",
+      meta: { reason: ORDER_EXPIRED, definite: true },
+    });
+}
+
+/**
+ * Refuses a checkout URL that is not HTTPS on exactly one of the hosts its adapter publishes
+ * (PR-UDF-120 (2)): an open redirect would send the customer to somebody else's payment page.
+ */
+export function assertCheckoutUrl(
+  descriptor: Pick<AdapterDescriptor, "adapter" | "checkoutHosts">,
+  url: string,
+): void {
+  let u: URL | null = null;
+  try {
+    u = new URL(url);
+  } catch {
+    // refused below
+  }
+  if (
+    !u ||
+    u.protocol !== "https:" ||
+    u.username ||
+    u.password ||
+    u.port ||
+    !descriptor.checkoutHosts?.includes(u.hostname)
+  )
+    throw new PortError("IPB-SEC-018", "PAYMENTS", {
+      adapter: descriptor.adapter,
+      detail: "the checkout page is not on a host this adapter publishes",
+      meta: { reason: "checkout_host" },
+    });
 }
 
 export interface Refund {
@@ -260,7 +314,13 @@ export interface PaymentsPort extends Port, IdempotencyLookup, Partial<MandateLi
   createCheckoutSession(
     orderId: string,
     returnUrls: { success: string; cancel: string },
-  ): Promise<{ sessionRef: string; url?: string }>;
+  ): Promise<{
+    sessionRef: string;
+    /** On one of the adapter's `checkoutHosts`; the router refuses any other. */
+    url?: string;
+    /** The order's expiry, when one was set: a page of your own stops offering payment at it. */
+    expiresAt?: string;
+  }>;
   /** Checkout-return signature check; the final state still comes from a webhook or a server fetch (P-09). */
   verifySignature(payload: Readonly<Record<string, string>>): Promise<boolean>;
   capture(paymentId: string, amountMinor: number): Promise<void>;

@@ -211,6 +211,39 @@ const cases = (h: () => Harness): Array<ContractCase<PaymentsPort>> => [
     },
   },
   {
+    name: "PR-UDF-120 an order's expiry: kept, no checkout after it, and a late payment still reported",
+    async run(p) {
+      const urls = { success: "https://ld.example.test/p", cancel: "https://ld.example.test/c" };
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+      const o = await p.createOrder({ ...spec(), expiresAt }, key("exp"));
+      expect(o.expiresAt).toBe(expiresAt);
+      expect((await p.createCheckoutSession(o.orderId, urls)).expiresAt).toBe(expiresAt);
+      const order = h().stub().orders.get(o.orderId)!;
+      if (p.descriptor.adapter === "cashfree") {
+        expect(order.expiry).toBe(expiresAt);
+        order.status = "EXPIRED";
+      } else order.notes = { ipb_expires_at: new Date(Date.now() - 1000).toISOString() };
+      await expect(p.createCheckoutSession(o.orderId, urls)).rejects.toMatchObject({
+        meta: { reason: "order_expired", definite: true },
+      });
+      const late = h().captured(o.orderId, 12345, "evt_late");
+      expect(await p.verifyWebhook(late.body, late.headers)).toEqual([
+        expect.objectContaining({
+          type: "payment.captured",
+          orderId: o.orderId,
+          amountMinor: 12345,
+        }),
+      ]);
+      await expect(
+        p.createOrder({ ...spec(), expiresAt: "2020-01-01T00:00:00Z" }, key("past")),
+      ).rejects.toMatchObject({ meta: { reason: "order_expired" } });
+      const plain = await p.createOrder(spec(), key("noexp"));
+      expect(plain).not.toHaveProperty("expiresAt");
+      expect(await p.createCheckoutSession(plain.orderId, urls)).not.toHaveProperty("expiresAt");
+      expect(p.descriptor.checkoutHosts?.length).toBeGreaterThan(0);
+    },
+  },
+  {
     name: "P-07 refund: refused without an approved R3 request for exactly this payload",
     async run(p) {
       const o = await p.createOrder(spec(50000), key("rf"));
@@ -465,6 +498,37 @@ describe("PAYMENTS through the router (P-05, P-07, P-08)", () => {
     expect(b).toEqual(a);
     expect(rzp.orders.size).toBe(n0 + 1);
     await expect(p.createOrder(spec(99900), k)).rejects.toMatchObject({ code: "IPB-PORT-004" });
+  });
+
+  it("PR-UDF-120 a checkout page on a host the adapter does not publish never reaches the caller", async () => {
+    const answers = async (url: string, hosts?: readonly string[]) => {
+      const a = razorpay();
+      const r = await Router.create({
+        routing: { env: "dev", ...checkRouting(doc, { env: "dev" }) },
+        factories: {
+          razorpay: () =>
+            Object.assign(a, {
+              descriptor: { ...a.descriptor, checkoutHosts: hosts },
+              createCheckoutSession: async () => ({ sessionRef: "s", url }),
+            }),
+          cashfree: () => cashfree(),
+        },
+        idempotency: new MemoryIdempotencyStore(),
+        module: "billing",
+      });
+      const urls = { success: "https://ld.example.test/p", cancel: "https://ld.example.test/c" };
+      return r.port<PaymentsPort>("PAYMENTS").createCheckoutSession("order_1", urls);
+    };
+    const hosts = ["checkout.razorpay.com"];
+    await expect(answers("https://checkout.razorpay.com/x", hosts)).resolves.toMatchObject({
+      sessionRef: "s",
+    });
+    for (const [url, h] of [
+      ["https://checkout.razorpay.com.evil.example/x", hosts],
+      ["http://checkout.razorpay.com/x", hosts],
+      ["https://checkout.razorpay.com/x", undefined],
+    ] as const)
+      await expect(answers(url, h)).rejects.toMatchObject({ code: "IPB-SEC-018" });
   });
 
   it("a pending order is looked up at the PA before any new call; it is never created twice", async () => {
