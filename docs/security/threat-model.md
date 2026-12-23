@@ -2106,6 +2106,18 @@ New table `consent.purge_report` (counts per tenant; RLS forced; insert and read
   sign-in; nothing is disclosed or lost.
 - **Residual:** a sign-in finished with a valid code while the call runs stays signed in.
 
+### 3.291 Consent evidence and itemised notice sets (PR-EQ-008; R1-D-553)
+
+- **R (a consent cannot be shown later):** a record can name the notice set, the words on the screen by SHA-256, the
+  channel and who said yes. The database computes each hash. Sets and words cannot change and are not deleted.
+- **E (one person publishes a notice that needs two):** whether two approvals are needed is fixed on the draft. CHECKs
+  hold that both are there, are two people, and that neither is the maker. The option can only tighten the rule.
+- **S (someone poses as a guardian):** a guardian's consent without a method and time of verification is refused, also by
+  the database. **Residual:** the platform records what the product states; it does not verify the guardian.
+- **I (evidence leaks):** the guardian's reference, the details and the consent manager's reference are CONFIDENTIAL. The
+  audit entry has the method and channel, never those values. Forced RLS keeps each tenant to its own rows.
+- **T (an expired consent is relied on):** `consentState` and the CONSENT port's `latestByPrincipal` compare with the database clock.
+
 ### 3.284 The provider claim, the factor request, a product's token set, and seeded roles (`connectors`, `contracts`, `ui`, `seed` minors; PR-EQ-019, 025 (1), 029, R1-D-545)
 
 - **S (a claimed provider):** `idp` comes from the signed token and is returned only after the tenant guard has matched

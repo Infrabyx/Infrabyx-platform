@@ -187,8 +187,13 @@ export class ConsentPurge {
   ): Promise<string[]> | undefined {
     return unheld?.pick(tx, size, async (exclude, n) =>
       (
-        await tx.query<{ id: string; subject_ref: string; purpose: string }>(
-          `select r.id, r.subject_ref, r.purpose from consent.purpose_record r
+        await tx.query<{
+          id: string;
+          subject_ref: string;
+          purpose: string;
+          guardian_ref: string | null;
+        }>(
+          `select r.id, r.subject_ref, r.purpose, r.guardian_ref from consent.purpose_record r
             where ${PURPOSE_DUE}
               and ($2::text[] is null or r.id = any($2::text[])) and r.id <> all($3::text[])
             order by r.recorded_at, (r.action = 'withdrawn'), r.id limit $1`,
@@ -196,7 +201,7 @@ export class ConsentPurge {
         )
       ).rows.map((x) => ({
         id: x.id,
-        subjectRefs: [x.subject_ref],
+        subjectRefs: [x.subject_ref, ...(x.guardian_ref ? [x.guardian_ref] : [])],
         // A grant kept without its withdrawal would read as a consent that still stands.
         keepWith: [`${x.purpose} ${x.subject_ref}`],
       })),

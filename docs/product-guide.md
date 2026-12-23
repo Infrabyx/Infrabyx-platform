@@ -3954,6 +3954,71 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kk. Evidence on a consent record, and one itemised notice for several purposes (`@infrabyx/consent`, `@infrabyx/contracts` minors; PR-EQ-008; R1-D-553)
+
+```ts
+const consents = new PurposeConsents({
+  kernel,
+  audit,
+  product: "EQR",
+  purposes: [
+    { code: "eqr.case.run", description: "Run the case", basis: "consent", requiredFor: "case" },
+    { code: "eqr.case.health", description: "Health papers", basis: "consent", sealed: true },
+    { code: "eqr.law.keep", description: "Keep records", basis: "legal_obligation" },
+  ],
+  // Off unless you set it: then two different people approve a notice set, neither of them its maker.
+  legalApproval: { dpoRoles: ["ORG_DPO"], legalRoles: ["ORG_LEGAL"] },
+});
+
+// 1. A maker drafts the set from notices that are already approved.
+const set = await consents.draftNoticeSet(maker, {
+  code: "party",
+  language: "en-IN",
+  items,
+  general,
+});
+// 2. The approvals. Without `legalApproval`: one checker, and no `as`.
+await consents.approveNoticeSet(dpo, set.id, { as: "dpo" });
+await consents.approveNoticeSet(lawyer, set.id, { as: "legal" }); // publishes it
+// 3. Show `currentNoticeSet(ctx, "party", "en-IN")`, then record each choice against it.
+await consents.grant(ctx, {
+  subjectRef: child.id,
+  purpose: "eqr.case.run",
+  noticeId: item.noticeId,
+  method: "SELF_SERVICE",
+  noticeSetId: set.id,
+  evidence: {
+    channel: "web",
+    surface: { id: "case.start", copy: "the exact words beside the button" },
+    actor: {
+      type: "guardian",
+      ref: parent.id,
+      verification: { method: "your_method_code", at, ref: checkId },
+    },
+    expiresAt,
+  },
+});
+const receipt = await consents.record(ctx, receiptId); // the record with its evidence
+```
+
+- **Adopt:** migration `consent` 0008. No setting, and nothing changes until you use the new fields.
+- **Purposes:** `basis`, `requiredFor` and `sealed` are optional. A grant for a purpose, or an item of a set, that rests
+  on another basis than `consent` is refused: explain it in the notice, and do not ask.
+- **A set** has 1 to 40 items, one per purpose, and one SHA-256 over every word in it, the notices' own texts included.
+  A change is a new version. Publishing it retires the version before.
+- **Legal approval** only tightens the rule. While it is on, each grant must name a published set that had both
+  approvals. A set needs what was asked when it was drafted: after you
+  turn the option on or off, draft open sets again. So publish your sets first, then
+  turn it on for the service that records grants.
+- **A guardian** is another person than the one the data is about. Their consent must say how and when they were
+  verified (DPDP Act 2023, s. 9(1)); a withdrawal need not. Which way of verifying is enough is your own matter
+  [VERIFY: counsel]. Put your record of the check in `ref`, never a document number.
+- **Expiry:** from `expiresAt`, `consentState` answers `granted: false`. No event is sent at that moment.
+- **Keep personal data out of `surface.copy`:** the words are kept once per text and are never deleted. `details` goes
+  with its record under the purge rule you have now, which has not changed.
+- **Legal holds:** your `legalHoldCheck` is asked about the guardian too, so a hold on them keeps the records they
+  gave. The platform's own hold (`consent.subject_status`) looks at the person only: set it on the person as well.
+
 ## 7kj. Customers sign out of every device and keep the account (`contracts`, `connectors` minors; PR-EQ-013, R1-D-552)
 
 ```ts
