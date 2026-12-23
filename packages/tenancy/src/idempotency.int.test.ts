@@ -167,7 +167,13 @@ describe("@IPB-10-07 inbound idempotency (R1-D-27)", () => {
       "update tenancy.idempotency_key set created_at = created_at - interval '2 days', expires_at = expires_at - interval '2 days' where tenant_id = 'tnt_a' and key = $1",
       [KEY],
     );
-    expect(await expiry.purgeTenant(user())).toBe(1);
+    // PR-FBX-23: kept as a log for the days asked, counted from the expiry.
+    const keep = (retainDays: number) => new IdempotencyExpiry({ kernel, audit, retainDays });
+    expect(await keep(365).purgeTenant(user())).toBe(0);
+    expect(await keep(2).purgeTenant(user())).toBe(0);
+    for (const bad of [-1, 1.5, 3651, NaN]) expect(() => keep(bad)).toThrow(RangeError);
+    expect(await keep(1).purgeTenant(user())).toBe(1);
+    expect(await expiry.purgeTenant(user())).toBe(0);
     expect(audit.actions).toContain("api.idempotency.expire");
     // The key is free again.
     expect((await createLoan(user(), { amount: 5 })).replayed).toBe(false);

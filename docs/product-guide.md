@@ -3954,6 +3954,16 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kt. Keeping expired idempotency keys (`@infrabyx/tenancy` minor; PR-FBX-23; R1-D-562)
+
+```ts
+new IdempotencyExpiry({ kernel, audit, retainDays: 365 }); // default 0: deleted once expired
+```
+
+- A key is still free for a new request once it has expired; that request replaces the row.
+- The row keeps the stored answer, so the days count towards your retention schedule.
+- **Adopt:** FinbyxCl sets 365. No migration, setting or environment variable.
+
 ## 7ks. An order's expiry, and where a checkout page may be (`@infrabyx/contracts`, `@infrabyx/connectors`, `@infrabyx/fakes`, `@infrabyx/testing` minors; PR-UDF-120; R1-D-561)
 
 ```ts
