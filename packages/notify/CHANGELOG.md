@@ -1,5 +1,15 @@
 # @infrabyx/notify
 
+## 1.10.3
+
+### Patch Changes
+
+- 3904728: `dispatchDue` takes `channels` and `refPrefixes`, so that another dispatcher can take the rest (Finbyx PR-FBX-1005 (a); R1-D-550; guide §7ki).
+- Updated dependencies [3904728]
+- Updated dependencies [3904728]
+  - @infrabyx/config@1.34.5
+  - @infrabyx/tenancy@1.41.3
+
 ## 1.10.2
 
 ### Patch Changes

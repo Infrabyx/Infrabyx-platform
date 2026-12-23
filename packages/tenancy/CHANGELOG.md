@@ -1,5 +1,13 @@
 # @infrabyx/tenancy
 
+## 1.41.3
+
+### Patch Changes
+
+- 3904728: A gap that fills releases the break behind it; `setPosition` locks the position and refuses to go back. Migration `tenancy` 0041: an index on open breaks (Udofin PR-UDF-142; R1-D-550; guide §7ki).
+- Updated dependencies [3904728]
+  - @infrabyx/config@1.34.5
+
 ## 1.41.2
 
 ### Patch Changes

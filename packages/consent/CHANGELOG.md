@@ -1,5 +1,17 @@
 # @infrabyx/consent
 
+## 1.5.2
+
+### Patch Changes
+
+- 44133a5: `ConsentPurge.sweep` reaches every due record, also behind ones that must stay. Migration `consent` 0007: a tenant's first run only reports what is due and deletes nothing (OWNER-QUESTIONS #337 (2); R1-D-551; guide §7ki).
+- Updated dependencies [3904728]
+- Updated dependencies [3904728]
+- Updated dependencies [3904728]
+  - @infrabyx/config@1.34.5
+  - @infrabyx/tenancy@1.41.3
+  - @infrabyx/ui@1.21.2
+
 ## 1.5.1
 
 ### Patch Changes

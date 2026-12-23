@@ -1,5 +1,11 @@
 # @infrabyx/ui
 
+## 1.21.2
+
+### Patch Changes
+
+- 3904728: A submit button with `formNoValidate` posts a `ValidatedForm` without its check; `Button` takes the property (Operations Hub PR-OH-27; R1-D-550; guide §7ki).
+
 ## 1.21.1
 
 ### Patch Changes
