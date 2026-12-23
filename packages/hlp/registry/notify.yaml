@@ -23,6 +23,13 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.notify.staff.elevation
+    term: "Staff access approved"
+    plain: "We tell the data protection officer each time a member of our staff is given time-limited access to a customer's data: who, why, which data and until when."
+    effective_date: 2026-12-23
+    review_by: 2027-12-23
+    status: published
+    visibility: public
   - key: hlp.notify.approval.requested
     term: "Approval requested"
     plain: "Someone has asked you to approve a request. Open it to review the details and approve or reject it."

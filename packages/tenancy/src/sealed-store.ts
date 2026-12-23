@@ -296,6 +296,7 @@ export class SealedStore {
       ctx.scope === "platform" ||
       ctx.act ||
       ctx.breakGlassGrantId ||
+      ctx.elevationGrantId ||
       ctx.externalGrantId
     )
       throw refuse(

@@ -30,6 +30,8 @@ export const PLATFORM_EVENTS = {
   SupportAccessRequested: { module: "security", name: "SupportAccessRequested" },
   SupportAccessGranted: { module: "security", name: "SupportAccessGranted" },
   SupportAccessRevoked: { module: "security", name: "SupportAccessRevoked" },
+  // PR-EQ-028 (R1-D-560): a second administrator approved a time-limited elevation; the notice to the DPO.
+  StaffElevationGranted: { module: "security", name: "StaffElevationGranted" },
   ImpersonationStarted: { module: "security", name: "ImpersonationStarted" },
   ImpersonationEnded: { module: "security", name: "ImpersonationEnded" },
   LedgerAnchorWritten: { module: "security", name: "LedgerAnchorWritten" },

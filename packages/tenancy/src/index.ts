@@ -21,6 +21,7 @@ export * from "./support.js";
 export * from "./impersonation.js";
 export * from "./field-crypto.js";
 export * from "./sealed-store.js";
+export * from "./elevation.js";
 export * from "./mask.js";
 export { assertManifestsRls, lintRls, type RlsFinding } from "./rls-lint/index.js";
 export * from "./functions.js";

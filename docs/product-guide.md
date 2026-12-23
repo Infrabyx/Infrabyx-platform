@@ -3954,6 +3954,39 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7kr. Time-limited elevation for platform staff (`@infrabyx/tenancy`, `@infrabyx/contracts`, `@infrabyx/notify`, `@infrabyx/hlp` minors; PR-EQ-028; R1-D-560)
+
+```ts
+const staff = new StaffElevation({ kernel, audit, outbox, product: "EQ" });
+// `claims` is what the IDENTITY adapter's verifyToken returned after a fresh sign-in with acr_values=aal3.
+const g = await staff.request(ctx, claims, {
+  reason: "Repair the failed import of ticket 42",
+  minutes: 60, // at most 240, from the approval
+  scope: { tenantId, modules: ["docs"], access: "read" },
+});
+await staff.approve(otherAdminCtx, otherAdminClaims, g.id); // another PLT_SUPER_ADMIN; the DPO is told
+const { context } = await staff.open(ctx, claims, g.id); // work with this context, on the server only
+await staff.end(ctx, g.id); // or let the time run out
+
+const kernel = new PgKernel({
+  pool,
+  audit,
+  requireStaffElevation: true,
+  elevatedActions: ["loan.repair"],
+});
+```
+
+- **Who:** any `PLT_*` person except `PLT_SUPPORT` asks. Nobody can be elevated until two active `PLT_SUPER_ADMIN` people and one
+  `PLT_DPO` are members of the platform tenant. A request lapses after 24 hours.
+- **What:** one tenant and its named modules. Read-write never covers `tenancy`, `audit`, `config` or `connectors`.
+- **The end:** the kernel reads the grant on every transaction and again before the commit; nothing has to run at the end.
+- **The options:** with `requireStaffElevation`, a `PLT_*` person without a live elevation or break-glass is refused in a customer's
+  tenant, for reads too (`IPB-SEC-005`, `meta.refusal` `elevation_required`), and the refusal is in the ledger.
+- **Not yet usable:** the Keycloak level `aal3` comes with PR-EQ-031. Do not turn `requireStaffElevation` on before it, or staff
+  without break-glass are shut out.
+- **Adopt:** migration `tenancy` 0043; send `StaffElevationGranted` to the `PLT_DPO` people with the class `staff.elevation` (write its
+  email template and the string `ntf.staff.elevation.title` in English and Hindi); add the pages. No setting or environment variable.
+
 ## 7kq. A sealed store with its own key (`@infrabyx/tenancy`, `@infrabyx/contracts`, `@infrabyx/crypto`, `@infrabyx/connectors` minors; migration `tenancy` 0042; PR-EQ-027; R1-D-559)
 
 For data that the rest of the product must not reach, such as Equator's POSH complaints. Nobody else needs to act: run

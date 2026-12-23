@@ -64,6 +64,9 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // The scoped grants the transaction's own tenant has decided on (tenancy/0034, R1-D-355): joined
   // to that tenant's own decision rows, nothing outside a tenant context or for the platform side.
   "tenancy.breakglass_tenant_decided",
+  // Staff elevation (tenancy/0043, R1-D-560): the modules and access of an open grant, only to its own
+  // actor in its own tenant.
+  "tenancy.elevation_scope",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 

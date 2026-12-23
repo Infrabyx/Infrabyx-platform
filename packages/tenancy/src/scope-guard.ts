@@ -8,7 +8,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 
 /** The scope a break-glass or support grant narrows a context to (R1-D-75; R1-D-76). */
 export interface GrantScope {
-  kind: "breakglass" | "support";
+  kind: "breakglass" | "support" | "elevation";
   grantId: string;
   /** The one tenant it may touch; null only for an unscoped break-glass grant. */
   tenantId: string | null;
@@ -17,7 +17,7 @@ export interface GrantScope {
   access: "read" | "read_write";
 }
 
-export type RefusalReason = "tenant" | "write" | "module" | "tenant_approval";
+export type RefusalReason = "tenant" | "write" | "module" | "tenant_approval" | "inactive";
 
 /** The fixed `meta.refusal` of a scoped break-glass grant the tenant has not approved (R1-D-284). */
 export const TENANT_APPROVAL_REFUSAL = "tenant_approval";
@@ -30,6 +30,12 @@ export interface ScopeRefusal {
   tenantApproval?: string;
 }
 
+const GRANT_NAMES: Record<GrantScope["kind"], string> = {
+  breakglass: "break-glass",
+  support: "support access",
+  elevation: "staff elevation",
+};
+
 // Errors the kernel raised for a scope, which it ledgers once the transaction has rolled back.
 const refusals = new WeakMap<object, ScopeRefusal>();
 
@@ -39,13 +45,15 @@ export function scopeRefusal(r: ScopeRefusal, action?: string): IpbError {
       ? "this tenant is outside the grant's scope"
       : r.reason === "write"
         ? "the grant is read-only"
-        : r.reason === "tenant_approval"
-          ? r.tenantApproval === "refused" || r.tenantApproval === "revoked"
-            ? "the tenant refused or revoked the grant"
-            : "the tenant has not approved the grant"
-          : `module ${r.module} is outside the grant's scope`;
+        : r.reason === "inactive"
+          ? "the grant is not open here, or has ended"
+          : r.reason === "tenant_approval"
+            ? r.tenantApproval === "refused" || r.tenantApproval === "revoked"
+              ? "the tenant refused or revoked the grant"
+              : "the tenant has not approved the grant"
+            : `module ${r.module} is outside the grant's scope`;
   const e = new IpbError("IPB-SEC-005", {
-    detail: `${r.scope.kind === "breakglass" ? "break-glass" : "support access"}: ${what}`,
+    detail: `${GRANT_NAMES[r.scope.kind]}: ${what}`,
     meta: {
       grant_id: r.scope.grantId,
       reason: r.reason,

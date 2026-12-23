@@ -10,6 +10,7 @@ import {
   PRODUCT_ROLE_REGEX,
   SERVICE_READER_ROLES,
   assertProductRoleFloors,
+  isPlatformRole,
   type ProductRoleCatalogue,
 } from "@infrabyx/contracts/roles";
 import { IpbError } from "@infrabyx/contracts/errors";
@@ -27,12 +28,14 @@ import type {
 import {
   BRANCH_ID_PATTERN,
   MAX_BRANCH_IDS,
+  PLATFORM_TENANT_ID,
   assertValidContext,
   isAgentPrincipal,
   isSupportContext,
   serviceReaderRole,
 } from "./context.js";
 import { KernelGuardError } from "./errors.js";
+import { isElevationRecord } from "./elevation-gate.js";
 import { isExternalGated } from "./external-gate.js";
 import {
   bindScopedBranchRead,
@@ -109,6 +112,15 @@ export interface PgKernelOptions {
    * catalogues do not declare are not checked here. Omitted, no product role is checked, as before.
    */
   productRoles?: ProductRoleCatalogue | readonly ProductRoleCatalogue[];
+  /**
+   * Refuse platform staff in a customer's tenant, for reads and writes, unless they work under a
+   * live elevation or break-glass grant (Equator PR-EQ-028; R1-D-560). Support access and
+   * impersonation keep their own rules. Default false, as before: then a product must itself keep
+   * staff out of a tenant's context.
+   */
+  requireStaffElevation?: boolean;
+  /** Further actions that only an elevated member of staff performs (PR-EQ-028). None by default. */
+  elevatedActions?: readonly string[];
 }
 
 /**
@@ -175,12 +187,20 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 /** Ledger actions of the kernel's scope refusals (R1-D-75). */
 export const BREAKGLASS_SCOPE_REFUSED_ACTION = "security.breakglass.scope_refused";
 export const SUPPORT_SCOPE_REFUSED_ACTION = "security.support_access.scope_refused";
+/** Ledger action of staff refused for want of an elevation, or outside theirs (PR-EQ-028). */
+export const ELEVATION_REFUSED_ACTION = "security.staff_elevation.refused";
 /**
  * The fixed `meta.refusal` (and ledgered `reason`) of a scoped break-glass grant refused for want
  * of the tenant's approval, or for its refusal or revocation (R1-D-284); `meta.tenant_approval`
  * carries the decision the kernel read.
  */
 export const BREAKGLASS_TENANT_APPROVAL_REFUSAL = TENANT_APPROVAL_REFUSAL;
+
+const REFUSED: Record<GrantScope["kind"], readonly [action: string, resourceType: string]> = {
+  breakglass: [BREAKGLASS_SCOPE_REFUSED_ACTION, "breakglass_grant"],
+  support: [SUPPORT_SCOPE_REFUSED_ACTION, "support_grant"],
+  elevation: [ELEVATION_REFUSED_ACTION, "elevation_grant"],
+};
 
 // Statements the callback may not run: session-level SET/RESET, role switches, set_config with
 // is_local = false, writes to the kernel's own settings, and trigger bypass (IPB-09 §09.4.6.3).
@@ -752,6 +772,8 @@ export class PgKernel implements MutationKernel {
   private readonly mutationTxs = new WeakSet<PgTx>();
   /** The product role catalogues whose floors every transaction checks (R1-D-468). */
   private readonly productRoles: readonly ProductRoleCatalogue[];
+  private readonly requireStaffElevation: boolean;
+  private readonly elevatedActions: ReadonlySet<string>;
 
   constructor(opts: PgKernelOptions) {
     this.pool = opts.pool;
@@ -771,6 +793,8 @@ export class PgKernel implements MutationKernel {
       throw new RangeError("scoped branch read capability names must be distinct");
     this.capabilities = new Set(names);
     this.productRoles = productRoleCatalogues(opts.productRoles);
+    this.requireStaffElevation = opts.requireStaffElevation === true;
+    this.elevatedActions = new Set(opts.elevatedActions ?? []);
     // The approval executor's path (R1-D-273): the approvals engine of this package finds it by
     // this kernel instance; nothing outside the package can.
     bindScopedBranchRead(this, (tx, source, req, fn) =>
@@ -867,6 +891,7 @@ export class PgKernel implements MutationKernel {
       isAgentPrincipal(caller) ||
       isSupportContext(caller) ||
       caller.breakGlassGrantId ||
+      caller.elevationGrantId ||
       serviceReaderRole(caller) ||
       isExternal(caller) ||
       caller.act ||
@@ -980,6 +1005,7 @@ export class PgKernel implements MutationKernel {
     assertProductRoleFloors(ctx.principal.roles, this.productRoles);
     assertMayMutate(ctx, opts);
     assertExternalGated(ctx, fn);
+    await this.assertElevated(ctx, opts.action);
     // The outbox relay's dispatch runs as its own database role, granted only the registered
     // outbox tables and the ledger append (R1-D-01); every other mutation runs as the app role.
     const role =
@@ -1011,7 +1037,54 @@ export class PgKernel implements MutationKernel {
         return r;
       },
       isSupportContext(ctx) ? supportGateOf(fn) : undefined,
+      isElevationRecord(fn),
     );
+  }
+
+  /** Staff without a grant, before anything runs or joins an open transaction (PR-EQ-028). */
+  private async assertElevated(ctx: KernelContext, action?: string): Promise<void> {
+    if (ctx.elevationGrantId) return;
+    const staff =
+      this.requireStaffElevation &&
+      ctx.scope !== "platform" &&
+      ctx.tenantId !== PLATFORM_TENANT_ID &&
+      ctx.principal.roles.some(isPlatformRole) &&
+      !ctx.breakGlassGrantId &&
+      !ctx.act &&
+      !isSupportContext(ctx);
+    const reserved = action !== undefined && this.elevatedActions.has(action);
+    if (!staff && !reserved) return;
+    if (this.audit)
+      await this.ledgerOwn(ctx, {
+        action: ELEVATION_REFUSED_ACTION,
+        resourceType: "elevation_grant",
+        resourceId: "none",
+        after: { reason: "required", ...(action ? { action } : {}) },
+      });
+    throw new IpbError("IPB-SEC-005", {
+      detail: "platform staff need an approved, time-limited elevation for this",
+      meta: { refusal: "elevation_required", ...(action ? { action } : {}) },
+    });
+  }
+
+  /** The open grant of the transaction's own actor and tenant, or the refusal (tenancy/0043). */
+  private async elevationScope(client: pg.PoolClient, ctx: KernelContext): Promise<GrantScope> {
+    const base = {
+      kind: "elevation" as const,
+      grantId: ctx.elevationGrantId as string,
+      tenantId: ctx.tenantId,
+    };
+    const r = await client.query<{ scope_modules: string[]; scope_access: "read" | "read_write" }>(
+      "select * from tenancy.elevation_scope($1)",
+      [ctx.elevationGrantId],
+    );
+    const row = r.rows[0];
+    if (!row)
+      throw scopeRefusal({
+        scope: { ...base, modules: null, access: "read" },
+        reason: "inactive",
+      });
+    return { ...base, modules: row.scope_modules, access: row.scope_access };
   }
 
   /**
@@ -1180,10 +1253,15 @@ export class PgKernel implements MutationKernel {
     if (ctx.tenantId !== a.tenantId || (ctx.scope ?? "tenant") !== (a.scope ?? "tenant"))
       return false;
     if (ctx.principal.id === a.principal.id)
-      return (ctx.breakGlassGrantId ?? "") === (a.breakGlassGrantId ?? "");
+      return (
+        (ctx.breakGlassGrantId ?? "") === (a.breakGlassGrantId ?? "") &&
+        (ctx.elevationGrantId ?? "") === (a.elevationGrantId ?? "")
+      );
     return (
       !ctx.breakGlassGrantId &&
       !a.breakGlassGrantId &&
+      !ctx.elevationGrantId &&
+      !a.elevationGrantId &&
       !isSupportContext(ctx) &&
       !isSupportContext(a) &&
       !isExternal(ctx) &&
@@ -1261,6 +1339,7 @@ export class PgKernel implements MutationKernel {
     assertValidContext(ctx);
     assertProductRoleFloors(ctx.principal.roles, this.productRoles);
     assertExternalGated(ctx, fn);
+    await this.assertElevated(ctx);
     const frame = this.ambientFrame.getStore();
     if (frame) {
       if (this.joinsRead(frame.scope, ctx, opts))
@@ -1396,10 +1475,10 @@ export class PgKernel implements MutationKernel {
   /** Ledger a scope refusal in the context's tenant, in its own transaction (R1-D-75, R1-D-76). */
   private async ledgerRefusal(ctx: KernelContext, r: ScopeRefusal, action?: string): Promise<void> {
     if (!this.audit) throw new KernelGuardError("a scoped grant needs the kernel's audit sink");
-    const support = r.scope.kind === "support";
+    const [refusedAction, resourceType] = REFUSED[r.scope.kind];
     await this.ledgerOwn(ctx, {
-      action: support ? SUPPORT_SCOPE_REFUSED_ACTION : BREAKGLASS_SCOPE_REFUSED_ACTION,
-      resourceType: support ? "support_grant" : "breakglass_grant",
+      action: refusedAction,
+      resourceType,
       resourceId: r.scope.grantId,
       after: {
         reason: r.reason,
@@ -1440,6 +1519,7 @@ export class PgKernel implements MutationKernel {
     m: MutateOptions,
     fn: (tx: Tx) => Promise<T>,
     gate?: SupportGate,
+    elevationRecording = false,
   ): Promise<T> {
     let scope = ctx.breakGlassGrantId
       ? await this.breakGlassPreflight(ctx, readOnly === false, m)
@@ -1450,6 +1530,10 @@ export class PgKernel implements MutationKernel {
     if (needsGrant && !this.audit)
       throw new KernelGuardError(
         "support access needs the kernel's audit sink (PgKernelOptions.audit)",
+      );
+    if (ctx.elevationGrantId && !this.audit)
+      throw new KernelGuardError(
+        "a staff elevation needs the kernel's audit sink (PgKernelOptions.audit)",
       );
     let live: LiveSupportGrant | undefined;
     const client = await this.pool.connect();
@@ -1515,6 +1599,21 @@ export class PgKernel implements MutationKernel {
         if (readOnly === false && live.access === "read")
           throw scopeRefusal({ scope, reason: "write" }, m.action);
       }
+      // Staff under an elevation (PR-EQ-028): its tenant, modules and access, for its own person,
+      // while it lasts. The entry that announces it in the tenant may append to the ledger only.
+      if (ctx.elevationGrantId) {
+        scope = elevationRecording
+          ? {
+              kind: "elevation",
+              grantId: ctx.elevationGrantId,
+              tenantId: ctx.tenantId,
+              modules: [],
+              access: "read_write",
+            }
+          : await this.elevationScope(client, ctx);
+        if (readOnly === false && scope.access === "read")
+          throw scopeRefusal({ scope, reason: "write" }, m.action);
+      }
       // A scoped grant's statements name only its modules (R1-D-75); a module is a schema. Each
       // refusal is kept, so it is ledgered even when the caller catches it (a unit, a retry).
       let guard: ((text: string) => void) | undefined;
@@ -1551,6 +1650,8 @@ export class PgKernel implements MutationKernel {
       if (live) bindSupportGrant(tx, live);
       const result = await fn(tx);
       tx.end();
+      // Again by the wall clock, so a long transaction neither commits nor answers after the end.
+      if (ctx.elevationGrantId && !elevationRecording) await this.elevationScope(client, ctx);
       await client.query("commit");
       return result;
     } catch (e) {
