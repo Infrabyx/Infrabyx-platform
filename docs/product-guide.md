@@ -3970,8 +3970,9 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   });
   ```
 
-  Return `{ datasets: [] }` to confirm that nothing is held, and `null` when you do not know. If it throws, no archive
-  is made and the job tries again. Names must be datasets of your export map.
+  Return `{ datasets: [] }` to confirm that nothing is held, and `null` when you do not know. If it throws, or takes
+  longer than 60 seconds (`legalHoldTimeoutMs`), no archive is made and the job tries again, up to three times. A job
+  the earlier version had packaged but not delivered is packaged again. Names must be datasets of your export map.
 
 - **If you do nothing,** the README says that your product has not confirmed it, and the manifest's `legal_hold` is
   blank. Whoever reads that column must accept `Y`, `N` and blank.

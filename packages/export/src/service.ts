@@ -149,6 +149,8 @@ export const EXPORT_PART_MAX_ATTEMPTS = 3;
 export const EXPORT_START_WITHIN_HOURS = 24;
 /** Seconds a worker holds a job before another may take it over. */
 export const EXPORT_LEASE_SECONDS = 600;
+/** How long the product has to answer `legalHolds`, well inside the lease. */
+export const EXPORT_LEGAL_HOLD_TIMEOUT_MS = 60_000;
 /** Seconds before `since` an incremental's window also reads (R1-D-435). */
 export const INCREMENTAL_OVERLAP_SECONDS = 600;
 /** The roles that export, fixed by the owner (PL3-D-25): products cannot add others. */
@@ -305,9 +307,11 @@ export interface ExportServiceOptions {
    * Which of these datasets hold a record under legal hold now (PR-OH-24 of 23 Dec). Asked once per
    * archive, when it is packaged; `{ datasets: [] }` confirms that none does. Without the function,
    * or when it answers null, the archive says that nothing was confirmed. When it throws, no
-   * archive is made and the job's step is retried.
+   * archive is made and the job's step is retried; an answer that takes too long counts as that.
    */
   legalHolds?: (q: LegalHoldQuery) => Promise<LegalHoldStatement | null>;
+  /** Milliseconds to wait for `legalHolds` (default 60,000). */
+  legalHoldTimeoutMs?: number;
 }
 
 /** What `legalHolds` is asked: a tenant and the datasets of the archive being made. */
@@ -463,6 +467,8 @@ interface StagedHead {
 /** The package step's staged output: the package and each restricted folder's wrapped key. */
 type StagedPackage = PackagedArchive & {
   wrapped?: Array<{ cls: RestrictedFolderClass; keyId: string; wrapped: Uint8Array }>;
+  /** Absent on a package of a version that stated "no legal hold" without asking (R1-D-546). */
+  holdsAsked?: true;
 };
 
 interface Predecessor {
@@ -1174,6 +1180,11 @@ export class ExportService {
   private async runSteps(ctx: KernelContext, job: JobRow): Promise<void> {
     const jobId = job.id;
     let state = job.state as Step;
+    // A package staged by a version that never asked about legal holds is made, and signed, again.
+    if (await this.packagedUnasked(ctx, jobId))
+      for (const s of ["package", "sign"] as const)
+        if (EXPORT_STEPS.indexOf(s) <= EXPORT_STEPS.indexOf(state))
+          await this.runStep(ctx, job, s, true);
     while ((EXPORT_STEPS as readonly string[]).includes(state)) {
       await this.runStep(ctx, job, state);
       const next = EXPORT_STEPS[EXPORT_STEPS.indexOf(state) + 1];
@@ -1388,7 +1399,30 @@ export class ExportService {
     return keys.length;
   }
 
-  private async runStep(ctx: KernelContext, job: JobRow, step: Step): Promise<void> {
+  private async packagedUnasked(ctx: KernelContext, jobId: string): Promise<boolean> {
+    const key = (await this.parts(ctx, jobId, "package")).get("*")?.stage_key;
+    return Boolean(key) && !(await this.stageOf<StagedPackage>(key)).holdsAsked;
+  }
+
+  /** The product's answer about legal holds, or an error once it has taken too long. */
+  private async askLegalHolds(q: LegalHoldQuery): Promise<LegalHoldStatement | null> {
+    if (!this.o.legalHolds) return null;
+    const ms = this.o.legalHoldTimeoutMs ?? EXPORT_LEGAL_HOLD_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.o.legalHolds(q),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`legalHolds: no answer in ${ms} ms`)), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** `again` makes a finished `package` or `sign` step run once more. */
+  private async runStep(ctx: KernelContext, job: JobRow, step: Step, again = false): Promise<void> {
     const done = await this.parts(ctx, job.id, step);
     const isDone = (d: string) => done.get(d)?.state === "done";
     const entities = this.jobEntities(job);
@@ -1441,7 +1475,7 @@ export class ExportService {
       }
       return;
     }
-    if (isDone("*") && step !== "deliver") return;
+    if (isDone("*") && step !== "deliver" && !again) return;
     const renderParts = await this.parts(ctx, job.id, "render");
     try {
       const rendered: RenderedPart[] = [];
@@ -1449,7 +1483,7 @@ export class ExportService {
         rendered.push(await this.stageOf<RenderedPart>(renderParts.get(name)?.stage_key));
       const i = input([]);
       if (step === "package") {
-        const legalHold = await this.o.legalHolds?.({
+        const legalHold = await this.askLegalHolds({
           tenantId: ctx.tenantId,
           datasets: rendered.map((r) => r.dataset).sort(),
         });
@@ -1467,6 +1501,7 @@ export class ExportService {
         for (const k of keys) k.plaintext.fill(0);
         const staged: StagedPackage = {
           ...pkg,
+          holdsAsked: true,
           wrapped: keys.map((k) => ({
             cls: k.cls,
             keyId: k.keyId,

@@ -2022,7 +2022,8 @@ which counted the wait for a libuv pool thread and event-loop stalls.
 - **R (a false statement in a signed archive):** the README and the signed manifest said that nothing was held, without
   asking. They now repeat the product's answer, or say that there is none. **Residual:** the answer is as good as the
   product's register, and a hold placed after packaging is not shown. Archives made earlier keep the old sentence.
-- **T (a hold passed off as none):** a failing function makes no archive, and a dataset name the export map does not
+- **T (a hold passed off as none):** a function that fails or does not answer makes no archive, a package an earlier
+  version staged without asking is made again, and a dataset name the export map does not
   have is refused.
 - **I (who learns of a hold):** the archive names datasets only, never a person, a matter or a reason. Whoever may open
   the archive learns that a hold exists.
