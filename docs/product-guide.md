@@ -4318,6 +4318,32 @@ if (r.faults.length === 0) save(r.values, { seal: [...r.personal, ...r.sensitive
 - **Dates:** give `dateField` to draw your `BusinessDatePicker`; without it a plain date input is used.
 - **Adopt:** no migration. If you already store something under this key in a form of your own, change it to this one: the next change of the setting is refused otherwise. `Field` now also takes `min` and `max`.
 
+## 7mh. Checking a tenant's own files before you take them in (`@infrabyx/contracts` minor; PR-FBX-104, step 1; R1-D-616)
+
+```ts
+import { checkIntakeFiles, intakeTemplates, readIntakeFile } from "@infrabyx/contracts/intake";
+
+const [customer, loan] = intakeTemplates([
+  { key: "customer", version: "1.0", id: "old_id", columns: [/* … */] },
+  { key: "loan", version: "1.0", id: "account_no", columns: [/* … ref: "customer" */] },
+]);
+const rows = readIntakeFile(customer, bytes); // throws IntakeFileError: the whole file is refused
+const report = checkIntakeFiles([
+  { template: customer, rows },
+  { template: loan, rows: loans },
+]);
+```
+
+- **A template** lists the columns with their type, whether each is required, and which other template a column points to.
+  `intakeTemplateCsv` gives the empty file, with invented examples if you want them. CSV in UTF-8 only.
+- **A file is refused whole** (`reason`) when its first row is not the template's, when it is not CSV, when it is over 18 MB or
+  200,000 rows, or when it holds an Aadhaar number. Keep nothing of it. Set `otherNumber` on a column of account numbers, one in
+  ten of which looks like an Aadhaar number, and never on a column in which people type freely.
+- **The report** has the wrong cells, the doubles and the links to nobody, by file, row number and column. It never holds a value, so you
+  may show, store and log it. It lists 5,000 findings at most; the counts are complete. Run your own rules after it.
+- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows once the owner has
+  decided how long staged rows stay (#355).
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

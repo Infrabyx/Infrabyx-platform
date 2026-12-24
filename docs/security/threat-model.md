@@ -3491,6 +3491,15 @@ lock to end; a device they used before is not affected.
 - **Values that skip the form:** the server checks with the same definitions; an unknown or retired key is a fault, never stored.
 - **Left to the product:** sealing the values it is told are personal, and naming them in its export map and its erasure.
 
+### 3.333 A tenant's own files, read against a template (`@infrabyx/contracts/intake`, PR-FBX-104 step 1, R1-D-616)
+
+- **Hostile files:** one pass from left to right, bounded in size, rows, columns and cell length. A quote in the wrong place refuses the
+  file; nothing is guessed. A product's own expression is tried on a bounded text only, but it stays the product's to write safely.
+- **Personal data in messages:** a refusal and a finding name the row and the column, never the value.
+- **Aadhaar numbers:** the file is refused whole, also when the number stands in a row that has too many cells. `otherNumber` lets a column
+  through; it is a decision in the product's code, not in the file.
+- **Formulas:** cells are text and nothing runs them. A product that writes them into a spreadsheet uses `neutraliseFormula`.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
