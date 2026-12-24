@@ -1,5 +1,18 @@
 # @infrabyx/cms
 
+## 1.6.16
+
+### Patch Changes
+
+- Updated dependencies [2155455]
+- Updated dependencies [2155455]
+  - @infrabyx/contracts@1.99.0
+  - @infrabyx/tenancy@1.49.0
+  - @infrabyx/brand@1.4.7
+  - @infrabyx/config@1.40.5
+  - @infrabyx/crypto@1.22.11
+  - @infrabyx/ui@1.26.2
+
 ## 1.6.15
 
 ### Patch Changes
