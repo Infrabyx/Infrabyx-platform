@@ -102,7 +102,7 @@ describe("export jobs and downloads (PL3 plan §7.3)", () => {
     const job = await svc.decide(owner2, approvalId, "approve", mfa());
     expect(job).toMatchObject({ id: jobId, state: "approved" });
     const done = await svc.run("tnt_demo", job.id);
-    expect(done).toMatchObject({ state: "completed", mapVersion: "REF-EXPORT-1.11" });
+    expect(done).toMatchObject({ state: "completed", mapVersion: "REF-EXPORT-1.12" });
     const arc = (
       await db.admin.query<{
         id: string;

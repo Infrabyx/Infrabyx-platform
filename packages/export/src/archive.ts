@@ -418,6 +418,7 @@ function readme(
       "Opening CSV files",
       [
         "The CSV files are UTF-8 with a byte-order mark, comma-separated (RFC 4180), with a header row. To keep leading zeros and long numbers, import them as text: in Excel use Data > From Text/CSV and set the columns to Text; in LibreOffice Calc choose the Text column type in the import dialog.",
+        "Always open the CSV files as text, not by a double click. They hold each value exactly as it was entered, so a value that starts with =, +, - or @ is not changed, and a spreadsheet could run it as a formula.",
         "Code columns have a `_label` column beside them; the full code lists are in `00 Start Here/code-tables/`.",
       ],
     ],

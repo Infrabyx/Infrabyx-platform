@@ -17,10 +17,10 @@ const office = (city: string, example: string) =>
   envVar(
     z
       .string()
-      .regex(/^[^|]+(\|[^|]+){0,3}\|[1-9][0-9]{5}$/, "lines|…|PIN")
+      .regex(/^(none|[^|]+(\|[^|]+){0,3}\|[1-9][0-9]{5})$/, "lines|…|PIN, or none")
       .default(example),
     {
-      desc: `${city} office: up to four address lines and the PIN, separated by |`,
+      desc: `${city} office: up to four address lines and the PIN, separated by |; none seeds no such office`,
       example,
       required: "opt",
       sens: "C",

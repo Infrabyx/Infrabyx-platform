@@ -12,7 +12,8 @@ export function loadExportMap(path: string | URL): ExportMap {
 }
 
 /**
- * The current reference map. 1.11 (R1-D-546, PR-OH-24 of 23 Dec) keeps 1.10's datasets and fields: the README and
+ * The current reference map. 1.12 (R1-D-607, PR-OH-37) keeps 1.11's datasets and fields: the README says to open
+ * the CSV files as text, because a value may look like a formula; 1.11 (R1-D-546, PR-OH-24 of 23 Dec) keeps 1.10's datasets and fields: the README and
  * the manifest's `legal_hold` column no longer state that nothing is held unless the product confirmed it; 1.10 (R1-D-495, PR-FBX-994) adds a Work Inbox item's maker and amount
  * (`maker_id`, `amount_minor`, `amount_currency`; `workflow/0012`); 1.9 (R1-D-443, PR-FBX-903) keeps 1.8's datasets and fields: its
  * archive's offline verifier checks every data folder of a folder profile and opens a restricted
@@ -30,9 +31,13 @@ export function loadExportMap(path: string | URL): ExportMap {
  * export time to the README.
  */
 export const REF_EXPORT_MAP: ExportMap = loadExportMap(
-  new URL("../maps/REF-EXPORT-1.11.json", import.meta.url),
+  new URL("../maps/REF-EXPORT-1.12.json", import.meta.url),
 );
 /** The previous reference map, still emitted during the dual run. */
+export const REF_EXPORT_MAP_1_11: ExportMap = loadExportMap(
+  new URL("../maps/REF-EXPORT-1.11.json", import.meta.url),
+);
+/** An earlier map (kept for archives built under it). */
 export const REF_EXPORT_MAP_1_10: ExportMap = loadExportMap(
   new URL("../maps/REF-EXPORT-1.10.json", import.meta.url),
 );
