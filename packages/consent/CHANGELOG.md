@@ -1,5 +1,17 @@
 # @infrabyx/consent
 
+## 1.8.5
+
+### Patch Changes
+
+- Updated dependencies [e759552]
+- Updated dependencies [e759552]
+  - @infrabyx/contracts@1.100.0
+  - @infrabyx/ui@1.27.0
+  - @infrabyx/config@1.40.6
+  - @infrabyx/crypto@1.22.12
+  - @infrabyx/tenancy@1.49.1
+
 ## 1.8.4
 
 ### Patch Changes
