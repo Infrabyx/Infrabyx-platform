@@ -4145,8 +4145,8 @@ const page = await search.search("documents", {
 **VECTOR:** the interface, `FakeVector` and contract cases. For passages of documents use `RetrievalService` of `@infrabyx/ai`, which already keeps vectors in
 PostgreSQL, seals the text and removes a resource. A second store is not built until a product has vectors of its own.
 
-**OCR and TRANSLATE:** interfaces, `FakeOcr`, `FakeTranslate` and contract cases, so that you can build and test your screens. **No real reader or translator exists
-yet:** each needs a vendor account and the owner's decision.
+**OCR and TRANSLATE:** interfaces, `FakeOcr`, `FakeTranslate` and contract cases, so that you can build and test your screens. The reader is `TesseractOcr` (§7mi). **No real
+translator exists yet:** it needs a vendor account and the owner's decision.
 
 - `extractText` answers lines with page, place (as parts of the page, from the top left) and confidence. Send it the pages that `PdfPort.extractText` marked `needsOcr`.
 - Each page has an `outcome`: `TEXT` with its lines, `BLANK` for a page measured to be empty, or `UNREADABLE` with a reason. **Say "not found" of a file only when
@@ -4345,6 +4345,43 @@ const report = checkIntakeFiles([
   may show, store and log it. It lists 5,000 findings at most; the counts are complete. Run your own rules after it.
 - **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows, off until
   the owner says yes for your product (#355).
+
+## 7mi. The text in pictures and scans (`@infrabyx/connectors`, `@infrabyx/config` minors; PR-OH-39, PR-LD-09; R1-D-620)
+
+`TesseractOcr` reads English and Hindi inside your own worker process. No vendor, no account, no server, and no file leaves the cluster. No migration. It is off until you set
+`ai.ocr.tesseract.enabled`. Install its four optional packages at exactly these versions:
+
+```bash
+pnpm add -E tesseract.js-core@6.1.2 @tesseract.js-data/eng@1.0.0 @tesseract.js-data/hin@1.0.0 @hyzyla/pdfium@3.0.1
+```
+
+```ts
+import { TesseractOcr } from "@infrabyx/connectors/ocr";
+
+const ocr = new TesseractOcr({ storage, enabled });
+const answer = await ocr.extractText({ file, scan, languages: ["en", "hi"], pages });
+const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
+```
+
+| `limits`   | Default | What it limits                                                               |
+| ---------- | ------- | ---------------------------------------------------------------------------- |
+| `atOnce`   | 2       | Files at once in one process, over all adapters                              |
+| `waitMs`   | 60 s    | The wait for a turn; then the call throws (`busy`): try again                |
+| `pageMs`   | 30 s    | One page                                                                     |
+| `fileMs`   | 240 s   | One file                                                                     |
+| `memoryMb` | 512     | Each of the two programs that open a file; a normal page needs less than 100 |
+| `maxBytes` | 25 MiB  | One file                                                                     |
+| `maxPages` | 50      | Pages in one call: send a longer file in parts                               |
+
+- **Call it from a worker, never from a page.** A clear page takes about a second, one that is hard to read ten or more. Give the process `atOnce` × 2 × `memoryMb` of room for the worst file. When you
+  bundle your code, leave `@infrabyx/connectors` and the four packages out of the bundle: the reader starts a file of its own.
+- **Each page is `TEXT`, `BLANK` or `UNREADABLE`** with a reason (`no_words`, `damaged`, `timeout`, `memory`). `BLANK` says that the page holds nothing at all. A scan of an empty sheet is
+  `UNREADABLE`.
+- **When the reader itself fails, the call throws.** Never store "no text" for it.
+- **Never say "not in the document".** Send the pages of `ocrUnreadPages` to a person. Also on a page that was read, handwriting, a stamp or a faint part can be missing: say "not found in what
+  could be read". Show a line with a low `confidence` beside its place in the picture, and let a person confirm amounts and numbers.
+- **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
+- PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 

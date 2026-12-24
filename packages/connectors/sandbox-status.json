@@ -342,6 +342,10 @@
       "port": "DOCGEN",
       "kind": "self-hosted"
     },
+    "tesseract": {
+      "port": "OCR",
+      "kind": "in-process"
+    },
     "docxtemplater": {
       "port": "DOCGEN",
       "kind": "in-process"

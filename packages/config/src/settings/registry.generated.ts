@@ -3705,6 +3705,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 SECRETS; LDC-65, R1-D-299 (the local-file adapter: local and test only; listed unproven so routing refuses it in staging and above)"
   },
   {
+    "key": "ai.ocr.tesseract.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 OCR; PR-OH-39 (off until a deployment has installed the reader's optional packages, guide §7mi)"
+  },
+  {
     "key": "int.docgen.gotenberg.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7796,6 +7809,7 @@ export type SettingValueMap = {
   "int.storage_target.s3.enabled": boolean;
   "int.video_meet.livekit.enabled": boolean;
   "int.secrets.local_file.enabled": boolean;
+  "ai.ocr.tesseract.enabled": boolean;
   "int.docgen.gotenberg.enabled": boolean;
   "int.av.clamav.enabled": boolean;
   "int.egress.governed.enabled": boolean;

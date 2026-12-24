@@ -92,6 +92,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 749               | `notify` 0012                                                                                  |
 | run 762               | `connectors` 0021                                                                              |
 | run 764               | `export` 0007                                                                                  |
+| run 770               | `config` 0014, then `infrabyx-migrate --settings`                                              |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -154,6 +155,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   5 packages attested (log entries 4579741531 to 4579742254), checksums equal; `consent` 1.9.0, `export` 1.25.0, `seed` 1.7.0. No migration. Not announced on its own (owner).
 - **PR-OH-33, PR-FBX-103, 1008, PR-LD-16, PR-UDF-139, [#818](https://github.com/Infrabyx/Infrabyx-platform/pull/818), `f83bfb0`** (guide §7ma, §7mc, §7md). Version PR [#819](https://github.com/Infrabyx/Infrabyx-platform/pull/819), `0a28090`; release run 768 (51672528786):
   23 packages attested (log entries 4579914420 to 4579917513), checksums equal; `config` 1.41.0, `connectors` 1.65.0, `contracts` 1.101.0, `export` 1.26.0, `tenancy` 1.50.0, `ui` 1.28.0. No migration. Not announced on its own (owner).
+- **PR-FBX-104 (step 1), PR-FBX-105, PR-LD-07, [#820](https://github.com/Infrabyx/Infrabyx-platform/pull/820), `a3b7c0c`** (guide §7me, §7mg, §7mh). Version PR [#821](https://github.com/Infrabyx/Infrabyx-platform/pull/821), `65863c5`; release run 770 (51681196328):
+  23 packages attested (log entries 4580207971 to 4580212839), checksums equal; `config` 1.42.0, `contracts` 1.102.0, `export` 1.27.0, `ui` 1.29.0. Migration `config` 0014, then `infrabyx-migrate --settings`. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
