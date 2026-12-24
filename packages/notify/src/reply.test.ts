@@ -1,5 +1,6 @@
 // Inbound replies, the pure parts (PR-LDC-50; R1-D-177; plan §4 and §7).
 import { describe, expect, it } from "vitest";
+import { INBOUND_MAIL_LIMITS } from "@infrabyx/contracts/ports";
 import {
   base32,
   htmlToText,
@@ -204,6 +205,60 @@ describe("HTML replies are converted to text, never rendered", () => {
     );
     expect(htmlToText("<p>Mine</p><blockquote>theirs</blockquote>").trim()).toBe("Mine");
   });
+
+  it("reads broken and unusual HTML like a browser's text", () => {
+    const text = (h: string) => htmlToText(h).trim();
+    expect(text("a <!-- <p>no</p> --> b<!-- open")).toBe("a  b open");
+    expect(text("5 < 6 and <b>bold</b> <img src=x")).toBe("5 bold <img src=x");
+    expect(text("<SCRIPT>no()</Script >yes<style>p{}")).toBe("yesp{}");
+    expect(text("İ<P>one</P><H2>two</H2>three<hr>four")).toBe("İone\ntwo\nthree\nfour");
+    expect(text("a<header>b</header>")).toBe("ab");
+    expect(text('<p>Mine</p><BLOCKQUOTE type="cite">theirs<p>and more')).toBe("Mine");
+  });
+
+  it("takes time by the size of the message and not by what a sender puts into it", () => {
+    const size = 2_000_000;
+    const units = [
+      "<",
+      "<!--",
+      "<div ",
+      "<script ",
+      "<script>",
+      "<blockquote>",
+      "</",
+      " ",
+      "\t",
+      "&",
+    ];
+    for (const unit of [
+      ...units,
+      "<div class=",
+      "<title>\n",
+      "On wrote: ",
+      "-",
+      "_",
+      "> ",
+      "\n",
+      "-\n",
+      "On\n",
+      "A",
+    ]) {
+      const hostile = unit.repeat(size / unit.length) + "x";
+      const started = performance.now();
+      replyText({ html: hostile });
+      replyText({ text: hostile });
+      // Milliseconds; the first of these used to take minutes.
+      expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(5_000);
+    }
+  }, 60_000);
+
+  it("reads one line as long as a message can be", () => {
+    for (const c of ["_", "-", ">", " ", "\n", "A", "<", "&", "On wrote:", "*From: "]) {
+      const long = c.repeat(INBOUND_MAIL_LIMITS.maxBytes / c.length);
+      expect(() => replyText({ html: long }), c).not.toThrow();
+      expect(() => replyText({ text: `On a\n${long}\n${long}` }), c).not.toThrow();
+    }
+  }, 60_000);
 
   it("prefers text/plain, falls back to HTML, caps at 20 000 characters, drops controls", () => {
     expect(replyText({ text: "plain", html: "<p>html</p>" })).toBe("plain");

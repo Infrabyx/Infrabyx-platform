@@ -204,42 +204,85 @@ function decodeEntities(s: string): string {
   });
 }
 
-/** Where mail clients start the quoted part of an HTML reply; everything from there is cut. */
-const HTML_QUOTE_STARTS = [
-  /<div[^>]*class=["']?[^"'>]*\bgmail_quote\b/i, // Gmail
-  /<div[^>]*id=["']?appendonsend\b/i, // Outlook
-  /<div[^>]*id=["']?divRplyFwdMsg\b/i, // Outlook
-  /<div[^>]*class=["']?[^"'>]*\bmoz-cite-prefix\b/i, // Thunderbird
-  /<blockquote[^>]*type=["']?cite\b/i, // Apple Mail
-  /<div[^>]*class=["']?[^"'>]*\byahoo_quoted\b/i, // Yahoo
-];
+/** How mail clients mark the element that starts the quoted part of an HTML reply. */
+const QUOTE_START: Readonly<Record<string, RegExp>> = {
+  // Gmail, Thunderbird, Yahoo; then Outlook (two forms).
+  div: /class=["']?[^"'>]{0,200}\b(gmail_quote|moz-cite-prefix|yahoo_quoted)\b|id=["']?(appendonsend|divRplyFwdMsg)\b/i,
+  blockquote: /type=["']?cite\b/i, // Apple Mail
+};
+/** Elements whose content is never text to read. */
+const UNREAD = new Set(["head", "script", "style", "title", "template"]);
+const ENDS_LINE = /^(p|div|li|tr|h[1-6]|table|ul|ol)$/;
+/** As much of a tag as is looked at: its name and the marks above stand at its start. */
+const TAG_LOOK = 1000;
 
-/** HTML to plain text, for reading only: nothing is rendered, scripts and styles are dropped. */
+/**
+ * HTML to plain text, for reading only: nothing is rendered, scripts and styles are dropped, and the
+ * quoted part of a reply is cut. One pass from start to end, so that the time grows with the size and
+ * with nothing else: the sender chooses every byte of it (R1-D-622).
+ */
 export function htmlToText(html: string): string {
-  let h = html.slice(0, 2 * INBOUND_MAIL_LIMITS.maxBytes);
-  for (const re of HTML_QUOTE_STARTS) {
-    const at = h.search(re);
-    if (at >= 0) h = h.slice(0, at);
+  const h = html.slice(0, 2 * INBOUND_MAIL_LIMITS.maxBytes);
+  // ASCII only, so that every position in `low` is the same position in `h`.
+  const low = h.replace(/[A-Z]+/g, (x) => x.toLowerCase());
+  const out: string[] = [];
+  const missing = new Set<string>();
+  /** The position after `mark`, or -1; a mark that is not found once is not looked for again. */
+  const after = (mark: string, from: number): number => {
+    if (missing.has(mark)) return -1;
+    const at = low.indexOf(mark, from);
+    if (at < 0) missing.add(mark);
+    return at < 0 ? -1 : at + mark.length;
+  };
+  /** The position after the end of the element `name`, or -1 when it has none. */
+  const afterElement = (name: string, from: number): number => {
+    const at = after(`</${name}`, from);
+    return at < 0 ? -1 : after(">", at);
+  };
+  let i = 0;
+  while (i < h.length) {
+    const open = low.indexOf("<", i);
+    if (open < 0) break;
+    out.push(h.slice(i, open));
+    if (low.startsWith("<!--", open)) {
+      const end = after("-->", open + 4);
+      i = end < 0 ? open + 4 : end;
+      continue;
+    }
+    const end = after(">", open);
+    if (end < 0) {
+      i = open;
+      break;
+    }
+    const tag = low.slice(open, Math.min(end, open + TAG_LOOK));
+    const name = /^<\/?([a-z][a-z0-9]*)/.exec(tag)?.[1] ?? "";
+    const closing = tag.startsWith("</");
+    i = end;
+    if (closing) {
+      if (ENDS_LINE.test(name)) out.push("\n");
+    } else if (QUOTE_START[name]?.test(tag)) {
+      return tidy(out);
+    } else if (UNREAD.has(name) || name === "blockquote") {
+      const done = afterElement(name, end);
+      if (done >= 0) i = done;
+    } else if (name === "br" || name === "hr") out.push("\n");
   }
-  h = h
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(head|script|style|title|template)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<blockquote\b[\s\S]*?<\/blockquote\s*>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h[1-6]|table|ul|ol)\s*>/gi, "\n")
-    .replace(/<(hr|p|div|li|tr)\b[^>]*>/gi, (m) => (/^<hr/i.test(m) ? "\n" : ""))
-    .replace(/<[^>]*>/g, "");
-  return decodeEntities(h)
-    .replace(/\u00a0/g, " ")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n");
+  out.push(h.slice(i));
+  return tidy(out);
 }
+
+const tidy = (parts: readonly string[]): string =>
+  decodeEntities(parts.join(""))
+    .replace(/\u00a0/g, " ")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
 
 const CUT_LINES: readonly RegExp[] = [
   /^-{2,}\s*Original Message\s*-{2,}\s*$/i, // Outlook, older clients
   /^-{2,}\s*Forwarded message\s*-{2,}\s*$/i,
   /^_{10,}\s*$/, // Outlook's rule above its header block
-  /^-- $/, // the signature delimiter (RFC 3676 §4.3)
   /^Sent from my (iPhone|iPad|Android|mobile)/i,
 ];
 
@@ -251,6 +294,13 @@ const WROTE_END = /^.{0,300}\bwrote:\s*$/;
 const OUTLOOK_FROM = /^\*?From:\*?\s.+/;
 const OUTLOOK_NEXT = /^\*?(Sent|Date|To):\*?\s.+/;
 
+/** How a line starts that can match one of the patterns above; no other line is held against them. */
+const MAY_CUT = /^[-_OSsF*]/;
+/** Nor is a longer line: millions of one character in a row would end in a stack overflow. */
+const LINE_LOOK = 2_000;
+
+const look = (line = ""): string => line.trim().slice(0, LINE_LOOK);
+
 /** Removes quoted history and the signature; keeps the reply's own text. */
 export function stripQuoted(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -258,17 +308,21 @@ export function stripQuoted(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
     const t = line.trim();
+    if (t.startsWith(">")) continue;
+    if (t.length > LINE_LOOK || !MAY_CUT.test(t)) {
+      kept.push(line.trimEnd());
+      continue;
+    }
     if (ON_WROTE.test(t)) break;
-    if (ON_START.test(t) && WROTE_END.test((lines[i + 1] ?? "").trim())) break;
-    if (CUT_LINES.some((re) => re.test(line) || re.test(t))) break;
+    if (ON_START.test(t) && WROTE_END.test(look(lines[i + 1]))) break;
+    // Only the signature delimiter needs the space at its end.
+    if (line === "-- " || CUT_LINES.some((re) => re.test(t))) break;
     if (
       OUTLOOK_FROM.test(t) &&
-      (OUTLOOK_NEXT.test((lines[i + 1] ?? "").trim()) ||
-        OUTLOOK_NEXT.test((lines[i + 2] ?? "").trim()))
+      (OUTLOOK_NEXT.test(look(lines[i + 1])) || OUTLOOK_NEXT.test(look(lines[i + 2])))
     )
       break;
-    if (/^>/.test(t)) continue;
-    kept.push(line.replace(/[ \t]+$/, ""));
+    kept.push(line.trimEnd());
   }
   return kept.join("\n").trim();
 }
@@ -284,5 +338,7 @@ export function replyText(email: Pick<Email, "text" | "html">): string {
   // Control characters other than tab and line feed are removed (never rendered, never stored).
   // eslint-disable-next-line no-control-regex
   const clean = stripQuoted(source).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
-  return [...clean].slice(0, INBOUND_MAIL_LIMITS.maxTextChars).join("");
+  // A character is at most two units long.
+  const start = clean.slice(0, 2 * INBOUND_MAIL_LIMITS.maxTextChars);
+  return [...start].slice(0, INBOUND_MAIL_LIMITS.maxTextChars).join("");
 }
