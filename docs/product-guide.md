@@ -3956,6 +3956,21 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lo. Staff keys that came and went, and off only with a checker (`@infrabyx/config`, `@infrabyx/tenancy`, `@infrabyx/connectors`, `@infrabyx/contracts` minors; security; #347; R1-D-594)
+
+- **Migrations:** `config` 0012 and `tenancy` 0048, before the new version starts.
+- **Staff keys:** run `applyRealm` again for your staff realm. It turns on Keycloak's events of credentials added and removed and lets the
+  adapter read them. `StaffKeys` then also announces a key that was added and removed between two runs. Nothing changes in your code.
+  In a realm without the `staff` profile that holds platform staff, set `passkeyEvents: true`.
+- **The notice:** `StaffKeyAdded` carries `removed_at` for a key that is gone again. Say so in the text of `staff.key_added`.
+- **The result of `sync`** has two more fields: `unseen`, and `eventsRead`. Until the events are read, `staffAccessReadiness` gives the
+  warning `key_events_off`; show its text as you do for the others.
+- **How long:** 7 days, or `signInEventDays` where you set it. A realm that keeps events already keeps its own period.
+- **Settings where only switching off needs a checker** (`mcDeactivate`: `ai.kill.*`, `a11y.live_captions.enabled`,
+  `trust.trust_centre.enabled` and your own): `false` now answers `status: "pending"` also where no value is stored, when the setting is on
+  by its default or by a wider scope. A script or seed that stores such a `false` directly is refused by the database guard.
+- **The guard's rules:** nothing to load again, if you ran `infrabyx-migrate --settings` after `config` 0011.
+
 ## 7lh. What people ask about their own data (`@infrabyx/consent`, `@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/hlp` minors; migration `consent` 0009; PR-EQ-026 (1), #345; R1-D-587)
 
 `RightsRequests` is one register and one desk for access, correction, erasure, nomination and grievance requests (DPDP Act
