@@ -286,7 +286,7 @@ export class StaffKeys {
 
   /**
    * The keys that only the events tell of. Every key known of this person, there or gone, accounts
-   * for one "added" event of its kind at its own date; what is left over came and went unseen. The
+   * for one "added" event of its kind at its own date, and keeps that event's id; what is left over came and went unseen. The
    * event's own key id is not used: the browser sends it, so it could name an older key. A key left
    * over is kept as a row, so the overlap of the next read finds it.
    */
@@ -298,19 +298,26 @@ export class StaffKeys {
   ): Promise<number> {
     if (events.length === 0) return 0;
     const rows = (
-      await tx.query<{ key_id: string; kind: string; added_at: Date }>(
-        "select key_id, kind, added_at from tenancy.staff_key where user_id = $1 order by added_at, key_id",
+      await tx.query<{ key_id: string; kind: string; added_at: Date; event_id: string | null }>(
+        "select key_id, kind, added_at, event_id from tenancy.staff_key where user_id = $1 order by added_at, key_id",
         [userId],
       )
     ).rows;
     const time = (e: IdentityPasskeyEvent) => new Date(e.at).getTime();
-    const free = new Set(rows);
+    const taken = new Set(rows.map((r) => r.event_id));
+    const free = new Set(rows.filter((r) => !r.event_id));
     const removals = events.filter(
       (e) => e.what === "removed" && !rows.some((r) => r.key_id === e.keyId),
     );
-    const found: Array<{ id: string; kind: IdentityPasskey["kind"]; added: Date; gone: Date }> = [];
+    const found: Array<{
+      id: string;
+      event: string;
+      kind: IdentityPasskey["kind"];
+      added: Date;
+      gone: Date;
+    }> = [];
     for (const e of events) {
-      if (e.what !== "added") continue;
+      if (e.what !== "added" || taken.has(e.id)) continue;
       const t = time(e);
       const own = [...free].find((r) => {
         const d = t - r.added_at.getTime();
@@ -318,12 +325,17 @@ export class StaffKeys {
       });
       if (own) {
         free.delete(own);
+        await tx.query(
+          "update tenancy.staff_key set event_id = $3 where user_id = $1 and key_id = $2",
+          [userId, own.key_id, e.id],
+        );
         continue;
       }
       const i = removals.findIndex((r) => r.kind === e.kind && time(r) >= t);
       const end = i < 0 ? undefined : removals.splice(i, 1)[0];
       found.push({
         id: end?.keyId ?? `event:${e.id}`,
+        event: e.id,
         kind: e.kind,
         added: new Date(t),
         gone: end ? new Date(time(end)) : new Date(),
@@ -341,6 +353,7 @@ export class StaffKeys {
       )
         found.push({
           id: r.keyId ?? `event:${r.id}`,
+          event: r.id,
           kind: r.kind,
           added: new Date(time(r)),
           gone: new Date(time(r)),
@@ -348,9 +361,9 @@ export class StaffKeys {
     let told = 0;
     for (const k of found) {
       const row = await tx.query(
-        `insert into tenancy.staff_key (tenant_id, user_id, key_id, kind, added_at, removed_at)
-           values ($1, $2, $3, $4, $5, $6) on conflict (tenant_id, user_id, key_id) do nothing returning 1`,
-        [PLATFORM_TENANT_ID, userId, k.id, k.kind, k.added, k.gone],
+        `insert into tenancy.staff_key (tenant_id, user_id, key_id, kind, added_at, removed_at, event_id)
+           values ($1, $2, $3, $4, $5, $6, $7) on conflict (tenant_id, user_id, key_id) do nothing returning 1`,
+        [PLATFORM_TENANT_ID, userId, k.id, k.kind, k.added, k.gone, k.event],
       );
       if (row.rows.length === 0) continue;
       told += 1;

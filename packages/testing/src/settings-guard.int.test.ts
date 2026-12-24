@@ -55,8 +55,10 @@ const offKey: SettingDef = {
 };
 /** On unless somebody says otherwise. */
 const onKey: SettingDef = { ...offKey, key: "eqr.alerts.on", default: true };
+const dueOnKey: SettingDef = { ...onKey, key: "eqr.due.on" };
 /** Off by default and never touched, as in a tenant being created. */
 const freshKey: SettingDef = { ...offKey, key: "eqr.fresh.switch" };
+const dueKey: SettingDef = { ...offKey, key: "eqr.due.switch" };
 const roleKey: SettingDef = { ...offKey, key: "eqr.role.switch", roleOverride: true };
 const offPattern: SettingDef = {
   ...offKey,
@@ -77,6 +79,8 @@ const defs = [
   locked,
   offKey,
   onKey,
+  dueKey,
+  dueOnKey,
   freshKey,
   roleKey,
   offPattern,
@@ -513,7 +517,7 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
   });
 
   it("counts a version that is due but not activated yet as on (#347 (2))", async () => {
-    await wipe(offKey.key);
+    await wipe(dueKey.key);
     const past = () => new Date(Date.now() - 1000).toISOString();
     const scheduled = async (key: string, tier: string, scope: string | null, value: unknown) =>
       db.admin.query(
@@ -530,23 +534,33 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
           past(),
         ],
       );
-    await scheduled(offKey.key, "TENANT", "tnt_a", true);
-    expect((await svc.explain(maker, offKey.key)).value).toBe(true);
-    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
-    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
-    await db.admin.query("delete from config.setting_version where key = $1", [offKey.key]);
+    await scheduled(dueKey.key, "TENANT", "tnt_a", true);
+    expect((await svc.explain(maker, dueKey.key)).value).toBe(true);
+    expect((await svc.set(maker, dueKey.key, T, false)).status).toBe("pending");
+    await expect(put(dueKey.key, false)).rejects.toThrow(REFUSED);
+    // Nor by taking the due version back, and a later false that needs a checker leaves it in force.
+    for (const status of ["WITHDRAWN", "SUPERSEDED"])
+      await expect(
+        raw(
+          "update config.setting_version set status = $2 where key = $1 and status = 'SCHEDULED'",
+          [dueKey.key, status],
+        ),
+      ).rejects.toThrow(/under maker-checker/);
+    await unguarded(() => scheduled(dueKey.key, "TENANT", "tnt_a", false));
+    expect((await svc.explain(maker, dueKey.key)).value).toBe(true);
+    await db.admin.query("delete from config.setting_version where key = $1", [dueKey.key]);
     // The same at a wider scope, and for a removal over which a due false would take over.
-    await scheduled(offKey.key, "PLATFORM", null, true);
-    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
-    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
-    await db.admin.query("delete from config.setting_version where key = $1", [offKey.key]);
-    await wipe(onKey.key);
-    await svc.set(maker, onKey.key, T, true);
-    await unguarded(() => scheduled(onKey.key, "PLATFORM", null, false));
-    await expect(clear(onKey.key)).rejects.toThrow(/no approved request/);
-    expect((await svc.set(maker, onKey.key, T, null)).status).toBe("pending");
-    await db.admin.query("delete from config.setting_version where key = $1", [onKey.key]);
-    await wipe(onKey.key);
+    await scheduled(dueKey.key, "PLATFORM", null, true);
+    expect((await svc.set(maker, dueKey.key, T, false)).status).toBe("pending");
+    await expect(put(dueKey.key, false)).rejects.toThrow(REFUSED);
+    await db.admin.query("delete from config.setting_version where key = $1", [dueKey.key]);
+    await wipe(dueOnKey.key);
+    await svc.set(maker, dueOnKey.key, T, true);
+    await unguarded(() => scheduled(dueOnKey.key, "PLATFORM", null, false));
+    await expect(clear(dueOnKey.key)).rejects.toThrow(/no approved request/);
+    expect((await svc.set(maker, dueOnKey.key, T, null)).status).toBe("pending");
+    await db.admin.query("delete from config.setting_version where key = $1", [dueOnKey.key]);
+    await wipe(dueOnKey.key);
   });
 
   it("counts the other roles a person can hold, and asks for a templated key itself", async () => {

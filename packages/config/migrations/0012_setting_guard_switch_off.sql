@@ -97,6 +97,18 @@ create or replace function config.setting_version_rule_guard() returns trigger
   declare
     v_rule text;
   begin
+    -- A due `true` keeps the setting on until the sweep moves it: it is not taken back without the
+    -- checker, only passed over when a later version is in force (`SettingsService.withdraw` refuses too).
+    if tg_op = 'UPDATE' and old.status = 'SCHEDULED' and new.status in ('WITHDRAWN', 'SUPERSEDED')
+       and old.value = 'true'::jsonb and old.effective_from <= clock_timestamp()
+       and config.setting_rule_of(old.key) = 'governed_off'
+       and not (new.status = 'SUPERSEDED' and exists (
+         select 1 from config.setting_version v
+          where v.key = old.key and v.tier = old.tier and v.scope_id is not distinct from old.scope_id
+            and v.status = 'ACTIVE' and v.effective_from > old.effective_from)) then
+      raise exception 'setting_version: % is on by a version that is due; switching it off is under maker-checker',
+        old.key using errcode = 'check_violation';
+    end if;
     if new.status not in ('SCHEDULED', 'ACTIVE') then
       return new;
     end if;

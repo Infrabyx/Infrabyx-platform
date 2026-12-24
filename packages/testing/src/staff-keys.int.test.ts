@@ -486,12 +486,29 @@ describe("owner answer #343: a new key on a staff account", () => {
     const two = await keys.sync();
     expect(two).toMatchObject({ unseen: 1 });
     expect(two.eventGaps).not.toContain(SEC);
+    // A long read stops right after a key that is listed; another came and went seconds later. Its event
+    // is not taken for the first key's, which already has its own.
+    const late = t - 7_200_000;
+    const iso = (ms: number) => new Date(late + ms).toISOString();
+    await db.admin.query(
+      `update tenancy.staff_key_read set events_from = $1, first_read_at = least(first_read_at, $1)
+        where user_id = $2`,
+      [iso(-1000), SEC],
+    );
+    give(SEC, "sec-edge", "passkey", new Date(late));
+    told.set(sub, [
+      { id: "g-0", what: "removed", kind: "passkey", at: iso(-10), keyId: "sec-stays" },
+      { id: "g-1", what: "added", kind: "passkey", at: iso(20) },
+      { id: "g-2", what: "added", kind: "passkey", at: iso(3000) },
+    ]);
+    expect(await keys.sync()).toMatchObject({ added: 1, announced: 1, unseen: 0 });
+    expect(await keys.sync()).toMatchObject({ announced: 1, unseen: 1 });
     page = 100;
     // The provider deleted events from before this read: said, not taken for "nothing happened".
     keptFrom = Date.now();
     expect((await keys.sync()).eventGaps).toContain(SEC);
     keptFrom = 0;
-    expect(await count()).toBe(before + 4);
+    expect(await count()).toBe(before + 6);
   });
 
   it("does not announce the old key a new member removed before their first read", async () => {

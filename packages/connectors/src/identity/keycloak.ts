@@ -203,7 +203,7 @@ export interface KeycloakRealmSpec {
    * Keep an event each time a person adds or removes a passkey or another credential, and let the
    * admin service account read them, for `passkeyEventsOf` (`StaffKeys`; owner answer #347 (1)). On
    * by default in a realm with the `staff` profile. They are kept for `signInEventDays`, or for 7
-   * days without it. Where that is omitted and the realm holds events already, `applyRealm` only
+   * days without it. Where that is omitted or 0 and the realm holds events already, `applyRealm` only
    * adds these two kinds and changes no period; under 3 hours they are not read (`not_enabled`). Keycloak stores the IP address with each event.
    */
   passkeyEvents?: boolean;
@@ -1900,7 +1900,7 @@ export class KeycloakIdentity implements IdentityPort {
     if (exists.status === 404) await call("POST", "", rep);
     else {
       const { roles: _r, clients: _c, components: _k, ...settings } = rep;
-      if (o.spec.signInEventDays === undefined && keepsPasskeyEvents(o.spec)) {
+      if (!o.spec.signInEventDays && keepsPasskeyEvents(o.spec)) {
         // Events somebody already keeps in this realm stay, and so does how long they are kept, also
         // when they are switched off just now. Never shortened and never lengthened here.
         const now = await call<KcEventsConfig>("GET", `/${realm}/events/config`);
@@ -1911,7 +1911,13 @@ export class KeycloakIdentity implements IdentityPort {
           delete settings["eventsExpiration"];
         if (now.eventsEnabled)
           settings["enabledEventTypes"] = [
-            ...new Set([...(now.enabledEventTypes ?? []), ...Object.keys(PASSKEY_EVENTS)]),
+            ...new Set([
+              // 0 asks for no sign-in events: their type goes, what is stored runs its own period.
+              ...(now.enabledEventTypes ?? []).filter(
+                (t) => o.spec.signInEventDays === undefined || !(t in SIGN_IN_EVENTS),
+              ),
+              ...Object.keys(PASSKEY_EVENTS),
+            ]),
           ];
       }
       await call("PUT", `/${realm}`, settings);

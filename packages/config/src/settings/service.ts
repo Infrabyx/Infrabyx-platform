@@ -284,12 +284,20 @@ export class SettingsService {
       const stored = await this.o.store.read(tx, key, refs);
       if (!versions) return stored;
       const due = await versions.scheduledDue(tx, key, refs, this.now());
+      const all = def.mcDeactivate
+        ? await versions.dueWithin?.(tx, key, "USER", ctx.tenantId, this.now())
+        : undefined;
       const inForce: SettingAt[] = [];
-      for (const d of due)
+      const latestFirst = (all ?? due)
+        .filter((d) => refs.some((r) => sameRef(r, d.ref)))
+        .sort((a, b) => Date.parse(b.effectiveFrom) - Date.parse(a.effectiveFrom));
+      for (const d of latestFirst)
         // One that still needs a checker does not count as in force; `activateDue` withdraws it.
+        // Then the one due before it does.
         if (
-          d.approvalRequestId !== null ||
-          !(await this.needsChecker(tx, ctx, this.defOf(key), d.value, stored, d.ref))
+          !inForce.some((f) => sameRef(f.ref, d.ref)) &&
+          (d.approvalRequestId !== null ||
+            !(await this.needsChecker(tx, ctx, this.defOf(key), d.value, stored, d.ref)))
         )
           inForce.push(d);
       return overlayDue(stored, inForce);
@@ -1405,7 +1413,9 @@ export class SettingsService {
     const held = own || (stored.find((r) => sameRef(r, ref))?.value ?? null);
     if ((held === null && value === null) || (held !== null && held !== true)) return false;
     if (held === true && value === false) return true;
-    const outer = await this.o.store.outer?.(tx, def.key, ref.tier, tenantId);
+    const outer = (await this.o.store.outer?.(tx, def.key, ref.tier, tenantId))?.filter(
+      (r) => !sameRef(r, ref),
+    );
     if (!outer) return true;
     const wider = (due ?? []).filter(
       (d) => !sameRef(d.ref, ref) && (d.ref.tier !== ref.tier || PEER_TIERS.has(ref.tier)),

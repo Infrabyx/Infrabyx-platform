@@ -10,5 +10,5 @@
   "0009_product_branch_role_tiers.sql": "995be25837bc000258314cf2b2f8b6a6180c85d1c28ab191eaa693a496bff8f7",
   "0010_setting_guard.sql": "bb0a71c0e9f14c06fbc5fa93ba74a38760bb33a4c1b54dc832ca39571f926c12",
   "0011_setting_guard_removal.sql": "f9943be48f5eaedab6853c4404a0ed23a74145e68ee7b54097459b30b5105a73",
-  "0012_setting_guard_switch_off.sql": "fed4d345bb70ca62eb022a1ca047ad1a458e150698bc472aa111db92c66644a1"
+  "0012_setting_guard_switch_off.sql": "42e8ec4cfacf2a5e2229ee59e556602c42fddcf653c9f49c18d4d2a5c2d1f8f9"
 }

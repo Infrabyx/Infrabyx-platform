@@ -180,7 +180,7 @@ export interface SettingVersionStore {
     now: Date,
   ): Promise<SettingAt[]>;
   /**
-   * Every SCHEDULED version due at `now`, not only the latest of its scope, in the tiers up to and
+   * Every SCHEDULED version due at `now`, not only the latest of its scope, latest first, in the tiers up to and
    * including `tier`, for the platform's own scopes and `tenantId`'s. Without it, switching off an `mcDeactivate` key always asks a checker.
    */
   dueWithin?(
@@ -546,6 +546,7 @@ export class MemorySettingVersions implements SettingVersionStore {
           tierRank(r.tier) <= tierRank(tier) &&
           (r.tenantId === null || r.tenantId === tenantId),
       )
+      .sort((a, b) => Date.parse(b.effectiveFrom!) - Date.parse(a.effectiveFrom!) || b.seq - a.seq)
       .map((r) => ({
         ref: { tier: r.tier, scopeId: r.scopeId },
         value: r.value,
@@ -1161,7 +1162,8 @@ export class PgSettingVersions implements SettingVersionStore {
       `select tier, scope_id, value, id, effective_from, mc_request_id
          from config.setting_version
         where key = $1 and status = 'SCHEDULED' and effective_from <= $2 and tier = any($3::text[])
-          and (tenant_id is null or tenant_id = $4)`,
+          and (tenant_id is null or tenant_id = $4)
+        order by effective_from desc, seq desc`,
       [key, now, SETTING_TIERS.slice(0, tierRank(tier) + 1), tenantId],
     );
     return r.rows.map(toSettingAt);
