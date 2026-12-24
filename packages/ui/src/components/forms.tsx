@@ -20,6 +20,7 @@ export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
  *   (`type="button"`, no name or value) and says why, in text after it linked by `aria-describedby`
  *   (standard §2.4: "reason in help text").
  * - `icon`: a decorative leading icon; the label carries the meaning.
+ * - `form`: the id of the form it posts, when the button stands outside it (PR-EQ-037).
  * - `formNoValidate`: posts a `ValidatedForm` without its check ("Back" in a form of several steps).
  */
 export function Button({
@@ -33,7 +34,9 @@ export function Button({
   loadingLabel,
   disabledReason,
   icon,
+  form,
   formNoValidate,
+  describedBy,
   t = en,
   ...data
 }: {
@@ -47,7 +50,10 @@ export function Button({
   loadingLabel?: string;
   disabledReason?: string;
   icon?: ReactNode;
+  form?: string;
   formNoValidate?: boolean;
+  /** The id of text about this button that is already on the page ("Closes 3 matters"). */
+  describedBy?: string;
   t?: Messages;
   [dataAttr: `data-${string}`]: string | undefined;
 }) {
@@ -67,11 +73,16 @@ export function Button({
       type={inert ? "button" : type}
       name={inert ? undefined : name}
       value={inert ? undefined : value}
+      form={inert ? undefined : form}
       formNoValidate={inert ? undefined : formNoValidate}
       disabled={disabled}
       aria-disabled={inert ? true : undefined}
       aria-busy={loading ? true : undefined}
-      aria-describedby={disabledReason !== undefined ? reasonId : undefined}
+      aria-describedby={
+        [describedBy, disabledReason !== undefined ? reasonId : undefined]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       {...data}
     >
       {loading ? <span className="ibx-button__spinner" aria-hidden="true" /> : null}
@@ -412,6 +423,115 @@ export function CheckboxField(p: {
         <input type="hidden" name={p.name ?? p.id} value={p.value ?? "yes"} />
       ) : null}
     </div>
+  );
+}
+
+/** The two state words of a switch; the stylesheet shows the one that applies. */
+function SwitchState({ on, off }: { on: string; off: string }) {
+  return (
+    <span className="ibx-switch__state" aria-hidden="true">
+      <span className="ibx-switch__on">{on}</span>
+      <span className="ibx-switch__off">{off}</span>
+    </span>
+  );
+}
+
+/**
+ * A choice in a form drawn as a switch, with its state in words beside it ("On", "Off"), so it is
+ * never read from colour or position alone (PR-EQ-048). It is a native checkbox: Space changes it,
+ * it posts `value` when on and nothing when off, and it works without script. For a change that
+ * takes effect at once, use `SwitchForm`. Never for consent (`CheckboxField`).
+ */
+export function SwitchField(p: {
+  id: string;
+  name?: string;
+  label: ReactNode;
+  helpKey: string;
+  /** Whether it is on when the page loads. */
+  checked: boolean;
+  value?: string;
+  hint?: ReactNode;
+  /** The state words; "On" and "Off" by default. */
+  onLabel?: string;
+  offLabel?: string;
+  /** Why it cannot be changed. */
+  disabledReason?: string;
+  t?: Messages;
+}) {
+  const t = p.t ?? en;
+  const hintId = p.hint ? `${p.id}-hint` : undefined;
+  const reasonId = p.disabledReason !== undefined ? `${p.id}-reason` : undefined;
+  return (
+    <div className="ibx-switch-field">
+      <label className="ibx-switch" htmlFor={p.id}>
+        <span className="ibx-switch__label">{p.label}</span>
+        <input
+          className="ibx-switch__input"
+          type="checkbox"
+          role="switch"
+          id={p.id}
+          name={p.name ?? p.id}
+          value={p.value ?? "yes"}
+          defaultChecked={p.checked}
+          disabled={p.disabledReason !== undefined || undefined}
+          aria-describedby={[hintId, reasonId].filter(Boolean).join(" ") || undefined}
+          data-help-key={p.helpKey}
+        />
+        <SwitchState
+          on={p.onLabel ?? t.t("ui.switch.on")}
+          off={p.offLabel ?? t.t("ui.switch.off")}
+        />
+      </label>
+      {p.hint ? (
+        <p className="ibx-field__hint" id={hintId}>
+          {p.hint}
+        </p>
+      ) : null}
+      {reasonId ? (
+        <p className="ibx-check__reason" id={reasonId}>
+          {p.disabledReason}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A switch that takes effect at once, for a menu or a page's head (PR-EQ-048): one button in a form
+ * of its own that posts the other state (`name` = "on" or "off"); the page comes back with the new
+ * one. `role="switch"` with `aria-checked`, and the state in words.
+ */
+export function SwitchForm(p: {
+  action: string;
+  name: string;
+  label: ReactNode;
+  on: boolean;
+  onLabel?: string;
+  offLabel?: string;
+  /** A hidden field the product's form handling needs (a CSRF token). */
+  csrf?: { name: string; value: string };
+  t?: Messages;
+}) {
+  const t = p.t ?? en;
+  return (
+    <form className="ibx-switch-form" method="post" action={p.action}>
+      {p.csrf ? <input type="hidden" name={p.csrf.name} value={p.csrf.value} /> : null}
+      <button
+        className="ibx-switch"
+        type="submit"
+        role="switch"
+        aria-checked={p.on}
+        name={p.name}
+        value={p.on ? "off" : "on"}
+      >
+        <span className="ibx-switch__label">{p.label}</span>
+        <span className="ibx-switch__input" aria-hidden="true" />
+        <SwitchState
+          on={p.onLabel ?? t.t("ui.switch.on")}
+          off={p.offLabel ?? t.t("ui.switch.off")}
+        />
+      </button>
+    </form>
   );
 }
 

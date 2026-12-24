@@ -24,6 +24,8 @@ export interface NavPage {
   /** One short line under the label, linked by `aria-describedby`. */
   hint?: string;
   current?: boolean;
+  /** Opens another website: a new tab, with a mark and the words "(opens in a new tab)" (PR-EQ-048). */
+  newTab?: boolean;
   /** A decorative icon before the label (hidden from assistive technology; R1-D-480). */
   icon?: ReactNode;
   /** A count after the label: a pill in the sidebar and menus, "· n" on a page tab (R1-D-480). */
@@ -273,7 +275,11 @@ export function tooltipStep(
 // component (PR-FBX-991). Here, not in the client modules: a value a server module imports from a
 // "use client" module is a client reference, not the value.
 /** The keys `LinkMenu` reads (a count's hidden text). */
-export const LINK_MENU_KEYS: readonly string[] = ["ui.nav.count", "ui.nav.count_one"];
+export const LINK_MENU_KEYS: readonly string[] = [
+  "ui.nav.count",
+  "ui.nav.count_one",
+  "ui.nav.new_tab",
+];
 /** The keys `ModuleSwitcherMenu` reads. */
 export const MODULE_SWITCHER_KEYS: readonly string[] = [
   ...LINK_MENU_KEYS,

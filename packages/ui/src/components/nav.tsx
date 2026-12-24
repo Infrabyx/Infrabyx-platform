@@ -11,7 +11,7 @@ import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { MAX_TOP_LEVEL_NAV } from "./limits.js";
 import { assertNavTree } from "./nav-checks.js";
 import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
-import { NavLabel } from "./nav-label.js";
+import { NavLabel, newTabLink } from "./nav-label.js";
 import {
   currentNavModule,
   isNavGroup,
@@ -59,8 +59,16 @@ function NavLinkItem({
         href={node.href}
         aria-current={current}
         aria-describedby={hintId}
+        {...newTabLink(node.newTab)}
       >
-        <NavLabel label={node.label} icon={node.icon} count={node.count} t={t} inline={inline} />
+        <NavLabel
+          label={node.label}
+          icon={node.icon}
+          count={node.count}
+          t={t}
+          inline={inline}
+          newTab={node.newTab}
+        />
       </a>
       {node.hint ? (
         <span className="ibx-nav-hint" id={hintId}>

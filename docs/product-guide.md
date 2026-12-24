@@ -3956,6 +3956,47 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lj. Frame, text size, settings, confirmations and navigation parts (`@infrabyx/ui` minor; PR-EQ-036, 037, 038, 042, 048; R1-D-589)
+
+No migration. Each part is optional. **Two things change for everybody:** the scrim behind dialogs, drawers and sheets is now
+dark in every theme, and menus in a compact header stay on the screen. Link the new token stylesheet with the new
+`styles.css`; it carries `--scrim`.
+
+**Frame**
+
+- `TopBarPanel`: a button in the top bar that opens a list. A row has `href`, or `post: { name, value }` sent to the panel's
+  `action`; `chip` takes a `StatusChip`. Pass `csrf`.
+- `TabBar more={{ label?, icon?, skipTarget? }}` opens the sidebar drawer and counts towards the five entries. Set
+  `skipTarget` when the page has no `SidebarMenuButton`. `AppShell drawerFrom="bottom"` brings the drawer up as a sheet.
+
+**Text size:** put `{...textScaleAttribute(textScaleFrom(stored))}` on `<html>` (100, 125, 150, 175, 200). Store the choice
+yourself. Measure in `rem`, not `px`, in your own styles, or they will not follow.
+
+**Forms**
+
+- `Button form="…"` posts a form it stands outside of. `OptionCardGroup` options take `picture` (decorative).
+- `SwitchField` is a checkbox drawn as a switch, saved with its form. `SwitchForm` posts the other state at once (`name` =
+  `on` or `off`). Both say "On" or "Off"; pass `onLabel` and `offLabel` for your own words. Not for consent.
+
+**Settings home**
+
+- `SettingsSection` takes `icon` and `state` ("2 changes wait for a checker").
+- `attention={{ items: [{ id, title, note?, who, href }] }}` lists named matters with who must act. The four counts are now
+  optional.
+- `SettingsCustomisePage` is "Customise this page" on its own page; link to it with `customise={{ href }}`. It posts the same
+  `intent` values.
+
+**Confirmations and bulk actions**
+
+- `ConfirmDialog typeWord={{ word }}`: the browser refuses the post without the word, with or without script. **Check it again
+  on your server:** `confirmWordMatches(word, form.get(CONFIRM_WORD_FIELD))`, and render the dialog with `typeWord.error` if
+  it is wrong.
+- `BulkActionBar actions={[{ value, label, consequence?, disabledReason? }]}`. The reason is for the reader; your server still
+  decides who may act.
+- `DialogKeys` is exported, for a dialog of your own that is rendered open by the server.
+
+**Navigation:** `newTab: true` on an entry opens another website in a new tab, with a mark and "(opens in a new tab)".
+
 ## 7li. A tenant's typeface, portal name and PNG logo; drafts and withdrawal (`@infrabyx/brand` minor; migration `brand` 0004; PR-EQ-033, PR-EQ-034, PR-EQ-047; R1-D-588)
 
 Run migration `brand` 0004 first. All of it is off until you offer it, and goes through the same second-person approval as the

@@ -104,25 +104,43 @@ export interface SettingsAttentionLine {
   href: string;
 }
 
+/** One matter that waits for somebody (PR-EQ-038). */
+export interface SettingsAttentionItem {
+  id: string;
+  /** What waits ("The refund limit has no value"). */
+  title: string;
+  /** One short sentence: why it matters, or by when. */
+  note?: string;
+  /** Who must act, in words ("You", "A checker other than you", "The compliance officer"). */
+  who: string;
+  /** Where it is done. */
+  href: string;
+}
+
+const NO_LINE: SettingsAttentionLine = { count: 0, href: "" };
+
 /**
  * "Needs your attention" (plan §6.1, from `SettingsService.attention`): awaiting your approval,
- * your drafts, taking effect soon, setup incomplete. Absent when all four are zero.
+ * your drafts, taking effect soon, setup incomplete; before them the matters the product names
+ * (`items`), each with who must act. Absent when there is nothing.
  */
 export function SettingsAttentionBlock({
-  pending,
-  drafts,
-  scheduled,
-  setup,
-  withinDays,
+  items = [],
+  pending = NO_LINE,
+  drafts = NO_LINE,
+  scheduled = NO_LINE,
+  setup = NO_LINE,
+  withinDays = 30,
   level = 2,
   t = en,
 }: {
-  pending: SettingsAttentionLine;
-  drafts: SettingsAttentionLine;
-  scheduled: SettingsAttentionLine;
-  setup: SettingsAttentionLine;
+  items?: readonly SettingsAttentionItem[];
+  pending?: SettingsAttentionLine;
+  drafts?: SettingsAttentionLine;
+  scheduled?: SettingsAttentionLine;
+  setup?: SettingsAttentionLine;
   /** The window of `scheduled`, in days. */
-  withinDays: number;
+  withinDays?: number;
   level?: 2 | 3;
   t?: Messages;
 }) {
@@ -136,10 +154,21 @@ export function SettingsAttentionBlock({
     },
     { k: "setup", title: t.t("ui.settings.attention.setup"), line: setup },
   ].filter((l) => l.line.count > 0);
-  if (lines.length === 0) return null;
+  if (lines.length === 0 && items.length === 0) return null;
   return (
     <div className="ibx-settings-attention">
       <BlockList heading={t.t("ui.settings.attention")} level={level}>
+        {items.map((i) => (
+          <ListRow
+            key={`item-${i.id}`}
+            className="ibx-settings-attention__item"
+            title={i.title}
+            href={i.href}
+            {...(i.note ? { description: i.note } : {})}
+            facts={[t.t("ui.settings.attention.who", { who: i.who })]}
+            t={t}
+          />
+        ))}
         {lines.map((l) => (
           <ListRow
             key={l.k}
@@ -165,12 +194,19 @@ const SECTION_TONE: Record<SettingsSectionStatus, StatusTone> = {
 /** A section's status as a chip: the word always beside the colour. */
 export function SettingsSectionChip({
   status,
+  state,
   t = en,
 }: {
   status: SettingsSectionStatus;
+  /** The product's own words in place of the status word. */
+  state?: string | undefined;
   t?: Messages;
 }) {
-  return <StatusChip tone={SECTION_TONE[status]}>{t.t(`ui.settings.status.${status}`)}</StatusChip>;
+  return (
+    <StatusChip tone={SECTION_TONE[status]}>
+      {state ?? t.t(`ui.settings.status.${status}`)}
+    </StatusChip>
+  );
 }
 
 function SectionCard({ s, level, t }: { s: SettingsSection; level: 2 | 3 | 4; t: Messages }) {
@@ -181,12 +217,13 @@ function SectionCard({ s, level, t }: { s: SettingsSection; level: 2 | 3 | 4; t:
       title={s.title}
       href={s.href}
       description={s.description}
+      icon={s.icon}
       meta={
         s.lines.length === 1
           ? t.t("ui.settings.count_one")
           : t.t("ui.settings.count", { count: s.lines.length })
       }
-      status={<SettingsSectionChip status={settingsSectionStatus(s.lines)} t={t} />}
+      status={<SettingsSectionChip status={settingsSectionStatus(s.lines)} state={s.state} t={t} />}
       t={t}
     />
   );
@@ -406,79 +443,141 @@ export function SettingsFilterChips({
   );
 }
 
-/**
- * "Customise this page": pin, hide and order the sections, for this person only. A plain form that
- * posts `intent` (`pin:<id>`, `unpin:<id>`, `hide:<id>`, `show:<id>`, `up:<id>`, `down:<id>` or
- * `reset`); the product applies it with `customiseSections` and keeps it with `UiPreferences`.
- */
-export function SettingsCustomise({
-  sections,
-  arrangement,
-  action,
-  csrf,
-  t = en,
-}: {
-  sections: readonly Pick<SettingsSection, "id" | "title">[];
+interface CustomiseProps {
+  sections: readonly Pick<SettingsSection, "id" | "title" | "icon">[];
   arrangement?: SectionArrangement | null | undefined;
   /** The product's form action (POST). */
   action: string;
   /** A hidden field the product's form handling needs (a CSRF token). */
   csrf?: { name: string; value: string };
   t?: Messages;
-}) {
+}
+
+const PATHS = {
+  pin: "M9 4h6l-1 6 4 4H6l4-4zM12 14v6",
+  unpin: "M9 4h6l-1 6 4 4H6l4-4zM12 14v6M4 4l16 16",
+  hide: "M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6zM4 4l16 16",
+  show: "M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6zM12 11v2",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+} as const;
+
+const ActionIcon = ({ name }: { name: keyof typeof PATHS }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+    <path
+      d={PATHS[name]}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+function CustomiseForm({
+  sections,
+  arrangement,
+  action,
+  csrf,
+  icons = false,
+  t = en,
+}: CustomiseProps & { icons?: boolean }) {
   const id = useId();
   const { pinned, shown, hidden } = arrangeSections(sections, arrangement);
   const order = [...pinned, ...shown, ...hidden];
   const isPinned = new Set(pinned.map((s) => s.id));
   const isHidden = new Set(hidden.map((s) => s.id));
-  const button = (intent: string, label: string, title: string) => (
-    <Button type="submit" name="intent" value={intent} t={t}>
-      {label}
-      <span className="ibx-visually-hidden">: {title}</span>
+  const button = (what: keyof typeof PATHS, s: { id: string; title: string }) => (
+    <Button
+      type="submit"
+      name="intent"
+      value={`${what}:${s.id}`}
+      {...(icons ? { icon: <ActionIcon name={what} /> } : {})}
+      t={t}
+    >
+      {t.t(`ui.settings.${what}`)}
+      <span className="ibx-visually-hidden">: {s.title}</span>
     </Button>
   );
   return (
+    <form method="post" action={action} className="ibx-settings-customise__form">
+      {csrf ? <input type="hidden" name={csrf.name} value={csrf.value} /> : null}
+      <p className="ibx-field__hint" id={`${id}-hint`}>
+        {t.t("ui.settings.customise_hint")}
+      </p>
+      <ol className="ibx-settings-customise__list" aria-describedby={`${id}-hint`}>
+        {order.map((s, i) => (
+          <li key={s.id} className="ibx-settings-customise__item">
+            <span className="ibx-settings-customise__name">
+              {icons && s.icon ? (
+                <span className="ibx-block__icon" aria-hidden="true">
+                  {s.icon}
+                </span>
+              ) : null}
+              {s.title}
+              {isPinned.has(s.id) ? (
+                <StatusChip tone="info">{t.t("ui.settings.pinned")}</StatusChip>
+              ) : null}
+              {isHidden.has(s.id) ? (
+                <StatusChip tone="neutral">{t.t("ui.settings.is_hidden")}</StatusChip>
+              ) : null}
+            </span>
+            <span className="ibx-settings-customise__actions">
+              {isPinned.has(s.id)
+                ? button("unpin", s)
+                : isHidden.has(s.id)
+                  ? null
+                  : button("pin", s)}
+              {button(isHidden.has(s.id) ? "show" : "hide", s)}
+              {i > 0 ? button("up", s) : null}
+              {i < order.length - 1 ? button("down", s) : null}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <Button type="submit" name="intent" value="reset" t={t}>
+        {t.t("ui.settings.reset")}
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * "Customise this page": pin, hide and order the sections, for this person only. A plain form that
+ * posts `intent` (`pin:<id>`, `unpin:<id>`, `hide:<id>`, `show:<id>`, `up:<id>`, `down:<id>` or
+ * `reset`); the product applies it with `customiseSections` and keeps it with `UiPreferences`.
+ */
+export function SettingsCustomise({ t = en, ...p }: CustomiseProps) {
+  return (
     <details className="ibx-settings-customise">
       <summary>{t.t("ui.settings.customise")}</summary>
-      <form method="post" action={action} className="ibx-settings-customise__form">
-        {csrf ? <input type="hidden" name={csrf.name} value={csrf.value} /> : null}
-        <p className="ibx-field__hint" id={`${id}-hint`}>
-          {t.t("ui.settings.customise_hint")}
-        </p>
-        <ol className="ibx-settings-customise__list" aria-describedby={`${id}-hint`}>
-          {order.map((s, i) => (
-            <li key={s.id} className="ibx-settings-customise__item">
-              <span className="ibx-settings-customise__name">
-                {s.title}
-                {isPinned.has(s.id) ? (
-                  <StatusChip tone="info">{t.t("ui.settings.pinned")}</StatusChip>
-                ) : null}
-                {isHidden.has(s.id) ? (
-                  <StatusChip tone="neutral">{t.t("ui.settings.is_hidden")}</StatusChip>
-                ) : null}
-              </span>
-              <span className="ibx-settings-customise__actions">
-                {isPinned.has(s.id)
-                  ? button(`unpin:${s.id}`, t.t("ui.settings.unpin"), s.title)
-                  : isHidden.has(s.id)
-                    ? null
-                    : button(`pin:${s.id}`, t.t("ui.settings.pin"), s.title)}
-                {isHidden.has(s.id)
-                  ? button(`show:${s.id}`, t.t("ui.settings.show"), s.title)
-                  : button(`hide:${s.id}`, t.t("ui.settings.hide"), s.title)}
-                {i > 0 ? button(`up:${s.id}`, t.t("ui.settings.up"), s.title) : null}
-                {i < order.length - 1
-                  ? button(`down:${s.id}`, t.t("ui.settings.down"), s.title)
-                  : null}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <Button type="submit" name="intent" value="reset" t={t}>
-          {t.t("ui.settings.reset")}
-        </Button>
-      </form>
+      <CustomiseForm {...p} t={t} />
     </details>
+  );
+}
+
+/**
+ * The same choices as a page of its own (PR-EQ-038): the page's `h1`, each section with its icon,
+ * and buttons with an icon and a word, at least 44 px high whatever the density. The settings home
+ * links to it with `customise={{ href }}`.
+ */
+export function SettingsCustomisePage({
+  backHref,
+  t = en,
+  ...p
+}: CustomiseProps & {
+  /** The settings home. */
+  backHref: string;
+}) {
+  return (
+    <div className="ibx-settings ibx-settings-customise--page">
+      <h1>{t.t("ui.settings.customise")}</h1>
+      <CustomiseForm {...p} icons t={t} />
+      <p>
+        <ButtonLink href={backHref}>{t.t("ui.settings.customise_back")}</ButtonLink>
+      </p>
+    </div>
   );
 }
 
@@ -503,7 +602,8 @@ export function SettingsHome({
   /** This page's URL, which the search form is sent to. */
   searchAction: string;
   query?: string | undefined;
-  customise?: { action: string; csrf?: { name: string; value: string } };
+  /** The form folded into this page (`action`), or a link to `SettingsCustomisePage` (`href`). */
+  customise?: { action: string; csrf?: { name: string; value: string } } | { href: string };
   id?: string;
   t?: Messages;
 }) {
@@ -524,7 +624,11 @@ export function SettingsHome({
       <div className="ibx-settings__home" data-ibx-hide-on-search="" hidden={searching}>
         {attention ? <SettingsAttentionBlock {...attention} t={t} /> : null}
         <SettingsSectionCards sections={sections} arrangement={arrangement} t={t} />
-        {customise ? (
+        {customise && "href" in customise ? (
+          <p>
+            <ButtonLink href={customise.href}>{t.t("ui.settings.customise")}</ButtonLink>
+          </p>
+        ) : customise ? (
           <SettingsCustomise
             sections={sections}
             arrangement={arrangement}

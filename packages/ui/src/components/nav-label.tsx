@@ -41,14 +41,17 @@ export function NavLabel({
   count,
   t,
   inline = false,
+  newTab = false,
 }: {
   label: string;
   icon?: ReactNode | undefined;
   count?: number | undefined;
   t: Messages;
   inline?: boolean | undefined;
+  /** The entry opens another website in a new tab: a mark, and the words for everybody else. */
+  newTab?: boolean | undefined;
 }) {
-  if (icon === undefined && count === undefined) return <>{label}</>;
+  if (icon === undefined && count === undefined && !newTab) return <>{label}</>;
   return (
     <>
       {icon !== undefined ? (
@@ -58,6 +61,18 @@ export function NavLabel({
       ) : null}
       <span className="ibx-nav-label">{label}</span>
       {count !== undefined ? <CountText count={count} t={t} inline={inline} /> : null}
+      {newTab ? (
+        <>
+          <span className="ibx-nav-newtab" aria-hidden="true">
+            {"\u2197"}
+          </span>
+          <span className="ibx-visually-hidden"> ({t.t("ui.nav.new_tab")})</span>
+        </>
+      ) : null}
     </>
   );
 }
+
+/** The attributes of a link to another website: a new tab that cannot reach back into this page. */
+export const newTabLink = (newTab: boolean | undefined) =>
+  newTab ? { target: "_blank", rel: "noopener" } : {};
