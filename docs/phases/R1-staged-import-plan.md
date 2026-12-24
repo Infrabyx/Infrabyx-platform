@@ -1,7 +1,6 @@
 # Plan: taking in a tenant's own files, checked and sealed before use (PR-FBX-104)
 
-**Status: plan only, no code (24 December 2026).** Everything except the deletion of staged data can be built as written. The deletion waits for
-the owner's answer to #355.
+**Status (24 December 2026): step 1 is built** (R1-D-616; guide §7mh). Steps 2 to 4 store personal data and wait for the owner's answer to #355.
 
 ## Why
 
@@ -38,7 +37,8 @@ staging for loans (`mig`); the others would each build one.
 Staged rows are personal data that nobody needs once a batch is closed (DPDP Act, 2023, s. 8(7)). For FinbyxCl the owner approved: no
 earlier than 180 days after the cut-over, one person asks, a second approves. **Recommended for every product:** the same two people; the wait is
 the product's own, 30 days or more after the batch is closed; a legal hold stops it; the findings, counts, hashes and the access log stay.
-Until then nothing is removed, and the package tells an administrator each month which closed batches still hold rows.
+The same question covers the uploaded copy in clear (rule 1). Until the
+answer the platform stores no staged row.
 
 ## Steps
 

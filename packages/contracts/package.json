@@ -95,6 +95,10 @@
     "./custom-fields": {
       "types": "./dist/custom-fields.d.ts",
       "default": "./dist/custom-fields.js"
+    },
+    "./intake": {
+      "types": "./dist/intake.d.ts",
+      "default": "./dist/intake.js"
     }
   },
   "files": [
