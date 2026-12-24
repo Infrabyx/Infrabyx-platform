@@ -1,5 +1,20 @@
 # @infrabyx/connectors
 
+## 1.65.0
+
+### Minor Changes
+
+- f83bfb0: `EndpointLimits`, `endpointLimits` of `createEgress` and `ipAllowed` (Operations Hub PR-OH-33). `SettingsService.scheduleApproved` schedules a value that a product's own approval decided (Finbyx PR-FBX-103); a key with `minNoticeDays` no longer changes at once through `set`; a `date` setting refuses a day that does not exist (PR-FBX-107). `TenantSelfServeCreated` and `TenantBootstrap.openSelfServe` (LawDocs PR-LD-16).
+- f83bfb0: `PdfMarker` (PDF port, adapter `pdf-mark`; PR-UDF-139): `watermark` puts a line of text at the foot of every page and keeps a PDF/A a PDF/A; `toPdfA` converts through Gotenberg (`GotenbergDocgen.convertPdf`). `@infrabyx/export` gives the fonts (`pdfMarkPlan`). No new dependency. Guide §7md; R1-D-611.
+
+### Patch Changes
+
+- Updated dependencies [f83bfb0]
+  - @infrabyx/config@1.41.0
+  - @infrabyx/contracts@1.101.0
+  - @infrabyx/tenancy@1.50.0
+  - @infrabyx/crypto@1.22.13
+
 ## 1.64.1
 
 ### Patch Changes

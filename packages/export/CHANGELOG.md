@@ -1,5 +1,18 @@
 # @infrabyx/export
 
+## 1.26.0
+
+### Minor Changes
+
+- f83bfb0: `PdfMarker` (PDF port, adapter `pdf-mark`; PR-UDF-139): `watermark` puts a line of text at the foot of every page and keeps a PDF/A a PDF/A; `toPdfA` converts through Gotenberg (`GotenbergDocgen.convertPdf`). `@infrabyx/export` gives the fonts (`pdfMarkPlan`). No new dependency. Guide §7md; R1-D-611.
+
+### Patch Changes
+
+- Updated dependencies [f83bfb0]
+  - @infrabyx/contracts@1.101.0
+  - @infrabyx/tenancy@1.50.0
+  - @infrabyx/crypto@1.22.13
+
 ## 1.25.0
 
 ### Minor Changes

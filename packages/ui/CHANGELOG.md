@@ -1,5 +1,16 @@
 # @infrabyx/ui
 
+## 1.28.0
+
+### Minor Changes
+
+- f83bfb0: `BusinessDateTimePicker` (PR-FBX-1008): a typed DD-MM-YYYY date with the calendar and a typed 24-hour time in IST, posted as `YYYY-MM-DDTHH:MM`. Guide §7mc; R1-D-610. The client graph's size baseline is 22,811 B (strings in English and Hindi).
+
+### Patch Changes
+
+- Updated dependencies [f83bfb0]
+  - @infrabyx/contracts@1.101.0
+
 ## 1.27.0
 
 ### Minor Changes
