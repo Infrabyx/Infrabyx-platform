@@ -4226,6 +4226,15 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - **A date setting (PR-FBX-107).** `type: "date"` already existed. It now also refuses a day that does not exist, such as 30 February.
 - **A workspace the customer opens (PR-LD-16).** `TenantBootstrap.openSelfServe(ctx, tenant, { signUpId, origin, plan, segment, publish })`, for LawDocs and LawDocsComply. The tenant and the event are one transaction. Confirm the person's address and limit new workspaces before you call it. `plan` and `segment` are codes, never free text. Replace `provision` with a made-up request id.
 
+## 7mc. A date and a time in one field (`@infrabyx/ui` minor; PR-FBX-1008; R1-D-610)
+
+`BusinessDateTimePicker` from `@infrabyx/ui/date-picker` takes the same properties as `BusinessDatePicker`. The date is typed as DD-MM-YYYY or chosen from the calendar; the time beside it is typed as HH:MM on the 24-hour clock, and its label says IST. Use it in place of `<input type="datetime-local">`, whose order and clock follow the browser's language.
+
+- `defaultValue`, `min`, `max` and the posted value are `YYYY-MM-DDTHH:MM`, without a zone. **The server reads the value as India time** (`+05:30`) and checks it again. `businessDate` stays a date.
+- On the first and the last day allowed the time counts too. A `max` that is only a date includes that whole day.
+- Choosing a day never fills in the time: a date without its time is not posted, and the focus goes to the gap. This holds in a plain form, in `ValidatedForm` and for `checkFields`.
+- New Hindi strings are drafts until a translator approves them.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

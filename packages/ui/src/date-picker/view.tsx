@@ -6,7 +6,7 @@
 // date (`YYYY-MM-DD`) in a hidden input named `name`. Keyboard (React Aria): arrows move between
 // segments and days, Up and Down change a segment, PageUp and PageDown change the month, Esc closes
 // the calendar and focus returns to the button. Strings come in as props from the server wrapper.
-import { parseDate, type CalendarDate, type DateValue } from "@internationalized/date";
+import { parseDate, parseTime, type CalendarDate, type DateValue } from "@internationalized/date";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
@@ -24,6 +24,8 @@ import {
   Label,
   Popover,
   Text,
+  TimeField,
+  type TimeValue,
 } from "react-aria-components";
 import {
   CHECK_EVENT,
@@ -53,6 +55,8 @@ export interface BusinessDatePickerStrings {
   notBusinessDay: string;
   beforeMin: string;
   afterMax: string;
+  /** "Time (HH:MM, 24-hour, IST)": the label of the time beside the date. */
+  time?: string;
 }
 
 export interface BusinessDatePickerViewProps {
@@ -74,10 +78,18 @@ export interface BusinessDatePickerViewProps {
   weeklyOff?: readonly number[];
   /** Let a non-business day be chosen (still struck). */
   allowNonBusinessDays?: boolean;
+  /**
+   * Ask for a time too (PR-FBX-1008): `YYYY-MM-DDTHH:MM` in `defaultValue`, `min`, `max` and the
+   * post. The time is typed; choosing a day in the calendar never fills it in.
+   */
+  withTime?: boolean;
   locale: "en-IN" | "hi-IN";
   helpKey: string;
   strings: BusinessDatePickerStrings;
 }
+
+const two = (n: number) => String(n).padStart(2, "0");
+const dayOf = (iso: string) => iso.slice(0, 10);
 
 /** 0 Sunday … 6 Saturday for a calendar date, independent of the locale's first day. */
 const weekday = (d: DateValue) => new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay();
@@ -95,7 +107,10 @@ function filledIn(root: Element): Filled {
 export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
   const [serverError, setServerError] = useState(p.error);
   const [value, setValue] = useState<DateValue | null>(
-    p.defaultValue ? parseDate(p.defaultValue) : null,
+    p.defaultValue ? parseDate(dayOf(p.defaultValue)) : null,
+  );
+  const [time, setTime] = useState<TimeValue | null>(
+    p.withTime && p.defaultValue ? parseTime(p.defaultValue.slice(11, 16)) : null,
   );
   const [filled, setFilled] = useState<Filled>(p.defaultValue ? "all" : "none");
   // An empty or half-typed date is an error only once the person has left it or tried to send it.
@@ -104,8 +119,8 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
   const closed = new Set(p.nonBusinessDates ?? []);
   const off = new Set(p.weeklyOff ?? []);
   const nonBusiness = (d: DateValue) => closed.has(d.toString()) || off.has(weekday(d));
-  const min = p.min ? parseDate(p.min) : undefined;
-  const max = p.max ? parseDate(p.max) : undefined;
+  const min = p.min ? parseDate(dayOf(p.min)) : undefined;
+  const max = p.max ? parseDate(dayOf(p.max)) : undefined;
   const validate = (v: DateValue | null): string | null => {
     if (!v) return null;
     if (min && v.compare(min) < 0) return p.strings.beforeMin;
@@ -114,14 +129,24 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
       return p.strings.notBusinessDay.replace("{date}", displayIso(v.toString()));
     return null;
   };
+  const posted =
+    value && time ? `${value.toString()}T${two(time.hour)}:${two(time.minute)}` : undefined;
+  // On the first or last day allowed, the time counts too; both are "YYYY-MM-DDTHH:MM", in IST.
+  const outside = !posted
+    ? undefined
+    : p.min && posted < p.min
+      ? p.strings.beforeMin
+      : p.max && posted.slice(0, p.max.length) > p.max
+        ? p.strings.afterMax
+        : undefined;
   const gap =
     filled === "part"
       ? p.strings.incomplete
       : filled === "none" && p.required
         ? p.strings.missing
         : undefined;
-  const problem = gap ?? validate(value) ?? undefined;
-  const shown = serverError ?? (checked ? gap : undefined);
+  const problem = gap ?? validate(value) ?? outside;
+  const shown = serverError ?? (checked ? (gap ?? outside) : undefined);
 
   useEffect(() => {
     watchPresses();
@@ -154,7 +179,8 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
       {/* The wrapper styles the hidden native date input React Aria adds for autofill, whose inline
           style a strict CSP drops from server-rendered markup. */}
       <div
-        className="ibx-datepicker-wrap"
+        className={`ibx-datepicker-wrap${p.withTime ? " ibx-datepicker-wrap--time" : ""}`}
+        {...(p.withTime ? { role: "group", "aria-label": p.label } : {})}
         ref={root}
         {...{ [WIDGET_ATTR]: p.id, [PROBLEM_ATTR]: problem }}
         onBlur={(e) => {
@@ -163,15 +189,15 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
             return;
           afterPress(() => {
             // Leaving an untouched field says nothing; a half-typed date is said at once.
-            if (root.current && filledIn(root.current) === "part") setChecked(true);
+            if (root.current && (outside || filledIn(root.current) === "part")) setChecked(true);
           });
         }}
       >
         <DatePicker<CalendarDate>
           id={p.id}
           className={`ibx-field ibx-datepicker${shown ? " ibx-field--error" : ""}`}
-          name={p.name}
-          {...(p.defaultValue ? { defaultValue: parseDate(p.defaultValue) } : {})}
+          {...(p.withTime ? {} : { name: p.name })}
+          {...(p.defaultValue ? { defaultValue: parseDate(dayOf(p.defaultValue)) } : {})}
           placeholderValue={parseDate(p.businessDate)}
           {...(min ? { minValue: min } : {})}
           {...(max ? { maxValue: max } : {})}
@@ -200,7 +226,9 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
             <span className="ibx-nowrap">{p.strings.format}</span>
           </Text>
           <FieldError className="ibx-field__error">
-            {({ validationErrors }) => shown ?? validationErrors.join(" ")}
+            {({ validationErrors }) => (
+              <span id={`${p.id}-problem`}>{shown ?? validationErrors.join(" ")}</span>
+            )}
           </FieldError>
           <Group className="ibx-datepicker__group">
             {/* React Aria's own style attributes are left out: a strict CSP refuses them in server
@@ -264,6 +292,39 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
             </Dialog>
           </Popover>
         </DatePicker>
+        {p.withTime ? (
+          <TimeField
+            className="ibx-field ibx-datepicker ibx-datepicker__time"
+            value={time}
+            hourCycle={24}
+            granularity="minute"
+            shouldForceLeadingZeros
+            isRequired={p.required === true}
+            {...(shown ? { isInvalid: true, "aria-describedby": `${p.id}-problem` } : {})}
+            validationBehavior="aria"
+            onChange={(v) => {
+              setTime(v);
+              setServerError(undefined);
+            }}
+          >
+            <Label className="ibx-field__label">{p.strings.time}</Label>
+            <div className="ibx-datepicker__group">
+              <DateInput
+                className="ibx-datepicker__input"
+                render={({ style: _, ...rest }) => <div {...rest} />}
+              >
+                {(segment) => (
+                  <DateSegment
+                    segment={segment}
+                    className="ibx-datepicker__segment"
+                    render={({ style: _, ...rest }) => <span {...rest} />}
+                  />
+                )}
+              </DateInput>
+            </div>
+          </TimeField>
+        ) : null}
+        {p.withTime ? <input type="hidden" name={p.name} value={posted ?? ""} /> : null}
       </div>
     </I18nProvider>
   );
