@@ -1,5 +1,11 @@
 # @infrabyx/contracts
 
+## 1.102.1
+
+### Patch Changes
+
+- c7b9e2b: `TesseractOcr` in `@infrabyx/connectors/ocr` reads the text in pictures and scans, in English and Hindi, inside the product, with limits of time and memory for each page (PR-OH-39 with PR-LD-09). A page that could not be read is `UNREADABLE`, never an empty one. It needs four optional packages, and is off until `ai.ocr.tesseract.enabled` is set. Guide §7mi.
+
 ## 1.102.0
 
 ### Minor Changes
