@@ -3314,6 +3314,20 @@ New flow: a person writes about their own data; the tenant's desk reads it, asks
   entries cannot change, and nothing can be deleted.
 - **D:** one open request of a kind per person, 100 entries at most, 4,000 characters each.
 
+### 3.314 A tenant's typeface, portal name and PNG logo (`brand/0004`; PR-EQ-033, 034, 047, R1-D-588)
+
+- **S (a portal that reads as a court or a regulator):** a name is refused when it holds a word for a court, a regulator or
+  government in English or Hindi, whatever its case, accents, dots or spacing, or a letter of a look-alike alphabet, or an
+  invisible character. It is checked at the draft, the proposal, the approval and each time it is served. **Residual:** a word
+  filter misses other languages and new phrases; the tenant's second person reads each name, and the product adds words.
+- **T, I (an uploaded PNG):** only the MEDIA port's own output is stored, so metadata and hidden chunks are gone; size and
+  pixels are limited before decoding; the object is tagged and its checksum compared at the proposal and the approval.
+- **I (a page calling out for a font):** a layer holds an id from the product's list, never a name, a file or an address.
+- **E (a change without a second person):** a draft is never served, and proposing it runs every guard again. A withdrawal
+  is its maker's alone and closes the approval in the same transaction.
+- **S (mail without a verified sender):** the exception covers only a default pack with no identity at all, and only when the
+  product says it sends no e-mail.
+
 ### 3.319 Staff keys known only from events, and off without a checker (`tenancy/0048`, `config/0012`, `passkeyEventsOf`; owner answer #347, R1-D-594)
 
 - **R (a key added, used and removed between two reads):** the job reads the identity provider's own events and announces an "added" event that no known key accounts for. One key accounts for one event, of its own kind and at its own date, and keeps that event's id, so two keys added within the same seconds are still two. **S (an event that names an older key):** the browser sends the key id of an "added" event unchecked; it is neither used nor passed on. **D (events turned off, or a flood of them):** a realm that keeps none is told apart from one where nothing happened; the job says so and the readiness warns. A failing event store never stops the listing, so a key that stays is announced all the same. A person who makes thousands of events (password changes write the same type) only slows the reading of their own: it goes on from where it stopped, and the result names them until it is through. Events deleted before they were read are named as a gap. **Residual:** somebody who administers the realm itself can turn the events off or delete them; the readiness then warns, but what was deleted is lost.

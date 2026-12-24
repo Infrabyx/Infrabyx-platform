@@ -23,6 +23,7 @@ import type { Product } from "@infrabyx/ui/tokens";
 import { contrastGuard, contrastMessage, type ContrastGuardResult } from "./contrast.js";
 import { faviconSet, type FaviconSet } from "./favicon.js";
 import { normaliseHost, resolveHost, type HostResolution } from "./hosts.js";
+import { portalNameProblem } from "./names.js";
 import { rasteriseFavicons, type RasteriseOptions } from "./raster.js";
 import { BrandPackBody, type BrandProduct, type MediaRef } from "./shape.js";
 import { loadHostMap, type LogoPngs } from "./studio.js";
@@ -34,6 +35,7 @@ import {
   layerFields,
   TenantLayerBody,
   type TenantLayerBodyInput,
+  type TenantTypeface,
 } from "./tenant-shape.js";
 
 export const TENANT_LAYER_ACTION = "brand.tenant_layer.change";
@@ -41,6 +43,13 @@ export const TENANT_LAYER_ACTION = "brand.tenant_layer.change";
 export const TENANT_LAYER_RISK = "R3" as const;
 export const TENANT_LAYER_MAKERS = ["ORG_ADMIN", "ORG_OWNER"] as const;
 const SANITISED_TAG = "ipb_svg_sanitised";
+const REENCODED_TAG = "ipb_png_reencoded";
+/** An uploaded PNG logo: at most this many bytes, */
+export const PNG_LOGO_MAX_BYTES = 2 * 1024 * 1024;
+/** at least this wide and high, stored at most this wide. */
+export const PNG_LOGO_MIN_PIXELS = 48;
+export const PNG_LOGO_MAX_WIDTH = 1280;
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const LETTERHEAD_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/svg+xml"];
 
 export type TenantLayerStatus = "pending_approval" | "active" | "superseded" | "withdrawn";
@@ -77,13 +86,33 @@ export interface AppliedBrand {
   domain: string | null;
   /** The tenant's subdomain label (PR-LDC-43), served as `<label>.<the pack's app host>`. */
   subdomain: string | null;
+  /** The approved typeface served (PR-EQ-033); its stack is in `body.tokens.font`. */
+  typeface: TenantTypeface | null;
+  /** The portal's display name (PR-EQ-034); `body.app_name` stays the pack's. */
+  portalName: string | null;
+  /** A PNG logo (PR-EQ-047). When set it takes the place of `body.logo`, which is then the pack's. */
+  logoPng: { light: MediaRef; dark: MediaRef | null } | null;
   /** The guard on the colour set served (re-run at every resolution). */
   contrast: ContrastGuardResult;
   /**
    * `tenant_colours_dropped`: the pack changed and the layer's colours no longer pass the guard,
-   * so the pack's colours are served until the tenant changes them.
+   * so the pack's colours are served until the tenant changes them. `tenant_typeface_dropped` and
+   * `tenant_portal_name_dropped`: the product took the typeface off its list, or now bans the name.
    */
-  events: { code: "tenant_colours_dropped"; detail: string }[];
+  events: {
+    code: "tenant_colours_dropped" | "tenant_typeface_dropped" | "tenant_portal_name_dropped";
+    detail: string;
+  }[];
+}
+
+/** A layer somebody is still working on: one for each tenant, never served (PR-EQ-047). */
+export interface TenantLayerDraft {
+  packId: string | null;
+  body: TenantLayerBody;
+  /** Pass it back when saving or proposing; a `ConflictError` means somebody saved in between. */
+  revision: number;
+  updatedBy: string;
+  updatedAt: Date;
 }
 
 export interface TenantBrandLayerHooks {
@@ -110,6 +139,13 @@ export interface TenantBrandLayerOptions extends RasteriseOptions {
   contrastMinimums?: (ctx: KernelContext) => Promise<{ minText?: number; minUi?: number }>;
   /** A host-resolution signal (unknown host, forwarded-host mismatch) for the security log. */
   onHostEvent?(event: HostResolution["events"][number]): void;
+  /**
+   * The typefaces a tenant may choose (PR-EQ-033), each hosted by the product itself. Omitted or
+   * empty, no layer may name one.
+   */
+  typefaces?: readonly TenantTypeface[];
+  /** Words no portal name may hold (PR-EQ-034), besides `PORTAL_NAME_BANNED`. */
+  bannedPortalNames?: readonly string[];
 }
 
 interface VersionRow {
@@ -152,6 +188,8 @@ const digestOf = (packId: string, body: TenantLayerBody) => canonicalDigest({ pa
 
 export class TenantBrandLayers {
   constructor(private readonly o: TenantBrandLayerOptions) {
+    const ids = (o.typefaces ?? []).map((t) => t.id);
+    if (new Set(ids).size !== ids.length) throw new RangeError("a typeface id is listed twice");
     // Default tenant checkers (ORG_CHECKER, ORG_ADMIN, ORG_OWNER); never the maker (IPB-SEC-007).
     o.approvals.register(TENANT_LAYER_ACTION, {
       execute: (tx, payload, request) => this.executeChange(tx, payload, request),
@@ -224,6 +262,71 @@ export class TenantBrandLayers {
   }
 
   /**
+   * Store a PNG logo (PR-EQ-047): decoded and written again through the MEDIA port, so that nothing
+   * of the upload but its pixels is kept, and at most `PNG_LOGO_MAX_WIDTH` wide. Refused when no
+   * port can do that, or re-encoding is off: a PNG is never stored as it came.
+   */
+  async uploadPng(
+    ctx: KernelContext,
+    upload: Uint8Array,
+  ): Promise<{ ref: MediaRef; width: number; height: number }> {
+    await this.assertMaker(ctx);
+    if (upload.byteLength > PNG_LOGO_MAX_BYTES)
+      throw new IpbError("IPB-SEC-013", { detail: "a PNG logo is at most 2 MB" });
+    if (PNG_MAGIC.some((b, i) => upload[i] !== b))
+      throw new IpbError("IPB-SEC-010", { detail: "the file is not a PNG" });
+    const media = this.o.media;
+    if (
+      !media ||
+      media.descriptor.capabilities?.reencode === "unsupported" ||
+      (this.o.reencodeEnabled && !(await this.o.reencodeEnabled(ctx)))
+    )
+      throw new IpbError("IPB-UX-011", { detail: "PNG logos need image re-encoding; use an SVG" });
+    const [out] = await media.reencode({
+      bytes: upload,
+      mime: "image/png",
+      widths: [PNG_LOGO_MAX_WIDTH],
+      formats: ["png"],
+    });
+    if (out?.mime !== "image/png")
+      throw new IpbError("IPB-SEC-014", { detail: "the image could not be written again" });
+    if (out.width < PNG_LOGO_MIN_PIXELS || out.height < PNG_LOGO_MIN_PIXELS)
+      throw new IpbError("IPB-SEC-013", {
+        detail: `a logo is at least ${PNG_LOGO_MIN_PIXELS} pixels wide and high`,
+      });
+    const sha256 = sha256Hex(out.bytes);
+    const key = storageKey(ctx.tenantId, "brand", ulid(), "png");
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.o.storage.put(key, out.bytes, {
+          contentType: "image/png",
+          bucketClass: "PUBLIC_ASSETS",
+          sha256,
+          tags: { [REENCODED_TAG]: "1", tenant_layer: "1" },
+        });
+        await this.o.audit.record(tx, {
+          action: "brand.tenant_layer.upload",
+          resourceType: "brand_tenant_layer",
+          resourceId: ctx.tenantId,
+          after: { key, sha256, width: out.width, height: out.height },
+        });
+        return {
+          ref: { key, sha256, content_type: "image/png" },
+          width: out.width,
+          height: out.height,
+        };
+      },
+      { action: "brand.tenant_layer.upload" },
+    );
+  }
+
+  /** The typefaces a tenant may choose. */
+  typefaces(): readonly TenantTypeface[] {
+    return this.o.typefaces ?? [];
+  }
+
+  /**
    * Every guard a pack publish uses, on a layer over `pack` for `ctx`'s tenant: contrast on the
    * resulting colour set (`IPB-BRD-003`), sanitised SVGs in the tenant's own storage
    * (`IPB-BRD-001`; another tenant's or a missing object is `IPB-STOR-001`), the letterhead's type
@@ -253,6 +356,20 @@ export class TenantBrandLayers {
       for (const ref of Object.values(layer.logo.png))
         await this.assertAsset(ctx, ref, ["image/png"]);
     }
+    if (layer.logo_png)
+      for (const ref of [layer.logo_png.light, layer.logo_png.dark])
+        if (ref) await this.assertReencodedPng(ctx, ref);
+    if (layer.typeface && !this.typeface(layer.typeface))
+      throw new IpbError("IPB-CMS-001", {
+        meta: { field: "typeface" },
+        detail: "that typeface is not on the product's list",
+      });
+    const nameProblem = this.portalNameProblem(layer.portal_name);
+    if (nameProblem)
+      throw new IpbError("IPB-CMS-001", {
+        meta: { field: "portal_name" },
+        detail: `portal name: ${nameProblem}`,
+      });
     if (layer.favicon) await this.assertSanitisedSvg(ctx, layer.favicon, "favicon");
     for (const [what, ref] of [
       ["letterhead", layer.letterhead],
@@ -280,6 +397,14 @@ export class TenantBrandLayers {
     input: TenantLayerBodyInput,
     o: { packId?: string; revertOf?: number } = {},
   ): Promise<{ approvalId: string; version: number }> {
+    return this.proposeLayer(ctx, input, o);
+  }
+
+  private async proposeLayer(
+    ctx: KernelContext,
+    input: TenantLayerBodyInput,
+    o: { packId?: string; revertOf?: number; draft?: number },
+  ): Promise<{ approvalId: string; version: number }> {
     await this.assertMaker(ctx);
     const pack = await this.o.kernel.read(ctx, (tx) => this.basePack(tx, o.packId));
     const layer = await this.check(ctx, pack, input);
@@ -288,6 +413,7 @@ export class TenantBrandLayers {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        if (o.draft !== undefined) await this.dropDraft(tx, o.draft);
         if (stale)
           await tx.query(
             `update brand.tenant_layer_version set status = 'withdrawn'
@@ -353,6 +479,172 @@ export class TenantBrandLayers {
     );
   }
 
+  /**
+   * Take back a proposal that still waits (PR-EQ-047): by the person who made it, in one
+   * transaction with its approval request. Nothing served changes.
+   */
+  async withdraw(ctx: KernelContext, version: number): Promise<TenantLayerVersion> {
+    await this.assertMaker(ctx);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        // The request first, as when it is decided, so that the two never wait for each other.
+        const seen = await this.loadRow(tx, version, false);
+        if (seen.maker_id !== ctx.principal.id)
+          throw new IpbError("IPB-UX-011", {
+            detail: "only the person who proposed it withdraws it",
+          });
+        if (seen.status !== "pending_approval" || !seen.approval_id)
+          throw new ConflictError(`brand layer version ${version} is ${seen.status}`);
+        await this.o.approvals.cancelIn(tx, seen.approval_id, "withdrawn by its maker");
+        const r = await tx.query<VersionRow>(
+          `update brand.tenant_layer_version set status = 'withdrawn'
+            where tenant_id = $1 and version = $2 and status = 'pending_approval' returning *`,
+          [ctx.tenantId, version],
+        );
+        if (!r.rows[0]) throw new ConflictError(`brand layer version ${version} was just decided`);
+        await this.o.audit.record(tx, {
+          action: "brand.tenant_layer.withdraw",
+          resourceType: "brand_tenant_layer",
+          resourceId: ctx.tenantId,
+          before: { version, status: "pending_approval" },
+          after: { version, status: "withdrawn", approval_id: seen.approval_id },
+        });
+        return toVersion(r.rows[0]);
+      },
+      { action: "brand.tenant_layer.withdraw" },
+    );
+  }
+
+  /** The tenant's draft, or null (PR-EQ-047). */
+  async draft(ctx: KernelContext): Promise<TenantLayerDraft | null> {
+    await this.assertMaker(ctx);
+    return this.o.kernel.read(ctx, (tx) => this.draftRow(tx, false));
+  }
+
+  /**
+   * Keep a layer that is not ready. Its shape must be right; what a proposal would refuse comes back
+   * in `problem`, and the draft is kept. `revision` is the draft's as read, or 0 for a new one.
+   */
+  async saveDraft(
+    ctx: KernelContext,
+    input: TenantLayerBodyInput,
+    o: { revision: number; packId?: string },
+  ): Promise<{ draft: TenantLayerDraft; problem: { code: string; detail: string } | null }> {
+    await this.assertMaker(ctx);
+    const body = TenantLayerBody.parse(input);
+    const pack = await this.o.kernel.read(ctx, (tx) => this.basePack(tx, o.packId));
+    let problem: { code: string; detail: string } | null = null;
+    try {
+      await this.check(ctx, pack, body);
+    } catch (e) {
+      if (!(e instanceof IpbError)) throw e;
+      problem = { code: e.code, detail: e.message };
+    }
+    const draft = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query(
+          o.revision === 0
+            ? `insert into brand.tenant_layer_draft (tenant_id, pack_id, body, updated_by)
+               values ($1, $2, $3::jsonb, $4) on conflict (tenant_id) do nothing returning 1`
+            : `update brand.tenant_layer_draft
+                  set pack_id = $2, body = $3::jsonb, updated_by = $4, updated_at = now(),
+                      revision = nextval('brand.tenant_layer_draft_revision')
+                where tenant_id = $1 and revision = $5 returning 1`,
+          [
+            ctx.tenantId,
+            o.packId ?? null,
+            JSON.stringify(body),
+            ctx.principal.id,
+            ...(o.revision === 0 ? [] : [o.revision]),
+          ],
+        );
+        if (!r.rows.length) throw new ConflictError("the draft changed; read it again");
+        const saved = (await this.draftRow(tx, false))!;
+        await this.o.audit.record(tx, {
+          action: "brand.tenant_layer.draft_save",
+          resourceType: "brand_tenant_layer",
+          resourceId: ctx.tenantId,
+          after: { revision: saved.revision, fields: layerFields(body) },
+        });
+        return saved;
+      },
+      { action: "brand.tenant_layer.draft_save" },
+    );
+    return { draft, problem };
+  }
+
+  async discardDraft(ctx: KernelContext, revision: number): Promise<void> {
+    await this.assertMaker(ctx);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.dropDraft(tx, revision);
+        await this.o.audit.record(tx, {
+          action: "brand.tenant_layer.draft_discard",
+          resourceType: "brand_tenant_layer",
+          resourceId: ctx.tenantId,
+          before: { revision },
+        });
+      },
+      { action: "brand.tenant_layer.draft_discard" },
+    );
+  }
+
+  /** Propose the draft as it was read; it is gone once the proposal is made. */
+  async proposeDraft(
+    ctx: KernelContext,
+    revision: number,
+  ): Promise<{ approvalId: string; version: number }> {
+    const d = await this.draft(ctx);
+    if (!d || d.revision !== revision) throw new ConflictError("the draft changed; read it again");
+    return this.proposeLayer(ctx, d.body, {
+      ...(d.packId ? { packId: d.packId } : {}),
+      draft: revision,
+    });
+  }
+
+  private async draftRow(tx: Tx, lock: boolean): Promise<TenantLayerDraft | null> {
+    const r = await tx.query<{
+      pack_id: string | null;
+      body: TenantLayerBody;
+      revision: number;
+      updated_by: string;
+      updated_at: Date;
+    }>(
+      `select pack_id, body, revision, updated_by, updated_at from brand.tenant_layer_draft
+        where tenant_id = $1${lock ? " for update" : ""}`,
+      [tx.ctx.tenantId],
+    );
+    const d = r.rows[0];
+    return d
+      ? {
+          packId: d.pack_id,
+          body: d.body,
+          revision: d.revision,
+          updatedBy: d.updated_by,
+          updatedAt: d.updated_at,
+        }
+      : null;
+  }
+
+  private async dropDraft(tx: Tx, revision: number): Promise<void> {
+    const r = await tx.query(
+      "delete from brand.tenant_layer_draft where tenant_id = $1 and revision = $2 returning 1",
+      [tx.ctx.tenantId, revision],
+    );
+    if (!r.rows.length) throw new ConflictError("the draft changed; read it again");
+  }
+
+  private typeface(id: string | undefined): TenantTypeface | null {
+    return (id && this.o.typefaces?.find((t) => t.id === id)) || null;
+  }
+
+  private portalNameProblem(name: string | undefined): string | null {
+    return name === undefined ? null : portalNameProblem(name, this.o.bannedPortalNames);
+  }
+
   /** Propose an earlier version's layer again, under the same guards and maker-checker. */
   async revert(
     ctx: KernelContext,
@@ -409,12 +701,25 @@ export class TenantBrandLayers {
       colours = pack.body.tokens.colour;
       contrast = contrastGuard(pack.product as Product, colours, min);
     }
+    const coloursKept = events.length === 0;
+    const typeface = this.typeface(layer?.typeface);
+    if (layer?.typeface && !typeface)
+      events.push({
+        code: "tenant_typeface_dropped",
+        detail: `layer version ${row!.version}: ${layer.typeface} is no longer offered`,
+      });
+    const nameProblem = this.portalNameProblem(layer?.portal_name);
+    if (nameProblem)
+      events.push({
+        code: "tenant_portal_name_dropped",
+        detail: `layer version ${row!.version}: ${nameProblem}`,
+      });
     return {
       packId: pack.id,
       revisionId: pack.revision_id,
       tenantId: row ? row.tenant_id : null,
       layerVersion: row?.version ?? null,
-      body: applyTenantLayer(pack.body, layer, { colours: events.length === 0 }),
+      body: applyTenantLayer(pack.body, layer, { colours: coloursKept, typeface }),
       favicon: layer?.favicon ?? null,
       letterhead: layer?.letterhead ?? null,
       letterheadText: layer?.letterhead_text
@@ -427,6 +732,11 @@ export class TenantBrandLayers {
       loginMessage: layer?.login_message ?? null,
       domain: layer?.domain ?? null,
       subdomain: layer?.subdomain ?? null,
+      typeface,
+      portalName: nameProblem ? null : (layer?.portal_name ?? null),
+      logoPng: layer?.logo_png
+        ? { light: layer.logo_png.light, dark: layer.logo_png.dark ?? null }
+        : null,
       contrast,
       events,
     };
@@ -616,6 +926,12 @@ export class TenantBrandLayers {
       throw new IpbError("IPB-BRD-001", {
         detail: `the ${what} was not stored through the SVG sanitiser`,
       });
+  }
+
+  private async assertReencodedPng(ctx: KernelContext, ref: MediaRef): Promise<void> {
+    await this.assertAsset(ctx, ref, ["image/png"]);
+    if ((await this.ownObject(ctx, ref)).meta.tags?.[REENCODED_TAG] !== "1")
+      throw new IpbError("IPB-BRD-001", { detail: "the PNG logo was not stored by uploadPng" });
   }
 
   private async assertAsset(

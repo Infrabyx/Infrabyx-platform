@@ -70,6 +70,12 @@ export interface PackSummary {
 export interface BrandStudioHooks {
   /** NOTIFY: SPF, DKIM and DMARC verified for the sending domain (IPB-04-28). */
   emailIdentityVerified(ctx: KernelContext, domain: string): Promise<boolean>;
+  /**
+   * This product sends no e-mail of its own (PR-EQ-047): its **default** pack may then be published
+   * without an e-mail identity. An identity that is set must still be verified. Omitted means it
+   * sends e-mail.
+   */
+  sendsNoEmail?(ctx: KernelContext, product: BrandProduct): Promise<boolean> | boolean;
   /** The IPB-05 policy set is published (IPB-04-30). */
   policySetPublished(ctx: KernelContext, policySetId: string): Promise<boolean>;
   /**
@@ -602,7 +608,11 @@ export class BrandStudio {
     if (!rev.hosts.length)
       throw new IpbError("IPB-BRD-002", { detail: "the pack needs at least one host" });
     const domain = emailDomain(rev.body);
-    if (!domain || !(await this.o.hooks.emailIdentityVerified(ctx, domain)))
+    if (
+      !(domain
+        ? await this.o.hooks.emailIdentityVerified(ctx, domain)
+        : await this.mayOmitEmail(ctx, rev.packId))
+    )
       throw new IpbError("IPB-BRD-005", {
         detail: domain ? `${domain} is not verified` : "no email identity set",
       });
@@ -612,6 +622,18 @@ export class BrandStudio {
     )
       throw new IpbError("IPB-BRD-006");
     await this.o.hooks.validateFooter?.(ctx, rev.body, rev.packId);
+  }
+
+  private async mayOmitEmail(ctx: KernelContext, packId: string): Promise<boolean> {
+    if (!this.o.hooks.sendsNoEmail) return false;
+    const r = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ product: BrandProduct; is_default: boolean }>(
+        "select product, is_default from brand.pack where id = $1",
+        [packId],
+      ),
+    );
+    const pack = r.rows[0];
+    return pack?.is_default === true && (await this.o.hooks.sendsNoEmail(ctx, pack.product));
   }
 
   private async assertHostsFree(
