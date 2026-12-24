@@ -4195,6 +4195,21 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - `subject` is an id, never a name: the ledger and the README show it.
 - Such a map cannot hold the audit trail or restricted folders.
 
+## 7ly. A board by stage (24 December 2026; R1-D-606)
+
+`StageBoard` in `@infrabyx/ui/board` shows records as cards, one column per stage:
+
+```tsx
+<StageBoard id="leads" label="Leads by stage" action="/leads/move" csrfToken={token}
+  stages={[{ id: "new", label: "New", count: 40, more: { href: "/leads?stage=new", label: "All new leads" } }, …]}
+  cards={[{ id: lead.id, stage: "new", title: lead.name, href: `/leads/${lead.id}`, version: lead.version }]} />
+```
+
+- Every move posts `card`, `from`, `to`, and `version` and `csrf` when given, from the card's own "Move" menu. The menu works with a keyboard, by touch and without script. Dragging posts the same form.
+- **Check the move on the server**: `moveTo` and `fixedReason` only decide what is offered. Refuse a move whose `version` is old.
+- After a move, redirect to `#` and `boardCardId("leads", card)`, so that the focus goes to the card where it now is. Say in a notice what was moved.
+- Show at most a few dozen cards per stage, with `count` and `more` for the rest.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
