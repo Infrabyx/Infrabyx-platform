@@ -373,6 +373,16 @@ export const PORT_EXIT: readonly PortExit[] = [
     lockIn: "Vectors are model-specific: the corpus is re-embedded, not copied",
   },
   {
+    port: "SEARCH",
+    primary: "postgres-fts",
+    exitTarget: "none",
+    pending:
+      "Amazon OpenSearch Service in Mumbai is IPB-01's second adapter for a product that outgrows PostgreSQL; it needs a paid service, so it waits for the owner (R1-D-604)",
+    dataMove: "Every collection indexed again from the product's own records (`reindex`)",
+    volumeClass: "S",
+    lockIn: "None: the index holds only words of records that the product keeps",
+  },
+  {
     port: "IMAGE_GEN",
     primary: "gemini-imagen",
     exitTarget: "flux-self-hosted",

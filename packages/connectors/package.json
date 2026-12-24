@@ -180,6 +180,10 @@
       "types": "./dist/web-snapshot/index.d.ts",
       "default": "./dist/web-snapshot/index.js"
     },
+    "./search": {
+      "types": "./dist/search/index.d.ts",
+      "default": "./dist/search/index.js"
+    },
     "./accounting": {
       "types": "./dist/accounting/index.d.ts",
       "default": "./dist/accounting/index.js"

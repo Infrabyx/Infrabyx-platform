@@ -3425,6 +3425,21 @@ lock to end; a device they used before is not affected.
   are refused; a hearing with an address in it is refused.
 - **Not covered:** whether the evidence behind a clause or consent is true. The hash is kept and the lender answers for it.
 
+### 3.325 Search index, and the ports for scans, translation and marketing (PR-LD-08, PR-LD-09, PR-OH-32; R1-D-604)
+
+- **A search shows a record to somebody who may not see it.** RLS keeps every query in its tenant. A document with an access list is found only with one of its marks, and a
+  caller who gives none does not find it. Answers are ids, and the product checks each record again.
+- **An erased record stays findable.** `deleteIn` runs in the erasing transaction, and a rebuild that began earlier cannot bring it back (a note of the removal, and a lock).
+  The note holds the id for seven days.
+- **The index leaks the text.** It holds the words with their places, so a CONFIDENTIAL document could in part be read from it by somebody with the database. It is not
+  sealed, because sealed words cannot be searched; REGULATED text is refused for that reason.
+- **A query that breaks out of the search language.** Query words hold only letters, marks and digits, and every value is a parameter.
+- **A very long query or document used to slow the server.** At most 20 words, 500 documents at once and 5 million letters each. A search reads all documents of one collection
+  in one workspace, so a product limits searches per person as it does other reads.
+- **A scan that hides a virus, or an answer about another page.** Only a CLEAN scan of exactly these bytes is read; `ocrTextProblem` refuses pages not asked for. A page that could not be read is its own outcome, so a missing word is never proof that it is not there.
+- **A wrong translation taken for the original.** Every answer is marked as a machine's, and lost terms are named.
+- **A person written to after saying no.** Consent is needed for each channel, and a "no" outlives a second upload and the person's removal at the provider.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

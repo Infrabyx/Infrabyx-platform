@@ -346,6 +346,10 @@
       "port": "DOCGEN",
       "kind": "in-process"
     },
+    "postgres-fts": {
+      "port": "SEARCH",
+      "kind": "in-process"
+    },
     "pdf-text": {
       "port": "PDF",
       "kind": "in-process"
