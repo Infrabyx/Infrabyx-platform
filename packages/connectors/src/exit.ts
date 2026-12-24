@@ -303,6 +303,18 @@ export const PORT_EXIT: readonly PortExit[] = [
       "Page layout can differ slightly between HTML renderers; golden PDFs are re-baselined on a switch",
   },
   {
+    port: "OCR",
+    primary: "tesseract",
+    exitTarget: "none",
+    pending:
+      "Tesseract is open source and runs inside the product, so there is no vendor to leave; a vendor adapter needs an account and the owner's decision",
+    dataMove:
+      "Configuration swap; the files stay in the tenant's STORAGE, and the reader keeps nothing",
+    volumeClass: "S",
+    lockIn:
+      "Another reader words and places lines differently; texts already kept are not read again",
+  },
+  {
     port: "AV",
     primary: "clamav",
     exitTarget: "none",

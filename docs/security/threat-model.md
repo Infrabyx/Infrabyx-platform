@@ -3606,3 +3606,16 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 ### 3.109 Tenant entitlements (`tenancy/0020`; PR-FBX-43, #123, R1-D-107)
 
 - **E (a tenant licensing itself, or one person licensing a tenant):** a version is written only on the platform's approved path: the insert policy needs a platform context and the action `tenancy.entitlement.change`, the service checks two different platform people (requester PLT_SUPER_ADMIN or PLT_FINANCE; approver a different PLT_SUPER_ADMIN or PLT_SECURITY_OFFICER), refuses services, support roles, tenant users and impersonations, and the table refuses a row whose approver is its requester. R4 (60-minute delay) in production. **R:** versions and notices are insert-only; both steps are ledgered in the tenant. **D (a licence lapsing mid-work):** a lapse or revocation refuses writes only; every record stays readable until the product's detach workflow, and the tenant is told of each grant, revocation and lapse. **I:** the tenant reads only its own licences and notices (forced RLS); of the two SECURITY DEFINER functions, `entitlement_status` reads only the transaction's own tenant and `entitlement_lapses_due` (the sweep's cross-tenant list) returns nothing outside a platform context; both are on the RLS lint's reviewed list.
+
+### 3.334 The text in pictures and scans (`tesseract`, PR-OH-39, R1-D-620)
+
+- **E (a hostile file attacks the reader):** PDFium and Tesseract are C++ and open what strangers send. They run as WebAssembly in a thread of its own with an empty environment, one for each file. A
+  fault in them stays in their own memory: the host gives them no file, no network and no process. Residual: such a fault can falsify the answer for that same file.
+- **D (a file that never ends or eats the memory):** each page and each file has a time limit, after which the thread is ended from outside, and each program a memory limit set in the host. The page is
+  `UNREADABLE` and the next pages are read in a new thread. Two files at once in a process by default; the others wait, then are told to come back.
+- **T (a failure looks like an empty page):** the outcomes are three types; a white page is `BLANK` only when it holds nothing that could have been drawn, and the adapter throws when the reader fails.
+  Tests hold each of these. Residual: part of a page that was read can be missing; the guide says what a product may claim.
+- **T (instructions hidden in a picture):** the text is data of the person who sent it. An agent gets it only as a data block (IPB-03-34).
+- **T (supply chain):** four packages, pinned with their hashes, without install scripts and without dependencies. No scanner lists the faults of the C++ inside them, so their updates are read by hand
+  with the 7-day policy.
+- **I (the content in logs or left behind):** nothing is logged and nothing is written to a disk.
