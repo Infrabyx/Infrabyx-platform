@@ -41,6 +41,7 @@ function repo(failing) {
   stub(join(bin, "prettier"), "format");
   stub(join(bin, "eslint"), "eslint");
   stub(join(bin, "commitlint"), "title");
+  stub(join(bin, "turbo"), "types");
   stub(join(bin, "gitleaks"), "secrets");
   const env = {
     ...process.env,
@@ -112,7 +113,7 @@ describe("the session's scripts", () => {
     expect(r.git("rev-list", "--count", "HEAD")).toBe("1");
   });
 
-  it.each(["format", "eslint", "ipb-check", "export map", "title", "secrets"])(
+  it.each(["format", "eslint", "ipb-check", "export map", "title", "types", "secrets"])(
     "push nothing when %s fails",
     (check) => {
       const r = repo(check);
