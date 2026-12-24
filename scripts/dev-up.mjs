@@ -14,7 +14,15 @@
 // ports: the block's host ports as KEY=value lines (CI appends them to $GITHUB_ENV).
 // Needs Docker and a built workspace (`pnpm build`).
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -345,7 +353,10 @@ async function up(argv) {
   // The Cerbos policy bundle: the platform policies and each declared api's own, in one directory
   // (a bind mount cannot be nested inside a read-only one).
   const bundle = join(ROOT, ".cerbos");
-  rmSync(bundle, { recursive: true, force: true });
+  // Emptied in place: the running container holds the directory itself, so a new one of the same name
+  // would leave it with the old, deleted one and no policy at all (PR-LD-05).
+  mkdirSync(bundle, { recursive: true });
+  for (const f of readdirSync(bundle)) rmSync(join(bundle, f), { recursive: true, force: true });
   cpSync(join(ROOT, "packages/connectors/policy/cerbos"), join(bundle, "platform"), {
     recursive: true,
   });

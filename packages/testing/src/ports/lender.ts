@@ -30,6 +30,11 @@ import {
   LoanDisbursedData,
   SanctionLetterIssuedData,
   OriginationOffer,
+  ADR_BORROWER_VIEWS,
+  ADR_EVENTS,
+  ADRReferralBorrowerView,
+  adrIdempotencyKey,
+  type AdrEventName,
   EcosystemEnvelope,
   LOAN_EVENTS,
   LOAN_EVENTS_SCHEMA_VERSION,
@@ -99,8 +104,23 @@ export type LenderUnderTest = Pick<
       | "loanOutbox"
       | "interestCertificate"
       | "takeLoanEvent"
+      | "referDispute"
+      | "disputeEvent"
     >
   >;
+
+/** The lender's signature on one message, against the keys it publishes. */
+async function verified(
+  l: Pick<FakeLender, "keys">,
+  m: { event: EcosystemEnvelope; jws?: string | undefined },
+): Promise<void> {
+  expect(m.jws, m.event.type).toBeTruthy();
+  const v = await verifyRegulatedMessage(m.event as unknown as Record<string, unknown>, m.jws!, {
+    keys: l.keys,
+    replay: new MemoryReplayStore(),
+  });
+  expect(v.ok, m.event.type).toBe(true);
+}
 
 /** The LSP's side of the regulated messages: a local ES256 key, its ring, and a signer for events. */
 export interface LspSigner {
@@ -1347,6 +1367,72 @@ export function lenderContractCases(
             const d = await l.getDocument(String(m.event.data.document_id));
             expect(sha256Hex(await l.fetchDocument(d.url))).toBe(m.event.data.document_sha256);
           }
+      },
+    },
+    {
+      name: "a dispute is referred with a basis that holds up, signed, and never with the lender's limits",
+      async run(l) {
+        if (!l.referDispute) return;
+        const { applicationId } = await executed(l, "APP-ADR-1");
+        const { loanId } = await l.disburse(applicationId);
+        const now = Date.now();
+        const consent = {
+          dispute_arose_at: new Date(now - 10 * 86_400_000).toISOString(),
+          consented_at: new Date(now - 86_400_000).toISOString(),
+          evidence_sha256: sha256Hex("consent"),
+        };
+        for (const over of [
+          {},
+          { process: "ARBITRATION", basis: "BORROWER_CONSENT", consent },
+          { basis: "CONCILIATION_INVITATION" },
+        ]) {
+          const m = await l.referDispute(loanId, over);
+          expect(m.event.type).toBe(ADR_EVENTS.ADRReferralCreated.type);
+          const view = ADRReferralBorrowerView.parse(m.event.data);
+          expect(m.event.subject).toBe(view.referral_id);
+          await verified(l, { event: m.event, jws: m.jws });
+        }
+        // A clause that names another institution, a consent given too early, no basis at all, the claim.
+        for (const over of [
+          { clause: { names_institution: "Another Institution", clause_ref: "cl.21" } },
+          {
+            basis: "BORROWER_CONSENT",
+            consent: { ...consent, dispute_arose_at: new Date(now).toISOString() },
+          },
+          { basis: null },
+          { claim: { total_paise: 1 } },
+        ])
+          await expect(l.referDispute(loanId, over)).rejects.toThrow();
+        await expect(l.referDispute("ln_unknown")).rejects.toMatchObject({
+          reason: "loan_unknown",
+        });
+      },
+    },
+    {
+      name: "what follows a referral is on the case's own stream, valid, and signed only where regulated",
+      async run(l) {
+        if (!l.referDispute || !l.disputeEvent) return;
+        const { applicationId } = await executed(l, "APP-ADR-2");
+        const { loanId } = await l.disburse(applicationId);
+        const referral = String((await l.referDispute(loanId)).event.data.referral_id);
+        const names = (Object.keys(ADR_EVENTS) as AdrEventName[]).filter(
+          (n): n is Exclude<AdrEventName, "ADRReferralCreated"> => n !== "ADRReferralCreated",
+        );
+        const keys = new Set<string>();
+        let seq = 0;
+        for (const name of [...names, ...names]) {
+          const m = await l.disputeEvent(name, referral);
+          expect(ADR_BORROWER_VIEWS[name].safeParse(m.event.data).success, name).toBe(true);
+          expect(m.event.seq, name).toBe(++seq);
+          expect(m.event.subject).toBe(m.event.data.adr_case_id);
+          keys.add(`${name}:${adrIdempotencyKey(name, m.event.data)}`);
+          if (ADR_EVENTS[name].regulated) await verified(l, { event: m.event, jws: m.jws });
+          else expect(m.jws, name).toBeUndefined();
+        }
+        expect(keys.size).toBe(names.length * 2);
+        await expect(l.disputeEvent("ADRCaseStatusChanged", "adrref_x")).rejects.toMatchObject({
+          reason: "referral_unknown",
+        });
       },
     },
     {

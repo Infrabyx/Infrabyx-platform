@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { ECOSYSTEM_TYPE_REGEX } from "./envelope.js";
 import {
+  GRIEVANCE_ANSWER_CODES,
+  GRIEVANCE_CODES,
   GRIEVANCE_EVENTS,
   GrievanceEscalatedData,
   GrievanceRaisedData,
@@ -11,6 +13,7 @@ import {
   OMBUDSMAN_FORUMS,
   OMBUDSMAN_STAGES,
   OmbudsmanReferralRecordedData,
+  grievanceCodeKnown,
   grievanceIdempotencyKey,
 } from "./grievance-events.js";
 
@@ -128,5 +131,24 @@ describe("@IPB-01 §6.12 grievance events (PR-FBX-902)", () => {
     expect(
       OmbudsmanReferralRecordedData.safeParse({ ...referral, external_ref: "a\nb" }).success,
     ).toBe(false);
+  });
+
+  it("publishes one list of codes, every one valid in its schema; an unknown code still parses (PR-UDF-145)", () => {
+    const id = raised.grievance_id;
+    for (const [field, codes] of Object.entries(GRIEVANCE_CODES)) {
+      expect(new Set(codes).size, field).toBe(codes.length);
+      for (const c of codes) expect(c).toMatch(/^[A-Z][A-Z0-9_]{1,63}$/);
+    }
+    for (const channel of GRIEVANCE_CODES.channel)
+      for (const category of GRIEVANCE_CODES.category)
+        expect(GrievanceRaisedData.safeParse({ ...raised, channel, category }).success).toBe(true);
+    for (const status of GRIEVANCE_CODES.status)
+      expect(GrievanceUpdatedData.safeParse({ grievance_id: id, seq: 1, status }).success).toBe(
+        true,
+      );
+    for (const c of GRIEVANCE_ANSWER_CODES) expect(grievanceCodeKnown("status", c)).toBe(true);
+    // The sample above uses a category of its own: the list is a list, not a gate.
+    expect(grievanceCodeKnown("category", raised.category)).toBe(false);
+    expect(GrievanceRaisedData.safeParse(raised).success).toBe(true);
   });
 });

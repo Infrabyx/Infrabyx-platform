@@ -175,3 +175,63 @@ export function grievanceIdempotencyKey(
 ): string {
   return domainIdempotencyKey(GRIEVANCE_EVENTS[name], data);
 }
+
+// ---- The published code list (Udofin PR-UDF-145; R1-D-602) ----------------------------------------
+//
+// §6.12 names channel, category, status and level without their values. These are the values that
+// every product uses for the same thing. The schemas stay open, because the host may know one more:
+// a reader shows an unknown code as "other" (`grievanceCodeKnown`) and never refuses the complaint.
+
+/** Where the complaint came in. */
+export const GRIEVANCE_CHANNEL_CODES = [
+  "WEB",
+  "APP",
+  "EMAIL",
+  "PHONE",
+  "LETTER",
+  "BRANCH",
+  "OTHER",
+] as const;
+/** What it is about. All but the last two are the lender's to answer. */
+export const GRIEVANCE_CATEGORY_CODES = [
+  "CHARGES",
+  "PAYMENT",
+  "DISBURSAL",
+  "DECISION",
+  "DOCUMENTS",
+  "RECOVERY",
+  "CREDIT_INFORMATION",
+  "FRAUD",
+  "DISPUTE_PROCESS",
+  "LENDER_OTHER",
+  "LSP_SERVICE",
+  "LSP_DATA",
+] as const;
+/** Where it stands. The last three are the lender's answer. */
+export const GRIEVANCE_STATUS_CODES = [
+  "ACKNOWLEDGED",
+  "IN_PROGRESS",
+  "RESOLVED",
+  "PARTLY_RESOLVED",
+  "REJECTED",
+] as const;
+/** The statuses that are an answer, so that the borrower may accept it or go on. */
+export const GRIEVANCE_ANSWER_CODES = ["RESOLVED", "PARTLY_RESOLVED", "REJECTED"] as const;
+/** Who at the lender now looks at it, from the first to the last. */
+export const GRIEVANCE_LEVEL_CODES = [
+  "GRIEVANCE_OFFICER",
+  "NODAL_OFFICER",
+  "INTERNAL_OMBUDSMAN",
+] as const;
+
+export const GRIEVANCE_CODES = Object.freeze({
+  channel: GRIEVANCE_CHANNEL_CODES,
+  category: GRIEVANCE_CATEGORY_CODES,
+  status: GRIEVANCE_STATUS_CODES,
+  level: GRIEVANCE_LEVEL_CODES,
+});
+export type GrievanceCodeField = keyof typeof GRIEVANCE_CODES;
+
+/** Whether a value is on the published list of its field. */
+export const grievanceCodeKnown = (field: GrievanceCodeField, value: string): boolean =>
+  (GRIEVANCE_CODES[field] as readonly string[]).includes(value);

@@ -57,7 +57,17 @@ export async function seedGate(
     );
     return r.rows[0]?.id;
   });
-  if (existing) return { packId: existing, skipped: true };
+  // A product with a pack of its own still gets the page the gate opens (PR-LD-02).
+  const page =
+    existing &&
+    (await kernel.read(SEED_CHECKER, async (tx) => {
+      const r = await tx.query(
+        "select 1 from cms.content_item where brand_pack_id = $1 and slug = $2 limit 1",
+        [existing, WELCOME_PAGE.slug],
+      );
+      return r.rows.length > 0;
+    }));
+  if (existing && page) return { packId: existing, skipped: true };
 
   const brand = new BrandStudio({
     ...base,
@@ -67,11 +77,15 @@ export async function seedGate(
       policySetPublished: async () => false,
     },
   });
-  const { id: packId } = await brand.createPack(SEED_CHECKER, {
-    product,
-    label: "Reference application",
-    isDefault: true,
-  });
+  const packId =
+    existing ??
+    (
+      await brand.createPack(SEED_CHECKER, {
+        product,
+        label: "Reference application",
+        isDefault: true,
+      })
+    ).id;
   const cms = new CmsStudio(base);
   const { item } = await cms.createItem(SEED_EDITOR, {
     type: "page",
