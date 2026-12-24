@@ -1,5 +1,16 @@
 # @infrabyx/ui
 
+## 1.27.0
+
+### Minor Changes
+
+- e759552: New entry point `@infrabyx/ui/board`: `StageBoard` shows records as cards in a column per stage. Cards move by a menu, by keyboard and by dragging, each time as an ordinary form post; on a phone the stages stand one after another (Operations Hub PR-OH-29).
+
+### Patch Changes
+
+- Updated dependencies [e759552]
+  - @infrabyx/contracts@1.100.0
+
 ## 1.26.2
 
 ### Patch Changes
