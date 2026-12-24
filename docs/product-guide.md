@@ -4048,7 +4048,7 @@ await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat,
   it cannot be recorded, no export is made.
 - The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
 
-## 7lt. Seven faults that products reported (24 December 2026; R1-D-601)
+## 7lt. Seven faults that products reported (24 December 2026; R1-D-601, R1-D-624)
 
 No migration and no setting. Take out your own work-around when you install the release.
 
