@@ -314,6 +314,30 @@ describe("the gate endpoints (PL6 plan §8.2)", () => {
     expect((await fetch(`${base}/pages/xx_YY/welcome`)).status).toBe(400);
   });
 
+  it("the gate seed adds the page to a product that has a default pack already (PR-LD-02)", async () => {
+    const { seedGate, WELCOME_PAGE } = await import("../seed/gate.js");
+    const { MemoryStorage } = await import("@infrabyx/fakes");
+    const services = { kernel: db.kernel, audit: db.audit, seedAllowed: true };
+    const { id } = await new BrandStudio({
+      ...services,
+      product: "LDC",
+      storage: new MemoryStorage(),
+      hooks: { emailIdentityVerified: async () => false, policySetPublished: async () => false },
+    }).createPack(
+      {
+        tenantId: PLATFORM_TENANT_ID,
+        scope: "platform",
+        principal: { id: "svc_seed_checker", type: "service", roles: ["PLT_SUPER_ADMIN"] },
+      },
+      { product: "LDC", label: "Its own", isDefault: true },
+    );
+    const ctx = { product: "LDC", services } as unknown as Parameters<typeof seedGate>[0];
+    expect(await seedGate(ctx)).toEqual({ packId: id, skipped: false });
+    expect(await seedGate(ctx)).toEqual({ packId: id, skipped: true });
+    const r = await fetch(`${base}/content/${id}/en-IN/${WELCOME_PAGE.slug}`);
+    expect(r.status).toBe(200);
+  });
+
   it("the Trust Centre shows the mirrored public documents and counts the gated ones", async () => {
     const r = await fetch(`${base}/trust`);
     expect(r.status).toBe(200);
