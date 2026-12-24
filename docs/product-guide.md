@@ -4086,6 +4086,29 @@ No migration and no setting. From `@infrabyx/contracts/events`:
 **If you have a local reader or list of your own, compare before you replace it.** The names are the Specification's: `provider`, not `institution`;
 `udofin_presentation_permitted`; `basis` is a code with `clause` or `consent` beside it.
 
+## 7lv. A readable number for a record (24 December 2026; R1-D-603)
+
+`RecordNumbers` in `@infrabyx/tenancy` gives numbers such as `LD-DOC-2026-000123`. No platform migration: each kind of record has a sequence in your own
+schema, made by your own migration.
+
+```sql
+create sequence core.doc_number;
+grant usage on sequence core.doc_number to app_rw;
+```
+
+```ts
+const numbers = new RecordNumbers({ product: "LD", sequences: { DOC: "core.doc_number" } });
+const reference = await numbers.nextIn(tx, "DOC"); // in the transaction that creates the record
+```
+
+- **Unique in your product, across customers, and never given again.** Put a unique constraint on your own column too.
+- **Gaps are normal:** a number taken by a transaction that failed is skipped. Do not use these for a series that the law wants unbroken, such as tax invoices.
+- **The count does not start again with the year.** The year is the one in India on the day.
+- **The number is not a secret and not a permission.** A customer can tell from two of their own numbers roughly how many records all customers made
+  between them. Always check who may open a record.
+- **After a restore from a backup,** set each sequence well past the last number you have sent out, before anybody signs in.
+- `parseRecordNumber` reads what a person types, in any case and with spaces.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
