@@ -1,6 +1,6 @@
 // OCR port (IPB-01 §01.4.4.2; LawDocs PR-LD-09; R1-D-604): the text of a scan, with the page and the
-// place of each line. Interface, fake and contract cases only: every adapter needs a vendor account or a
-// server of its own, which is the owner's decision. The file comes from STORAGE by reference and is read
+// place of each line. The adapter `tesseract` reads English and Hindi inside the product (PR-OH-39,
+// R1-D-620); a vendor's adapter needs an account, which is the owner's decision. The file comes from STORAGE by reference and is read
 // only after a CLEAN scan of exactly these bytes. Files are REGULATED by default (an identity document may
 // be among them), so an adapter works in India and its vendor deletes the copy within 24 hours.
 import { z } from "zod";
