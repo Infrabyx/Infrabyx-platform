@@ -113,6 +113,17 @@ describe("the session's scripts", () => {
     expect(r.git("rev-list", "--count", "HEAD")).toBe("1");
   });
 
+  it("lint every script but the stored archives, which are output", () => {
+    const r = repo("eslint");
+    const root = r.git("rev-parse", "--show-toplevel");
+    rmSync(join(root, "change.mjs"));
+    mkdirSync(join(root, "packages/export/golden/x"), { recursive: true });
+    writeFileSync(join(root, "packages/export/golden/x/verify.mjs"), "export {};\n");
+    expect(r.run("checks.sh").status).toBe(0);
+    writeFileSync(join(root, "packages/export/other.mjs"), "export {};\n");
+    expect(r.run("checks.sh").status).toBe(3);
+  });
+
   it.each(["format", "eslint", "ipb-check", "export map", "title", "types", "secrets"])(
     "push nothing when %s fails",
     (check) => {

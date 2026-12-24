@@ -8,7 +8,13 @@ import { PRODUCTS } from "@infrabyx/contracts/env";
 import { checkCredentialsFile, generateCredentials } from "./credentials.js";
 import { seededFaker } from "./framework.js";
 import { assertSeedAllowed } from "./guard.js";
-import { COMMON_PERSONAS, SUPER_ADMIN_EMAIL, personaEmail, personasFor } from "./personas/index.js";
+import {
+  COMMON_PERSONAS,
+  SUPER_ADMIN_EMAIL,
+  personaEmail,
+  personaRolesOf,
+  personasFor,
+} from "./personas/index.js";
 import { findRealIdentifiers, gstinCheckChar, synthetic, verhoeffValid } from "./synthetic.js";
 import { connectionConfig, main, scaffoldedProduct } from "./cli.js";
 import { ConflictingIdentity, MemoryIdentity, MemorySecrets } from "./__tests__/fakes.js";
@@ -189,6 +195,21 @@ describe("personas (IPB-11 §11.4.5, IPB-11-33)", () => {
         expect(x.role.startsWith("AGT_")).toBe(false);
       }
     }
+  });
+  it("the Hub has people for its own roles and a data protection officer (PR-OH-34)", () => {
+    const list = personasFor("OH");
+    const holding = (role: string) =>
+      list.filter((p) => p.tenant === "demo" && personaRolesOf(p).includes(role)).map((p) => p.key);
+    expect(holding("OH_CRM_ADMIN")).toEqual(["test.crm_admin", "test.crm_admin_b"]);
+    expect(holding("OH_DIRECTOR")).toEqual(["test.director"]);
+    expect(holding("OH_ORG_ADMIN")).toEqual(["test.register_admin"]);
+    expect(holding("PLT_DPO")).toEqual(["test.dpo_ld"]);
+    // The product's own list replaces the one here.
+    const own = personasFor("OH", undefined, { "test.director": ["OH_OTHER"] });
+    expect(personaRolesOf(own.find((p) => p.key === "test.director")!)).toEqual([
+      "ORG_MEMBER",
+      "OH_OTHER",
+    ]);
   });
   it("@IPB-11-AT-03 the super admin is PLT_SUPER_ADMIN in the platform tenant with MFA always on", () => {
     expect(COMMON_PERSONAS[0]).toMatchObject({

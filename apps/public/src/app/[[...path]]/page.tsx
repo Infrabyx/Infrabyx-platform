@@ -207,32 +207,34 @@ async function TemplateExtras({ template, ctx }: { template: string; ctx: Reques
       const officers = await ctx.site.policies.officers(ctx.packId);
       return (
         <>
-          <section aria-labelledby="offices">
-            <h2 id="offices">Offices</h2>
-            <ul className="ibx-grid ibx-grid--3">
-              {offices.map((o) => {
-                const b = o.body as {
-                  label: string;
-                  lines: string[];
-                  city: string;
-                  pin: string;
-                  state: string;
-                };
-                return (
-                  <li key={o.id} className="ibx-card">
-                    <h3 className="ibx-card__title">{b.label}</h3>
-                    <address>
-                      {[...b.lines, `${b.city} ${b.pin}`, b.state].map((l) => (
-                        <span key={l} className="ibx-line">
-                          {l}
-                        </span>
-                      ))}
-                    </address>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          {offices.length ? (
+            <section aria-labelledby="offices">
+              <h2 id="offices">Offices</h2>
+              <ul className="ibx-grid ibx-grid--3">
+                {offices.map((o) => {
+                  const b = o.body as {
+                    label: string;
+                    lines: string[];
+                    city: string;
+                    pin: string;
+                    state: string;
+                  };
+                  return (
+                    <li key={o.id} className="ibx-card">
+                      <h3 className="ibx-card__title">{b.label}</h3>
+                      <address>
+                        {[...b.lines, `${b.city} ${b.pin}`, b.state].map((l) => (
+                          <span key={l} className="ibx-line">
+                            {l}
+                          </span>
+                        ))}
+                      </address>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
           <section aria-labelledby="officers">
             <h2 id="officers">Grievance Officer and Data Protection Officer</h2>
             <dl className="ibx-facts">

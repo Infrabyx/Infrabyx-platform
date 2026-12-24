@@ -16,7 +16,8 @@ export interface Persona {
   mfaAlways?: boolean;
   /**
    * The product's own roles for this persona (LDC-69, R1-D-325), seeded beside `role`: each named
-   * `<PRODUCT>_…`, never on a platform-tenant persona. Set by the product through `personaRoles`.
+   * `<PRODUCT>_…`, never on a platform-tenant persona. Set by the product through `personaRoles`,
+   * which replaces the ones a persona has here (PR-OH-34).
    */
   productRoles?: readonly string[];
 }
