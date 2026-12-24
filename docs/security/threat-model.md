@@ -3411,6 +3411,7 @@ lock to end; a device they used before is not affected.
 | A product says so of the wrong tenant                                 | The platform also reads its own table: one membership, the asker's, with `ORG_OWNER`. A disabled member counts                 |
 | A stolen session exports everything                                   | MFA at most 300 seconds old, checked by the service                                                                            |
 | Nobody notices                                                        | `export.job.sole_member` in the ledger; the job, its archive and each download are ledgered as before                          |
+| A stranger in the person's session takes everything unnoticed         | The person is told by e-mail and in the app, whatever they switched off. Without a recorded notice there is no export          |
 
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 

@@ -4026,7 +4026,13 @@ A full export needs a second `ORG_OWNER`. In a workspace made for one person the
 your product turns it on; no migration, no setting.
 
 ```ts
-new ExportService({ ..., personalWorkspace: async (tenantId) => workspaces.isPersonal(tenantId) });
+new ExportService({
+  ...,
+  personalWorkspace: {
+    is: async (tenantId) => workspaces.isPersonal(tenantId),
+    tell: notifySoleMemberExport(notify), // from @infrabyx/notify
+  },
+});
 
 await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat, authTime });
 ```
@@ -4037,6 +4043,9 @@ await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat,
 - **The step-up** is the asker's own, at most 300 seconds old, taken from the verified session. Set `mfa` only when the session really has it.
 - `IPB-EXP-010` with `reason: "export_step_up_required"`: ask for a fresh code and call again. With `"export_second_approver_required"`: use
   `submit`, as before.
+- **The person is told** by e-mail and in the app (`export.sole_member`), whatever they switched off. Write its e-mail template with `{id}` and
+  `{requested_at}` and the string `ntf.export.sole_member.title`, in English and Hindi. The notice is part of the request's transaction: if
+  it cannot be recorded, no export is made.
 - The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
 
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)

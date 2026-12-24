@@ -44,6 +44,13 @@ entries:
     review_by: 2027-12-24
     status: published
     visibility: public
+  - key: hlp.notify.export.sole_member
+    term: "All your data was exported"
+    plain: "A copy of everything in your workspace was asked for in your name. If it was not you, sign out all devices and contact us at once."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
   - key: hlp.notify.staff.key_added
     term: "New security key on a staff account"
     plain: "We tell the security officer and the other administrators when a new security key or passkey appears on the account of a member of our staff. If you did not expect it, ask that person at once."

@@ -694,6 +694,8 @@ describe("PR-LD-21 the only member of a personal workspace exports everything al
   const second = "usr_01M5XQT0PRXMKBEGFFSHNHTB12";
   const all = { scope: { type: "FULL_TENANT" } } as const;
   let personal = true;
+  let mailDown = false;
+  const told: unknown[] = [];
   let alone: ExportService;
   const refusal = (p: Promise<unknown>) =>
     p.then(
@@ -721,7 +723,13 @@ describe("PR-LD-21 the only member of a personal workspace exports everything al
       map: MAP,
       signer: await kmsArchiveSigner(kms, KEY),
       pseudonymKey: new SecretKey("test:pseudonym", "hmac-sha-256", new Uint8Array(32).fill(7)),
-      personalWorkspace: (t) => t === T && personal,
+      personalWorkspace: {
+        is: (t) => t === T && personal,
+        tell: async (_tx, notice) => {
+          if (mailDown) throw new Error("no notice can be recorded");
+          told.push(notice);
+        },
+      },
     });
   });
 
@@ -739,6 +747,29 @@ describe("PR-LD-21 the only member of a personal workspace exports everything al
       { action: "export.job.request", actor_id: solo.principal.id },
       { action: "export.job.sole_member", actor_id: solo.principal.id },
     ]);
+  });
+
+  it("the person is told of each such export; without the notice there is no export", async () => {
+    told.length = 0;
+    const job = await alone.request(solo, all, mfa());
+    expect(told).toEqual([
+      {
+        jobId: job.id,
+        userId: solo.principal.id,
+        requestedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+      },
+    ]);
+    // A part of the data is no such export.
+    await alone.request(solo, { scope: { type: "DATASET", ref: "tenant" } });
+    expect(told).toHaveLength(1);
+    const jobs = async () =>
+      (await db.admin.query("select 1 from export.export_job where tenant_id = $1", [T])).rows
+        .length;
+    const before = await jobs();
+    mailDown = true;
+    await expect(alone.request(solo, all, mfa())).rejects.toThrow("no notice can be recorded");
+    mailDown = false;
+    expect(await jobs()).toBe(before);
   });
 
   it("without the step-up, or with an old one, only the step-up is asked for", async () => {

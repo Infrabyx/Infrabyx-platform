@@ -13,6 +13,7 @@ export * from "./service.js";
 export * from "./push-store.js";
 export * from "./approval-notifier.js";
 export * from "./settings-notifier.js";
+export * from "./export-notifier.js";
 export * from "./otp-sender.js";
 export * from "./template-lint.js";
 export * from "./template-store.js";

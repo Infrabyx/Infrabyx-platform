@@ -257,6 +257,22 @@ export type EcosystemEventBuilder = (
   data: Record<string, unknown>,
 ) => Promise<Record<string, unknown> | null>;
 
+/** A full export by one person: who may, and how that person is told of it (PR-LD-21, R1-D-599). */
+export interface PersonalWorkspaceOption {
+  is: (tenantId: string) => boolean | Promise<boolean>;
+  /**
+   * Tells the person by e-mail that everything was asked for in their name, so that a stranger in
+   * their session does not go unnoticed. Runs in the request's transaction: `notifySoleMemberExport`
+   * of `@infrabyx/notify` records the notice there. If it throws, no export is made.
+   */
+  tell: (tx: Tx, notice: SoleMemberExportNotice) => Promise<void>;
+}
+export interface SoleMemberExportNotice {
+  jobId: string;
+  userId: string;
+  requestedAt: string;
+}
+
 export interface ExportServiceOptions {
   kernel: MutationKernel;
   audit: AuditSink;
@@ -323,7 +339,7 @@ export interface ExportServiceOptions {
    * step-up. Answer from how the workspace was opened, never from how many people are in it now: a
    * company whose other owner has left is not one. Without it every full export needs two people.
    */
-  personalWorkspace?: (tenantId: string) => boolean | Promise<boolean>;
+  personalWorkspace?: PersonalWorkspaceOption;
   /** Milliseconds to wait for `legalHolds` (default 60,000). */
   legalHoldTimeoutMs?: number;
 }
@@ -857,14 +873,14 @@ export class ExportService {
       });
     const whole = this.isWholeTenant(scope);
     // Asked outside the transaction: the product's answer may take a query of its own.
-    if (whole && (await this.o.personalWorkspace?.(ctx.tenantId)) !== true)
+    if (whole && (await this.o.personalWorkspace?.is(ctx.tenantId)) !== true)
       throw this.secondOwnerNeeded();
     const job = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
         const alone = whole ? await this.assertAlone(tx, stepUp) : undefined;
         await this.assertRequestable(tx, scope, req);
-        return this.insertJob(
+        const made = await this.insertJob(
           tx,
           scope,
           req,
@@ -872,6 +888,13 @@ export class ExportService {
           null,
           alone,
         );
+        if (alone)
+          await this.o.personalWorkspace!.tell(tx, {
+            jobId: made.id,
+            userId: ctx.principal.id,
+            requestedAt: this.now().toISOString(),
+          });
+        return made;
       },
       { action: "export.job.request" },
     );
