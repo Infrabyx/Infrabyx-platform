@@ -614,12 +614,54 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     expect((await svc.submit(maker, d.id)).status).toBe("scheduled");
     await svc.set(maker, offKey.key, T, true);
     ahead = 7_200_000;
-    expect(await svc.activateDue(sweeper)).toEqual({ activated: [] });
+    try {
+      expect(await svc.activateDue(sweeper)).toEqual({ activated: [] });
+    } finally {
+      ahead = 0;
+    }
     expect(await stored(offKey.key)).toBe(true);
     const v = await db.admin.query("select status from config.setting_version where id = $1", [
       d.id,
     ]);
     expect(v.rows[0].status).toBe("WITHDRAWN");
+  });
+
+  it("asks a checker for a tenant's own field only when it holds personal data (#353)", async () => {
+    const key = "cst.custom_fields.matter";
+    const field = { key: "branch_code", label: "Branch code", type: "text", pii_class: "none" };
+    const other = { ...field, key: "floor_code", label: "Floor code" };
+    const phone = { ...field, key: "contact", label: "Mobile no.", pii_class: "personal" };
+    // The role's own statement: free for a plain field, refused for any other or for one with no class.
+    await put(key, [field]);
+    const { pii_class: _, ...unclassed } = field;
+    for (const v of [
+      [field, phone],
+      [{ ...field, pii_class: "personal" }],
+      [unclassed],
+      ["x"],
+      {},
+      "x",
+    ])
+      await expect(put(key, v), JSON.stringify(v)).rejects.toThrow(REFUSED);
+    await clear(key);
+    // The service: applied alone, then with a checker.
+    expect(await svc.set(maker, key, T, [field])).toMatchObject({ status: "applied" });
+    await engine.decide(checker, await change(key, [field, phone]), "approve");
+    expect(await stored(key)).toEqual([field, phone]);
+    // Beside a personal field: the others stay free in any order, that field does not.
+    expect(await svc.set(maker, key, T, [phone, other, field])).toMatchObject({
+      status: "applied",
+    });
+    for (const v of [[other, field], [{ ...phone, label: "Contact" }, other, field], null]) {
+      await expect(put(key, v)).rejects.toThrow(REFUSED);
+      await expect(forgeVersion(key, v, null)).rejects.toThrow(REFUSED);
+    }
+    await expect(clear(key)).rejects.toThrow(REFUSED);
+    expect(await stored(key)).toEqual([phone, other, field]);
+    const retired = [{ ...phone, retired: true }, other, field];
+    await engine.decide(checker, await change(key, retired), "approve");
+    expect(await stored(key)).toEqual(retired);
+    await wipe(key);
   });
 
   it("lets the application role read the rules and never write them", async () => {

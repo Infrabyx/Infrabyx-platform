@@ -4260,6 +4260,92 @@ const copy = await pdf.watermark(
 - The fonts have Latin letters, `₹` and arrows. A text in Hindi or another Indic script is refused (`shaping_required`).
 - Refused as well: an encrypted file, a damaged one (`malformed`), and one over the limits of `extractText`. Mark only files that your product made or has already accepted through the AV scan.
 
+## 7me. A sealed bundle of files (`@infrabyx/export` minor; PR-FBX-105; R1-D-612)
+
+`sealBundle` puts files that a workspace keeps in STORAGE into one ZIP, with a manifest that gives each file's SHA-256 and is signed through KMS with the export-signing key. It stores the ZIP write-once until a date you name.
+
+```ts
+const bundle = await sealBundle({
+  storage,
+  signer: await kmsArchiveSigner(kms, exportKeyId),
+  tenantId,
+  bundleId,
+  product: "XX",
+  release,
+  title: "Files of the import of 24 Dec 2026",
+  files: rows.map((r) => ({ id: r.id, storageKey: r.key, sha256: r.sha256, name: r.name })),
+  outputPrefix: `tenant/${tenantId}/bundles`,
+  createdAt: row.createdAt,
+  retainUntil,
+});
+```
+
+- **The lock cannot be lifted by anyone before `retainUntil`, and the date cannot be made earlier.** Not for an erasure request, and not for a workspace that closes. Bundle only records that a law makes you keep, and never ordinary customer files. Name the law and the period beside the code that sets the date.
+- The bundle goes into a `REGULATED` (default) or `AUDIT` bucket. A date more than 10 years ahead is refused as a mistake; `maxYears` allows up to 30.
+- **Nothing is left out in silence.** One file that is missing, changed, another workspace's, in quarantine or in a compartment refuses the bundle (`files_unusable`), and `meta.files` names each with its reason. Bundle only files that your upload check has passed.
+- Fix `bundleId` (a ULID) and `createdAt` in your own row before you call. A job that runs again then gets the bundle already stored (`existing: true`).
+- Write the ledger entry in your own transaction afterwards, with `bundleId`, `manifestSha256` and `retainUntil`.
+- The files are held in memory: 256 MiB together by default (`maxBytes`, at most 1 GiB). Run it in a worker.
+- Whoever receives the ZIP checks it offline with the verifier inside, or with `infrabyx-export verify <bundle.zip>`.
+
+## 7mg. Fields that a tenant adds to a record (`@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/ui` minors; PR-LD-07; R1-D-614, R1-D-619)
+
+```tsx
+import { checkCustomFieldValues, readCustomFields } from "@infrabyx/contracts/custom-fields";
+import { CustomFields, customFieldSummary, ValidatedForm } from "@infrabyx/ui/form";
+
+const fields = (await settings.get(ctx, "cst.custom_fields.matter")) as CustomFieldDef[];
+// The page
+<ValidatedForm
+  id="matter"
+  action="/matters"
+  errors={customFieldSummary(fields, faults, { t })}
+  t={t}
+>
+  <CustomFields fields={fields} values={values} faults={faults} helpKey="matter.custom" t={t} />
+</ValidatedForm>;
+// The post
+const r = checkCustomFieldValues(fields, readCustomFields(fields, form), record.custom);
+if (r.faults.length === 0) save(r.values, { seal: [...r.personal, ...r.sensitive] });
+```
+
+- **The definition** is the setting `cst.custom_fields.<record_type>`, a list of at most 50 fields: `key`, `label` (and `labels` by language), `hint`, `type` (`text`, `long_text`, `integer`, `decimal`, `date`, `choice`, `choices`, `yes_no`), `pii_class` (`none`, `personal`, `sensitive`), `required`, `max_length`, `min`, `max`, `options`, `help_key`, `retired`. A definition that is not right is refused with `IPB-UX-008` before a checker sees it. There is no pattern of the tenant's own, because a hostile one can stop a server.
+- **A field in use** is retired, never removed. It keeps its type, and its class can only rise. When a class rises, seal the values you already hold.
+- **A checker** is asked only when a field with personal data is added, changed, retired or given a higher class (owner, #353; class R2). A field without personal data applies at once. The database guard holds the same rule.
+- **The class is chosen, never assumed.** Without `pii_class` the definition is refused. A name, hint, translation or option that points to a PAN, account, card, phone, e-mail, birth date, health, caste or religion cannot be `none`: `customFieldLooksPersonal` says which. The words are English and Hindi; for other languages only an example value is recognised, so ask the person who adds the field to think about the class.
+- **Never kept:** a field for an Aadhaar number, a password, a PIN or a one-time code is refused whatever its class. A postal "PIN code" is allowed.
+- **Values** stay in your own table, for example in one `jsonb` column. `personal` and `sensitive` name the keys to seal and to keep out of logs, search and exports to other parties. Name them in your export map and your erasure.
+- **Old records:** a value that does not change is accepted although a rule changed since, and an option that was taken away stays chosen.
+- **Aadhaar:** a field that asks for the number, and a text or a whole number that looks like one, are refused.
+- **Dates:** give `dateField` to draw your `BusinessDatePicker`; without it a plain date input is used.
+- **Adopt:** migration `config/0014`, then `infrabyx-migrate --settings` if you load the guard's rules; until then the guard refuses a change that no checker approved. If you already store something under this key in a form of your own, change it to this one: the next change of the setting is refused otherwise. `Field` now also takes `min` and `max`.
+
+## 7mh. Checking a tenant's own files before you take them in (`@infrabyx/contracts` minor; PR-FBX-104, step 1; R1-D-616)
+
+```ts
+import { checkIntakeFiles, intakeTemplates, readIntakeFile } from "@infrabyx/contracts/intake";
+
+const [customer, loan] = intakeTemplates([
+  { key: "customer", version: "1.0", id: "old_id", columns: [/* … */] },
+  { key: "loan", version: "1.0", id: "account_no", columns: [/* … ref: "customer" */] },
+]);
+const rows = readIntakeFile(customer, bytes); // throws IntakeFileError: the whole file is refused
+const report = checkIntakeFiles([
+  { template: customer, rows },
+  { template: loan, rows: loans },
+]);
+```
+
+- **A template** lists the columns with their type, whether each is required, and which other template a column points to.
+  `intakeTemplateCsv` gives the empty file, with invented examples if you want them. CSV in UTF-8 only.
+- **A file is refused whole** (`reason`) when its first row is not the template's, when it is not CSV, when it is over 18 MB or
+  200,000 rows, or when it holds an Aadhaar number. Keep nothing of it. Set `otherNumber` on a column of account numbers, one in
+  ten of which looks like an Aadhaar number, and never on a column in which people type freely.
+- **The report** has the wrong cells, the doubles and the links to nobody, by file, row number and column. It never holds a value, so you
+  may show, store and log it. It lists 5,000 findings at most; the counts are complete. Run your own rules after it.
+- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows, off until
+  the owner says yes for your product (#355).
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

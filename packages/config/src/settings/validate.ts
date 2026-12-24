@@ -8,6 +8,7 @@ import {
   tierRank,
   type SettingTier,
 } from "@infrabyx/contracts/tiers";
+import { customFieldErrors } from "@infrabyx/contracts/custom-fields";
 import { tierAllowed } from "./tier-rules.js";
 import type { SettingDef } from "./types.js";
 
@@ -174,7 +175,12 @@ export function assertValid(def: SettingDef, v: unknown): void {
   if (t) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${t}`, meta: { key: def.key } });
   const b = boundsError(def, v);
   if (b) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${b}`, meta: { key: def.key } });
+  const [c] = v !== null && isCustomFieldsKey(def.key) ? customFieldErrors(v) : [];
+  if (c) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${c}`, meta: { key: def.key } });
 }
+
+/** `cst.custom_fields.<record_type>`: the fields a tenant adds (IPB-07-40, PR-LD-07). */
+export const isCustomFieldsKey = (key: string): boolean => key.startsWith("cst.custom_fields.");
 
 /**
  * A definition's own consistency, checked when a registry is built (PR-LDC-56): item bounds only

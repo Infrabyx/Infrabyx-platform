@@ -3474,6 +3474,33 @@ lock to end; a device they used before is not affected.
 - **False comfort (accepted, told to products):** the line can be removed and the original's bytes are still in the copy. The guide forbids using it to hide anything.
 - **`toPdfA`** sends the file to the Gotenberg in the cluster through the DOCGEN egress guard, with its switch, size limit and timeout. Nothing leaves the cluster.
 
+### 3.331 Export: a sealed bundle of files (`sealBundle`, PR-FBX-105, R1-D-612)
+
+- **Another tenant's file:** every key must be under the caller's tenant, as for files carried in an archive (§3.326); the output prefix too.
+- **Changed file:** the bytes must match the SHA-256 recorded when the file was accepted, and they are read and checked a second time when the ZIP is written.
+- **A bundle replaced or shortened:** written once under a compliance lock. A second run with the same id answers the stored bundle only when its manifest is byte for byte the same.
+- **A lock set by mistake (cannot be undone):** only the two classes meant for it, never a date in the past, and none further than 10 years ahead unless the product says so. The guide forbids ordinary customer files, which could then not be erased.
+- **Personal data:** the ZIP holds the files and their names, so it has the class of its bucket. The manifest never shows a STORAGE key.
+
+### 3.332 Fields that a tenant adds (`cst.custom_fields.*`, PR-LD-07, R1-D-614)
+
+- **Personal data collected without control:** every field has a class, and a change needs a checker. A new tenant's initial settings cannot bring in a field with personal data (`IPB-CST-001`).
+- **Protection taken away later:** a class can only rise, and a field is retired, not removed, on the request and again on the approval.
+- **Aadhaar numbers by the back door:** refused as a field's key or label and as a value. A number written in words or split over two fields is not found.
+- **Hostile definitions:** plain text only, drawn by React as text. No patterns, so no slow regular expression; bounded counts and lengths; unknown properties are refused.
+- **Values that skip the form:** the server checks with the same definitions; an unknown or retired key is a fault, never stored.
+- **Left to the product:** sealing the values it is told are personal, and naming them in its export map and its erasure.
+- **E (personal data filed as none, to pass without a checker; R1-D-619):** words and example values in the key, label, hint, translations and options refuse the class `none`; the guard compares every field with another class, and one with no class, with what is stored. **Residual:** a harmless name in a field that people fill with personal data, and words in languages other than English and Hindi.
+
+### 3.333 A tenant's own files, read against a template (`@infrabyx/contracts/intake`, PR-FBX-104 step 1, R1-D-616)
+
+- **Hostile files:** one pass from left to right, bounded in size, rows, columns and cell length. A quote in the wrong place refuses the
+  file; nothing is guessed. A product's own expression is tried on a bounded text only, but it stays the product's to write safely.
+- **Personal data in messages:** a refusal and a finding name the row and the column, never the value.
+- **Aadhaar numbers:** the file is refused whole, also when the number stands in a row that has too many cells. `otherNumber` lets a column
+  through; it is a decision in the product's code, not in the file.
+- **Formulas:** cells are text and nothing runs them. A product that writes them into a spreadsheet uses `neutraliseFormula`.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
