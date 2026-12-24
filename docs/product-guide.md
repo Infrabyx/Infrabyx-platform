@@ -4235,6 +4235,31 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - Choosing a day never fills in the time: a date without its time is not posted, and the focus goes to the gap. This holds in a plain form, in `ValidatedForm` and for `checkFields`.
 - New Hindi strings are drafts until a translator approves them.
 
+## 7md. A copy with a line on every page, and PDF/A (`@infrabyx/connectors`, `@infrabyx/export` minor; PR-UDF-139; R1-D-611)
+
+`PdfMarker` from `@infrabyx/connectors/pdf` is the `pdf-mark` adapter of the PDF port. `watermark(file, text, outputPrefix)` writes a copy whose every page carries the text at its foot; `toPdfA(file, outputPrefix)` makes a PDF/A-2b.
+
+```ts
+const pdf = new PdfMarker({
+  storage,
+  font: pdfMarkPlan, // from @infrabyx/export: the fonts of toPdf
+  converter: gotenberg, // only for toPdfA: your GotenbergDocgen
+});
+const copy = await pdf.watermark(
+  file,
+  `Copy for ${maskedName} · ${downloadId} · ${date} · verify the original at …`,
+  prefix,
+);
+```
+
+- **A PDF/A stays a PDF/A.** The line is added to the file; nothing in it is drawn anew. So make the document as PDF/A where it is written (`toPdf` with `pdfa: "2b"`, or DOCGEN's `pdfa`), and use `toPdfA` only for a file that is not one. Convert first, then mark.
+- `toPdfA` draws the pages anew in Gotenberg: signatures, forms and links may be lost. Look at a sample of your own files before you offer it.
+- **The line is a notice, not a protection.** The copy still contains the original's bytes, and anyone can remove the line. Never use it to hide or replace something in the file; mask a name in the text you pass.
+- A file with a digital signature can be marked, and a viewer then says that it was changed after signing. That is right for a copy; keep the signed original for download.
+- The text is one line of at most 300 characters; it is broken into at most three lines of 8 points. A page too narrow for it is refused (`mark_too_long`).
+- The fonts have Latin letters, `₹` and arrows. A text in Hindi or another Indic script is refused (`shaping_required`).
+- Refused as well: an encrypted file, a damaged one (`malformed`), and one over the limits of `extractText`. Mark only files that your product made or has already accepted through the AV scan.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

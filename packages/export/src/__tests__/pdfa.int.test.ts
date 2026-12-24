@@ -9,8 +9,11 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { TEST_IMAGES, withJvmMitigation } from "@infrabyx/testing";
+import { PdfMarker, PdfTextExtractor } from "@infrabyx/connectors/pdf";
+import { sha256Hex, ulid } from "@infrabyx/crypto";
+import { FakeFileScan, MemoryStorage, TEST_IMAGES, withJvmMitigation } from "@infrabyx/testing";
 import { toPdf, type PdfDocument, type PdfOptions } from "../pdf.js";
+import { pdfMarkPlan } from "../pdf-mark.js";
 
 const T = new Date("2026-11-04T00:00:00Z");
 const OPTS: PdfOptions = { created: T, creator: "Infrabyx", pdfa: "2b", lang: "en-IN" };
@@ -158,6 +161,31 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
       footer: { left: "Printed 2 Dec 2026 14:05 IST", right: "Page {page} of {pages}" },
     };
     const files = { "statement-running.pdf": toPdf(STATEMENT, running) };
+    expectPass("2b", files);
+    expectPass("ua1", files);
+  });
+
+  it("PR-UDF-139: a copy marked by the pdf-mark adapter still passes both profiles", async () => {
+    const storage = new MemoryStorage();
+    const marker = new PdfMarker({ storage, font: pdfMarkPlan });
+    const reader = new PdfTextExtractor({ storage });
+    const line =
+      "Copy for A*** B*** · 24 Dec 2026 · verify the original at https://example.com → ₹";
+    const bytes = toPdf(STATEMENT, UA);
+    const file = {
+      storageKey: `tenant/tnt_a/statements/${ulid()}.pdf`,
+      sha256: sha256Hex(bytes),
+    };
+    await storage.put(file.storageKey, bytes, {
+      bucketClass: "CONFIDENTIAL",
+      contentType: "application/pdf",
+    });
+    const copy = await marker.watermark(file, line, "tenant/tnt_a/copies");
+    const scan = await new FakeFileScan(storage).scan(copy);
+    const { pages } = await reader.extractText({ file: copy, scan });
+    expect(pages.length).toBeGreaterThan(2);
+    for (const p of pages) expect(p.text).toContain(line);
+    const files = { "copy.pdf": Buffer.from((await storage.get(copy.storageKey)).body) };
     expectPass("2b", files);
     expectPass("ua1", files);
   });

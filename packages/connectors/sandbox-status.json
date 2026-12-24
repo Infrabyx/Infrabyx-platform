@@ -354,6 +354,10 @@
       "port": "PDF",
       "kind": "in-process"
     },
+    "pdf-mark": {
+      "port": "PDF",
+      "kind": "in-process"
+    },
     "sharp": {
       "port": "MEDIA",
       "kind": "in-process"
