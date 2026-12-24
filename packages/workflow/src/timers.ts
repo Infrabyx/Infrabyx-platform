@@ -186,8 +186,8 @@ export class WorkflowTimers {
   async fire(tenantId: string, kind: TimerKind, ref: string): Promise<boolean> {
     const ctx = timerContext(tenantId);
     const t = await this.o.kernel.read(ctx, async (tx) => {
-      const r = await tx.query<{ fire_at: Date; attempts: number; due: boolean }>(
-        `select fire_at, attempts, fire_at <= now() as due from workflow.timer
+      const r = await tx.query<{ fire_at: Date; at: string; attempts: number; due: boolean }>(
+        `select fire_at, fire_at::text as at, attempts, fire_at <= now() as due from workflow.timer
           where kind = $1 and ref = $2 and state = 'scheduled'`,
         [kind, ref],
       );
@@ -199,7 +199,7 @@ export class WorkflowTimers {
     try {
       if (!handler) throw new Error(`no handler for ${kind}`);
       await handler(ctx, due);
-      await this.settle(ctx, kind, ref, "fired");
+      await this.settle(ctx, kind, ref, t.at);
       return true;
     } catch (e) {
       const code = errorCode(e);
@@ -211,8 +211,9 @@ export class WorkflowTimers {
                     state = case when attempts + 1 >= $4 then 'fired' else state end,
                     fire_at = case when attempts + 1 >= $4 then fire_at
                                    else now() + make_interval(secs => 30 * power(2, attempts)) end
-              where kind = $1 and ref = $2 and state = 'scheduled' returning attempts`,
-            [kind, ref, code, MAX_TIMER_ATTEMPTS],
+              where kind = $1 and ref = $2 and state = 'scheduled'
+                and fire_at = $5::timestamptz returning attempts`,
+            [kind, ref, code, MAX_TIMER_ATTEMPTS, t.at],
           );
           const attempts = r.rows[0]?.attempts ?? 0;
           await this.o.audit.record(tx, {
@@ -254,15 +255,16 @@ export class WorkflowTimers {
     ctx: KernelContext,
     kind: TimerKind,
     ref: string,
-    state: "fired",
+    at: string,
   ): Promise<void> {
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
         await tx.query(
-          `update workflow.timer set state = $3, updated_at = now()
-            where kind = $1 and ref = $2 and state = 'scheduled'`,
-          [kind, ref, state],
+          // Only the time that fired: a timer set again meanwhile keeps its new one.
+          `update workflow.timer set state = 'fired', updated_at = now()
+            where kind = $1 and ref = $2 and state = 'scheduled' and fire_at = $3::timestamptz`,
+          [kind, ref, at],
         );
         await this.o.audit.record(tx, {
           action: "workflow.timer.fire",

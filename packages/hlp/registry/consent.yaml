@@ -23,3 +23,17 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.consent.your_request
+    term: "Your data request"
+    plain: "What you asked about your own data, any question we have for you, and our reply. You can add to it or withdraw it until it is closed."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
+  - key: hlp.consent.request_desk
+    term: "Requests about personal data"
+    plain: "People's requests about their own data, the nearest final date first. Only a named data protection officer answers, and never their own request. Nothing is deleted or corrected from here."
+    effective_date: 2026-12-24
+    review_by: 2027-12-24
+    status: published
+    visibility: public
