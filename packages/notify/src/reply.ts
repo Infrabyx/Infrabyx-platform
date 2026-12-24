@@ -271,13 +271,63 @@ export function htmlToText(html: string): string {
   return tidy(out);
 }
 
-const tidy = (parts: readonly string[]): string =>
-  decodeEntities(parts.join(""))
-    .replace(/\u00a0/g, " ")
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n");
+/** Where the line that starts at `from` ends; `next` is the start of the one after it. */
+interface Line {
+  text: string;
+  next: number;
+}
+
+/**
+ * Reads a text line by line (LF, CR LF or CR) without first making a list of its lines: a message can
+ * have millions of them. `read` returns null after the last line.
+ */
+function lineReader(text: string): (from: number) => Line | null {
+  const find = (c: string) => {
+    let since = 0;
+    let at = -1;
+    return (from: number): number => {
+      // The last answer holds from where that search began up to what it found.
+      if (from < since || from > at) {
+        since = from;
+        at = text.indexOf(c, from);
+        if (at < 0) at = Infinity;
+      }
+      return at;
+    };
+  };
+  const lf = find("\n");
+  const cr = find("\r");
+  return (from) => {
+    if (from > text.length) return null;
+    const end = Math.min(lf(from), cr(from), text.length);
+    return { text: text.slice(from, end), next: end + (text.startsWith("\r\n", end) ? 2 : 1) };
+  };
+}
+
+/**
+ * Lines without spaces at their end, and never more than one empty line in a row. What stays as it is
+ * is copied in one piece, however many lines it has.
+ */
+function tidy(parts: readonly string[]): string {
+  const text = decodeEntities(parts.join("")).replace(/\u00a0+/g, (x) => " ".repeat(x.length));
+  const out: string[] = [];
+  let copied = 0;
+  let breaks = 0;
+  for (let at = 0; ; at++) {
+    const lf = text.indexOf("\n", at);
+    const end = lf < 0 ? text.length : lf;
+    let last = end;
+    while (last > at && text[last - 1]?.trim() === "") last--;
+    if (last > at) breaks = 0;
+    const drop = lf >= 0 && ++breaks > 2;
+    if (last < end || drop) {
+      out.push(text.slice(copied, last));
+      copied = drop ? end + 1 : end;
+    }
+    if (lf < 0) return out.join("") + text.slice(copied);
+    at = lf;
+  }
+}
 
 const CUT_LINES: readonly RegExp[] = [
   /^-{2,}\s*Original Message\s*-{2,}\s*$/i, // Outlook, older clients
@@ -301,30 +351,51 @@ const LINE_LOOK = 2_000;
 
 const look = (line = ""): string => line.trim().slice(0, LINE_LOOK);
 
-/** Removes quoted history and the signature; keeps the reply's own text. */
-export function stripQuoted(text: string): string {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+// Never rendered and never stored: every control character other than tab and line feed.
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]+/g;
+
+/**
+ * Removes quoted history and the signature; keeps the reply's own text. With `enough`, it stops after
+ * the line with which that many characters (control characters not counted) are kept.
+ */
+export function stripQuoted(text: string, enough = Infinity): string {
+  const read = lineReader(text);
   const kept: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
+  let count = 0;
+  let empty = 0;
+  let at = 0;
+  while (count < enough) {
+    // Empty lines cost a comparison or two each, and nothing else.
+    while (text[at] === "\n" || text[at] === "\r") {
+      at += text.startsWith("\r\n", at) ? 2 : 1;
+      empty++;
+    }
+    const { text: line, next } = read(at) ?? {};
+    if (line === undefined || next === undefined) break;
+    at = next;
     const t = line.trim();
     if (t.startsWith(">")) continue;
-    if (t.length > LINE_LOOK || !MAY_CUT.test(t)) {
-      kept.push(line.trimEnd());
-      continue;
+    if (t.length <= LINE_LOOK && MAY_CUT.test(t)) {
+      if (ON_WROTE.test(t)) break;
+      if (ON_START.test(t) && WROTE_END.test(look(read(at)?.text))) break;
+      // Only the signature delimiter needs the space at its end.
+      if (line === "-- " || CUT_LINES.some((re) => re.test(t))) break;
+      if (OUTLOOK_FROM.test(t)) {
+        const second = read(at);
+        if (OUTLOOK_NEXT.test(look(second?.text))) break;
+        if (second && OUTLOOK_NEXT.test(look(read(second.next)?.text))) break;
+      }
     }
-    if (ON_WROTE.test(t)) break;
-    if (ON_START.test(t) && WROTE_END.test(look(lines[i + 1]))) break;
-    // Only the signature delimiter needs the space at its end.
-    if (line === "-- " || CUT_LINES.some((re) => re.test(t))) break;
-    if (
-      OUTLOOK_FROM.test(t) &&
-      (OUTLOOK_NEXT.test(look(lines[i + 1])) || OUTLOOK_NEXT.test(look(lines[i + 2])))
-    )
-      break;
-    kept.push(line.trimEnd());
+    if (t === "") empty++;
+    else {
+      const own = kept.length === 0 ? t : "\n".repeat(empty + 1) + line.trimEnd();
+      kept.push(own);
+      count += own.replace(CONTROLS, "").length;
+      empty = 0;
+    }
   }
-  return kept.join("\n").trim();
+  return kept.join("");
 }
 
 /** The reply's own text: `text/plain` if present, else the HTML as text; history removed, capped. */
@@ -335,10 +406,8 @@ export function replyText(email: Pick<Email, "text" | "html">): string {
       : typeof email.html === "string"
         ? htmlToText(email.html)
         : "";
-  // Control characters other than tab and line feed are removed (never rendered, never stored).
-  // eslint-disable-next-line no-control-regex
-  const clean = stripQuoted(source).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
   // A character is at most two units long.
-  const start = clean.slice(0, 2 * INBOUND_MAIL_LIMITS.maxTextChars);
-  return [...start].slice(0, INBOUND_MAIL_LIMITS.maxTextChars).join("");
+  const enough = 2 * INBOUND_MAIL_LIMITS.maxTextChars;
+  const clean = stripQuoted(source, enough).replace(CONTROLS, "");
+  return [...clean.slice(0, enough)].slice(0, INBOUND_MAIL_LIMITS.maxTextChars).join("");
 }

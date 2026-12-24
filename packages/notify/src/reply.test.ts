@@ -239,6 +239,11 @@ describe("HTML replies are converted to text, never rendered", () => {
       "_",
       "> ",
       "\n",
+      "\r",
+      " \n",
+      "> \n",
+      "\n\n\na",
+      "&nbsp;",
       "-\n",
       "On\n",
       "A",
@@ -259,6 +264,18 @@ describe("HTML replies are converted to text, never rendered", () => {
       expect(() => replyText({ text: `On a\n${long}\n${long}` }), c).not.toThrow();
     }
   }, 60_000);
+
+  it("reads every line end alike, and stops when enough text is kept", () => {
+    expect(stripQuoted("a\r\n\r\nb\rOn Mon,\r\nx wrote:\r\n> old")).toBe("a\n\nb");
+    expect(stripQuoted("From: a\rb\n\nTo: c")).toBe("From: a\nb\n\nTo: c");
+    expect(stripQuoted("From: a\nb\nTo: c\nd")).toBe("");
+    expect(stripQuoted("\n \none\ntwo\nthree", 4)).toBe("one\ntwo");
+    expect(htmlToText("a \n\n\n\u00a0\n b\n\n\n")).toBe("a\n\n b\n\n");
+    // Control characters do not count, so what is left is as long as it can be.
+    expect(replyText({ text: `${"\u0001".repeat(50_000)}\n${"a\n".repeat(30_000)}` })).toHaveLength(
+      20_000,
+    );
+  });
 
   it("prefers text/plain, falls back to HTML, caps at 20 000 characters, drops controls", () => {
     expect(replyText({ text: "plain", html: "<p>html</p>" })).toBe("plain");
