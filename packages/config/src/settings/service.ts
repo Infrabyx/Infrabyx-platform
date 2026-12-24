@@ -1343,8 +1343,9 @@ export class SettingsService {
   }
 
   /**
-   * `mcDeactivate` keys: taking an explicit true at this scope to false needs a checker, and so does
-   * removing it (null) when that would switch the setting off (owner answer #338 (3)).
+   * `mcDeactivate` keys: a false needs a checker whenever the setting is on at this scope, stored or
+   * inherited (owner answer #347 (2)), and so does removing a stored true (null) when that would
+   * switch the setting off (owner answer #338 (3)).
    */
   private async deactivationClass(
     tx: Tx,
@@ -1371,7 +1372,7 @@ export class SettingsService {
     return !!def.mcDeactivate && (await this.switchesOff(tx, ctx, def, value, stored, ref));
   }
 
-  /** Whether `value` (null: removed) in place of a stored true at `ref` switches the setting off. */
+  /** Whether `value` (null: removed) at `ref` switches off a setting that is on there now. */
   private async switchesOff(
     tx: Tx,
     ctx: KernelContext,
@@ -1380,12 +1381,14 @@ export class SettingsService {
     stored: readonly StoredSetting[],
     ref: SettingScopeRef,
   ): Promise<boolean> {
-    if (stored.find((r) => sameRef(r, ref))?.value !== true) return false;
-    if (value === false) return true;
-    if (value !== null) return false;
+    const held = stored.find((r) => sameRef(r, ref))?.value ?? null;
+    if (value === true || (held === null && value === null) || (held !== null && held !== true))
+      return false;
+    if (held === true && value === false) return true;
     const outer = await this.o.store.outer?.(tx, def.key, ref.tier, tenantOfTier(ctx, ref.tier));
-    // A store that cannot say what takes over: ask a checker.
-    return !outer || !takeoverOn(def, outer);
+    // A store that cannot say what is inherited: ask a checker.
+    if (!outer) return true;
+    return held === true ? !takeoverOn(def, outer) : inheritedOn(def, outer);
   }
 
   private async write(
@@ -1699,11 +1702,27 @@ const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>
  * for a unit's value, may be off, because the removal is not told which of those apply. `config.setting_takeover_off` (config/0011) is the same rule.
  */
 function takeoverOn(def: SettingDef, outer: readonly StoredSetting[]): boolean {
+  const { on, between } = inherited(def, outer);
+  return on && between.every((r) => r.value === true);
+}
+
+/**
+ * Whether a scope with no value of its own may be on now: the nearest row that applies for certain
+ * is on, or a row in between is. `config.setting_inherited_on` (config/0012) is the same rule.
+ */
+function inheritedOn(def: SettingDef, outer: readonly StoredSetting[]): boolean {
+  const { on, between } = inherited(def, outer);
+  return on || between.some((r) => r.value === true);
+}
+
+function inherited(def: SettingDef, outer: readonly StoredSetting[]) {
   const base =
     outer.find((r) => r.tier === "TENANT") ?? outer.find((r) => r.tier === "PLATFORM") ?? null;
-  if ((base ? base.value : def.default) !== true) return false;
   const from = base ? tierRank(base.tier) : -1;
-  return !outer.some((r) => tierRank(r.tier) > from && r.value !== true);
+  return {
+    on: (base ? base.value : def.default) === true,
+    between: outer.filter((r) => tierRank(r.tier) > from),
+  };
 }
 
 /** Stored rows with each scope's due SCHEDULED version in place of its stored value. */

@@ -45,8 +45,9 @@ export interface SettingsStore {
   /**
    * Every stored row of `key` in the tiers outside `tier`, whichever plan, entity or branch it is
    * for: the platform's own, and `tenantId`'s when given. For `UNIT`, which can nest, also every
-   * unit's row, the asked one's included. A store without it makes every removal of
-   * an explicit true of an `mcDeactivate` key ask for a checker (owner answer #338 (3)).
+   * unit's row, the asked one's included. A store without it makes every removal of an explicit true
+   * of an `mcDeactivate` key, and every false where nothing is stored, ask for a checker (owner
+   * answers #338 (3) and #347 (2)).
    */
   outer?(
     tx: Tx | null,

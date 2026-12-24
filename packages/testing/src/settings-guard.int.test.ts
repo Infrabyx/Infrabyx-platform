@@ -362,15 +362,17 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     await svc.set(maker, onKey.key, T, true);
     await clear(onKey.key);
     await svc.set(maker, onKey.key, T, true);
-    await platform(onKey.key, false);
+    await unguarded(() => platform(onKey.key, false));
     expect((await remove(onKey.key)).status).toBe("pending");
     await expect(clear(onKey.key)).rejects.toThrow(noChecker);
     // A plan's value counts too: which plan the tenant has is not known here.
     await platform(onKey.key, true);
-    await db.admin.query(
-      `insert into config.setting_value (id, key, tier, scope_id, value, updated_by)
-       values ($1, $2, 'PLAN', 'pln_free', 'false'::jsonb, 'usr_p')`,
-      [newId("set"), onKey.key],
+    await unguarded(() =>
+      db.admin.query(
+        `insert into config.setting_value (id, key, tier, scope_id, value, updated_by)
+         values ($1, $2, 'PLAN', 'pln_free', 'false'::jsonb, 'usr_p')`,
+        [newId("set"), onKey.key],
+      ),
     );
     expect((await remove(onKey.key)).status).toBe("pending");
     await expect(clear(onKey.key)).rejects.toThrow(noChecker);
@@ -385,10 +387,12 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
         )
       ).rows[0]?.off;
     expect(await takeover()).toBe(false);
-    await db.admin.query(
-      `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
-       values ($1, $2, 'UNIT', 'unt_parent', 'tnt_a', 'false'::jsonb, 'usr_p')`,
-      [newId("set"), onKey.key],
+    await unguarded(() =>
+      db.admin.query(
+        `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
+         values ($1, $2, 'UNIT', 'unt_parent', 'tnt_a', 'false'::jsonb, 'usr_p')`,
+        [newId("set"), onKey.key],
+      ),
     );
     expect(await takeover()).toBe(true);
 
@@ -410,6 +414,83 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     await syncSettingGuard(db.admin, registry);
     await wipe(onKey.key);
     await svc.set(maker, offKey.key, T, true);
+  });
+
+  it("asks a checker for off whenever the setting is on, stored or by default (#347 (2))", async () => {
+    const row = (key: string, tier: string, scope: string | null, value: unknown) =>
+      unguarded(() =>
+        db.admin.query(
+          `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
+           values ($1, $2, $3, $4, $5, $6::jsonb, 'usr_p')`,
+          [newId("set"), key, tier, scope, tier === "UNIT" ? "tnt_a" : null, JSON.stringify(value)],
+        ),
+      );
+    const inheritedOn = async (key: string, tier = "TENANT") =>
+      (
+        await db.admin.query<{ on: boolean }>(
+          `select config.setting_inherited_on($1, $2, 'tnt_a') as on`,
+          [key, tier],
+        )
+      ).rows[0]?.on;
+    await wipe(onKey.key);
+    await wipe(offKey.key);
+
+    // On by its default, nothing stored: the way round #338 (3) was to remove the stored true first.
+    await svc.set(maker, onKey.key, T, true);
+    expect((await svc.set(maker, onKey.key, T, null)).status).toBe("applied");
+    await expect(put(onKey.key, false)).rejects.toThrow(REFUSED);
+    const off = await svc.set(maker, onKey.key, T, false);
+    expect(off.status).toBe("pending");
+    expect(await stored(onKey.key)).toBeUndefined();
+    // Dated ahead as well, and SQL cannot write a version as in force.
+    const d = await svc.propose(maker, onKey.key, T, false, { reason: "Off" });
+    expect((await svc.submit(maker, d.id)).status).toBe("pending");
+    await expect(
+      raw(
+        `insert into config.setting_version
+           (id, key, tier, scope_id, tenant_id, value, effective_from, status, created_by)
+         values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', 'false'::jsonb, now() - interval '1 minute', 'SCHEDULED', 'usr_maker')`,
+        [newId("stv"), onKey.key],
+      ),
+    ).rejects.toThrow(/no approved request/);
+    await engine.decide(checker, (off as { requestId: string }).requestId, "approve");
+    expect(await stored(onKey.key)).toBe(false);
+    // Off already: writing it again, or removing it, is free; so is switching on.
+    expect((await svc.set(maker, onKey.key, T, false)).status).toBe("applied");
+    await put(onKey.key, false);
+    expect((await svc.set(maker, onKey.key, T, null)).status).toBe("applied");
+    await wipe(onKey.key);
+    await put(onKey.key, true);
+    await wipe(onKey.key);
+
+    // Off by its default: free, until a wider scope that may apply switches it on.
+    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("applied");
+    await svc.set(maker, offKey.key, T, null);
+    await row(offKey.key, "PLAN", "pln_free", true);
+    expect(await inheritedOn(offKey.key)).toBe(true);
+    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
+    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
+    await wipe(offKey.key);
+    await row(offKey.key, "PLATFORM", null, true);
+    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
+    // Another tenant's row never counts, and a wider false over a default that is on is off.
+    await wipe(onKey.key);
+    await row(onKey.key, "PLATFORM", null, false);
+    expect(await inheritedOn(onKey.key)).toBe(false);
+    expect((await svc.set(maker, onKey.key, T, false)).status).toBe("applied");
+    // Units nest: one unit that is on may be around another.
+    await row(onKey.key, "UNIT", "unt_parent", true);
+    expect([await inheritedOn(onKey.key), await inheritedOn(onKey.key, "UNIT")]).toEqual([
+      false,
+      true,
+    ]);
+    await wipe(onKey.key);
+    await wipe(offKey.key);
+    // Rules loaded before config/0011 do not say the default: it counts as off until loaded again.
+    await db.admin.query("update config.setting_rule set default_on = null");
+    expect(await inheritedOn(onKey.key)).toBe(false);
+    await syncSettingGuard(db.admin, registry);
+    expect(await inheritedOn(onKey.key)).toBe(true);
   });
 
   it("withdraws a scheduled version that no checker approved once the key needs one", async () => {

@@ -68,9 +68,9 @@ export interface SettingDef {
   change: readonly string[];
   mc: false | "R2" | "R4" | "R5";
   /**
-   * Bool keys only: turning the value from true to false needs maker-checker at this class, while
-   * every other change applies directly (kill switches: activate at once, deactivate with a
-   * checker; IPB-03-48, PL4 plan §3.5).
+   * Bool keys only: switching the setting off needs maker-checker at this class whenever it is on at
+   * that moment, stored or by default (owner answer #347 (2)), while every other change applies
+   * directly (kill switches: activate at once, deactivate with a checker; IPB-03-48, PL4 plan §3.5).
    */
   mcDeactivate?: "R2" | "R4";
   /**
