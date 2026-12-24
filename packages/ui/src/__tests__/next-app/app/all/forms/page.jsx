@@ -5,7 +5,7 @@
 // product's server component may render them. Synthetic and generic data.
 import { Button } from "@infrabyx/ui";
 import { BusinessDatePicker, BusinessDateTimePicker } from "@infrabyx/ui/date-picker";
-import { AmountField, ValidatedForm } from "@infrabyx/ui/form";
+import { AmountField, CustomFields, ValidatedForm } from "@infrabyx/ui/form";
 import { messages } from "@infrabyx/ui/i18n";
 import { StageBoard, StageBoardView } from "@infrabyx/ui/board";
 import { BulkActionBar, BulkActionBarView } from "@infrabyx/ui/table";
@@ -69,6 +69,15 @@ export default function Page() {
           defaultValue="2026-11-27T09:05"
           max="2026-11-30T18:00"
           allowNonBusinessDays
+          t={t}
+        />
+        <CustomFields
+          fields={[
+            { key: "branch", label: "Branch", type: "text", pii_class: "none", required: true },
+            { key: "agreed", label: "Agreed", type: "yes_no", pii_class: "none" },
+          ]}
+          values={{ agreed: true }}
+          helpKey="hlp.custom"
           t={t}
         />
         <Button type="submit" variant="primary">

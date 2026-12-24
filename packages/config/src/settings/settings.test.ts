@@ -1103,3 +1103,56 @@ describe("a change whose trace ID is a request ID (PR-FBX-984, R1-D-527)", () =>
     expect(traceid).not.toBe(requestId);
   });
 });
+
+describe("@IPB-07-AT-27 a tenant's own fields (PR-LD-07, R1-D-614)", () => {
+  const key = "cst.custom_fields.matter";
+  const target = { tier: "TENANT", scopeId: "tnt_a" } as const;
+  const field = { key: "branch_code", label: "Branch code", type: "text", pii_class: "none" };
+  const secret = { ...field, key: "health", label: "Health", pii_class: "sensitive" };
+
+  it("an ORG_ADMIN proposes a field without a platform role; a checker decides", async () => {
+    const { svc, approvals } = setup();
+    const r = await svc.set(ctxFor(["ORG_ADMIN"]), key, target, [field]);
+    expect(r).toMatchObject({ status: "pending" });
+    expect(approvals.requests.at(-1)).toMatchObject({ diff: { after: { [key]: [field] } } });
+    expect(await codeAsync(svc.set(ctxFor(["ORG_STAFF"]), key, target, [field]))).toBe(
+      "IPB-UX-011",
+    );
+  });
+
+  it("refuses a definition that is not right, before anyone is asked to approve it", async () => {
+    const { svc, approvals } = setup();
+    for (const v of [{}, [{ ...field, type: "file" }], [field, field], ["x"]])
+      expect(await codeAsync(svc.set(ctxFor(["ORG_ADMIN"]), key, target, v))).toBe("IPB-UX-008");
+    expect(approvals.requests).toHaveLength(0);
+  });
+
+  it("refuses to drop or lower a field records may hold, on the request and on the approval", async () => {
+    const { svc, store, approvals, kernel } = setup();
+    const ctx = ctxFor(["ORG_ADMIN"]);
+    const approve = (value: unknown) =>
+      kernel.mutate(ctx, (tx) => svc.applyApproved(tx, { key, ...target, value }, "apr_1"), {
+        action: "settings.setting.change",
+      });
+    await approve([field, secret]);
+    expect((await store.read({} as never, key, [target]))[0]?.value).toEqual([field, secret]);
+    const lowered = [field, { ...secret, pii_class: "none" }];
+    for (const v of [[field], null, lowered]) {
+      expect(await codeAsync(svc.set(ctx, key, target, v))).toBe("IPB-UX-008");
+      expect(await codeAsync(approve(v))).toBe("IPB-UX-008");
+    }
+    expect(approvals.requests).toHaveLength(0);
+    expect(await svc.set(ctx, key, target, [field, { ...secret, retired: true }])).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("a field with personal data cannot come in without a checker (IPB-CST-001)", async () => {
+    const { svc, kernel } = setup();
+    const ctx = ctxFor(["PLT_ONBOARDING"], { scope: "platform" });
+    const initial = (v: unknown) =>
+      codeAsync(kernel.mutate(ctx, (tx) => svc.setInitial(tx, key, v), { action: "x.y.z" }));
+    expect(await initial([secret])).toBe("IPB-CST-001");
+    expect(await initial([field])).toBe("IPB-UX-008");
+  });
+});

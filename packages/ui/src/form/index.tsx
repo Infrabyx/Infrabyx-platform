@@ -15,6 +15,12 @@ export { checkAmount, wordsFor, type AmountInputMessages } from "./amount-core.j
 export { checkFields, type CheckFieldsOptions } from "./check.js";
 export { messageFor } from "./validity.js";
 export type { SummaryError } from "./validated-form.js";
+export {
+  CustomFields,
+  customFieldFaultText,
+  customFieldSummary,
+  type CustomFieldsProps,
+} from "./custom-fields.js";
 
 const en = messages("en-IN");
 
