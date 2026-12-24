@@ -794,6 +794,8 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-filedrop__hint { color: var(--color-text-muted); font-size: var(--text-sm); }
 .ibx-filedrop__input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .ibx-field--invalid .ibx-filedrop__zone { border-color: var(--color-danger); }
+.ibx-filedrop__chosen { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ibx-filedrop__chosen:not(:empty) { margin-block-start: var(--space-2); }
 .ibx-filedrop__files { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .ibx-filedrop__files:empty { display: none; }
 .ibx-filedrop__file { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }

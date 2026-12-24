@@ -260,6 +260,28 @@ describe.skipIf(!exe)("R3 components in Chromium (R1-D-489)", () => {
     await page.context().close();
   }, 30_000);
 
+  it("the drop zone shows and announces the chosen file's name before it is sent (PR-EQ-051)", async () => {
+    const page = await open({});
+    const line = page.locator(".ibx-filedrop__chosen");
+    expect(await line.getAttribute("role")).toBe("status");
+    expect(await line.textContent()).toBe("");
+    const file = (name: string) => ({
+      name,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("x"),
+    });
+    await page.setInputFiles("#proof", file("a $& <b>.pdf"));
+    expect(await line.textContent()).toBe("Chosen: a $& <b>.pdf");
+    await page.setInputFiles("#proof", []);
+    expect(await line.textContent()).toBe("");
+    await page.evaluate(() => {
+      (document.getElementById("proof") as HTMLInputElement).multiple = true;
+    });
+    await page.setInputFiles("#proof", [file("one.pdf"), file("two.pdf")]);
+    expect(await line.textContent()).toBe("2 files chosen: one.pdf, two.pdf");
+    await page.context().close();
+  }, 60_000);
+
   it("has no sideways page scroll at 1280, 1440 and 390 px", async () => {
     for (const style of STYLES)
       for (const view of ["page", "dialog"] as const)

@@ -103,6 +103,7 @@ describe("PR-FBX-96: what ui ships to the browser (IPB-06 performance budgets)",
       "components/overlay-client.js",
       "components/search-guard.js",
       "components/settings-filter.js",
+      "components/upload-client.js",
     ]);
   });
 

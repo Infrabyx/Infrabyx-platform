@@ -385,4 +385,17 @@ describe("Keycloak's pages in a product's look (PR-EQ-031)", () => {
       expect(used.filter((name) => !sheet.includes(`${name}: `))).toEqual([]);
     }
   });
+  it("lets a product take red out of error text, still at AA contrast (PR-EQ-052 (4))", () => {
+    const css = readFileSync(new URL("theme/shared/infrabyx.css", dir), "utf8");
+    expect(css.match(/var\(--kc-error-text, var\(--color-danger\)\)/g)).toHaveLength(4);
+    const docker = readFileSync(new URL("Dockerfile", dir), "utf8");
+    expect(docker).toContain("var\\(--color-(text|danger)\\)");
+    for (const product of PRODUCTS)
+      for (const theme of THEMES) {
+        const c = buildTheme(product, theme).colours;
+        for (const text of [c.text, c.danger])
+          for (const ground of [c.surface, c.bg, c["danger-bg"]])
+            expect(contrastRatio(text, ground), `${product} ${theme}`).toBeGreaterThanOrEqual(4.5);
+      }
+  });
 });

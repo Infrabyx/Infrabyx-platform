@@ -289,6 +289,8 @@ describe("the staff realm (PR-EQ-031)", () => {
     const account = await (await fetch(`${base}/realms/${REALM}/account/`)).text();
     expect(account).toContain("Your account");
     expect(account).toContain("ipb/brand/brand.css");
+    const script = /"(\/resources\/[^"]+\/ipb\/language-field\.js)"/.exec(account);
+    expect((await fetch(`${base}${script![1]}`)).status).toBe(200);
   });
 
   it("gives aal3 only for a passkey shown at that very sign-in", async () => {

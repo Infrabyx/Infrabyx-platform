@@ -46,6 +46,30 @@ describe("product purposes in the consent ledger (PR-FBX-26)", () => {
     ).toThrow(/start with fbx\./);
   });
 
+  it("lets a role the product names draft a notice, and only draft it (PR-OH-30)", async () => {
+    const officer = withTenant("tnt_a", ["PLT_DPO"], { principal: { id: "usr_officer" } });
+    const draft = { purpose: "oh.news.send", language: "en-IN", body: "We send news." };
+    const make = (noticeMakerRoles?: string[]) =>
+      new PurposeConsents({
+        kernel: db.kernel,
+        audit: db.audit,
+        product: "OH",
+        purposes: [{ code: "oh.news.send", description: "News" }],
+        ...(noticeMakerRoles ? { noticeMakerRoles } : {}),
+      });
+    expect(await code(make().draftNotice(officer, draft))).toBe("IPB-UX-011");
+    const oh = make(["PLT_DPO"]);
+    const n = await oh.draftNotice(officer, draft);
+    expect(await code(oh.approveNotice(officer, n.id))).toBe("IPB-UX-011");
+    expect((await oh.approveNotice(checker, n.id)).state).toBe("approved");
+    // A person who holds both roles still does not approve their own draft.
+    const both = withTenant("tnt_a", ["PLT_DPO", "ORG_CHECKER"], { principal: { id: "usr_both" } });
+    const own = await oh.draftNotice(both, draft);
+    expect(await code(oh.approveNotice(both, own.id))).not.toBeNull();
+    for (const bad of ["AGT_WRITER", "no role"])
+      expect(() => make([bad])).toThrow(/not a person's role/);
+  });
+
   it("drafts notices per tenant and language under maker-checker; approved text never changes", async () => {
     const d1 = await svc.draftNotice(maker, {
       purpose: "fbx.kyc.processing",

@@ -77,6 +77,11 @@ export interface NoticeSetItemInput {
   transfer: string | null;
   /** Another basis than the purpose's own, never `consent`: the item is then only explained. */
   basis?: Exclude<LawfulBasis, "consent">;
+  /**
+   * What the person cannot do without it in this set, as your own code; null when it is optional
+   * here (PR-EQ-053). Without it, the purpose's own `requiredFor` counts.
+   */
+  requiredFor?: string | null;
 }
 
 /** One line of a notice set, as shown and hashed. */
@@ -88,6 +93,7 @@ export interface NoticeSetItem {
   /** The notice's own text, so that the set's hash covers every word shown. */
   body: string;
   basis: LawfulBasis;
+  /** What it is required for in this set, or null: optional. */
   requiredFor: string | null;
   sealed: boolean;
   dataCategories: string[];

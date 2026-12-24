@@ -1,15 +1,17 @@
 // The file drop zone (FinbyxCl PR-FBX-988 R3; R1-D-489; the components sheet "Form fields, …, file
-// upload"). A server component with no script.
+// upload"). A server component; its one script shows the chosen file's name.
 //
 // The zone is the field's label, so the whole zone is one target (click, Enter or Space on the
 // native file input). The input is laid over the zone, transparent, so a file dropped anywhere on
-// it reaches the input natively; focus on the input draws the ring around the whole zone. Uploaded
+// it reaches the input natively; focus on the input draws the ring around the whole zone. The name
+// of a chosen file is shown and announced before it is sent (PR-EQ-051; `ChosenFiles`). Uploaded
 // files are listed with their malware-scan state as a status chip; the list is a polite live
 // region, so a scan result the product re-renders is announced. The type and size are checked on
 // the server; `accept` only filters the chooser.
 import { useId, type ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 import { StatusChip, type StatusTone } from "./blocks.js";
+import { ChosenFiles } from "./upload-client.js";
 
 const en = messages("en-IN");
 
@@ -86,6 +88,7 @@ export function FileDrop(p: FileDropProps) {
           aria-invalid={p.error ? true : undefined}
         />
       </div>
+      <ChosenFiles inputId={id} one={t.t("ui.upload.chosen")} many={t.t("ui.upload.chosen_many")} />
       {p.error ? (
         <p className="ibx-field__error" id={`${id}-error`}>
           <span aria-hidden="true">! </span>

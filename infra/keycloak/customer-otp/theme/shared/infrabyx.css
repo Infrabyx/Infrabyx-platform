@@ -49,7 +49,6 @@
   --pf-v5-global--info-color--200: var(--color-info);
 
   --keycloak-bg-logo-url: none;
-  --keycloak-card-top-color: var(--color-primary);
 }
 
 body,
@@ -80,11 +79,40 @@ body,
   border-radius: var(--radius-lg);
   background-color: var(--color-surface);
 }
+/* Keycloak draws a bar of colour over the card's rounded corners; the products' cards have none. */
+.pf-v5-c-login__main-header {
+  border-block-start: 0;
+}
 
 /* Keyboard focus as in the products (IPB-06-21). */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: 2px;
+}
+/* One focus line, around the whole box (PR-EQ-052): the field lies inside a box that PatternFly
+   draws, and PatternFly also thickens that box's lower edge. */
+.pf-v5-c-form-control,
+.pf-v5-c-menu-toggle {
+  --pf-v5-c-form-control--focus--after--BorderBottomWidth: 1px;
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--color-border-control);
+  --pf-v5-c-menu-toggle--focus--after--BorderBottomWidth: 1px;
+  --pf-v5-c-menu-toggle--focus--after--BorderBottomColor: var(--color-border-control);
+}
+@supports selector(:has(a)) {
+  .pf-v5-c-form-control:has(> :focus-visible),
+  .pf-v5-c-menu-toggle:has(input:focus-visible) {
+    outline: var(--focus-width) solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .pf-v5-c-form-control > :is(input, select, textarea):focus-visible,
+  .pf-v5-c-menu-toggle input:focus-visible {
+    outline: none;
+  }
+  /* The line is not covered by the button beside the field (show the password). */
+  .pf-v5-c-input-group__item:has(:focus-visible) {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 /* Buttons, fields and links people press: 44 px on touch (IPB-06). */
@@ -115,7 +143,22 @@ body,
 .pf-v5-c-alert.pf-m-danger {
   --pf-v5-c-alert--BackgroundColor: var(--color-danger-bg);
   --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-danger-bg);
-  --pf-v5-c-alert__title--Color: var(--color-danger);
+  --pf-v5-c-alert__title--Color: var(--kc-error-text, var(--color-danger));
+}
+/* Error text: a product whose rule keeps red out of text sets --kc-error-text to
+   var(--color-text) in brand.css. Both choices keep WCAG 2.2 AA contrast; the build takes no other. */
+.pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  --pf-v5-c-helper-text__item-text--Color: var(--kc-error-text, var(--color-danger));
+  color: var(--kc-error-text, var(--color-danger));
+}
+.pf-v5-c-form__helper-text.pf-m-error {
+  --pf-v5-c-form__helper-text--Color: var(--kc-error-text, var(--color-danger));
+}
+
+/* One language: nothing to choose (language-field.js). */
+[data-ipb-one-language] .pf-v5-c-form__group:has([id="attributes.locale"]) {
+  display: none;
 }
 .pf-v5-c-alert.pf-m-warning {
   --pf-v5-c-alert--m-inline--BackgroundColor: var(--color-warning-bg);
