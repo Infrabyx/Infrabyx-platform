@@ -11,6 +11,7 @@
 // on, and the proof must verify under the agent's stored key (`verifyAgentRequest`, the C-22
 // profile) with a `seq` above its last one, stored in the same statement as `svc_tally_poll`.
 // Refusals answer a problem document that does not say which check failed.
+import { leaseConnection } from "@infrabyx/contracts/db-pool";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import {
@@ -316,7 +317,8 @@ export class TallyAgentGateway {
 
   /** Stores `seq` (and the poll time) if it is above the agent's last; the replay check. */
   private async claimSeq(tenantId: string, agentId: string, seq: number): Promise<boolean> {
-    const client = await this.o.pool.connect();
+    const lease = await leaseConnection(this.o.pool);
+    const { client } = lease;
     try {
       await client.query("begin");
       await client.query(`set local role ${TALLY_POLL_DB_ROLE}`);
@@ -332,7 +334,7 @@ export class TallyAgentGateway {
       await client.query("rollback").catch(() => undefined);
       throw e;
     } finally {
-      client.release();
+      lease.release();
     }
   }
 

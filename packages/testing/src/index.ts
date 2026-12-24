@@ -24,6 +24,7 @@ export * from "./next-proxy-zstd.js";
 export * from "./client-address.js";
 export * from "./recent-sign-in.js";
 export * from "./legal-hold.js";
+export * from "./nested-transactions.js";
 export * from "./seed-persona-roles.js";
 export * from "./keycloak-login.js";
 // PR-FBX-906 (R1-D-454): a DPoP test device for a product's sign-in, refresh and API tests.

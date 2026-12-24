@@ -48,6 +48,10 @@
       "types": "./dist/module-lifecycle.d.ts",
       "default": "./dist/module-lifecycle.js"
     },
+    "./db-pool": {
+      "types": "./dist/db-pool.d.ts",
+      "default": "./dist/db-pool.js"
+    },
     "./kernel": {
       "types": "./dist/kernel.d.ts",
       "default": "./dist/kernel.js"

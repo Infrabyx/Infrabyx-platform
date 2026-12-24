@@ -3,6 +3,7 @@
 // audit ledger was written in that transaction (IPB-02-51, IPB-MOD-003).
 import { AsyncLocalStorage } from "node:async_hooks";
 import type pg from "pg";
+import { configurePool, leaseConnection, type PoolSettings } from "@infrabyx/contracts/db-pool";
 import {
   AGENT_FORBIDDEN_VERBS,
   FUNCTION_ROLE_REGEX,
@@ -63,7 +64,14 @@ export interface PoolLike {
 }
 
 export interface PgKernelOptions {
+  /**
+   * A transaction opened inside another takes its connection from a reserve of this pool, so that
+   * nested reads never wait for each other (LDC-84; R1-D-609): at each level of nesting up to a
+   * quarter of the pool's `max`, opened only when used and ended with the pool.
+   */
   pool: PoolLike;
+  /** The reserve's connections at each level, and the longest wait for any (default 30 s). */
+  connections?: PoolSettings;
   /** Role assumed with SET LOCAL ROLE for every transaction; RLS-subject (IPB-01 §01.4.6). */
   role?: string;
   readRole?: string;
@@ -777,6 +785,7 @@ export class PgKernel implements MutationKernel {
 
   constructor(opts: PgKernelOptions) {
     this.pool = opts.pool;
+    if (opts.connections) configurePool(opts.pool, opts.connections);
     this.role = opts.role ?? "app_rw";
     this.readRole = opts.readRole ?? this.role;
     this.audit = opts.audit;
@@ -1387,7 +1396,8 @@ export class PgKernel implements MutationKernel {
     write: boolean,
     m: MutateOptions,
   ): Promise<GrantScope | undefined> {
-    const client = await this.pool.connect();
+    const lease = await leaseConnection(this.pool);
+    const { client } = lease;
     let scope: GrantScope | undefined;
     let refusal: ScopeRefusal | undefined;
     try {
@@ -1430,7 +1440,7 @@ export class PgKernel implements MutationKernel {
       await client.query("rollback").catch(() => undefined);
       throw e;
     } finally {
-      client.release();
+      lease.release();
     }
     if (refusal) {
       await this.ledgerRefusal(ctx, refusal, m.action);
@@ -1495,20 +1505,21 @@ export class PgKernel implements MutationKernel {
   private async ledgerOwn(ctx: KernelContext, entry: AuditEntryInput): Promise<void> {
     const audit = this.audit;
     if (!audit) throw new KernelGuardError("the kernel has no audit sink");
-    const client = await this.pool.connect();
+    const lease = await leaseConnection(this.pool);
+    const { client } = lease;
     try {
       await client.query("begin");
       await client.query(`set local role ${quoteIdent(this.role)}`);
       await applySettings(client, ctx, { action: entry.action });
       const ltx = new PgTx(client, withKernelSandbox(ctx, undefined));
-      await audit.record(ltx, entry);
+      await lease.run(() => audit.record(ltx, entry));
       ltx.end();
       await client.query("commit");
     } catch (e) {
       await client.query("rollback").catch(() => undefined);
       throw e;
     } finally {
-      client.release();
+      lease.release();
     }
   }
 
@@ -1536,7 +1547,8 @@ export class PgKernel implements MutationKernel {
         "a staff elevation needs the kernel's audit sink (PgKernelOptions.audit)",
       );
     let live: LiveSupportGrant | undefined;
-    const client = await this.pool.connect();
+    const lease = await leaseConnection(this.pool);
+    const { client } = lease;
     const refused: ScopeRefusal[] = [];
     let tx: PgTx | undefined;
     try {
@@ -1648,7 +1660,8 @@ export class PgKernel implements MutationKernel {
       tx = new PgTx(client, withKernelSandbox(ctx, sandbox), readOnly !== false, guard);
       if (readOnly === false) this.mutationTxs.add(tx);
       if (live) bindSupportGrant(tx, live);
-      const result = await fn(tx);
+      const open = tx;
+      const result = await lease.run(() => fn(open));
       tx.end();
       // Again by the wall clock, so a long transaction neither commits nor answers after the end.
       if (ctx.elevationGrantId && !elevationRecording) await this.elevationScope(client, ctx);
@@ -1661,7 +1674,7 @@ export class PgKernel implements MutationKernel {
       if (r && !refused.includes(r)) refused.push(r);
       throw e;
     } finally {
-      client.release();
+      lease.release();
       // Ledgered on their own, after the transaction (which may have rolled back) has ended.
       const seen = new Set<string>();
       for (const r of refused) {

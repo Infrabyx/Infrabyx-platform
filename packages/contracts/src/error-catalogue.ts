@@ -187,6 +187,12 @@ export const ERROR_CATALOGUE = {
     title: "Engine-specific construct outside adapter",
     source: "IPB-01 §01.6.3",
   },
+  // A wait for a connection that never ends freezes the process. IPB-01 §01.6.3 entry: PR-076.
+  "IPB-DB-003": {
+    status: 503,
+    title: "No database connection became free in time",
+    source: "LDC-84 (R1-D-609)",
+  },
   "IPB-SEED-001": { status: "cli", title: "Seed refused in production", source: "IPB-11 §11.6" },
   "IPB-SEED-002": {
     status: "cli",
