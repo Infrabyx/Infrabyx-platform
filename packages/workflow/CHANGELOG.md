@@ -1,5 +1,19 @@
 # @infrabyx/workflow
 
+## 1.16.0
+
+### Minor Changes
+
+- 92f49a4: A refused, cancelled or expired approval request closes its waiting setting version in the same transaction, and `createWorkflow({ onClosed })` tells the product (PR-EQ-041). `changeAt` on a setting names other roles for a tier, such as UNIT (PR-EQ-039). `setIn` also takes a person's own USER value; `null` goes back to the inherited one (PR-EQ-046). R1-D-585; guide §7lf.
+
+### Patch Changes
+
+- Updated dependencies [92f49a4]
+- Updated dependencies [92f49a4]
+  - @infrabyx/config@1.40.0
+  - @infrabyx/tenancy@1.45.1
+  - @infrabyx/export@1.21.11
+
 ## 1.15.2
 
 ### Patch Changes

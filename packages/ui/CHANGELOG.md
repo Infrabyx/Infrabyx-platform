@@ -1,5 +1,12 @@
 # @infrabyx/ui
 
+## 1.23.0
+
+### Minor Changes
+
+- 92f49a4: `BusinessDatePicker` stops the post of any form that would lose a date typed in part, not only `ValidatedForm`; new `checkFields(root)` in `@infrabyx/ui/form` checks one step of a form; what is in a disabled fieldset is left out (PR-EQ-035). The date picker's client baseline goes from 78693 to 79754 B for it. R1-D-584; guide §7le.
+- 92f49a4: A third density, `spacious` (rows 56 px, controls 52 px, text unchanged), for a product that offers it with `withSpaciousDensity`, `spaciousHref` and `offerSpacious` (PR-EQ-032). Migration `config` 0013 lets a saved table layout hold it. R1-D-586; guide §7lg.
+
 ## 1.22.6
 
 ### Patch Changes
