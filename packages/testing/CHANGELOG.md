@@ -1,5 +1,12 @@
 # @infrabyx/testing
 
+## 1.73.2
+
+### Patch Changes
+
+- Updated dependencies [479bc70]
+  - @infrabyx/seed@1.7.0
+
 ## 1.73.1
 
 ### Patch Changes
