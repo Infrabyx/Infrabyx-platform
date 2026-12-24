@@ -3679,6 +3679,33 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "archive delivery to a tenant's S3 bucket in an Indian region (bucket location checked with the provider, write-once by If-None-Match or Object Lock in COMPLIANCE mode); off and unproven until a tenant's bucket is used"
   },
   {
+    "key": "int.mailbox.imap.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0021 MAILBOX; PR-OH-38, R1-D-621 (off until a mailbox and its provider are agreed)"
+  },
+  {
+    "key": "int.mailbox.imap.allow_hosts",
+    "tier": "PLATFORM",
+    "type": "json",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0021 MAILBOX; PR-OH-38, R1-D-621",
+    "note": "mail servers that may be read: [{ host, residency: IN, attestation? }], exact names; residency is the operator's record that the provider keeps the mail in India; empty refuses every host"
+  },
+  {
     "key": "int.video_meet.livekit.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7807,6 +7834,8 @@ export type SettingValueMap = {
   "int.storage_target.sftp.enabled": boolean;
   "int.storage_target.sftp.allow_hosts": JsonValue;
   "int.storage_target.s3.enabled": boolean;
+  "int.mailbox.imap.enabled": boolean;
+  "int.mailbox.imap.allow_hosts": JsonValue;
   "int.video_meet.livekit.enabled": boolean;
   "int.secrets.local_file.enabled": boolean;
   "ai.ocr.tesseract.enabled": boolean;

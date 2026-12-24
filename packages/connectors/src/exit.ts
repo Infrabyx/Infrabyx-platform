@@ -303,6 +303,17 @@ export const PORT_EXIT: readonly PortExit[] = [
       "Page layout can differ slightly between HTML renderers; golden PDFs are re-baselined on a switch",
   },
   {
+    port: "MAILBOX",
+    primary: "imap",
+    exitTarget: "none",
+    pending:
+      "IMAP is an open protocol that most mail providers speak, so leaving a provider is a new mailbox in the settings; the adapter for Microsoft Graph needs an account and the owner's decision",
+    dataMove:
+      "Configuration swap: the mail stays with the provider or is moved by its own tools. The intake knows a message by its bytes, so mail that was moved unchanged is not taken twice",
+    volumeClass: "S",
+    lockIn: "None at the platform",
+  },
+  {
     port: "OCR",
     primary: "tesseract",
     exitTarget: "none",
