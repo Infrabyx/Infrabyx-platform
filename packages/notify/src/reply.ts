@@ -283,7 +283,6 @@ const CUT_LINES: readonly RegExp[] = [
   /^-{2,}\s*Original Message\s*-{2,}\s*$/i, // Outlook, older clients
   /^-{2,}\s*Forwarded message\s*-{2,}\s*$/i,
   /^_{10,}\s*$/, // Outlook's rule above its header block
-  /^-- $/, // the signature delimiter (RFC 3676 §4.3)
   /^Sent from my (iPhone|iPad|Android|mobile)/i,
 ];
 
@@ -295,6 +294,13 @@ const WROTE_END = /^.{0,300}\bwrote:\s*$/;
 const OUTLOOK_FROM = /^\*?From:\*?\s.+/;
 const OUTLOOK_NEXT = /^\*?(Sent|Date|To):\*?\s.+/;
 
+/** How a line starts that can match one of the patterns above; no other line is held against them. */
+const MAY_CUT = /^[-_OSsF*]/;
+/** Nor is a longer line: millions of one character in a row would end in a stack overflow. */
+const LINE_LOOK = 2_000;
+
+const look = (line = ""): string => line.trim().slice(0, LINE_LOOK);
+
 /** Removes quoted history and the signature; keeps the reply's own text. */
 export function stripQuoted(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -302,16 +308,20 @@ export function stripQuoted(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
     const t = line.trim();
+    if (t.startsWith(">")) continue;
+    if (t.length > LINE_LOOK || !MAY_CUT.test(t)) {
+      kept.push(line.trimEnd());
+      continue;
+    }
     if (ON_WROTE.test(t)) break;
-    if (ON_START.test(t) && WROTE_END.test((lines[i + 1] ?? "").trim())) break;
-    if (CUT_LINES.some((re) => re.test(line) || re.test(t))) break;
+    if (ON_START.test(t) && WROTE_END.test(look(lines[i + 1]))) break;
+    // Only the signature delimiter needs the space at its end.
+    if (line === "-- " || CUT_LINES.some((re) => re.test(t))) break;
     if (
       OUTLOOK_FROM.test(t) &&
-      (OUTLOOK_NEXT.test((lines[i + 1] ?? "").trim()) ||
-        OUTLOOK_NEXT.test((lines[i + 2] ?? "").trim()))
+      (OUTLOOK_NEXT.test(look(lines[i + 1])) || OUTLOOK_NEXT.test(look(lines[i + 2])))
     )
       break;
-    if (/^>/.test(t)) continue;
     kept.push(line.trimEnd());
   }
   return kept.join("\n").trim();

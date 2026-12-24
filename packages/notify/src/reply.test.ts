@@ -1,5 +1,6 @@
 // Inbound replies, the pure parts (PR-LDC-50; R1-D-177; plan §4 and §7).
 import { describe, expect, it } from "vitest";
+import { INBOUND_MAIL_LIMITS } from "@infrabyx/contracts/ports";
 import {
   base32,
   htmlToText,
@@ -229,13 +230,33 @@ describe("HTML replies are converted to text, never rendered", () => {
       "\t",
       "&",
     ];
-    for (const unit of [...units, "<div class=", "<title>\n", "On wrote: ", "-", "_", "> ", "\n"]) {
+    for (const unit of [
+      ...units,
+      "<div class=",
+      "<title>\n",
+      "On wrote: ",
+      "-",
+      "_",
+      "> ",
+      "\n",
+      "-\n",
+      "On\n",
+      "A",
+    ]) {
       const hostile = unit.repeat(size / unit.length) + "x";
       const started = performance.now();
       replyText({ html: hostile });
       replyText({ text: hostile });
       // Milliseconds; the first of these used to take minutes.
       expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(5_000);
+    }
+  }, 60_000);
+
+  it("reads one line as long as a message can be", () => {
+    for (const c of ["_", "-", ">", " ", "\n", "A", "<", "&", "On wrote:", "*From: "]) {
+      const long = c.repeat(INBOUND_MAIL_LIMITS.maxBytes / c.length);
+      expect(() => replyText({ html: long }), c).not.toThrow();
+      expect(() => replyText({ text: `On a\n${long}\n${long}` }), c).not.toThrow();
     }
   }, 60_000);
 
