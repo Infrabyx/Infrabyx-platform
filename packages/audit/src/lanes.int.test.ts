@@ -22,6 +22,9 @@ const ctx = (tenantId: string, user = "usr_cob"): KernelContext => ({
   principal: { id: user, type: "service", roles: ["SVC_COB"] },
 });
 
+/** Writers that hold their lane now, and the most there were at once. */
+const holding = { now: 0, most: 0 };
+
 /** One close-of-business-like transaction: `rows` captured writes, one ledger entry, then `holdMs`. */
 const loanTx = (c: KernelContext, id: string, rows = 2, holdMs = 0, oneLane = false) =>
   kernel.mutate(
@@ -44,18 +47,26 @@ const loanTx = (c: KernelContext, id: string, rows = 2, holdMs = 0, oneLane = fa
         resourceId: id,
         after: { rows },
       });
-      if (holdMs) await tx.query("select pg_sleep($1)", [holdMs / 1000]);
+      if (holdMs) {
+        // Its lane is held from here to the commit.
+        holding.now += 1;
+        holding.most = Math.max(holding.most, holding.now);
+        await tx.query("select pg_sleep($1)", [holdMs / 1000]);
+        holding.now -= 1;
+      }
     },
     { action: "cob.loan.accrue" },
   );
 
-/** `workers` concurrent writers of one tenant, each running `each` transactions in turn. */
+/** `workers` concurrent writers of one tenant, each running `each` transactions in turn; answers how
+ * many a second, and how many had written their entry and not yet committed at the same moment. */
 async function run(
   tenant: string,
   workers: number,
   each: number,
   o: { rows?: number; holdMs?: number; oneLane?: boolean; tag: string },
 ) {
+  holding.now = holding.most = 0;
   const t0 = performance.now();
   await Promise.all(
     Array.from({ length: workers }, async (_, w) => {
@@ -63,7 +74,7 @@ async function run(
         await loanTx(ctx(tenant), `${o.tag}-${w}-${i}`, o.rows, o.holdMs, o.oneLane);
     }),
   );
-  return (workers * each) / ((performance.now() - t0) / 1000);
+  return { rate: (workers * each) / ((performance.now() - t0) / 1000), atOnce: holding.most };
 }
 
 const BOOKS = `
@@ -155,11 +166,14 @@ describe("@IPB-02-51 chain lanes (PR-FBX-32)", () => {
     const oneLane = await run("tnt_one", workers, each, { holdMs, oneLane: true, tag: "one" });
     const lanes = await run("tnt_many", workers, each, { holdMs, tag: "many" });
     console.log(
-      `audit lanes load: ${workers} writers x ${each} tx, hold ${holdMs} ms: one lane ${oneLane.toFixed(0)} tx/s, lanes ${lanes.toFixed(0)} tx/s`,
+      `audit lanes load: ${workers} writers x ${each} tx, hold ${holdMs} ms: one lane ${oneLane.rate.toFixed(0)} tx/s, ${oneLane.atOnce} at once; lanes ${lanes.rate.toFixed(0)} tx/s, ${lanes.atOnce} at once`,
     );
-    // One lane is bounded by 1000 / holdMs transactions a second; lanes are not.
-    expect(oneLane).toBeLessThan((1000 / holdMs) * 1.1);
-    expect(lanes).toBeGreaterThan(oneLane * 3);
+    // One lane is bounded by 1000 / holdMs transactions a second, and one writer holds it at a time.
+    // With lanes many writers hold theirs at once. That is counted, not timed: a rate three times as
+    // high is not reached on a busy machine, whatever the lanes do.
+    expect(oneLane.rate).toBeLessThan((1000 / holdMs) * 1.1);
+    expect(oneLane.atOnce).toBe(1);
+    expect(lanes.atOnce).toBeGreaterThanOrEqual(4);
     for (const t of ["tnt_one", "tnt_many"]) {
       expect((await svc.verify(ctx(t))).ok).toBe(true);
       expect((await capture.verify(ctx(t))).ok).toBe(true);

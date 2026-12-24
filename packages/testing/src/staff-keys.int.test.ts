@@ -367,6 +367,12 @@ describe("owner answer #343: a new key on a staff account", () => {
       const e = { id: `ev-${++n}`, what, kind: "passkey" as const, at: new Date(t).toISOString() };
       told.set(sub, [...(told.get(sub) ?? []), { ...e, ...o }]);
     };
+    // The keys of the tests before have no event of their own here. One of the last few seconds would
+    // account for an event below, and does on a fast machine: they are of yesterday.
+    await db.admin.query(
+      "update tenancy.staff_key set added_at = now() - interval '1 day' where user_id = $1",
+      [SEC],
+    );
     // The watch began an hour ago, so the events below come after it.
     await db.admin.query(
       "update tenancy.staff_key_read set first_read_at = now() - interval '1 hour'",
