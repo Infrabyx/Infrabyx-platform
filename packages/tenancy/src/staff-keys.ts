@@ -18,6 +18,7 @@ import type {
 import type {
   IdentityPasskey,
   IdentityPasskeyEvent,
+  IdentityPasskeyEvents,
   IdentityPort,
 } from "@infrabyx/contracts/ports";
 import type { SecretKey } from "@infrabyx/crypto";
@@ -56,6 +57,8 @@ export interface StaffKeysResult {
   unseen: number;
   /** Whether the events were read. False: turn them on, or such a key goes unnoticed. */
   eventsRead: boolean;
+  /** User ids whose events could not be read up to now, or were partly deleted before this read. */
+  eventGaps: string[];
   /** User ids whose keys could not be read; their record is unchanged. Look into them. */
   unread: string[];
 }
@@ -71,11 +74,11 @@ interface Listed {
   at: string;
   keys: readonly IdentityPasskey[];
   /** Null when the provider keeps no events or does not let us read them. */
-  events: readonly IdentityPasskeyEvent[] | null;
+  events: IdentityPasskeyEvents | null;
+  /** From when the events were asked. */
+  since: Date;
 }
 
-/** Events are read again from this long before the last read: one can be stored late. */
-const EVENT_OVERLAP_MS = 3_600_000;
 /** A key's own date is a moment before its event, on the same clock. */
 const EVENT_LAG_MS = 10_000;
 const EVENT_LEAD_MS = 1_000;
@@ -149,26 +152,27 @@ export class StaffKeys {
         (
           await tx.query<{ at: string; since: Date }>(
             `select clock_timestamp()::text as at,
-                    coalesce((select r.events_read_at from tenancy.staff_key_read r where r.user_id = $1),
-                             (select min(r.first_read_at) from tenancy.staff_key_read r), now()) as since`,
+                    coalesce((select r.events_from from tenancy.staff_key_read r where r.user_id = $1),
+                             (select min(r.first_read_at) from tenancy.staff_key_read r) - interval '1 hour',
+                             clock_timestamp() - interval '1 hour') as since`,
             [p.id],
           )
         ).rows[0] as { at: string; since: Date },
     );
     // The events before the keys: a key added in between is in the list, and its event is read next time.
-    const events = await this.events(p.idp_subject, new Date(since.getTime() - EVENT_OVERLAP_MS));
+    const events = await this.events(p.idp_subject, since);
     const keys = await this.o.identity.passkeysOf(PLATFORM_TENANT_ID, p.idp_subject);
-    return { id: p.id, at, keys, events };
+    return { id: p.id, at, keys, events, since };
   }
 
-  private async events(sub: string, since: Date): Promise<IdentityPasskeyEvent[] | null> {
+  /** Null when they could not be read. The keys that are there count all the same. */
+  private async events(sub: string, since: Date): Promise<IdentityPasskeyEvents | null> {
     try {
       return (await this.o.identity.passkeyEventsOf?.(PLATFORM_TENANT_ID, sub, since)) ?? null;
-    } catch (e) {
-      // Not kept, or not for us: the listing still counts, and the result and the readiness say so.
-      const why = (e as { meta?: { reason?: unknown } }).meta?.reason;
-      if (why === "not_enabled" || why === "unsupported") return null;
-      throw e;
+    } catch {
+      // Not kept, not for us, or a failure: whatever it is, it must not hide a key that is listed. The
+      // result and the readiness say so, and the next read starts from the same moment.
+      return null;
     }
   }
 
@@ -188,6 +192,9 @@ export class StaffKeys {
           removed: 0,
           unseen: 0,
           eventsRead: people.every((p) => p.events !== null),
+          eventGaps: people
+            .filter((p) => !p.events || p.events.until || new Date(p.events.from) > p.since)
+            .map((p) => p.id),
           unread,
         };
         for (const p of people) {
@@ -213,18 +220,18 @@ export class StaffKeys {
   private async person(tx: Tx, { id: userId, at, keys, events }: Listed) {
     // One reader of a person at a time: the row stays locked until the end. The job lists everybody
     // before it writes, so an elevation can have read this person later: then this listing is dropped.
-    const read = await tx.query<{ again: boolean; since: Date }>(
-      `insert into tenancy.staff_key_read (tenant_id, user_id, last_read_at, events_read_at)
-         values ($1, $2, $3, case when $4 then $3::timestamptz end)
+    const read = await tx.query<{ again: boolean; first: Date; since: Date }>(
+      `insert into tenancy.staff_key_read (tenant_id, user_id, first_read_at, last_read_at, events_from)
+         values ($1, $2, $3, $3, case when $4 then coalesce($5::timestamptz, $3::timestamptz - interval '1 hour') end)
          on conflict (tenant_id, user_id) do update set last_read_at = excluded.last_read_at,
-             events_read_at = coalesce(excluded.events_read_at, staff_key_read.events_read_at)
+             events_from = coalesce(excluded.events_from, staff_key_read.events_from)
            where staff_key_read.last_read_at <= excluded.last_read_at
-       returning first_read_at < now() as again,
+       returning first_read_at < last_read_at as again, first_read_at as first,
          least(first_read_at, (select min(r.first_read_at) from tenancy.staff_key_read r)) as since`,
-      [PLATFORM_TENANT_ID, userId, at, events !== null],
+      [PLATFORM_TENANT_ID, userId, at, events !== null, events?.until ?? null],
     );
     if (!read.rows[0]) return { added: 0, announced: 0, removed: 0, unseen: 0 };
-    const { again, since } = read.rows[0];
+    const { again, first, since } = read.rows[0];
     const known = new Map(
       (
         await tx.query<{ key_id: string; removed_at: Date | null }>(
@@ -271,8 +278,8 @@ export class StaffKeys {
     const unseen = await this.unseen(
       tx,
       userId,
-      (events ?? []).filter((e) => new Date(e.at) >= since),
-      again,
+      (events?.events ?? []).filter((e) => new Date(e.at) >= since),
+      first,
     );
     return { added: fresh.length, announced: announced + unseen, removed: gone.length, unseen };
   }
@@ -287,7 +294,7 @@ export class StaffKeys {
     tx: Tx,
     userId: string,
     events: readonly IdentityPasskeyEvent[],
-    again: boolean,
+    first: Date,
   ): Promise<number> {
     if (events.length === 0) return 0;
     const rows = (
@@ -322,22 +329,22 @@ export class StaffKeys {
         gone: end ? new Date(time(end)) : new Date(),
       });
     }
-    // A removal of a key nobody knows, and no "added" event for it. On an account read for the first
-    // time that is an old key; else it came after the last read, unless an event already told of it.
-    if (again)
-      for (const r of removals)
-        if (
-          !rows.some(
-            (k) =>
-              k.key_id.startsWith("event:") && k.kind === r.kind && k.added_at.getTime() <= time(r),
-          )
+    // A removal of a key nobody knows, and no "added" event for it. Before this account's first read
+    // that is an old key; else it came after the last read, unless an event already told of it.
+    for (const r of removals)
+      if (
+        time(r) >= first.getTime() &&
+        !rows.some(
+          (k) =>
+            k.key_id.startsWith("event:") && k.kind === r.kind && k.added_at.getTime() <= time(r),
         )
-          found.push({
-            id: r.keyId ?? `event:${r.id}`,
-            kind: r.kind,
-            added: new Date(time(r)),
-            gone: new Date(time(r)),
-          });
+      )
+        found.push({
+          id: r.keyId ?? `event:${r.id}`,
+          kind: r.kind,
+          added: new Date(time(r)),
+          gone: new Date(time(r)),
+        });
     let told = 0;
     for (const k of found) {
       const row = await tx.query(

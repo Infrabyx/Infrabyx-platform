@@ -45,5 +45,5 @@
   "0045_staff_security_devices.sql": "91ef22b0c137ab9dcf3efd924c5eab0c7e29418881386ffa5af69bff19d3a828",
   "0046_approval_ten_levels.sql": "edd9bb119416178c1e43a6fbe4e6ed3a6dbc3f16a66d0eaa2b46111a89da92d3",
   "0047_approval_entity_and_approver_run.sql": "3e3e7521dca2a2d84b54a6064472857bddb5fcca6bd3b7a3d88840b7204aed52",
-  "0048_staff_device_events.sql": "50d88cebc23af2eca555a3120722e8befcb892f7a7682223a65703a4a3cf15f9"
+  "0048_staff_device_events.sql": "2b609747ea8157e6eb58a253606d561f263733585383589172c8b13cd5a8e74a"
 }

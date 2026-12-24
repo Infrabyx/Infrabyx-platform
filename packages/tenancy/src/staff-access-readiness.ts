@@ -87,7 +87,7 @@ export async function staffAccessReadiness(
   const c = await kernel.read(ctx, async (tx) => {
     const r = await tx.query<Counts>(
       `with staff as (
-         select m.roles, r.last_read_at, r.events_read_at,
+         select m.roles, r.last_read_at, r.events_from,
                 exists (select 1 from tenancy.staff_key k
                          where k.user_id = u.id and k.kind = 'passkey' and k.removed_at is null) as holds
            from tenancy.membership m
@@ -107,7 +107,8 @@ export async function staffAccessReadiness(
               min(last_read_at) as oldest,
               coalesce(min(last_read_at) < now() - make_interval(hours => $2), false) as stale,
               coalesce(bool_or(last_read_at is not null
-                               and (events_read_at is null or events_read_at < last_read_at)), false) as events_off
+                               and (events_from is null
+                                    or events_from < last_read_at - interval '1 hour')), false) as events_off
          from staff`,
       [PLATFORM_TENANT_ID, STAFF_KEYS_STALE_HOURS],
     );

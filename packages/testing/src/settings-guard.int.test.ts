@@ -23,7 +23,7 @@ import {
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
 import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
-import { withTenant } from "./context.js";
+import { platformContext, withTenant } from "./context.js";
 import { startPostgres, type TestDatabase } from "./postgres.js";
 
 const base: SettingDef = {
@@ -55,6 +55,14 @@ const offKey: SettingDef = {
 };
 /** On unless somebody says otherwise. */
 const onKey: SettingDef = { ...offKey, key: "eqr.alerts.on", default: true };
+/** Off by default and never touched, as in a tenant being created. */
+const freshKey: SettingDef = { ...offKey, key: "eqr.fresh.switch" };
+const roleKey: SettingDef = { ...offKey, key: "eqr.role.switch", roleOverride: true };
+const offPattern: SettingDef = {
+  ...offKey,
+  key: "eqr.desk.{id}.open",
+  pattern: "^eqr\\.desk\\.([a-z0-9_-]+)\\.open$",
+};
 const pattern: SettingDef = {
   ...base,
   key: "eqr.panel.{id}.limit",
@@ -63,7 +71,18 @@ const pattern: SettingDef = {
 };
 /** An exact key that the governed pattern also matches: the registry finds the exact one. */
 const shadow: SettingDef = { ...base, key: "eqr.panel.free.limit" };
-const defs = [open, governed, locked, offKey, onKey, pattern, shadow];
+const defs = [
+  open,
+  governed,
+  locked,
+  offKey,
+  onKey,
+  freshKey,
+  roleKey,
+  offPattern,
+  pattern,
+  shadow,
+];
 const registry = new SettingsRegistry([...defaultRegistry.all(), ...defs]);
 
 const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
@@ -428,7 +447,7 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     const inheritedOn = async (key: string, tier = "TENANT") =>
       (
         await db.admin.query<{ on: boolean }>(
-          `select config.setting_inherited_on($1, $2, 'tnt_a') as on`,
+          `select config.setting_switches_off($1, $2, $2 || '_x', 'tnt_a', 'false'::jsonb) as on`,
           [key, tier],
         )
       ).rows[0]?.on;
@@ -491,6 +510,85 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
     expect(await inheritedOn(onKey.key)).toBe(false);
     await syncSettingGuard(db.admin, registry);
     expect(await inheritedOn(onKey.key)).toBe(true);
+  });
+
+  it("counts a version that is due but not activated yet as on (#347 (2))", async () => {
+    await wipe(offKey.key);
+    const past = () => new Date(Date.now() - 1000).toISOString();
+    const scheduled = async (key: string, tier: string, scope: string | null, value: unknown) =>
+      db.admin.query(
+        `insert into config.setting_version
+           (id, key, tier, scope_id, tenant_id, value, effective_from, status, created_by)
+         values ($1, $2, $3, $4, $5, $6::jsonb, $7, 'SCHEDULED', 'usr_maker')`,
+        [
+          newId("stv"),
+          key,
+          tier,
+          scope,
+          tier === "TENANT" ? "tnt_a" : null,
+          JSON.stringify(value),
+          past(),
+        ],
+      );
+    await scheduled(offKey.key, "TENANT", "tnt_a", true);
+    expect((await svc.explain(maker, offKey.key)).value).toBe(true);
+    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
+    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
+    await db.admin.query("delete from config.setting_version where key = $1", [offKey.key]);
+    // The same at a wider scope, and for a removal over which a due false would take over.
+    await scheduled(offKey.key, "PLATFORM", null, true);
+    expect((await svc.set(maker, offKey.key, T, false)).status).toBe("pending");
+    await expect(put(offKey.key, false)).rejects.toThrow(REFUSED);
+    await db.admin.query("delete from config.setting_version where key = $1", [offKey.key]);
+    await wipe(onKey.key);
+    await svc.set(maker, onKey.key, T, true);
+    await unguarded(() => scheduled(onKey.key, "PLATFORM", null, false));
+    await expect(clear(onKey.key)).rejects.toThrow(/no approved request/);
+    expect((await svc.set(maker, onKey.key, T, null)).status).toBe("pending");
+    await db.admin.query("delete from config.setting_version where key = $1", [onKey.key]);
+    await wipe(onKey.key);
+  });
+
+  it("counts the other roles a person can hold, and asks for a templated key itself", async () => {
+    const role = (r: string) => ({ tier: "ROLE", scopeId: r }) as const;
+    expect((await svc.set(maker, roleKey.key, role("ORG_VIEWER"), true)).status).toBe("applied");
+    expect((await svc.set(maker, roleKey.key, role("ORG_MEMBER"), false)).status).toBe("pending");
+    // Another role's removal is free only when nothing off can take over.
+    await wipe(roleKey.key);
+    expect((await svc.set(maker, roleKey.key, role("ORG_MEMBER"), false)).status).toBe("applied");
+    await wipe(roleKey.key);
+
+    const key = "eqr.desk.one.open";
+    await db.admin.query(
+      `insert into config.setting_version
+         (id, key, tier, scope_id, tenant_id, value, effective_from, status, created_by)
+       values ($1, $2, 'TENANT', 'tnt_a', 'tnt_a', 'false'::jsonb, now() - interval '1 second', 'SCHEDULED', 'usr_maker')`,
+      [newId("stv"), key],
+    );
+    await db.admin.query(
+      `insert into config.setting_value (id, key, tier, value, updated_by)
+       values ($1, $2, 'PLATFORM', 'true'::jsonb, 'usr_p')`,
+      [newId("set"), key],
+    );
+    // It was free while the setting was off; now it needs a checker, so it does not count.
+    expect((await svc.explain(maker, key as never)).value).toBe(true);
+    await db.admin.query("delete from config.setting_version where key = $1", [key]);
+    await wipe(key);
+  });
+
+  it("refuses to create a tenant with a setting switched off that needs a checker", async () => {
+    const platform = { ...platformContext(["PLT_SUPER_ADMIN"]), tenantId: "tnt_a" };
+    const initial = (key: string, value: unknown) =>
+      db.kernel.mutate(
+        platform,
+        async (tx: Tx) => {
+          await svc.setInitial(tx, key, value);
+        },
+        { action: "test.initial" },
+      );
+    await expect(initial(onKey.key, false)).rejects.toMatchObject({ code: "IPB-UX-008" });
+    await initial(freshKey.key, false);
+    expect(await stored(freshKey.key)).toBe(false);
   });
 
   it("withdraws a scheduled version that no checker approved once the key needs one", async () => {

@@ -309,7 +309,7 @@ describe("the staff realm (PR-EQ-031)", () => {
     ]);
     expect(Math.abs(Date.parse(seen[0]!.createdAt!) - Date.now())).toBeLessThan(120_000);
     // And its own event of it, a moment after the key's date: `StaffKeys` pairs the two (#347 (1)).
-    const events = await identity().passkeyEventsOf(
+    const { events } = await identity().passkeyEventsOf(
       TENANT,
       users[0]!.id,
       new Date(Date.now() - 3_600_000),

@@ -3963,12 +3963,14 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   adapter read them. `StaffKeys` then also announces a key that was added and removed between two runs. Nothing changes in your code.
   In a realm without the `staff` profile that holds platform staff, set `passkeyEvents: true`.
 - **The notice:** `StaffKeyAdded` carries `removed_at` for a key that is gone again. Say so in the text of `staff.key_added`.
-- **The result of `sync`** has two more fields: `unseen`, and `eventsRead`. Until the events are read, `staffAccessReadiness` gives the
-  warning `key_events_off`; show its text as you do for the others.
-- **How long:** 7 days, or `signInEventDays` where you set it. A realm that keeps events already keeps its own period.
+- **The result of `sync`** has three more fields: `unseen`, `eventsRead` and `eventGaps` (people whose events were read in part). Until the
+  events are read, `staffAccessReadiness` gives the warning `key_events_off`; show its text as you do for the others.
+- **How long:** 7 days, or `signInEventDays` where you set it. A realm that holds events already keeps its own
+  period. Under 3 hours the events are not read, and the warning shows: set `signInEventDays`.
 - **Settings where only switching off needs a checker** (`mcDeactivate`: `ai.kill.*`, `a11y.live_captions.enabled`,
   `trust.trust_centre.enabled` and your own): `false` now answers `status: "pending"` also where no value is stored, when the setting is on
-  by its default or by a wider scope. A script or seed that stores such a `false` directly is refused by the database guard.
+  by its default, by a wider scope, by another role's value or by a version that is due. A new tenant's initial settings refuse such a
+  `false` (`IPB-UX-008`): propose it once the tenant exists. A script or seed that stores such a `false` directly is refused by the database guard.
 - **The guard's rules:** nothing to load again, if you ran `infrabyx-migrate --settings` after `config` 0011.
 
 ## 7lh. What people ask about their own data (`@infrabyx/consent`, `@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/hlp` minors; migration `consent` 0009; PR-EQ-026 (1), #345; R1-D-587)

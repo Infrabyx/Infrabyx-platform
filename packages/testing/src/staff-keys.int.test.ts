@@ -48,13 +48,23 @@ const down = new Set<string>();
 /** Its events, by subject; `keeps` false: the realm keeps none. */
 const told = new Map<string, IdentityPasskeyEvent[]>();
 let keeps = true;
+let broken = false;
+let page = 100;
+let keptFrom = 0;
 const asked: Date[] = [];
 const identity = {
   passkeyEventsOf: async (tid: string, sub: string, since: Date) => {
     expect(tid).toBe(P);
     if (!keeps) throw Object.assign(new Error("none kept"), { meta: { reason: "not_enabled" } });
+    if (broken) throw new Error("the event store is down");
     asked.push(since);
-    return (told.get(sub) ?? []).filter((e) => new Date(e.at) >= since);
+    const all = (told.get(sub) ?? []).filter((e) => new Date(e.at) >= since);
+    const events = all.slice(0, page);
+    return {
+      events,
+      from: new Date(Math.max(since.getTime(), keptFrom)).toISOString(),
+      ...(all.length > page ? { until: events.at(-1)!.at } : {}),
+    };
   },
   passkeysOf: async (tid: string, sub: string) => {
     expect(tid).toBe(P);
@@ -433,13 +443,74 @@ describe("owner answer #343: a new key on a staff account", () => {
     keeps = true;
     // The last read of events was long ago, the keys were read since: the events start from there.
     await db.admin.query(
-      "update tenancy.staff_key_read set events_read_at = now() - interval '5 hours'",
+      "update tenancy.staff_key_read set events_from = now() - interval '6 hours'",
     );
     asked.length = 0;
     expect(await keys.sync()).toMatchObject({ eventsRead: true });
     const hours = asked.map((d) => (Date.now() - d.getTime()) / 3_600_000);
     expect(Math.max(...hours)).toBeCloseTo(6, 1);
     expect((await readiness()).warnings).not.toContain("key_events_off");
+  });
+
+  it("keeps and announces a listed key when the events fail or are too many", async () => {
+    const sub = `sub-${SEC}`;
+    const count = async () => (await events("StaffKeyAdded")).length;
+    const before = await count();
+    const from = async () =>
+      (
+        await db.admin.query<{ at: Date }>(
+          "select events_from as at from tenancy.staff_key_read where user_id = $1",
+          [SEC],
+        )
+      ).rows[0]!.at.getTime();
+    const was = await from();
+    // A failing event store hides nothing that is listed, and the next read starts where this one did.
+    broken = true;
+    give(SEC, "sec-while-down", "passkey", new Date());
+    expect(await keys.sync()).toMatchObject({ added: 1, announced: 1, eventsRead: false });
+    expect(await from()).toBe(was);
+    broken = false;
+    // More events than one read takes: it goes on from the last one, and says so until it is through.
+    const t = Date.now() - 600_000;
+    const at = (n: number) => new Date(t + n * 60_000).toISOString();
+    told.set(sub, [
+      { id: "f-1", what: "added", kind: "passkey", at: at(0) },
+      { id: "f-2", what: "added", kind: "passkey", at: at(2) },
+      { id: "f-3", what: "added", kind: "passkey", at: at(4) },
+    ]);
+    page = 2;
+    const one = await keys.sync();
+    expect(one).toMatchObject({ unseen: 2, eventsRead: true });
+    expect(one.eventGaps).toContain(SEC);
+    expect(await from()).toBe(t + 120_000);
+    const two = await keys.sync();
+    expect(two).toMatchObject({ unseen: 1 });
+    expect(two.eventGaps).not.toContain(SEC);
+    page = 100;
+    // The provider deleted events from before this read: said, not taken for "nothing happened".
+    keptFrom = Date.now();
+    expect((await keys.sync()).eventGaps).toContain(SEC);
+    keptFrom = 0;
+    expect(await count()).toBe(before + 4);
+  });
+
+  it("does not announce the old key a new member removed before their first read", async () => {
+    const id = newId("usr");
+    const gone = new Date(Date.now() - 1_800_000).toISOString();
+    await db.admin.query('insert into tenancy."user" (id, idp_subject) values ($1, $2)', [
+      id,
+      `sub-${id}`,
+    ]);
+    await db.admin.query(
+      "insert into tenancy.membership (tenant_id, user_id, roles) values ($1, $2, $3)",
+      [P, id, ["PLT_SUPPORT"]],
+    );
+    idp.set(`sub-${id}`, []);
+    told.set(`sub-${id}`, [
+      { id: "old-1", what: "removed", kind: "passkey", at: gone, keyId: "old-key" },
+    ]);
+    expect(await keys.sync()).toMatchObject({ unseen: 0 });
+    expect(await keys.sync()).toMatchObject({ unseen: 0 });
   });
 
   it("lets SQL delete no key and change no date, and shows a tenant nothing", async () => {

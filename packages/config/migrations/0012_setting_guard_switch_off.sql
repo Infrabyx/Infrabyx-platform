@@ -6,24 +6,56 @@
 -- and config/0011 holds the same rule.
 --   * A rule loaded before config/0011 has no `default_on`: for those the default counts as off until
 --     `infrabyx-migrate --settings` runs again, and `settingGuardStatus` reports them as differing.
+--   * `config.setting_takeover_off` (config/0011) is no longer used; it stays, because this file only
+--     adds.
 -- Rows already stored are not checked.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
--- Whether a scope of `p_tier` with no value of its own may be on now: the nearest row that applies for
--- certain (the tenant's, else the platform's, else the default) is on, or a row of a tier in between
--- is. Which plan, brand, entity, product, branch or role applies is not known here, so any such row
--- counts, and for a unit the tenant's other units as well, since units nest. Runs as the caller, so
--- its row security applies.
-create function config.setting_inherited_on(p_key text, p_tier text, p_tenant_id text) returns boolean
+-- Whether `p_value` (null: removed) at a scope switches off a setting that is on there. On there: a
+-- `true` is stored, or a scheduled one is due (the sweep has not moved it yet), or nothing is stored
+-- and what is inherited may be on. What is inherited: the nearest row that applies for certain (the
+-- tenant's, else the platform's, else the default), and any row of a tier in between. Which plan,
+-- brand, entity, product, branch or role applies is not known here, so any such row counts; units nest
+-- and a person can hold several roles, so for those tiers the tenant's other scopes count as well. A
+-- removal switches off when what takes over may be off. Runs as the caller, so its row security applies.
+create function config.setting_switches_off(
+  p_key text, p_tier text, p_scope_id text, p_tenant_id text, p_value jsonb) returns boolean
   language plpgsql stable set search_path = pg_catalog, pg_temp
   as $$
   declare
     c_tiers constant text[] := array['PLATFORM', 'PLAN', 'BRAND', 'TENANT', 'ENTITY', 'PRODUCT',
                                      'BRANCH', 'ROLE', 'UNIT', 'USER'];
-    v_base jsonb;
-    v_from integer := 0;
+    c_on constant jsonb := 'true'::jsonb;
+    v_held    jsonb;
+    v_default boolean;
+    v_base    jsonb;
+    v_from    integer := 0;
+    v_seek    boolean;
   begin
+    if p_value is not distinct from c_on then
+      return false;
+    end if;
+    select s.value into v_held from config.setting_value s
+     where s.key = p_key and s.tier = p_tier and s.scope_id is not distinct from p_scope_id;
+    if exists (select 1 from config.setting_version v
+                where v.key = p_key and v.tier = p_tier and v.scope_id is not distinct from p_scope_id
+                  and v.status = 'SCHEDULED' and v.effective_from <= clock_timestamp() and v.value = c_on) then
+      v_held := c_on;
+    end if;
+    if (v_held is null and p_value is null) or (v_held is not null and v_held <> c_on) then
+      return false;
+    end if;
+    if v_held = c_on and p_value is not null then
+      return true;
+    end if;
+    select r.default_on into v_default
+      from config.setting_rule r
+     where (r.key = p_key and not r.is_pattern) or (r.is_pattern and p_key ~ r.key)
+     order by r.is_pattern, r.position limit 1;
+    if v_held = c_on and v_default is null then
+      return false;
+    end if;
     select s.value, array_position(c_tiers, s.tier) into v_base, v_from
       from config.setting_value s
      where s.key = p_key and s.tier in ('PLATFORM', 'TENANT')
@@ -31,31 +63,39 @@ create function config.setting_inherited_on(p_key text, p_tier text, p_tenant_id
        and (s.tenant_id is null or s.tenant_id = p_tenant_id)
      order by 2 desc limit 1;
     if not found then
+      v_base := to_jsonb(coalesce(v_default, false));
       v_from := 0;
-      select to_jsonb(coalesce(r.default_on, false)) into v_base
-        from config.setting_rule r
-       where (r.key = p_key and not r.is_pattern) or (r.is_pattern and p_key ~ r.key)
-       order by r.is_pattern, r.position limit 1;
     end if;
-    return coalesce(v_base = 'true'::jsonb, false) or exists (
-      select 1 from config.setting_value s
-       where s.key = p_key
-         and array_position(c_tiers, s.tier) > v_from
-         and (array_position(c_tiers, s.tier) < array_position(c_tiers, p_tier)
-              or (p_tier = 'UNIT' and s.tier = 'UNIT'))
-         and (s.tenant_id is null or s.tenant_id = p_tenant_id)
-         and s.value = 'true'::jsonb);
+    -- Nothing held: one that is on is enough. A true removed: one that is off is enough.
+    v_seek := v_held is null;
+    return (v_base = c_on) = v_seek
+      or exists (
+        select 1 from config.setting_value s
+         where s.key = p_key
+           and array_position(c_tiers, s.tier) > v_from
+           and (array_position(c_tiers, s.tier) < array_position(c_tiers, p_tier)
+                or (p_tier in ('ROLE', 'UNIT') and s.tier = p_tier
+                    and s.scope_id is distinct from p_scope_id))
+           and (s.tenant_id is null or s.tenant_id = p_tenant_id)
+           and (s.value = c_on) = v_seek)
+      or exists (
+        select 1 from config.setting_version v
+         where v.key = p_key and v.status = 'SCHEDULED' and v.effective_from <= clock_timestamp()
+           and (array_position(c_tiers, v.tier) < array_position(c_tiers, p_tier)
+                or (p_tier in ('ROLE', 'UNIT') and v.tier = p_tier
+                    and v.scope_id is distinct from p_scope_id))
+           and (v.tenant_id is null or v.tenant_id = p_tenant_id)
+           and coalesce(v.value = c_on, false) = v_seek);
   end
   $$;
-revoke all on function config.setting_inherited_on(text, text, text) from public;
-grant execute on function config.setting_inherited_on(text, text, text) to app_rw, app_migrate;
+revoke all on function config.setting_switches_off(text, text, text, text, jsonb) from public;
+grant execute on function config.setting_switches_off(text, text, text, text, jsonb) to app_rw, app_migrate;
 
 create or replace function config.setting_version_rule_guard() returns trigger
   language plpgsql set search_path = pg_catalog, pg_temp
   as $$
   declare
     v_rule text;
-    v_held jsonb;
   begin
     if new.status not in ('SCHEDULED', 'ACTIVE') then
       return new;
@@ -74,20 +114,9 @@ create or replace function config.setting_version_rule_guard() returns trigger
     if v_rule = 'locked' then
       raise exception 'setting_version: % is locked', new.key using errcode = 'check_violation';
     end if;
-    if v_rule = 'governed_off' then
-      select s.value into v_held from config.setting_value s
-       where s.key = new.key and s.tier = new.tier and s.scope_id is not distinct from new.scope_id;
-      if not (case
-                when v_held is null then
-                  new.value is not null and new.value <> 'true'::jsonb
-                  and config.setting_inherited_on(new.key, new.tier, new.tenant_id)
-                when v_held = 'true'::jsonb then
-                  case when new.value is null
-                       then config.setting_takeover_off(new.key, new.tier, new.tenant_id)
-                       else new.value <> 'true'::jsonb end
-                else false end) then
-        return new;
-      end if;
+    if v_rule = 'governed_off'
+       and not config.setting_switches_off(new.key, new.tier, new.scope_id, new.tenant_id, new.value) then
+      return new;
     end if;
     if not config.setting_request_approved(
          new.mc_request_id, new.id, new.key, new.tier, new.scope_id, new.value) then
@@ -124,8 +153,7 @@ create or replace function config.setting_value_guard() returns trigger
       -- a data-protection erasure (config/0004).
       -- Removing an explicit true of a governed_off key needs the approval when that switches it off.
       if (v_rule <> 'governed'
-          and not (v_rule = 'governed_off' and old.value = 'true'::jsonb
-                   and config.setting_takeover_off(old.key, old.tier, old.tenant_id)))
+          and not (v_rule = 'governed_off' and config.setting_switches_off(old.key, old.tier, old.scope_id, old.tenant_id, null)))
          or (old.tier = 'USER' and exists (
                select 1 from config.setting_erasure e
                 where e.tenant_id = old.tenant_id and e.user_id = old.scope_id))
@@ -145,12 +173,10 @@ create or replace function config.setting_value_guard() returns trigger
     end if;
     -- An INSERT that meets a stored row comes back here as its UPDATE.
     if v_rule = 'governed_off'
-       and not (new.value <> 'true'::jsonb
-                and case when tg_op = 'UPDATE' then old.value = 'true'::jsonb
-                    else not exists (select 1 from config.setting_value s
-                                      where s.key = new.key and s.tier = new.tier
-                                        and s.scope_id is not distinct from new.scope_id)
-                         and config.setting_inherited_on(new.key, new.tier, new.tenant_id) end) then
+       and ((tg_op = 'INSERT' and exists (select 1 from config.setting_value s
+                                           where s.key = new.key and s.tier = new.tier
+                                             and s.scope_id is not distinct from new.scope_id))
+            or not config.setting_switches_off(new.key, new.tier, new.scope_id, new.tenant_id, new.value)) then
       return new;
     end if;
     if not config.setting_change_approved(new.key, new.tier, new.scope_id, new.value) then

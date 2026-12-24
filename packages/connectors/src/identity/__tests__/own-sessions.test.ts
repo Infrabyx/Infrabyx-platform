@@ -153,7 +153,9 @@ describe("a person's own factors (PR-EQ-007)", () => {
     const since = new Date(NOW - 60_000);
     const { p, calls } = setup({ events: { status: 200, body }, eventsConfig });
     const when = (ago: number) => new Date(NOW - ago).toISOString();
-    expect(await p.passkeyEventsOf("tnt_a", "u-1", since)).toEqual([
+    const read = await p.passkeyEventsOf("tnt_a", "u-1", since);
+    expect([read.from, read.until]).toEqual([since.toISOString(), undefined]);
+    expect(read.events).toEqual([
       { id: "e-1", what: "added", kind: "passkey", at: when(5000) },
       { id: "e-3", what: "added", kind: "second_factor", at: when(4000) },
       { id: "e-4", what: "removed", kind: "passkey", at: when(3000), keyId: "c-9" },
@@ -162,6 +164,7 @@ describe("a person's own factors (PR-EQ-007)", () => {
     const url = new URL(calls.at(-1)!.path, KC);
     expect(url.searchParams.getAll("type")).toEqual(["UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"]);
     expect(url.searchParams.get("user")).toBe("u-1");
+    expect(url.searchParams.get("dateFrom")).toBe(String(since.getTime()));
     expect(await reason(p.passkeyEventsOf("tnt_b", "u-1", since))).toBe("tenant_mismatch");
 
     // An empty list from a realm that keeps none must not read as "nothing happened".
@@ -170,6 +173,7 @@ describe("a person's own factors (PR-EQ-007)", () => {
       undefined,
       { status: 200, body: { eventsEnabled: false, enabledEventTypes: ["UPDATE_CREDENTIAL"] } },
       { status: 200, body: { eventsEnabled: true, enabledEventTypes: ["UPDATE_CREDENTIAL"] } },
+      { status: 200, body: { ...eventsConfig.body, eventsExpiration: 900 } },
     ])
       expect(
         await reason(
@@ -180,17 +184,18 @@ describe("a person's own factors (PR-EQ-007)", () => {
           ),
         ),
       ).toBe("not_enabled");
-    // Every page is full: it refuses rather than leave some out.
+    // Every page is full: it says how far it came. Events the realm no longer keeps are said too.
     const full = Array.from({ length: 100 }, (_, i) =>
       ev(`f-${i}`, "UPDATE_CREDENTIAL", 1000, key),
     );
-    await expect(
-      setup({ events: { status: 200, body: full }, eventsConfig }).p.passkeyEventsOf(
-        "tnt_a",
-        "u-1",
-        since,
-      ),
-    ).rejects.toMatchObject({ code: "IPB-PORT-002" });
+    const day = { status: 200, body: { ...eventsConfig.body, eventsExpiration: 86_400 } };
+    const many = await setup({
+      events: { status: 200, body: full },
+      eventsConfig: day,
+    }).p.passkeyEventsOf("tnt_a", "u-1", new Date(NOW - 172_800_000));
+    expect(many.until).toBe(when(1000));
+    expect(many.from).toBe(when(86_400_000));
+    expect(many.events).toHaveLength(100);
   });
 
   it("removes one and ends the person's other sessions", async () => {

@@ -164,6 +164,16 @@ export interface IdentityPasskeyEvent {
   keyId?: string;
 }
 
+/** One read of `passkeyEventsOf`: what it covers, so that a gap is never taken for "nothing". */
+export interface IdentityPasskeyEvents {
+  /** Oldest first. */
+  events: IdentityPasskeyEvent[];
+  /** Later than `since` when the provider no longer keeps events from as far back. */
+  from: string;
+  /** Set when there was more than one read takes: every event before it is here; go on from it. */
+  until?: string;
+}
+
 /** One open session. The IP address is left out on purpose. */
 export interface IdentitySession {
   id: string;
@@ -258,12 +268,12 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    */
   passkeysOf?(tid: string, sub: string): Promise<IdentityPasskey[]>;
   /**
-   * The passkeys added to and removed from a person's account since `since`, oldest first, so that
+   * The passkeys added to and removed from a person's account since `since`, so that
    * one added and removed between two calls of `passkeysOf` is still seen (owner answer #347 (1)).
    * For the same job only, with the same refusals. IPB-PORT-001 `not_enabled` when the provider keeps
-   * no such events or does not let the adapter read them. Optional, as `passkeysOf` is.
+   * no such events, keeps them for too short a time, or does not let the adapter read them. Optional, as `passkeysOf` is.
    */
-  passkeyEventsOf?(tid: string, sub: string, since: Date): Promise<IdentityPasskeyEvent[]>;
+  passkeyEventsOf?(tid: string, sub: string, since: Date): Promise<IdentityPasskeyEvents>;
   /**
    * Tell the IdP that a person now holds `roles`, so that it asks for a second factor at their next
    * sign-in when one of them is on the factor floor and none is set up (EquatorCl PR-EQ-029 (3)).
