@@ -26,7 +26,10 @@ const code = (p: Promise<unknown>) =>
     () => null,
     (e: { code?: string; message?: string }) => e.code ?? String(e.message ?? e),
   );
-const service = (legalApproval?: { dpoRoles: string[]; legalRoles: string[] }) =>
+const service = (
+  legalApproval?: { dpoRoles: string[]; legalRoles: string[] },
+  noticeMakerRoles?: string[],
+) =>
   new PurposeConsents({
     kernel: db.kernel,
     audit: {
@@ -43,6 +46,7 @@ const service = (legalApproval?: { dpoRoles: string[]; legalRoles: string[] }) =
       { code: "eqr.law.keep", description: "Keep records", basis: "legal_obligation" },
     ],
     ...(legalApproval ? { legalApproval } : {}),
+    ...(noticeMakerRoles ? { noticeMakerRoles } : {}),
   });
 let one: PurposeConsents;
 let two: PurposeConsents;
@@ -84,6 +88,40 @@ afterAll(async () => {
 });
 
 describe("itemised notice sets (PR-EQ-008)", () => {
+  it("each set says what an item is required for, whatever the purpose says (PR-EQ-053)", async () => {
+    const draft = (items: NoticeSetItemInput[]) =>
+      one.draftNoticeSet(maker, { code: "required", language: "en-IN", items, general });
+    const required = async (items: NoticeSetItemInput[]) =>
+      (await draft(items)).items.map((i) => i.requiredFor);
+    // The purpose asks for "case": optional in this set; and an optional purpose required in it.
+    expect(
+      await required([
+        item("eqr.case.run", { requiredFor: null }),
+        item("eqr.news.send", { requiredFor: "updates" }),
+      ]),
+    ).toEqual([null, "updates"]);
+    expect(await required([item("eqr.case.run"), item("eqr.news.send")])).toEqual(["case", null]);
+    // It is part of what the approver sees and the hash covers.
+    const a = await draft([item("eqr.case.run")]);
+    const b = await draft([item("eqr.case.run", { requiredFor: null })]);
+    expect(a.sha256).not.toBe(b.sha256);
+    expect(b.sha256).toBe(sha(b.content));
+    for (const requiredFor of ["", " ", "x".repeat(61)])
+      expect(await code(draft([item("eqr.case.run", { requiredFor })]))).toMatch(/requiredFor/);
+  });
+
+  it("a data protection officer the product names drafts a set, and another person approves it (PR-EQ-053)", async () => {
+    const officer = as("usr_dpo_one", "ORG_DPO");
+    const input = { code: "drafted", language: "en-IN", items: all(), general };
+    expect(await code(two.draftNoticeSet(officer, input))).toBe("IPB-UX-011");
+    const svc = service({ dpoRoles: ["ORG_DPO"], legalRoles: ["ORG_LEGAL"] }, ["ORG_DPO"]);
+    const s = await svc.draftNoticeSet(officer, input);
+    expect(await code(svc.approveNoticeSet(officer, s.id, { as: "dpo" }))).toBe("IPB-SEC-006");
+    await svc.approveNoticeSet(as("usr_dpo_two", "ORG_DPO"), s.id, { as: "dpo" });
+    const done = await svc.approveNoticeSet(as("usr_lawyer", "ORG_LEGAL"), s.id, { as: "legal" });
+    expect(done).toMatchObject({ state: "published", makerId: "usr_dpo_one" });
+  });
+
   it("one hash covers every word shown; one approval publishes, and the version before retires", async () => {
     const d = await one.draftNoticeSet(maker, {
       code: "party",

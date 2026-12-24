@@ -20,6 +20,7 @@ import type {
   Tx,
 } from "@infrabyx/contracts/kernel";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
+import { AGENT_ROLE_REGEX, RoleSchema } from "@infrabyx/contracts/roles";
 import { CONSENT_EVENTS, PurposeConsentChangedData } from "@infrabyx/contracts";
 import { internalEvent } from "@infrabyx/config/events";
 import { canonicalize, newId } from "@infrabyx/crypto";
@@ -247,6 +248,7 @@ const platformScoped = (ctx: KernelContext): boolean => ctx.scope === "platform"
 
 export class PurposeConsents {
   private readonly purposes: Map<string, PurposeDefinition>;
+  private readonly makerRoles: readonly string[];
 
   constructor(
     private readonly o: {
@@ -263,10 +265,20 @@ export class PurposeConsents {
        * on needs both approvals whatever is configured later.
        */
       legalApproval?: NoticeSetLegalApproval;
+      /**
+       * Roles of the tenant that may draft its notices and notice sets beside
+       * `PURPOSE_NOTICE_MAKER_ROLES` (PR-OH-30), such as a data protection officer's. They only
+       * draft: who approves does not change, and it is never the person who drafted.
+       */
+      noticeMakerRoles?: readonly string[];
     },
   ) {
     if (o.legalApproval && !(o.legalApproval.dpoRoles.length && o.legalApproval.legalRoles.length))
       throw new RangeError("legalApproval names the roles of both approvers");
+    for (const r of o.noticeMakerRoles ?? [])
+      if (!RoleSchema.safeParse(r).success || AGENT_ROLE_REGEX.test(r))
+        throw new RangeError(`noticeMakerRoles: ${JSON.stringify(r)} is not a person's role`);
+    this.makerRoles = [...PURPOSE_NOTICE_MAKER_ROLES, ...(o.noticeMakerRoles ?? [])];
     const prefix = `${o.product.toLowerCase()}.`;
     this.purposes = new Map();
     for (const p of o.purposes) {
@@ -306,7 +318,7 @@ export class PurposeConsents {
     const def = this.purpose(d.purpose);
     if (def.tier === "platform")
       assertPlatformPerson(ctx, PLATFORM_NOTICE_MAKER_ROLE, "draft a platform consent notice");
-    else assertPerson(ctx, PURPOSE_NOTICE_MAKER_ROLES, "draft a consent notice");
+    else assertPerson(ctx, this.makerRoles, "draft a consent notice");
     if (!LANGUAGE.test(d.language)) throw new RangeError(`invalid language ${d.language}`);
     if (d.body.length < 1 || d.body.length > 20000)
       throw new RangeError("a notice is 1 to 20,000 characters");
@@ -436,7 +448,7 @@ export class PurposeConsents {
       general: NoticeSetGeneral;
     },
   ): Promise<NoticeSet> {
-    assertPerson(ctx, PURPOSE_NOTICE_MAKER_ROLES, "draft a notice set");
+    assertPerson(ctx, this.makerRoles, "draft a notice set");
     if (!/^[a-z][a-z0-9_]{0,39}$/.test(d.code)) throw new RangeError(`invalid code ${d.code}`);
     if (!LANGUAGE.test(d.language)) throw new RangeError(`invalid language ${d.language}`);
     if (d.items.length < 1 || d.items.length > 40)
@@ -466,7 +478,12 @@ export class PurposeConsents {
             noticeSha256: n.sha256,
             body: n.body,
             basis,
-            requiredFor: def.requiredFor ?? null,
+            requiredFor:
+              i.requiredFor === undefined
+                ? (def.requiredFor ?? null)
+                : i.requiredFor === null
+                  ? null
+                  : noticeText(i.requiredFor, "requiredFor", 60),
             sealed: def.sealed ?? false,
             dataCategories: noticeList(i.dataCategories, "dataCategories"),
             retention: noticeText(i.retention, "retention", 2000),

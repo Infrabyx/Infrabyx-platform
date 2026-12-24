@@ -3977,6 +3977,24 @@ answers 404; a name that is already the entity's own answers 409.
 - **Chosen files:** nothing to do. `FileDrop` shows "Chosen: name.pdf" below the zone; take out a line of your own. It needs your page's
   script; if you render the page without script, the field works as before.
 
+## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
+
+```ts
+const consents = new PurposeConsents({ …, noticeMakerRoles: ["ORG_DPO"] });
+await consents.draftNoticeSet(officer, {
+  code: "party", language: "en-IN", general,
+  items: [
+    { ...caseItem, requiredFor: "case" }, // required for a party
+    { ...newsItem, requiredFor: null }, // optional here, whatever the purpose says
+  ],
+});
+```
+
+- **`noticeMakerRoles`** names roles of yours that may draft notices and notice sets, beside `ORG_OWNER`, `ORG_ADMIN` and `ORG_MAKER`. They only draft. Nobody approves their own draft, so with `legalApproval` a data protection officer who drafts needs a second officer to approve `as: "dpo"`, or somebody else drafts.
+- **`requiredFor` on an item** counts for that set only: your own code when the item is required, `null` when it is optional. Without it the purpose's own `requiredFor` counts, as before. The approvers see it, and the set's hash covers it.
+- Show an item as required only when `requiredFor` is not `null`. DPDP Act, 2023, s. 6(1) limits consent to the data that the purpose needs: ask counsel before you make a consent a condition [VERIFY: counsel].
+- **Adopt:** no migration. Published sets do not change; draft a new version to use this. EquatorCl: `privacy.notice_sets` and the rule that only an administrator drafts can then go. Operations Hub: name `PLT_DPO`, and remove the work-around that adds `ORG_MAKER` for the call.
+
 ## 7ln. The client's address in an app without a database (`@infrabyx/tenancy` minor; PR-EQ-045)
 
 `import { clientAddress, clientLimitKey } from "@infrabyx/tenancy/client-address"` loads no PostgreSQL driver. The names at
