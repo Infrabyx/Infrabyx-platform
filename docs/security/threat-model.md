@@ -3308,6 +3308,14 @@ New flow: a person writes about their own data; the tenant's desk reads it, asks
 - **I:** Keycloak keeps an IP address with each event, for 7 days or the realm's own period; the platform copies the event's id, kind and dates only.
 - **E (switching a guarded setting off alone):** where nothing was stored, `false` was free although the setting was on by its default, so removing the stored `true` first went round the checker. The service and the database guard now ask whenever the setting is on or may be on there: stored, by default, by a wider scope, by another role or unit, or by a version that is due although the sweep has not run. The initial settings of a new tenant refuse such a `false`. A due version that keeps a setting on cannot be taken back by SQL either. **Residual:** the guard judges one row at a time, so the application's own database role could still mark a version as active without writing its value; the ledger and the version history show it. Rules loaded before `config/0011` name no default, which then counts as off until they are loaded again.
 
+### 3.329 Transactions that wait for each other's connections (`contracts/db-pool`, `PgKernel`; LDC-84, R1-D-609)
+
+- **Denial of service.** Anyone who may call an endpoint that reads again inside its transaction could freeze a process with as many simultaneous calls as the pool is wide. Now each level of nesting has a reserve of its own, so the innermost always goes on, and every wait has an end (`IPB-DB-003`).
+- **Too many connections.** The reserves are bounded: a quarter of the pool at each level, at most eight levels, opened on first use. A deployment near PostgreSQL's `max_connections` must count them (guide §7mb).
+- **Isolation.** A reserve's connection gets its role, tenant and settings with `SET LOCAL` in each transaction as any other; nothing is shared between the open transaction and the inner one. The product's `connect` listeners run for it too.
+- **Disclosure.** The report holds counts, times and fixed words: no query, tenant or connection string.
+- **Residual.** A transaction that waits for work of another request, and a product's own `pool.connect()`, are ended by the time limit only.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

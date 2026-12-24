@@ -13,6 +13,7 @@
 // deletes only rows whose window has fully ended (the database also refuses any other delete) and
 // writes one summary ledger entry per run (rows deleted and the range of window ends), never one
 // per row. Run it per tenant through `TenantSweep`.
+import { leaseConnection } from "@infrabyx/contracts/db-pool";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { TENANT_ID_REGEX } from "@infrabyx/contracts/ids";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
@@ -113,7 +114,8 @@ export class RateLimiter {
       throw new RangeError(`a rate-limit key has 1 to ${MAX_KEY_LENGTH} characters`);
     assertRule(rule);
     const hash = this.keyHash(ctx.tenantId, bucket, key);
-    const client = await this.o.pool.connect();
+    const lease = await leaseConnection(this.o.pool);
+    const { client } = lease;
     let done = false;
     try {
       await client.query("begin");
@@ -150,7 +152,7 @@ export class RateLimiter {
       };
     } finally {
       if (!done) await client.query("rollback").catch(() => undefined);
-      client.release();
+      lease.release();
     }
   }
 

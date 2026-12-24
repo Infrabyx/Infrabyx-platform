@@ -2,6 +2,8 @@
 // profiles share one code path (A-05): `collector` (in-cluster Collector) and `otlp-direct` (a vendor
 // OTLP intake with auth headers from SECRETS). Every attribute, log context and message passes the
 // IPB-02-23 scrubber; tenant and user IDs are C-21 hashes. Exporter failures never reach the caller.
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
+import { DB_POOL_CHANNEL, poolProblemText, type PoolProblem } from "@infrabyx/contracts/db-pool";
 import { SpanStatusCode, type Attributes, type Meter, type Tracer } from "@opentelemetry/api";
 import { SeverityNumber, type Logger } from "@opentelemetry/api-logs";
 import { ExportResultCode, type ExportResult } from "@opentelemetry/core";
@@ -171,7 +173,15 @@ export class OtelObservability implements ObservabilityPort {
     this.tracer = this.traces.getTracer("@infrabyx/connectors");
     this.meter = this.metrics.getMeter("@infrabyx/connectors");
     this.logger = this.logs.getLogger("@infrabyx/connectors");
+    subscribe(DB_POOL_CHANNEL, this.onPoolProblem);
   }
+
+  /** A wait for a database connection that ended without one (LDC-84; R1-D-609). */
+  private readonly onPoolProblem = (message: unknown): void => {
+    const p = message as PoolProblem;
+    this.recordMetric("db_pool_problem_total", 1, { kind: p.kind, nesting: p.nesting });
+    this.log("error", poolProblemText(p), { ...p });
+  };
 
   startSpan(name: string, attrs?: Attrs): SpanHandle {
     return this.span(name, attrs);
@@ -268,6 +278,7 @@ export class OtelObservability implements ObservabilityPort {
   }
 
   async shutdown(): Promise<void> {
+    unsubscribe(DB_POOL_CHANNEL, this.onPoolProblem);
     await Promise.allSettled([
       this.traces.shutdown(),
       this.metrics.shutdown(),

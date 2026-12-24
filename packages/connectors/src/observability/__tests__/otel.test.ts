@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { channel } from "node:diagnostics_channel";
+import { DB_POOL_CHANNEL } from "@infrabyx/contracts/db-pool";
 import { OtelObservability, type OtelOptions } from "../otel.js";
 import { createScrubber, scrubText } from "../scrub.js";
 
@@ -262,5 +264,27 @@ describe("otel adapter guards (PL2 plan §6.3)", () => {
     expect(o.exportConfig()).toEqual({ endpoint: null, samplingRatio: 1, profile: "collector" });
     expect((await o.health()).status).toBe("up");
     await o.shutdown();
+  });
+});
+
+describe("a wait for a database connection that ended without one (LDC-84)", () => {
+  it("is counted and logged without wiring, until the adapter is shut down", async () => {
+    const o = new OtelObservability(base);
+    const metric = vi.spyOn(o, "recordMetric");
+    const log = vi.spyOn(o, "log");
+    const problem = { kind: "timeout", nesting: 1, waitedMs: 30_000, max: 3, total: 3, waiting: 4 };
+    channel(DB_POOL_CHANNEL).publish(problem);
+    expect(metric).toHaveBeenCalledWith("db_pool_problem_total", 1, {
+      kind: "timeout",
+      nesting: 1,
+    });
+    expect(log).toHaveBeenCalledWith(
+      "error",
+      "no database connection became free in time",
+      problem,
+    );
+    await o.shutdown();
+    channel(DB_POOL_CHANNEL).publish(problem);
+    expect(metric).toHaveBeenCalledTimes(1);
   });
 });

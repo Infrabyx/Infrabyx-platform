@@ -9,6 +9,7 @@
 // nor in a tenant's business history. `detail` takes ids, names and codes only: keys of
 // [a-z0-9_], strings of printable ASCII up to 128 characters, numbers and booleans, 2 KiB in all;
 // anything else is refused before the database is touched, so a value cannot slip in.
+import { leaseConnection } from "@infrabyx/contracts/db-pool";
 import { TENANT_ID_REGEX } from "@infrabyx/contracts/ids";
 import {
   SECURITY_EVENT_DETAIL_KEY,
@@ -91,7 +92,8 @@ export class PgSecurityEvents implements SecurityEventSink {
     if (problem) throw new RangeError(problem);
     const traceId = ctx.traceId !== undefined && TRACE.test(ctx.traceId) ? ctx.traceId : null;
     const id = newId("sev");
-    const client = await this.o.pool.connect();
+    const lease = await leaseConnection(this.o.pool);
+    const { client } = lease;
     let done = false;
     try {
       await client.query("begin");
@@ -117,7 +119,7 @@ export class PgSecurityEvents implements SecurityEventSink {
       return { id };
     } finally {
       if (!done) await client.query("rollback").catch(() => undefined);
-      client.release();
+      lease.release();
     }
   }
 }
