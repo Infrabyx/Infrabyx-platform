@@ -4218,6 +4218,14 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - **Operations Hub personas (PR-OH-34).** `test.crm_admin`, `test.crm_admin_b`, `test.director`, `test.register_admin` and `test.dpo_ld`. Your realm must know `OH_CRM_ADMIN`, `OH_DIRECTOR` and `OH_ORG_ADMIN` before the seed runs.
 - **CSV files of the archive (PR-OH-37).** The README now says to open them as text, because a value may look like a formula. The reference map is `REF-EXPORT-1.12`; if you compare your own archive with a stored one, store it again.
 
+## 7ma. Limits per group, dated settings and self-service workspaces (24 December 2026; R1-D-608)
+
+- **A provider's limits (PR-OH-33).** `new EndpointLimits({ contacts: { perSecond: 10 }, rest: { perHour: 100 } })`; `take(group)` gives 0 or the milliseconds to wait. `createEgress({ …, endpointLimits: { limits, groupOf } })` does it for every call: it waits up to 10 seconds, then fails with `IPB-PORT-002` and `retryAfterMs`. The count is kept by one process: with several senders, give each its share. `ipAllowed(address, networks)` is exported (IPv4).
+- **A value your own approval decided (PR-FBX-103).** `settings.scheduleApproved(tx, { key, tier, scopeId, value, effectiveFrom?, reason? }, requestId)` schedules it in your transaction, never before the key's `minNoticeDays` (`IPB-UX-013`). Register such a key with `change: ["system"]` and `mc: false`: your action is then the only way to it. **Check this now if you call `applyApproved` from an action of your own on a key under maker-checker:** once the database guard is loaded (`infrabyx-migrate --settings`), it accepts only the platform's own request for such a key and refuses yours.
+- **Notice days hold everywhere.** `set` on a key with `minNoticeDays` and no checker used to change it at once. It now answers `IPB-UX-014`: use `propose` and `submit`.
+- **A date setting (PR-FBX-107).** `type: "date"` already existed. It now also refuses a day that does not exist, such as 30 February.
+- **A workspace the customer opens (PR-LD-16).** `TenantBootstrap.openSelfServe(ctx, tenant, { signUpId, origin, plan, segment, publish })`, for LawDocs and LawDocsComply. The tenant and the event are one transaction. Confirm the person's address and limit new workspaces before you call it. `plan` and `segment` are codes, never free text. Replace `provision` with a made-up request id.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

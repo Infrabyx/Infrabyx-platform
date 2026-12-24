@@ -600,6 +600,28 @@ describe("@IPB-07-AT-06 @NN-18 maker-checker on organisation settings", () => {
   });
 });
 
+describe("a setting of type date (PR-FBX-107)", () => {
+  it("takes a day that exists, as YYYY-MM-DD, and nothing else", () => {
+    const d = {
+      ...defaultRegistry.require("mc.expiry_hours.payments_refund"),
+      key: "fbx.mig.migration_date",
+      type: "date" as const,
+    };
+    for (const ok of ["2027-02-28", "2028-02-29", null])
+      expect(() => assertValid(d, ok)).not.toThrow();
+    for (const bad of [
+      "2027-02-29",
+      "2027-02-30",
+      "2027-04-31",
+      "28-02-2027",
+      "2027-2-8",
+      "soon",
+      20270228,
+    ])
+      expect(() => assertValid(d, bad)).toThrow(/calendar date/);
+  });
+});
+
 describe("PL3 maker-checker tenant keys are tighten-only (PL3-D-08)", () => {
   const def = (key: string) => defaultRegistry.require(key);
   it("registers the mc.* keys at TENANT tier, governed at R4", () => {

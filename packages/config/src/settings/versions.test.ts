@@ -64,7 +64,7 @@ const periodKey: SettingDef = {
 const noticeKey: SettingDef = { ...rate, key: "fbx.loan.penal_bps", minNoticeDays: 30 };
 const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
 
-function setup(start: Date) {
+function setup(start: Date, more: SettingDef[] = []) {
   let clock = start.getTime();
   const store = new MemorySettingsStore();
   const kernel = new FakeKernel();
@@ -80,7 +80,11 @@ function setup(start: Date) {
     outbox,
     approvals,
     product: "FBX",
-    registry: new SettingsRegistry([...defaultRegistry.all(), rate, charge, periodKey, noticeKey]),
+    registry: new SettingsRegistry([
+      ...defaultRegistry.all(),
+      ...[rate, charge, periodKey, noticeKey].filter((d) => !more.some((m) => m.key === d.key)),
+      ...more,
+    ]),
     businessCalendar,
     periodCalendar,
     now: () => new Date(clock),
@@ -576,5 +580,84 @@ describe("@IPB-07-AT the backfill (config/0007)", () => {
     expect(
       (await s.store.versions.list(null, { key: "ux.density", ...me, limit: 10 })).items,
     ).toEqual([]);
+  });
+});
+
+describe("a product's own approval schedules a value (PR-FBX-103)", () => {
+  const codes: SettingDef = {
+    ...charge,
+    key: "fbx.pay.return_codes",
+    type: "int",
+    change: ["system"],
+    minNoticeDays: 30,
+  };
+  const start = ist("2027-01-04T10:00:00.000");
+  const make = (def: SettingDef) => setup(start, [def]);
+
+  it("on the day chosen, never before the key's notice, in the caller's transaction", async () => {
+    const s = make(codes);
+    const change = { key: codes.key, ...T, value: 300 };
+    const run = (c: object, ctx = s.checker) =>
+      s.kernel.mutate(ctx, (tx) => s.svc.scheduleApproved(tx, { ...change, ...c }, "apr_own"));
+    const day = (n: number) => new Date(start.getTime() + n * 86_400_000);
+    expect(await code(run({ effectiveFrom: day(29) }))).toBe("IPB-UX-013");
+    const r = await run({ effectiveFrom: day(31), reason: "Borrowers told" });
+    expect(r).toMatchObject({ status: "scheduled", effectiveFrom: day(31).toISOString() });
+    expect((await s.svc.explain(s.checker, codes.key)).value).toBe(100);
+    const page = await s.svc.versions(ctxFor(["ORG_ADMIN"]), codes.key, T);
+    expect(page.items.find((v) => v.status === "SCHEDULED")).toMatchObject({
+      approvalRequestId: "apr_own",
+      value: 300,
+    });
+    // Without a day: as soon as the key allows.
+    const t = make(codes);
+    const soon = await t.kernel.mutate(t.checker, (tx) =>
+      t.svc.scheduleApproved(tx, change, "apr_2"),
+    );
+    expect(soon).toMatchObject({
+      status: "scheduled",
+      effectiveFrom: new Date(start.getTime() + 30 * 86_400_000).toISOString(),
+    });
+  });
+
+  it("refuses a key people change or the platform's checkers approve, an agent and a wrong value", async () => {
+    for (const def of [charge, rate, { ...codes, mc: "R2" as const }, { ...codes, locked: true }]) {
+      const s = make(def);
+      const got = await code(
+        s.kernel.mutate(s.checker, (tx) =>
+          s.svc.scheduleApproved(tx, { key: def.key, ...T, value: 1 }, "apr_1"),
+        ),
+      );
+      expect(got).toBe(def.locked ? "IPB-SEC-020" : "IPB-UX-014");
+    }
+    const s = make(codes);
+    const put = (ctx: typeof s.checker, value: unknown) =>
+      code(
+        s.kernel.mutate(ctx, (tx) =>
+          s.svc.scheduleApproved(tx, { key: codes.key, ...T, value }, "apr_1"),
+        ),
+      );
+    expect(await put(s.checker, "x")).toBe("IPB-UX-008");
+    const agent = ctxFor([], { principal: { id: "agt_x", type: "agent", roles: [] } });
+    expect(await put(agent as never, 1)).toBe("IPB-UX-011");
+  });
+});
+
+describe("a key's days of notice hold on every path", () => {
+  it("a key without a checker changes only by a dated version, and an old request never at once", async () => {
+    const def = { ...charge, minNoticeDays: 30 };
+    const s = setup(ist("2027-01-04T10:00:00.000"), [def]);
+    expect(await code(s.svc.set(s.maker, def.key, T, 200))).toBe("IPB-UX-014");
+    expect(await code(s.svc.set(s.maker, def.key, T, null))).toBe("IPB-UX-014");
+    const v = await s.svc.propose(s.maker, def.key, T, 200);
+    expect(await s.svc.submit(s.maker, v.id)).toMatchObject({ status: "scheduled" });
+    const old = { key: def.key, ...T, value: 200 };
+    expect(
+      await code(s.kernel.mutate(s.checker, (tx) => s.svc.applyApproved(tx, old, "apr_old"))),
+    ).toBe("IPB-UX-014");
+    // With a checker the approval itself starts the notice.
+    expect(await s.svc.set(s.maker, noticeKey.key, T, 1300).catch((e: IpbError) => e.code)).toBe(
+      "IPB-UX-014",
+    );
   });
 });

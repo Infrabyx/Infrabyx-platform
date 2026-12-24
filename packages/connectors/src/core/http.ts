@@ -3,6 +3,7 @@
 // A host outside the list is IPB-SEC-018; transport failures and 5xx are IPB-PORT-002. zstd is never
 // offered, and a zstd response is refused unread with IPB-SEC-010 (CVE-2026-124851; R1-D-294).
 import { PortError } from "@infrabyx/contracts/errors";
+import type { EndpointLimits } from "./endpoint-limits.js";
 import { RefusedContentCodingError, refuseZstdFetch } from "../content-coding/index.js";
 
 export interface EgressOptions {
@@ -20,6 +21,16 @@ export interface EgressOptions {
   allowLoopbackHttp?: boolean;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * The provider's limits for each group of its endpoints (PR-OH-33). Every attempt, a retry too,
+   * takes one call of its group. It waits up to `maxWaitMs` (10 s by default) for room, else fails
+   * at once with IPB-PORT-002 and `retryAfterMs`, so that a queue can try later.
+   */
+  endpointLimits?: {
+    limits: EndpointLimits<string>;
+    groupOf: (url: URL, method: string) => string;
+    maxWaitMs?: number;
+  };
 }
 
 export interface EgressResponse {
@@ -50,6 +61,22 @@ export function createEgress(o: EgressOptions) {
     meta?: Record<string, unknown>,
   ) => new PortError(code, o.port, { adapter: o.adapter, detail, ...(meta ? { meta } : {}) });
 
+  const room = async (l: NonNullable<EgressOptions["endpointLimits"]>, u: URL, method: string) => {
+    const group = l.groupOf(u, method);
+    const until = l.maxWaitMs ?? 10_000;
+    let waited = 0;
+    for (let ms = l.limits.take(group); ms > 0; ms = l.limits.take(group)) {
+      if (waited + ms > until)
+        throw err("IPB-PORT-002", `${o.adapter}: the limit of its group ${group} is reached`, {
+          reason: "endpoint_limit",
+          group,
+          retryAfterMs: ms,
+        });
+      waited += ms;
+      await sleep(ms);
+    }
+  };
+
   return async function egress(url: string | URL, init: RequestInit = {}): Promise<EgressResponse> {
     const u = new URL(url);
     const loopback = LOOPBACK.has(u.hostname) && o.allowLoopbackHttp === true;
@@ -61,6 +88,7 @@ export function createEgress(o: EgressOptions) {
     const attempts = 1 + (SAFE.has(method) || o.retryUnsafe ? (o.retries ?? 2) : 0);
     let last: unknown;
     for (let i = 0; i < attempts; i++) {
+      if (o.endpointLimits) await room(o.endpointLimits, u, method);
       let res: Response;
       try {
         res = await doFetch(u, {
