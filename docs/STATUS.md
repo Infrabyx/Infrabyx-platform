@@ -99,11 +99,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **[#780](https://github.com/Infrabyx/Infrabyx-platform/pull/780), `9b562f4`:** #340 (2) (R1-D-581; guide §7lc; `connectors` 0020). It also gives a
   unit test's setup a minute on a busy runner, and ends a race in the form test that failed on `main`. Version PR #781, `08b97a0`.
   No note of its own (owner).
+- **[#782](https://github.com/Infrabyx/Infrabyx-platform/pull/782):** PR-OH-22 and PR-OH-24 (R1-D-582, R1-D-583; guide §7ld; migrations `tenancy`
+  0046 and 0047).
 - **Merged since, for the next release:**
-  - PR-OH-22 and PR-OH-24 (R1-D-582, R1-D-583; guide §7ld; migrations `tenancy` 0046 and 0047).
+  - #345 (R1-D-587; guide §7lh; migration `consent` 0009): one register of what people ask about their own data.
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
-- **Next, in this order:** #345; the #344
+- **Next, in this order:** the #344
   sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.
