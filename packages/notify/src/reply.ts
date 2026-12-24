@@ -219,9 +219,9 @@ const TAG_LOOK = 1000;
 /**
  * HTML to plain text, for reading only: nothing is rendered, scripts and styles are dropped, and the
  * quoted part of a reply is cut. One pass from start to end, so that the time grows with the size and
- * with nothing else: the sender chooses every byte of it (R1-D-622).
+ * with nothing else: the sender chooses every byte of it (R1-D-622). `quotes` keeps the quoted part.
  */
-export function htmlToText(html: string): string {
+export function htmlToText(html: string, o: { quotes?: boolean } = {}): string {
   const h = html.slice(0, 2 * INBOUND_MAIL_LIMITS.maxBytes);
   // ASCII only, so that every position in `low` is the same position in `h`.
   const low = h.replace(/[A-Z]+/g, (x) => x.toLowerCase());
@@ -260,9 +260,9 @@ export function htmlToText(html: string): string {
     i = end;
     if (closing) {
       if (ENDS_LINE.test(name)) out.push("\n");
-    } else if (QUOTE_START[name]?.test(tag)) {
+    } else if (!o.quotes && QUOTE_START[name]?.test(tag)) {
       return tidy(out);
-    } else if (UNREAD.has(name) || name === "blockquote") {
+    } else if (UNREAD.has(name) || (!o.quotes && name === "blockquote")) {
       const done = afterElement(name, end);
       if (done >= 0) i = done;
     } else if (name === "br" || name === "hr") out.push("\n");

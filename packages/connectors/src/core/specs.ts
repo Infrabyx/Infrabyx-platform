@@ -219,6 +219,8 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     list: { kind: "read", callArg: 1, noFailover: true },
     retentionInfo: { kind: "read", callArg: 1, noFailover: true },
   },
+  // One mailbox per adapter, so nothing is ever read from a secondary (PR-OH-38, ADR-0021).
+  MAILBOX: { read: { kind: "read", callArg: 1, noFailover: true } },
   // Provisional until PL4 (`ai`) defines the LLM interface; lets @IPB-01-AT-06 run at the router.
   LLM: {
     complete: { kind: "write", callArg: 1 },

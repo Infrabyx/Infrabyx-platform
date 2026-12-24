@@ -235,6 +235,11 @@
       "needs": "a tenant's S3 bucket in an Indian region for archive delivery (PR-FBX-904, R1-D-442)",
       "offBy": ["int.storage_target.s3.enabled"]
     },
+    "imap": {
+      "status": "unproven",
+      "needs": "a mailbox at a provider that keeps mail in India (PR-OH-38, R1-D-621)",
+      "offBy": ["int.mailbox.imap.enabled"]
+    },
     "sftp": {
       "status": "unproven",
       "needs": "a counterparty's SFTP test server (PR-UDF-071, R1-D-254)",

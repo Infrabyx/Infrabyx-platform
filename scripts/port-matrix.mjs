@@ -43,6 +43,7 @@ export const PORTS = [
   "LIEN_RTA",
   "PRICE_FEED",
   "STORAGE_TARGET",
+  "MAILBOX",
 ];
 
 export const portDir = (port) => port.toLowerCase().replace(/_/g, "-");
@@ -115,6 +116,7 @@ const EXTRA_PATHS = {
     "packages/connectors/src/file-transfer/sftp.ts",
     "packages/contracts/src/ports/file-transfer.ts",
   ],
+  MAILBOX: ["packages/fakes/src/ports/mailbox.ts"],
 };
 
 export const portPaths = (port) => [

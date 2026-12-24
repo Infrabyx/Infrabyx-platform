@@ -164,6 +164,10 @@
       "types": "./dist/upload/index.d.ts",
       "default": "./dist/upload/index.js"
     },
+    "./mailbox": {
+      "types": "./dist/mailbox/index.d.ts",
+      "default": "./dist/mailbox/index.js"
+    },
     "./ocr": {
       "types": "./dist/ocr/index.d.ts",
       "default": "./dist/ocr/index.js"

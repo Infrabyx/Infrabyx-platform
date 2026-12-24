@@ -4383,6 +4383,42 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mj. A mailbox as an intake (`@infrabyx/notify`, `@infrabyx/connectors`, `@infrabyx/contracts` minors; PR-OH-38; ADR-0021; R1-D-621)
+
+Mail that people write to an address of yours becomes whatever you make of it: a ticket, a task, a document. The platform reads the mailbox, checks each message and hands it to you once. It is off, and
+no real mailbox may be connected before the owner agrees. Migration `notify` 0013.
+
+```ts
+import { ImapMailboxReader } from "@infrabyx/connectors/mailbox";
+import { MailboxIntake } from "@infrabyx/notify";
+
+const intake = new MailboxIntake({ kernel, audit, storage, av });
+await intake.run(ctx, {
+  mailbox: "support", // your own name for it; never change it
+  port: new ImapMailboxReader({ enabled, allowHosts, mailbox, secrets }),
+  since: "2027-01-01T00:00:00Z",
+  authServer: "mx.your-provider.example",
+  take: async (tx, m) => createTicket(tx, m),
+  setAside: async (tx, m) => tellAPerson(tx, m),
+});
+```
+
+- **Run it from a job**, every few minutes, and again at once while the answer says `more`. Two at the same time do no harm. When `run` throws, let the job fail and show it: the mailbox cannot be read,
+  or your `take` has failed.
+- **`take` works in the transaction it is given.** Write only through `tx`, and send nothing from inside: put it into the outbox. If it throws, nothing has happened and the message comes again. After
+  five tries over at least an hour the message is set aside, so that one message cannot block the others.
+- **`setAside` must reach a person.** It gets each message that nobody else will see: too large (over 10 MB), not readable, or failed. The message stays in the mailbox; the person finds it by the time
+  it came.
+- **A sender's address proves nothing.** Anybody can write any address. Act on who the sender is only when `auth?.dmarc === "pass"`. `auth` is null when nothing is known, for example when you leave out
+  `authServer`. Name it only when your mail server writes its own `Authentication-Results` at the top of every message; send yourself a message and look.
+- **Use an attachment only when its state is `RELEASED`.**
+- **Do not answer a message that is `automatic`**, or two machines write to each other for ever.
+- **The text is a stranger's.** Show it as text, never as HTML, and give it to an agent only as a data block (IPB-03-34).
+- **The mailbox:** a folder of its own for this purpose, an account that can read only that mailbox, and its password in SECRETS. The host goes on `int.mailbox.imap.allow_hosts` with `residency: "IN"`.
+  Only TLS on its own port (993) is supported, and only a password: a provider that takes nothing but OAuth, such as Microsoft 365, needs its own adapter. The adapter cannot mark, move or delete; what
+  happens to old mail is decided at the provider.
+- **For tests:** `FakeMailbox` from `@infrabyx/testing`: `deliver(raw, at)`.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
