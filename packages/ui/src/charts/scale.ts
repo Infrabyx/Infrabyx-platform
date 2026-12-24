@@ -90,3 +90,24 @@ export function assertAtMost(what: string, n: number, max: number): void {
       `${what}: ${n} given, at most ${max} (R1-D-494): fold the rest into "Other" or use small multiples`,
     );
 }
+
+/** Between two labels' baselines: the 12 px text and a little air. */
+const LABEL_GAP = 14;
+/** The highest baseline at which a label is whole inside the drawing. */
+const LABEL_TOP = 12;
+
+/**
+ * Baselines for labels that would touch: each stays where it is unless the one below needs the room,
+ * then it moves up; what no longer fits at the top moves the others down (PR-FBX-109). In the order
+ * given; two labels at the same place keep the first one on top.
+ */
+export function spacedLabels(at: readonly number[]): number[] {
+  const order = at.map((_, i) => i).sort((a, b) => at[a]! - at[b]! || a - b);
+  const out = [...at];
+  for (let k = order.length - 2; k >= 0; k--)
+    out[order[k]!] = Math.min(out[order[k]!]!, out[order[k + 1]!]! - LABEL_GAP);
+  order.forEach((i, k) => {
+    out[i] = Math.max(out[i]!, k ? out[order[k - 1]!]! + LABEL_GAP : LABEL_TOP);
+  });
+  return out;
+}

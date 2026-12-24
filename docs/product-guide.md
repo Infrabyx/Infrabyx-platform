@@ -4048,6 +4048,18 @@ await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat,
   it cannot be recorded, no export is made.
 - The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
 
+## 7lt. Faults that products reported (24 December 2026; R1-D-601)
+
+No migration and no setting. Take out your own work-around when you install the release.
+
+- **Charts (`ui`, PR-FBX-109):** a value of 0 in a `StackedColumnChart` draws nothing and is no link; the table still says it. The end labels
+  of a `LineChart` keep 14 px between them.
+- **A form with a file (`ui`, PR-OH-36):** `<ValidatedForm encType="multipart/form-data">` posts the file without script too.
+- **Field encryption (`tenancy`, PR-OH-28):** `fieldCryptoForTenant` and the sealed stores take `tnt_demo`, `tnt_sandbox` and `tnt_platform`
+  on the `local` KMS adapter only. Every other adapter refuses them as before.
+- **Excel reader (`export`, PR-OH-31):** each sheet of `readXlsx` has `formulas` and `merged`, each with `count` and the first 20 `refs`. Values
+  are read as before, so refuse the file yourself where a person must have typed them. A macro is refused at once, as before.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

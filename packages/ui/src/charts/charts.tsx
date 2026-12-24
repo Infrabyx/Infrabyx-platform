@@ -26,6 +26,7 @@ import {
   niceTicks,
   scaled,
   shortFigure,
+  spacedLabels,
   tableFigure,
   tickFigure,
   unitCaption,
@@ -400,6 +401,7 @@ export function LineChart({
   });
   const pathOf = (s: Series) =>
     s.values.map((v, i) => `${i ? "L" : "M"}${x(i)} ${y(scaled(measure, v))}`).join("");
+  const endLabels = spacedLabels(series.map((s) => y(scaled(measure, s.values.at(-1)!)) - 10));
   return (
     <ChartFrame
       {...frame}
@@ -428,13 +430,13 @@ export function LineChart({
         ),
         marks,
         tips,
-        labels: series.map((s) => {
+        labels: series.map((s, k) => {
           const v = s.values.at(-1)!;
           return (
             <text
               key={s.name}
               x={x(categories.length - 1)}
-              y={y(scaled(measure, v)) - 10}
+              y={endLabels[k]}
               textAnchor="middle"
               className="ibx-viz__value"
             >
@@ -492,6 +494,8 @@ export function StackedColumnChart({
     let acc = 0;
     segments.forEach((s, k) => {
       const v = s.values[i]!;
+      // Nothing to draw, nothing to follow: the table says the zero (PR-FBX-109).
+      if (scaled(measure, v) === 0) return;
       const lo = acc;
       acc += scaled(measure, v);
       const f = fillOf(k);
@@ -530,7 +534,7 @@ export function StackedColumnChart({
       legend={segments.map((s, k) => ({ name: s.name, fill: fillOf(k) }))}
       plot={{
         defs: hatchLast ? <Hatch id={frame.id} /> : undefined,
-        linked: segments.some((s) => s.hrefs?.some(Boolean)),
+        linked: segments.some((s) => s.hrefs?.some((h, i) => h && s.values[i] !== 0)),
         decor: (
           <>
             {grid(ticks, y, measure)}

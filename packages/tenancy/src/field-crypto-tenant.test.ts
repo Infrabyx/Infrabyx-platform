@@ -102,12 +102,24 @@ describe("fieldCryptoForTenant (PR-LDC-16; R1-D-73)", () => {
     ).toBe(MOBILE);
   });
 
+  it("takes the seeds' own tenants on the local adapter only (PR-OH-28)", async () => {
+    for (const t of ["tnt_demo", "tnt_sandbox", "tnt_platform"]) {
+      const kms = new CountingKms();
+      expect(tenantFieldKeyId(kms, t)).toBe(`local:tenant:${t}`);
+      for (const adapter of ["aws-kms", "vault-transit", "gcp-kms", "LOCAL", ""])
+        expect(() => tenantFieldKeyId({ descriptor: { ...kms.descriptor, adapter } }, t)).toThrow(
+          RangeError,
+        );
+    }
+  });
+
   it("refuses a malformed tenant id before any KMS call", () => {
     const kms = new CountingKms();
     for (const bad of [
       "",
       "tnt_a",
-      "tnt_platform",
+      "tnt_demo2",
+      "tnt_DEMO",
       "TNT_01HZY8K3M4N5P6Q7R8S9T0V1W2",
       "tnt_01hzy8k3m4n5p6q7r8s9t0v1w2",
       "tnt_01HZY8K3M4N5P6Q7R8S9T0V1W", // 25 characters

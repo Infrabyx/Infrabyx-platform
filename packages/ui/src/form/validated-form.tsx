@@ -39,6 +39,7 @@ export interface ValidatedFormViewProps {
   id: string;
   action?: string;
   method?: "get" | "post";
+  encType?: "application/x-www-form-urlencoded" | "multipart/form-data";
   /** The summary's heading ("There is a problem"). */
   summaryTitle: string;
   /** Errors the server found on the last post, in the order of the fields. */
@@ -53,6 +54,7 @@ export function ValidatedFormView({
   id,
   action,
   method = "post",
+  encType,
   summaryTitle,
   errors = [],
   children,
@@ -137,6 +139,7 @@ export function ValidatedFormView({
       id={id}
       action={action}
       method={method}
+      encType={encType}
       noValidate
       onInput={onInput}
       onChange={onChange}
