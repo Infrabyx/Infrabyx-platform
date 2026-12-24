@@ -1,5 +1,30 @@
 # @infrabyx/connectors
 
+## 1.61.0
+
+### Minor Changes
+
+- 5cc34c4: A transaction opened inside another no longer waits for the same pool (LDC-84). Guide §7mb; R1-D-609. No migration.
+
+  Before, as many simultaneous requests as the pool is wide, each reading a setting inside its own transaction, waited for each other for ever and froze the process. `PgKernel` now takes nested connections from a bounded reserve (`connections: { nestedMax, connectTimeoutMs }`). No service changes.
+
+  A wait for a connection ends after 30 seconds, or the pool's own limit, with `IPB-DB-003`, the metric `db_pool_problem_total` and a log line. New: `@infrabyx/contracts/db-pool` and `nestedTransactionContractCases` in `@infrabyx/testing`.
+
+- 80b1db0: Security (owner answer #347). Guide §7lo; R1-D-594. Migrations `config` 0012 and `tenancy` 0048.
+
+  `SettingsService` and the database guard: for a key where only switching off needs a checker, `false` needs one whenever the setting is on at that moment, stored or by default. A version that is due and another role's value count as well, and `setInitial` refuses such a `false`.
+
+  `StaffKeys`: a passkey added to a staff account and removed again between two reads is announced too, from Keycloak's own events (`passkeyEventsOf`; `applyRealm` turns them on in a staff realm). New warning `key_events_off`.
+
+### Patch Changes
+
+- Updated dependencies [5cc34c4]
+- Updated dependencies [80b1db0]
+  - @infrabyx/contracts@1.94.0
+  - @infrabyx/tenancy@1.45.0
+  - @infrabyx/config@1.39.0
+  - @infrabyx/crypto@1.22.6
+
 ## 1.60.2
 
 ### Patch Changes

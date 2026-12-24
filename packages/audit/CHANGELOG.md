@@ -1,5 +1,21 @@
 # @infrabyx/audit
 
+## 1.14.40
+
+### Patch Changes
+
+- 5cc34c4: A transaction opened inside another no longer waits for the same pool (LDC-84). Guide §7mb; R1-D-609. No migration.
+
+  Before, as many simultaneous requests as the pool is wide, each reading a setting inside its own transaction, waited for each other for ever and froze the process. `PgKernel` now takes nested connections from a bounded reserve (`connections: { nestedMax, connectTimeoutMs }`). No service changes.
+
+  A wait for a connection ends after 30 seconds, or the pool's own limit, with `IPB-DB-003`, the metric `db_pool_problem_total` and a log line. New: `@infrabyx/contracts/db-pool` and `nestedTransactionContractCases` in `@infrabyx/testing`.
+
+- Updated dependencies [5cc34c4]
+- Updated dependencies [80b1db0]
+  - @infrabyx/contracts@1.94.0
+  - @infrabyx/config@1.39.0
+  - @infrabyx/crypto@1.22.6
+
 ## 1.14.39
 
 ### Patch Changes
