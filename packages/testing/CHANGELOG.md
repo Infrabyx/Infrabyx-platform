@@ -1,5 +1,19 @@
 # @infrabyx/testing
 
+## 1.73.3
+
+### Patch Changes
+
+- f83bfb0: `startPostgres().end()` waits up to two seconds for connections that are still closing before it drops the database. A pool of the test's own says it has ended a moment too early, and the forced drop then failed a run whose tests had all passed ("terminating connection due to administrator command"). A connection that a test forgot is still cut, after those two seconds.
+- Updated dependencies [f83bfb0]
+  - @infrabyx/config@1.41.0
+  - @infrabyx/contracts@1.101.0
+  - @infrabyx/tenancy@1.50.0
+  - @infrabyx/audit@1.14.48
+  - @infrabyx/fakes@1.25.2
+  - @infrabyx/seed@1.7.1
+  - @infrabyx/crypto@1.22.13
+
 ## 1.73.2
 
 ### Patch Changes
