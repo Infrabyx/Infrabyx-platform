@@ -7,6 +7,7 @@ import { Button } from "@infrabyx/ui";
 import { BusinessDatePicker } from "@infrabyx/ui/date-picker";
 import { AmountField, ValidatedForm } from "@infrabyx/ui/form";
 import { messages } from "@infrabyx/ui/i18n";
+import { StageBoard, StageBoardView } from "@infrabyx/ui/board";
 import { BulkActionBar, BulkActionBarView } from "@infrabyx/ui/table";
 import { VirtualTable, VirtualTableView } from "@infrabyx/ui/virtual-table";
 
@@ -64,6 +65,21 @@ export default function Page() {
           Submit
         </Button>
       </ValidatedForm>
+
+      <StageBoard
+        id="leads"
+        label="Leads by stage"
+        action="/leads/move"
+        stages={[
+          { id: "new", label: "New" },
+          { id: "won", label: "Won" },
+        ]}
+        cards={[{ id: "L1", stage: "new", title: "Lead 1" }]}
+        t={t}
+      />
+      <StageBoardView id="plain-board" label="A board of the product's own">
+        <p>One column</p>
+      </StageBoardView>
 
       <BulkActionBar formId="bulk" action="/loans/bulk" csrfToken="tok" t={t}>
         <Button type="submit" name="intent" value="export">

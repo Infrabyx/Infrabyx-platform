@@ -43,6 +43,10 @@
       "types": "./dist/table/index.d.ts",
       "default": "./dist/table/index.js"
     },
+    "./board": {
+      "types": "./dist/board/index.d.ts",
+      "default": "./dist/board/index.js"
+    },
     "./virtual-table": {
       "types": "./dist/virtual-table/index.d.ts",
       "default": "./dist/virtual-table/index.js"

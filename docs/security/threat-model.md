@@ -3453,6 +3453,11 @@ lock to end; a device they used before is not affected.
 - **Something is missing and nobody notices.** Every file left out is listed with its reason and counted on the job. A value that cannot be opened stops the export.
 - **Memory.** Files are held in memory while the archive is written; the limits are 256 MiB by default and 1 GiB at most.
 
+### 3.327 The stage board (PR-OH-29; R1-D-606)
+
+- **A forged or refused move.** The board posts an ordinary form with the product's CSRF token. What it offers is no permission: the product checks the person, the stage and the version again.
+- **A drag that does what the menu would not.** A drop presses the button in the card's own menu; a stage without a button takes no drop.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
