@@ -188,10 +188,16 @@ const BUILD = buildSecrets();
 /**
  * Behind a TLS-inspecting proxy only (`CA_FILE` set, PR-OH-13 (f)): the MinIO image build gets the
  * proxy's CA as its `ca` build secret, the host network (to reach a proxy on the host's loopback)
- * and the proxy variables, through the generated `.apps.local`. Without `CA_FILE` nothing is added.
+ * and the proxy variables, through the generated `.apps.local`. `DEBIAN_FIXES=skip` leaves Debian's
+ * fixed packages out of that local image, for a network that refuses deb.debian.org (PR-LD-01).
+ * Without either nothing is added.
  */
 function withProxyBuild(apps) {
-  if (!BUILD.secrets.ca) return apps;
+  const skip = process.env.DEBIAN_FIXES === "skip" ? { DEBIAN_FIXES: "skip" } : null;
+  if (!BUILD.secrets.ca)
+    return skip
+      ? { ...apps, services: { ...apps.services, minio: { build: { args: skip } } } }
+      : apps;
   const args = Object.fromEntries(
     ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"]
       .filter((k) => process.env[k])
@@ -199,7 +205,10 @@ function withProxyBuild(apps) {
   );
   return {
     ...apps,
-    services: { ...apps.services, minio: { build: { secrets: ["ca"], network: "host", args } } },
+    services: {
+      ...apps.services,
+      minio: { build: { secrets: ["ca"], network: "host", args: { ...args, ...skip } } },
+    },
     secrets: { ...(apps.secrets ?? {}), ca: BUILD.secrets.ca },
   };
 }

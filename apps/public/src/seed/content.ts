@@ -311,23 +311,24 @@ export const blogPost = {
   body: [para("Placeholder.")],
 };
 
+/** Nothing for `none`: an address the owner has not confirmed is not shown (PR-LD-04). */
 const officeOf = (label: string, city: string, state: string, raw: string, registered: boolean) => {
+  if (raw === "none") return [];
   const parts = raw.split("|");
   const pin = parts.pop()!;
-  return {
-    label,
-    lines: parts,
-    city,
-    state,
-    pin,
-    is_registered_office: registered,
-  };
+  return [{ label, lines: parts, city, state, pin, is_registered_office: registered }];
 };
 
 export const offices = (e: GroupSeedEnv) => [
-  officeOf("Delhi office (registered office)", "Delhi", "Delhi", e.SEED_GROUP_OFFICE_DELHI, true),
-  officeOf("Noida office", "Noida", "Uttar Pradesh", e.SEED_GROUP_OFFICE_NOIDA, false),
-  officeOf("Jaipur office", "Jaipur", "Rajasthan", e.SEED_GROUP_OFFICE_JAIPUR, false),
+  ...officeOf(
+    "Delhi office (registered office)",
+    "Delhi",
+    "Delhi",
+    e.SEED_GROUP_OFFICE_DELHI,
+    true,
+  ),
+  ...officeOf("Noida office", "Noida", "Uttar Pradesh", e.SEED_GROUP_OFFICE_NOIDA, false),
+  ...officeOf("Jaipur office", "Jaipur", "Rajasthan", e.SEED_GROUP_OFFICE_JAIPUR, false),
 ];
 
 export const footer = (e: GroupSeedEnv) => ({

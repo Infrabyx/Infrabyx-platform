@@ -40,4 +40,29 @@ export const OH_PERSONAS: readonly Persona[] = [
     tenant: "demo",
     emailLocal: "test.marketing",
   },
+  // PR-OH-34: the pages and approvals of the Hub's own roles need somebody who holds them. Beside
+  // the least platform role each holds one role of the Hub's catalogue; `personaRoles` replaces it.
+  ...(
+    [
+      ["test.crm_admin", "CRM administrator", "OH_CRM_ADMIN"],
+      ["test.crm_admin_b", "CRM administrator (second person)", "OH_CRM_ADMIN"],
+      ["test.director", "Director", "OH_DIRECTOR"],
+      ["test.register_admin", "Register administrator", "OH_ORG_ADMIN"],
+    ] as const
+  ).map(([key, label, role]): Persona => ({
+    key,
+    label,
+    role: "ORG_MEMBER",
+    tenant: "demo",
+    emailLocal: key,
+    productRoles: [role],
+  })),
+  {
+    key: "test.dpo_ld",
+    label: "Data protection officer (LawDocs)",
+    role: "PLT_DPO",
+    tenant: "demo",
+    emailLocal: "test.dpo_ld",
+    productScope: ["LD"],
+  },
 ];

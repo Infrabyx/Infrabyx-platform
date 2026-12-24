@@ -4210,6 +4210,14 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - After a move, redirect to `#` and `boardCardId("leads", card)`, so that the focus goes to the card where it now is. Say in a notice what was moved.
 - Show at most a few dozen cards per stage, with `count` and `more` for the rest.
 
+## 7lz. Five small steps (24 December 2026; R1-D-607)
+
+- **MinIO behind a proxy (PR-LD-01).** Copy `infra/compose/minio/Dockerfile` and `scripts/dev-up.mjs` again. With `CA_FILE` set, git and Go now trust the proxy's certificate too. `DEBIAN_FIXES=skip` leaves out Debian's fixed packages, only in this local image and only for a network that refuses `deb.debian.org`.
+- **Public site without an address (PR-LD-04).** Set `SEED_GROUP_OFFICE_…=none` for an office that is not confirmed, and `SEED_GROUP_REGISTERED_OFFICE="To be confirmed"`. The contact page has no Offices heading without an office. The footer check still names a missing registered office: a site needs one before it goes live.
+- **Who drafts a consent notice (PR-OH-30).** `new PurposeConsents({ …, noticeMakerRoles: ["PLT_DPO"] })` adds roles that may draft. Approval does not change. Remove a work-around that adds `ORG_MAKER` for the call.
+- **Operations Hub personas (PR-OH-34).** `test.crm_admin`, `test.crm_admin_b`, `test.director`, `test.register_admin` and `test.dpo_ld`. Your realm must know `OH_CRM_ADMIN`, `OH_DIRECTOR` and `OH_ORG_ADMIN` before the seed runs.
+- **CSV files of the archive (PR-OH-37).** The README now says to open them as text, because a value may look like a formula. The reference map is `REF-EXPORT-1.12`; if you compare your own archive with a stored one, store it again.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
