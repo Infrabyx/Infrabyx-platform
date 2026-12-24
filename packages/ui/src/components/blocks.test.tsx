@@ -273,6 +273,10 @@ describe("Drawer, StickyActionBar, EmptyState icon", () => {
     expect(html(<EmptyState purpose="Loans you add appear here." />)).not.toContain(
       "ibx-state__icon",
     );
+    // A page's own title says what is empty (PR-EQ-050).
+    expect(html(<EmptyState title="No reports yet" purpose="x" headingLevel={2} />)).toContain(
+      '<h2 class="ibx-state__title">No reports yet</h2>',
+    );
     expect(html(<EmptyState purpose="x" icon={<svg />} />)).toContain(
       '<span class="ibx-state__icon" aria-hidden="true"><svg></svg></span>',
     );

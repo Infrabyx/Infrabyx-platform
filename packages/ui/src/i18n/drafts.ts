@@ -171,6 +171,8 @@ export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
     "ui.upload.blocked",
     "ui.upload.failed",
     "ui.upload.files",
+    "ui.upload.chosen",
+    "ui.upload.chosen_many",
     "ui.chart.view_for",
     "ui.chart.chart",
     "ui.chart.table",

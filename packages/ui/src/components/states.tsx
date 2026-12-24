@@ -14,6 +14,8 @@ export interface LinkAction {
 }
 
 export interface EmptyStateProps {
+  /** The title, where the page can say what is empty ("No reports yet"); else a general one. */
+  title?: string;
   /** One sentence on what the area is for (from the `hlp.` entry). */
   purpose: string;
   /** The primary action that creates the first item. */
@@ -53,7 +55,7 @@ export function EmptyState(p: EmptyStateProps) {
           {p.icon}
         </span>
       ) : null}
-      <Title className="ibx-state__title">{t.t("ui.state.empty")}</Title>
+      <Title className="ibx-state__title">{p.title || t.t("ui.state.empty")}</Title>
       <p>{p.purpose}</p>
       <div className="ibx-state__actions">
         {p.action ? (

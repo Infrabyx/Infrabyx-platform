@@ -22,6 +22,9 @@ RUN mkdir classes \
 COPY theme/ theme/
 COPY brand/ brand/
 RUN test -s brand/brand.css && test -s brand/logo.svg && test -s brand/favicon.svg \
+    && if grep -Eo -- '--kc-error-text[[:space:]]*:[^;}]*' brand/brand.css \
+         | grep -Evq ':[[:space:]]*var\(--color-(text|danger)\)[[:space:]]*$'; then \
+         echo "brand.css: --kc-error-text is var(--color-text) or var(--color-danger)" >&2; exit 1; fi \
     && for t in login account; do \
          mkdir -p "themes/infrabyx/$t/resources/ipb/brand" "themes/infrabyx/$t/messages" \
          && cp "theme/$t/theme.properties" "themes/infrabyx/$t/" \

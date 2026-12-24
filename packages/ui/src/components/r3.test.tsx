@@ -315,6 +315,7 @@ describe("R3 components", () => {
     expect(out).toContain(
       '<span class="ibx-chip ibx-chip--danger"><span class="ibx-chip__icon" aria-hidden="true">✕</span>Blocked</span>',
     );
+    expect(out).toContain('<p class="ibx-filedrop__chosen" role="status"></p>');
     const bad = html(<FileDrop id="f" label="Proof" name="p" hint="PDF" error="Choose a PDF." />);
     expect(bad).toContain('aria-describedby="f-hint f-error" aria-invalid="true"');
     expect(bad).toContain("ibx-field--invalid");
