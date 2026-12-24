@@ -1,5 +1,20 @@
 # @infrabyx/config
 
+## 1.42.0
+
+### Minor Changes
+
+- a3b7c0c: A tenant's own field needs a checker only when it holds personal data (owner answer #353). A field that looks like personal data cannot be classed `none`; a field for an Aadhaar number, a password, a PIN or a one-time code is refused. Migration `config/0014`, then `infrabyx-migrate --settings`. Guide §7mg; R1-D-619.
+- a3b7c0c: Fields that a tenant adds to a record type (PR-LD-07): `@infrabyx/contracts/custom-fields` checks definitions, changes and values; the settings service refuses a wrong definition of `cst.custom_fields.<record_type>` and the removal of a field in use; `@infrabyx/ui/form` draws them (`CustomFields`, `customFieldSummary`). `Field` takes `min` and `max`. No migration. Guide §7mg; R1-D-614.
+
+### Patch Changes
+
+- Updated dependencies [a3b7c0c]
+- Updated dependencies [a3b7c0c]
+- Updated dependencies [a3b7c0c]
+  - @infrabyx/contracts@1.102.0
+  - @infrabyx/crypto@1.22.14
+
 ## 1.41.0
 
 ### Minor Changes
