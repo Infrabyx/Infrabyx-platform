@@ -468,6 +468,8 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0043_staff_elevation.sql",
       "@infrabyx/tenancy/0044_breakglass_review.sql",
       "@infrabyx/tenancy/0045_staff_security_devices.sql",
+      "@infrabyx/tenancy/0046_approval_ten_levels.sql",
+      "@infrabyx/tenancy/0047_approval_entity_and_approver_run.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");
@@ -746,7 +748,7 @@ describe("approvals PL3: expiry, reminder, escalation, diff, mc.* and observers 
       [{ checkerRoles: ["ORG_CHECKER"] }, { checkerRoles: ["AGT_VIDHI"] }],
       [{ checkerRoles: [] }],
       [{ checkerRoles: ["ORG_CHECKER"], checkers: 4 }],
-      Array.from({ length: 6 }, () => ({ checkerRoles: ["ORG_CHECKER"] })),
+      Array.from({ length: 11 }, () => ({ checkerRoles: ["ORG_CHECKER"] })),
       [],
     ])
       await expect(

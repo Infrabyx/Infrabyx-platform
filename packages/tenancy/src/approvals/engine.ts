@@ -32,7 +32,22 @@ import { isAgentPrincipal } from "../context.js";
 import { ConflictError, KernelGuardError, NotFoundError } from "../errors.js";
 import type { FieldCrypto } from "../field-crypto.js";
 import type { ScopedBranchReadOptions } from "../kernel.js";
+import { principalUserId } from "../principal-user.js";
 import { scopedBranchReadOf } from "../scoped-read-gate.js";
+import {
+  activeMember,
+  APPROVAL_ENTITY_REF,
+  entityOfficers,
+  functionsHeld,
+  isPerson,
+  pickScope,
+  withoutFunctions,
+  type ApprovalStopReason,
+  type ApproverScope,
+  type CheckerPerson,
+} from "./checker.js";
+
+export type { ApprovalStopReason, ApproverScope } from "./checker.js";
 
 export type ApprovalState =
   "pending" | "approved" | "rejected" | "cancelled" | "executed" | "expired";
@@ -69,15 +84,24 @@ export interface ApprovalRecord {
   currentLevel: number | null;
   /** Approvals already given at `currentLevel`. */
   currentLevelApprovals: number;
+  /** "approver": after its delay it runs in its approver's name (PR-OH-24); null: as the timer. */
+  runDelayedAs: "approver" | null;
+  /** The user whose approval completed such a request, or null. */
+  approvedBy: string | null;
+  /** When the check at the delayed run failed, and why: it now waits for a person. */
+  runStoppedAt: Date | null;
+  runStopReason: ApprovalStopReason | null;
 }
 
 /** One stored level: who may decide and how many distinct checkers it needs. */
 export interface ApprovalLevel {
   checkerRoles: readonly string[];
   checkers: number;
+  /** The legal entity whose own officer decides this level (PR-OH-22), when it names one. */
+  entityRef?: string;
 }
 
-export const APPROVAL_MAX_LEVELS = 5;
+export const APPROVAL_MAX_LEVELS = 10;
 export const APPROVAL_MAX_LEVEL_CHECKERS = 3;
 
 /**
@@ -177,6 +201,28 @@ export interface ActionPolicy {
   financial?: boolean;
   /** Amount in minor units, for the tenant's `mc.dual_checker_above.<action>` (PL3-D-08). */
   amountOf?: (payload: Record<string, unknown>) => number | undefined;
+  /**
+   * Run a delayed request in the name of the person whose approval completed it, not the timer's
+   * (Operations Hub PR-OH-24; R1-D-583). At that moment the person is checked again: active, still
+   * holding what the last level asks for, and not the maker; if not, nothing runs and the request
+   * waits for a person. Fixed on each request when it is made. Needs the engine's `approverNow`.
+   */
+  runDelayedAs?: "approver";
+  /**
+   * With `runDelayedAs`: the approver's units and branches for the run, as the product gives them at
+   * sign-in. Nothing else it returns is used.
+   */
+  approverScope?: (
+    tx: Tx,
+    approver: { userId: string; entityId?: string },
+  ) => Promise<ApproverScope | null>;
+}
+
+/** What set a delayed run off, for the ledger. */
+export interface ApprovalRunTrigger {
+  kind: "timer";
+  /** The scheduled action (`sca_…`). */
+  ref: string;
 }
 
 /**
@@ -222,6 +268,8 @@ export interface ApprovalObserver {
   onExpired?(tx: Tx, r: ApprovalRecord): Promise<void>;
   onReminded?(tx: Tx, r: ApprovalRecord): Promise<void>;
   onEscalated?(tx: Tx, r: ApprovalRecord, toRole: string): Promise<void>;
+  /** A delayed request did not run because its approver failed the check; it waits for a person. */
+  onStopped?(tx: Tx, r: ApprovalRecord): Promise<void>;
 }
 
 /** Expiry periods (PL3-D-07): platform policy in code, never a tenant setting. */
@@ -260,6 +308,16 @@ export interface ApprovalsEngineOptions {
   /** The tenant's `mc.*` keys for an action (PL3-D-08); omitted means the platform policy only. */
   tenantPolicy?: (ctx: KernelContext, action: string) => Promise<TenantApprovalPolicy>;
   observers?: readonly ApprovalObserver[];
+  /**
+   * A person's status and roles **now**, from the source the product signs people in with (PR-OH-24):
+   * the platform does not keep `tenancy.membership.roles` in step with it. `memberStatus` fits only a
+   * product that keeps that table itself. Null: no such person. `FN:` roles are ignored; named
+   * functions are read from the platform's own table.
+   */
+  approverNow?: (
+    tx: Tx,
+    userId: string,
+  ) => Promise<{ active: boolean; roles: readonly string[] } | null>;
 }
 
 /** Who checks an action that names no checker roles, in a tenant and in a platform context. */
@@ -274,6 +332,12 @@ const CANCEL_ROLES = ["ORG_OWNER", "PLT_SECURITY_OFFICER"];
 interface Row {
   cancel_reason?: string | null;
   levels?: ApprovalLevel[] | null;
+  run_delayed_as?: "approver" | null;
+  approved_by?: string | null;
+  approved_level?: number | null;
+  approved_entity?: string | null;
+  run_stopped_at?: Date | null;
+  run_stop_reason?: ApprovalStopReason | null;
   id: string;
   tenant_id: string;
   action: string;
@@ -313,6 +377,27 @@ interface CheckableRow {
   levels: ApprovalLevel[] | null;
   created_key: string;
   approvals: number;
+}
+
+/** Who is deciding, with what the platform's tables say of them read once per call. */
+interface Checker {
+  roles: readonly string[];
+  person(): Promise<CheckerPerson | null>;
+  /** The functions they hold for exactly this entity. */
+  officerOf(entityRef: string): Promise<readonly string[]>;
+  /** The action's own rule, tested with these roles (kept per action and entity). */
+  actionRule(
+    action: string,
+    entityRef: string | null,
+    roles: readonly string[],
+  ): Promise<IpbError | null>;
+}
+
+/** Undoes a delayed run whose approver no longer passes; caught by `executeAsApprover` only. */
+class ApproverCheckFailed extends Error {
+  constructor(readonly reason: ApprovalStopReason) {
+    super(reason);
+  }
 }
 
 /** Requests made before tenancy 0002 have no `expires_at`: they expire 7 days after creation. */
@@ -355,6 +440,10 @@ const toRecord = (r: Row, approvals: ReadonlyMap<number, number> = new Map()): A
   diff: r.diff,
   cancelReason: r.cancel_reason ?? null,
   levels: r.levels?.length ? r.levels : null,
+  runDelayedAs: r.run_delayed_as ?? null,
+  approvedBy: r.approved_by ?? null,
+  runStoppedAt: r.run_stopped_at ?? null,
+  runStopReason: r.run_stop_reason ?? null,
   ...(() => {
     const p =
       r.state === "pending" && !r.expired_at
@@ -363,6 +452,10 @@ const toRecord = (r: Row, approvals: ReadonlyMap<number, number> = new Map()): A
     return { currentLevel: p.current, currentLevelApprovals: p.done };
   })(),
 });
+
+/** The level whose people are to act: the open one, or the last one of a stopped request. */
+const turnOf = (r: ApprovalRecord): number | null =>
+  r.levels ? (r.currentLevel ?? (r.runStoppedAt ? r.levels.length : null)) : null;
 
 const ENCRYPTED: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
 
@@ -415,9 +508,14 @@ export class ApprovalsEngine implements ApprovalGateway {
     if (action === MANDATE_APPROVAL_ACTION) {
       if (policy.execute || policy.autoExecute)
         throw new Error(`${action} is consumed by the mandate adapter, never executed`);
+      if (policy.runDelayedAs) throw new Error(`${action} never runs in its approver's name`);
       this.policies.set(action, { ...policy, ...MANDATE_POLICY_FIXED });
       return this;
     }
+    if (policy.runDelayedAs && !this.o.approverNow)
+      throw new Error(`${action}: runDelayedAs needs the engine's approverNow`);
+    if (policy.approverScope && !policy.runDelayedAs)
+      throw new Error(`${action}: approverScope is for runDelayedAs`);
     this.policies.set(action, policy);
     return this;
   }
@@ -466,9 +564,9 @@ export class ApprovalsEngine implements ApprovalGateway {
       `insert into tenancy.approval_request
          (id, tenant_id, action, risk_class, payload_digest, payload, payload_enc, payload_key_id, payload_class,
           summary, maker_id, maker_type, required_checkers, delay_minutes, financial, diff, expires_at,
-          levels)
+          levels, run_delayed_as)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb,
-               now() + make_interval(hours => $17), $18::jsonb)`,
+               now() + make_interval(hours => $17), $18::jsonb, $19)`,
       [
         id,
         ctx.tenantId,
@@ -488,6 +586,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         JSON.stringify(storedDiff(input.diff, cls)),
         expiryHoursFor(input.riskClass, financial, tenant.expiryHours),
         levels ? JSON.stringify(levels) : null,
+        policy.runDelayedAs && delay > 0 && ctx.scope !== "platform" ? policy.runDelayedAs : null,
       ],
     );
     await this.o.audit.record(tx, {
@@ -535,20 +634,17 @@ export class ApprovalsEngine implements ApprovalGateway {
     if (isAgentPrincipal(ctx)) return { items: [], nextCursor: null };
     const me = ctx.principal.id;
     return this.o.kernel.read(ctx, async (tx) => {
-      // The action rule (roles after the tenant's narrowing, functions) once per action per call.
-      const byAction = new Map<string, Promise<IpbError | null>>();
-      const actionRule = (a: string) => {
-        let p = byAction.get(a);
-        if (!p) byAction.set(a, (p = this.actionRefusal(ctx, a)));
-        return p;
-      };
+      // The action rule (roles after the tenant's narrowing, functions) and what the person holds for
+      // an entity are read once per call.
+      const who = this.checkerOf(tx);
       const open = await tx.query<{ action: string }>(
         `select distinct action from tenancy.approval_request
           where state = 'pending' and expired_at is null and maker_id <> $1`,
         [me],
       );
       const actions: string[] = [];
-      for (const { action } of open.rows) if (!(await actionRule(action))) actions.push(action);
+      for (const { action } of open.rows)
+        if (!(await who.actionRule(action, null, who.roles))) actions.push(action);
       const found: (CheckableApproval & { key: string })[] = [];
       const batch = limit + 1;
       for (;;) {
@@ -595,7 +691,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         }
         for (const x of r.rows) {
           const level = levelProgress(x.levels, byLevel.get(x.id) ?? new Map()).current;
-          if (await this.checkerRefusal(ctx, x, level, actionRule)) continue;
+          if (await this.checkerRefusal(who, x, level)) continue;
           found.push({
             id: x.id,
             action: x.action,
@@ -642,11 +738,36 @@ export class ApprovalsEngine implements ApprovalGateway {
           throw new IpbError("IPB-SEC-007", { meta: { request_id: id } });
         // Ordered levels (PR-LDC-38): the checker decides at the level now open.
         const level = levelProgress(row.levels, await this.approvalsByLevel(tx, id)).current;
-        const refusal = await this.checkerRefusal(ctx, row, level);
+        const entityRef = level === null ? undefined : row.levels![level - 1]!.entityRef;
+        const who = this.checkerOf(tx);
+        const refusal = await this.checkerRefusal(who, row, level);
         if (refusal) throw refusal;
+        // Where any level names an entity, a person is one person under both their ids at every level.
+        const person =
+          row.run_delayed_as || row.levels?.some((l) => l.entityRef) ? await who.person() : null;
+        if (person && isPerson(person, row.maker_id))
+          throw new IpbError("IPB-SEC-007", { meta: { request_id: id } });
+        const runsAsApprover = decision === "approve" && row.run_delayed_as === "approver";
+        // The approver it may later run as passes the later check now, or cannot approve.
+        const approvedEntity = entityRef ?? ctx.entityId ?? null;
+        if (runsAsApprover) {
+          const now = await this.approverCheck(tx, row, {
+            userId: person?.userId ?? null,
+            level,
+            entity: approvedEntity,
+          });
+          if (typeof now === "string")
+            throw now === "approver_is_maker"
+              ? new IpbError("IPB-SEC-007", { meta: { request_id: id } })
+              : new IpbError("IPB-UX-011", {
+                  detail:
+                    "this change later runs in its approver's name, which the approver must be able to",
+                  meta: { request_id: id, reason: now },
+                });
+        }
         const dup = await tx.query(
-          "select 1 from tenancy.approval_decision where request_id = $1 and checker_id = $2",
-          [id, ctx.principal.id],
+          "select 1 from tenancy.approval_decision where request_id = $1 and checker_id = any($2::text[])",
+          [id, [ctx.principal.id, ...(person ? [person.userId, person.subject] : [])]],
         );
         if (dup.rows.length) throw new ConflictError("this checker has already decided");
         await tx.query(
@@ -669,7 +790,10 @@ export class ApprovalsEngine implements ApprovalGateway {
             ? await this.update(
                 tx,
                 id,
-                "state = 'approved', approved_at = now(), delay_until = now() + make_interval(mins => delay_minutes)",
+                `state = 'approved', approved_at = now(),
+                 delay_until = now() + make_interval(mins => delay_minutes),
+                 approved_by = $2, approved_level = $3, approved_entity = $4`,
+                runsAsApprover ? [person!.userId, level, approvedEntity] : [null, null, null],
               )
             : row;
         }
@@ -678,7 +802,11 @@ export class ApprovalsEngine implements ApprovalGateway {
           resourceType: "approval_request",
           resourceId: id,
           before: { state: row.state },
-          after: { state: next.state, ...(level !== null ? { level } : {}) },
+          after: {
+            state: next.state,
+            ...(level !== null ? { level } : {}),
+            ...(entityRef ? { entity_ref: entityRef } : {}),
+          },
         });
         await this.emit(tx, "ApprovalDecided", {
           request_id: id,
@@ -712,20 +840,183 @@ export class ApprovalsEngine implements ApprovalGateway {
       ctx,
       async (tx) => {
         const row = await this.load(tx, id, true);
-        if (row.expired_at) throw new IpbError("IPB-UX-012", { meta: { request_id: id } });
-        if (row.state !== "approved") throw new ConflictError(`approval ${id} is ${row.state}`);
-        if (row.action === MANDATE_APPROVAL_ACTION)
-          throw new ConflictError(`approval ${id} is consumed only by the mandate adapter`);
-        const now = await tx.query<{ now: Date }>("select now() as now");
-        if (row.delay_until && row.delay_until > (now.rows[0]?.now as Date)) {
-          throw new IpbError("IPB-SEC-008", {
-            meta: { request_id: id, delay_until: row.delay_until.toISOString() },
-          });
-        }
+        await this.assertRunnable(tx, row);
+        await this.assertMayRun(tx, row);
         return toRecord(await this.runExecutor(tx, row));
       },
       { action: "approvals.request.execute" },
     );
+  }
+
+  /**
+   * Run a delayed request in its approver's name (PR-OH-24; R1-D-583), for the timers' service only.
+   * The person is checked in the service's transaction and again, with their rows locked, in the one
+   * that runs the change. When a check fails nothing runs: the request is stopped, its observers are
+   * told, and from then on only a person runs or cancels it. The record says which
+   * (`runStoppedAt`). A fault throws, so the timer tries again with every check.
+   */
+  async executeAsApprover(
+    ctx: KernelContext,
+    id: string,
+    trigger: ApprovalRunTrigger,
+  ): Promise<ApprovalRecord> {
+    if (ctx.principal.type !== "service" || !ctx.principal.roles.includes("SVC_WORKFLOW"))
+      throw new IpbError("IPB-SEC-005", {
+        detail: "only the workflow timers run a delayed change",
+      });
+    const mine = async (tx: Tx): Promise<Row> => {
+      const row = await this.load(tx, id, true);
+      await this.assertRunnable(tx, row);
+      if (row.run_delayed_as !== "approver" || row.run_stopped_at)
+        throw new ConflictError(`approval ${id} does not run by itself`);
+      return row;
+    };
+    const check = async (tx: Tx, row: Row, lock: boolean) =>
+      this.approverCheck(tx, row, {
+        userId: row.approved_by ?? null,
+        level: row.approved_level ?? null,
+        entity: row.approved_entity ?? null,
+        lock,
+      });
+    const first = await this.o.kernel.mutate(
+      ctx,
+      async (tx): Promise<ApprovalRecord | KernelContext> => {
+        const row = await mine(tx);
+        const c = await check(tx, row, false);
+        if (typeof c === "string") return this.stopRun(tx, row, c, trigger);
+        const entityId = row.approved_entity ?? undefined;
+        const scope = await this.policies
+          .get(row.action)
+          ?.approverScope?.(tx, { userId: c.person.userId, ...(entityId ? { entityId } : {}) });
+        await this.o.audit.record(tx, {
+          action: "approvals.request.recheck",
+          resourceType: "approval_request",
+          resourceId: id,
+          after: { approver: c.person.userId, trigger: { ...trigger } },
+        });
+        return {
+          ...pickScope(scope),
+          tenantId: ctx.tenantId,
+          ...(entityId ? { entityId } : {}),
+          ...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+          principal: {
+            id: c.person.userId,
+            subject: c.person.subject,
+            type: "user",
+            roles: c.roles,
+          },
+        };
+      },
+      { action: "approvals.request.recheck" },
+    );
+    if (!("principal" in first)) return first;
+    try {
+      return await this.o.kernel.mutate(
+        first,
+        async (tx) => {
+          const row = await mine(tx);
+          const c = await check(tx, row, true);
+          if (typeof c === "string") throw new ApproverCheckFailed(c);
+          return toRecord(
+            await this.runExecutor(tx, row, {
+              trigger: { ...trigger },
+              fired_by: ctx.principal.id,
+            }),
+          );
+        },
+        { action: "approvals.request.execute" },
+      );
+    } catch (e) {
+      if (!(e instanceof ApproverCheckFailed)) throw e;
+      return this.o.kernel.mutate(
+        ctx,
+        async (tx) => this.stopRun(tx, await mine(tx), e.reason, trigger),
+        {
+          action: "approvals.request.stop",
+        },
+      );
+    }
+  }
+
+  /** Approved, not expired, past its delay, and not the mandate adapter's to use. */
+  private async assertRunnable(tx: Tx, row: Row): Promise<void> {
+    if (row.expired_at) throw new IpbError("IPB-UX-012", { meta: { request_id: row.id } });
+    if (row.state !== "approved") throw new ConflictError(`approval ${row.id} is ${row.state}`);
+    if (row.action === MANDATE_APPROVAL_ACTION)
+      throw new ConflictError(`approval ${row.id} is consumed only by the mandate adapter`);
+    if (row.delay_until && !(await this.isDue(tx, row.delay_until)))
+      throw new IpbError("IPB-SEC-008", {
+        meta: { request_id: row.id, delay_until: row.delay_until.toISOString() },
+      });
+  }
+
+  /**
+   * A request that runs in its approver's name, or that was stopped, is run only by a person who may
+   * check it, by any path. Read from the request, so removing the option does not loosen it.
+   */
+  private async assertMayRun(tx: Tx, row: Row): Promise<void> {
+    if (!row.run_delayed_as && !row.run_stopped_at) return;
+    const who = this.checkerOf(tx);
+    const person = await who.person();
+    if (!person)
+      throw new IpbError("IPB-UX-011", {
+        detail: "this change is run by a person who may check it, never by a service",
+        meta: { request_id: row.id },
+      });
+    if (isPerson(person, row.maker_id) || row.maker_id === tx.ctx.principal.id)
+      throw new IpbError("IPB-SEC-007", { meta: { request_id: row.id } });
+    const level = row.approved_level ?? (row.levels?.length || null);
+    const refusal = await this.checkerRefusal(who, row, level);
+    if (refusal) throw refusal;
+  }
+
+  /** Whether the approver still may: the person and what they hold now, or why not. */
+  private async approverCheck(
+    tx: Tx,
+    row: Row,
+    o: { userId: string | null; level: number | null; entity: string | null; lock?: boolean },
+  ): Promise<ApprovalStopReason | { person: CheckerPerson; roles: string[] }> {
+    if (!o.userId || !this.o.approverNow) return "approver_unknown";
+    const person = await activeMember(tx, o.userId, o.lock);
+    if (!person) return "approver_inactive";
+    if (isPerson(person, row.maker_id)) return "approver_is_maker";
+    const now = await this.o.approverNow(tx, person.userId);
+    if (!now?.active) return "approver_inactive";
+    const base = withoutFunctions(now.roles);
+    const roles = [
+      ...base,
+      ...(await functionsHeld(tx, person.userId, o.entity, {
+        exact: false,
+        ...(o.lock ? { lock: true } : {}),
+      })),
+    ];
+    const refused = await this.checkerRefusal(
+      this.checkerOf(tx, { roles, person: async () => person }),
+      row,
+      o.level,
+    );
+    return refused ? "approver_role" : { person, roles };
+  }
+
+  /** Record that a delayed request was not run and now waits for a person. */
+  private async stopRun(
+    tx: Tx,
+    row: Row,
+    reason: ApprovalStopReason,
+    trigger: ApprovalRunTrigger,
+  ): Promise<ApprovalRecord> {
+    const next = await this.update(tx, row.id, "run_stopped_at = now(), run_stop_reason = $2", [
+      reason,
+    ]);
+    await this.o.audit.record(tx, {
+      action: "approvals.request.stop",
+      resourceType: "approval_request",
+      resourceId: row.id,
+      after: { reason, approver: row.approved_by ?? null, trigger: { ...trigger } },
+    });
+    const rec = toRecord(next);
+    for (const ob of this.o.observers ?? []) await ob.onStopped?.(tx, rec);
+    return rec;
   }
 
   /**
@@ -897,6 +1188,7 @@ export class ApprovalsEngine implements ApprovalGateway {
       throw new IpbError("IPB-SEC-008", {
         meta: { request_id: id, delay_until: row.delay_until.toISOString() },
       });
+    await this.assertMayRun(tx, row);
     const payload = await this.payloadOf(tx, row);
     if (canonicalDigest(payload) !== row.payload_digest)
       throw new Error("approval payload digest mismatch");
@@ -1051,21 +1343,47 @@ export class ApprovalsEngine implements ApprovalGateway {
   }
 
   /**
-   * Whose turn it is to decide `r` now: the named functions its action requires, else the roles that
+   * Whose turn it is to decide `r` now (or, once it is stopped, to run or cancel it): the named functions its action requires, else the roles that
    * may check it; at a later level, that level's own roles. For the people to tell, not a permission.
    */
   async checkersNow(ctx: KernelContext, r: ApprovalRecord): Promise<readonly string[]> {
-    const level = r.levels && r.currentLevel ? r.levels[r.currentLevel - 1]! : null;
-    if (level && r.currentLevel! > 1) return level.checkerRoles;
+    const n = turnOf(r);
+    const level = n ? r.levels![n - 1]! : null;
+    if (level && n! > 1) return level.checkerRoles;
     const fns = await this.checkerFunctionsFor(ctx, r.action);
     if (fns.length) return fns;
     return level ? level.checkerRoles : this.checkerRolesFor(ctx, r.action);
   }
 
   /**
-   * Check and store a request's levels (PR-LDC-38, #125): 1 to 5, each 1 to 16 roles and 1 to 3
+   * The people who may decide the open level of a request that names an entity (PR-OH-22), by user
+   * id: that entity's active officers, without the maker and those who have decided. Null for any
+   * other level, whose checkers are told by role (`checkersNow`). Of a stopped request: the people
+   * who may run it, by its last level.
+   */
+  async checkerPeopleNow(tx: Tx, r: ApprovalRecord): Promise<readonly string[] | null> {
+    const n = turnOf(r);
+    const level = n ? r.levels![n - 1]! : null;
+    if (!level?.entityRef) return null;
+    if (r.runStoppedAt)
+      return (await entityOfficers(tx, level.checkerRoles, level.entityRef))
+        .filter((p) => !isPerson(p, r.makerId))
+        .map((p) => p.userId);
+    const done = await tx.query<{ checker_id: string }>(
+      "select checker_id from tenancy.approval_decision where request_id = $1",
+      [r.id],
+    );
+    const out = [r.makerId, ...done.rows.map((d) => d.checker_id)];
+    return (await entityOfficers(tx, level.checkerRoles, level.entityRef))
+      .filter((p) => !out.some((id) => isPerson(p, id)))
+      .map((p) => p.userId);
+  }
+
+  /**
+   * Check and store a request's levels (PR-LDC-38, #125): 1 to 10, each 1 to 16 roles and 1 to 3
    * checkers; no agent role; level 1's roles among the action's checker roles and its checkers at
-   * least the risk class's `base`. A level never loosens the action's rule, so a bad definition is
+   * least the risk class's `base`. A level that names an entity (PR-OH-22) names only functions,
+   * because an ordinary role is not held for one entity. A level never loosens the action's rule, so a bad definition is
    * a programming error and throws.
    */
   private async levelsFor(
@@ -1089,7 +1407,20 @@ export class ApprovalsEngine implements ApprovalGateway {
       const n: number = l.checkers ?? 1;
       if (!Number.isInteger(n) || n < 1 || n > APPROVAL_MAX_LEVEL_CHECKERS)
         throw bad(`level ${i + 1} needs 1 to ${APPROVAL_MAX_LEVEL_CHECKERS} checkers`);
-      return { checkerRoles: roles, checkers: i === 0 ? Math.max(n, base) : n };
+      const entityRef: unknown = l.entityRef;
+      if (entityRef !== undefined) {
+        if (typeof entityRef !== "string" || !APPROVAL_ENTITY_REF.test(entityRef))
+          throw bad(`level ${i + 1}: entityRef is not a valid reference`);
+        if (ctx.scope === "platform")
+          throw bad(`level ${i + 1}: an entity is a tenant's, not the platform's`);
+        if (!roles.every(isFunctionRole))
+          throw bad(`level ${i + 1} names an entity, so its roles are functions (FN:…)`);
+      }
+      return {
+        checkerRoles: roles,
+        checkers: i === 0 ? Math.max(n, base) : n,
+        ...(entityRef !== undefined ? { entityRef } : {}),
+      };
     });
   }
 
@@ -1118,41 +1449,91 @@ export class ApprovalsEngine implements ApprovalGateway {
     return at <= (now.rows[0]?.now as Date);
   }
 
+  /** The transaction's principal as a checker, or the person of a delayed run with their roles now. */
+  private checkerOf(
+    tx: Tx,
+    as: { roles: readonly string[]; person: () => Promise<CheckerPerson | null> } = {
+      roles: tx.ctx.principal.roles,
+      person: async () => {
+        const id = await principalUserId(tx);
+        return id ? activeMember(tx, id) : null;
+      },
+    },
+  ): Checker {
+    let person: Promise<CheckerPerson | null> | undefined;
+    const held = new Map<string, Promise<readonly string[]>>();
+    const rules = new Map<string, Promise<IpbError | null>>();
+    const once = <T>(m: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
+      let p = m.get(key);
+      if (!p) m.set(key, (p = read()));
+      return p;
+    };
+    const who: Checker = {
+      roles: as.roles,
+      person: () => (person ??= as.person()),
+      officerOf: (entityRef) =>
+        once(held, entityRef, async () => {
+          const p = await who.person();
+          return p ? functionsHeld(tx, p.userId, entityRef, { exact: true }) : [];
+        }),
+      actionRule: (action, entityRef, roles) =>
+        once(rules, `${action}|${entityRef ?? ""}`, () =>
+          this.actionRefusal(tx.ctx, action, roles),
+        ),
+    };
+    return who;
+  }
+
   /**
-   * Why `ctx`'s principal may not check a request at `level` now, or null when it may: the one rule
-   * `decide` refuses by and `listCheckable` lists by (PR-UDF-047), so the two cannot drift. With no
-   * level, or at level 1, the action's own checker rule applies (`actionRefusal`); at any level,
-   * one of that level's roles. `actionRule` lets a caller reuse the action rule's answer per action.
+   * Why `who` may not check a request at `level` now, or null when they may: the one rule `decide`
+   * refuses by, `listCheckable` lists by (PR-UDF-047) and a delayed run repeats, so they cannot
+   * drift. With no level, or at level 1, the action's own checker rule applies (`actionRefusal`); at
+   * any level, one of that level's roles. At a level that names an entity (PR-OH-22) the functions
+   * come from the platform's table, for exactly that entity, and none from the context.
    */
   private async checkerRefusal(
-    ctx: KernelContext,
-    row: Pick<Row, "id" | "action" | "levels">,
+    who: Checker,
+    row: Pick<Row, "id" | "action" | "levels" | "maker_id">,
     level: number | null,
-    actionRule: (action: string) => Promise<IpbError | null> = (a) => this.actionRefusal(ctx, a),
   ): Promise<IpbError | null> {
-    if (level === null || level === 1) {
-      const refused = await actionRule(row.action);
-      if (refused) return refused;
-    }
-    if (level !== null) {
-      const roles = row.levels![level - 1]!.checkerRoles;
-      if (!ctx.principal.roles.some((r) => roles.includes(r)))
+    const at = level === null ? null : row.levels![level - 1]!;
+    const entityRef = at?.entityRef ?? null;
+    let roles = who.roles;
+    if (entityRef !== null) {
+      const person = await who.person();
+      if (!person)
         return new IpbError("IPB-UX-011", {
-          detail: `level ${level} checker needs one of ${roles.join(", ")}`,
+          detail: `level ${level} is decided by an active user of this tenant`,
           meta: { request_id: row.id, level },
         });
+      if (isPerson(person, row.maker_id))
+        return new IpbError("IPB-SEC-007", { meta: { request_id: row.id } });
+      roles = [...withoutFunctions(roles), ...(await who.officerOf(entityRef))];
     }
+    if (level === null || level === 1) {
+      const refused = await who.actionRule(row.action, entityRef, roles);
+      if (refused) return refused;
+    }
+    if (at !== null && !roles.some((r) => at.checkerRoles.includes(r)))
+      return new IpbError("IPB-UX-011", {
+        detail: `level ${level} checker needs one of ${at.checkerRoles.join(", ")}${entityRef ? ` for ${entityRef}` : ""}`,
+        meta: { request_id: row.id, level },
+      });
     return null;
   }
 
   /** The action's checker rule: one of its roles after the tenant's narrowing, and its functions. */
-  private async actionRefusal(ctx: KernelContext, action: string): Promise<IpbError | null> {
+  private async actionRefusal(
+    ctx: KernelContext,
+    action: string,
+    roles: readonly string[],
+  ): Promise<IpbError | null> {
     const allowed = await this.checkerRolesFor(ctx, action);
-    if (!ctx.principal.roles.some((r) => allowed.includes(r))) {
+    if (!roles.some((r) => allowed.includes(r))) {
       return new IpbError("IPB-UX-011", { detail: `checker needs one of ${allowed.join(", ")}` });
     }
     const fns = await this.checkerFunctionsFor(ctx, action);
-    if (fns.length && !ctx.principal.roles.some((r) => fns.includes(r))) {
+    if (fns.length && !roles.some((r) => fns.includes(r))) {
       return new IpbError("IPB-UX-011", {
         detail: `checker must hold the function ${fns.join(" or ")}`,
       });
@@ -1160,7 +1541,7 @@ export class ApprovalsEngine implements ApprovalGateway {
     return null;
   }
 
-  private async runExecutor(tx: Tx, row: Row): Promise<Row> {
+  private async runExecutor(tx: Tx, row: Row, run: Record<string, unknown> = {}): Promise<Row> {
     const policy = this.policies.get(row.action);
     if (policy?.execute) {
       const payload = await this.payloadOf(tx, row);
@@ -1198,7 +1579,7 @@ export class ApprovalsEngine implements ApprovalGateway {
       resourceType: "approval_request",
       resourceId: row.id,
       before: { state: row.state },
-      after: { state: "executed" },
+      after: { state: "executed", ...run },
     });
     await this.emit(tx, "ApprovalExecuted", {
       request_id: row.id,

@@ -309,13 +309,13 @@ jobs:
       - name: build
         run: pnpm build
       # The platform's own block (+1900, R1-D-361): the same ports dev:up uses, as KEY=value
-      # (PG_PORT, KEYCLOAK_PORT, WEB_PORT, …, LOCAL_APP_PORTS), never fixed numbers here.
+      # (PG_PORT, KEYCLOAK_PORT, WEB_PORT, …, LOCAL_STACK_PORTS), never fixed numbers here.
       - name: the local stack's ports (the root package.json's block)
         run: node scripts/dev-up.mjs ports | tee -a "$GITHUB_ENV"
-      # The api, worker and web listen on the host network in the block's app range, inside Linux's
-      # ephemeral range: reserve it so no outgoing connection holds one when a service binds it.
+      # Every port of the stack (the services' and the apps') is inside Linux's ephemeral range:
+      # reserve them all, so no outgoing connection holds one when a container binds it.
       - name: reserve the local stack's host ports
-        run: sudo sysctl -w "net.ipv4.ip_local_reserved_ports=$LOCAL_APP_PORTS"
+        run: sudo sysctl -w "net.ipv4.ip_local_reserved_ports=$LOCAL_STACK_PORTS"
       # Another product's stack and the old shared project's, as Compose labels their volumes:
       # nothing this job does may remove them.
       - name: decoy volumes of other projects
@@ -411,13 +411,13 @@ jobs:
       - name: build
         run: pnpm build
       # The platform's own block (+1900, R1-D-361): the same ports dev:up uses, as KEY=value
-      # (PG_PORT, KEYCLOAK_PORT, WEB_PORT, …, LOCAL_APP_PORTS), never fixed numbers here.
+      # (PG_PORT, KEYCLOAK_PORT, WEB_PORT, …, LOCAL_STACK_PORTS), never fixed numbers here.
       - name: the local stack's ports (the root package.json's block)
         run: node scripts/dev-up.mjs ports | tee -a "$GITHUB_ENV"
-      # The api, worker and web listen on the host network in the block's app range, inside Linux's
-      # ephemeral range: reserve it so no outgoing connection holds one when a service binds it.
+      # Every port of the stack (the services' and the apps') is inside Linux's ephemeral range:
+      # reserve them all, so no outgoing connection holds one when a container binds it.
       - name: reserve the local stack's host ports
-        run: sudo sysctl -w "net.ipv4.ip_local_reserved_ports=$LOCAL_APP_PORTS"
+        run: sudo sysctl -w "net.ipv4.ip_local_reserved_ports=$LOCAL_STACK_PORTS"
       - name: dev:up (core and apps profiles)
         run: pnpm dev:up --profile apps
       - name: the gate journey (Playwright, axe on every page)

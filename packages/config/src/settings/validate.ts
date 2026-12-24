@@ -246,8 +246,8 @@ function metadataErrors(def: SettingDef): string[] {
     if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerLevels needs maker-checker (mc)`);
     if (def.checkerRole !== undefined)
       out.push(`${k}: checkerLevels replaces checkerRole; set one`);
-    if (!Array.isArray(levels) || levels.length < 1 || levels.length > 5)
-      out.push(`${k}: checkerLevels has 1 to 5 levels`);
+    if (!Array.isArray(levels) || levels.length < 1 || levels.length > 10)
+      out.push(`${k}: checkerLevels has 1 to 10 levels`);
     else
       levels.forEach((l, i) => {
         const roles = l?.checkerRoles as readonly string[] | undefined;

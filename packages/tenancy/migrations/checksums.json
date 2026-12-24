@@ -42,5 +42,7 @@
   "0042_sealed_store.sql": "aee9af10e9d7e97d14a10bc9c5b08a141e0d9d892a65695882aad86af0795e8b",
   "0043_staff_elevation.sql": "b156f920f157c082ad23c9fbc7eb6b3a2c7403dc6ea7c56c93b5d20da1836afc",
   "0044_breakglass_review.sql": "8d449f4b30f9217b361b57ba7f0337b393a3f84819bbf53b52b84a63dd4c4d6c",
-  "0045_staff_security_devices.sql": "91ef22b0c137ab9dcf3efd924c5eab0c7e29418881386ffa5af69bff19d3a828"
+  "0045_staff_security_devices.sql": "91ef22b0c137ab9dcf3efd924c5eab0c7e29418881386ffa5af69bff19d3a828",
+  "0046_approval_ten_levels.sql": "edd9bb119416178c1e43a6fbe4e6ed3a6dbc3f16a66d0eaa2b46111a89da92d3",
+  "0047_approval_entity_and_approver_run.sql": "3e3e7521dca2a2d84b54a6064472857bddb5fcca6bd3b7a3d88840b7204aed52"
 }

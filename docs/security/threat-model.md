@@ -3264,6 +3264,13 @@ change adds a version-pinned key id, a length bound on `sign`, a startup check a
 - **Infrastructure:** the Terraform `signing_keys` are optional and empty by default; the key policy stays with the
   deployer. AWS does not rotate an asymmetric key, so a rotation is a new key and a new `kid`.
 
+### 3.312 One entity's officer at a level, and a delayed run in its approver's name (`tenancy/0046`, `0047`; PR-OH-22, PR-OH-24, R1-D-582, R1-D-583)
+
+- **S, E (a product claims a function or an entity):** at a level that names an entity the engine ignores the context's functions and its entity, and reads `tenancy.function_assignment` for exactly that entity in the deciding transaction. The maker is compared by user id and by subject. A trigger repeats the check, so an older process cannot approve on a claimed function. **Residual:** who holds a function is as good as its maker-checker assignment; the product chooses which entity a level names.
+- **E (the timer borrows a person's authority):** only the timers' service may ask for it. The approver is stored by the approving decision itself, never worked out later. The person's context is built from the platform's rows, the roles the product's own source gives now, and four scope keys picked by name; a tenant, a platform scope, a break-glass or an elevation cannot be added. Everything is checked twice, the second time with the rows locked in the transaction that makes the change. **Residual:** `approverNow` is trusted, as sign-in is; a role removed at the identity provider after that second read is not seen.
+- **T (a stopped change revived):** the stop is stored on the request, once, and nobody can clear it. Every way to run the request asks for an eligible person, and a trigger refuses to mark it executed for a service, an inactive user or its maker, even from an older process or after the option is removed. **Residual:** if the write that records a stop after the second check is lost, the next attempt checks again from the start, and could pass if the person was reinstated in between.
+- **R:** the ledger holds the check, the stop with its reason, and the run in the person's name with the trigger and the service that fired it. **D (a silent failure):** an executor's conflict is no longer taken for "already done"; it is retried and reported.
+
 ### 3.318 Markup from outside read differently by a check and by a browser (`notify`, `brand`, `cms`; R1-D-592)
 
 - **S, T (a hidden link, image or style sheet in an approved template or logo):** the email check splits a tag only at HTML's own

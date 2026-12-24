@@ -36,8 +36,18 @@ export function notifyApprovalNotifier(
   members: (ctx: KernelContext, role: string) => Promise<readonly string[]>,
   o: ApprovalNoticeOptions = {},
 ): {
-  requested(tx: Tx, r: ApprovalLike, roles: readonly string[]): Promise<void>;
-  reminder(tx: Tx, r: ApprovalLike, roles: readonly string[]): Promise<void>;
+  requested(
+    tx: Tx,
+    r: ApprovalLike,
+    roles: readonly string[],
+    people?: readonly string[],
+  ): Promise<void>;
+  reminder(
+    tx: Tx,
+    r: ApprovalLike,
+    roles: readonly string[],
+    people?: readonly string[],
+  ): Promise<void>;
   escalated(tx: Tx, r: ApprovalLike, role: string): Promise<void>;
   itemEscalated(
     tx: Tx,
@@ -47,17 +57,24 @@ export function notifyApprovalNotifier(
   ): Promise<void>;
   decided(tx: Tx, r: ApprovalLike, outcome: ApprovalOutcome): Promise<void>;
 } {
-  const to = async (tx: Tx, roles: readonly string[], maker: string) => {
+  // At a level that names a legal entity (R1-D-582) its officers are told by name, not the roles.
+  const to = async (
+    tx: Tx,
+    roles: readonly string[],
+    maker: string,
+    people?: readonly string[],
+  ) => {
+    if (people) return people.filter((u) => u !== maker).map((ref) => ({ ref }));
     const refs = new Set<string>();
     for (const role of roles)
       for (const u of await members(tx.ctx, role)) if (u !== maker) refs.add(u);
     return [...refs].map((ref) => ({ ref }));
   };
   return {
-    async requested(tx, r, roles) {
+    async requested(tx, r, roles, people) {
       if (!o.requested) return;
       // Whoever completed the last level cannot decide the next one, so is not asked to.
-      const recipients = (await to(tx, roles, r.makerId)).filter(
+      const recipients = (await to(tx, roles, r.makerId, people)).filter(
         (x) => x.ref !== tx.ctx.principal.id,
       );
       if (!recipients.length) return;
@@ -69,8 +86,8 @@ export function notifyApprovalNotifier(
         idempotencyKey: `approval.requested:${r.id}:${r.currentLevel ?? 1}`,
       });
     },
-    async reminder(tx, r, roles) {
-      const recipients = await to(tx, roles, r.makerId);
+    async reminder(tx, r, roles, people) {
+      const recipients = await to(tx, roles, r.makerId, people);
       if (!recipients.length) return;
       await notify.enqueue(tx, {
         class: "approval.reminder",
@@ -128,11 +145,17 @@ export function approvalNotices(
   members: (ctx: KernelContext, role: string) => Promise<readonly string[]>,
   engine: () => {
     checkersNow(ctx: KernelContext, r: ApprovalRecord): Promise<readonly string[]>;
+    checkerPeopleNow?(tx: Tx, r: ApprovalRecord): Promise<readonly string[] | null>;
   },
 ): ApprovalObserver {
   const n = notifyApprovalNotifier(notify, members, { requested: true });
   const open = async (tx: Tx, r: ApprovalRecord) =>
-    n.requested(tx, r, await engine().checkersNow(tx.ctx, r));
+    n.requested(
+      tx,
+      r,
+      await engine().checkersNow(tx.ctx, r),
+      (await engine().checkerPeopleNow?.(tx, r)) ?? undefined,
+    );
   return {
     onRequested: open,
     async onDecided(tx, r) {

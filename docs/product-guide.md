@@ -3956,6 +3956,64 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ld. A level decided by one entity's officer, and a delayed approval in its approver's name (`@infrabyx/tenancy`, `@infrabyx/workflow`, `@infrabyx/contracts`, `@infrabyx/notify`, `@infrabyx/config` minors; migration `tenancy` 0046; PR-OH-22, PR-OH-24; R1-D-582, R1-D-583)
+
+Run migrations `tenancy` 0046 and 0047 first. Both parts are off until you name them, and only when **every** process runs the new
+version. A request may now have up to **ten** levels.
+
+**One entity's officer decides a level.** Name the entity on the level:
+
+```ts
+await approvals.request(tx, {
+  action: "ops.transfer.approve",
+  riskClass: "R3",
+  payload,
+  levels: [
+    { checkerRoles: ["FN:FINANCE_HEAD"], entityRef: "ent_a" },
+    { checkerRoles: ["FN:FINANCE_HEAD"], entityRef: "ent_b" },
+  ],
+});
+```
+
+- `checkerRoles` holds functions only, and the action's `checkerRoles` must include level 1's. `entityRef` is the reference
+  you gave `TenantFunctions.assign`. **The function must be assigned per entity:** a person who holds it for the whole tenant
+  is refused, and so is another entity's officer.
+- The platform reads the assignment itself, in the deciding transaction and again in the database. What your context
+  says (`FN:…` roles, `entityId`) is ignored at such a level. The checker needs an active `tenancy.user` row.
+- The item in the Work Inbox and the `approval.requested` notice go to that entity's officers **by user id**, so your
+  `principal.id` must be the user id (a token with `uid`). If nobody holds the function, `ORG_ADMIN` is told. If you send
+  the notices yourself, use `engine.checkerPeopleNow(tx, request)`.
+
+**A delayed approval runs in its approver's name.** Today the timer's service runs it. To change that for an action:
+
+```ts
+createWorkflow({
+  // The person's status and roles NOW, from the source you sign people in with.
+  approverNow: async (tx, userId) => directory.statusOf(userId),
+});
+approvals.register("ops.limit.raise", {
+  checkerRoles: ["OH_CFO"],
+  delayMinutes: 60,
+  runDelayedAs: "approver",
+  // Optional: the units and branches your executor's row rules need. Nothing else is used.
+  approverScope: async (tx, { userId }) => ({ branchIds: await branchesOf(tx, userId) }),
+  execute,
+});
+```
+
+- **Give `approverNow` a true source.** The platform does not keep `tenancy.membership.roles` in step with your identity
+  provider. `memberStatus` is right only if you keep that table yourself. The same check is made at the approval, so
+  a wrong source is refused there and not after the delay.
+- When the delay is over the person must be active, a member, still hold what the last level asks for, and not be the
+  maker. The executor then runs in their context, under their row rules. The ledger names them and the timer.
+- **If a check fails, nothing runs and nothing will run by itself later**, even if the person is reinstated. The scheduled
+  action shows `failed`, the request stays `approved` with `runStoppedAt` and `runStopReason`, and the checkers get an
+  item. A person who may check it (not the maker) then calls `workflow.executeScheduled`, or it is cancelled as today.
+- For such a request `execute` and `consumeIn` refuse a service. If you run delayed requests yourself, without
+  `createWorkflow`, call `executeAsApprover` with the timers' service context.
+- **Fixed for every action:** a `ConflictError` thrown by your executor used to be taken for "already done", so the action
+  stayed scheduled and nobody was told. It is now retried and, after five attempts, reported to the checkers.
+
 ## 7lc. Linking a login whose account nobody ever used (`@infrabyx/connectors` minor; migration `connectors` 0020; #340 (2); R1-D-581)
 
 Someone types their email address once at sign-in and never enters the code. That opened an empty account, and until now the

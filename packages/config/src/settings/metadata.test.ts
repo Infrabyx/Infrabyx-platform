@@ -178,9 +178,9 @@ describe("@IPB-07-AT setting metadata: registration", () => {
     expect(bad({ ...levels([{ checkerRoles: ["FBX_CRO"] }]), checkerRole: "FBX_CCO" })).toMatch(
       /replaces checkerRole/,
     );
-    expect(bad(levels([]))).toMatch(/1 to 5 levels/);
-    expect(bad(levels(Array.from({ length: 6 }, () => ({ checkerRoles: ["FBX_CRO"] }))))).toMatch(
-      /1 to 5 levels/,
+    expect(bad(levels([]))).toMatch(/1 to 10 levels/);
+    expect(bad(levels(Array.from({ length: 11 }, () => ({ checkerRoles: ["FBX_CRO"] }))))).toMatch(
+      /1 to 10 levels/,
     );
     expect(bad(levels([{ checkerRoles: [] }]))).toMatch(/\[0\] has 1 to 16 checkerRoles/);
     expect(bad(levels([{ checkerRoles: ["cro"] }]))).toMatch(/\[0\] holds role names/);
