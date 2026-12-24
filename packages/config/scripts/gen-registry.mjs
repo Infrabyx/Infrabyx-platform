@@ -204,7 +204,9 @@ if (process.argv.includes("--check")) {
   let cur = "";
   try {
     cur = readFileSync(file, "utf8");
-  } catch {}
+  } catch {
+    // No file yet: it is stale.
+  }
   if (cur !== out) {
     console.error(
       "src/settings/registry.generated.ts is stale; run pnpm --filter @infrabyx/config gen:registry",
