@@ -37,6 +37,8 @@ import type {
   RevealRequest,
   RulesPort,
   ScheduleCitationTrace,
+  SimulatedAnswer,
+  SimulationOptions,
   SimulationReport,
 } from "@infrabyx/contracts/ports";
 import {
@@ -52,7 +54,7 @@ import {
 } from "@infrabyx/contracts/ports";
 import { RevealRefusalsRepeatedData } from "@infrabyx/contracts/events";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
-import { PRODUCT_ROLE_REGEX, TENANT_ROLES } from "@infrabyx/contracts/roles";
+import { PLATFORM_ROLES, PRODUCT_ROLE_REGEX, TENANT_ROLES } from "@infrabyx/contracts/roles";
 import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, FIELD_ALG, newId, type SecretKey } from "@infrabyx/crypto";
 import {
@@ -108,6 +110,8 @@ export const MAX_SIMULATION_INPUTS = 1000;
 const CACHE_SIZE = 256;
 /** Prefixes a product's publish checker role may never carry (R1-D-86). */
 const NON_TENANT_ROLE = /^(PLT|AGT|SVC|OPS)_/;
+/** Platform roles that never approve anything: read-only, support and finance. */
+const NEVER_CHECKS: readonly string[] = ["PLT_AUDITOR_RO", "PLT_SUPPORT", "PLT_FINANCE"];
 
 /** Reads the tenant's value of a parameter's setting (a `SettingsService` fits). */
 export interface RuleParameterSettings {
@@ -162,6 +166,19 @@ export interface RulesServiceOptions {
    */
   publishCheckerRoles?: readonly string[];
   /**
+   * The platform staff roles that check `rules.ruleset.publish` in a platform context (PR-EQ-043), in
+   * place of PLT_SECURITY_OFFICER and PLT_SUPER_ADMIN; an empty list: nobody does. Read-only, support
+   * and finance roles are refused. Maker ≠ checker and the R4 delay are unchanged.
+   */
+  publishPlatformCheckerRoles?: readonly string[];
+  /**
+   * The product's own check of a version that is about to be published (PR-EQ-043), for a rule set or a
+   * schedule. It runs in the publishing transaction, after the approval and the platform's own checks:
+   * throw, and nothing is published and the approval stays unused. It can only refuse. Do not call
+   * outside services in it.
+   */
+  publishCheck?: (tx: Tx, version: PublishingVersion) => Promise<void>;
+  /**
    * The product's access rule for an entitled reveal of one CONFIDENTIAL input in `explain`
    * (PR-LDC-59, R1-D-173). Without it `entitleReveal` always refuses and `explain` stays
    * name-only above INTERNAL.
@@ -184,6 +201,19 @@ export interface RulesServiceOptions {
    */
   revealRefusalAlert?: { threshold?: number; windowMinutes?: number };
 }
+
+/** What `publishCheck` is given. */
+export type PublishingVersion = {
+  key: string;
+  version: number;
+  digest: string;
+  approvalId: string;
+  /** When the version comes into force: now, or its scheduled date. */
+  effectiveFrom: Date;
+} & (
+  | { kind: "ruleset"; ruleSetId: string; body: RuleSetBody }
+  | { kind: "schedule"; body: ParameterScheduleBodyType }
+);
 
 /** The part of the shared rate limiter the reveal alert uses (`RateLimiter.hit`). */
 export interface RevealRefusalCounter {
@@ -274,6 +304,9 @@ export interface ParameterScheduleVersion {
   effectiveTo: string | null;
 }
 
+/** The last version published, and whether its date has come by the database clock. */
+type Last<T> = T & { in_force: boolean };
+
 interface RuleSetRow {
   id: string;
   tenant_id: string;
@@ -354,11 +387,15 @@ export class RulesService implements RulesPort {
         !((TENANT_ROLES as readonly string[]).includes(r) || PRODUCT_ROLE_REGEX.test(r))
       )
         throw new Error(`publishCheckerRoles: ${r} is not a tenant or product role`);
+    const platform = opts.publishPlatformCheckerRoles;
+    for (const r of platform ?? [])
+      if (!(PLATFORM_ROLES as readonly string[]).includes(r) || NEVER_CHECKS.includes(r))
+        throw new Error(`publishPlatformCheckerRoles: ${r} is not a platform role that may check`);
     opts.approvals.register(PUBLISH_ACTION, {
-      ...(extra.length
+      ...(extra.length || platform
         ? {
             checkerRoles: [...new Set([...DEFAULT_TENANT_CHECKERS, ...extra])],
-            platformCheckerRoles: DEFAULT_PLATFORM_CHECKERS,
+            platformCheckerRoles: platform ? [...platform] : DEFAULT_PLATFORM_CHECKERS,
           }
         : {}),
       // One action publishes rule sets and parameter schedules alike (PR-LDC-57, R1-D-175): a
@@ -509,8 +546,8 @@ export class RulesService implements RulesPort {
             meta: { rule_set_id: ruleSetId, version },
           });
         if (effectiveFrom) await this.checkCutover(tx, effectiveFrom);
-        await this.refuseScheduled(tx, ruleSetId);
-        const current = await this.publishedRow(tx, ruleSetId);
+        const current = await this.lastPublished(tx, ruleSetId);
+        refuseBeforeLast(current, effectiveFrom, { rule_set_id: ruleSetId });
         const { id } = await this.o.approvals.request(tx, {
           action: PUBLISH_ACTION,
           riskClass: "R4",
@@ -594,7 +631,6 @@ export class RulesService implements RulesPort {
         detail: "the version no longer matches the approved request",
         meta: { rule_set_id: ruleSetId, version },
       });
-    await this.refuseScheduled(tx, ruleSetId);
     // The cut-over: the requested instant, or now when the approval came after it (PR-LDC-34). The
     // version in force keeps applying until then; both windows meet exactly at the cut-over.
     const requested = typeof payload.effectiveFrom === "string" ? payload.effectiveFrom : null;
@@ -604,6 +640,17 @@ export class RulesService implements RulesPort {
         [requested],
       )
     ).rows[0]!.cut;
+    refuseBeforeLast(await this.lastPublished(tx, ruleSetId), cut, { rule_set_id: ruleSetId });
+    await this.o.publishCheck?.(tx, {
+      kind: "ruleset",
+      ruleSetId,
+      key: set.key,
+      version,
+      digest: v.digest,
+      approvalId,
+      effectiveFrom: cut,
+      body: v.body,
+    });
     const prev = await tx.query<{ version: number }>(
       `update rules.rule_set_version set state = 'retired', effective_to = $2
         where rule_set_id = $1 and state = 'published' returning version`,
@@ -793,8 +840,8 @@ export class RulesService implements RulesPort {
             meta: { schedule: key, version },
           });
         if (effectiveFrom) await this.checkCutover(tx, effectiveFrom);
-        await this.refuseScheduledSchedule(tx, key);
-        const current = await this.scheduleInForce(tx, key);
+        const current = await this.lastPublishedSchedule(tx, key);
+        refuseBeforeLast(current, effectiveFrom, { schedule: key });
         const { id } = await this.o.approvals.request(tx, {
           action: PUBLISH_ACTION,
           riskClass: "R4",
@@ -868,15 +915,13 @@ export class RulesService implements RulesPort {
         key: string;
         published: number | null;
         draft: number | null;
-        scheduled: number | null;
-        scheduled_from: Date | null;
+        scheduled: { version: number; at: string }[] | null;
       }>(
         `select s.key,
                 max(v.version) filter (where v.state in ('published', 'retired')
                   and v.effective_from <= now() and (v.effective_to is null or v.effective_to > now())) as published,
                 max(v.version) filter (where v.state in ('draft', 'pending_approval')) as draft,
-                max(v.version) filter (where v.state = 'published' and v.effective_from > now()) as scheduled,
-                max(v.effective_from) filter (where v.state = 'published' and v.effective_from > now()) as scheduled_from
+                ${SCHEDULED_VERSIONS} as scheduled
            from rules.parameter_schedule s
            left join rules.parameter_schedule_version v on v.key = s.key
           group by s.key
@@ -886,8 +931,7 @@ export class RulesService implements RulesPort {
         key: x.key,
         publishedVersion: x.published,
         draftVersion: x.draft,
-        scheduledVersion: x.scheduled,
-        scheduledFrom: x.scheduled_from ? x.scheduled_from.toISOString() : null,
+        ...scheduledOf(x.scheduled),
       }));
     });
   }
@@ -940,7 +984,6 @@ export class RulesService implements RulesPort {
         detail: "the schedule version no longer matches the approved request",
         meta: { schedule: key, version },
       });
-    await this.refuseScheduledSchedule(tx, key);
     const requested = typeof payload.effectiveFrom === "string" ? payload.effectiveFrom : null;
     const cut = (
       await tx.query<{ cut: Date }>(
@@ -948,6 +991,16 @@ export class RulesService implements RulesPort {
         [requested],
       )
     ).rows[0]!.cut;
+    refuseBeforeLast(await this.lastPublishedSchedule(tx, key), cut, { schedule: key });
+    await this.o.publishCheck?.(tx, {
+      kind: "schedule",
+      key,
+      version,
+      digest: v.digest,
+      approvalId,
+      effectiveFrom: cut,
+      body: v.body,
+    });
     const prev = await tx.query<{ version: number }>(
       `update rules.parameter_schedule_version set state = 'retired', effective_to = $2
         where key = $1 and state = 'published' returning version`,
@@ -1005,19 +1058,16 @@ export class RulesService implements RulesPort {
     return r.rows[0] ?? null;
   }
 
-  /** One scheduled cut-over at a time per schedule, as for rule sets (R1-D-113). */
-  private async refuseScheduledSchedule(tx: Tx, key: string): Promise<void> {
-    const r = await tx.query<{ version: number; effective_from: Date }>(
-      `select version, effective_from from rules.parameter_schedule_version
-        where key = $1 and state = 'published' and effective_from > now()`,
+  /** The last version published: the one in force, or the last of those waiting. Locked. */
+  private async lastPublishedSchedule(
+    tx: Tx,
+    key: string,
+  ): Promise<Last<ScheduleVersionRow> | null> {
+    const r = await tx.query<Last<ScheduleVersionRow>>(
+      `select *, effective_from <= now() as in_force from rules.parameter_schedule_version where key = $1 and state = 'published' for update`,
       [key],
     );
-    const s = r.rows[0];
-    if (s)
-      throw new IpbError("IPB-RULE-003", {
-        detail: `version ${s.version} comes into force at ${s.effective_from.toISOString()}; publish again after it`,
-        meta: { schedule: key, version: s.version },
-      });
+    return r.rows[0] ?? null;
   }
 
   /** A requested cut-over is now or later, at most `MAX_CUTOVER_DAYS` ahead (PR-LDC-34). */
@@ -1218,15 +1268,13 @@ export class RulesService implements RulesPort {
         owner_module: string;
         published: number | null;
         draft: number | null;
-        scheduled: number | null;
-        scheduled_from: Date | null;
+        scheduled: { version: number; at: string }[] | null;
       }>(
         `select s.id, s.key, s.owner_module,
                 max(v.version) filter (where v.state in ('published', 'retired')
                   and v.effective_from <= now() and (v.effective_to is null or v.effective_to > now())) as published,
                 max(v.version) filter (where v.state in ('draft', 'pending_approval')) as draft,
-                max(v.version) filter (where v.state = 'published' and v.effective_from > now()) as scheduled,
-                max(v.effective_from) filter (where v.state = 'published' and v.effective_from > now()) as scheduled_from
+                ${SCHEDULED_VERSIONS} as scheduled
            from rules.rule_set s left join rules.rule_set_version v on v.rule_set_id = s.id
           group by s.id, s.key, s.owner_module
           order by s.key`,
@@ -1237,17 +1285,20 @@ export class RulesService implements RulesPort {
         ownerModule: x.owner_module,
         publishedVersion: x.published,
         draftVersion: x.draft,
-        scheduledVersion: x.scheduled,
-        scheduledFrom: x.scheduled_from ? x.scheduled_from.toISOString() : null,
+        ...scheduledOf(x.scheduled),
       }));
     });
   }
 
-  /** Run inputs on a version and on the published one; report what changes. Inputs are not stored. */
+  /**
+   * Run inputs on a version (a draft included) and on the published one; report what changes, and with
+   * `answers` the version's full answer to each input. Neither inputs nor answers are stored.
+   */
   async simulate(
     ctx: KernelContext,
     ref: Required<Pick<RuleSetRef, "ruleSetId" | "version">>,
     inputs: unknown[],
+    opts: SimulationOptions = {},
   ): Promise<SimulationReport> {
     if (inputs.length > MAX_SIMULATION_INPUTS)
       throw new IpbError("IPB-RULE-001", { detail: `at most ${MAX_SIMULATION_INPUTS} inputs` });
@@ -1261,8 +1312,16 @@ export class RulesService implements RulesPort {
     const pv = await this.resolveParameters(ctx, v.body, null);
     const pb = base ? await this.resolveParameters(ctx, base.body, null) : null;
     const changed: SimulationReport["changed"] = [];
+    const answers: SimulatedAnswer[] = [];
     for (const [index, input] of inputs.entries()) {
       const after = parameterRefusal(pv) ?? (await this.run(v, input, pv.values));
+      if (opts.answers)
+        answers.push({
+          outcome: after.outcome,
+          outputs: after.outputs,
+          ruleIds: after.ruleIds,
+          reason: after.reason,
+        });
       const before =
         base && pb ? (parameterRefusal(pb) ?? (await this.run(base, input, pb.values))) : null;
       if (before && sameResult(before, after)) continue;
@@ -1303,12 +1362,13 @@ export class RulesService implements RulesPort {
             version: ref.version,
             input_count: inputs.length,
             ...summary,
+            ...(opts.answers ? { answers_returned: true } : {}),
           },
         });
       },
       { action: "rules.simulation.run" },
     );
-    return { runId, inputCount: inputs.length, changed };
+    return { runId, inputCount: inputs.length, changed, ...(opts.answers ? { answers } : {}) };
   }
 
   /**
@@ -1947,20 +2007,47 @@ export class RulesService implements RulesPort {
     return r.rows[0] ?? null;
   }
 
-  /** One scheduled cut-over at a time: a new publication waits until the pending one is in force. */
-  private async refuseScheduled(tx: Tx, id: string): Promise<void> {
-    const r = await tx.query<{ version: number; effective_from: Date }>(
-      `select version, effective_from from rules.rule_set_version
-        where rule_set_id = $1 and state = 'published' and effective_from > now()`,
+  /** The last version published: the one in force, or the last of those waiting. Locked. */
+  private async lastPublished(tx: Tx, id: string): Promise<Last<VersionRow> | null> {
+    const r = await tx.query<Last<VersionRow>>(
+      `select *, effective_from <= now() as in_force from rules.rule_set_version where rule_set_id = $1 and state = 'published' for update`,
       [id],
     );
-    const s = r.rows[0];
-    if (s)
-      throw new IpbError("IPB-RULE-003", {
-        detail: `version ${s.version} comes into force at ${s.effective_from.toISOString()}; publish again after it`,
-        meta: { rule_set_id: id, version: s.version },
-      });
+    return r.rows[0] ?? null;
   }
+}
+
+/**
+ * Versions wait for their dates in the order they were published (PR-EQ-043): a new one takes effect
+ * after the last one published, whether that is in force or still waiting.
+ */
+function refuseBeforeLast(
+  last: { version: number; effective_from: Date | null; in_force: boolean } | null,
+  cut: Date | null,
+  meta: Record<string, unknown>,
+): void {
+  const at = last?.effective_from;
+  if (!last || !at || (cut ? at.getTime() < cut.getTime() : last.in_force)) return;
+  throw new IpbError("IPB-RULE-003", {
+    detail: `version ${last.version} comes into force at ${at.toISOString()}; the next version must take effect after it`,
+    meta: { ...meta, version: last.version },
+  });
+}
+
+/** The versions waiting for their dates, the next one first; a waiting one may already have a successor. */
+const SCHEDULED_VERSIONS = `json_agg(json_build_object('version', v.version, 'at', v.effective_from) order by v.effective_from)
+                  filter (where v.state in ('published', 'retired') and v.effective_from > now())`;
+
+function scheduledOf(rows: { version: number; at: string }[] | null) {
+  const scheduled = (rows ?? []).map((r) => ({
+    version: r.version,
+    effectiveFrom: new Date(r.at).toISOString(),
+  }));
+  return {
+    scheduledVersion: scheduled[0]?.version ?? null,
+    scheduledFrom: scheduled[0]?.effectiveFrom ?? null,
+    scheduled,
+  };
 }
 
 /** Schedules are written in a platform context in `tnt_platform` only (PR-LDC-57). */

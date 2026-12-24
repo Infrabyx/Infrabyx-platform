@@ -3337,6 +3337,30 @@ New flow: a person writes about their own data; the tenant's desk reads it, asks
 - **S (a forged client address):** the new import path is the same function with the same trusted-proxy rule; only the database
   driver is left out.
 
+### 3.316 Link variables, logos and drafts in tenant email templates (`notify`; PR-EQ-040, R1-D-590)
+
+New data: `notify.template_draft`, tenant-owned under forced RLS. A draft is never sent.
+
+- **S (a variable turns the tenant's email into phishing):** a variable is a link only as the whole quoted `href`, and only
+  where the product names the hosts. The value is checked at every delivery and preview: https, a named host or one under it,
+  no user name, port, backslash or character a browser drops. The delivery fails closed.
+- **I (a one-time link in an error or a log):** the refusal names the class and the variable, never the address.
+- **S (a notification replaces the logo):** `brand_logo` is reserved and filled only by the product; it cannot be a link or
+  text. The logo address must be https. Loading it tells the image's host that the mail was opened: products should serve it
+  from their own host.
+- **T (a draft skips the checker):** `proposeDraft` goes through `requestChange` with the same checks and approval, and the
+  draft is removed in the same transaction, so it is proposed once.
+
+### 3.317 Publishing rules: a product's check and versions dated ahead (`rules`; PR-EQ-043, R1-D-591)
+
+- **E (a product widens who may publish):** the product can name platform staff roles only; read-only, support and finance
+  roles are refused at start-up. The maker is still refused and the R4 delay stays.
+- **T (two versions in force at once, or none):** a new version must take effect after the last one published, checked again
+  under a lock when it is published; each window ends where the next begins.
+- **T (a product's check that allows):** it can only refuse, after the platform's own checks, inside the same transaction.
+- **I (personal data in simulation results):** answers go back only to the caller, who gave the inputs; the run and the ledger
+  keep neither.
+
 ### 3.319 Staff keys known only from events, and off without a checker (`tenancy/0048`, `config/0012`, `passkeyEventsOf`; owner answer #347, R1-D-594)
 
 - **R (a key added, used and removed between two reads):** the job reads the identity provider's own events and announces an "added" event that no known key accounts for. One key accounts for one event, of its own kind and at its own date, and keeps that event's id, so two keys added within the same seconds are still two. **S (an event that names an older key):** the browser sends the key id of an "added" event unchecked; it is neither used nor passed on. **D (events turned off, or a flood of them):** a realm that keeps none is told apart from one where nothing happened; the job says so and the readiness warns. A failing event store never stops the listing, so a key that stays is announced all the same. A person who makes thousands of events (password changes write the same type) only slows the reading of their own: it goes on from where it stopped, and the result names them until it is through. Events deleted before they were read are named as a gap. **Residual:** somebody who administers the realm itself can turn the events off or delete them; the readiness then warns, but what was deleted is lost.

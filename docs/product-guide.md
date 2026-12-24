@@ -3956,6 +3956,46 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7ln. The client's address in an app without a database (`@infrabyx/tenancy` minor; PR-EQ-045)
+
+`import { clientAddress, clientLimitKey } from "@infrabyx/tenancy/client-address"` loads no PostgreSQL driver. The names at
+`@infrabyx/tenancy` stay.
+
+## 7ll. Publishing rules: your own check, platform checkers, dates ahead and full answers (`@infrabyx/rules` minor; PR-EQ-043; R1-D-591)
+
+No migration. Nothing changes until you use a part, except that a second version may now wait for its date.
+
+- **Your own check:** `new RulesService({ publishCheck: async (tx, v) => { … } })` runs in the publishing transaction, for rule
+  sets (`v.kind === "ruleset"`) and schedules. Read your own tables through `tx` and throw to refuse. Nothing is published
+  then, and the approval can be run again once the cause is gone. Do not call outside services in it.
+- **Platform checkers:** `publishPlatformCheckerRoles: ["PLT_LEGAL_REVIEWER"]` replaces the security officer and the super
+  administrator for publications in a platform context. Name every role that may check.
+- **Several versions waiting:** publish each with a later `effectiveFrom` than the last one. An earlier date, or none, is
+  refused with `IPB-RULE-003`. `listRuleSets` and `listSchedules` give all of them in `scheduled`, the next one first.
+  `scheduledVersion` is the next one to come into force.
+- **A draft's answers:** `simulate(ctx, { ruleSetId, version }, inputs, { answers: true })` adds `answers`, one for each input
+  in the same order: outcome, outputs, matched rows and reason. They are not stored; keep them yourself if you need them.
+
+## 7lk. Notification templates: drafts, link variables, the logo and SMS by language (`@infrabyx/notify` minor; PR-EQ-040; R1-D-590)
+
+**Migration `notify` 0012**, a new table: run it before the code that saves drafts.
+
+- **Drafts:** `store.saveDraft(ctx, change, { revision })` keeps an unfinished template (0 for a new one) and returns
+  `findings`, what a proposal would be refused for. `draft`, `drafts` and `discardDraft` read and remove it.
+  `proposeDraft(ctx, approvals, key, revision)` sends it to the checker with every usual check. A revision that is not the
+  latest is refused.
+- **A link from a variable:** write `<a href="{{link}}">`, with nothing else in the attribute. Name the hosts in **both**
+  places: `lint: { linkHosts }` of `TenantTemplateStore`, and `emailTemplates: { linkHosts }` of `NotifyService`. Without them
+  such a template is refused. A value that is not an https address on those hosts fails the delivery
+  (`template_link_refused`). **Links written out in a template are now checked against the same hosts at delivery, once you
+  name them in `NotifyService`:** check your tenants' active templates first.
+- **The brand's logo:** `<img src="{{brand_logo}}" alt="Your brand">`. Give `lint: { brandLogo: true }` to the store and
+  `emailTemplates: { logo: async (ctx) => ({ url }) }` to the service; the address is public and https. Return `null` for a
+  tenant with no logo: the alt text takes its place.
+- **SMS by language:** in the class, `templates.sms.by_locale: { hi: { dlt_template_id, vars } }`. The recipient's locale is
+  used, then its language, then the class's own template. Leave `vars` out to keep the class's order. The sender and the DLT
+  entity stay the same.
+
 ## 7lj. Frame, text size, settings, confirmations and navigation parts (`@infrabyx/ui` minor; PR-EQ-036, 037, 038, 042, 048; R1-D-589)
 
 No migration. Each part is optional. **Two things change for everybody:** the scrim behind dialogs, drawers and sheets is now

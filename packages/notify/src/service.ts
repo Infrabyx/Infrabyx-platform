@@ -104,7 +104,12 @@ import {
 import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/tenancy";
 import type { Catalogue } from "./catalogue.js";
 import { assertPreferences, effectiveChannels, isCollectionClass, timing } from "./routing.js";
-import { renderEmailTemplate } from "./template-lint.js";
+import {
+  BRAND_LOGO_VARIABLE,
+  renderEmailTemplate,
+  smsLocaleEntry,
+  type EmailLogo,
+} from "./template-lint.js";
 import { TemplateUnavailable } from "./template-unavailable.js";
 import {
   MAX_STAFF_RECIPIENTS,
@@ -214,6 +219,16 @@ export interface NotifyServiceOptions {
    * store is `TenantTemplateStore` (`store.resolver.resolve`; PR-LDC-27, R1-D-90).
    */
   templates?: TemplateResolver;
+  /**
+   * What a tenant's own HTML email may hold beyond its text (PR-EQ-040), checked at every delivery and
+   * preview. Give `TenantTemplateStore` the same `lint.linkHosts`, and `lint.brandLogo: true` with `logo`.
+   */
+  emailTemplates?: {
+    /** The hosts a link may lead to (exact or a subdomain), for written links and link variables. */
+    linkHosts?: readonly string[];
+    /** The logo for `<img src="{{brand_logo}}">`; null: the image's alt text takes its place. */
+    logo?: (ctx: KernelContext) => Promise<EmailLogo | null>;
+  };
   /** Leave due deliveries for `dispatchDue` (a worker) instead of delivering after `send`. */
   deferDelivery?: boolean;
   /** Operational log of the dispatcher's cross-tenant reads (the ledger has them as well). */
@@ -1197,7 +1212,20 @@ export class NotifyService implements NotifyPort {
         : checked(cls, "email", given);
     const key = own ? own.key : cls.templates.email?.key;
     if (!e || !key) throw notConfigured("EMAIL");
-    const content = own?.content ? renderEmailTemplate(cls, own.content, n.vars ?? {}) : undefined;
+    const et = this.o.emailTemplates;
+    const wantsLogo = own?.content?.html?.includes(BRAND_LOGO_VARIABLE) === true;
+    const content = own?.content
+      ? renderEmailTemplate(
+          cls,
+          own.content,
+          n.vars ?? {},
+          {
+            ...(et?.linkHosts ? { linkHosts: et.linkHosts } : {}),
+            ...(et?.logo ? { brandLogo: true } : {}),
+          },
+          wantsLogo && et?.logo ? await et.logo(ctx) : null,
+        )
+      : undefined;
     if (content && e.port.descriptor.capabilities?.content !== "native")
       throw new PortError("IPB-PORT-001", "EMAIL", {
         adapter: e.port.descriptor.adapter,
@@ -1232,8 +1260,7 @@ export class NotifyService implements NotifyPort {
       ? { id: own.dltTemplateId, vars: own.vars, sender: own.senderId, entity: own.dltEntityId }
       : cls.templates.sms && s
         ? {
-            id: cls.templates.sms.dlt_template_id,
-            vars: cls.templates.sms.vars,
+            ...catalogueSms(cls.templates.sms, n.locale),
             sender: s.senderId,
             entity: s.dltEntityId,
           }
@@ -2742,7 +2769,7 @@ export class NotifyService implements NotifyPort {
           body: `template ${cls.templates.email.key}`,
         };
       else if (ch === "sms" && cls.templates.sms)
-        channels.sms = { body: `DLT ${cls.templates.sms.dlt_template_id}` };
+        channels.sms = { body: `DLT ${catalogueSms(cls.templates.sms, locale).id}` };
       else if (ch === "whatsapp" && cls.templates.whatsapp)
         channels.whatsapp = { body: `template ${cls.templates.whatsapp.name}` };
     }
@@ -2857,6 +2884,8 @@ const TEMPLATE_REFUSALS: ReadonlySet<string> = new Set([
   "template_missing",
   "template_variable_missing",
   "content_unsupported",
+  "template_link_refused",
+  "template_logo_refused",
 ]);
 interface RefusedTemplate {
   classId: string;
@@ -2907,6 +2936,15 @@ export function positional(
       });
     return vars[k];
   });
+}
+
+/** The class's DLT template for a locale: its own entry, its language's, else the class's (PR-EQ-040). */
+export function catalogueSms(
+  sms: NonNullable<NotificationClass["templates"]["sms"]>,
+  locale: string | null,
+): { id: string; vars: readonly string[] | undefined } {
+  const own = smsLocaleEntry(sms, locale);
+  return { id: own?.dlt_template_id ?? sms.dlt_template_id, vars: own?.vars ?? sms.vars };
 }
 
 /**

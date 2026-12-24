@@ -521,3 +521,114 @@ describe("R1-D-592 a refused template is never silent", () => {
     ]);
   });
 });
+
+describe("PR-EQ-040: a template's draft", () => {
+  const key = { class: CLASS, channel: "email", locale: "mr" } as const;
+  const a = maker("tnt_a");
+  let rev = 0;
+
+  it("is kept unfinished, with what a proposal would be refused for, and is never sent", async () => {
+    const r = await store.saveDraft(a, { ...key, subject: "", text: "{{other}}" }, { revision: 0 });
+    rev = r.draft.revision;
+    expect(r.draft).toMatchObject({ updatedBy: a.principal.id, change: key });
+    expect(r.findings.map((f) => f.field)).toEqual(["subject", "text"]);
+    expect(await store.history(a, CLASS, "email", "mr")).toEqual([]);
+    await expect(store.proposeDraft(a, engine, key, rev)).rejects.toThrow(/refused/);
+    expect((await store.draft(a, key))?.revision).toBe(rev);
+  });
+
+  it("two people do not overwrite each other, and another tenant sees nothing", async () => {
+    await expect(
+      store.saveDraft(a, { ...key, subject: "x", text: "y" }, { revision: 0 }),
+    ).rejects.toThrow(/changed/);
+    const r = await store.saveDraft(a, { ...key, subject: "S", text: "T" }, { revision: rev });
+    expect(r.findings).toEqual([]);
+    expect(r.draft.revision).toBeGreaterThan(rev);
+    await expect(store.discardDraft(a, key, rev)).rejects.toThrow(/changed/);
+    rev = r.draft.revision;
+    expect(await store.draft(maker("tnt_b"), key)).toBeNull();
+    expect(await store.drafts(maker("tnt_b"))).toEqual([]);
+    expect(await store.drafts(a)).toHaveLength(1);
+  });
+
+  it("needs a tenant's maker, a known field and a known class", async () => {
+    const change = { ...key, subject: "S", text: "T" };
+    await expect(
+      store.saveDraft(withTenant("tnt_a", ["ORG_MEMBER"]), change, { revision: rev }),
+    ).rejects.toMatchObject({ code: "IPB-UX-011" });
+    await expect(
+      store.saveDraft(a, { ...change, revert: true } as never, { revision: rev }),
+    ).rejects.toThrow(/no field revert/);
+    await expect(
+      store.saveDraft(a, { ...change, class: "no.such" }, { revision: rev }),
+    ).rejects.toMatchObject({ code: "IPB-NTF-002" });
+  });
+
+  it("is gone once it is proposed, by one proposal only", async () => {
+    const both = await Promise.allSettled([
+      store.proposeDraft(a, engine, key, rev),
+      store.proposeDraft(a, engine, key, rev),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await store.draft(a, key)).toBeNull();
+    expect(await store.history(a, CLASS, "email", "mr")).toMatchObject([
+      { state: "proposed", email: { subject: "S", text: "T" } },
+    ]);
+    const led = await db.admin.query<{ action: string }>(
+      `select action from audit.ledger where resource_type = 'notification_template_draft' order by seq`,
+    );
+    expect(led.rows.map((x) => x.action)).toEqual(Array(2).fill("notify.template.draft_save"));
+  });
+
+  it("an SMS draft names a template; discarding it is in the ledger", async () => {
+    const smsKey = { class: CLASS, channel: "sms", locale: "mr" } as const;
+    const r = await store.saveDraft(a, { ...smsKey, dltTemplateId: "12" }, { revision: 0 });
+    expect(r.findings[0]?.message).toMatch(/not registered/);
+    await store.discardDraft(a, smsKey, r.draft.revision);
+    expect(await store.draft(a, smsKey)).toBeNull();
+    // Another draft begun afterwards never has the old one's revision: an old page cannot touch it.
+    const next = await store.saveDraft(a, { ...smsKey, dltTemplateId: "34" }, { revision: 0 });
+    expect(next.draft.revision).not.toBe(r.draft.revision);
+    await expect(store.proposeDraft(a, engine, smsKey, r.draft.revision)).rejects.toThrow(
+      /changed/,
+    );
+    await expect(
+      store.saveDraft(a, { ...smsKey, dltTemplateId: "56" }, { revision: r.draft.revision }),
+    ).rejects.toThrow(/changed/);
+    await store.discardDraft(a, smsKey, next.draft.revision);
+  });
+});
+
+describe("PR-EQ-040: link hosts and the logo at delivery", () => {
+  it("the service checks the address with its own hosts, and fails closed without them", async () => {
+    const template = {
+      channel: "email" as const,
+      key: CLASS,
+      content: {
+        subject: "S",
+        text: "T",
+        html: '<img src="{{brand_logo}}" alt="Us"><a href="{{court}}">Open</a>',
+      },
+    };
+    const preview = (s: NotifyService, court: string) =>
+      s.previewTemplate(maker("tnt_a"), CLASS, "email", "en", { ...vars, court }, { template });
+    const s = new NotifyService(
+      options({
+        emailTemplates: {
+          linkHosts: ["example.test"],
+          logo: async (ctx) => ({ url: `https://assets.example.test/${ctx.tenantId}.png` }),
+        },
+      }),
+    );
+    const p = await preview(s, "https://app.example.test/x");
+    expect(p.channel === "email" && p.message.content?.html).toBe(
+      '<img src="https://assets.example.test/tnt_a.png" alt="Us"><a href="https://app.example.test/x">Open</a>',
+    );
+    await expect(preview(s, "https://evil.test/x")).rejects.toMatchObject({
+      meta: { reason: "template_link_refused" },
+    });
+    await expect(preview(svc, "https://app.example.test/x")).rejects.toMatchObject({
+      meta: { reason: "template_invalid" },
+    });
+  });
+});

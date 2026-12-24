@@ -10,6 +10,7 @@ import {
   type NotificationClass,
   type NotifyChannel,
 } from "@infrabyx/contracts/ports";
+import { BRAND_LOGO_VARIABLE } from "./template-lint.js";
 
 /** The platform file shipped with this package. */
 export const PLATFORM_CATALOGUE_PATH = join(
@@ -72,8 +73,12 @@ export function lintCatalogues(
       if (c.variables) {
         const declared = new Set(c.variables);
         if (declared.size !== c.variables.length) at("variables lists a name twice");
+        if (declared.has(BRAND_LOGO_VARIABLE)) at(`${BRAND_LOGO_VARIABLE} is a reserved name`);
         for (const [ch, vars] of [
           ["sms", c.templates.sms?.vars],
+          ...Object.entries(c.templates.sms?.by_locale ?? {}).map(
+            ([l, t]) => [`sms (${l})`, t.vars] as const,
+          ),
           ["whatsapp", c.templates.whatsapp?.vars],
         ] as const)
           for (const v of vars ?? [])

@@ -600,7 +600,7 @@ describe("a scheduled cut-over (PR-LDC-34)", () => {
       scheduledVersion: 2,
       scheduledFrom: at.toISOString(),
     });
-    // One scheduled cut-over at a time.
+    // While one waits, the next must take effect after it (now is before it).
     const { version: v3 } = await svc.saveDraft(maker, first.ruleSetId, nba());
     await expect(svc.publish(maker, first.ruleSetId, v3)).rejects.toMatchObject({
       code: "IPB-RULE-003",

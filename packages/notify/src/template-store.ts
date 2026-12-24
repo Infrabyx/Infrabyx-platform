@@ -28,6 +28,8 @@ import {
   TemplateLintError,
   lintEmailTemplate,
   lintOptionsFor,
+  smsLocaleEntry,
+  TEMPLATE_LIMITS,
   templateVariables,
   type TemplateFinding,
   type TemplateLintOptions,
@@ -100,6 +102,24 @@ export type TemplateChange =
   | { class: string; channel: "sms"; locale: string; dltTemplateId: string }
   | { class: string; channel: "whatsapp"; locale: string; name: string; lang: string }
   | { class: string; channel: TemplateChannel; locale: string; revert: true };
+
+/** Which template: one for each class, channel and locale. */
+export interface TemplateKey {
+  class: string;
+  channel: TemplateChannel;
+  locale: string;
+}
+
+/** What a draft may hold: a change that is not a revert, finished or not. */
+export type TemplateDraftChange = Exclude<TemplateChange, { revert: true }>;
+
+/** An unfinished change, kept until it is proposed or thrown away (PR-EQ-040). */
+export interface TemplateDraft {
+  change: TemplateDraftChange;
+  revision: number;
+  updatedBy: string;
+  updatedAt: Date;
+}
 
 export interface TenantTemplate {
   id: string;
@@ -240,7 +260,11 @@ export function templateLocales(
         ? cls.templates.whatsapp?.lang[0]?.split(/[-_]/)[0]
         : undefined;
   const out: string[] = [];
-  for (const l of [locale, locale?.split("-")[0], first ?? "en"])
+  // A class with a DLT template in the recipient's language sends that one, not the tenant's template
+  // of another language (PR-EQ-040).
+  const last =
+    channel === "sms" && smsLocaleEntry(cls.templates.sms, locale) ? undefined : (first ?? "en");
+  for (const l of [locale, locale?.split("-")[0], last])
     if (l && LOCALE.test(l) && !out.includes(l)) out.push(l);
   return out;
 }
@@ -285,10 +309,19 @@ export class TenantTemplateStore {
    * stored as a `proposed` version and sent for approval in the same transaction. Nothing changes
    * for delivery until a tenant checker approves it.
    */
-  async requestChange(
+  requestChange(
     ctx: KernelContext,
     approvals: ApprovalGateway,
     change: TemplateChange,
+  ): Promise<{ approvalId: string; templateId: string; version: number }> {
+    return this.raise(ctx, approvals, change);
+  }
+
+  private async raise(
+    ctx: KernelContext,
+    approvals: ApprovalGateway,
+    change: TemplateChange,
+    draft?: number,
   ): Promise<{ approvalId: string; templateId: string; version: number }> {
     assertMaker(ctx);
     const cls = this.o.catalogue.get(change.class);
@@ -305,6 +338,7 @@ export class TenantTemplateStore {
       ctx,
       async (tx) => {
         const key = [ctx.tenantId, cls.id, change.channel, change.locale];
+        if (draft !== undefined) await this.dropDraft(tx, key, draft);
         const latest = await tx.query<{ version: number; state: string }>(
           `select version, state from notify.tenant_template
             where tenant_id = $1 and class_id = $2 and channel = $3 and locale = $4
@@ -380,6 +414,123 @@ export class TenantTemplateStore {
       },
       { action: "notify.template.propose" },
     );
+  }
+
+  /** The draft kept for one template, if there is one (PR-EQ-040). It is never sent. */
+  async draft(ctx: KernelContext, of: TemplateKey): Promise<TemplateDraft | null> {
+    return this.o.kernel.read(ctx, (tx) => this.draftRow(tx, of));
+  }
+
+  /** The tenant's drafts, the one changed last first. */
+  async drafts(ctx: KernelContext): Promise<TemplateDraft[]> {
+    return this.o.kernel.read(ctx, async (tx) =>
+      (
+        await tx.query<DraftRow>(
+          `select ${DRAFT_COLUMNS} from notify.template_draft where tenant_id = $1
+            order by updated_at desc, class_id, channel, locale limit 500`,
+          [ctx.tenantId],
+        )
+      ).rows.map(toDraft),
+    );
+  }
+
+  /**
+   * Keep an unfinished change (PR-EQ-040). It may hold faults: `findings` lists what a proposal would
+   * be refused for. `revision` is the one read (0 for a new draft), so nobody overwrites another's
+   * work unseen. A maker's role is needed, as for `requestChange`.
+   */
+  async saveDraft(
+    ctx: KernelContext,
+    change: TemplateDraftChange,
+    o: { revision: number },
+  ): Promise<{ draft: TemplateDraft; findings: readonly TemplateFinding[] }> {
+    assertMaker(ctx);
+    const cls = this.o.catalogue.get(change.class);
+    const body = draftBody(change);
+    let findings: readonly TemplateFinding[] = [];
+    try {
+      await this.validate(ctx, cls, change);
+    } catch (e) {
+      if (!(e instanceof TemplateLintError)) throw e;
+      findings = e.findings;
+    }
+    const draft = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const args = [ctx.tenantId, cls.id, change.channel, change.locale, JSON.stringify(body)];
+        const r = await tx.query<DraftRow>(
+          o.revision === 0
+            ? `insert into notify.template_draft (tenant_id, class_id, channel, locale, body, updated_by)
+               values ($1, $2, $3, $4, $5::jsonb, $6)
+               on conflict (tenant_id, class_id, channel, locale) do nothing returning ${DRAFT_COLUMNS}`
+            : `update notify.template_draft
+                  set body = $5::jsonb, updated_by = $6, updated_at = now(), revision = nextval('notify.template_draft_revision')
+                where tenant_id = $1 and class_id = $2 and channel = $3 and locale = $4
+                  and revision = $7 returning ${DRAFT_COLUMNS}`,
+          [...args, ctx.principal.id, ...(o.revision === 0 ? [] : [o.revision])],
+        );
+        const row = r.rows[0];
+        if (!row) throw new ConflictError("the draft changed; read it again");
+        await this.o.audit.record(tx, {
+          action: "notify.template.draft_save",
+          resourceType: "notification_template_draft",
+          resourceId: draftId(change),
+          after: { revision: row.revision, content_digest: canonicalDigest(body) },
+        });
+        return toDraft(row);
+      },
+      { action: "notify.template.draft_save" },
+    );
+    return { draft, findings };
+  }
+
+  /** Throw a draft away, as it was read. */
+  async discardDraft(ctx: KernelContext, of: TemplateKey, revision: number): Promise<void> {
+    assertMaker(ctx);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.dropDraft(tx, [ctx.tenantId, of.class, of.channel, of.locale], revision);
+        await this.o.audit.record(tx, {
+          action: "notify.template.draft_discard",
+          resourceType: "notification_template_draft",
+          resourceId: draftId(of),
+          before: { revision },
+        });
+      },
+      { action: "notify.template.draft_discard" },
+    );
+  }
+
+  /** Propose a draft as it was read, with every check of `requestChange`; it is gone once proposed. */
+  async proposeDraft(
+    ctx: KernelContext,
+    approvals: ApprovalGateway,
+    of: TemplateKey,
+    revision: number,
+  ): Promise<{ approvalId: string; templateId: string; version: number }> {
+    assertMaker(ctx);
+    const d = await this.draft(ctx, of);
+    if (!d || d.revision !== revision) throw new ConflictError("the draft changed; read it again");
+    return this.raise(ctx, approvals, d.change, revision);
+  }
+
+  private async draftRow(tx: Tx, of: TemplateKey): Promise<TemplateDraft | null> {
+    const r = await tx.query<DraftRow>(
+      `select ${DRAFT_COLUMNS} from notify.template_draft
+        where tenant_id = $1 and class_id = $2 and channel = $3 and locale = $4`,
+      [tx.ctx.tenantId, of.class, of.channel, of.locale],
+    );
+    return r.rows[0] ? toDraft(r.rows[0]) : null;
+  }
+
+  private async dropDraft(tx: Tx, key: readonly string[], revision: number): Promise<void> {
+    const r = await tx.query(
+      `delete from notify.template_draft where tenant_id = $1 and class_id = $2 and channel = $3
+          and locale = $4 and revision = $5 returning 1`,
+      [...key, revision],
+    );
+    if (!r.rows.length) throw new ConflictError("the draft changed; read it again");
   }
 
   /** The executor for `notify.template.change`; tenant checkers only. Register it once. */
@@ -594,6 +745,65 @@ export class TenantTemplateStore {
       `channel ${String((change as { channel: unknown }).channel)} has no tenant templates`,
     );
   }
+}
+
+const DRAFT_COLUMNS = "class_id, channel, locale, body, revision, updated_by, updated_at";
+interface DraftRow {
+  class_id: string;
+  channel: TemplateChannel;
+  locale: string;
+  body: Record<string, string>;
+  revision: number;
+  updated_by: string;
+  updated_at: Date;
+}
+const toDraft = (r: DraftRow): TemplateDraft => ({
+  change: {
+    ...r.body,
+    class: r.class_id,
+    channel: r.channel,
+    locale: r.locale,
+  } as TemplateDraftChange,
+  revision: r.revision,
+  updatedBy: r.updated_by,
+  updatedAt: r.updated_at,
+});
+const draftId = (k: TemplateKey) => `${k.class}/${k.channel}/${k.locale}`;
+
+const DRAFT_FIELDS: Readonly<Record<TemplateChannel, Readonly<Record<string, number>>>> = {
+  email: {
+    subject: TEMPLATE_LIMITS.subject,
+    text: TEMPLATE_LIMITS.text,
+    html: TEMPLATE_LIMITS.html,
+  },
+  sms: { dltTemplateId: 30 },
+  whatsapp: { name: 512, lang: 16 },
+};
+
+/** The fields a draft keeps: text within the channel's limits, and no field of another channel. */
+function draftBody(change: TemplateDraftChange): Record<string, string> {
+  const {
+    class: _class,
+    channel,
+    locale,
+    ...rest
+  } = change as TemplateKey & Record<string, unknown>;
+  const refuse = (message: string): never => {
+    throw new TemplateLintError([{ field: "text", message }]);
+  };
+  if (!LOCALE.test(locale)) refuse(`locale ${locale} is not a language tag such as en or hi-IN`);
+  const fields = Object.hasOwn(DRAFT_FIELDS, channel) ? DRAFT_FIELDS[channel] : undefined;
+  if (!fields) return refuse("this channel has no tenant templates");
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rest)) {
+    if (v === undefined) continue;
+    const max = Object.hasOwn(fields, k) ? fields[k]! : 0;
+    if (!max) refuse(`a ${channel} draft has no field ${k}`);
+    if (typeof v !== "string" || v.length > max || v.includes("\u0000"))
+      refuse(`${k} is not text of at most ${max} characters`);
+    out[k] = v as string;
+  }
+  return out;
 }
 
 const SMS_KEYS = new Set(["class", "channel", "locale", "dltTemplateId"]);

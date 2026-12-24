@@ -3,8 +3,10 @@
 // `{{var}}` placeholders. The lint refuses variables outside the class's whitelist, a missing plain
 // text, over-long fields, and any HTML outside a strict allow-list of tags and attributes: no
 // script, style, iframe, form or embedded content, no event-handler attributes, no `javascript:`
-// or other non-https links, no remote images, and no variables inside attribute values (a variable
-// can never become a link). There is no sanitiser: refused HTML is refused, never rewritten. The
+// or other non-https links, no remote images, and no variables inside attribute values. There are two
+// exceptions (PR-EQ-040), each a whole quoted value and nothing else: `href="{{name}}"`, only when the
+// product names the link hosts, whose value is checked against them at every delivery; and
+// `src="{{brand_logo}}"`, filled by the product, never by the notification. There is no sanitiser: refused HTML is refused, never rewritten. The
 // same lint runs again at every delivery and preview before rendering, which escapes every value
 // placed in HTML, so preview and delivery render alike and a template that stopped passing (a
 // class lost a variable) fails closed.
@@ -43,6 +45,8 @@ export class TemplateLintError extends Error {
 export interface TemplateLintOptions {
   /** Link hosts the tenant may use (exact or a subdomain); omitted: any https host. */
   linkHosts?: readonly string[];
+  /** The product fills `<img src="{{brand_logo}}" alt="…">` with the brand's logo (PR-EQ-040). */
+  brandLogo?: boolean;
   /**
    * A staff class's subject variables (PR-UDF-052; R1-D-222): the subject may use only these, so
    * it never carries personal data. Omitted for any other class.
@@ -66,8 +70,23 @@ export function lintOptionsFor(
 export function templateVariables(cls: NotificationClass): readonly string[] {
   if (cls.variables) return cls.variables;
   return [
-    ...new Set([...(cls.templates.sms?.vars ?? []), ...(cls.templates.whatsapp?.vars ?? [])]),
+    ...new Set([
+      ...(cls.templates.sms?.vars ?? []),
+      ...Object.values(cls.templates.sms?.by_locale ?? {}).flatMap((t) => t.vars ?? []),
+      ...(cls.templates.whatsapp?.vars ?? []),
+    ]),
   ];
+}
+
+/** The class's DLT template registered for this locale or its language, if there is one (PR-EQ-040). */
+export function smsLocaleEntry(
+  sms: NotificationClass["templates"]["sms"],
+  locale: string | null,
+): { dlt_template_id: string; vars?: string[] | undefined } | undefined {
+  const by = sms?.by_locale;
+  if (!by || !locale) return undefined;
+  const at = (l: string) => (Object.hasOwn(by, l) ? by[l] : undefined);
+  return at(locale) ?? at(locale.split("-")[0]!);
 }
 
 const PLACEHOLDER = /\{\{\s*([a-z][a-zA-Z0-9_]*)\s*\}\}/g;
@@ -335,6 +354,36 @@ function checkHref(raw: string, opts: TemplateLintOptions): string | undefined {
   return undefined;
 }
 
+/** The reserved name the brand's logo is written with. */
+export const BRAND_LOGO_VARIABLE = "brand_logo";
+/** An attribute value that is one placeholder and nothing else. */
+const WHOLE_PLACEHOLDER = /^\{\{\s*([a-z][a-zA-Z0-9_]*)\s*\}\}$/;
+const LINK_MAX = 2_048;
+
+/**
+ * Why a value may not be a link's whole address (PR-EQ-040), or undefined. Stricter than a written
+ * link: https only, the default port, nothing a browser would ignore or rewrite, and a named host.
+ */
+function linkValueProblem(
+  value: unknown,
+  hosts: readonly string[] | undefined,
+): string | undefined {
+  if (typeof value !== "string" || value.length > LINK_MAX) return "it is not an address";
+  if (value.replace(URL_IGNORED, "") !== value || value.includes("\\"))
+    return "it holds characters an address may not";
+  if (!/^https:\/\/[^/]/i.test(value)) return "it is not an https address";
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return "it is not a valid address";
+  }
+  if (u.username || u.password) return "it carries a user name or password";
+  if (u.port) return "it names a port";
+  if (!hosts?.length || !hostAllowed(u.hostname, hosts)) return "its host is not allowed";
+  return undefined;
+}
+
 function checkImageSrc(raw: string): string | undefined {
   const d = decodeAttr(raw);
   const v = (d ?? "").replace(URL_IGNORED, "");
@@ -371,6 +420,7 @@ function checkAttr(
   name: string,
   value: string | undefined,
   opts: TemplateLintOptions,
+  quoted: boolean,
 ): string | undefined {
   if (/^on/i.test(name)) return `event-handler attribute ${name} is not allowed`;
   if (!/^[a-z][a-z0-9-]*$/.test(name)) return `attribute ${JSON.stringify(name)} is not allowed`;
@@ -378,6 +428,13 @@ function checkAttr(
   if (!aria && !GLOBAL_ATTRS.has(name) && !TAG_ATTRS[tag]?.has(name))
     return `attribute ${name} is not allowed on <${tag}>`;
   const v = value ?? "";
+  const whole = quoted ? WHOLE_PLACEHOLDER.exec(v)?.[1] : undefined;
+  if (whole && tag === "a" && name === "href")
+    return opts.linkHosts?.length
+      ? undefined
+      : "variables are allowed only in text: a link's address may be one only where the product names the allowed link hosts";
+  if (whole === BRAND_LOGO_VARIABLE && tag === "img" && name === "src")
+    return opts.brandLogo ? undefined : "the brand's logo is not offered for this product's emails";
   if (v.includes("{{") || v.includes("}}"))
     return `variables may appear only in text, not in the attribute ${name}`;
   if (name === "href") return checkHref(v, opts);
@@ -394,7 +451,27 @@ function checkAttr(
 
 /** Lint an HTML part against the allow-list; returns every finding (empty means clean). */
 export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[] {
+  return readHtml(html, opts).findings;
+}
+
+/** An image that shows the brand's logo: where its tag and its source stand, and its alt text as written. */
+interface LogoImage {
+  tag: [number, number];
+  src: [number, number];
+  alt: string;
+}
+
+/**
+ * The one reader of tenant HTML: what the lint refuses, and where the link variables and logos are, so
+ * that rendering never looks for them in another way than the lint did.
+ */
+function readHtml(
+  html: string,
+  opts: TemplateLintOptions,
+): { findings: string[]; links: string[]; logos: LogoImage[] } {
   const out = new Set<string>();
+  const links: string[] = [];
+  const logos: LogoImage[] = [];
   const add = (m: string) => out.add(m);
   let i = 0;
   const n = html.length;
@@ -438,12 +515,15 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       continue;
     }
     const tag = (open[1] as string).toLowerCase();
+    const start = i;
     i += open[0].length;
     if (!ALLOWED_TAGS.has(tag))
       add(ACTIVE_TAGS.has(tag) ? `<${tag}> is not allowed` : `tag <${tag}> is not allowed`);
     // Attributes, to the end of the tag.
     const seen = new Set<string>();
     let ended = false;
+    let alt = "";
+    let logo: [number, number] | undefined;
     while (i < n) {
       while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       if (html.startsWith("/>", i)) {
@@ -467,6 +547,8 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       i += an[0].length;
       while (i < n && HTML_SPACE.test(html[i] as string)) i++;
       let value: string | undefined;
+      let quoted = false;
+      let from = i;
       if (html[i] === "=") {
         i += 1;
         while (i < n && HTML_SPACE.test(html[i] as string)) i++;
@@ -478,7 +560,9 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
             i = n;
             break;
           }
-          value = html.slice(i + 1, end);
+          from = i + 1;
+          value = html.slice(from, end);
+          quoted = true;
           i = end + 1;
         } else {
           const uq = /^[^\t\n\f\r "'=<>`]+/.exec(html.slice(i));
@@ -488,10 +572,19 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       }
       if (seen.has(name)) add(`<${tag}> repeats the attribute ${name}`);
       seen.add(name);
-      const f = checkAttr(tag, name, value, opts);
+      const f = checkAttr(tag, name, value, opts, quoted);
+      const whole = quoted ? WHOLE_PLACEHOLDER.exec(value as string)?.[1] : undefined;
+      if (whole && tag === "a" && name === "href") links.push(whole);
+      if (tag === "img" && name === "alt") alt = value ?? "";
+      if (whole === BRAND_LOGO_VARIABLE && tag === "img" && name === "src")
+        logo = [from, from + (value as string).length];
       if (f) add(f);
     }
     if (!ended) add(`<${tag}> is not closed with >`);
+    if (logo) {
+      if (!alt.trim()) add("the brand's logo needs an alt text");
+      logos.push({ tag: [start, i], src: logo, alt });
+    }
     if (tag === "title" || RAW_TEXT.has(tag)) {
       const m = new RegExp(`</${tag}\\s*>`, "i").exec(html.slice(i));
       const body = m ? html.slice(i, i + m.index) : html.slice(i);
@@ -499,10 +592,27 @@ export function lintHtml(html: string, opts: TemplateLintOptions = {}): string[]
       i = m ? i + m.index : n;
     }
   }
-  return [...out];
+  return { findings: [...out], links, logos };
 }
 
 // ------------------------------------------------------------------------------ template lint
+
+/** `html` with each logo's source replaced, or with its whole tag where `text` gives one. */
+function replaceSpans(
+  html: string,
+  logos: readonly LogoImage[],
+  src: () => string,
+  text?: (l: LogoImage) => string,
+): string {
+  let out = "";
+  let at = 0;
+  for (const l of logos) {
+    const [from, to] = text ? l.tag : l.src;
+    out += html.slice(at, from) + (text ? text(l) : src());
+    at = to;
+  }
+  return out + html.slice(at);
+}
 
 /**
  * Lint a tenant email template for a class: every finding (empty means clean). `security`
@@ -534,11 +644,13 @@ export function lintEmailTemplate(
             ? "line breaks and control characters are not allowed"
             : "control characters are not allowed",
       });
-    const p = placeholders(v);
+    // The brand's logo is not a variable of the class: only its image may name it.
+    const read = f === "html" ? readHtml(v, opts) : undefined;
+    const p = placeholders(read ? replaceSpans(v, read.logos, () => "") : v);
     count += p.names.length;
     if (p.malformed) out.push({ field: f, message: "a placeholder is malformed; write {{name}}" });
     for (const name of new Set(p.names))
-      if (!whitelist.has(name))
+      if (!whitelist.has(name) || name === BRAND_LOGO_VARIABLE)
         out.push({
           field: f,
           message: `unknown variable {{${name}}}: this class offers ${allowed.length ? allowed.join(", ") : "no variables"}`,
@@ -548,7 +660,7 @@ export function lintEmailTemplate(
           field: f,
           message: `a staff subject carries no personal data: {{${name}}} is not a subject variable (${opts.subjectVariables.length ? opts.subjectVariables.join(", ") : "none"})`,
         });
-    if (f === "html") for (const m of lintHtml(v, opts)) out.push({ field: f, message: m });
+    for (const m of read?.findings ?? []) out.push({ field: f, message: m });
   };
   field("subject", content.subject, TEMPLATE_LIMITS.subject, true);
   field("text", content.text, TEMPLATE_LIMITS.text, true);
@@ -569,6 +681,13 @@ const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "{": "&#123;",
   "}": "&#125;",
 };
+
+/** The brand's logo as the product gives it for one email. */
+export interface EmailLogo {
+  /** An https address the mail program loads. */
+  url: string;
+}
+
 const escapeHtml = (s: string): string => s.replace(/[&<>"'{}]/g, (c) => HTML_ESCAPES[c] as string);
 
 /**
@@ -583,6 +702,7 @@ export function renderEmailTemplate(
   content: EmailTemplateContent,
   vars: Readonly<Record<string, unknown>>,
   opts: TemplateLintOptions = {},
+  logo?: EmailLogo | null,
 ): EmailContent {
   const findings = lintEmailTemplate(content, templateVariables(cls), lintOptionsFor(cls, opts));
   if (findings.length)
@@ -600,6 +720,37 @@ export function renderEmailTemplate(
         });
       return f(String(vars[name]));
     });
+  const refused = (reason: string, detail: string) =>
+    new PortError("IPB-PORT-001", "EMAIL", {
+      adapter: "notify",
+      detail,
+      meta: { reason, definite: true },
+    });
+  let html = content.html;
+  if (html) {
+    const read = readHtml(html, lintOptionsFor(cls, opts));
+    for (const name of read.links) {
+      if (vars[name] === undefined || vars[name] === null) continue; // `fill` names it as missing
+      const problem = linkValueProblem(vars[name], opts.linkHosts);
+      if (problem)
+        // The address itself stays out of the message: it may hold a one-time token.
+        throw refused(
+          "template_link_refused",
+          `notification ${cls.id}: the link variable ${name} is refused: ${problem}`,
+        );
+    }
+    if (logo) {
+      const problem = linkValueProblem(logo.url, [hostOf(logo.url)]);
+      if (problem) throw refused("template_logo_refused", `the brand's logo: ${problem}`);
+    }
+    // No logo for this tenant: its alt text stands in its place, so the message still goes.
+    html = replaceSpans(
+      html,
+      read.logos,
+      () => escapeHtml(logo?.url ?? ""),
+      logo ? undefined : (l) => l.alt.replace(/[<>"']/g, (c) => HTML_ESCAPES[c] as string),
+    );
+  }
   const subject = fill(content.subject, (v) => v.replace(CONTROL_LINE_RUNS, " "))
     .trim()
     .slice(0, 200);
@@ -607,6 +758,14 @@ export function renderEmailTemplate(
   return {
     subject: subject || cls.id,
     text,
-    ...(content.html ? { html: fill(content.html, escapeHtml) } : {}),
+    ...(html ? { html: fill(html, escapeHtml) } : {}),
   };
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
 }

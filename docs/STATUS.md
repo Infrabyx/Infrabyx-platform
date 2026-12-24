@@ -118,7 +118,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   tier, dates typed in part (guide §7le to §7lg; migration `config` 0013). 20 of 20 attested, log entries 4575168018 to 4575174142, checksums
   equal. No note of its own.
 - **[#793](https://github.com/Infrabyx/Infrabyx-platform/pull/793), `abf3942` (security, PR-LD-18; R1-D-598; guide §7lr):** the limits on customer sign-in codes, by who asks. Version PR
-  [#794](https://github.com/Infrabyx/Infrabyx-platform/pull/794), `d988a5d`.
+  [#794](https://github.com/Infrabyx/Infrabyx-platform/pull/794), `d988a5d`; release run 743 (51538984645): 23 of 23 attested, log entries 4575398324 to 4575405533, checksums equal.
+  **Announced** to the four products as a security note; the texts for ComplyCl and LawDocsCl went to the owner.
+- **[#795](https://github.com/Infrabyx/Infrabyx-platform/pull/795), `14f4600`:** PR-EQ-033, 034 and 047 (R1-D-588; guide §7li; migration `brand` 0004). Version PR [#796](https://github.com/Infrabyx/Infrabyx-platform/pull/796),
+  `e3fbffe`; release run 745 (51546313688): 2 of 2 attested, log entries 4575979712 to 4575981703, checksums equal.
+- **[#797](https://github.com/Infrabyx/Infrabyx-platform/pull/797), `9be6b80`:** PR-EQ-036, 037, 038, 042 and 048 (R1-D-589; guide §7lj). Version PR [#798](https://github.com/Infrabyx/Infrabyx-platform/pull/798).
+- **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
+  PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
 - **Owner, 24 Dec, 08:55 IST (R1-D-600):** the deletion plan (PR-LD-17, 20, 24) is approved for building, switched off. The second reader
   found two points for the owner (#351, #352); both are answered. The session's scripts stop at the first failure, with a test.
