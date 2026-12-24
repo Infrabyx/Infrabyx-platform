@@ -114,6 +114,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
     with a checker.
   - [#789](https://github.com/Infrabyx/Infrabyx-platform/pull/789), LDC-84 (R1-D-609; guide §7mb): a transaction inside another never waits for the same pool.
   - [#788](https://github.com/Infrabyx/Infrabyx-platform/pull/788): the causes of two unsteady tests.
+- **Release run 741** (51530987476; version PR [#792](https://github.com/Infrabyx/Infrabyx-platform/pull/792), `ee712a9`; from [#791](https://github.com/Infrabyx/Infrabyx-platform/pull/791)): the density `spacious`, roles for each
+  tier, dates typed in part (guide §7le to §7lg; migration `config` 0013). 20 of 20 attested, log entries 4575168018 to 4575174142, checksums
+  equal. No note of its own.
+- **[#793](https://github.com/Infrabyx/Infrabyx-platform/pull/793), `abf3942` (security, PR-LD-18; R1-D-598; guide §7lr):** the limits on customer sign-in codes, by who asks. Version PR
+  [#794](https://github.com/Infrabyx/Infrabyx-platform/pull/794), `d988a5d`.
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
 - **Owner, 24 Dec, 08:55 IST (R1-D-600):** the deletion plan (PR-LD-17, 20, 24) is approved for building, switched off. The second reader
   found two points for the owner (#351, #352); both are answered. The session's scripts stop at the first failure, with a test.
@@ -122,7 +127,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
 - **Next, in this order:** PR-EQ-032 to 053, then the 46 requests; all are built on local branches, and each step is its own pull
-  request and release. Then one last note. PR-LD-18 goes first, as security.
+  request and release. Then one last note.
 - **Owner, 24 Dec, 12:30 IST** (R1-D-618): #351 to #355 answered. The code for erasure, customer passkeys and the import store may be built,
   all off; turning any on needs the owner's yes for each product. Open for the owner: #349.
 - **Dated:** **Keycloak 26.8.4-2** by digest on or after **30 Dec 2026, 17:33 IST** (owner, 24 Dec; it replaces 26.8.4-1 on 29 Dec), in its own PR;
