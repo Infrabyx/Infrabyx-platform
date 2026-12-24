@@ -33,3 +33,4 @@ export * from "./odt.js";
 export * from "./register.js";
 export * from "./profiles.js";
 export * from "./restricted.js";
+export * from "./attachments.js";

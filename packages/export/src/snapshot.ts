@@ -11,7 +11,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import type { ExportMap } from "@infrabyx/contracts/export";
 import type { KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { ColumnInfo, DatasetInput, Relationship } from "./archive.js";
-import { assertExportable } from "./maps.js";
+import { assertExportable, assertOpenable } from "./maps.js";
 
 /** An incremental's window (PR-FBX-913). */
 export interface SnapshotWindow {
@@ -28,6 +28,8 @@ export interface SnapshotOptions {
   asOf?: Date;
   /** An incremental's window; absent, a full archive. */
   window?: SnapshotWindow;
+  /** The one subject a product's own map is read for; every entity then names its column. */
+  subject?: string;
 }
 
 export interface Snapshot {
@@ -101,6 +103,7 @@ function datasetFilter(
   all: readonly ColumnInfo[],
   cut: Date | null,
   window: SnapshotWindow | undefined,
+  subject: string | undefined,
 ): { sql: string; params: unknown[]; windowed: boolean } {
   const params: unknown[] = [];
   const p = (v: unknown) => {
@@ -110,6 +113,11 @@ function datasetFilter(
   const parts: string[] = [];
   if (e.source === "tenancy.tenant") parts.push(`t.id = ${p(ctx.tenantId)}`);
   else if (all.some((c) => c.name === "tenant_id")) parts.push(`t.tenant_id = ${p(ctx.tenantId)}`);
+  if (subject !== undefined) {
+    // An entity without the column would carry every subject's rows.
+    if (!e.subject) throw new Error(`export map entity ${name} names no subject column`);
+    parts.push(`t.${q(e.subject.column)} = ${p(subject)}`);
+  }
   if (e.source === AUDIT_SOURCE) {
     const tenant = parts.length ? "and l.tenant_id = t.tenant_id" : "";
     if (cut)
@@ -170,11 +178,28 @@ export async function readSnapshot(
         const all = await columnsOf(tx, e.source);
         assertExportable(name, e.fields, all);
         const columns = e.fields.map((f) => all.find((c) => c.name === f) as ColumnInfo);
-        const where = datasetFilter(ctx, name, e, all, cut, o.window);
+        const where = datasetFilter(ctx, name, e, all, cut, o.window, o.subject);
         filters.set(name, where);
         const [schema, table] = e.source.split(".") as [string, string];
+        // Sealed values and file columns come beside the fields, under names no field can have.
+        const extra: Array<[string, string]> = [];
+        const sealed = (e.opens ?? []).map((x, i) => {
+          const c = assertOpenable(name, x, all);
+          extra.push([x.column, `#s${i}`]);
+          if (x.keyIdColumn) extra.push([x.keyIdColumn, `#k${i}`]);
+          return { field: x.field, column: x.column, as: x.as, dataClass: c.dataClass };
+        });
+        if (e.attach) {
+          extra.push([e.attach.key, "#file"]);
+          if (e.attach.sha256) extra.push([e.attach.sha256, "#sha"]);
+          if (e.attach.name) extra.push([e.attach.name, "#name"]);
+        }
+        const list = [
+          ...e.fields.map((f) => `t.${q(f)}`),
+          ...extra.map(([c, as]) => `t.${q(c)} as "${as}"`),
+        ].join(", ");
         const r = await tx.query<Record<string, unknown>>(
-          `select ${e.fields.map((f) => `t.${q(f)}`).join(", ")} from ${q(schema)}.${q(table)} t ${where.sql}`,
+          `select ${list} from ${q(schema)}.${q(table)} t ${where.sql}`,
           where.params,
         );
         let rows = r.rows;
@@ -198,6 +223,19 @@ export async function readSnapshot(
           source: e.source,
           columns: cols,
           rows,
+          ...(sealed.length ? { sealed } : {}),
+          ...(e.attach
+            ? {
+                files: rows
+                  .filter((x) => typeof x["#file"] === "string" && x["#file"] !== "")
+                  .map((x) => ({
+                    recordId: String(x[e.id]),
+                    key: x["#file"] as string,
+                    sha256: typeof x["#sha"] === "string" ? x["#sha"].toLowerCase() : null,
+                    name: typeof x["#name"] === "string" ? x["#name"] : null,
+                  })),
+              }
+            : {}),
           ...(where.windowed
             ? {
                 windowed: true,

@@ -5,6 +5,10 @@ import { z } from "zod";
 /** `<PRODUCT>-EXPORT-<major>.<minor>`, e.g. `REF-EXPORT-1.0`. */
 export const MAP_VERSION_REGEX = /^[A-Z][A-Z0-9]{1,9}-EXPORT-(\d+)\.(\d+)$/;
 
+const COLUMN = z.string().regex(/^[a-z][a-z0-9_]*$/);
+/** The archive's own folders: no entity's files go there. */
+const FIXED_ARCHIVE_FOLDERS = ["00 Start Here", "01 Data", "02 Audit Trail"];
+
 export const ExportMapEntity = z
   .object({
     /** `<schema>.<table>` read by the exporter. */
@@ -34,11 +38,60 @@ export const ExportMapEntity = z
       .object({ column: z.string().regex(/^[a-z][a-z0-9_]*$/) })
       .strict()
       .optional(),
+    /**
+     * Sealed columns the archive carries opened (PR-LD-27, PR-OH-35; R1-D-605): each becomes the
+     * field named here, through the export service's `openSealed`. An export that opens one is
+     * approved as a full export is. Adding one is a minor bump, removing one a major.
+     */
+    opens: z
+      .array(
+        z
+          .object({
+            field: COLUMN,
+            column: COLUMN,
+            /** The column holding the id of the key the value is sealed under, when it is kept. */
+            keyIdColumn: COLUMN.optional(),
+            /** `json`: the opened text is a JSON document. */
+            as: z.enum(["text", "json"]).default("text"),
+          })
+          .strict(),
+      )
+      .min(1)
+      .optional(),
+    /**
+     * The file each row keeps in STORAGE, carried beside the tables (PR-LD-25; R1-D-605): the
+     * columns with its key, its SHA-256 and its name, and the folder it goes to, e.g. `03 Documents`.
+     */
+    attach: z
+      .object({
+        key: COLUMN,
+        sha256: COLUMN.optional(),
+        name: COLUMN.optional(),
+        folder: z
+          .string()
+          .regex(/^\d{2} [A-Za-z0-9](?:[A-Za-z0-9 ()&,_-]{0,38}[A-Za-z0-9)])?$/)
+          .refine((f) => !FIXED_ARCHIVE_FOLDERS.includes(f), "one of the archive's own folders"),
+      })
+      .strict()
+      .optional(),
+    /** The column naming the one subject a product's own map is asked for (PR-OH-35; R1-D-605). */
+    subject: z.object({ column: COLUMN }).strict().optional(),
   })
   .strict()
   .refine((e) => !e.reversalOf || e.asOf, {
     message: "reversalOf needs asOf: reversals are read from an incremental's window",
     path: ["reversalOf"],
+  })
+  .refine(
+    (e) => {
+      const names = [...e.fields, ...(e.opens ?? []).map((o) => o.field)];
+      return !e.opens || new Set(names).size === names.length;
+    },
+    { message: "an opened field has the name of another field", path: ["opens"] },
+  )
+  .refine((e) => !(e.opens || e.attach) || e.fields.includes(e.id), {
+    message: "opens and attach need the id among the fields",
+    path: ["fields"],
   });
 export type ExportMapEntity = z.infer<typeof ExportMapEntity>;
 
@@ -91,6 +144,14 @@ export function requiredMapBump(before: ExportMap, after: ExportMap): "none" | "
       if ([...now].some((x) => !was.has(x))) bump = "minor";
     }
     if (a.source !== b.source || a.id !== b.id) return "major";
+    const opened = (e: ExportMapEntity) =>
+      new Set((e.opens ?? []).map((o) => `${o.field} ${o.column} ${o.as}`));
+    const [was, now] = [opened(a), opened(b)];
+    if ([...was].some((x) => !now.has(x))) return "major";
+    if (now.size > was.size) bump = "minor";
+    if (a.subject?.column !== b.subject?.column) return "major";
+    if (a.attach && a.attach.folder !== b.attach?.folder) return "major";
+    if (JSON.stringify(a.attach) !== JSON.stringify(b.attach)) bump = "minor";
     // The cut and reversal columns change what an as-of or incremental archive holds (PR-FBX-913).
     if (a.asOf?.column !== b.asOf?.column || a.reversalOf?.column !== b.reversalOf?.column)
       bump = "minor";
