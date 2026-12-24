@@ -17,7 +17,8 @@
 //   until the snapshot starts; an approved job not started by `start_by` ends `expired`; the
 //   requester's first download makes it `confirmed`;
 // - a FULL_TENANT export is always a request that a second ORG_OWNER, never its maker, approves
-//   with an MFA step-up of at most 300 seconds (locked list, approval policy; decision 4);
+//   with an MFA step-up of at most 300 seconds (locked list, approval policy; decision 4); the one
+//   exception is the only member of a personal workspace (PR-LD-21, R1-D-599), with that step-up;
 // - single-use download links, valid 7 days and never past the archive, stored as a hash only.
 // PR-FBX-903 (R1-fbx-903-904-plan; owner answer #269, R1-D-441; R1-D-443):
 // - a folder profile places the datasets (`profile`, default `platform_reference_v1`);
@@ -316,6 +317,13 @@ export interface ExportServiceOptions {
    * of 23 Dec, R1-D-547). An expired archive stays refused for download, held or not.
    */
   legalHoldCheck?: LegalHoldCheck;
+  /**
+   * Whether the tenant is a workspace made for one person (PR-LD-21). Only there may the owner, while
+   * they are its only member, export everything without a second ORG_OWNER, with their own fresh MFA
+   * step-up. Answer from how the workspace was opened, never from how many people are in it now: a
+   * company whose other owner has left is not one. Without it every full export needs two people.
+   */
+  personalWorkspace?: (tenantId: string) => boolean | Promise<boolean>;
   /** Milliseconds to wait for `legalHolds` (default 60,000). */
   legalHoldTimeoutMs?: number;
 }
@@ -720,6 +728,7 @@ export class ExportService {
     req: ExportRequest,
     requester: { id: string; role: string },
     approvalId: string | null,
+    alone?: { mfaAt: string },
   ): Promise<ExportJob> {
     await this.assertWithinLimits(tx, requester.id);
     const { restricted, targetId } = this.extrasOf(req);
@@ -765,6 +774,15 @@ export class ExportService {
         restricted_classes: restricted,
       },
     });
+    // An action of its own: the ledger keeps only a digest of the detail, and an auditor must see
+    // which full exports one person made.
+    if (alone)
+      await this.o.audit.record(tx, {
+        action: "export.job.sole_member",
+        resourceType: "export_job",
+        resourceId: id,
+        after: { mfa_at: alone.mfaAt },
+      });
     const SPEC: Record<RestrictedFolderClass, string> = {
       hr: "HR",
       legal: "LEGAL",
@@ -784,11 +802,49 @@ export class ExportService {
     return toJob(r.rows[0] as JobRow);
   }
 
+  private secondOwnerNeeded(): IpbError {
+    return new IpbError("IPB-EXP-010", {
+      detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
+      meta: { reason: "export_second_approver_required" },
+    });
+  }
+
+  /** When the MFA of a step-up of at most 300 seconds was done (seconds), or IPB-EXP-010. */
+  private freshStepUp(stepUp: ExportStepUp | undefined, what: string): number {
+    const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
+    // Up to 30 s ahead is the identity provider's clock, not a future step-up.
+    const age = this.now().getTime() / 1000 - mfaAt;
+    if (stepUp?.mfa !== true || !(age >= -30 && age <= EXPORT_STEP_UP_MAX_AGE_SECONDS))
+      throw new IpbError("IPB-EXP-010", {
+        detail: `${what} needs an MFA step-up within 300 seconds`,
+        meta: { reason: "export_step_up_required", step_up: true, required_acr: "mfa" },
+      });
+    return Math.min(mfaAt, this.now().getTime() / 1000);
+  }
+
+  /**
+   * The asker is the only member of the tenant, and its ORG_OWNER, by the platform's own table. A
+   * member whose account is disabled counts too; a tenant with no memberships there is refused.
+   */
+  private async assertAlone(tx: Tx, stepUp?: ExportStepUp): Promise<{ mfaAt: string }> {
+    const r = await tx.query<{ user_id: string; owner: boolean }>(
+      `select user_id, $2 = any(roles) as owner from tenancy.membership where tenant_id = $1 limit 2`,
+      [tx.ctx.tenantId, EXPORT_DIRECT_ROLE],
+    );
+    const [only] = r.rows;
+    if (r.rows.length !== 1 || only?.user_id !== tx.ctx.principal.id || !only.owner)
+      throw this.secondOwnerNeeded();
+    const mfaAt = this.freshStepUp(stepUp, "a full export by the only member");
+    return { mfaAt: new Date(mfaAt * 1000).toISOString() };
+  }
+
   /**
    * An ORG_OWNER records an export job for their tenant (R0) and it is enqueued. A FULL_TENANT
-   * export is refused here (IPB-EXP-010): it is always `submit`ted for a second ORG_OWNER.
+   * export is refused here (IPB-EXP-010): it is `submit`ted for a second ORG_OWNER. The one
+   * exception is the only member of a `personalWorkspace`, who passes their own `stepUp` (MFA within
+   * 300 seconds); `reason: "export_step_up_required"` says that the step-up is all that is missing.
    */
-  async request(ctx: KernelContext, req: ExportRequest): Promise<ExportJob> {
+  async request(ctx: KernelContext, req: ExportRequest, stepUp?: ExportStepUp): Promise<ExportJob> {
     if (!this.isUser(ctx, EXPORT_DIRECT_ROLE))
       throw new IpbError("IPB-EXP-005", {
         detail: "only ORG_OWNER exports directly; ORG_ADMIN submits a request for approval",
@@ -799,14 +855,14 @@ export class ExportService {
         detail: "a restricted folder needs a second approver: submit the export for approval",
         meta: { reason: "export_second_approver_required" },
       });
-    if (this.isWholeTenant(scope))
-      throw new IpbError("IPB-EXP-010", {
-        detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
-        meta: { reason: "export_second_approver_required" },
-      });
+    const whole = this.isWholeTenant(scope);
+    // Asked outside the transaction: the product's answer may take a query of its own.
+    if (whole && (await this.o.personalWorkspace?.(ctx.tenantId)) !== true)
+      throw this.secondOwnerNeeded();
     const job = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        const alone = whole ? await this.assertAlone(tx, stepUp) : undefined;
         await this.assertRequestable(tx, scope, req);
         return this.insertJob(
           tx,
@@ -814,6 +870,7 @@ export class ExportService {
           req,
           { id: ctx.principal.id, role: EXPORT_DIRECT_ROLE },
           null,
+          alone,
         );
       },
       { action: "export.job.request" },
@@ -946,15 +1003,7 @@ export class ExportService {
       full = row ? this.isWholeTenant({ type: row.scope_type, ref: row.scope_ref }) : false;
     }
     if (full && decision === "approve") {
-      const mfaAt = stepUp?.authTime ?? stepUp?.iat ?? Number.NaN;
-      // Up to 30 s ahead is the identity provider's clock, not a future step-up.
-      const age = this.now().getTime() / 1000 - mfaAt;
-      if (stepUp?.mfa !== true || !(age >= -30 && age <= EXPORT_STEP_UP_MAX_AGE_SECONDS))
-        throw new IpbError("IPB-EXP-010", {
-          detail: "approving a full-tenant export needs an MFA step-up within 300 seconds",
-          meta: { reason: "export_step_up_required", step_up: true, required_acr: "mfa" },
-        });
-      const iat = Math.min(mfaAt, this.now().getTime() / 1000);
+      const iat = this.freshStepUp(stepUp, "approving a full-tenant export");
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {

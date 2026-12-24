@@ -4020,6 +4020,25 @@ await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
 - Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
 - **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
 
+## 7ls. A full export by the only member of a personal workspace (PR-LD-21; R1-D-599)
+
+A full export needs a second `ORG_OWNER`. In a workspace made for one person there is none, so nobody could download everything. Off until
+your product turns it on; no migration, no setting.
+
+```ts
+new ExportService({ ..., personalWorkspace: async (tenantId) => workspaces.isPersonal(tenantId) });
+
+await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat, authTime });
+```
+
+- **Answer from how the workspace was opened,** never from how many people are in it now: a company whose other owner left is not personal.
+- The platform checks the rest itself: the asker is the only row of `tenancy.membership` for the tenant, with `ORG_OWNER` in it. If your
+  product does not keep that table, the answer stays "two people".
+- **The step-up** is the asker's own, at most 300 seconds old, taken from the verified session. Set `mfa` only when the session really has it.
+- `IPB-EXP-010` with `reason: "export_step_up_required"`: ask for a fresh code and call again. With `"export_second_approver_required"`: use
+  `submit`, as before.
+- The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

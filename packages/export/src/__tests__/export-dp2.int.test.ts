@@ -688,6 +688,95 @@ describe("full-tenant exports need a second ORG_OWNER with MFA (PR-FBX-913 decis
   });
 });
 
+describe("PR-LD-21 the only member of a personal workspace exports everything alone", () => {
+  const T = "tnt_solo";
+  const solo = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTB11", ["ORG_OWNER"], T);
+  const second = "usr_01M5XQT0PRXMKBEGFFSHNHTB12";
+  const all = { scope: { type: "FULL_TENANT" } } as const;
+  let personal = true;
+  let alone: ExportService;
+  const refusal = (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: { code?: string; meta?: { reason?: string } }) => `${e.code} ${e.meta?.reason}`,
+    );
+
+  beforeAll(async () => {
+    await db.admin.query(
+      "insert into tenancy.tenant (id, product, name) values ($1, 'LD', 'One person')",
+      [T],
+    );
+    for (const id of [solo.principal.id, second])
+      await db.admin.query("insert into tenancy.user (id, idp_subject) values ($1, $1)", [id]);
+    await db.admin.query(
+      "insert into tenancy.membership (tenant_id, user_id, roles) values ($1, $2, '{ORG_OWNER}')",
+      [T, solo.principal.id],
+    );
+    alone = new ExportService({
+      kernel: db.kernel,
+      audit: db.audit,
+      storage,
+      product: "REF",
+      release: "0.1.0",
+      map: MAP,
+      signer: await kmsArchiveSigner(kms, KEY),
+      pseudonymKey: new SecretKey("test:pseudonym", "hmac-sha-256", new Uint8Array(32).fill(7)),
+      personalWorkspace: (t) => t === T && personal,
+    });
+  });
+
+  it("with a fresh MFA step-up the job runs, and the ledger says why one person was enough", async () => {
+    const job = await alone.run(T, (await alone.request(solo, all, mfa(10))).id);
+    expect(job.state).toBe("completed");
+    const { files } = await archiveOf(job);
+    expect(files.size).toBeGreaterThan(5);
+    const row = await db.admin.query<{ action: string; actor_id: string }>(
+      `select action, actor_id from audit.ledger
+        where tenant_id = $1 and resource_id = $2 and actor_type = 'user' order by seq`,
+      [T, job.id],
+    );
+    expect(row.rows).toEqual([
+      { action: "export.job.request", actor_id: solo.principal.id },
+      { action: "export.job.sole_member", actor_id: solo.principal.id },
+    ]);
+  });
+
+  it("without the step-up, or with an old one, only the step-up is asked for", async () => {
+    const need = "IPB-EXP-010 export_step_up_required";
+    expect(await refusal(alone.request(solo, all))).toBe(need);
+    expect(await refusal(alone.request(solo, all, mfa(301)))).toBe(need);
+    expect(await refusal(alone.request(solo, all, mfa(0, false)))).toBe(need);
+    expect(await refusal(alone.request(solo, all, { ...mfa(), authTime: 1 }))).toBe(need);
+  });
+
+  it("two people are needed when the product does not name the workspace, or does not say", async () => {
+    const need = "IPB-EXP-010 export_second_approver_required";
+    personal = false;
+    expect(await refusal(alone.request(solo, all, mfa()))).toBe(need);
+    personal = true;
+    expect(await refusal(svc.request(solo, all, mfa()))).toBe(need);
+  });
+
+  it("two people are needed as soon as there is a second member, whatever their account's state", async () => {
+    const need = "IPB-EXP-010 export_second_approver_required";
+    await db.admin.query("update tenancy.user set status = 'disabled' where id = $1", [second]);
+    await db.admin.query(
+      "insert into tenancy.membership (tenant_id, user_id, roles) values ($1, $2, '{}')",
+      [T, second],
+    );
+    expect(await refusal(alone.request(solo, all, mfa()))).toBe(need);
+    await db.admin.query("delete from tenancy.membership where tenant_id = $1 and user_id = $2", [
+      T,
+      second,
+    ]);
+    // The token's role is not enough: the platform's own table must say so too.
+    await db.admin.query("update tenancy.membership set roles = '{}' where tenant_id = $1", [T]);
+    expect(await refusal(alone.request(solo, all, mfa()))).toBe(need);
+    const other = ctx(second, ["ORG_OWNER"], T);
+    expect(await refusal(alone.request(other, all, mfa()))).toBe(need);
+  });
+});
+
 describe("single-use download links and confirmation (PR-FBX-913 decision 5)", () => {
   let job: ExportJob;
 

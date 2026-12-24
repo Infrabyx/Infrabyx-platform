@@ -3403,6 +3403,15 @@ New data: `notify.template_draft`, tenant-owned under forced RLS. A draft is nev
 **What remains:** many sources together can still use up the part of the others. A person on a new device then waits for the window or the
 lock to end; a device they used before is not affected.
 
+### 3.323 A full export without a second person (`personalWorkspace`; PR-LD-21, R1-D-599)
+
+| Threat                                                                | Control                                                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| An owner of a company removes the others and exports everything alone | The product says from the workspace's opening that it is a personal one; the number of members alone never opens the exception |
+| A product says so of the wrong tenant                                 | The platform also reads its own table: one membership, the asker's, with `ORG_OWNER`. A disabled member counts                 |
+| A stolen session exports everything                                   | MFA at most 300 seconds old, checked by the service                                                                            |
+| Nobody notices                                                        | `export.job.sole_member` in the ledger; the job, its archive and each download are ledgered as before                          |
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
