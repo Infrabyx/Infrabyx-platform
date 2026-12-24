@@ -210,12 +210,33 @@ export async function startPostgres(o: StartPostgresOptions = {}): Promise<TestD
       await admin.end();
       const r = new pg.Client({ connectionString: server.url });
       await r.connect();
+      await connectionsGone(r, name);
       await r.query(`drop database if exists ${name} with (force)`);
       await r.end();
     } finally {
       await server.stop?.();
     }
     if (hook) throw hook.error;
+  }
+}
+
+/** The longest `end()` waits for connections that are still closing; a forgotten one is then cut. */
+const CLOSING_MS = 2_000;
+
+/**
+ * Wait until nobody is connected to `name`. A pool of the test's own says it has ended before the
+ * server has let its connections go; a forced drop then cut them, and the error (57P01) of a client
+ * nobody listens to any more failed a run whose tests had all passed.
+ */
+async function connectionsGone(root: pg.Client, name: string): Promise<void> {
+  const until = performance.now() + CLOSING_MS;
+  for (;;) {
+    const { rows } = await root.query<{ n: number }>(
+      "select count(*)::int as n from pg_stat_activity where datname = $1",
+      [name],
+    );
+    if (!rows[0]?.n || performance.now() >= until) return;
+    await new Promise((r) => setTimeout(r, 20));
   }
 }
 
