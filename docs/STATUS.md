@@ -83,7 +83,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 724               | `tenancy` 0042, 0043, 0044; `connectors` 0018, **0019 before the start**; `notify` 0010        |
 | run 727               | `config` 0011, `tenancy` 0045; then `infrabyx-migrate --settings` again if the guard is loaded |
 | run 729               | `notify` 0011                                                                                  |
-| the release of #780   | `connectors` 0020                                                                              |
+| the release of #781   | `connectors` 0020                                                                              |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -97,7 +97,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   UdofinCl and OperationsHub (24 Dec, 05:08 IST), with each product's own list of migrations. ComplyCl's and LawDocsCl's messages
   go to the owner.
 - **[#780](https://github.com/Infrabyx/Infrabyx-platform/pull/780), `9b562f4`:** #340 (2) (R1-D-581; guide §7lc; `connectors` 0020). It also gives a
-  unit test's setup a minute on a busy runner, and ends a race in the form test that failed on `main`.
+  unit test's setup a minute on a busy runner, and ends a race in the form test that failed on `main`. Version PR #781, `08b97a0`.
+  No note of its own (owner).
 - **Merged since, for the next release:**
   - PR-OH-22 and PR-OH-24 (R1-D-582, R1-D-583; guide §7ld; migrations `tenancy` 0046 and 0047).
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
