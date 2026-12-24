@@ -119,9 +119,13 @@ export function themeCss(source: Product | Readonly<Record<Theme, TokenSet>>): s
     out.push(
       `[data-density="${d}"] { --row-height: ${rem(SCALES.density[d].row)}; --control-min: ${rem(SCALES.density[d].control)}; }`,
     );
+  // Spacious (PR-EQ-032): larger rows, controls and targets, also on touch; the text keeps its size.
+  const wide = SCALES.density.spacious;
+  const spacious = `--row-height: ${rem(wide.row)}; --control-min: ${rem(wide.control)}; --target-min: ${rem(SCALES.target.touch)};`;
   out.push(
     `@media (pointer: coarse) { :root, [data-density] { --control-min: ${rem(SCALES.target.touch)}; --target-min: ${rem(SCALES.target.touch)}; } }`,
   );
+  out.push(`[data-density="spacious"] { ${spacious} }`);
   // Devanagari (PR-FBX-977): Noto after the brand family wherever the language is Hindi.
   out.push(
     `:lang(hi) { --font-body: ${devanagariStack(fonts.body)}; --font-heading: ${devanagariStack(fonts.heading)}; }`,

@@ -5,6 +5,7 @@
 import { useId, type ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 import { TableRows } from "./overlay-client.js";
+import type { Density } from "../tokens/themes.js";
 
 const en = messages("en-IN");
 
@@ -76,8 +77,8 @@ export interface DataTableProps {
   rows: readonly Row[];
   /** Needed for row links' ids (focus return from a drawer): `{id}-row-{rowId}`. */
   id?: string;
-  /** Row height (IPB-07-13): compact 36 px, comfortable 44 px. */
-  density?: "compact" | "comfortable";
+  /** Row height (IPB-07-13): compact 36 px, comfortable 44 px, spacious 56 px (PR-EQ-032). */
+  density?: Density;
   /** Each row's stable id (default its index): the checkbox value and the row link's id. */
   rowId?: (row: Row, index: number) => string;
   /**
@@ -137,7 +138,7 @@ export function DataTable({
   const checked = new Set(selection?.selected ?? []);
   const tableClass = [
     "ibx-table",
-    density === "compact" ? "ibx-table--compact" : "",
+    density === "comfortable" ? "" : `ibx-table--${density}`,
     stickyFirstColumn ? "ibx-table--pin-first" : "",
     selection ? "ibx-table--select" : "",
     card ? "ibx-table--cards" : "",
@@ -279,19 +280,24 @@ export function DataTable({
   );
 }
 
-/** Density as two links (the list's URL with each density), the current one marked. */
+/**
+ * Density as links (the list's URL with each density), the current one marked. "Spacious" shows only with
+ * `spaciousHref`, so a product that does not offer it sees no change (PR-EQ-032).
+ */
 export function DensityToggle({
   current,
   compactHref,
   comfortableHref,
+  spaciousHref,
   t = en,
 }: {
-  current: "compact" | "comfortable";
+  current: Density;
   compactHref: string;
   comfortableHref: string;
+  spaciousHref?: string;
   t?: Messages;
 }) {
-  const link = (d: "comfortable" | "compact", href: string) => (
+  const link = (d: Density, href: string) => (
     <a
       className="ibx-segmented__item"
       href={href}
@@ -304,6 +310,7 @@ export function DensityToggle({
     <div className="ibx-segmented" role="group" aria-label={t.t("ui.table.density")}>
       {link("comfortable", comfortableHref)}
       {link("compact", compactHref)}
+      {spaciousHref !== undefined ? link("spacious", spaciousHref) : null}
     </div>
   );
 }

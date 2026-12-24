@@ -21,6 +21,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TableRows } from "../components/overlay-client.js";
+import type { Density } from "../tokens/themes.js";
 
 export interface VirtualColumn {
   key: string;
@@ -55,7 +56,7 @@ export interface VirtualTableViewProps {
   caption: string;
   columns: readonly VirtualColumn[];
   rows: readonly VirtualRow[];
-  density?: "compact" | "comfortable";
+  density?: Density;
   /** Selection posting with a `BulkActionBar`'s form. */
   selection?: { form: string; name?: string; defaultSelected?: readonly string[] };
   defaultSort?: { key: string; direction: "ascending" | "descending" };
@@ -71,7 +72,7 @@ const features = tableFeatures({
 const helper = createColumnHelper<typeof features, VirtualRow>();
 
 /** Row heights by density (IPB-07-13); real heights are measured after render. */
-const ROW = { compact: 36, comfortable: 44 } as const;
+const ROW = { compact: 36, comfortable: 44, spacious: 56 } as const;
 /** The viewport the server renders for (the stylesheet caps the region at 36rem). */
 const SERVER_VIEWPORT = 576;
 
@@ -194,7 +195,7 @@ export function VirtualTableView(p: VirtualTableViewProps) {
       ref={scrollRef}
     >
       <table
-        className={`ibx-table${density === "compact" ? " ibx-table--compact" : ""}${p.selection ? " ibx-table--select" : ""}`}
+        className={`ibx-table${density === "comfortable" ? "" : ` ibx-table--${density}`}${p.selection ? " ibx-table--select" : ""}`}
         aria-rowcount={rows.length + 1}
       >
         <caption>{p.caption}</caption>

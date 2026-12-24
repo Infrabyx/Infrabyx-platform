@@ -91,6 +91,16 @@ describe("PR-FBX-976: density and target tokens (IPB-07-13, IPB-07-22)", () => {
     );
   });
 
+  it("spacious enlarges rows, controls and targets, after the touch rule so it holds there too (PR-EQ-032)", () => {
+    const css = themeCss("FBX");
+    const rule =
+      '[data-density="spacious"] { --row-height: 3.5rem; --control-min: 3.25rem; --target-min: 2.75rem; }';
+    expect(css).toContain(rule);
+    expect(css.indexOf(rule)).toBeGreaterThan(css.indexOf("@media (pointer: coarse)"));
+    // The text keeps its size: the rule sets no text token.
+    expect(rule).not.toMatch(/--text|font/);
+  });
+
   it("never sets a row, control or target below 24 px", () => {
     for (const d of Object.values(SCALES.density)) {
       expect(d.row).toBeGreaterThanOrEqual(SCALES.target.min);

@@ -3956,6 +3956,76 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lg. A third density, "spacious" (`@infrabyx/ui` and `@infrabyx/config` minor; PR-EQ-032; R1-D-586)
+
+For people who need bigger targets. If you do not offer it, nothing on your screens changes.
+
+1. **Run `config` 0013** (`infrabyx-migrate`) before the new version starts. It lets a saved table layout be `spacious`.
+2. **Offer it:** build your registry with
+   `new SettingsRegistry(withSpaciousDensity([...defaultRegistry.all(), ...ownDefs]))` (`@infrabyx/config/settings`).
+   Without this, `ux.density` refuses `spacious`, as before.
+3. **Apply it:** `data-density="spacious"` on `<html>`, from `ux.density`, as for `compact`.
+4. **Tables:** `DataTable`, `DataGrid` and `VirtualTable` take `density="spacious"`. `DensityToggle` shows it when you pass
+   `spaciousHref`, and `ColumnChooser` when you pass `offerSpacious`.
+
+|                    | Compact             | Comfortable         | Spacious             |
+| ------------------ | ------------------- | ------------------- | -------------------- |
+| Table and list row | 36 px               | 44 px               | 56 px                |
+| Button and field   | 36 px (44 on touch) | 44 px               | 52 px, also on touch |
+| Smallest target    | 24 px (44 on touch) | 24 px (44 on touch) | 44 px                |
+
+The text keeps its size at every density. The Hindi label ("खुला") is a draft until your translation review.
+
+## 7lf. Settings and approvals (`@infrabyx/config` and `@infrabyx/workflow` minor; PR-EQ-039, 041 and 046; R1-D-585)
+
+Nothing changes for you until you use these, except the first point.
+
+- **A request that ends without being applied (PR-EQ-041):** if you pass your `SettingsService` to `createWorkflow` as
+  `settings`, a refused or expired request now closes its waiting setting version as REJECTED, and a cancelled one as
+  WITHDRAWN, in the same transaction. If you call `rejectRequest` yourself, you may remove the call; a second call does
+  nothing.
+- **Your own waiting records:** pass `onClosed(tx, request, outcome)` to `createWorkflow`. It runs in the closing
+  transaction with `rejected`, `cancelled` or `expired`. If it throws, the request does not close; an expiry is then tried
+  again by its timer, five times in all. On an expiry `tx.ctx` is the platform's workflow service in the tenant, not a
+  person.
+- **PLATFORM, PLAN and BRAND values:** the expiry timer may not change them. Call
+  `settings.closeRequest(tx, requestId, "expired")` in a platform context.
+- **Other roles for a tier (PR-EQ-039):** `changeAt` on a setting you register, for example
+  `changeAt: { UNIT: ["YOUR_UNIT_HEAD"] }`. At that tier the list **replaces** `change`, so name every role that should
+  still change it there. A UNIT or BRANCH value stays limited to the person's own units or branches, and maker-checker,
+  `tighten` and the floor apply as before. Such a role reads the history of its own unit or branch only. A wrong list
+  stops your service at start-up.
+- **A person's own value in your transaction (PR-EQ-046):** `settings.setIn(tx, key, { tier: "USER", scopeId: userId },
+value)`, for the signed-in person only and for keys with `self`.
+- **Back to the inherited value:** `setIn(tx, key, target, null)`, at USER, UNIT or TENANT. Where a key needs a checker,
+  removing a value needs one too.
+
+## 7le. A date typed in part is never posted as empty (`@infrabyx/ui` minor; PR-EQ-035; R1-D-584)
+
+**The defect:** outside `ValidatedForm`, a `BusinessDatePicker` with a date typed in part posted an empty value and said
+nothing. The picker now stops the post of **any** form it is in, shows its error and takes the focus. You change nothing.
+
+- **A plain form:** as with the browser's own check, your `submit` handlers do not run. The picker also stops an empty
+  required date and a date out of range, which your server already refuses.
+- **A `noValidate` form:** you have said that you check it yourself. The post is prevented, and your handler still runs. If
+  your handler posts by script, test `event.defaultPrevented` or call `checkFields` first.
+- **"Back":** a button with `formNoValidate` posts without the check, as before (PR-OH-27).
+- **Not stopped:** `form.submit()` from a script, which the browser never checks either. Use `form.requestSubmit()`.
+
+**A form with steps** can check one step with the function `ValidatedForm` uses:
+
+```tsx
+"use client";
+import { checkFields } from "@infrabyx/ui/form";
+
+const errors = checkFields(stepFieldset, { focus: true }); // [{ fieldId, message }], in the order of the page
+if (errors.length === 0) nextStep();
+```
+
+It checks native controls, choice groups and date pickers under the element you give, and shows each error on its field.
+Put the steps that are not open in a `<fieldset disabled>`: what is in it is not posted, so it is not checked, now also in
+`ValidatedForm`.
+
 ## 7lo. Staff keys that came and went, and off only with a checker (`@infrabyx/config`, `@infrabyx/tenancy`, `@infrabyx/connectors`, `@infrabyx/contracts` minors; security; #347; R1-D-594)
 
 - **Migrations:** `config` 0012 and `tenancy` 0048, before the new version starts.
@@ -5358,7 +5428,8 @@ utcOffsetMinutes })` (`isBusinessDay("YYYY-MM-DD")`, `nextOpenPeriodStart(tenant
   default answers, marked `from: "default"`. Scopes written before 0007 are answered from their change history;
   run `backfillVersions(serviceCtx, { limit })` until it returns 0 to give them versions.
 - **Approvals engine:** register `settings.setting.withdraw` with `applyApprovedWithdrawal`, and call
-  `rejectRequest(tx, requestId)` when a request is rejected or expires, so its version closes as REJECTED.
+  `rejectRequest(tx, requestId)` when a request is rejected or expires, so its version closes as REJECTED (by itself
+  from §7lf on, when `createWorkflow` has your `SettingsService`).
 - **Withdraw:** `withdraw(ctx, id, { reason })`: a DRAFT or PENDING version by its maker; a SCHEDULED one by a
   changer of the key before its instant (through maker-checker where the key has it).
 - **Finbyx:** mark the loan-term and charge keys `next_business_date` (with `min_notice_days` where the

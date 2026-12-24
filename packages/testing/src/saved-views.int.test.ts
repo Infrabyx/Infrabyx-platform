@@ -247,6 +247,8 @@ describe("@IPB-07-AT-08 saved views and column chooser on PostgreSQL", () => {
 
   it("keeps the column chooser per person and table, ledgered", async () => {
     expect(await views.layout(ann, TABLE)).toBeNull();
+    await views.setLayout(ann, TABLE, { columns: ["status"], density: "spacious" });
+    expect((await views.layout(ann, TABLE))?.density).toBe("spacious");
     await views.setLayout(ann, TABLE, { columns: ["status", "title"], density: "compact" });
     expect(await views.layout(ann, TABLE)).toEqual({
       table: TABLE,
@@ -260,6 +262,7 @@ describe("@IPB-07-AT-08 saved views and column chooser on PostgreSQL", () => {
     await views.setLayout(ann, TABLE, null);
     expect(await views.layout(ann, TABLE)).toBeNull();
     expect(await ledger(`usr_ann:${TABLE}`)).toEqual([
+      "ux.table_layout.change",
       "ux.table_layout.change",
       "ux.table_layout.change",
     ]);

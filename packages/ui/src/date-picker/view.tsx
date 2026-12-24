@@ -25,7 +25,13 @@ import {
   Popover,
   Text,
 } from "react-aria-components";
-import { CHECK_EVENT, FIXED_EVENT, PROBLEM_ATTR, WIDGET_ATTR } from "../form/picker.js";
+import {
+  CHECK_EVENT,
+  FIXED_EVENT,
+  guardSubmits,
+  PROBLEM_ATTR,
+  WIDGET_ATTR,
+} from "../form/picker.js";
 import { afterPress, watchPresses } from "../form/press.js";
 import { displayIso } from "./iso.js";
 
@@ -119,6 +125,7 @@ export function BusinessDatePickerView(p: BusinessDatePickerViewProps) {
 
   useEffect(() => {
     watchPresses();
+    guardSubmits();
     const el = root.current;
     if (!el) return;
     const read = () => setFilled(filledIn(el));

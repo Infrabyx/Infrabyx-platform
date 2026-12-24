@@ -110,6 +110,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Merged since, for the next release:**
   - Security, #347 (R1-D-594; guide §7lo; migrations `config` 0012, `tenancy` 0048): staff keys that came and went; off only
     with a checker.
+- **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
+- **Owner, 24 Dec, 08:55 IST (R1-D-600):** the deletion plan (PR-LD-17, 20, 24) is approved for building, switched off. The second reader
+  found two points that need the owner (#351, #352), so no code yet. The session's scripts stop at the first failure, with a test.
 - **Owner, 24 Dec, 06:45 IST:** #347 yes to both; #348 agreed. ComplyCl and LawDocsCl both run 704; the owner gives them
   the move to run 729, and their messages say only what comes after it.
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's

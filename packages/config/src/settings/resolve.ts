@@ -5,28 +5,8 @@
 // product gives).
 import { SETTING_TIERS, tierRank, type SettingTier } from "@infrabyx/contracts/tiers";
 import type { ResolutionScope, SettingDef, SettingScopeRef, StoredSetting } from "./types.js";
+import { tierAllowed } from "./tier-rules.js";
 import { boundsError, floorError, tightenError, typeError } from "./validate.js";
-
-/** The tiers a key opts into, and the flag that says it does. */
-const OPT_IN: Partial<
-  Record<SettingTier, "productOverride" | "branchOverride" | "roleOverride" | "unitOverride">
-> = {
-  PRODUCT: "productOverride",
-  BRANCH: "branchOverride",
-  ROLE: "roleOverride",
-  UNIT: "unitOverride",
-};
-
-/** Whether a value may be stored for `def` at `tier`. */
-export function tierAllowed(def: SettingDef, tier: SettingTier): boolean {
-  if (def.levelsAllowed && !def.levelsAllowed.includes(tier)) return false;
-  // PRODUCT, BRANCH, ROLE and UNIT only for a key that declares it, and only below the tenant (a
-  // TENANT, ENTITY or USER key).
-  const optIn = OPT_IN[tier];
-  if (optIn) return def[optIn] === true && tierRank(def.tier) >= tierRank("TENANT");
-  if (tier === "USER" && def.tier !== "USER") return def.userOverride;
-  return tierRank(tier) <= tierRank(def.tier);
-}
 
 /** The scope references a read consults, in precedence order. */
 export function scopeChain(scope: ResolutionScope): SettingScopeRef[] {

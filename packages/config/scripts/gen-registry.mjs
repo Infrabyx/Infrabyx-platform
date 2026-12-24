@@ -135,6 +135,7 @@ const defs = doc.keys.map((k) => {
     ...(k.branch_override ? { branchOverride: true } : {}),
     ...(k.role_override ? { roleOverride: true } : {}),
     change: k.change ?? [],
+    ...(k.change_at ? { changeAt: k.change_at } : {}),
     mc: k.mc ?? false,
     ...(k.mc_deactivate ? { mcDeactivate: k.mc_deactivate } : {}),
     ...(k.effective_mode !== undefined ? { effectiveMode: k.effective_mode } : {}),
@@ -203,7 +204,9 @@ if (process.argv.includes("--check")) {
   let cur = "";
   try {
     cur = readFileSync(file, "utf8");
-  } catch {}
+  } catch {
+    // No file yet: it is stale.
+  }
   if (cur !== out) {
     console.error(
       "src/settings/registry.generated.ts is stale; run pnpm --filter @infrabyx/config gen:registry",

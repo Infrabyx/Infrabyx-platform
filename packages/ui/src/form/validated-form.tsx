@@ -21,23 +21,19 @@
 // Messages come from each field's `data-msg-*` attributes (`Field`'s `validation`), so no function
 // crosses from the server. The summary's strings come in as props.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CHECK_EVENT, FIXED_EVENT, PROBLEM_ATTR, WIDGET_ATTR } from "./picker.js";
+import { checkFields, show, type SummaryError } from "./check.js";
+import { CHECKS_ATTR, FIXED_EVENT, focusTarget, skipsChecks, WIDGET_ATTR } from "./picker.js";
 import { afterPress, watchPresses } from "./press.js";
 import {
   clearGroup,
   groupNamed,
   groupOf,
   isControl,
-  messageFor,
   namesGroup,
-  showGroup,
   type Control,
 } from "./validity.js";
 
-export interface SummaryError {
-  fieldId: string;
-  message: string;
-}
+export type { SummaryError } from "./check.js";
 
 export interface ValidatedFormViewProps {
   id: string;
@@ -52,83 +48,6 @@ export interface ValidatedFormViewProps {
 
 const without = (s: readonly SummaryError[], fieldId: string) =>
   s.filter((x) => x.fieldId !== fieldId);
-
-/** Fill or clear a field's error line; returns the message shown, if any. */
-function show(el: Control): string | undefined {
-  const message = messageFor(el);
-  const line = document.getElementById(`${el.id}-error`);
-  const field = el.closest(".ibx-field, .ibx-check");
-  const described = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-  const errorId = `${el.id}-error`;
-  if (message) {
-    el.setAttribute("aria-invalid", "true");
-    if (line) {
-      line.textContent = message;
-      line.hidden = false;
-      if (!described.includes(errorId)) described.push(errorId);
-    }
-    field?.classList.add("ibx-field--error");
-  } else {
-    el.removeAttribute("aria-invalid");
-    if (line) {
-      line.textContent = "";
-      line.hidden = true;
-    }
-    const i = described.indexOf(errorId);
-    if (i >= 0) described.splice(i, 1);
-    field?.classList.remove("ibx-field--error");
-  }
-  if (described.length) el.setAttribute("aria-describedby", described.join(" "));
-  else el.removeAttribute("aria-describedby");
-  return message;
-}
-
-const FOCUSABLE =
-  "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), " +
-  "button:not(:disabled), a[href], [tabindex]:not([tabindex='-1']), [role=spinbutton]";
-
-/** The element to focus for an error's field: itself, or the first part of a composite one. */
-function focusTarget(el: HTMLElement): HTMLElement {
-  return el.matches(`${FOCUSABLE}, [tabindex]`)
-    ? el
-    : (el.querySelector<HTMLElement>(FOCUSABLE) ?? el);
-}
-
-/** Every failed check in the form, in the order of the page, each shown on its field. */
-function checkAll(form: HTMLFormElement): SummaryError[] {
-  const found: SummaryError[] = [];
-  const groups = new Set<string>();
-  const widgets = Array.from(form.querySelectorAll<HTMLElement>(`[${WIDGET_ATTR}]`));
-  const fields = [...Array.from(form.elements), ...widgets].sort((a, b) =>
-    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  );
-  for (const el of fields) {
-    const widget = el.getAttribute(WIDGET_ATTR);
-    if (widget) {
-      const message = el.getAttribute(PROBLEM_ATTR);
-      if (!message) continue;
-      el.dispatchEvent(new Event(CHECK_EVENT));
-      found.push({ fieldId: widget, message });
-      continue;
-    }
-    if (!isControl(el)) continue;
-    const g = groupOf(el, form);
-    if (g?.box?.classList.contains("ibx-options")) {
-      if (groups.has(g.name)) continue;
-      groups.add(g.name);
-      const failed = g.inputs.find((x) => messageFor(x) !== undefined);
-      if (!failed) continue;
-      const message = messageFor(failed)!;
-      showGroup(g, message);
-      found.push({ fieldId: g.box.id || g.name, message });
-      continue;
-    }
-    if (!el.id) continue;
-    const message = show(el);
-    if (message) found.push({ fieldId: el.id, message });
-  }
-  return found;
-}
 
 export function ValidatedFormView({
   id,
@@ -148,6 +67,7 @@ export function ValidatedFormView({
     watchPresses();
     const form = formRef.current;
     if (!form) return;
+    form.setAttribute(CHECKS_ATTR, "");
     const fixed = (e: Event) => {
       const id = e.target instanceof Element ? e.target.getAttribute(WIDGET_ATTR) : null;
       if (id) setSummary((s) => (s.some((x) => x.fieldId === id) ? without(s, id) : s));
@@ -203,10 +123,8 @@ export function ValidatedFormView({
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     // "Back" in a form of several steps: the button leaves the check out, as in the browser.
-    const by = (e.nativeEvent as SubmitEvent).submitter;
-    if ((by instanceof HTMLButtonElement || by instanceof HTMLInputElement) && by.formNoValidate)
-      return;
-    const found = checkAll(e.currentTarget);
+    if (skipsChecks(e.nativeEvent as SubmitEvent)) return;
+    const found = checkFields(e.currentTarget);
     if (!found.length) return;
     e.preventDefault();
     focusSummary.current = true;
