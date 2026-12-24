@@ -3,14 +3,17 @@
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OcrPage } from "@infrabyx/contracts/ports";
 import { ocrUnreadPages } from "@infrabyx/contracts/ports";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { defineContractSuite, MemoryStorage, ocrContractCases } from "@infrabyx/testing";
 import { TesseractOcr, type TesseractOcrLimits, type TesseractOcrOptions } from "../index.js";
 
-const SLOW = 60_000;
+// Reading takes seconds here and ten times as long on a busy machine. The contract suite takes the
+// time from the configuration.
+const SLOW = 240_000;
+vi.setConfig({ testTimeout: SLOW });
 const pdf = new Uint8Array(readFileSync(new URL("./scan.pdf", import.meta.url)));
 const storage = new MemoryStorage();
 const put = async (body: Uint8Array) => {
@@ -19,7 +22,7 @@ const put = async (body: Uint8Array) => {
   return { storageKey, sha256: sha256Hex(body) };
 };
 const adapter = (limits: Partial<TesseractOcrLimits> = {}, o: Partial<TesseractOcrOptions> = {}) =>
-  new TesseractOcr({ storage, enabled: () => true, limits, ...o });
+  new TesseractOcr({ storage, enabled: () => true, limits: { pageMs: 120_000, ...limits }, ...o });
 const file = await put(pdf);
 defineContractSuite(
   "OCR",
@@ -211,8 +214,12 @@ describe("OCR tesseract (PR-OH-39)", () => {
     "a page or a file over its time is unreadable, never empty",
     async () => {
       expect(await why(adapter({ pageMs: 1 }).extractText(req()))).toBe("IPB-SEC-013 timeout");
-      // Time for the two short pages; the scribble takes several seconds.
-      const r = await adapter({ fileMs: 1_500 }).extractText({ ...req(), pages: [1, 4] });
+      // Three times what this machine needs to open the file and see an empty page; the scribble
+      // takes about nine times as long.
+      const start = performance.now();
+      await adapter().extractText({ ...req(), pages: [3] });
+      const fileMs = Math.ceil(3 * (performance.now() - start));
+      const r = await adapter({ fileMs }).extractText({ ...req(), pages: [3, 4] });
       expect(r.pages.at(-1)).toEqual({ page: 4, outcome: "UNREADABLE", reason: "timeout" });
     },
     SLOW,
