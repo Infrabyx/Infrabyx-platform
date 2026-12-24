@@ -1,5 +1,19 @@
 # @infrabyx/connectors
 
+## 1.62.0
+
+### Minor Changes
+
+- abf3942: Customer sign-in codes: the limits per account are divided by who asks. A part is kept for a device that signed in to the account before, and `startChallenge` takes `source` (from `clientLimitKey`), so that one source can use only a part of the rest. The account's totals stay those of IPB-02; a device the account does not know now locks after seven wrong codes instead of ten. No migration (PR-LD-18, R1-D-598; guide §7lr).
+
+### Patch Changes
+
+- Updated dependencies [abf3942]
+  - @infrabyx/contracts@1.95.0
+  - @infrabyx/config@1.40.1
+  - @infrabyx/crypto@1.22.7
+  - @infrabyx/tenancy@1.45.2
+
 ## 1.61.1
 
 ### Patch Changes
