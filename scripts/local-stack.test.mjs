@@ -88,7 +88,18 @@ describe("local stack: project and port blocks", () => {
     expect(lines).toContain("WEB_PORT=55027");
     expect(lines).toContain("API_PORT=55025");
     expect(lines.at(-1)).toBe("LOCAL_APP_PORTS=55020-55039");
-    for (const l of lines) expect(l).toMatch(/^[A-Z][A-Z0-9_]*=[0-9-]+$/);
+    for (const l of lines) expect(l).toMatch(/^[A-Z][A-Z0-9_]*=[0-9,-]+$/);
+    // Every host port the stack binds, so that CI can keep outgoing connections off all of them.
+    const stack = localStack(readLocalSetting(ROOT));
+    const held = lines
+      .find((l) => l.startsWith("LOCAL_STACK_PORTS="))
+      .split("=")[1]
+      .split(",");
+    expect(held).toContain("55020-55039");
+    for (const p of Object.values(stack.ports)) expect(held).toContain(String(p));
+    // An app moved out of the block by .env.local is named by itself.
+    const moved = stackPortLines(localStack(udofin, { WEB_PORT: "54000" }));
+    expect(moved.find((l) => l.startsWith("LOCAL_STACK_PORTS="))).toContain(",54000,");
     // A product's block: Udofin's apps 53220 to 53239.
     expect(stackPortLines(localStack(udofin)).at(-1)).toBe("LOCAL_APP_PORTS=53220-53239");
   });

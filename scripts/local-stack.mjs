@@ -265,15 +265,21 @@ export function localStack(setting, overrides = {}) {
 
 /**
  * The stack's host ports as `KEY=value` lines (`node scripts/dev-up.mjs ports`): every service's
- * port variable, each app's (`WEB_PORT`, …), and `LOCAL_APP_PORTS`, the app range `first-last` of
+ * port variable, each app's (`WEB_PORT`, …), `LOCAL_STACK_PORTS`, every host port of the stack as
+ * `net.ipv4.ip_local_reserved_ports` takes it, and `LOCAL_APP_PORTS`, the app range `first-last` of
  * the block, so CI reads the block dev:up uses instead of fixed numbers (R1-D-361).
  */
 export function stackPortLines(stack) {
   const first = APP_PORT_BASE + stack.offset;
+  const range = `${first}-${first + APP_SLOTS - 1}`;
+  const own = [...Object.values(stack.ports), ...stack.apps.map((a) => a.port)].filter(
+    (p) => p < first || p >= first + APP_SLOTS,
+  );
   return [
     ...Object.entries(stack.ports).map(([k, v]) => `${k}=${v}`),
     ...stack.apps.map((a) => `${a.portKey}=${a.port}`),
-    `LOCAL_APP_PORTS=${first}-${first + APP_SLOTS - 1}`,
+    `LOCAL_STACK_PORTS=${[...new Set(own), range].join(",")}`,
+    `LOCAL_APP_PORTS=${range}`,
   ];
 }
 
