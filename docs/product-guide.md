@@ -4066,6 +4066,26 @@ No migration and no setting. Take out your own work-around when you install the 
   `-H 127.0.0.1` and `http://localhost`. Next then treats the rewrite to the 404 page as one to another site. Bind to the same name, or to
   `0.0.0.0` as the images do, and let your start-up check ask for a page that does not exist and expect 404.
 
+## 7lu. Dispute events and one list of complaint codes (24 December 2026; R1-D-602)
+
+No migration and no setting. From `@infrabyx/contracts/events`:
+
+- **`ADR_EVENTS`:** the seven events of Specification §6.9 with their schemas and keys. `ADRReferralCreated`, `ADRConsentRecorded` and
+  `ADROutcomeRecorded` are signed messages. Amounts are integer paise.
+- **A referral states its basis:** `INSTITUTION_CLAUSE` (the clause names the institution the dispute goes to), `BORROWER_CONSENT` (in
+  writing, after the dispute began and before the referral) or `CONCILIATION_INVITATION` (conciliation only). The schema refuses a basis that
+  does not hold up; `adrBasisProblem` says why, so that you can tell the lender.
+- **A borrower's product reads `ADR_BORROWER_VIEWS[name]`,** never the lender's form. It is strict: an event with the claim, the evidence pack, the
+  neutral's disclosures or the settlement limits is refused by name. A lender's system makes the referral's view with `adrReferralBorrowerView`.
+- **A hearing carries no link.** Send the party through your launch flow (§4.4).
+- **Complaint codes:** `GRIEVANCE_CODES` lists the channel, category, status and level of the §6.12 events. The schemas stay open, so show an
+  unknown code as "other" (`grievanceCodeKnown`) and never refuse the complaint for it.
+- **Tests:** `FakeLender.referDispute(loanId)` and `disputeEvent(name, referralId)` send these events in the borrower's view, signed where they must
+  be; `disputeOutbox()` lists them. `lenderContractCases` has two new cases.
+
+**If you have a local reader or list of your own, compare before you replace it.** The names are the Specification's: `provider`, not `institution`;
+`udofin_presentation_permitted`; `basis` is a code with `clause` or `consent` beside it.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

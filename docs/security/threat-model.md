@@ -3413,6 +3413,18 @@ lock to end; a device they used before is not affected.
 | Nobody notices                                                        | `export.job.sole_member` in the ledger; the job, its archive and each download are ledgered as before                          |
 | A stranger in the person's session takes everything unnoticed         | The person is told by e-mail and in the app, whatever they switched off. Without a recorded notice there is no export          |
 
+### 3.324 Dispute events (PR-UDF-144; R1-D-602)
+
+- **A dispute sent to an institution nobody agreed to.** The referral's schema refuses a clause that names another institution, a consent given before
+  the dispute or after the referral, and any referral that a gate blocks.
+- **The borrower's product learns the lender's settlement limits, claim file or a neutral's disclosures.** Its views are strict and have no such field;
+  an event that carries one is refused by name and is not kept.
+- **A forged referral, consent or outcome.** The three are regulated messages (detached JWS). The other four are not signed (§6.9), so a product must not
+  change money or rights on one of them alone.
+- **Personal data or a link in the text a borrower reads.** Shown fields take letters, digits and simple marks; phone, e-mail, PAN and Aadhaar patterns
+  are refused; a hearing with an address in it is refused.
+- **Not covered:** whether the evidence behind a clause or consent is true. The hash is kept and the lender answers for it.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

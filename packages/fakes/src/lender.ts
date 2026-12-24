@@ -48,8 +48,16 @@
 // events on a disbursed loan (`LOAN_EVENTS` and `NOCIssued`) with synthetic data made from it, into
 // `loanOutbox()`, a list of its own so that `LenderMessage.name` stays the origination names;
 // `takeLoanEvent` takes the LSP's `MandateRegistered`, `RiskSignalRaised` and
-// `CollectionActivityLogged`, each key once.
+// `CollectionActivityLogged`,
+// each key once.
+// R1-D-602 (PR-UDF-144): `referDispute` refers a dispute on a disbursed loan and `disputeEvent` sends
+// what follows, each in the borrower's view (`ADR_BORROWER_VIEWS`) as an LSP receives it, into
+// `disputeOutbox()`. This fake signs both sides of the case, the lender's and the institution's.
 import {
+  ADR_BORROWER_VIEWS,
+  ADR_EVENTS,
+  ADR_SCHEMA_VERSION,
+  adrSubject,
   CERTIFICATE_PARTICULARS,
   DOCUMENT_EVENTS,
   DOCUMENTS_SCHEMA_VERSION,
@@ -74,6 +82,7 @@ import {
   loanEventSubject,
   originationIdempotencyKey,
   originationSubject,
+  type AdrEventName,
   type LoanEventName,
   type OriginationEventName,
 } from "@infrabyx/contracts/events";
@@ -181,6 +190,13 @@ export interface LoanMessage {
   jws?: string;
 }
 
+/** One event on a dispute, in the borrower's view; `jws` where §3.6 makes it a regulated message. */
+export interface DisputeMessage {
+  name: AdrEventName;
+  event: EcosystemEnvelope;
+  jws?: string;
+}
+
 /** Which interest certificate the fake issues: final or provisional, under either Act. */
 export interface FakeCertificateVariant {
   provisional?: boolean;
@@ -284,6 +300,9 @@ export class FakeLender {
   private readonly byLoan = new Map<string, Application>();
   private readonly shared: DocumentMessage[] = [];
   private readonly loanSent: LoanMessage[] = [];
+  private readonly disputeSent: DisputeMessage[] = [];
+  /** Dispute case ids by referral. */
+  private readonly cases = new Map<string, string>();
   private readonly loanTaken = new Map<string, { body: string; event: EcosystemEnvelope }>();
   /** Counters per loan and kind: schedule versions, reminders, payments, certificates. */
   private readonly counts = new Map<string, number>();
@@ -321,6 +340,11 @@ export class FakeLender {
   /** Every event on a booked loan the lender has sent, oldest first (test hook; not in `outbox`). */
   loanOutbox(): readonly LoanMessage[] {
     return this.loanSent;
+  }
+
+  /** Every event on a dispute the lender has sent, oldest first (test hook; not in `outbox`). */
+  disputeOutbox(): readonly DisputeMessage[] {
+    return this.disputeSent;
   }
 
   /** The events on loans taken from the LSP, each once (test hook). */
@@ -1033,6 +1057,138 @@ export class FakeLender {
   }
 
   /**
+   * Refers a dispute on a disbursed loan to an institution: a signed `ADRReferralCreated`, as the
+   * borrower's product receives it. The basis is the agreement's clause unless `over` says another;
+   * one that does not hold up is not sent (the schema refuses it), as the real lender's gates would.
+   */
+  async referDispute(loanId: string, over: Record<string, unknown> = {}): Promise<DisputeMessage> {
+    if (!this.byLoan.has(loanId)) throw new LenderRefusal("loan_unknown");
+    const referralId = this.id("adrref");
+    const provider = String(over.provider ?? "Sample Resolution Institution");
+    const msg = await this.sendDispute("ADRReferralCreated", {
+      referral_id: referralId,
+      loan_id: loanId,
+      party_ref: this.id("pty"),
+      process: "CONCILIATION",
+      provider,
+      basis: "INSTITUTION_CLAUSE",
+      ...(over.basis === undefined || over.basis === "INSTITUTION_CLAUSE"
+        ? {
+            clause: {
+              names_institution: provider,
+              clause_ref: "Loan agreement cl.21",
+              agreement_version: "v1",
+            },
+          }
+        : {}),
+      referred_at: this.now().toISOString(),
+      udofin_presentation_permitted: true,
+      ...over,
+    });
+    this.cases.set(String(msg.event.data.referral_id), this.id("adr"));
+    return msg;
+  }
+
+  /** Sends one event of a referred dispute; `referral_unknown` when it was never referred. */
+  async disputeEvent(
+    name: Exclude<AdrEventName, "ADRReferralCreated">,
+    referralId: string,
+    over: Record<string, unknown> = {},
+  ): Promise<DisputeMessage> {
+    const caseId = this.cases.get(referralId);
+    if (!caseId) throw new LenderRefusal("referral_unknown");
+    const now = this.now();
+    const at = now.toISOString();
+    const day = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+    const count = (kind: string) => {
+      const k = `${caseId}:${kind}`;
+      const n = (this.counts.get(k) ?? 0) + 1;
+      this.counts.set(k, n);
+      return n;
+    };
+    const defaults = (): Record<string, unknown> => {
+      switch (name) {
+        case "ADRConsentRecorded":
+          return {
+            party_id: this.id("pty"),
+            consent_type: "CONCILIATION",
+            decision: "CONSENTED",
+            method: "ESIGN",
+            evidence_sha256: sha256Hex(`consent:${caseId}`),
+            recorded_at: at,
+          };
+        case "ADRNeutralAppointed":
+          return {
+            appointment_seq: count("appointment"),
+            appointed_at: at,
+            challenge_end: day(15),
+            neutral: { name: "A. Sample" },
+          };
+        case "ADRHearingScheduled":
+          return {
+            hearing_id: this.id("hrg"),
+            scheduled_at: new Date(now.getTime() + 5 * 86_400_000).toISOString(),
+            mode: "VIDEO",
+          };
+        case "ADRCaseStatusChanged":
+          return {
+            referral_id: referralId,
+            seq: count("status"),
+            to: "ACCEPTED",
+            changed_at: at,
+            borrower_action_required: false,
+          };
+        case "ADROutcomeRecorded":
+          return {
+            outcome_seq: count("outcome"),
+            outcome_type: "CONCILIATION_SETTLEMENT_S73",
+            terms: {
+              amount_paise: 13_200_000,
+              instalments: [
+                { due_date: day(30), amount_paise: 6_600_000 },
+                { due_date: day(60), amount_paise: 6_600_000 },
+              ],
+              payee: this.o.reId ?? "re_fake",
+            },
+            instrument: { document_id: this.id("doc"), sha256: sha256Hex(`settlement:${caseId}`) },
+            served_at: at,
+          };
+        case "ADROutcomeComplianceUpdated":
+          return {
+            compliance_seq: count("compliance"),
+            status: "ON_SCHEDULE",
+            due_paise: 6_600_000,
+            paid_paise: 0,
+            as_of: at,
+          };
+      }
+    };
+    return this.sendDispute(name, { adr_case_id: caseId, ...defaults(), ...over });
+  }
+
+  private async sendDispute(
+    name: AdrEventName,
+    data: Record<string, unknown>,
+  ): Promise<DisputeMessage> {
+    ADR_BORROWER_VIEWS[name].parse(data);
+    const spec = ADR_EVENTS[name];
+    const event = this.envelope(spec.type, adrSubject(data), ADR_SCHEMA_VERSION, data, {
+      legalbasis: "LEGAL_CLAIM",
+      dataclass: "LEGAL",
+    });
+    const msg: DisputeMessage = { name, event };
+    if (spec.regulated)
+      msg.jws = await signRegulatedMessage({
+        event: event as unknown as Record<string, unknown>,
+        kid: this.signer.kid,
+        sign: this.signer.sign,
+        now: this.now(),
+      });
+    this.disputeSent.push(msg);
+    return msg;
+  }
+
+  /**
    * Takes an LSP's event on a loan or application. A repeat with the same data is taken once; the
    * same key with other data is refused `idempotency_conflict`, an unknown loan `loan_unknown`.
    */
@@ -1294,6 +1450,10 @@ export class FakeLender {
     subject: string,
     schemaver: string,
     data: Record<string, unknown>,
+    basis: Pick<EcosystemEnvelope, "legalbasis" | "dataclass"> = {
+      legalbasis: "CONTRACT_PERFORMANCE_RE",
+      dataclass: "FINANCIAL",
+    },
   ): EcosystemEnvelope {
     const now = this.now();
     const tenant = this.o.tenantId ?? "tnt_fake_re";
@@ -1312,8 +1472,7 @@ export class FakeLender {
       tenantid: tenant,
       reid: this.o.reId ?? "re_fake",
       productfamily: "lending",
-      legalbasis: "CONTRACT_PERFORMANCE_RE",
-      dataclass: "FINANCIAL",
+      ...basis,
       schemaver,
       seq,
       environment: "test",
