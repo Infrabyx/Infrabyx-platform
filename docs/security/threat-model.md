@@ -3275,6 +3275,7 @@ change adds a version-pinned key id, a length bound on `sign`, a startup check a
 - **Denial by a failing hook:** an `onClosed` that always throws keeps a request open. An expired one still cannot be
   approved, because `decide` checks the time itself.
 - **A write for someone else through `setIn`:** a USER value is accepted only for the signed-in person, as in `set`.
+
 ### 3.312 One entity's officer at a level, and a delayed run in its approver's name (`tenancy/0046`, `0047`; PR-OH-22, PR-OH-24, R1-D-582, R1-D-583)
 
 - **S, E (a product claims a function or an entity):** at a level that names an entity the engine ignores the context's functions and its entity, and reads `tenancy.function_assignment` for exactly that entity in the deciding transaction. The maker is compared by user id and by subject. A trigger repeats the check, so an older process cannot approve on a claimed function. **Residual:** who holds a function is as good as its maker-checker assignment; the product chooses which entity a level names.
