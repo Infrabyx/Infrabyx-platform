@@ -3956,6 +3956,32 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7le. A date typed in part is never posted as empty (`@infrabyx/ui` minor; PR-EQ-035; R1-D-584)
+
+**The defect:** outside `ValidatedForm`, a `BusinessDatePicker` with a date typed in part posted an empty value and said
+nothing. The picker now stops the post of **any** form it is in, shows its error and takes the focus. You change nothing.
+
+- **A plain form:** as with the browser's own check, your `submit` handlers do not run. The picker also stops an empty
+  required date and a date out of range, which your server already refuses.
+- **A `noValidate` form:** you have said that you check it yourself. The post is prevented, and your handler still runs. If
+  your handler posts by script, test `event.defaultPrevented` or call `checkFields` first.
+- **"Back":** a button with `formNoValidate` posts without the check, as before (PR-OH-27).
+- **Not stopped:** `form.submit()` from a script, which the browser never checks either. Use `form.requestSubmit()`.
+
+**A form with steps** can check one step with the function `ValidatedForm` uses:
+
+```tsx
+"use client";
+import { checkFields } from "@infrabyx/ui/form";
+
+const errors = checkFields(stepFieldset, { focus: true }); // [{ fieldId, message }], in the order of the page
+if (errors.length === 0) nextStep();
+```
+
+It checks native controls, choice groups and date pickers under the element you give, and shows each error on its field.
+Put the steps that are not open in a `<fieldset disabled>`: what is in it is not posted, so it is not checked, now also in
+`ValidatedForm`.
+
 ## 7lo. Staff keys that came and went, and off only with a checker (`@infrabyx/config`, `@infrabyx/tenancy`, `@infrabyx/connectors`, `@infrabyx/contracts` minors; security; #347; R1-D-594)
 
 - **Migrations:** `config` 0012 and `tenancy` 0048, before the new version starts.

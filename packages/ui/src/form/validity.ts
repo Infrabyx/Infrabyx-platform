@@ -31,6 +31,12 @@ export function messageFor(el: Control): string | undefined {
 const isChoice = (el: Element): el is HTMLInputElement =>
   el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox");
 
+/** The controls of a form (also those tied to it by `form="…"`), or those inside another element. */
+export const controlsIn = (root: Element): Element[] =>
+  root instanceof HTMLFormElement
+    ? Array.from(root.elements)
+    : Array.from(root.querySelectorAll("input, select, textarea"));
+
 /** A radio or checkbox group in a form, read as one field (PR-FBX-1001). */
 export interface ChoiceGroup {
   name: string;
@@ -44,9 +50,9 @@ export interface ChoiceGroup {
  * always has one; a checkbox has one when it shares its name or sits in an `OptionCardGroup`, so a
  * lone checkbox stays a field of its own.
  */
-export function groupOf(el: EventTarget | null, form: HTMLFormElement): ChoiceGroup | undefined {
+export function groupOf(el: EventTarget | null, form: Element): ChoiceGroup | undefined {
   if (!(el instanceof HTMLInputElement) || !isChoice(el) || !el.name) return undefined;
-  const inputs = Array.from(form.elements)
+  const inputs = controlsIn(form)
     .filter(isChoice)
     .filter((x) => x.type === el.type && x.name === el.name);
   if (el.type === "checkbox" && inputs.length < 2 && !el.closest(".ibx-options")) return undefined;
