@@ -279,7 +279,7 @@ function normaliseRows(d: DatasetInput, rows: Array<Record<string, unknown>>) {
   });
 }
 
-const VERIFY_DIR = new URL("../verify/", import.meta.url);
+export const VERIFY_DIR = new URL("../verify/", import.meta.url);
 
 /** An instant as ISO 8601 in IST (UTC+05:30, no daylight saving), for the README only. */
 export function istTime(d: Date): string {

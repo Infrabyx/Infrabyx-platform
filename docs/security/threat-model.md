@@ -3474,6 +3474,14 @@ lock to end; a device they used before is not affected.
 - **False comfort (accepted, told to products):** the line can be removed and the original's bytes are still in the copy. The guide forbids using it to hide anything.
 - **`toPdfA`** sends the file to the Gotenberg in the cluster through the DOCGEN egress guard, with its switch, size limit and timeout. Nothing leaves the cluster.
 
+### 3.331 Export: a sealed bundle of files (`sealBundle`, PR-FBX-105, R1-D-612)
+
+- **Another tenant's file:** every key must be under the caller's tenant, as for files carried in an archive (§3.326); the output prefix too.
+- **Changed file:** the bytes must match the SHA-256 recorded when the file was accepted, and they are read and checked a second time when the ZIP is written.
+- **A bundle replaced or shortened:** written once under a compliance lock. A second run with the same id answers the stored bundle only when its manifest is byte for byte the same.
+- **A lock set by mistake (cannot be undone):** only the two classes meant for it, never a date in the past, and none further than 10 years ahead unless the product says so. The guide forbids ordinary customer files, which could then not be erased.
+- **Personal data:** the ZIP holds the files and their names, so it has the class of its bucket. The manifest never shows a STORAGE key.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

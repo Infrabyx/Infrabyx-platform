@@ -4260,6 +4260,34 @@ const copy = await pdf.watermark(
 - The fonts have Latin letters, `₹` and arrows. A text in Hindi or another Indic script is refused (`shaping_required`).
 - Refused as well: an encrypted file, a damaged one (`malformed`), and one over the limits of `extractText`. Mark only files that your product made or has already accepted through the AV scan.
 
+## 7me. A sealed bundle of files (`@infrabyx/export` minor; PR-FBX-105; R1-D-612)
+
+`sealBundle` puts files that a workspace keeps in STORAGE into one ZIP, with a manifest that gives each file's SHA-256 and is signed through KMS with the export-signing key. It stores the ZIP write-once until a date you name.
+
+```ts
+const bundle = await sealBundle({
+  storage,
+  signer: await kmsArchiveSigner(kms, exportKeyId),
+  tenantId,
+  bundleId,
+  product: "XX",
+  release,
+  title: "Files of the import of 24 Dec 2026",
+  files: rows.map((r) => ({ id: r.id, storageKey: r.key, sha256: r.sha256, name: r.name })),
+  outputPrefix: `tenant/${tenantId}/bundles`,
+  createdAt: row.createdAt,
+  retainUntil,
+});
+```
+
+- **The lock cannot be lifted by anyone before `retainUntil`, and the date cannot be made earlier.** Not for an erasure request, and not for a workspace that closes. Bundle only records that a law makes you keep, and never ordinary customer files. Name the law and the period beside the code that sets the date.
+- The bundle goes into a `REGULATED` (default) or `AUDIT` bucket. A date more than 10 years ahead is refused as a mistake; `maxYears` allows up to 30.
+- **Nothing is left out in silence.** One file that is missing, changed, another workspace's, in quarantine or in a compartment refuses the bundle (`files_unusable`), and `meta.files` names each with its reason. Bundle only files that your upload check has passed.
+- Fix `bundleId` (a ULID) and `createdAt` in your own row before you call. A job that runs again then gets the bundle already stored (`existing: true`).
+- Write the ledger entry in your own transaction afterwards, with `bundleId`, `manifestSha256` and `retainUntil`.
+- The files are held in memory: 256 MiB together by default (`maxBytes`, at most 1 GiB). Run it in a worker.
+- Whoever receives the ZIP checks it offline with the verifier inside, or with `infrabyx-export verify <bundle.zip>`.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
