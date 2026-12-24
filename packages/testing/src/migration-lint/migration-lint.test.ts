@@ -174,7 +174,7 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     ["0005_unit_tier.sql", 4],
     ["0009_product_branch_role_tiers.sql", 6],
     // PR-EQ-032 (R1-D-586): a saved table layout may also be `spacious`.
-    ["0012_table_layout_spacious.sql", 1],
+    ["0013_table_layout_spacious.sql", 1],
   ],
   // PR-LDC-30 (R1-D-125, R1-D-133): not a widened check but the same kind of reviewed drop: the
   // concurrent GIN build drops only an invalid index a failed earlier run of this file left, then
