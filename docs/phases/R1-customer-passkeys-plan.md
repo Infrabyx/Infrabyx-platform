@@ -1,7 +1,7 @@
 # Plan: passkeys for customers (PR-LD-12)
 
-**Status: plan only, no code (24 December 2026). It waits for the owner's answer to #354**, because it changes how a customer proves who they
-are and adds a step to the platform's Keycloak extension.
+**Status: approved for building, switched off (owner, 24 December 2026, 12:30 IST; #354, R1-D-618 (3) and (5)). No code yet.** Turning it on needs
+the owner's separate yes, for each product.
 
 ## Why
 
@@ -30,13 +30,16 @@ code can be talked out of a person or read from a stolen SIM; a passkey cannot.
   strong as its address until the person can switch codes off, which is not in this plan.
 - **Zitadel** (the second adapter) has passkeys of its own; its contract case runs the same tests.
 
-## What needs the owner (#354)
+## What the owner decided (#354)
 
-1. Add the step to the platform's Keycloak extension. For #343 the owner said "No Keycloak extension"; that was about notices to staff. The
-   other way is Keycloak's own pages, which a customer would be sent to and back from.
-2. How strong a passkey counts. **Recommended:** a new level `passkey` above `otp`, so that a product may ask for it before a sensitive
-   action, and a passkey always satisfies a request for a code. It does not count as MFA under IPB-02-02.
-3. Off until a product turns it on.
+1. The step goes into the platform's Keycloak extension. Only a proven, signed build of it is used; its tests run again when Keycloak moves
+   (26.8.4-2, from 30 December 2026), and a second reader checks it before it merges.
+2. The passkey is an addition: the code to the confirmed address stays, so that a lost phone locks nobody out.
+3. Adding or removing one needs a fresh proof and tells the customer.
+4. Off until a product turns it on.
+
+As proposed and not objected to: a new level `passkey` above `otp`, so that a product may ask for it before a sensitive action, and a passkey
+always satisfies a request for a code. It does not count as MFA under IPB-02-02.
 
 ## Tests
 

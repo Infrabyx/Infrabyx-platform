@@ -4,8 +4,9 @@
 // only read them. A product compares them with its registry in a start-up or health check.
 import type { SettingsRegistry } from "./registry.js";
 import type { SettingDef } from "./types.js";
+import { isCustomFieldsKey } from "./validate.js";
 
-export type SettingRuleKind = "open" | "locked" | "governed" | "governed_off";
+export type SettingRuleKind = "open" | "locked" | "governed" | "governed_off" | "governed_fields";
 
 export interface SettingRule {
   /** The key, or the registry's regular expression of a templated key. */
@@ -32,7 +33,15 @@ export interface SettingGuardStatus {
 }
 
 const kindOf = (d: SettingDef): SettingRuleKind =>
-  d.locked ? "locked" : d.mc ? "governed" : d.mcDeactivate ? "governed_off" : "open";
+  d.locked
+    ? "locked"
+    : d.mc
+      ? isCustomFieldsKey(d.key)
+        ? "governed_fields"
+        : "governed"
+      : d.mcDeactivate
+        ? "governed_off"
+        : "open";
 
 /**
  * What JavaScript and PostgreSQL read alike: escaped punctuation, `\\d`, `\\w` and plain groups. `\\b`,

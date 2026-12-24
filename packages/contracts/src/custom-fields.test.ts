@@ -5,6 +5,8 @@ import {
   customFieldChangeErrors,
   customFieldErrors,
   customFieldLabel,
+  customFieldLooksPersonal,
+  customFieldsNeedChecker,
   readCustomFields,
   type CustomFieldDef,
 } from "./custom-fields.js";
@@ -193,5 +195,86 @@ describe("values of a tenant's own fields", () => {
       customFieldLabel(options[0]!, "hi-IN"),
       customFieldLabel(options[1]!, "hi-IN"),
     ]).toEqual(["अ", "B"]);
+  });
+});
+
+describe("what a field's words say about it (owner, #353)", () => {
+  it.each<[string, Partial<CustomFieldDef>, string]>([
+    ["pan", {}, "PAN"],
+    ["pan_no", {}, "PAN"],
+    ["pancard", {}, "PAN"],
+    ["x", { label: "PAN of the seller" }, "PAN"],
+    ["x", { hint: "For example ABCDE1234F" }, "PAN"],
+    ["x", { labels: { "hi-IN": "पैन संख्या" } }, "PAN"],
+    ["bank_ac", { label: "Bank a/c" }, "account"],
+    ["x", { label: "accountNo" }, "account"],
+    ["ifsc", {}, "account"],
+    ["debit_card", {}, "card"],
+    ["x", { hint: "1234 5678 9012 3456" }, "card"],
+    ["mobileno", {}, "phone"],
+    ["x", { label: "Tele\u200bphone" }, "phone"],
+    ["x", { hint: "+91 98765 43210" }, "phone"],
+    ["x", { label: "ＥＭＡＩＬ" }, "e-mail"],
+    ["x", { label: "E-mail" }, "e-mail"],
+    ["x", { hint: "name@example.org" }, "e-mail"],
+    ["dob", {}, "birth date"],
+    ["x", { label: "dateOfBirth" }, "birth date"],
+    ["x", { label: "जन्म तिथि" }, "birth date"],
+    ["blood_group", {}, "health"],
+    ["disability", {}, "health"],
+    ["caste", {}, "caste"],
+    ["x", { label: "जाति" }, "caste"],
+    ["religion", {}, "religion"],
+  ])("%s %j is personal data: %s", (key, more, what) => {
+    const f = text(key, more);
+    expect(customFieldLooksPersonal(f)).toBe(what);
+    expect(customFieldErrors([f])[0]).toMatch(/looks like personal data .* choose the class/);
+    expect(customFieldErrors([{ ...f, pii_class: "personal" }])).toEqual([]);
+  });
+
+  it.each([
+    ["branch_code", "Branch code"],
+    ["company", "Company size"],
+    ["japan_office", "Japan office"],
+    ["discard_date", "Discard date"],
+    ["broadcaster", "Broadcaster"],
+    ["postal_code", "PIN code"],
+    ["span", "Span in metres"],
+    ["total", "Total 1234567"],
+  ])("%s is not", (key, label) => {
+    expect(customFieldErrors([text(key, { label })])).toEqual([]);
+  });
+
+  it.each([
+    ["password", "x"],
+    ["login", "Net banking passcode"],
+    ["otp", "x"],
+    ["x", "One-time code"],
+    ["x", "onetimepassword"],
+    ["upi_pin", "x"],
+    ["x", "पासवर्ड"],
+    ["x", "आधार संख्या"],
+  ])("%s / %s is refused whatever its class", (key, label) => {
+    for (const pii_class of ["none", "personal", "sensitive"] as const)
+      expect(customFieldErrors([text(key, { label, pii_class })])[0]).toMatch(/kept/);
+  });
+
+  it("a change needs a checker when it touches a field with personal data", () => {
+    const [a, b] = [text("a"), text("b", { pii_class: "personal" })];
+    for (const [x, y, needs] of [
+      [null, [a], false],
+      [[a], null, false],
+      [[a], [{ ...a, label: "Other" }], false],
+      [null, [b], true],
+      [[a, b], [b, a], false],
+      [[a, b], [a], true],
+      [[b], [{ ...b, required: true }], true],
+      [[a], [{ ...a, pii_class: "personal" }], true],
+      [[], [{ key: "a" }], true],
+      [[], {}, true],
+      [[], "x", true],
+      [undefined, [], false],
+    ] as const)
+      expect(customFieldsNeedChecker(x, y), JSON.stringify([x, y])).toBe(needs);
   });
 });

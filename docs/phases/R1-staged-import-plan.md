@@ -1,6 +1,7 @@
 # Plan: taking in a tenant's own files, checked and sealed before use (PR-FBX-104)
 
-**Status (24 December 2026): step 1 is built** (R1-D-616; guide §7mh). Steps 2 to 4 store personal data and wait for the owner's answer to #355.
+**Status (24 December 2026): step 1 is built** (R1-D-616; guide §7mh). Steps 2 to 4 are approved
+for building, switched off (owner, 24 December 2026, 12:30 IST; #355, R1-D-618 (4) and (5)). Turning them on needs the owner's separate yes, for each product.
 
 ## Why
 
@@ -20,8 +21,8 @@ staging for loans (`mig`); the others would each build one.
 
 ## Rules
 
-1. **Nothing in clear is stored.** The quarantined copy goes as soon as the file is sealed or refused: whole records in clear must not stay.
-   This is the one removal that belongs to the upload itself, as in FinbyxCl today.
+1. **Nothing in clear stays.** Where possible the clear file is never written to a disk. Where it is, the copy goes only after the sealed copy was
+   read back and its SHA-256 matches; if that fails, the import stops and says so. A refused file's copy goes at once.
 2. **Rows are sealed one by one** (`FieldEnvelope`, AES-256-GCM, the tenant's key; approved already), each bound to its tenant, batch, file and row
    number, so a row cannot be moved.
 3. **Finding a record** goes through a blind index of its own id, with a key per tenant and batch; equal ids in two batches do not match.
@@ -32,15 +33,13 @@ staging for loans (`mig`); the others would each build one.
 7. **Every environment:** real files in production only. Elsewhere a batch must be marked as a rehearsal, with invented data.
 8. **CSV only**, UTF-8, at most 18 MB and 200,000 rows for a file. Cells are text; nothing is ever run as a formula.
 
-## What needs the owner (#355): how long staged data stays
+## How long staged data stays (owner, #355)
 
-Staged rows are personal data that nobody needs once a batch is closed (DPDP Act, 2023, s. 8(7)). For FinbyxCl the owner approved: no
-earlier than 180 days after the cut-over, one person asks, a second approves. **Recommended for every product:** the same two people; the wait is
-the product's own, 30 days or more after the batch is closed; a legal hold stops it; the findings, counts, hashes and the access log stay.
-The same question covers the uploaded copy in clear (rule 1). Until the
-answer the platform stores no staged row.
+Staged rows are personal data that nobody needs once a batch is closed (DPDP Act, 2023, s. 8(7)). They stay sealed for at least 30 days after the
+batch is closed; a product may keep them longer (Finbyx: 180 days). Then one person asks and a second approves, unless a legal hold stands. The
+findings, counts, hashes and the access log stay.
 
 ## Steps
 
 1. Templates and the CSV check, as plain functions. 2. Tables with row-level security, sealing and the access log (one migration). 3. Upload and
-   dry run. 4. The deletion, after #355. FinbyxCl keeps its own until it chooses to move.
+   dry run. 4. The deletion, built and released together with step 2's tables. FinbyxCl keeps its own until it chooses to move.
