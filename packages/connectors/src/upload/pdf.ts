@@ -6,12 +6,32 @@
 // a string can therefore refuse an ordinary file, never pass an active one. Fail closed: an
 // encrypted file, an LZW, Crypt or TIFF-predictor stream, too many streams, or decoding past the
 // limits is refused.
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { inflateRawSync, inflateSync } from "node:zlib";
-import {
-  PDF_ACTIVE_NAMES,
-  PDF_REPORTED_NAMES,
-  UPLOAD_MAX_INFLATED_BYTES,
-} from "@infrabyx/contracts/ports";
+import type * as Contract from "@infrabyx/contracts/ports";
+
+// The contract's own values, stated again: this file is also the worker's whole program, and loading
+// the contracts there cost more than checking an ordinary file (about 0.2 s each time). The types
+// refuse any other name or order; `pdf-worker.test.ts` holds all three against the contract.
+const PDF_ACTIVE_NAMES: typeof Contract.PDF_ACTIVE_NAMES = [
+  "JavaScript",
+  "JS",
+  "Launch",
+  "RichMedia",
+  "XFA",
+  "SubmitForm",
+  "ImportData",
+];
+const PDF_REPORTED_NAMES: typeof Contract.PDF_REPORTED_NAMES = [
+  "OpenAction",
+  "AA",
+  "EmbeddedFile",
+  "EmbeddedFiles",
+  "URI",
+  "GoToR",
+  "GoToE",
+];
+export const PDF_MAX_INFLATED_BYTES = 256 * 1024 * 1024;
 
 export type PdfCheck =
   | { ok: true; active: string[]; reported: string[] }
@@ -48,11 +68,44 @@ export function pdfNames(b: Uint8Array | string): Set<string> {
   return out;
 }
 
+/** The end of a name: white space and the delimiters (PDF 1.7 §7.2.2), as `pdfNames` reads them. */
+const NAME_END = new Uint8Array(256);
+for (const c of [9, 10, 11, 12, 13, 32, 160]) NAME_END[c] = 1;
+for (const c of "/<>[]()%{}") NAME_END[c.charCodeAt(0)] = 1;
+/** The names the check asks for, and the longest one can be written: every character as `#xx`. */
+const WANTED: ReadonlySet<string> = new Set<string>([
+  ...PDF_ACTIVE_NAMES,
+  ...PDF_REPORTED_NAMES,
+  ...["Encrypt", "LZWDecode", "LZW", "Crypt"],
+]);
+const WANTED_MAX = 3 * Math.max(...[...WANTED].map((n) => n.length));
+
+/** What a wanted name can begin with: its first letter, or an escape. */
+const WANTED_FIRST = new Uint8Array(256);
+WANTED_FIRST[0x23] = 1;
+for (const n of WANTED) WANTED_FIRST[n.charCodeAt(0)] = 1;
+
+/**
+ * Adds the wanted names of `b` to `out`: what `pdfNames` finds, read from the bytes. No copy as text
+ * and no list of every name, so a small file that unpacks to a large one costs one pass (PR-LD-26).
+ */
+export function wantedNames(b: Uint8Array, out: Set<string>): void {
+  for (let i = b.indexOf(0x2f); i >= 0;) {
+    const start = ++i;
+    while (i < b.length && !NAME_END[b[i]!]) i++;
+    if (i > start && i - start <= WANTED_MAX && WANTED_FIRST[b[start]!]) {
+      const [name] = pdfNames(`/${String.fromCharCode(...b.subarray(start, i))}`);
+      if (name && WANTED.has(name)) out.add(name);
+    }
+    if (b[i] !== 0x2f) i = i < b.length ? b.indexOf(0x2f, i) : -1;
+  }
+}
+
 class Limit extends Error {}
 
 /** The decode budget of one PDF. */
 class Budget {
-  left = UPLOAD_MAX_INFLATED_BYTES;
+  left = PDF_MAX_INFLATED_BYTES;
   predicted = PREDICTOR_MAX_OUTPUT;
   take(n: number) {
     this.left -= n;
@@ -92,43 +145,98 @@ function inflate(data: Uint8Array, budget: Budget, raw: boolean): Uint8Array | n
   return null;
 }
 
+/** What `\s` matches in Latin-1: white space between the characters of an ASCII filter. */
+const BLANK = new Uint8Array(256);
+for (const c of [9, 10, 11, 12, 13, 32, 160]) BLANK[c] = 1;
+const HEX = new Uint8Array(256).fill(255);
+for (let i = 0; i < 16; i++) {
+  HEX["0123456789abcdef".charCodeAt(i)] = i;
+  HEX["0123456789ABCDEF".charCodeAt(i)] = i;
+}
+
+/** ASCIIHexDecode; stops at the first byte that is none, so other data costs almost nothing. */
 function asciiHex(data: Uint8Array): Uint8Array | null {
-  const t = latin1(data).replace(/\s+/g, "");
-  const end = t.indexOf(">");
-  const hex = end >= 0 ? t.slice(0, end) : t;
-  if (hex.length < 2 || !/^[0-9A-Fa-f]+$/.test(hex)) return null;
-  const s = hex.length % 2 ? `${hex}0` : hex;
-  const out = new Uint8Array(s.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  let digits = 0;
+  let end = data.length;
+  for (let i = 0; i < data.length; i++) {
+    const c = data[i]!;
+    if (BLANK[c]) continue;
+    if (c === 0x3e) {
+      end = i;
+      break;
+    }
+    if (HEX[c] === 255) return null;
+    digits++;
+  }
+  if (digits < 2) return null;
+  const out = new Uint8Array(Math.ceil(digits / 2));
+  let k = 0;
+  for (let i = 0; i < end; i++) {
+    const v = HEX[data[i]!]!;
+    if (v === 255) continue;
+    out[k >> 1]! |= k % 2 ? v : v << 4;
+    k++;
+  }
   return out;
 }
 
+/** ASCII85Decode, in two passes: the first checks the characters and measures the output. */
 function ascii85(data: Uint8Array): Uint8Array | null {
-  let t = latin1(data).replace(/\s+/g, "");
-  if (t.startsWith("<~")) t = t.slice(2);
-  const end = t.indexOf("~>");
-  if (end >= 0) t = t.slice(0, end);
-  if (!t.length || !/^[!-uz]+$/.test(t)) return null;
-  const out: number[] = [];
-  let group: number[] = [];
-  const flush = (n: number) => {
-    while (group.length < 5) group.push(84);
-    let v = 0;
-    for (const c of group) v = v * 85 + c;
-    const bytes = [Math.floor(v / 2 ** 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
-    out.push(...bytes.slice(0, n));
-    group = [];
+  const next = (i: number) => {
+    while (i < data.length && BLANK[data[i]!]) i++;
+    return i;
   };
-  for (const ch of t) {
-    if (ch === "z" && group.length === 0) {
-      out.push(0, 0, 0, 0);
+  let from = next(0);
+  if (data[from] === 0x3c) {
+    const t = next(from + 1);
+    if (data[t] === 0x7e) from = t + 1;
+  }
+  let end = data.length;
+  let size = 0;
+  let group = 0;
+  let any = false;
+  for (let i = from; i < data.length; i++) {
+    const c = data[i]!;
+    if (BLANK[c]) continue;
+    if (c === 0x7e && data[next(i + 1)] === 0x3e) {
+      end = i;
+      break;
+    }
+    if ((c < 0x21 || c > 0x75) && c !== 0x7a) return null;
+    any = true;
+    if (c === 0x7a && group === 0) size += 4;
+    else if (++group === 5) {
+      size += 4;
+      group = 0;
+    }
+  }
+  if (!any) return null;
+  const out = new Uint8Array(size + (group > 1 ? group - 1 : 0));
+  let o = 0;
+  let v = 0;
+  let g = 0;
+  const flush = (n: number) => {
+    const bytes = [Math.floor(v / 2 ** 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    for (let k = 0; k < n; k++) out[o++] = bytes[k]!;
+    v = 0;
+    g = 0;
+  };
+  for (let i = from; i < end; i++) {
+    const c = data[i]!;
+    if (BLANK[c]) continue;
+    if (c === 0x7a && g === 0) {
+      o += 4;
       continue;
     }
-    group.push(ch.charCodeAt(0) - 33);
-    if (group.length === 5) flush(4);
+    v = v * 85 + (c - 33);
+    if (++g === 5) flush(4);
   }
-  if (group.length > 1) flush(group.length - 1);
-  return Uint8Array.from(out);
+  if (g > 1) {
+    const n = g - 1;
+    for (; g < 5; g++) v = v * 85 + 84;
+    flush(n);
+  }
+  return out;
 }
 
 /** RunLengthDecode's output cap; past it the stream is not read. */
@@ -180,79 +288,117 @@ function runLength(data: Uint8Array): Uint8Array | null {
   return out;
 }
 
+/** Undoes one PNG predictor row at `o`; the row above is at `o - row` (nothing above the first). */
+function unfilter(
+  data: Uint8Array,
+  i: number,
+  res: Uint8Array,
+  o: number,
+  row: number,
+  bpp: number,
+  tag: number,
+): void {
+  const up = o - row;
+  if (tag === 0 || (tag === 2 && up < 0)) {
+    if (row > 32) res.set(data.subarray(i, i + row), o);
+    else for (let c = 0; c < row; c++) res[o + c] = data[i + c]!;
+  } else if (tag === 2) {
+    for (let c = 0; c < row; c++) res[o + c] = data[i + c]! + res[up + c]!;
+  } else if (tag === 1 || (tag === 4 && up < 0)) {
+    // Paeth with nothing above is the byte to the left, as Sub.
+    for (let c = 0; c < bpp; c++) res[o + c] = data[i + c]!;
+    for (let c = bpp; c < row; c++) res[o + c] = data[i + c]! + res[o + c - bpp]!;
+  } else if (tag === 3) {
+    for (let c = 0; c < row; c++) {
+      const a = c >= bpp ? res[o + c - bpp]! : 0;
+      const b = up >= 0 ? res[up + c]! : 0;
+      res[o + c] = data[i + c]! + ((a + b) >> 1);
+    }
+  } else {
+    for (let c = 0; c < bpp; c++) res[o + c] = data[i + c]! + res[up + c]!;
+    for (let c = bpp; c < row; c++) {
+      const a = res[o + c - bpp]!;
+      const b = res[up + c]!;
+      const d = res[up + c - bpp]!;
+      let pa = b - d;
+      let pb = a - d;
+      let pc = pa + pb;
+      if (pa < 0) pa = -pa;
+      if (pb < 0) pb = -pb;
+      if (pc < 0) pc = -pc;
+      res[o + c] = data[i + c]! + (pa <= pb && pa <= pc ? a : pb <= pc ? b : d);
+    }
+  }
+}
+
 /**
  * PNG predictor rows found from the data itself: a stride whose every row starts with a tag byte
  * 0 to 4. Each such stride is undone for every pixel width, so a predicted object stream is read
- * whatever `/Columns`, `/Colors` or `/BitsPerComponent` say.
+ * whatever `/Columns`, `/Colors` or `/BitsPerComponent` say. Each result is given to `each` and
+ * then written over by the next one, so one result is in memory at a time (PR-LD-26).
  */
-function unpredict(data: Uint8Array, budget?: Budget): Uint8Array[] {
-  if (data.length < 4 || data.length > PREDICTOR_SEARCH_BYTES) return [];
-  const out: Uint8Array[] = [];
+function unpredict(data: Uint8Array, budget: Budget, each: (d: Uint8Array) => void): void {
+  if (data.length < 4 || data.length > PREDICTOR_SEARCH_BYTES) return;
+  let found = 0;
+  let buf: Uint8Array | undefined;
   for (let stride = 2; stride <= data.length; stride++) {
     if (data.length % stride !== 0) continue;
     let ok = true;
-    for (let i = 0; i < data.length; i += stride)
-      if (data[i]! > 4) {
+    let byWidth = false;
+    for (let i = 0; i < data.length; i += stride) {
+      const tag = data[i]!;
+      if (tag > 4) {
         ok = false;
         break;
       }
+      if (tag === 1 || tag >= 3) byWidth = true;
+    }
     if (!ok) continue;
+    const row = stride - 1;
+    const rows = data.length / stride;
     for (const bpp of [1, 2, 3, 4, 6, 8]) {
       if (bpp >= stride) continue;
-      const row = stride - 1;
-      budget?.predict((data.length / stride) * row);
-      const res = new Uint8Array((data.length / stride) * row);
-      for (let r = 0; r * stride < data.length; r++) {
-        const tag = data[r * stride]!;
-        for (let c = 0; c < row; c++) {
-          const x = data[r * stride + 1 + c]!;
-          const a = c >= bpp ? res[r * row + c - bpp]! : 0;
-          const b = r > 0 ? res[(r - 1) * row + c]! : 0;
-          const d = r > 0 && c >= bpp ? res[(r - 1) * row + c - bpp]! : 0;
-          let v = x;
-          if (tag === 1) v = x + a;
-          else if (tag === 2) v = x + b;
-          else if (tag === 3) v = x + ((a + b) >> 1);
-          else if (tag === 4) {
-            const p = a + b - d;
-            const pa = Math.abs(p - a);
-            const pb = Math.abs(p - b);
-            const pc = Math.abs(p - d);
-            v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : d);
-          }
-          res[r * row + c] = v & 255;
-        }
-      }
-      out.push(res);
-      if (out.length > 64) return out;
+      budget.predict(rows * row);
+      buf ??= new Uint8Array(data.length);
+      const res = buf.subarray(0, rows * row);
+      for (let r = 0; r < rows; r++)
+        unfilter(data, r * stride + 1, res, r * row, row, bpp, data[r * stride]!);
+      each(res);
+      if (++found > 64) return;
+      // Rows of None and Up only read the same at every pixel width.
+      if (!byWidth) break;
     }
   }
-  return out;
 }
 
-/** Everything a stream's data can decode to, each stage applied to the last (filter chains). */
-function decodings(data: Uint8Array, budget: Budget, flateNamed: boolean): Uint8Array[] {
-  const seen: Uint8Array[] = [];
-  let frontier = [data];
-  for (let depth = 0; depth < 3 && frontier.length; depth++) {
-    const next: Uint8Array[] = [];
-    for (const d of frontier) {
-      const flat = inflate(d, budget, flateNamed || depth > 0);
-      if (flat) {
-        next.push(flat, ...unpredict(flat, budget));
-      }
-      for (const fn of [ascii85, asciiHex, runLength]) {
-        const o = fn(d);
-        if (o && o.length) {
-          budget.take(o.length);
-          next.push(o);
-        }
-      }
-    }
-    seen.push(...next);
-    frontier = next;
+/**
+ * Gives `each` everything a stream's data can decode to, each stage applied to the last (filter
+ * chains, at most three). Depth first, so only the chain being followed is in memory (PR-LD-26).
+ */
+function decodings(
+  data: Uint8Array,
+  budget: Budget,
+  flateNamed: boolean,
+  each: (d: Uint8Array) => void,
+  depth = 0,
+): void {
+  if (depth >= 3) return;
+  const follow = (d: Uint8Array) => {
+    each(d);
+    decodings(d, budget, flateNamed, each, depth + 1);
+  };
+  const flat = inflate(data, budget, flateNamed || depth > 0);
+  if (flat) {
+    follow(flat);
+    unpredict(flat, budget, follow);
   }
-  return seen;
+  for (const fn of [ascii85, asciiHex, runLength]) {
+    const o = fn(data);
+    if (o && o.length) {
+      budget.take(o.length);
+      follow(o);
+    }
+  }
 }
 
 /**
@@ -262,7 +408,8 @@ function decodings(data: Uint8Array, budget: Budget, flateNamed: boolean): Uint8
 export function checkPdf(bytes: Uint8Array): PdfCheck {
   try {
     const text = latin1(bytes);
-    const names = pdfNames(text);
+    const names = new Set<string>();
+    wantedNames(bytes, names);
     if (names.has("Encrypt")) return { ok: false, reason: "pdf_encrypted" };
     // Filters this check cannot undo: a stream behind them could hide any name.
     for (const n of ["LZWDecode", "LZW", "Crypt"])
@@ -290,8 +437,9 @@ export function checkPdf(bytes: Uint8Array): PdfCheck {
       const dictFrom = Math.max(gap.lastIndexOf("endobj"), gap.lastIndexOf("endstream"), 0);
       const flateNamed = /\/Fl(ateDecode)?\b/.test(gap.slice(dictFrom));
       prevEnd = Math.max(prevEnd, end);
-      for (const d of decodings(bytes.subarray(start, end), budget, flateNamed))
-        for (const n of pdfNames(d)) names.add(n);
+      decodings(bytes.subarray(start, end), budget, flateNamed, (d) => {
+        wantedNames(d, names);
+      });
       if (end === text.length) break;
     }
     const active = PDF_ACTIVE_NAMES.filter((n) => names.has(n));
@@ -301,3 +449,10 @@ export function checkPdf(bytes: Uint8Array): PdfCheck {
     return { ok: false, reason: e instanceof Limit ? "inflation_limit" : "pdf_unreadable" };
   }
 }
+
+// ---- worker entry (`pdf-worker.ts`) -------------------------------------------------------------
+
+export const PDF_CHECK_WORKER_TASK = "infrabyx-pdf-check";
+const job = workerData as { task?: unknown; bytes?: ArrayBuffer } | null;
+if (!isMainThread && parentPort && job?.task === PDF_CHECK_WORKER_TASK && job.bytes)
+  parentPort.postMessage(checkPdf(new Uint8Array(job.bytes)));

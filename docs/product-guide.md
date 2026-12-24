@@ -3977,6 +3977,77 @@ answers 404; a name that is already the entity's own answers 409.
 - **Chosen files:** nothing to do. `FileDrop` shows "Chosen: name.pdf" below the zone; take out a line of your own. It needs your page's
   script; if you render the page without script, the field works as before.
 
+## 7lq. PDF text that follows the page (PR-LD-26; R1-D-597)
+
+`PdfPort.extractText` with the `pdf-text` adapter places each text where the page draws it. No migration, no setting.
+
+- **The text can differ from before.** Two texts that were glued together (`123456` for `123` and `456`) now have a space or a line break
+  between them, and texts drawn side by side by the page's own matrix are now joined. Read stored text again only where a rule depends on it.
+- **`order: "position"`** gives the page's text sorted by its place. Columns side by side then read as one line, so search it beside the
+  usual order, not instead of it.
+- **`needsOcr`** is now also true when a font's table contradicts the names of its own glyphs. The page still has text, taken from the names:
+  treat it as in doubt and send the page to OCR or to a person.
+- **ASCII85 and ASCIIHex** streams are read, also before Flate, as ReportLab packs them. Such pages were `needsOcr` before.
+- **The upload check** (`releaseUpload`) now reads a PDF in a worker of its own. A file that needs over 640 MiB or 10 seconds is refused
+  (`inflation_limit`, `IPB-SEC-013`), and two files are checked at once in one process; more wait for their turn. `pdfCheck` changes the
+  three (`memoryMb` up to 1,024, `timeoutMs` up to 30,000, `atOnce` up to 16). Give the process room for `memoryMb` times `atOnce`.
+- **If you bundle your server,** keep `@infrabyx/connectors` out of the bundle, as for `pdf-text`: the worker is a file beside the code. If
+  it cannot start, `releaseUpload` throws; it does not blame the file.
+- **`checkPdf`** itself still runs where it is called and has no such limits. Use `checkPdfIsolated` for a file from outside.
+
+## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
+
+The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.
+No migration and no setting; it works after the update.
+
+| Who asks                                          | Codes in the window                         | Wrong codes before the lock                 |
+| ------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
+| A device key that signed in to the account before | what the others left of the 10 (at least 3) | what the others left of the 10 (at least 3) |
+| Everybody else together                           | 7                                           | 7                                           |
+| One `source` among them, when you name it         | 5                                           | 5                                           |
+
+```ts
+import { clientLimitKey } from "@infrabyx/tenancy/client-address";
+
+await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
+// source: what `clientLimitKey` gives behind your trusted proxies; leave it out when it gives none.
+```
+
+- **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
+- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
+  for another reason is not.
+- **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
+- Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
+- **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
+
+## 7ls. A full export by the only member of a personal workspace (PR-LD-21; R1-D-599)
+
+A full export needs a second `ORG_OWNER`. In a workspace made for one person there is none, so nobody could download everything. Off until
+your product turns it on; no migration, no setting.
+
+```ts
+new ExportService({
+  ...,
+  personalWorkspace: {
+    is: async (tenantId) => workspaces.isPersonal(tenantId),
+    tell: notifySoleMemberExport(notify), // from @infrabyx/notify
+  },
+});
+
+await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat, authTime });
+```
+
+- **Answer from how the workspace was opened,** never from how many people are in it now: a company whose other owner left is not personal.
+- The platform checks the rest itself: the asker is the only row of `tenancy.membership` for the tenant, with `ORG_OWNER` in it. If your
+  product does not keep that table, the answer stays "two people".
+- **The step-up** is the asker's own, at most 300 seconds old, taken from the verified session. Set `mfa` only when the session really has it.
+- `IPB-EXP-010` with `reason: "export_step_up_required"`: ask for a fresh code and call again. With `"export_second_approver_required"`: use
+  `submit`, as before.
+- **The person is told** by e-mail and in the app (`export.sole_member`), whatever they switched off. Write its e-mail template with `{id}` and
+  `{requested_at}` and the string `ntf.export.sole_member.title`, in English and Hindi. The notice is part of the request's transaction: if
+  it cannot be recorded, no export is made.
+- The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
@@ -4102,31 +4173,6 @@ const layers = new TenantBrandLayers({
 - **No e-mail:** the `sendsNoEmail` hook of `BrandStudio` lets the **default** pack go out without an e-mail identity.
 - `events` may now hold `tenant_typeface_dropped` and `tenant_portal_name_dropped`: the value is no longer on your list and is
   not served.
-
-## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
-
-The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.
-No migration and no setting; it works after the update.
-
-| Who asks                                          | Codes in the window                         | Wrong codes before the lock                 |
-| ------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
-| A device key that signed in to the account before | what the others left of the 10 (at least 3) | what the others left of the 10 (at least 3) |
-| Everybody else together                           | 7                                           | 7                                           |
-| One `source` among them, when you name it         | 5                                           | 5                                           |
-
-```ts
-import { clientLimitKey } from "@infrabyx/tenancy";
-
-await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
-// source: what `clientLimitKey` gives behind your trusted proxies; leave it out when it gives none.
-```
-
-- **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
-- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
-  for another reason is not.
-- **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
-- Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
-- **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
 
 ## 7lg. A third density, "spacious" (`@infrabyx/ui` and `@infrabyx/config` minor; PR-EQ-032; R1-D-586)
 

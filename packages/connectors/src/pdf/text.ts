@@ -35,7 +35,12 @@ import {
   type StoragePort,
 } from "@infrabyx/contracts/ports";
 import { sha256Hex } from "@infrabyx/crypto";
-import { PDF_TEXT_WORKER_TASK, type ParsedPdf, type WorkerReply } from "./parse.js";
+import {
+  PDF_TEXT_WORKER_TASK,
+  type ParsedPdf,
+  type PdfParseLimits,
+  type WorkerReply,
+} from "./parse.js";
 
 const PORT = "PDF";
 const ADAPTER = "pdf-text";
@@ -117,7 +122,7 @@ export class PdfTextExtractor implements PdfPort {
     if (sha256Hex(body) !== req.file.sha256)
       throw refusal("IPB-SEC-015", "hash_mismatch", "the bytes are not the ones scanned");
     const { timeoutMs, ...parse } = limits;
-    const r = await this.inWorker(body, parse, timeoutMs);
+    const r = await this.inWorker(body, { ...parse, order: req.order ?? "drawn" }, timeoutMs);
     return {
       pages: r.pages.map((p) => ({ index: p.index, text: p.text, needsOcr: p.needsOcr })),
       pageCount: r.pageCount,
@@ -128,7 +133,7 @@ export class PdfTextExtractor implements PdfPort {
   /** One worker per call: resource limits, an empty environment, terminated at the deadline. */
   private inWorker(
     body: Uint8Array,
-    limits: Omit<ReturnType<typeof resolvePdfTextLimits>, "timeoutMs">,
+    limits: PdfParseLimits,
     timeoutMs: number,
   ): Promise<ParsedPdf> {
     const copy = new Uint8Array(body.byteLength);

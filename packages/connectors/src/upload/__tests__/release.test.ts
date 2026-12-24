@@ -285,7 +285,7 @@ describe("releaseUpload: PDF", () => {
         },
       }),
     ).toMatchObject({ reason: "pdf_flatten_failed" });
-  });
+  }, 30_000);
 });
 
 describe("releaseUpload: Office", () => {

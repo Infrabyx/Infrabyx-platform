@@ -3373,6 +3373,15 @@ New data: `notify.template_draft`, tenant-owned under forced RLS. A draft is nev
 - **E (adding or renaming an entity without the right):** a named ORG_OWNER or ORG_ADMIN in the tenant only, checked also when the caller opened the transaction; row-level security keeps another tenant's entity out, and it answers 404. **R:** each change writes its ledger entry, with the old and the new name, in the same transaction. **S (a name that reads as another):** one line, no control or direction characters. **Residual:** one person can rename an entity; the name decides nothing, and approvals and the ecosystem id refer to its id.
 - **I (the account page's script):** it wraps the page's own `fetch` to count the realm's languages from one answer. It reads no other answer, keeps nothing and sends nothing; it is served from the image, like the rest of the theme.
 
+### 3.321 Text of an uploaded PDF that reads differently from the page (`pdf-text`, `checkPdf`; PR-LD-26, R1-D-597)
+
+| Threat                                                                                                      | Control                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A file hides a number from a check on its text: parts placed so that they are glued to others or torn apart | Each text is placed by the page's own matrices; only the clearly next place on the same line joins two texts; a place that is no number separates; the order by place is offered for a second search     |
+| A font's table says other characters than its glyphs show                                                   | The glyph's own name is taken when the two contradict each other, and the page is `needsOcr`. A font whose names say nothing cannot be checked this way: OCR remains the only proof of what a page shows |
+| A small file makes the upload check use much memory                                                         | A worker for each file with 640 MiB (unpacked bytes measured too) and 10 seconds, two files at once in a process, by default in the package. Names are read from the bytes, without a copy as text       |
+| A deep `q` stack or a long filter chain                                                                     | 1,024 states and 8 filters; the worker's memory and time limits stay                                                                                                                                     |
+
 ### 3.329 Transactions that wait for each other's connections (`contracts/db-pool`, `PgKernel`; LDC-84, R1-D-609)
 
 - **Denial of service.** Anyone who may call an endpoint that reads again inside its transaction could freeze a process with as many simultaneous calls as the pool is wide. Now each level of nesting has a reserve of its own, so the innermost always goes on, and every wait has an end (`IPB-DB-003`).
@@ -3393,6 +3402,16 @@ New data: `notify.template_draft`, tenant-owned under forced RLS. A draft is nev
 
 **What remains:** many sources together can still use up the part of the others. A person on a new device then waits for the window or the
 lock to end; a device they used before is not affected.
+
+### 3.323 A full export without a second person (`personalWorkspace`; PR-LD-21, R1-D-599)
+
+| Threat                                                                | Control                                                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| An owner of a company removes the others and exports everything alone | The product says from the workspace's opening that it is a personal one; the number of members alone never opens the exception |
+| A product says so of the wrong tenant                                 | The platform also reads its own table: one membership, the asker's, with `ORG_OWNER`. A disabled member counts                 |
+| A stolen session exports everything                                   | MFA at most 300 seconds old, checked by the service                                                                            |
+| Nobody notices                                                        | `export.job.sole_member` in the ledger; the job, its archive and each download are ledgered as before                          |
+| A stranger in the person's session takes everything unnoticed         | The person is told by e-mail and in the app, whatever they switched off. Without a recorded notice there is no export          |
 
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 

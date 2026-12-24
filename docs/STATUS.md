@@ -133,6 +133,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Security, found here (R1-D-622), [#801](https://github.com/Infrabyx/Infrabyx-platform/pull/801), `dd72da9`:** a crafted HTML reply could hold up the process of a product that has replies on. Version PR
   [#802](https://github.com/Infrabyx/Infrabyx-platform/pull/802), `dcd9f8d`; release run 751 (51575363856): `notify` 1.15.1 attested, log entry 4577388955, checksum equal. **Announced** to the four products as a
   security note; the texts for ComplyCl and LawDocsCl went to the owner.
+- **PR-EQ-049 to 053, [#803](https://github.com/Infrabyx/Infrabyx-platform/pull/803), `f90e14a`** (guide §7lp, §7mf), and a faster reading of long replies,
+  [#805](https://github.com/Infrabyx/Infrabyx-platform/pull/805), `0ac1a9a` (R1-D-623: the version PR had stopped on the speed test of R1-D-622 on a slow CI machine). Version PR
+  [#804](https://github.com/Infrabyx/Infrabyx-platform/pull/804), `88ab3dc`; release run 754 (51594939692): 17 packages attested (log entries 4577901741 to 4577904427), checksums equal; `tenancy` 1.47.0, `ui` 1.25.0,
+  `consent` 1.8.0, `notify` 1.15.2. No migration. Products rebuild the Keycloak image. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.

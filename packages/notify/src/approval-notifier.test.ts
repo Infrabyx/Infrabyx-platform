@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import type { ApprovalRecord } from "@infrabyx/tenancy";
 import { approvalNotices, notifyApprovalNotifier } from "./approval-notifier.js";
+import { notifySoleMemberExport } from "./export-notifier.js";
 import { notifySettingsNotifier } from "./settings-notifier.js";
 import type { NotifyService } from "./service.js";
 
@@ -103,5 +104,28 @@ describe("approval.decided and the settings classes (owner question #312, R1-D-5
     ]);
     for (const x of sent)
       expect(Object.keys(x.vars).sort()).toEqual(["effective_from", "id", "key"]);
+  });
+  it("a full export by one person is told to that person once, without its content (PR-LD-21)", async () => {
+    sent.length = 0;
+    await notifySoleMemberExport(notify)(tx("usr_a", "user"), {
+      jobId: "exp_1",
+      userId: "usr_a",
+      requestedAt: "2026-12-24T04:00:00.000Z",
+    });
+    expect(
+      sent.map((x) => [
+        x.class,
+        x.to,
+        x.vars,
+        (x as unknown as { idempotencyKey: string }).idempotencyKey,
+      ]),
+    ).toEqual([
+      [
+        "export.sole_member",
+        [{ ref: "usr_a" }],
+        { id: "exp_1", requested_at: "2026-12-24T04:00:00.000Z" },
+        "export.sole_member:exp_1",
+      ],
+    ]);
   });
 });

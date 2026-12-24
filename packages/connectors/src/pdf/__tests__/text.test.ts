@@ -84,11 +84,16 @@ async function upload(bytes: Uint8Array): Promise<DocFileRef> {
 }
 
 /** Upload, scan with the AV fake, extract. */
-async function extract(bytes: Uint8Array, limits?: PdfTextLimits) {
+async function extract(bytes: Uint8Array, limits?: PdfTextLimits, order?: "position") {
   const file = await upload(bytes);
   const scan = await av.scan(file);
   expect(scan.verdict).toBe("CLEAN");
-  return adapter.extractText({ file, scan, ...(limits ? { limits } : {}) });
+  return adapter.extractText({
+    file,
+    scan,
+    ...(limits ? { limits } : {}),
+    ...(order ? { order } : {}),
+  });
 }
 
 async function refusal(
@@ -308,6 +313,186 @@ describe("pdf-text: text per page", () => {
 });
 
 // ---- refusals ----------------------------------------------------------------------------------
+
+describe("pdf-text: text follows its place on the page (PR-LD-26)", () => {
+  /** Ten codes 48 to 57, each 500 wide: the widths are the font's own. */
+  const DIGITS =
+    "<< /Type /Font /Subtype /TrueType /BaseFont /D /Encoding /WinAnsiEncoding /FirstChar 48 /LastChar 57 /Widths [500 500 500 500 500 500 500 500 500 500] >>";
+  const measured = (content: string, form?: Buffer) => {
+    const objs: Array<string | Buffer> = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      `<< /Type /Pages /Count 1 /Kids [4 0 R] /Resources << /Font << /F1 3 0 R >>${form ? " /XObject << /X 6 0 R >>" : ""} >> >>`,
+      DIGITS,
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R >>",
+      stream("", content, true),
+    ];
+    return classic(form ? [...objs, form] : objs);
+  };
+  const text = async (b: Buffer, order?: "position") =>
+    (await extract(b, undefined, order)).pages[0]!.text;
+
+  it("cm moves text to another line, and q and Q give the place back", async () => {
+    const one = "BT /F1 10 Tf 0 0 Td (123) Tj ET";
+    expect(await text(measured(`q 1 0 0 1 50 700 cm ${one} Q q 1 0 0 1 50 650 cm ${one} Q`))).toBe(
+      "123\n123",
+    );
+    // Without the matrix the second text would start where the first one ended.
+    expect(
+      await text(
+        measured(
+          "q 1 0 0 1 50 700 cm BT /F1 10 Tf (123) Tj ET Q q 1 0 0 1 90 700 cm BT /F1 10 Tf 15 0 Td (456) Tj ET Q",
+        ),
+      ),
+    ).toBe("123 456");
+  });
+
+  it("cm that puts two texts side by side joins them", async () => {
+    expect(
+      await text(
+        measured(
+          "q 1 0 0 1 50 700 cm BT /F1 10 Tf (123) Tj ET Q q 2 0 0 2 65 700 cm BT /F1 5 Tf (456) Tj ET Q",
+        ),
+      ),
+    ).toBe("123456");
+  });
+
+  it("Q gives the font size back, and a Q without its q changes nothing", async () => {
+    expect(
+      await text(
+        measured("Q BT /F1 10 Tf 50 700 Td (12) Tj q /F1 90 Tf Q (34) Tj 20 0 Td (56) Tj ET"),
+      ),
+    ).toBe("123456");
+  });
+
+  it("a move backwards is a space, by Td, Tm and TJ", async () => {
+    expect(await text(measured("BT /F1 10 Tf 50 700 Td (123) Tj -20 0 Td (456) Tj ET"))).toBe(
+      "123 456",
+    );
+    expect(
+      await text(measured("BT /F1 10 Tf 1 0 0 1 50 700 Tm (123) Tj 1 0 0 1 50 700 Tm (456) Tj ET")),
+    ).toBe("123 456");
+    expect(await text(measured("BT /F1 10 Tf 50 700 Td [(123) 1500 (456)] TJ ET"))).toBe("123 456");
+    // Kerning is no move.
+    expect(await text(measured("BT /F1 10 Tf 50 700 Td [(1) 60 (2) -60 (3)] TJ ET"))).toBe("123");
+  });
+
+  it("an assumed width is no reason to part a word", async () => {
+    // Helvetica without widths: "ill" is far narrower than the average assumed.
+    expect(await text(pagesDoc(["BT /F1 10 Tf 50 700 Td (ill) Tj 6.7 0 Td (ness) Tj ET"]))).toBe(
+      "illness",
+    );
+    expect(await text(pagesDoc(["BT /F1 10 Tf 50 700 Td (ill) Tj 0 0 Td (ness) Tj ET"]))).toBe(
+      "ill ness",
+    );
+  });
+
+  it("text that runs upwards keeps its words, and is a line of its own", async () => {
+    expect(
+      await text(
+        measured(
+          "BT /F1 10 Tf 50 700 Td (12) Tj ET q 0 1 -1 0 60 700 cm BT /F1 10 Tf (34) Tj 10 0 Td (56) Tj ET Q",
+        ),
+      ),
+    ).toBe("12\n3456");
+  });
+
+  it("a form XObject is placed by its own matrix and the page's", async () => {
+    const form = stream(
+      "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 15 0]",
+      "BT /F1 10 Tf (456) Tj ET",
+    );
+    expect(await text(measured("1 0 0 1 50 700 cm BT /F1 10 Tf (123) Tj ET /X Do", form))).toBe(
+      "123456",
+    );
+  });
+
+  it("a place that is no number never joins two texts", async () => {
+    const huge = "9".repeat(200);
+    expect(
+      await text(
+        measured(
+          `BT /F1 10 Tf (123) Tj ET ${huge} 0 0 ${huge} 0 0 cm ${huge} 0 0 ${huge} 0 0 cm BT /F1 10 Tf (456) Tj ET`,
+        ),
+      ),
+    ).toBe("123\n456");
+  });
+
+  it("order position sorts a page's text by its place", async () => {
+    const mixed = measured(
+      "BT /F1 10 Tf 1 0 0 1 65 700 Tm (456) Tj 1 0 0 1 50 650 Tm (789) Tj 1 0 0 1 50 700 Tm (123) Tj 1 0 0 1 100 700 Tm (0) Tj ET",
+    );
+    expect(await text(mixed)).toBe("456\n789\n123 0");
+    expect(await text(mixed, "position")).toBe("123456 0\n789");
+  });
+
+  it("order position keeps the text limit", async () => {
+    const r = await extract(
+      measured("BT /F1 10 Tf 50 650 Td (789) Tj 0 50 Td (123) Tj ET"),
+      { maxTextChars: 5 },
+      "position",
+    );
+    expect(r.truncated).toBe(true);
+    expect(r.pages[0]!.text.replace(/\s/g, "").length).toBeLessThanOrEqual(5);
+  });
+
+  it("a ToUnicode map that contradicts the glyph names is not believed, and the page is needsOcr", async () => {
+    const doc = (names: string, map: string) =>
+      classic([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [4 0 R] /Resources << /Font << /F1 3 0 R >> >> >>",
+        `<< /Type /Font /Subtype /Type1 /BaseFont /S /Encoding << /Differences [65 ${names}] >> /ToUnicode 6 0 R >>`,
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R >>",
+        stream("", "BT /F1 12 Tf 72 720 Td (AB) Tj ET", true),
+        stream(
+          "",
+          `1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar ${map} endbfchar`,
+        ),
+      ]);
+    const page = async (names: string, map: string) => {
+      const p = (await extract(doc(names, map))).pages[0]!;
+      return [p.text, p.needsOcr];
+    };
+    expect(await page("/four /two", "<41> <0078> <42> <0079>")).toEqual(["42", true]);
+    expect(await page("/four /two", "<41> <0035> <42> <0032>")).toEqual(["42", true]);
+    // They agree; or the names say nothing; or they are Latin names of another script's letters.
+    expect(await page("/four /two", "<41> <0034> <42> <0032>")).toEqual(["42", false]);
+    expect(await page("/four /two", "<41> <096A> <42> <0968>")).toEqual(["४२", false]);
+    expect(await page("/g1 /g2", "<41> <0034> <42> <0032>")).toEqual(["42", false]);
+    expect(await page("/d /D", "<41> <0926> <42> <0927>")).toEqual(["दध", false]);
+  });
+
+  it("reads ASCII85 and ASCIIHex streams, alone and before Flate (ReportLab's packing)", async () => {
+    const a85 = (b: Buffer) => {
+      let out = "";
+      for (let i = 0; i < b.length; i += 4) {
+        const part = b.subarray(i, i + 4);
+        let v = Buffer.concat([part, Buffer.alloc(4 - part.length)]).readUInt32BE();
+        let g = "";
+        for (let k = 0; k < 5; k++) {
+          g = String.fromCharCode(33 + (v % 85)) + g;
+          v = Math.floor(v / 85);
+        }
+        out += part.length === 4 && g === "!!!!!" ? "z" : g.slice(0, part.length + 1);
+      }
+      return `${out}~>`;
+    };
+    const content = "BT /F1 12 Tf 72 720 Td (Invoice 42) Tj ET";
+    const packed = deflateSync(enc(content));
+    for (const c of [
+      stream("/Filter [/ASCII85Decode /FlateDecode]", a85(packed)),
+      stream("/Filter [/A85 /Fl]", `<~${a85(packed).replace(/(.{20})/g, "$1\n")}`),
+      stream("/Filter /ASCII85Decode", a85(enc(`${content}\0\0\0\0\0\0\0\0`))),
+      stream("/Filter /ASCIIHexDecode", `${enc(content).toString("hex")}>`),
+      stream("/Filter [/AHx /FlateDecode]", `${packed.toString("hex").toUpperCase()}>`),
+    ])
+      expect((await extract(pagesDoc([c]))).pages[0]).toMatchObject({
+        text: "Invoice 42",
+        needsOcr: false,
+      });
+    const bad = await extract(pagesDoc([stream("/Filter /ASCII85Decode", "\x7f\x7f~>")]));
+    expect(bad.pages[0]!.needsOcr).toBe(true);
+  });
+});
 
 describe("pdf-text: refusals", () => {
   const plain = () => pagesDoc(["BT /F1 12 Tf 72 720 Td (Board minutes) Tj ET"]);

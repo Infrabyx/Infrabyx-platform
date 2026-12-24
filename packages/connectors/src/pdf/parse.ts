@@ -6,15 +6,18 @@
 //   * Structure: `startxref`, classic cross-reference tables and cross-reference streams (with the
 //     PNG predictors they use), `/Prev` chains, object streams and the page tree. A file whose
 //     cross-reference data cannot be read is indexed by scanning for `n g obj` instead.
-//   * Streams: FlateDecode only, inflated with `node:zlib` and capped per stream (the smaller of the
-//     stream limit and the ratio limit) and in total. A content stream with another filter leaves
-//     its page `needsOcr`; a structural stream with another filter is refused.
-//   * Text: Tj, TJ, ' and " inside BT/ET, in content-stream order. Td, TD, Tm and T* decide line
-//     breaks (y moves by over half the font size); a move right of where the last text ended (from
-//     the font's widths) or a large TJ gap is a space. Marked content with /ActualText replaces
-//     its glyphs. Form XObjects are followed, images and inline images skipped. Glyphs map through
-//     the font's ToUnicode CMap (bfchar, bfrange), else its encoding (WinAnsi by default, Standard,
-//     Differences with glyph names).
+//   * Streams: FlateDecode, ASCII85Decode and ASCIIHexDecode, in any order. Inflated with
+//     `node:zlib` and capped per stream (the smaller of the stream limit and the ratio limit) and in
+//     total. A content stream with another filter leaves its page `needsOcr`; a structural stream
+//     with another filter is refused.
+//   * Text: Tj, TJ, ' and " inside BT/ET, in content-stream order, or sorted by place on request.
+//     Each text's place on the page comes from Tm and the `cm`, `q` and `Q` around it (PR-LD-26):
+//     off the line of the last text by over half the font size, or in another direction, it is on
+//     a new line; ahead of or behind where the last text ended (from the font's widths) it is a new
+//     word. Marked content with /ActualText replaces its glyphs. Form XObjects are followed, images
+//     and inline images skipped. Glyphs map through the font's ToUnicode CMap (bfchar, bfrange),
+//     else its encoding (WinAnsi by default, Standard, Differences with glyph names). Where the map
+//     and a name in Differences say different things, the name is taken and the page is `needsOcr`.
 //   * Refused: an `/Encrypt` dictionary (`IPB-SEC-010`, encrypted), anything malformed beyond repair
 //     (`IPB-SEC-010`), and every limit (`IPB-SEC-013`). Actions (JavaScript, Launch), embedded files,
 //     annotations and the name tree are never read: only the catalog's `/Pages` is followed, so
@@ -34,6 +37,8 @@ export interface PdfParseLimits {
   maxTotalInflateBytes: number;
   maxRatio: number;
   maxTextChars: number;
+  /** The order of a page's text: as it is drawn (the default), or by its place on the page. */
+  order?: "drawn" | "position";
 }
 
 export interface ParsedPdfPage {
@@ -71,6 +76,10 @@ const RATIO_FLOOR = 64 * 1024;
 const MAX_OPERANDS = 64;
 /** `/Prev` sections followed. */
 const MAX_XREF_SECTIONS = 64;
+/** Filters followed on one stream. */
+const MAX_FILTERS = 8;
+/** Graphics states kept for `q`; deeper ones are counted, so each `Q` still meets its own `q`. */
+const MAX_SAVED_STATES = 1024;
 
 // ---- values ------------------------------------------------------------------------------------
 
@@ -684,8 +693,25 @@ class Doc {
     const p = this.resolve(s.dict.get("DecodeParms"));
     const parms = (Array.isArray(p) ? p : [p]).map((x) => this.dict(x));
     let data = s.raw;
+    if (filters.length > MAX_FILTERS) return null;
     for (let i = 0; i < filters.length; i++) {
       const name = filters[i];
+      if (
+        name === "ASCII85Decode" ||
+        name === "A85" ||
+        name === "ASCIIHexDecode" ||
+        name === "AHx"
+      ) {
+        const plain = name.startsWith("ASCIIH") || name === "AHx" ? asciiHex(data) : ascii85(data);
+        if (!plain) return null;
+        this.inflated += plain.length;
+        if (plain.length > this.l.maxStreamBytes)
+          throw limit(`a stream decodes past ${this.l.maxStreamBytes} bytes`);
+        if (this.inflated > this.l.maxTotalInflateBytes)
+          throw limit(`over ${this.l.maxTotalInflateBytes} bytes inflated in all`);
+        data = plain;
+        continue;
+      }
       if (name !== "FlateDecode" && name !== "Fl") return null;
       const out = this.inflate(data);
       if (!out) return null;
@@ -720,6 +746,59 @@ class Doc {
     this.inflated += out.length;
     return out;
   }
+}
+
+/** ASCIIHexDecode (PDF 1.7 §7.4.2); `null` for anything else. */
+function asciiHex(b: Uint8Array): Uint8Array | null {
+  const out = new Uint8Array((b.length + 1) >> 1);
+  let k = 0;
+  for (const c of b) {
+    if (c === 0x3e) break;
+    if (WS[c]) continue;
+    const v = hexVal(c);
+    if (v < 0) return null;
+    out[k >> 1]! |= k % 2 ? v : v << 4;
+    k++;
+  }
+  return out.slice(0, (k + 1) >> 1);
+}
+
+/** ASCII85Decode (PDF 1.7 §7.4.3), with or without the `<~` some writers add; `null` when it is not. */
+function ascii85(b: Uint8Array): Uint8Array | null {
+  let i = 0;
+  while (i < b.length && WS[b[i]!]) i++;
+  if (b[i] === 0x3c && b[i + 1] === 0x7e) i += 2;
+  let size = 0;
+  for (let j = i; j < b.length; j++) size += b[j] === 0x7a ? 4 : 1;
+  const out = new Uint8Array(size + 4);
+  let o = 0;
+  let v = 0;
+  let g = 0;
+  const flush = (n: number) => {
+    // A group past 2^32 - 1 is malformed; its low 32 bits are taken, as viewers do.
+    const w = v % 2 ** 32;
+    for (let k = 0; k < n; k++) out[o++] = Math.floor(w / 2 ** (24 - 8 * k)) & 0xff;
+    v = 0;
+    g = 0;
+  };
+  for (; i < b.length; i++) {
+    const c = b[i]!;
+    if (WS[c]) continue;
+    if (c === 0x7e) break;
+    if (c === 0x7a && g === 0) {
+      o += 4;
+      continue;
+    }
+    if (c < 0x21 || c > 0x75) return null;
+    v = v * 85 + (c - 0x21);
+    if (++g === 5) flush(4);
+  }
+  if (g > 1) {
+    const n = g - 1;
+    for (; g < 5; g++) v = v * 85 + 84;
+    flush(n);
+  }
+  return out.subarray(0, o);
 }
 
 /** PNG (10 to 15) and TIFF (2) predictors, as cross-reference and object streams use them. */
@@ -1093,10 +1172,14 @@ interface Shown {
   codes: number;
   /** Single-byte code 32, which word spacing (Tw) applies to. */
   spaces: number;
+  /** The font's ToUnicode map and its glyph names say different things about a code. */
+  doubt?: boolean;
 }
 
 interface Font {
   show(b: Uint8Array): Shown;
+  /** The widths are the font's own, not an average assumed for it. */
+  measured: boolean;
 }
 
 /** Glyph widths: an explicit table, ranges of one width, and a default. */
@@ -1147,6 +1230,7 @@ function makeFont(doc: Doc, fd: PdfDict): Font {
     // The code is taken as the CID (Identity-H and -V, what embedded subsets use).
     const widths = cidWidths(doc, doc.dict(Array.isArray(desc) ? desc[0] : desc));
     return {
+      measured: true,
       show(b: Uint8Array): Shown {
         const r: Shown = { text: "", width: 0, codes: 0, spaces: 0 };
         let i = 0;
@@ -1173,6 +1257,8 @@ function makeFont(doc: Doc, fd: PdfDict): Font {
   const encDict = isDict(enc) ? enc : null;
   const table = baseTable(nameOf(encDict ? doc.resolve(encDict.get("BaseEncoding")) : enc));
   const diffs = encDict ? doc.resolve(encDict.get("Differences")) : null;
+  // Codes where the ToUnicode map contradicts the glyph's own name (PR-LD-26).
+  const named = new Map<number, string>();
   if (Array.isArray(diffs)) {
     let code = 0;
     for (const d of diffs) {
@@ -1180,6 +1266,10 @@ function makeFont(doc: Doc, fd: PdfDict): Font {
       if (typeof v === "number") code = v;
       else if (isName(v) && code >= 0 && code < 256) {
         table[code] = glyphText(v.v);
+        const mapped = cmap ? cmapLookup(cmap, 1, code) : undefined;
+        if (mapped !== undefined && contradicts(table[code]!, mapped))
+          named.set(code, table[code]!);
+        else named.delete(code);
         code += 1;
       }
     }
@@ -1194,18 +1284,51 @@ function makeFont(doc: Doc, fd: PdfDict): Font {
   const ws = doc.resolve(fd.get("Widths"));
   if (Array.isArray(ws))
     ws.slice(0, 256).forEach((x, k) => widths.table.set(first + k, num(doc.resolve(x), 0)));
-  return simpleFont(table, widths, cmap);
+  return simpleFont(table, widths, cmap, Array.isArray(ws) && ws.length > 0, named);
+}
+
+/** The value of a single digit of any script, else -1. */
+function digitValue(s: string): number {
+  if (!/^\p{Nd}$/u.test(s)) return -1;
+  // Every script's ten digits stand together, 0 first.
+  const cp = s.codePointAt(0)!;
+  let zero = cp;
+  while (cp - zero < 9 && /^\p{Nd}$/u.test(String.fromCodePoint(zero - 1))) zero -= 1;
+  return cp - zero;
+}
+
+/**
+ * Whether a glyph's name and its ToUnicode text cannot both be right: two different ASCII texts, or
+ * a digit named where the map shows no such digit. A Latin name for a glyph of another script is
+ * common in older fonts and is no contradiction; the map is then the better reading.
+ */
+function contradicts(name: string, mapped: string): boolean {
+  const n = name.normalize("NFKC").trim();
+  const m = mapped.normalize("NFKC").trim();
+  if (!n || n === m) return false;
+  const digit = digitValue(n);
+  if (digit >= 0) return digitValue(m) !== digit;
+  return /^[!-~]+$/.test(n) && /^[!-~]*$/.test(m);
 }
 
 /** The average advance assumed for a simple font that declares no widths (the standard 14). */
 const SIMPLE_WIDTH = 500;
 
-function simpleFont(table: string[], widths: Widths, cmap: CMap | null): Font {
+function simpleFont(
+  table: string[],
+  widths: Widths,
+  cmap: CMap | null,
+  measured: boolean,
+  named: ReadonlyMap<number, string> = new Map(),
+): Font {
   return {
+    measured,
     show(b: Uint8Array): Shown {
       const r: Shown = { text: "", width: 0, codes: b.length, spaces: 0 };
       for (const c of b) {
-        r.text += (cmap && cmapLookup(cmap, 1, c)) ?? table[c] ?? "";
+        const name = named.get(c);
+        if (name !== undefined) r.doubt = true;
+        r.text += name ?? (cmap && cmapLookup(cmap, 1, c)) ?? table[c] ?? "";
         r.width += widthOf(widths, c);
         if (c === 32) r.spaces += 1;
       }
@@ -1221,21 +1344,78 @@ const DEFAULT_FONT: Font = simpleFont(
   baseTable(null),
   { table: new Map(), ranges: [], dflt: SIMPLE_WIDTH },
   null,
+  false,
 );
 
 class TruncatedText extends Error {}
 
+/** A matrix [a b c d e f] of PDF 1.7 §8.3.3, and `m` applied before `n`. */
+type Matrix = readonly [number, number, number, number, number, number];
+const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+const times = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[1] * n[2],
+  m[0] * n[1] + m[1] * n[3],
+  m[2] * n[0] + m[3] * n[2],
+  m[2] * n[1] + m[3] * n[3],
+  m[4] * n[0] + m[5] * n[2] + n[4],
+  m[4] * n[1] + m[5] * n[3] + n[5],
+];
+
+/** A place on the page: a point, the direction the text runs in (a unit vector), the font size. */
+interface Place {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  size: number;
+}
+
+/** Text drawn in one go, from `from` to (`ex`, `ey`). */
+interface Run {
+  text: string;
+  from: Place;
+  ex: number;
+  ey: number;
+  measured: boolean;
+}
+
+/** The part of the font size that is a gap between words, and off the line. */
+const WORD_GAP = 1 / 6;
+const LINE_GAP = 1 / 2;
+
+/**
+ * What stands between a run and the text that starts at `to`. Only a place that is clearly the
+ * next one on the same line joins them: a move backwards separates too, as the two texts are not
+ * read as one (PR-LD-26), and so does a place that is no number.
+ */
+function between(a: Run, to: Place): "" | " " | "\n" {
+  const { dx, dy } = a.from;
+  const x = to.x - a.ex;
+  const y = to.y - a.ey;
+  const along = x * dx + y * dy;
+  const off = Math.abs(y * dx - x * dy);
+  const size = to.size || a.from.size || 1;
+  if (!(dx * to.dx + dy * to.dy > 0.9) || !(off <= size * LINE_GAP)) return "\n";
+  if (!(along <= size * WORD_GAP)) return " ";
+  if (along >= -size * WORD_GAP) return "";
+  if (a.measured) return " ";
+  // An assumed width may be too large: back from it, but not back into the text itself. The
+  // narrowest letters are a little under half the average.
+  const width = (a.ex - a.from.x) * dx + (a.ey - a.from.y) * dy;
+  return width + along < width * 0.4 ? " " : "";
+}
+
 class TextSink {
   private readonly parts: string[] = [];
-  private y: number | null = null;
-  /** Where the last text shown ended on its line (text space, across BT/ET). */
-  private endX: number | null = null;
+  /** Kept only for the order by place. */
+  private readonly runs: Run[] | null;
+  private prev: Run | null = null;
   private gap = false;
   private newline = false;
-  private chars = 0;
   readonly budget: { left: number };
-  constructor(budget: { left: number }) {
+  constructor(budget: { left: number }, byPlace: boolean) {
     this.budget = budget;
+    this.runs = byPlace ? [] : null;
   }
 
   private last(): string {
@@ -1243,52 +1423,104 @@ class TextSink {
     return p ? p[p.length - 1]! : "\n";
   }
 
-  /**
-   * A move of the text position: a line break when y changes by over half the font size, a word
-   * gap when x moves right of where the last text ended by over a sixth of it.
-   */
-  moved(newX: number, newY: number, size: number, forceLine: boolean): void {
-    const s = Math.abs(size);
-    if (forceLine) this.newline = true;
-    else if (this.y !== null && Math.abs(newY - this.y) > Math.max(1, s * 0.5)) this.newline = true;
-    else if (this.endX !== null && newX - this.endX > Math.max(0.5, s / 6)) this.gap = true;
-  }
-
-  /** The text just shown ended at `x`. */
-  ended(x: number): void {
-    this.endX = x;
+  /** A new line whatever the places say (T*, ' and "). */
+  line(): void {
+    this.newline = true;
   }
 
   space(): void {
     this.gap = true;
   }
 
-  show(s: string, y: number): void {
-    if (!s) return;
-    if (this.chars > 0) {
-      if (this.newline) this.push("\n");
-      else if (this.gap && !/\s/.test(this.last())) this.push(" ");
-    }
+  /** Text drawn from `from` to (`ex`, `ey`). */
+  show(text: string, from: Place, ex: number, ey: number, measured: boolean): void {
+    if (!text) return;
+    const run: Run = { text, from, ex, ey, measured };
+    const prev = this.prev;
+    // A sign that combines with the letter before it is drawn wherever it belongs on that letter.
+    const mark = prev !== null && !this.newline && /^\p{M}/u.test(text);
+    const sep =
+      !prev || mark ? "" : this.newline ? "\n" : between(prev, from) || (this.gap ? " " : "");
     this.newline = false;
     this.gap = false;
-    this.y = y;
-    this.push(s);
+    if (sep === "\n") this.push(sep);
+    else if (sep && !/\s/.test(this.last())) this.push(sep);
+    this.push(text);
+    if (mark) {
+      prev.text += text;
+      return;
+    }
+    if (this.runs && prev && !sep) {
+      prev.text += text;
+      prev.ex = ex;
+      prev.ey = ey;
+      prev.measured &&= measured;
+      return;
+    }
+    this.prev = run;
+    this.runs?.push(run);
+  }
+
+  /** A small shift inside one text (kerning): the text now ends there. */
+  shifted(ex: number, ey: number): void {
+    if (!this.prev) return;
+    this.prev.ex = ex;
+    this.prev.ey = ey;
   }
 
   private push(s: string): void {
     if (s.length > this.budget.left) {
-      this.parts.push(s.slice(0, this.budget.left));
+      const cut = s.slice(0, this.budget.left);
+      this.parts.push(cut);
       this.budget.left = 0;
+      if (this.runs && this.prev && cut && cut !== "\n") this.prev.text += ` ${cut}`;
       throw new TruncatedText();
     }
     this.budget.left -= s.length;
-    this.chars += s.length;
     this.parts.push(s);
   }
 
   text(): string {
-    return tidy(this.parts.join(""));
+    return tidy(this.runs ? byPlace(this.runs) : this.parts.join(""));
   }
+}
+
+/**
+ * The runs sorted by their place: lines from the top down, each from its start to its end. Text in
+ * another direction comes after, sorted in the same way. Columns side by side read as one line.
+ */
+function byPlace(runs: Run[]): string {
+  interface Placed {
+    run: Run;
+    u: number;
+    v: number;
+  }
+  const directions = new Map<number, Placed[]>();
+  for (const run of runs) {
+    const { x, y, dx, dy } = run.from;
+    const turn = (Math.round((Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360;
+    const list = directions.get(turn) ?? [];
+    list.push({ run, u: x * dx + y * dy, v: y * dx - x * dy });
+    directions.set(turn, list);
+  }
+  const lines: string[] = [];
+  for (const list of directions.values()) {
+    list.sort((a, b) => b.v - a.v);
+    for (let i = 0; i < list.length;) {
+      const top = list[i]!;
+      const line: Placed[] = [];
+      const reach = (top.run.from.size || 1) * LINE_GAP;
+      while (i < list.length && !(top.v - list[i]!.v > reach)) line.push(list[i++]!);
+      line.sort((a, b) => a.u - b.u);
+      let text = "";
+      line.forEach((p, k) => {
+        text += k ? between(line[k - 1]!.run, p.run.from) && " " : "";
+        text += p.run.text;
+      });
+      lines.push(text);
+    }
+  }
+  return lines.join("\n");
 }
 
 function tidy(s: string): string {
@@ -1310,6 +1542,26 @@ interface PageState {
   unreadable: boolean;
 }
 
+/** What `q` keeps of the graphics state: the matrix, and the text state (PDF 1.7 §8.4.1, §9.3). */
+interface GraphicsState {
+  ctm: Matrix;
+  font: Font;
+  size: number;
+  leading: number;
+  charSpace: number;
+  wordSpace: number;
+  hScale: number;
+}
+const START: GraphicsState = {
+  ctm: IDENTITY,
+  font: DEFAULT_FONT,
+  size: 0,
+  leading: 0,
+  charSpace: 0,
+  wordSpace: 0,
+  hScale: 1,
+};
+
 class Interpreter {
   private readonly doc: Doc;
   private readonly sink: TextSink;
@@ -1325,48 +1577,56 @@ class Interpreter {
     this.sink = sink;
   }
 
-  run(data: Uint8Array, resources: PdfDict | null, depth: number): void {
+  run(
+    data: Uint8Array,
+    resources: PdfDict | null,
+    depth: number,
+    outer: GraphicsState = START,
+  ): void {
     const doc = this.doc;
     if (depth > doc.l.maxDepth) throw limit(`form XObjects nested deeper than ${doc.l.maxDepth}`);
     const lx = new Lexer(data, 0, doc.l.maxDepth);
     const ops: PdfValue[] = [];
-    let font: Font = DEFAULT_FONT;
-    let size = 0;
-    let leading = 0;
-    let charSpace = 0;
-    let wordSpace = 0;
-    let hScale = 1;
-    let tm = [1, 0, 0, 1, 0, 0];
-    let tlm = [1, 0, 0, 1, 0, 0];
-    const lineMove = (tx: number, ty: number, force: boolean) => {
-      const nt = [
-        tlm[0]!,
-        tlm[1]!,
-        tlm[2]!,
-        tlm[3]!,
-        tx * tlm[0]! + ty * tlm[2]! + tlm[4]!,
-        tx * tlm[1]! + ty * tlm[3]! + tlm[5]!,
-      ];
-      this.sink.moved(nt[4]!, nt[5]!, size * Math.hypot(tlm[2]!, tlm[3]!), force);
-      tlm = nt;
-      tm = [...nt];
+    // The graphics state that places text (PDF 1.7 §8.4.1): `q` keeps a copy, `Q` takes it back.
+    let g: GraphicsState = { ...outer };
+    const saved: GraphicsState[] = [];
+    let unsaved = 0;
+    let tm: Matrix = IDENTITY;
+    let tlm: Matrix = IDENTITY;
+    const lineMove = (tx: number, ty: number) => {
+      tm = tlm = times([1, 0, 0, 1, tx, ty], tlm);
     };
     /** Moves the text position along the baseline by `tx` text-space units. */
     const advance = (tx: number) => {
-      tm[4] = tm[4]! + tx * tm[0]!;
-      tm[5] = tm[5]! + tx * tm[1]!;
+      tm = times([1, 0, 0, 1, tx, 0], tm);
     };
+    const place = (): Place => {
+      const t = times(tm, g.ctm);
+      const length = Math.hypot(t[0], t[1]);
+      const size = Math.abs(g.size) * Math.hypot(t[2], t[3]);
+      return length > 0
+        ? { x: t[4], y: t[5], dx: t[0] / length, dy: t[1] / length, size }
+        : { x: t[4], y: t[5], dx: 1, dy: 0, size };
+    };
+    /** Kerning since the last text shown, in thousandths of an em. */
+    let kern = 0;
     const show = (s: PdfValue | undefined) => {
       if (!isStr(s)) return;
-      const r = font.show(s.v);
+      const r = g.font.show(s.v);
+      if (r.doubt) this.state.unreadable = true;
+      const from = place();
+      advance(
+        ((r.width / 1000) * g.size + r.codes * g.charSpace + r.spaces * g.wordSpace) * g.hScale,
+      );
+      const end = place();
+      kern = 0;
       // Inside a span with /ActualText, that text replaces the glyphs (shown once, at the first).
       if (this.actual) {
         r.text = this.actual.text;
         this.actual.text = "";
+        if (!r.text) this.sink.shifted(end.x, end.y);
       }
-      this.sink.show(r.text, tm[5]!);
-      advance(((r.width / 1000) * size + r.codes * charSpace + r.spaces * wordSpace) * hScale);
-      if (r.text) this.sink.ended(tm[4]!);
+      this.sink.show(r.text, from, end.x, end.y, g.font.measured);
     };
     for (;;) {
       const v = lx.value(false);
@@ -1383,55 +1643,64 @@ class Interpreter {
       const n = (i: number) => num(ops[ops.length - 1 - i]);
       switch (op) {
         case "BT":
-          tm = [1, 0, 0, 1, 0, 0];
-          tlm = [1, 0, 0, 1, 0, 0];
+          tm = tlm = IDENTITY;
+          break;
+        case "q":
+          if (saved.length < MAX_SAVED_STATES) saved.push({ ...g });
+          else unsaved += 1;
+          break;
+        case "Q":
+          if (unsaved > 0) unsaved -= 1;
+          else g = saved.pop() ?? g;
+          break;
+        case "cm":
+          g.ctm = times([n(5), n(4), n(3), n(2), n(1), n(0)], g.ctm);
           break;
         case "Tf": {
           const fname = nameOf(ops[ops.length - 2]);
-          size = n(0);
-          font = (fname ? this.font(resources, fname) : null) ?? DEFAULT_FONT;
+          g.size = n(0);
+          g.font = (fname ? this.font(resources, fname) : null) ?? DEFAULT_FONT;
           break;
         }
         case "TL":
-          leading = n(0);
+          g.leading = n(0);
           break;
         case "Tc":
-          charSpace = n(0);
+          g.charSpace = n(0);
           break;
         case "Tw":
-          wordSpace = n(0);
+          g.wordSpace = n(0);
           break;
         case "Tz":
-          hScale = n(0) / 100;
+          g.hScale = n(0) / 100;
           break;
         case "Td":
-          lineMove(n(1), n(0), false);
+          lineMove(n(1), n(0));
           break;
         case "TD":
-          leading = -n(0);
-          lineMove(n(1), n(0), false);
+          g.leading = -n(0);
+          lineMove(n(1), n(0));
           break;
-        case "Tm": {
-          const m = [n(5), n(4), n(3), n(2), n(1), n(0)];
-          this.sink.moved(m[4]!, m[5]!, size * Math.hypot(m[2]!, m[3]!), false);
-          tlm = m;
-          tm = [...m];
+        case "Tm":
+          tm = tlm = [n(5), n(4), n(3), n(2), n(1), n(0)];
           break;
-        }
         case "T*":
-          lineMove(0, -leading, true);
+          this.sink.line();
+          lineMove(0, -g.leading);
           break;
         case "Tj":
           show(ops[ops.length - 1]);
           break;
         case "'":
-          lineMove(0, -leading, true);
+          this.sink.line();
+          lineMove(0, -g.leading);
           show(ops[ops.length - 1]);
           break;
         case '"':
-          wordSpace = n(2);
-          charSpace = n(1);
-          lineMove(0, -leading, true);
+          g.wordSpace = n(2);
+          g.charSpace = n(1);
+          this.sink.line();
+          lineMove(0, -g.leading);
           show(ops[ops.length - 1]);
           break;
         case "TJ": {
@@ -1441,14 +1710,19 @@ class Interpreter {
               if (typeof el === "number") {
                 // A gap wider than a fifth of an em is a word space.
                 if (el < -200) this.sink.space();
-                advance((-el / 1000) * size * hScale);
+                advance((-el / 1000) * g.size * g.hScale);
+                kern += el;
+                if (Math.abs(kern) <= 200) {
+                  const at = place();
+                  this.sink.shifted(at.x, at.y);
+                }
               } else show(el);
             }
           break;
         }
         case "Do": {
           const xname = nameOf(ops[ops.length - 1]);
-          if (xname) this.xobject(resources, xname, depth);
+          if (xname) this.xobject(resources, xname, depth, g);
           break;
         }
         case "BI":
@@ -1493,7 +1767,7 @@ class Interpreter {
     return f;
   }
 
-  private xobject(resources: PdfDict | null, name: string, depth: number): void {
+  private xobject(resources: PdfDict | null, name: string, depth: number, g: GraphicsState): void {
     const xs = this.doc.dict(resources?.get("XObject"));
     const x = this.doc.resolve(xs?.get(name));
     if (!isStream(x) || nameOf(this.doc.resolve(x.dict.get("Subtype"))) !== "Form") return;
@@ -1505,7 +1779,10 @@ class Interpreter {
         this.state.unreadable = true;
         return;
       }
-      this.run(data, this.doc.dict(x.dict.get("Resources")) ?? resources, depth + 1);
+      const m = this.doc.resolve(x.dict.get("Matrix"));
+      const own = (Array.isArray(m) ? m : []).map((v) => num(this.doc.resolve(v)));
+      const ctm = own.length === 6 ? times(own as unknown as Matrix, g.ctm) : g.ctm;
+      this.run(data, this.doc.dict(x.dict.get("Resources")) ?? resources, depth + 1, { ...g, ctm });
     } finally {
       this.forms.delete(x);
     }
@@ -1578,7 +1855,7 @@ function pageText(
   page: PageRef,
   budget: { left: number },
 ): ParsedPdfPage & { cut: boolean } {
-  const sink = new TextSink(budget);
+  const sink = new TextSink(budget, doc.l.order === "position");
   const it = new Interpreter(doc, sink);
   const c = doc.resolve(page.dict.get("Contents"));
   const streams = (Array.isArray(c) ? c.map((x) => doc.resolve(x)) : [c]).filter(isStream);
