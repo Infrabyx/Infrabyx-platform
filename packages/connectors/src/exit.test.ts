@@ -72,6 +72,8 @@ describe("PORT_EXIT (IPB-01 §01.4.13)", () => {
       "EGRESS",
       // ACCOUNTING: SAP and Zoho Books only when a tenant needs them (R1-D-122, R1-D-178).
       "ACCOUNTING",
+      // SEARCH: Amazon OpenSearch is a paid service, so it waits for the owner (R1-D-604).
+      "SEARCH",
     ]);
   });
 

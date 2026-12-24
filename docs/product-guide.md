@@ -4109,6 +4109,53 @@ const reference = await numbers.nextIn(tx, "DOC"); // in the transaction that cr
 - **After a restore from a backup,** set each sequence well past the last number you have sent out, before anybody signs in.
 - `parseRecordNumber` reads what a person types, in any case and with spaces.
 
+## 7lw. Search, vectors, scans, translation and marketing: five ports (24 December 2026; R1-D-604)
+
+Migration: `connectors` 0021 (two tables, no extension).
+
+**SEARCH** (`PgSearch` in `@infrabyx/connectors/search`; `FakeSearch` for tests):
+
+```ts
+const search = new PgSearch({
+  kernel,
+  audit,
+  context: (tenantId) => searchServiceContext(tenantId),
+  db: pool,
+});
+await search.indexIn(tx, "documents", [
+  { id: doc.id, title, text, attributes: { status }, access: ["team:deals"] },
+]);
+await search.deleteIn(tx, "documents", doc.id); // in the transaction that erases the record
+const page = await search.search("documents", {
+  tenantId,
+  q: 'rent "notice period"',
+  access: marksOf(user),
+});
+```
+
+- **Always pass `access`,** the marks of the person who searches. A document that has a list is not found without one of its marks.
+- **The answer is ids.** Load each record through your own permission check, and show the text from the record.
+- **Words:** every word must be there; a word of three letters or more also finds longer words that begin with it; `"in quotes"` finds a phrase.
+  All Indian scripts are cut into whole words, and Indian digits equal Latin ones. There are no word stems: "agreed" does not find "agreement".
+- **REGULATED text is refused.** Only the words are kept, not the text, but they are CONFIDENTIAL all the same.
+- **Size:** one search over 50,000 documents of 400 words in one workspace took about half a second here. For many more in one workspace, ask for another
+  engine; it goes behind the same port.
+- `reindex` builds the collection again from your records and never brings back what you removed while it ran.
+
+**VECTOR:** the interface, `FakeVector` and contract cases. For passages of documents use `RetrievalService` of `@infrabyx/ai`, which already keeps vectors in
+PostgreSQL, seals the text and removes a resource. A second store is not built until a product has vectors of its own.
+
+**OCR and TRANSLATE:** interfaces, `FakeOcr`, `FakeTranslate` and contract cases, so that you can build and test your screens. **No real reader or translator exists
+yet:** each needs a vendor account and the owner's decision.
+
+- `extractText` answers lines with page, place (as parts of the page, from the top left) and confidence. Send it the pages that `PdfPort.extractText` marked `needsOcr`.
+- Each page has an `outcome`: `TEXT` with its lines, `BLANK` for a page measured to be empty, or `UNREADABLE` with a reason. **Say "not found" of a file only when
+  `ocrUnreadPages(answer)` is empty**; the pages it names go to a person.
+- `translate` takes locked terms; `missing` names those that are not in the answer. Show that a machine made the translation, and have a person check `missing`.
+
+**CRM_MARKETING:** the interface, `FakeCrmMarketing` and contract cases; an adapter needs a vendor account. A person is sent only with a consent for each channel. A "no"
+from either side stays until a newer consent (`allowAgain`), also after the person was removed. `marketingDifference` compares everybody read back with your list.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
