@@ -56,3 +56,8 @@ export * from "./captcha.js";
 export * from "./device-attestation.js";
 export * from "./company-data.js";
 export * from "./disbursement-rail.js";
+export * from "./search.js";
+export * from "./vector.js";
+export * from "./ocr.js";
+export * from "./translate.js";
+export * from "./crm-marketing.js";

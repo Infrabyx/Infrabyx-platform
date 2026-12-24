@@ -461,7 +461,8 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
         { action: "identity.customer.verified_email.delete" },
       ),
     ).rejects.toThrow(/permission denied/);
-    // The whole set of connectors tables app_rw may delete from: 0016 and 0019 add one each.
+    // The whole set of connectors tables app_rw may delete from: 0016 and 0019 add one each,
+    // 0021 two (the search index: an entry goes when its record does).
     const del = await db.admin.query<{ t: string }>(
       `select table_name as t from information_schema.role_table_grants
         where table_schema = 'connectors' and grantee = 'app_rw' and privilege_type = 'DELETE'
@@ -479,6 +480,8 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
       "kyc_bank_account_verify",
       "kyc_digilocker_pull",
       "kyc_score_check",
+      "search_document",
+      "search_removal",
       "session_revocation",
       "statement_analysis",
     ]);
