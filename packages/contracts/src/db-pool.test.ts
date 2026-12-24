@@ -96,6 +96,29 @@ describe("leaseConnection (LDC-84)", () => {
     after.release();
   });
 
+  it("never takes the level it holds again, when the transaction around it has ended", async () => {
+    const pool = new Pool({ max: 4 });
+    const outer = await leaseConnection(pool);
+    const left = await outer.run(() => leaseConnection(pool));
+    outer.release();
+    // Its reserve has one connection, and `left` holds it.
+    const inner = await left.run(() => leaseConnection(pool));
+    expect(new Set([pool, left.client.from, inner.client.from]).size).toBe(3);
+    inner.release();
+    left.release();
+  });
+
+  it("goes on without a reserve, and says so, for a pool class that takes other arguments", async () => {
+    class Own extends Pool {
+      constructor(url: string) {
+        super({ connectionString: url, max: 3 });
+      }
+    }
+    const pool = new Own("postgres://synthetic");
+    expect(new Set(await nest(pool, 2))).toEqual(new Set([pool]));
+    expect(seen).toEqual([{ kind: "no_reserve", nesting: 1 }]);
+  });
+
   it("never waits for ever: a clear error, one report, and a late connection goes back", async () => {
     const pool = new Pool({ max: 1 });
     configurePool(pool, { connectTimeoutMs: 20 });
@@ -134,14 +157,14 @@ describe("leaseConnection (LDC-84)", () => {
   it("ends the reserves with the pool, and keeps its listeners", async () => {
     const pool = new Pool({ max: 2 });
     const heard: string[] = [];
-    pool.on("connect", () => heard.push("connect"));
+    for (const e of ["connect", "acquire", "release", "remove"]) pool.on(e, () => heard.push(e));
     const [, reserve] = await nest(pool, 2);
-    reserve!.emit("connect", {});
+    for (const e of ["connect", "acquire", "release", "remove"]) reserve!.emit(e, {}, {});
     // No listener on the pool: reported, not thrown.
     reserve!.emit("error", new Error("x"), {});
     pool.on("error", () => heard.push("error"));
     reserve!.emit("error", new Error("x"), {});
-    expect(heard).toEqual(["connect", "error"]);
+    expect(heard).toEqual(["connect", "acquire", "release", "remove", "error"]);
     expect(seen).toEqual([{ kind: "idle_error", nesting: 1 }]);
     await pool.end();
     expect(Pool.made.map((p) => p.ended)).toEqual([true, true]);

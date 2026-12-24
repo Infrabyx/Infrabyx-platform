@@ -3977,7 +3977,7 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 
 **The fault.** `SettingsService.get` opens a read of its own. A service that reads a setting, or calls another service, while its own transaction is open needs a second connection. When as many such requests as the pool is wide ran at once, each waited for the others for ever, and the process answered nobody until it was restarted. Every release before this one has it. It holds for every product.
 
-**What to do.** Install the release. No service, setting or migration changes. Remove a shim of your own (`LdcKernel`, `NestedPools`) and give `PgKernel` the `pg.Pool` itself: a wrapper that only has `connect` cannot be opened a second time, so it gets no reserve, only the time limit below.
+**What to do.** Install the release. No service, setting or migration changes. Remove a shim of your own (`LdcKernel`, `NestedPools`) and give `PgKernel` the `pg.Pool` itself: a wrapper that only has `connect` cannot be opened a second time, so it gets no reserve, only the time limit below. A pool class of your own with other constructor arguments does not either, and the log says so (`no_reserve`).
 
 **What changed.** A transaction opened inside another takes its connection from a reserve, one reserve for each level of nesting. What each read sees is unchanged: its own transaction, not the open one. The rate limiter, the security events and the Tally gateway open transactions of their own and follow the same rule.
 
@@ -3992,10 +3992,10 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
 
 - A reserve is opened only when it is first used, has the pool's own options and listeners, closes its idle connections, and ends with `pool.end()`.
 - Multiply by your processes (api, worker, console) and replicas, add the job queue's own pool, and keep the sum below PostgreSQL's `max_connections`. `connectionsOf(max, levels)` from `@infrabyx/contracts/db-pool` does the sum for one pool.
-- Another size: `new PgKernel({ pool, connections: { nestedMax: 2, connectTimeoutMs: 10_000 } })`. A smaller reserve is never a deadlock, only a longer queue.
+- Another size: `new PgKernel({ pool, connections: { nestedMax: 2, connectTimeoutMs: 10_000 } })`. A smaller reserve is never a deadlock, only a longer queue. A transaction on a second pool, such as the sealed store's, counts as nested too and uses that pool's reserve.
 - More than eight levels is a loop in the code and is refused.
 
-**No wait is for ever.** After `connectTimeoutMs` (the pool's `connectionTimeoutMillis`, or 30 seconds where it has none) the call fails with `IPB-DB-003` (HTTP 503, `meta.reason` `timeout` or `too_deep`). `OtelObservability` counts `db_pool_problem_total` (`kind`, `nesting`) and writes an error line, with nothing to wire; without it the line goes to the process's standard error. Set an alert on the counter. Before, a request could queue longer than 30 seconds and still succeed; a batch that starts far more transactions at once than the pool is wide should set a longer time or start fewer.
+**No wait is for ever.** After `connectTimeoutMs` (the pool's `connectionTimeoutMillis`, or 30 seconds where it has none) the call fails with `IPB-DB-003` (HTTP 503, `meta.reason` `timeout` or `too_deep`). `OtelObservability` counts `db_pool_problem_total` (`kind`, `nesting`) with nothing to wire, and an error line always goes to the process's standard error as well as to `OtelObservability`'s log. Set an alert on the counter. Before, a request could queue longer than 30 seconds and still succeed; a batch that starts far more transactions at once than the pool is wide should set a longer time or start fewer.
 
 **Your own `pool.connect()` and `pool.query()`** do not follow the rule. Inside a transaction use the transaction, or take the connection with `leaseConnection(pool)` from `@infrabyx/contracts/db-pool`: `lease.client`, `lease.run(fn)` around code that may open more, `lease.release()`. One case remains that only the time limit ends: a transaction that waits for work started by another request, such as a shared cache being filled.
 
@@ -4007,7 +4007,7 @@ for (const c of nestedTransactionContractCases({
   ctx,
   nested: () => settings.get(ctx, "ux.density"),
 }))
-  it(c.name, () => c.run(kernel));
+  it(c.name, () => c.run(kernel), 30_000);
 ```
 
 ## 7lh. What people ask about their own data (`@infrabyx/consent`, `@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/hlp` minors; migration `consent` 0009; PR-EQ-026 (1), #345; R1-D-587)

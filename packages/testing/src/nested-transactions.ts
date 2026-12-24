@@ -28,13 +28,21 @@ export function nestedTransactionContractCases(
     const requests = fx.poolMax * 2 + 1;
     let holding = 0;
     let go = (): void => undefined;
-    const full = new Promise<void>((r) => (go = r));
+    let first = 0;
+    const full = new Promise<void>((r) => {
+      go = () => {
+        first = holding;
+        r();
+      };
+    });
     const all = Promise.all(
       Array.from({ length: requests }, () =>
         kernel.read(fx.ctx, async () => {
           holding += 1;
-          if (holding === fx.poolMax) go();
+          // A moment for one more, which a pool of this width does not have.
+          if (holding === fx.poolMax) setTimeout(go, 100);
           await full;
+          expect(first, "`poolMax` is below the `max` of the kernel's pool").toBe(fx.poolMax);
           await again();
           return "answered" as const;
         }),

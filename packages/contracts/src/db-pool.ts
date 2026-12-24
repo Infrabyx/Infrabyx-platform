@@ -57,10 +57,9 @@ export const DB_POOL_CHANNEL = "infrabyx:db-pool";
 const problems = channel(DB_POOL_CHANNEL);
 
 function report(p: PoolProblem): void {
-  if (problems.hasSubscribers) problems.publish(p);
-  // Nobody listens: the line still reaches the process's own log.
-  else
-    process.stderr.write(`${JSON.stringify({ level: "error", msg: poolProblemText(p), ...p })}\n`);
+  // Always in the process's own log: a listener may count without writing, or export nowhere.
+  process.stderr.write(`${JSON.stringify({ level: "error", msg: poolProblemText(p), ...p })}\n`);
+  problems.publish(p);
 }
 
 export const poolProblemText = (p: PoolProblem): string =>
@@ -123,17 +122,26 @@ export function configurePool(pool: object, settings: PoolSettings): void {
 
 /** A connection held by the code around the present call. */
 interface Frame {
+  /** The nearest one still held when this was taken. */
   readonly outer: Frame | undefined;
+  readonly level: number;
   held: boolean;
 }
 const frames = new AsyncLocalStorage<Frame>();
 
-/** How many connections the calls around this one hold, from whichever pool. */
-function levelNow(): number {
-  let n = 0;
-  for (let f = frames.getStore(); f; f = f.outer) if (f.held) n += 1;
-  return n;
+/**
+ * The innermost connection the calls around this one still hold, from whichever pool. The next
+ * level counts from its level, not from how many are held: work left running by a transaction that
+ * has ended keeps the level its own connection came from, and never waits for that level again.
+ */
+function heldAround(): Frame | undefined {
+  let f = frames.getStore();
+  while (f && !f.held) f = f.outer;
+  return f;
 }
+
+/** Where and as whom a pool connects: a reserve that differs is not opened. */
+const KEPT = ["connectionString", "host", "port", "database", "user"];
 
 /** The reserve of level `n` of `pool`, opened when first needed. */
 function reserveOf(pool: PgPoolShape, state: PoolState, n: number, timeoutMs: number) {
@@ -141,6 +149,7 @@ function reserveOf(pool: PgPoolShape, state: PoolState, n: number, timeoutMs: nu
   if (open) return open;
   if (state.noReserve || pool.ending) return undefined;
   const o = pool.options;
+  const max = state.settings.nestedMax ?? Math.ceil(o.max / 4);
   try {
     const Pool = pool.constructor as new (
       options: Record<string, unknown>,
@@ -151,7 +160,7 @@ function reserveOf(pool: PgPoolShape, state: PoolState, n: number, timeoutMs: nu
         ...o,
         // node-postgres hides the password from enumeration, so the copy above leaves it out.
         password: o["password"],
-        max: state.settings.nestedMax ?? Math.ceil(o.max / 4),
+        max,
         min: 0,
         connectionTimeoutMillis: timeoutMs,
         // A reserve is for a moment: its idle connections always close.
@@ -159,8 +168,13 @@ function reserveOf(pool: PgPoolShape, state: PoolState, n: number, timeoutMs: nu
       },
       pool.Client,
     );
-    // What the product does for each new connection of its pool, and its error listener, hold here.
-    reserve.on("connect", (client: never) => pool.emit("connect", client));
+    // A pool class of the product's own may read its arguments otherwise.
+    if (reserve.options.max !== max || KEPT.some((k) => reserve.options[k] !== o[k]))
+      throw new TypeError("not a reserve of this pool");
+    // What the product does for each connection of its pool holds here too.
+    for (const event of ["connect", "acquire", "remove"])
+      reserve.on(event, (client: never) => pool.emit(event, client));
+    reserve.on("release", (err: never, client: never) => pool.emit("release", err, client));
     reserve.on("error", (err: never, client: never) => {
       if (pool.listenerCount("error")) pool.emit("error", err, client);
       else report({ kind: "idle_error", nesting: n });
@@ -203,8 +217,8 @@ export interface ConnectionLease<C extends Releasable> {
 export async function leaseConnection<C extends Releasable>(
   pool: ConnectionSource<C>,
 ): Promise<ConnectionLease<C>> {
-  const outer = frames.getStore();
-  const level = levelNow();
+  const outer = heldAround();
+  const level = outer ? outer.level + 1 : 0;
   const pg = pgPool(pool);
   const state = stateOf(pool);
   const timeoutMs =
@@ -220,7 +234,7 @@ export async function leaseConnection<C extends Releasable>(
   const reserve = pg && level > 0 ? reserveOf(pg, state, level, timeoutMs) : undefined;
   const from = (reserve ?? pool) as ConnectionSource<C>;
   const client = await inTime(from, timeoutMs, level);
-  const frame: Frame = { outer, held: true };
+  const frame: Frame = { outer, level, held: true };
   return {
     client,
     run: (fn) => frames.run(frame, fn),

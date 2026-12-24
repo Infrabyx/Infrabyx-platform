@@ -98,6 +98,16 @@ describe("transactions inside transactions (LDC-84)", () => {
       for (const c of cases(nested)) await c.run(kernel);
   });
 
+  it("fails when it is told a smaller pool than the kernel has", async () => {
+    const kernel = new PgKernel({ pool: open() });
+    const [first] = nestedTransactionContractCases({
+      poolMax: MAX - 1,
+      ctx,
+      nested: () => Promise.resolve(),
+    });
+    await expect(first!.run(kernel)).rejects.toThrow("below the `max`");
+  });
+
   it("answers changes that read again while they are open", async () => {
     const pool = open();
     const kernel = new PgKernel({ pool });
