@@ -335,6 +335,14 @@ describe("AmountField and ValidatedForm as server markup (R1-D-487)", () => {
     expect(empty).toMatch(
       /class="ibx-error-summary" role="alert" tabindex="-1" id="f-summary"[^>]* hidden=""/,
     );
+    // A form with a file posts it without script too (PR-OH-36).
+    expect(
+      html(
+        <ValidatedForm id="up" encType="multipart/form-data">
+          <input type="file" name="file" />
+        </ValidatedForm>,
+      ),
+    ).toMatch(/^<form id="up"[^>]* encType="multipart\/form-data"/i);
     const failed = html(
       <ValidatedForm id="f" errors={[{ fieldId: "name", message: "Enter the name" }]}>
         <Field id="name" label="Name" helpKey="k" error="Enter the name" />

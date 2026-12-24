@@ -34,6 +34,38 @@ const sheet = (rows: string) =>
   `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`;
 
 describe("readXlsx (PR-LDC-31 reader)", () => {
+  it("says which cells hold a formula and which ranges are merged (PR-OH-31)", () => {
+    const xml = sheet(
+      `<row r="1"><c r="A1"><f>1+1</f><v>2</v></c><c r="AB1"><f t="shared" si="0"/><v>3</v></c><c r="AC1"><v>4</v></c></row>` +
+        `<row r="3"><c r="B3"><f>A1</f></c></row>`,
+    ).replace(
+      "</worksheet>",
+      `<mergeCells count="2"><mergeCell ref="A1:B2"/><mergeCell ref="C4:C9"/></mergeCells></worksheet>`,
+    );
+    const [s] = readXlsx(book(xml));
+    expect(s?.formulas).toEqual({ count: 3, refs: ["A1", "AB1", "B3"] });
+    expect(s?.merged).toEqual({ count: 2, refs: ["A1:B2", "C4:C9"] });
+    expect(s?.rows[0]?.[0]).toBe(2);
+  });
+
+  it("names the first 20 only, counts all, and finds none in a plain sheet", () => {
+    const cells = Array.from(
+      { length: 30 },
+      (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><f>1</f></c></row>`,
+    );
+    const [s] = readXlsx(book(sheet(cells.join(""))));
+    expect(s?.formulas.count).toBe(30);
+    expect(s?.formulas.refs).toHaveLength(20);
+    const [plain] = readXlsx(book(sheet(`<row r="1"><c r="A1"><v>1</v></c></row>`)));
+    expect(plain).toMatchObject({
+      formulas: { count: 0, refs: [] },
+      merged: { count: 0, refs: [] },
+    });
+    expect(
+      code(() => readXlsx(book(sheet("").replace("</worksheet>", "<mergeCell/></worksheet>")))),
+    ).toBe("IPB-SEC-010");
+  });
+
   it("reads back what toXlsx writes: strings, numbers, booleans and dates", () => {
     const bytes = toXlsx([
       {

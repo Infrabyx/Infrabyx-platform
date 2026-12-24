@@ -21,6 +21,7 @@ import {
 import { DOMAIN_ICON_DATA, DOMAIN_ICONS, DomainIcon } from "../icons/index.js";
 import { buildTheme, contrastFailures, PRODUCTS, THEMES, themeCss } from "../tokens/index.js";
 import { messages } from "../i18n/messages.js";
+import { spacedLabels } from "./scale.js";
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 const CR = 1_000_000_000; // ₹1 crore in paise
@@ -180,6 +181,37 @@ describe("LineChart and AreaChart", () => {
     expect(out).toContain("All channels (%)</th>");
   });
 
+  it("spaces the end labels of close values, and keeps them inside (PR-FBX-109)", () => {
+    // Untouched where there is room.
+    expect(spacedLabels([40, 100, 160])).toEqual([40, 100, 160]);
+    // The one above gives way, whatever the order of the series.
+    expect(spacedLabels([100, 104])).toEqual([90, 104]);
+    expect(spacedLabels([104, 100])).toEqual([104, 90]);
+    expect(spacedLabels([100, 100, 100])).toEqual([72, 86, 100]);
+    // At the top there is no room above: the others move down.
+    expect(spacedLabels([6, 6, 8, 9])).toEqual([12, 26, 40, 54]);
+    const out = html(
+      <LineChart
+        id="close"
+        title="T"
+        summary="S"
+        measure={{ kind: "count" }}
+        categoryHeader="C"
+        categories={["A", "B"]}
+        series={[
+          { name: "One", values: [1, 80] },
+          { name: "Two", values: [2, 81] },
+        ]}
+        {...frame}
+      />,
+    );
+    const ys = [...out.matchAll(/<text[^>]* y="([\d.]+)"[^>]*class="ibx-viz__value"/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(ys).toHaveLength(2);
+    expect(Math.abs(ys[0]! - ys[1]!)).toBeGreaterThanOrEqual(14);
+  });
+
   it("refuses a fifth series and an area with two", () => {
     const series = [1, 2, 3, 4, 5].map((n) => ({ name: `S${n}`, values: [n] }));
     const props = {
@@ -234,6 +266,43 @@ describe("StackedColumnChart", () => {
     expect(out).toContain("Standard (%)</th>");
     expect(out).not.toContain("<title>Standard");
     expect(out).toContain(">12.0%</text>");
+  });
+});
+
+describe("StackedColumnChart with a zero (PR-FBX-109)", () => {
+  const chart = (values: number[][]) =>
+    html(
+      <StackedColumnChart
+        id="z"
+        title="T"
+        summary="S"
+        measure={{ kind: "count" }}
+        categoryHeader="Month"
+        categories={["Jun", "Jul"]}
+        segments={["Open", "Late"].map((name, k) => ({
+          name,
+          values: values[k]!,
+          hrefs: ["/a", "/b"],
+        }))}
+        {...frame}
+      />,
+    );
+  it("draws and links nothing for it, and the table still says it", () => {
+    const out = chart([
+      [3, 4],
+      [0, 2],
+    ]);
+    expect(out.match(/<a href=/g)).toHaveLength(3);
+    expect(out).not.toContain("Late · Jun");
+    expect(out).toContain("Late · Jul: 2");
+    expect(out).toMatch(/<td[^>]*>0<\/td>/);
+  });
+  it("is a picture, not a set of links, when only zeros are linked", () => {
+    const out = chart([
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(out).not.toContain("<a href=");
   });
 });
 

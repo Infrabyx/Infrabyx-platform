@@ -22,6 +22,8 @@ export interface ValidatedFormProps {
   id: string;
   action?: string;
   method?: "get" | "post";
+  /** `multipart/form-data` for a form with a file, so that it posts without script too (PR-OH-36). */
+  encType?: "application/x-www-form-urlencoded" | "multipart/form-data";
   /** Errors the server found on the last post, in the order of the fields. */
   errors?: readonly SummaryError[];
   children: ReactNode;

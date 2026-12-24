@@ -3,7 +3,7 @@
 // before anything is inflated, and the parts are read with a small XML scanner that refuses a
 // DOCTYPE or any entity other than the five predefined ones and character references, so there is
 // no entity expansion and no external fetch. Cells come back as values only: a formula's cached
-// result, never the formula; dates as ISO strings where the cell's number format is a date format.
+// result, never the formula (which cells hold one, and which are merged, is said beside them); dates as ISO strings where the cell's number format is a date format.
 //
 // Refusals are `IpbError`s: `IPB-SEC-013` for a size, count or ratio limit, `IPB-SEC-012` for active
 // content (a macro project, a DOCTYPE), `IPB-SEC-010` for anything that is not a well-formed
@@ -39,6 +39,37 @@ export interface XlsxReadSheet {
   name: string;
   /** Rows in order; a missing row or cell is an empty array or `null` (rows are dense). */
   rows: XlsxCellValue[][];
+}
+
+/** Cells of one kind on a sheet: how many, and the first 20 by reference. */
+export interface XlsxFound {
+  count: number;
+  refs: string[];
+}
+
+/**
+ * A sheet as `readXlsx` returns it. `rows` hold values only, so an import that must take what a
+ * person typed refuses a sheet with `formulas` (the value is the last stored result) or `merged`
+ * ranges (every covered cell but the first is empty) (PR-OH-31). A macro is refused at once.
+ */
+export interface XlsxSheetContent extends XlsxReadSheet {
+  /** `B2` for each cell with a formula. */
+  formulas: XlsxFound;
+  /** `A1:B2` for each merged range. */
+  merged: XlsxFound;
+}
+
+const FOUND_REFS = 20;
+const found = (f: XlsxFound, ref: string) => {
+  f.count++;
+  if (f.refs.length < FOUND_REFS) f.refs.push(ref);
+};
+
+function cellRef(col: number, row: number): string {
+  let s = "";
+  for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26))
+    s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return `${s}${row}`;
 }
 
 const DEFAULTS: Required<XlsxReadLimits> = {
@@ -129,8 +160,10 @@ function readSheet(
   dates: ReadonlySet<number>,
   date1904: boolean,
   l: Required<XlsxReadLimits>,
-): XlsxCellValue[][] {
+): Omit<XlsxSheetContent, "name"> {
   const rows: XlsxCellValue[][] = [];
+  const formulas: XlsxFound = { count: 0, refs: [] };
+  const merged: XlsxFound = { count: 0, refs: [] };
   let row: XlsxCellValue[] | null = null;
   let cell: { col: number; type: string; style: number } | null = null;
   let value: string | null = null;
@@ -182,11 +215,21 @@ function readSheet(
       case "t":
         inT = !t.close && !t.selfClose && cell?.type === "inlineStr";
         break;
+      case "f":
+        if (!t.close && cell) found(formulas, cellRef(cell.col, nextRow));
+        break;
+      case "mergeCell":
+        if (!t.close) {
+          if (!/^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/.test(t.attrs.ref ?? ""))
+            throw malformed("a merged range without its reference");
+          found(merged, t.attrs.ref!);
+        }
+        break;
       default:
         break;
     }
   }
-  return rows;
+  return { rows, formulas, merged };
 }
 
 function cellValue(
@@ -230,7 +273,7 @@ function cellValue(
  * Read every sheet's values. Refuses a macro project (`IPB-SEC-012`), anything over a limit
  * (`IPB-SEC-013`) and anything that is not a well-formed workbook (`IPB-SEC-010`).
  */
-export function readXlsx(bytes: Uint8Array, limits: XlsxReadLimits = {}): XlsxReadSheet[] {
+export function readXlsx(bytes: Uint8Array, limits: XlsxReadLimits = {}): XlsxSheetContent[] {
   const l = { ...DEFAULTS, ...limits };
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const parts = new Parts(b, directory(b, l), l);
@@ -265,7 +308,7 @@ export function readXlsx(bytes: Uint8Array, limits: XlsxReadLimits = {}): XlsxRe
     const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
     const xml = parts.text(path.replace(/^xl\/\.\.\//, ""));
     if (xml === null) throw malformed(`sheet ${s.name} has no part`);
-    return { name: s.name, rows: readSheet(xml, strings, dates, date1904, l) };
+    return { name: s.name, ...readSheet(xml, strings, dates, date1904, l) };
   });
 }
 

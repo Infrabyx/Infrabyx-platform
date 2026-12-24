@@ -111,6 +111,17 @@ export class FieldCrypto {
 
 /** A tenant id: `tnt_` and a 26-character Crockford ULID, as `TenantBootstrap` takes it. */
 const TENANT_ID = /^tnt_[0-9A-HJKMNP-TV-Z]{26}$/;
+/** The tenants the platform's own seeds name; taken on the `local` adapter only (PR-OH-28). */
+const SEED_TENANTS: ReadonlySet<string> = new Set(["tnt_demo", "tnt_sandbox", "tnt_platform"]);
+
+function assertTenantId(kms: Pick<KmsPort, "descriptor">, tenantId: unknown): void {
+  if (typeof tenantId === "string") {
+    if (TENANT_ID.test(tenantId)) return;
+    const { port, adapter } = kms.descriptor;
+    if (port === "KMS" && adapter === "local" && SEED_TENANTS.has(tenantId)) return;
+  }
+  throw new RangeError("a tenant id is tnt_ followed by a ULID");
+}
 
 /**
  * The tenant key-id convention per KMS adapter (PR-LDC-16; R1-D-73). Each entry names the key that
@@ -132,8 +143,7 @@ export type FieldCryptoForTenantOptions = Pick<EnvelopeOptions, "ttlMs" | "maxUs
  * Refuses a malformed tenant id (`RangeError`) and an adapter without a convention (`IPB-PORT-001`).
  */
 export function tenantFieldKeyId(kms: Pick<KmsPort, "descriptor">, tenantId: string): string {
-  if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId))
-    throw new RangeError("a tenant id is tnt_ followed by a ULID");
+  assertTenantId(kms, tenantId);
   const { port, adapter } = kms.descriptor;
   const keyIdFor = port === "KMS" ? TENANT_KEY_IDS.get(adapter) : undefined;
   if (!keyIdFor)
@@ -206,8 +216,7 @@ export function sealedStoreKeyId(
   tenantId: string,
   store: string,
 ): string {
-  if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId))
-    throw new RangeError("a tenant id is tnt_ followed by a ULID");
+  assertTenantId(kms, tenantId);
   if (typeof store !== "string" || !SEALED_STORE_NAME.test(store))
     throw new RangeError("a sealed store name is a lower-case letter and 1 to 30 of a-z 0-9 _");
   const { port, adapter } = kms.descriptor;
