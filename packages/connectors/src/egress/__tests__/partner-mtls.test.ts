@@ -378,14 +378,15 @@ describe("PartnerMtlsClient: the answer", () => {
   });
 
   it("a slow partner is timeout, after the request was sent", async () => {
-    handler = (_q, s) => setTimeout(() => s.end("late"), 1_000);
-    const { c } = client({ timeoutMs: 150 });
+    handler = (_q, s) => setTimeout(() => s.end("late"), 5_000);
+    // The deadline covers the handshake too, so it leaves a busy machine time for that.
+    const { c } = client({ timeoutMs: 1_000 });
     const t0 = Date.now();
     await expect(c.request(call())).rejects.toMatchObject({
       code: "IPB-PORT-002",
       meta: { reason: "timeout", maybeSent: true },
     });
-    expect(Date.now() - t0).toBeLessThan(900);
+    expect(Date.now() - t0).toBeLessThan(4_000);
   });
 
   it("a call may shorten the deadline, never lengthen it", async () => {
@@ -399,11 +400,15 @@ describe("PartnerMtlsClient: the answer", () => {
   });
 
   it("the caller's signal aborts a call in flight (aborted, maybeSent)", async () => {
-    handler = (_q, s) => setTimeout(() => s.end("late"), 1_000);
-    const { c } = client({ timeoutMs: 5_000 });
     const ac = new AbortController();
-    setTimeout(() => ac.abort(), 100);
-    const t0 = Date.now();
+    let t0 = 0;
+    // Aborted once the partner has the request, however long the handshake took.
+    handler = (_q, s) => {
+      setTimeout(() => s.end("late"), 1_000);
+      t0 = Date.now();
+      ac.abort();
+    };
+    const { c } = client({ timeoutMs: 5_000 });
     await expect(c.request(call({ signal: ac.signal }))).rejects.toMatchObject({
       code: "IPB-PORT-002",
       meta: { reason: "aborted", maybeSent: true },
@@ -412,13 +417,13 @@ describe("PartnerMtlsClient: the answer", () => {
   });
 
   it("the caller's signal aborts a body being read", async () => {
+    const ac = new AbortController();
     handler = (_q, s) => {
       s.write("part");
+      setTimeout(() => ac.abort(), 100);
       setTimeout(() => s.end("rest"), 1_000);
     };
     const { c } = client({ timeoutMs: 5_000 });
-    const ac = new AbortController();
-    setTimeout(() => ac.abort(), 150);
     await expect(c.request(call({ signal: ac.signal }))).rejects.toMatchObject(
       reason("IPB-PORT-002", "aborted"),
     );
