@@ -522,6 +522,12 @@ export interface CustomerIdentityPort extends Port {
     login: string;
     dpopProof: string;
     locale?: string;
+    /**
+     * Who asks, for the limits: the client's address behind your trusted proxies, as
+     * `clientLimitKey` of `@infrabyx/tenancy` gives it, never the header's own text.
+     * One source can then use up only a part of an account's codes and tries. Kept as a hash.
+     */
+    source?: string;
   }): Promise<CustomerChallenge>;
   /** Check the code; the proof's key (the same as at `startChallenge`) becomes the device key. */
   verifyChallenge(req: {

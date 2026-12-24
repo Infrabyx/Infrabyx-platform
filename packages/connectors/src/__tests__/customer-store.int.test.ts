@@ -23,6 +23,7 @@ import {
   type ChallengeRecord,
 } from "../identity/customer.js";
 import { capturingSender } from "../identity/__tests__/dpop-device.js";
+import { guardCases } from "../identity/__tests__/guard.cases.js";
 
 let db: TestDatabase;
 beforeAll(async () => {
@@ -52,6 +53,13 @@ const challenge = (over: Partial<ChallengeRecord> = {}): ChallengeRecord => ({
   attempts: 0,
   expiresAt: Date.now() + 300_000,
   ...over,
+});
+
+describe("PR-LD-18 the account's limits by who asks: PgCustomerAuthStore", () => {
+  guardCases(
+    () => store(),
+    () => newId("dev"),
+  );
 });
 
 describe("PgCustomerAuthStore (connectors/0004)", () => {

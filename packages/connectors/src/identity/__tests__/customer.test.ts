@@ -42,6 +42,7 @@ import {
   CustomerSignInRetention,
 } from "../customer-retention.js";
 import { capturingSender, testDevice } from "./dpop-device.js";
+import { guardCases } from "./guard.cases.js";
 
 const s = customerIdentitySettings();
 const T0 = Date.parse("2026-10-29T06:00:00Z");
@@ -222,7 +223,8 @@ describe("the customer flow on a fake IdP", () => {
     const d = testDevice();
     const t = p.signInProofTarget;
     const pf = () => d.proof(t.htm, t.htu, { iat: Math.floor(now.t / 1000) });
-    for (let f = 1; f <= 10; f++) {
+    // Seven of the ten: three stay with a device the account knows (PR-LD-18, R1-D-598).
+    for (let f = 1; f <= 7; f++) {
       const ch = await p.startChallenge({
         tenantId: "tnt_a",
         channel: "sms",
@@ -239,7 +241,7 @@ describe("the customer flow on a fake IdP", () => {
         }),
       ).rejects.toMatchObject({ meta: { reason: "code" } });
       // The next try waits out the resend interval and, from the fifth failure, the back-off.
-      if (f < 10) now.t += Math.max(31_000, f >= 5 ? 30_000 * 2 ** (f - 5) + 1000 : 0);
+      if (f < 7) now.t += Math.max(31_000, f >= 5 ? 30_000 * 2 ** (f - 5) + 1000 : 0);
       else now.t += 31_000;
     }
     const verifies = p.calls.verify;
@@ -1228,4 +1230,12 @@ describe("PR-UDF-056 the customer step-up on a fake IdP (@IPB-02-01, auth.otp; R
     await st.revokeDevice("tnt_a", "dev_1", "sign_out", T + 4000);
     expect(await st.recordStepUp("tnt_a", "dev_1", "otp", T + 5000)).toBe(false);
   });
+});
+
+describe("PR-LD-18 the account's limits by who asks: MemoryCustomerAuthStore", () => {
+  let n = 0;
+  guardCases(
+    () => new MemoryCustomerAuthStore(),
+    () => `dev_${++n}`,
+  );
 });

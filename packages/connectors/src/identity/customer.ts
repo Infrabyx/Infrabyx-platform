@@ -330,6 +330,176 @@ export const afterSuccess = (g: GuardState): GuardState => {
   return { ...rest, failures: 0 };
 };
 
+// ---- the guard by who asks (pure; PR-LD-18, R1-D-598) -------------------------------------------
+//
+// The limits of IPB-02 are per account, so whoever knows a login could use them all up and keep its
+// owner out. The same numbers are therefore divided, never raised: a part is kept for a device that
+// signed in to the account before (its key proves it), and one source may use only a part of what
+// is left to the others.
+
+/** Who asks for a code: the key of its proof, and the source the product names (never stored). */
+export interface CodeAsker {
+  jkt: string;
+  source?: string;
+}
+
+/** The part kept back out of `n`: three tenths, and nothing of a limit too small to divide. */
+const keptBack = (n: number): number => (n >= 4 ? Math.max(1, Math.floor(n * 0.3)) : 0);
+
+/** The guard rows of one account. `others` is the account's own row, as before the division. */
+interface GuardSet {
+  others: GuardState;
+  known?: GuardState;
+  source?: GuardState;
+}
+type GuardPart = keyof GuardSet;
+/** The names of the rows an asker's request reads, in the order they are locked. */
+type GuardKeys = Partial<Record<GuardPart, string>> & { others: string };
+
+const knownHash = (userId: string) => sha256Hex(`customer-known:${userId}`);
+const sourceHash = (userId: string, source: string) =>
+  sha256Hex(`customer-source:${userId}:${source}`);
+
+/** What a challenge remembers of who asked, beside the IdP's own handle; absent before 1.61. */
+const GUARD_REF = "ipb_guard";
+const SOURCE_REF = "ipb_source";
+
+function guardRef(userId: string, known: boolean, asker: CodeAsker): Record<string, string> {
+  if (known) return { [GUARD_REF]: "known" };
+  return {
+    [GUARD_REF]: "others",
+    ...(asker.source ? { [SOURCE_REF]: sourceHash(userId, asker.source) } : {}),
+  };
+}
+
+function guardKeys(userId: string, ref: Record<string, string>): GuardKeys {
+  const others = accountHash(userId);
+  if (ref[GUARD_REF] === undefined) return { others };
+  return {
+    others,
+    known: knownHash(userId),
+    ...(ref[SOURCE_REF] ? { source: ref[SOURCE_REF] } : {}),
+  };
+}
+
+const lockedAt = (g: GuardState, now: number) => g.lockedUntil !== undefined && g.lockedUntil > now;
+
+/**
+ * The parts this request counts on, each with its limits. The sum over the account never passes the
+ * limit as it stands: what one side has used is taken off the other's.
+ */
+function guardParts(
+  g: GuardSet,
+  ref: Record<string, string>,
+  s: CustomerIdentitySettings,
+  now: number,
+): Array<{ part: GuardPart; s: CustomerIdentitySettings }> {
+  if (ref[GUARD_REF] === undefined || !g.known) return [{ part: "others", s }];
+  const sent = (x: GuardState) => (now - x.windowStart < s.sendWindowSeconds * 1000 ? x.sends : 0);
+  const sends = s.maxSends - keptBack(s.maxSends);
+  const fails = s.lockoutAfterFailures - keptBack(s.lockoutAfterFailures);
+  if (ref[GUARD_REF] === "known") {
+    // Locking the others' part puts their count back to zero: it was all of it.
+    const failed = lockedAt(g.others, now) ? fails : g.others.failures;
+    return [
+      {
+        part: "known",
+        s: {
+          ...s,
+          maxSends: s.maxSends - sent(g.others),
+          lockoutAfterFailures: s.lockoutAfterFailures - failed,
+        },
+      },
+    ];
+  }
+  const parts: Array<{ part: GuardPart; s: CustomerIdentitySettings }> = [
+    {
+      part: "others",
+      s: {
+        ...s,
+        maxSends: Math.min(sends, s.maxSends - sent(g.known)),
+        lockoutAfterFailures: Math.min(fails, s.lockoutAfterFailures - g.known.failures),
+      },
+    },
+  ];
+  if (g.source)
+    parts.push({
+      part: "source",
+      s: { ...s, maxSends: sends - keptBack(sends), lockoutAfterFailures: fails - keptBack(fails) },
+    });
+  return parts;
+}
+
+/**
+ * A lock on the known devices' part holds for everyone, as only the account's own devices can cause
+ * it; so it does on both sides where the limit is too small to keep a part back.
+ */
+function heldBy(
+  g: GuardSet,
+  ref: Record<string, string>,
+  s: CustomerIdentitySettings,
+  now: number,
+) {
+  if (ref[GUARD_REF] === undefined || !g.known) return undefined;
+  if (ref[GUARD_REF] !== "known") return lockedAt(g.known, now) ? g.known : undefined;
+  return keptBack(s.lockoutAfterFailures) === 0 && lockedAt(g.others, now) ? g.others : undefined;
+}
+
+type GuardWrites = Partial<Record<GuardPart, GuardState>>;
+type Refused = { ok: false; reason: string; retryAfterMs: number };
+
+/** `admitSend` on every part; the gap between two codes counts for the account as a whole. */
+function admitSendBy(
+  g: GuardSet,
+  ref: Record<string, string>,
+  s: CustomerIdentitySettings,
+  now: number,
+): { ok: true; writes: GuardWrites; resendAfter: number } | Refused {
+  const held = heldBy(g, ref, s, now);
+  if (held) return { ok: false, reason: "locked", retryAfterMs: held.lockedUntil! - now };
+  const last = Math.max(g.others.lastSendAt ?? 0, g.known?.lastSendAt ?? 0);
+  const writes: GuardWrites = {};
+  let resendAfter = now;
+  for (const { part, s: own } of guardParts(g, ref, s, now)) {
+    const state = g[part]!;
+    const r = admitSend(last > 0 ? { ...state, lastSendAt: last } : state, own, now);
+    if (!r.ok) return r;
+    writes[part] = r.next;
+    resendAfter = r.resendAfter;
+  }
+  return { ok: true, writes, resendAfter };
+}
+
+/** `admitAttempt` on every part. */
+function admitAttemptBy(
+  g: GuardSet,
+  ref: Record<string, string>,
+  s: CustomerIdentitySettings,
+  now: number,
+): { ok: true } | Refused {
+  const held = heldBy(g, ref, s, now);
+  if (held) return { ok: false, reason: "locked", retryAfterMs: held.lockedUntil! - now };
+  for (const { part, s: own } of guardParts(g, ref, s, now)) {
+    const r = admitAttempt(g[part]!, own, now);
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
+
+/** The answer to a try, counted on every part. */
+function settledBy(
+  g: GuardSet,
+  ref: Record<string, string>,
+  ok: boolean,
+  s: CustomerIdentitySettings,
+  now: number,
+): GuardWrites {
+  const writes: GuardWrites = {};
+  for (const { part, s: own } of guardParts(g, ref, s, now))
+    writes[part] = ok ? afterSuccess(g[part]!) : afterFailure(g[part]!, own, now);
+  return writes;
+}
+
 // ---- records and the store ----------------------------------------------------------------------
 
 export interface ChallengeRecord {
@@ -391,13 +561,19 @@ export const guardEnded = (g: GuardState, c: CustomerRetentionCutoffs): boolean 
   (g.lastFailureAt === undefined || g.lastFailureAt + c.lockoutMs < c.guardsEndedBefore);
 
 export interface CustomerAuthStore {
-  /** Count one code for the account (guard), or throw IPB-SEC-019. */
+  /**
+   * Count one code for the account (guard), or throw IPB-SEC-019. With `asker` the account's limits
+   * are divided between its known devices and everybody else (PR-LD-18); `guard` then goes into the
+   * challenge's `idpRef`, so that its tries count on the same part. A store that ignores `asker`
+   * counts on the account as a whole, as before.
+   */
   reserveSend(
     tenantId: string,
     userId: string,
     s: CustomerIdentitySettings,
     now: number,
-  ): Promise<{ resendAfter: number }>;
+    asker?: CodeAsker,
+  ): Promise<{ resendAfter: number; guard?: Record<string, string> }>;
   saveChallenge(c: ChallengeRecord): Promise<void>;
   getChallenge(tenantId: string, id: string): Promise<ChallengeRecord | undefined>;
   /**
@@ -570,7 +746,7 @@ const LOGIN_TAKEN = Symbol("login taken");
 
 function attemptChecks(
   c: ChallengeRecord | undefined,
-  g: GuardState,
+  g: GuardSet,
   s: CustomerIdentitySettings,
   now: number,
 ): ChallengeRecord {
@@ -579,7 +755,7 @@ function attemptChecks(
       "challenge",
       "the sign-in code has expired or was used; ask for a new one",
     );
-  const admit = admitAttempt(g, s, now);
+  const admit = admitAttemptBy(g, c.idpRef, s, now);
   if (!admit.ok) throw limited(admit.reason, admit.retryAfterMs);
   if (c.attempts >= s.attemptsPerCode)
     throw customerRefused("challenge", "too many tries for this code; ask for a new one");
@@ -692,18 +868,39 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     },
   };
 
-  private guard(tenantId: string, userId: string, now: number): GuardState {
-    return this.guards.get(`${tenantId}|${accountHash(userId)}`) ?? freshGuard(now);
+  private guardSet(tenantId: string, keys: GuardKeys, now: number): GuardSet {
+    const of = (hash: string) => this.guards.get(`${tenantId}|${hash}`) ?? freshGuard(now);
+    return {
+      others: of(keys.others),
+      ...(keys.known ? { known: of(keys.known) } : {}),
+      ...(keys.source ? { source: of(keys.source) } : {}),
+    };
   }
-  private setGuard(tenantId: string, userId: string, g: GuardState): void {
-    this.guards.set(`${tenantId}|${accountHash(userId)}`, g);
+  private setGuards(tenantId: string, keys: GuardKeys, w: GuardWrites): void {
+    for (const [part, g] of Object.entries(w) as Array<[GuardPart, GuardState]>)
+      this.guards.set(`${tenantId}|${keys[part]}`, g);
   }
 
-  async reserveSend(tenantId: string, userId: string, s: CustomerIdentitySettings, now: number) {
-    const r = admitSend(this.guard(tenantId, userId, now), s, now);
+  async reserveSend(
+    tenantId: string,
+    userId: string,
+    s: CustomerIdentitySettings,
+    now: number,
+    asker?: CodeAsker,
+  ) {
+    const known = [...this.devices.values()].some(
+      (d) =>
+        d.tenantId === tenantId &&
+        d.userId === userId &&
+        d.jkt === asker?.jkt &&
+        (d.revokedAt === undefined || d.revokedReason === "sign_out"),
+    );
+    const guard = asker ? guardRef(userId, known, asker) : undefined;
+    const keys = guardKeys(userId, guard ?? {});
+    const r = admitSendBy(this.guardSet(tenantId, keys, now), guard ?? {}, s, now);
     if (!r.ok) throw limited(r.reason, r.retryAfterMs);
-    this.setGuard(tenantId, userId, r.next);
-    return { resendAfter: r.resendAfter };
+    this.setGuards(tenantId, keys, r.writes);
+    return { resendAfter: r.resendAfter, ...(guard ? { guard } : {}) };
   }
   async saveChallenge(c: ChallengeRecord) {
     this.challenges.set(`${c.tenantId}|${c.id}`, { ...c });
@@ -714,7 +911,8 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
   }
   async attempt(tenantId: string, id: string, s: CustomerIdentitySettings, now: number) {
     const c = this.challenges.get(`${tenantId}|${id}`);
-    const next = attemptChecks(c, this.guard(tenantId, c?.userId ?? "", now), s, now);
+    const keys = guardKeys(c?.userId ?? "", c?.idpRef ?? {});
+    const next = attemptChecks(c, this.guardSet(tenantId, keys, now), s, now);
     this.challenges.set(`${tenantId}|${id}`, next);
     return { ...next };
   }
@@ -727,14 +925,14 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
   ) {
     const c = this.challenges.get(`${tenantId}|${id}`);
     if (!c) return;
-    const g = this.guard(tenantId, c.userId, now);
+    const keys = guardKeys(c.userId, c.idpRef);
+    const g = this.guardSet(tenantId, keys, now);
+    this.setGuards(tenantId, keys, settledBy(g, c.idpRef, ok, s, now));
     if (ok) {
       this.challenges.set(`${tenantId}|${id}`, { ...c, consumedAt: now });
-      this.setGuard(tenantId, c.userId, afterSuccess(g));
     } else {
       if (c.attempts >= s.attemptsPerCode)
         this.challenges.set(`${tenantId}|${id}`, { ...c, consumedAt: now });
-      this.setGuard(tenantId, c.userId, afterFailure(g, s, now));
     }
   }
   async createDevice(d: DeviceRecord) {
@@ -932,6 +1130,19 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       [tenantId, hash],
     );
     return toGuard(r.rows[0], now);
+  }
+
+  /** Always in this order, so that two requests for one account cannot wait for each other. */
+  private async lockGuards(tx: Q, tenantId: string, k: GuardKeys, now: number): Promise<GuardSet> {
+    const others = await this.lockGuard(tx, tenantId, k.others, now);
+    const known = k.known ? await this.lockGuard(tx, tenantId, k.known, now) : undefined;
+    const source = k.source ? await this.lockGuard(tx, tenantId, k.source, now) : undefined;
+    return { others, ...(known ? { known } : {}), ...(source ? { source } : {}) };
+  }
+
+  private async writeGuards(tx: Q, tenantId: string, k: GuardKeys, w: GuardWrites): Promise<void> {
+    for (const [part, g] of Object.entries(w) as Array<[GuardPart, GuardState]>)
+      await this.writeGuard(tx, tenantId, k[part]!, g);
   }
 
   private async writeGuard(tx: Q, tenantId: string, hash: string, g: GuardState): Promise<void> {
@@ -1138,21 +1349,43 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     return x.rows.length === 1;
   }
 
-  async reserveSend(tenantId: string, userId: string, s: CustomerIdentitySettings, now: number) {
+  async reserveSend(
+    tenantId: string,
+    userId: string,
+    s: CustomerIdentitySettings,
+    now: number,
+    asker?: CodeAsker,
+  ) {
     const hash = accountHash(userId);
     const r = await this.mutate(tenantId, "identity.customer.otp.reserve", async (tx) => {
-      const out = admitSend(await this.lockGuard(tx, tenantId, hash, now), s, now);
-      if (out.ok) await this.writeGuard(tx, tenantId, hash, out.next);
+      let guard: Record<string, string> | undefined;
+      if (asker) {
+        // Signed out by the customer is still the customer's device; revoked for another reason is not.
+        const d = await tx.query(
+          `select 1 from connectors.customer_device
+            where tenant_id = $1 and user_id = $2 and jkt = $3
+              and (revoked_at is null or revoked_reason = 'sign_out') limit 1`,
+          [tenantId, userId, asker.jkt],
+        );
+        guard = guardRef(userId, d.rows.length > 0, asker);
+      }
+      const keys = guardKeys(userId, guard ?? {});
+      const out = admitSendBy(await this.lockGuards(tx, tenantId, keys, now), guard ?? {}, s, now);
+      if (out.ok) await this.writeGuards(tx, tenantId, keys, out.writes);
       await this.o.audit.record(tx as never, {
         action: "identity.customer.otp.reserve",
         resourceType: "identity.customer_account",
         resourceId: hash,
-        after: out.ok ? { admitted: true } : { admitted: false, reason: out.reason },
+        after: {
+          ...(out.ok ? { admitted: true } : { admitted: false, reason: out.reason }),
+          ...(guard ? { asker: guard[GUARD_REF] } : {}),
+        },
       });
-      return out;
+      return { out, guard };
     });
-    if (!r.ok) throw limited(r.reason, r.retryAfterMs);
-    return { resendAfter: r.resendAfter };
+    const { out, guard } = r;
+    if (!out.ok) throw limited(out.reason, out.retryAfterMs);
+    return { resendAfter: out.resendAfter, ...(guard ? { guard } : {}) };
   }
 
   async saveChallenge(c: ChallengeRecord) {
@@ -1201,8 +1434,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       ).rows[0];
       const c = row ? toChallenge(row) : undefined;
       const g = c
-        ? await this.lockGuard(tx, tenantId, accountHash(c.userId), now)
-        : freshGuard(now);
+        ? await this.lockGuards(tx, tenantId, guardKeys(c.userId, c.idpRef), now)
+        : { others: freshGuard(now) };
       let result: { ok: true; c: ChallengeRecord } | { ok: false; e: unknown };
       try {
         result = { ok: true, c: attemptChecks(c, g, s, now) };
@@ -1246,10 +1479,11 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           )
         ).rows[0];
         if (!row) return;
-        const hash = accountHash(row.user_id);
-        const g = await this.lockGuard(tx, tenantId, hash, now);
-        const next = ok ? afterSuccess(g) : afterFailure(g, s, now);
-        await this.writeGuard(tx, tenantId, hash, next);
+        const keys = guardKeys(row.user_id, row.idp_ref);
+        const g = await this.lockGuards(tx, tenantId, keys, now);
+        const writes = settledBy(g, row.idp_ref, ok, s, now);
+        await this.writeGuards(tx, tenantId, keys, writes);
+        const next = (writes.known ?? writes.others)!;
         if (ok || row.attempts >= s.attemptsPerCode)
           await tx.query(
             "update connectors.customer_otp_challenge set consumed_at = $2 where id = $1 and consumed_at is null",
@@ -1970,6 +2204,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     login: string;
     dpopProof: string;
     locale?: string;
+    source?: string;
   }): Promise<CustomerChallenge> {
     let login: string;
     try {
@@ -1996,11 +2231,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
           login,
         });
     }
-    const { resendAfter } = await this.base.store.reserveSend(
+    const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       userId,
       this.s,
       this.now,
+      { jkt, ...(req.source ? { source: req.source } : {}) },
     );
     const { ref, code } = await this.idpSend(
       { tenantId: req.tenantId, userId, login, channel: req.channel },
@@ -2014,7 +2250,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       userId,
       channel: req.channel,
       jkt,
-      idpRef: { ...ref, ipb_login: loginHash(req.tenantId, login) },
+      idpRef: { ...ref, ipb_login: loginHash(req.tenantId, login), ...guard },
       attempts: 0,
       expiresAt,
     });
@@ -2229,11 +2465,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       throw customerRefused("login", "the current login is not this account's");
     if ((await this.accountOf(req.tenantId, req.channel, to)) !== undefined)
       throw customerRefused("login_taken", "the new login belongs to another account");
-    const { resendAfter } = await this.base.store.reserveSend(
+    const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       req.userId,
       this.s,
       this.now,
+      { jkt },
     );
     const salt = toBase64Url(randomBytes(16));
     const oldCode = sixDigits();
@@ -2252,6 +2489,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         old: codeHash(salt, oldCode),
         new: codeHash(salt, newCode),
         to: loginHash(req.tenantId, to),
+        ...guard,
       },
       attempts: 0,
       expiresAt,
@@ -2510,11 +2748,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // Only a signed-in device of this account may start it (its key is an active device's).
     if (!(await this.base.store.activeDevice(req.tenantId, req.userId, jkt)))
       throw customerRefused("device", "the proof is not by a signed-in device of this account");
-    const { resendAfter } = await this.base.store.reserveSend(
+    const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       req.userId,
       this.s,
       this.now,
+      { jkt },
     );
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
@@ -2531,6 +2770,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         salt,
         code: emailCodeHash(salt, code),
         email: emailHash(req.tenantId, email),
+        ...guard,
       },
       attempts: 0,
       expiresAt,
@@ -2652,11 +2892,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     await this.stepUpDevice(req.tenantId, req.userId, req.deviceId, jkt);
     if ((await this.accountOf(req.tenantId, req.channel, login)) !== req.userId)
       throw customerRefused("login", "the login is not this account's");
-    const { resendAfter } = await this.base.store.reserveSend(
+    const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       req.userId,
       this.s,
       this.now,
+      { jkt },
     );
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
@@ -2673,6 +2914,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         salt,
         code: stepUpCodeHash(salt, code),
         device: req.deviceId,
+        ...guard,
       },
       attempts: 0,
       expiresAt,
@@ -2790,7 +3032,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     purpose: typeof LOGIN_LINK | typeof LOGIN_UNLINK,
     logins: { one: CustomerLoginRef; two: CustomerLoginRef },
     to: ReadonlyArray<"one" | "two">,
-    resendAfter: number,
+    { resendAfter, guard }: { resendAfter: number; guard?: Record<string, string> },
     locale?: string,
   ): Promise<CustomerChallenge> {
     const salt = toBase64Url(randomBytes(16));
@@ -2811,6 +3053,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         oneLogin: loginHash(c.tid, logins.one.login),
         twoLogin: loginHash(c.tid, logins.two.login),
         ...Object.fromEntries(codes.map((x) => [x.part, linkCodeHash(salt, x.part, x.code)])),
+        ...guard,
       },
       attempts: 0,
       expiresAt,
@@ -2923,11 +3166,11 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       throw customerRefused("two_logins", "the account has two logins; remove one first");
     // Nothing is said here about the new login: whether it has an account is told only to
     // someone who proved it.
-    const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now);
+    const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
     const to = `login-to:${loginHash(c.tid, two.login)}`;
     const b = await this.base.store.reserveSend(c.tid, to, this.s, this.now);
-    const resend = Math.max(a.resendAfter, b.resendAfter);
-    return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], resend, req.locale);
+    const sent = { ...a, resendAfter: Math.max(a.resendAfter, b.resendAfter) };
+    return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], sent, req.locale);
   }
 
   async confirmLoginLink(req: {
@@ -3032,9 +3275,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const two = this.loginRef(req.removed);
     const jkt = await this.loginDevice(c, req.dpopProof);
     await this.unlinkable(c, second, two, one);
-    const { resendAfter } = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now);
+    const sent = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
     // The code goes to the login that stays: whoever holds only the other one cannot do this.
-    return this.loginCodes(c, jkt, LOGIN_UNLINK, { one, two }, ["one"], resendAfter, req.locale);
+    return this.loginCodes(c, jkt, LOGIN_UNLINK, { one, two }, ["one"], sent, req.locale);
   }
 
   async confirmLoginUnlink(req: {
