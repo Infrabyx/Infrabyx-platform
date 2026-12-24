@@ -1,5 +1,19 @@
 # @infrabyx/tenancy
 
+## 1.46.0
+
+### Minor Changes
+
+- cc44c63: `@infrabyx/tenancy/client-address` gives `clientAddress` and `clientLimitKey` without loading the PostgreSQL driver. The names at `@infrabyx/tenancy` stay. PR-EQ-045; guide §7ln.
+
+### Patch Changes
+
+- Updated dependencies [cc44c63]
+- Updated dependencies [cc44c63]
+  - @infrabyx/contracts@1.96.0
+  - @infrabyx/config@1.40.2
+  - @infrabyx/crypto@1.22.8
+
 ## 1.45.2
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @infrabyx/feedback
 
+## 1.2.14
+
+### Patch Changes
+
+- Updated dependencies [cc44c63]
+- Updated dependencies [cc44c63]
+- Updated dependencies [cc44c63]
+  - @infrabyx/contracts@1.96.0
+  - @infrabyx/tenancy@1.46.0
+  - @infrabyx/ai@1.4.13
+  - @infrabyx/config@1.40.2
+  - @infrabyx/crypto@1.22.8
+  - @infrabyx/ui@1.24.1
+
 ## 1.2.13
 
 ### Patch Changes
