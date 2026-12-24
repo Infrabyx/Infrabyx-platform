@@ -4,17 +4,20 @@
 // writes the tenant's first ledger entry. Idempotent per provisional id: the same request again
 // returns the tenant; another request under the id is refused.
 //
-// Two entry points:
+// Three entry points:
 // - `bootstrap`: a direct call (local, test, dev, sandbox, uat, staging). Refused in `prod`, `dr`
 //   and `pre-prod`, as seeds are (PL1-D-06, `SEED_REFUSED_ENVS`);
 // - `provision`: the Operations Hub provisioning adapter's path (R1-plan M38), in every
 //   environment, after it has verified the signed `TenantProvisioned` (Ecosystem Spec §6.29). It
-//   records the provisioning request id in the ledger entry.
-// Both run in a platform context: the caller's PLT_* principal (the kernel checks it), with the
+//   records the provisioning request id in the ledger entry;
+// - `openSelfServe`: a workspace that a customer opens themselves (LawDocs PR-LD-16), in every
+//   environment. The product publishes `TenantSelfServeCreated` in the same transaction.
+// All run in a platform context: the caller's PLT_* principal (the kernel checks it), with the
 // transaction's tenant set to the new tenant so its settings and ledger entry land in that tenant.
 import { isSeedRefused, type AppEnv } from "@infrabyx/contracts/env";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { TenantSelfServeCreatedData, type SelfServeOrigin } from "@infrabyx/contracts/events";
 import { ConflictError } from "./errors.js";
 
 export const TENANT_BOOTSTRAP_ACTION = "tenancy.tenant.bootstrap";
@@ -55,11 +58,38 @@ export interface TenantBootstrapInput {
   onCreated?: (tx: Tx) => Promise<void>;
 }
 
+/** How the customer came to open the workspace (Ecosystem Spec §6.29, `TenantSelfServeCreated`). */
+export interface SelfServeOpening {
+  /** The product's own id of this sign-up, at most 128 characters: a retry sends the same. */
+  signUpId: string;
+  origin: SelfServeOrigin;
+  /** The plan's and the segment's codes, never free text. */
+  plan: string;
+  segment: string;
+  /**
+   * Publishes the event in this transaction, once, when the workspace is new. The product builds the
+   * Ecosystem envelope (`TENANT_SELF_SERVE_CREATED_TYPE`) around `data` and writes its own outbox.
+   */
+  publish: (tx: Tx, data: TenantSelfServeCreatedData) => Promise<void>;
+}
+
+const SELF_SERVE_PRODUCT = { LD: "LAWDOCS", LDC: "LAWDOCSCOMPLY" } as const;
+
+/** What the ledger says of how a tenant came to be. */
+interface Via {
+  via: "direct" | "provisioning" | "self_serve";
+  requestId: string | null;
+  opened?: (tx: Tx) => Promise<void>;
+}
+
 export interface TenantBootstrapResult {
   tenantId: string;
   /** False when the tenant already existed with the same request (a retry). */
   created: boolean;
 }
+
+const requestOf = (h: Via) =>
+  h.via === "self_serve" ? { sign_up_id: h.requestId } : { provisioning_request_id: h.requestId };
 
 interface TenantRow {
   product: string;
@@ -82,7 +112,7 @@ export class TenantBootstrap {
         detail: `a tenant is created directly only outside prod, dr and pre-prod (APP_ENV ${this.o.appEnv}); use the Operations Hub provisioning path`,
         meta: { env: this.o.appEnv },
       });
-    return this.run(ctx, input, null);
+    return this.run(ctx, input, { via: "direct", requestId: null });
   }
 
   /**
@@ -95,13 +125,43 @@ export class TenantBootstrap {
   ): Promise<TenantBootstrapResult> {
     if (!input.provisioningRequestId || input.provisioningRequestId.length > 128)
       throw new RangeError("a provisioning request id of at most 128 characters");
-    return this.run(ctx, input, input.provisioningRequestId);
+    return this.run(ctx, input, { via: "provisioning", requestId: input.provisioningRequestId });
+  }
+
+  /**
+   * A workspace that a customer opens themselves (PR-LD-16), once the product has checked them: a
+   * confirmed address or number, its limit on new workspaces, the terms accepted. The tenant, its
+   * first rows and the event are one transaction; the same sign-up again returns the workspace and
+   * publishes nothing. Only the products the Specification names.
+   */
+  async openSelfServe(
+    ctx: KernelContext,
+    input: TenantBootstrapInput,
+    opening: SelfServeOpening,
+  ): Promise<TenantBootstrapResult> {
+    if (!opening.signUpId || opening.signUpId.length > 128)
+      throw new RangeError("a sign-up id of at most 128 characters");
+    if (!Object.hasOwn(SELF_SERVE_PRODUCT, input.product))
+      throw new RangeError(`${input.product} opens no workspace by self-service`);
+    const data = TenantSelfServeCreatedData.parse({
+      tenantid: input.tenantId,
+      product: SELF_SERVE_PRODUCT[input.product as keyof typeof SELF_SERVE_PRODUCT],
+      origin: opening.origin,
+      plan: opening.plan,
+      segment: opening.segment,
+      created_at: new Date().toISOString(),
+    });
+    return this.run(ctx, input, {
+      via: "self_serve",
+      requestId: opening.signUpId,
+      opened: (tx) => opening.publish(tx, data),
+    });
   }
 
   private async run(
     caller: KernelContext,
     input: TenantBootstrapInput,
-    provisioningRequestId: string | null,
+    how: Via,
   ): Promise<TenantBootstrapResult> {
     if (caller.scope !== "platform")
       throw new IpbError("IPB-SEC-005", { detail: "a tenant is created in a platform context" });
@@ -164,7 +224,7 @@ export class TenantBootstrap {
             action: `${TENANT_BOOTSTRAP_ACTION}.replay`,
             resourceType: "tenant",
             resourceId: input.tenantId,
-            after: { provisioning_request_id: provisioningRequestId },
+            after: requestOf(how),
           });
           return { tenantId: input.tenantId, created: false };
         }
@@ -174,14 +234,15 @@ export class TenantBootstrap {
           resourceId: input.tenantId,
           after: {
             ...want,
-            via: provisioningRequestId ? "provisioning" : "direct",
-            provisioning_request_id: provisioningRequestId,
+            via: how.via,
+            ...requestOf(how),
             settings: settings.map(([k]) => k).sort(),
           },
         });
         for (const [key, value] of settings)
           await (this.o.settings as TenantInitialSettings).setInitial(tx, key, value);
         if (input.onCreated) await input.onCreated(tx);
+        if (how.opened) await how.opened(tx);
         return { tenantId: input.tenantId, created: true };
       },
       { action: TENANT_BOOTSTRAP_ACTION },

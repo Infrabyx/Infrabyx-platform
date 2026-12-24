@@ -56,6 +56,33 @@ export const TenantProvisionedData = z
   .loose();
 export type TenantProvisionedData = z.infer<typeof TenantProvisionedData>;
 
+/** Spec v1.2 §6.29 (N12): a workspace that a customer opened, not one from `TenantProvisioned`. */
+export const TENANT_SELF_SERVE_CREATED_TYPE = "in.infrabyx.ops.TenantSelfServeCreated.v1";
+/** The products that open workspaces this way (Spec §6.29). */
+export const SELF_SERVE_PRODUCTS = ["LAWDOCS", "LAWDOCSCOMPLY"] as const;
+export const SELF_SERVE_ORIGINS = [
+  "FREE_DRAFT",
+  "PRICING",
+  "MARKETPLACE",
+  "HEALTH_CHECK",
+  "RM_INVITE",
+  "MOBILE_APP",
+] as const;
+export type SelfServeOrigin = (typeof SELF_SERVE_ORIGINS)[number];
+
+/** Closed: no name, address or number of the customer travels (PR-LD-16). */
+export const TenantSelfServeCreatedData = z
+  .object({
+    tenantid: z.string().regex(/^tnt_[0-9A-HJKMNP-TV-Z]{26}$/),
+    product: z.enum(SELF_SERVE_PRODUCTS),
+    origin: z.enum(SELF_SERVE_ORIGINS),
+    plan: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, "a plan's code"),
+    segment: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, "a segment's code"),
+    created_at: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+export type TenantSelfServeCreatedData = z.infer<typeof TenantSelfServeCreatedData>;
+
 /** Spec v1.3 §6.29: a product's request to the Hub (N13; regulated, signed by the product). */
 export const PROVISIONING_REQUESTED_TYPE = "in.infrabyx.ops.ProvisioningRequested.v1";
 /** Spec v1.3 §6.29: the Hub's refusal or abandonment of a request (N13; regulated, signed by OH). */

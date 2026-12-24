@@ -319,7 +319,7 @@ export const PORT_EXIT: readonly PortExit[] = [
     primary: "pdf-text",
     exitTarget: "none",
     pending:
-      "Only text extraction is built (PR-LDC-39), in-process with no vendor; the IPB-01 file-operation adapters (pdf-lib, pdfcpu, Gotenberg) follow when a product needs them",
+      "Text extraction (PR-LDC-39) and a line on every page (PR-UDF-139) are built, in-process with no vendor; PDF/A conversion goes through the Gotenberg of the DOCGEN port; the other IPB-01 file operations (pdf-lib, pdfcpu) follow when a product needs them",
     dataMove:
       "Configuration swap; files stay in the tenant's STORAGE and the parser keeps nothing between calls",
     volumeClass: "S",

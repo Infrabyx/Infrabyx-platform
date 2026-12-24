@@ -498,6 +498,10 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
   min-height: 2.75rem; margin: calc(-1 * var(--dp-border, 2px)) calc(-1 * var(--dp-border, 2px)) calc(-1 * var(--dp-border, 2px)) 0;
   align-self: stretch; padding: 0; border: 0; border-left: 1px solid var(--color-border); background: transparent; color: var(--color-text); cursor: pointer; }
 .ibx-datepicker__button svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ibx-datepicker-wrap--time { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.ibx-datepicker-wrap--time > .ibx-datepicker { flex: 0 1 16rem; }
+.ibx-datepicker-wrap--time > .ibx-datepicker__time { flex: 0 1 auto; }
+.ibx-datepicker__time .ibx-datepicker__group { max-width: 7rem; }
 .ibx-datepicker-wrap > [data-react-aria-prevent-focus] { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ibx-datepicker__popover { padding: var(--space-3); border: 2px solid var(--color-border-strong); border-radius: var(--radius-md);

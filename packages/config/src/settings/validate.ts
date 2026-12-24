@@ -17,6 +17,13 @@ const LOCALE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2}|-\d{3})?$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 
+/** A day that exists: 2027-02-30 is refused (PR-FBX-107). */
+function isDate(v: string): boolean {
+  if (!DATE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+}
+
 function isJson(v: unknown, depth = 0): boolean {
   if (depth > 32) return false;
   if (v === null || typeof v === "boolean" || typeof v === "string") return true;
@@ -65,7 +72,7 @@ export function typeError(def: SettingDef, v: unknown): string | null {
       return a && b && TIME.test(a) && TIME.test(b) ? null : "expected HH:MM-HH:MM";
     }
     case "date":
-      return typeof v === "string" && DATE.test(v) ? null : "expected YYYY-MM-DD";
+      return typeof v === "string" && isDate(v) ? null : "expected a calendar date, YYYY-MM-DD";
   }
 }
 

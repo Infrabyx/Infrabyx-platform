@@ -5,7 +5,30 @@ import {
   ProvisioningFailedData,
   ProvisioningRequestedData,
   RETRYABLE_PROVISIONING_FAILURES,
+  TenantSelfServeCreatedData,
 } from "./provisioning.js";
+
+describe("TenantSelfServeCreated (Spec v1.2 §6.29; PR-LD-16)", () => {
+  const event = {
+    tenantid: "tnt_01JBQ0000000000000000000PV",
+    product: "LAWDOCS",
+    origin: "PRICING",
+    plan: "free",
+    segment: "MSME",
+    created_at: "2026-12-24T10:00:00+05:30",
+  };
+  it("takes the Specification's fields and nothing more", () => {
+    expect(TenantSelfServeCreatedData.parse(event)).toEqual(event);
+    for (const bad of [
+      { ...event, email: "a@example.org" },
+      { ...event, product: "FINBYX" },
+      { ...event, origin: "OTHER" },
+      { ...event, plan: "Asha Rao, 98765 43210" },
+      { ...event, segment: undefined },
+    ])
+      expect(TenantSelfServeCreatedData.safeParse(bad).success).toBe(false);
+  });
+});
 
 const request = {
   provisioning_request_id: "01934f6e-2a3b-7c4d-8e5f-0a1b2c3d4e5f",

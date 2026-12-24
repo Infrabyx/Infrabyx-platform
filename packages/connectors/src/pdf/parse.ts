@@ -25,8 +25,9 @@
 //
 // TypeScript here is erasable syntax only (no enums, namespaces or parameter properties), so Node
 // can run the source as a worker in tests; the build emits plain JavaScript beside it.
-import { inflateSync, constants as zlibConstants } from "node:zlib";
+import { deflateSync, inflateSync, constants as zlibConstants } from "node:zlib";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import type { MarkJob } from "./mark-core.js";
 
 export interface PdfParseLimits {
   maxFileBytes: number;
@@ -100,22 +101,24 @@ interface PdfOp {
   k: "op";
   v: string;
 }
-interface PdfStream {
+export interface PdfStream {
   k: "stream";
   dict: PdfDict;
   raw: Uint8Array;
 }
-type PdfDict = Map<string, PdfValue>;
-type PdfValue = null | boolean | number | PdfName | PdfRef | PdfStr | PdfStream | PdfDict | PdfArr;
+export type PdfDict = Map<string, PdfValue>;
+export type PdfValue =
+  null | boolean | number | PdfName | PdfRef | PdfStr | PdfStream | PdfDict | PdfArr;
 type PdfArr = PdfValue[];
 
 const isName = (v: unknown): v is PdfName => (v as PdfName | null)?.k === "name";
 const isRef = (v: unknown): v is PdfRef => (v as PdfRef | null)?.k === "ref";
-const isStr = (v: unknown): v is PdfStr => (v as PdfStr | null)?.k === "str";
-const isStream = (v: unknown): v is PdfStream => (v as PdfStream | null)?.k === "stream";
+export const isStr = (v: unknown): v is PdfStr => (v as PdfStr | null)?.k === "str";
+export const isStream = (v: unknown): v is PdfStream => (v as PdfStream | null)?.k === "stream";
 const isDict = (v: unknown): v is PdfDict => v instanceof Map;
 const nameOf = (v: unknown): string | null => (isName(v) ? v.v : null);
-const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+export const num = (v: unknown, d = 0): number =>
+  typeof v === "number" && Number.isFinite(v) ? v : d;
 
 // ---- lexer -------------------------------------------------------------------------------------
 
@@ -134,7 +137,7 @@ type Tok =
 
 const EOF: Tok = { t: "eof" };
 
-class Lexer {
+export class Lexer {
   readonly b: Uint8Array;
   p: number;
   readonly maxDepth: number;
@@ -401,11 +404,16 @@ function lastIndexOf(b: Uint8Array, needle: string, from: number): number {
 
 type XrefEntry = { t: 1; off: number } | { t: 2; stm: number; idx: number };
 
-class Doc {
+export class Doc {
   readonly b: Uint8Array;
   readonly l: PdfParseLimits;
   readonly xref = new Map<number, XrefEntry>();
   trailer: PdfDict = new Map();
+  /** The cross-reference data was unreadable and the objects were found by scanning. */
+  rebuilt = false;
+  /** Where the newest cross-reference section is, and whether it is a stream (`mark-core.ts`). */
+  startAt: number | null = null;
+  xrefStream = false;
   private readonly cache = new Map<number, PdfValue>();
   private readonly resolving = new Set<number>();
   private readonly objstms = new Map<number, { data: Uint8Array; offsets: number[] }>();
@@ -428,7 +436,10 @@ class Doc {
       if (e instanceof PdfRefusal && e.code === "IPB-SEC-013") throw e;
       ok = false;
     }
-    if (!ok) this.reconstruct();
+    if (!ok) {
+      this.rebuilt = true;
+      this.reconstruct();
+    }
     if (this.trailer.has("Encrypt")) throw new PdfRefusal("IPB-SEC-010", "encrypted", "encrypted");
   }
 
@@ -446,6 +457,7 @@ class Doc {
     const t = lx.token();
     if (t.t !== "num") return false;
     let off: number | null = t.v;
+    this.startAt = t.v;
     const seen = new Set<number>();
     while (off !== null) {
       if (seen.has(off) || seen.size >= MAX_XREF_SECTIONS) break;
@@ -490,11 +502,12 @@ class Doc {
     // A cross-reference stream: `n g obj << /Type /XRef … >> stream`.
     const s = this.objectAt(off);
     if (!isStream(s) || nameOf(s.dict.get("Type")) !== "XRef") return null;
-    this.xrefStream(s);
+    if (off === this.startAt) this.xrefStream = true;
+    this.readXrefStream(s);
     return s.dict;
   }
 
-  private xrefStream(s: PdfStream): void {
+  private readXrefStream(s: PdfStream): void {
     const w = s.dict.get("W");
     if (!Array.isArray(w) || w.length < 3) throw malformed("a cross-reference stream without /W");
     const [w1, w2, w3] = w.map((x) => num(x)) as [number, number, number];
@@ -1790,7 +1803,7 @@ class Interpreter {
 }
 
 /** Past `BI … ID <bytes> EI`: the image data ends at whitespace, `EI` and whitespace or the end. */
-function skipInlineImage(lx: Lexer): void {
+export function skipInlineImage(lx: Lexer): void {
   const b = lx.b;
   for (;;) {
     const t = lx.token();
@@ -1815,12 +1828,19 @@ function skipInlineImage(lx: Lexer): void {
 
 // ---- pages -------------------------------------------------------------------------------------
 
-interface PageRef {
+export interface PageRef {
   dict: PdfDict;
   resources: PdfDict | null;
+  /** The page's object, when it is one of its own. */
+  n?: number;
+  g: number;
+  /** `MediaBox`, `CropBox` and `Rotate`, its own or from the page tree above it. */
+  inherited: PdfDict;
 }
 
-function pageList(doc: Doc): PageRef[] {
+const INHERITED = ["MediaBox", "CropBox", "Rotate"];
+
+export function pageList(doc: Doc): PageRef[] {
   const root = doc.dict(doc.trailer.get("Root"));
   if (!root) throw malformed("no document catalog");
   const top = doc.dict(root.get("Pages"));
@@ -1829,24 +1849,32 @@ function pageList(doc: Doc): PageRef[] {
   if (declared > doc.l.maxPages) throw limit(`more than ${doc.l.maxPages} pages`);
   const out: PageRef[] = [];
   const seen = new Set<PdfDict>();
-  const walk = (node: PdfDict, inherited: PdfDict | null, depth: number): void => {
+  const walk = (
+    node: PdfDict,
+    inherited: PdfDict | null,
+    depth: number,
+    boxes: PdfDict,
+    at?: PdfRef,
+  ): void => {
     if (depth > doc.l.maxDepth) throw limit(`a page tree deeper than ${doc.l.maxDepth}`);
     if (seen.has(node)) throw malformed("a cycle in the page tree");
     seen.add(node);
     const resources = doc.dict(node.get("Resources")) ?? inherited;
+    const own: PdfDict = new Map(boxes);
+    for (const k of INHERITED) if (node.has(k)) own.set(k, node.get(k)!);
     const kids = doc.resolve(node.get("Kids"));
     const type = nameOf(doc.resolve(node.get("Type")));
     if (Array.isArray(kids) && type !== "Page") {
       for (const k of kids) {
         const kd = doc.dict(k);
-        if (kd) walk(kd, resources, depth + 1);
+        if (kd) walk(kd, resources, depth + 1, own, isRef(k) ? k : undefined);
       }
       return;
     }
-    out.push({ dict: node, resources });
+    out.push({ dict: node, resources, g: at?.g ?? 0, inherited: own, ...(at ? { n: at.n } : {}) });
     if (out.length > doc.l.maxPages) throw limit(`more than ${doc.l.maxPages} pages`);
   };
-  walk(top, null, 0);
+  walk(top, null, 0, new Map());
   return out;
 }
 
@@ -1896,36 +1924,66 @@ export function extractPdfText(bytes: Uint8Array, limits: PdfParseLimits): Parse
   return { pages, pageCount: list.length, truncated };
 }
 
+/** For `mark-core.ts`, which imports nothing by itself. */
+export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 });
+
 // ---- worker entry ------------------------------------------------------------------------------
 
 export const PDF_TEXT_WORKER_TASK = "infrabyx-pdf-text";
+export const PDF_MARK_WORKER_TASK = "infrabyx-pdf-mark";
 
-export type WorkerReply =
-  | { ok: true; result: ParsedPdf }
-  | { ok: false; code: PdfRefusalCode; reason: string; detail: string };
+export type WorkerReply<T = ParsedPdf> =
+  { ok: true; result: T } | { ok: false; code: PdfRefusalCode; reason: string; detail: string };
 
-const job = workerData as { task?: unknown; bytes?: ArrayBuffer; limits?: PdfParseLimits } | null;
-if (!isMainThread && parentPort && job?.task === PDF_TEXT_WORKER_TASK && job.bytes && job.limits) {
-  let reply: WorkerReply;
-  try {
-    reply = { ok: true, result: extractPdfText(new Uint8Array(job.bytes), job.limits) };
-  } catch (e) {
-    reply =
-      e instanceof PdfRefusal
-        ? { ok: false, code: e.code, reason: e.reason, detail: e.message }
-        : e instanceof RangeError
-          ? {
-              ok: false,
-              code: "IPB-SEC-013",
-              reason: "limit",
-              detail: "a parser limit was reached",
-            }
-          : {
-              ok: false,
-              code: "IPB-SEC-010",
-              reason: "malformed",
-              detail: "the file could not be parsed",
-            };
+const job = workerData as {
+  task?: unknown;
+  bytes?: ArrayBuffer;
+  limits?: PdfParseLimits;
+  plan?: MarkJob;
+} | null;
+
+function failed(e: unknown): WorkerReply {
+  if (e instanceof PdfRefusal)
+    return { ok: false, code: e.code, reason: e.reason, detail: e.message };
+  if (e instanceof RangeError)
+    return {
+      ok: false,
+      code: "IPB-SEC-013",
+      reason: "limit",
+      detail: "a parser limit was reached",
+    };
+  return {
+    ok: false,
+    code: "IPB-SEC-010",
+    reason: "malformed",
+    detail: "the file could not be parsed",
+  };
+}
+
+if (!isMainThread && parentPort && job?.bytes && job.limits) {
+  const port = parentPort;
+  const bytes = new Uint8Array(job.bytes);
+  const limits = job.limits;
+  if (job.task === PDF_TEXT_WORKER_TASK) {
+    let reply: WorkerReply;
+    try {
+      reply = { ok: true, result: extractPdfText(bytes, limits) };
+    } catch (e) {
+      reply = failed(e);
+    }
+    port.postMessage(reply);
+  } else if (job.task === PDF_MARK_WORKER_TASK && job.plan) {
+    const plan = job.plan;
+    // `.ts` when the source runs under the tests, `.js` once built, as the worker itself.
+    const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+    const core = import(new URL(`./mark-core${ext}`, import.meta.url).href) as Promise<
+      typeof import("./mark-core.js")
+    >;
+    core
+      .then(async ({ appendMark }) => {
+        const self = (await import(import.meta.url)) as typeof import("./parse.js");
+        port.postMessage({ ok: true, result: appendMark(self, bytes, limits, plan) });
+      })
+      .catch((e: unknown) => port.postMessage(failed(e)));
   }
-  parentPort.postMessage(reply);
 }

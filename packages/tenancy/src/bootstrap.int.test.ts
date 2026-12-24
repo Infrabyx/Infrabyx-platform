@@ -209,4 +209,62 @@ describe("R1-D-67 bootstrapTenant (PR-LDC-12)", () => {
       await err(make().bootstrap(platform, { tenantId: "tnt_demo", product: "LDC", name: "X" })),
     ).toMatch(/ULID/);
   });
+
+  it("opens a workspace for a customer in every environment, with its event, once (PR-LD-16)", async () => {
+    const id = tid();
+    const sent: unknown[] = [];
+    const open = (over: object = {}, input: object = {}) =>
+      make("prod").openSelfServe(
+        platform,
+        { tenantId: id, product: "LD", name: "Rao Associates", planRef: "free", ...input },
+        {
+          signUpId: "sgn_1",
+          origin: "PRICING",
+          plan: "free",
+          segment: "MSME",
+          publish: async (_tx, data) => void sent.push(data),
+          ...over,
+        },
+      );
+    // The event is part of it: when it cannot be written there is no workspace.
+    const failing = open({
+      publish: async () => {
+        throw new Error("outbox down");
+      },
+    });
+    expect(await err(failing)).toMatch(/outbox down/);
+    const count = "select 1 from tenancy.tenant where id = $1";
+    expect((await db.admin.query(count, [id])).rowCount).toBe(0);
+    expect(await open()).toEqual({ tenantId: id, created: true });
+    expect(await open()).toEqual({ tenantId: id, created: false });
+    expect(sent).toEqual([
+      {
+        tenantid: id,
+        product: "LAWDOCS",
+        origin: "PRICING",
+        plan: "free",
+        segment: "MSME",
+        created_at: expect.any(String),
+      },
+    ]);
+    expect(
+      audit.entries.findLast((e) => e.tenantId === id && !e.action.endsWith("replay")),
+    ).toMatchObject({
+      after: { via: "self_serve", sign_up_id: "sgn_1" },
+    });
+    expect(await err(open({}, { name: "Another" }))).toMatch(/already exists/);
+    await expect(open({}, { product: "FBX" })).rejects.toThrow(/self-service/);
+    await expect(open({ plan: "Asha, 98765 43210" })).rejects.toThrow();
+    const member: KernelContext = {
+      tenantId: tid(),
+      principal: { id: "usr_x", type: "user", roles: ["ORG_ADMIN"] },
+    };
+    await expect(
+      make().openSelfServe(
+        member,
+        { tenantId: tid(), product: "LD", name: "X" },
+        { signUpId: "s", origin: "PRICING", plan: "p", segment: "s", publish: async () => {} },
+      ),
+    ).rejects.toMatchObject({ code: "IPB-SEC-005" });
+  });
 });

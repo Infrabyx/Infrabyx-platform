@@ -4218,6 +4218,48 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 - **Operations Hub personas (PR-OH-34).** `test.crm_admin`, `test.crm_admin_b`, `test.director`, `test.register_admin` and `test.dpo_ld`. Your realm must know `OH_CRM_ADMIN`, `OH_DIRECTOR` and `OH_ORG_ADMIN` before the seed runs.
 - **CSV files of the archive (PR-OH-37).** The README now says to open them as text, because a value may look like a formula. The reference map is `REF-EXPORT-1.12`; if you compare your own archive with a stored one, store it again.
 
+## 7ma. Limits per group, dated settings and self-service workspaces (24 December 2026; R1-D-608)
+
+- **A provider's limits (PR-OH-33).** `new EndpointLimits({ contacts: { perSecond: 10 }, rest: { perHour: 100 } })`; `take(group)` gives 0 or the milliseconds to wait. `createEgress({ …, endpointLimits: { limits, groupOf } })` does it for every call: it waits up to 10 seconds, then fails with `IPB-PORT-002` and `retryAfterMs`. The count is kept by one process: with several senders, give each its share. `ipAllowed(address, networks)` is exported (IPv4).
+- **A value your own approval decided (PR-FBX-103).** `settings.scheduleApproved(tx, { key, tier, scopeId, value, effectiveFrom?, reason? }, requestId)` schedules it in your transaction, never before the key's `minNoticeDays` (`IPB-UX-013`). Register such a key with `change: ["system"]` and `mc: false`: your action is then the only way to it. **Check this now if you call `applyApproved` from an action of your own on a key under maker-checker:** once the database guard is loaded (`infrabyx-migrate --settings`), it accepts only the platform's own request for such a key and refuses yours.
+- **Notice days hold everywhere.** `set` on a key with `minNoticeDays` and no checker used to change it at once. It now answers `IPB-UX-014`: use `propose` and `submit`.
+- **A date setting (PR-FBX-107).** `type: "date"` already existed. It now also refuses a day that does not exist, such as 30 February.
+- **A workspace the customer opens (PR-LD-16).** `TenantBootstrap.openSelfServe(ctx, tenant, { signUpId, origin, plan, segment, publish })`, for LawDocs and LawDocsComply. The tenant and the event are one transaction. Confirm the person's address and limit new workspaces before you call it. `plan` and `segment` are codes, never free text. Replace `provision` with a made-up request id.
+
+## 7mc. A date and a time in one field (`@infrabyx/ui` minor; PR-FBX-1008; R1-D-610)
+
+`BusinessDateTimePicker` from `@infrabyx/ui/date-picker` takes the same properties as `BusinessDatePicker`. The date is typed as DD-MM-YYYY or chosen from the calendar; the time beside it is typed as HH:MM on the 24-hour clock, and its label says IST. Use it in place of `<input type="datetime-local">`, whose order and clock follow the browser's language.
+
+- `defaultValue`, `min`, `max` and the posted value are `YYYY-MM-DDTHH:MM`, without a zone. **The server reads the value as India time** (`+05:30`) and checks it again. `businessDate` stays a date.
+- On the first and the last day allowed the time counts too. A `max` that is only a date includes that whole day.
+- Choosing a day never fills in the time: a date without its time is not posted, and the focus goes to the gap. This holds in a plain form, in `ValidatedForm` and for `checkFields`.
+- New Hindi strings are drafts until a translator approves them.
+
+## 7md. A copy with a line on every page, and PDF/A (`@infrabyx/connectors`, `@infrabyx/export` minor; PR-UDF-139; R1-D-611)
+
+`PdfMarker` from `@infrabyx/connectors/pdf` is the `pdf-mark` adapter of the PDF port. `watermark(file, text, outputPrefix)` writes a copy whose every page carries the text at its foot; `toPdfA(file, outputPrefix)` makes a PDF/A-2b.
+
+```ts
+const pdf = new PdfMarker({
+  storage,
+  font: pdfMarkPlan, // from @infrabyx/export: the fonts of toPdf
+  converter: gotenberg, // only for toPdfA: your GotenbergDocgen
+});
+const copy = await pdf.watermark(
+  file,
+  `Copy for ${maskedName} · ${downloadId} · ${date} · verify the original at …`,
+  prefix,
+);
+```
+
+- **A PDF/A stays a PDF/A.** The line is added to the file; nothing in it is drawn anew. So make the document as PDF/A where it is written (`toPdf` with `pdfa: "2b"`, or DOCGEN's `pdfa`), and use `toPdfA` only for a file that is not one. Convert first, then mark.
+- `toPdfA` draws the pages anew in Gotenberg: signatures, forms and links may be lost. Look at a sample of your own files before you offer it.
+- **The line is a notice, not a protection.** The copy still contains the original's bytes, and anyone can remove the line. Never use it to hide or replace something in the file; mask a name in the text you pass.
+- A file with a digital signature can be marked, and a viewer then says that it was changed after signing. That is right for a copy; keep the signed original for download.
+- The text is one line of at most 300 characters; it is broken into at most three lines of 8 points. A page too narrow for it is refused (`mark_too_long`).
+- The fonts have Latin letters, `₹` and arrows. A text in Hindi or another Indic script is refused (`shaping_required`).
+- Refused as well: an encrypted file, a damaged one (`malformed`), and one over the limits of `extractText`. Mark only files that your product made or has already accepted through the AV scan.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

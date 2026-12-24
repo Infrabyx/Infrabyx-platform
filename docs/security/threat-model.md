@@ -3458,6 +3458,22 @@ lock to end; a device they used before is not affected.
 - **A forged or refused move.** The board posts an ordinary form with the product's CSRF token. What it offers is no permission: the product checks the person, the stage and the version again.
 - **A drag that does what the menu would not.** A drop presses the button in the card's own menu; a stage without a button takes no drop.
 
+### 3.328 Self-service workspaces and settings approved by a product (24 December 2026; R1-D-608)
+
+- **Many workspaces opened by a program.** `openSelfServe` needs a platform principal, so only the product's own service calls it, after its checks of the person and its limit. It is idempotent per workspace.
+- **Personal data in the event.** The payload is closed; `plan` and `segment` take codes only.
+- **A product's approval used to pass the platform's checkers.** `scheduleApproved` refuses a locked key, a key under maker-checker and a key that people change; agents are refused. The database guard is unchanged.
+- **A change without its notice.** A key with notice days no longer changes at once by any path but a tenant's first values.
+- **A provider's limit used up.** `EndpointLimits` counts in one process; a limit shared by all pods is `RateLimiter`.
+
+### 3.330 PDF: a line on every page of a copy (`pdf-mark`, PR-UDF-139, R1-D-611)
+
+- **Hostile file:** it is read by the parser of §3.129 in the same worker, with the same limits on size, objects, inflated bytes, memory and time. A file whose cross-reference data is damaged is refused, never repaired and written back. The new bytes are only ours: objects copied from the file are written out again by type, with names and strings escaped.
+- **Swapped file:** the bytes read must match the reference's SHA-256.
+- **Injection through the text:** the text reaches the file as glyph numbers, never as PDF syntax; control characters are refused.
+- **False comfort (accepted, told to products):** the line can be removed and the original's bytes are still in the copy. The guide forbids using it to hide anything.
+- **`toPdfA`** sends the file to the Gotenberg in the cluster through the DOCGEN egress guard, with its switch, size limit and timeout. Nothing leaves the cluster.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
