@@ -89,6 +89,7 @@ export const PdfTextRequest = z
     /** The AV port's result for this file (`FileScanPort.scan`); only `CLEAN` of these bytes passes. */
     scan: ScanProof,
     limits: PdfTextLimits.optional(),
+    order: internal(z.enum(["drawn", "position"]).optional()),
   })
   .strict();
 export interface PdfTextRequest {
@@ -96,14 +97,23 @@ export interface PdfTextRequest {
   /** A `FileScanResult` (any extra fields are kept and ignored). */
   scan: ScanProof;
   limits?: PdfTextLimits;
+  /**
+   * `drawn` (the default) gives a page's text in the order the file draws it. `position` sorts it by
+   * its place: lines from the top, each from its start (PR-LD-26). Columns side by side then read as
+   * one line, so use it beside the drawn order, for a search, not instead of it.
+   */
+  order?: "drawn" | "position";
 }
 
 export interface PdfTextPage {
   /** Page number, from 1 (as every `PdfPort` page argument). */
   index: number;
-  /** The page's text in reading order of the content stream; lines end with `\n`. */
+  /** The page's text in the order asked for (`PdfTextRequest.order`); lines end with `\n`. */
   text: string;
-  /** No text layer could be read on this page: send it to OCR. */
+  /**
+   * Send this page to OCR: no text layer could be read, or the text is in doubt because a font's
+   * ToUnicode map contradicts the names of its own glyphs (PR-LD-26).
+   */
   needsOcr: boolean;
 }
 

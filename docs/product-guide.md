@@ -3977,6 +3977,45 @@ answers 404; a name that is already the entity's own answers 409.
 - **Chosen files:** nothing to do. `FileDrop` shows "Chosen: name.pdf" below the zone; take out a line of your own. It needs your page's
   script; if you render the page without script, the field works as before.
 
+## 7lq. PDF text that follows the page (PR-LD-26; R1-D-597)
+
+`PdfPort.extractText` with the `pdf-text` adapter places each text where the page draws it. No migration, no setting.
+
+- **The text can differ from before.** Two texts that were glued together (`123456` for `123` and `456`) now have a space or a line break
+  between them, and texts drawn side by side by the page's own matrix are now joined. Read stored text again only where a rule depends on it.
+- **`order: "position"`** gives the page's text sorted by its place. Columns side by side then read as one line, so search it beside the
+  usual order, not instead of it.
+- **`needsOcr`** is now also true when a font's table contradicts the names of its own glyphs. The page still has text, taken from the names:
+  treat it as in doubt and send the page to OCR or to a person.
+- **ASCII85 and ASCIIHex** streams are read, also before Flate, as ReportLab packs them. Such pages were `needsOcr` before.
+- **The upload check** (`releaseUpload`) answers as before and needs less memory. One hostile file can still take a few seconds of one
+  processor, so keep a limit on how many files are checked at once.
+
+## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
+
+The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.
+No migration and no setting; it works after the update.
+
+| Who asks                                          | Codes in the window                         | Wrong codes before the lock                 |
+| ------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
+| A device key that signed in to the account before | what the others left of the 10 (at least 3) | what the others left of the 10 (at least 3) |
+| Everybody else together                           | 7                                           | 7                                           |
+| One `source` among them, when you name it         | 5                                           | 5                                           |
+
+```ts
+import { clientLimitKey } from "@infrabyx/tenancy/client-address";
+
+await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
+// source: what `clientLimitKey` gives behind your trusted proxies; leave it out when it gives none.
+```
+
+- **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
+- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
+  for another reason is not.
+- **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
+- Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
+- **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts
@@ -4102,31 +4141,6 @@ const layers = new TenantBrandLayers({
 - **No e-mail:** the `sendsNoEmail` hook of `BrandStudio` lets the **default** pack go out without an e-mail identity.
 - `events` may now hold `tenant_typeface_dropped` and `tenant_portal_name_dropped`: the value is no longer on your list and is
   not served.
-
-## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
-
-The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.
-No migration and no setting; it works after the update.
-
-| Who asks                                          | Codes in the window                         | Wrong codes before the lock                 |
-| ------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
-| A device key that signed in to the account before | what the others left of the 10 (at least 3) | what the others left of the 10 (at least 3) |
-| Everybody else together                           | 7                                           | 7                                           |
-| One `source` among them, when you name it         | 5                                           | 5                                           |
-
-```ts
-import { clientLimitKey } from "@infrabyx/tenancy";
-
-await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
-// source: what `clientLimitKey` gives behind your trusted proxies; leave it out when it gives none.
-```
-
-- **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
-- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
-  for another reason is not.
-- **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
-- Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
-- **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
 
 ## 7lg. A third density, "spacious" (`@infrabyx/ui` and `@infrabyx/config` minor; PR-EQ-032; R1-D-586)
 
