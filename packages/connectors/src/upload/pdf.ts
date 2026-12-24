@@ -8,11 +8,30 @@
 // limits is refused.
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { inflateRawSync, inflateSync } from "node:zlib";
-import {
-  PDF_ACTIVE_NAMES,
-  PDF_REPORTED_NAMES,
-  UPLOAD_MAX_INFLATED_BYTES,
-} from "@infrabyx/contracts/ports";
+import type * as Contract from "@infrabyx/contracts/ports";
+
+// The contract's own values, stated again: this file is also the worker's whole program, and loading
+// the contracts there cost more than checking an ordinary file (about 0.2 s each time). The types
+// refuse any other name or order; `pdf-worker.test.ts` holds all three against the contract.
+const PDF_ACTIVE_NAMES: typeof Contract.PDF_ACTIVE_NAMES = [
+  "JavaScript",
+  "JS",
+  "Launch",
+  "RichMedia",
+  "XFA",
+  "SubmitForm",
+  "ImportData",
+];
+const PDF_REPORTED_NAMES: typeof Contract.PDF_REPORTED_NAMES = [
+  "OpenAction",
+  "AA",
+  "EmbeddedFile",
+  "EmbeddedFiles",
+  "URI",
+  "GoToR",
+  "GoToE",
+];
+export const PDF_MAX_INFLATED_BYTES = 256 * 1024 * 1024;
 
 export type PdfCheck =
   | { ok: true; active: string[]; reported: string[] }
@@ -86,7 +105,7 @@ class Limit extends Error {}
 
 /** The decode budget of one PDF. */
 class Budget {
-  left = UPLOAD_MAX_INFLATED_BYTES;
+  left = PDF_MAX_INFLATED_BYTES;
   predicted = PREDICTOR_MAX_OUTPUT;
   take(n: number) {
     this.left -= n;

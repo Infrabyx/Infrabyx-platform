@@ -1,9 +1,14 @@
 // The upload check of a PDF in a worker of its own: memory, time and number at once (PR-LD-26;
 // owner, 24 Dec 2026, 08:55 IST; R1-D-597).
+import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
-import { PDF_ACTIVE_NAMES, PDF_REPORTED_NAMES } from "@infrabyx/contracts/ports";
+import {
+  PDF_ACTIVE_NAMES,
+  PDF_REPORTED_NAMES,
+  UPLOAD_MAX_INFLATED_BYTES,
+} from "@infrabyx/contracts/ports";
 import { describe, expect, it } from "vitest";
-import { checkPdf, pdfNames, wantedNames } from "../pdf.js";
+import { checkPdf, PDF_MAX_INFLATED_BYTES, pdfNames, wantedNames } from "../pdf.js";
 import { checkPdfIsolated, PDF_CHECK_LIMITS } from "../pdf-worker.js";
 
 const pdf = (data: Uint8Array): Uint8Array =>
@@ -79,6 +84,27 @@ describe("checkPdfIsolated (PR-LD-26)", () => {
       timeoutMs: { default: 10_000, max: 30_000 },
       atOnce: { default: 2, max: 16 },
     });
+  });
+});
+
+describe("the values `pdf.ts` states again", () => {
+  it("are the contract's", () => {
+    expect(PDF_MAX_INFLATED_BYTES).toBe(UPLOAD_MAX_INFLATED_BYTES);
+    const all = [...PDF_ACTIVE_NAMES, ...PDF_REPORTED_NAMES];
+    const r = checkPdf(
+      new TextEncoder().encode(`%PDF-1.7 <<${all.map((n) => `/${n} `).join("")}>>`),
+    );
+    expect(r).toEqual({
+      ok: true,
+      active: [...PDF_ACTIVE_NAMES],
+      reported: [...PDF_REPORTED_NAMES],
+    });
+  });
+
+  it("are all the worker needs: it loads no package", () => {
+    const text = readFileSync(new URL("../pdf.ts", import.meta.url), "utf8");
+    const loaded = [...text.matchAll(/^import (?!type\b).*? from "(.+)";$/gm)].map((m) => m[1]);
+    expect(loaded).toEqual(["node:worker_threads", "node:zlib"]);
   });
 });
 
