@@ -1,5 +1,11 @@
 # @infrabyx/export
 
+## 1.21.11
+
+### Patch Changes
+
+- @infrabyx/tenancy@1.45.1
+
 ## 1.21.10
 
 ### Patch Changes
