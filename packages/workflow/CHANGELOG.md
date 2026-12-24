@@ -1,5 +1,20 @@
 # @infrabyx/workflow
 
+## 1.15.1
+
+### Patch Changes
+
+- fb39de4: One register of what people ask about their own data (`RightsRequests`): access, correction, erasure, nomination and grievance, with two dates, a desk, reminders and a summary. It never deletes or sends anything. Off until a product builds it. Migration `consent` 0009; settings `priv.requests.answer_days` and `priv.requests.outer_days`; events `RightsRequestReceived` and `RightsRequestClosed`. PR-EQ-026 (1); R1-D-587; guide §7lh.
+
+  `WorkflowTimers`: a timer that is set again while it fires keeps its new time; before, it could be marked as fired and never run.
+
+- Updated dependencies [fb39de4]
+  - @infrabyx/contracts@1.93.0
+  - @infrabyx/config@1.38.0
+  - @infrabyx/crypto@1.22.5
+  - @infrabyx/export@1.21.9
+  - @infrabyx/tenancy@1.44.1
+
 ## 1.15.0
 
 ### Minor Changes
