@@ -1,5 +1,13 @@
 # @infrabyx/notify
 
+## 1.15.2
+
+### Patch Changes
+
+- 0ac1a9a: The text of an e-mail reply is read faster when it has millions of very short lines; the result is the same (R1-D-623).
+- Updated dependencies [f90e14a]
+  - @infrabyx/tenancy@1.47.0
+
 ## 1.15.1
 
 ### Patch Changes
