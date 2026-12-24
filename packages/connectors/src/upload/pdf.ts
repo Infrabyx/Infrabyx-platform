@@ -6,6 +6,7 @@
 // a string can therefore refuse an ordinary file, never pass an active one. Fail closed: an
 // encrypted file, an LZW, Crypt or TIFF-predictor stream, too many streams, or decoding past the
 // limits is refused.
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { inflateRawSync, inflateSync } from "node:zlib";
 import {
   PDF_ACTIVE_NAMES,
@@ -46,6 +47,39 @@ export function pdfNames(b: Uint8Array | string): Set<string> {
     );
   }
   return out;
+}
+
+/** The end of a name: white space and the delimiters (PDF 1.7 §7.2.2), as `pdfNames` reads them. */
+const NAME_END = new Uint8Array(256);
+for (const c of [9, 10, 11, 12, 13, 32, 160]) NAME_END[c] = 1;
+for (const c of "/<>[]()%{}") NAME_END[c.charCodeAt(0)] = 1;
+/** The names the check asks for, and the longest one can be written: every character as `#xx`. */
+const WANTED: ReadonlySet<string> = new Set<string>([
+  ...PDF_ACTIVE_NAMES,
+  ...PDF_REPORTED_NAMES,
+  ...["Encrypt", "LZWDecode", "LZW", "Crypt"],
+]);
+const WANTED_MAX = 3 * Math.max(...[...WANTED].map((n) => n.length));
+
+/** What a wanted name can begin with: its first letter, or an escape. */
+const WANTED_FIRST = new Uint8Array(256);
+WANTED_FIRST[0x23] = 1;
+for (const n of WANTED) WANTED_FIRST[n.charCodeAt(0)] = 1;
+
+/**
+ * Adds the wanted names of `b` to `out`: what `pdfNames` finds, read from the bytes. No copy as text
+ * and no list of every name, so a small file that unpacks to a large one costs one pass (PR-LD-26).
+ */
+export function wantedNames(b: Uint8Array, out: Set<string>): void {
+  for (let i = b.indexOf(0x2f); i >= 0;) {
+    const start = ++i;
+    while (i < b.length && !NAME_END[b[i]!]) i++;
+    if (i > start && i - start <= WANTED_MAX && WANTED_FIRST[b[start]!]) {
+      const [name] = pdfNames(`/${String.fromCharCode(...b.subarray(start, i))}`);
+      if (name && WANTED.has(name)) out.add(name);
+    }
+    if (b[i] !== 0x2f) i = i < b.length ? b.indexOf(0x2f, i) : -1;
+  }
 }
 
 class Limit extends Error {}
@@ -355,7 +389,8 @@ function decodings(
 export function checkPdf(bytes: Uint8Array): PdfCheck {
   try {
     const text = latin1(bytes);
-    const names = pdfNames(text);
+    const names = new Set<string>();
+    wantedNames(bytes, names);
     if (names.has("Encrypt")) return { ok: false, reason: "pdf_encrypted" };
     // Filters this check cannot undo: a stream behind them could hide any name.
     for (const n of ["LZWDecode", "LZW", "Crypt"])
@@ -384,8 +419,7 @@ export function checkPdf(bytes: Uint8Array): PdfCheck {
       const flateNamed = /\/Fl(ateDecode)?\b/.test(gap.slice(dictFrom));
       prevEnd = Math.max(prevEnd, end);
       decodings(bytes.subarray(start, end), budget, flateNamed, (d) => {
-        // A name starts with a slash.
-        if (d.includes(0x2f)) for (const n of pdfNames(d)) names.add(n);
+        wantedNames(d, names);
       });
       if (end === text.length) break;
     }
@@ -396,3 +430,10 @@ export function checkPdf(bytes: Uint8Array): PdfCheck {
     return { ok: false, reason: e instanceof Limit ? "inflation_limit" : "pdf_unreadable" };
   }
 }
+
+// ---- worker entry (`pdf-worker.ts`) -------------------------------------------------------------
+
+export const PDF_CHECK_WORKER_TASK = "infrabyx-pdf-check";
+const job = workerData as { task?: unknown; bytes?: ArrayBuffer } | null;
+if (!isMainThread && parentPort && job?.task === PDF_CHECK_WORKER_TASK && job.bytes)
+  parentPort.postMessage(checkPdf(new Uint8Array(job.bytes)));

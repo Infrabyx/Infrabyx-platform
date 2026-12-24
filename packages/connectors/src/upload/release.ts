@@ -1,7 +1,8 @@
 // `releaseUpload`: the IPB-02-44 step after the AV scan, one call per upload (PR-FBX-56, R1-D-292).
 // For a file that scanned CLEAN it checks the route's allow-list, size limit and the bytes' own type,
 // then applies the step its type needs and answers the bytes to store, or a refusal code
-// (`UploadRelease`). It never throws for a file; only a malformed route throws.
+// (`UploadRelease`). It never throws for a file; only a malformed route, or a PDF check that cannot
+// start its worker, throws.
 import {
   assertScannedClean,
   MEDIA_FORMAT_MIME,
@@ -21,7 +22,7 @@ import {
 } from "@infrabyx/contracts/ports";
 import { sha256Hex } from "@infrabyx/crypto";
 import { checkOoxml } from "./office.js";
-import { checkPdf } from "./pdf.js";
+import { checkPdfIsolated, type PdfCheckLimits } from "./pdf-worker.js";
 import { KIND_SNIFFS, polyglotMarkers, RASTER_SNIFF, sniffType, trailingBytes } from "./sniff.js";
 
 /** The sanitiser of SVG uploads: `sanitiseSvg` of `@infrabyx/brand` (allow-list, re-serialised). */
@@ -40,6 +41,8 @@ export interface UploadPipelineOptions {
   sanitiseSvg?: SvgSanitiser;
   /** Needed for a PDF route that flattens; without it an active PDF is refused. */
   flattenPdf?: PdfFlattener;
+  /** The limits of the PDF check's worker (default 640 MiB, 10 seconds, 2 files at once). */
+  pdfCheck?: PdfCheckLimits;
 }
 
 export interface UploadInput {
@@ -175,7 +178,7 @@ export class UploadPipeline {
         }
       }
       case "pdf": {
-        const first = checkPdf(bytes);
+        const first = await checkPdfIsolated(bytes, this.o.pdfCheck);
         if (!first.ok) return refuse(first.reason);
         const activeOf = (c: { active: string[]; reported: string[] }) => [
           ...c.active,
@@ -193,7 +196,8 @@ export class UploadPipeline {
           return refuse("pdf_flatten_failed", active);
         }
         // The flattener's output is checked again; anything active left is a refusal.
-        const again = sniffType(flat) === "pdf" ? checkPdf(flat) : null;
+        const again =
+          sniffType(flat) === "pdf" ? await checkPdfIsolated(flat, this.o.pdfCheck) : null;
         if (!again || !again.ok || activeOf(again).length)
           return refuse("pdf_flatten_failed", active);
         return done(stored(flat, "application/pdf"), ["pdf_checked", "pdf_flattened"], active);

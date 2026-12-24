@@ -3988,8 +3988,12 @@ answers 404; a name that is already the entity's own answers 409.
 - **`needsOcr`** is now also true when a font's table contradicts the names of its own glyphs. The page still has text, taken from the names:
   treat it as in doubt and send the page to OCR or to a person.
 - **ASCII85 and ASCIIHex** streams are read, also before Flate, as ReportLab packs them. Such pages were `needsOcr` before.
-- **The upload check** (`releaseUpload`) answers as before and needs less memory. One hostile file can still take a few seconds of one
-  processor, so keep a limit on how many files are checked at once.
+- **The upload check** (`releaseUpload`) now reads a PDF in a worker of its own. A file that needs over 640 MiB or 10 seconds is refused
+  (`inflation_limit`, `IPB-SEC-013`), and two files are checked at once in one process; more wait for their turn. `pdfCheck` changes the
+  three (`memoryMb` up to 1,024, `timeoutMs` up to 30,000, `atOnce` up to 16). Give the process room for `memoryMb` times `atOnce`.
+- **If you bundle your server,** keep `@infrabyx/connectors` out of the bundle, as for `pdf-text`: the worker is a file beside the code. If
+  it cannot start, `releaseUpload` throws; it does not blame the file.
+- **`checkPdf`** itself still runs where it is called and has no such limits. Use `checkPdfIsolated` for a file from outside.
 
 ## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
 
