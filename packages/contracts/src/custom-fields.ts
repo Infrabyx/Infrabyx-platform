@@ -65,6 +65,77 @@ const FIELD_KEYS = new Set([
   ...["min", "max", "options", "help_key", "retired"],
 ]);
 
+/** Words that say a field holds personal data (owner, #353), in English and Hindi. */
+const PERSONAL_NAMES: readonly (readonly [string, RegExp])[] = [
+  ["PAN", /^pan$|^pan(card|no|num|number)|पैन/],
+  ["account", /account|^acct|^(bank|ifsc|iban|upi|vpa)$|खाता|खाते/],
+  ["card", /^(?!discard).*card(s|no|num|number|holder)?$|कार्ड/],
+  ["phone", /phone|mobile|whatsapp|^(tel|cell)$|फ़ोन|फोन|मोबाइल/],
+  ["e-mail", /e?mail(id|address)?$|ईमेल|ई-मेल/],
+  ["birth date", /birth|^dob$|^born$|जन्म/],
+  [
+    "health",
+    /health|medical|disease|illness|disab|diagnos|hospital|patient|pregnan|^(blood|hiv)|स्वास्थ्य|बीमारी|रोग|दिव्यांग|विकलांग|रक्त/,
+  ],
+  ["caste", /^caste(?!r)|^(obc|tribe|tribal)$|जाति/],
+  ["religion", /religio|^faith$|धर्म/],
+];
+/** An example of such a value in the words of a field. */
+const PERSONAL_SAMPLES: readonly (readonly [string, RegExp])[] = [
+  ["PAN", /(?<![A-Z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Z0-9])|AAAAA ?9999 ?A/],
+  ["e-mail", /[^\s@]@[^\s@]+\.[a-z]{2}/i],
+  ["phone", /(?<!\d)(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\d)/],
+  ["card", /(?<!\d)\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}(?!\d)/],
+];
+const SECRET_NAME =
+  /passw|passcode|passphrase|^(otp|cvv|cvc|mpin|tpin)|otp$|पासवर्ड|ओटीपी|^onetime(code|pass)/;
+
+/** The words of a name: `mobileNo`, `mobile_no` and "Mobile no." give the same two. */
+const wordsOf = (name: string): string[] =>
+  name
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/a\/c/g, "account")
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Passwords, PINs and one-time codes are never kept. A postal "PIN code" is something else. */
+function asksForSecret(name: string): boolean {
+  const w = wordsOf(name);
+  return (
+    w.some((x) => SECRET_NAME.test(x)) ||
+    /\bone ?time (pass|pin|code)/.test(w.join(" ")) ||
+    w.some((x, i) => x === "pin" && !/^(code|codes)$/.test(w[i + 1] ?? ""))
+  );
+}
+
+/**
+ * What personal data a field's own words point to, or null: its key, label, hint, their translations
+ * and its options. Indian languages other than Hindi are recognised only by an example value.
+ */
+export function customFieldLooksPersonal(
+  f: Pick<CustomFieldDef, "key" | "label" | "labels" | "hint" | "hints" | "options">,
+): string | null {
+  const names = [f.key, f.label, ...Object.values(f.labels ?? {})];
+  const text = [
+    ...names,
+    ...(f.hint === undefined ? [] : [f.hint]),
+    ...Object.values(f.hints ?? {}),
+    ...(f.options ?? []).flatMap((o) => [o.value, o.label, ...Object.values(o.labels ?? {})]),
+  ];
+  const words = names.flatMap((n) => {
+    const w = wordsOf(n);
+    return [...w, w.join("")];
+  });
+  return (
+    PERSONAL_NAMES.find(([, re]) => words.some((w) => re.test(w)))?.[0] ??
+    PERSONAL_SAMPLES.find(([, re]) => text.some((t) => re.test(t.normalize("NFKC"))))?.[0] ??
+    null
+  );
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -98,17 +169,15 @@ function fieldError(f: unknown): string | null {
   if (!translated(f["labels"], 80)) return "labels: a language tag and 1 to 80 characters each";
   if (f["hint"] !== undefined && !words(f["hint"], 200)) return "hint is 1 to 200 characters";
   if (!translated(f["hints"], 200)) return "hints: a language tag and 1 to 200 characters each";
-  // No product keeps an Aadhaar number, a tenant's own field included.
-  if (
-    [f["key"], f["label"]].some(
-      (n) => isAadhaarFieldName(n as string) || isAadhaarCarrierName(n as string),
-    )
-  )
+  // No product keeps an Aadhaar number, a password or a one-time code, a tenant's own field included.
+  const names = [f["key"], f["label"], ...Object.values((f["labels"] ?? {}) as object)] as string[];
+  if (names.some((n) => isAadhaarFieldName(n) || isAadhaarCarrierName(n) || /आधार/.test(n)))
     return "asks for an Aadhaar number, which is not kept";
+  if (names.some(asksForSecret)) return "asks for a password, PIN or one-time code: never kept";
   const type = f["type"] as CustomFieldType;
   if (!CUSTOM_FIELD_TYPES.includes(type)) return `type is one of ${CUSTOM_FIELD_TYPES.join(", ")}`;
   if (!CUSTOM_FIELD_PII_CLASSES.includes(f["pii_class"] as CustomFieldPiiClass))
-    return `pii_class is one of ${CUSTOM_FIELD_PII_CLASSES.join(", ")}`;
+    return `pii_class is one of ${CUSTOM_FIELD_PII_CLASSES.join(", ")}: choose one`;
   for (const k of ["required", "retired"])
     if (f[k] !== undefined && typeof f[k] !== "boolean") return `${k} is true or false`;
   if (
@@ -158,6 +227,13 @@ function fieldError(f: unknown): string | null {
   return null;
 }
 
+/** A field that looks like personal data cannot be filed as `none` (owner, #353). */
+function classError(f: CustomFieldDef): string | null {
+  if (f.pii_class !== "none") return null;
+  const what = customFieldLooksPersonal(f);
+  return what && `looks like personal data (${what}): choose the class personal or sensitive`;
+}
+
 /** What is wrong with a setting's value, each line starting with the field's key; empty when right. */
 export function customFieldErrors(value: unknown): string[] {
   if (!Array.isArray(value)) return ["custom fields are a list"];
@@ -166,7 +242,7 @@ export function customFieldErrors(value: unknown): string[] {
   const seen = new Set<string>();
   value.forEach((f: unknown, i) => {
     const key = isObject(f) && typeof f["key"] === "string" ? f["key"].slice(0, 40) : "";
-    const why = fieldError(f);
+    const why = fieldError(f) ?? classError(f as CustomFieldDef);
     if (why) out.push(`${key || `field ${i + 1}`}: ${why}`);
     else if (seen.has(key)) out.push(`${key}: is there twice`);
     seen.add(key);
@@ -192,6 +268,37 @@ export function customFieldChangeErrors(
     if (rank(a) < rank(b)) return [`${b.key}: keeps its class ${b.pii_class}; add another field`];
     return [];
   });
+}
+
+/** A JSON value as text, whatever the order of its properties. */
+const canon = (v: unknown): string =>
+  Array.isArray(v)
+    ? `[${v.map(canon).join()}]`
+    : isObject(v)
+      ? `{${Object.keys(v)
+          .sort()
+          .filter((k) => v[k] !== undefined)
+          .map((k) => `${JSON.stringify(k)}:${canon(v[k])}`)
+          .join()}}`
+      : JSON.stringify(v ?? null);
+
+/**
+ * Whether a change of the setting needs a checker (owner, #353): it adds, changes or takes away a
+ * field that holds personal data. What cannot be read as fields counts as personal. The database
+ * guard of `@infrabyx/config` (0014) holds the same rule.
+ */
+export function customFieldsNeedChecker(before: unknown, after: unknown): boolean {
+  const personal = (v: unknown): string =>
+    v === null || v === undefined
+      ? ""
+      : Array.isArray(v)
+        ? (v as unknown[])
+            .filter((f) => !isObject(f) || f["pii_class"] !== "none")
+            .map(canon)
+            .sort()
+            .join("\n")
+        : canon(v);
+  return personal(before) !== personal(after);
 }
 
 export type CustomFieldValue = string | number | boolean | string[];

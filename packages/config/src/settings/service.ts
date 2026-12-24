@@ -4,6 +4,7 @@
 import {
   customFieldChangeErrors,
   customFieldErrors,
+  customFieldsNeedChecker,
   type CustomFieldDef,
 } from "@infrabyx/contracts/custom-fields";
 import { IpbError } from "@infrabyx/contracts/errors";
@@ -557,7 +558,7 @@ export class SettingsService {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
     await this.assertCustomFields(tx, def, target, value);
-    const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, value));
+    const riskClass = await this.changeClass(tx, ctx, def, target, value);
     // With a checker the approval decides the version, notice included; without one it would apply now.
     if (!riskClass) assertNoNotice(def);
     const versions = this.o.store.versions;
@@ -745,7 +746,7 @@ export class SettingsService {
             await this.assertTighten(tx, ctx, def, target, v.value);
             await this.assertCustomFields(tx, def, target, v.value);
           }
-          const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, v.value));
+          const riskClass = await this.changeClass(tx, ctx, def, target, v.value);
           if (riskClass) {
             if (!this.o.approvals)
               throw new Error(
@@ -959,7 +960,8 @@ export class SettingsService {
         }
         this.assertWritable(ctx, def, target, opts.stepUp);
         this.assertNotReached(def, v);
-        if (def.mc) {
+        // A change that needed no checker (a tenant's field without personal data) is taken back alone.
+        if (def.mc && !(isCustomFieldsKey(def.key) && v.approvalRequestId === null)) {
           if (!this.o.approvals)
             throw new Error(
               `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
@@ -1320,7 +1322,7 @@ export class SettingsService {
         detail: `${key}: a field that holds personal data needs a checker; add it after the tenant exists`,
         meta: { key, tier: "TENANT" },
       });
-    if (def.mc)
+    if (def.mc && !isCustomFieldsKey(key))
       throw new IpbError("IPB-UX-008", {
         detail: `${key} changes under maker-checker; set it after the tenant exists`,
         meta: { key, tier: "TENANT" },
@@ -1468,6 +1470,23 @@ export class SettingsService {
   }
 
   /**
+   * The risk class of a change, or false when it needs no checker. A tenant's own fields need one
+   * only when a field with personal data is added, changed or taken away (owner, #353).
+   */
+  private async changeClass(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    target: SettingScopeRef,
+    value: unknown,
+  ): Promise<SettingDef["mc"] | SettingDef["mcDeactivate"] | false> {
+    if (!def.mc) return this.deactivationClass(tx, ctx, def, target, value);
+    if (!isCustomFieldsKey(def.key)) return def.mc;
+    const stored = await this.o.store.read(tx, def.key, [target]);
+    return (await this.needsChecker(tx, ctx, def, value, stored, target)) ? def.mc : false;
+  }
+
+  /**
    * `mcDeactivate` keys: a false needs a checker whenever the setting is on at this scope, stored or
    * inherited (owner answer #347 (2)), and so does removing a stored true (null) when that would
    * switch the setting off (owner answer #338 (3)).
@@ -1493,7 +1512,12 @@ export class SettingsService {
     stored: readonly StoredSetting[],
     ref: SettingScopeRef,
   ): Promise<boolean> {
-    if (def.locked || def.mc) return true;
+    if (def.locked) return true;
+    if (def.mc)
+      return (
+        !isCustomFieldsKey(def.key) ||
+        customFieldsNeedChecker(stored.find((r) => sameRef(r, ref))?.value, value)
+      );
     return !!def.mcDeactivate && (await this.switchesOff(tx, ctx, def, value, stored, ref));
   }
 

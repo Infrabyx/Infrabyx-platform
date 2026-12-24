@@ -4288,7 +4288,7 @@ const bundle = await sealBundle({
 - The files are held in memory: 256 MiB together by default (`maxBytes`, at most 1 GiB). Run it in a worker.
 - Whoever receives the ZIP checks it offline with the verifier inside, or with `infrabyx-export verify <bundle.zip>`.
 
-## 7mg. Fields that a tenant adds to a record (`@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/ui` minors; PR-LD-07; R1-D-614)
+## 7mg. Fields that a tenant adds to a record (`@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/ui` minors; PR-LD-07; R1-D-614, R1-D-619)
 
 ```tsx
 import { checkCustomFieldValues, readCustomFields } from "@infrabyx/contracts/custom-fields";
@@ -4311,12 +4311,14 @@ if (r.faults.length === 0) save(r.values, { seal: [...r.personal, ...r.sensitive
 
 - **The definition** is the setting `cst.custom_fields.<record_type>`, a list of at most 50 fields: `key`, `label` (and `labels` by language), `hint`, `type` (`text`, `long_text`, `integer`, `decimal`, `date`, `choice`, `choices`, `yes_no`), `pii_class` (`none`, `personal`, `sensitive`), `required`, `max_length`, `min`, `max`, `options`, `help_key`, `retired`. A definition that is not right is refused with `IPB-UX-008` before a checker sees it. There is no pattern of the tenant's own, because a hostile one can stop a server.
 - **A field in use** is retired, never removed. It keeps its type, and its class can only rise. When a class rises, seal the values you already hold.
-- **Every change asks a checker for now**, also for a field without personal data (question #353).
+- **A checker** is asked only when a field with personal data is added, changed, retired or given a higher class (owner, #353; class R2). A field without personal data applies at once. The database guard holds the same rule.
+- **The class is chosen, never assumed.** Without `pii_class` the definition is refused. A name, hint, translation or option that points to a PAN, account, card, phone, e-mail, birth date, health, caste or religion cannot be `none`: `customFieldLooksPersonal` says which. The words are English and Hindi; for other languages only an example value is recognised, so ask the person who adds the field to think about the class.
+- **Never kept:** a field for an Aadhaar number, a password, a PIN or a one-time code is refused whatever its class. A postal "PIN code" is allowed.
 - **Values** stay in your own table, for example in one `jsonb` column. `personal` and `sensitive` name the keys to seal and to keep out of logs, search and exports to other parties. Name them in your export map and your erasure.
 - **Old records:** a value that does not change is accepted although a rule changed since, and an option that was taken away stays chosen.
 - **Aadhaar:** a field that asks for the number, and a text or a whole number that looks like one, are refused.
 - **Dates:** give `dateField` to draw your `BusinessDatePicker`; without it a plain date input is used.
-- **Adopt:** no migration. If you already store something under this key in a form of your own, change it to this one: the next change of the setting is refused otherwise. `Field` now also takes `min` and `max`.
+- **Adopt:** migration `config/0014`, then `infrabyx-migrate --settings` if you load the guard's rules; until then the guard refuses a change that no checker approved. If you already store something under this key in a form of your own, change it to this one: the next change of the setting is refused otherwise. `Field` now also takes `min` and `max`.
 
 ## 7mh. Checking a tenant's own files before you take them in (`@infrabyx/contracts` minor; PR-FBX-104, step 1; R1-D-616)
 
@@ -4341,8 +4343,8 @@ const report = checkIntakeFiles([
   ten of which looks like an Aadhaar number, and never on a column in which people type freely.
 - **The report** has the wrong cells, the doubles and the links to nobody, by file, row number and column. It never holds a value, so you
   may show, store and log it. It lists 5,000 findings at most; the counts are complete. Run your own rules after it.
-- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows once the owner has
-  decided how long staged rows stay (#355).
+- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows, off until
+  the owner says yes for your product (#355).
 
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 

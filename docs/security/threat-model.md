@@ -3490,6 +3490,7 @@ lock to end; a device they used before is not affected.
 - **Hostile definitions:** plain text only, drawn by React as text. No patterns, so no slow regular expression; bounded counts and lengths; unknown properties are refused.
 - **Values that skip the form:** the server checks with the same definitions; an unknown or retired key is a fault, never stored.
 - **Left to the product:** sealing the values it is told are personal, and naming them in its export map and its erasure.
+- **E (personal data filed as none, to pass without a checker; R1-D-619):** words and example values in the key, label, hint, translations and options refuse the class `none`; the guard compares every field with another class, and one with no class, with what is stored. **Residual:** a harmless name in a field that people fill with personal data, and words in languages other than English and Hindi.
 
 ### 3.333 A tenant's own files, read against a template (`@infrabyx/contracts/intake`, PR-FBX-104 step 1, R1-D-616)
 
