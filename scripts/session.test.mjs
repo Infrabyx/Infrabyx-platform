@@ -40,6 +40,7 @@ function repo(failing) {
   chmodSync(join(bin, "npx"), 0o755);
   stub(join(bin, "prettier"), "format");
   stub(join(bin, "eslint"), "eslint");
+  stub(join(bin, "commitlint"), "title");
   stub(join(bin, "gitleaks"), "secrets");
   const env = {
     ...process.env,
@@ -104,7 +105,14 @@ describe("the session's scripts", () => {
     },
   );
 
-  it.each(["format", "eslint", "ipb-check", "export map", "secrets"])(
+  it("commit nothing under a title that commitlint refuses", () => {
+    const r = repo("title");
+    const out = r.run("commit.sh", "docs,test: a change", r.trailer);
+    expect(out.status).toBe(3);
+    expect(r.git("rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  it.each(["format", "eslint", "ipb-check", "export map", "title", "secrets"])(
     "push nothing when %s fails",
     (check) => {
       const r = repo(check);

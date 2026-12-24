@@ -11,5 +11,6 @@ git add -A
 message="$(mktemp)"
 trap 'rm -f "$message"' EXIT
 { echo "$title"; cat "$trailer"; } >"$message"
+npx commitlint --edit "$message"
 git commit --quiet --file="$message"
 git log --oneline -1
