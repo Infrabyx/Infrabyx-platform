@@ -546,6 +546,8 @@ export class SettingsService {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
     const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, value));
+    // With a checker the approval decides the version, notice included; without one it would apply now.
+    if (!riskClass) assertNoNotice(def);
     const versions = this.o.store.versions;
     // The immediate path keeps one ledger entry, `settings.setting.change`: the version row is its
     // readable side, as the change row is (config/0007, R1-D-503).
@@ -1355,6 +1357,7 @@ export class SettingsService {
     }
     // A request raised before config/0007: applied on approval, for an immediate key only.
     assertImmediate(def);
+    assertNoNotice(def);
     if (this.o.store.versions) {
       const v = await this.insertVersion(tx, tx.ctx, def, target, payload.value, {
         effectiveFrom: null,
@@ -1378,6 +1381,64 @@ export class SettingsService {
       payload.value,
       requestId,
     );
+  }
+
+  /**
+   * Schedule a value that a product's own approved action decided, in that action's transaction
+   * (PR-FBX-103): from `effectiveFrom`, or as soon as the key allows, never before the key's notice
+   * days and mode (IPB-UX-013). As with `applyApproved`, the caller is the approval's executor.
+   *
+   * For a key that only the system changes (`change: ["system"]`, no `mc`), so that the product's
+   * action is the one way to it. A key under the platform's maker-checker is refused: its checkers
+   * approve the version itself (`propose`, `submit`), as the database guard asks.
+   */
+  async scheduleApproved(
+    tx: Tx,
+    change: Pick<SettingChangePayload, "key" | "tier" | "scopeId" | "value"> & {
+      effectiveFrom?: Date | string;
+      reason?: string;
+    },
+    requestId: string,
+  ): Promise<SubmitResult> {
+    const def = this.defOf(change.key);
+    const target = { tier: change.tier, scopeId: change.scopeId };
+    const value = change.value ?? null;
+    if (tx.ctx.principal.type === "agent" || tx.ctx.principal.type === "external")
+      throw new IpbError("IPB-UX-011", {
+        detail: `${def.key}: an approved change is applied for a person or a service`,
+        meta: { key: def.key },
+      });
+    if (typeof requestId !== "string" || !requestId.trim())
+      throw new RangeError("scheduleApproved needs the approval request's id");
+    if (def.locked)
+      throw new IpbError("IPB-SEC-020", {
+        detail: `${def.key} is platform-locked`,
+        meta: { key: def.key },
+      });
+    if (def.mc || def.mcDeactivate || !def.change.every((c) => c === "system"))
+      throw new IpbError("IPB-UX-014", {
+        detail: `${def.key}: only a key that the system alone changes is scheduled by a product's own approval; propose and submit a version`,
+        meta: { key: def.key },
+      });
+    const chosen =
+      change.effectiveFrom === undefined ? null : instantOf(change.effectiveFrom, "effectiveFrom");
+    if (chosen) await this.assertInstant(def, tx.ctx.tenantId, chosen, this.now());
+    const reason = checkReason(change.reason, false);
+    if (value !== null) {
+      assertWithin(def, target, value);
+      await this.assertTighten(tx, tx.ctx, def, target, value);
+    }
+    const versions = this.needVersions();
+    const draft = await this.insertVersion(tx, tx.ctx, def, target, value, {
+      effectiveFrom: chosen,
+      reason,
+    });
+    const v = await versions.update(tx, draft.id, {
+      status: "DRAFT",
+      mcRequestId: requestId,
+    });
+    await this.ledgerVersion(tx, "submit", v);
+    return this.decide(tx, tx.ctx, def, v, requestId);
   }
 
   /**
@@ -1751,6 +1812,15 @@ function assertImmediate(def: SettingDef): void {
     throw new IpbError("IPB-UX-014", {
       detail: `${def.key} takes effect ${effectiveModeOf(def)}; propose and submit a dated version`,
       meta: { key: def.key, effective_mode: effectiveModeOf(def) },
+    });
+}
+
+/** A key with days of notice never changes at once (R1-D-608): its new value is a dated version. */
+function assertNoNotice(def: SettingDef): void {
+  if ((def.minNoticeDays ?? 0) > 0)
+    throw new IpbError("IPB-UX-014", {
+      detail: `${def.key} needs ${def.minNoticeDays} days' notice; propose and submit a dated version`,
+      meta: { key: def.key, min_notice_days: def.minNoticeDays },
     });
 }
 

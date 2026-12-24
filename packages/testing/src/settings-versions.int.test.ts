@@ -37,6 +37,14 @@ const fee: SettingDef = {
   source: "PR-FBX-15 fixture",
 };
 const rate: SettingDef = { ...fee, key: "fbx.loan.rate_bps", default: 1200, mc: "R4" };
+/** Only the system changes it: a product's own approved action does, on a day (PR-FBX-103). */
+const codes: SettingDef = {
+  ...fee,
+  key: "fbx.pay.return_codes",
+  change: ["system"],
+  effectiveMode: "immediate",
+  minNoticeDays: 30,
+};
 const IDLE = "trust.auth.session_idle_minutes";
 const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
 const TA = { tenantId: "tnt_a" };
@@ -86,7 +94,7 @@ beforeAll(async () => {
     audit: db.audit,
     approvals,
     product: "FBX",
-    registry: new SettingsRegistry([...defaultRegistry.all(), fee, rate]),
+    registry: new SettingsRegistry([...defaultRegistry.all(), fee, rate, codes]),
     businessCalendar,
     now: () => new Date(clock),
   });
@@ -335,5 +343,41 @@ describe("effective-dated settings on PostgreSQL (PR-FBX-15, R1-D-503)", () => {
       "select 1 from config.setting_version where scope_id = 'usr_erased'",
     );
     expect(left.rowCount).toBe(0);
+  });
+
+  it("a product's own approval schedules a value, all or nothing with its transaction (PR-FBX-103)", async () => {
+    const start = clock;
+    const request = newId("apr");
+    const day = new Date(start + 31 * 86_400_000);
+    const run = (effectiveFrom: Date, then: () => void = () => undefined) =>
+      db.kernel.mutate(checker, async (tx) => {
+        const r = await svc.scheduleApproved(
+          tx,
+          { key: codes.key, ...T, value: 7, effectiveFrom, reason: "Borrowers told" },
+          request,
+        );
+        then();
+        return r;
+      });
+    expect(await code(run(new Date(start + 29 * 86_400_000)))).toBe("IPB-UX-013");
+    const fail = () => {
+      throw new Error("the product's own step failed");
+    };
+    expect(await code(run(day, fail))).toMatch(/own step failed/);
+    expect(await statuses(codes.key)).toEqual([]);
+    const r = await run(day);
+    expect(r.status).toBe("scheduled");
+    expect((await svc.explain(checker, codes.key, TA)).value).toBe(100);
+    clock = day.getTime() + 1000;
+    expect((await svc.activateDue(sweeper)).activated).toContain(
+      "versionId" in r ? r.versionId : "",
+    );
+    expect(await statuses(codes.key)).toEqual(["ACTIVE:7"]);
+    const kept = await db.admin.query<{ mc_request_id: string }>(
+      "select mc_request_id from config.setting_change where key = $1",
+      [codes.key],
+    );
+    expect(kept.rows).toEqual([{ mc_request_id: request }]);
+    clock = start;
   });
 });
