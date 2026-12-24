@@ -106,7 +106,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
 - **Next, in this order:** the #344
-  sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048.
+  sample (sent to the owner on 24 Dec, two files); then PR-EQ-032 to 048; then PR-EQ-052 (1) and (2), the rest of 052, 049, 050 and
+  051 (owner, 24 Dec). EquatorCl adopts run 729 in its next chat.
 - **Dated:** Keycloak 26.8.4-1 by digest on or after 29 Dec 2026, 17:59 IST; the Debian check by 30 Dec; ask the owner
   before any waiver is renewed on 15 Jan 2027.
 
