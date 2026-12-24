@@ -1,5 +1,16 @@
 # @infrabyx/workflow
 
+## 1.16.6
+
+### Patch Changes
+
+- Updated dependencies [2472e9e]
+  - @infrabyx/contracts@1.98.0
+  - @infrabyx/config@1.40.4
+  - @infrabyx/crypto@1.22.10
+  - @infrabyx/export@1.23.1
+  - @infrabyx/tenancy@1.48.1
+
 ## 1.16.5
 
 ### Patch Changes

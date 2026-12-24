@@ -1,5 +1,18 @@
 # @infrabyx/fakes
 
+## 1.24.0
+
+### Minor Changes
+
+- 2472e9e: Data schemas for the seven dispute events of Specification §6.9, with a basis that must hold up and strict views for a borrower's product; the fake lender and two contract cases for them (PR-UDF-144). One published list of complaint codes: `GRIEVANCE_CODES` (PR-UDF-145). Guide §7lu.
+
+### Patch Changes
+
+- Updated dependencies [2472e9e]
+  - @infrabyx/contracts@1.98.0
+  - @infrabyx/config@1.40.4
+  - @infrabyx/crypto@1.22.10
+
 ## 1.23.10
 
 ### Patch Changes
