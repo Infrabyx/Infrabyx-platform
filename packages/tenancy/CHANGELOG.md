@@ -1,5 +1,14 @@
 # @infrabyx/tenancy
 
+## 1.48.1
+
+### Patch Changes
+
+- Updated dependencies [2472e9e]
+  - @infrabyx/contracts@1.98.0
+  - @infrabyx/config@1.40.4
+  - @infrabyx/crypto@1.22.10
+
 ## 1.48.0
 
 ### Minor Changes
