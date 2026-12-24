@@ -84,7 +84,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 727               | `config` 0011, `tenancy` 0045; then `infrabyx-migrate --settings` again if the guard is loaded |
 | run 729               | `notify` 0011                                                                                  |
 | run 731               | `connectors` 0020                                                                              |
-| the release of #783   | `tenancy` 0046, 0047                                                                           |
+| run 733               | `tenancy` 0046, 0047                                                                           |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -101,7 +101,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   unit test's setup a minute on a busy runner, and ends a race in the form test that failed on `main`. Version PR #781, `08b97a0`.
   No note of its own (owner). Release run 731 (51474347662): 23 of 23 attested, log entries 4572827236 to 4572831273, checksums equal.
 - **[#782](https://github.com/Infrabyx/Infrabyx-platform/pull/782), `1b24281`:** PR-OH-22 and PR-OH-24 (R1-D-582, R1-D-583; guide §7ld; migrations `tenancy`
-  0046 and 0047). Version PR #783, `aba75b3`. One CI job hung on a browser download and was run again once; the step now
+  0046 and 0047). Version PR #783, `aba75b3`; release run 733 (51491466502): 23 of 23 attested, log entries 4573307383 to 4573322715, checksums equal. One CI job hung on a browser download and was run again once; the step now
   has a time limit.
 - **Merged since, for the next release:**
   - #345 (R1-D-587; guide §7lh; migration `consent` 0009): one register of what people ask about their own data.
