@@ -250,6 +250,17 @@ export function exportMapGate(i: GateInput): GateResult {
       for (const [key, c] of [
         ["asOf", e.asOf?.column],
         ["reversalOf", e.reversalOf?.column],
+        ["subject", e.subject?.column],
+        ["attach", e.attach?.key],
+        ["attach", e.attach?.sha256],
+        ["attach", e.attach?.name],
+        ...(e.opens ?? []).flatMap(
+          (o) =>
+            [
+              ["opens", o.column],
+              ["opens", o.keyIdColumn],
+            ] as const,
+        ),
       ] as const)
         if (c !== undefined && !cols.has(c))
           findings.push(

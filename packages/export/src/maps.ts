@@ -162,3 +162,23 @@ export function assertExportable(
       throw new IpbError("IPB-EXP-004", { meta: { field: `${entity}.${f}` } });
   }
 }
+
+/**
+ * The column an `opens` entry carries opened (PR-LD-27, R1-D-605): it must exist and have a data
+ * class. A SECRET one is never opened, nor one that holds or is named after Aadhaar or card data.
+ */
+export function assertOpenable(
+  entity: string,
+  o: { field: string; column: string },
+  columns: readonly ColumnInfo[],
+): ColumnInfo {
+  const c = columns.find((x) => x.name === o.column);
+  if (!c) throw new Error(`export map opens ${entity}.${o.column}, which does not exist`);
+  if (
+    !["PUBLIC", "INTERNAL", "CONFIDENTIAL", "REGULATED"].includes(c.dataClass) ||
+    NEVER_EXPORTED.test(o.column) ||
+    NEVER_EXPORTED.test(o.field)
+  )
+    throw new IpbError("IPB-EXP-004", { meta: { field: `${entity}.${o.column}` } });
+  return c;
+}

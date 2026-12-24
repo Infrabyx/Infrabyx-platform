@@ -3440,6 +3440,19 @@ lock to end; a device they used before is not affected.
 - **A wrong translation taken for the original.** Every answer is marked as a machine's, and lost terms are named.
 - **A person written to after saying no.** Consent is needed for each channel, and a "no" outlives a second upload and the person's removal at the provider.
 
+### 3.326 Exports with opened values, files and own maps (PR-LD-25, PR-LD-27, PR-OH-35; R1-D-605)
+
+- **One person takes readable copies of sealed values.** An export that opens any needs a second person with a fresh second factor. The ledger names the opened columns, never a value.
+- **A map opens what must stay sealed.** SECRET and unclassified columns are refused when the export runs, against the live database.
+- **What was approved is not what runs.** A job that opens values stops when the map's version changed. A job of an own map that is gone fails; it never runs under another map.
+- **Another subject's or another tenant's records.** RLS keeps the tenant, and the subject is a condition on every entity of the map; a map where one entity has none is refused at start-up. Tested with two tenants and two subjects.
+- **A record points at another tenant's file.** Only keys under the tenant's own prefix are read; the rest are listed as left out.
+- **A file changed since it was recorded.** Its SHA-256 is compared when the archive is packed and again when it is written.
+- **A file name that escapes its folder or hides its type.** Path signs, control and direction characters are removed, and each file lies in a folder of its record's id.
+- **A malicious file reaches the customer.** Files in quarantine are left out. The archive does not scan: the product attaches only files that passed its upload check. Residual, and in the guide.
+- **Something is missing and nobody notices.** Every file left out is listed with its reason and counted on the job. A value that cannot be opened stops the export.
+- **Memory.** Files are held in memory while the archive is written; the limits are 256 MiB by default and 1 GiB at most.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
