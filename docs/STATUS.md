@@ -122,7 +122,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   **Announced** to the four products as a security note; the texts for ComplyCl and LawDocsCl went to the owner.
 - **[#795](https://github.com/Infrabyx/Infrabyx-platform/pull/795), `14f4600`:** PR-EQ-033, 034 and 047 (R1-D-588; guide §7li; migration `brand` 0004). Version PR [#796](https://github.com/Infrabyx/Infrabyx-platform/pull/796),
   `e3fbffe`; release run 745 (51546313688): 2 of 2 attested, log entries 4575979712 to 4575981703, checksums equal.
-- **[#797](https://github.com/Infrabyx/Infrabyx-platform/pull/797), `9be6b80`:** PR-EQ-036, 037, 038, 042 and 048 (R1-D-589; guide §7lj). Version PR [#798](https://github.com/Infrabyx/Infrabyx-platform/pull/798).
+- **[#797](https://github.com/Infrabyx/Infrabyx-platform/pull/797), `9be6b80`:** PR-EQ-036, 037, 038, 042 and 048 (R1-D-589; guide §7lj). Version PR [#798](https://github.com/Infrabyx/Infrabyx-platform/pull/798),
+  `f939c3e`; release run 747 (51553740472): 5 of 5 attested, log entries 4576444248 to 4576445459, checksums equal.
+- **[#799](https://github.com/Infrabyx/Infrabyx-platform/pull/799), `cc44c63`:** PR-EQ-040, 043 and 045 (R1-D-590 to 592; guide §7lk, §7ll, §7ln; migration `notify` 0012).
+  Version PR [#800](https://github.com/Infrabyx/Infrabyx-platform/pull/800), `c22ca79`; release run 749 (51563178761): 23 of 23 attested, log entries 4576917064 to 4576931554, checksums equal.
+- **Security, found here (R1-D-622):** a crafted HTML reply could hold up the process of a product that has replies on. Its own pull request and release, before PR-EQ-049.
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
