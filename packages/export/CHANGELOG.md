@@ -1,5 +1,16 @@
 # @infrabyx/export
 
+## 1.23.0
+
+### Minor Changes
+
+- d6fc8e3: `ui`: a zero in a stacked column draws and links nothing, the end labels of a line chart no longer overlap, and `ValidatedForm` takes `encType` (PR-FBX-109, PR-OH-36). `tenancy`: field encryption takes the seeds' tenants on the `local` KMS adapter (PR-OH-28). `export`: `readXlsx` reports formulas and merged ranges (PR-OH-31). Guide §7lt.
+
+### Patch Changes
+
+- Updated dependencies [d6fc8e3]
+  - @infrabyx/tenancy@1.48.0
+
 ## 1.22.0
 
 ### Minor Changes

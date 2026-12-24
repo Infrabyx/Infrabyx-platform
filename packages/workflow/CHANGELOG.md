@@ -1,5 +1,13 @@
 # @infrabyx/workflow
 
+## 1.16.5
+
+### Patch Changes
+
+- Updated dependencies [d6fc8e3]
+  - @infrabyx/tenancy@1.48.0
+  - @infrabyx/export@1.23.0
+
 ## 1.16.4
 
 ### Patch Changes
