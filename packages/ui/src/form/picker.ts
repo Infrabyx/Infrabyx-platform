@@ -16,6 +16,13 @@ const PARTS =
 
 /** The element to focus for an error's field: itself, or the first part of a composite one. */
 export function focusTarget(el: HTMLElement): HTMLElement {
+  // A date that is whole beside a time that is not: the gap is in the time.
+  if (!el.querySelector("[role=spinbutton][data-placeholder]")) {
+    const time = el
+      .closest(`[${WIDGET_ATTR}]`)
+      ?.querySelector<HTMLElement>(".ibx-datepicker__time [role=spinbutton][data-placeholder]");
+    if (time) return time;
+  }
   return el.matches(`${PARTS}, [tabindex]`) ? el : (el.querySelector<HTMLElement>(PARTS) ?? el);
 }
 

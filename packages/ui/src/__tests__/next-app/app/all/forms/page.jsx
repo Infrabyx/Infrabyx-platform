@@ -4,7 +4,7 @@
 // views (`BulkActionBarView`, `VirtualTableView`) are given their strings as plain data, as a
 // product's server component may render them. Synthetic and generic data.
 import { Button } from "@infrabyx/ui";
-import { BusinessDatePicker } from "@infrabyx/ui/date-picker";
+import { BusinessDatePicker, BusinessDateTimePicker } from "@infrabyx/ui/date-picker";
 import { AmountField, ValidatedForm } from "@infrabyx/ui/form";
 import { messages } from "@infrabyx/ui/i18n";
 import { StageBoard, StageBoardView } from "@infrabyx/ui/board";
@@ -59,6 +59,16 @@ export default function Page() {
           nonBusinessDates={["2026-11-14"]}
           weeklyOff={[0]}
           required
+          t={t}
+        />
+        <BusinessDateTimePicker
+          id="received-at"
+          label="Received"
+          helpKey="hlp.received.at"
+          businessDate="2026-11-30"
+          defaultValue="2026-11-27T09:05"
+          max="2026-11-30T18:00"
+          allowNonBusinessDays
           t={t}
         />
         <Button type="submit" variant="primary">

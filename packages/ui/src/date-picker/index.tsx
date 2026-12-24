@@ -6,10 +6,10 @@
 // day, in range), which is the check that counts.
 import { HelpButton, type HelpEntry } from "../components/help.js";
 import { messages, type Messages } from "../i18n/messages.js";
-import { displayIso } from "./iso.js";
+import { displayIso, displayIsoTime } from "./iso.js";
 import { BusinessDatePickerView } from "./view.js";
 
-export { displayIso } from "./iso.js";
+export { displayIso, displayIsoTime } from "./iso.js";
 export type { BusinessDatePickerStrings } from "./view.js";
 
 const en = messages("en-IN");
@@ -43,6 +43,19 @@ export interface BusinessDatePickerProps {
 
 /** A date field with typed DD-MM-YYYY entry and a business-day calendar (standard §5). */
 export function BusinessDatePicker(p: BusinessDatePickerProps) {
+  return picker(p, false);
+}
+
+/**
+ * A date and a time in India time (PR-FBX-1008): typed DD-MM-YYYY with the calendar, and beside it
+ * a typed 24-hour HH:MM. `defaultValue`, `min`, `max` and the posted value are `YYYY-MM-DDTHH:MM`
+ * without a zone: the server reads them as IST. `businessDate` stays a date.
+ */
+export function BusinessDateTimePicker(p: BusinessDatePickerProps) {
+  return picker(p, true);
+}
+
+function picker(p: BusinessDatePickerProps, withTime: boolean) {
   const t = p.t ?? en;
   const struck = !!(p.nonBusinessDates?.length || p.weeklyOff?.length);
   return (
@@ -61,6 +74,7 @@ export function BusinessDatePicker(p: BusinessDatePickerProps) {
       {...(p.nonBusinessDates ? { nonBusinessDates: p.nonBusinessDates } : {})}
       {...(p.weeklyOff ? { weeklyOff: p.weeklyOff } : {})}
       {...(p.allowNonBusinessDays ? { allowNonBusinessDays: true } : {})}
+      {...(withTime ? { withTime: true } : {})}
       locale={t.locale === "hi-IN" ? "hi-IN" : "en-IN"}
       helpKey={p.helpKey}
       strings={{
@@ -69,14 +83,18 @@ export function BusinessDatePicker(p: BusinessDatePickerProps) {
         openCalendar: t.t("ui.date.open_calendar", { label: p.label }),
         previousMonth: t.t("ui.date.previous_month"),
         nextMonth: t.t("ui.date.next_month"),
-        missing: p.validation?.valueMissing ?? t.t("ui.date.missing"),
-        incomplete: p.validation?.incomplete ?? t.t("ui.date.incomplete"),
+        missing:
+          p.validation?.valueMissing ?? t.t(withTime ? "ui.date.time_missing" : "ui.date.missing"),
+        incomplete:
+          p.validation?.incomplete ??
+          t.t(withTime ? "ui.date.time_incomplete" : "ui.date.incomplete"),
         legend: t.t(struck ? "ui.date.legend" : "ui.date.legend_plain", {
           date: displayIso(p.businessDate),
         }),
         notBusinessDay: t.t("ui.date.not_business_day"),
-        beforeMin: p.min ? t.t("ui.date.before_min", { min: displayIso(p.min) }) : "",
-        afterMax: p.max ? t.t("ui.date.after_max", { max: displayIso(p.max) }) : "",
+        beforeMin: p.min ? t.t("ui.date.before_min", { min: displayIsoTime(p.min) }) : "",
+        afterMax: p.max ? t.t("ui.date.after_max", { max: displayIsoTime(p.max) }) : "",
+        ...(withTime ? { time: t.t("ui.date.time") } : {}),
       }}
     />
   );
