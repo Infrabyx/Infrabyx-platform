@@ -2,7 +2,11 @@
 // answers #342 and #343; R1-D-578, R1-D-579; tenancy/0045).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
-import type { IdentityPasskey, VerifiedClaims } from "@infrabyx/contracts/ports";
+import type {
+  IdentityPasskey,
+  IdentityPasskeyEvent,
+  VerifiedClaims,
+} from "@infrabyx/contracts/ports";
 import { newId } from "@infrabyx/crypto";
 import {
   BreakGlass,
@@ -41,7 +45,17 @@ let keys: StaffKeys;
 /** The identity provider: keys by subject; a subject in `down` cannot be read. */
 const idp = new Map<string, IdentityPasskey[]>();
 const down = new Set<string>();
+/** Its events, by subject; `keeps` false: the realm keeps none. */
+const told = new Map<string, IdentityPasskeyEvent[]>();
+let keeps = true;
+const asked: Date[] = [];
 const identity = {
+  passkeyEventsOf: async (tid: string, sub: string, since: Date) => {
+    expect(tid).toBe(P);
+    if (!keeps) throw Object.assign(new Error("none kept"), { meta: { reason: "not_enabled" } });
+    asked.push(since);
+    return (told.get(sub) ?? []).filter((e) => new Date(e.at) >= since);
+  },
   passkeysOf: async (tid: string, sub: string) => {
     expect(tid).toBe(P);
     if (down.has(sub)) throw new Error("the identity provider does not answer");
@@ -334,6 +348,98 @@ describe("owner answer #343: a new key on a staff account", () => {
     down.add(`sub-${OPS}`);
     await expect(staff.request(at(OPS), claims(OPS), ask)).rejects.toThrow(/does not answer/);
     down.clear();
+  });
+
+  it("announces a key added and removed between two reads, once (#347 (1))", async () => {
+    const sub = `sub-${SEC}`;
+    let n = 0;
+    const tell = (what: "added" | "removed", t: number, o: Partial<IdentityPasskeyEvent> = {}) => {
+      const e = { id: `ev-${++n}`, what, kind: "passkey" as const, at: new Date(t).toISOString() };
+      told.set(sub, [...(told.get(sub) ?? []), { ...e, ...o }]);
+    };
+    // The watch began an hour ago, so the events below come after it.
+    await db.admin.query(
+      "update tenancy.staff_key_read set first_read_at = now() - interval '1 hour'",
+    );
+    await keys.sync();
+    const count = async () => (await events("StaffKeyAdded")).length;
+    let before = await count();
+    const t = Date.now();
+
+    // One came and went, with both events; its real id is kept, for the ledger.
+    tell("added", t - 5000);
+    tell("removed", t - 4000, { keyId: "sec-gone" });
+    expect(await keys.sync()).toMatchObject({
+      added: 0,
+      announced: 1,
+      unseen: 1,
+      eventsRead: true,
+      unread: [],
+    });
+    expect((await events("StaffKeyAdded")).at(-1)).toMatchObject({
+      user_id: SEC,
+      kind: "passkey",
+      added_at: new Date(t - 5000).toISOString(),
+      removed_at: new Date(t - 4000).toISOString(),
+    });
+    expect((await ledger("security.staff_key.added")).at(-1)).toMatchObject({ resource_id: SEC });
+    // Read again, with the same events in the overlap: nothing new.
+    expect(await keys.sync()).toMatchObject({ announced: 0, unseen: 0 });
+    expect(await count()).toBe(before + 1);
+
+    // A key that stays accounts for one event of its kind only: another within the same seconds, and
+    // removed by an administrator, which leaves no event of the person's own, is told of as well.
+    before = await count();
+    give(SEC, "sec-stays", "passkey", new Date(t - 2500));
+    tell("added", t - 2400);
+    tell("added", t - 2000);
+    expect(await keys.sync()).toMatchObject({ added: 1, announced: 2, unseen: 1 });
+    // Its removal is stored late: the same key, no second notice.
+    tell("removed", t - 1500, { keyId: "sec-late" });
+    expect(await keys.sync()).toMatchObject({ announced: 0 });
+    // A second factor is another kind.
+    tell("added", t - 1000, { kind: "second_factor" });
+    expect(await keys.sync()).toMatchObject({ unseen: 1 });
+    expect(await count()).toBe(before + 3);
+
+    // The removal of a key that is known is no news, and it counts as held by nobody.
+    idp.set(
+      sub,
+      idp.get(sub)!.filter((k) => k.id !== "sec-stays"),
+    );
+    tell("removed", Date.now(), { keyId: "sec-stays" });
+    expect(await keys.sync()).toMatchObject({ removed: 1, unseen: 0 });
+    expect((await readiness()).securityOfficers).toEqual({ people: 1, withPasskey: 1 });
+    // Without the "added" event, the removal alone still tells.
+    tell("removed", Date.now(), { kind: "passkey", keyId: "ben-ghost" });
+    const ben = `sub-${BEN}`;
+    told.set(ben, [told.get(sub)!.pop()!]);
+    expect(await keys.sync()).toMatchObject({ unseen: 1 });
+    expect(await keys.sync()).toMatchObject({ unseen: 0 });
+  });
+
+  it("says when the events are not read, and catches up from the last read once they are", async () => {
+    keeps = false;
+    expect(await keys.sync()).toMatchObject({ eventsRead: false, unread: [] });
+    expect((await readiness()).warnings).toContain("key_events_off");
+    const old = new StaffKeys({
+      kernel,
+      audit: db.audit,
+      outbox: new PgOutbox(),
+      product: "EQ",
+      identity: { passkeysOf: identity.passkeysOf },
+    });
+    expect(await old.sync()).toMatchObject({ eventsRead: false });
+    keeps = true;
+    // The last read of events was long ago, the keys were read since: the events start from there.
+    await db.admin.query(
+      "update tenancy.staff_key_read set events_read_at = now() - interval '5 hours'",
+    );
+    asked.length = 0;
+    expect(await keys.sync()).toMatchObject({ eventsRead: true });
+    const hours = asked.map((d) => (Date.now() - d.getTime()) / 3_600_000);
+    expect(Math.max(...hours)).toBeCloseTo(6, 1);
+    expect((await readiness()).warnings).not.toContain("key_events_off");
   });
 
   it("lets SQL delete no key and change no date, and shows a tenant nothing", async () => {

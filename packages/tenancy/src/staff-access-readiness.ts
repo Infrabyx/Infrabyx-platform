@@ -22,6 +22,10 @@ export const STAFF_ACCESS_WARNINGS = {
     en: "The passkeys of some platform staff could not be read yet, so they count as people without one. If this stays, check their accounts at the identity provider.",
     hi: "कुछ प्लेटफ़ॉर्म कर्मचारियों की पासकी अभी पढ़ी नहीं जा सकी, इसलिए उन्हें बिना पासकी वाला माना गया है। यदि यह बना रहे तो पहचान प्रदाता पर उनके खाते जाँचें।",
   },
+  key_events_off: {
+    en: "The identity provider's record of passkeys added and removed is not read, so a key that is added and removed again within the hour goes unnoticed. Turn these events on for the staff realm.",
+    hi: "पासकी जोड़ने और हटाने का पहचान प्रदाता का रिकॉर्ड पढ़ा नहीं जा रहा है, इसलिए एक घंटे के भीतर जोड़ी और फिर हटाई गई पासकी का पता नहीं चलेगा। कर्मचारी रियल्म के लिए ये इवेंट चालू करें।",
+  },
   no_passkey: {
     en: "Nobody on the platform staff holds a hardware passkey. Emergency access and staff elevation cannot be used.",
     hi: "प्लेटफ़ॉर्म के किसी कर्मचारी के पास हार्डवेयर पासकी नहीं है। आपातकालीन पहुँच और अस्थायी कर्मचारी पहुँच का उपयोग नहीं हो सकता।",
@@ -67,6 +71,7 @@ interface Counts {
   never_read: number;
   oldest: Date | null;
   stale: boolean;
+  events_off: boolean;
 }
 
 /**
@@ -82,7 +87,7 @@ export async function staffAccessReadiness(
   const c = await kernel.read(ctx, async (tx) => {
     const r = await tx.query<Counts>(
       `with staff as (
-         select m.roles, r.last_read_at,
+         select m.roles, r.last_read_at, r.events_read_at,
                 exists (select 1 from tenancy.staff_key k
                          where k.user_id = u.id and k.kind = 'passkey' and k.removed_at is null) as holds
            from tenancy.membership m
@@ -100,7 +105,9 @@ export async function staffAccessReadiness(
               count(*) filter (where 'PLT_DPO' = any(roles))::int as dpos,
               count(*) filter (where last_read_at is null)::int as never_read,
               min(last_read_at) as oldest,
-              coalesce(min(last_read_at) < now() - make_interval(hours => $2), false) as stale
+              coalesce(min(last_read_at) < now() - make_interval(hours => $2), false) as stale,
+              coalesce(bool_or(last_read_at is not null
+                               and (events_read_at is null or events_read_at < last_read_at)), false) as events_off
          from staff`,
       [PLATFORM_TENANT_ID, STAFF_KEYS_STALE_HOURS],
     );
@@ -111,6 +118,7 @@ export async function staffAccessReadiness(
   else {
     if (c.stale) warnings.push("keys_stale");
     if (c.never_read > 0) warnings.push("keys_unread");
+    if (c.events_off) warnings.push("key_events_off");
     if (c.staff_keys === 0) warnings.push("no_passkey");
     else {
       // One administrator with a key asks; another person who may approve needs a key as well.
