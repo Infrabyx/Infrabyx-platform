@@ -9,6 +9,7 @@
  */
 export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
   "hi-IN": [
+    "ui.table.density_spacious",
     "ui.setting.fixed",
     "ui.settings.search_label",
     "ui.settings.search_placeholder",

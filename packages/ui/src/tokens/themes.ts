@@ -374,7 +374,12 @@ export const SCALES = {
   duration: { fast: 100, base: 200, slow: 300 },
   focusWidth: { normal: 2, enhanced: 4 },
   /** Row height and control height by density in CSS px (IPB-07-13, IPB-07-22; PR-FBX-976). */
-  density: { compact: { row: 36, control: 36 }, comfortable: { row: 44, control: 44 } },
+  density: {
+    compact: { row: 36, control: 36 },
+    comfortable: { row: 44, control: 44 },
+    /** For people who need bigger targets (PR-EQ-032); offered only by a product that chooses to. */
+    spacious: { row: 56, control: 52 },
+  },
   /** Smallest target: 24 px (WCAG 2.2 SC 2.5.8), 44 px where the pointer is coarse (touch). */
   target: { min: 24, touch: 44 },
 } as const;

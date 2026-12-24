@@ -11,6 +11,7 @@
 [data-density="compact"] { --row-height: 2.25rem; --control-min: 2.25rem; }
 [data-density="comfortable"] { --row-height: 2.75rem; --control-min: 2.75rem; }
 @media (pointer: coarse) { :root, [data-density] { --control-min: 2.75rem; --target-min: 2.75rem; } }
+[data-density="spacious"] { --row-height: 3.5rem; --control-min: 3.25rem; --target-min: 2.75rem; }
 :lang(hi) { --font-body: "Inter", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; --font-heading: "Inter", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion]) { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; } }
 :root[data-motion="reduced"] { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; }

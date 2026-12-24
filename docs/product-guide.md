@@ -3956,6 +3956,26 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lg. A third density, "spacious" (`@infrabyx/ui` and `@infrabyx/config` minor; PR-EQ-032; R1-D-586)
+
+For people who need bigger targets. If you do not offer it, nothing on your screens changes.
+
+1. **Run `config` 0013** (`infrabyx-migrate`) before the new version starts. It lets a saved table layout be `spacious`.
+2. **Offer it:** build your registry with
+   `new SettingsRegistry(withSpaciousDensity([...defaultRegistry.all(), ...ownDefs]))` (`@infrabyx/config/settings`).
+   Without this, `ux.density` refuses `spacious`, as before.
+3. **Apply it:** `data-density="spacious"` on `<html>`, from `ux.density`, as for `compact`.
+4. **Tables:** `DataTable`, `DataGrid` and `VirtualTable` take `density="spacious"`. `DensityToggle` shows it when you pass
+   `spaciousHref`, and `ColumnChooser` when you pass `offerSpacious`.
+
+|                    | Compact             | Comfortable         | Spacious             |
+| ------------------ | ------------------- | ------------------- | -------------------- |
+| Table and list row | 36 px               | 44 px               | 56 px                |
+| Button and field   | 36 px (44 on touch) | 44 px               | 52 px, also on touch |
+| Smallest target    | 24 px (44 on touch) | 24 px (44 on touch) | 44 px                |
+
+The text keeps its size at every density. The Hindi label ("खुला") is a draft until your translation review.
+
 ## 7lf. Settings and approvals (`@infrabyx/config` and `@infrabyx/workflow` minor; PR-EQ-039, 041 and 046; R1-D-585)
 
 Nothing changes for you until you use these, except the first point.
