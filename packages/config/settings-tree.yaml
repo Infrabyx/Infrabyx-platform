@@ -19,6 +19,7 @@
 #   product_override, branch_override, role_override  PRODUCT (a lender product code), BRANCH and ROLE
 #                  may set a TENANT, ENTITY or USER key (PR-FBX-15 part (1), owner answer #320)
 #   change     roles that may change it; "self" = the user the value belongs to; "pipeline" = deploy only
+#   change_at  other roles for a tier, in place of change there: { UNIT: [ROLE, ...] } (PR-EQ-039)
 #   mc         maker-checker risk class (R2 | R4 | R5) or false
 #   effective_mode  earliest instant a new value may take effect: immediate (default) | next_business_date |
 #              next_open_period; any mode but immediate changes only through propose and submit (PR-FBX-15, R1-D-503)

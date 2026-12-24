@@ -6,7 +6,9 @@ import {
   SETTING_TIERS,
   SettingCitation,
   tierRank,
+  type SettingTier,
 } from "@infrabyx/contracts/tiers";
+import { tierAllowed } from "./tier-rules.js";
 import type { SettingDef } from "./types.js";
 
 const CIDR =
@@ -213,6 +215,28 @@ const OWNER_FN = /^FN:[A-Z][A-Z0-9_]{1,39}$/;
 const ROLE = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 /** PR-FBX-15 part (3)'s definition metadata (R1-D-509), checked when a registry is built. */
+/** `changeAt` (PR-EQ-039): only tiers the key may be set at, and only roles that can hold there. */
+function changeAtErrors(def: SettingDef): string[] {
+  const k = def.key;
+  if (typeof def.changeAt !== "object" || def.changeAt === null || Array.isArray(def.changeAt))
+    return [`${k}: changeAt gives a list of roles per tier`];
+  if (def.change.some((c) => c === "pipeline" || c === "system"))
+    return [`${k}: changeAt is not for a key the pipeline or system changes`];
+  const out: string[] = [];
+  for (const [tier, roles] of Object.entries(def.changeAt)) {
+    const at = `${k}: changeAt.${tier}`;
+    if (!(SETTING_TIERS as readonly string[]).includes(tier)) out.push(`${at} is not a tier`);
+    else if (!tierAllowed(def, tier as SettingTier)) out.push(`${at}: not settable at that tier`);
+    else if (!Array.isArray(roles) || roles.length < 1 || roles.length > 16)
+      out.push(`${at} has 1 to 16 roles`);
+    else if (new Set(roles).size !== roles.length) out.push(`${at} names a role twice`);
+    else if (tier === "USER" ? roles[0] !== "self" || roles.length > 1 : !roles.every(isRole))
+      out.push(tier === "USER" ? `${at} is ["self"]` : `${at} holds role names`);
+  }
+  return out;
+}
+const isRole = (r: unknown): boolean => typeof r === "string" && ROLE.test(r);
+
 function metadataErrors(def: SettingDef): string[] {
   const out: string[] = [];
   const k = def.key;
@@ -235,6 +259,7 @@ function metadataErrors(def: SettingDef): string[] {
   } else if (def.floor !== undefined) out.push(`${k}: floor is for REGULATORY_FLOOR keys only`);
   if (def.class === "FIXED" && !def.change.every((c) => c === "pipeline" || c === "system"))
     out.push(`${k}: a FIXED key is changed only by the pipeline or system`);
+  if (def.changeAt !== undefined) out.push(...changeAtErrors(def));
   if (def.owner !== undefined && !OWNER_FN.test(def.owner))
     out.push(`${k}: owner is a function such as FN:CCO`);
   if (def.checkerRole !== undefined) {

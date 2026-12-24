@@ -27,13 +27,13 @@ import {
   inChainOrder,
   resolve,
   scopeChain,
-  tierAllowed,
   isScopeId,
   roleChain,
   scopeId,
   unitChain,
   type Resolution,
 } from "./resolve.js";
+import { changeRolesAt, tierAllowed } from "./tier-rules.js";
 import {
   MAX_HISTORY_PAGE,
   PEER_TIERS,
@@ -508,13 +508,14 @@ export class SettingsService {
   }
 
   /**
-   * A UNIT or TENANT write inside the caller's own transaction (LawDocsComply PR-LDC-42, R1-D-121),
+   * A UNIT, TENANT or own USER write inside the caller's own transaction (LawDocsComply PR-LDC-42, R1-D-121;
+   * USER: PR-EQ-046). `null` removes the value at that scope, so the inherited one applies again.
    * so a product changes a setting and its own records atomically. Every check `set` makes applies
    * unchanged: the key is registered, the tier allowed, the principal holds one of the key's
    * registered `change` roles in its own tenant or units (a product's role rules authorise through
    * the roles it registers for its own keys; platform keys keep the platform's), the tighten rule,
    * validation, and the ledger entry and event in this transaction. A key under maker-checker still
-   * returns `pending` with an approval request raised in this transaction. Only UNIT and TENANT.
+   * returns `pending` with an approval request raised in this transaction.
    */
   async setIn(
     tx: Tx,
@@ -524,9 +525,9 @@ export class SettingsService {
     opts: WriteOptions = {},
   ): Promise<SetResult> {
     const def = this.defOf(key);
-    if (target.tier !== "UNIT" && target.tier !== "TENANT")
+    if (target.tier !== "UNIT" && target.tier !== "TENANT" && target.tier !== "USER")
       throw new IpbError("IPB-UX-008", {
-        detail: `${key}: only UNIT and TENANT values are written inside a caller's transaction`,
+        detail: `${key}: only UNIT, TENANT and USER values are written inside a caller's transaction`,
         meta: { key, tier: target.tier },
       });
     this.assertWritable(tx.ctx, def, target, opts.stepUp);
@@ -1009,12 +1010,33 @@ export class SettingsService {
    * PENDING_APPROVAL version becomes REJECTED. Returns how many moved.
    */
   async rejectRequest(tx: Tx, requestId: string): Promise<number> {
-    const versions = this.needVersions();
+    return this.closeRequest(tx, requestId, "rejected");
+  }
+
+  /**
+   * The same for every way a request ends without being applied (PR-EQ-041): `rejected` and `expired` close its
+   * version as REJECTED, `cancelled` as WITHDRAWN. `createWorkflow` calls it by itself when it is given this service
+   * as `settings`. Safe to call twice; returns how many moved, 0 in a store that keeps no versions. A PLATFORM, PLAN or
+   * BRAND version closes only in a platform context.
+   */
+  async closeRequest(
+    tx: Tx,
+    requestId: string,
+    outcome: "rejected" | "cancelled" | "expired",
+  ): Promise<number> {
+    const versions = this.o.store.versions;
+    if (!versions) return 0;
+    const status = outcome === "cancelled" ? "WITHDRAWN" : "REJECTED";
     let n = 0;
     for (const v of await versions.byRequest(tx, requestId)) {
       if (v.status !== "PENDING_APPROVAL") continue;
-      const moved = await versions.update(tx, v.id, { status: "REJECTED", decidedAt: this.now() });
-      await this.ledgerVersion(tx, "reject", moved);
+      // A PLATFORM, PLAN or BRAND version is changed in a platform context only (config/0007); the expiry timer has
+      // none, and must not fail over it. A call in a platform context closes it.
+      if (!isTenantScopedTier(v.tier) && tx.ctx.scope !== "platform") continue;
+      const moved = await versions.update(tx, v.id, { status, decidedAt: this.now() });
+      await this.ledgerVersion(tx, outcome === "cancelled" ? "withdraw" : "reject", moved, {
+        request_outcome: outcome,
+      });
       n++;
     }
     return n;
@@ -1514,18 +1536,19 @@ export class SettingsService {
         detail: `${def.key}: ${why}`,
         meta: { key: def.key, tier: target.tier },
       });
-    if (def.change.length === 0) throw deny("no role may change this setting");
+    const change = changeRolesAt(def, target.tier);
+    if (change.length === 0) throw deny("no role may change this setting");
     if (def.class === "FIXED" && p.type !== "service")
       throw deny("a FIXED setting is changed only by the deploy pipeline");
     if (def.stepUp && p.type !== "service") this.assertStepUp(def, target, stepUp);
-    if (def.change.every((c) => c === "pipeline" || c === "system")) {
+    if (change.every((c) => c === "pipeline" || c === "system")) {
       if (p.type !== "service") throw deny("changed only by the deploy pipeline or system");
       return;
     }
     switch (target.tier) {
       case "USER":
         if (target.scopeId !== p.id) throw deny("users may change only their own preferences");
-        if (!def.change.includes("self")) throw deny("not a self-service setting");
+        if (!change.includes("self")) throw deny("not a self-service setting");
         return;
       case "TENANT":
       case "ENTITY":
@@ -1557,8 +1580,7 @@ export class SettingsService {
         if (ctx.scope !== "platform" || !p.roles.some(isPlatformRole))
           throw deny(`${target.tier} settings need a platform context`);
     }
-    if (!def.change.some((r) => roles.has(r)))
-      throw deny(`requires one of ${def.change.join(", ")}`);
+    if (!change.some((r) => roles.has(r))) throw deny(`requires one of ${change.join(", ")}`);
   }
 
   private assertHistoryReadable(ctx: KernelContext, def: SettingDef, scope: SettingScopeRef): void {
@@ -1583,7 +1605,17 @@ export class SettingsService {
         if (scope.tier === "TENANT" && scope.scopeId !== ctx.tenantId)
           throw deny("outside the caller's tenant");
         if (p.type === "service") return;
-        const readers = new Set([...def.change, ...HISTORY_READER_ROLES]);
+        // A role the key names for this tier alone reads the history of the caller's own unit or branch.
+        const own =
+          (scope.tier !== "UNIT" || unitChain(ctx.unitIds).includes(scope.scopeId ?? "")) &&
+          (scope.tier !== "BRANCH" ||
+            ctx.allBranches === true ||
+            ctx.branchIds?.includes(scope.scopeId ?? "") === true);
+        const readers = new Set([
+          ...def.change,
+          ...(own ? changeRolesAt(def, scope.tier) : []),
+          ...HISTORY_READER_ROLES,
+        ]);
         if (!p.roles.some((r) => readers.has(r)))
           throw deny(`requires one of ${[...readers].filter((r) => r !== "self").join(", ")}`);
         return;

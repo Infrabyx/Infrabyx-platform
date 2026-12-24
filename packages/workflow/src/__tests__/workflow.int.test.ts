@@ -22,6 +22,8 @@ let timers: WorkflowTimers;
 let workflow: ApprovalWorkflow;
 let settings: SettingsService;
 const notified: string[] = [];
+const closed: string[] = [];
+let failClose = false;
 
 const ctx = (id: string, roles: string[], tenantId = "tnt_a"): KernelContext =>
   withTenant(tenantId, roles, { principal: { id } });
@@ -75,6 +77,10 @@ beforeAll(async () => {
     outbox,
     fieldCrypto: new FieldCrypto({ kms: fakeKms(), keyIdFor: localTenantKeyId }),
     settings,
+    onClosed: async (tx, r, outcome) => {
+      if (failClose) throw new Error("the product could not close its record");
+      closed.push(`${r.id}:${outcome}:${tx.ctx.principal.id}`);
+    },
     notifier: {
       requested: async (_tx, r, roles) =>
         void notified.push(`requested:${r.id}:${r.currentLevel ?? 0}:${roles.join("|")}`),
@@ -398,6 +404,89 @@ describe("@IPB-07-AT-06 maker-checker on organisation settings", () => {
       "approvals.request.approve",
       "approvals.request.execute",
     ]);
+  });
+});
+
+describe("a request that ends without being applied tells the product (PR-EQ-041)", () => {
+  const KEY = "mc.reminder_hours";
+  const T = { tier: "TENANT", scopeId: "tnt_a" } as const;
+  const propose = async (value: number) => {
+    const r = await settings.set(owner, KEY, T, value);
+    if (r.status !== "pending") throw new Error("expected a request");
+    return r.requestId;
+  };
+  const versionOf = async (id: string) =>
+    (
+      await db.admin.query<{ status: string }>(
+        "select status from config.setting_version where mc_request_id = $1",
+        [id],
+      )
+    ).rows.map((r) => r.status);
+
+  it("a cancelled, refused or expired request closes its setting version in the same transaction", async () => {
+    const before = await settings.get(owner, KEY);
+    const cancelled = await propose(7);
+    expect(await versionOf(cancelled)).toEqual(["PENDING_APPROVAL"]);
+    await approvals.cancel(owner, cancelled);
+    expect(await versionOf(cancelled)).toEqual(["WITHDRAWN"]);
+
+    const refused = await propose(8);
+    await approvals.decide(checker, refused, "reject", "not needed");
+    expect(await versionOf(refused)).toEqual(["REJECTED"]);
+
+    const expired = await propose(9);
+    await age(expired, 24 * 30);
+    // The product's own record cannot close: the expiry is undone with it, and the timer tries again.
+    failClose = true;
+    await timers.tick().finally(() => (failClose = false));
+    expect((await approvals.get(owner, expired)).state).not.toBe("expired");
+    expect(await versionOf(expired)).toEqual(["PENDING_APPROVAL"]);
+    await db.admin.query(
+      "update workflow.timer set fire_at = now() - interval '1 second' where ref = $1 and state = 'scheduled'",
+      [expired],
+    );
+    await timers.tick();
+    expect((await approvals.get(owner, expired)).state).toBe("expired");
+    expect(await versionOf(expired)).toEqual(["REJECTED"]);
+
+    expect(closed.filter((c) => [cancelled, refused, expired].includes(c.split(":")[0]!))).toEqual([
+      `${cancelled}:cancelled:usr_owner`,
+      `${refused}:rejected:usr_checker`,
+      expect.stringMatching(new RegExp(`^${expired}:expired:svc_`)),
+    ]);
+    expect(await settings.get(owner, KEY)).toBe(before);
+  });
+  it("the expiry of a platform-tier change is not held up by its version", async () => {
+    // The timer has no platform scope, so it may read that version and not change it.
+    const id = await db.kernel.mutate(maker, async (tx) => {
+      const r = await approvals.request(tx, {
+        action: "loans.sanction",
+        riskClass: "R2",
+        payload: { b: 2 },
+      });
+      return r.id;
+    });
+    const version = newId("stv");
+    await db.admin.query(
+      `insert into config.setting_version (id, key, tier, scope_id, tenant_id, value, status, created_by, mc_request_id)
+       values ($1, 'mc.reminder_hours', 'PLATFORM', null, null, '5'::jsonb, 'PENDING_APPROVAL', 'usr_plt', $2)`,
+      [version, id],
+    );
+    await age(id, 24 * 30);
+    await timers.tick();
+    expect((await approvals.get(maker, id)).state).toBe("expired");
+    expect(await versionOf(id)).toEqual(["PENDING_APPROVAL"]);
+    const platform = withTenant("tnt_platform", ["PLT_SUPER_ADMIN"], {
+      principal: { id: "usr_plt" },
+      scope: "platform",
+    });
+    await db.kernel.mutate(platform, (tx) => settings.closeRequest(tx, id, "expired"));
+    expect(await versionOf(id)).toEqual(["REJECTED"]);
+  });
+  it("an applied request does not call it", async () => {
+    const { id } = await make({ action: "loans.sanction", riskClass: "R2", payload: { a: 1 } });
+    await approvals.decide(checker, id, "approve");
+    expect(closed.some((c) => c.startsWith(id))).toBe(false);
   });
 });
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { CONSOLE_TREE, SETTINGS_TREE } from "./registry.generated.js";
 import { SettingsRegistry, defaultRegistry } from "./registry.js";
-import { resolve, tierAllowed } from "./resolve.js";
+import { resolve } from "./resolve.js";
+import { tierAllowed } from "./tier-rules.js";
 import { SettingsService } from "./service.js";
 import { MemorySettingsStore } from "./store.js";
 import type { SettingDef } from "./types.js";
@@ -174,7 +175,7 @@ describe("SettingsService.setIn: a write inside the caller's transaction (PR-LDC
     const inTx = (
       ctx: ReturnType<typeof ctxFor>,
       key: string,
-      target: { tier: "TENANT" | "PLATFORM" | "USER"; scopeId: string | null },
+      target: { tier: "TENANT" | "PLATFORM" | "ENTITY"; scopeId: string | null },
       v: unknown,
     ) => codeAsync(kernel.mutate(ctx, (tx) => svc.setIn(tx, key, target as never, v)));
     const tenant = { tier: "TENANT" as const, scopeId: "tnt_a" };
@@ -199,7 +200,12 @@ describe("SettingsService.setIn: a write inside the caller's transaction (PR-LDC
       ),
     ).toBe("IPB-UX-008");
     expect(
-      await inTx(ctxFor([]), "ux.density", { tier: "USER", scopeId: "usr_maker" }, "compact"),
+      await inTx(
+        ctxFor(["LDC_COMPLIANCE_HEAD"]),
+        productKey.key,
+        { tier: "ENTITY", scopeId: "ent_a" },
+        14,
+      ),
     ).toBe("IPB-UX-008");
   });
   it("a key under maker-checker still returns pending, its request raised in the caller's transaction", async () => {
@@ -210,6 +216,93 @@ describe("SettingsService.setIn: a write inside the caller's transaction (PR-LDC
     const r = await kernel.mutate(head, (tx) => svc.setIn(tx, mc.key, target, 5));
     expect(r).toMatchObject({ status: "pending" });
     expect(await store.read(null, mc.key, [target])).toEqual([]);
+  });
+});
+
+describe("a person's own value inside the caller's transaction (PR-EQ-046)", () => {
+  const me = { tier: "USER" as const, scopeId: "usr_maker" };
+  it("is written and, with null, goes back to the inherited value", async () => {
+    const { svc, kernel, store, outbox } = setup();
+    const ctx = ctxFor(["ORG_MEMBER"]);
+    const write = (v: unknown) =>
+      kernel.mutate(ctx, (tx) => svc.setIn(tx, "ux.density", me, v), { action: "p.profile.save" });
+    const inherited = await svc.get(ctx, "ux.density", { userId: "usr_maker" });
+    expect(await write("compact")).toMatchObject({ status: "applied" });
+    expect(await svc.get(ctx, "ux.density", { userId: "usr_maker" })).toBe("compact");
+    expect(await write(null)).toMatchObject({ status: "applied" });
+    expect(await svc.get(ctx, "ux.density", { userId: "usr_maker" })).toBe(inherited);
+    expect(await store.read(null, "ux.density", [me])).toEqual([]);
+    expect(kernel.actions).toEqual(["p.profile.save", "p.profile.save"]);
+    expect(outbox.events.at(-1)?.envelope.data).toMatchObject({ old: "compact", new: null });
+  });
+  it("is refused for another person and for a key that is not self-service", async () => {
+    const { svc, kernel } = setup();
+    const inTx = (key: string, scopeId: string) =>
+      codeAsync(
+        kernel.mutate(ctxFor(["ORG_OWNER"]), (tx) =>
+          svc.setIn(tx, key, { tier: "USER", scopeId }, "compact"),
+        ),
+      );
+    expect(await inTx("ux.density", "usr_other")).toBe("IPB-UX-011");
+    expect(await inTx("trust.auth.session_idle_minutes", "usr_maker")).toBe("IPB-UX-008");
+  });
+});
+
+describe("change roles per tier (PR-EQ-039)", () => {
+  const def: SettingDef = {
+    key: "p.queue.daily_limit",
+    tier: "TENANT",
+    type: "int",
+    default: 10,
+    max: 50,
+    tighten: "max",
+    locked: false,
+    userOverride: true,
+    unitOverride: true,
+    change: ["ORG_ADMIN", "self"],
+    changeAt: { UNIT: ["P_UNIT_HEAD"] },
+    mc: false,
+    source: "PR-EQ-039 fixture",
+  };
+  const unit = (id: string) => ({ tier: "UNIT" as const, scopeId: id });
+  const tenant = { tier: "TENANT" as const, scopeId: "tnt_a" };
+  const head = () => ctxFor(["P_UNIT_HEAD"], { unitIds: ["unt_a"] });
+  it("a unit's head sets the unit's value, not the tenant's or another unit's", async () => {
+    const { svc } = setup([def]);
+    expect(await svc.set(head(), def.key, unit("unt_a"), 5)).toMatchObject({ status: "applied" });
+    expect(await codeAsync(svc.set(head(), def.key, unit("unt_b"), 5))).toBe("IPB-UX-011");
+    expect(await codeAsync(svc.set(head(), def.key, tenant, 5))).toBe("IPB-UX-011");
+    // The tier's list replaces `change` there.
+    const admin = ctxFor(["ORG_ADMIN"], { unitIds: ["unt_a"] });
+    expect(await codeAsync(svc.set(admin, def.key, unit("unt_a"), 4))).toBe("IPB-UX-011");
+    expect(await svc.set(admin, def.key, tenant, 8)).toMatchObject({ status: "applied" });
+    // A tier with no list keeps `change`; `tighten` still holds.
+    expect(await svc.set(head(), def.key, { tier: "USER", scopeId: "usr_maker" }, 3)).toMatchObject(
+      { status: "applied" },
+    );
+    expect(await codeAsync(svc.set(head(), def.key, unit("unt_a"), 9))).toBe("IPB-UX-008");
+  });
+  it("the unit's head reads the history of the own unit only", async () => {
+    const { svc } = setup([def]);
+    await svc.set(head(), def.key, unit("unt_a"), 5);
+    expect((await svc.history(head(), def.key, unit("unt_a"))).items).toHaveLength(1);
+    expect(await codeAsync(svc.history(head(), def.key, unit("unt_b")))).toBe("IPB-UX-011");
+    expect(await codeAsync(svc.history(head(), def.key, tenant))).toBe("IPB-UX-011");
+  });
+  it.each([
+    [{ ENTITY: ["P_HEAD"] }, /ENTITY: not settable/],
+    [{ NOWHERE: ["P_HEAD"] }, /not a tier/],
+    [{ UNIT: [] }, /1 to 16 roles/],
+    [{ UNIT: ["P_HEAD", "P_HEAD"] }, /twice/],
+    [{ UNIT: ["self"] }, /role names/],
+    [{ UNIT: ["pipeline"] }, /role names/],
+    [{ USER: ["P_HEAD"] }, /\["self"\]/],
+  ])("a registry with changeAt %j does not start", (changeAt, why) => {
+    expect(() => new SettingsRegistry([{ ...def, changeAt: changeAt as never }])).toThrow(why);
+  });
+  it("is refused on a key the pipeline changes", () => {
+    const d = { ...def, change: ["pipeline"] };
+    expect(() => new SettingsRegistry([d])).toThrow(/pipeline or system/);
   });
 });
 

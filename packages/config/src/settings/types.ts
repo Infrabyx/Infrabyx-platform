@@ -66,6 +66,13 @@ export interface SettingDef {
   roleOverride?: boolean;
   /** Roles that may change; "self" = the owning user; "pipeline"/"system" = no human writes. */
   change: readonly string[];
+  /**
+   * Other roles for a tier (PR-EQ-039): at a tier named here its list replaces `change`, so a unit's head may set
+   * the unit's value and not the tenant's. The context rules stay: a UNIT or BRANCH value only for the caller's own
+   * units or branches, a USER value (`["self"]`, the only entry there) only for the caller. Maker-checker, `tighten`,
+   * the floor and `stepUp` apply as at any tier. Not for a key only the pipeline or system changes.
+   */
+  changeAt?: Partial<Record<SettingTier, readonly string[]>>;
   mc: false | "R2" | "R4" | "R5";
   /**
    * Bool keys only: switching the setting off needs maker-checker at this class whenever it is on at

@@ -3956,6 +3956,30 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lf. Settings and approvals (`@infrabyx/config` and `@infrabyx/workflow` minor; PR-EQ-039, 041 and 046; R1-D-585)
+
+Nothing changes for you until you use these, except the first point.
+
+- **A request that ends without being applied (PR-EQ-041):** if you pass your `SettingsService` to `createWorkflow` as
+  `settings`, a refused or expired request now closes its waiting setting version as REJECTED, and a cancelled one as
+  WITHDRAWN, in the same transaction. If you call `rejectRequest` yourself, you may remove the call; a second call does
+  nothing.
+- **Your own waiting records:** pass `onClosed(tx, request, outcome)` to `createWorkflow`. It runs in the closing
+  transaction with `rejected`, `cancelled` or `expired`. If it throws, the request does not close; an expiry is then tried
+  again by its timer, five times in all. On an expiry `tx.ctx` is the platform's workflow service in the tenant, not a
+  person.
+- **PLATFORM, PLAN and BRAND values:** the expiry timer may not change them. Call
+  `settings.closeRequest(tx, requestId, "expired")` in a platform context.
+- **Other roles for a tier (PR-EQ-039):** `changeAt` on a setting you register, for example
+  `changeAt: { UNIT: ["YOUR_UNIT_HEAD"] }`. At that tier the list **replaces** `change`, so name every role that should
+  still change it there. A UNIT or BRANCH value stays limited to the person's own units or branches, and maker-checker,
+  `tighten` and the floor apply as before. Such a role reads the history of its own unit or branch only. A wrong list
+  stops your service at start-up.
+- **A person's own value in your transaction (PR-EQ-046):** `settings.setIn(tx, key, { tier: "USER", scopeId: userId },
+value)`, for the signed-in person only and for keys with `self`.
+- **Back to the inherited value:** `setIn(tx, key, target, null)`, at USER, UNIT or TENANT. Where a key needs a checker,
+  removing a value needs one too.
+
 ## 7le. A date typed in part is never posted as empty (`@infrabyx/ui` minor; PR-EQ-035; R1-D-584)
 
 **The defect:** outside `ValidatedForm`, a `BusinessDatePicker` with a date typed in part posted an empty value and said
@@ -5384,7 +5408,8 @@ utcOffsetMinutes })` (`isBusinessDay("YYYY-MM-DD")`, `nextOpenPeriodStart(tenant
   default answers, marked `from: "default"`. Scopes written before 0007 are answered from their change history;
   run `backfillVersions(serviceCtx, { limit })` until it returns 0 to give them versions.
 - **Approvals engine:** register `settings.setting.withdraw` with `applyApprovedWithdrawal`, and call
-  `rejectRequest(tx, requestId)` when a request is rejected or expires, so its version closes as REJECTED.
+  `rejectRequest(tx, requestId)` when a request is rejected or expires, so its version closes as REJECTED (by itself
+  from §7lf on, when `createWorkflow` has your `SettingsService`).
 - **Withdraw:** `withdraw(ctx, id, { reason })`: a DRAFT or PENDING version by its maker; a SCHEDULED one by a
   changer of the key before its instant (through maker-checker where the key has it).
 - **Finbyx:** mark the loan-term and charge keys `next_business_date` (with `min_notice_days` where the
