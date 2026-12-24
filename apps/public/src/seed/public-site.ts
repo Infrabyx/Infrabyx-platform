@@ -234,9 +234,11 @@ export async function seedPublicSite(
 
   // The trust mirror from the fixture feed: a sub-processor list and an accessibility statement
   // (public), and a gated report that the public Trust Centre never shows.
-  const feed = new FakeTrustFeed();
+  // This product is a target of each document, or its Trust Centre would show none (PR-LD-02).
+  const docs = fixtureTrustDocuments(ctx.product);
+  const feed = new FakeTrustFeed(docs);
   const mirror = new TrustMirror({ ...base, trust: feed });
-  for (const d of fixtureTrustDocuments())
+  for (const d of docs)
     await mirror.onPublished({ eventId: `evt_seed_${d.vad_id}_${d.version}`, data: announced(d) });
 
   return { packId, skipped: false, published };

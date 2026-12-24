@@ -80,6 +80,34 @@ describe("publicSiteSeedModule", () => {
     expect(after).toBe(before);
   });
 
+  it("another product's Trust Centre gets its documents too (PR-LD-02)", async () => {
+    const own = await startPostgres();
+    try {
+      await seedPublicSite(
+        {
+          product: "LD",
+          services: {
+            kernel: own.kernel,
+            audit: own.audit,
+            outbox: new PgOutbox(),
+            seedAllowed: true,
+          },
+        },
+        { group, storage: new MemoryStorage() },
+      );
+      const r = await own.admin.query<{ mirror_state: string; publication_targets: string[] }>(
+        "select mirror_state, publication_targets from trust.mirror_document where visibility = 'PUBLIC'",
+      );
+      expect(r.rows.length).toBeGreaterThan(0);
+      for (const d of r.rows) {
+        expect(d.publication_targets).toContain("LD");
+        expect(d.mirror_state).toBe("VISIBLE");
+      }
+    } finally {
+      await own.end();
+    }
+  });
+
   it("seeds no stats, logo wall, testimonial or case study, and no banned phrase (O-5)", async () => {
     const bodies = (
       await db.admin.query<{ body: unknown }>("select body from cms.revision")

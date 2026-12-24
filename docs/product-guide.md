@@ -4048,7 +4048,7 @@ await exports.request(ctx, { scope: { type: "FULL_TENANT" } }, { mfa: true, iat,
   it cannot be recorded, no export is made.
 - The ledger names each such export with `export.job.sole_member`. Restricted folders still need a second person.
 
-## 7lt. Faults that products reported (24 December 2026; R1-D-601)
+## 7lt. Seven faults that products reported (24 December 2026; R1-D-601)
 
 No migration and no setting. Take out your own work-around when you install the release.
 
@@ -4059,6 +4059,12 @@ No migration and no setting. Take out your own work-around when you install the 
   on the `local` KMS adapter only. Every other adapter refuses them as before.
 - **Excel reader (`export`, PR-OH-31):** each sheet of `readXlsx` has `formulas` and `merged`, each with `count` and the first 20 `refs`. Values
   are read as before, so refuse the file yourself where a person must have typed them. A macro is refused at once, as before.
+- **Seeds of the scaffold (PR-LD-02):** the gate seed adds its page to a default pack that is there already, and the public seed's documents
+  name your product, so that its Trust Centre shows them.
+- **`dev:up` (PR-LD-05):** the policy directory is emptied in place, so a second run no longer leaves Cerbos without policies.
+- **A missing page that answers 200 (PR-LD-03):** this happens when Next.js is bound to another address than the one you ask, for example
+  `-H 127.0.0.1` and `http://localhost`. Next then treats the rewrite to the 404 page as one to another site. Bind to the same name, or to
+  `0.0.0.0` as the images do, and let your start-up check ask for a page that does not exist and expect 404.
 
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
