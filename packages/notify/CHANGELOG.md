@@ -1,5 +1,19 @@
 # @infrabyx/notify
 
+## 1.16.0
+
+### Minor Changes
+
+- 3238634: `ExportServiceOptions.personalWorkspace`: the only member of a workspace made for one person may make a full export without a second `ORG_OWNER`, by passing their own MFA step-up (at most 300 seconds old) to `request`. Off until a product gives the function; the platform checks the membership itself (PR-LD-21, R1-D-599; guide §7ls). The person is told by e-mail: `personalWorkspace.tell`, `notifySoleMemberExport` and the class `export.sole_member`.
+
+### Patch Changes
+
+- Updated dependencies [3238634]
+  - @infrabyx/contracts@1.97.0
+  - @infrabyx/config@1.40.3
+  - @infrabyx/crypto@1.22.9
+  - @infrabyx/tenancy@1.47.1
+
 ## 1.15.2
 
 ### Patch Changes
