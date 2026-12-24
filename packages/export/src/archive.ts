@@ -35,6 +35,12 @@ import {
   restrictedAad,
   sealRestricted,
 } from "./restricted.js";
+import {
+  attachmentMediaType,
+  leftOutCsv,
+  type Attachments,
+  type StoredFile,
+} from "./attachments.js";
 import { writeZip } from "./zip.js";
 
 /** The standard an archive with `chain` is written to (PR-FBX-913); without it, 1.0. */
@@ -65,6 +71,8 @@ export interface ColumnInfo {
   nullable: boolean;
   /** From the column's `dataclass:` comment (IPB-02-19). */
   dataClass: string;
+  /** The sealed column an opened field comes from (R1-D-605). */
+  openedFrom?: string;
 }
 
 export interface DatasetInput {
@@ -80,6 +88,15 @@ export interface DatasetInput {
   windowed?: boolean;
   /** The column that marks a reversal entry (the export map's `reversalOf`). */
   reversalColumn?: string;
+  /** Sealed columns still to be opened (`openDataset`); their values are in the rows as `#s<n>`. */
+  sealed?: ReadonlyArray<{
+    field: string;
+    column: string;
+    as: "text" | "json";
+    dataClass: string;
+  }>;
+  /** The files the rows keep in STORAGE (the map's `attach`). */
+  files?: readonly StoredFile[];
 }
 
 export interface Relationship {
@@ -129,6 +146,10 @@ export interface ArchiveInput {
    * and the archive says so; it never states that nothing is held on its own account.
    */
   legalHold?: LegalHoldStatement;
+  /** The files carried beside the tables (R1-D-605); their bytes are given to `zipArchive`. */
+  attachments?: Attachments;
+  /** The one subject a product's own map was asked for. */
+  subject?: string;
 }
 
 /** The product's statement of what is under legal hold, by dataset. */
@@ -301,6 +322,36 @@ interface ReadmeLayout {
   restricted: readonly RestrictedFolderEntry[];
   /** Datasets of this archive the product reports under legal hold. */
   held: readonly string[];
+  /** `dataset.field` of every value the product keeps sealed and this archive holds opened. */
+  opened: readonly string[];
+}
+
+function filesSection(i: ArchiveInput): Array<[string, string[]]> {
+  const a = i.attachments;
+  if (!a) return [];
+  return [
+    [
+      "Files",
+      [
+        `${a.files.length} file(s) are carried beside the tables, each in a folder with its record's id. \`export-manifest.csv\` names the dataset and record of each.`,
+        a.leftOut.length
+          ? `${a.leftOut.length} file(s) are NOT in this archive. \`00 Start Here/files-left-out.csv\` lists each one and why.`
+          : "No file was left out.",
+      ],
+    ],
+  ];
+}
+
+function openedSection(opened: readonly string[]): Array<[string, string[]]> {
+  if (!opened.length) return [];
+  return [
+    [
+      "Values kept encrypted by the product",
+      [
+        `The product keeps these fields encrypted; here they can be read by anyone who has the file: ${opened.join(", ")}. Keep this archive as securely as the source records.`,
+      ],
+    ],
+  ];
 }
 
 function readme(
@@ -321,6 +372,9 @@ function readme(
       [
         `This archive holds the ${SCOPE_LABEL[i.scope.type] ?? i.scope.type} export of tenant ${i.tenantId} from ${i.product}, release ${i.release}, under export map ${i.map.map_version} and archive standard ${standardOf(i)} (folder profile ${layout.profile.id}).`,
         `Archive id: ${i.archiveId}. Predecessor: ${i.predecessorArchiveId ?? "none"}.`,
+        ...(i.subject === undefined
+          ? []
+          : [`It holds only the records of ${i.subject}, not the whole of the tenant's data.`]),
       ],
     ],
     [
@@ -351,11 +405,15 @@ function readme(
                 ? `${f}: one CSV (and one JSONL) per dataset: ${(layout.byDataFolder.get(f) ?? []).join(", ")}.`
                 : f === CHANGES
                   ? `${f}: one JSONL file per dataset of the rows added in this incremental's window.`
-                  : f === REVERSALS
-                    ? `${f}: one JSONL file per dataset of the entries in the window that reverse an earlier entry; nothing is deleted.`
-                    : `${f}: the audit trail, one JSONL file per month, hash-chained.`;
+                  : i.attachments?.files.some((x) => x.folder === f)
+                    ? `${f}: files, each in a folder with its record's id.`
+                    : f === REVERSALS
+                      ? `${f}: one JSONL file per dataset of the entries in the window that reverse an earlier entry; nothing is deleted.`
+                      : `${f}: the audit trail, one JSONL file per month, hash-chained.`;
       }),
     ],
+    ...filesSection(i),
+    ...openedSection(layout.opened),
     [
       "Opening CSV files",
       [
@@ -478,7 +536,7 @@ export function normalisedInput(input: ArchiveInput): ArchiveInput {
   };
 }
 
-function rootName(i: ArchiveInput): string {
+export function rootName(i: ArchiveInput): string {
   const ymd = i.asOf.toISOString().slice(0, 10);
   const kind =
     i.chain && i.chain.kind !== "FULL" ? ` ${i.chain.kind === "DAILY" ? "Daily" : "Weekly"}` : "";
@@ -508,6 +566,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     guard(path);
     files.push([path, typeof b === "string" ? Buffer.from(b, "utf8") : b]);
   };
+  if (d.sealed?.length) throw new Error(`dataset ${d.name} still has sealed values`);
   const entity = i.map.entities[d.name];
   if (!entity) throw new Error(`dataset ${d.name} is not in map ${i.map.map_version}`);
   const target = folderOf(i.profile ?? PLATFORM_REFERENCE_V1, d.name);
@@ -530,7 +589,9 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
       nullable: c.nullable ? "Y" : "N",
       data_class: c.dataClass,
       code_table: CODE_TABLES[c.name] ? `code-tables/${c.name}.csv` : "",
-      source: `${d.source}.${c.name}`,
+      source: c.openedFrom
+        ? `${d.source}.${c.openedFrom} (kept sealed; opened here)`
+        : `${d.source}.${c.name}`,
     });
     if (CODE_TABLES[c.name])
       dict.push({
@@ -834,18 +895,36 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
       "",
     ].join("\r\n"),
   );
-  const folders = folderOrder(profile).filter((f) => used.has(f));
+  const attached = i.attachments?.files ?? [];
+  const folders = [
+    ...folderOrder(profile).filter((f) => used.has(f)),
+    ...[...new Set(attached.map((f) => f.folder))].sort(),
+  ];
+  if (i.attachments?.leftOut.length)
+    put(`${START}/files-left-out.csv`, leftOutCsv(i.attachments.leftOut));
   const r = readme(i, root, folders, datasetNames, fp, {
     profile,
     byDataFolder,
     restricted: sealedFolders.map((s) => s.entry),
     held: [...heldHere].sort(),
+    opened: sorted
+      .flatMap((p) =>
+        (i.map.entities[p.dataset]?.opens ?? []).map((o) => `${p.dataset}.${o.field}`),
+      )
+      .sort(),
   });
   put(`${START}/README.txt`, r.txt);
   put(`${START}/README.md`, r.md);
 
-  const listed = [...all.keys()].sort();
+  const byPath = new Map(attached.map((f) => [f.path, f]));
+  for (const f of attached) {
+    guard(f.path);
+    if (all.has(f.path)) throw new Error(`two files at ${f.path}`);
+  }
+  const listed = [...all.keys(), ...byPath.keys()].sort();
   const entries = listed.map((p) => {
+    const f = byPath.get(p);
+    if (f) return { path: p, bytes: f.bytes, sha256: f.sha256 };
     const b = all.get(p) as Buffer;
     return { path: p, bytes: b.length, sha256: sha256Hex(b) };
   });
@@ -882,21 +961,24 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
             e.path,
           );
         const sealed = sealedFolders.find((s) => s.entry.file === e.path);
+        const file = byPath.get(e.path);
         const isHeld = sealed
           ? sealed.entry.datasets.some((d) => heldHere.has(d))
-          : ds !== null && heldHere.has(ds[1] ?? AUDIT_ENTITY);
+          : file
+            ? heldHere.has(file.dataset)
+            : ds !== null && heldHere.has(ds[1] ?? AUDIT_ENTITY);
         return {
           path: e.path,
           sha256: e.sha256,
           bytes: e.bytes,
-          media_type: mediaType(e.path),
+          media_type: file ? attachmentMediaType(e.path) : mediaType(e.path),
           record_count: records.get(e.path) ?? "",
           legal_entity: "",
-          dataset: ds ? (ds[1] ?? AUDIT_ENTITY) : "",
+          dataset: file ? file.dataset : ds ? (ds[1] ?? AUDIT_ENTITY) : "",
           schema_version: ds ? i.map.map_version : "",
           as_of: asOf,
           created_at: asOf,
-          source_ids: "",
+          source_ids: file ? file.recordId : "",
           restricted: sealed ? "Y" : "N",
           retention_class: "audit",
           // Blank when the product did not answer: neither Y nor N would be true.
@@ -956,6 +1038,7 @@ export function zipArchive(
   parts: readonly RenderedPart[],
   pkg: PackagedArchive,
   jws: string,
+  attached: ReadonlyMap<string, Buffer> = new Map(),
 ): BuiltArchive {
   const files = new Map<string, Buffer>();
   // A restricted part is only in its folder's sealed inner archive, which the package holds.
@@ -964,6 +1047,7 @@ export function zipArchive(
     .sort((a, b) => (a.dataset < b.dataset ? -1 : 1)))
     for (const [path, b] of p.files) files.set(path, b);
   for (const [path, b] of pkg.files) files.set(path, b);
+  for (const [path, b] of attached) files.set(path, b);
   files.set(`${START}/manifest.json.jws`, Buffer.from(`${jws}\n`, "utf8"));
   const zipped = new Map<string, Uint8Array>();
   for (const [p, b] of files) zipped.set(`${pkg.root}/${p}`, b);

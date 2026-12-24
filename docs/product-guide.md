@@ -4156,6 +4156,60 @@ yet:** each needs a vendor account and the owner's decision.
 **CRM_MARKETING:** the interface, `FakeCrmMarketing` and contract cases; an adapter needs a vendor account. A person is sent only with a consent for each channel. A "no"
 from either side stays until a newer consent (`allowAgain`), also after the person was removed. `marketingDifference` compares everybody read back with your list.
 
+## 7lx. Exports: sealed values, files, and a map of the product's own (24 December 2026; R1-D-605)
+
+Migration: `export` 0007 (four empty columns). Nothing changes for a map that uses none of this.
+
+**Sealed values.** A map entity may open columns that the product keeps encrypted:
+
+```ts
+contact: {
+  source: "crm.contact", id: "id", fields: ["id", "name"], views: [], files: [],
+  opens: [{ field: "address", column: "address_enc", keyIdColumn: "address_key", as: "text" }],
+}
+new ExportService({ ...options, openSealed: fieldOpener((t) => fieldCryptoForTenant(kms, t), kms) });
+```
+
+- The column needs its data class. SECRET and unclassified columns are refused, and so are fields named after an Aadhaar or card number.
+- **The value is readable in the archive.** So every export that opens one needs a second person with a fresh second factor, also for one dataset.
+- A value that cannot be opened stops the export. It is never left out in silence. The README and the data dictionary name the opened fields.
+- If the map changed after the approval, the job stops (`IPB-EXP-004`): ask again.
+
+**Files.** `attach: { key: "file_key", sha256: "file_sha", name: "title", folder: "03 Documents" }` carries the file each record keeps in STORAGE.
+
+- **Attach only files that your upload check has passed.** A file in quarantine or in a compartment is left out.
+- The archive holds at most 20,000 files and 256 MiB (`attachmentsMaxBytes`, at most 1 GiB). They are held in memory while the archive is written.
+- Files left out (missing, changed, not this workspace's, in quarantine, in a compartment, or over the limit) are listed in `00 Start Here/files-left-out.csv` and counted in the README and on the job (`filesLeftOut`). Show that number to the person.
+- When STORAGE does not answer, the step is tried again; nothing is left out for that.
+
+**A map of your own**, for example one company's records for a person of the sales team:
+
+```ts
+ownMaps: [{ map: CRM_MAP, askRoles: ["CRM_LEAD"], approveRoles: ["CRM_HEAD"] }];
+const { approvalId, jobId } = await exports.submitOwn(ctx, { map: "CRM", subject: companyId });
+await exports.decide(approverCtx, approvalId, "approve", stepUp);
+```
+
+- `CRM` is the part before `-EXPORT-` in the map's version. Each entity names its `subject: { column }`, or none does.
+- Another person always approves. The asker and an ORG_OWNER may download; an asker who lost the role may not.
+- `subject` is an id, never a name: the ledger and the README show it.
+- Such a map cannot hold the audit trail or restricted folders.
+
+## 7ly. A board by stage (24 December 2026; R1-D-606)
+
+`StageBoard` in `@infrabyx/ui/board` shows records as cards, one column per stage:
+
+```tsx
+<StageBoard id="leads" label="Leads by stage" action="/leads/move" csrfToken={token}
+  stages={[{ id: "new", label: "New", count: 40, more: { href: "/leads?stage=new", label: "All new leads" } }, …]}
+  cards={[{ id: lead.id, stage: "new", title: lead.name, href: `/leads/${lead.id}`, version: lead.version }]} />
+```
+
+- Every move posts `card`, `from`, `to`, and `version` and `csrf` when given, from the card's own "Move" menu. The menu works with a keyboard, by touch and without script. Dragging posts the same form.
+- **Check the move on the server**: `moveTo` and `fixedReason` only decide what is offered. Refuse a move whose `version` is old.
+- After a move, redirect to `#` and `boardCardId("leads", card)`, so that the focus goes to the card where it now is. Say in a notice what was moved.
+- Show at most a few dozen cards per stage, with `count` and `more` for the rest.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

@@ -31,6 +31,10 @@
 //   TENANT_ARCHIVE target by its job or an ORG_OWNER, and to a REGULATORY_SUBMISSION target only by
 //   a signed-in person's request that another person approves (R3), never by a schedule, a retry or
 //   an agent;
+// R1-D-605 (PR-LD-25, PR-LD-27, PR-OH-35), each only where an export map says so:
+// - a map `opens` sealed columns through `openSealed`: such an export is approved as a full one is;
+// - a map `attach`es the files its records keep in STORAGE; one left out is listed with its reason;
+// - `ownMaps`: a product's own map with its own askers and approvers, for one subject's records.
 // - archives stay downloadable for the tenant's `dat.export.archive_retention_days` (7 to 3,650,
 //   default 30), read when the archive is made.
 import { IpbError } from "@infrabyx/contracts/errors";
@@ -45,6 +49,7 @@ import {
 import {
   ARCHIVE_KINDS,
   RESTRICTED_FOLDER_CLASSES,
+  parseMapVersion,
   type ArchiveKind,
   type ExportMap,
   type RestrictedFolderClass,
@@ -92,6 +97,7 @@ import {
 } from "@infrabyx/tenancy";
 import {
   packageArchive,
+  rootName,
   type LegalHoldStatement,
   renderDataset,
   signPackage,
@@ -111,6 +117,13 @@ import {
   type FolderProfile,
 } from "./profiles.js";
 import { keyFingerprint, restrictedRole } from "./restricted.js";
+import {
+  collectAttachments,
+  openDataset,
+  readAttachments,
+  type Attachments,
+  type OpenSealed,
+} from "./attachments.js";
 import { entitiesFor, readSnapshot } from "./snapshot.js";
 
 export const EXPORT_PRINCIPAL_ID = "svc_export";
@@ -133,6 +146,10 @@ export const EXPORT_KEY_RELEASE_ACTION = "export.restricted.release_key";
 export const EXPORT_TARGET_REGISTER_ACTION = "export.target.register";
 /** Delivery to a REGULATORY_SUBMISSION target (decision 5): R3, another ORG_OWNER approves. */
 export const EXPORT_REGULATORY_DELIVERY_ACTION = "export.delivery.regulatory";
+/** An export of a product's own map (PR-OH-35): one of the map's approvers, never the asker. */
+export const EXPORT_OWN_MAP_ACTION = "export.own_map.request";
+/** How often a long step of a job renews its lease. */
+const LEASE_RENEW_MS = 60_000;
 /** `dat.export.archive_retention_days`: its default and range (decision 4). */
 export const ARCHIVE_RETENTION_DEFAULT_DAYS = 30;
 export const ARCHIVE_RETENTION_MIN_DAYS = 7;
@@ -248,6 +265,34 @@ export interface ExportJob {
   targetId: string | null;
   /** The restricted classes the job includes. */
   restrictedClasses: RestrictedFolderClass[];
+  /** The product's own map the job runs under (its name before `-EXPORT-`); null for the main one. */
+  ownMap: string | null;
+  /** The one subject an own map was asked for. */
+  subjectRef: string | null;
+  /** Files carried beside the tables, and files left out (listed in the archive with the reason). */
+  filesAttached: number | null;
+  filesLeftOut: number | null;
+}
+
+/**
+ * A map of a product's own (PR-OH-35, R1-D-605): the product names who asks and who approves. The
+ * approver is always another person, and ORG_OWNER may download and cancel as for every archive.
+ */
+export interface OwnExportMap {
+  /** Its name before `-EXPORT-` differs from the main map's and from every other own map's. */
+  map: ExportMap;
+  /** Roles of the product that may ask, and that may approve. */
+  askRoles: readonly string[];
+  approveRoles: readonly string[];
+  /** Default `platform_reference_v1`; without restricted folders. */
+  profile?: FolderProfile;
+}
+
+export interface OwnExportRequest {
+  /** The own map's name, e.g. `CRM` for `CRM-EXPORT-1.0`. */
+  map: string;
+  /** Required when the map names subject columns, refused when it does not: an opaque record id. */
+  subject?: string;
 }
 
 /** Builds the Ecosystem envelope for `ExportRequested` / `ExportCompleted` (products own it, D-13). */
@@ -340,6 +385,16 @@ export interface ExportServiceOptions {
    * company whose other owner has left is not one. Without it every full export needs two people.
    */
   personalWorkspace?: PersonalWorkspaceOption;
+  /**
+   * Opens a value a map `opens` (PR-LD-27, PR-OH-35), e.g. `fieldOpener((t) => fieldCryptoForTenant(kms, t), kms)`.
+   * It is asked while the archive is written, never in the snapshot; when it throws, the job's step
+   * is tried again and then fails. Required when a map opens a column.
+   */
+  openSealed?: OpenSealed;
+  /** Bytes of files one archive carries (PR-LD-25): default 256 MiB, at most 1 GiB. */
+  attachmentsMaxBytes?: number;
+  /** Maps of the product's own, each with its askers and approvers (PR-OH-35). */
+  ownMaps?: readonly OwnExportMap[];
   /** Milliseconds to wait for `legalHolds` (default 60,000). */
   legalHoldTimeoutMs?: number;
 }
@@ -419,6 +474,10 @@ interface JobRow {
   created_at: Date;
   target_id: string | null;
   restricted_classes: RestrictedFolderClass[] | null;
+  own_map: string | null;
+  subject_ref: string | null;
+  files_attached: number | null;
+  files_left_out: number | null;
 }
 
 /**
@@ -450,6 +509,10 @@ const toJob = (r: JobRow): ExportJob => ({
   createdAt: r.created_at,
   targetId: r.target_id ?? null,
   restrictedClasses: [...(r.restricted_classes ?? [])],
+  ownMap: r.own_map ?? null,
+  subjectRef: r.subject_ref ?? null,
+  filesAttached: r.files_attached ?? null,
+  filesLeftOut: r.files_left_out ?? null,
 });
 
 /** States of a job that has not ended: they count against `api.export`. */
@@ -499,7 +562,27 @@ type StagedPackage = PackagedArchive & {
   wrapped?: Array<{ cls: RestrictedFolderClass; keyId: string; wrapped: Uint8Array }>;
   /** Absent on a package of a version that stated "no legal hold" without asking (R1-D-546). */
   holdsAsked?: true;
+  attachments?: Attachments;
 };
+
+const mapName = (m: ExportMap): string => parseMapVersion(m.map_version)?.product ?? "";
+const opensSealed = (m: ExportMap, entities: readonly string[]): boolean =>
+  entities.some((e) => (m.entities[e]?.opens?.length ?? 0) > 0);
+
+/** A map the service can carry out, or an error when it is made, not when a customer asks. */
+function assertUsableMap(m: ExportMap, profile: FolderProfile, open: OpenSealed | undefined): void {
+  const bad = (why: string) => new Error(`export map ${m.map_version}: ${why}`);
+  for (const [name, e] of Object.entries(m.entities)) {
+    if (e.source === "audit.ledger" && (e.opens || e.attach || e.subject))
+      throw bad("the audit trail has no sealed values, files or subject");
+    if (e.opens && !open) throw bad(`${name} opens a sealed column and there is no openSealed`);
+    if (!e.attach) continue;
+    if (folderOf(profile, name).restricted)
+      throw bad(`${name} is in a restricted folder: its files would lie outside it`);
+    if (profile.folders.some((f) => f.name === e.attach?.folder))
+      throw bad(`${e.attach.folder} is a data folder of profile ${profile.id}`);
+  }
+}
 
 interface Predecessor {
   id: string;
@@ -564,7 +647,15 @@ const HELD = Symbol("held");
 
 export class ExportService {
   private readonly sweeper: ServiceReader;
+  private readonly own = new Map<string, OwnExportMap>();
   constructor(private readonly o: ExportServiceOptions) {
+    this.checkMaps();
+    if (this.own.size)
+      o.approvals?.register(EXPORT_OWN_MAP_ACTION, {
+        checkerRoles: [...new Set([...this.own.values()].flatMap((m) => m.approveRoles))],
+        execute: (tx, payload, request) =>
+          this.executeApproved(tx, request.id, payload.full === true),
+      });
     o.approvals?.register(EXPORT_APPROVAL_ACTION, {
       checkerRoles: [EXPORT_DIRECT_ROLE],
       execute: (tx, _payload, request) => this.executeApproved(tx, request.id, false),
@@ -602,6 +693,49 @@ export class ExportService {
     });
   }
 
+  private checkMaps(): void {
+    assertUsableMap(this.o.map, this.profile, this.o.openSealed);
+    if (Object.values(this.o.map.entities).some((e) => e.subject))
+      throw new Error(`${this.o.map.map_version}: only a map in ownMaps is for one subject`);
+    for (const m of this.o.ownMaps ?? []) {
+      const name = mapName(m.map);
+      const bad = (why: string) => new Error(`own export map ${m.map.map_version}: ${why}`);
+      if (name === mapName(this.o.map) || this.own.has(name)) throw bad("its name is taken");
+      if (!m.askRoles.length || !m.approveRoles.length)
+        throw bad("name the roles that ask and the roles that approve");
+      const profile = m.profile ?? PLATFORM_REFERENCE_V1;
+      if (restrictedClassesOf(profile).length) throw bad("it cannot have restricted folders");
+      const all = Object.values(m.map.entities);
+      if (!all.length) throw bad("it has no entity");
+      // The trail and the tenant's own record are the whole tenant's, whoever the subject is.
+      if (all.some((e) => e.source === "audit.ledger")) throw bad("it cannot hold the audit trail");
+      if (all.some((e) => e.subject) && !all.every((e) => e.subject))
+        throw bad("every entity names its subject column, or none does");
+      assertUsableMap(m.map, profile, this.o.openSealed);
+      this.own.set(name, m);
+    }
+  }
+
+  /** The map and the profile a job runs under. An own map that is gone never falls back to another. */
+  private under(job: { own_map: string | null }): { map: ExportMap; profile: FolderProfile } {
+    if (job.own_map === null || job.own_map === undefined)
+      return { map: this.o.map, profile: this.profile };
+    const m = this.own.get(job.own_map);
+    if (!m)
+      throw new IpbError("IPB-EXP-002", {
+        detail: `the export map ${job.own_map} is no longer offered`,
+        meta: { reason: "export_own_map_gone" },
+      });
+    return { map: m.map, profile: m.profile ?? PLATFORM_REFERENCE_V1 };
+  }
+
+  private holds(ctx: KernelContext, roles: readonly string[]): boolean {
+    return ctx.principal.type === "user" && roles.some((r) => ctx.principal.roles.includes(r));
+  }
+  private asksOwn(ctx: KernelContext): boolean {
+    return [...this.own.values()].some((m) => this.holds(ctx, m.askRoles));
+  }
+
   private now(): Date {
     return this.o.now?.() ?? new Date();
   }
@@ -620,6 +754,14 @@ export class ExportService {
       (scope.type === "DATASET" &&
         entitiesFor(this.o.map, scope).length === Object.keys(this.o.map.entities).length)
     );
+  }
+
+  /**
+   * An export that a second person approves with a fresh second factor: the whole tenant, or one
+   * that carries opened values (R1-D-605).
+   */
+  private needsSecond(scope: { type: string; ref: string | null }): boolean {
+    return this.isWholeTenant(scope) || opensSealed(this.o.map, entitiesFor(this.o.map, scope));
   }
 
   private get profile(): FolderProfile {
@@ -658,8 +800,10 @@ export class ExportService {
   /** The datasets a job writes: its scope's, less restricted ones it did not ask for. */
   private jobEntities(job: JobRow): string[] {
     const asked = job.restricted_classes ?? [];
-    return entitiesFor(this.o.map, { type: job.scope_type, ref: job.scope_ref }).filter((name) => {
-      const f = folderOf(this.profile, name);
+    const { map, profile } = this.under(job);
+    if (job.own_map) return Object.keys(map.entities).sort();
+    return entitiesFor(map, { type: job.scope_type, ref: job.scope_ref }).filter((name) => {
+      const f = folderOf(profile, name);
       return !f.restricted || asked.includes(f.restricted);
     });
   }
@@ -713,14 +857,16 @@ export class ExportService {
     tx: Tx,
     scope: { type: string; ref: string | null },
     asOf: Date | null,
+    own: { map: string | null; subject: string | null } = { map: null, subject: null },
   ): Promise<Predecessor | null> {
     const r = await tx.query<Predecessor>(
       `select a.id, a.as_of, a.pack_sha256, a.chain_seq, a.audit_heads
          from export.archive a join export.export_job j on j.id = a.job_id
         where a.scope_type = $1 and coalesce(j.scope_ref, '') = coalesce($2, '')
           and ($3::timestamptz is null or a.as_of < $3)
+          and j.own_map is not distinct from $4 and j.subject_ref is not distinct from $5
         order by a.as_of desc, a.created_at desc, a.id desc limit 1`,
-      [scope.type, scope.ref, asOf],
+      [scope.type, scope.ref, asOf, own.map, own.subject],
     );
     return r.rows[0] ?? null;
   }
@@ -745,6 +891,7 @@ export class ExportService {
     requester: { id: string; role: string },
     approvalId: string | null,
     alone?: { mfaAt: string },
+    own?: { name: string; map: ExportMap; subject: string | null },
   ): Promise<ExportJob> {
     await this.assertWithinLimits(tx, requester.id);
     const { restricted, targetId } = this.extrasOf(req);
@@ -754,16 +901,18 @@ export class ExportService {
     const r = await tx.query<JobRow>(
       `insert into export.export_job
          (id, tenant_id, scope_type, scope_ref, map_version, requester_id, requester_role,
-          approval_id, state, kind, as_of, start_by, target_id, restricted_classes)
+          approval_id, state, kind, as_of, start_by, target_id, restricted_classes, own_map,
+          subject_ref)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-               case when $9 = 'approved' then now() + make_interval(hours => $12) end, $13, $14)
+               case when $9 = 'approved' then now() + make_interval(hours => $12) end, $13, $14, $15,
+               $16)
        returning *`,
       [
         id,
         tx.ctx.tenantId,
         scope.type,
         scope.ref,
-        this.o.map.map_version,
+        (own?.map ?? this.o.map).map_version,
         requester.id,
         requester.role,
         approvalId,
@@ -773,6 +922,8 @@ export class ExportService {
         EXPORT_START_WITHIN_HOURS,
         targetId,
         restricted,
+        own?.name ?? null,
+        own?.subject ?? null,
       ],
     );
     await this.o.audit.record(tx, {
@@ -781,8 +932,9 @@ export class ExportService {
       resourceId: id,
       after: {
         scope_type: scope.type,
-        map_version: this.o.map.map_version,
+        map_version: (own?.map ?? this.o.map).map_version,
         requester_role: requester.role,
+        ...(own ? { own_map: own.name, subject_ref: own.subject } : {}),
         approval_id: approvalId,
         kind,
         as_of: req.asOf?.toISOString() ?? null,
@@ -820,7 +972,8 @@ export class ExportService {
 
   private secondOwnerNeeded(): IpbError {
     return new IpbError("IPB-EXP-010", {
-      detail: "a full-tenant export needs a second ORG_OWNER: submit it for approval",
+      detail:
+        "an export of the whole tenant, or with opened values, needs a second ORG_OWNER: submit it for approval",
       meta: { reason: "export_second_approver_required" },
     });
   }
@@ -871,7 +1024,7 @@ export class ExportService {
         detail: "a restricted folder needs a second approver: submit the export for approval",
         meta: { reason: "export_second_approver_required" },
       });
-    const whole = this.isWholeTenant(scope);
+    const whole = this.needsSecond(scope);
     // Asked outside the transaction: the product's answer may take a query of its own.
     if (whole && (await this.o.personalWorkspace?.is(ctx.tenantId)) !== true)
       throw this.secondOwnerNeeded();
@@ -913,7 +1066,7 @@ export class ExportService {
     req: ExportRequest,
   ): Promise<{ approvalId: string; jobId: string }> {
     const scope = this.scopeOf(req);
-    const full = this.isWholeTenant(scope);
+    const full = this.needsSecond(scope);
     const { restricted } = this.extrasOf(req);
     const role = this.isUser(ctx, EXPORT_REQUEST_ROLE)
       ? EXPORT_REQUEST_ROLE
@@ -983,6 +1136,80 @@ export class ExportService {
   }
 
   /**
+   * Ask for an export under a map of the product's own (PR-OH-35): a holder of one of its `askRoles`,
+   * always for approval by another person who holds one of its `approveRoles` (through `decide`; with
+   * an MFA step-up when the map opens sealed values). `subject` limits every entity to one subject.
+   */
+  async submitOwn(
+    ctx: KernelContext,
+    req: OwnExportRequest,
+  ): Promise<{ approvalId: string; jobId: string }> {
+    const m = this.own.get(req.map);
+    if (!m) throw new IpbError("IPB-EXP-002", { meta: { reason: "export_own_map_unknown" } });
+    const role = m.askRoles.find((r) => this.isUser(ctx, r));
+    const approvals = this.o.approvals;
+    if (!role || !approvals) throw new IpbError("IPB-EXP-005");
+    const perSubject = Object.values(m.map.entities).some((e) => e.subject);
+    // An id, never a name: it is written to the ledger, the approval and the README.
+    if (
+      perSubject !== (req.subject !== undefined) ||
+      !/^[A-Za-z0-9_:-]{1,64}$/.test(req.subject ?? "x")
+    )
+      throw new IpbError("IPB-EXP-002", {
+        detail: perSubject ? "name the id of one subject" : "this export is not for one subject",
+        meta: { reason: "export_own_map_subject" },
+      });
+    const entities = Object.keys(m.map.entities).sort();
+    const full = opensSealed(m.map, entities);
+    const scope = { type: "DATASET", ref: entities.join(",") };
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const { id } = await approvals.request(tx, {
+          action: EXPORT_OWN_MAP_ACTION,
+          riskClass: full ? "R3" : "R2",
+          payload: {
+            map: req.map,
+            mapVersion: m.map.map_version,
+            subject: req.subject ?? null,
+            full,
+          },
+          levels: [{ checkerRoles: [...m.approveRoles], checkers: 1 }],
+          summary: `Export under ${m.map.map_version}${req.subject ? ` of ${req.subject}` : ""}, requested by a ${role}${full ? "; it carries values the product keeps encrypted, so its approver needs MFA" : ""}`,
+        });
+        await this.o.audit.record(tx, {
+          action: "export.job.submit",
+          resourceType: "approval_request",
+          resourceId: id,
+          after: { map_version: m.map.map_version, subject_ref: req.subject ?? null },
+        });
+        const job = await this.insertJob(
+          tx,
+          scope,
+          { scope },
+          { id: ctx.principal.id, role },
+          id,
+          undefined,
+          { name: req.map, map: m.map, subject: req.subject ?? null },
+        );
+        return { approvalId: id, jobId: job.id };
+      },
+      { action: "export.job.submit" },
+    );
+  }
+
+  /** The own map an approval asks for, by its job. */
+  private async ownOf(ctx: KernelContext, approvalId: string): Promise<OwnExportMap | undefined> {
+    const r = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ own_map: string | null }>(
+        "select own_map from export.export_job where approval_id = $1",
+        [approvalId],
+      ),
+    );
+    return this.own.get(r.rows[0]?.own_map ?? "");
+  }
+
+  /**
    * An ORG_OWNER decides an export request. For a FULL_TENANT export the approver passes the step-up
    * of their verified session (`mfa` true, issued within 300 seconds), which is recorded and which
    * the approval's executor requires; the maker may never decide (IPB-EXP-011,
@@ -999,22 +1226,32 @@ export class ExportService {
     const restrictedChecker =
       ctx.principal.type === "user" &&
       RESTRICTED_FOLDER_CLASSES.some((c) => ctx.principal.roles.includes(restrictedRole(c)));
-    if (!approvals || !(this.isUser(ctx, EXPORT_DIRECT_ROLE) || restrictedChecker))
+    const ownChecker = [...this.own.values()].some((m) => this.holds(ctx, m.approveRoles));
+    if (!approvals || !(this.isUser(ctx, EXPORT_DIRECT_ROLE) || restrictedChecker || ownChecker))
       throw new IpbError("IPB-EXP-005");
     const rec = await approvals.get(ctx, approvalId);
     if (
       rec.action !== EXPORT_APPROVAL_ACTION &&
       rec.action !== EXPORT_FULL_TENANT_ACTION &&
-      rec.action !== EXPORT_RESTRICTED_ACTION
+      rec.action !== EXPORT_RESTRICTED_ACTION &&
+      rec.action !== EXPORT_OWN_MAP_ACTION
     )
       throw new NotFoundError("export request");
-    if (rec.action !== EXPORT_RESTRICTED_ACTION && !this.isUser(ctx, EXPORT_DIRECT_ROLE))
-      throw new IpbError("IPB-EXP-005");
+    const own =
+      rec.action === EXPORT_OWN_MAP_ACTION ? await this.ownOf(ctx, approvalId) : undefined;
+    if (rec.action === EXPORT_OWN_MAP_ACTION) {
+      if (!own || !this.holds(ctx, own.approveRoles)) throw new IpbError("IPB-EXP-005");
+    } else if (rec.action === EXPORT_RESTRICTED_ACTION) {
+      if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !restrictedChecker)
+        throw new IpbError("IPB-EXP-005");
+    } else if (!this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
     if (rec.makerId === ctx.principal.id)
       throw new IpbError(rec.action === EXPORT_RESTRICTED_ACTION ? "IPB-EXP-001" : "IPB-EXP-011", {
         meta: { reason: "export_self_approval" },
       });
-    let full = rec.action === EXPORT_FULL_TENANT_ACTION;
+    let full =
+      rec.action === EXPORT_FULL_TENANT_ACTION ||
+      (own !== undefined && opensSealed(own.map, Object.keys(own.map.entities)));
     if (rec.action === EXPORT_RESTRICTED_ACTION) {
       const j = await this.o.kernel.read(ctx, (tx) =>
         tx.query<{ scope_type: string; scope_ref: string | null }>(
@@ -1023,10 +1260,10 @@ export class ExportService {
         ),
       );
       const row = j.rows[0];
-      full = row ? this.isWholeTenant({ type: row.scope_type, ref: row.scope_ref }) : false;
+      full = row ? this.needsSecond({ type: row.scope_type, ref: row.scope_ref }) : false;
     }
     if (full && decision === "approve") {
-      const iat = this.freshStepUp(stepUp, "approving a full-tenant export");
+      const iat = this.freshStepUp(stepUp, "approving this export");
       await this.o.kernel.mutate(
         ctx,
         async (tx) => {
@@ -1129,7 +1366,8 @@ export class ExportService {
     reason = "cancelled by the requester",
   ): Promise<ExportJob> {
     const owner = this.isUser(ctx, EXPORT_DIRECT_ROLE);
-    if (!owner && !this.isUser(ctx, EXPORT_REQUEST_ROLE)) throw new IpbError("IPB-EXP-005");
+    if (!owner && !this.isUser(ctx, EXPORT_REQUEST_ROLE) && !this.asksOwn(ctx))
+      throw new IpbError("IPB-EXP-005");
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -1139,7 +1377,8 @@ export class ExportService {
         );
         const j = r.rows[0];
         if (!j) throw new NotFoundError("export job");
-        if (!owner && j.requester_id !== ctx.principal.id) throw new IpbError("IPB-EXP-005");
+        if (!owner && (j.requester_id !== ctx.principal.id || !this.mayAsk(ctx, j.own_map)))
+          throw new IpbError("IPB-EXP-005");
         if (j.state !== "requested" && j.state !== "approved")
           throw new IpbError("IPB-EXP-002", {
             detail: `a job in state ${j.state} can no longer be cancelled`,
@@ -1502,18 +1741,80 @@ export class ExportService {
     }
   }
 
+  /** For a step that can take long: renews the job's lease once a minute. */
+  private leaseTick(ctx: KernelContext, job: JobRow): () => Promise<void> {
+    let last = Date.now();
+    return async () => {
+      if (Date.now() - last < LEASE_RENEW_MS) return;
+      last = Date.now();
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          await this.fence(tx, job);
+          await this.o.audit.record(tx, {
+            action: "export.job.lease",
+            resourceType: "export_job",
+            resourceId: job.id,
+          });
+        },
+        { action: "export.job.lease" },
+      );
+    };
+  }
+
+  /** The files of the job's records (PR-LD-25), or none when no map entity attaches any. */
+  private async attachmentsOf(
+    ctx: KernelContext,
+    job: JobRow,
+    head: StagedHead,
+    entities: readonly string[],
+  ): Promise<Attachments | undefined> {
+    const { map } = this.under(job);
+    const withFiles = entities.filter((e) => map.entities[e]?.attach);
+    if (!withFiles.length) return undefined;
+    const parts = await this.parts(ctx, job.id, "snapshot");
+    const sets = [];
+    for (const dataset of withFiles) {
+      const d = await this.stageOf<DatasetInput>(parts.get(dataset)?.stage_key);
+      sets.push({
+        dataset,
+        folder: map.entities[dataset]?.attach?.folder as string,
+        files: d.files ?? [],
+      });
+    }
+    return collectAttachments({
+      storage: this.o.storage,
+      tenantId: ctx.tenantId,
+      root: rootName(this.archiveInput(ctx, job, head, [])),
+      sets,
+      ...(this.o.attachmentsMaxBytes ? { maxBytes: this.o.attachmentsMaxBytes } : {}),
+      tick: this.leaseTick(ctx, job),
+    });
+  }
+
   /** `again` makes a finished `package` or `sign` step run once more. */
   private async runStep(ctx: KernelContext, job: JobRow, step: Step, again = false): Promise<void> {
     const done = await this.parts(ctx, job.id, step);
     const isDone = (d: string) => done.get(d)?.state === "done";
-    const entities = this.jobEntities(job);
+    let entities: string[];
+    try {
+      entities = this.jobEntities(job);
+      // What was approved is what is opened: a map that changed since is asked for again.
+      const { map } = this.under(job);
+      if (opensSealed(map, entities) && job.map_version !== map.map_version)
+        throw new IpbError("IPB-EXP-004", { meta: { reason: "export_map_changed" } });
+    } catch (e) {
+      await this.failPart(ctx, job, "*", step, e);
+      throw e;
+    }
     if (step === "snapshot") {
       // One consistent snapshot: it is read whole unless every part of it is already staged.
       if (isDone("*") && entities.every(isDone)) return;
       let failing = "*";
       try {
         const head = await this.prepareHead(ctx, job);
-        const snap = await readSnapshot(this.o.kernel, ctx, this.o.map, entities, {
+        const snap = await readSnapshot(this.o.kernel, ctx, this.under(job).map, entities, {
+          ...(job.subject_ref ? { subject: job.subject_ref } : {}),
           ...(job.as_of ? { asOf: job.as_of } : {}),
           ...(head.window ? { window: head.window } : {}),
         });
@@ -1547,8 +1848,14 @@ export class ExportService {
         if (isDone(name)) continue;
         try {
           const d = await this.stageOf<DatasetInput>(snapParts.get(name)?.stage_key);
-          const i = input([d]);
-          await this.finishPart(ctx, job, name, "render", stageEncode(renderDataset(i, d)));
+          const open = await openDataset(d, {
+            tenantId: ctx.tenantId,
+            idField: this.under(job).map.entities[name]?.id ?? "id",
+            ...(this.o.openSealed ? { open: this.o.openSealed } : {}),
+            tick: this.leaseTick(ctx, job),
+          });
+          const i = input([open]);
+          await this.finishPart(ctx, job, name, "render", stageEncode(renderDataset(i, open)));
         } catch (e) {
           await this.failPart(ctx, job, name, "render", e);
           throw e;
@@ -1568,6 +1875,7 @@ export class ExportService {
           tenantId: ctx.tenantId,
           datasets: rendered.map((r) => r.dataset).sort(),
         });
+        const attachments = await this.attachmentsOf(ctx, job, head, entities);
         // Each restricted class gets a fresh data key, wrapped by the tenant's key; only the wrapped
         // key is staged, the plaintext key seals the folder here and is dropped.
         const keys = await this.restrictedKeys(ctx.tenantId, job.restricted_classes ?? []);
@@ -1576,6 +1884,7 @@ export class ExportService {
             ...i,
             restrictedKeys: new Map(keys.map((k) => [k.cls, k.plaintext])),
             ...(legalHold ? { legalHold } : {}),
+            ...(attachments ? { attachments } : {}),
           },
           rendered,
         );
@@ -1583,6 +1892,7 @@ export class ExportService {
         const staged: StagedPackage = {
           ...pkg,
           holdsAsked: true,
+          ...(attachments ? { attachments } : {}),
           wrapped: keys.map((k) => ({
             cls: k.cls,
             keyId: k.keyId,
@@ -1611,13 +1921,17 @@ export class ExportService {
           .flatMap((r) => r.dict.map((d) => d.data_class))
           .filter((c): c is DataClass => (DATA_CLASSES as readonly unknown[]).includes(c)),
       );
+      const attached = pkg.attachments
+        ? await readAttachments(this.o.storage, pkg.attachments, this.leaseTick(ctx, job))
+        : undefined;
       await this.deliver(
         ctx,
         job,
         head,
-        zipArchive(i, rendered, pkg, jws),
+        zipArchive(i, rendered, pkg, jws, attached),
         pkg.wrapped ?? [],
-        dataClass,
+        attached?.size ? highestClass([dataClass, "REGULATED"]) : dataClass,
+        pkg.attachments,
       );
       await this.dropStage(ctx, job.id);
       if (job.target_id) await this.deliverJobArchive(ctx, job, head.archiveId);
@@ -1637,7 +1951,10 @@ export class ExportService {
   }> {
     const scope = { type: job.scope_type, ref: job.scope_ref };
     return this.o.kernel.read(ctx, async (tx) => {
-      const pred = await this.predecessorOf(tx, scope, job.as_of);
+      const pred = await this.predecessorOf(tx, scope, job.as_of, {
+        map: job.own_map,
+        subject: job.subject_ref,
+      });
       const a = job.approval_id
         ? await tx.query<{ checker_id: string }>(
             `select checker_id from tenancy.approval_decision
@@ -1700,8 +2017,9 @@ export class ExportService {
       predecessorPackSha256: head.chain.predecessorPackSha256,
       windowOverlapSeconds: head.chain.windowOverlapSeconds,
     };
+    const { map, profile } = this.under(job);
     return {
-      map: this.o.map,
+      map,
       archiveId: head.archiveId,
       tenantId: ctx.tenantId,
       ownerName: head.ownerName,
@@ -1716,7 +2034,8 @@ export class ExportService {
       relationships: head.relationships,
       signer: this.o.signer,
       chain,
-      profile: this.profile,
+      profile,
+      ...(job.subject_ref ? { subject: job.subject_ref } : {}),
     };
   }
 
@@ -1728,6 +2047,7 @@ export class ExportService {
     built: ReturnType<typeof zipArchive>,
     wrapped: StagedPackage["wrapped"],
     dataClass: DataClass,
+    attachments?: Attachments,
   ): Promise<void> {
     const tenantId = ctx.tenantId;
     const archiveId = head.archiveId;
@@ -1770,7 +2090,7 @@ export class ExportService {
             archiveId,
             tenantId,
             job.id,
-            this.o.map.map_version,
+            built.manifest.map_version,
             standard,
             built.manifest.folder_profile,
             job.scope_type,
@@ -1819,7 +2139,8 @@ export class ExportService {
         }
         const done = await tx.query(
           `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
-                  bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null
+                  bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null,
+                  files_attached = $7, files_left_out = $8
             where id = $1 and state = 'deliver' and lease_token = $6`,
           [
             job.id,
@@ -1828,6 +2149,8 @@ export class ExportService {
             built.files.size,
             built.manifestHash,
             job.lease_token,
+            attachments?.files.length ?? null,
+            attachments?.leftOut.length ?? null,
           ],
         );
         if (!done.rowCount) throw new LeaseLost();
@@ -1843,6 +2166,13 @@ export class ExportService {
             folder_profile: built.manifest.folder_profile,
             retention_days: retentionDays,
             data_class: dataClass,
+            ...(job.own_map ? { own_map: job.own_map, subject_ref: job.subject_ref } : {}),
+            ...(attachments
+              ? { attached: attachments.files.length, left_out: attachments.leftOut.length }
+              : {}),
+            opened: this.jobEntities(job).flatMap((e) =>
+              (this.under(job).map.entities[e]?.opens ?? []).map((x) => `${e}.${x.column}`),
+            ),
             restricted: (built.manifest.restricted_folders ?? []).map((r) => ({
               class: r.class,
               key_sha256: r.key_sha256,
@@ -1862,7 +2192,13 @@ export class ExportService {
     });
   }
 
-  /** Who may download an archive: ORG_OWNER any; an ORG_ADMIN only an approved job they asked for. */
+  /** Whether the person still holds a role that may ask for a job of this map. */
+  private mayAsk(ctx: KernelContext, ownMap: string | null): boolean {
+    if (ownMap === null) return this.isUser(ctx, EXPORT_REQUEST_ROLE);
+    return this.holds(ctx, this.own.get(ownMap)?.askRoles ?? []);
+  }
+
+  /** Who may download an archive: ORG_OWNER any; another only an approved job they asked for. */
   private async downloadable(
     tx: Tx,
     ctx: KernelContext,
@@ -1881,11 +2217,12 @@ export class ExportService {
       job_id: string;
       requester_id: string;
       approval_id: string | null;
+      own_map: string | null;
       deleted: boolean;
       expired: boolean;
       expires_at: Date;
     }>(
-      `select a.storage_key, a.sha256, a.job_id, j.requester_id, j.approval_id,
+      `select a.storage_key, a.sha256, a.job_id, j.requester_id, j.approval_id, j.own_map,
               exists (select 1 from export.archive_deletion d where d.archive_id = a.id) as deleted,
               coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as expired,
               coalesce(a.expires_at, a.created_at + make_interval(days => $2)) as expires_at
@@ -1895,7 +2232,10 @@ export class ExportService {
     );
     const a = r.rows[0];
     if (!a) throw new NotFoundError("archive");
-    if (!owner && (a.requester_id !== ctx.principal.id || !a.approval_id))
+    if (
+      !owner &&
+      (a.requester_id !== ctx.principal.id || !a.approval_id || !this.mayAsk(ctx, a.own_map))
+    )
       throw new IpbError("IPB-EXP-005");
     if (a.deleted || a.expired)
       throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
@@ -1926,7 +2266,11 @@ export class ExportService {
    * After 30 days the archive is gone (IPB-EXP-006). The requester's first download confirms it.
    */
   async download(ctx: KernelContext, archiveId: string): Promise<{ url: string; sha256: string }> {
-    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+    if (
+      !this.isUser(ctx, EXPORT_DIRECT_ROLE) &&
+      !this.isUser(ctx, EXPORT_REQUEST_ROLE) &&
+      !this.asksOwn(ctx)
+    )
       throw new IpbError("IPB-EXP-005");
     const row = await this.o.kernel.mutate(
       ctx,
@@ -1954,7 +2298,11 @@ export class ExportService {
     ctx: KernelContext,
     archiveId: string,
   ): Promise<{ linkId: string; token: string; expiresAt: string }> {
-    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+    if (
+      !this.isUser(ctx, EXPORT_DIRECT_ROLE) &&
+      !this.isUser(ctx, EXPORT_REQUEST_ROLE) &&
+      !this.asksOwn(ctx)
+    )
       throw new IpbError("IPB-EXP-005");
     const token = Buffer.from(randomBytes(32)).toString("base64url");
     return this.o.kernel.mutate(
