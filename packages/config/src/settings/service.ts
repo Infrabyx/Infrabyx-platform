@@ -1,6 +1,11 @@
 // Settings reads and writes (IPB-07 §07.3.3). Writes go through the mutation kernel so every change
 // writes the audit ledger and SettingChanged / UserPreferenceChanged in the same transaction
 // (IPB-07-39); maker-checker keys create an approval request instead (IPB-SEC-006).
+import {
+  customFieldChangeErrors,
+  customFieldErrors,
+  type CustomFieldDef,
+} from "@infrabyx/contracts/custom-fields";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   ApprovalLevelInput,
@@ -50,7 +55,13 @@ import type {
   SettingScopeRef,
   StoredSetting,
 } from "./types.js";
-import { assertValid, citationText, floorError, tightenError } from "./validate.js";
+import {
+  assertValid,
+  citationText,
+  floorError,
+  isCustomFieldsKey,
+  tightenError,
+} from "./validate.js";
 import {
   checkReason,
   earliestEffective,
@@ -545,6 +556,7 @@ export class SettingsService {
   ): Promise<SetResult> {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
+    await this.assertCustomFields(tx, def, target, value);
     const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, value));
     // With a checker the approval decides the version, notice included; without one it would apply now.
     if (!riskClass) assertNoNotice(def);
@@ -690,6 +702,7 @@ export class SettingsService {
         ctx,
         async (tx) => {
           if (value !== null) await this.assertTighten(tx, ctx, def, target, value);
+          await this.assertCustomFields(tx, def, target, value);
           const v = await this.insertVersion(tx, ctx, def, target, value, {
             effectiveFrom: chosen,
             reason,
@@ -730,6 +743,7 @@ export class SettingsService {
           if (v.value !== null) {
             assertWithin(def, target, v.value);
             await this.assertTighten(tx, ctx, def, target, v.value);
+            await this.assertCustomFields(tx, def, target, v.value);
           }
           const riskClass = def.mc || (await this.deactivationClass(tx, ctx, def, target, v.value));
           if (riskClass) {
@@ -1297,6 +1311,15 @@ export class SettingsService {
         detail: `${key} cannot be set at TENANT`,
         meta: { key, tier: "TENANT" },
       });
+    if (
+      isCustomFieldsKey(key) &&
+      Array.isArray(value) &&
+      value.some((f: { pii_class?: unknown } | null) => f?.pii_class !== "none")
+    )
+      throw new IpbError("IPB-CST-001", {
+        detail: `${key}: a field that holds personal data needs a checker; add it after the tenant exists`,
+        meta: { key, tier: "TENANT" },
+      });
     if (def.mc)
       throw new IpbError("IPB-UX-008", {
         detail: `${key} changes under maker-checker; set it after the tenant exists`,
@@ -1313,6 +1336,7 @@ export class SettingsService {
     const target: SettingScopeRef = { tier: "TENANT", scopeId: ctx.tenantId };
     assertWithin(def, target, value);
     await this.assertTighten(tx, ctx, def, target, value);
+    await this.assertCustomFields(tx, def, target, value);
     if (this.o.store.versions) {
       const v = await this.insertVersion(tx, ctx, def, target, value, {
         effectiveFrom: null,
@@ -1335,6 +1359,7 @@ export class SettingsService {
     const target = { tier: payload.tier, scopeId: payload.scopeId };
     if (payload.value !== null) assertWithin(def, target, payload.value);
     if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);
+    await this.assertCustomFields(tx, def, target, payload.value);
     if (payload.versionId !== undefined) {
       // The version is the record: the payload must be the one the maker submitted.
       const v = await this.lockVersion(tx, payload.versionId, ["PENDING_APPROVAL"]);
@@ -1427,6 +1452,7 @@ export class SettingsService {
     if (value !== null) {
       assertWithin(def, target, value);
       await this.assertTighten(tx, tx.ctx, def, target, value);
+      await this.assertCustomFields(tx, def, target, value);
     }
     const versions = this.needVersions();
     const draft = await this.insertVersion(tx, tx.ctx, def, target, value, {
@@ -1702,6 +1728,33 @@ export class SettingsService {
           step_up: true,
           required_acr: "mfa",
         },
+      });
+  }
+
+  /**
+   * A tenant's own fields are never removed, given another type or a lower class while records may
+   * hold them (IPB-07-40, PR-LD-07): the change is checked against the value stored at `target`.
+   */
+  private async assertCustomFields(
+    tx: Tx,
+    def: SettingDef,
+    target: SettingScopeRef,
+    value: unknown,
+  ): Promise<void> {
+    if (!isCustomFieldsKey(def.key)) return;
+    const before = (await this.o.store.read(tx, def.key, [target])).find((r) =>
+      sameRef(r, target),
+    )?.value;
+    // A value from before the shape was checked has no fields to compare.
+    if (before === undefined || before === null || customFieldErrors(before).length) return;
+    const [why] = customFieldChangeErrors(
+      before as CustomFieldDef[],
+      value as CustomFieldDef[] | null,
+    );
+    if (why)
+      throw new IpbError("IPB-UX-008", {
+        detail: `${def.key}: ${why}`,
+        meta: { key: def.key, tier: target.tier },
       });
   }
 

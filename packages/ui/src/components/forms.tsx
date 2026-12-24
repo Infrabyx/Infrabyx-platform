@@ -217,6 +217,9 @@ export interface FieldProps {
   /** R2b: the browser's checks, reported by `ValidatedForm` with `validation`'s messages. */
   minLength?: number;
   pattern?: string;
+  /** The first and last value of a `date`, `datetime-local`, `time` or `number` field (PR-LD-07). */
+  min?: string;
+  max?: string;
   inputMode?: "text" | "decimal" | "numeric" | "tel" | "email" | "url" | "search";
   /** R2b: messages for the inline check; the error line is then always rendered (hidden while empty). */
   validation?: FieldMessages;
@@ -266,6 +269,8 @@ export function Field(p: FieldProps) {
       type={p.type ?? "text"}
       autoComplete={p.autoComplete}
       pattern={p.pattern}
+      min={p.min}
+      max={p.max}
       inputMode={p.inputMode}
       {...common}
     />

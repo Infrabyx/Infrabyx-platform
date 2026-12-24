@@ -4288,6 +4288,36 @@ const bundle = await sealBundle({
 - The files are held in memory: 256 MiB together by default (`maxBytes`, at most 1 GiB). Run it in a worker.
 - Whoever receives the ZIP checks it offline with the verifier inside, or with `infrabyx-export verify <bundle.zip>`.
 
+## 7mg. Fields that a tenant adds to a record (`@infrabyx/contracts`, `@infrabyx/config`, `@infrabyx/ui` minors; PR-LD-07; R1-D-614)
+
+```tsx
+import { checkCustomFieldValues, readCustomFields } from "@infrabyx/contracts/custom-fields";
+import { CustomFields, customFieldSummary, ValidatedForm } from "@infrabyx/ui/form";
+
+const fields = (await settings.get(ctx, "cst.custom_fields.matter")) as CustomFieldDef[];
+// The page
+<ValidatedForm
+  id="matter"
+  action="/matters"
+  errors={customFieldSummary(fields, faults, { t })}
+  t={t}
+>
+  <CustomFields fields={fields} values={values} faults={faults} helpKey="matter.custom" t={t} />
+</ValidatedForm>;
+// The post
+const r = checkCustomFieldValues(fields, readCustomFields(fields, form), record.custom);
+if (r.faults.length === 0) save(r.values, { seal: [...r.personal, ...r.sensitive] });
+```
+
+- **The definition** is the setting `cst.custom_fields.<record_type>`, a list of at most 50 fields: `key`, `label` (and `labels` by language), `hint`, `type` (`text`, `long_text`, `integer`, `decimal`, `date`, `choice`, `choices`, `yes_no`), `pii_class` (`none`, `personal`, `sensitive`), `required`, `max_length`, `min`, `max`, `options`, `help_key`, `retired`. A definition that is not right is refused with `IPB-UX-008` before a checker sees it. There is no pattern of the tenant's own, because a hostile one can stop a server.
+- **A field in use** is retired, never removed. It keeps its type, and its class can only rise. When a class rises, seal the values you already hold.
+- **Every change asks a checker for now**, also for a field without personal data (question #353).
+- **Values** stay in your own table, for example in one `jsonb` column. `personal` and `sensitive` name the keys to seal and to keep out of logs, search and exports to other parties. Name them in your export map and your erasure.
+- **Old records:** a value that does not change is accepted although a rule changed since, and an option that was taken away stays chosen.
+- **Aadhaar:** a field that asks for the number, and a text or a whole number that looks like one, are refused.
+- **Dates:** give `dateField` to draw your `BusinessDatePicker`; without it a plain date input is used.
+- **Adopt:** no migration. If you already store something under this key in a form of your own, change it to this one: the next change of the setting is refused otherwise. `Field` now also takes `min` and `max`.
+
 ## 7mf. Who drafts a notice, and what is required in each notice set (`@infrabyx/consent` minor; PR-EQ-053, PR-OH-30; R1-D-613)
 
 ```ts

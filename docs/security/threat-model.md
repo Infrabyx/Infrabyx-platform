@@ -3482,6 +3482,15 @@ lock to end; a device they used before is not affected.
 - **A lock set by mistake (cannot be undone):** only the two classes meant for it, never a date in the past, and none further than 10 years ahead unless the product says so. The guide forbids ordinary customer files, which could then not be erased.
 - **Personal data:** the ZIP holds the files and their names, so it has the class of its bucket. The manifest never shows a STORAGE key.
 
+### 3.332 Fields that a tenant adds (`cst.custom_fields.*`, PR-LD-07, R1-D-614)
+
+- **Personal data collected without control:** every field has a class, and a change needs a checker. A new tenant's initial settings cannot bring in a field with personal data (`IPB-CST-001`).
+- **Protection taken away later:** a class can only rise, and a field is retired, not removed, on the request and again on the approval.
+- **Aadhaar numbers by the back door:** refused as a field's key or label and as a value. A number written in words or split over two fields is not found.
+- **Hostile definitions:** plain text only, drawn by React as text. No patterns, so no slow regular expression; bounded counts and lengths; unknown properties are refused.
+- **Values that skip the form:** the server checks with the same definitions; an unknown or retired key is a fault, never stored.
+- **Left to the product:** sealing the values it is told are personal, and naming them in its export map and its erasure.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now
