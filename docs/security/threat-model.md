@@ -3328,6 +3328,19 @@ New flow: a person writes about their own data; the tenant's desk reads it, asks
 - **Disclosure.** The report holds counts, times and fixed words: no query, tenant or connection string.
 - **Residual.** A transaction that waits for work of another request, and a product's own `pool.connect()`, are ended by the time limit only.
 
+### 3.322 One-time codes for customers: limits by who asks (`CustomerAuthStore.reserveSend`; PR-LD-18, R1-D-598)
+
+| Threat                                                          | Control                                                                                                                                                         |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Somebody uses up the codes or tries of another person's account | Three tenths of each limit are kept for a device whose key signed in to the account before; its DPoP proof shows the key                                        |
+| The division lets an attacker try more codes                    | What one part has used is taken off the other: the account's total never passes the IPB-02 limits. A lock caused by the account's own device holds for everyone |
+| One source uses all that is left to the others                  | With `source`, one source has five of the seven. The product gives the address from its trusted proxies, never the header's text                                |
+| The limits tell whether an account has a signed-in device       | The part for others is the same with or without one                                                                                                             |
+| The address of a person is kept                                 | Only a SHA-256 of the account and the source, removed with the guard rows' retention                                                                            |
+
+**What remains:** many sources together can still use up the part of the others. A person on a new device then waits for the window or the
+lock to end; a device they used before is not affected.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

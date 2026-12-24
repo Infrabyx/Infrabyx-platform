@@ -3956,6 +3956,31 @@ const { url } = await exports.redeem(recipient, token); // second use: IPB-EXP-0
   exports through `submit` and `decide`. A job that needs no approval now starts `approved`, not `requested`: if you
   wait for `requested`, wait for either. No setting or environment variable.
 
+## 7lr. The limits on customer sign-in codes, by who asks (PR-LD-18; R1-D-598)
+
+The limits of IPB-02 `auth.otp` stay as they are for an account: ten codes in ten minutes, a lock after ten wrong codes. They are now divided.
+No migration and no setting; it works after the update.
+
+| Who asks                                          | Codes in the window                         | Wrong codes before the lock                 |
+| ------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
+| A device key that signed in to the account before | what the others left of the 10 (at least 3) | what the others left of the 10 (at least 3) |
+| Everybody else together                           | 7                                           | 7                                           |
+| One `source` among them, when you name it         | 5                                           | 5                                           |
+
+```ts
+import { clientLimitKey } from "@infrabyx/tenancy";
+
+await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
+// source: what `clientLimitKey` gives behind your trusted proxies; leave it out when it gives none.
+```
+
+- **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
+- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
+  for another reason is not.
+- **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
+- Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
+- **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
+
 ## 7lg. A third density, "spacious" (`@infrabyx/ui` and `@infrabyx/config` minor; PR-EQ-032; R1-D-586)
 
 For people who need bigger targets. If you do not offer it, nothing on your screens changes.
