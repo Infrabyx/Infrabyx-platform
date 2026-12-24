@@ -137,6 +137,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   [#805](https://github.com/Infrabyx/Infrabyx-platform/pull/805), `0ac1a9a` (R1-D-623: the version PR had stopped on the speed test of R1-D-622 on a slow CI machine). Version PR
   [#804](https://github.com/Infrabyx/Infrabyx-platform/pull/804), `88ab3dc`; release run 754 (51594939692): 17 packages attested (log entries 4577901741 to 4577904427), checksums equal; `tenancy` 1.47.0, `ui` 1.25.0,
   `consent` 1.8.0, `notify` 1.15.2. No migration. Products rebuild the Keycloak image. Not announced on its own (owner).
+- **PR-LD-26 and PR-LD-21, [#806](https://github.com/Infrabyx/Infrabyx-platform/pull/806), `3238634`** (guide §7lq, §7ls). The worker that checks a PDF loads only the reader: about 35 ms for an ordinary file
+  instead of 190. Version PR [#807](https://github.com/Infrabyx/Infrabyx-platform/pull/807), `fecd659`; release run 756 (51609115757): 24 packages attested (log entries 4578135573 to 4578141548), checksums equal;
+  `connectors` 1.63.0, `contracts` 1.97.0, `export` 1.22.0, `hlp` 1.8.0, `notify` 1.16.0. No migration. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
