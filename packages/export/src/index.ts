@@ -15,7 +15,19 @@ export * from "./service.js";
 export * from "./snapshot.js";
 export * from "./zip.js";
 export * from "./docx.js";
-export * from "./pdf.js";
+export {
+  PDF_LANG_TAG,
+  PDF_MAX_PAGES,
+  PDF_RUNNING_MAX,
+  needsShaping,
+  runningOf,
+  toPdf,
+  type PdfBlock,
+  type PdfDocument,
+  type PdfOptions,
+  type PdfRunningText,
+} from "./pdf.js";
+export * from "./pdf-mark.js";
 export * from "./pdf-route.js";
 export * from "./pdf-id.js";
 export {

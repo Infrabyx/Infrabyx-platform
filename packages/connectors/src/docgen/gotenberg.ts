@@ -167,11 +167,6 @@ export class GotenbergDocgen implements DocgenPort {
    * and only a PDF comes back; nothing is stored here (the caller stores what it renders).
    */
   async convertDocx(docx: Uint8Array, format: "pdf" | "pdfa"): Promise<Uint8Array> {
-    if (!(await this.o.enabled()))
-      throw new PortError("IPB-PORT-001", PORT, {
-        adapter: ADAPTER,
-        detail: "int.docgen.gotenberg.enabled is off",
-      });
     const form = new FormData();
     form.append(
       "files",
@@ -184,8 +179,33 @@ export class GotenbergDocgen implements DocgenPort {
       form.append("pdfa", "PDF/A-2b");
       form.append("pdfua", "true");
     }
+    return this.convert("/forms/libreoffice/convert", form);
+  }
+
+  /**
+   * A PDF to PDF/A-2b through Gotenberg's PDF engines (PR-UDF-139, R1-D-611): the `pdf-mark`
+   * adapter's converter. The pages are drawn anew, so signatures, forms and links may be lost.
+   */
+  async convertPdf(pdf: Uint8Array): Promise<Uint8Array> {
+    const form = new FormData();
+    form.append(
+      "files",
+      new Blob([new Uint8Array(pdf)], { type: "application/pdf" }),
+      "document.pdf",
+    );
+    form.append("pdfa", "PDF/A-2b");
+    return this.convert("/forms/pdfengines/convert", form);
+  }
+
+  /** One conversion: refused when switched off, and only a PDF comes back. */
+  private async convert(path: string, form: FormData): Promise<Uint8Array> {
+    if (!(await this.o.enabled()))
+      throw new PortError("IPB-PORT-001", PORT, {
+        adapter: ADAPTER,
+        detail: "int.docgen.gotenberg.enabled is off",
+      });
     const r = await this.egress(
-      `${this.base}/forms/libreoffice/convert`,
+      `${this.base}${path}`,
       await this.init({ method: "POST", body: form }),
     );
     if (r.status !== 200)

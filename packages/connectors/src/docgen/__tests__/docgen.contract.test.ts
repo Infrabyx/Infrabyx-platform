@@ -93,6 +93,20 @@ describe("DOCGEN gotenberg: page-margin boxes of named pages (PR-LDC-72)", () =>
   }, 120_000);
 });
 
+// PR-UDF-139, R1-D-611: a PDF that is not PDF/A becomes one through the PDF engines route.
+describe("DOCGEN gotenberg: a PDF to PDF/A-2b for the pdf-mark adapter (PR-UDF-139)", () => {
+  it("converts and keeps the text", async () => {
+    const html = `<!doctype html><html lang="en"><body><p>Sanction letter</p></body></html>`;
+    const r = await adapter.renderHtml({ html, format: "pdf", outputPrefix: "tenant/tnt_a/pdfa" });
+    const plain = new Uint8Array((await storage.get(r.file.storageKey)).body);
+    expect(Buffer.from(plain).toString("latin1")).not.toContain("pdfaid");
+    const out = await adapter.convertPdf(plain);
+    expect(Buffer.from(out).toString("latin1")).toMatch(/pdfaid:part(>|=")2/);
+    const { timeoutMs: _t, ...limits } = resolvePdfTextLimits();
+    expect(extractPdfText(out, limits).pages[0]!.text).toContain("Sanction letter");
+  }, 120_000);
+});
+
 // Item (c), R1-D-314: the template adapter with Gotenberg's LibreOffice route as its converter.
 // A one-field template, `{name}`, written here: the generic DOCGEN cases render it to PDF and the
 // HTML route to PDF/A.

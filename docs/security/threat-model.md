@@ -3466,6 +3466,14 @@ lock to end; a device they used before is not affected.
 - **A change without its notice.** A key with notice days no longer changes at once by any path but a tenant's first values.
 - **A provider's limit used up.** `EndpointLimits` counts in one process; a limit shared by all pods is `RateLimiter`.
 
+### 3.330 PDF: a line on every page of a copy (`pdf-mark`, PR-UDF-139, R1-D-611)
+
+- **Hostile file:** it is read by the parser of §3.129 in the same worker, with the same limits on size, objects, inflated bytes, memory and time. A file whose cross-reference data is damaged is refused, never repaired and written back. The new bytes are only ours: objects copied from the file are written out again by type, with names and strings escaped.
+- **Swapped file:** the bytes read must match the reference's SHA-256.
+- **Injection through the text:** the text reaches the file as glyph numbers, never as PDF syntax; control characters are refused.
+- **False comfort (accepted, told to products):** the line can be removed and the original's bytes are still in the copy. The guide forbids using it to hide anything.
+- **`toPdfA`** sends the file to the Gotenberg in the cluster through the DOCGEN egress guard, with its switch, size limit and timeout. Nothing leaves the cluster.
+
 ### 3.225 Schemas for the risk, grievance and portability events (`contracts`; PR-FBX-86, 88, 902, 905, 911, R1-D-414, R1-D-431)
 
 No new data flow: the products already planned these events (FinbyxCl's WP7, WP8, Phase 15 and 15b); the platform now

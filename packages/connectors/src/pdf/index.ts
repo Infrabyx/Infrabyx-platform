@@ -1,4 +1,6 @@
-// PDF adapters (IPB-01 PDF; PR-LDC-39, R1-D-160): `pdf-text` (text per page from an AV-clean upload,
-// parsed in a worker thread under limits; no dependency). The file-operation adapters (pdf-lib,
-// pdfcpu, Gotenberg) follow when a product needs them.
+// PDF adapters (IPB-01 PDF): `pdf-text` (text per page from an AV-clean upload; PR-LDC-39, R1-D-160)
+// and `pdf-mark` (a line of text on every page, and PDF/A; PR-UDF-139, R1-D-611). Both read the file
+// in a worker thread under limits, with no dependency. Adapters for the other file operations
+// (pdf-lib, pdfcpu) follow when a product needs them.
 export * from "./text.js";
+export * from "./mark.js";

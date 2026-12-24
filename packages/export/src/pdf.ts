@@ -130,7 +130,7 @@ export function needsShaping(cp: number): boolean {
   return INDIC.some(([a, b]) => cp >= a && cp <= b);
 }
 
-interface Style {
+export interface Style {
   bold: boolean;
   italic: boolean;
   underline: boolean;
@@ -157,10 +157,14 @@ const FONT_MATH = STYLES.length;
 const FALLBACK_FIRST = 0x2190;
 const FALLBACK_LAST = 0x21ff;
 /** Font `i`: the four styles, then the fallback. */
-const fontAt = (i: number): TrueTypeFont => bundledFont(i === FONT_MATH ? "Math" : STYLES[i]!);
+export const fontAt = (i: number): TrueTypeFont =>
+  bundledFont(i === FONT_MATH ? "Math" : STYLES[i]!);
 
 /** Glyph ids for `text` in the style's font, arrows from the fallback; refuses the rest. */
-function glyphs(text: string, style: Style): { gids: number[]; fonts: number[]; cps: number[] } {
+export function glyphs(
+  text: string,
+  style: Style,
+): { gids: number[]; fonts: number[]; cps: number[] } {
   const own = fontOf(style);
   const f = fontAt(own);
   const gids: number[] = [];
