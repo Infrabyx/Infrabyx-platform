@@ -1,5 +1,18 @@
 # @infrabyx/tenancy
 
+## 1.49.0
+
+### Minor Changes
+
+- 2155455: `RecordNumbers`: readable numbers for records, such as `LD-DOC-2026-000123`, unique in the product and never given again (PR-LD-06). Guide §7lv.
+
+### Patch Changes
+
+- Updated dependencies [2155455]
+  - @infrabyx/contracts@1.99.0
+  - @infrabyx/config@1.40.5
+  - @infrabyx/crypto@1.22.11
+
 ## 1.48.1
 
 ### Patch Changes

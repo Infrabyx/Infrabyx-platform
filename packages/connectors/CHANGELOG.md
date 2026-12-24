@@ -1,5 +1,20 @@
 # @infrabyx/connectors
 
+## 1.64.0
+
+### Minor Changes
+
+- 2155455: SEARCH, VECTOR, OCR, TRANSLATE and CRM_MARKETING are defined, each with a fake and contract cases (PR-LD-08, PR-LD-09, PR-OH-32). `PgSearch` in `@infrabyx/connectors/search` is full text on PostgreSQL for one tenant at a time, in every Indian script, with access lists and removal in the caller's transaction. Migration `connectors` 0021. Guide §7lw.
+
+### Patch Changes
+
+- Updated dependencies [2155455]
+- Updated dependencies [2155455]
+  - @infrabyx/contracts@1.99.0
+  - @infrabyx/tenancy@1.49.0
+  - @infrabyx/config@1.40.5
+  - @infrabyx/crypto@1.22.11
+
 ## 1.63.2
 
 ### Patch Changes

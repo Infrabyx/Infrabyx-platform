@@ -1,5 +1,17 @@
 # @infrabyx/trust
 
+## 1.2.18
+
+### Patch Changes
+
+- Updated dependencies [2155455]
+- Updated dependencies [2155455]
+  - @infrabyx/contracts@1.99.0
+  - @infrabyx/tenancy@1.49.0
+  - @infrabyx/ai@1.4.18
+  - @infrabyx/config@1.40.5
+  - @infrabyx/crypto@1.22.11
+
 ## 1.2.17
 
 ### Patch Changes
