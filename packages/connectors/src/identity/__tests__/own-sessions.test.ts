@@ -14,7 +14,13 @@ const KEY = { id: "c-key", type: "webauthn-passwordless" };
 const PW = { id: "c-pw", type: "password" };
 
 function setup(
-  o: { creds?: object[]; roles?: string[]; events?: Route[2]; after?: object[] } = {},
+  o: {
+    creds?: object[];
+    roles?: string[];
+    events?: Route[2];
+    eventsConfig?: Route[2];
+    after?: object[];
+  } = {},
 ) {
   let removed = false;
   const at = "/admin/realms/r";
@@ -69,6 +75,7 @@ function setup(
     ],
     ["DELETE", /^\/admin\/realms\/r\/sessions\/[^/]+$/, { status: 404 }],
     ["GET", `${at}/events`, o.events ?? { status: 403 }],
+    ["GET", `${at}/events/config`, o.eventsConfig ?? { status: 403 }],
   ] as Route[]);
   const revocations = new MemoryRevocationStore();
   const p = new KeycloakIdentity({
@@ -114,6 +121,81 @@ describe("a person's own factors (PR-EQ-007)", () => {
       { id: "c-2f", kind: "second_factor", createdAt: new Date(NOW).toISOString() },
     ]);
     expect(await reason(p.passkeysOf("tnt_b", "u-1"))).toBe("tenant_mismatch");
+  });
+
+  it("reads when a passkey was added or removed, and never the id a browser sent (#347 (1))", async () => {
+    const eventsConfig = {
+      status: 200,
+      body: { eventsEnabled: true, enabledEventTypes: ["UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"] },
+    };
+    const ev = (id: string, type: string, ago: number, details: object, userId = "u-1") => ({
+      id,
+      type,
+      userId,
+      time: NOW - ago,
+      ipAddress: "10.0.0.1",
+      details,
+    });
+    const key = { credential_type: "webauthn-passwordless" };
+    const body = [
+      ev("e-0", "UPDATE_CREDENTIAL", 90_000, key),
+      ev("e-1", "UPDATE_CREDENTIAL", 5000, { ...key, public_key_credential_id: "c-key" }),
+      ev("e-2", "UPDATE_CREDENTIAL", 4500, { credential_type: "password" }),
+      ev("e-3", "UPDATE_CREDENTIAL", 4000, { credential_type: "webauthn" }),
+      ev("e-4", "REMOVE_CREDENTIAL", 3000, {
+        ...key,
+        credential_id: "c-9",
+        credential_user_label: "x",
+      }),
+      ev("e-5", "REMOVE_CREDENTIAL", 2000, { ...key, selected_credential_id: "c-8" }),
+      ev("e-6", "UPDATE_CREDENTIAL", 1000, key, "u-2"),
+    ];
+    const since = new Date(NOW - 60_000);
+    const { p, calls } = setup({ events: { status: 200, body }, eventsConfig });
+    const when = (ago: number) => new Date(NOW - ago).toISOString();
+    const read = await p.passkeyEventsOf("tnt_a", "u-1", since);
+    expect([read.from, read.until]).toEqual([since.toISOString(), undefined]);
+    expect(read.events).toEqual([
+      { id: "e-1", what: "added", kind: "passkey", at: when(5000) },
+      { id: "e-3", what: "added", kind: "second_factor", at: when(4000) },
+      { id: "e-4", what: "removed", kind: "passkey", at: when(3000), keyId: "c-9" },
+      { id: "e-5", what: "removed", kind: "passkey", at: when(2000), keyId: "c-8" },
+    ]);
+    const url = new URL(calls.at(-1)!.path, KC);
+    expect(url.searchParams.getAll("type")).toEqual(["UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"]);
+    expect(url.searchParams.get("user")).toBe("u-1");
+    expect(url.searchParams.get("dateFrom")).toBe(String(since.getTime()));
+    expect(await reason(p.passkeyEventsOf("tnt_b", "u-1", since))).toBe("tenant_mismatch");
+
+    // An empty list from a realm that keeps none must not read as "nothing happened".
+    const quiet = { status: 200, body: [] };
+    for (const c of [
+      undefined,
+      { status: 200, body: { eventsEnabled: false, enabledEventTypes: ["UPDATE_CREDENTIAL"] } },
+      { status: 200, body: { eventsEnabled: true, enabledEventTypes: ["UPDATE_CREDENTIAL"] } },
+      { status: 200, body: { ...eventsConfig.body, eventsExpiration: 900 } },
+    ])
+      expect(
+        await reason(
+          setup({ events: quiet, ...(c ? { eventsConfig: c } : {}) }).p.passkeyEventsOf(
+            "tnt_a",
+            "u-1",
+            since,
+          ),
+        ),
+      ).toBe("not_enabled");
+    // Every page is full: it says how far it came. Events the realm no longer keeps are said too.
+    const full = Array.from({ length: 100 }, (_, i) =>
+      ev(`f-${i}`, "UPDATE_CREDENTIAL", 1000, key),
+    );
+    const day = { status: 200, body: { ...eventsConfig.body, eventsExpiration: 86_400 } };
+    const many = await setup({
+      events: { status: 200, body: full },
+      eventsConfig: day,
+    }).p.passkeyEventsOf("tnt_a", "u-1", new Date(NOW - 172_800_000));
+    expect(many.until).toBe(when(1000));
+    expect(many.from).toBe(when(86_400_000));
+    expect(many.events).toHaveLength(100);
   });
 
   it("removes one and ends the person's other sessions", async () => {

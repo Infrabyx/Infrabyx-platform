@@ -570,13 +570,24 @@ describe("kill switches: activate at once, deactivate through a checker (IPB-03-
       return svc.set(owner, "trust.entity.alerts", entity, null);
     };
     expect(await remove()).toMatchObject({ status: "applied" });
+    // Off while it is on by default, with nothing stored: a checker, dated ahead too (#347 (2)).
+    expect(await svc.set(owner, "trust.entity.alerts", entity, false)).toMatchObject({
+      status: "pending",
+    });
+    expect(await svc.set(owner, "trust.entity.alerts", tenant, false)).toMatchObject({
+      status: "pending",
+    });
     // The tenant's own false would take over.
-    await svc.set(owner, "trust.entity.alerts", tenant, false);
+    const base = { key: "trust.entity.alerts", updatedBy: "usr_x" };
+    await store.write(null, { ...base, ...tenant, value: false } as never);
+    // Inherited off: the entity's false changes nothing.
+    expect(await svc.set(owner, "trust.entity.alerts", entity, false)).toMatchObject({
+      status: "applied",
+    });
     expect(await remove()).toMatchObject({ status: "pending" });
     // Another unit's false: whether that unit is around this one is not known here.
     const unit = { tier: "UNIT" as const, scopeId: "unt_child" };
     expect(await store.outer(null, "trust.entity.alerts", "UNIT", "tnt_a")).toHaveLength(2);
-    const base = { key: "trust.entity.alerts", updatedBy: "usr_x" };
     await store.write(null, { ...base, ...unit, value: false } as never);
     expect(await store.outer(null, "trust.entity.alerts", "UNIT", "tnt_a")).toHaveLength(3);
     // A store that cannot say what takes over: ask.
@@ -585,6 +596,9 @@ describe("kill switches: activate at once, deactivate through a checker (IPB-03-
       status: "applied",
     });
     Object.assign(store, { outer: undefined });
+    expect(await svc.set(owner, "trust.entity.alerts", entity, false)).toMatchObject({
+      status: "pending",
+    });
     expect(await remove()).toMatchObject({ status: "pending" });
   });
 

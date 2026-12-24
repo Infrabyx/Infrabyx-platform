@@ -308,6 +308,18 @@ describe("the staff realm (PR-EQ-031)", () => {
       { id: expect.any(String), kind: "passkey", createdAt: expect.any(String) },
     ]);
     expect(Math.abs(Date.parse(seen[0]!.createdAt!) - Date.now())).toBeLessThan(120_000);
+    // And its own event of it, a moment after the key's date: `StaffKeys` pairs the two (#347 (1)).
+    const { events } = await identity().passkeyEventsOf(
+      TENANT,
+      users[0]!.id,
+      new Date(Date.now() - 3_600_000),
+    );
+    expect(events).toEqual([
+      { id: expect.any(String), what: "added", kind: "passkey", at: expect.any(String) },
+    ]);
+    const lag = Date.parse(events[0]!.at) - Date.parse(seen[0]!.createdAt!);
+    expect(lag).toBeGreaterThanOrEqual(-1000);
+    expect(lag).toBeLessThan(10_000);
     expect((await exchange(first)).claims).toMatchObject({
       acr: "aal3",
       amr: expect.arrayContaining(["hwk"]) as string[],
@@ -317,6 +329,30 @@ describe("the staff realm (PR-EQ-031)", () => {
     const again = await signIn(d, username, k, { acr_values: "aal3" });
     expect(again.pages).toEqual(["passkey"]);
     expect((await exchange(await signIn(d, username, k))).claims.acr).toBe("aal1");
+  });
+
+  it("adds the passkey events to those a realm keeps already, and changes no period (#347 (1))", async () => {
+    type Config = {
+      eventsEnabled: boolean;
+      eventsExpiration?: number;
+      enabledEventTypes: string[];
+    };
+    const own = await api<Config>("GET", "/events/config");
+    expect(own).toMatchObject({ eventsEnabled: true, eventsExpiration: 604_800 });
+    expect([...own.enabledEventTypes].sort()).toEqual(["REMOVE_CREDENTIAL", "UPDATE_CREDENTIAL"]);
+    await api("PUT", "/events/config", {
+      ...own,
+      eventsExpiration: 8_640_000,
+      enabledEventTypes: ["LOGIN"],
+    });
+    await apply(spec);
+    const after = await api<Config>("GET", "/events/config");
+    expect(after.eventsExpiration).toBe(8_640_000);
+    expect([...after.enabledEventTypes].sort()).toEqual([
+      "LOGIN",
+      "REMOVE_CREDENTIAL",
+      "UPDATE_CREDENTIAL",
+    ]);
   });
 
   it("never lets a later password sign-in pass for the passkey", async () => {

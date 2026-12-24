@@ -36,6 +36,7 @@ import {
 } from "./resolve.js";
 import {
   MAX_HISTORY_PAGE,
+  PEER_TIERS,
   historyCursor,
   type SettingAt,
   type SettingVersionPage,
@@ -283,12 +284,20 @@ export class SettingsService {
       const stored = await this.o.store.read(tx, key, refs);
       if (!versions) return stored;
       const due = await versions.scheduledDue(tx, key, refs, this.now());
+      const all = def.mcDeactivate
+        ? await versions.dueWithin?.(tx, key, "USER", ctx.tenantId, this.now())
+        : undefined;
       const inForce: SettingAt[] = [];
-      for (const d of due)
+      const latestFirst = (all ?? due)
+        .filter((d) => refs.some((r) => sameRef(r, d.ref)))
+        .sort((a, b) => Date.parse(b.effectiveFrom) - Date.parse(a.effectiveFrom));
+      for (const d of latestFirst)
         // One that still needs a checker does not count as in force; `activateDue` withdraws it.
+        // Then the one due before it does.
         if (
-          d.approvalRequestId !== null ||
-          !(await this.needsChecker(tx, ctx, def, d.value, stored, d.ref))
+          !inForce.some((f) => sameRef(f.ref, d.ref)) &&
+          (d.approvalRequestId !== null ||
+            !(await this.needsChecker(tx, ctx, this.defOf(key), d.value, stored, d.ref)))
         )
           inForce.push(d);
       return overlayDue(stored, inForce);
@@ -1247,7 +1256,7 @@ export class SettingsService {
    * tenancy`; PR-LDC-12, R1-D-67): the same validation, tighten check, ledger entry and event as
    * `set`. Only in the platform context of the tenant being created (`tx.ctx.scope` platform, its
    * `tenantId` the new tenant), and refused for a locked setting, one not settable at TENANT, and
-   * one whose changes need maker-checker (set it through `set` once the tenant exists).
+   * one whose changes need maker-checker, switching off included (set it through `set` once the tenant exists).
    */
   async setInitial(tx: Tx, key: string, value: unknown): Promise<number> {
     const def = this.defOf(key);
@@ -1267,6 +1276,13 @@ export class SettingsService {
     if (def.mc)
       throw new IpbError("IPB-UX-008", {
         detail: `${key} changes under maker-checker; set it after the tenant exists`,
+        meta: { key, tier: "TENANT" },
+      });
+    if (
+      await this.deactivationClass(tx, ctx, def, { tier: "TENANT", scopeId: ctx.tenantId }, value)
+    )
+      throw new IpbError("IPB-UX-008", {
+        detail: `${key} is switched off under maker-checker; do it after the tenant exists`,
         meta: { key, tier: "TENANT" },
       });
     assertImmediate(def);
@@ -1343,8 +1359,9 @@ export class SettingsService {
   }
 
   /**
-   * `mcDeactivate` keys: taking an explicit true at this scope to false needs a checker, and so does
-   * removing it (null) when that would switch the setting off (owner answer #338 (3)).
+   * `mcDeactivate` keys: a false needs a checker whenever the setting is on at this scope, stored or
+   * inherited (owner answer #347 (2)), and so does removing a stored true (null) when that would
+   * switch the setting off (owner answer #338 (3)).
    */
   private async deactivationClass(
     tx: Tx,
@@ -1371,7 +1388,7 @@ export class SettingsService {
     return !!def.mcDeactivate && (await this.switchesOff(tx, ctx, def, value, stored, ref));
   }
 
-  /** Whether `value` (null: removed) in place of a stored true at `ref` switches the setting off. */
+  /** Whether `value` (null: removed) at `ref` switches off a setting that is on there now. */
   private async switchesOff(
     tx: Tx,
     ctx: KernelContext,
@@ -1380,12 +1397,32 @@ export class SettingsService {
     stored: readonly StoredSetting[],
     ref: SettingScopeRef,
   ): Promise<boolean> {
-    if (stored.find((r) => sameRef(r, ref))?.value !== true) return false;
-    if (value === false) return true;
-    if (value !== null) return false;
-    const outer = await this.o.store.outer?.(tx, def.key, ref.tier, tenantOfTier(ctx, ref.tier));
-    // A store that cannot say what takes over: ask a checker.
-    return !outer || !takeoverOn(def, outer);
+    if (value === true) return false;
+    const tenantId = tenantOfTier(ctx, ref.tier);
+    const due = await this.o.store.versions?.dueWithin?.(
+      tx,
+      def.key,
+      ref.tier,
+      tenantId,
+      this.now(),
+    );
+    // A store that cannot say what is due or inherited: ask a checker.
+    if (this.o.store.versions && !due) return true;
+    // A version that is due counts as in force although the sweep has not moved it yet (`explain`).
+    const own = due?.some((d) => sameRef(d.ref, ref) && d.value === true);
+    const held = own || (stored.find((r) => sameRef(r, ref))?.value ?? null);
+    if ((held === null && value === null) || (held !== null && held !== true)) return false;
+    if (held === true && value === false) return true;
+    const outer = (await this.o.store.outer?.(tx, def.key, ref.tier, tenantId))?.filter(
+      (r) => !sameRef(r, ref),
+    );
+    if (!outer) return true;
+    const wider = (due ?? []).filter(
+      (d) => !sameRef(d.ref, ref) && (d.ref.tier !== ref.tier || PEER_TIERS.has(ref.tier)),
+    );
+    return held === true
+      ? !takeoverOn(def, outer) || wider.some((d) => d.value !== true)
+      : inheritedOn(def, outer) || wider.some((d) => d.value === true);
   }
 
   private async write(
@@ -1695,15 +1732,32 @@ const sameRef = (a: SettingScopeRef, b: SettingScopeRef) =>
 /**
  * Whether what takes over from a removed value is certainly on, given the rows of the tiers outside
  * it. The nearest row that applies for certain (the tenant's, else the platform's, else the default)
- * must be on, and no row of a tier in between (a plan, an entity, a branch…), nor another unit
- * for a unit's value, may be off, because the removal is not told which of those apply. `config.setting_takeover_off` (config/0011) is the same rule.
+ * must be on, and no row of a tier in between (a plan, an entity, a branch…), nor another unit for
+ * a unit's value or another role for a role's, may be off, because the removal is not told which of
+ * those apply. `config.setting_switches_off` (config/0012) is the same rule.
  */
 function takeoverOn(def: SettingDef, outer: readonly StoredSetting[]): boolean {
+  const { on, between } = inherited(def, outer);
+  return on && between.every((r) => r.value === true);
+}
+
+/**
+ * Whether a scope with no value of its own may be on now: the nearest row that applies for certain
+ * is on, or a row in between is. `config.setting_switches_off` (config/0012) is the same rule.
+ */
+function inheritedOn(def: SettingDef, outer: readonly StoredSetting[]): boolean {
+  const { on, between } = inherited(def, outer);
+  return on || between.some((r) => r.value === true);
+}
+
+function inherited(def: SettingDef, outer: readonly StoredSetting[]) {
   const base =
     outer.find((r) => r.tier === "TENANT") ?? outer.find((r) => r.tier === "PLATFORM") ?? null;
-  if ((base ? base.value : def.default) !== true) return false;
   const from = base ? tierRank(base.tier) : -1;
-  return !outer.some((r) => tierRank(r.tier) > from && r.value !== true);
+  return {
+    on: (base ? base.value : def.default) === true,
+    between: outer.filter((r) => tierRank(r.tier) > from),
+  };
 }
 
 /** Stored rows with each scope's due SCHEDULED version in place of its stored value. */

@@ -19,6 +19,19 @@ describe("a realm's own pages and hardware passkeys (PR-EQ-031, R1-D-567)", () =
       expect(rep).not.toHaveProperty(k);
     expect(rep).not.toHaveProperty("webAuthnPolicyPasswordlessAcceptableAaguids");
   });
+  it("keeps the events of passkeys added and removed in a staff realm (#347 (1))", () => {
+    const TYPES = ["UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"];
+    const week = { eventsEnabled: true, eventsExpiration: 604_800, enabledEventTypes: TYPES };
+    expect(ipbRealm(spec())).toMatchObject(week);
+    expect(ipbRealm(spec({ signInEventDays: 0 }))).toMatchObject(week);
+    expect(ipbRealm(spec({ signInEventDays: 30 }))).toMatchObject({
+      eventsExpiration: 2_592_000,
+      enabledEventTypes: ["LOGIN", "LOGIN_ERROR", "LOGOUT", ...TYPES],
+    });
+    expect(ipbRealm(spec({ passkeyEvents: false }))).not.toHaveProperty("eventsEnabled");
+    expect(ipbRealm(spec({ profile: "tenant" }))).not.toHaveProperty("eventsEnabled");
+    expect(ipbRealm(spec({ profile: "tenant", passkeyEvents: true }))).toMatchObject(week);
+  });
   it("sets the name, the theme and the approved languages", () => {
     const rep = ipbRealm(
       spec({ pages: { displayName: " Example ", languages: ["hi", "en"], defaultLanguage: "en" } }),

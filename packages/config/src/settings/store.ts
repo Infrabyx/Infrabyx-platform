@@ -45,8 +45,9 @@ export interface SettingsStore {
   /**
    * Every stored row of `key` in the tiers outside `tier`, whichever plan, entity or branch it is
    * for: the platform's own, and `tenantId`'s when given. For `UNIT`, which can nest, also every
-   * unit's row, the asked one's included. A store without it makes every removal of
-   * an explicit true of an `mcDeactivate` key ask for a checker (owner answer #338 (3)).
+   * unit's or role's row, the asked one's included. A store without it makes every removal of an explicit true
+   * of an `mcDeactivate` key, and every false where nothing is stored, ask for a checker (owner
+   * answers #338 (3) and #347 (2)).
    */
   outer?(
     tx: Tx | null,
@@ -68,6 +69,9 @@ export interface SettingsStore {
   /** Effective-dated versions (config/0007; PR-FBX-15 part (2)); a store without them keeps none. */
   versions?: SettingVersionStore;
 }
+
+/** Tiers where several scopes apply to one read: units nest, and a person can hold several roles. */
+export const PEER_TIERS: ReadonlySet<SettingTier> = new Set<SettingTier>(["UNIT", "ROLE"]);
 
 /** A new version row; the store assigns the id and the creation time. */
 export interface SettingVersionInsert {
@@ -175,6 +179,17 @@ export interface SettingVersionStore {
     refs: readonly SettingScopeRef[],
     now: Date,
   ): Promise<SettingAt[]>;
+  /**
+   * Every SCHEDULED version due at `now`, not only the latest of its scope, latest first, in the tiers up to and
+   * including `tier`, for the platform's own scopes and `tenantId`'s. Without it, switching off an `mcDeactivate` key always asks a checker.
+   */
+  dueWithin?(
+    tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+    now: Date,
+  ): Promise<SettingAt[]>;
   /** SCHEDULED versions due at `now` that the transaction can see, earliest first. */
   due(tx: Tx | null, now: Date, limit: number): Promise<SettingVersion[]>;
   /** The versions an approval request carries. */
@@ -268,7 +283,7 @@ export class MemorySettingsStore implements SettingsStore {
     return [...this.rows.values()].filter(
       (r) =>
         r.key === key &&
-        (tierRank(r.tier) < tierRank(tier) || (tier === "UNIT" && r.tier === "UNIT")) &&
+        (tierRank(r.tier) < tierRank(tier) || (PEER_TIERS.has(tier) && r.tier === tier)) &&
         (!isTenantScopedTier(r.tier) ||
           (tenantId !== null && (r.tier !== "TENANT" || r.scopeId === tenantId))),
     );
@@ -515,6 +530,32 @@ export class MemorySettingVersions implements SettingVersionStore {
     return out;
   }
 
+  async dueWithin(
+    _tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+    now: Date,
+  ): Promise<SettingAt[]> {
+    return this.rows
+      .filter(
+        (r) =>
+          r.key === key &&
+          r.status === "SCHEDULED" &&
+          Date.parse(r.effectiveFrom!) <= now.getTime() &&
+          tierRank(r.tier) <= tierRank(tier) &&
+          (r.tenantId === null || r.tenantId === tenantId),
+      )
+      .sort((a, b) => Date.parse(b.effectiveFrom!) - Date.parse(a.effectiveFrom!) || b.seq - a.seq)
+      .map((r) => ({
+        ref: { tier: r.tier, scopeId: r.scopeId },
+        value: r.value,
+        versionId: r.id,
+        effectiveFrom: r.effectiveFrom!,
+        approvalRequestId: r.approvalRequestId,
+      }));
+  }
+
   async due(_tx: Tx | null, now: Date, limit: number): Promise<SettingVersion[]> {
     return this.rows
       .filter((r) => r.status === "SCHEDULED" && Date.parse(r.effectiveFrom!) <= now.getTime())
@@ -589,6 +630,21 @@ export class MemorySettingVersions implements SettingVersionStore {
     }
   }
 }
+
+const toSettingAt = (x: {
+  tier: SettingTier;
+  scope_id: string | null;
+  value: unknown;
+  id: string;
+  effective_from: Date;
+  mc_request_id: string | null;
+}): SettingAt => ({
+  ref: { tier: x.tier, scopeId: x.scope_id },
+  value: x.value ?? null,
+  versionId: x.id,
+  effectiveFrom: x.effective_from.toISOString(),
+  approvalRequestId: x.mc_request_id,
+});
 
 const strip = ({ seq: _seq, tenantId: _tenant, ...v }: MemoryVersion): SettingVersion => ({ ...v });
 const meta = (v: SettingVersion & { seq?: number }): OpenVersion => ({
@@ -718,7 +774,7 @@ export class PgSettingsStore implements SettingsStore {
       `select key, tier, scope_id as "scopeId", value, version
          from config.setting_value
         where key = $1 and tier = any($2::text[]) and (tenant_id is null or tenant_id = $3)`,
-      [key, SETTING_TIERS.slice(0, tierRank(tier) + (tier === "UNIT" ? 1 : 0)), tenantId],
+      [key, SETTING_TIERS.slice(0, tierRank(tier) + (PEER_TIERS.has(tier) ? 1 : 0)), tenantId],
     );
     return [...res.rows];
   }
@@ -1087,6 +1143,32 @@ export class PgSettingVersions implements SettingVersionStore {
     }));
   }
 
+  async dueWithin(
+    tx: Tx | null,
+    key: string,
+    tier: SettingTier,
+    tenantId: string | null,
+    now: Date,
+  ): Promise<SettingAt[]> {
+    if (!tx) throw new Error("PgSettingsStore needs a transaction");
+    const r = await tx.query<{
+      tier: SettingTier;
+      scope_id: string | null;
+      value: unknown;
+      id: string;
+      effective_from: Date;
+      mc_request_id: string | null;
+    }>(
+      `select tier, scope_id, value, id, effective_from, mc_request_id
+         from config.setting_version
+        where key = $1 and status = 'SCHEDULED' and effective_from <= $2 and tier = any($3::text[])
+          and (tenant_id is null or tenant_id = $4)
+        order by effective_from desc, seq desc`,
+      [key, now, SETTING_TIERS.slice(0, tierRank(tier) + 1), tenantId],
+    );
+    return r.rows.map(toSettingAt);
+  }
+
   async scheduledDue(
     tx: Tx | null,
     key: string,
@@ -1111,13 +1193,7 @@ export class PgSettingVersions implements SettingVersionStore {
         order by tier, coalesce(scope_id, ''), effective_from desc, seq desc`,
       [key, refs.map((x) => x.tier), refs.map((x) => x.scopeId ?? ""), now],
     );
-    return r.rows.map((x) => ({
-      ref: { tier: x.tier, scopeId: x.scope_id },
-      value: x.value ?? null,
-      versionId: x.id,
-      effectiveFrom: x.effective_from.toISOString(),
-      approvalRequestId: x.mc_request_id,
-    }));
+    return r.rows.map(toSettingAt);
   }
 
   async due(tx: Tx | null, now: Date, limit: number): Promise<SettingVersion[]> {

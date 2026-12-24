@@ -23,6 +23,8 @@ import {
   type AdapterDescriptor,
   type IdentityFactor,
   type IdentityPasskey,
+  type IdentityPasskeyEvent,
+  type IdentityPasskeyEvents,
   type IdentityPort,
   type IdentityProviderInfo,
   type IdentityProviderSpec,
@@ -198,6 +200,14 @@ export interface KeycloakRealmSpec {
    */
   signInEventDays?: number;
   /**
+   * Keep an event each time a person adds or removes a passkey or another credential, and let the
+   * admin service account read them, for `passkeyEventsOf` (`StaffKeys`; owner answer #347 (1)). On
+   * by default in a realm with the `staff` profile. They are kept for `signInEventDays`, or for 7
+   * days without it. Where that is omitted or 0 and the realm holds events already, `applyRealm` only
+   * adds these two kinds and changes no period; under 3 hours they are not read (`not_enabled`). Keycloak stores the IP address with each event.
+   */
+  passkeyEvents?: boolean;
+  /**
    * Keycloak's own pages (password, second factor, required actions, account) in the product's
    * colours, logo, name and languages (EquatorCl PR-EQ-031, R1-D-567). Omitted, the realm keeps
    * the look, name and languages it has. Needs the `infrabyx` theme, which the Keycloak customer
@@ -213,6 +223,24 @@ export interface KeycloakRealmSpec {
    * person the `webauthn-register-passwordless` required action to enrol. Omitted, nothing changes.
    */
   hardwarePasskeys?: { aaguids: readonly string[] };
+}
+
+const keepsPasskeyEvents = (spec: KeycloakRealmSpec): boolean =>
+  spec.passkeyEvents ?? spec.profile === "staff";
+
+function eventSettings(spec: KeycloakRealmSpec): Record<string, unknown> {
+  const days = spec.signInEventDays;
+  const keys = keepsPasskeyEvents(spec);
+  if (days === undefined && !keys) return {};
+  if (!days && !keys) return { eventsEnabled: false };
+  return {
+    eventsEnabled: true,
+    eventsExpiration: (days || PASSKEY_EVENT_DAYS) * 86_400,
+    enabledEventTypes: [
+      ...(days ? Object.keys(SIGN_IN_EVENTS) : []),
+      ...(keys ? Object.keys(PASSKEY_EVENTS) : []),
+    ],
+  };
 }
 
 /** The browser flow of a realm with `hardwarePasskeys`. */
@@ -336,6 +364,18 @@ export function keycloakPageSettings(p: KeycloakPages): Record<string, unknown> 
 
 /** The events `signInHistory` reads, and the only ones the realm then keeps. */
 const SIGN_IN_EVENTS = { LOGIN: "signed_in", LOGIN_ERROR: "failed", LOGOUT: "signed_out" } as const;
+/** What Keycloak writes when a person adds or removes a credential of their own. */
+const PASSKEY_EVENTS = { UPDATE_CREDENTIAL: "added", REMOVE_CREDENTIAL: "removed" } as const;
+/** How long a realm keeps them when it keeps no sign-in events: the job that reads them is hourly. */
+const PASSKEY_EVENT_DAYS = 7;
+const PASSKEY_KINDS: Readonly<Record<string, IdentityPasskey["kind"]>> = {
+  "webauthn-passwordless": "passkey",
+  webauthn: "second_factor",
+};
+const EVENT_PAGE = 100;
+const EVENT_PAGES = 20;
+/** An hourly read, its hour of overlap, and an hour for a late run. */
+const PASSKEY_EVENT_MIN_MS = 3 * 3_600_000;
 /** How recent a sign-in must be before a person may remove a factor (IPB-02-02). */
 const REMOVE_FACTOR_MAX_AGE_SECONDS = 300;
 const HISTORY_MAX = 200;
@@ -529,15 +569,7 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     waitIncrementSeconds: 60,
     maxFailureWaitSeconds: 900,
     verifyEmail: false,
-    ...(eventDays === undefined
-      ? {}
-      : eventDays === 0
-        ? { eventsEnabled: false }
-        : {
-            eventsEnabled: true,
-            eventsExpiration: eventDays * 86_400,
-            enabledEventTypes: Object.keys(SIGN_IN_EVENTS),
-          }),
+    ...eventSettings(spec),
     resetPasswordAllowed: true,
     editUsernameAllowed: false,
     rememberMe: false,
@@ -770,10 +802,18 @@ interface KcSession {
   clients?: Record<string, string>;
 }
 interface KcEvent {
+  id?: string;
   time: number;
   type: string;
   userId?: string;
   clientId?: string;
+  details?: Record<string, string>;
+}
+interface KcEventsConfig {
+  eventsEnabled?: boolean;
+  /** Seconds; 0 or absent: kept for ever. */
+  eventsExpiration?: number;
+  enabledEventTypes?: string[];
 }
 
 const isFactor = (c: { type: string }) => c.type === "otp" || c.type.startsWith("webauthn");
@@ -1184,6 +1224,72 @@ export class KeycloakIdentity implements IdentityPort {
         kind: c.type === "webauthn-passwordless" ? "passkey" : "second_factor",
         ...(c.createdDate ? { createdAt: new Date(c.createdDate).toISOString() } : {}),
       }));
+  }
+
+  async passkeyEventsOf(tid: string, sub: string, since: Date): Promise<IdentityPasskeyEvents> {
+    const u = await this.userOfTenant({ tid, sub });
+    const types = Object.keys(PASSKEY_EVENTS);
+    const config = await this.api<KcEventsConfig>("GET", "/events/config", undefined, [200, 403]);
+    // A realm that keeps none answers an empty list, which must not pass for "nothing happened".
+    if (
+      config.status === 403 ||
+      !config.data.eventsEnabled ||
+      !types.every((t) => config.data.enabledEventTypes?.includes(t))
+    )
+      throw new PortError("IPB-PORT-001", "IDENTITY", {
+        adapter: "keycloak",
+        detail: "the realm keeps no passkey events for this adapter: apply it with passkeyEvents",
+        meta: { reason: "not_enabled", definite: true },
+      });
+    // Keycloak deletes what is older than the realm's period; 0 or none keeps everything.
+    const keptMs = (config.data.eventsExpiration ?? 0) * 1000;
+    if (keptMs > 0 && keptMs < PASSKEY_EVENT_MIN_MS)
+      throw new PortError("IPB-PORT-001", "IDENTITY", {
+        adapter: "keycloak",
+        detail: "the realm deletes its events before an hourly job is sure to have read them",
+        meta: { reason: "not_enabled", definite: true },
+      });
+    const from = since.getTime();
+    const covered = keptMs > 0 ? Math.max(from, this.now - keptMs) : from;
+    const found = new Map<string, KcEvent>();
+    let until: number | undefined;
+    // Password changes write the same type of event, so one person can make many: a read stops after
+    // so many pages, oldest first, and says how far it came.
+    for (let page = 0; page < EVENT_PAGES; page++) {
+      const q = new URLSearchParams({
+        user: u.id,
+        dateFrom: String(from),
+        direction: "asc",
+        first: String(page * EVENT_PAGE),
+        max: String(EVENT_PAGE),
+      });
+      for (const t of types) q.append("type", t);
+      const { data } = await this.api<KcEvent[]>("GET", `/events?${q}`);
+      data.forEach((e, i) => found.set(e.id ?? `${e.time}-${e.type}-${page * EVENT_PAGE + i}`, e));
+      if (data.length < EVENT_PAGE) break;
+      if (page === EVENT_PAGES - 1) until = data.at(-1)!.time;
+    }
+    const events = [...found]
+      .filter(([, e]) => e.userId === u.id && e.time >= from)
+      .sort(([, a], [, b]) => a.time - b.time)
+      .flatMap(([id, e]): IdentityPasskeyEvent[] => {
+        const what = PASSKEY_EVENTS[e.type as keyof typeof PASSKEY_EVENTS];
+        const kind = PASSKEY_KINDS[e.details?.["credential_type"] ?? ""];
+        if (!what || !kind) return [];
+        // An added key's id in its event comes from the browser, unchecked: it is never used.
+        const keyId =
+          what === "removed"
+            ? (e.details?.["credential_id"] ?? e.details?.["selected_credential_id"])
+            : undefined;
+        return [
+          { id, what, kind, at: new Date(e.time).toISOString(), ...(keyId ? { keyId } : {}) },
+        ];
+      });
+    return {
+      events,
+      from: new Date(covered).toISOString(),
+      ...(until === undefined ? {} : { until: new Date(until).toISOString() }),
+    };
   }
 
   async removeFactor(
@@ -1794,6 +1900,26 @@ export class KeycloakIdentity implements IdentityPort {
     if (exists.status === 404) await call("POST", "", rep);
     else {
       const { roles: _r, clients: _c, components: _k, ...settings } = rep;
+      if (!o.spec.signInEventDays && keepsPasskeyEvents(o.spec)) {
+        // Events somebody already keeps in this realm stay, and so does how long they are kept, also
+        // when they are switched off just now. Never shortened and never lengthened here.
+        const now = await call<KcEventsConfig>("GET", `/${realm}/events/config`);
+        if (
+          now.eventsEnabled ||
+          (await call<unknown[]>("GET", `/${realm}/events?max=1`)).length > 0
+        )
+          delete settings["eventsExpiration"];
+        if (now.eventsEnabled)
+          settings["enabledEventTypes"] = [
+            ...new Set([
+              // 0 asks for no sign-in events: their type goes, what is stored runs its own period.
+              ...(now.enabledEventTypes ?? []).filter(
+                (t) => o.spec.signInEventDays === undefined || !(t in SIGN_IN_EVENTS),
+              ),
+              ...Object.keys(PASSKEY_EVENTS),
+            ]),
+          ];
+      }
       await call("PUT", `/${realm}`, settings);
       // The clients on a realm applied before (DEV-LOCAL-01, R1-D-290): a client the spec names
       // that is missing is created, and the API client's redirect URIs, web origins and (when the
@@ -2000,7 +2126,7 @@ export class KeycloakIdentity implements IdentityPort {
         "view-realm",
         // Tenant SSO only where the product turns it on (R1-D-78).
         ...(o.spec.identityBrokers ? ["manage-identity-providers", "view-identity-providers"] : []),
-        ...(o.spec.signInEventDays ? ["view-events"] : []),
+        ...(o.spec.signInEventDays || keepsPasskeyEvents(o.spec) ? ["view-events"] : []),
       ].includes(r.name),
     );
     await call("POST", `/${realm}/users/${sa.id}/role-mappings/clients/${rm}`, grant);
