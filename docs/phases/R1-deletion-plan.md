@@ -1,7 +1,8 @@
 # Plan: erasing accounts, workspaces and stored files (PR-LD-17, PR-LD-20, PR-LD-24)
 
 **Status: approved by the owner on 24 December 2026, 08:55 IST, to be built switched off** (R1-D-596, R1-D-600). A second reader checked it on
-the same day against IPB-02-80 and IPB-02-81. **No code yet: two points need the owner's answer (#351, #352).** Nothing is erased outside tests.
+the same day against IPB-02-80 and IPB-02-81. **The two open points are answered (#351, #352; R1-D-618), so the code
+may be built, switched off.** Nothing is erased outside tests.
 Turning it on needs the owner's separate yes, for each product and each kind of erasure.
 
 ## What the Standard asks
@@ -76,11 +77,11 @@ Turning it on needs the owner's separate yes, for each product and each kind of 
 - **People:** an account is deleted only when the person has no other workspace and no other product uses the realm. This is read across
   tenants, with a ledger entry and under a lock. No clear answer means that the account stays.
 - **A workspace of one person:** the customer asks with a fresh code; two people of the platform's staff check. The number is fixed at two in
-  code. One checker for one product would need the owner's yes and a change of the Standard's R5 row; it can never be none.
+  code (owner, R1-D-618: no later step to one checker).
 - **The customer is told** at the request, two days before the end of the wait and after the erasure, and can cancel until the run starts. If
   the message two days before the end was not sent, the run cannot start. The address for the last message is kept only until it is sent.
-
-- **A workspace of two people** has one checker of its own, so it cannot reach two (#352).
+- **A workspace that cannot fill both places itself** (#352): its own second person is asked first. The platform's staff fill the missing
+  places, only as many as are missing; never the person who asked, and never two accounts of one person.
 
 ## PR-LD-24: stored files
 
@@ -93,15 +94,17 @@ Turning it on needs the owner's separate yes, for each product and each kind of 
 - **Not built:** a lock that can be lifted (IPB-01-28), and destroying a key in place of the files (one key serves many files, and it is a
   cryptography choice).
 
-## The 30 days (#351)
+## The 30 days (#351, answered)
 
-IPB-02-24 asks for "a 30-day delay window" between the soft delete and the hard purge, and IPB-02-81 for a purge "only by the retention job
-after the window". IPB-02-80's wait comes before the action. So the two add up. The owner's answer names seven days and 72 hours only.
+IPB-02-24 asks for "a 30-day delay window" between the soft delete and the hard purge, and IPB-02-80's wait comes before the action. So the two
+add up:
 
-- **(A), recommended:** after the seven days or 72 hours the data is closed: nobody can open it. 30 days later a person starts the purge, on
-  the same approval, and every check runs again. Until then it can be cancelled and opened again. The customer is told two days before the
-  closing and two days before the purge. Final removal is then on about day 37 for a workspace and day 33 for accounts and files.
-- **(B):** the data is removed when the first wait ends. That departs from IPB-02-24 and needs a deviation recorded by the owner.
+- After the seven days or 72 hours the data is **closed**: nobody can sign in, and nothing is shown, sent or processed.
+- **30 days later** a checker starts the purge, on the same approval. Holds, open requests and retention periods are checked again on that day.
+- Until then it can be cancelled, and opened again at the customer's request with a fresh proof.
+- **The customer is told both dates at the request,** and again two days before the closing and two days before the purge.
+
+Final removal is then on about day 37 for a workspace and day 33 for accounts and files. Rule 5 counts from the end of the 30 days.
 
 ## Order and tests
 

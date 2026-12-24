@@ -116,13 +116,15 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   - [#788](https://github.com/Infrabyx/Infrabyx-platform/pull/788): the causes of two unsteady tests.
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
 - **Owner, 24 Dec, 08:55 IST (R1-D-600):** the deletion plan (PR-LD-17, 20, 24) is approved for building, switched off. The second reader
-  found two points that need the owner (#351, #352), so no code yet. The session's scripts stop at the first failure, with a test.
+  found two points for the owner (#351, #352); both are answered. The session's scripts stop at the first failure, with a test.
 - **Owner, 24 Dec, 06:45 IST:** #347 yes to both; #348 agreed. ComplyCl and LawDocsCl both run 704; the owner gives them
   the move to run 729, and their messages say only what comes after it.
 - **Owner, 24 Dec, 03:40 IST:** one adoption note only, for the release with this fix, with everything since each product's
   present run; then only a security fix, or once when every answered item is out. ComplyCl starts from run 704.
 - **Next, in this order:** PR-EQ-032 to 053, then the 46 requests; all are built on local branches, and each step is its own pull
-  request and release. Then one last note. Open for the owner: #349, #351 to #355.
+  request and release. Then one last note. PR-LD-18 goes first, as security.
+- **Owner, 24 Dec, 12:30 IST** (R1-D-618): #351 to #355 answered. The code for erasure, customer passkeys and the import store may be built,
+  all off; turning any on needs the owner's yes for each product. Open for the owner: #349.
 - **Dated:** **Keycloak 26.8.4-2** by digest on or after **30 Dec 2026, 17:33 IST** (owner, 24 Dec; it replaces 26.8.4-1 on 29 Dec), in its own PR;
   index `sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165`. Scanned on 24 Dec with Trivy 0.76.0 for both
   architectures: only CVE-2026-91403 is left, which is accepted. It clears CVE-2026-149235, -102554, -154739, -154740 and Keycloak's own
