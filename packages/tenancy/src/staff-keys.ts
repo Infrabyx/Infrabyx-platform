@@ -85,7 +85,8 @@ const EVENT_LEAD_MS = 1_000;
 
 const ACTIVE_STAFF = `select u.id, u.idp_subject from tenancy.membership m
     join tenancy."user" u on u.id = m.user_id
-   where m.tenant_id = '${PLATFORM_TENANT_ID}' and u.status = 'active' and u.type = 'user'`;
+   where m.tenant_id = '${PLATFORM_TENANT_ID}' and u.status = 'active' and u.type = 'user'
+     and cardinality(m.roles) > 0`;
 
 export class StaffKeys {
   constructor(private readonly o: StaffKeysOptions) {
@@ -93,7 +94,7 @@ export class StaffKeys {
   }
 
   /**
-   * Read every active member of the platform tenant; run it hourly. One person's failure does not stop the others. When nobody could be
+   * Read every active member of the platform tenant with a role; run it hourly. One person's failure does not stop the others. When nobody could be
    * read it throws, so that the job is seen to fail.
    */
   async sync(ctx: KernelContext = staffKeysContext()): Promise<StaffKeysResult> {

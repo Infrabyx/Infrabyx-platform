@@ -3791,3 +3791,42 @@ A derived column can read a value that the tenant set.
 - **D:** a value that cannot be read refuses the row; the shared value is never taken in its place in silence.
 
 **Search words (PR-LD-31).** A case number and the GSTIN of a company may be searched, a GSTIN with a person's PAN may not. A number with other marks between its groups is now seen as well. A person's number that the rule does not know can still be typed; the search text is not stored.
+
+### 3.349 Staff copied from the staff realm (PR-LDC-83, R1-D-640)
+
+`StaffRegister` writes who has platform roles from Keycloak into the platform's own tenant.
+
+- **E (a realm administrator gives themselves a role):** they could already, where a product takes platform roles from the token. The job makes them an approver of emergency access too, so it is opt-in, and the guide says for whom. Every entry and change is in the ledger, and a new passkey on a staff account is announced as before.
+- **E (a person of another tenant):** only accounts whose `tenant_id` is the platform's count, only people, and only roles that the platform knows.
+- **D (everybody is taken out):** a list that cannot be read to the end, that leaves no administrator of today, or that lacks more than half of the staff, changes nothing until a person accepts it.
+- **T (two runs at once):** the realm is read under the same lock as the writing, so an older list never overwrites a newer one.
+- **E (somebody who left still approves):** a person who left keeps no platform role, also where the history of a named function keeps the row; the answer names the function to be ended.
+- **T (somebody whom the platform disabled comes back):** a user who is disabled or deleted here is never entered again by the job.
+
+### 3.350 Content of one tenant (PR-UDF-147, R1-D-642)
+
+Texts that a tenant writes for its customers are in `cms.tenant_content`, apart from the website's items.
+
+- **I (another tenant reads it):** the table has no rule that shares rows, as the website's tables have. The public pages do not read it.
+- **E (one person publishes alone):** the approvals engine refuses the writer, and so does the database.
+- **T (another text than the approved one is published):** the approval holds the digest of the text; a text never changes after it was written.
+- **S (platform staff speak for a tenant):** platform roles, agents and services can neither write nor approve; the engine refuses them for every action with `peopleOnly`.
+- **T (script in a text):** it is kept as portable text with a fixed list of marks and safe links; anything else refuses the text.
+- **An old text misleads:** each has sources and a review day of at most 366 days; from that day readers are told, and assistants leave it out.
+
+### 3.351 Payment pages, settlements and refunds looked up at Razorpay (PR-OH-41, PR-OH-43, R1-D-645, R1-D-646)
+
+- **S (a page of somebody else):** the address must be HTTPS on `rzp.io`, and the router checks it again. The host is published only while pages are on. Razorpay's short host serves every merchant, so an address is only taken from Razorpay's own answer to our key, never from a person.
+- **T (another amount, or two pages):** one amount, no part payments, a reference made from the idempotency key; a repeated one answers the same page or is a conflict. The amount in the answer must be ours. A page that was made but whose answer we do not take is unknown, never "not made".
+- **R (paid or not):** a browser that returns proves nothing. The state comes from Razorpay's own record or a signed webhook.
+- **T (a refund paid twice, or called "not made"):** the whole list of the payment's refunds is read first and again after a refusal. A refusal about a used reference, or a conflict, without a refund to show is an unknown outcome, which goes to a person. An answer without its list is an error, never "none". **Accepted:** `findRefund` can say `absent` while a refund is still on its way; the contract and the guide say that this is never a reason for a new key.
+- **T (a figure made up):** a settlement line exists only when its entries add up to what was paid out. A list that does not end is refused, never cut.
+- **I:** no name, phone number or address of the payer goes to Razorpay; the description is the caller's and is said to be public.
+- **E:** off by default, refused with a live key; `kill.payments` stops new pages. Nothing here moves money: refunds keep their two people.
+- **Not yet proven:** the vendor's own behaviour [VERIFY], until a run with its test account.
+
+### 3.352 Billing events between the Hub and the products (PR-OH-42, R1-D-644)
+
+- **I (a loan or a person in a bill):** strict shapes: an unknown field is refused by who sends and who receives. References are read for a PAN, Aadhaar number, phone number and e-mail. **Accepted:** a GSTIN holds a PAN, a person's own in a sole proprietorship; a tax invoice must have it. A quantity and an invoice number are not read, because a count of ten digits looks like a phone number; both have a strict form.
+- **S, T:** the three signed types are regulated messages (§3.6); an entitlement also carries the Hub's own signature. The shapes check the form, and the receiver checks the signature.
+- **T (counted twice):** each has the Specification's key, with the tenant where it has it. A plan's revenue has a meter that ends with the plan, because that key has no plan.

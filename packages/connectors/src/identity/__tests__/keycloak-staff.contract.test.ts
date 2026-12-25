@@ -198,6 +198,35 @@ describe("the staff realm (PR-EQ-031)", () => {
     expect((await fetch(`${base}${script![1]}`)).status).toBe(200);
   });
 
+  it("lists the staff of its tenant with their platform roles, page by page (PR-LDC-83)", async () => {
+    const give = async (username: string, roles: string[], more: Record<string, unknown> = {}) => {
+      const [u] = await api<Array<{ id: string }>>("GET", `/users?username=${username}`);
+      const known = await api<Array<{ id: string; name: string }>>("GET", "/roles");
+      await api(
+        "POST",
+        `/users/${u!.id}/role-mappings/realm`,
+        known.filter((r) => roles.includes(r.name)),
+      );
+      if (Object.keys(more).length) {
+        const full = await api<Record<string, unknown>>("GET", `/users/${u!.id}`);
+        await api("PUT", `/users/${u!.id}`, { ...full, ...more });
+      }
+      return u!.id;
+    };
+    const boss = await give(await person(false), ["PLT_SUPER_ADMIN", "PLT_DPO"]);
+    const off = await give(await person(false), ["PLT_SUPPORT"], { enabled: false });
+    await give(await person(false), ["PLT_SUPPORT"], {
+      attributes: { tenant_id: ["another"], principal_type: ["user"] },
+    });
+    await person(false);
+    const list = await identity().staffMembers(TENANT);
+    expect(list).toHaveLength(2);
+    const by = new Map(list.map((m) => [m.sub, m]));
+    expect(by.get(boss)?.roles.toSorted()).toEqual(["PLT_DPO", "PLT_SUPER_ADMIN"]);
+    expect(by.get(boss)?.enabled).toBe(true);
+    expect(by.get(off)).toEqual({ sub: off, roles: ["PLT_SUPPORT"], enabled: false });
+  });
+
   it("gives aal3 only for a passkey shown at that very sign-in", async () => {
     const username = await person(true);
     const d = driver();

@@ -20,3 +20,4 @@ export * from "./servicing-events.js";
 export * from "./loan-events.js";
 export * from "./reconciliation-events.js";
 export * from "./adr-events.js";
+export * from "./billing-events.js";

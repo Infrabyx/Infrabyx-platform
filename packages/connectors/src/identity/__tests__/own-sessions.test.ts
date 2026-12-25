@@ -325,3 +325,75 @@ describe("a person's own sessions (PR-EQ-015)", () => {
       expect(() => ipbRealm({ ...spec, signInEventDays })).toThrow(RangeError);
   });
 });
+
+describe("the platform's own staff (PR-LDC-83)", () => {
+  const at = "/admin/realms/r";
+  const user = (id: string, tenant = "tnt_p", more: object = {}) => ({
+    id,
+    username: id,
+    enabled: true,
+    attributes: { tenant_id: [tenant], principal_type: ["user"] },
+    ...more,
+  });
+  const list = (roles: Record<string, (first: number) => { status: number; body?: object }>) => {
+    const rec = recordedFetch([
+      [
+        "POST",
+        "/realms/r/protocol/openid-connect/token",
+        { status: 200, body: { access_token: "t", expires_in: 300 } },
+      ],
+      [
+        "GET",
+        `${at}/roles`,
+        {
+          status: 200,
+          body: [...Object.keys(roles), "ORG_ADMIN", "PLT_X"].map((name) => ({ name })),
+        },
+      ],
+      ["GET", `${at}/users/short`, { status: 200, body: user("short") }],
+      ...Object.entries(roles).map(([r, f]) => {
+        let page = 0;
+        return ["GET", `${at}/roles/${r}/users`, () => f(page++)] as Route;
+      }),
+    ] as Route[]);
+    const p = new KeycloakIdentity({
+      baseUrl: KC,
+      realm: "r",
+      clientId: "api",
+      clientSecret: "x",
+      adminClientId: "adm",
+      adminClientSecret: "y",
+      audience: "api",
+      revocations: new MemoryRevocationStore(),
+      fetchImpl: rec.fetch,
+      now: () => NOW,
+    });
+    return p.staffMembers("tnt_p");
+  };
+  const page = (body: object[]) => ({ status: 200, body });
+
+  it("reads every page, joins the roles, and leaves out other tenants and services", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => user(`u${i}`));
+    const r = await list({
+      PLT_SUPPORT: (n) => page(n === 0 ? many : [user("last"), user("x", "tnt_b")]),
+      PLT_DPO: () =>
+        page([
+          user("u0"),
+          { id: "short", username: "short", enabled: true },
+          user("svc", "tnt_p", {
+            attributes: { tenant_id: ["tnt_p"], principal_type: ["service"] },
+          }),
+        ]),
+    });
+    expect(r).toHaveLength(102);
+    expect(r[0]).toEqual({ sub: "u0", roles: ["PLT_SUPPORT", "PLT_DPO"], enabled: true });
+    expect(r.at(-1)).toEqual({ sub: "short", roles: ["PLT_DPO"], enabled: true });
+  });
+
+  it("answers no part of the list when a page fails", async () => {
+    const full = page(Array.from({ length: 100 }, (_, i) => user(`u${i}`)));
+    await expect(
+      list({ PLT_SUPPORT: (n) => (n === 0 ? full : { status: 500 }) }),
+    ).rejects.toThrow();
+  });
+});

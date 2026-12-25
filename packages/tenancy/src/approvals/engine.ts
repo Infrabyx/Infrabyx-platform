@@ -203,6 +203,11 @@ export interface ActionPolicy {
    */
   checkerFunctions?: readonly string[];
   /**
+   * Only a person decides (PR-UDF-147; R1-D-642): no service, no break-glass session. The maker and
+   * every checker are then compared under both their ids, the `tenancy.user` id and the subject.
+   */
+  peopleOnly?: boolean;
+  /**
    * Runs in the executing transaction with the decrypted payload. `kernel` is the executor's own
    * kernel access for this one execution (Finbyx PR-FBX-54; R1-D-273), refused once it returns.
    */
@@ -777,9 +782,13 @@ export class ApprovalsEngine implements ApprovalGateway {
         // An altered request can be refused, never approved. A sealed one is opened when it runs.
         if (decision === "approve") this.assertUnaltered(row);
         // Where any level names an entity, a person is one person under both their ids at every level.
+        const peopleOnly = this.policies.get(row.action)?.peopleOnly === true;
         const person =
-          row.run_delayed_as || row.levels?.some((l) => l.entityRef) ? await who.person() : null;
-        if (person && isPerson(person, row.maker_id))
+          peopleOnly || row.run_delayed_as || row.levels?.some((l) => l.entityRef)
+            ? await who.person()
+            : null;
+        const ownSubject = peopleOnly ? ctx.principal.subject : undefined;
+        if ((person && isPerson(person, row.maker_id)) || ownSubject === row.maker_id)
           throw new IpbError("IPB-SEC-007", { meta: { request_id: id } });
         const runsAsApprover = decision === "approve" && row.run_delayed_as === "approver";
         // The approver it may later run as passes the later check now, or cannot approve.
@@ -801,7 +810,14 @@ export class ApprovalsEngine implements ApprovalGateway {
         }
         const dup = await tx.query(
           "select 1 from tenancy.approval_decision where request_id = $1 and checker_id = any($2::text[])",
-          [id, [ctx.principal.id, ...(person ? [person.userId, person.subject] : [])]],
+          [
+            id,
+            [
+              ctx.principal.id,
+              ...(person ? [person.userId, person.subject] : []),
+              ...(ownSubject ? [ownSubject] : []),
+            ],
+          ],
         );
         if (dup.rows.length) throw new ConflictError("this checker has already decided");
         await tx.query(
@@ -1675,6 +1691,8 @@ export class ApprovalsEngine implements ApprovalGateway {
   ): Promise<IpbError | null> {
     const problem = await this.storedCheckerListProblem(ctx, action);
     if (problem) return new CheckerRuleError(problem);
+    if (this.policies.get(action)?.peopleOnly && ctx.principal.type !== "user")
+      return new IpbError("IPB-UX-011", { detail: "only a person decides this" });
     const allowed = await this.checkerRolesFor(ctx, action);
     if (!roles.some((r) => allowed.includes(r))) {
       return new IpbError("IPB-UX-011", { detail: `checker needs one of ${allowed.join(", ")}` });

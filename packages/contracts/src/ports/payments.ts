@@ -4,7 +4,13 @@
 // engine of record) and never moves money out (PAYOUTS is a separate port).
 import { z } from "zod";
 import { PortError } from "../errors.js";
-import type { AdapterDescriptor, IdempotencyLookup, Port, PortCall } from "./common.js";
+import type {
+  AdapterDescriptor,
+  IdempotencyLookup,
+  LookupResult,
+  Port,
+  PortCall,
+} from "./common.js";
 import { MoneyAuthorisation } from "./money.js";
 import { classed } from "./payload-class.js";
 
@@ -44,6 +50,47 @@ export const RefundSpec = z.object({
   approvalRef: internal(z.string().min(1)),
 });
 export type RefundSpec = z.infer<typeof RefundSpec>;
+
+/**
+ * A payment page that the gateway hosts, for one amount, reached by its address (PR-OH-41; R1-D-645).
+ * For a payment that starts outside our own pages, such as an invoice in a message.
+ */
+export const PaymentPageSpec = z
+  .object({
+    amountMinor: regulated(AmountMinor),
+    currency: regulated(Currency),
+    /** Our customer reference (an id, never a name or contact detail). */
+    customerRef: regulated(z.string().min(1).max(120)),
+    /** What the payer reads on the page, e.g. the invoice number. No personal data. */
+    description: internal(z.string().min(1).max(255)),
+    /** Where the browser goes after the payment. It is no proof of a payment. */
+    returnUrl: internal(
+      z
+        .url({ protocol: /^https$/ })
+        .max(2048)
+        .optional(),
+    ),
+    expiresAt: internal(z.iso.datetime({ offset: true }).optional()),
+    notes: internal(z.record(z.string(), z.string()).optional()),
+  })
+  .strict();
+export type PaymentPageSpec = z.infer<typeof PaymentPageSpec>;
+
+export type PaymentPageState = "open" | "partly_paid" | "paid" | "expired" | "cancelled";
+
+export interface PaymentPage {
+  pageId: string;
+  adapter: string;
+  /** On one of the adapter's `checkoutHosts`. Open it as a page of its own, never in a frame. */
+  url: string;
+  amountMinor: number;
+  currency: "INR";
+  state: PaymentPageState;
+  reference: string;
+  expiresAt?: string;
+  /** The captured payments on it: what a refund and `SubscriptionPaymentReceived` need. */
+  paymentIds: string[];
+}
 
 export type PaymentStatus =
   | "created"
@@ -129,9 +176,21 @@ export interface PaymentEvent {
     | "refund.processed"
     | "refund.failed"
     | "mandate.updated"
+    /** A subscription's cycle was paid (with the payment and its amount). */
+    | "subscription.charged"
+    /** A cycle's payment failed and is tried again. */
+    | "subscription.pending"
+    /** Every try failed: nothing is charged until somebody acts. */
+    | "subscription.halted"
+    /** A payment page changed: read its state (`paymentPage`). The payment has an event of its own. */
+    | "payment_page.updated"
     | "other";
   orderId?: string;
   paymentId?: string;
+  /** For `subscription.*` and `mandate.updated`: the mandate id `createMandate` answered. */
+  subscriptionId?: string;
+  /** For `payment_page.updated`. */
+  pageId?: string;
   amountMinor?: number;
   /** Method category only (P-10): never card, VPA or account values. */
   method?: "card" | "upi" | "netbanking" | "wallet" | "emi" | "other";
@@ -179,6 +238,30 @@ export const SettlementLine = z
   );
 export type SettlementLine = z.infer<typeof SettlementLine>;
 
+/**
+ * One entry of a settlement (PR-OH-43): a payment, a refund or an adjustment with what it added or
+ * took. `netMinor` is signed. All of a settlement's entries add up to what the bank received.
+ */
+export interface SettlementEntry {
+  settlementId: string;
+  /** The bank transfer's reference, once paid out. */
+  utr: string | null;
+  entryId: string;
+  kind: "payment" | "refund" | "transfer" | "adjustment" | "other";
+  amountMinor: number;
+  /** Without the tax on it. */
+  feeMinor: number;
+  /** GST on the fee. */
+  taxMinor: number;
+  netMinor: number;
+  /** For a refund: the payment it belongs to; for a payment: itself. */
+  paymentId?: string;
+  orderId?: string;
+  /** Our reference of the order (`Order.reference`). */
+  orderReference?: string;
+  settledOn: string;
+}
+
 export interface ReconcileReport {
   from: string;
   to: string;
@@ -188,7 +271,8 @@ export interface ReconcileReport {
   differences: Array<{ ref: string; kind: string; ours?: number; theirs?: number }>;
   /**
    * The settlements in the range as typed lines (PR-FBX-34 (2)); optional, so adapters that only
-   * count settlements stay valid. When present, `settlements` is its length.
+   * count settlements stay valid. One line for each that was paid out and whose entries add up; one
+   * that does not add up is in `differences` as `settlement_mismatch`.
    */
   settlementLines?: SettlementLine[];
 }
@@ -309,7 +393,21 @@ export interface MandateLifecycle {
   ): Promise<Mandate>;
 }
 
-export interface PaymentsPort extends Port, IdempotencyLookup, Partial<MandateLifecycle> {
+/** Hosted payment pages, where an adapter has them and the product turned them on (PR-OH-41). */
+export interface PaymentPages {
+  /** The same key answers the same page; with another amount it is a conflict. */
+  createPaymentPage(
+    spec: PaymentPageSpec,
+    idempotencyKey: string,
+    call?: PortCall,
+  ): Promise<PaymentPage>;
+  paymentPage(pageId: string): Promise<PaymentPage>;
+  /** Nobody can pay on it any more. A page that is paid is refused (`page_paid`). */
+  cancelPaymentPage(pageId: string): Promise<PaymentPage>;
+}
+
+export interface PaymentsPort
+  extends Port, IdempotencyLookup, Partial<MandateLifecycle>, Partial<PaymentPages> {
   createOrder(spec: OrderSpec, idempotencyKey: string, call?: PortCall): Promise<Order>;
   createCheckoutSession(
     orderId: string,
@@ -337,6 +435,17 @@ export interface PaymentsPort extends Port, IdempotencyLookup, Partial<MandateLi
   ): Promise<PaymentEvent[]>;
   /** Read-only; never corrects anything (P-11). */
   reconcile(range: { from: string; to: string }): Promise<ReconcileReport>;
+  /** Read-only: the entries of every settlement paid out on one day (India's date; PR-OH-43). */
+  settlementEntries?(day: string): Promise<SettlementEntry[]>;
+  /**
+   * Read-only: whether the refund with this idempotency key was made on this payment (PR-OH-43), for
+   * one whose outcome is unknown. `lookup("refund", key)` cannot say it without the payment.
+   *
+   * `absent` means that the gateway's list has none at this moment. A refund that was asked for just
+   * before may still appear, so `absent` is never a reason to refund again under a new key: a person
+   * looks at the payment at the gateway first (P-07).
+   */
+  findRefund?(paymentId: string, idempotencyKey: string): Promise<LookupResult<Refund>>;
 }
 
 /**

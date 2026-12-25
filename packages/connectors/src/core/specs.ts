@@ -5,6 +5,7 @@ import type { z } from "zod";
 import {
   EmailMessage,
   OrderSpec,
+  PaymentPageSpec,
   QueueJobData,
   RefundSpec,
   SmsMessage,
@@ -148,6 +149,20 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
         if (url !== undefined) assertCheckoutUrl(d, String(url));
       },
     },
+    // PR-OH-41: a page is a way to pay, so it has a key and its address is checked like a checkout's.
+    createPaymentPage: {
+      kind: "write",
+      callArg: 2,
+      payload: { arg: 0, schema: PaymentPageSpec },
+      idempotent: { keyArg: 1, money: true },
+      noFailover: true,
+      checkResult: (d, r) => assertCheckoutUrl(d, String((r as { url?: unknown } | null)?.url)),
+    },
+    paymentPage: { kind: "read", noFailover: true },
+    cancelPaymentPage: { kind: "write", noFailover: true },
+    // PR-OH-43: they ask the gateway that holds the payment, never the other one.
+    settlementEntries: { kind: "read", noFailover: true },
+    findRefund: { kind: "read", noFailover: true },
     capture: { kind: "write", noFailover: true },
     verifySignature: { kind: "read", noFailover: true },
     reconcile: read,

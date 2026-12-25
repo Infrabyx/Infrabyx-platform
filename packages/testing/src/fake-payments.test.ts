@@ -49,4 +49,36 @@ describe("PR-UDF-120: the payments fake", () => {
       );
     expect(() => assertCheckoutUrl({ adapter: "x" }, url)).toThrow();
   });
+
+  it("PR-OH-41: has a hosted page that is paid once, cancelled, or over", async () => {
+    let now = Date.parse("2026-12-25T10:00:00Z");
+    const p = new FakePayments({ now: () => now });
+    const ask = { ...spec, description: "Invoice 1", expiresAt: "2026-12-25T11:00:00Z" };
+    const page = await p.createPaymentPage(ask, "k1");
+    expect(() => assertCheckoutUrl(p.descriptor, page.url)).not.toThrow();
+    expect(await p.createPaymentPage(ask, "k1")).toEqual(page);
+    await expect(p.createPaymentPage({ ...ask, amountMinor: 1 }, "k1")).rejects.toMatchObject({
+      code: "IPB-PORT-004",
+    });
+    const { paymentId } = p.payPage(page.pageId);
+    expect(await p.paymentPage(page.pageId)).toMatchObject({
+      state: "paid",
+      paymentIds: [paymentId],
+    });
+    expect(() => p.payPage(page.pageId)).toThrow();
+    await expect(p.cancelPaymentPage(page.pageId)).rejects.toMatchObject({
+      meta: { reason: "page_paid" },
+    });
+    const other = await p.createPaymentPage(ask, "k2");
+    expect((await p.cancelPaymentPage(other.pageId)).state).toBe("cancelled");
+    expect(() => p.payPage(other.pageId)).toThrow();
+    const late = await p.createPaymentPage(ask, "k3");
+    now += 3_600_000;
+    expect((await p.paymentPage(late.pageId)).state).toBe("expired");
+
+    const refund = { paymentId, amountMinor: 100, reason: "r", approvalRef: "a" };
+    const made = await p.refund(refund, "r1");
+    expect(await p.findRefund(paymentId, "r1")).toEqual({ status: "found", result: made });
+    expect(await p.findRefund(paymentId, "r2")).toEqual({ status: "absent" });
+  });
 });

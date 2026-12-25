@@ -31,6 +31,51 @@ export interface StubOrder {
   expiry?: string;
 }
 
+/** A payment link of Razorpay (PR-OH-41). */
+export interface StubLink {
+  id: string;
+  amount: number;
+  reference: string;
+  status: string;
+  expireBy?: number;
+  /** What was sent to make it. */
+  sent: Record<string, unknown>;
+  payments: Array<{ payment_id: string; status: string }>;
+}
+
+/** An entry of a settlement as Razorpay answers it (PR-OH-43): `fee` includes `tax`. */
+export interface StubSettlementEntry {
+  entity_id: string;
+  type: string;
+  debit: number;
+  credit: number;
+  amount: number;
+  fee: number;
+  tax: number;
+  settlement_id: string | null;
+  settlement_utr?: string | null;
+  settled?: boolean;
+  currency?: string;
+  payment_id?: string | null;
+  order_id?: string;
+  order_receipt?: string;
+}
+
+export interface StubSettlement {
+  id: string;
+  amount: number;
+  status: string;
+  utr: string | null;
+  /** In seconds. */
+  at: number;
+  entries: StubSettlementEntry[];
+}
+
+export interface RazorpayStub extends PaymentsStub {
+  readonly links: Map<string, StubLink>;
+  readonly settlements: StubSettlement[];
+}
+
 export interface PaymentsStub extends VendorStub {
   /** The key id (Razorpay) or app id (Cashfree) and the secret this stub accepts. */
   keyId: string;
@@ -57,12 +102,31 @@ const rzpError = (status: number, description: string): StubReply => ({
   },
 });
 
-export async function startRazorpayStub(): Promise<PaymentsStub> {
+export async function startRazorpayStub(): Promise<RazorpayStub> {
   const keyId = `rzp_test_${stubCredential()
     .replace(/[^A-Za-z0-9]/g, "")
     .slice(0, 14)}`;
   const secret = stubCredential();
   const st = baseState();
+  const links = new Map<string, StubLink>();
+  const settlements: StubSettlement[] = [];
+  const linkView = (l: StubLink) => ({
+    id: l.id,
+    amount: l.amount,
+    currency: "INR",
+    reference_id: l.reference,
+    short_url: `https://rzp.io/i/${l.id.slice(-8)}`,
+    status: l.status,
+    expire_by: l.expireBy ?? 0,
+    payments: l.payments.length > 0 ? l.payments : null,
+  });
+  /** One page of a list: ten entries unless `count` says more, as Razorpay does. */
+  const listed = (r: { query: URLSearchParams }, items: unknown[], most = 100): StubReply => {
+    const skip = Number(r.query.get("skip") ?? 0);
+    const count = Math.min(Number(r.query.get("count") ?? 10), most);
+    const page = items.slice(skip, skip + count);
+    return { status: 200, body: { entity: "collection", count: page.length, items: page } };
+  };
   let seq = 0;
   const id = (p: string) => `${p}_STUB${(++seq).toString().padStart(10, "0")}`;
   const stub = await startStub((r): StubReply => {
@@ -154,11 +218,13 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
             receipt: x.reference,
             status: x.status,
           }));
-        return { status: 200, body: { entity: "collection", count: items.length, items } };
+        return listed(r, items);
       }
       if (r.method === "POST" && pay[2] === "/capture") return { status: 200, body: view() };
       if (r.method === "POST" && pay[2] === "/refund") {
         const b = r.json<{ amount: number; receipt?: string }>();
+        if (b.receipt && st.refunds.some((x) => x.reference === b.receipt))
+          return rzpError(400, "The receipt has already been used");
         if (b.amount > pm.amount - pm.refunded) return rzpError(400, "refund amount exceeds");
         pm.refunded += b.amount;
         const rf = {
@@ -192,6 +258,58 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
         body: { id: m.id, entity: "subscription", plan_id: m.plan, status: "created" },
       };
     }
+    if (r.method === "POST" && p === "/payment_links") {
+      const b = r.json<{ amount: number; reference_id: string; expire_by?: number }>();
+      if ([...links.values()].some((l) => l.reference === b.reference_id))
+        return rzpError(400, "payment link with given reference_id already exists");
+      const l: StubLink = {
+        id: id("plink"),
+        amount: b.amount,
+        reference: b.reference_id,
+        status: "created",
+        ...(b.expire_by ? { expireBy: b.expire_by } : {}),
+        sent: b,
+        payments: [],
+      };
+      links.set(l.id, l);
+      return { status: 200, body: linkView(l) };
+    }
+    if (r.method === "GET" && p === "/payment_links") {
+      const wanted = r.query.get("reference_id");
+      const found = [...links.values()].filter((l) => !wanted || l.reference === wanted);
+      return { status: 200, body: { payment_links: found.map(linkView) } };
+    }
+    const link = /^\/payment_links\/([^/]+)(\/cancel)?$/.exec(p);
+    if (link) {
+      const l = links.get(link[1]!);
+      if (!l) return rzpError(400, "The id provided does not exist");
+      if (r.method === "GET" && !link[2]) return { status: 200, body: linkView(l) };
+      if (r.method === "POST" && link[2]) {
+        if (l.status !== "created")
+          return rzpError(400, "Payment link cannot be cancelled in this state");
+        l.status = "cancelled";
+        return { status: 200, body: linkView(l) };
+      }
+    }
+    if (r.method === "GET" && p === "/settlements/recon/combined") {
+      const day = ["year", "month", "day"].map((k) => r.query.get(k)).join("-");
+      const india = (s: number) => new Date((s + 19_800) * 1000).toISOString().slice(0, 10);
+      return listed(
+        r,
+        settlements
+          .filter((s) => india(s.at) === day)
+          .flatMap((s) =>
+            s.entries.map((e) => ({
+              currency: "INR",
+              settled: true,
+              settled_at: s.at,
+              settlement_utr: s.utr,
+              ...e,
+            })),
+          ),
+        1000,
+      );
+    }
     if (r.method === "GET" && (p === "/payments" || p === "/refunds" || p === "/settlements")) {
       const items =
         p === "/payments"
@@ -209,16 +327,24 @@ export async function startRazorpayStub(): Promise<PaymentsStub> {
                 amount: x.amount,
                 status: x.status,
               }))
-            : [];
-      const skip = Number(r.query.get("skip") ?? 0);
-      return { status: 200, body: { entity: "collection", items: items.slice(skip, skip + 100) } };
+            : settlements.map((s) => ({
+                id: s.id,
+                entity: "settlement",
+                amount: s.amount,
+                status: s.status,
+                utr: s.utr,
+                created_at: s.at,
+              }));
+      return listed(r, items);
     }
     return rzpError(404, `no stub route ${r.method} ${r.path}`);
   });
-  const s: PaymentsStub = Object.assign(stub, {
+  const s: RazorpayStub = Object.assign(stub, {
     keyId,
     secret,
     ...st,
+    links,
+    settlements,
     pay(orderId: string, method = "upi") {
       const o = st.orders.get(orderId);
       if (!o) throw new Error(`no order ${orderId}`);
