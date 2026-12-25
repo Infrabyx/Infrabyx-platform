@@ -9,6 +9,7 @@ import {
   MandateApprovalSubject,
   type MandateApprovalVerifier,
 } from "@infrabyx/contracts/ports";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { AGENT_ROLE_REGEX, isFunctionRole, RoleSchema } from "@infrabyx/contracts/roles";
 import type {
   ApprovalGateway,
@@ -28,6 +29,7 @@ import {
 } from "@infrabyx/contracts/tiers";
 import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, newId, type SecretKey } from "@infrabyx/crypto";
+import { inApprovedRun } from "../approved-run.js";
 import { isAgentPrincipal } from "../context.js";
 import { ApprovalAlteredError, ConflictError, KernelGuardError, NotFoundError } from "../errors.js";
 import type { FieldCrypto } from "../field-crypto.js";
@@ -48,6 +50,12 @@ import {
 } from "./checker.js";
 
 export type { ApprovalStopReason, ApproverScope } from "./checker.js";
+
+/** What the ledger entry of a timer's run says beside the state. */
+const dueRun = (run: KernelContext, trigger: ApprovalRunTrigger): Record<string, unknown> => ({
+  trigger: { ...trigger },
+  ...(run.scope === "platform" ? { scope: "platform" } : {}),
+});
 
 /** The classes whose payload `request` seals. */
 const SEALED_CLASSES: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
@@ -857,6 +865,63 @@ export class ApprovalsEngine implements ApprovalGateway {
   }
 
   /**
+   * Run a delayed request for the timers' service only (PR-EQ-056; R1-D-628): in platform scope where
+   * it was approved in platform scope, for this one run, and otherwise as `execute`.
+   */
+  async executeDue(
+    ctx: KernelContext,
+    id: string,
+    trigger: ApprovalRunTrigger,
+  ): Promise<ApprovalRecord> {
+    this.assertTimer(ctx);
+    return this.inScopeOf(ctx, id, (run) =>
+      this.mutate(
+        run,
+        async (tx) => {
+          const row = await this.load(tx, id, true);
+          await this.assertRunnable(tx, row);
+          await this.assertMayRun(tx, row);
+          return toRecord(await this.runExecutor(tx, row, dueRun(run, trigger)));
+        },
+        { action: "approvals.request.execute" },
+        { ctx, run: { trigger: { ...trigger } } },
+      ),
+    );
+  }
+
+  private assertTimer(ctx: KernelContext): void {
+    if (ctx.principal.type !== "service" || !ctx.principal.roles.includes("SVC_WORKFLOW"))
+      throw new IpbError("IPB-SEC-005", {
+        detail: "only the workflow timers run a delayed change",
+      });
+  }
+
+  /**
+   * `fn` with the timer's context for one run. Platform scope only for a request of the platform's
+   * own tenant that is approved, and whose every approval was given in platform scope (written by the
+   * database, `tenancy/0050`); decisions are never changed, and `state` is checked again in the run.
+   */
+  private async inScopeOf<T>(
+    ctx: KernelContext,
+    id: string,
+    fn: (run: KernelContext) => Promise<T>,
+  ): Promise<T> {
+    const platform =
+      ctx.tenantId === PLATFORM_TENANT_ID &&
+      (await this.o.kernel.read(ctx, async (tx) => {
+        const r = await tx.query<{ all: boolean | null }>(
+          `select bool_and(d.scope = 'platform') as all
+             from tenancy.approval_request a
+             join tenancy.approval_decision d on d.request_id = a.id and d.decision = 'approve'
+            where a.id = $1 and a.state = 'approved' and a.expired_at is null`,
+          [id],
+        );
+        return r.rows[0]?.all === true;
+      }));
+    return platform ? inApprovedRun(ctx, fn) : fn(ctx);
+  }
+
+  /**
    * Run a delayed request in its approver's name (PR-OH-24; R1-D-583), for the timers' service only.
    * The person is checked in the service's transaction and again, with their rows locked, in the one
    * that runs the change. When a check fails nothing runs: the request is stopped, its observers are
@@ -868,10 +933,7 @@ export class ApprovalsEngine implements ApprovalGateway {
     id: string,
     trigger: ApprovalRunTrigger,
   ): Promise<ApprovalRecord> {
-    if (ctx.principal.type !== "service" || !ctx.principal.roles.includes("SVC_WORKFLOW"))
-      throw new IpbError("IPB-SEC-005", {
-        detail: "only the workflow timers run a delayed change",
-      });
+    this.assertTimer(ctx);
     const mine = async (tx: Tx): Promise<Row> => {
       const row = await this.load(tx, id, true);
       await this.assertRunnable(tx, row);
