@@ -1,6 +1,11 @@
 // Component styles (IPB-06, IPB-07-02…04): tokens only, `rem` sizes, a visible focus ring that is a
 // token, targets of at least 24×24 CSS px (44 px for buttons), underlined links in text, and no
 // animation beyond the duration tokens (zero under reduced motion). Shipped as `dist/styles.css`.
+const PANEL_TONE = `--color-bg: var(--color-panel); --color-surface: var(--color-panel); --color-surface-raised: var(--color-panel);
+  --color-text: var(--color-on-panel); --color-text-muted: var(--color-on-panel-muted); --color-link: var(--color-on-panel); --color-focus: var(--color-on-panel);
+  --color-primary: var(--color-on-panel); --color-on-primary: var(--color-panel); --color-border: var(--color-panel-line);
+  --color-border-strong: var(--color-on-panel-muted); --color-border-control: var(--color-on-panel-muted); color: var(--color-text);`;
+
 export const COMPONENT_CSS = String.raw`
 *, *::before, *::after { box-sizing: border-box; }
 html { font-size: 100%; -webkit-text-size-adjust: 100%; scroll-padding-top: var(--space-6); }
@@ -47,6 +52,9 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-nav-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
 .ibx-shell { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); align-items: start; }
 .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); min-height: 100%; }
+/* The sidebar in the panel's colours (PR-LDC-78): the names change their value inside it, so every part of it follows. */
+.ibx-shell__side--panel { ${PANEL_TONE} }
+@media (min-width: 48.0625rem) { .ibx-shell__side--panel-wide { ${PANEL_TONE} } }
 .ibx-shell > .ibx-main { margin: 0; max-width: var(--main-width, none); }
 .ibx-sidenav { padding: var(--space-4) var(--space-3); }
 .ibx-sidenav__group + .ibx-sidenav__group, .ibx-sidenav__list + .ibx-sidenav__group, .ibx-sidenav__group + .ibx-sidenav__list { margin-top: var(--space-4); }
@@ -63,6 +71,15 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-pagetabs__item > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-1); }
 .ibx-pagetabs__section { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
 .ibx-pagetabs__heading { flex: none; min-width: 9rem; padding: 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--color-text-muted); }
+.ibx-pagetabs--line { display: flex; align-items: flex-end; }
+.ibx-pagetabs--line .ibx-pagetabs__list { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
+.ibx-pagetabs--line .ibx-pagetabs__link { white-space: nowrap; }
+/* The open page's tab stays in sight however far the line scrolls, without script. */
+.ibx-pagetabs--line .ibx-pagetabs__item:has(> [aria-current="page"]) { position: sticky; inset-inline: 0; z-index: 1; flex: none; max-width: 100%; background: var(--pagetabs-ground, var(--color-bg)); }
+.ibx-pagetabs--line .ibx-pagetabs__link[aria-current="page"] { white-space: normal; }
+.ibx-switcher--tabs { flex: none; }
+.ibx-switcher--tabs .ibx-switcher__button { min-height: 2.75rem; padding: 0 var(--space-2); border-color: transparent; background: transparent; color: var(--color-text); font-weight: 400; }
+.ibx-switcher--tabs .ibx-switcher__menu { left: auto; right: 0; }
 .ibx-groupnav { padding: var(--space-4) var(--space-3); }
 .ibx-groupnav__summary { display: block; min-height: 2.75rem; padding: var(--space-2) var(--space-3); cursor: pointer; font-weight: 600; list-style: none; }
 .ibx-groupnav__summary::-webkit-details-marker { display: none; }
@@ -333,6 +350,17 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
 .ibx-chip--danger { color: var(--color-danger); background: var(--color-danger-bg); }
 .ibx-chip--info { color: var(--color-info); background: var(--color-info-bg); }
 .ibx-chip--neutral { color: var(--color-text); background: var(--color-surface); border-color: var(--color-border-strong); }
+/* data-ibx-chips="pattern" on the page (PR-LDC-78): a pattern for each tone, for eyes and paper without colour. */
+[data-ibx-chips="pattern"] .ibx-chip { position: relative; overflow: hidden; padding-left: 0.875rem; }
+[data-ibx-chips="pattern"] .ibx-chip::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 0.4375rem; background: var(--ibx-chip-pattern);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+[data-ibx-chips="pattern"] .ibx-chip--success { --ibx-chip-pattern: linear-gradient(currentColor, currentColor); }
+[data-ibx-chips="pattern"] .ibx-chip--warning { --ibx-chip-pattern: repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 4px); }
+[data-ibx-chips="pattern"] .ibx-chip--danger { --ibx-chip-pattern: repeating-linear-gradient(45deg, currentColor 0 2px, transparent 2px 4px); }
+[data-ibx-chips="pattern"] .ibx-chip--info { --ibx-chip-pattern: repeating-linear-gradient(0deg, currentColor 0 1px, transparent 1px 4px); }
+[data-ibx-chips="pattern"] .ibx-chip--neutral { --ibx-chip-pattern: radial-gradient(currentColor 1px, transparent 1.2px) 0 0 / 4px 4px; }
+/* A browser drops gradients in forced colours; the pattern is what is left of the tone there. */
+@media (forced-colors: active) { [data-ibx-chips="pattern"] .ibx-chip::before { forced-color-adjust: none; color: CanvasText; } }
 .ibx-filterchips, .ibx-filterchips__list { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .ibx-filterchips { margin: 0 0 var(--space-4); }
 .ibx-filterchips__list { list-style: none; margin: 0; padding: 0; }
@@ -622,7 +650,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 @media (min-width: 48.0625rem) {
   .ibx-sheet { left: 50%; right: auto; width: min(40rem, 100%); transform: translateX(-50%); }
   .ibx-shell__side--drawer[popover] { display: block; position: static; inset: auto; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
-    overflow: visible; border: 0; border-right: 1px solid var(--color-border); color: inherit; background: var(--color-surface); }
+    overflow: visible; border: 0; border-right: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); }
 }
 @media (max-width: 48rem) {
   .ibx-tabbar { display: block; position: fixed; inset: auto 0 0 0; z-index: 40; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--color-border);

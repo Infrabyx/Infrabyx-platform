@@ -21,6 +21,7 @@ import {
   onColour,
   THEMES,
   type Product,
+  type ProductLook,
   type TokenSet,
 } from "@infrabyx/ui/tokens";
 import type { BrandPackBody } from "./shape.js";
@@ -76,8 +77,9 @@ export interface ContrastGuardOptions {
 /** A surface is light when dark text reads better on it than white text. */
 export const isLightSurface = (surface: string) => luminance(surface) > 0.18;
 
+/** `product` is the product's code, or its own look (PR-LDC-76): the dark themes are then its own. */
 export function contrastGuard(
-  product: Product,
+  product: Product | ProductLook,
   colour: BrandPackBody["tokens"]["colour"],
   o: ContrastGuardOptions = {},
 ): ContrastGuardResult {
@@ -148,7 +150,8 @@ export function contrastGuard(
     THEMES.map((t) => [t, buildTheme(product, t, { primary, accent })]),
   ) as ContrastGuardResult["previews"];
   for (const t of THEMES) {
-    if (t === "light") continue;
+    // The light scheme is checked above; a look also has colours of its own there.
+    if (t === "light" && typeof product === "string") continue;
     for (const f of contrastFailures(previews[t]))
       failures.push({
         pair: `${f.fg}/${f.bg}`,

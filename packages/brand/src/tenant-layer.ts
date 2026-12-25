@@ -19,7 +19,7 @@ import {
   type ApprovalRecord,
   type ApprovalsEngine,
 } from "@infrabyx/tenancy";
-import type { Product } from "@infrabyx/ui/tokens";
+import type { Product, ProductLook } from "@infrabyx/ui/tokens";
 import { contrastGuard, contrastMessage, type ContrastGuardResult } from "./contrast.js";
 import { faviconSet, type FaviconSet } from "./favicon.js";
 import { normaliseHost, resolveHost, type HostResolution } from "./hosts.js";
@@ -135,6 +135,8 @@ export interface TenantBrandLayerOptions extends RasteriseOptions {
   /** The product whose default pack the layer is over (unless the proposal names another). */
   brandProduct: BrandProduct;
   hooks: TenantBrandLayerHooks;
+  /** The products' own looks, as for `BrandStudio` (PR-LDC-76). */
+  looks?: Partial<Record<Product, ProductLook>>;
   /** `brand.contrast.min_text` and `brand.contrast.min_ui` (raise only), as for a pack. */
   contrastMinimums?: (ctx: KernelContext) => Promise<{ minText?: number; minUi?: number }>;
   /** A host-resolution signal (unknown host, forwarded-host mismatch) for the security log. */
@@ -326,6 +328,10 @@ export class TenantBrandLayers {
     return this.o.typefaces ?? [];
   }
 
+  private look(product: string): Product | ProductLook {
+    return this.o.looks?.[product as Product] ?? (product as Product);
+  }
+
   /**
    * Every guard a pack publish uses, on a layer over `pack` for `ctx`'s tenant: contrast on the
    * resulting colour set (`IPB-BRD-003`), sanitised SVGs in the tenant's own storage
@@ -340,7 +346,7 @@ export class TenantBrandLayers {
   ): Promise<TenantLayerBody> {
     const layer = TenantLayerBody.parse(input);
     const guard = contrastGuard(
-      pack.product as Product,
+      this.look(pack.product),
       layerColours(pack.body.tokens.colour, layer),
       (await this.o.contrastMinimums?.(ctx)) ?? {},
     );
@@ -692,14 +698,14 @@ export class TenantBrandLayers {
     const layer = row?.body ?? null;
     const events: AppliedBrand["events"] = [];
     let colours = layerColours(pack.body.tokens.colour, layer);
-    let contrast = contrastGuard(pack.product as Product, colours, min);
+    let contrast = contrastGuard(this.look(pack.product), colours, min);
     if (!contrast.passed && layer?.colour) {
       events.push({
         code: "tenant_colours_dropped",
         detail: `layer version ${row!.version}: ${contrastMessage(contrast.failures[0]!)}`,
       });
       colours = pack.body.tokens.colour;
-      contrast = contrastGuard(pack.product as Product, colours, min);
+      contrast = contrastGuard(this.look(pack.product), colours, min);
     }
     const coloursKept = events.length === 0;
     const typeface = this.typeface(layer?.typeface);

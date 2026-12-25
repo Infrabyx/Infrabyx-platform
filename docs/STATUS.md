@@ -95,6 +95,12 @@ mailbox at Microsoft 365 (PR-OH-38).
 of checkers that names none of the possible roles is refused instead of ignored; a setting that cannot be read refuses or takes the stricter
 side in nine packages. The answers to #323, #344, #356 and #358 are recorded in R1-D-632 and are built in the owner's order.
 
+**A product's own look, 25 Dec 2026 (R1-D-633; guide §7mr):** `ui` and `brand` take a product's own four themes, named extra colours and dark
+primary, and run the contrast checks on them. Without a look, nothing changes. PR-LDC-76, 77, 78, 80 and 85 are done.
+
+**#344 (R1-D-634):** the password of a protected PDF is chosen (five short words, each with a digit: 65.5 bits, at most 30 characters). Two
+samples are with the owner. Nothing is built or live before the owner's yes.
+
 **Worth knowing**
 
 - Local checks before a push now also run the type check, the script tests and the export gate, and every script of the session stops at the

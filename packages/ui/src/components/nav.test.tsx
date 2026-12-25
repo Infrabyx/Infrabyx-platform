@@ -155,6 +155,36 @@ describe("PR-FBX-976: sidebar, page tabs and grouped sections", () => {
     expect(html(<PageTabs tree={[{ id: "x", label: "X", href: "/x", current: true }]} />)).toBe("");
   });
 
+  it("keeps page tabs to one line, with the rest under More and the open page in it (PR-LDC-85)", () => {
+    const pages = (open: number) =>
+      Array.from({ length: 23 }, (_, i) => ({
+        ...{ id: `p${i}`, label: `Page ${i}`, href: `/m/${i}`, current: i === open },
+        ...(i < 10 ? { section: "Work" } : { section: "Set-up" }),
+      }));
+    const tabs = (open: number, shown: number) =>
+      html(
+        <PageTabs
+          shown={shown}
+          tree={[{ id: "m", label: "M", href: "/m", current: true, pages: pages(open) }]}
+        />,
+      );
+    const line = (out: string) =>
+      [...out.split('role="menu"')[0]!.matchAll(/href="\/m\/(\d+)"/g)].map((m) => Number(m[1]));
+    const menu = (out: string) => count(out, /role="menuitem"/g);
+    const near = tabs(1, 6);
+    expect([line(near), menu(near)]).toEqual([[0, 1, 2, 3, 4, 5], 17]);
+    const far = tabs(17, 6);
+    expect([line(far), menu(far)]).toEqual([[0, 1, 2, 3, 4, 17], 17]);
+    expect(count(far, /aria-current="page"/g)).toBe(1);
+    // The sections are the headings of the menu; the line has no headings.
+    expect(far).toMatch(/ibx-switcher__heading"[^>]*>Work<.*ibx-switcher__heading"[^>]*>Set-up</s);
+    expect(far).not.toContain("ibx-pagetabs__heading");
+    expect(far).toMatch(/aria-haspopup="menu"[^>]*>More</);
+    // Everything fits: no menu. A number that makes no sense still shows the open page.
+    expect(tabs(1, 23)).not.toContain("menuitem");
+    for (const n of [0, -3, Number.NaN]) expect(line(tabs(17, n))).toEqual([17]);
+  });
+
   it("splits page tabs into labelled sections when pages carry one (PR-FBX-985)", () => {
     const pages = [
       { id: "a", label: "Capital", href: "/r/a", section: "Capital", current: true },

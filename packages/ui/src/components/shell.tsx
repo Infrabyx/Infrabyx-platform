@@ -291,6 +291,12 @@ export interface AppShellProps {
   /** Where the drawer comes from below 48rem: the side (default), or the bottom as a sheet (PR-EQ-036). */
   drawerFrom?: "side" | "bottom";
   /**
+   * The sidebar in the colours of the panel (`panel`, `on-panel`, `panel-current`, `panel-line`) in
+   * place of the page's (PR-LDC-78): dark in every theme when the product's panel is. `"panel-wide"`:
+   * from 48rem only, and the drawer below it keeps the page's colours.
+   */
+  sidebarTone?: "panel" | "panel-wide";
+  /**
    * At the top of the drawer, below 48rem only (R1-D-530): what a `compact` header hides there,
    * such as the business date, Create (give it its own `id`, as the header's copy keeps its own)
    * and the module switcher. Needs `sidebar` and `sidebarDrawer`. From 48rem it is not shown.
@@ -311,6 +317,7 @@ export function AppShell({
   head,
   sidebarDrawer = false,
   drawerFrom = "side",
+  sidebarTone,
   menuExtras,
   t = en,
 }: AppShellProps) {
@@ -323,6 +330,7 @@ export function AppShell({
       {children}
     </main>
   );
+  const side = `ibx-shell__side${sidebarTone ? ` ibx-shell__side--${sidebarTone}` : ""}`;
   return (
     <>
       <SkipLinks t={t} {...(sidebar && sidebarDrawer ? { drawer: true } : {})} />
@@ -332,7 +340,7 @@ export function AppShell({
         <div className="ibx-shell">
           {sidebarDrawer ? (
             <div
-              className={`ibx-shell__side ibx-shell__side--drawer${drawerFrom === "bottom" ? " ibx-shell__side--bottom" : ""}`}
+              className={`${side} ibx-shell__side--drawer${drawerFrom === "bottom" ? " ibx-shell__side--bottom" : ""}`}
               id={SIDEBAR_ID}
               popover="auto"
             >
@@ -345,7 +353,7 @@ export function AppShell({
               <DrawerFocusOut drawerId={SIDEBAR_ID} />
             </div>
           ) : (
-            <div className="ibx-shell__side">{sidebar}</div>
+            <div className={side}>{sidebar}</div>
           )}
           {main}
         </div>
