@@ -44,7 +44,7 @@ Weak points, and what covers them:
 
 - **A guessed password.** The format hashes quickly, so the password itself must be strong. A common reader refuses more than 32
   characters (owner, 25 Dec 2026, #344). The product therefore offers **five short words, each followed by a digit**, such as
-  `acorn7basil3crisp9donor2eager4`. The words are the 1,100 of three to five letters in the public BIP39 English list of 2,048; the
+  `apple7bacon3crisp9donor2eager4`. The words are the 1,100 of three to five letters in the public BIP39 English list of 2,048; the
   digits are 2 to 9, because 0 and 1 are taken for letters. Strength: 5 × log2(1,100) + 5 × log2(8) = 50.5 + 15 = **65.5 bits**, all
   from the random choice, so it holds when the attacker knows the list and the rule. Length: 20 to 30
   characters. A password of the borrower's own has 14 to 32 characters and is not on the common list. Udofin shows it once;
