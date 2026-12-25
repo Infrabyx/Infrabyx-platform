@@ -4,93 +4,11 @@
 // is, so a VBA project renamed away from `vbaProject.bin` is still found. Legacy OLE documents
 // (`.doc`, `.xls`, `.ppt`) cannot be checked part by part and count as macro-bearing. Fail closed:
 // a damaged zip, an encrypted entry or an entry that inflates past the limits is refused.
-import { inflateRawSync } from "node:zlib";
-import { UPLOAD_MAX_INFLATED_BYTES, UPLOAD_MAX_INFLATION_RATIO } from "@infrabyx/contracts/ports";
+import { UPLOAD_MAX_INFLATED_BYTES } from "@infrabyx/contracts/ports";
+import { entries, read } from "./zip.js";
 
 export type OfficeCheck =
   { ok: true; macros: string[] } | { ok: false; reason: "office_unreadable" | "inflation_limit" };
-
-interface Entry {
-  name: string;
-  method: number;
-  flags: number;
-  compressed: number;
-  size: number;
-  offset: number;
-}
-
-const u16 = (b: Uint8Array, i: number) => b[i]! | (b[i + 1]! << 8);
-const u32 = (b: Uint8Array, i: number) =>
-  (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0;
-
-/** The central directory's entries (no ZIP64, no multi-disk; both refused as unreadable). */
-function entries(b: Uint8Array): Entry[] | null {
-  let eocd = -1;
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--)
-    if (u32(b, i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  if (eocd < 0) return null;
-  const count = u16(b, eocd + 10);
-  const cdSize = u32(b, eocd + 12);
-  const cdOffset = u32(b, eocd + 16);
-  if (count === 0xffff || cdOffset === 0xffffffff || u16(b, eocd + 4) !== 0) return null;
-  // The record must end the file (its comment exactly fills the rest) and the central directory
-  // must end where it starts, so a second directory planted in a comment cannot be the one read.
-  if (eocd + 22 + u16(b, eocd + 20) !== b.length || cdOffset + cdSize !== eocd) return null;
-  const out: Entry[] = [];
-  let p = cdOffset;
-  for (let n = 0; n < count; n++) {
-    if (p + 46 > b.length || u32(b, p) !== 0x02014b50) return null;
-    const nameLen = u16(b, p + 28);
-    const extraLen = u16(b, p + 30);
-    const commentLen = u16(b, p + 32);
-    const name = new TextDecoder("utf-8").decode(b.subarray(p + 46, p + 46 + nameLen));
-    out.push({
-      name,
-      flags: u16(b, p + 8),
-      method: u16(b, p + 10),
-      compressed: u32(b, p + 20),
-      size: u32(b, p + 24),
-      offset: u32(b, p + 42),
-    });
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  if (p !== eocd) return null;
-  return out;
-}
-
-/** One entry's bytes, inflated within the limits. */
-function read(
-  b: Uint8Array,
-  e: Entry,
-  budget: { left: number },
-): Uint8Array | "unreadable" | "limit" {
-  if (e.flags & 0x1) return "unreadable"; // encrypted
-  const h = e.offset;
-  if (h + 30 > b.length || u32(b, h) !== 0x04034b50) return "unreadable";
-  const start = h + 30 + u16(b, h + 26) + u16(b, h + 28);
-  const data = b.subarray(start, start + e.compressed);
-  if (data.length !== e.compressed) return "unreadable";
-  if (e.method === 0) return data;
-  if (e.method !== 8) return "unreadable";
-  if (
-    e.size > budget.left ||
-    e.size > Math.max(1024 * 1024, e.compressed * UPLOAD_MAX_INFLATION_RATIO)
-  )
-    return "limit";
-  try {
-    const out = inflateRawSync(data, {
-      maxOutputLength: Math.max(1, Math.min(budget.left, e.size + 1)),
-    });
-    if (out.length !== e.size) return "unreadable";
-    budget.left -= out.length;
-    return out;
-  } catch (x) {
-    return (x as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" ? "limit" : "unreadable";
-  }
-}
 
 const MACRO_PART =
   /(^|\/)(vbaProject\.bin|vbaData\.xml|vbaProjectSignature\.bin)$|(^|\/)(activeX|embeddings)\/|(^|\/)oleObject[^/]*\.bin$/i;

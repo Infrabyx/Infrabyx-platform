@@ -59,41 +59,103 @@ const PAGE = [
   "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
 ];
 
-/** A minimal ZIP (OOXML) with the given entries, deflated. */
-export function corpusZip(files: Record<string, Uint8Array | string>): Uint8Array {
+/** One file of a ZIP as it is written, also wrongly: what is left out is right. */
+export interface CorpusZipEntry {
+  name: string;
+  data?: Uint8Array | string;
+  /** 8 (deflated) unless set; 0 is stored. */
+  method?: number;
+  flags?: number;
+  /** The name in the file's own header, when it differs from the directory's. */
+  localName?: string;
+  /** What both headers say it is unpacked. */
+  size?: number;
+  crc?: number;
+  /** The program that wrote it (3: Unix) and its attributes. */
+  madeBy?: number;
+  attributes?: number;
+  extra?: Uint8Array;
+  /** The compressed bytes themselves. */
+  packed?: Uint8Array;
+  /** The sizes and the checksum after the data, as a program writes them that streams; `long`: in 8 bytes. */
+  after?: "signed" | "plain" | "long";
+  /** Another checksum in that place, or, without it, in the file's own header. */
+  otherCrc?: number;
+  /** The sizes in the file's own header in 8 bytes (ZIP64). */
+  long?: boolean;
+  /** Bytes put before the file, outside every header. */
+  before?: Uint8Array;
+  /** Where the directory says the file begins. */
+  offset?: number;
+}
+
+/** A ZIP from raw entries, so that a test can write one that lies. */
+export function corpusArchive(files: CorpusZipEntry[], comment = ""): Uint8Array {
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  for (const [name, raw] of Object.entries(files)) {
-    const data = typeof raw === "string" ? enc(raw) : raw;
-    const comp = deflateRawSync(data);
-    const n = enc(name);
-    const crc = crc32(data);
-    const lh = new Uint8Array(30 + n.length);
+  for (const f of files) {
+    const data = typeof f.data === "string" ? enc(f.data) : (f.data ?? new Uint8Array());
+    const method = f.method ?? 8;
+    const comp = f.packed ?? (method === 8 ? deflateRawSync(data) : data);
+    const flags = (f.flags ?? 0) | (f.after ? 8 : 0);
+    const [n, ln] = [enc(f.name), enc(f.localName ?? f.name)];
+    const extra = f.extra ?? new Uint8Array();
+    const crc = f.crc ?? crc32(data);
+    const size = f.size ?? data.length;
+    if (f.before) {
+      local.push(f.before);
+      offset += f.before.length;
+    }
+    const nil = new Uint8Array(4);
+    const long = f.long
+      ? concat([u16(1, true), u16(16, true), u32(size, true), nil, u32(comp.length, true), nil])
+      : new Uint8Array();
+    const lh = new Uint8Array(30 + ln.length + long.length);
     const lv = new DataView(lh.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
-    lv.setUint16(8, 8, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, comp.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, n.length, true);
-    lh.set(n, 30);
-    const ch = new Uint8Array(46 + n.length);
+    lv.setUint16(6, flags, true);
+    lv.setUint16(8, method, true);
+    if (!f.after) {
+      lv.setUint32(14, f.otherCrc ?? crc, true);
+      lv.setUint32(18, f.long ? 0xffffffff : comp.length, true);
+      lv.setUint32(22, f.long ? 0xffffffff : size, true);
+    }
+    lv.setUint16(26, ln.length, true);
+    lv.setUint16(28, long.length, true);
+    lh.set(ln, 30);
+    lh.set(long, 30 + ln.length);
+    const wide = f.after === "long" ? nil : new Uint8Array();
+    const after = f.after
+      ? concat([
+          f.after === "plain" ? new Uint8Array() : u32(0x08074b50, true),
+          u32(f.otherCrc ?? crc, true),
+          u32(comp.length, true),
+          wide,
+          u32(size, true),
+          wide,
+        ])
+      : new Uint8Array();
+    const ch = new Uint8Array(46 + n.length + extra.length);
     const cv = new DataView(ch.buffer);
     cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
+    cv.setUint16(4, 20 | ((f.madeBy ?? 0) << 8), true);
     cv.setUint16(6, 20, true);
-    cv.setUint16(10, 8, true);
+    cv.setUint16(8, flags, true);
+    cv.setUint16(10, method, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, comp.length, true);
-    cv.setUint32(24, data.length, true);
+    cv.setUint32(24, size, true);
     cv.setUint16(28, n.length, true);
-    cv.setUint32(42, offset, true);
+    cv.setUint16(30, extra.length, true);
+    cv.setUint32(38, f.attributes ?? 0, true);
+    cv.setUint32(42, f.offset ?? offset, true);
     ch.set(n, 46);
-    local.push(lh, comp);
+    ch.set(extra, 46 + n.length);
+    local.push(lh, comp, after);
     central.push(ch);
-    offset += lh.length + comp.length;
+    offset += lh.length + comp.length + after.length;
   }
   const cd = concat(central);
   const end = new Uint8Array(22);
@@ -103,7 +165,220 @@ export function corpusZip(files: Record<string, Uint8Array | string>): Uint8Arra
   ev.setUint16(10, central.length, true);
   ev.setUint32(12, cd.length, true);
   ev.setUint32(16, offset, true);
-  return concat([...local, cd, end]);
+  ev.setUint16(20, enc(comment).length, true);
+  return concat([...local, cd, end, enc(comment)]);
+}
+
+/** A ZIP (also an OOXML file) with the given entries, deflated. */
+export function corpusZip(files: Record<string, Uint8Array | string>): Uint8Array {
+  return corpusArchive(Object.entries(files).map(([name, data]) => ({ name, data })));
+}
+
+const u32 = (n: number, le = false) => {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n, le);
+  return b;
+};
+const u16 = (n: number, le = false) => {
+  const b = new Uint8Array(2);
+  new DataView(b.buffer).setUint16(0, n, le);
+  return b;
+};
+const latin = (t: string) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+
+/** One MP4 (or HEIC) box. */
+export const corpusBox = (type: string, ...parts: Uint8Array[]): Uint8Array => {
+  const body = concat(parts);
+  return concat([u32(body.length + 8), latin(type), body]);
+};
+
+/** The place in the corpus files: a point in the sea, so no real address. */
+export const CORPUS_PLACE = { latitude: 12.5, longitude: 72.25 } as const;
+
+/** Exif that names a place, as a camera writes it (big-endian). */
+export function corpusExif(
+  lat: number = CORPUS_PLACE.latitude,
+  lon: number = CORPUS_PLACE.longitude,
+): Uint8Array {
+  const field = (tag: number, type: number, count: number, value: Uint8Array) =>
+    concat([u16(tag), u16(type), u32(count), concat([value, new Uint8Array(4)]).subarray(0, 4)]);
+  const angle = (n: number) => {
+    const d = Math.floor(Math.abs(n));
+    return concat([
+      u32(d),
+      u32(1),
+      u32(Math.round((Math.abs(n) - d) * 60_000)),
+      u32(1000),
+      u32(0),
+      u32(1),
+    ]);
+  };
+  // Header 8, first list 18, the list of the place 2 + 4 × 12 + 4, then the two angles.
+  const at = 26 + 54;
+  return concat([
+    latin("MM\0*"),
+    u32(8),
+    u16(1),
+    field(0x8825, 4, 1, u32(26)),
+    u32(0),
+    u16(4),
+    field(1, 2, 2, latin(lat < 0 ? "S\0" : "N\0")),
+    field(2, 5, 3, u32(at)),
+    field(3, 2, 2, latin(lon < 0 ? "W\0" : "E\0")),
+    field(4, 5, 3, u32(at + 24)),
+    u32(0),
+    angle(lat),
+    angle(lon),
+  ]);
+}
+
+/** A PNG with one more chunk after its header. */
+export function corpusPngWith(type: string, data: Uint8Array): Uint8Array {
+  const png = testPng(64, 48);
+  const body = concat([latin(type), data]);
+  return concat([png.subarray(0, 33), u32(data.length), body, u32(crc32(body)), png.subarray(33)]);
+}
+
+/** An MP3 of silent frames (MPEG 1, layer III, 128 kbit/s, 44.1 kHz). */
+export function corpusMp3(frames = 10): Uint8Array {
+  const f = new Uint8Array(417);
+  f.set([0xff, 0xfb, 0x90, 0x00]);
+  return concat(Array.from({ length: frames }, () => f));
+}
+
+/** A WAV of silence, 8 kHz, 16 bit, with further chunks when given. */
+export function corpusWav(...more: Uint8Array[]): Uint8Array {
+  const fmt = concat([
+    u16(1, true),
+    u16(1, true),
+    u32(8000, true),
+    u32(16000, true),
+    u16(2, true),
+    u16(16, true),
+  ]);
+  const body = concat([
+    latin("WAVEfmt "),
+    u32(16, true),
+    fmt,
+    latin("data"),
+    u32(1600, true),
+    new Uint8Array(1600),
+    ...more,
+  ]);
+  return concat([latin("RIFF"), u32(body.length, true), body]);
+}
+
+/** An MP4 with a sound track, and one with pictures when asked. */
+export function corpusMp4(
+  o: { video?: boolean; brand?: string; place?: string; outside?: boolean; udta?: Uint8Array } = {},
+): Uint8Array {
+  const full = (flags = 0) => u32(flags);
+  const track = (kind: string) =>
+    corpusBox(
+      "trak",
+      corpusBox(
+        "mdia",
+        corpusBox("hdlr", full(), u32(0), latin(kind), new Uint8Array(13)),
+        corpusBox(
+          "minf",
+          corpusBox(
+            "dinf",
+            corpusBox("dref", full(), u32(1), corpusBox("url ", full(o.outside ? 0 : 1))),
+          ),
+        ),
+      ),
+    );
+  const place = o.place
+    ? corpusBox("\u00a9xyz", u16(o.place.length), u16(0x15c7), latin(o.place))
+    : null;
+  const extra = [...(place ? [place] : []), ...(o.udta ? [o.udta] : [])];
+  return concat([
+    corpusBox("ftyp", latin(o.brand ?? (o.video ? "isom" : "M4A ")), u32(0), latin("isommp42")),
+    corpusBox(
+      "moov",
+      track("soun"),
+      ...(o.video ? [track("vide")] : []),
+      ...(extra.length ? [corpusBox("udta", ...extra)] : []),
+    ),
+    corpusBox("mdat", new Uint8Array(512)),
+  ]);
+}
+
+/** The outside of a HEIC picture: its boxes are right, its pixels are not there. */
+export const corpusHeic = (exif: Uint8Array = new Uint8Array()): Uint8Array =>
+  concat([
+    corpusBox("ftyp", latin("heic"), u32(0), latin("mif1heic")),
+    corpusBox(
+      "meta",
+      u32(0),
+      corpusBox(
+        "iprp",
+        corpusBox(
+          "ipco",
+          corpusBox("hvcC", new Uint8Array(23)),
+          corpusBox("ispe", u32(0), u32(4032), u32(3024)),
+        ),
+      ),
+    ),
+    corpusBox("mdat", exif, new Uint8Array(256)),
+  ]);
+
+/** A TIFF of one grey pixel a page. */
+export function corpusTiff(pages = 1): Uint8Array {
+  const f = (tag: number, type: number, value: number) =>
+    concat([u16(tag, true), u16(type, true), u32(1, true), u32(value, true)]);
+  const parts: Uint8Array[] = [latin("II*\0"), u32(9, true), new Uint8Array([0x80])];
+  let at = 9;
+  for (let p = 1; p <= pages; p++) {
+    const body = concat([
+      u16(9, true),
+      f(256, 3, 1),
+      f(257, 3, 1),
+      f(258, 3, 8),
+      f(259, 3, 1),
+      f(262, 3, 1),
+      f(273, 4, 8),
+      f(277, 3, 1),
+      f(278, 3, 1),
+      f(279, 4, 1),
+    ]);
+    at += body.length + 4;
+    parts.push(body, u32(p < pages ? at : 0, true));
+  }
+  return concat(parts);
+}
+
+/** An e-mail with files attached. */
+export function corpusMail(
+  attachments: Array<{ name: string; type: string; bytes: Uint8Array }> = [],
+  body = "Please find the notice attached.",
+): Uint8Array {
+  const lines = [
+    "From: Asha Rao <asha@example.test>",
+    "To: legal@example.test",
+    "Subject: Notice",
+    "Date: Thu, 24 Dec 2026 10:00:00 +0530",
+    "MIME-Version: 1.0",
+    'Content-Type: multipart/mixed; boundary="b0"',
+    "",
+    "--b0",
+    "Content-Type: text/plain; charset=utf-8",
+    "",
+    body,
+    ...attachments.flatMap((a) => [
+      "--b0",
+      `Content-Type: ${a.type}; name="${a.name}"`,
+      `Content-Disposition: attachment; filename="${a.name}"`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      ...(Buffer.from(a.bytes)
+        .toString("base64")
+        .match(/.{1,76}/g) ?? []),
+    ]),
+    "--b0--",
+    "",
+  ];
+  return enc(lines.join("\r\n"));
 }
 
 const CONTENT_TYPES = (extra = "") =>
@@ -232,6 +507,116 @@ export const uploadCorpus = {
   }),
 };
 
+/** The files of PR-EQ-055 (evidence): a clean one of each type, and hostile ones. */
+export const evidenceCorpus = {
+  clean: (): CorpusFile[] => [
+    { name: "scan.tiff", declaredType: "image/tiff", bytes: corpusTiff() },
+    {
+      name: "note.txt",
+      declaredType: "text/plain",
+      bytes: enc("Tenancy ended on 1 March. ₹ 5,000 is due.\n"),
+    },
+    { name: "ledger.csv", declaredType: "text/csv", bytes: enc("date,amount\n2026-12-01,-500\n") },
+    { name: "notice.eml", declaredType: "message/rfc822", bytes: corpusMail() },
+    { name: "call.mp3", declaredType: "audio/mpeg", bytes: corpusMp3() },
+    { name: "call.m4a", declaredType: "audio/mp4", bytes: corpusMp4() },
+    { name: "call.wav", declaredType: "audio/wav", bytes: corpusWav() },
+    { name: "visit.mp4", declaredType: "video/mp4", bytes: corpusMp4({ video: true }) },
+    {
+      name: "bundle.zip",
+      declaredType: "application/zip",
+      bytes: corpusZip({ "a/photo.png": testPng(16, 16), "note.txt": "One page." }),
+    },
+  ],
+  /** Each with the codes that refuse it. */
+  hostile: (): Array<CorpusFile & { what: string; codes: string[] }> => {
+    const zip = (what: string, codes: string[], bytes: Uint8Array) => ({
+      what: `a ZIP with ${what}`,
+      name: "bundle.zip",
+      declaredType: "application/zip",
+      codes,
+      bytes,
+    });
+    return [
+      zip("malware inside", ["IPB-SEC-011"], corpusZip({ "a.txt": EICAR })),
+      zip("a name that leaves its folder", ["IPB-SEC-010"], corpusZip({ "../../a.txt": "x" })),
+      zip("a program inside", ["IPB-SEC-014"], corpusZip({ "tool.exe": "MZ" })),
+      zip(
+        "a page under the name of a text",
+        ["IPB-SEC-010"],
+        corpusZip({ "a.txt": "<script>1</script>" }),
+      ),
+      zip(
+        "a bomb inside",
+        ["IPB-SEC-013"],
+        corpusZip({ "a.txt": new Uint8Array(16 * 1024 * 1024) }),
+      ),
+      {
+        what: "an e-mail with malware attached",
+        name: "notice.eml",
+        declaredType: "message/rfc822",
+        codes: ["IPB-SEC-011"],
+        bytes: corpusMail([{ name: "a.txt", type: "text/plain", bytes: EICAR }]),
+      },
+      {
+        what: "an e-mail with malware in a text that names a file",
+        name: "notice.eml",
+        declaredType: "message/rfc822",
+        codes: ["IPB-SEC-011"],
+        bytes: enc(
+          [
+            "From: a@example.test",
+            "To: b@example.test",
+            'Content-Type: text/plain; name="setup.exe"',
+            'Content-Disposition: inline; filename="setup.exe"',
+            "Content-Transfer-Encoding: base64",
+            "",
+            Buffer.from(EICAR).toString("base64"),
+          ].join("\r\n"),
+        ),
+      },
+      {
+        what: "a PDF with a script sent as a text",
+        name: "note.txt",
+        declaredType: "text/plain",
+        codes: ["IPB-SEC-010"],
+        bytes: concat([enc("\n"), uploadCorpus.pdfWithJs().bytes]),
+      },
+      {
+        what: "a film with a ZIP of a program in it",
+        name: "visit.mp4",
+        declaredType: "video/mp4",
+        codes: ["IPB-SEC-010"],
+        bytes: concat([
+          corpusMp4({ video: true }),
+          corpusBox("free", corpusZip({ "setup.exe": "MZ" })),
+        ]),
+      },
+      {
+        what: "a page sent as a text",
+        name: "note.txt",
+        declaredType: "text/plain",
+        codes: ["IPB-SEC-010"],
+        bytes: enc("\ufeff\n <!DOCTYPE html><script>alert(1)</script>"),
+      },
+      {
+        what: "a recording with a page behind it",
+        name: "call.mp3",
+        declaredType: "audio/mpeg",
+        codes: ["IPB-SEC-010"],
+        bytes: concat([corpusMp3(), enc("<html><script>alert(1)</script></html>")]),
+      },
+      {
+        what: "a film sent as a sound recording",
+        name: "call.m4a",
+        declaredType: "audio/mp4",
+        codes: ["IPB-SEC-010"],
+        bytes: corpusMp4({ video: true }),
+      },
+    ];
+  },
+};
+
 export interface CorpusFile {
   name: string;
   declaredType: string;
@@ -308,6 +693,13 @@ export function uploadCorpusContractCases(): Array<ContractCase<UploadCorpusSubj
         refusedWith(o, s.accepts.includes(DOCX) ? ["IPB-SEC-013"] : ["IPB-SEC-014", "IPB-SEC-013"]);
       },
     },
+    // PR-EQ-055: only for the types the route accepts, so a route of today runs what it ran before.
+    ...evidenceCorpus.hostile().map((f) => ({
+      name: `PR-EQ-055 ${f.what} is refused, where the route accepts ${f.declaredType}`,
+      async run(s: UploadCorpusSubject) {
+        if (s.accepts.includes(f.declaredType)) refusedWith(await s.upload(f), f.codes);
+      },
+    })),
     {
       name: "a clean file of every accepted type is released",
       async run(s) {
@@ -316,6 +708,7 @@ export function uploadCorpusContractCases(): Array<ContractCase<UploadCorpusSubj
           "image/svg+xml": uploadCorpus.cleanSvg(),
           "application/pdf": uploadCorpus.cleanPdf(),
           [DOCX]: uploadCorpus.cleanDocx(),
+          ...Object.fromEntries(evidenceCorpus.clean().map((f) => [f.declaredType, f])),
         };
         for (const t of s.accepts) {
           const f = clean[t];

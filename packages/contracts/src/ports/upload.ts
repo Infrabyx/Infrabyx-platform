@@ -5,10 +5,21 @@
 // actions and flattened or refused, Office files refused when they carry macros unless the route
 // allows them) and answers the bytes to store or a refusal code. The implementation is
 // `releaseUpload` in `@infrabyx/connectors/upload`; these are its types.
+// PR-EQ-055 (R1-D-638) adds files kept as evidence: HEIC and TIFF pictures, plain text and CSV, .eml,
+// MP3, M4A, WAV and MP4, and ZIP. A file inside a ZIP or an e-mail is checked as one of its own.
 import { z } from "zod";
 
 /** The kinds of upload the pipeline knows, by what it does to them. */
-export const UPLOAD_KINDS = ["raster", "svg", "pdf", "office"] as const;
+export const UPLOAD_KINDS = [
+  "raster",
+  "svg",
+  "pdf",
+  "office",
+  "text",
+  "mail",
+  "recording",
+  "archive",
+] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
 
 /** Every declared type the pipeline accepts on a route, with its kind. */
@@ -28,8 +39,86 @@ export const UPLOAD_TYPES = {
   "application/msword": "office",
   "application/vnd.ms-excel": "office",
   "application/vnd.ms-powerpoint": "office",
+  "image/tiff": "raster",
+  "image/heic": "raster",
+  "image/heif": "raster",
+  "text/plain": "text",
+  "text/csv": "text",
+  "message/rfc822": "mail",
+  "audio/mpeg": "recording",
+  "audio/mp4": "recording",
+  "audio/wav": "recording",
+  "video/mp4": "recording",
+  "application/zip": "archive",
 } as const satisfies Record<string, UploadKind>;
 export type UploadType = keyof typeof UPLOAD_TYPES;
+
+/**
+ * The type a file inside a ZIP is taken to be, by the end of its name. The content is then checked
+ * against it, so a wrong name gets a file refused and never let through.
+ */
+export const UPLOAD_TYPE_BY_EXTENSION: Readonly<Record<string, UploadType>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  heic: "image/heic",
+  heif: "image/heif",
+  svg: "image/svg+xml",
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  docm: "application/vnd.ms-word.document.macroEnabled.12",
+  xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
+  pptm: "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+  doc: "application/msword",
+  xls: "application/vnd.ms-excel",
+  ppt: "application/vnd.ms-powerpoint",
+  txt: "text/plain",
+  csv: "text/csv",
+  eml: "message/rfc822",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  mp4: "video/mp4",
+  zip: "application/zip",
+};
+
+/**
+ * The limits of a ZIP or an e-mail with everything inside it: what a route gets when it says nothing,
+ * and the most it may set.
+ */
+export const UPLOAD_ZIP_LIMITS = {
+  /** Files, folders and parts of e-mails, at every depth together. */
+  maxEntries: { default: 200, max: 1000 },
+  /** Bytes when everything is unpacked, together. */
+  maxUnpackedBytes: { default: 128 * 1024 * 1024, max: 256 * 1024 * 1024 },
+  /** 1: a ZIP holds no other ZIP. 2: it may hold one that holds none. */
+  maxDepth: { default: 1, max: 3 },
+  /** Pixels of all pictures inside, together: a small file can hold a very large picture. */
+  maxPixels: 1_000_000_000,
+} as const;
+
+/** The largest text, CSV or .eml file: they are read whole. */
+export const UPLOAD_TEXT_MAX_BYTES = 64 * 1024 * 1024;
+
+/** The limits of an .eml file. */
+export const UPLOAD_MAIL_LIMITS = {
+  maxParts: 200,
+  maxNesting: 20,
+  maxHeaderBytes: 256 * 1024,
+  /** Lines of headers, in one part and in all of them. */
+  maxHeaderLines: 2000,
+  maxHeaderLinesInAll: 10_000,
+  /** The longest line, in bytes. */
+  maxLineBytes: 1024 * 1024,
+  /** E-mails and ZIPs inside one another, counted together. */
+  maxFilesDeep: 5,
+} as const;
 
 /**
  * The PDF names the pipeline always treats as active content (`IPB-SEC-012`, or flattened where the
@@ -87,6 +176,41 @@ export const UploadRoute = z.strictObject({
       keepOriginalAsEvidence: z.boolean().default(false),
     })
     .default({ keepOriginalAsEvidence: false }),
+  /** ZIP: what it may hold, and how much. */
+  zip: z
+    .strictObject({
+      /** The types admitted inside; `accept` without ZIP when absent. */
+      accept: z
+        .array(z.enum(Object.keys(UPLOAD_TYPES) as [UploadType, ...UploadType[]]))
+        .min(1)
+        .optional(),
+      maxEntries: z.number().int().min(1).max(UPLOAD_ZIP_LIMITS.maxEntries.max).optional(),
+      maxUnpackedBytes: z
+        .number()
+        .int()
+        .min(1)
+        .max(UPLOAD_ZIP_LIMITS.maxUnpackedBytes.max)
+        .optional(),
+      maxDepth: z.number().int().min(1).max(UPLOAD_ZIP_LIMITS.maxDepth.max).optional(),
+    })
+    .optional(),
+  /** An .eml file: what happens when a file attached to it is refused. */
+  mail: z
+    .strictObject({
+      /**
+       * `refuse`: the e-mail too. `report`, for an e-mail kept as evidence: the e-mail is kept, and
+       * `inside` says which attachment was refused, so that the product never offers that one on its
+       * own. Malware refuses the e-mail in both, and so does a file that holds others (a ZIP, an e-mail,
+       * a RAR, an encrypted message) and could not be opened here to have them scanned.
+       */
+      attachments: z.enum(["refuse", "report"]).default("refuse"),
+      /** The types admitted as attachments; `accept` when absent. */
+      accept: z
+        .array(z.enum(Object.keys(UPLOAD_TYPES) as [UploadType, ...UploadType[]]))
+        .min(1)
+        .optional(),
+    })
+    .optional(),
   /** SVG: the sanitised SVG, a PNG of it (`size` pixels square), or refused. */
   svg: z
     .strictObject({
@@ -131,6 +255,18 @@ export const UPLOAD_REFUSAL_REASONS = [
   "office_legacy",
   "office_unreadable",
   "inflation_limit",
+  "place_not_shown",
+  "image_not_convertible",
+  "text_unreadable",
+  "mail_unreadable",
+  "recording_unreadable",
+  "archive_unreadable",
+  "archive_encrypted",
+  "archive_name",
+  "archive_too_many",
+  "archive_too_deep",
+  "inside_not_scanned",
+  "inside_refused",
 ] as const;
 export type UploadRefusalReason = (typeof UPLOAD_REFUSAL_REASONS)[number];
 
@@ -155,6 +291,20 @@ export const UPLOAD_REFUSAL_CODES = {
   office_legacy: "IPB-SEC-012",
   office_unreadable: "IPB-SEC-010",
   inflation_limit: "IPB-SEC-013",
+  // Not refused for good: it waits until the person has seen the place (HTTP 202).
+  place_not_shown: "IPB-SEC-015",
+  image_not_convertible: "IPB-SEC-014",
+  text_unreadable: "IPB-SEC-010",
+  mail_unreadable: "IPB-SEC-010",
+  recording_unreadable: "IPB-SEC-010",
+  archive_unreadable: "IPB-SEC-010",
+  archive_encrypted: "IPB-SEC-012",
+  archive_name: "IPB-SEC-010",
+  archive_too_many: "IPB-SEC-013",
+  archive_too_deep: "IPB-SEC-013",
+  inside_not_scanned: "IPB-SEC-011",
+  // The code of the file inside is used instead where there is one.
+  inside_refused: "IPB-SEC-014",
 } as const satisfies Record<UploadRefusalReason, string>;
 export type UploadRefusalCode = (typeof UPLOAD_REFUSAL_CODES)[UploadRefusalReason];
 
@@ -176,8 +326,38 @@ export const UPLOAD_STEPS = [
   "pdf_flattened",
   "office_checked",
   "office_macros_allowed",
+  "text_checked",
+  "mail_checked",
+  "recording_checked",
+  "archive_checked",
+  "place_shown",
 ] as const;
 export type UploadStep = (typeof UPLOAD_STEPS)[number];
+
+/**
+ * A place that a picture or a recording names in its own data. The numbers are null where the file
+ * says something about the place that could not be read. Personal data: show it, never log it.
+ */
+export interface UploadPlace {
+  latitude: number | null;
+  longitude: number | null;
+  /** The file inside a ZIP or an e-mail that names it, as in `UploadInside.at`; empty for the file itself. */
+  at: number[];
+}
+
+/** A file inside a ZIP or an e-mail. Its name is content: show it, never log it. */
+export interface UploadInside {
+  /** Its position, from 0; a second number for a file inside a file, and so on. */
+  at: number[];
+  name: string;
+  mime: string | null;
+  bytes: number;
+  sha256: string;
+  /** Null when it passed; the reason where the route reports refused attachments. */
+  refused: UploadRefusalReason | null;
+  /** Labels only, as for the whole file. */
+  findings: string[];
+}
 
 export type UploadRelease =
   | {
@@ -192,6 +372,10 @@ export type UploadRelease =
       steps: UploadStep[];
       /** Reported PDF names and SVG removals (labels only). */
       findings: string[];
+      /** The places named in the bytes of `record`; empty when none, or when they were taken out. */
+      places?: UploadPlace[];
+      /** The files inside a ZIP or an e-mail, each checked. */
+      inside?: UploadInside[];
     }
   | {
       released: false;
@@ -199,4 +383,8 @@ export type UploadRelease =
       reason: UploadRefusalReason;
       /** Labels only (a PDF name, an SVG element), never content. */
       findings: string[];
+      /** With `place_not_shown`: what to show the person before the upload is sent again. */
+      places?: UploadPlace[];
+      /** The file inside a ZIP or an e-mail that was refused, and why. */
+      inside?: UploadInside[];
     };

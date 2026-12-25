@@ -110,7 +110,7 @@ export class SharpMedia implements MediaPort {
       .catch(mapError);
     if (m.format !== (h.format === "avif" ? "heif" : h.format) && m.format !== h.format)
       throw fail("IPB-SEC-014", `the file is ${m.format}, not ${mime}`);
-    return { format: h.format, width: m.width ?? h.width, height: m.height ?? h.height };
+    return { ...h, width: m.width ?? h.width, height: m.height ?? h.height };
   }
 
   async reencode(req: MediaReencodeRequest): Promise<MediaRendition[]> {

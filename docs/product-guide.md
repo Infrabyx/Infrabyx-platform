@@ -4382,6 +4382,63 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mv. More kinds of evidence, and the files inside them (minor of `contracts`, `connectors`, `testing`; security; PR-EQ-055; R1-D-638)
+
+`releaseUpload` now also takes HEIC and TIFF pictures, plain text, CSV, e-mails (`.eml`), MP3, M4A, WAV, MP4 and ZIP. Nothing new is accepted until you list the type in your route's `accept`.
+
+**Two things change on routes you already have:**
+
+1. **A picture kept as evidence that names a place is not stored until the person has seen it.** This is so on every route with `keepOriginalAsEvidence`. The answer is a refusal with `reason: "place_not_shown"` (`IPB-SEC-015`, HTTP 202) and the place in `places`. Show it, ask, and send the same file again with the answer:
+
+```ts
+const r = await releaseUpload(upload, route, options);
+if (!r.released && r.reason === "place_not_shown") return askAbout(r.places); // nothing is stored yet
+// after "Keep it": the same bytes, and the person's own yes
+await releaseUpload({ ...upload, placeShown: true }, route, options);
+```
+
+Say it in plain words: "This photo says where it was taken: 18.52 N, 73.86 E. It will be kept as part of the evidence." Offer "Keep it" and "Choose another file". Nothing takes the place out of evidence, because that would change the evidence. The numbers are `null` where the file names a place that cannot be read; say that too.
+
+2. **A picture kept as evidence that hides a second file is refused** (`polyglot`): a ZIP or a PDF inside a JPEG, for example.
+
+On routes without evidence the stored copy is a new picture, as before, and never had the place. The finding `place_removed` now says so.
+
+**Text, CSV, recordings, HEIC, e-mails and ZIPs are always stored as they came.** Their type decides what is checked:
+
+| Type               | Checked                                                      | Good to know                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TIFF               | read, and shown as a PNG of its first page                   | `more_pages` when there are more                                                                                                                    |
+| HEIC               | the structure of the file, never the picture itself          | kept only on an evidence route, and without a viewing copy (`no_viewing_copy`), because nothing here can draw it; elsewhere `image_not_convertible` |
+| Text, CSV          | that it is text and not another kind of file; 64 MiB at most | a CSV can hold formulas (finding `formula_cells`): never open it in a spreadsheet for the person without a warning                                  |
+| MP3, M4A, WAV, MP4 | the structure from end to end                                | a place in it counts as a picture's does; MOV is not accepted                                                                                       |
+| `.eml`             | every part of it, the text too, each scanned and checked     | an e-mail that two programs could read in two ways is refused; so is one with "%PDF-" in its first lines, or more than 2,000 header lines           |
+| ZIP                | every file in it, like a file of its own                     | encrypted ones, links, and names such as `../x` are refused                                                                                         |
+
+**For e-mails and ZIPs** give the pipeline the scanner, so that each file inside is scanned as well. Without it they are refused (`inside_not_scanned`):
+
+```ts
+const options = {
+  media,
+  scanInside: (bytes) => fileScan.scan(bytes), // the port you scan uploads with
+};
+const route = {
+  name: "case.evidence",
+  accept: ["application/zip", "message/rfc822", "image/jpeg", "application/pdf", "text/plain"],
+  maxBytes: 50 * 1024 * 1024,
+  raster: { keepOriginalAsEvidence: true },
+  zip: { maxEntries: 200, maxUnpackedBytes: 128 * 1024 * 1024, maxDepth: 1 }, // these are the defaults
+  mail: { attachments: "report" },
+};
+```
+
+- **`inside`** lists every file with its name, type, SHA-256 and what was found. A name is somebody's words: show it as text, never log it, and never use it as a path.
+- **One refused file refuses the whole ZIP.** An e-mail can be kept all the same with `attachments: "report"`: `inside` then says which attachment was refused, and you never offer that one. Malware refuses the e-mail in both. So does a file that holds others and could not be opened here to have them scanned: a ZIP that your route does not take as an attachment, a RAR, an encrypted ZIP, an encrypted message (`smime.p7m`), `winmail.dat`. An Outlook `.msg` as an attachment is one of these.
+- **The most you can allow:** 1,000 files at every depth together, 256 MiB unpacked, three ZIPs deep, five files deep in all.
+- **Not taken today:** a ZIP written by `zip -` into a pipe, a ZIP with Windows' `Thumbs.db`, a HEIC on a route that needs a viewing copy. Ask the person to save the file again.
+- **Not looked at for places:** pictures inside a PDF or an Office file, and a camera maker's own notes.
+- **Types:** `UploadKind`, `UploadRefusalReason` and the format in `MediaProbe` have more values. A `switch` over all of them needs the new cases.
+- **Tests:** the shared corpus in `@infrabyx/testing` has a hostile file for every limit; your route's corpus test runs them by itself.
+
 ## 7mu. A sign-out that remembers the browser (minor of `contracts`, `connectors`, `config`; PR-OH-40; R1-D-637)
 
 Until now every sign-out forgot the browser, so the next code to it was counted among the strangers' (§7lr). An ordinary sign-out now keeps the thumbprint of the browser's key for 30 days, and nothing else of the session.
