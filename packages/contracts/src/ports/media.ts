@@ -16,12 +16,13 @@ export const MEDIA_FORMAT_MIME: Readonly<Record<MediaFormat, string>> = {
   png: "image/png",
 };
 
-/** Source types `reencode` accepts; GIF is served as uploaded (animation is not re-encoded). */
+/** Source types `reencode` accepts; GIF is served as uploaded (animation is not re-encoded). Of a TIFF only the first page. */
 export const MEDIA_REENCODE_SOURCES = [
   "image/jpeg",
   "image/png",
   "image/webp",
   "image/avif",
+  "image/tiff",
 ] as const;
 
 /** The fixed widths of IPB-04-11; a rendition is never wider than its source. */
@@ -34,9 +35,11 @@ export const MEDIA_MAX_INPUT_PIXELS = 40_000_000;
 export const FAVICON_PNG_SIZES = [32, 64, 180, 192, 512] as const;
 
 export interface MediaProbe {
-  format: MediaFormat | "gif";
+  format: MediaFormat | "gif" | "tiff";
   width: number;
   height: number;
+  /** Of a TIFF: how many pages it has. */
+  pages?: number;
 }
 
 export interface MediaRendition {

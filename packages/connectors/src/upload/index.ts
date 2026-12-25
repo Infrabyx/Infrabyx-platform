@@ -11,3 +11,4 @@ export { checkPdf, pdfNames, type PdfCheck } from "./pdf.js";
 export { checkPdfIsolated, PDF_CHECK_LIMITS, type PdfCheckLimits } from "./pdf-worker.js";
 export { checkOoxml, type OfficeCheck } from "./office.js";
 export { polyglotMarkers, sniffType, type SniffedType } from "./sniff.js";
+export { picturePlaces, recordingPlaces } from "./place.js";

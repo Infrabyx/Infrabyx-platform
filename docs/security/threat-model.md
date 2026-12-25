@@ -3752,3 +3752,17 @@ After an ordinary sign-out the thumbprint of the browser's key stays for up to 3
   change of login or factor and the end of the account delete it at once.
 - **S (the next user of a shared browser):** gets the known device's part of the codes for that account, not the account. Nobody is told that the browser is known.
 - **R:** every deletion is in the ledger with a hash of the account.
+
+### 3.346 More kinds of evidence, and files inside files (PR-EQ-055, R1-D-638)
+
+An evidence route can now take pictures from phones and scanners, text, recordings, e-mails and ZIPs. They are stored as they came, so the check has to find what is wrong with them; it cannot rewrite it away.
+
+- **S (a file that says it is another):** the content is read against the declared type. Inside a ZIP or an e-mail the name gives the type, all names of a part must agree, and the sender's word counts only where there is no ending. Kept pictures, recordings and e-mails that hide a ZIP or a PDF are refused.
+- **T (two programs read one file in two ways):** the readers here refuse what is ambiguous instead of choosing: a ZIP whose list and entries differ, bytes between or behind its entries, an e-mail with two types, two encodings, a type or a boundary that is not written in the plainest way, or a boundary that ends early. What is scanned is then what the person's program shows.
+- **T (names that lead elsewhere):** absolute paths, `..`, drive letters, `\`, links, device names and names that differ only by case are refused; marks that turn a name round are reported.
+- **D (a small file that becomes a large one):** entries, unpacked bytes, depth and pixels are counted together over every level, before the work is done. Every limit has a hostile file in the shared corpus. The structure is walked, not searched, so the time grows with the size only.
+- **E (malware inside):** every file inside, and every part of an e-mail, goes to the same scanner as the upload. No scanner, no answer or an answer about other bytes refuses the whole file, also where refused attachments are only reported. A file that holds others is known by its content first, then by name and type; if it was not opened, nobody has scanned what is in it, and the e-mail is refused.
+- **I (a place that the person did not know of):** a place in a picture or a recording that is kept as evidence is shown first; without the person's answer nothing is stored. It is never taken out in silence. Places and names inside are personal data: they are in the answer, and in no log or finding.
+- **R:** the SHA-256 of the file as it came is the evidence; the ledger gets the steps and labels.
+
+**Accepted:** nothing here can draw a HEIC, so its picture is not decoded, only its structure is read, and the person who opens it relies on their own program. Places in a camera maker's notes and in pictures inside PDF and Office files are not looked for.

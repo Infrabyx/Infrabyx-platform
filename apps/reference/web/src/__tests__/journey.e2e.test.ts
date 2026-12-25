@@ -83,7 +83,6 @@ async function keycloakLogin(p: Page, who: { email: string; password: string }) 
 
 /**
  * What Keycloak shows when a sign-in step does not leave it: the page, its message and the clock.
- * Enrolment has come back to the same page now and then (#520, #769) with nothing in the log.
  */
 async function keycloakAnswer(p: Page): Promise<string> {
   const texts = await p
@@ -93,6 +92,15 @@ async function keycloakAnswer(p: Page): Promise<string> {
   const said = texts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
   const { pathname, searchParams } = new URL(p.url());
   return `page ${pathname} (${searchParams.get("execution") ?? "no action"}), message: ${said.join(" | ") || "none"}`;
+}
+
+/**
+ * Waits until a code has some seconds left. The staff realm accepts the present 30-second step only
+ * (OWNER-QUESTIONS #365), so a code typed as it changes is refused; that was #520, #769 and #839.
+ */
+async function freshCode(): Promise<void> {
+  const left = 30_000 - (Date.now() % 30_000);
+  if (left < 10_000) await new Promise((r) => setTimeout(r, left + 250));
 }
 
 describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
@@ -124,6 +132,7 @@ describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
     const raw = await page.locator('input[name="totpSecret"]').getAttribute("value");
     expect(raw).toBeTruthy();
     secret = new TextEncoder().encode(raw!);
+    await freshCode();
     const t = totp(secret);
     enrolStep = t.step;
     await page.locator("#totp").fill(t.code);
@@ -161,6 +170,7 @@ describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
     // A code is used once: wait for the next 30-second step after the enrolment code.
     while (Math.floor(Date.now() / 30_000) <= enrolStep)
       await new Promise((r) => setTimeout(r, 1_000));
+    await freshCode();
     await page.locator("#otp").fill(totp(secret).code);
     await page.locator("#kc-login").click();
     await page.waitForURL(`${BASE}/`);

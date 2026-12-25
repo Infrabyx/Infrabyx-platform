@@ -1,6 +1,6 @@
 // Image header probe (MEDIA port): format and size from the file header only, so a size limit can be
-// enforced before any decoder sees the pixels. PNG, JPEG, GIF, WebP (VP8, VP8L, VP8X) and AVIF
-// (the `ispe` property). Anything else, or a header that does not match the declared type, is
+// enforced before any decoder sees the pixels. PNG, JPEG, GIF, WebP (VP8, VP8L, VP8X), AVIF
+// (the `ispe` property) and TIFF (its first page). Anything else, or a header that does not match the declared type, is
 // `IPB-SEC-014`.
 import { PortError } from "@infrabyx/contracts/errors";
 import type { MediaProbe } from "@infrabyx/contracts/ports";
@@ -11,6 +11,7 @@ const MIME_FORMAT: Record<string, MediaProbe["format"]> = {
   "image/gif": "gif",
   "image/webp": "webp",
   "image/avif": "avif",
+  "image/tiff": "tiff",
 };
 
 const ascii = (b: Uint8Array, from: number, to: number) =>
@@ -20,6 +21,35 @@ const u16le = (b: Uint8Array, i: number) => b[i]! | (b[i + 1]! << 8);
 const u24le = (b: Uint8Array, i: number) => b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16);
 const u32be = (b: Uint8Array, i: number) =>
   ((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!) >>> 0;
+
+/** The size of a TIFF's first page, and how many pages it has (BigTIFF is not read). */
+function tiff(b: Uint8Array): { size: [number, number]; pages: number } | null {
+  if (b.length < 8 || !/^(II\*\0|MM\0\*)$/.test(ascii(b, 0, 4))) return null;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const le = b[0] === 0x49;
+  const seen = new Set<number>();
+  let size: [number, number] | undefined;
+  for (let p = v.getUint32(4, le); p !== 0;) {
+    // A page list that runs in a circle or out of the file is damaged.
+    if (seen.has(p) || seen.size >= 10_000 || p + 2 > b.length) return null;
+    seen.add(p);
+    const n = v.getUint16(p, le);
+    if (p + 6 + n * 12 > b.length) return null;
+    if (!size) {
+      const field = (tag: number) => {
+        for (let k = 0; k < n; k++) {
+          const e = p + 2 + k * 12;
+          if (v.getUint16(e, le) === tag)
+            return v.getUint16(e + 2, le) === 3 ? v.getUint16(e + 8, le) : v.getUint32(e + 8, le);
+        }
+        return 0;
+      };
+      size = [field(256), field(257)];
+    }
+    p = v.getUint32(p + 2 + n * 12, le);
+  }
+  return size ? { size, pages: seen.size } : null;
+}
 
 function size(b: Uint8Array, format: MediaProbe["format"]): [number, number] | null {
   switch (format) {
@@ -53,6 +83,8 @@ function size(b: Uint8Array, format: MediaProbe["format"]): [number, number] | n
       if (kind === "VP8 ") return [u16le(b, 26) & 0x3fff, u16le(b, 28) & 0x3fff];
       return null;
     }
+    case "tiff":
+      return tiff(b)?.size ?? null;
     case "avif": {
       if (b.length < 16 || ascii(b, 4, 8) !== "ftyp" || !/avi[fs]/.test(ascii(b, 8, 32)))
         return null;
@@ -75,5 +107,6 @@ export function probeHeader(bytes: Uint8Array, mime: string, adapter: string): M
       adapter,
       detail: `not a decodable ${mime} image`,
     });
-  return { format, width: dims[0], height: dims[1] };
+  const pages = format === "tiff" ? { pages: tiff(bytes)!.pages } : {};
+  return { format, width: dims[0], height: dims[1], ...pages };
 }
