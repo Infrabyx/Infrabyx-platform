@@ -4431,7 +4431,7 @@ service left a stored value out. Only "nobody set it" and an unregistered key gi
 
 - **An approval of an agent's action in the Work Inbox** now looks at the stops of `ai` too: with one on it is refused with `IPB-VID-022`, with an unreadable one with `IPB-UX-016`, and the request keeps
   waiting. Before, it ran until the sweep had cancelled the task (up to a minute). If your code calls `runtime.create` and then `start` or `callTool`, give what they throw to
-  `runtime.dropUnread(ctx, taskId, e)`: it cancels the new task when a stop could not be read, and does nothing otherwise.
+  `runtime.dropUnread(ctx, taskId, e)`: it cancels the new task when a stop could not be read, and does nothing otherwise. Only for a task you just made, not for a later step or inside a mission's step runner.
 - **New error `IPB-UX-016`, status 503:** "a setting could not be read". Try again; if it stays, put the stored value right. One log line for each key and minute (`"code":"IPB-UX-016"`, the key, and `used`:
   `refused`, `strict` or `default`) never holds the value or the tenant. **Alert on it.**
 - **An entry of `vidhi.mcp.client_allowlist` that the platform changed** can make an organisation's own list unusable. It then has no MCP server until it saves its list again.

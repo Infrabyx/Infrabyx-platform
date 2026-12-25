@@ -338,6 +338,9 @@ describe("@IPB-03-AT-13 task lifecycle edge cases and the demotion target", () =
     // The Work Inbox decides on the request, not on the task.
     expect(await code(approvals.decide(checker1, approvalId, "approve"))).toBe("IPB-UX-016");
     expect((await approvals.get(owner, approvalId)).state).toBe("pending");
+    // Nor does what cleans up a new task take one that waits for a person.
+    const unread = await runtime.start(agent, taskId).catch((e: unknown) => e);
+    await runtime.dropUnread(agent, taskId, unread);
     expect(await code(runtime.decide(checker1, taskId, "approve"))).toBe("IPB-UX-016");
     expect(await runtime.sweepKilled(owner)).toBe(0);
     expect([await taskState(taskId), released]).toEqual(["NEEDS_APPROVAL", []]);

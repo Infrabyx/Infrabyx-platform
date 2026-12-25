@@ -1482,7 +1482,7 @@ export class ApprovalsEngine implements ApprovalGateway {
   }
 
   /**
-   * Whose turn it is to decide `r` now (or, once it is stopped, to run or cancel it): the named functions its action requires, else the roles that
+   * Whose turn it is to decide `r` now (or, once a person is to run it, to run or cancel it): the named functions its action requires, else the roles that
    * may check it; at a later level, that level's own roles. For the people to tell, not a permission:
    * while the organisation's list of checkers names nobody, the administrator is told.
    */
@@ -1499,7 +1499,7 @@ export class ApprovalsEngine implements ApprovalGateway {
   /**
    * The people who may decide the open level of a request that names an entity (PR-OH-22), by user
    * id: that entity's active officers, without the maker and those who have decided. Null for any
-   * other level, whose checkers are told by role (`checkersNow`). Of a stopped request: the people
+   * other level, whose checkers are told by role (`checkersNow`). Of one a person is to run: the people
    * who may run it, by its last level.
    */
   async checkerPeopleNow(tx: Tx, r: ApprovalRecord): Promise<readonly string[] | null> {

@@ -274,11 +274,27 @@ export class TaskRuntime {
 
   /**
    * For whoever just made the task `taskId` and could not start it: cancels it when `e` says that a
-   * stop could not be read, because nobody comes back to it. No person's work is in it yet.
+   * stop could not be read, because nobody comes back to it. A task on which any tool was asked for
+   * already is left alone: a person may have approved one, or be about to.
    */
   async dropUnread(ctx: KernelContext, taskId: string, e: unknown): Promise<void> {
-    if (e instanceof SettingUnreadableError)
-      await this.cancel(ctx, taskId, "a stop could not be read").catch(() => undefined);
+    if (!(e instanceof SettingUnreadableError)) return;
+    await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          const task = await this.load(tx, taskId, true);
+          const used = await tx.query("select 1 from vidhi.task_step where task_id = $1 limit 1", [
+            taskId,
+          ]);
+          if (used.rowCount) throw new IpbError("IPB-VID-022", { detail: "the task is in use" });
+          await this.move(tx, task, ["QUEUED", "RUNNING"], "CANCELLED", {
+            cancel_reason: "a stop could not be read",
+          });
+        },
+        { action: "vidhi.task.cancel" },
+      )
+      .catch(() => undefined);
   }
 
   async start(ctx: KernelContext, taskId: string): Promise<void> {
