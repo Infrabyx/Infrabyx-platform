@@ -7,6 +7,19 @@ The authenticator behind customer sign-in on Keycloak (OWNER-QUESTIONS #84 (b); 
 | `ipb_otp_step=send`                                                 | `202` with `ipb_otp_challenge`, `ipb_otp_code` and `expires_in`; Keycloak keeps only a SHA-256 of `<challenge>:<code>`     |
 | `ipb_otp_step=verify`, `ipb_otp_challenge`, `ipb_otp_code`, `DPoP:` | tokens bound to the proof's key (`cnf.jkt`), or `401 invalid_grant`; `attempts` tries per code, then the challenge is dead |
 
+A client that also has the attribute `ipb.customer.factors=true` reaches the steps of a second factor (`CustomerFactors.java`; R1-D-636; guide §7mt). Each needs the DPoP proof, and is refused with `401 invalid_grant` whatever the cause.
+
+| Step                           | Takes                                                                                                                 | Answer                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `passkey_sign_in`              | `ipb_challenge`, `ipb_credential_id`, `ipb_authenticator_data`, `ipb_client_data`, `ipb_signature`, `ipb_user_handle` | tokens, as after a code                                   |
+| `passkey_check`                | the same                                                                                                              | `202`                                                     |
+| `passkey_add`                  | `ipb_challenge`, `ipb_client_data`, `ipb_attestation_object`, `ipb_transports`, `ipb_label`                           | `202` with `id`, and `recovery_code` for the first factor |
+| `app_start`, `app_add`         | nothing; then `ipb_ref`, `ipb_code`, `ipb_label`                                                                      | `202` with `ref` and `secret`; then as `passkey_add`      |
+| `app_check`                    | `ipb_code`                                                                                                            | `202`                                                     |
+| `recovery_new`, `recovery_use` | nothing; `ipb_code`                                                                                                   | `202` with `recovery_code`; with `removed`                |
+
+The site name and the allowed origins are the realm's passwordless WebAuthn policy, which `applyCustomerRealm` sets from `factors`. The platform, not this step, decides who may add, remove or reset a factor.
+
 The platform delivers the code through NOTIFY and enforces the per-account limits before it calls either step. Step settings: `ttl` (60 to 900 s) and `attempts` (1 to 10), from the `int.identity.customer.otp.*` settings.
 
 The image also carries the bundled breached-password list (PR-LDC-04, R1-D-83) at `/opt/keycloak/data/password-blacklists/ipb-common-passwords.txt`. A realm applied with `passwordBlacklist: KEYCLOAK_PASSWORD_BLACKLIST` in its `KeycloakRealmSpec` gets Keycloak's `passwordBlacklist` policy over it, beside the IPB length, username, email and history rules, and refuses any password on the list; nothing is called at runtime. Keycloak refuses a realm naming a list it does not hold, so set the option only on this image (or a Keycloak with the file mounted at that path). Source, licence and checksums: `password-blacklists/README.md`.

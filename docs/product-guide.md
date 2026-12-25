@@ -4383,6 +4383,75 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mt. A second factor and passkeys for customers (minor of `contracts`, `connectors`, `config`, `notify`; PR-LD-12, PR-LD-28; R1-D-636)
+
+**Off by default, and turning it on needs the owner's yes for your product.** Keycloak only; Zitadel answers `unsupported`. An account without a factor signs in as before.
+
+**What you get:** a person adds a passkey or an authenticator app, signs in with the passkey or with a code as today, and shows a factor when you ask for one. `VerifiedCustomerClaims` then has `factor`
+(which, and when) and `mfa: true`.
+
+**To turn it on:**
+
+1. Apply the migrations (`connectors/0022` and `0023`), and build and run the Keycloak image of `infra/keycloak/customer-otp` from this release.
+2. **Apply the customer realm, also where you do not turn factors on:** Keycloak's own account pages (`account`, `account-console`) are now switched off in it. Apply it with your site. **`rpId` can never change afterwards:** another one makes every passkey useless, so take your registrable domain (`example.in`), not a host under it.
+
+```ts
+const site = { rpId: "example.in", name: "Example" };
+await KeycloakCustomerIdentity.applyCustomerRealm({
+  /* … */ spec: { ...spec, factors: { ...site, origins: ["https://app.example.in"] } },
+});
+const identity = new KeycloakCustomerIdentity({
+  /* … */ factorSite: site,
+  factors: await readCustomerFactors((key) => settings.get(key)), // int.identity.customer.factors.enabled
+  mayConfirmFactorReset: ({ tenantId, byUserId, forUserId }) => isOwnerOrAdmin(/* … */),
+  secondLoginOf: ({ tenantId, userId }) => yourCopyOfTheSecondLogin(/* … */), // if you use second logins
+});
+```
+
+3. Give the sender the notices: `notifyOtpSender({ …, factorNoticeClasses: { sms: "…", email: "…" } })`, with templates for each `event` of `CUSTOMER_FACTOR_EVENTS`. The variable `opensAt` is filled for
+   `factor_reset_confirmed` only. Without notices no factor can be added.
+
+**In the browser** (JSON in, JSON out; no library needed):
+
+```ts
+const create = async (o) =>
+  (
+    await navigator.credentials.create({
+      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(o),
+    })
+  ).toJSON();
+const get = async (o) =>
+  (
+    await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(o),
+    })
+  ).toJSON();
+```
+
+| The person wants to                     | Your API calls                                                                     | They need first                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| add a factor                            | `startAddFactor`, then `addFactor` (show `recoveryCode` once, and let it be saved) | a code at most 5 minutes old; once they have a factor, a factor of the same age |
+| sign in with a passkey                  | `startPasskeySignIn`, then `signInWithPasskey`                                     | nothing; the passkey names the account                                          |
+| confirm a step                          | `startFactorCheck`, then `confirmFactorCheck`                                      | a session                                                                       |
+| see, remove, or renew the recovery code | `listFactors`, `removeFactor`, `newRecoveryCode`                                   | a fresh factor, to change anything                                              |
+| get back in without factors             | `useRecoveryCode`                                                                  | a fresh code                                                                    |
+| the same, without the recovery code     | `requestFactorReset`, then after the wait `finishFactorReset`                      | a fresh code each time, and a colleague's `confirmFactorReset` between them     |
+
+**Rules to know:**
+
+- **For a role** (`ORG_OWNER`, `ORG_ADMIN`, `ORG_CHECKER`) check `claims.mfa === true`. **For a step** call `assertCustomerStepUp(claims, { acr: "app", maxAgeSeconds: 300 })`; `app` accepts a passkey too,
+  `passkey` only that. A refusal carries what to ask for (`customerStepUpChallenge`).
+- **`mfa` is a code and a factor on one session,** the factor at most 12 hours old (`…factors.mfa_hours`). After a sign-in by passkey alone `mfa` is false: ask for a code as well (`startStepUp`).
+- **`mfa` in the customer claims is now the platform's own.** What an identity provider writes there no longer passes through.
+- **With a factor on the account,** changing a login, adding or removing a second login and proving an email address need a fresh factor first. Expect `IPB-SEC-001` with `required_acr: "app"` from those calls.
+- **Read `noticed` and `signedOut`.** `false` means that an address was not told, or that another device was not signed out or the change not written down here: send your own notice, or call `signOutEverywhere`.
+- **After a recovery the same browser goes on.** For seven days only the device that used the recovery code, or finished the reset, may add the first factor or move the login (`recovering` for any other). A reset is finished on the device on which it was asked (`reset_device`); whoever lost that one asks again. `reset_open_elsewhere` means that another device asked first: let the person cancel that request and ask again. Take the person straight to "add a factor".
+- **Answer `mayConfirmFactorReset` with `true` only for an owner or administrator of the same organisation.** Their own factor must be older than the request. Show that person who asks, and tell them to speak with that person first. Staff cannot confirm, and the
+  platform has no call for them.
+- **Draw the app's QR code yourself** from `uri`. Never send it to a service that draws it, and never log it.
+- Five wrong factors in a row lock the account's factors for an hour. The code to the login goes on working.
+- `FakeCustomerIdentity` takes `factorSite` for your tests, and `appCode(secret)` gives the app's next code. It checks no signature.
+
 ## 7ms. A step-up through a customer's own provider (minor of `contracts`, `connectors`, `testing`; PR-LDC-86; R1-D-635)
 
 Off by default. No migration, no setting. Keycloak only: on Zitadel `freshSignIn` is refused with `IPB-PORT-001` (`not_supported`).

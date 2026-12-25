@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CustomerIdentityPort } from "@infrabyx/contracts/ports";
 import { generateSeedPassword, MemoryReplayStore } from "@infrabyx/crypto";
 import { defineContractSuite, startService, type StartedService } from "@infrabyx/testing";
+import { testBrowser } from "../../__tests__/chromium.js";
 import { MemoryRevocationStore } from "../common.js";
 import { customerIdentitySettings, MemoryCustomerAuthStore } from "../customer.js";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../keycloak-customer.js";
 import { capturingSender, testDevice } from "./dpop-device.js";
 import { customerCases } from "./customer.cases.js";
+import { customerFactorsLive } from "./keycloak-factors.live.js";
 
 const REALM = "ipb-customers";
 const ROLES = ["IPB_CUSTOMER"] as const;
@@ -86,6 +88,8 @@ const adapter = () =>
     customerRoles: ROLES,
     allowLoopbackHttp: true,
   });
+
+customerFactorsLive(() => ({ base, admin }), testBrowser());
 
 describe("@IPB-01-15 IDENTITY hermetic leg: customer sign-in on keycloak 26.8.1 + ipb-customer-otp", () => {
   defineContractSuite<CustomerIdentityPort>(

@@ -9,12 +9,13 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import { PROD_GUARD_ENVS, type AppEnv } from "@infrabyx/contracts/env";
 import type {
   AdapterDescriptor,
+  CustomerFactor,
   CustomerOtpChannel,
   DpopTarget,
   PortHealth,
   VerifiedClaims,
 } from "@infrabyx/contracts";
-import { randomBytes, randomInt, toBase64Url } from "@infrabyx/crypto";
+import { randomBytes, randomInt, sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import { toVerifiedClaims, type TokenVerifier } from "./common.js";
 import {
   CustomerIdentityBase,
@@ -22,6 +23,7 @@ import {
   type CustomerIdentityBaseOptions,
   type IdpTokens,
 } from "./customer.js";
+import type { FactorIdp } from "./customer-factors.js";
 
 export interface FakeCustomerIdentityOptions extends CustomerIdentityBaseOptions {
   /** The stack's `APP_ENV`; `prod`, `dr` and `pre-prod` are refused. */
@@ -30,7 +32,21 @@ export interface FakeCustomerIdentityOptions extends CustomerIdentityBaseOptions
   signInProofTarget?: DpopTarget;
   /** Access-token life, 60 to 3,600 seconds; default 300. */
   tokenTtlSeconds?: number;
+  /**
+   * The site of passkeys, for a stack that tries second factors (R1-D-636); without it they are
+   * `unsupported`. The fake takes any answer to its own challenge by a passkey it knows and checks
+   * neither the signature nor the origin: Keycloak does, and the contract tests prove it there.
+   */
+  factorSite?: { rpId: string; name: string };
 }
+
+interface FakeFactors {
+  factors: Array<CustomerFactor & { credentialId?: string; secret?: string }>;
+  recovery?: string;
+}
+const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const letters = (alphabet: string, n: number) =>
+  Array.from({ length: n }, () => alphabet[randomInt(alphabet.length)]).join("");
 
 interface Issued {
   raw: Record<string, unknown>;
@@ -63,6 +79,11 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   >();
   private n = 0;
 
+  private readonly kept = new Map<string, FakeFactors>();
+  private readonly apps = new Map<string, { userId: string; secret: string }>();
+  private readonly appCodes = new Map<string, number>();
+  private readonly site: { rpId: string; name: string } | undefined;
+
   protected readonly verifier: TokenVerifier;
 
   constructor(o: FakeCustomerIdentityOptions) {
@@ -73,6 +94,7 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
     if (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600)
       throw new RangeError("tokenTtlSeconds must be an integer from 60 to 3600");
     this.ttl = ttl;
+    this.site = o.factorSite;
     this.signInProofTarget = o.signInProofTarget ?? {
       htm: "POST",
       htu: "https://id.fake.invalid/token",
@@ -99,6 +121,113 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   /** The last code sent to `login` in the tenant, as the customer's phone or inbox would show it. */
   lastCode(tenantId: string, login: string): string | undefined {
     return this.lastCodes.get(`${tenantId}|${login}`);
+  }
+
+  /**
+   * The code the authenticator app with this secret (from `startAddFactor`) shows now. Each is
+   * right once; afterwards ask again. Not a real app's code.
+   */
+  appCode(secret: string): string {
+    return this.codeOf(secret, this.appCodes.get(secret) ?? 0);
+  }
+  private codeOf(secret: string, n: number): string {
+    const n32 = parseInt(sha256Hex(`fake-app:${secret}:${n}`).slice(0, 8), 16);
+    return String(n32 % 1_000_000).padStart(6, "0");
+  }
+  private takeAppCode(secret: string, code: string): boolean {
+    if (this.appCode(secret) !== code) return false;
+    this.appCodes.set(secret, (this.appCodes.get(secret) ?? 0) + 1);
+    return true;
+  }
+
+  protected override factorIdp(): FactorIdp | undefined {
+    const { site } = this;
+    if (!site) return undefined;
+    const of = (userId: string): FakeFactors => {
+      const k = this.kept.get(userId) ?? { factors: [] };
+      this.kept.set(userId, k);
+      return k;
+    };
+    const answers = (clientData: string, type: string, challenge: string) => {
+      try {
+        const c = JSON.parse(Buffer.from(clientData, "base64url").toString("utf8")) as {
+          type?: string;
+          challenge?: string;
+        };
+        return c.type === type && c.challenge === challenge;
+      } catch {
+        return false;
+      }
+    };
+    const known: FactorIdp["passkeyCheck"] = async (userId, challenge, a) =>
+      answers(a.response.clientDataJSON, "webauthn.get", challenge) &&
+      of(userId).factors.some((f) => f.credentialId === a.id);
+    const added = (userId: string, f: FakeFactors["factors"][number]) => {
+      const k = of(userId);
+      const first = k.factors.length === 0;
+      k.factors.push(f);
+      if (first) k.recovery = letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 12);
+      return { id: f.id, ...(first ? { recoveryCode: k.recovery! } : {}) };
+    };
+    const made = (kind: CustomerFactor["kind"], label: string | undefined) => ({
+      id: `ff-${toBase64Url(randomBytes(9))}`,
+      kind,
+      ...(label ? { label } : {}),
+      addedAt: new Date(this.now).toISOString(),
+    });
+    return {
+      site,
+      account: async (tenantId, userId) => {
+        const login = await this.idpAccountLogin(tenantId, userId);
+        return login === undefined ? undefined : { login };
+      },
+      list: async (userId) => ({
+        factors: of(userId).factors.map(({ secret: _s, ...f }) => f),
+        recoveryCode: of(userId).recovery !== undefined,
+      }),
+      passkeyCheck: known,
+      passkeySignIn: async (userId, challenge, a, proof) => {
+        if (!(await known(userId, challenge, a, proof))) return null;
+        const tenant = [...this.accounts].find(([, u]) => u === userId)?.[0].split("|")[0];
+        return tenant === undefined
+          ? null
+          : this.issue(userId, tenant, `fs-${toBase64Url(randomBytes(9))}`);
+      },
+      passkeyAdd: async (userId, challenge, a, label) =>
+        answers(a.response.clientDataJSON, "webauthn.create", challenge) &&
+        !of(userId).factors.some((f) => f.credentialId === a.id)
+          ? added(userId, { ...made("passkey", label), credentialId: a.id })
+          : null,
+      appStart: async (userId) => {
+        const ref = toBase64Url(randomBytes(16));
+        const secret = letters(BASE32, 32);
+        this.apps.set(ref, { userId, secret });
+        return { ref, secret };
+      },
+      appAdd: async (userId, ref, code, label) => {
+        const a = this.apps.get(ref);
+        if (a?.userId !== userId || !this.takeAppCode(a.secret, code)) return null;
+        this.apps.delete(ref);
+        return added(userId, { ...made("app", label), secret: a.secret });
+      },
+      appCheck: async (userId, code) =>
+        of(userId).factors.some((f) => f.secret !== undefined && this.takeAppCode(f.secret, code)),
+      recoveryNew: async (userId) =>
+        (of(userId).recovery = letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 12)),
+      recoveryUse: async (userId, code) => {
+        const k = of(userId);
+        if (k.recovery === undefined || k.recovery !== code) return null;
+        this.kept.delete(userId);
+        return k.factors.length;
+      },
+      remove: async (userId, id) => {
+        const k = of(userId);
+        const n = k.factors.length;
+        k.factors = id === undefined ? [] : k.factors.filter((f) => f.id !== id);
+        if (!k.factors.length) delete k.recovery;
+        return n - k.factors.length;
+      },
+    };
   }
 
   protected async resolveUser(tenantId: string, _c: CustomerOtpChannel, login: string) {

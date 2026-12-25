@@ -357,7 +357,35 @@ export interface CustomerOtpSender {
    * both logins. Optional, but adding or removing a login is refused without it.
    */
   notice?(message: CustomerLoginNotice): Promise<void>;
+  /**
+   * Tell an address of the account about its second factors (R1-D-636). Optional, but adding,
+   * removing and resetting factors is refused without it.
+   */
+  factorNotice?(message: CustomerFactorNotice): Promise<void>;
 }
+
+/** A notice about an account's second factors. `to` is never stored by the sender. */
+export interface CustomerFactorNotice {
+  tenantId: string;
+  userId: string;
+  event: CustomerFactorEvent;
+  channel: CustomerOtpChannel;
+  to: string;
+  /** When a reset can be finished, for `factor_reset_confirmed`. */
+  opensAt?: Date;
+  locale?: string;
+  idempotencyKey: string;
+}
+export const CUSTOMER_FACTOR_EVENTS = [
+  "factor_added",
+  "factor_removed",
+  "recovery_code_new",
+  "recovery_code_used",
+  "factor_reset_requested",
+  "factor_reset_confirmed",
+  "factor_reset_done",
+] as const;
+export type CustomerFactorEvent = (typeof CUSTOMER_FACTOR_EVENTS)[number];
 
 /** A notice about an account's logins. `to` is never stored by the sender. */
 export interface CustomerLoginNotice {
@@ -433,10 +461,16 @@ export interface VerifiedCustomerClaims extends VerifiedClaims {
   jkt: string;
   deviceId: string;
   /**
-   * Epoch seconds of the device session's latest authentication: its sign-in code or, if later,
-   * its last step-up. A refresh is not an authentication. Set by the platform adapters.
+   * Epoch seconds of the device session's latest authentication: its sign-in or, if later, its last
+   * step-up. A refresh is not an authentication. Set by the platform adapters.
    */
   auth_time?: number;
+  /**
+   * The last passkey or app code shown on this device session, and when (epoch seconds; R1-D-636).
+   * `mfa` is true while it is younger than `int.identity.customer.factors.mfa_hours` and the session
+   * also proved a one-time code. `amr` then names it: `passkey` or `totp`.
+   */
+  factor?: { acr: CustomerFactorAcr; auth_time: number };
 }
 
 // ---- customer step-up (Udofin PR-UDF-056; R1-D-244) -------------------------------------------
@@ -445,10 +479,16 @@ export interface VerifiedCustomerClaims extends VerifiedClaims {
 // RFC 9470 step-up form; the borrower then proves the registered login again with a fresh code,
 // bound to the same device key, and the session's `acr` and `auth_time` move to that step-up.
 
-/** Customer assurance levels, weakest first. `otp`: a one-time code to the account's login. */
-export const CUSTOMER_ACR_VALUES = ["otp"] as const;
+/**
+ * Customer assurance levels, weakest first. `otp`: a one-time code to the account's login. `app`: a
+ * code of the person's authenticator app. `passkey`: a passkey, with the person verified by it.
+ */
+export const CUSTOMER_ACR_VALUES = ["otp", "app", "passkey"] as const;
 export const CustomerAcr = z.enum(CUSTOMER_ACR_VALUES);
 export type CustomerAcr = z.infer<typeof CustomerAcr>;
+/** The levels only a second factor gives. */
+export const CustomerFactorAcr = CustomerAcr.exclude(["otp"]);
+export type CustomerFactorAcr = z.infer<typeof CustomerFactorAcr>;
 
 /** Bounds of a policy's max age in seconds; the default is a fresh code within five minutes. */
 export const CUSTOMER_STEP_UP_MAX_AGE = Object.freeze({ default: 300, min: 60, max: 3600 });
@@ -506,6 +546,123 @@ export interface CustomerStepUp {
   /** When the step-up was proved (ISO 8601); the session's `auth_time` from now on. */
   authTime: string;
 }
+
+// ---- a customer's second factor (LawDocs PR-LD-12 and PR-LD-28; R1-D-636) ------------------------
+// A passkey or an authenticator app beside the code to the login, added and removed by the person.
+// The code stays: it always signs the person in, but it never gives or removes a factor they have.
+
+export const CUSTOMER_FACTOR_LIMITS = Object.freeze({ passkey: 10, app: 2 });
+
+export interface CustomerFactor {
+  id: string;
+  kind: CustomerFactorAcr;
+  /** The name the person gave it. */
+  label?: string;
+  addedAt: string;
+}
+
+/** Base64url without padding, as `PublicKeyCredential.toJSON()` gives it in the browser. */
+const WebAuthnBytes = z
+  .string()
+  .min(1)
+  .max(16_384)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+/** What `navigator.credentials.get()` answered (`credential.toJSON()`); other members are dropped. */
+export const PasskeyAnswer = z.object({
+  id: WebAuthnBytes,
+  response: z.object({
+    clientDataJSON: WebAuthnBytes,
+    authenticatorData: WebAuthnBytes,
+    signature: WebAuthnBytes,
+    userHandle: WebAuthnBytes.nullish(),
+  }),
+});
+export type PasskeyAnswer = z.infer<typeof PasskeyAnswer>;
+
+/** What `navigator.credentials.create()` answered (`credential.toJSON()`). */
+export const NewPasskeyAnswer = z.object({
+  id: WebAuthnBytes,
+  response: z.object({
+    clientDataJSON: WebAuthnBytes,
+    attestationObject: WebAuthnBytes,
+    transports: z.array(z.string().max(32)).max(10).optional(),
+  }),
+});
+export type NewPasskeyAnswer = z.infer<typeof NewPasskeyAnswer>;
+
+/** For `PublicKeyCredential.parseRequestOptionsFromJSON()`. */
+export interface PasskeyRequestOptions {
+  challenge: string;
+  rpId: string;
+  timeout: number;
+  userVerification: "required";
+  allowCredentials: Array<{ type: "public-key"; id: string }>;
+}
+/** For `PublicKeyCredential.parseCreationOptionsFromJSON()`. */
+export interface PasskeyCreationOptions {
+  challenge: string;
+  rp: { id: string; name: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: Array<{ type: "public-key"; alg: number }>;
+  timeout: number;
+  attestation: "none";
+  authenticatorSelection: { residentKey: "required"; userVerification: "required" };
+  excludeCredentials: Array<{ type: "public-key"; id: string }>;
+}
+
+export interface PasskeyChallenge {
+  challengeId: string;
+  expiresAt: string;
+  publicKey: PasskeyRequestOptions;
+}
+/** One of the two: the browser's options for a passkey, or the secret for the app. */
+export type NewFactorChallenge = { challengeId: string; expiresAt: string } & (
+  | { kind: "passkey"; publicKey: PasskeyCreationOptions }
+  | {
+      kind: "app";
+      /** To type by hand. Show it once; never store or log it. */
+      secret: string;
+      /** `otpauth://…`, for a QR code drawn on the page itself, never by another service. */
+      uri: string;
+    }
+);
+/** One of the two: the browser's options for a passkey, or nothing more for a code of the app. */
+export type FactorChallenge = { challengeId: string; expiresAt: string } & (
+  { kind: "passkey"; publicKey: PasskeyRequestOptions } | { kind: "app" }
+);
+
+export interface CustomerFactorChanged {
+  /** False when an address could not be told: send your own notice. */
+  noticed: boolean;
+  /**
+   * False when another device could not be signed out, or the platform could not write the change
+   * down after the identity provider made it: call `signOutEverywhere`.
+   */
+  signedOut: boolean;
+}
+export interface CustomerFactorAdded extends CustomerFactorChanged {
+  factor: CustomerFactor;
+  /** Only with the first factor. Show it once and ask the person to keep it; it cannot be read again. */
+  recoveryCode?: string;
+}
+
+/**
+ * A request to remove every factor after they were lost: made by the person, confirmed by a
+ * colleague, finished by the person after the wait.
+ */
+export interface CustomerFactorReset {
+  id: string;
+  requestedAt: string;
+  /** Set once a colleague confirmed it. */
+  confirmedAt?: string;
+  /** When the person can finish it; set with `confirmedAt`. */
+  opensAt?: string;
+  expiresAt: string;
+}
+
+/** What the factor calls look at in the request's verified customer claims. */
+export type CustomerFactorClaims = CustomerLoginClaims;
 
 /**
  * Customer sign-in through the IDENTITY port. Refusals: `IPB-IDN-001` (code, challenge, token or
@@ -726,6 +883,124 @@ export interface CustomerIdentityPort extends Port {
     code: string;
     dpopProof: string;
   }): Promise<CustomerStepUp>;
+
+  // The second factor (R1-D-636). All optional: an adapter, store or sender without it refuses with
+  // IPB-PORT-001 `unsupported`. Signing in with a passkey and adding a factor are off until
+  // `int.identity.customer.factors.enabled` (IPB-PORT-001 `disabled`); checking, removing and the ways
+  // back work whatever it says. `claims` are the request's own, read with `fresh: true`. A
+  // person who has to show something first gets IPB-SEC-001 in the step-up form
+  // (`customerStepUpChallenge`): a code, or a factor for whoever has one.
+
+  /** Before the person is known: nothing in the answer says whether any account exists. */
+  startPasskeySignIn?(req: {
+    tenantId: string;
+    dpopProof: string;
+    /** As at `startChallenge`. */
+    source?: string;
+  }): Promise<PasskeyChallenge>;
+  /** Finish it from the same device key. The passkey names the account; every refusal is the same. */
+  signInWithPasskey?(req: {
+    tenantId: string;
+    challengeId: string;
+    answer: PasskeyAnswer;
+    dpopProof: string;
+    deviceLabel?: string;
+  }): Promise<CustomerSession>;
+  /** The person's factors, and whether a recovery code is kept for them. */
+  listFactors?(
+    claims: CustomerFactorClaims,
+  ): Promise<{ factors: CustomerFactor[]; recoveryCode: boolean }>;
+  /**
+   * Start adding one. The first factor needs a code at most five minutes old; every further one
+   * needs a factor the person has, as fresh. `name` is shown beside the passkey or in the app.
+   */
+  startAddFactor?(req: {
+    claims: CustomerFactorClaims;
+    kind: CustomerFactorAcr;
+    name: string;
+    dpopProof: string;
+  }): Promise<NewFactorChallenge>;
+  /** Finish it. The person is told at every address of the account; other devices are signed out. */
+  addFactor?(req: {
+    claims: CustomerFactorClaims;
+    challengeId: string;
+    /** The browser's answer for a passkey, or the app's first code. */
+    answer: NewPasskeyAnswer | { code: string };
+    label?: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorAdded>;
+  /** Ask the signed-in person for one of their factors: for a role, or for one step. */
+  startFactorCheck?(req: {
+    claims: CustomerFactorClaims;
+    kind: CustomerFactorAcr;
+    dpopProof: string;
+  }): Promise<FactorChallenge>;
+  /** Finish it: `factor`, `acr` and `auth_time` of the device session move to it (ledgered). */
+  confirmFactorCheck?(req: {
+    claims: CustomerFactorClaims;
+    challengeId: string;
+    answer: PasskeyAnswer | { code: string };
+    dpopProof: string;
+  }): Promise<CustomerStepUp>;
+  /** Remove one, after a fresh factor. With the last one the recovery code goes too. */
+  removeFactor?(req: {
+    claims: CustomerFactorClaims;
+    factorId: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorChanged>;
+  /** A new recovery code, after a fresh factor; the old one stops working. */
+  newRecoveryCode?(req: {
+    claims: CustomerFactorClaims;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorChanged & { recoveryCode: string }>;
+  /**
+   * Every factor is lost, and the person has the recovery code: with it and a fresh code to the login
+   * all factors are removed and the other devices signed out. Have them add a new factor at once.
+   */
+  useRecoveryCode?(req: {
+    claims: CustomerFactorClaims;
+    code: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorChanged & { removed: number }>;
+  /**
+   * Every factor is lost, and so is the recovery code: ask a colleague, after a fresh code to the
+   * login. The person is told at every address. A factor of the account shown meanwhile ends it.
+   */
+  requestFactorReset?(req: {
+    claims: CustomerFactorClaims;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorReset & CustomerFactorChanged>;
+  /** The person's open request, if any. */
+  factorReset?(claims: CustomerFactorClaims): Promise<CustomerFactorReset | undefined>;
+  /**
+   * A colleague confirms it: another customer of the same tenant, whom your product allows to
+   * (`mayConfirmFactorReset`), with a fresh factor of their own. Staff have no customer account, so
+   * they cannot. The wait starts now (`int.identity.customer.factors.reset_wait_hours`).
+   */
+  confirmFactorReset?(req: {
+    claims: CustomerFactorClaims;
+    resetId: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorReset & CustomerFactorChanged>;
+  /** End a request: the person themselves, or a colleague who may confirm it. */
+  cancelFactorReset?(req: {
+    claims: CustomerFactorClaims;
+    resetId: string;
+    dpopProof: string;
+  }): Promise<void>;
+  /** After the wait, the person finishes it with a fresh code: as `useRecoveryCode`. */
+  finishFactorReset?(req: {
+    claims: CustomerFactorClaims;
+    resetId: string;
+    dpopProof: string;
+    locale?: string;
+  }): Promise<CustomerFactorChanged & { removed: number }>;
 }
 
 /** An email address a customer proved with a one-time code (PR-UDF-055; R1-D-224). */
