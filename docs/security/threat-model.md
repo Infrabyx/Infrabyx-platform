@@ -3681,18 +3681,19 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **D (locking a customer out by asking for codes):** a device the customer has used before is counted but not refused by this count. On a new device the customer waits until the window ends.
 - **I (does the address have an account, and where):** the count is made whether or not the account exists and with the same refusal, tested for an address with an account, without one, and with accounts in
   other workspaces.
-- **Residual:** as in 3.337, the hash of a mobile number can be tried out by somebody who reads the platform tenant's rows.
+- **Residual:** as in 3.337, the hash of a mobile number can be tried out by somebody who reads the platform tenant's rows. Somebody who asks from several workspaces can use up the codes of an address, so its
+  owner waits for the window on a device that is not known yet. The two counts are apart: at most forty codes in ten minutes reach one address.
 
 ### 3.341 A list of checkers that shuts out every checker (R1-D-630)
 
 - **E (approving under a looser rule than the organisation believes in):** the list is refused when it is saved. Where one is stored, requests, decisions, further levels and delayed runs of the action are refused;
   nothing falls back to the default roles.
-- **R:** the refusal is ledgered in a transaction of its own (`approvals.checker_list.refused`), and `ORG_ADMIN` and `ORG_OWNER` get one task for each action.
+- **R:** the refusal is ledgered in a transaction of its own (`approvals.checker_list.refused`), and `ORG_ADMIN` and `ORG_OWNER` get one task for each action. Inside a product's own transaction both share its fate; the refusal itself does not.
 - **D:** the action stops until the list is put right. A list for the approval of settings blocks its own repair (OWNER-QUESTIONS #360).
 
 ### 3.342 A protection dropped because a setting could not be read (R1-D-631)
 
-- **E / D (a fault of the database, or a stored value that is not usable, turns a limit off):** one shared reader tells "not set" from "cannot be read". Eight packages refuse or take the stricter side; the table is in
+- **E / D (a fault of the database, or a stored value that is not usable, turns a limit off):** one shared reader tells "not set" from "cannot be read". Eight packages refuse or take the stricter side, the stops of the AI gateway included; the table is in
   guide §7mq. Each package has tests that fail with the old code.
 - **I:** the log line has the key and what was done, never the value, the tenant or the message of the error.
 - **D:** while the settings cannot be read, these calls stop. The same database holds the settings and the data, so there is little that would have worked. Mandatory messages still go out.

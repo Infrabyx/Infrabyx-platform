@@ -96,10 +96,11 @@ export class ContactVerification {
     const { address, to, binding, person } = this.parse(p);
     // The asker first, so that a refused one uses up nobody else's codes.
     const a = await this.o.store.reserveSend(p.tenantId, person, this.s, this.now);
-    // One address does not get more codes because people of several workspaces name it (PR-LD-30).
-    await reserveEverywhere(this.o.store, "named", address, this.s, this.now);
-    // Nor because several people of one workspace do.
+    // One address does not get more codes because several people of one workspace name it.
     const b = await this.o.store.reserveSend(p.tenantId, `contact-to:${to}`, this.s, this.now);
+    // Nor because people of several workspaces do (PR-LD-30). Last, so that a request the workspace
+    // refuses uses up nothing that others need.
+    await reserveEverywhere(this.o.store, "named", address, this.s, this.now);
     const id = toBase64Url(randomBytes(16));
     const salt = toBase64Url(randomBytes(16));
     const code = String(randomInt(1_000_000)).padStart(6, "0");

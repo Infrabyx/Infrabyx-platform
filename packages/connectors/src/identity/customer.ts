@@ -178,7 +178,9 @@ export async function readCustomerIdentitySettings(
   const out: Partial<CustomerIdentitySettings> = {};
   for (const [k, b] of Object.entries(CUSTOMER_IDENTITY_SETTINGS)) {
     const v = await get(b.key);
-    if (typeof v === "number") out[k as keyof CustomerIdentitySettings] = v;
+    if (v === null || v === undefined) continue;
+    if (typeof v !== "number") throw new RangeError(`${b.key} must be a number`);
+    out[k as keyof CustomerIdentitySettings] = v;
   }
   return customerIdentitySettings(out);
 }
@@ -2627,8 +2629,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
-    await reserveEverywhere(this.base.store, "named", to, this.s, this.now);
+    // The new address last: a request that the current login refuses uses up none of its codes.
     await reserveEverywhere(this.base.store, "login", from, this.s, this.now, guard);
+    await reserveEverywhere(this.base.store, "named", to, this.s, this.now);
     const salt = toBase64Url(randomBytes(16));
     const oldCode = sixDigits();
     const newCode = sixDigits();
@@ -3328,8 +3331,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
     const to = `login-to:${loginHash(c.tid, two.login)}`;
     const b = await this.base.store.reserveSend(c.tid, to, this.s, this.now);
-    await reserveEverywhere(this.base.store, "named", two.login, this.s, this.now);
     await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, a.guard);
+    await reserveEverywhere(this.base.store, "named", two.login, this.s, this.now);
     const sent = { ...a, resendAfter: Math.max(a.resendAfter, b.resendAfter) };
     return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], sent, req.locale);
   }

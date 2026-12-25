@@ -365,6 +365,7 @@ describe("a limit that cannot be read (R1-D-631)", () => {
     expect(band).toHaveLength(1);
     const before = bedrock.calls.length;
     for (const key of [
+      "ai.scrub.patterns",
       "ai.limits.user_runs_per_hour",
       "ai.limits.max_input_tokens",
       "ai.guard.input_threshold.ld_summarise_document",

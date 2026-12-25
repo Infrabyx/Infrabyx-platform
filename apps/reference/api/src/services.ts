@@ -224,6 +224,12 @@ async function build(o: BuildOptions): Promise<Services> {
     outbox,
     product,
   });
+  // The same service for packages that name their keys at run time. `explain` belongs to it: it tells
+  // a stored value that is not usable from one that nobody set (R1-D-631).
+  const anyKey = {
+    get: (ctx: KernelContext, key: string): Promise<unknown> => settings.get(ctx, key as never),
+    explain: (ctx: KernelContext, key: string, scope?: never) => settings.explain(ctx, key, scope),
+  };
   // All fixtures, all real adapters, or real adapters with the named ports still on fixtures (the
   // Compose stack: Keycloak, Cerbos, MinIO, Redis and Temporal are real; LLM, KMS and TRUST are
   // not yet).
@@ -266,7 +272,7 @@ async function build(o: BuildOptions): Promise<Services> {
     audit,
     product,
     outbox,
-    settings: { get: (ctx, key) => settings.get(ctx, key as never) as Promise<unknown> },
+    settings: anyKey,
     ...(temporal
       ? { timerEngine: new TemporalTimers({ port: temporal, taskQueue: timersTaskQueue }) }
       : {}),
@@ -278,9 +284,7 @@ async function build(o: BuildOptions): Promise<Services> {
   const hello = new HelloService({ kernel, audit, outbox, settings, product, approvals });
 
   // The Vidhi kernel for the hello skill (IPB-03 §03.4.6, §03.4.7).
-  const aiSettings: AiSettingsReader = {
-    get: (ctx, key) => settings.get(ctx, key as never) as Promise<unknown>,
-  };
+  const aiSettings: AiSettingsReader = anyKey;
   const vidhiProduct = product as VidhiProduct;
   const skills = new SkillRegistry().load([helloSummariseManifest(vidhiProduct)]);
   if (skills.issues.length)

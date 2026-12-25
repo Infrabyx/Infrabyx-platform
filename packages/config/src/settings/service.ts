@@ -1770,10 +1770,18 @@ export class SettingsService {
   /**
    * A list of checkers names at least one role that may check its action, or nobody could approve it
    * (OWNER-QUESTIONS #359, R1-D-630). The approvals engine knows the roles; without one that answers,
-   * the engine refuses at the approval instead.
+   * the engine refuses at the approval instead, and the log says that the list was not checked here.
    */
   private assertCheckerList(def: SettingDef, target: SettingScopeRef, value: unknown): void {
     if (value === null || !def.key.startsWith(CHECKER_LIST_PREFIX)) return;
+    if (!this.o.approvals?.checkerListProblem)
+      process.stderr.write(
+        `${JSON.stringify({
+          level: "error",
+          msg: "a list of checkers was saved unchecked: the approvals gateway has no checkerListProblem",
+          key: def.key,
+        })}\n`,
+      );
     const problem = this.o.approvals?.checkerListProblem?.(
       def.key.slice(CHECKER_LIST_PREFIX.length),
       value as string[],

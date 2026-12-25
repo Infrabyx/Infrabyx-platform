@@ -97,6 +97,10 @@ const assign = (userId: string, entityRef: string | null, revoked = false) =>
     [newId("fna"), userId, entityRef, revoked],
   );
 
+/** The tenant's list for `ref.late` names nobody who may check it. */
+let badList = false;
+const told: string[] = [];
+
 beforeAll(async () => {
   db = await freshDb();
   kernel = new PgKernel({ pool: db.pool });
@@ -125,10 +129,16 @@ beforeAll(async () => {
     audit,
     product: "REF",
     approverNow: async (_tx, id) => idp.get(id) ?? null,
+    tenantPolicy: async (_ctx, action) =>
+      action === "ref.late" && badList ? { checkerRoles: ["ORG_MEMBER"] } : {},
     observers: [
       {
         async onStopped(_tx, r) {
           stopped.push(r);
+        },
+        async onCheckerListRefused(_tx, p) {
+          told.push(p.action);
+          throw new Error("the inbox fails");
         },
       },
     ],
@@ -417,6 +427,20 @@ describe("a delayed approval in its approver's name (PR-OH-24)", () => {
       expect(await code(engine.execute(TIMER, id))).toBe("IPB-UX-011");
       expect(ran).toEqual([]);
     });
+
+  it("an unusable list of checkers is reported and not held against the approver (R1-D-630)", async () => {
+    const id = await approved();
+    badList = true;
+    try {
+      expect(await code(engine.executeAsApprover(TIMER, id, trigger))).toBe("IPB-UX-011");
+    } finally {
+      badList = false;
+    }
+    // In the ledger although the inbox failed; the request is not stopped, so it runs once corrected.
+    expect(audit.entries.map((e) => e.action)).toEqual(["approvals.checker_list.refused"]);
+    expect([told, ran.length, stopped.length]).toEqual([["ref.late"], 0, 0]);
+    expect((await engine.executeAsApprover(TIMER, id, trigger)).state).toBe("executed");
+  });
 
   it("stops when a role goes between the two checks, and runs nothing", async () => {
     const id = await approved();

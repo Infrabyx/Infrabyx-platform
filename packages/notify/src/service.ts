@@ -2273,6 +2273,8 @@ export class NotifyService implements NotifyPort {
    * reply or the tenant has replies off or no reply domain. A new token per send attempt; its
    * SHA-256, the thread, the recipient and the address hash (C-23) are stored and ledgered. A mint
    * that fails throws, so the delivery fails closed rather than going out without its reply address.
+   * Settings that cannot be read count as replies off: nobody can answer by mail, but the message,
+   * which may be one that must arrive, still goes out.
    */
   private async replyTo(
     ctx: KernelContext,
@@ -2281,14 +2283,15 @@ export class NotifyService implements NotifyPort {
     address: string,
   ): Promise<string | undefined> {
     if (!n.reply_thread_ref) return undefined;
-    if ((await this.setting(ctx, "ntf.reply.enabled", isBool)) !== true) return undefined;
-    const domain =
-      (await this.setting(ctx, "ntf.reply.domain", isText))?.trim().toLowerCase() ?? "";
+    const reply = async <T>(key: string, is: (v: unknown) => v is T) =>
+      this.settingOr(ctx, `ntf.reply.${key}`, is, UNREADABLE);
+    if ((await reply("enabled", isBool)) !== true) return undefined;
+    const at = await reply("domain", isText);
+    const set = await reply("token_days", isNumber);
+    if (at === UNREADABLE || set === UNREADABLE) return undefined;
+    const domain = at?.trim().toLowerCase() ?? "";
     if (!REPLY_DOMAIN.test(domain)) return undefined;
-    const days = Math.min(
-      Math.max(Math.trunc((await this.setting(ctx, "ntf.reply.token_days", isNumber)) ?? 30), 1),
-      90,
-    );
+    const days = Math.min(Math.max(Math.trunc(set ?? 30), 1), 90);
     const { token, hash } = mintReplyToken();
     const expires = new Date(this.now().getTime() + days * 86_400_000);
     await this.o.kernel.mutate(
@@ -2328,11 +2331,18 @@ export class NotifyService implements NotifyPort {
    * Inbound replies (PR-LDC-50): the messages an EMAIL adapter's `verifyInbound` returned (the
    * product's inbound webhook route calls it, as for delivery events). Each is accepted or dropped
    * at the first rule it fails (plan §4); a redelivery of an accepted message consumes nothing.
+   * A message that could not be judged (a setting, the database) does not keep the others waiting:
+   * they are all taken first, then the first fault is thrown, so that the sender delivers again.
    */
   async receiveReplies(messages: readonly InboundEmail[]): Promise<ReceiveRepliesResult> {
     const out: ReceiveRepliesResult = { accepted: [], duplicate: 0, dropped: {} };
+    const faults: unknown[] = [];
     for (const m of messages) {
-      const r = await this.receiveOne(m);
+      const r = await this.receiveOne(m).catch((e: unknown) => {
+        faults.push(e);
+        return null;
+      });
+      if (!r) continue;
       if (r.kind === "accepted") out.accepted.push(r.id);
       else if (r.kind === "duplicate") out.duplicate += 1;
       else {
@@ -2341,6 +2351,7 @@ export class NotifyService implements NotifyPort {
         if (r.tenantId) await this.recordDrop(r.tenantId, r.reason, r.senderHash ?? "none");
       }
     }
+    if (faults.length) throw faults[0];
     return out;
   }
 

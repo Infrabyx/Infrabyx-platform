@@ -2,8 +2,9 @@
 // `ai.kill.adapter.<key>`, `ai.kill.feature.<key>` and `ai.kill.tenant`, plus the tenant's
 // `ai.enabled`. They turn on at once and turn off only through a checker (`mc_deactivate` in the
 // settings registry). Reads are cached for at most 30 seconds, so a change reaches every gateway
-// instance within 60 seconds. A switch that cannot be read and was never read counts as on.
+// instance within 60 seconds. A switch that cannot be read counts as on once its last value has aged.
 import type { KernelContext } from "@infrabyx/contracts/kernel";
+import { isBool, readSettingOr } from "@infrabyx/contracts/setting-read";
 
 /** The slice of `SettingsService` the gateway reads. */
 export interface SettingsReader {
@@ -31,14 +32,13 @@ export class KillSwitches {
     const ck = `${ctx.tenantId}|${key}`;
     const hit = this.cache.get(ck);
     if (hit && now - hit.at < ttl) return hit.value;
-    try {
-      const v = (await this.settings.get(ctx, key)) === onWhen;
-      this.cache.set(ck, { at: now, value: v });
-      return v;
-    } catch {
-      // Unreadable: keep the last value; with none, fail closed (IPB-03-20).
-      return hit ? hit.value : true;
-    }
+    const o = { is: isBool, unreadable: "unreadable", used: "strict" } as const;
+    const v = await readSettingOr(this.settings, ctx, key, o);
+    // Fail closed (IPB-03-20): an older "off" is not kept, or a stop pulled meanwhile would be missed.
+    // Not cached, so the next run asks again.
+    if (v === "unreadable") return true;
+    this.cache.set(ck, { at: now, value: v === onWhen });
+    return v === onWhen;
   }
 
   /** Gateway-level switches for this tenant and feature (IPB-AI-001 when one is on). */

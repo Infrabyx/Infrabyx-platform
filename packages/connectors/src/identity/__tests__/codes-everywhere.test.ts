@@ -109,6 +109,24 @@ describe("codes to one address over all workspaces (#357)", () => {
     expect(await told(x.start("tnt_new", none))).toEqual(a);
   });
 
+  it("a request that the workspace refuses uses up none of the address's codes", async () => {
+    const x = setup();
+    const point = (tenantId: string, principalId: string) => ({
+      tenantId,
+      principalId,
+      session: "s1",
+      channel: "sms" as const,
+      address: "+919800000045",
+    });
+    // Another person of the workspace asks again within the interval: refused by the workspace.
+    await x.contact.start(point("tnt_a", "usr_0"));
+    for (let i = 1; i <= 12; i++)
+      expect(await told(x.contact.start(point("tnt_a", `usr_${i}`)))).not.toBeNull();
+    for (let i = 1; i <= 9; i++)
+      expect(await told(x.contact.start(point(`tnt_${i}`, "usr_z")))).toBeNull();
+    expect(await told(x.contact.start(point("tnt_10", "usr_z")))).toMatchObject(refused);
+  });
+
   it("a login change, an e-mail address and a contact point share the ten of a named address", async () => {
     const x = setup();
     const email = "asha@example.test";

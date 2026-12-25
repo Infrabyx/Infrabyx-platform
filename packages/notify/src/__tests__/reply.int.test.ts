@@ -312,6 +312,32 @@ describe("@IPB-01-15 everything else is dropped and counted, never stored (PR-LD
     down.clear();
   });
 
+  it("one that cannot be judged does not hold up the others of the call", async () => {
+    const to = await invite();
+    const other = await invite({ tenant: "tnt_b" });
+    settings.tnt_a!["ntf.reply.enabled"] = "yes"; // not usable
+    const count = async () =>
+      Number(
+        (await db.admin.query("select count(*) as n from notify.reply where tenant_id = 'tnt_b'"))
+          .rows[0].n,
+      );
+    const before = await count();
+    await expect(svc.receiveReplies([inbound(to), inbound(other)])).rejects.toMatchObject({
+      code: "IPB-UX-016",
+    });
+    expect(await count()).toBe(before + 1);
+  });
+
+  it("a message goes out without a reply address while the settings cannot be read", async () => {
+    for (const key of ["enabled", "domain", "token_days"]) {
+      down.add(`ntf.reply.${key}`);
+      const before = sent.length;
+      expect(await invite()).toBe("");
+      expect(sent).toHaveLength(before + 1);
+      down.clear();
+    }
+  });
+
   it("token: none, two, unknown, wrong domain, replies off, expired, used up", async () => {
     const to = await invite();
     expect(await dropped(inbound("someone@reply.a.example"))).toEqual(["no_token"]);

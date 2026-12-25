@@ -10,7 +10,7 @@
 // traced or stored in the run. In a sandbox tenant (`tx.ctx.sandbox`, set by the kernel; PR-LDC-29,
 // R1-D-87) a call whose data class is above INTERNAL is refused (IPB-PORT-003) and recorded as the
 // other refusals are; so is one in a tenant whose flag the kernel could not read (fail closed).
-import { isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
+import { isList, isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import type { DataClass } from "@infrabyx/contracts/data-class";
 import { IpbError } from "@infrabyx/contracts/errors";
 import {
@@ -277,7 +277,7 @@ export class LlmGateway {
   /** The scrubber for `ai.scrub.patterns`; an unreadable or invalid setting fails closed. */
   private async scrubberFor(ctx: KernelContext): Promise<Scrubber> {
     if (this.o.scrubber) return this.o.scrubber;
-    const extra = await this.o.settings.get(ctx, "ai.scrub.patterns");
+    const extra = await readSetting(this.o.settings, ctx, "ai.scrub.patterns", { is: isList });
     const key = JSON.stringify(extra ?? []);
     if (this.scrubberCache?.key !== key)
       this.scrubberCache = { key, scrubber: new Scrubber(extra ?? []) };

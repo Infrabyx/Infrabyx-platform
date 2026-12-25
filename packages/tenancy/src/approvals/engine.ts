@@ -961,7 +961,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         entity: row.approved_entity ?? null,
         lock,
       });
-    const first = await this.o.kernel.mutate(
+    const first = await this.mutate(
       ctx,
       async (tx): Promise<ApprovalRecord | KernelContext> => {
         const row = await mine(tx);
@@ -1079,6 +1079,8 @@ export class ApprovalsEngine implements ApprovalGateway {
       row,
       o.level,
     );
+    // The approver is not at fault for an unusable list: it is reported, and the timer tries again.
+    if (refused instanceof CheckerRuleError) throw refused;
     return refused ? "approver_role" : { person, roles };
   }
 
@@ -1777,6 +1779,16 @@ export class ApprovalsEngine implements ApprovalGateway {
           .catch(() => undefined);
       if (e instanceof CheckerRuleError) {
         const p: CheckerListProblem = { action: e.action, possible: e.possible };
+        const unwritten = (what: string) => (cause: unknown) =>
+          void process.stderr.write(
+            `${JSON.stringify({
+              level: "error",
+              msg: "a refusal because of a list of checkers was not recorded",
+              what,
+              action: p.action,
+              error: String((cause as { code?: unknown } | null)?.code ?? "unknown"),
+            })}\n`,
+          );
         await this.o.kernel
           .mutate(
             noteAs.ctx,
@@ -1787,11 +1799,18 @@ export class ApprovalsEngine implements ApprovalGateway {
                 resourceId: checkerListKey(p.action),
                 after: { refused: opts.action, possible: [...p.possible] },
               });
-              for (const ob of this.o.observers ?? []) await ob.onCheckerListRefused?.(tx, p);
             },
             { action: "approvals.checker_list.refused" },
           )
-          .catch(() => undefined);
+          .catch(unwritten("ledger"));
+        // Apart from the entry: an inbox that fails must not take it along.
+        for (const ob of this.o.observers ?? [])
+          if (ob.onCheckerListRefused)
+            await this.o.kernel
+              .mutate(noteAs.ctx, async (tx) => ob.onCheckerListRefused!(tx, p), {
+                action: "approvals.checker_list.tell",
+              })
+              .catch(unwritten("message"));
       }
       throw e;
     }

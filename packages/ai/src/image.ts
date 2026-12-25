@@ -10,7 +10,7 @@
 //   request checked by `PLT_CONTENT_EDITOR` or the product's content roles, never by the requester
 //   and never by an agent. `assertPublishable` is the gate the CMS calls (PL5): `IPB-AI-031`
 //   without the label, `IPB-AI-032` without the approval (PR-022).
-import { isBool, readSettingOr } from "@infrabyx/contracts/setting-read";
+import { isBool, isList, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -206,7 +206,10 @@ export class ImageService {
       return fail(new IpbError("IPB-AI-030", { detail: `images may not depict ${subject}` }));
     let scrubber: Scrubber;
     try {
-      scrubber = new Scrubber((await this.o.settings.get(ctx, "ai.scrub.patterns")) ?? []);
+      const o = { is: isList };
+      scrubber = new Scrubber(
+        (await readSetting(this.o.settings, ctx, "ai.scrub.patterns", o)) ?? [],
+      );
     } catch {
       return fail(new IpbError("IPB-AI-030", { detail: "the scrub patterns cannot be read" }));
     }

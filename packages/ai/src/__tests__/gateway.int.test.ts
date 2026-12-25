@@ -428,6 +428,31 @@ describe("@IPB-03-AT-08 kill switches (IPB-03-48, 03-49)", () => {
     const g = gateway({ kill: new KillSwitches(broken) });
     expect(await code(g.chat(user, req("INTERNAL")))).toBe("IPB-AI-001");
   });
+
+  it("an old off is not kept, and an unusable stored value is on (R1-D-631)", async () => {
+    let t = 0;
+    let down = false;
+    let ignored: { reason: string }[] = [];
+    const source = {
+      get: async () => false,
+      explain: async (_c: KernelContext, key: string) => {
+        if (down) throw new Error("settings store down");
+        return { value: key === "ai.enabled", ignored };
+      },
+    };
+    const kill = new KillSwitches(source, { cacheSeconds: 30, now: () => t });
+    expect((await kill.gateway(user, "x.y")).on).toBeNull();
+    down = true;
+    t += 29_000;
+    expect((await kill.gateway(user, "x.y")).on).toBeNull();
+    t += 2_000;
+    expect((await kill.gateway(user, "x.y")).on).toBe("ai.enabled");
+    down = false;
+    expect((await kill.gateway(user, "x.y")).on).toBeNull();
+    t += 31_000;
+    ignored = [{ reason: "type" }];
+    expect(await kill.adapterKilled(user, "bedrock_claude_in")).toBe(true);
+  });
 });
 
 describe("failover, breaker and tools (IPB-03-21, 03-35)", () => {

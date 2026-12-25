@@ -309,7 +309,7 @@ describe("@IPB-03-AT-03 scheduled runs re-check the owner's permissions", () => 
     });
   });
 
-  it("a stop that cannot be read is a stop, and the schedule pauses at once (R1-D-631)", async () => {
+  it("a stop that cannot be read is a stop, but not a reason to pause (R1-D-631)", async () => {
     values.clear();
     const make = () =>
       scheduler.create(owner, {
@@ -325,15 +325,16 @@ describe("@IPB-03-AT-03 scheduled runs re-check the owner's permissions", () => 
     });
     values.set("vidhi.sched.enabled", DOWN);
     values.set("vidhi.sched.max_skips", DOWN);
-    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u2")).toMatchObject({
-      outcome: "skipped",
-      reason: "scheduling_disabled",
-    });
-    const s = await db.admin.query<{ state: string }>(
-      "select state from vidhi.schedule where id = $1",
+    for (const k of ["u2", "u3", "u4", "u5"])
+      expect(await scheduler.runOccurrence(TENANT, scheduleId, k)).toMatchObject({
+        outcome: "skipped",
+        reason: "scheduling_disabled",
+      });
+    const s = await db.admin.query(
+      "select state, consecutive_skips from vidhi.schedule where id = $1",
       [scheduleId],
     );
-    expect(s.rows[0]!.state).toBe("PAUSED");
+    expect(s.rows[0]).toEqual({ state: "ACTIVE", consecutive_skips: 0 });
     await expect(make()).rejects.toMatchObject({ code: "IPB-UX-016" });
     values.clear();
   });

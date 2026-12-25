@@ -9,16 +9,16 @@ import type { KernelContext } from "./kernel.js";
 export interface SettingSource {
   /** Null or undefined where nobody set a value; IPB-UX-007 for a key that is not registered. */
   get(ctx: KernelContext, key: string, scope?: never): Promise<unknown>;
-}
-/** Used in place of `get` where the source has it: it also names stored values that `get` leaves out. */
-type Explaining = {
-  explain?: (
+  /**
+   * Used in place of `get` where it is given. Give it: only this names the stored values that `get`
+   * leaves out because they are not usable; with `get` alone they look like "nobody set it".
+   */
+  explain?(
     ctx: KernelContext,
     key: string,
-    scope?: unknown,
-  ) => Promise<{ value: unknown; ignored?: readonly { looser?: true }[] }>;
-};
-
+    scope?: never,
+  ): Promise<{ value: unknown; ignored?: readonly { reason?: unknown; looser?: true }[] }>;
+}
 /** A setting that could not be read, or holds a value that is not usable: refused, try again later. */
 export class SettingUnreadableError extends IpbError {
   constructor(
@@ -70,9 +70,8 @@ async function read<T>(
   if (!source) return null;
   let v: unknown;
   try {
-    const { explain } = source as Explaining;
-    if (typeof explain === "function") {
-      const r = await explain.call(source, ctx, key, o.scope ?? {});
+    if (typeof source.explain === "function") {
+      const r = await source.explain(ctx, key, (o.scope ?? {}) as never);
       // A stored value that was left out may have been stricter than the one that stands.
       if (r.ignored?.some((i) => !i.looser)) throw new TypeError("a stored value is not usable");
       v = r.value;
@@ -124,6 +123,7 @@ export const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 export const isText = (v: unknown): v is string => typeof v === "string";
 export const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 export const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+export const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 /** A JSON object, not a list. */
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
