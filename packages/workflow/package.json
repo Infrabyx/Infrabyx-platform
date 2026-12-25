@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/workflow",
-  "version": "1.16.12",
+  "version": "1.16.13",
   "description": "Maker-checker around the approvals engine: Work Inbox, scheduled actions, durable timers, reminders, escalation, expiry, bulk decide",
   "license": "UNLICENSED",
   "private": false,
