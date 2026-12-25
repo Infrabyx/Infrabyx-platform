@@ -1,5 +1,24 @@
 # @infrabyx/registers
 
+## 1.4.0
+
+### Minor Changes
+
+- 7d4254e: `derive.tenantConstants`: constants of each tenant for derived columns, read in the row's own transaction and kept with the version (`version.constants`); `deriveOptionsFor(ctx, code, at)` for exports (PR-LDC-75, R1-D-641). Migration `registers/0006`.
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [0cef664]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/tenancy@1.54.0
+  - @infrabyx/crypto@1.22.19
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.3.50
 
 ### Patch Changes

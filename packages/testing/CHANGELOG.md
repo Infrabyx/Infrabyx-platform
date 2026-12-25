@@ -1,5 +1,30 @@
 # @infrabyx/testing
 
+## 1.76.0
+
+### Minor Changes
+
+- 0cef664: The Razorpay stub has payment links, settlements with their entries, pages of ten as the vendor has, and refuses a used refund reference (PR-OH-41, PR-OH-43).
+- d30125e: The upload corpus has hostile and clean files for ZIP, e-mail, text, recordings, TIFF, HEIC and places, one for every limit (PR-EQ-055, R1-D-638). A route runs the ones whose type it accepts.
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [0cef664]
+- Updated dependencies [7d4254e]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/fakes@1.27.0
+  - @infrabyx/tenancy@1.54.0
+  - @infrabyx/config@1.48.0
+  - @infrabyx/audit@1.14.55
+  - @infrabyx/crypto@1.22.19
+  - @infrabyx/seed@1.7.10
+
 ## 1.75.1
 
 ### Patch Changes

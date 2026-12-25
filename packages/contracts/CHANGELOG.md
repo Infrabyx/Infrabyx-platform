@@ -1,5 +1,15 @@
 # @infrabyx/contracts
 
+## 1.106.0
+
+### Minor Changes
+
+- 0cef664: Billing events of Ecosystem Specification §6.27 as strict shapes, `BILLING_EVENTS` and `billingIdempotencyKey` (PR-OH-42, R1-D-644). PAYMENTS port: hosted payment pages (`createPaymentPage`, `paymentPage`, `cancelPaymentPage`), `settlementEntries` and `findRefund`, all optional; `subscription.charged`, `subscription.pending`, `subscription.halted` and `payment_page.updated` as kinds of `PaymentEvent`, with `subscriptionId` and `pageId` (PR-OH-41, PR-OH-43, R1-D-645, R1-D-646).
+- d30125e: Uploads: `UPLOAD_TYPES` takes TIFF, HEIC, text, CSV, `.eml`, MP3, M4A, WAV, MP4 and ZIP; route options `zip` and `mail`; `UploadRelease` has `places` and `inside`; limits `UPLOAD_ZIP_LIMITS`, `UPLOAD_MAIL_LIMITS`, `UPLOAD_TEXT_MAX_BYTES` (PR-EQ-055, R1-D-638). `UploadKind`, `UploadRefusalReason`, `UploadStep` and the format of `MediaProbe` have more values: a `switch` over all of them needs the new cases.
+- 7d4254e: The PDF port says the unit of a place: `PdfRegion`, in parts of the page from 0 to 1 from its upper left corner (PR-LD-29, R1-D-643). No adapter used it before.
+- 7d4254e: `searchRefusal` lets a court's case number and the GSTIN of a company through, refuses a GSTIN with a person's PAN (`messageKey: "ui.search.refused_gstin"`) and numbers written with full stops or other marks between their groups (PR-LD-31, R1-D-639).
+- 0cef664: The IDENTITY port has an optional `staffMembers(tid)`: everybody of a tenant with a platform role (PR-LDC-83, R1-D-640).
+
 ## 1.105.0
 
 ### Minor Changes

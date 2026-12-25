@@ -1,5 +1,21 @@
 # @infrabyx/config
 
+## 1.48.0
+
+### Minor Changes
+
+- 7d4254e: The organisation's administrator can set the theme (`a11y.display.theme`) and the row height (`ux.density`) as the first value for its people or a unit, the platform's administrator for everybody (PR-LDC-81, R1-D-639).
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/crypto@1.22.19
+
 ## 1.47.0
 
 ### Minor Changes
