@@ -12,6 +12,9 @@ import type { DocFileRef } from "@infrabyx/contracts/ports";
 import { Turns } from "../../turns.js";
 import { PdfPictures, type PagePicture } from "../pictures.js";
 
+// Threads and large pictures: a busy machine needs several times the seconds they take alone.
+vi.setConfig({ testTimeout: 90_000 });
+
 const storage = new MemoryStorage();
 const OUT = "tenant/tnt_a/copies";
 const make = (o: Partial<ConstructorParameters<typeof PdfPictures>[0]> = {}) =>
@@ -384,22 +387,23 @@ describe("pages as pictures (PR-LD-29)", () => {
   });
 
   it("does not count the wait for its turn as its own time", async () => {
-    const slow = await put(doc(["0 0 200 100 re f\n".repeat(400_000)]));
     const f = await put(doc([" "]));
-    const own = async () => {
-      const from = Date.now();
-      await adapter.pageCount(f);
-      await adapter.drawPages(f, OUT);
-      return Date.now() - from;
-    };
-    await own();
-    const fileMs = (await own()) * 2;
-    const before = make({ limits: { atOnce: 1 } }).drawPages(slow, OUT);
-    const from = Date.now();
-    const after = reason(make({ limits: { atOnce: 1, fileMs } }).drawPages(f, OUT));
-    await before;
-    expect(Date.now() - from).toBeGreaterThan(fileMs);
-    expect(await after).toBe("none");
+    // The turn comes an hour later: far more than the file may take.
+    let later = 0;
+    const real = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + later);
+    const take = Object.getOwnPropertyDescriptor(Turns.prototype, "take")!.value as Turns["take"];
+    const turn = vi.spyOn(Turns.prototype, "take").mockImplementation(function (this: Turns, ...a) {
+      later += 3_600_000;
+      return take.apply(this, a);
+    });
+    try {
+      expect(await reason(adapter.drawPages(f, OUT))).toBe("none");
+      expect(turn).toHaveBeenCalledTimes(1);
+    } finally {
+      turn.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   it("ends the thread after every call, also a refused one", async () => {

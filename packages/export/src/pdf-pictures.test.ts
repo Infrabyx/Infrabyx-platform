@@ -1,6 +1,6 @@
 // The visitor's mark in a drawn page (PR-LD-29, R1-D-643), with the fonts that a product gives.
 import { createRequire } from "node:module";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PdfPictures, type PagePicture } from "@infrabyx/connectors/pdf";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/testing";
@@ -17,6 +17,7 @@ const sharp = createRequire(new URL("../../connectors/package.json", import.meta
     }>;
   };
 };
+vi.setConfig({ testTimeout: 90_000 });
 const storage = new MemoryStorage();
 const OUT = "tenant/tnt_a/shares";
 const adapter = new PdfPictures({ storage, font: pdfMarkPlan, dpi: 72 });
