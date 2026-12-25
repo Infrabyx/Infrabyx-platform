@@ -4392,7 +4392,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 
 **To turn it on:**
 
-1. Apply the migrations (`connectors/0022`), and build and run the Keycloak image of `infra/keycloak/customer-otp` from this release.
+1. Apply the migrations (`connectors/0022` and `0023`), and build and run the Keycloak image of `infra/keycloak/customer-otp` from this release.
 2. **Apply the customer realm, also where you do not turn factors on:** Keycloak's own account pages (`account`, `account-console`) are now switched off in it. Apply it with your site. **`rpId` can never change afterwards:** another one makes every passkey useless, so take your registrable domain (`example.in`), not a host under it.
 
 ```ts

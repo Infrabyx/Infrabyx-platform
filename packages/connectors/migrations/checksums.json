@@ -20,5 +20,6 @@
   "0019_customer_second_login.sql": "71f47984eeebedb69774ac5851c7a7da2b0b6a4a93d2be590dbc60863ae9de1e",
   "0020_customer_unused_account.sql": "8efd8a1e979896d7f1f277db1df53f057a229740b833dd4672a6147c962782bc",
   "0021_search.sql": "f7a2a2bd39c3ea460fbdc6c6d85b31e3214604842f8d57407785ef02d9b04ef3",
-  "0022_customer_factors.sql": "a89c006bd5bbb8fa98ca6c260804a26928439ea4a4561aea62ad93ceebed168f"
+  "0022_customer_factors.sql": "895acc4313590efebd9f9e6b0acd9d2191230b3d6d3ee992169d28197cdb26ef",
+  "0023_customer_factor_hold_index.sql": "779c24264401086818d97e1057d023eecbcf1a5857175d39b261d1d58d671c62"
 }

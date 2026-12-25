@@ -9,7 +9,7 @@
 -- and ends once: the triggers refuse everything else, and no role may delete one. It holds ids,
 -- times and the thumbprint of a device key only.
 -- The rows `factor-hold:<account>` in `customer_otp_challenge` keep an account for one device while
--- it has no factor: they get an index, and go with the challenges (0005).
+-- it has no factor: they get an index (0023), and go with the challenges (0005).
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
@@ -94,9 +94,6 @@ end $$;
 create trigger customer_factor_reset_guard
   before insert or update on connectors.customer_factor_reset
   for each row execute function connectors.customer_factor_reset_guard();
-
-create index customer_otp_challenge_hold_idx on connectors.customer_otp_challenge (tenant_id, user_id)
-  where user_id like 'factor-hold:%';
 
 alter table connectors.customer_factor_reset enable row level security;
 alter table connectors.customer_factor_reset force row level security;

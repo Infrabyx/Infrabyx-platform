@@ -40,6 +40,7 @@ function repo(failing) {
   chmodSync(join(bin, "npx"), 0o755);
   stub(join(bin, "prettier"), "format");
   stub(join(bin, "eslint"), "eslint");
+  stub(join(bin, "pnpm"), "migration lint");
   stub(join(bin, "commitlint"), "title");
   stub(join(bin, "turbo"), "types");
   stub(join(bin, "gitleaks"), "secrets");
@@ -94,7 +95,7 @@ describe("the session's scripts", () => {
     expect(r.git("log", "-1", "--format=%B")).toBe("docs: a change\n\nTrailer: yes");
   });
 
-  it.each(["format", "eslint", "ipb-check", "export map"])(
+  it.each(["format", "eslint", "ipb-check", "migration lint", "export map"])(
     "commit nothing when %s fails, and say so",
     (check) => {
       const r = repo(check);
@@ -124,16 +125,22 @@ describe("the session's scripts", () => {
     expect(r.run("checks.sh").status).toBe(3);
   });
 
-  it.each(["format", "eslint", "ipb-check", "export map", "title", "types", "secrets"])(
-    "push nothing when %s fails",
-    (check) => {
-      const r = repo(check);
-      r.git("add", "-A");
-      r.git("commit", "--quiet", "-m", "x");
-      expect(r.run("push.sh", "work", "claude/x").status).toBe(3);
-      expect(r.git("ls-remote", "origin", "refs/heads/claude/x")).toBe("");
-    },
-  );
+  it.each([
+    "format",
+    "eslint",
+    "ipb-check",
+    "migration lint",
+    "export map",
+    "title",
+    "types",
+    "secrets",
+  ])("push nothing when %s fails", (check) => {
+    const r = repo(check);
+    r.git("add", "-A");
+    r.git("commit", "--quiet", "-m", "x");
+    expect(r.run("push.sh", "work", "claude/x").status).toBe(3);
+    expect(r.git("ls-remote", "origin", "refs/heads/claude/x")).toBe("");
+  });
 
   it("push a clean checkout, never main, never with changes left out", () => {
     const r = repo();

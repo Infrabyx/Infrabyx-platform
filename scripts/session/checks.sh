@@ -36,5 +36,6 @@ mapfile -t code < <(sed -n '/^packages\/export\/golden\//d; /\.\(ts\|tsx\|mjs\)$
 [ "${#pretty[@]}" -eq 0 ] || step "format" npx prettier --ignore-unknown --check "${pretty[@]}"
 [ "${#code[@]}" -eq 0 ] || step "eslint" npx eslint --no-warn-ignored "${code[@]}"
 step "ipb-check" node scripts/ipb-check.mjs
+step "migration lint" pnpm --silent migration:lint
 step "export map" node packages/export/dist/cli.js map-gate --base "$BASE" "$@"
 echo "checks passed"
