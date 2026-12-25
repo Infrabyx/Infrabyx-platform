@@ -24,3 +24,4 @@ export * from "./forms.js";
 export * from "./pricing.js";
 export * from "./editor.js";
 export * from "./template-library.js";
+export * from "./tenant-content.js";

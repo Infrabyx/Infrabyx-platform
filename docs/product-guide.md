@@ -4382,6 +4382,110 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mz. Payment pages, settlements and billing events (minor of `contracts`, `connectors`; PR-OH-41, PR-OH-42, PR-OH-43; R1-D-644, R1-D-645, R1-D-646)
+
+**Nothing here has met Razorpay itself yet.** It is tested against a stand-in that answers as Razorpay's public documents say. A run with their test account comes first (issue #38).
+
+**A payment page that Razorpay hosts.** For a payment that starts outside your pages, such as an invoice in a message. Off unless you set `paymentPages: true`, and refused with a live key.
+
+```ts
+const payments = new RazorpayPayments({ ...options, paymentPages: true });
+const page = await payments.createPaymentPage(
+  {
+    amountMinor: 118_000,
+    currency: "INR",
+    customerRef: "cus_01J…",
+    description: "Invoice FY27/000123", // the payer reads this
+    returnUrl: "https://hub.example/thanks",
+    expiresAt: "2026-12-31T23:59:59+05:30",
+  },
+  idempotencyKey,
+);
+page.url; // send this
+(await payments.paymentPage(page.pageId)).state; // open, partly_paid, paid, expired, cancelled
+await payments.cancelPaymentPage(page.pageId);
+```
+
+- **The browser that comes back proves nothing.** Take the payment from the webhook, or read the page; `paymentIds` has the captured payments.
+- The same key answers the same page. With another amount it is a conflict.
+- No phone number or address of the payer is sent, and Razorpay writes to nobody: you send the address yourself.
+- `kill.payments` stops new pages. Cancelling still works.
+
+**Subscription events have kinds of their own.** `subscription.charged` (with the payment and its amount), `subscription.pending` (a payment failed and is tried again) and `subscription.halted` (every try failed). **Until now these three came as `mandate.updated`: change your handler with this version.** The others still do. All have `subscriptionId`, the id that `createMandate` answered. `payment_page.updated` has `pageId`: read the page. The payment itself has its own event, so do not count it twice.
+
+**Settlements.** With `settlementLines: true`, `reconcile` also answers one line for each settlement: gross, the fees of all its entries, the GST on them, refunds and other adjustments, net, and the bank's reference. A line is made only if the settlement's entries add up to what was paid out. One that does not is in `differences` as `settlement_mismatch`. `settlementEntries("2026-12-26")` answers the single entries of a day in India.
+
+**A refund whose outcome you do not know:** `findRefund(paymentId, idempotencyKey)` answers `found` or `absent`, and throws when Razorpay does not answer. `lookup("refund", …)` still says `unknown`, because it has no payment to look at. **`absent` is no proof that it was not made:** a refund asked for a moment before may still appear. Never refund again under a new key because of it, or the customer may be paid twice. A person looks at the payment at Razorpay first.
+
+**Mended in the same version, for every product with Razorpay:**
+
+- A refund looked only at the first ten refunds of its payment for an earlier one with the same key. It now looks at all.
+- A refund that Razorpay refused because the key was used a moment before was reported as "not made". It now answers the refund that exists, or an unknown outcome.
+- An answer from Razorpay without its list was read as "none". It is now an error, or an unknown outcome.
+- `reconcile` stopped after 1,000 payments without saying so, and called the rest missing. It now reads 10,000 and refuses a longer list with `range_too_long`: ask for a shorter time.
+
+**Billing events of the Ecosystem Specification (§6.27).** `BILLING_EVENTS` has the types, strict shapes and keys of `UsageRecorded`, `PlanChanged`, `EntitlementChanged`, `InvoiceIssued`, `SubscriptionPaymentReceived` and `SubscriptionPaymentFailed`. Check with them before you send and when you receive:
+
+```ts
+const data = BILLING_EVENTS.UsageRecorded.schema.parse(input);
+const key = billingIdempotencyKey("UsageRecorded", tenantId, data);
+```
+
+- **A field that is not in the shape is refused,** so no loan, borrower, member or user can travel with a bill. A PAN, phone number or e-mail inside a reference is refused too.
+- Amounts are whole paise; a quantity is a decimal as text.
+- **The revenue of a plan has a meter of its own, whose name ends with the plan:** `PLAN_REVENUE_BASIC` for `basic`, `PLAN_REVENUE_BASIC_V2` for `basic-v2`. The Specification's key has no plan, so two plans under one meter would be taken for one.
+- `SubscriptionPaymentFailed` has no dunning stage: the Specification names one but not its values (PR-078). It is refused until then.
+- `EntitlementChanged`, `InvoiceIssued` and `SubscriptionPaymentReceived` are signed messages (§3.6). The shape does not check the signature.
+
+## 7my. Staff from the staff realm, and a tenant's own content (minor of `contracts`, `connectors`, `tenancy`, `cms`; PR-LDC-83, PR-UDF-147; R1-D-640, R1-D-642)
+
+**Staff from the staff realm (`StaffRegister`).** The job that reads staff passkeys, the check that staff can still get in, and the notices to officers read the members of the platform's own tenant. If your people and their platform roles (`PLT_*`) live only in Keycloak, nobody was there. Run this first in the same hourly job:
+
+```ts
+const register = new StaffRegister({ kernel, audit, identity: staffIdentity }); // the staff realm's adapter
+await register.sync(); // then: await staffKeys.sync()
+```
+
+- **Use it only where Keycloak decides who your staff are.** Whoever administers the staff realm then decides who is on this list, and with it who may approve emergency access. If you give platform roles in `tenancy.membership`, leave it out: it would replace them.
+- It enters who is new, follows changed roles, and takes the platform roles from people who left or were switched off. Their user row and the history of their keys stay. Every change is in the ledger.
+- **It changes nothing and throws** when Keycloak cannot be read to the end, when no administrator would be left who is on the list today, or when more than half of the staff (and more than two people) would leave at once. Alert on that. If so many really left, look at the list and run it once with `sync(ctx, { acceptManyLeaving: true })`.
+- **Look at two lists in its answer:** `functionsToEnd` names people who left but still hold a named function, such as DPO, which only a person can end; `conflicts` names accounts that the platform knows as a service, which are left out.
+- Only roles given to the account itself count, not those that come through a group or another role. The account needs `tenant_id = tnt_platform`.
+- Keycloak only; Zitadel answers `unsupported`.
+
+**A tenant's own content (`TenantContent`).** For texts that a tenant writes for its own customers, such as help articles. The items of the Studio stay the platform's, read by every tenant. Apply migration `cms/0007`, then:
+
+```ts
+const content = new TenantContent({
+  kernel,
+  audit,
+  approvals,
+  kinds: { help_article: { writerRoles: ["UDF_RE_GRO"], reviewMaxDays: 184 } },
+  checkerRoles: ["UDF_RE_COMPLIANCE"],
+});
+approvals.register(TENANT_CONTENT_ACTION, content.approvalPolicy());
+
+await content.write(ctx, {
+  kind: "help_article",
+  locale: "en-IN",
+  title,
+  body: textToPortableText(text),
+  owner: "Grievance desk",
+  sources: [{ title: "Integrated Ombudsman Scheme", reference: "2021" }],
+  reviewOn: "2027-06-01",
+}); // it waits
+await content.published(customerCtx, { kind: "help_article", locale: "en-IN" }); // what customers read
+```
+
+- **Two people of the tenant:** one writes, another approves. An agent or a service can do neither. The database refuses a text that its writer published. Ask for `riskClass: "R3"` or `levels` where you want more.
+- **Only that tenant and its customers can read it.** `published` leaves out who wrote and approved it. Which of your sign-ins are customers of which tenant stays your rule: pass their own context.
+- **The review day:** from that day `reviewDue` is true. Say so on the page, and pass `current: true` wherever an assistant answers from these texts.
+- The published text stays until the next one is approved. `versions` shows them all. `retire` takes the text down at once with a reason; pass the `versionId` that the person saw, and it is refused if another was published meanwhile. `refresh` marks one as returned after a rejection or when nobody decided in time. A text whose review day has come cannot be approved any more: write it again.
+- **For your own actions:** an approval policy has a new option `peopleOnly`. Only people can then decide, never an agent or a service.
+- **Limits:** 500 blocks, 128 KiB of text, 24 KiB of sources, one line for title, owner and reference.
+- **Not taken:** pictures (the media library is the platform's), links other than `https:`, `mailto:`, `tel:` and your own pages. The answer names what was found, and nothing is saved.
+- Nothing deletes these texts yet. If you have tables of your own for them, move the texts by writing them again; approval happens again too.
+
 ## 7mx. Search words, a company's start values, and constants of each tenant (minor of `contracts`, `ui`, `config`, `registers`; PR-LD-31, PR-LD-32, PR-LDC-81, PR-LDC-75; R1-D-639, R1-D-641)
 
 **Search (`searchRefusal`, `SearchGuard`)**

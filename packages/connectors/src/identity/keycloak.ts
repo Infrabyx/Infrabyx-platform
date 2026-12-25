@@ -17,6 +17,7 @@ import {
   PLATFORM_MFA_FLOOR,
   PLATFORM_ROLES,
   productRoleMfaFloor,
+  isPlatformRole,
   RoleSchema,
   TENANT_ROLES,
   VerifiedDomain,
@@ -28,6 +29,7 @@ import {
   type IdentityPort,
   type IdentityProviderInfo,
   type IdentityProviderSpec,
+  type IdentityStaffMember,
   type IdentitySession,
   type IdentityUser,
   type MfaFloor,
@@ -1295,6 +1297,35 @@ export class KeycloakIdentity implements IdentityPort {
         kind: c.type === "webauthn-passwordless" ? "passkey" : "second_factor",
         ...(c.createdDate ? { createdAt: new Date(c.createdDate).toISOString() } : {}),
       }));
+  }
+
+  /**
+   * For the job that keeps the platform's list of its own staff (PR-LDC-83). Roles that a person has
+   * through a group or as a part of another role are not in the answer; the platform gives none so.
+   */
+  async staffMembers(tid: string): Promise<IdentityStaffMember[]> {
+    const PAGE = 100;
+    const { data: known } = await this.api<Array<{ name: string }>>("GET", "/roles");
+    const found = new Map<string, IdentityStaffMember>();
+    for (const role of known.map((r) => r.name).filter(isPlatformRole)) {
+      for (let first = 0; ; first += PAGE) {
+        const { data: page } = await this.api<KcUser[]>(
+          "GET",
+          `/roles/${role}/users?briefRepresentation=false&first=${first}&max=${PAGE}`,
+        );
+        for (const u of page) {
+          // The short form of a user has no attributes, and without them nobody is of any tenant.
+          const full = u.attributes ? u : (await this.api<KcUser>("GET", `/users/${u.id}`)).data;
+          if (full.attributes?.tenant_id?.[0] !== tid) continue;
+          if ((full.attributes.principal_type?.[0] ?? "user") !== "user") continue;
+          const m = found.get(u.id) ?? { sub: u.id, roles: [], enabled: full.enabled };
+          if (!m.roles.includes(role)) m.roles.push(role);
+          found.set(u.id, m);
+        }
+        if (page.length < PAGE) break;
+      }
+    }
+    return [...found.values()];
   }
 
   async passkeyEventsOf(tid: string, sub: string, since: Date): Promise<IdentityPasskeyEvents> {

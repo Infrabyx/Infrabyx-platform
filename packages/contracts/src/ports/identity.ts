@@ -2,7 +2,7 @@
 // provisioning calls seeds need; PL2 adds the full interface (plan §6.5).
 import { z } from "zod";
 import { idSchema } from "../ids.js";
-import { PrincipalType, RoleSchema } from "../roles.js";
+import { PrincipalType, RoleSchema, type PlatformRole } from "../roles.js";
 import type { Port } from "./common.js";
 import { isSecretRef } from "./secrets.js";
 
@@ -174,6 +174,15 @@ export interface IdentityPasskeyEvents {
   until?: string;
 }
 
+/** A person of the platform's own staff, as the identity provider lists them; no name, no address. */
+export interface IdentityStaffMember {
+  sub: string;
+  /** The platform roles (`PLT_*`) given to the account itself. */
+  roles: PlatformRole[];
+  /** False when the account is switched off. */
+  enabled: boolean;
+}
+
 /** One open session. The IP address is left out on purpose. */
 export interface IdentitySession {
   id: string;
@@ -274,6 +283,14 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    * no such events, keeps them for too short a time, or does not let the adapter read them. Optional, as `passkeysOf` is.
    */
   passkeyEventsOf?(tid: string, sub: string, since: Date): Promise<IdentityPasskeyEvents>;
+  /**
+   * Everybody of tenant `tid` who holds a platform role (`PLT_*`), for the job that keeps the
+   * platform's list of its own staff (`StaffRegister` in `@infrabyx/tenancy`; LawDocsComply
+   * PR-LDC-83). It answers the whole list or throws, never a part of it. Roles that a group or
+   * another role brings are not seen. Optional: an adapter without it refuses with IPB-PORT-001
+   * `unsupported`.
+   */
+  staffMembers?(tid: string): Promise<IdentityStaffMember[]>;
   /**
    * Tell the IdP that a person now holds `roles`, so that it asks for a second factor at their next
    * sign-in when one of them is on the factor floor and none is set up (EquatorCl PR-EQ-029 (3)).

@@ -24,6 +24,7 @@ export * from "./sealed-store.js";
 export * from "./elevation.js";
 export * from "./hardware-passkey.js";
 export * from "./staff-keys.js";
+export * from "./staff-register.js";
 export * from "./staff-access-readiness.js";
 export * from "./mask.js";
 export { assertManifestsRls, lintRls, type RlsFinding } from "./rls-lint/index.js";

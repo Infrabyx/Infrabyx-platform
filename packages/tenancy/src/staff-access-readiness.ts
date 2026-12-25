@@ -93,7 +93,7 @@ export async function staffAccessReadiness(
            from tenancy.membership m
            join tenancy."user" u on u.id = m.user_id and u.status = 'active' and u.type = 'user'
            left join tenancy.staff_key_read r on r.user_id = u.id
-          where m.tenant_id = $1)
+          where m.tenant_id = $1 and cardinality(m.roles) > 0)
        select count(*)::int as staff,
               count(*) filter (where holds)::int as staff_keys,
               count(*) filter (where 'PLT_SUPER_ADMIN' = any(roles))::int as admins,

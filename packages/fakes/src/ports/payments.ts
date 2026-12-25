@@ -5,12 +5,14 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   ORDER_EXPIRED,
   OrderSpec,
+  PaymentPageSpec,
   RefundSpec,
   assertNotExpired,
   type AdapterDescriptor,
   type LookupResult,
   type Order,
   type PaymentEvent,
+  type PaymentPage,
   type PaymentsPort,
   type PortHealth,
   type ReconcileReport,
@@ -35,6 +37,7 @@ export class FakePayments implements PaymentsPort {
     { orderId: string; amountMinor: number; refunded: number }
   >();
   private readonly refunds = new Map<string, Refund>();
+  readonly pages = new Map<string, PaymentPage>();
   private readonly key: SecretKey;
   private readonly now: () => number;
   private seq = 0;
@@ -57,6 +60,12 @@ export class FakePayments implements PaymentsPort {
   }
   private order(id: string): Order {
     return this.orders.get(id) ?? this.refuse("no such order", "not_found");
+  }
+  private pageOf(id: string): PaymentPage {
+    const p = this.pages.get(id) ?? this.refuse("no such payment page", "not_found");
+    if (p.state === "open" && p.expiresAt && Date.parse(p.expiresAt) <= this.now())
+      p.state = "expired";
+    return p;
   }
   private id(key: string): string {
     return `ord_fake_${sha256Hex(key).slice(0, 20)}`;
@@ -127,6 +136,54 @@ export class FakePayments implements PaymentsPort {
     return { paymentId, body, headers: { [SIGNATURE]: hmacSha256Hex(this.key, body) } };
   }
 
+  /** A hosted page of one amount (PR-OH-41). */
+  async createPaymentPage(spec: PaymentPageSpec, idempotencyKey: string): Promise<PaymentPage> {
+    const s = PaymentPageSpec.parse(spec);
+    const pageId = `page_fake_${sha256Hex(idempotencyKey).slice(0, 20)}`;
+    const seen = this.pages.get(pageId);
+    if (seen) {
+      if (seen.amountMinor !== s.amountMinor)
+        throw new PortError("IPB-PORT-004", "PAYMENTS", { adapter: "fake-payments" });
+      return structuredClone(this.pageOf(pageId));
+    }
+    assertNotExpired("fake-payments", s.expiresAt, this.now());
+    const p: PaymentPage = {
+      pageId,
+      adapter: "fake-payments",
+      url: `https://${FAKE_CHECKOUT_HOST}/page/${pageId}`,
+      amountMinor: s.amountMinor,
+      currency: "INR",
+      state: "open",
+      reference: pageId,
+      ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}),
+      paymentIds: [],
+    };
+    this.pages.set(pageId, p);
+    return structuredClone(p);
+  }
+
+  async paymentPage(pageId: string): Promise<PaymentPage> {
+    return structuredClone(this.pageOf(pageId));
+  }
+
+  async cancelPaymentPage(pageId: string): Promise<PaymentPage> {
+    const p = this.pageOf(pageId);
+    if (p.state === "paid") this.refuse("the page is already paid", "page_paid");
+    if (p.state === "open") p.state = "cancelled";
+    return structuredClone(p);
+  }
+
+  /** Somebody pays on the page; the page's state then says it. */
+  payPage(pageId: string): { paymentId: string } {
+    const p = this.pageOf(pageId);
+    if (p.state !== "open") this.refuse(`the page is ${p.state}`, "page_closed");
+    const paymentId = `pay_fake_${++this.seq}`;
+    this.payments.set(paymentId, { orderId: pageId, amountMinor: p.amountMinor, refunded: 0 });
+    p.state = "paid";
+    p.paymentIds.push(paymentId);
+    return { paymentId };
+  }
+
   async verifyWebhook(
     rawBody: Uint8Array,
     headers: Readonly<Record<string, string>>,
@@ -166,6 +223,13 @@ export class FakePayments implements PaymentsPort {
     };
     this.refunds.set(refundId, r);
     return { ...r };
+  }
+
+  async findRefund(paymentId: string, idempotencyKey: string): Promise<LookupResult<Refund>> {
+    const r = this.refunds.get(`rf_fake_${sha256Hex(idempotencyKey).slice(0, 20)}`);
+    return r?.paymentId === paymentId
+      ? { status: "found", result: { ...r } }
+      : { status: "absent" };
   }
 
   async createMandate(
