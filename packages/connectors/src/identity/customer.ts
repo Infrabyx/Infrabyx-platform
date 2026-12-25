@@ -27,6 +27,8 @@ import {
   type CustomerChallenge,
   type CustomerStepUp,
   type CustomerDevice,
+  type CustomerFactorAcr,
+  type CustomerFactorClaims,
   type CustomerIdentityPort,
   type CustomerOtpChannel,
   type CustomerLoginChanged,
@@ -52,6 +54,16 @@ import {
   type ReplayStore,
 } from "@infrabyx/crypto";
 import type { RevocationStore, TokenVerifier } from "./common.js";
+import {
+  CustomerFactorFlows,
+  deviceCodeAt,
+  FACTOR_FRESH_SECONDS,
+  type CustomerFactorStore,
+  type FactorHold,
+  type FactorIdp,
+  type FactorResetEnd,
+  type FactorResetRecord,
+} from "./customer-factors.js";
 
 // ---- settings -----------------------------------------------------------------------------------
 
@@ -69,6 +81,8 @@ export interface CustomerIdentitySettings {
   sessionMaxSeconds: number;
   dpopMaxAgeSeconds: number;
   dpopMaxSkewSeconds: number;
+  factorMfaHours: number;
+  factorResetWaitHours: number;
 }
 
 /** Setting key, default and bounds of each value (the registry in @infrabyx/config holds the same). */
@@ -148,6 +162,18 @@ export const CUSTOMER_IDENTITY_SETTINGS: Readonly<
     min: 0,
     max: 60,
   },
+  factorMfaHours: {
+    key: "int.identity.customer.factors.mfa_hours",
+    default: 12,
+    min: 1,
+    max: 12,
+  },
+  factorResetWaitHours: {
+    key: "int.identity.customer.factors.reset_wait_hours",
+    default: 24,
+    min: 24,
+    max: 168,
+  },
 });
 
 export const CUSTOMER_IDENTITY_DEFAULTS: Readonly<CustomerIdentitySettings> = Object.freeze(
@@ -197,18 +223,26 @@ const limited = (reason: string, retryAfterMs: number): IpbError =>
 
 // ---- the step-up check (pure; PR-UDF-056, R1-D-244) ---------------------------------------------
 
+/** What a level asks of the person. */
+const STEP_UP_ASKS: Readonly<Record<CustomerAcr, string>> = {
+  otp: "sign-in code",
+  app: "second factor",
+  passkey: "passkey",
+};
+
 /** An `auth_time` up to this far ahead of the clock is skew (age 0); further ahead fails closed. */
 export const CUSTOMER_AUTH_TIME_SKEW_SECONDS = 30;
 
 /**
  * Whether a customer session meets a sensitive action's policy: its `acr` at least the policy's
- * and its `auth_time` at most `maxAgeSeconds` old at `now` (epoch ms). Otherwise `IPB-SEC-001` in
+ * and its `auth_time` at most `maxAgeSeconds` old at `now` (epoch ms), or the same of the last
+ * second factor it showed (`factor`), which a later code does not take away. Otherwise `IPB-SEC-001` in
  * the step-up form (`meta.step_up`, `customer`, `required_acr`, `max_age`) and nothing else: not
  * the session's level, its age or which test failed. `customerStepUpChallenge` turns it into the
  * RFC 9470 401. A malformed policy is a TypeError (a programming error, never a refusal).
  */
 export function assertCustomerStepUp(
-  claims: Pick<VerifiedCustomerClaims, "acr" | "auth_time">,
+  claims: Pick<VerifiedCustomerClaims, "acr" | "auth_time" | "factor">,
   policy: CustomerStepUpPolicyInput,
   now: number = Date.now(),
 ): void {
@@ -216,17 +250,19 @@ export function assertCustomerStepUp(
   if (!p.success) throw new TypeError("assertCustomerStepUp: the policy is not a step-up policy");
   const { acr, maxAgeSeconds } = p.data;
   const rank = (a: unknown) => CUSTOMER_ACR_VALUES.indexOf(a as CustomerAcr);
-  const t = claims.auth_time;
-  const age = typeof t === "number" && Number.isFinite(t) ? Math.floor(now / 1000) - t : NaN;
-  if (
-    rank(claims.acr) >= 0 &&
-    rank(claims.acr) >= rank(acr) &&
-    age >= -CUSTOMER_AUTH_TIME_SKEW_SECONDS &&
-    age <= maxAgeSeconds
-  )
-    return;
+  const meets = (proved: unknown, t: unknown) => {
+    const age = typeof t === "number" && Number.isFinite(t) ? Math.floor(now / 1000) - t : NaN;
+    return (
+      rank(proved) >= 0 &&
+      rank(proved) >= rank(acr) &&
+      age >= -CUSTOMER_AUTH_TIME_SKEW_SECONDS &&
+      age <= maxAgeSeconds
+    );
+  };
+  if (meets(claims.acr, claims.auth_time)) return;
+  if (claims.factor && meets(claims.factor.acr, claims.factor.auth_time)) return;
   throw new IpbError("IPB-SEC-001", {
-    detail: "a fresh sign-in code is needed for this action",
+    detail: `a fresh ${STEP_UP_ASKS[acr]} is needed for this action`,
     meta: { step_up: true, customer: true, required_acr: acr, max_age: maxAgeSeconds },
   });
 }
@@ -254,7 +290,7 @@ export function customerStepUpChallenge(e: unknown): {
     requiredAcr: acr.data,
     maxAge: age.data,
     headers: {
-      "www-authenticate": `DPoP error="insufficient_user_authentication", error_description="A fresh sign-in code is required", acr_values="${acr.data}", max_age=${age.data}, algs="ES256"`,
+      "www-authenticate": `DPoP error="insufficient_user_authentication", error_description="A fresh ${STEP_UP_ASKS[acr.data]} is required", acr_values="${acr.data}", max_age=${age.data}, algs="ES256"`,
     },
   };
 }
@@ -587,6 +623,11 @@ export interface DeviceRecord {
   /** The device session's last step-up (PR-UDF-056; R1-D-244): when, and at which level. */
   stepUpAt?: number;
   stepUpAcr?: CustomerAcr;
+  /** Set when this session began with a passkey and not with a code (R1-D-636). */
+  signedInWith?: "passkey";
+  /** The last passkey or app code shown on this session: when, and which. */
+  factorAt?: number;
+  factorAcr?: CustomerFactorAcr;
 }
 
 export type DeviceRevocationReason = "sign_out" | "revoked" | "key_mismatch" | "security";
@@ -742,6 +783,8 @@ export interface CustomerAuthStore {
   secondLogins?: SecondLoginStore;
   /** Accounts nobody ever signed in to (`connectors/0020`, R1-D-581); without it none is closed. */
   unusedAccounts?: UnusedAccountStore;
+  /** Second factors shown and reset requests (`connectors/0022`, R1-D-636); without it `unsupported`. */
+  factors?: CustomerFactorStore;
 }
 
 /**
@@ -800,6 +843,33 @@ const LINK_PENDING_MS = 180_000;
 
 /** The kernel action and ledger entry of a recorded step-up (`connectors/0017`). */
 export const CUSTOMER_STEP_UP_ACTION = "identity.customer.device.step_up";
+
+/** Ledgered actions on second factors (`connectors/0022`; its trigger names the reset ones). */
+const FACTOR_ACTION = "identity.customer.device.factor";
+const HOLD_END_ACTION = "identity.customer.factor.hold.end";
+/** A hold is a row beside the challenges, so it is deleted with them, a day after it is over. */
+const holdOwner = (userId: string) => `factor-hold:${userId}`;
+const holdRow = (h: FactorHold): ChallengeRecord => ({
+  id: h.id,
+  tenantId: h.tenantId,
+  userId: holdOwner(h.userId),
+  channel: "email",
+  jkt: h.jkt,
+  idpRef: { purpose: "factor_hold", kind: h.kind },
+  attempts: 0,
+  expiresAt: h.until,
+});
+const toHold = (c: ChallengeRecord, userId: string): FactorHold => ({
+  id: c.id,
+  tenantId: c.tenantId,
+  userId,
+  jkt: c.jkt,
+  kind: c.idpRef.kind === "first" ? "first" : "recovered",
+  until: c.expiresAt,
+});
+const RESET_REQUEST_ACTION = "identity.customer.factor.reset.request";
+const RESET_CONFIRM_ACTION = "identity.customer.factor.reset.confirm";
+const RESET_END_ACTION = "identity.customer.factor.reset.end";
 
 /** Why a verified email is deleted (R1-D-235): the account was closed, or the borrower asked. */
 export type VerifiedEmailDeletionReason = "account_closed" | "erasure_request";
@@ -915,6 +985,82 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     this.events.push({ tenantId, userId: d?.userId ?? "", action: CUSTOMER_STEP_UP_ACTION });
     return ok;
   }
+
+  private readonly resets = new Map<string, FactorResetRecord & { why?: FactorResetEnd }>();
+  readonly factors: CustomerFactorStore = {
+    hold: async (_tenantId, h) => this.saveChallenge(holdRow(h)),
+    holds: async (tenantId, userId, now) =>
+      [...this.challenges.values()]
+        .filter(
+          (c) =>
+            c.tenantId === tenantId &&
+            c.userId === holdOwner(userId) &&
+            c.consumedAt === undefined &&
+            c.expiresAt > now,
+        )
+        .map((c) => toHold(c, userId)),
+    endHold: async (tenantId, id, at) => {
+      const c = this.challenges.get(`${tenantId}|${id}`);
+      if (c) this.challenges.set(`${tenantId}|${id}`, { ...c, consumedAt: at });
+    },
+    setFactor: async (tenantId, deviceId, shown, now) => {
+      const d = this.devices.get(deviceId);
+      const ok = d !== undefined && d.tenantId === tenantId && d.revokedAt === undefined;
+      if (ok) {
+        const { factorAt: _at, factorAcr: _acr, ...rest } = d;
+        this.devices.set(
+          deviceId,
+          shown ? { ...rest, factorAt: shown.at, factorAcr: shown.acr } : rest,
+        );
+        const open = shown && (await this.factors.openResetOf(tenantId, d.userId, now));
+        if (open) await this.factors.endReset(tenantId, open.id, "factor_shown", now);
+      }
+      this.events.push({ tenantId, userId: d?.userId ?? "", action: FACTOR_ACTION });
+      return ok;
+    },
+    openReset: async (tenantId, r) => {
+      if (await this.factors.openResetOf(tenantId, r.userId, r.requestedAt)) return false;
+      this.resets.set(r.id, { ...r });
+      this.events.push({ tenantId, userId: r.userId, action: RESET_REQUEST_ACTION });
+      return true;
+    },
+    openResetOf: async (tenantId, userId, now) => {
+      const r = [...this.resets.values()].find(
+        (x) =>
+          x.tenantId === tenantId &&
+          x.userId === userId &&
+          x.endedAt === undefined &&
+          x.expiresAt > now,
+      );
+      return r && { ...r };
+    },
+    reset: async (tenantId, id) => {
+      const r = this.resets.get(id);
+      return r?.tenantId === tenantId ? { ...r } : undefined;
+    },
+    confirmReset: async (tenantId, id, c) => {
+      const r = await this.factors.reset(tenantId, id);
+      if (!r || r.endedAt !== undefined || r.confirmedAt !== undefined || r.expiresAt <= c.at)
+        return undefined;
+      const next = {
+        ...r,
+        confirmedBy: c.by,
+        confirmedAt: c.at,
+        opensAt: c.opensAt,
+        expiresAt: c.expiresAt,
+      };
+      this.resets.set(id, next);
+      this.events.push({ tenantId, userId: r.userId, action: RESET_CONFIRM_ACTION });
+      return { ...next };
+    },
+    endReset: async (tenantId, id, why, at) => {
+      const r = await this.factors.reset(tenantId, id);
+      if (!r || r.endedAt !== undefined) return false;
+      this.resets.set(id, { ...r, endedAt: at, why });
+      this.events.push({ tenantId, userId: r.userId, action: RESET_END_ACTION });
+      return true;
+    },
+  };
 
   private readonly unused = new Map<string, { claimedAt?: number }>();
   readonly unusedAccounts: UnusedAccountStore = {
@@ -1090,15 +1236,15 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     return true;
   }
   async activeDevice(tenantId: string, userId: string, jkt: string) {
-    for (const d of this.devices.values())
-      if (
-        d.tenantId === tenantId &&
-        d.userId === userId &&
-        d.jkt === jkt &&
-        d.revokedAt === undefined
-      )
-        return { ...d };
-    return undefined;
+    // The newest: a key that signs in again has a row for each time, as in PostgreSQL.
+    const d = [...this.devices.values()].findLast(
+      (x) =>
+        x.tenantId === tenantId &&
+        x.userId === userId &&
+        x.jkt === jkt &&
+        x.revokedAt === undefined,
+    );
+    return d && { ...d };
   }
   async listDevices(tenantId: string, userId: string) {
     return [...this.devices.values()]
@@ -1190,6 +1336,22 @@ interface DeviceRow {
   /** `connectors/0017`; absent before that migration. */
   step_up_at?: Date | null;
   step_up_acr?: CustomerAcr | null;
+  /** `connectors/0022`; absent before that migration. */
+  signed_in_with?: "passkey" | null;
+  factor_at?: Date | null;
+  factor_acr?: CustomerFactorAcr | null;
+}
+interface FactorResetRow {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  jkt: string;
+  requested_at: Date;
+  confirmed_by: string | null;
+  confirmed_at: Date | null;
+  opens_at: Date | null;
+  expires_at: Date;
+  ended_at: Date | null;
 }
 
 const ms = (d: Date | null | undefined) => (d ? new Date(d).getTime() : undefined);
@@ -1231,6 +1393,20 @@ const toDevice = (r: DeviceRow): DeviceRecord => ({
   ...(r.step_up_at && r.step_up_acr
     ? { stepUpAt: ms(r.step_up_at)!, stepUpAcr: r.step_up_acr }
     : {}),
+  ...(r.signed_in_with ? { signedInWith: r.signed_in_with } : {}),
+  ...(r.factor_at && r.factor_acr ? { factorAt: ms(r.factor_at)!, factorAcr: r.factor_acr } : {}),
+});
+const toReset = (r: FactorResetRow): FactorResetRecord => ({
+  id: r.id,
+  tenantId: r.tenant_id,
+  userId: r.user_id,
+  jkt: r.jkt,
+  requestedAt: ms(r.requested_at)!,
+  ...(r.confirmed_by ? { confirmedBy: r.confirmed_by } : {}),
+  ...(r.confirmed_at ? { confirmedAt: ms(r.confirmed_at)! } : {}),
+  ...(r.opens_at ? { opensAt: ms(r.opens_at)! } : {}),
+  expiresAt: ms(r.expires_at)!,
+  ...(r.ended_at ? { endedAt: ms(r.ended_at)! } : {}),
 });
 
 type Q = { query<T = unknown>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
@@ -1483,6 +1659,156 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     return x.rows.length === 1;
   }
 
+  readonly factors: CustomerFactorStore = {
+    hold: (_tenantId, h) => this.saveChallenge(holdRow(h)),
+    holds: async (tenantId, userId, now) => {
+      const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
+        (tx as unknown as Q).query<ChallengeRow>(
+          `select * from connectors.customer_otp_challenge
+            where user_id = $1 and user_id like 'factor-hold:%' and consumed_at is null
+              and expires_at > $2`,
+          [holdOwner(userId), iso(now)],
+        ),
+      );
+      return r.rows.map((x) => toHold(toChallenge(x), userId));
+    },
+    endHold: (tenantId, id, at) =>
+      this.mutate(tenantId, HOLD_END_ACTION, async (tx) => {
+        const r = await tx.query(
+          `update connectors.customer_otp_challenge set consumed_at = $2
+            where id = $1 and user_id like 'factor-hold:%' and consumed_at is null returning id`,
+          [id, iso(at)],
+        );
+        await this.o.audit.record(tx as never, {
+          action: HOLD_END_ACTION,
+          resourceType: "identity.customer_challenge",
+          resourceId: id,
+          after: { found: r.rows.length === 1 },
+        });
+      }),
+    setFactor: async (tenantId, deviceId, shown, now) => {
+      const d = await this.mutate(tenantId, FACTOR_ACTION, async (tx) => {
+        const row = (
+          await tx.query<{ user_id: string; jkt: string }>(
+            `update connectors.customer_device set factor_at = $2, factor_acr = $3
+              where id = $1 and revoked_at is null returning user_id, jkt`,
+            [deviceId, shown ? iso(shown.at) : null, shown?.acr ?? null],
+          )
+        ).rows[0];
+        const ended =
+          row && shown
+            ? (
+                await tx.query(
+                  `update connectors.customer_factor_reset set ended_at = $2, end_reason = 'factor_shown'
+                    where user_id = $1 and ended_at is null returning id`,
+                  [row.user_id, iso(now)],
+                )
+              ).rows.length
+            : 0;
+        await this.o.audit.record(tx as never, {
+          action: FACTOR_ACTION,
+          resourceType: "identity.customer_device",
+          resourceId: deviceId,
+          after: {
+            factor: shown?.acr ?? null,
+            at: shown ? iso(shown.at) : null,
+            found: row !== undefined,
+            ...(ended ? { reset_ended: true } : {}),
+          },
+        });
+        return row;
+      });
+      if (d) this.cache.delete(`${tenantId}|${d.user_id}|${d.jkt}`);
+      return d !== undefined;
+    },
+    openReset: (tenantId, r) =>
+      this.changeReset(tenantId, RESET_REQUEST_ACTION, r.id, r.userId, {}, async (tx) => {
+        await tx.query(
+          `update connectors.customer_factor_reset set ended_at = $2, end_reason = 'expired'
+            where user_id = $1 and ended_at is null and expires_at <= $2`,
+          [r.userId, iso(r.requestedAt)],
+        );
+        const made = await tx.query(
+          `insert into connectors.customer_factor_reset (id, tenant_id, user_id, jkt, requested_at, expires_at)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (tenant_id, user_id) where ended_at is null do nothing returning id`,
+          [r.id, r.tenantId, r.userId, r.jkt, iso(r.requestedAt), iso(r.expiresAt)],
+        );
+        return made.rows.length === 1;
+      }),
+    openResetOf: async (tenantId, userId, now) => {
+      const r = await this.readReset(
+        tenantId,
+        "user_id = $1 and ended_at is null and expires_at > $2",
+        [userId, iso(now)],
+      );
+      return r;
+    },
+    reset: (tenantId, id) => this.readReset(tenantId, "id = $1", [id]),
+    confirmReset: async (tenantId, id, c) => {
+      let row: FactorResetRow | undefined;
+      await this.changeReset(
+        tenantId,
+        RESET_CONFIRM_ACTION,
+        id,
+        undefined,
+        { by: accountHash(c.by), opens_at: iso(c.opensAt) },
+        async (tx) => {
+          row = (
+            await tx.query<FactorResetRow>(
+              `update connectors.customer_factor_reset
+                  set confirmed_by = $2, confirmed_at = $3, opens_at = $4, expires_at = $5
+                where id = $1 and ended_at is null and confirmed_at is null and expires_at > $3
+                returning *`,
+              [id, c.by, iso(c.at), iso(c.opensAt), iso(c.expiresAt)],
+            )
+          ).rows[0];
+          return row !== undefined;
+        },
+      );
+      return row && toReset(row);
+    },
+    endReset: (tenantId, id, why, at) =>
+      this.changeReset(tenantId, RESET_END_ACTION, id, undefined, { why }, async (tx) => {
+        const r = await tx.query(
+          `update connectors.customer_factor_reset set ended_at = $2, end_reason = $3
+            where id = $1 and ended_at is null returning id`,
+          [id, iso(at), why],
+        );
+        return r.rows.length === 1;
+      }),
+  };
+
+  private async readReset(tenantId: string, where: string, values: unknown[]) {
+    const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
+      (tx as unknown as Q).query<FactorResetRow>(
+        `select * from connectors.customer_factor_reset where ${where}`,
+        values,
+      ),
+    );
+    return r.rows[0] && toReset(r.rows[0]);
+  }
+
+  private changeReset(
+    tenantId: string,
+    action: string,
+    id: string,
+    userId: string | undefined,
+    detail: Record<string, unknown>,
+    fn: (tx: Q) => Promise<boolean>,
+  ): Promise<boolean> {
+    return this.mutate(tenantId, action, async (tx) => {
+      const done = await fn(tx);
+      await this.o.audit.record(tx as never, {
+        action,
+        resourceType: "identity.customer_factor_reset",
+        resourceId: id,
+        after: { ...(userId ? { account: accountHash(userId) } : {}), ...detail, done },
+      });
+      return done;
+    });
+  }
+
   async reserveSend(
     tenantId: string,
     userId: string,
@@ -1669,11 +1995,21 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           iso(d.createdAt),
         ],
       );
+      // Only a passkey session needs the column of 0022.
+      if (d.signedInWith)
+        await tx.query("update connectors.customer_device set signed_in_with = $2 where id = $1", [
+          d.id,
+          d.signedInWith,
+        ]);
       await this.o.audit.record(tx as never, {
         action: "identity.customer.device.create",
         resourceType: "identity.customer_device",
         resourceId: d.id,
-        after: { jkt: d.jkt, account: accountHash(d.userId) },
+        after: {
+          jkt: d.jkt,
+          account: accountHash(d.userId),
+          ...(d.signedInWith ? { signed_in_with: d.signedInWith } : {}),
+        },
       });
     });
   }
@@ -2089,6 +2425,31 @@ export interface CustomerIdentityBaseOptions {
    * names an account, and answer `false` when in doubt. Run migration `connectors` 0020 first.
    */
   holdsNoRecord?: (account: { tenantId: string; userId: string }) => Promise<boolean>;
+  /**
+   * Second factors (PR-LD-12, PR-LD-28; R1-D-636): the value of `int.identity.customer.factors.enabled`
+   * (default off; `readCustomerFactors`). Off stops signing in with a passkey and adding factors;
+   * a factor a person has can still be shown, removed and reset.
+   */
+  factors?: boolean;
+  /**
+   * Whether `byUserId` may confirm that `forUserId` lost their factors: answer `true` only for an
+   * owner or administrator of the same organisation who knows them. Both are customers of the tenant; a
+   * member of your staff has no customer account and never appears here. Without it nobody can.
+   */
+  mayConfirmFactorReset?: (r: {
+    tenantId: string;
+    byUserId: string;
+    forUserId: string;
+    resetId: string;
+  }) => Promise<boolean>;
+  /**
+   * The account's second login in clear, when your product keeps it: the platform has only its hash.
+   * Without it a notice about factors cannot reach that login, and says so (`noticed: false`).
+   */
+  secondLoginOf?: (account: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<CustomerLoginRef | undefined>;
   now?: () => number;
 }
 
@@ -2147,6 +2508,10 @@ const loginChangeUnsupported = (adapter: string): PortError =>
 
 type NoticeSender = (m: CustomerLoginNotice) => Promise<void>;
 
+type FactorReq<K extends keyof CustomerIdentityPort> = Parameters<
+  Extract<NonNullable<CustomerIdentityPort[K]>, (...a: never[]) => unknown>
+>[0];
+
 export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   abstract readonly descriptor: AdapterDescriptor;
   abstract readonly signInProofTarget: DpopTarget;
@@ -2190,6 +2555,11 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   protected abstract idpEndSession(userId: string, session: string): Promise<void>;
   /** True where the IdP can send a code for an account to a login it does not know (PR-EQ-013). */
   protected readonly secondLoginSupported: boolean = false;
+  /** An adapter whose IdP keeps second factors for customers returns it here (R1-D-636). */
+  protected factorIdp(): FactorIdp | undefined {
+    return undefined;
+  }
+  private readonly factorFlows: CustomerFactorFlows = new CustomerFactorFlows(this.factorHost());
 
   /** The account a login leads to: its second login's first, then the IdP's. Creates nothing. */
   private async accountOf(
@@ -2455,36 +2825,53 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     }
     await this.base.store.settle(req.tenantId, c.id, tokens !== null, this.s, this.now);
     if (!tokens) throw customerRefused("code", "the sign-in code is wrong");
+    // Asked after the device exists, so a removal of the login either signs it out or is seen here.
+    const sentTo = c.idpRef.ipb_login;
+    return this.openSession(
+      tokens,
+      {
+        tenantId: req.tenantId,
+        userId: c.userId,
+        jkt,
+        ...(req.deviceLabel ? { label: req.deviceLabel } : {}),
+      },
+      async () => sentTo === undefined || this.stillLeads(req.tenantId, sentTo, c.userId),
+    );
+  }
+
+  /** Check the tokens, write the device session, and take it back unless `stillGood` says yes. */
+  private async openSession(
+    tokens: IdpTokens,
+    a: { tenantId: string; userId: string; jkt: string; label?: string; signedInWith?: "passkey" },
+    stillGood: () => Promise<boolean>,
+  ): Promise<CustomerSession> {
     const { claims, raw } = await this.customerToken(tokens.accessToken);
-    if (claims.sub !== c.userId || claims.tid !== req.tenantId)
+    if (claims.sub !== a.userId || claims.tid !== a.tenantId)
       throw customerRefused("claims", "the token names another account");
-    if (this.nativeBinding && this.boundJkt(raw) !== jkt)
+    if (this.nativeBinding && this.boundJkt(raw) !== a.jkt)
       throw customerRefused("dpop_jkt", "the token is not bound to the device key");
     const session = tokens.session ?? claims.sid;
     if (!session) throw customerRefused("claims", "the IdP named no session");
     const device: DeviceRecord = {
       id: newId("dev"),
-      tenantId: req.tenantId,
-      userId: c.userId,
-      jkt,
+      tenantId: a.tenantId,
+      userId: a.userId,
+      jkt: a.jkt,
       idpSession: session,
       refreshHash: sha256Hex(tokens.refreshToken),
-      ...(req.deviceLabel ? { label: req.deviceLabel.slice(0, 80) } : {}),
+      ...(a.label ? { label: a.label.slice(0, 80) } : {}),
       createdAt: this.now,
       lastUsedAt: this.now,
+      ...(a.signedInWith ? { signedInWith: a.signedInWith } : {}),
     };
     await this.base.store.createDevice(device);
-    // Asked after the device exists, so a removal of the login either signs it out or is seen here.
-    const sentTo = c.idpRef.ipb_login;
-    if (sentTo !== undefined) {
-      const leads = await this.stillLeads(req.tenantId, sentTo, c.userId).catch(async (e) => {
-        await this.unbind(device);
-        throw e;
-      });
-      if (!leads) {
-        await this.unbind(device);
-        throw customerRefused("challenge", "this login no longer leads to the account");
-      }
+    const good = await stillGood().catch(async (e) => {
+      await this.unbind(device);
+      throw e;
+    });
+    if (!good) {
+      await this.unbind(device);
+      throw customerRefused("challenge", "this login no longer leads to the account");
     }
     return this.session(tokens, device);
   }
@@ -2544,18 +2931,36 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       req.fresh === true ? { fresh: true } : undefined,
     );
     if (!device) throw customerRefused("device", "the device is signed out");
-    return { ...claims, ...this.assurance(device), jkt, deviceId: device.id };
+    // The assurance is the platform's: whatever the IdP writes about it into its token is dropped.
+    const { mfa: _mfa, acr: _acr, ...rest } = claims;
+    return { ...rest, mfa: false, ...this.assurance(device), jkt, deviceId: device.id };
   }
 
   /**
-   * The session's assurance (PR-UDF-056; R1-D-244): the device's sign-in code (when the device
-   * was created) or its last step-up, whichever is later. Both are one-time codes (`otp`) today.
+   * The session's assurance (PR-UDF-056; R1-D-244): its latest proof, a code to the login or a second
+   * factor, and when. `mfa` needs both on this session (OWNER-QUESTIONS #354, R1-D-636): a passkey on
+   * its own is a safer way in than a code, and still one step.
    */
-  private assurance(d: DeviceRecord): { acr: CustomerAcr; auth_time: number } {
-    const stepped = d.stepUpAt !== undefined && d.stepUpAt >= d.createdAt;
+  private assurance(
+    d: DeviceRecord,
+  ): Pick<VerifiedCustomerClaims, "acr" | "factor" | "mfa" | "amr"> & { auth_time: number } {
+    const code = deviceCodeAt(d);
+    const seconds = (at: number) => Math.floor(at / 1000);
+    if (d.factorAt === undefined || d.factorAcr === undefined)
+      return code !== undefined
+        ? { acr: "otp", auth_time: seconds(code) }
+        : // A passkey session whose factor no longer counts: nothing on it is proved.
+          { auth_time: 0 };
+    const factor = { acr: d.factorAcr, auth_time: seconds(d.factorAt) };
+    const latest =
+      code !== undefined && code > d.factorAt
+        ? { acr: "otp" as const, auth_time: seconds(code) }
+        : factor;
+    const both = code !== undefined && this.now - d.factorAt < this.s.factorMfaHours * 3_600_000;
     return {
-      acr: stepped ? (d.stepUpAcr ?? "otp") : "otp",
-      auth_time: Math.floor((stepped ? d.stepUpAt! : d.createdAt) / 1000),
+      ...latest,
+      factor,
+      ...(both ? { mfa: true, amr: [d.factorAcr === "passkey" ? "passkey" : "totp"] } : {}),
     };
   }
 
@@ -2622,6 +3027,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       throw customerRefused("login", "the current login is not this account's");
     if ((await this.accountOf(req.tenantId, req.channel, to)) !== undefined)
       throw customerRefused("login_taken", "the new login belongs to another account");
+    await this.factorFlows.beforeLoginMoves(req.tenantId, req.userId, jkt);
     const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       req.userId,
@@ -2701,7 +3107,14 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       pending.expiresAt <= this.now
     )
       throw customerRefused("challenge", "the codes have expired or were used; ask for new ones");
-    await this.signInProof(req.dpopProof, pending.jkt);
+    const jkt = await this.signInProof(req.dpopProof, pending.jkt);
+    // Asked again: a factor may have been added since the codes were sent.
+    await this.factorFlows.beforeLoginMoves(
+      req.tenantId,
+      req.userId,
+      jkt,
+      FACTOR_FRESH_SECONDS * 2,
+    );
     const c = await this.base.store.attempt(req.tenantId, req.challengeId, this.s, this.now);
     const ref = c.idpRef;
     const ok =
@@ -2908,6 +3321,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // Only a signed-in device of this account may start it (its key is an active device's).
     if (!(await this.base.store.activeDevice(req.tenantId, req.userId, jkt)))
       throw customerRefused("device", "the proof is not by a signed-in device of this account");
+    await this.factorFlows.beforeLoginMoves(req.tenantId, req.userId, jkt);
     const { resendAfter, guard } = await this.base.store.reserveSend(
       req.tenantId,
       req.userId,
@@ -2977,7 +3391,14 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       pending.expiresAt <= this.now
     )
       throw customerRefused("challenge", "the code has expired or was used; ask for a new one");
-    await this.signInProof(req.dpopProof, pending.jkt);
+    const jkt = await this.signInProof(req.dpopProof, pending.jkt);
+    // Asked again: a factor may have been added since the codes were sent.
+    await this.factorFlows.beforeLoginMoves(
+      req.tenantId,
+      req.userId,
+      jkt,
+      FACTOR_FRESH_SECONDS * 2,
+    );
     const c = await this.base.store.attempt(req.tenantId, req.challengeId, this.s, this.now);
     const ref = c.idpRef;
     const ok =
@@ -3135,6 +3556,74 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     if (!(await record(req.tenantId, req.deviceId, "otp", at)))
       throw customerRefused("device", "the device was signed out");
     return { deviceId: req.deviceId, acr: "otp", authTime: new Date(at).toISOString() };
+  }
+
+  // ---- the second factor (PR-LD-12, PR-LD-28; R1-D-636): the rules are in customer-factors.ts ------
+
+  private factorHost() {
+    // Functions: this runs before the adapter's own fields are set.
+    return {
+      base: () => this.base,
+      settings: () => this.s,
+      now: () => this.now,
+      adapter: () => this.descriptor.adapter,
+      idp: () => this.factorIdp(),
+      refused: customerRefused,
+      proof: (p: string, jkt?: string) => this.signInProof(p, jkt),
+      device: (c: { tid: string; sub: string; deviceId: string }, jkt: string) =>
+        this.stepUpDevice(c.tid, c.sub, c.deviceId, jkt),
+      openSession: (...a: Parameters<CustomerIdentityBase["openSession"]>) =>
+        this.openSession(...a),
+      signOutOthers: (t: string, u: string, keep: string) => this.signOutDevices(t, u, keep),
+      isAccountLogin: async (t: string, u: string, l: CustomerLoginRef) =>
+        (await this.accountOf(t, l.channel, l.login)) === u,
+    };
+  }
+
+  startPasskeySignIn(req: FactorReq<"startPasskeySignIn">) {
+    return this.factorFlows.startSignIn(req);
+  }
+  signInWithPasskey(req: FactorReq<"signInWithPasskey">) {
+    return this.factorFlows.signIn(req);
+  }
+  listFactors(claims: CustomerFactorClaims) {
+    return this.factorFlows.list(claims);
+  }
+  startAddFactor(req: FactorReq<"startAddFactor">) {
+    return this.factorFlows.startAdd(req);
+  }
+  addFactor(req: FactorReq<"addFactor">) {
+    return this.factorFlows.add(req);
+  }
+  startFactorCheck(req: FactorReq<"startFactorCheck">) {
+    return this.factorFlows.startCheck(req);
+  }
+  confirmFactorCheck(req: FactorReq<"confirmFactorCheck">) {
+    return this.factorFlows.confirmCheck(req);
+  }
+  removeFactor(req: FactorReq<"removeFactor">) {
+    return this.factorFlows.remove(req);
+  }
+  newRecoveryCode(req: FactorReq<"newRecoveryCode">) {
+    return this.factorFlows.newRecoveryCode(req);
+  }
+  useRecoveryCode(req: FactorReq<"useRecoveryCode">) {
+    return this.factorFlows.useRecoveryCode(req);
+  }
+  requestFactorReset(req: FactorReq<"requestFactorReset">) {
+    return this.factorFlows.requestReset(req);
+  }
+  factorReset(claims: CustomerFactorClaims) {
+    return this.factorFlows.resetOf(claims);
+  }
+  confirmFactorReset(req: FactorReq<"confirmFactorReset">) {
+    return this.factorFlows.confirmReset(req);
+  }
+  cancelFactorReset(req: FactorReq<"cancelFactorReset">) {
+    return this.factorFlows.cancelReset(req);
+  }
+  finishFactorReset(req: FactorReq<"finishFactorReset">) {
+    return this.factorFlows.finishReset(req);
   }
 
   // ---- a second login (PR-EQ-013; R1-D-557) -------------------------------------------------------
@@ -3326,6 +3815,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       throw customerRefused("login", "the current login is not this account's");
     if (this.settled(await second.ofAccount(c.tid, c.sub)))
       throw customerRefused("two_logins", "the account has two logins; remove one first");
+    await this.factorFlows.beforeLoginMoves(c.tid, c.sub, jkt);
     // Nothing is said here about the new login: whether it has an account is told only to
     // someone who proved it.
     const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
@@ -3439,6 +3929,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const two = this.loginRef(req.removed);
     const jkt = await this.loginDevice(c, req.dpopProof);
     await this.unlinkable(c, second, two, one);
+    await this.factorFlows.beforeLoginMoves(c.tid, c.sub, jkt);
     const sent = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
     await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, sent.guard);
     // The code goes to the login that stays: whoever holds only the other one cannot do this.

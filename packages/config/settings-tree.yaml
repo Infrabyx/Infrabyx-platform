@@ -784,6 +784,42 @@ keys:
       source: "PR-EQ-013, R1-D-557; IPB-02 §02.4.6.2 auth.otp",
     }
   - {
+      key: int.identity.customer.factors.enabled,
+      tier: "PLATFORM",
+      type: "bool",
+      default: false,
+      change: ["PLT_SECURITY_OFFICER"],
+      mc: "R4",
+      note: "a customer may add a passkey or an authenticator app and sign in with a passkey. Off stops only that: a factor a person has can still be shown, removed and reset",
+      source: "PR-LD-12, PR-LD-28, R1-D-636; IPB-02-02",
+    }
+  - {
+      key: int.identity.customer.factors.mfa_hours,
+      tier: "PLATFORM",
+      type: "int",
+      default: 12,
+      change: ["PLT_SECURITY_OFFICER"],
+      mc: "R4",
+      min: 1,
+      max: 12,
+      tighten: "max",
+      note: "how long a second factor shown on a customer's session counts as MFA, beside a one-time code",
+      source: "PR-LD-28, R1-D-636; IPB-02-02",
+    }
+  - {
+      key: int.identity.customer.factors.reset_wait_hours,
+      tier: "PLATFORM",
+      type: "int",
+      default: 24,
+      change: ["PLT_SECURITY_OFFICER"],
+      mc: "R4",
+      min: 24,
+      max: 168,
+      tighten: "min",
+      note: "wait between a colleague's confirmation and the reset of a customer's lost factors",
+      source: "PR-LD-12, R1-D-636",
+    }
+  - {
       key: int.authz.pdp_url,
       tier: "PLATFORM",
       type: "string",

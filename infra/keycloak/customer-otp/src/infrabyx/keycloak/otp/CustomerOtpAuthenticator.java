@@ -6,6 +6,7 @@
 //                           "<challenge>:<code>" is kept, in the single-use store, for `ttl` seconds.
 //   ipb_otp_step=verify  -> ipb_otp_challenge + ipb_otp_code; at most `attempts` tries per code,
 //                           compared in constant time; a success consumes the challenge.
+// With `ipb.customer.factors=true` as well it takes the steps of `CustomerFactors` (R1-D-636).
 // The code is never logged and never stored in clear. Rate limits and lockouts per account are
 // enforced by the platform before it calls this step, and Keycloak's brute-force protector counts
 // each refused code as a failed login.
@@ -57,6 +58,9 @@ public final class CustomerOtpAuthenticator implements Authenticator {
     String step = context.getHttpRequest().getDecodedFormParameters().getFirst("ipb_otp_step");
     if ("send".equals(step)) send(context, client, user);
     else if ("verify".equals(step)) verify(context, client, user);
+    else if (CustomerFactors.handles(step)
+        && "true".equals(client.getAttribute(CustomerFactors.CLIENT_ATTRIBUTE)))
+      factor(context, step);
     else refuse(context, AuthenticationFlowError.INVALID_CREDENTIALS, "invalid_request");
   }
 
@@ -128,6 +132,20 @@ public final class CustomerOtpAuthenticator implements Authenticator {
       store.replace(key, next);
     }
     refuse(context, AuthenticationFlowError.INVALID_CREDENTIALS, "invalid_grant");
+  }
+
+  /** The passkey, the authenticator app and the recovery code: `CustomerFactors`. */
+  private static void factor(AuthenticationFlowContext context, String step) {
+    CustomerFactors.Answer answer = new CustomerFactors(context).run(step);
+    if (!answer.ok()) refuse(context, AuthenticationFlowError.INVALID_CREDENTIALS, "invalid_grant");
+    else if (answer.body() == null) context.success();
+    else
+      context.challenge(
+          Response.status(Response.Status.ACCEPTED)
+              .type(MediaType.APPLICATION_JSON_TYPE)
+              .header("Cache-Control", "no-store")
+              .entity(answer.body())
+              .build());
   }
 
   private static void refuse(

@@ -220,6 +220,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
     );
     expect(rls.rows).toEqual([
       { relname: "customer_device", relforcerowsecurity: true },
+      { relname: "customer_factor_reset", relforcerowsecurity: true },
       { relname: "customer_otp_challenge", relforcerowsecurity: true },
       { relname: "customer_otp_guard", relforcerowsecurity: true },
       { relname: "customer_second_login", relforcerowsecurity: true },
@@ -892,5 +893,197 @@ describe("accounts nobody signed in to (connectors/0020; owner answer #340 (2), 
       ]);
       expect([claimed, signedIn].filter(Boolean)).toHaveLength(1);
     }
+  });
+});
+
+describe("@IPB-02-02 second factors (connectors/0022, R1-D-636)", () => {
+  const at = Date.now();
+  const DAY = 86_400_000;
+  const device = (userId: string, over: object = {}) => ({
+    id: newId("dev"),
+    tenantId: "tnt_a",
+    userId,
+    jkt: "f".repeat(43),
+    idpSession: `s-${userId}`,
+    refreshHash: sha256Hex(newId("dev")),
+    createdAt: at,
+    lastUsedAt: at,
+    ...over,
+  });
+  const reset = (userId: string, over: object = {}) => ({
+    id: toBase64Url(randomBytes(16)),
+    tenantId: "tnt_a",
+    userId,
+    jkt: "f".repeat(43),
+    requestedAt: at,
+    expiresAt: at + 7 * DAY,
+    ...over,
+  });
+  const confirmation = { by: "kc-f-boss", at, opensAt: at + DAY, expiresAt: at + 8 * DAY };
+  const as = (tenant: string, action: string, sql: string, values: unknown[] = []) =>
+    db.kernel.mutate(
+      withTenant(tenant),
+      (tx) =>
+        (tx as unknown as { query(s: string, v: unknown[]): Promise<unknown> }).query(sql, values),
+      { action },
+    );
+
+  it("a session keeps how it began and the factor shown on it, in its tenant only", async () => {
+    const st = store();
+    const code = device("kc-f-1");
+    const key = device("kc-f-1", { jkt: "g".repeat(43), signedInWith: "passkey" as const });
+    await st.createDevice(code);
+    await st.createDevice(key);
+    expect(await st.factors.setFactor("tnt_b", code.id, { acr: "app", at }, at)).toBe(false);
+    expect(await st.factors.setFactor("tnt_a", code.id, { acr: "app", at }, at)).toBe(true);
+    const read = async (jkt: string) => store().activeDevice("tnt_a", "kc-f-1", jkt);
+    expect(await read(code.jkt)).toMatchObject({ factorAcr: "app", factorAt: at });
+    expect((await read(code.jkt))?.signedInWith).toBeUndefined();
+    expect(await read(key.jkt)).toMatchObject({ signedInWith: "passkey" });
+    expect((await read(key.jkt))?.factorAt).toBeUndefined();
+    // The writer's own cache is dropped at once.
+    await st.activeDevice("tnt_a", "kc-f-1", code.jkt);
+    await st.factors.setFactor("tnt_a", code.id, null, at);
+    expect((await st.activeDevice("tnt_a", "kc-f-1", code.jkt))?.factorAt).toBeUndefined();
+    await st.revokeDevice("tnt_a", code.id, "sign_out", at);
+    expect(await st.factors.setFactor("tnt_a", code.id, { acr: "passkey", at }, at)).toBe(false);
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l
+        where action = 'identity.customer.device.factor'`,
+    );
+    expect(ledger.rows).toHaveLength(4);
+    for (const { j } of ledger.rows) expect(j).not.toContain("kc-f-1");
+  });
+
+  it("a reset request: one open for an account, confirmed once, ended once, in its tenant only", async () => {
+    const st = store();
+    const r = reset("kc-f-2");
+    const same = await Promise.all([
+      st.factors.openReset("tnt_a", r),
+      store().factors.openReset("tnt_a", reset("kc-f-2")),
+    ]);
+    expect(same.filter(Boolean)).toHaveLength(1);
+    const open = (await st.factors.openResetOf("tnt_a", "kc-f-2", at))!;
+    expect(open).toMatchObject({ userId: "kc-f-2", requestedAt: at });
+    expect(await st.factors.openResetOf("tnt_b", "kc-f-2", at)).toBeUndefined();
+    expect(await st.factors.reset("tnt_b", open.id)).toBeUndefined();
+    expect(await st.factors.confirmReset("tnt_b", open.id, confirmation)).toBeUndefined();
+    expect(await st.factors.endReset("tnt_b", open.id, "cancelled", at)).toBe(false);
+    const both = await Promise.all([
+      st.factors.confirmReset("tnt_a", open.id, confirmation),
+      store().factors.confirmReset("tnt_a", open.id, { ...confirmation, by: "kc-f-other" }),
+    ]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(both.find(Boolean)).toMatchObject({ opensAt: at + DAY, expiresAt: at + 8 * DAY });
+    expect(await st.factors.endReset("tnt_a", open.id, "done", at)).toBe(true);
+    expect(await st.factors.endReset("tnt_a", open.id, "done", at)).toBe(false);
+    expect(await st.factors.openResetOf("tnt_a", "kc-f-2", at)).toBeUndefined();
+    expect(await st.factors.openReset("tnt_a", reset("kc-f-2"))).toBe(true);
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l
+        where action like 'identity.customer.factor.reset.%'`,
+    );
+    expect(ledger.rows.length).toBeGreaterThanOrEqual(8);
+    for (const { j } of ledger.rows) expect(j).not.toMatch(/kc-f-(2|boss|other)/);
+  });
+
+  it("an expired request gives way, and a factor shown ends an open one", async () => {
+    const st = store();
+    const old = reset("kc-f-3", { requestedAt: at - 9 * DAY, expiresAt: at - 2 * DAY });
+    expect(await st.factors.openReset("tnt_a", old)).toBe(true);
+    expect(await st.factors.openResetOf("tnt_a", "kc-f-3", at)).toBeUndefined();
+    expect(await st.factors.confirmReset("tnt_a", old.id, confirmation)).toBeUndefined();
+    const next = reset("kc-f-3");
+    expect(await st.factors.openReset("tnt_a", next)).toBe(true);
+    const d = device("kc-f-3");
+    await st.createDevice(d);
+    await st.factors.setFactor("tnt_a", d.id, null, at);
+    expect(await st.factors.openResetOf("tnt_a", "kc-f-3", at)).toBeDefined();
+    await st.factors.setFactor("tnt_a", d.id, { acr: "passkey", at }, at);
+    expect(await st.factors.openResetOf("tnt_a", "kc-f-3", at)).toBeUndefined();
+    const why = await db.admin.query<{ w: string }>(
+      `select end_reason as w from connectors.customer_factor_reset
+        where user_id = 'kc-f-3' order by requested_at`,
+    );
+    expect(why.rows.map((x) => x.w)).toEqual(["expired", "factor_shown"]);
+  });
+
+  it("a hold is seen at once by another process, in its tenant only, until it ends or is over", async () => {
+    const st = store();
+    const hold = (kind: "recovered" | "first", until: number) => ({
+      id: toBase64Url(randomBytes(16)),
+      tenantId: "tnt_a",
+      userId: "kc-f-6",
+      jkt: "h".repeat(43),
+      kind,
+      until,
+    });
+    const [week, minute] = [hold("recovered", at + 7 * DAY), hold("first", at + 60_000)];
+    await st.factors.hold("tnt_a", week);
+    await st.factors.hold("tnt_a", minute);
+    const seen = async (now: number, tenant = "tnt_a") =>
+      (await store().factors.holds(tenant, "kc-f-6", now)).map((x) => x.kind).sort();
+    expect(await seen(at)).toEqual(["first", "recovered"]);
+    expect(await store().factors.holds("tnt_a", "kc-f-6", at)).toContainEqual(week);
+    expect(await seen(at, "tnt_b")).toEqual([]);
+    expect(await seen(at + 61_000)).toEqual(["recovered"]);
+    await st.factors.endHold("tnt_b", week.id, at);
+    expect(await seen(at + 61_000)).toEqual(["recovered"]);
+    await st.factors.endHold("tnt_a", week.id, at);
+    expect(await seen(at)).toEqual(["first"]);
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l where resource_id = $1`,
+      [week.id],
+    );
+    expect(ledger.rows.length).toBeGreaterThanOrEqual(2);
+    for (const { j } of ledger.rows) expect(j).not.toContain("kc-f-6");
+  });
+
+  it("PostgreSQL itself refuses the short ways: no wait, one's own word, a second life, a delete", async () => {
+    const st = store();
+    const r = reset("kc-f-4");
+    await st.factors.openReset("tnt_a", r);
+    await expect(
+      st.factors.confirmReset("tnt_a", r.id, { ...confirmation, opensAt: at + DAY - 1000 }),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      st.factors.confirmReset("tnt_a", r.id, { ...confirmation, by: "kc-f-4" }),
+    ).rejects.toMatchObject({ code: "23514" });
+    // A wait that lies in the past is none.
+    await expect(
+      st.factors.confirmReset("tnt_a", r.id, {
+        ...confirmation,
+        at: at - 2 * DAY,
+        opensAt: at - DAY,
+      }),
+    ).rejects.toMatchObject({ code: "42501" });
+    const T = "connectors.customer_factor_reset";
+    const CONFIRM = "identity.customer.factor.reset.confirm";
+    const END = "identity.customer.factor.reset.end";
+    await expect(
+      as("tnt_a", "some.other.action", `update ${T} set ended_at = now(), end_reason = 'done'`),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      as("tnt_a", END, `update ${T} set opens_at = now(), ended_at = now(), end_reason = 'done'`),
+    ).rejects.toMatchObject({ code: expect.stringMatching(/42501|23514/) });
+    await st.factors.confirmReset("tnt_a", r.id, confirmation);
+    await expect(
+      as("tnt_a", CONFIRM, `update ${T} set confirmed_by = 'kc-f-x' where id = $1`, [r.id]),
+    ).rejects.toMatchObject({ code: "42501" });
+    await st.factors.endReset("tnt_a", r.id, "cancelled", at);
+    await expect(
+      as("tnt_a", END, `update ${T} set ended_at = null, end_reason = null where id = $1`, [r.id]),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(as("tnt_a", END, `delete from ${T}`)).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      as(
+        "tnt_a",
+        "identity.customer.factor.reset.request",
+        `insert into ${T} (id, tenant_id, user_id, jkt, requested_at, confirmed_by, confirmed_at, opens_at, expires_at)
+         values ($1, 'tnt_a', 'kc-f-5', repeat('f', 43), now() - interval '3 days', 'kc-f-x', now() - interval '2 days',
+                 now() - interval '1 day', now() + interval '1 day')`,
+        [toBase64Url(randomBytes(16))],
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 });

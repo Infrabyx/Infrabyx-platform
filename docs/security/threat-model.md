@@ -3712,3 +3712,31 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **D (guessing codes):** the realm's lockout counts here too, so somebody who can sign in at the provider as a person can lock that person out for a while, as at the platform's own page.
 - **Residual:** the provider's word on when the person signed in is the tenant's own trust decision; one that lies about it weakens the first factor only. A product that counts the time of a sign-in for
   which it asked no age counts Keycloak's own time; guide §7ms says so.
+
+### 3.344 A customer's second factor (PR-LD-12, PR-LD-28, R1-D-636)
+
+The stranger here can read the codes to a person's address (a stolen SIM, a read mailbox), so can sign in as that person. Off by default.
+
+- **E (a stranger adds a factor of their own to an account that has one):** every further factor, a removal and a new recovery code need a factor of the account, shown on the same device within five minutes.
+- **E (a stranger leads the account, and its notices, away):** with a factor on the account, a login change, a second login and a verified email need a fresh factor too, at the start and again when the codes are entered.
+- **E (a stranger uses the way back):** the recovery code is needed, or a colleague whom the product allows, with a factor that is older than the request, and then a wait of at least 24 hours. The person is told at every address at each step,
+  and any factor of the account shown meanwhile ends the request. PostgreSQL refuses a shorter wait, a wait dated back and one's own confirmation.
+- **E (a stranger is quicker than the person right after a recovery):** for seven days only the device that recovered the account may add the first factor or move the login. This is written down before the factors go, and it is
+  taken back when nothing was recovered, so that wrong codes leave nothing behind. Only the device that asked for a reset can finish it.
+- **E (two first factors at once):** a first factor is added alone. Of two at the same moment at most one stays.
+- **E (Keycloak's own account pages remove a factor):** a session by code could do that at the realm's `account` client, without a notice and without a line in the ledger. `applyCustomerRealm` now switches that client and
+  `account-console` off in every customer realm. A realm applied before this release has them on until it is applied again.
+- **E (support staff switch a factor off):** no call of the platform does it for them. Each acts for the customer whose device key signed it, and a session with an actor (`act`) is refused.
+- **S (a passkey answer made for another site, person, tenant or moment):** Keycloak checks the site name and origins of the realm, the person's verification, the signature and the counter. The platform makes the challenge from 32 random
+  bytes, binds it to the tenant, the purpose, the account and the device key, and takes one answer, right or wrong.
+- **S (a passkey removed while it signs in):** the passkey and the account are looked at again once the session exists; it is taken back if either is gone.
+- **E (a code alone, or a passkey alone, passes as MFA):** the platform sets `mfa` itself, only with both on one session and while the factor is young enough. The identity provider's own word is dropped.
+- **D and T (guessing):** wrong factors count on a guard of their own: five in a row lock the factors for an hour, and a right code to the login clears nothing. The codes keep working. Keycloak's own guard stands behind it.
+- **I (does an account exist):** the challenge of a sign-in names nobody and each refusal is the same. The ledger has hashes of accounts, and neither codes nor secrets. The secret of an app and the recovery code are shown once. Keycloak
+  keeps the recovery code as a hash and the app's secret in clear in its database, as it does for staff: protect and encrypt that database as before.
+- **D (a stranger with the codes stops the person's way back):** they can cancel a request, use up the three requests of a day, or lock the factors for an hour with wrong answers. They gain nothing by it. Two wrong answers within one second also
+  make Keycloak refuse every sign-in to that account for a minute, as two wrong sign-in codes do today.
+- **D (the platform's database fails after Keycloak made a change):** the answer still goes out, with the recovery code and the notices; `signedOut: false` says that something was not written down.
+- **R:** every factor shown, request, confirmation and end is in the ledger.
+- **Residual:** (1) An account without a factor is as strong as its address; the stranger can then add the first one, and the notice is what tells the person. (2) A colleague who is talked into confirming, with a person who ignores the notices for a day, gives a
+  stranger the account. (3) Keycloak's administrators can remove a credential in its own console: keep that role under the staff rules. (4) The table of reset requests is kept until the owner decides on its deletion (OWNER-QUESTIONS #363).

@@ -1138,6 +1138,54 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "a signed-in customer may add a second login to the account, with a code to each; turn it on after every replica runs a version that knows it. Off stops new links only"
   },
   {
+    "key": "int.identity.customer.factors.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "PR-LD-12, PR-LD-28, R1-D-636; IPB-02-02",
+    "note": "a customer may add a passkey or an authenticator app and sign in with a passkey. Off stops only that: a factor a person has can still be shown, removed and reset"
+  },
+  {
+    "key": "int.identity.customer.factors.mfa_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 12,
+    "min": 1,
+    "max": 12,
+    "locked": false,
+    "tighten": "max",
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "PR-LD-28, R1-D-636; IPB-02-02",
+    "note": "how long a second factor shown on a customer's session counts as MFA, beside a one-time code"
+  },
+  {
+    "key": "int.identity.customer.factors.reset_wait_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 24,
+    "min": 24,
+    "max": 168,
+    "locked": false,
+    "tighten": "min",
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "PR-LD-12, R1-D-636",
+    "note": "wait between a colleague's confirmation and the reset of a customer's lost factors"
+  },
+  {
     "key": "int.authz.pdp_url",
     "tier": "PLATFORM",
     "type": "string",
@@ -7665,6 +7713,9 @@ export type SettingValueMap = {
   "int.identity.customer.dpop.max_skew_seconds": number;
   "int.identity.customer.email_capture.enabled": boolean;
   "int.identity.customer.second_login.enabled": boolean;
+  "int.identity.customer.factors.enabled": boolean;
+  "int.identity.customer.factors.mfa_hours": number;
+  "int.identity.customer.factors.reset_wait_hours": number;
   "int.authz.pdp_url": string | null;
   "int.authz.bundle_version": string | null;
   "int.authz.decision_cache_seconds": number;

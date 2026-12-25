@@ -827,6 +827,40 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     ).rejects.toMatchObject({ code: "IPB-NTF-003" });
   });
 
+  it("a notice about second factors goes out on its own class, with the event and the time (R1-D-636)", async () => {
+    expect(sender().factorNotice).toBeUndefined();
+    const s = notifyOtpSender({
+      notify: svc,
+      classes: {},
+      factorNoticeClasses: { sms: "security.sign_in_code" },
+      context: () => ctx,
+    });
+    expect(s.notice).toBeUndefined();
+    const m = { tenantId: "tnt_a", userId: "kc-user-1", to: "+919800000079" };
+    await s.factorNotice!({
+      ...m,
+      event: "factor_reset_confirmed",
+      opensAt: new Date("2026-12-26T10:00:00Z"),
+      channel: "sms",
+      idempotencyKey: "factor-key-0001",
+    });
+    const rows = await db.admin.query<{ j: string }>(
+      `select row_to_json(n)::text || row_to_json(d)::text as j from notify.notification n
+         join notify.delivery d on d.notification_id = n.id where n.idempotency_key = 'factor-key-0001'`,
+    );
+    expect(rows.rows[0]!.j).toContain("factor_reset_confirmed");
+    expect(rows.rows[0]!.j).toContain("2026-12-26T10:00:00.000Z");
+    expect(rows.rows[0]!.j).not.toContain("9800000079");
+    await expect(
+      s.factorNotice!({
+        ...m,
+        event: "factor_added",
+        channel: "email",
+        idempotencyKey: "factor-key-0002",
+      }),
+    ).rejects.toMatchObject({ code: "IPB-NTF-003" });
+  });
+
   it("a code of another purpose goes out only on a class of its own (PR-EQ-012)", async () => {
     const before = smsVars.length;
     await expect(

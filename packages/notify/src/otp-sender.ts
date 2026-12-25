@@ -30,6 +30,12 @@ export function notifyOtpSender(o: {
    */
   noticeClasses?: Partial<Record<CustomerOtpChannel, string>>;
   /**
+   * The security classes, per channel, that tell a person about their second factors (R1-D-636).
+   * Their variables: `event` (one of `CUSTOMER_FACTOR_EVENTS`) and `opensAt` (when a reset can be
+   * finished, ISO 8601; empty for every other event). Without them adding a factor is refused.
+   */
+  factorNoticeClasses?: Partial<Record<CustomerOtpChannel, string>>;
+  /**
    * The reference a delivery is recorded against. Default `cus:<userId>`. A product whose staff also
    * prove contact points names them here.
    */
@@ -37,34 +43,56 @@ export function notifyOtpSender(o: {
   /** The service context NOTIFY records the delivery under, for the customer's tenant. */
   context(tenantId: string): KernelContext;
 }): CustomerOtpSender {
-  const { notify, noticeClasses } = o;
+  const { notify, noticeClasses, factorNoticeClasses } = o;
+  /** One security notice through the class of its channel; refused unless it went out. */
+  const tell = async (
+    m: {
+      tenantId: string;
+      userId: string;
+      channel: CustomerOtpChannel;
+      to: string;
+      locale?: string;
+      idempotencyKey: string;
+    },
+    classes: Partial<Record<CustomerOtpChannel, string>>,
+    vars: Record<string, string>,
+  ) => {
+    const cls = classes[m.channel];
+    if (!cls)
+      throw new IpbError("IPB-NTF-003", {
+        detail: `no notice class for ${m.channel}`,
+        meta: { channel: m.channel },
+      });
+    const state = await notify.sendSecurityNotice!(o.context(m.tenantId), {
+      class: cls,
+      recipientRef: o.recipientRef?.(m) ?? `cus:${m.userId}`,
+      channel: m.channel,
+      address: m.to,
+      vars,
+      ...(m.locale ? { locale: m.locale } : {}),
+      idempotencyKey: m.idempotencyKey,
+    });
+    if (state !== "sent" && state !== "delivered")
+      throw new IpbError(state === "killed" ? "IPB-NTF-004" : "IPB-NTF-003", {
+        detail: "the notice was not sent",
+        meta: { channel: m.channel, state },
+      });
+  };
   const notice: CustomerOtpSender["notice"] =
     noticeClasses && notify.sendSecurityNotice
-      ? async (m) => {
-          const cls = noticeClasses[m.channel];
-          if (!cls)
-            throw new IpbError("IPB-NTF-003", {
-              detail: `no login notice class for ${m.channel}`,
-              meta: { channel: m.channel },
-            });
-          const state = await notify.sendSecurityNotice!(o.context(m.tenantId), {
-            class: cls,
-            recipientRef: o.recipientRef?.(m) ?? `cus:${m.userId}`,
-            channel: m.channel,
-            address: m.to,
-            vars: { event: m.event, hint: m.hint },
-            ...(m.locale ? { locale: m.locale } : {}),
-            idempotencyKey: m.idempotencyKey,
-          });
-          if (state !== "sent" && state !== "delivered")
-            throw new IpbError(state === "killed" ? "IPB-NTF-004" : "IPB-NTF-003", {
-              detail: "the notice was not sent",
-              meta: { channel: m.channel, state },
-            });
-        }
+      ? (m) => tell(m, noticeClasses, { event: m.event, hint: m.hint })
+      : undefined;
+  const factorNotice: CustomerOtpSender["factorNotice"] =
+    factorNoticeClasses && notify.sendSecurityNotice
+      ? (m) =>
+          tell(m, factorNoticeClasses, {
+            event: m.event,
+            opensAt: m.opensAt?.toISOString() ?? "",
+          })
       : undefined;
   return {
     ...(notice ? { notice } : {}),
+    ...(factorNotice ? { factorNotice } : {}),
     async send(m) {
       const cls = (m.purpose ? o.purposeClasses?.[m.purpose] : o.classes)?.[m.channel];
       if (!cls)

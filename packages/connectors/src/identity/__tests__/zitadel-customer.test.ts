@@ -286,3 +286,35 @@ describe("R1-D-171 a new account's first code does not depend on the session API
     expect(z.live.size).toBe(1);
   });
 });
+
+describe("@IPB-02-02 customers' second factors (R1-D-636)", () => {
+  it("are refused as unsupported on Zitadel, and no session gets a factor from it", async () => {
+    const revocations = new MemoryRevocationStore();
+    const p = new ZitadelCustomerIdentity({
+      baseUrl: Z,
+      orgId: ORG,
+      projectId: "prj",
+      clientId: "client",
+      clientSecret: "secret",
+      redirectUri: "https://app.example.test/cb",
+      loginClient: { userId: "u", token: "t" } as never,
+      store: new MemoryCustomerAuthStore(),
+      replay: new MemoryReplayStore(),
+      revocations,
+      sender: capturingSender().sender,
+      customerRoles: ["IPB_CUSTOMER"],
+      factors: true,
+      mayConfirmFactorReset: async () => true,
+    });
+    const d = testDevice();
+    const t = p.signInProofTarget;
+    const refused = { code: "IPB-PORT-001", meta: { reason: "unsupported" } };
+    const dpopProof = d.proof(t.htm, t.htu);
+    const claims = { tid: T, sub: "u1", deviceId: "dev_x" } as never;
+    await expect(p.startPasskeySignIn({ tenantId: T, dpopProof })).rejects.toMatchObject(refused);
+    await expect(
+      p.startAddFactor({ claims, kind: "app", name: "Asha", dpopProof }),
+    ).rejects.toMatchObject(refused);
+    await expect(p.requestFactorReset({ claims, dpopProof })).rejects.toMatchObject(refused);
+  });
+});
