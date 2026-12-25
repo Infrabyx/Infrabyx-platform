@@ -1,5 +1,12 @@
 # @infrabyx/tenancy
 
+## 1.51.1
+
+### Patch Changes
+
+- Updated dependencies [10f4461]
+  - @infrabyx/config@1.45.0
+
 ## 1.51.0
 
 ### Minor Changes

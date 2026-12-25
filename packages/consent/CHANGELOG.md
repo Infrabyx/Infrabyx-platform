@@ -1,5 +1,13 @@
 # @infrabyx/consent
 
+## 1.9.6
+
+### Patch Changes
+
+- Updated dependencies [10f4461]
+  - @infrabyx/config@1.45.0
+  - @infrabyx/tenancy@1.51.1
+
 ## 1.9.5
 
 ### Patch Changes
