@@ -4383,6 +4383,15 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mk. An approval request altered in the database (`@infrabyx/tenancy` minor; PR-LD-33; R1-D-625)
+
+A security fix; nothing is switched on. The engine now compares the payload of a request with the digest that was taken when it was made: when it is approved, and again before it runs, for every way to
+run it (`decide`, `execute`, the timers, `consumeIn`, a mandate). Before, it did so for sealed payloads only.
+
+- **What you see:** `ApprovalAlteredError` (`status` 409, a kind of `ConflictError`), and `approvals.request.altered` in the ledger (not for `consumeIn` or inside `kernel.ambient`, where your own transaction rolls back: record it yourself there). Reject or cancel the request and look into who changed it.
+- **Migration `tenancy` 0049:** the ids, `action`, `risk_class`, `payload_digest`, `payload_class`, the maker, `required_checkers`, `levels`, `delay_minutes` and `financial` of a request can no longer be updated (42501); `summary` and `diff` can only be emptied. A product that updates one of them must stop; so must a test of yours that does it by hand.
+- **Open requests:** they go on as they are. The one exception is a payload that held an object with its own `toJSON` other than a date, for example a `URL`: raise it again.
+
 ## 7mj. A mailbox as an intake (`@infrabyx/notify`, `@infrabyx/connectors`, `@infrabyx/contracts` minors; PR-OH-38; ADR-0021; R1-D-621)
 
 Mail that people write to an address of yours becomes whatever you make of it: a ticket, a task, a document. The platform reads the mailbox, checks each message and hands it to you once. It is off, and

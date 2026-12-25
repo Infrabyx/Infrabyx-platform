@@ -471,6 +471,7 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0046_approval_ten_levels.sql",
       "@infrabyx/tenancy/0047_approval_entity_and_approver_run.sql",
       "@infrabyx/tenancy/0048_staff_device_events.sql",
+      "@infrabyx/tenancy/0049_approval_content_guard.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");

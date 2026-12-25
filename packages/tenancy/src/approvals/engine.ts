@@ -29,7 +29,7 @@ import {
 import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, newId, type SecretKey } from "@infrabyx/crypto";
 import { isAgentPrincipal } from "../context.js";
-import { ConflictError, KernelGuardError, NotFoundError } from "../errors.js";
+import { ApprovalAlteredError, ConflictError, KernelGuardError, NotFoundError } from "../errors.js";
 import type { FieldCrypto } from "../field-crypto.js";
 import type { ScopedBranchReadOptions } from "../kernel.js";
 import { principalUserId } from "../principal-user.js";
@@ -48,6 +48,9 @@ import {
 } from "./checker.js";
 
 export type { ApprovalStopReason, ApproverScope } from "./checker.js";
+
+/** The classes whose payload `request` seals. */
+const SEALED_CLASSES: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
 
 export type ApprovalState =
   "pending" | "approved" | "rejected" | "cancelled" | "executed" | "expired";
@@ -545,11 +548,14 @@ export class ApprovalsEngine implements ApprovalGateway {
     const cls = input.payloadDataClass ?? "INTERNAL";
     if (cls === "SECRET") throw new Error("SECRET data never enters an approval payload");
     const id = newId("apr");
-    const digest = canonicalDigest(input.payload);
+    // Refuses what is not JSON; the digest is then taken of what is stored, so that it can be
+    // compared with what is read back (PR-LD-33).
+    canonicalDigest(input.payload);
     let payload: string | null = JSON.stringify(input.payload);
+    const digest = canonicalDigest(JSON.parse(payload));
     let enc: Buffer | null = null;
     let keyId: string | null = null;
-    if (cls === "CONFIDENTIAL" || cls === "REGULATED") {
+    if (SEALED_CLASSES.includes(cls)) {
       if (!this.o.fieldCrypto) throw new Error(`${cls} approval payloads need FieldCrypto`);
       const sealed = await this.o.fieldCrypto.encryptField(ctx.tenantId, cls, payload, {
         table: "tenancy.approval_request",
@@ -728,7 +734,7 @@ export class ApprovalsEngine implements ApprovalGateway {
   ): Promise<ApprovalRecord> {
     if (isAgentPrincipal(ctx))
       throw new IpbError("IPB-SEC-004", { detail: "agents are makers only" });
-    return this.o.kernel.mutate(
+    return this.mutate(
       ctx,
       async (tx) => {
         const row = await this.load(tx, id, true);
@@ -742,6 +748,8 @@ export class ApprovalsEngine implements ApprovalGateway {
         const who = this.checkerOf(tx);
         const refusal = await this.checkerRefusal(who, row, level);
         if (refusal) throw refusal;
+        // An altered request can be refused, never approved. A sealed one is opened when it runs.
+        if (decision === "approve") this.assertUnaltered(row);
         // Where any level names an entity, a person is one person under both their ids at every level.
         const person =
           row.run_delayed_as || row.levels?.some((l) => l.entityRef) ? await who.person() : null;
@@ -836,7 +844,7 @@ export class ApprovalsEngine implements ApprovalGateway {
 
   /** Execute an approved request once its delay window has passed (IPB-SEC-008 before that). */
   async execute(ctx: KernelContext, id: string): Promise<ApprovalRecord> {
-    return this.o.kernel.mutate(
+    return this.mutate(
       ctx,
       async (tx) => {
         const row = await this.load(tx, id, true);
@@ -911,7 +919,7 @@ export class ApprovalsEngine implements ApprovalGateway {
     );
     if (!("principal" in first)) return first;
     try {
-      return await this.o.kernel.mutate(
+      return await this.mutate(
         first,
         async (tx) => {
           const row = await mine(tx);
@@ -925,6 +933,7 @@ export class ApprovalsEngine implements ApprovalGateway {
           );
         },
         { action: "approvals.request.execute" },
+        { ctx, run: { trigger: { ...trigger } } }, // the timer's refusal, not the approver's
       );
     } catch (e) {
       if (!(e instanceof ApproverCheckFailed)) throw e;
@@ -1110,7 +1119,7 @@ export class ApprovalsEngine implements ApprovalGateway {
       });
     }
     if (isAgentPrincipal(ctx)) refuse("agent", "agents never move money (IPB-02-10)");
-    return this.o.kernel.mutate(
+    return this.mutate(
       ctx,
       async (tx) => {
         let row: Row;
@@ -1190,8 +1199,6 @@ export class ApprovalsEngine implements ApprovalGateway {
       });
     await this.assertMayRun(tx, row);
     const payload = await this.payloadOf(tx, row);
-    if (canonicalDigest(payload) !== row.payload_digest)
-      throw new Error("approval payload digest mismatch");
     await this.o.audit.record(tx, {
       action: "approvals.request.consume",
       resourceType: "approval_request",
@@ -1543,6 +1550,8 @@ export class ApprovalsEngine implements ApprovalGateway {
 
   private async runExecutor(tx: Tx, row: Row, run: Record<string, unknown> = {}): Promise<Row> {
     const policy = this.policies.get(row.action);
+    // Also for an action without executor here: whoever acts on "executed" acts on the payload.
+    this.assertUnaltered(row);
     if (policy?.execute) {
       const payload = await this.payloadOf(tx, row);
       // Bound to this execution's transaction and request, and refused once the executor has
@@ -1592,9 +1601,56 @@ export class ApprovalsEngine implements ApprovalGateway {
     return next;
   }
 
+  /**
+   * The payload is the one the request was made with (PR-LD-33; R1-D-625): in clear, by its digest;
+   * a sealed one only where its class is sealed, and by its digest once it is `opened`.
+   */
+  private assertUnaltered(row: Row, opened?: unknown): void {
+    const sealed = row.payload_enc !== null;
+    if (sealed && !SEALED_CLASSES.includes(row.payload_class))
+      throw new ApprovalAlteredError(row.id);
+    if (sealed && opened === undefined) return;
+    if (canonicalDigest(sealed ? opened : row.payload) !== row.payload_digest)
+      throw new ApprovalAlteredError(row.id);
+  }
+
+  /**
+   * A mutation of the engine's own; an altered request is ledgered after it was rolled back, by
+   * `noteAs`, or whoever asked. Inside an ambient transaction the entry shares that one's fate.
+   */
+  private async mutate<T>(
+    ctx: KernelContext,
+    fn: (tx: Tx) => Promise<T>,
+    opts: { action: string },
+    noteAs: { ctx: KernelContext; run?: Record<string, unknown> } = { ctx },
+  ): Promise<T> {
+    try {
+      return await this.o.kernel.mutate(ctx, fn, opts);
+    } catch (e) {
+      if (e instanceof ApprovalAlteredError)
+        await this.o.kernel
+          .mutate(
+            noteAs.ctx,
+            (tx) =>
+              this.o.audit.record(tx, {
+                action: "approvals.request.altered",
+                resourceType: "approval_request",
+                resourceId: e.requestId,
+                after: { refused: opts.action, ...noteAs.run },
+              }),
+            { action: "approvals.request.altered" },
+          )
+          // The refusal matters more than its entry: a ledger that fails must not hide it.
+          .catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** The payload as the request was made, opened when it is sealed; an altered one is refused. */
   private async payloadOf(tx: Tx, row: Row): Promise<Record<string, unknown>> {
-    if (row.payload) return row.payload;
-    if (!row.payload_enc || !row.payload_key_id || !this.o.fieldCrypto)
+    this.assertUnaltered(row);
+    if (row.payload_enc === null) return row.payload!;
+    if (!row.payload_key_id || !this.o.fieldCrypto)
       throw new Error("encrypted payload needs FieldCrypto");
     const text = await this.o.fieldCrypto.decryptFieldText(
       tx.ctx.tenantId,
@@ -1602,8 +1658,7 @@ export class ApprovalsEngine implements ApprovalGateway {
       { table: "tenancy.approval_request", column: "payload", rowId: row.id },
     );
     const payload = JSON.parse(text) as Record<string, unknown>;
-    if (canonicalDigest(payload) !== row.payload_digest)
-      throw new Error("approval payload digest mismatch");
+    this.assertUnaltered(row, payload);
     return payload;
   }
 

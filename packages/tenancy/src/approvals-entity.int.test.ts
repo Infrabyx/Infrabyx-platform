@@ -72,6 +72,19 @@ const due = (id: string) =>
     "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = $1",
     [id],
   );
+/** Change a request in a way its content guard (tenancy/0049) refuses, as only a test needs. */
+const unguardedContent = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const guard = (what: string) =>
+    db.admin.query(
+      `alter table tenancy.approval_request ${what} trigger approval_request_content_guard`,
+    );
+  await guard("disable");
+  try {
+    return await fn();
+  } finally {
+    await guard("enable");
+  }
+};
 const row = async (id: string) =>
   (await db.admin.query("select * from tenancy.approval_request where id = $1", [id])).rows[0];
 const assign = (userId: string, entityRef: string | null, revoked = false) =>
@@ -280,9 +293,11 @@ describe("a level that names a legal entity (PR-OH-22)", () => {
     expect((await engine.get(maker(), id)).requiredCheckers).toBe(30);
     await expect(make("ref.level", levels(11))).rejects.toThrow(/1 to 10 levels/);
     await expect(
-      db.admin.query(
-        "update tenancy.approval_request set levels = levels || levels where id = $1",
-        [id],
+      unguardedContent(() =>
+        db.admin.query(
+          "update tenancy.approval_request set levels = levels || levels where id = $1",
+          [id],
+        ),
       ),
     ).rejects.toThrow(/levels_check/);
   });
