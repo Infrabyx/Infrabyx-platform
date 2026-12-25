@@ -1,5 +1,12 @@
 # @infrabyx/brand
 
+## 1.4.13
+
+### Patch Changes
+
+- Updated dependencies [1ffc49c]
+  - @infrabyx/tenancy@1.51.0
+
 ## 1.4.12
 
 ### Patch Changes

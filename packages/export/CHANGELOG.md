@@ -1,5 +1,12 @@
 # @infrabyx/export
 
+## 1.27.3
+
+### Patch Changes
+
+- Updated dependencies [1ffc49c]
+  - @infrabyx/tenancy@1.51.0
+
 ## 1.27.2
 
 ### Patch Changes
