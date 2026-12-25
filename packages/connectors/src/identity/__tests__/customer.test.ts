@@ -11,7 +11,7 @@ import {
   type PortHealth,
   type VerifiedClaims,
 } from "@infrabyx/contracts";
-import { MemoryReplayStore } from "@infrabyx/crypto";
+import { sha256Hex, MemoryReplayStore } from "@infrabyx/crypto";
 import { MemoryRevocationStore, stepUpChallenge, type TokenVerifier } from "../common.js";
 import {
   assertCustomerStepUp,
@@ -404,14 +404,119 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     });
     // With 48 h, only tnt_a's 25 h challenge is too young as well; nothing in tnt_b is due.
     expect(runs.map((r) => r.value)).toEqual([
-      { challenges: 0, guards: 0, devices: 0 },
-      { challenges: 0, guards: 0, devices: 0 },
+      { challenges: 0, guards: 0, devices: 0, keys: 0 },
+      { challenges: 0, guards: 0, devices: 0, keys: 0 },
     ]);
     const job24 = new CustomerSignInRetention({ store, now: () => now, batch: 1 });
-    expect(await job24.purgeTenant("tnt_a")).toEqual({ challenges: 1, guards: 0, devices: 0 });
+    expect(await job24.purgeTenant("tnt_a")).toEqual({
+      challenges: 1,
+      guards: 0,
+      devices: 0,
+      keys: 0,
+    });
     expect(await store.getChallenge("tnt_a", "c-old")).toBeUndefined();
     expect(await store.getChallenge("tnt_a", "c-new")).toBeDefined();
-    expect(await job24.purgeTenant("tnt_b")).toEqual({ challenges: 1, guards: 0, devices: 0 });
+    expect(await job24.purgeTenant("tnt_b")).toEqual({
+      challenges: 1,
+      guards: 0,
+      devices: 0,
+      keys: 0,
+    });
+  });
+
+  it("PR-OH-40: the ordinary sign-out keeps the key alone; every other way out forgets it", async () => {
+    let now = Date.now();
+    const DAY = 24 * H;
+    const store = new MemoryCustomerAuthStore();
+    const mail = capturingSender();
+    const revocations = new MemoryRevocationStore();
+    const make = (settings = {}) =>
+      new FakeCustomerIdp({
+        store,
+        replay: new MemoryReplayStore(),
+        revocations,
+        sender: mail.sender,
+        now: () => now,
+        settings,
+      });
+    const p = make();
+    const t = p.signInProofTarget;
+    const login = "+919811111140";
+    const browser = testDevice();
+    const kept = async (sub: string) => {
+      const n = await store.knownKeys.forget("tnt_a", sub);
+      return n;
+    };
+    const signIn = async (d = browser) => {
+      now += 61_000;
+      const at = () => d.proof(t.htm, t.htu, { iat: Math.floor(now / 1000) });
+      const c = await p.startChallenge({
+        tenantId: "tnt_a",
+        channel: "sms",
+        login,
+        dpopProof: at(),
+      });
+      const s = await p.verifyChallenge({
+        tenantId: "tnt_a",
+        challengeId: c.challengeId,
+        code: mail.inbox.get(login)!,
+        dpopProof: at(),
+        deviceLabel: "phone",
+      });
+      const row = (await store.deviceByRefresh("tnt_a", sha256Hex(s.refreshToken)))!;
+      return { tid: "tnt_a", sub: row.userId, deviceId: row.id };
+    };
+    const a = await signIn();
+    await p.signOut(a);
+    await p.signOut(a); // Twice does nothing.
+    expect(await p.listDevices("tnt_a", a.sub)).toEqual([]);
+    expect(await kept(a.sub)).toBe(1);
+
+    // Signing in again uses the kept key up; removing the device leaves nothing.
+    await p.signOut(await signIn());
+    const again = await signIn();
+    expect(await kept(a.sub)).toBe(0);
+    await p.revokeDevice("tnt_a", again.sub, again.deviceId);
+    expect(await kept(a.sub)).toBe(0);
+
+    // "Sign out everywhere", from another browser, and the end of the account.
+    for (const end of [
+      () => p.signOutEverywhere("tnt_a", a.sub),
+      () => p.forgetDevices("tnt_a", a.sub),
+    ]) {
+      await p.signOut(await signIn());
+      await signIn(testDevice());
+      await end();
+      expect(await kept(a.sub)).toBe(0);
+    }
+
+    // 30 days, or fewer by the setting, or none.
+    const job = (days?: number) =>
+      new CustomerSignInRetention({
+        store,
+        now: () => now,
+        settings: async (k) => (k.endsWith("signed_out_key_days") ? days : undefined),
+      });
+    await p.signOut(await signIn());
+    now += 29 * DAY;
+    expect((await job().purgeTenant("tnt_a")).keys).toBe(0);
+    expect((await job(29).purgeTenant("tnt_a")).keys).toBe(0);
+    now += 1000;
+    expect((await job(29).purgeTenant("tnt_a")).keys).toBe(1);
+    await p.signOut(await signIn());
+    now += 30 * DAY + 1000;
+    expect((await job().purgeTenant("tnt_a")).keys).toBe(1);
+    await make({ signedOutKeyDays: 0 }).signOut(await signIn());
+    expect(await kept(a.sub)).toBe(0);
+
+    // When the key cannot be kept the person is signed out all the same, and the row goes.
+    const keep = store.knownKeys.keep;
+    store.knownKeys.keep = async () => {
+      throw new Error("the database is away");
+    };
+    await p.signOut(await signIn());
+    store.knownKeys.keep = keep;
+    expect(await store.listDevices("tnt_a", a.sub)).toEqual([]);
   });
 
   it("unbinding a device deletes it at once; closing the account deletes every device", async () => {

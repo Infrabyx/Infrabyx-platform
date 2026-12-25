@@ -4014,8 +4014,7 @@ await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
 ```
 
 - **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
-- **After a sign-out the browser counts as a stranger's** at the next sign-in, although an earlier version of this section said otherwise: `revokeDevice` and `signOutEverywhere` forget the device at once
-  (owner answer #86). The shares of "everybody else" then apply. A way to keep the key for a limited time is PR-OH-40 and waits for the owner's answer to question #358.
+- **After a sign-out:** the browser stays known for 30 days when you call `signOut` (§7mu). `revokeDevice` and `signOutEverywhere` forget the device at once (owner answer #86), and the shares of "everybody else" then apply.
 - **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
 - Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
 - **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
@@ -4382,6 +4381,30 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
   could be read". Show a line with a low `confidence` beside its place in the picture, and let a person confirm amounts and numbers.
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
+
+## 7mu. A sign-out that remembers the browser (minor of `contracts`, `connectors`, `config`; PR-OH-40; R1-D-637)
+
+Until now every sign-out forgot the browser, so the next code to it was counted among the strangers' (§7lr). An ordinary sign-out now keeps the thumbprint of the browser's key for 30 days, and nothing else of the session.
+
+**What to do:** apply migration `connectors/0024`, load the settings, and let your "Sign out" button call the new method with the request's own claims:
+
+```ts
+await identity.signOut(claims); // from verifyRequest
+```
+
+| The person or you …                                              | Call                | The key                              |
+| ---------------------------------------------------------------- | ------------------- | ------------------------------------ |
+| signs out                                                        | `signOut`           | stays known for 30 days              |
+| removes a device from the list                                   | `revokeDevice`      | is forgotten at once, as before      |
+| signs out everywhere                                             | `signOutEverywhere` | all are forgotten at once            |
+| closes the account, or it is erased                              | `forgetDevices`     | all are forgotten at once            |
+| changes the login or a second factor, which signs the others out | by itself           | all but this browser's are forgotten |
+
+- **What stays:** the key's thumbprint, the account and the day (`connectors.customer_known_key`). No label, no session, no address. `listDevices` does not show it.
+- **What it gives:** only the known device's part of the codes and tries of §7lr. It signs nobody in and proves nothing about a person.
+- **Shorten it** with `int.identity.customer.retention.signed_out_key_days` (platform tier, R4): 0 to 30, never longer. 0 forgets at once.
+- **`CustomerSignInRetention` deletes what is due;** you run it already. Its answer has one number more, `keys`.
+- **Say it in your privacy notice** where you list what stays after a sign-out.
 
 ## 7mt. A second factor and passkeys for customers (minor of `contracts`, `connectors`, `config`, `notify`; PR-LD-12, PR-LD-28; R1-D-636)
 

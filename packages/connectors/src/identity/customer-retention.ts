@@ -1,7 +1,8 @@
 // Retention of customer sign-in state (owner answer #86, R1-D-22, R1-D-23). A scheduled job runs
 // per tenant through `TenantSweep` and deletes, each deletion ledgered in the same transaction:
 // a challenge 24 hours after it expired, a guard row once its lockout window has ended, and a device
-// 12 months after its last use. Each period is a setting. A device the customer unbinds, or every
+// 12 months after its last use. The key of a browser that signed out in the ordinary way goes 30 days
+// later (`int.identity.customer.retention.signed_out_key_days`, #358, PR-OH-40). Each period is a setting. A device the customer unbinds, or every
 // device of a closed account, is deleted at once by the IDENTITY adapter, not by this job. Sign-in
 // events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
 // below the settings (migration `connectors/0005`).
@@ -109,14 +110,16 @@ export class CustomerSignInRetention {
       guardsEndedBefore: now - r.guardGraceSeconds * 1000,
       sendWindowMs: s.sendWindowSeconds * 1000,
       lockoutMs: s.lockoutSeconds * 1000,
+      keysSignedOutBefore: now - s.signedOutKeyDays * 24 * HOUR,
     };
-    const total: CustomerPurgeCounts = { challenges: 0, guards: 0, devices: 0 };
+    const total: CustomerPurgeCounts = { challenges: 0, guards: 0, devices: 0, keys: 0 };
     for (;;) {
       const n = await this.o.store.purge(tenantId, cutoffs, this.batch);
       total.challenges += n.challenges;
       total.guards += n.guards;
       total.devices += n.devices;
-      if (Math.max(n.challenges, n.guards, n.devices) < this.batch) return total;
+      total.keys = (total.keys ?? 0) + (n.keys ?? 0);
+      if (Math.max(n.challenges, n.guards, n.devices, n.keys ?? 0) < this.batch) return total;
     }
   }
 

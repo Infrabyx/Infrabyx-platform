@@ -3740,3 +3740,15 @@ The stranger here can read the codes to a person's address (a stolen SIM, a read
 - **R:** every factor shown, request, confirmation and end is in the ledger.
 - **Residual:** (1) An account without a factor is as strong as its address; the stranger can then add the first one, and the notice is what tells the person. (2) A colleague who is talked into confirming, with a person who ignores the notices for a day, gives a
   stranger the account. (3) Keycloak's administrators can remove a credential in its own console: keep that role under the staff rules. (4) The table of reset requests is kept until the owner decides on its deletion (OWNER-QUESTIONS #363).
+
+### 3.345 A browser that signed out stays known (PR-OH-40, R1-D-637)
+
+After an ordinary sign-out the thumbprint of the browser's key stays for up to 30 days, so that a stranger's requests do not use up the person's codes.
+
+- **E (the kept key as a way in):** it signs nobody in. It only decides on which part of the limits a request for a code counts, and the request must be signed with the private key, which does not leave the browser.
+- **I (more is kept than needed):** the thumbprint, the account and the day of the sign-out, in a table of its own. The row with the label, the session and the hash of the refresh token is deleted in the same transaction, or alone when the key
+  cannot be kept.
+- **T (it is kept longer than allowed):** the setting only shortens the 30 days, and an older key counts as a stranger's even before the job has deleted it. "Remove this device", "sign out everywhere", a revocation for a security reason, a
+  change of login or factor and the end of the account delete it at once.
+- **S (the next user of a shared browser):** gets the known device's part of the codes for that account, not the account. Nobody is told that the browser is known.
+- **R:** every deletion is in the ledger with a hash of the account.

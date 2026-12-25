@@ -738,6 +738,18 @@ keys:
       source: "OWNER-QUESTIONS #86; R1-D-22, R1-D-23",
     }
   - {
+      key: int.identity.customer.retention.signed_out_key_days,
+      tier: "PLATFORM",
+      type: "int",
+      default: 30,
+      change: ["PLT_SECURITY_OFFICER"],
+      mc: "R4",
+      min: 0,
+      max: 30,
+      note: "days after an ordinary sign-out that the browser's key stays known; 0 keeps none",
+      source: "OWNER-QUESTIONS #358; R1-D-632, R1-D-637",
+    }
+  - {
       key: int.identity.customer.dpop.max_age_seconds,
       tier: "PLATFORM",
       type: "int",

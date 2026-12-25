@@ -369,7 +369,14 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
         expect(await p.listDevices("tnt_a", sub)).toEqual([]);
         expect(await p.signOutEverywhere!("tnt_a", sub)).toEqual({ signedOut: 0 });
         const c = await signInAgain();
-        expect((await call(p, c.device, c.session.accessToken)).sub).toBe(sub);
+        const mine = await call(p, c.device, c.session.accessToken);
+        expect(mine.sub).toBe(sub);
+        // PR-OH-40: the ordinary sign-out ends this session as well.
+        await p.signOut!(mine);
+        await expect(call(p, c.device, c.session.accessToken)).rejects.toMatchObject({
+          code: "IPB-IDN-001",
+        });
+        expect(await p.listDevices("tnt_a", sub)).toEqual([]);
         await p.forgetDevices("tnt_a", sub);
         await expect(call(p, c.device, c.session.accessToken)).rejects.toMatchObject({
           code: "IPB-IDN-001",

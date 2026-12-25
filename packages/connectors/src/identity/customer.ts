@@ -83,6 +83,8 @@ export interface CustomerIdentitySettings {
   dpopMaxSkewSeconds: number;
   factorMfaHours: number;
   factorResetWaitHours: number;
+  /** Days after an ordinary sign-out that the browser's key stays known; 0 keeps none. */
+  signedOutKeyDays: number;
 }
 
 /** Setting key, default and bounds of each value (the registry in @infrabyx/config holds the same). */
@@ -173,6 +175,12 @@ export const CUSTOMER_IDENTITY_SETTINGS: Readonly<
     default: 24,
     min: 24,
     max: 168,
+  },
+  signedOutKeyDays: {
+    key: "int.identity.customer.retention.signed_out_key_days",
+    default: 30,
+    min: 0,
+    max: 30,
   },
 });
 
@@ -645,11 +653,26 @@ export interface CustomerRetentionCutoffs {
   /** The guard's send window and lockout (`int.identity.customer.otp.*`), which end a guard row. */
   sendWindowMs: number;
   lockoutMs: number;
+  /** Keys of ordinary sign-outs before this (PR-OH-40). */
+  keysSignedOutBefore?: number;
 }
 export interface CustomerPurgeCounts {
   challenges: number;
   guards: number;
   devices: number;
+  /** Keys kept after an ordinary sign-out; absent from a store without them. */
+  keys?: number;
+}
+
+/**
+ * The keys of browsers that signed out in the ordinary way (`connectors/0024`, PR-OH-40): the
+ * thumbprint, the account and the day. They only say that a code is asked for by a known browser.
+ */
+export interface CustomerKnownKeyStore {
+  /** In one transaction: delete a device that was signed out, and keep its key. False if there was none. */
+  keep(tenantId: string, deviceId: string, now: number): Promise<boolean>;
+  /** Forget this key of the account, or without one all of them; how many there were. */
+  forget(tenantId: string, userId: string, jkt?: string): Promise<number>;
 }
 
 /** A guard row is done once its lock, its send window and a lockout after its last failure ended. */
@@ -785,6 +808,8 @@ export interface CustomerAuthStore {
   unusedAccounts?: UnusedAccountStore;
   /** Second factors shown and reset requests (`connectors/0022`, R1-D-636); without it `unsupported`. */
   factors?: CustomerFactorStore;
+  /** Optional for stores written before PR-OH-40: `signOut` then forgets the browser at once. */
+  knownKeys?: CustomerKnownKeyStore;
 }
 
 /**
@@ -882,6 +907,10 @@ const accountHash = (userId: string) => sha256Hex(`customer:${userId}`);
 /** Thrown inside a purge transaction that found nothing due, so it rolls back unledgered. */
 const NOTHING_DUE = Symbol("nothing due");
 const LOGIN_TAKEN = Symbol("login taken");
+const DAY_MS = 86_400_000;
+/** The latest an ordinary sign-out may be for the browser to count as known (PR-OH-40). */
+const signedOutSince = (s: CustomerIdentitySettings, now: number) =>
+  now - s.signedOutKeyDays * DAY_MS;
 
 function attemptChecks(
   c: ChallengeRecord | undefined,
@@ -986,6 +1015,24 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     return ok;
   }
 
+  /** Tenant, account and key: when it signed out. */
+  private readonly keys = new Map<string, number>();
+  readonly knownKeys: CustomerKnownKeyStore = {
+    keep: async (tenantId, deviceId, now) => {
+      const d = this.devices.get(deviceId);
+      if (d?.tenantId !== tenantId || d.revokedReason !== "sign_out") return false;
+      this.devices.delete(deviceId);
+      this.keys.set(`${tenantId}|${d.userId}|${d.jkt}`, now);
+      return true;
+    },
+    forget: async (tenantId, userId, jkt) => {
+      const due = [...this.keys.keys()].filter((k) =>
+        jkt ? k === `${tenantId}|${userId}|${jkt}` : k.startsWith(`${tenantId}|${userId}|`),
+      );
+      for (const k of due) this.keys.delete(k);
+      return due.length;
+    },
+  };
   private readonly resets = new Map<string, FactorResetRecord & { why?: FactorResetEnd }>();
   readonly factors: CustomerFactorStore = {
     hold: async (_tenantId, h) => this.saveChallenge(holdRow(h)),
@@ -1156,9 +1203,13 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
         d.tenantId === tenantId &&
         d.userId === userId &&
         d.jkt === asker?.jkt &&
-        (d.revokedAt === undefined || d.revokedReason === "sign_out"),
+        (d.revokedAt === undefined ||
+          (d.revokedReason === "sign_out" && d.revokedAt > signedOutSince(s, now))),
     );
-    const guard = asker ? guardRef(userId, known, asker) : undefined;
+    const kept = this.keys.get(`${tenantId}|${userId}|${asker?.jkt}`);
+    const guard = asker
+      ? guardRef(userId, known || (kept ?? 0) > signedOutSince(s, now), asker)
+      : undefined;
     const keys = guardKeys(userId, guard ?? {});
     const r = admitSendBy(this.guardSet(tenantId, keys, now), guard ?? {}, s, now);
     if (!r.ok) throw limited(r.reason, r.retryAfterMs);
@@ -1222,6 +1273,7 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       throw new Error("the account is being closed");
     this.unused.delete(k);
     this.devices.set(d.id, { ...d });
+    this.keys.delete(`${k}|${d.jkt}`);
   }
   async deviceByRefresh(tenantId: string, refreshHash: string) {
     for (const d of this.devices.values())
@@ -1286,7 +1338,14 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       guards: take(this.guards, (k, g) => k.startsWith(`${tenantId}|`) && guardEnded(g, c)),
       devices: take(
         this.devices,
-        (_k, d) => d.tenantId === tenantId && d.lastUsedAt < c.devicesUnusedSince,
+        (_k, d) =>
+          d.tenantId === tenantId &&
+          (d.lastUsedAt < c.devicesUnusedSince ||
+            (d.revokedReason === "sign_out" && d.revokedAt! < (c.keysSignedOutBefore ?? 0))),
+      ),
+      keys: take(
+        this.keys,
+        (k, at) => k.startsWith(`${tenantId}|`) && at < (c.keysSignedOutBefore ?? 0),
       ),
     };
   }
@@ -1824,8 +1883,11 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         const d = await tx.query(
           `select 1 from connectors.customer_device
             where tenant_id = $1 and user_id = $2 and jkt = $3
-              and (revoked_at is null or revoked_reason = 'sign_out') limit 1`,
-          [tenantId, userId, asker.jkt],
+              and (revoked_at is null or (revoked_reason = 'sign_out' and revoked_at > $4))
+           union all
+           select 1 from connectors.customer_known_key
+            where tenant_id = $1 and user_id = $2 and jkt = $3 and signed_out_at > $4 limit 1`,
+          [tenantId, userId, asker.jkt, iso(signedOutSince(s, now))],
         );
         guard = guardRef(userId, d.rows.length > 0, asker);
       }
@@ -1995,6 +2057,11 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           iso(d.createdAt),
         ],
       );
+      // An active device again: the kept key has done its work.
+      await tx.query(
+        "delete from connectors.customer_known_key where tenant_id = $1 and user_id = $2 and jkt = $3",
+        [d.tenantId, d.userId, d.jkt],
+      );
       // Only a passkey session needs the column of 0022.
       if (d.signedInWith)
         await tx.query("update connectors.customer_device set signed_in_with = $2 where id = $1", [
@@ -2112,6 +2179,58 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     if (gone) this.cache.delete(`${tenantId}|${gone.user_id}|${gone.jkt}`);
     return gone !== undefined;
   }
+
+  readonly knownKeys: CustomerKnownKeyStore = {
+    keep: async (tenantId, deviceId, now) => {
+      const gone = await this.mutate(tenantId, "identity.customer.device.delete", async (tx) => {
+        const r = await tx.query<{ user_id: string; jkt: string }>(
+          `delete from connectors.customer_device where id = $1 and revoked_reason = 'sign_out'
+           returning user_id, jkt`,
+          [deviceId],
+        );
+        const d = r.rows[0];
+        if (d)
+          await tx.query(
+            `insert into connectors.customer_known_key (tenant_id, user_id, jkt, signed_out_at)
+             values ($1, $2, $3, $4)
+             on conflict (tenant_id, user_id, jkt) do update set signed_out_at = excluded.signed_out_at`,
+            [tenantId, d.user_id, d.jkt, iso(now)],
+          );
+        await this.o.audit.record(tx as never, {
+          action: "identity.customer.device.delete",
+          resourceType: "identity.customer_device",
+          resourceId: deviceId,
+          after: { reason: "signed_out", found: d !== undefined, key_kept: d !== undefined },
+        });
+        return d;
+      });
+      if (gone) this.cache.delete(`${tenantId}|${gone.user_id}|${gone.jkt}`);
+      return gone !== undefined;
+    },
+    forget: async (tenantId, userId, jkt) => {
+      const action = "identity.customer.known_key.delete";
+      try {
+        return await this.mutate(tenantId, action, async (tx) => {
+          const r = await tx.query(
+            `delete from connectors.customer_known_key
+              where tenant_id = $1 and user_id = $2 and ($3::text is null or jkt = $3) returning 1`,
+            [tenantId, userId, jkt ?? null],
+          );
+          if (!r.rows.length) throw NOTHING_DUE;
+          await this.o.audit.record(tx as never, {
+            action,
+            resourceType: "identity.customer_known_key",
+            resourceId: accountHash(userId),
+            after: { deleted: r.rows.length },
+          });
+          return r.rows.length;
+        });
+      } catch (e) {
+        if (e === NOTHING_DUE) return 0;
+        throw e;
+      }
+    },
+  };
 
   /** A login change or retirement in the ledger, by the account's hash (no login, PR-UDF-034). */
   async recordAccountEvent(tenantId: string, userId: string, action: string): Promise<void> {
@@ -2259,15 +2378,24 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         );
         const devices = await tx.query<{ id: string; user_id: string; jkt: string }>(
           `delete from connectors.customer_device where id in (
-             select id from connectors.customer_device where last_used_at < $1
+             select id from connectors.customer_device
+              where last_used_at < $1 or (revoked_reason = 'sign_out' and revoked_at < $3)
               order by last_used_at, id limit $2)
            returning id, user_id, jkt`,
-          [iso(c.devicesUnusedSince), limit],
+          [iso(c.devicesUnusedSince), limit, iso(c.keysSignedOutBefore ?? 0)],
+        );
+        const keys = await tx.query<{ user_id: string; jkt: string }>(
+          `delete from connectors.customer_known_key where (user_id, jkt) in (
+             select user_id, jkt from connectors.customer_known_key where signed_out_at < $1
+              order by signed_out_at, user_id, jkt limit $2)
+           returning user_id, jkt`,
+          [iso(c.keysSignedOutBefore ?? 0), limit],
         );
         const all = [
           ...challenges.rows.map((x) => ["identity.customer_otp_challenge", x.id] as const),
           ...guards.rows.map((x) => ["identity.customer_otp_guard", x.id] as const),
           ...devices.rows.map((x) => ["identity.customer_device", x.id] as const),
+          ...keys.rows.map((x) => ["identity.customer_known_key", accountHash(x.user_id)] as const),
         ];
         // Nothing due: roll back and ledger nothing.
         if (!all.length) throw NOTHING_DUE;
@@ -2283,10 +2411,11 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           challenges: challenges.rows.length,
           guards: guards.rows.length,
           devices: devices.rows.length,
+          keys: keys.rows.length,
         };
       });
     } catch (e) {
-      if (e === NOTHING_DUE) return { challenges: 0, guards: 0, devices: 0 };
+      if (e === NOTHING_DUE) return { challenges: 0, guards: 0, devices: 0, keys: 0 };
       throw e;
     }
   }
@@ -2610,6 +2739,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         } catch (e) {
           errors.push(e);
         }
+    // Every other browser, so the ones that signed out before too.
+    await this.base.store.knownKeys
+      ?.forget(tenantId, userId)
+      .catch((e: unknown) => void errors.push(e));
     return errors;
   }
 
@@ -2990,6 +3123,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         // One device that fails never keeps the others signed in.
         errors.push(e);
       }
+    // After the devices: a sign-out that ran at the same moment may just have kept a key.
+    await this.base.store.knownKeys
+      ?.forget(tenantId, userId)
+      .catch((e: unknown) => void errors.push(e));
     await this.base.store.recordAccountEvent?.(
       tenantId,
       userId,
@@ -3000,10 +3137,29 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     return { signedOut };
   }
 
+  /**
+   * The ordinary sign-out (PR-OH-40; OWNER-QUESTIONS #358, R1-D-637). What is kept is the key's
+   * thumbprint, so that the same browser is not a stranger's when it asks for the next code.
+   */
+  async signOut(c: CustomerLoginClaims): Promise<void> {
+    const { store } = this.base;
+    const d = (await store.listDevices(c.tid, c.sub)).find((x) => x.id === c.deviceId);
+    if (!d) return;
+    if (!store.knownKeys || this.s.signedOutKeyDays === 0) return this.unbind(d);
+    await this.revoke(d, "sign_out");
+    try {
+      await store.knownKeys.keep(c.tid, d.id, this.now);
+    } catch {
+      // Signed out it is; rather forget the browser than keep its whole row.
+      await store.deleteDevice(c.tid, d.id, "unbound");
+    }
+  }
+
   private async unbind(d: DeviceRecord): Promise<void> {
     await this.revoke(d, "sign_out");
-    // Unbinding forgets the device at once (owner answer #86, R1-D-23).
+    // Unbinding forgets the device at once (owner answer #86, R1-D-23), and a key kept before.
     await this.base.store.deleteDevice(d.tenantId, d.id, "unbound");
+    await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt);
   }
 
   /**
@@ -4016,6 +4172,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       if (d.revokedAt === undefined) await this.revoke(d, "revoked");
       await this.base.store.deleteDevice(tenantId, d.id, "account_closed");
     }
+    await this.base.store.knownKeys?.forget(tenantId, userId);
   }
 
   private async revoke(d: DeviceRecord, reason: DeviceRevocationReason): Promise<void> {
@@ -4029,6 +4186,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       reason === "key_mismatch" ? "security" : "logout",
     );
     await this.idpEndSession(d.userId, d.idpSession).catch(() => undefined);
+    if (reason !== "sign_out") await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt);
   }
 
   private publicDevice(d: DeviceRecord): CustomerDevice {
