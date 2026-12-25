@@ -1,5 +1,6 @@
 // Request context (IPB-02-13): built only from verified token claims, never from a header,
 // query parameter or body. Carried on AsyncLocalStorage for code that has no explicit ctx.
+import { isApprovedRun } from "./approved-run.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
@@ -129,7 +130,9 @@ export function assertValidContext(ctx: KernelContext): void {
   }
   if (
     ctx.scope === "platform" &&
-    (isAgentPrincipal(ctx) || !ctx.principal.roles.some(isPlatformRole))
+    (isAgentPrincipal(ctx) ||
+      // One run of the timers that was approved in platform scope needs no role (PR-EQ-056).
+      !(ctx.principal.roles.some(isPlatformRole) || isApprovedRun(ctx)))
   ) {
     throw new IpbError("IPB-SEC-005", { detail: "a platform context needs a PLT_* role" });
   }

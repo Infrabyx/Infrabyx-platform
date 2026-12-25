@@ -4014,8 +4014,8 @@ await identity.startChallenge({ tenantId, channel, login, dpopProof, source });
 ```
 
 - **Do this:** pass `source` where a person asks for a sign-in code. Only a hash of it is kept, together with the account.
-- **Keep the device key** after a sign-out (IndexedDB, Keychain or Keystore): a device that its owner signed out is still known, one revoked
-  for another reason is not.
+- **After a sign-out the browser counts as a stranger's** at the next sign-in, although an earlier version of this section said otherwise: `revokeDevice` and `signOutEverywhere` forget the device at once
+  (owner answer #86). The shares of "everybody else" then apply. A way to keep the key for a limited time is PR-OH-40 and waits for the owner's answer to question #358.
 - **A new device** now locks after seven wrong codes, not ten. The answer is the same `IPB-SEC-019` with `retryAfterSeconds`.
 - Calls that run in the product's own sign-in (step-up, change of login, e-mail) count the device's part by themselves.
 - **Your own store:** a `CustomerAuthStore` of your own that ignores the new argument `asker` counts on the account as before.
@@ -4382,6 +4382,19 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
   could be read". Show a line with a low `confidence` beside its place in the picture, and let a person confirm amounts and numbers.
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
+
+## 7mn. Delayed actions of the platform's own tenant (`@infrabyx/tenancy` and `@infrabyx/workflow` minor; PR-EQ-056; R1-D-628)
+
+Every product is affected that has a delayed approval in the platform's own tenant (`tnt_platform`): a change of a setting of the tier PLATFORM, PLAN or BRAND, the publication of a rule set or parameter
+schedule of the platform's, or an action of your own that platform staff approve with a waiting time. Until now the timer tried it five times and reported it as failed.
+
+- **Migration `tenancy` 0050 before the new version starts.** No change in your code if you use `createWorkflow` or `ApprovalWorkflow`.
+- **It runs in platform scope only if every approval was given in platform scope.** An action approved before the migration, and one already reported as failed, is run by a person as before:
+  `approvals.execute(ctx, id)` in a platform context.
+- **Your executor** gets the timer as principal (`svc_workflow_timers`, role `SVC_WORKFLOW`) with `tx.ctx.scope === "platform"`. It and its observers may read with `tx` and with `tx.ctx` itself while the run
+  goes on. Wait for everything you start. A copy of the context (`{ ...tx.ctx }`), one kept for later, and code that asks for a `PLT_*` role are refused.
+- **After a restore that writes the rows anew** the waiting platform actions are run by a person.
+- **A timer of your own** calls `approvals.executeDue(ctx, id, { kind: "timer", ref })` in place of `execute`. Remove any platform role or scope you gave to the timer as a work-around.
 
 ## 7mm. An approval rule that cannot be read refuses (`@infrabyx/workflow` minor; PR-EQ-054 (2); R1-D-627)
 

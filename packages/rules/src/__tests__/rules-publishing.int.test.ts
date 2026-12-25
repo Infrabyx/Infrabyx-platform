@@ -259,3 +259,25 @@ describe("a draft's full answers", () => {
     expect(kept.rows[0].t).not.toMatch(/777001|999999999/);
   });
 });
+
+it("PR-EQ-056: a schedule of the platform's is published by the timer once its delay is over", async () => {
+  const key = "stat.test.by_timer";
+  await svc.createSchedule(staff, { key });
+  const { version } = await svc.saveScheduleDraft(staff, key, schedule(9));
+  const { approvalId } = await svc.publishSchedule(staff, key, version);
+  const timer: KernelContext = {
+    tenantId: "tnt_platform",
+    principal: { id: "svc_workflow_timers", type: "service", roles: ["SVC_WORKFLOW"] },
+  };
+  const trigger = { kind: "timer", ref: "sca_x" } as const;
+  await approvals.decide(legal, approvalId, "approve");
+  expect(await code(approvals.executeDue(timer, approvalId, trigger))).toBe("IPB-SEC-008");
+  await db.admin.query(
+    "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = $1",
+    [approvalId],
+  );
+  // As the timer did until now, without the scope the approval was given in.
+  expect(await code(approvals.execute(timer, approvalId))).not.toBeNull();
+  await approvals.executeDue(timer, approvalId, trigger);
+  expect((await svc.getSchedule(staff, key)).state).toBe("published");
+});

@@ -3665,3 +3665,13 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
   the tenant's rule leaves out is refused by the rule, and by the fault when the rule cannot be read.
 - **D:** approvals stop while the settings cannot be read. The same database holds both, so there is little that would have worked. One tenant's unreadable rule does not stop the timers of others.
 - **Residual:** a tenant's list that names none of the action's own roles counts as no list (OWNER-QUESTIONS #359).
+
+### 3.339 Platform scope for one approved run of the timer (PR-EQ-056, R1-D-628)
+
+- **E (the timer as a way into platform scope):** the timer has no platform role. The engine opens a context for one approved request, which the kernel knows by identity, with the `tx.ctx`
+  of its transactions; any other copy, and all of them after the run, are refused. Only a service with `SVC_WORKFLOW` may ask, and only for a request of the platform's own tenant.
+- **E (an approval inside the tenant used for a platform change):** the database records the scope of each decision from the transaction that makes it; one approval without platform scope is enough for the
+  run to have none.
+- **R:** the run's ledger entry names the service, the scheduled action and the platform scope.
+- **Residual:** code that holds the application's database role can set the scope of its own transaction, as before; an executor runs with platform scope for as long as its transaction lasts, so it is
+  reviewed like any code that platform staff run.

@@ -26,6 +26,7 @@ import type {
   Tx,
   UnitOutcome,
 } from "@infrabyx/contracts/kernel";
+import { sameApprovedRun } from "./approved-run.js";
 import {
   BRANCH_ID_PATTERN,
   MAX_BRANCH_IDS,
@@ -678,7 +679,7 @@ export function withKernelSandbox(
   const out: KernelContext = { ...ctx };
   delete out.sandbox;
   if (typeof sandbox === "boolean") out.sandbox = sandbox;
-  return out;
+  return sameApprovedRun(ctx, out);
 }
 
 /**

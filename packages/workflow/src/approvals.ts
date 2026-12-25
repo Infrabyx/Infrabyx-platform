@@ -5,6 +5,7 @@
 // 24 hours (or the tenant's shorter `mc.reminder_hours`), escalated to ORG_ADMIN at 48 hours and
 // expired at `expires_at`. The engine stays the only place a request is decided or executed.
 import { IpbError } from "@infrabyx/contracts/errors";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
   AuditSink,
   KernelContext,
@@ -472,9 +473,10 @@ export class ApprovalWorkflow implements ApprovalObserver {
       // A mandate approval is used by the mandate adapter only: its timer has nothing to run.
       if (r.action === MANDATE_APPROVAL_ACTION) return "stale";
       // In the approver's name where the request says so; a failed check stops it (`onStopped`).
-      if (r.runDelayedAs === "approver")
-        await this.approvals.executeAsApprover(ctx, r.id, { kind: "timer", ref: sca.id });
-      else await this.approvals.execute(ctx, r.id);
+      const trigger = { kind: "timer", ref: sca.id } as const;
+      if (r.runDelayedAs === "approver") await this.approvals.executeAsApprover(ctx, r.id, trigger);
+      // In platform scope where, and only where, it was approved in platform scope (PR-EQ-056).
+      else await this.approvals.executeDue(ctx, r.id, trigger);
       return "done";
     } catch (e) {
       // A conflict or "expired" means "already settled" only when the request says so: an executor may
@@ -528,7 +530,9 @@ export class ApprovalWorkflow implements ApprovalObserver {
     const sca = r.rows[0];
     if (!sca) return;
     // Who is told must not depend on a rule that cannot be read: that may be why the action failed.
-    const roles = await this.recipients(tx, sca.action).catch(() => [APPROVAL_ESCALATION_ROLE]);
+    const roles = (await this.byPlatform(tx, sca.approval_id))
+      ? await this.approvals.checkerRolesFor({ ...tx.ctx, scope: "platform" }, sca.action)
+      : await this.recipients(tx, sca.action).catch(() => [APPROVAL_ESCALATION_ROLE]);
     for (const role of roles)
       await this.o.inbox.raise(tx, {
         type: "job_failed",
@@ -544,6 +548,17 @@ export class ApprovalWorkflow implements ApprovalObserver {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /** Whether every approval of a request was given in platform scope (`tenancy/0050`). */
+  private async byPlatform(tx: Tx, approvalId: string): Promise<boolean> {
+    if (tx.ctx.tenantId !== PLATFORM_TENANT_ID) return false;
+    const r = await tx.query<{ all: boolean | null }>(
+      `select bool_and(scope = 'platform') as all from tenancy.approval_decision
+        where request_id = $1 and decision = 'approve'`,
+      [approvalId],
+    );
+    return r.rows[0]?.all === true;
+  }
 
   private async closed(
     tx: Tx,
