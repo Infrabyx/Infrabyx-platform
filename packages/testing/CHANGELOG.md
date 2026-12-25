@@ -1,5 +1,16 @@
 # @infrabyx/testing
 
+## 1.74.2
+
+### Patch Changes
+
+- Updated dependencies [10f4461]
+  - @infrabyx/config@1.45.0
+  - @infrabyx/audit@1.14.52
+  - @infrabyx/fakes@1.26.1
+  - @infrabyx/seed@1.7.6
+  - @infrabyx/tenancy@1.51.1
+
 ## 1.74.1
 
 ### Patch Changes
