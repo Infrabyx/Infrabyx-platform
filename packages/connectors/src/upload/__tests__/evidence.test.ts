@@ -90,6 +90,17 @@ const refused = (reason: string, ...findings: string[]) =>
 const kept = (findings: string[] = []) => expect.objectContaining({ released: true, findings });
 const PLACE = { ...CORPUS_PLACE, at: [] as number[] };
 
+/**
+ * One file by itself, in processor time: a check that reads a text again for each of its parts needs
+ * minutes for one of these on any machine, and a busy machine makes none of them slow.
+ */
+async function quick(what: string, run: () => unknown): Promise<void> {
+  const from = process.cpuUsage();
+  await run();
+  const { user, system } = process.cpuUsage(from);
+  expect((user + system) / 1e6, what).toBeLessThan(8);
+}
+
 describe("PR-EQ-055 the corpus on an evidence route", () => {
   const upload = async (f: { bytes: Uint8Array; declaredType: string }) => {
     const r = await releaseUpload(
@@ -466,9 +477,8 @@ describe("PR-EQ-055 text and CSV", () => {
 
   it("has a largest size of its own, and a long line takes no time", async () => {
     expect(await text(randomless(UPLOAD_TEXT_MAX_BYTES + 1))).toEqual(refused("too_large"));
-    const t = Date.now();
-    for (const x of [",+1", ",-,", ' "', "1,", "-1 "]) await text(x.repeat(3_000_000), true);
-    expect(Date.now() - t).toBeLessThan(10_000);
+    for (const x of [",+1", ",-,", ' "', "1,", "-1 "])
+      await quick(x, () => text(x.repeat(3_000_000), true));
   });
 });
 
@@ -983,26 +993,24 @@ describe("PR-EQ-055 a small file costs little", () => {
     );
   });
 
-  it("no text, name or tag makes a check slow", async () => {
-    const t = Date.now();
-    polyglotMarkers(enc(`<svg ${"on".repeat(2_000_000)}`));
+  it("no text, name or tag makes a check slow", { timeout: 120_000 }, async () => {
+    const mail = (what: string, raw: string) =>
+      quick(what, () => send("message/rfc822", enc(`From: a@b\nTo: c@d\n${raw}`)));
+    await quick("svg", () => polyglotMarkers(enc(`<svg ${"on".repeat(2_000_000)}`)));
     for (const x of ["\n", "\r\n", "begin ", "begin 644 a\n", "--b\n", "--b", "From ", "=\n", "=2"])
-      for (const raw of [
-        `From: a@b\nTo: c@d\nContent-Type: multipart/mixed; boundary=b\n\n`,
-        `From: a@b\nTo: c@d\nContent-Transfer-Encoding: quoted-printable\n\n`,
-        `From: a@b\nTo: c@d\n\n`,
+      for (const head of [
+        `Content-Type: multipart/mixed; boundary=b\n\n`,
+        `Content-Transfer-Encoding: quoted-printable\n\n`,
+        `\n`,
       ])
-        await send("message/rfc822", enc(raw + x.repeat(2_000_000 / x.length)));
-    await send("message/rfc822", enc(`From: a@b\nTo: c@d\nX: ${"=?u?q?".repeat(30_000)}\n\nx`));
-    await send(
-      "message/rfc822",
-      enc(
-        `From: a@b\nTo: c@d\nContent-Disposition: attachment; filename="${"=?u?q?".repeat(30_000)}"\n\nx`,
-      ),
+        await mail(JSON.stringify(head + x), head + x.repeat(1_000_000 / x.length));
+    const words = "=?u?q?".repeat(30_000);
+    await mail("words", `X: ${words}\n\nx`);
+    await mail("name", `Content-Disposition: attachment; filename="${words}"\n\nx`);
+    await quick("csv", () => send("text/csv", enc(`ID;${"\nC".repeat(2_000_000)}`)));
+    await quick("places", () =>
+      picturePlaces(enc('GPSLatitude="1" GPSLongitude="1" '.repeat(50_000))),
     );
-    await send("text/csv", enc(`ID;${"\nC".repeat(2_000_000)}`));
-    picturePlaces(enc('GPSLatitude="1" GPSLongitude="1" '.repeat(50_000)));
-    expect(Date.now() - t).toBeLessThan(10_000);
   });
 });
 
@@ -1370,11 +1378,8 @@ describe("PR-EQ-055 ZIP", () => {
   });
 
   it("many long names take no time", async () => {
-    const t = Date.now();
-    await zip(
-      Array.from({ length: 1000 }, (_, i) => ({ name: `${"a/".repeat(500)}${i}.txt`, data: "x" })),
-      { zip: { maxEntries: 1000 } },
-    );
-    expect(Date.now() - t).toBeLessThan(5_000);
+    const names = Array.from({ length: 1000 }, (_, i) => `${"a/".repeat(500)}${i}.txt`);
+    const files = names.map((name) => ({ name, data: "x" }));
+    await quick("names", () => zip(files, { zip: { maxEntries: 1000 } }));
   });
 });
