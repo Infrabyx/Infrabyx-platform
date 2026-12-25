@@ -6,7 +6,7 @@
 // server's refusal above still applies. The product opens it with Ctrl+K through its
 // `ShortcutRegistry`, focusing `#palette-query`. Results are grouped, each a heading and a list.
 import { messages, type Messages } from "../i18n/messages.js";
-import type { SearchHit, SearchResult } from "../search/index.js";
+import { minQueryLength, type SearchHit, type SearchResult } from "../search/index.js";
 import { SearchGuard } from "./search-guard.js";
 import { searchGuardText } from "./search-text.js";
 
@@ -18,6 +18,7 @@ export function CommandPalette({
   query,
   recent = [],
   csrfToken,
+  minLength,
   t = en,
 }: {
   /** The route the form posts to. */
@@ -29,6 +30,8 @@ export function CommandPalette({
   /** Recently opened items (records and pages, not queries). */
   recent?: readonly SearchHit[];
   csrfToken?: string;
+  /** The shortest query (default 3); give your `globalSearch` the same number. */
+  minLength?: number;
   t?: Messages;
 }) {
   const refused = result?.status === "refused" ? result : undefined;
@@ -68,7 +71,7 @@ export function CommandPalette({
         </div>
       </form>
       <p className="ibx-field__error ibx-search-error" id="palette-refusal" role="alert">
-        {refused ? t.t(refused.messageKey, { min: 3 }) : null}
+        {refused ? t.t(refused.messageKey, { min: minQueryLength({ minLength }) }) : null}
         {refused?.code === "IPB-UX-003" ? (
           <span className="ibx-palette__code">
             {" "}
@@ -80,7 +83,8 @@ export function CommandPalette({
         formId="palette-form"
         inputId="palette-query"
         errorId="palette-refusal"
-        text={searchGuardText(t)}
+        text={searchGuardText(t, { minLength })}
+        minLength={minLength}
       />
       {result?.status === "ok" ? <SearchResults result={result} t={t} /> : null}
       {!result && recent.length ? (

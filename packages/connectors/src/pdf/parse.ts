@@ -1924,6 +1924,86 @@ export function extractPdfText(bytes: Uint8Array, limits: PdfParseLimits): Parse
   return { pages, pageCount: list.length, truncated };
 }
 
+/** What a program that draws a file would leave out without a word (`pdf-pictures`, R1-D-643). */
+export interface PdfGaps {
+  pageCount: number;
+  /** Pages whose drawing is not there or cannot be read. */
+  unreadable: number[];
+  /** Pages with a font of many scripts (`Type0`) that is named but not in the file. */
+  fontMissing: number[];
+  /** Pages with a picture, or the mask of one, of more dots than any drawing program can hold. */
+  tooLarge: number[];
+}
+/** Filters that a drawing program knows and this parser does not: such a stream is not judged. */
+const DRAWN_FILTERS = new Set(["LZWDecode", "LZW", "RunLengthDecode", "RL"]);
+const DECODED = new Set(["FlateDecode", "Fl", "ASCII85Decode", "A85", "ASCIIHexDecode", "AHx"]);
+const MAX_RESOURCES = 10_000;
+/** Four bytes for each dot of it are 2 GiB. */
+const MAX_PICTURE_DOTS = 2 ** 29;
+
+/** Looks through the pages named, or all of them. Run it in the worker. */
+export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[] | null): PdfGaps {
+  const doc = new Doc(bytes, limits);
+  doc.open();
+  const list = pageList(doc);
+  const readable = (v: PdfValue): boolean => {
+    const s = doc.resolve(v);
+    if (!isStream(s)) return false;
+    const f = doc.resolve(s.dict.get("Filter"));
+    const names = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) => nameOf(doc.resolve(x)));
+    try {
+      if (doc.decode(s)) return true;
+    } catch (e) {
+      // Too large to look through; the drawing program has limits of its own.
+      if (e instanceof PdfRefusal && e.code === "IPB-SEC-013") return true;
+      throw e;
+    }
+    const other = names.filter((n) => !DECODED.has(n ?? ""));
+    return other.length > 0 && other.every((n) => DRAWN_FILTERS.has(n ?? ""));
+  };
+  const out: PdfGaps = {
+    pageCount: list.length,
+    unreadable: [],
+    fontMissing: [],
+    tooLarge: [],
+  };
+  const dots = (x: PdfDict) =>
+    num(doc.resolve(x.get("Width"))) * num(doc.resolve(x.get("Height"))) > MAX_PICTURE_DOTS;
+  /** What the page's resources, and those of the forms on it, name and cannot give. */
+  const look = (n: number, r: PdfDict | null, seen: Set<PdfDict>): void => {
+    if (!r || seen.has(r)) return;
+    seen.add(r);
+    if (seen.size > MAX_RESOURCES) throw limit(`more than ${MAX_RESOURCES} resources on a page`);
+    for (const v of doc.dict(r.get("Font"))?.values() ?? []) {
+      const font = doc.dict(v);
+      if (nameOf(doc.resolve(font?.get("Subtype"))) !== "Type0") continue;
+      const below = doc.resolve(font!.get("DescendantFonts"));
+      const own = doc.dict(Array.isArray(below) ? below[0] : undefined);
+      const about = doc.dict(own?.get("FontDescriptor"));
+      if (!["FontFile", "FontFile2", "FontFile3"].some((k) => isStream(doc.resolve(about?.get(k)))))
+        out.fontMissing.push(n);
+    }
+    for (const v of doc.dict(r.get("XObject"))?.values() ?? []) {
+      const x = doc.dict(v);
+      if (!x) continue;
+      const masks = [doc.dict(x.get("SMask")), doc.dict(x.get("Mask"))];
+      if ([x, ...masks].some((p) => p && dots(p))) out.tooLarge.push(n);
+      if (nameOf(doc.resolve(x.get("Subtype"))) === "Form")
+        look(n, doc.dict(x.get("Resources")), seen);
+    }
+  };
+  for (const n of only ?? list.map((_, i) => i + 1)) {
+    const page = list[n - 1];
+    if (!page) continue;
+    const c = page.dict.get("Contents");
+    const parts = doc.resolve(c);
+    if (c !== undefined && c !== null)
+      if (!(Array.isArray(parts) ? parts : [c]).every(readable)) out.unreadable.push(n);
+    look(n, page.resources, new Set());
+  }
+  return out;
+}
+
 /** For `mark-core.ts`, which imports nothing by itself. */
 export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 });
 
@@ -1931,6 +2011,7 @@ export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 
 
 export const PDF_TEXT_WORKER_TASK = "infrabyx-pdf-text";
 export const PDF_MARK_WORKER_TASK = "infrabyx-pdf-mark";
+export const PDF_GAPS_WORKER_TASK = "infrabyx-pdf-gaps";
 
 export type WorkerReply<T = ParsedPdf> =
   { ok: true; result: T } | { ok: false; code: PdfRefusalCode; reason: string; detail: string };
@@ -1940,6 +2021,7 @@ const job = workerData as {
   bytes?: ArrayBuffer;
   limits?: PdfParseLimits;
   plan?: MarkJob;
+  pages?: number[];
 } | null;
 
 function failed(e: unknown): WorkerReply {
@@ -1970,6 +2052,14 @@ if (!isMainThread && parentPort && job?.bytes && job.limits) {
       reply = { ok: true, result: extractPdfText(bytes, limits) };
     } catch (e) {
       reply = failed(e);
+    }
+    port.postMessage(reply);
+  } else if (job.task === PDF_GAPS_WORKER_TASK) {
+    let reply: WorkerReply<PdfGaps>;
+    try {
+      reply = { ok: true, result: pdfGaps(bytes, limits, job.pages ?? null) };
+    } catch (e) {
+      reply = failed(e) as WorkerReply<PdfGaps>;
     }
     port.postMessage(reply);
   } else if (job.task === PDF_MARK_WORKER_TASK && job.plan) {

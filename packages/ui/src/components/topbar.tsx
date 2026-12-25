@@ -60,6 +60,7 @@ export function TopSearch({
   csrfToken,
   icon,
   id = "top-search",
+  minLength,
   t = en,
 }: {
   action: string;
@@ -69,6 +70,8 @@ export function TopSearch({
   csrfToken?: string;
   icon?: ReactNode;
   id?: string;
+  /** The shortest query (default 3); give your `globalSearch` the same number. */
+  minLength?: number;
   t?: Messages;
 }) {
   const hintId = shortcut ? `${id}-hint` : undefined;
@@ -112,7 +115,13 @@ export function TopSearch({
         id={errorId}
         role="alert"
       />
-      <SearchGuard formId={formId} inputId={id} errorId={errorId} text={searchGuardText(t)} />
+      <SearchGuard
+        formId={formId}
+        inputId={id}
+        errorId={errorId}
+        text={searchGuardText(t, { minLength })}
+        minLength={minLength}
+      />
     </form>
   );
 }

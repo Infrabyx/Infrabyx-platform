@@ -64,7 +64,7 @@ export async function readPdf(
 
 /** One worker per call: resource limits, an empty environment, terminated at the deadline. */
 export function inPdfWorker<T>(
-  job: { task: string; body: Uint8Array; limits: PdfParseLimits; plan?: MarkJob },
+  job: { task: string; body: Uint8Array; limits: PdfParseLimits; plan?: MarkJob; pages?: number[] },
   o: { memoryMb: number; timeoutMs: number; adapter: string },
 ): Promise<T> {
   const copy = new Uint8Array(job.body.byteLength);
@@ -72,7 +72,7 @@ export function inPdfWorker<T>(
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const worker = new Worker(WORKER_URL, {
-      workerData: { task: job.task, bytes: copy.buffer, limits: job.limits, plan: job.plan },
+      workerData: { ...job, body: undefined, bytes: copy.buffer },
       transferList: [copy.buffer],
       env: {},
       execArgv: [],

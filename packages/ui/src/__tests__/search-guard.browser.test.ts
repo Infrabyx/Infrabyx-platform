@@ -177,5 +177,48 @@ for (const engine of engines) {
         expect(sent[0]).toContain("q=Borrower+12");
         await page.context().close();
       }, 30_000);
+
+    it("a GSTIN with a person's PAN says why it is refused; a company's is sent (PR-LD-31)", async () => {
+      const { page, sent } = await open();
+      await page.fill("#top-search", "27ABCPE1234F1Z5");
+      await page.press("#top-search", "Enter");
+      await page.waitForFunction(
+        () =>
+          /contains a person's PAN/.test(document.querySelector("#top-search-error")!.textContent!),
+        undefined,
+        { timeout: 5_000 },
+      );
+      expect(await page.inputValue("#top-search")).toBe("");
+      expect(sent).toEqual([]);
+      await page.fill("#top-search", "27ABCCE1234F1Z5");
+      await Promise.all([
+        page.waitForURL(`${ORIGIN}/search/run`),
+        page.press("#top-search", "Enter"),
+      ]);
+      expect(sent).toHaveLength(1);
+      await page.context().close();
+    }, 30_000);
+
+    it("a product's own form with the shortest length 1 (PR-LD-32)", async () => {
+      const { page, sent } = await open();
+      const say = async (q: string) => {
+        await page.fill("#own-q", q);
+        await page.press("#own-q", "Enter");
+        await page.waitForFunction(
+          () => document.querySelector("#own-error")!.textContent !== "",
+          undefined,
+          { timeout: 5_000 },
+        );
+        return page.textContent("#own-error");
+      };
+      expect(await say("  ")).toBe("Type what you are looking for.");
+      expect(await say("2345 6789 0124")).toBe("Search by name or reference instead.");
+      expect(sent).toEqual([]);
+      await page.fill("#own-q", "PF");
+      await Promise.all([page.waitForURL(`${ORIGIN}/search/own`), page.press("#own-q", "Enter")]);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("q=PF");
+      await page.context().close();
+    }, 30_000);
   });
 }

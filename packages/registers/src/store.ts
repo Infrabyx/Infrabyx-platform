@@ -40,9 +40,11 @@ import { canonicalDigest, newId, sha256Hex, type BlindIndexer } from "@infrabyx/
 import {
   assertNoDerivedGiven,
   checkDerived,
+  constantsOf,
   dateIn,
   deriveRow,
   hasDerived,
+  type DeriveOptions,
   type RegisterConstant,
 } from "./derive.js";
 import type { BusinessCalendar } from "@infrabyx/regcalc";
@@ -140,6 +142,12 @@ export interface RegisterRowVersion {
   approvalId: string | null;
   /** Written into a closed period (PR-FBX-67), under a post-close approval. */
   postClose: boolean;
+  /**
+   * The constants (`@name`) its derived columns read, as they were then; only in a store with
+   * `tenantConstants`, and absent when they read none (PR-LDC-75). Kept in clear: never a secret.
+   * `deriveRow` with these, and the date it was written on as `today`, gives the row again.
+   */
+  constants?: Readonly<Record<string, RegisterConstant>>;
   retainUntil: Date;
   createdBy: string;
   createdAt: Date;
@@ -176,6 +184,17 @@ export interface RegisterStoreOptions {
   derive?: {
     calendar?: BusinessCalendar;
     constants?: (code: string) => Readonly<Record<string, RegisterConstant>> | undefined;
+    /**
+     * Constants that differ from tenant to tenant, such as a limit the tenant set for itself
+     * (LawDocsComply PR-LDC-75): the values that hold for `tx.ctx.tenantId` at `at`, each before
+     * the one of the same name in `constants`. Read with `tx`, the row's own transaction, so under
+     * the tenant's own row-level security; what it throws refuses the row.
+     */
+    tenantConstants?: (
+      tx: Tx,
+      code: string,
+      at: Date,
+    ) => Promise<Readonly<Record<string, RegisterConstant>> | undefined>;
     timeZone?: string;
   };
   /**
@@ -265,6 +284,10 @@ export interface RegisterPage {
   nextCursor: string | null;
 }
 
+type Used = Readonly<Record<string, RegisterConstant>>;
+/** `registers/0006` holds four times as much, in the database's own form. */
+const MAX_CONSTANTS_CHARS = 4096;
+
 interface Row {
   row_id: string;
   version: number;
@@ -279,6 +302,8 @@ interface Row {
   post_close?: boolean;
   /** Absent before migration 0004; named only when set (a source-fed sheet). */
   source_id?: string | null;
+  /** Absent before migration 0006; named only when set. */
+  constants?: Used | null;
   retain_until: Date;
   created_by: string;
   created_at: Date;
@@ -304,6 +329,7 @@ const toVersion = (r: Row): RegisterRowVersion => ({
   state: r.state,
   approvalId: r.approval_id,
   postClose: r.post_close ?? false,
+  ...(r.constants ? { constants: r.constants } : {}),
   retainUntil: r.retain_until,
   createdBy: r.created_by,
   createdAt: r.created_at,
@@ -497,26 +523,60 @@ export class RegisterStore {
     return d;
   }
 
-  /** The row with its derived columns computed as of now; a value given for one is refused. */
-  private derived(
+  /**
+   * The row with its derived columns computed as of now, and the constants they read; a value given
+   * for a derived column is refused.
+   */
+  private async derived(
+    tx: Tx,
     d: RegisterDefinition,
     s: RegisterSheet,
     sheet: string,
     data: Record<string, unknown>,
-  ): Record<string, unknown> {
+  ): Promise<{ full: Record<string, unknown>; constants: Used | null }> {
     assertNoDerivedGiven(s, data);
     // A source-fed sheet's derived columns read the record too: computed when merged, not stored.
-    if (!hasDerived(s) || this.sources.has(sourceKey(d.code, sheet))) return data;
-    return deriveRow(d, sheet, data, this.deriveOptions(d.code, this.now()));
+    if (!hasDerived(s) || this.sources.has(sourceKey(d.code, sheet)))
+      return { full: data, constants: null };
+    const o = await this.deriveOptionsIn(tx, d.code, this.now());
+    const full = deriveRow(d, sheet, data, o);
+    // Kept only where they differ from tenant to tenant. A store without `tenantConstants` writes and
+    // asks for approval exactly as before, so it needs no migration and mixes with older processes.
+    if (!this.o.derive?.tenantConstants) return { full, constants: null };
+    const read = constantsOf(s).flatMap((k) => {
+      const v = o.constants?.[k];
+      return v === undefined ? [] : [[k, v] as const];
+    });
+    const constants = read.length ? Object.fromEntries(read) : null;
+    if (constants && JSON.stringify(constants).length > MAX_CONSTANTS_CHARS)
+      throw new RangeError("the constants of a row are values, not lists of text");
+    return { full, constants };
   }
 
   /**
    * What `deriveRow` and `registerExport`'s `derive` need for `code` as of `at`: `TODAY()` is
    * `at`'s date in the store's time zone. An export passes its as-of instant, so every derived
-   * figure is recomputed, never read back from a stored version.
+   * figure is recomputed, never read back from a stored version. Refused in a store with
+   * `tenantConstants`, whose values need a tenant: use `deriveOptionsFor`.
    */
-  deriveOptions(code: string, at: Date) {
-    const constants = this.o.derive?.constants?.(code);
+  deriveOptions(code: string, at: Date): DeriveOptions {
+    if (this.o.derive?.tenantConstants)
+      throw new ConflictError("this store has constants for each tenant: use deriveOptionsFor");
+    return this.optionsOf(this.o.derive?.constants?.(code), at);
+  }
+
+  /** The same with the constants of the context's own tenant (`tenantConstants`). */
+  deriveOptionsFor(ctx: KernelContext, code: string, at: Date): Promise<DeriveOptions> {
+    return this.o.kernel.read(ctx, (tx) => this.deriveOptionsIn(tx, code, at));
+  }
+
+  private async deriveOptionsIn(tx: Tx, code: string, at: Date): Promise<DeriveOptions> {
+    const shared = this.o.derive?.constants?.(code);
+    const own = await this.o.derive?.tenantConstants?.(tx, code, at);
+    return this.optionsOf(shared || own ? { ...shared, ...own } : undefined, at);
+  }
+
+  private optionsOf(constants: Used | undefined, at: Date): DeriveOptions {
     return {
       today: dateIn(at, this.o.derive?.timeZone),
       ...(this.o.derive?.calendar ? { calendar: this.o.derive.calendar } : {}),
@@ -561,18 +621,18 @@ export class RegisterStore {
     const d = this.def(code);
     const s = registerSheet(d, sheet);
     const fed = this.fed(d, s);
-    const full = this.derived(d, s, sheet, input.data);
-    const sourceId = fed ? this.manualRow(s, fed, full) : null;
-    if (!fed) assertRow(s, full);
     if (input.approval && !this.o.approvals)
       throw new ConflictError("this store has no approvals engine");
-    const data = stored(s.columns, full);
     const rowId = newId("rrw");
     const retainUntil = new Date(this.now().getTime() + d.retention.years * YEAR_MS);
     return this.o.kernel
       .mutate(
         ctx,
         async (tx) => {
+          const { full, constants } = await this.derived(tx, d, s, sheet, input.data);
+          const sourceId = fed ? this.manualRow(s, fed, full) : null;
+          if (!fed) assertRow(s, full);
+          const data = stored(s.columns, full);
           if (sourceId !== null) await this.assertOneRow(tx, d.code, sheet, sourceId, rowId);
           return this.write(tx, {
             rowId,
@@ -584,6 +644,7 @@ export class RegisterStore {
             approval: input.approval,
             postClose: await this.postClose(tx, d.code, s, [full], input.approval),
             sourceId,
+            constants,
           });
         },
         { action: "registers.row.create" },
@@ -615,7 +676,7 @@ export class RegisterStore {
           const d = this.def(latest.register_code);
           const s = registerSheet(d, latest.sheet);
           const fed = this.fed(d, s);
-          const full = this.derived(d, s, latest.sheet, input.data);
+          const { full, constants } = await this.derived(tx, d, s, latest.sheet, input.data);
           const sourceId = fed ? this.manualRow(s, fed, full) : null;
           if (!fed) assertRow(s, full);
           if (sourceId !== null) await this.assertOneRow(tx, d.code, latest.sheet, sourceId, rowId);
@@ -637,6 +698,7 @@ export class RegisterStore {
               input.approval,
             ),
             sourceId,
+            constants,
           });
         },
         { action: "registers.row.correct" },
@@ -876,7 +938,7 @@ export class RegisterStore {
       if (id === null || !records.has(id) || manual.has(id)) orphans.push(m);
       else manual.set(id, m);
     }
-    const derive = hasDerived(s) ? this.deriveOptions(d.code, asOf) : null;
+    const derive = hasDerived(s) ? await this.deriveOptionsIn(tx, d.code, asOf) : null;
     const full = (data: Record<string, unknown>) =>
       derive ? deriveRow(d, s.name, data, derive) : data;
     const manualOf = (m: Row) => {
@@ -1164,6 +1226,7 @@ export class RegisterStore {
       approval: RowChangeInput["approval"];
       postClose: boolean;
       sourceId?: string | null;
+      constants?: Used | null;
     },
   ): Promise<RegisterRowVersion> {
     const sealed: Array<{ col: RegisterColumn; enc: Uint8Array; keyId: string; alg: string }> = [];
@@ -1182,12 +1245,18 @@ export class RegisterStore {
           sealed: Object.fromEntries(sealed.map((x) => [x.col.key, sha256Hex(x.enc)])),
         })
       : canonicalDigest(w.data.plain);
-    const src = w.sourceId ? ", source_id" : "";
+    // Named only when set, so that a deploy may come before 0003 and 0004. 0006 comes before
+    // the first store with `tenantConstants`.
+    const extra: Array<[string, unknown]> = [
+      ...(w.postClose ? [["post_close", true] as [string, unknown]] : []),
+      ...(w.sourceId ? [["source_id", w.sourceId] as [string, unknown]] : []),
+      ...(w.constants ? [["constants", JSON.stringify(w.constants)] as [string, unknown]] : []),
+    ];
     const ins = await tx.query<Row>(
       `insert into registers.row_version
          (tenant_id, row_id, version, register_code, definition_version, sheet, data, data_sha256,
-          state, retain_until, created_by${w.postClose ? ", post_close" : ""}${src})
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $9, $10${w.postClose ? ", true" : ""}${w.sourceId ? ", $11" : ""})
+          state, retain_until, created_by${extra.map(([c]) => `, ${c}`).join("")})
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $9, $10${extra.map((_, i) => `, $${11 + i}`).join("")})
        returning *`,
       [
         tx.ctx.tenantId,
@@ -1200,7 +1269,7 @@ export class RegisterStore {
         digest,
         w.retainUntil,
         tx.ctx.principal.id,
-        ...(w.sourceId ? [w.sourceId] : []),
+        ...extra.map(([, v]) => v),
       ],
     );
     let row = ins.rows[0]!;
@@ -1301,6 +1370,7 @@ export class RegisterStore {
         state: row.state,
         data_sha256: row.data_sha256,
         ...(row.post_close ? { post_close: true } : {}),
+        ...(row.constants ? { constants_sha256: canonicalDigest(row.constants) } : {}),
         ...extra,
       },
       businessIds: [row.row_id],
@@ -1310,7 +1380,10 @@ export class RegisterStore {
 
 /** What a row-change approval binds: the row, its version and the exact data. */
 function approvalPayload(
-  r: Pick<Row, "row_id" | "version" | "register_code" | "sheet" | "data_sha256" | "post_close">,
+  r: Pick<
+    Row,
+    "row_id" | "version" | "register_code" | "sheet" | "data_sha256" | "post_close" | "constants"
+  >,
 ) {
   return {
     row_id: r.row_id,
@@ -1318,7 +1391,8 @@ function approvalPayload(
     register_code: r.register_code,
     sheet: r.sheet,
     data_sha256: r.data_sha256,
-    // Only when set, so a request made before 0003 still matches its version.
+    // Only when set, so a request made before 0003 or 0006 still matches its version.
     ...(r.post_close ? { post_close: true } : {}),
+    ...(r.constants ? { constants_sha256: canonicalDigest(r.constants) } : {}),
   };
 }

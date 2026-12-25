@@ -367,6 +367,10 @@
       "port": "PDF",
       "kind": "in-process"
     },
+    "pdf-pictures": {
+      "port": "PDF",
+      "kind": "in-process"
+    },
     "sharp": {
       "port": "MEDIA",
       "kind": "in-process"

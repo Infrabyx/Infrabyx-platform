@@ -56,6 +56,10 @@ describe("@IPB-07-AT-03 palette search refuses protected patterns", () => {
 
   it("asks for three characters and caps the length", () => {
     expect(checkQuery("ab")).toMatchObject({ ok: false, code: "too_short" });
+    expect(checkQuery("घर", { minLength: 1 })).toEqual({ ok: true, query: "घर" });
+    for (const minLength of [0, -3, Number.NaN])
+      expect(checkQuery("  ", { minLength })).toMatchObject({ code: "too_short" });
+    expect(checkQuery("234567890124", { minLength: 1 })).toMatchObject({ code: "IPB-UX-003" });
     expect(checkQuery("x".repeat(201))).toMatchObject({ ok: false, code: "too_long" });
     expect(checkQuery("  loan ")).toEqual({ ok: true, query: "loan" });
   });

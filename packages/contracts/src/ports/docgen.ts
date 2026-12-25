@@ -63,6 +63,18 @@ export const PageRange = z
   .strict()
   .refine((r) => r.from <= r.to, "from no later than to");
 
+/**
+ * A place on a page as it is seen, in parts of its sides from 0 to 1, from its upper left corner: the
+ * same as an OCR line's `box`.
+ */
+export interface PdfRegion {
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PdfPort extends Port {
   merge(files: DocFileRef[], outputPrefix: string): Promise<DocFileRef>;
   split(
@@ -83,11 +95,8 @@ export interface PdfPort extends Port {
     visibleField: { page: number; x: number; y: number; width: number; height: number } | null,
     outputPrefix: string,
   ): Promise<DocFileRef>;
-  redact(
-    file: DocFileRef,
-    regions: { page: number; x: number; y: number; width: number; height: number }[],
-    outputPrefix: string,
-  ): Promise<DocFileRef>;
+  /** What stood in these places must not be in the answer, neither to see nor to find in the file. */
+  redact(file: DocFileRef, regions: PdfRegion[], outputPrefix: string): Promise<DocFileRef>;
   toPdfA(file: DocFileRef, outputPrefix: string): Promise<DocFileRef>;
   extractPages(file: DocFileRef, pages: number[], outputPrefix: string): Promise<DocFileRef>;
   watermark(file: DocFileRef, text: string, outputPrefix: string): Promise<DocFileRef>;
