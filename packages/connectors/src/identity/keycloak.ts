@@ -153,6 +153,12 @@ export interface KeycloakRealmSpec {
      */
     webOrigins?: readonly string[];
     backchannelLogoutUrl?: string;
+    /**
+     * Refuse an authorisation request that your server did not push first (RFC 9126, PAR; PR-LDC-86).
+     * In an ordinary request the browser can take `max_age` or `acr_values` out. Turn it on only when
+     * every sign-in of the product pushes. Omitted, left as the realm has it.
+     */
+    requirePushedRequests?: boolean;
   };
   /** Service account the adapter uses for the Admin API. */
   adminClientId: string;
@@ -223,6 +229,16 @@ export interface KeycloakRealmSpec {
    * person the `webauthn-register-passwordless` required action to enrol. Omitted, nothing changes.
    */
   hardwarePasskeys?: { aaguids: readonly string[] };
+  /**
+   * The realm's own second factor after a sign-in at a tenant's own provider (PR-LDC-86), for
+   * connections with `freshSignIn`; needs `identityBrokers`. The numbers are the realm's levels of
+   * authentication (`acr.loa.map`) at which each is asked: a one-time code, and a passkey with user
+   * check. It is asked every time such a level is asked for, and never at an ordinary sign-in. A
+   * person without that factor stays at the first level and is offered no enrolment. `applyRealm`
+   * builds the flow and binds it to those connections. Omitted, nothing changes. The level (`acr`) is
+   * the proof; with it a step-up needs a pushed request that asked for an age, and `assertRecentSignIn`.
+   */
+  brokerSecondFactor?: { oneTimeCode?: number; passkey?: number };
 }
 
 const keepsPasskeyEvents = (spec: KeycloakRealmSpec): boolean =>
@@ -242,6 +258,8 @@ function eventSettings(spec: KeycloakRealmSpec): Record<string, unknown> {
     ],
   };
 }
+
+const PUSHED_ONLY = "require.pushed.authorization.requests";
 
 /** The browser flow of a realm with `hardwarePasskeys`. */
 export const KEYCLOAK_STAFF_FLOW = "ipb-staff-browser";
@@ -263,29 +281,27 @@ function hardwarePasskeySettings(spec: KeycloakRealmSpec): Record<string, unknow
   };
 }
 
-type StaffStep = {
+type FlowStep = {
   requirement: "REQUIRED" | "ALTERNATIVE" | "CONDITIONAL";
   provider?: string;
   config?: Record<string, string>;
   flow?: string;
-  steps?: StaffStep[];
+  steps?: FlowStep[];
 };
+
+const levelOf = (n: number, maxAge: number): FlowStep => ({
+  requirement: "REQUIRED",
+  provider: "conditional-level-of-authentication",
+  config: { "loa-condition-level": String(n), "loa-max-age": String(maxAge) },
+});
+const CONFIGURED: FlowStep = { requirement: "REQUIRED", provider: "conditional-user-configured" };
 
 /**
  * Keycloak's own sign-in (cookie, SSO, password, then the second factor a person has) as level 1,
  * and the hardware passkey as level 3. Level 3 has no lifetime (`loa-max-age` 0), so a passkey shown
  * earlier in the session never counts again. A person with no such passkey stays at level 1.
  */
-function staffFlowSteps(sessionSeconds: number): StaffStep[] {
-  const level = (n: number, maxAge: number): StaffStep => ({
-    requirement: "REQUIRED",
-    provider: "conditional-level-of-authentication",
-    config: { "loa-condition-level": String(n), "loa-max-age": String(maxAge) },
-  });
-  const configured: StaffStep = {
-    requirement: "REQUIRED",
-    provider: "conditional-user-configured",
-  };
+function staffFlowSteps(sessionSeconds: number): FlowStep[] {
   return [
     { requirement: "ALTERNATIVE", provider: "auth-cookie" },
     { requirement: "ALTERNATIVE", provider: "identity-provider-redirector" },
@@ -297,12 +313,12 @@ function staffFlowSteps(sessionSeconds: number): StaffStep[] {
           requirement: "CONDITIONAL",
           flow: `${KEYCLOAK_STAFF_FLOW} level 1`,
           steps: [
-            level(1, sessionSeconds),
+            levelOf(1, sessionSeconds),
             { requirement: "REQUIRED", provider: "auth-username-password-form" },
             {
               requirement: "CONDITIONAL",
               flow: `${KEYCLOAK_STAFF_FLOW} second factor`,
-              steps: [configured, { requirement: "REQUIRED", provider: "auth-otp-form" }],
+              steps: [CONFIGURED, { requirement: "REQUIRED", provider: "auth-otp-form" }],
             },
           ],
         },
@@ -310,13 +326,60 @@ function staffFlowSteps(sessionSeconds: number): StaffStep[] {
           requirement: "CONDITIONAL",
           flow: `${KEYCLOAK_STAFF_FLOW} level 3`,
           steps: [
-            level(3, 0),
-            configured,
+            levelOf(3, 0),
+            CONFIGURED,
             { requirement: "REQUIRED", provider: "webauthn-authenticator-passwordless" },
           ],
         },
       ],
     },
+  ];
+}
+
+/** The flow after a sign-in at a tenant's own provider, with `brokerSecondFactor`. */
+export const KEYCLOAK_BROKER_FACTOR_FLOW = "ipb-after-broker";
+/** Its description once it is whole; `applyRealm` writes it last, and no connection is bound before. */
+export const KEYCLOAK_BROKER_FACTOR_READY =
+  "IPB tenant SSO: the realm's own second factor after a tenant's provider";
+const FLOW_BEING_BUILT = "IPB: being built, not for use";
+
+function brokerFactorSteps(spec: KeycloakRealmSpec): FlowStep[] | null {
+  const want = spec.brokerSecondFactor;
+  if (!want) return null;
+  if (!spec.identityBrokers) throw new TypeError("brokerSecondFactor needs identityBrokers");
+  const levels = [want.oneTimeCode, want.passkey].filter((n) => n !== undefined);
+  if (levels.length === 0 || !levels.every((n) => Number.isInteger(n) && n >= 2 && n <= 9))
+    throw new RangeError(
+      "brokerSecondFactor has at least one level, each a whole number from 2 to 9",
+    );
+  if (
+    want.oneTimeCode !== undefined &&
+    want.passkey !== undefined &&
+    want.passkey <= want.oneTimeCode
+  )
+    throw new RangeError("brokerSecondFactor.passkey is a higher level than oneTimeCode");
+  // There level 3 is `aal3`, which only a listed hardware passkey may give.
+  if (spec.hardwarePasskeys && (want.oneTimeCode ?? 0) >= 3)
+    throw new RangeError(
+      "brokerSecondFactor.oneTimeCode is below 3 in a realm with hardwarePasskeys",
+    );
+  const ask = (name: string, level: number, provider: string): FlowStep => ({
+    requirement: "CONDITIONAL",
+    flow: `${KEYCLOAK_BROKER_FACTOR_FLOW} ${name}`,
+    steps: [levelOf(level, 0), CONFIGURED, { requirement: "REQUIRED", provider }],
+  });
+  return [
+    // While no level is asked for and none is reached, Keycloak counts the first condition as met:
+    // without this one, every ordinary sign-in would ask for the code.
+    {
+      requirement: "CONDITIONAL",
+      flow: `${KEYCLOAK_BROKER_FACTOR_FLOW} signed-in`,
+      steps: [levelOf(1, 0), { requirement: "REQUIRED", provider: "allow-access-authenticator" }],
+    },
+    ...(want.oneTimeCode === undefined ? [] : [ask("code", want.oneTimeCode, "auth-otp-form")]),
+    ...(want.passkey === undefined
+      ? []
+      : [ask("passkey", want.passkey, "webauthn-authenticator-passwordless")]),
   ];
 }
 
@@ -630,6 +693,9 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
           ...(spec.apiClient.postLogoutRedirectUris
             ? { "post.logout.redirect.uris": spec.apiClient.postLogoutRedirectUris.join("##") }
             : {}),
+          ...(spec.apiClient.requirePushedRequests !== undefined
+            ? { [PUSHED_ONLY]: String(spec.apiClient.requirePushedRequests) }
+            : {}),
           "pkce.code.challenge.method": "S256",
           "access.token.signed.response.alg": "ES256",
           "id.token.signed.response.alg": "ES256",
@@ -730,8 +796,12 @@ const KEYCLOAK_BROKER_ADDRESS_KEYS = [
 /** How long `discoverIdentityProvider` reuses the broker list read from the Admin API. */
 const BROKER_CACHE_MS = 30_000;
 
+/** Keycloak hands `max_age` on to an OpenID provider and checks the `auth_time` it answers with. */
+const PASS_MAX_AGE = "passMaxAge";
+
 interface KcIdp {
   alias: string;
+  postBrokerLoginFlowAlias?: string | null;
   internalId?: string;
   displayName?: string;
   providerId: string;
@@ -765,6 +835,7 @@ function kcBroker(i: KcIdp): BrokerRecord {
       ? {
           ...(source ? { discoveryUrl: source } : {}),
           ...(c.clientId ? { clientId: c.clientId } : {}),
+          ...(c[PASS_MAX_AGE] === "true" ? { freshSignIn: true as const } : {}),
         }
       : source
         ? { metadataUrl: source }
@@ -1676,6 +1747,20 @@ export class KeycloakIdentity implements IdentityPort {
     };
     await assertBrokerAddresses([source], check);
     const same = claimBroker(spec, await this.brokers(true), "keycloak");
+    const fresh = spec.protocol === "oidc" && spec.freshSignIn;
+    if (fresh) {
+      const { data: flows } = await this.api<Array<{ alias: string; description?: string }>>(
+        "GET",
+        "/authentication/flows",
+      );
+      const ready = flows.find((f) => f.alias === KEYCLOAK_BROKER_FACTOR_FLOW);
+      if (ready?.description !== KEYCLOAK_BROKER_FACTOR_READY)
+        throw new PortError("IPB-PORT-001", "IDENTITY", {
+          adapter: "keycloak",
+          detail: "freshSignIn needs a realm applied with brokerSecondFactor",
+          meta: { reason: "not_configured" },
+        });
+    }
     const secret =
       spec.protocol === "oidc"
         ? await resolveBrokerSecret(spec, this.o.resolveSecret, "keycloak")
@@ -1705,6 +1790,7 @@ export class KeycloakIdentity implements IdentityPort {
             useJwksUrl: "true",
             pkceEnabled: "true",
             pkceMethod: "S256",
+            ...(fresh ? { [PASS_MAX_AGE]: "true" } : {}),
           }
         : { validateSignature: "true", wantAssertionsSigned: "true" }),
     };
@@ -1729,11 +1815,25 @@ export class KeycloakIdentity implements IdentityPort {
     const path = `/identity-provider/instances/${encodeURIComponent(spec.alias)}`;
     if (same && same.protocol === spec.protocol) {
       const { data: cur } = await this.api<KcIdp>("GET", path);
-      await this.api("PUT", path, { ...cur, ...rep, internalId: cur.internalId });
+      // A flow of the operator's own after this provider stays; the platform's goes with its option.
+      const after = fresh
+        ? KEYCLOAK_BROKER_FACTOR_FLOW
+        : cur.postBrokerLoginFlowAlias === KEYCLOAK_BROKER_FACTOR_FLOW
+          ? null
+          : cur.postBrokerLoginFlowAlias;
+      await this.api("PUT", path, {
+        ...cur,
+        ...rep,
+        postBrokerLoginFlowAlias: after,
+        internalId: cur.internalId,
+      });
     } else {
       // Another protocol under the same alias is a new broker in Keycloak.
       if (same) await this.api("DELETE", path, undefined, [200, 204, 404]);
-      await this.api("POST", "/identity-provider/instances", rep);
+      await this.api("POST", "/identity-provider/instances", {
+        ...rep,
+        ...(fresh ? { postBrokerLoginFlowAlias: KEYCLOAK_BROKER_FACTOR_FLOW } : {}),
+      });
     }
     this.brokerCache = null;
     return { alias: spec.alias, created: !same };
@@ -1842,6 +1942,7 @@ export class KeycloakIdentity implements IdentityPort {
     /** Tests only: recorded HTTP fixtures. */
     fetchImpl?: typeof fetch;
   }): Promise<{ clientSecret: string; adminClientSecret: string }> {
+    const factorSteps = brokerFactorSteps(o.spec);
     // Never wider than declared (R1-D-290): refused before any call, naming the field, never the URI.
     const strict = o.localOnly === true || o.strictRedirects === true;
     const problem = strict
@@ -1944,6 +2045,9 @@ export class KeycloakIdentity implements IdentityPort {
           attributes: {
             ...(cur.attributes ?? {}),
             ...(post ? { "post.logout.redirect.uris": post.join("##") } : {}),
+            ...(o.spec.apiClient.requirePushedRequests !== undefined
+              ? { [PUSHED_ONLY]: String(o.spec.apiClient.requirePushedRequests) }
+              : {}),
           },
         });
       }
@@ -1988,10 +2092,14 @@ export class KeycloakIdentity implements IdentityPort {
       if (a.name === "firstName" || a.name === "lastName") delete a.required;
     await call("PUT", `/${realm}/users/profile`, profile);
 
-    // The staff browser flow (`hardwarePasskeys`, R1-D-567): built whole, and bound only when whole.
-    // One that differs is taken out of use first, so that until the new one is ready the realm signs
-    // people in without `aal3`, never with a half-built level.
-    if (o.spec.hardwarePasskeys) {
+    // A flow of the platform's, built whole. One that differs is taken out of use first (`release`), so
+    // that until the new one is ready nobody meets a half-built level.
+    const ensureFlow = async (
+      alias: string,
+      description: string,
+      steps: FlowStep[],
+      release: () => Promise<void>,
+    ): Promise<void> => {
       type Exec = {
         id: string;
         level: number;
@@ -2002,17 +2110,18 @@ export class KeycloakIdentity implements IdentityPort {
         authenticationConfig?: string;
       };
       const auth = `/${realm}/authentication`;
-      const execsOf = (alias: string) =>
-        call<Exec[]>("GET", `${auth}/flows/${encodeURIComponent(alias)}/executions`);
-      const steps = staffFlowSteps(KEYCLOAK_SESSION_PROFILES[o.spec.profile].ssoSessionMaxLifespan);
-      const plan = (list: StaffStep[], depth = 0): string[] =>
+      const execsOf = (flow: string) =>
+        call<Exec[]>("GET", `${auth}/flows/${encodeURIComponent(flow)}/executions`);
+      const loa = (c: Record<string, string> | undefined) =>
+        `${c?.["loa-condition-level"] ?? ""}|${c?.["loa-max-age"] ?? ""}`;
+      const plan = (list: FlowStep[], depth = 0): string[] =>
         list.flatMap((s) => [
-          [depth, s.flow ?? s.provider, s.requirement, s.config?.["loa-max-age"] ?? ""].join("|"),
+          [depth, s.flow ?? s.provider, s.requirement, loa(s.config)].join("|"),
           ...plan(s.steps ?? [], depth + 1),
         ]);
       const found = async (): Promise<string[]> =>
         Promise.all(
-          (await execsOf(KEYCLOAK_STAFF_FLOW)).map(async (e) => {
+          (await execsOf(alias)).map(async (e) => {
             const isLevel = e.providerId === "conditional-level-of-authentication";
             const config =
               isLevel && e.authenticationConfig
@@ -2022,10 +2131,10 @@ export class KeycloakIdentity implements IdentityPort {
                   )
                 : undefined;
             const name = e.authenticationFlow ? e.displayName : e.providerId;
-            return [e.level, name, e.requirement, config?.config?.["loa-max-age"] ?? ""].join("|");
+            return [e.level, name, e.requirement, loa(config?.config)].join("|");
           }),
         );
-      const build = async (parent: string, list: StaffStep[]): Promise<void> => {
+      const build = async (parent: string, list: FlowStep[]): Promise<void> => {
         const path = `${auth}/flows/${encodeURIComponent(parent)}/executions`;
         for (const s of list) {
           const known = new Set((await execsOf(parent)).map((e) => e.id));
@@ -2042,25 +2151,81 @@ export class KeycloakIdentity implements IdentityPort {
           if (s.steps) await build(s.flow!, s.steps);
         }
       };
-      const flows = await call<Array<{ id: string; alias: string }>>("GET", `${auth}/flows`);
-      const old = flows.find((f) => f.alias === KEYCLOAK_STAFF_FLOW);
-      if (!old || (await found()).join() !== plan(steps).join()) {
-        if (old) {
-          await call("PUT", `/${realm}`, { browserFlow: "browser" });
-          await call("DELETE", `${auth}/flows/${old.id}`);
-        }
-        await call("POST", `${auth}/flows`, {
-          alias: KEYCLOAK_STAFF_FLOW,
-          description: "IPB staff sign-in with the hardware passkey level (aal3)",
-          providerId: "basic-flow",
-          topLevel: true,
-          builtIn: false,
-        });
-        await build(KEYCLOAK_STAFF_FLOW, steps);
-        if ((await found()).join() !== plan(steps).join())
-          fail(500, "the staff sign-in flow read back different, and");
+      const flowNow = async () =>
+        (
+          await call<Array<{ id: string; alias: string; description?: string }>>(
+            "GET",
+            `${auth}/flows`,
+          )
+        ).find((f) => f.alias === alias);
+      const markWhole = async () => {
+        const f = (await flowNow())!;
+        if (f.description !== description)
+          await call("PUT", `${auth}/flows/${f.id}`, { ...f, description });
+      };
+      const old = await flowNow();
+      if (old && (await found()).join() === plan(steps).join()) return markWhole();
+      if (old) {
+        await release();
+        await call("DELETE", `${auth}/flows/${old.id}`);
       }
+      await call("POST", `${auth}/flows`, {
+        alias,
+        description: FLOW_BEING_BUILT,
+        providerId: "basic-flow",
+        topLevel: true,
+        builtIn: false,
+      });
+      await build(alias, steps);
+      if ((await found()).join() !== plan(steps).join())
+        fail(500, `the sign-in flow ${alias} read back different, and`);
+      await markWhole();
+    };
+
+    // The staff browser flow (`hardwarePasskeys`, R1-D-567), bound only when whole.
+    if (o.spec.hardwarePasskeys) {
+      await ensureFlow(
+        KEYCLOAK_STAFF_FLOW,
+        "IPB staff sign-in with the hardware passkey level (aal3)",
+        staffFlowSteps(KEYCLOAK_SESSION_PROFILES[o.spec.profile].ssoSessionMaxLifespan),
+        () => call("PUT", `/${realm}`, { browserFlow: "browser" }),
+      );
       await call("PUT", `/${realm}`, { browserFlow: KEYCLOAK_STAFF_FLOW });
+    }
+
+    // The realm's own second factor after a tenant's provider (`brokerSecondFactor`, PR-LDC-86).
+    if (factorSteps) {
+      const path = `/${realm}/identity-provider/instances`;
+      const brokers = async () =>
+        call<KcIdp[]>("GET", `${path}?briefRepresentation=false&first=0&max=1000`);
+      // Read just before it is written: nothing changed meanwhile (a connection switched off) is undone.
+      const bind = async (alias: string, flow: string | null) => {
+        const one = `${path}/${encodeURIComponent(alias)}`;
+        await call("PUT", one, {
+          ...(await call<KcIdp>("GET", one)),
+          postBrokerLoginFlowAlias: flow,
+        });
+      };
+      const released = new Set<string>();
+      await ensureFlow(
+        KEYCLOAK_BROKER_FACTOR_FLOW,
+        KEYCLOAK_BROKER_FACTOR_READY,
+        factorSteps,
+        async () => {
+          for (const b of await brokers())
+            if (b.postBrokerLoginFlowAlias === KEYCLOAK_BROKER_FACTOR_FLOW) {
+              released.add(b.alias);
+              await bind(b.alias, null);
+            }
+        },
+      );
+      // Also after a run that stopped half-way: what the connection itself says decides.
+      for (const b of await brokers()) {
+        const { managed, freshSignIn } = kcBroker(b);
+        if (b.postBrokerLoginFlowAlias === KEYCLOAK_BROKER_FACTOR_FLOW) continue;
+        if (released.has(b.alias) || (managed && freshSignIn))
+          await bind(b.alias, KEYCLOAK_BROKER_FACTOR_FLOW);
+      }
     }
 
     // `amr` references on the built-in browser and direct-grant flows. Keycloak keeps a reference
@@ -2072,6 +2237,7 @@ export class KeycloakIdentity implements IdentityPort {
       "browser",
       "direct grant",
       ...(o.spec.hardwarePasskeys ? [KEYCLOAK_STAFF_FLOW] : []),
+      ...(factorSteps ? [KEYCLOAK_BROKER_FACTOR_FLOW] : []),
     ]) {
       const execs = await call<
         Array<{ id: string; providerId?: string; authenticationConfig?: string }>

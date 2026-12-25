@@ -8,6 +8,8 @@ import { defineContractSuite, identityBrokerContractCases } from "@infrabyx/test
 import { MemoryRevocationStore } from "../common.js";
 import {
   KEYCLOAK_BROKER_CLAIM_MAPPER,
+  KEYCLOAK_BROKER_FACTOR_FLOW,
+  KEYCLOAK_BROKER_FACTOR_READY,
   KEYCLOAK_UID_CLAIM_MAPPER,
   KEYCLOAK_BROKER_KEYS,
   KEYCLOAK_BROKER_LINK_EXECUTIONS,
@@ -104,6 +106,14 @@ function keycloakAdmin() {
               },
             };
       },
+    ],
+    [
+      "GET",
+      "/admin/realms/ld/authentication/flows",
+      () => ({
+        status: 200,
+        body: [...flows].map(([alias, [description]]) => ({ alias, description })),
+      }),
     ],
     [
       "GET",
@@ -397,6 +407,26 @@ describe("KeycloakIdentity brokers (recorded Keycloak 26 Admin API)", () => {
     expect(k.calls).toHaveLength(0);
   });
 
+  it("a fresh sign-in needs the realm's own flow, and is never quietly dropped (PR-LDC-86)", async () => {
+    const spec = { ...oidc(DISCOVERY), freshSignIn: true };
+    const k = keycloakAdmin();
+    await expect(keycloak(k).upsertIdentityProvider(spec)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "not_configured" },
+    });
+    expect(k.idps.size).toBe(0);
+    k.flows.set(KEYCLOAK_BROKER_FACTOR_FLOW, ["being built"]);
+    await expect(keycloak(k).upsertIdentityProvider(spec)).rejects.toMatchObject({
+      meta: { reason: "not_configured" },
+    });
+    k.flows.set(KEYCLOAK_BROKER_FACTOR_FLOW, [KEYCLOAK_BROKER_FACTOR_READY]);
+    await keycloak(k).upsertIdentityProvider(spec);
+    expect(k.idps.get("acme-sso")).toMatchObject({
+      postBrokerLoginFlowAlias: KEYCLOAK_BROKER_FACTOR_FLOW,
+      config: { passMaxAge: "true" },
+    });
+  });
+
   it("hides every tenant's broker on the realm's sign-in page (PR-EQ-025 (4))", async () => {
     const k = keycloakAdmin();
     const spec = {
@@ -678,6 +708,43 @@ function realmAdmin(initialFlow?: string[], adminApiScope = true) {
 }
 
 describe("KeycloakIdentity.applyRealm with identityBrokers (recorded Keycloak 26 Admin API)", () => {
+  it.each([
+    [{ brokerSecondFactor: { oneTimeCode: 2 } }, /needs identityBrokers/],
+    [{ identityBrokers: true, brokerSecondFactor: {} }, /at least one level/],
+    [{ identityBrokers: true, brokerSecondFactor: { oneTimeCode: 1 } }, /from 2 to 9/],
+    [{ identityBrokers: true, brokerSecondFactor: { oneTimeCode: 3, passkey: 3 } }, /higher level/],
+    [
+      {
+        identityBrokers: true,
+        hardwarePasskeys: { aaguids: ["2f6a1c0e-5d3b-4a8e-9c71-0b5e8d4f7a21"] },
+        brokerSecondFactor: { oneTimeCode: 3 },
+      },
+      /below 3/,
+    ],
+  ])("refuses a second factor it cannot build, before any call: %j", async (part, message) => {
+    let calls = 0;
+    await expect(
+      KeycloakIdentity.applyRealm({
+        baseUrl: "https://id.example.test",
+        masterAdmin: { username: "a", password: "b" },
+        fetchImpl: () => {
+          calls++;
+          return Promise.reject(new Error("no call expected"));
+        },
+        spec: {
+          realm: "ld",
+          profile: "tenant",
+          apiClient: { clientId: "ipb-api", redirectUris: ["https://app.example.test/cb"] },
+          adminClientId: "ipb-admin",
+          audience: "https://api.example.test",
+          passkeys: false,
+          ...part,
+        },
+      }),
+    ).rejects.toThrow(message);
+    expect(calls).toBe(0);
+  });
+
   const spec = (identityBrokers: boolean) => ({
     realm: "ld",
     profile: "tenant" as const,
@@ -909,6 +976,22 @@ const zitadel = (z: ReturnType<typeof zitadelAdmin>) =>
   });
 
 describe("ZitadelIdentity brokers (recorded Zitadel v4 management API)", () => {
+  it("refuses a fresh sign-in, which it cannot prove, before any call (PR-LDC-86)", async () => {
+    const z = zitadelAdmin();
+    await expect(
+      zitadel(z).upsertIdentityProvider({
+        tenantId: "tnt_a",
+        alias: "acme-sso",
+        protocol: "oidc",
+        displayName: "Acme",
+        discoveryUrl: DISCOVERY,
+        clientId: "acme",
+        clientSecretRef: REF,
+        freshSignIn: true,
+      }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001", meta: { reason: "not_supported" } });
+  });
+
   const z = zitadelAdmin();
   defineContractSuite(
     "IDENTITY",

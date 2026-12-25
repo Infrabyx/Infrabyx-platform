@@ -842,6 +842,13 @@ export class ZitadelIdentity implements IdentityPort {
     raw: IdentityProviderSpec,
   ): Promise<{ alias: string; created: boolean }> {
     const spec = parseBrokerSpec(raw, "zitadel", this.o.allowLoopbackHttp);
+    // Zitadel hands no age on and does not check the provider's `auth_time`: never quietly ignored.
+    if (spec.protocol === "oidc" && spec.freshSignIn)
+      throw new PortError("IPB-PORT-001", "IDENTITY", {
+        adapter: "zitadel",
+        detail: "a fresh sign-in at a tenant's own provider cannot be proved with this adapter",
+        meta: { reason: "not_supported" },
+      });
     await assertBrokerAddresses([spec.protocol === "oidc" ? spec.discoveryUrl : spec.metadataUrl], {
       adapter: "zitadel",
       allowLoopbackHttp: this.o.allowLoopbackHttp,

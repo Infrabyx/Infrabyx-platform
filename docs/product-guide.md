@@ -4383,6 +4383,37 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7ms. A step-up through a customer's own provider (minor of `contracts`, `connectors`, `testing`; PR-LDC-86; R1-D-635)
+
+Off by default. No migration, no setting. Keycloak only: on Zitadel `freshSignIn` is refused with `IPB-PORT-001` (`not_supported`).
+
+1. **Name your levels** in the realm (`acr.loa.map`), as you do now, and apply the realm with the levels at which the realm's own factors are asked:
+
+```ts
+await KeycloakIdentity.applyRealm({
+  /* … */ spec: {
+    ...spec,
+    identityBrokers: true,
+    brokerSecondFactor: { oneTimeCode: 2, passkey: 3 }, // the numbers of your acr.loa.map
+    apiClient: { ...spec.apiClient, requirePushedRequests: true }, // see step 3
+  },
+});
+```
+
+2. **Turn it on for a connection:** `upsertIdentityProvider({ …, protocol: "oidc", freshSignIn: true })`. The customer's provider must put `auth_time` into its ID token when it is asked for `max_age`. Try
+   that with the customer first; without it every step-up is refused. A list of connections shows `freshSignIn: true` where it is on.
+3. **Push the request** (`POST …/protocol/openid-connect/ext/par/request`) with `acr_values`, `max_age` and `kc_idp_hint`, and send the browser on with the `request_uri` only. In an ordinary request the
+   person can take `max_age` out. With `requirePushedRequests: true` the client refuses every request that was not pushed, so turn it on after all your sign-ins push.
+4. **Check the level (`acr`) and `assertRecentSignIn`**, and keep any check of the factor (`amr`). The level alone proves the step-up: after one, an ordinary sign-in in the same browser still has `amr: ["otp"]`
+   and a new time, but not the level. `assertRecentSignIn` also refuses a time in the future, which Keycloak lets through.
+5. **Count the time only for a sign-in in which you asked for an age.** Keep that with the request (its `state`). An ordinary sign-in can carry Keycloak's own time and proves nothing about the provider.
+
+- A person who has no code or passkey in the realm stays at the first level and is offered no enrolment there. Let that person set one up with the realm's own sign-in first.
+- What the provider says of its own second factor never counts.
+- `freshSignIn` is as given in each `upsertIdentityProvider`: a later change that leaves it out turns it off, and the connection then gives no step-up.
+- In a realm with `hardwarePasskeys`, `oneTimeCode` stays below 3, because level 3 is `aal3` there.
+- `KeycloakLoginDriver.login` takes a third argument, `{ clientSecret, browser }`, which pushes the request, so your test can show what a person can change in the link.
+
 ## 7mr. A product's own look (minor of `brand`, `ui`; PR-LDC-76, 77, 78, 80 and 85; R1-D-633)
 
 No migration, no setting. Without a look, a product looks exactly as before.

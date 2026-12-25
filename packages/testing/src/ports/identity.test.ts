@@ -49,6 +49,9 @@ describe("FakeIdentityBrokers", () => {
     await f.upsertIdentityProvider(spec);
     expect(f.resolved).toEqual(["idp:acme-sso"]);
     expect(JSON.stringify(await f.listIdentityProviders("tnt_a"))).not.toContain(SECRET);
+    expect((await f.listIdentityProviders("tnt_a"))[0]).not.toHaveProperty("freshSignIn");
+    await f.upsertIdentityProvider({ ...spec, freshSignIn: true });
+    expect((await f.listIdentityProviders("tnt_a"))[0]).toMatchObject({ freshSignIn: true });
     await expect(new FakeIdentityBrokers().upsertIdentityProvider(spec)).rejects.toMatchObject({
       code: "IPB-PORT-001",
     });
