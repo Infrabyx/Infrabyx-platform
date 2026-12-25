@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/testing",
-  "version": "1.73.5",
+  "version": "1.74.0",
   "description": "Port contract tests, Testcontainers helpers, NN test harness",
   "license": "UNLICENSED",
   "private": false,

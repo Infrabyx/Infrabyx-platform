@@ -1,5 +1,19 @@
 # @infrabyx/connectors
 
+## 1.67.0
+
+### Minor Changes
+
+- ca48272: A mailbox as an intake (PR-OH-38): the port `MAILBOX`, `ImapMailboxReader` in `@infrabyx/connectors/mailbox` (IMAP over TLS, reading only) and `MailboxIntake` in `@infrabyx/notify`, which hands each message to the product once, with sender, subject, text, checked attachments and the results of SPF, DKIM and DMARC. Off until `int.mailbox.imap.enabled` is set. Migration `notify` 0013. ADR-0021; R1-D-621; guide §7mj.
+
+### Patch Changes
+
+- Updated dependencies [ca48272]
+  - @infrabyx/contracts@1.103.0
+  - @infrabyx/config@1.44.0
+  - @infrabyx/crypto@1.22.16
+  - @infrabyx/tenancy@1.50.3
+
 ## 1.66.0
 
 ### Minor Changes

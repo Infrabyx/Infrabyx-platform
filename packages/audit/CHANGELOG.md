@@ -1,5 +1,14 @@
 # @infrabyx/audit
 
+## 1.14.51
+
+### Patch Changes
+
+- Updated dependencies [ca48272]
+  - @infrabyx/contracts@1.103.0
+  - @infrabyx/config@1.44.0
+  - @infrabyx/crypto@1.22.16
+
 ## 1.14.50
 
 ### Patch Changes
