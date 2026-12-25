@@ -24,7 +24,7 @@ describe("customer logins (R1-D-19)", () => {
 
 describe("customer step-up policies (PR-UDF-056; R1-D-244)", () => {
   it("default to a fresh one-time code within 300 s, bounded 60 to 3600 s", () => {
-    expect(CUSTOMER_ACR_VALUES).toEqual(["otp"]);
+    expect(CUSTOMER_ACR_VALUES).toEqual(["otp", "app", "passkey"]);
     expect(CUSTOMER_STEP_UP_DEFAULT).toEqual({ acr: "otp", maxAgeSeconds: 300 });
     expect(Object.isFrozen(CUSTOMER_STEP_UP_DEFAULT)).toBe(true);
     expect(CustomerStepUpPolicy.parse({})).toEqual(CUSTOMER_STEP_UP_DEFAULT);
