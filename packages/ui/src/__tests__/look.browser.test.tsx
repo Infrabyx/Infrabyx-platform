@@ -152,13 +152,20 @@ describe.skipIf(!exe && !process.env["CI"])("a product's own look in a browser",
   for (const wb of [false, true])
     it(`the tabs stay on one line with More in sight at any width (workbench ${wb})`, async () => {
       const p = await browser.newPage();
-      for (const width of [320, 768, 1280]) {
-        await p.setViewportSize({ width, height: 700 });
+      // Also with the wider letters a reader may set (WCAG 1.4.12), whatever font the machine has.
+      for (const [width, spacing] of [
+        [320, 0],
+        [320, 0.12],
+        [768, 0.12],
+        [1280, 0],
+      ]) {
+        await p.setViewportSize({ width: width!, height: 700 });
         await p.setContent(html(screen({ tone: "panel" }), "light", wb));
+        await p.addStyleTag({ content: `* { letter-spacing: ${spacing}em !important; }` });
         const bar = (await p.locator("#page-tabs").boundingBox())!;
         expect(bar.height).toBeLessThan(70);
         const more = (await p.locator("#page-tabs-more-button").boundingBox())!;
-        expect(more.x + more.width).toBeLessThanOrEqual(width);
+        expect(more.x + more.width).toBeLessThanOrEqual(width!);
         expect(more.height).toBeGreaterThanOrEqual(24);
         // The open page is the last of the line: all of its tab is in sight, and on top.
         const open = p.locator('#page-tabs .ibx-pagetabs__list [aria-current="page"]');
@@ -166,17 +173,18 @@ describe.skipIf(!exe && !process.env["CI"])("a product's own look in a browser",
         const list = (await p.locator("#page-tabs .ibx-pagetabs__list").boundingBox())!;
         expect(at.x).toBeGreaterThanOrEqual(list.x - 1);
         expect(at.x + at.width).toBeLessThanOrEqual(Math.min(more.x, list.x + list.width) + 1);
+        expect(await open.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
         await open.click({ trial: true });
         await p
           .locator("#page-tabs-more-menu")
           .evaluate((e) => ((e as HTMLElement).hidden = false));
         const menu = (await p.locator("#page-tabs-more-menu").boundingBox())!;
         expect(menu.x).toBeGreaterThanOrEqual(0);
-        expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+        expect(menu.x + menu.width).toBeLessThanOrEqual(width!);
         expect(
           await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         ).toBe(true);
-        await shot(p, `tabs-${wb ? "wb" : "base"}-${width}`);
+        await shot(p, `tabs-${wb ? "wb" : "base"}-${width}-${spacing}`);
       }
       await p.close();
     });
