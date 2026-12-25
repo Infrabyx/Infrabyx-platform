@@ -320,6 +320,23 @@ const compose = (args, opts = {}) => {
   );
 };
 
+/**
+ * Fetch the images that are missing before anything starts, and try again when a registry fails for a
+ * moment (a 502 in the middle of `up` ended the whole start). `up` reports what still fails.
+ */
+async function pullImages(profiles) {
+  const args = profiles.flatMap((p) => ["--profile", p]);
+  for (let wait = 5; ; wait *= 3)
+    try {
+      compose([...args, "pull", "--policy", "missing", "--ignore-buildable", "--quiet"]);
+      return;
+    } catch {
+      if (wait > 45) return;
+      console.warn(`dev:up: an image could not be fetched; trying again in ${wait} s`);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+}
+
 function profilesFrom(argv) {
   const out = ["core"];
   for (let i = 0; i < argv.length; i++)
@@ -377,6 +394,7 @@ async function up(argv) {
     `dev:up: project ${stack.project}, port block +${stack.offset} (PostgreSQL ${p.PG_PORT}, Keycloak ${p.KEYCLOAK_PORT})`,
   );
   // The core services first: the apps need the realm's secrets and the buckets before they start.
+  await pullImages(profiles);
   compose(["--profile", "core", "up", "-d", "--build", "--wait"]);
   await bootstrap(env);
   const db = `postgres://postgres:${env.POSTGRES_PASSWORD}@127.0.0.1:${p.PG_PORT}/infrabyx`;
