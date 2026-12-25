@@ -1,5 +1,22 @@
 # @infrabyx/notify
 
+## 1.19.0
+
+### Minor Changes
+
+- 687f5d7: `notifyOtpSender` takes `factorNoticeClasses`, the notices about a customer's second factors (R1-D-636). Guide §7mt.
+
+### Patch Changes
+
+- Updated dependencies [687f5d7]
+- Updated dependencies [687f5d7]
+- Updated dependencies [6547968]
+- Updated dependencies [6547968]
+  - @infrabyx/config@1.47.0
+  - @infrabyx/contracts@1.105.0
+  - @infrabyx/tenancy@1.53.1
+  - @infrabyx/crypto@1.22.18
+
 ## 1.18.0
 
 ### Minor Changes

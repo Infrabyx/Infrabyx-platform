@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.105.0
+
+### Minor Changes
+
+- 687f5d7: A second factor and passkeys for customers (PR-LD-12, PR-LD-28), off by default: optional calls on `CustomerIdentityPort`, `factor` in `VerifiedCustomerClaims`, the levels `app` and `passkey` above `otp`, `CustomerOtpSender.factorNotice`. Guide §7mt.
+- 6547968: `CustomerIdentityPort.signOut`: the ordinary sign-out of the calling session, after which the same browser stays known for a limited time (PR-OH-40, R1-D-637). Optional.
+
 ## 1.104.0
 
 ### Minor Changes
