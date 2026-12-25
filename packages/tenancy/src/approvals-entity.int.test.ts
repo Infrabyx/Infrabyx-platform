@@ -1,6 +1,6 @@
 // A level decided by one legal entity's officer (Operations Hub PR-OH-22; R1-D-582) and a delayed
 // approval in its approver's name (PR-OH-24; R1-D-583), on PostgreSQL with every migration applied.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
 import { ApprovalsEngine, type ApprovalRecord } from "./approvals/engine.js";
@@ -141,6 +141,9 @@ beforeAll(async () => {
           throw new Error("the inbox fails");
         },
       },
+      // One that writes and forgets the entry (the kernel undoes it), and one with nothing to do.
+      { onCheckerListRefused: async () => undefined },
+      { onCheckerListRefused: async () => false },
     ],
   });
   engine.register("ref.level", { checkerRoles: ["FN:HEAD"] });
@@ -431,10 +434,16 @@ describe("a delayed approval in its approver's name (PR-OH-24)", () => {
   it("an unusable list of checkers is reported and not held against the approver (R1-D-630)", async () => {
     const id = await approved();
     badList = true;
+    const log = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
       expect(await code(engine.executeAsApprover(TIMER, id, trigger))).toBe("IPB-UX-011");
+      // The first two messages are missed and the log says so; the third had nothing to say.
+      expect(
+        log.mock.calls.map(([l]) => (JSON.parse(String(l)) as { error: string }).error),
+      ).toEqual(["unknown", "IPB-MOD-003"]);
     } finally {
       badList = false;
+      log.mockRestore();
     }
     // In the ledger although the inbox failed; the request is not stopped, so it runs once corrected.
     expect(audit.entries.map((e) => e.action)).toEqual(["approvals.checker_list.refused"]);

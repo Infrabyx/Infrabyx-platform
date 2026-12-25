@@ -291,9 +291,10 @@ export interface ApprovalObserver {
   onStopped?(tx: Tx, r: ApprovalRecord): Promise<void>;
   /**
    * A decision was refused because the organisation's list of checkers for the action names no
-   * possible role (OWNER-QUESTIONS #359). In a transaction of its own, after the refused one.
+   * possible role (OWNER-QUESTIONS #359). In a transaction of its own, after the refused one. `false`:
+   * nothing was written, because an earlier message is still open.
    */
-  onCheckerListRefused?(tx: Tx, p: CheckerListProblem): Promise<void>;
+  onCheckerListRefused?(tx: Tx, p: CheckerListProblem): Promise<void | false>;
 }
 
 /** Expiry periods (PL3-D-07): platform policy in code, never a tenant setting. */
@@ -477,9 +478,13 @@ const toRecord = (r: Row, approvals: ReadonlyMap<number, number> = new Map()): A
   })(),
 });
 
-/** The level whose people are to act: the open one, or the last one of a stopped request. */
+/** Approved, but a person is to run it (or cancel it): the last level's people may. */
+const toBeRun = (r: ApprovalRecord): boolean =>
+  r.runStoppedAt !== null || (r.state === "approved" && r.runDelayedAs === "approver");
+
+/** The level whose people are to act: the open one, or the last one of a request to be run. */
 const turnOf = (r: ApprovalRecord): number | null =>
-  r.levels ? (r.currentLevel ?? (r.runStoppedAt ? r.levels.length : null)) : null;
+  r.levels ? (r.currentLevel ?? (toBeRun(r) ? r.levels.length : null)) : null;
 
 const ENCRYPTED: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
 
@@ -1501,7 +1506,7 @@ export class ApprovalsEngine implements ApprovalGateway {
     const n = turnOf(r);
     const level = n ? r.levels![n - 1]! : null;
     if (!level?.entityRef) return null;
-    if (r.runStoppedAt)
+    if (toBeRun(r))
       return (await entityOfficers(tx, level.checkerRoles, level.entityRef))
         .filter((p) => !isPerson(p, r.makerId))
         .map((p) => p.userId);
@@ -1805,16 +1810,19 @@ export class ApprovalsEngine implements ApprovalGateway {
           .catch(unwritten("ledger"));
         // Apart from the entry: an inbox that fails must not take it along.
         for (const ob of this.o.observers ?? [])
-          if (ob.onCheckerListRefused)
+          if (ob.onCheckerListRefused) {
+            let nothing = false;
             await this.o.kernel
-              .mutate(noteAs.ctx, async (tx) => ob.onCheckerListRefused!(tx, p), {
-                action: "approvals.checker_list.tell",
-              })
-              .catch((cause: unknown) => {
-                // Nothing written: the tasks of an earlier refusal are still open.
-                if ((cause as { code?: unknown } | null)?.code !== "IPB-MOD-003")
-                  unwritten("message")(cause);
-              });
+              .mutate(
+                noteAs.ctx,
+                async (tx) => {
+                  nothing = (await ob.onCheckerListRefused!(tx, p)) === false;
+                },
+                { action: "approvals.checker_list.tell" },
+              )
+              // The kernel refuses a change without an entry; there was none to write.
+              .catch((cause: unknown) => (nothing ? undefined : unwritten("message")(cause)));
+          }
       }
       throw e;
     }

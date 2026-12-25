@@ -238,6 +238,23 @@ describe("MCP server (IPB-03-75)", () => {
     expect(r.structuredContent).toEqual({ tickets: ["tkt_1", "tkt_2"] });
   });
 
+  it("leaves no task behind when a stop cannot be read (R1-D-631)", async () => {
+    const open = async () =>
+      (
+        await db.admin.query(
+          "select 1 from vidhi.task where tenant_id = $1 and state in ('QUEUED', 'RUNNING')",
+          [TENANT],
+        )
+      ).rowCount;
+    const before = await open();
+    values.set("ai.kill.tenant", DOWN);
+    const r = await rpc("tools/call", { name: "oh.ticket_triage.tickets.list", arguments: {} });
+    values.delete("ai.kill.tenant");
+    expect(result(r)).toMatchObject({ isError: true });
+    expect(JSON.stringify(r)).toContain("IPB-UX-016");
+    expect(await open()).toBe(before);
+  });
+
   it("a write tool waits for the product UI's approval at any level, and runs once after it", async () => {
     const r = result(
       await rpc("tools/call", {

@@ -3695,6 +3695,7 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 
 - **E / D (a fault of the database, or a stored value that is not usable, turns a limit off):** one shared reader tells "not set" from "cannot be read". Eight packages refuse or take the stricter side, the stops of the AI gateway included; the table is in
   guide §7mq. Each package has tests that fail with the old code.
+- **E (an agent's action approved in the Work Inbox while a stop is on):** the executor of a Vidhi approval looks at the stops itself, so the way the approval came in does not matter.
 - **I:** the log line has the key and what was done, never the value, the tenant or the message of the error.
 - **D:** while the settings cannot be read, these calls stop. The same database holds the settings and the data, so there is little that would have worked. Mandatory messages still go out.
 - **Residual:** a product's own code that catches the error and goes on is outside the platform's reach.

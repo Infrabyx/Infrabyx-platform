@@ -1,7 +1,7 @@
 // A tenant's list of checkers that names nobody who could approve (OWNER-QUESTIONS #359; R1-D-630):
 // refused when it is saved; where one is stored, the approval is refused and the administrator told.
 // The looser rule of the action is never used in its place. On the real engine and settings service.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import type { ApprovalGateway } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
@@ -83,6 +83,7 @@ describe("a list of checkers that names nobody (#359)", () => {
   it("where one is stored: nobody approves, and the administrator and the owner are told once", async () => {
     const before = await ask("ref.old");
     await store("mc.checker_roles.ref_old", ["ORG_OWNER"]);
+    const log = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     for (const role of ["ORG_CHECKER", "ORG_ADMIN", "ORG_OWNER"])
       for (const d of ["approve", "reject"] as const)
         await expect(approvals.decide(as(role), before.id, d)).rejects.toMatchObject({
@@ -93,6 +94,9 @@ describe("a list of checkers that names nobody (#359)", () => {
             possible: ["ORG_CHECKER", "ORG_ADMIN"],
           },
         });
+    // Told already is no error; a message that writes no entry is one.
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
     expect((await approvals.get(maker, before.id)).state).toBe("pending");
     const items = await told("ref.old");
     expect(items.map((i) => i.assignee_id)).toEqual(["ORG_ADMIN", "ORG_OWNER"]);

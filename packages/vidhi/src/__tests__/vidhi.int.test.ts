@@ -333,13 +333,18 @@ describe("@IPB-03-AT-13 task lifecycle edge cases and the demotion target", () =
   });
 
   it("a switch that cannot be read stops the step and cancels nothing (R1-D-631)", async () => {
-    const { taskId } = await waitingTask();
+    const { taskId, approvalId } = await waitingTask();
     values.set("ai.kill.tenant", DOWN);
+    // The Work Inbox decides on the request, not on the task.
+    expect(await code(approvals.decide(checker1, approvalId, "approve"))).toBe("IPB-UX-016");
+    expect((await approvals.get(owner, approvalId)).state).toBe("pending");
     expect(await code(runtime.decide(checker1, taskId, "approve"))).toBe("IPB-UX-016");
     expect(await runtime.sweepKilled(owner)).toBe(0);
     expect([await taskState(taskId), released]).toEqual(["NEEDS_APPROVAL", []]);
     // One that is on counts, whatever else cannot be read.
     values.set("ai.kill.feature.oh_vendor_payment_prepare", true);
+    expect(await code(approvals.decide(checker1, approvalId, "approve"))).toBe("IPB-VID-022");
+    expect(released).toEqual([]);
     expect(await runtime.sweepKilled(owner)).toBeGreaterThanOrEqual(1);
     expect(await taskState(taskId)).toBe("CANCELLED");
   });

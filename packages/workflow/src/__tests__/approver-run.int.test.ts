@@ -27,7 +27,7 @@ const ctx = (id: string, roles: string[]): KernelContext =>
   withTenant("tnt_a", roles, { principal: { id } });
 const maker = ctx(MAKER, ["ORG_ADMIN"]);
 const chk = ctx(CHK, ["ORG_CHECKER"]);
-const make = async (action: string, levels?: { checkerRoles: string[]; entityRef: string }[]) =>
+const make = async (action: string, levels?: { checkerRoles: string[]; entityRef?: string }[]) =>
   (
     await db.kernel.mutate(maker, (tx) =>
       approvals.request(tx, {
@@ -46,9 +46,13 @@ const sca = async (approvalId: string) =>
     )
   ).rows[0]!;
 /** Approved and past its delay, its timer due. */
-const waiting = async (action = "ref.late") => {
-  const id = await make(action);
+const waiting = async (
+  action = "ref.late",
+  levels?: { checkerRoles: string[]; entityRef?: string }[],
+) => {
+  const id = await make(action, levels);
   await approvals.decide(chk, id, "approve");
+  if (levels) await approvals.decide(ctx(HEAD1, ["ORG_VIEWER"]), id, "approve");
   await db.admin.query(
     "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = $1",
     [id],
@@ -125,6 +129,14 @@ beforeAll(async () => {
     },
   });
   approvals.register("ref.level", { checkerRoles: ["FN:HEAD"] });
+  approvals.register("ref.late_levels", {
+    checkerRoles: ["ORG_CHECKER"],
+    delayMinutes: 60,
+    runDelayedAs: "approver",
+    execute: async () => {
+      if (failWith) throw failWith;
+    },
+  });
 });
 beforeEach(() => {
   active = true;
@@ -171,8 +183,8 @@ describe("a delayed approval in its approver's name, by the timer (PR-OH-24)", (
   });
 
   it("one the timer gave up can still be run by a checker, or cancelled (R1-D-630)", async () => {
-    const giveUp = async () => {
-      const w = await waiting();
+    const giveUp = async (...a: Parameters<typeof waiting>) => {
+      const w = await waiting(...a);
       failWith = new Error("the list of checkers is unusable");
       for (let i = 0; i < 6; i++) {
         await timers.tick();
@@ -193,6 +205,18 @@ describe("a delayed approval in its approver's name, by the timer (PR-OH-24)", (
     const drop = await giveUp();
     expect((await workflow.cancelScheduled(maker, drop.sca)).state).toBe("cancelled");
     expect((await sca(drop.id)).state).toBe("cancelled");
+    // Those told are those who may run it: the officers of the last level's entity.
+    const two = await giveUp("ref.late_levels", [
+      { checkerRoles: ["ORG_CHECKER"] },
+      { checkerRoles: ["FN:HEAD"], entityRef: "ent_1" },
+    ]);
+    expect((await items(two.id)).filter((i) => i.startsWith("job_failed"))).toEqual([
+      `job_failed>user:${HEAD1}`,
+    ]);
+    // An action that never runs in its approver's name is not left to a person.
+    const plain = await giveUp("ref.plain");
+    await expect(workflow.executeScheduled(chk, plain.sca)).rejects.toThrow(/is failed/);
+    await expect(workflow.cancelScheduled(maker, plain.sca)).rejects.toThrow(/is failed/);
   });
 
   it("a stopped action can be cancelled", async () => {

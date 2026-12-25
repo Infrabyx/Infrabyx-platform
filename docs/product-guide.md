@@ -4429,6 +4429,9 @@ service left a stored value out. Only "nobody set it" and an unregistered key gi
 | `feedback` accessibility    | `a11y.feedback.ack_hours`, `.workaround_days`, `.fix_days`                                                         | default dates                                                  | the report goes in with the earliest dates: 1 hour, 1 day, 1 day                                               |
 | `rules` parameters          | a parameter's setting with a stored value left out                                                                 | decided on the rest                                            | the parameter is invalid: no decision                                                                          |
 
+- **An approval of an agent's action in the Work Inbox** now looks at the stops of `ai` too: with one on it is refused with `IPB-VID-022`, with an unreadable one with `IPB-UX-016`, and the request keeps
+  waiting. Before, it ran until the sweep had cancelled the task (up to a minute). If your code calls `runtime.create` and then `start` or `callTool`, give what they throw to
+  `runtime.dropUnread(ctx, taskId, e)`: it cancels the new task when a stop could not be read, and does nothing otherwise.
 - **New error `IPB-UX-016`, status 503:** "a setting could not be read". Try again; if it stays, put the stored value right. One log line for each key and minute (`"code":"IPB-UX-016"`, the key, and `used`:
   `refused`, `strict` or `default`) never holds the value or the tenant. **Alert on it.**
 - **An entry of `vidhi.mcp.client_allowlist` that the platform changed** can make an organisation's own list unusable. It then has no MCP server until it saves its list again.
@@ -4452,7 +4455,7 @@ A security fix without a migration. If an organisation's `mc.checker_roles.<acti
 
 - **The list for `settings.setting.change` itself** cannot be repaired by the organisation, because the repair needs that approval. Correct it before you update.
 - **If you give `SettingsService` a wrapper in place of the approvals engine** (`{ request: … }`), pass `checkerListProblem` through as well. Without it the list is saved, the log says so, and it is only refused at the approval.
-- **An observer of your own** may add `onCheckerListRefused`. `createWorkflow` already does.
+- **An observer of your own** may add `onCheckerListRefused`. `createWorkflow` already does. Write a ledger entry with what it writes, and return `false` when there was nothing to write.
 
 ## 7mo. One-time codes: one address over all workspaces, for every kind of code (`@infrabyx/connectors` minor; OWNER-QUESTIONS #357; R1-D-629)
 

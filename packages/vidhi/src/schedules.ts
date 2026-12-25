@@ -376,7 +376,10 @@ export class Scheduler {
       },
       { action: "vidhi.schedule.task" },
     );
-    await this.o.runtime.start(ctx, taskId);
+    await this.o.runtime.start(ctx, taskId).catch(async (e: unknown) => {
+      await this.o.runtime.dropUnread(ctx, taskId, e);
+      throw e;
+    });
     await this.o.onStarted?.(ctx, {
       scheduleId,
       taskId,

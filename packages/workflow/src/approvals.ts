@@ -237,10 +237,11 @@ export class ApprovalWorkflow implements ApprovalObserver {
   /**
    * The organisation's list of checkers names no role that may check the action (OWNER-QUESTIONS
    * #359): its administrator is told, and its owner, who alone changes the list. Once for each
-   * action, until the item is closed.
+   * action, until the item is closed; `false` when nobody had to be told again.
    */
-  async onCheckerListRefused(tx: Tx, p: CheckerListProblem): Promise<void> {
+  async onCheckerListRefused(tx: Tx, p: CheckerListProblem): Promise<void | false> {
     const recordRef = checkerListKey(p.action);
+    let told = false;
     for (const id of CHECKER_LIST_ROLES) {
       const open = await tx.query(
         `select 1 from workflow.inbox_item
@@ -264,7 +265,9 @@ export class ApprovalWorkflow implements ApprovalObserver {
         deepLink: "/settings/organisation/maker-checker",
         helpKey: "hlp.approvals.checker_list",
       });
+      told = true;
     }
+    if (!told) return false;
   }
 
   async onDecided(tx: Tx, r: ApprovalRecord): Promise<void> {
@@ -574,17 +577,13 @@ export class ApprovalWorkflow implements ApprovalObserver {
     );
     const sca = r.rows[0];
     if (!sca) return;
-    // Who is told must not depend on a rule that cannot be read: that may be why the action failed.
-    const roles = (await this.byPlatform(tx, sca.approval_id))
-      ? await this.approvals.checkerRolesFor({ ...tx.ctx, scope: "platform" }, sca.action)
-      : await this.recipients(tx, sca.action).catch(() => [APPROVAL_ESCALATION_ROLE]);
-    for (const role of roles)
+    for (const assignee of await this.toldOfFailure(tx, sca))
       await this.o.inbox.raise(tx, {
         type: "job_failed",
         productModule: "approvals",
         recordRef: sca.approval_id,
         title: `Scheduled ${sca.action} failed (${error})`,
-        assignee: { kind: "role", id: role },
+        assignee,
         severity: "critical",
         actionHint: "review_failed",
         deepLink: `/audit/scheduled-actions/${sca.id}`,
@@ -593,6 +592,24 @@ export class ApprovalWorkflow implements ApprovalObserver {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /** Of an action left to a person: the people who may run it. Of any other: its checkers. */
+  private async toldOfFailure(tx: Tx, sca: ScaRow): Promise<readonly InboxItem["assignee"][]> {
+    const roles = (ids: readonly string[]) => ids.map((id) => ({ kind: "role" as const, id }));
+    if (await this.byPlatform(tx, sca.approval_id))
+      return roles(
+        await this.approvals.checkerRolesFor({ ...tx.ctx, scope: "platform" }, sca.action),
+      );
+    try {
+      const r = await this.approvals.get(tx.ctx, sca.approval_id);
+      if (leftToPerson(r))
+        return (await this.askNow(tx, r, await this.approvals.checkersNow(tx.ctx, r))).to;
+      return roles(await this.recipients(tx, sca.action));
+    } catch {
+      // Who is told must not depend on a rule that cannot be read: that may be why it failed.
+      return roles([APPROVAL_ESCALATION_ROLE]);
+    }
+  }
 
   /** Whether every approval of a request was given in platform scope (`tenancy/0050`). */
   private async byPlatform(tx: Tx, approvalId: string): Promise<boolean> {

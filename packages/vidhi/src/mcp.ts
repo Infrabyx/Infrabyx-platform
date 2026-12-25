@@ -383,6 +383,7 @@ export class McpServer {
         },
       };
     } catch (e) {
+      if (taskId) await this.o.runtime.dropUnread(agent, taskId, e);
       await this.ledger(ctx, name, "failed", {
         task_id: taskId || null,
         code: (e as { code?: string }).code ?? "error",

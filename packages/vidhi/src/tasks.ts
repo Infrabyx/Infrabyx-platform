@@ -272,6 +272,15 @@ export class TaskRuntime {
     return on;
   }
 
+  /**
+   * For whoever just made the task `taskId` and could not start it: cancels it when `e` says that a
+   * stop could not be read, because nobody comes back to it. No person's work is in it yet.
+   */
+  async dropUnread(ctx: KernelContext, taskId: string, e: unknown): Promise<void> {
+    if (e instanceof SettingUnreadableError)
+      await this.cancel(ctx, taskId, "a stop could not be read").catch(() => undefined);
+  }
+
   async start(ctx: KernelContext, taskId: string): Promise<void> {
     const task = await this.o.kernel.read(ctx, (tx) => this.load(tx, taskId));
     const sw = await this.killed(ctx, task.skill_key);
@@ -451,6 +460,9 @@ export class TaskRuntime {
     const task = await this.load(tx, taskId, true);
     if (task.state !== "NEEDS_APPROVAL" || task.approval_id !== approvalId)
       throw new IpbError("IPB-VID-022", { detail: `task ${taskId} is ${task.state}` });
+    // Here too: an approval in the Work Inbox and a delayed run do not come through `decide`.
+    const sw = await this.killed(tx.ctx, task.skill_key);
+    if (sw) throw new IpbError("IPB-VID-022", { detail: `task ${taskId} is stopped by ${sw}` });
     await this.move(tx, task, ["NEEDS_APPROVAL"], "RUNNING", { pending_tool: null });
     await tx.query(
       `insert into vidhi.task_step (tenant_id, task_id, tool, outcome, approval_id, actor_id)

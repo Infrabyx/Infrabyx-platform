@@ -365,7 +365,11 @@ export class Missions {
           missionId: m.id,
           maxLevel: m.level,
         }));
-        await this.o.runtime.start(ctx, taskId);
+        const made = taskId;
+        await this.o.runtime.start(ctx, made).catch(async (e: unknown) => {
+          await this.o.runtime.dropUnread(ctx, made, e);
+          throw e;
+        });
         const steps = m.steps.map((s, i) => (i === m.step_index ? { ...s, task_id: taskId } : s));
         m = await this.save(ctx, m, { steps, state: "RUNNING" }, true);
       }

@@ -137,6 +137,15 @@ export class HelloSummarise {
     await this.o.hello.createIn(tx, message);
   }
 
+  private async read(agent: KernelContext, taskId: string) {
+    await this.o.runtime.start(agent, taskId);
+    return this.o.runtime.callTool(agent, taskId, {
+      tool: SUMMARISE_TOOL,
+      args: {},
+      idempotencyKey: `${taskId}:summarise`,
+    });
+  }
+
   async request(ctx: KernelContext): Promise<SummariseResult> {
     const agent = this.agent(ctx);
     const { taskId } = await this.o.runtime.create(agent, {
@@ -144,11 +153,9 @@ export class HelloSummarise {
       ownerId: ctx.principal.id,
       ownerRoles: ctx.principal.roles,
     });
-    await this.o.runtime.start(agent, taskId);
-    const read = await this.o.runtime.callTool(agent, taskId, {
-      tool: SUMMARISE_TOOL,
-      args: {},
-      idempotencyKey: `${taskId}:summarise`,
+    const read = await this.read(agent, taskId).catch(async (e: unknown) => {
+      await this.o.runtime.dropUnread(agent, taskId, e);
+      throw e;
     });
     const { summary, count } = read.result as { summary: string; count: number };
     // Vidhi is a maker only: the post is an R2 request a human checker decides (IPB-02 §02.4.6.1).
