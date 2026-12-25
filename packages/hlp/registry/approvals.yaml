@@ -37,3 +37,10 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.approvals.checker_list
+    term: "List of approvers that names nobody"
+    plain: "Your organisation chose who may approve this kind of request, but no role on that list is allowed to. Nothing is approved until the list names at least one of the roles shown."
+    effective_date: 2026-12-25
+    review_by: 2027-12-25
+    status: published
+    visibility: public

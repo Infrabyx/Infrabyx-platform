@@ -4383,6 +4383,86 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mq. A setting that cannot be read is not "not set" (minor of `ai`, `cms`, `consent`, `contracts`, `feedback`, `notify`, `rules`, `trust`, `vidhi`; R1-D-631)
+
+A security fix without a migration. Until now many places took the default when a setting could not be read. "Cannot be read" means: the read failed, the value is not of the setting's kind, or the settings
+service left a stored value out. Only "nobody set it" and an unregistered key give the default now.
+
+| Place                    | Setting                                                                                                            | Before                                                         | Now, when it cannot be read                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `vidhi` autonomy         | `vidhi.skill.{key}.autonomy_level`                                                                                 | no limit of the organisation (L4); a wrong value L2            | L0                                                                                                             |
+| `vidhi` promotion        | `vidhi.autonomy.promotion_min_runs`, `.repromotion_cooldown_days`                                                  | the platform's minimum                                         | promotion refused                                                                                              |
+| `vidhi` schedules        | `vidhi.sched.enabled`, `vidhi.skill.{key}.enabled`                                                                 | created and run                                                | not created; a run is skipped                                                                                  |
+| `vidhi` schedules        | `vidhi.sched.max_skips`                                                                                            | 3                                                              | 1: pauses sooner                                                                                               |
+| `vidhi` MCP client       | `vidhi.mcp.client_allowlist`                                                                                       | the platform's whole list                                      | no server                                                                                                      |
+| `vidhi` MCP server       | `ai.mcp.server_enabled`                                                                                            | off                                                            | off, logged                                                                                                    |
+| `vidhi` quality          | `vidhi.qa.min_reviews`, `.precision_floor`, `.recall_floor`                                                        | the platform's floor                                           | review refused                                                                                                 |
+| `vidhi` quality          | `vidhi.qa.sample_rate`                                                                                             | 2 %                                                            | every task                                                                                                     |
+| `vidhi` feedback         | `vidhi.feedback.enabled`                                                                                           | on                                                             | refused                                                                                                        |
+| `vidhi` name             | `vidhi.brand.display_name`                                                                                         | default                                                        | default, logged (looks only)                                                                                   |
+| `ai` limits              | `ai.limits.user_runs_per_hour`, `.max_input_tokens`, `ai.guard.input_threshold.*`                                  | default                                                        | run refused                                                                                                    |
+| `ai` cost                | the four `ai.cost.*` caps                                                                                          | **no cap**                                                     | run refused                                                                                                    |
+| `ai` output              | `ai.guard.output_policy.*`                                                                                         | redact                                                         | refuse                                                                                                         |
+| `ai` routing             | `ai.routing.policy.*`                                                                                              | default order of models                                        | run refused                                                                                                    |
+| `ai` pictures            | `ai.image.enabled`                                                                                                 | on                                                             | off                                                                                                            |
+| `ai` retention           | the days of `ai.run`                                                                                               | 180 days, so a longer term was not kept                        | sweep refused, nothing deleted                                                                                 |
+| `notify` plan            | `ntf.org.routing`, `ntf.user.channels`, `ntf.quiet_hours`                                                          | the default channels and hours, without the person's opt-outs  | a mandatory message by its catalogue channels; any other in the app only, and refused if it has no in-app form |
+| `notify` quiet hours     | `ntf.org.allow_quiet_hours_bypass`                                                                                 | passed over                                                    | not passed over                                                                                                |
+| `notify` digest          | `ntf.user.digest_time`                                                                                             | default                                                        | default, logged                                                                                                |
+| `notify` preferences     | `ntf.org.routing`                                                                                                  | saved without the organisation's rule                          | refused                                                                                                        |
+| `notify` attachments     | on, and for confidential files                                                                                     | off                                                            | off, logged                                                                                                    |
+| `notify` replies         | `ntf.reply.enabled`, `.domain`, `.token_days`                                                                      | the reply was dropped                                          | the call throws, so the mail stays to be read again; an e-mail that needs a reply address is not sent          |
+| `trust` room             | `trust.tenant.view_roles`                                                                                          | default roles                                                  | refused                                                                                                        |
+| `trust` room             | `trust.gating.nda_version`                                                                                         | "none is published"                                            | refused                                                                                                        |
+| `trust` room             | `trust.request.ack_hours`, `.fulfil_days`                                                                          | default dates                                                  | request refused                                                                                                |
+| `trust` mirror           | `trust.mirror.stale_minutes`                                                                                       | 60                                                             | shown as "as of"                                                                                               |
+| `consent` rights         | `priv.requests.*_days`                                                                                             | refused with a `RangeError`; a left-out value gave the default | refused                                                                                                        |
+| `cms` studio             | `cms.publish.legal_review_types`, `cms.soft_delete.restore_days`, `cms.review.stale_days`, `cms.preview.ttl_hours` | default                                                        | refused                                                                                                        |
+| `cms` studio             | Mermaid diagrams                                                                                                   | off                                                            | off, logged                                                                                                    |
+| `cms` media              | re-encoding                                                                                                        | refused                                                        | refused, with the new code                                                                                     |
+| `cms` policies           | `pol.notice_days`                                                                                                  | 30 days                                                        | check and status refused; the timer holds back the changes that need notice and goes on with the others        |
+| `cms` policies           | `pol.review_cadence_months.{key}`                                                                                  | the template's                                                 | due now                                                                                                        |
+| `feedback` score         | `fb.nps.interval_days`                                                                                             | 90 days                                                        | nobody is asked                                                                                                |
+| `feedback` accessibility | `a11y.feedback.ack_hours`, `.workaround_days`, `.fix_days`                                                         | default dates                                                  | the report goes in with the earliest dates: 1 hour, 1 day, 1 day                                               |
+| `rules` parameters       | a parameter's setting with a stored value left out                                                                 | decided on the rest                                            | the parameter is invalid: no decision                                                                          |
+
+- **New error `IPB-UX-016`, status 503:** "a setting could not be read". Try again; if it stays, put the stored value right. One log line for each key and minute (`"code":"IPB-UX-016"`, the key, and `used`:
+  `refused`, `strict` or `default`) never holds the value or the tenant. **Alert on it.**
+- **With a settings reader of your own:** give `null` where nobody set a value, and throw only when you could not read. A reader that throws for "not set" now closes these places. Numbers must be numbers, not text.
+- **In your own code** use the same rule: `readSetting(settings, ctx, key, { is: isNumber })` from `@infrabyx/contracts/setting-read` gives the value or `null` and throws otherwise; `readSettingOr` takes the
+  side you name.
+
+## 7mp. A list of checkers that shuts out every checker (minor of `config`, `contracts`, `hlp`, `tenancy`, `workflow`; OWNER-QUESTIONS #359; R1-D-630)
+
+A security fix without a migration. If an organisation's `mc.checker_roles.<action>` named none of the roles that may check the action, the list was ignored and every default checker could approve.
+
+- **Saving such a list is refused** with `IPB-UX-008`. The message names the roles that are possible.
+- **Where one is stored, the action stops.** A request, a decision (a rejection too) and a delayed run are refused with `IPB-UX-011` and `meta.reason = "checker_list"`; `meta.possible` has the roles. The maker may
+  withdraw the request. `ORG_ADMIN` and `ORG_OWNER` get one task for each action, with the help entry `hlp.approvals.checker_list`.
+- **Look for stored lists before you update**, because such an action stops with the update:
+
+  ```sql
+  select tenant_id, key, value from config.setting_value where key like 'mc.checker_roles.%';
+  ```
+
+- **The list for `settings.setting.change` itself** cannot be repaired by the organisation, because the repair needs that approval. Correct it before you update.
+- **If you give `SettingsService` a wrapper in place of the approvals engine** (`{ request: … }`), pass `checkerListProblem` through as well. Without it the list is only refused at the approval.
+- **An observer of your own** may add `onCheckerListRefused`. `createWorkflow` already does.
+
+## 7mo. One-time codes: one address over all workspaces, for every kind of code (`@infrabyx/connectors` minor; OWNER-QUESTIONS #357; R1-D-629)
+
+A security fix without a migration and without a change of your code.
+
+| Code                                                                                           | Codes in ten minutes, over all workspaces        |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| To the login of an account: sign-in, step-up, a change of logins                               | 30; a device the customer knows is never refused |
+| To an address somebody names: contact check, new or second login, e-mail address, all together | 10                                               |
+
+- **A refusal says nothing about the address.** It is the same with an account, without one, and with accounts in other workspaces.
+- **A store of your own:** `context("tnt_platform")` must answer, because the count is kept there. Without it no code is sent.
+- **The retention job must run for `tnt_platform` too**, as it does since §7ml.
+- While old and new processes run side by side, the old ones do not count.
+
 ## 7mn. Delayed actions of the platform's own tenant (`@infrabyx/tenancy` and `@infrabyx/workflow` minor; PR-EQ-056; R1-D-628)
 
 Every product is affected that has a delayed approval in the platform's own tenant (`tnt_platform`): a change of a setting of the tier PLATFORM, PLAN or BRAND, the publication of a rule set or parameter

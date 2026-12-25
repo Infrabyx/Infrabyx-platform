@@ -10,6 +10,7 @@
 //   request checked by `PLT_CONTENT_EDITOR` or the product's content roles, never by the requester
 //   and never by an agent. `assertPublishable` is the gate the CMS calls (PL5): `IPB-AI-031`
 //   without the label, `IPB-AI-032` without the approval (PR-022).
+import { isBool, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -171,15 +172,6 @@ export class ImageService {
     });
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      const v = await this.o.settings.get(ctx, key);
-      return v === null || v === undefined ? fallback : (v as T);
-    } catch {
-      return fallback;
-    }
-  }
-
   async generate(ctx: KernelContext, req: ImageRequest): Promise<GeneratedImage[]> {
     const started = this.now().getTime();
     const runId = newId("run");
@@ -203,7 +195,9 @@ export class ImageService {
 
     const gate = await this.kill.gateway(ctx, req.featureKey);
     if (gate.on) return fail(new IpbError("IPB-AI-001", { detail: `${gate.on} is on` }), "blocked");
-    if (!(await this.setting(ctx, "ai.image.enabled", true)))
+    // A switch that cannot be read counts as off.
+    const o = { is: isBool, unreadable: false, used: "strict" } as const;
+    if ((await readSettingOr(this.o.settings, ctx, "ai.image.enabled", o)) === false)
       return fail(new IpbError("IPB-AI-001", { detail: "ai.image.enabled is off" }), "blocked");
     if (!(IMAGE_USES as readonly string[]).includes(req.use))
       return fail(new IpbError("IPB-AI-030", { detail: `use ${req.use} is not permitted` }));
@@ -222,11 +216,10 @@ export class ImageService {
       );
     const n = req.n ?? 1;
     if (n < 1 || n > 4) return fail(new IpbError("IPB-AI-030", { detail: "n must be 1 to 4" }));
-    const caps = await this.o.kernel.read(ctx, (tx) =>
-      capUse(tx, this.o.settings, ctx, req.featureKey),
-    );
     try {
-      assertUnderCaps(caps);
+      assertUnderCaps(
+        await this.o.kernel.read(ctx, (tx) => capUse(tx, this.o.settings, ctx, req.featureKey)),
+      );
     } catch (e) {
       return fail(e as IpbError);
     }

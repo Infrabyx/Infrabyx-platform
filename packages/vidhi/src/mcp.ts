@@ -18,6 +18,7 @@
 // (the platform list; a tenant list can only narrow it). Each server has a data-class ceiling, a
 // tool allow-list and a rate limit. A server off the list is `IPB-VID-041`; every call is ledgered;
 // results come back as data blocks (IPB-03-34), never as instructions.
+import { isBool, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { z } from "zod";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
@@ -226,10 +227,11 @@ export class McpServer {
     if (req?.jsonrpc !== "2.0" || typeof req.method !== "string")
       return rpcError(req?.id, -32600, "invalid request");
     if (req.id === undefined) return null;
-    const enabled = await this.o.settings
-      .get(ctx, "ai.mcp.server_enabled")
-      .then((v) => v === true)
-      .catch(() => false);
+    const enabled = await readSettingOr(this.o.settings, ctx, "ai.mcp.server_enabled", {
+      is: isBool,
+      unreadable: false,
+      used: "strict",
+    });
     if (!enabled)
       return rpcError(req.id, -32001, "the Vidhi MCP server is not enabled for this organisation");
     switch (req.method) {
@@ -446,18 +448,21 @@ export class McpClient {
    * has one (a tenant entry can only lower the class ceiling, remove tools and lower the rate).
    */
   async allowlist(ctx: KernelContext): Promise<McpServerEntry[]> {
+    // Null where the list cannot be read: then no server may be called.
     const read = async (c: KernelContext) => {
-      try {
-        return await this.o.settings.get(c, "vidhi.mcp.client_allowlist");
-      } catch {
-        return [];
-      }
+      const v = await readSettingOr(this.o.settings, c, "vidhi.mcp.client_allowlist", {
+        is: Array.isArray as (x: unknown) => x is unknown[],
+        unreadable: "unreadable" as const,
+        used: "strict",
+      });
+      return v === "unreadable" ? null : (v ?? []);
     };
     const platform = parseList(
       await read({ tenantId: PLATFORM_TENANT_ID, scope: "platform", principal: ctx.principal }),
     );
     const tenantRaw = await read(ctx);
-    if (!Array.isArray(tenantRaw) || !tenantRaw.length) return platform;
+    if (tenantRaw === null) return [];
+    if (!tenantRaw.length) return platform;
     const tenant = new Map(parseList(tenantRaw).map((e) => [e.id, e]));
     return platform.flatMap((p) => {
       const t = tenant.get(p.id);

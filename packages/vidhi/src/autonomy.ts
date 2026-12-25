@@ -8,6 +8,7 @@
 //   approval rate ≥ 95 %, zero guardrail incidents) or inside the re-promotion cool-down.
 // - Demotion is automatic: a locked-action attempt or guardrail incident lands at L2 (L1 if it was
 //   already L2); an approval-rate breach lands one level down. Each demotion resets the evidence.
+import { isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -59,6 +60,9 @@ export interface AutonomyApprovals {
   ): Promise<{ id: string }>;
 }
 
+const isLevel = (v: unknown): v is AutonomyLevel =>
+  (AUTONOMY_LEVELS as readonly unknown[]).includes(v);
+
 export interface AutonomyOptions {
   kernel: MutationKernel;
   audit: AuditSink;
@@ -82,15 +86,6 @@ export class Autonomy {
       checkerRoles: ["ORG_OWNER"],
       execute: (tx, payload, request) => this.executePromotion(tx, payload, request.id),
     });
-  }
-
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      const v = await this.o.settings.get(ctx, key);
-      return v === null || v === undefined ? fallback : (v as T);
-    } catch {
-      return fallback;
-    }
   }
 
   /** The (tenant, skill) state as stored, or the defaults (L2, enabled) when none exists yet. */
@@ -136,18 +131,18 @@ export class Autonomy {
     if (!skill) throw new IpbError("IPB-VID-001", { detail: `skill ${skillKey} is not loaded` });
     const m = skill.manifest;
     const st = await this.state(tx, ctx.tenantId, skillKey);
-    const tenant = await this.setting<string>(
+    // The tenant's limit: one that cannot be read leaves the lowest level, not the highest.
+    const tenant = await readSettingOr(
+      this.o.settings,
       ctx,
       `vidhi.skill.${keySegment(skillKey)}.autonomy_level`,
-      "L4",
+      { is: isLevel, unreadable: "L0" as const, used: "strict" },
     );
     const parts: Record<string, AutonomyLevel> = {
       skill: m.autonomy_ceiling,
       product: productCeiling(this.o.product, m.audience, skillKey),
       operating: st.operating_level,
-      tenant: (AUTONOMY_LEVELS as readonly string[]).includes(tenant)
-        ? (tenant as AutonomyLevel)
-        : "L2",
+      tenant: tenant ?? "L4",
     };
     if (o.toolName) {
       const t = skill.tools.get(o.toolName);
@@ -282,12 +277,11 @@ export class Autonomy {
     if (autonomyRank(g.level) > autonomyRank(ceiling))
       throw new IpbError("IPB-VID-010", { detail: `${skillKey} may not exceed ${ceiling}` });
     const ev = await this.evidence(ctx, skillKey);
-    const minRuns = await this.setting<number>(ctx, "vidhi.autonomy.promotion_min_runs", 50);
-    const cooldown = await this.setting<number>(
-      ctx,
-      "vidhi.autonomy.repromotion_cooldown_days",
-      30,
-    );
+    // No promotion while the organisation's own bar cannot be read.
+    const bar = async (key: string, floor: number) =>
+      (await readSetting(this.o.settings, ctx, key, { is: isNumber })) ?? floor;
+    const minRuns = await bar("vidhi.autonomy.promotion_min_runs", 50);
+    const cooldown = await bar("vidhi.autonomy.repromotion_cooldown_days", 30);
     const missing: string[] = [];
     if (ev.demotedAt && Date.now() - ev.demotedAt.getTime() < cooldown * 86_400_000)
       missing.push(`demoted less than ${cooldown} days ago`);

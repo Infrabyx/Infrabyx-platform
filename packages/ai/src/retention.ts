@@ -5,6 +5,7 @@
 // as that record is kept: the sweep never deletes it, and PostgreSQL refuses the delete too
 // (migration `ai/0002`). The owner of the linked record releases the hold when the record itself
 // is deleted; the run then falls under the 180-day rule.
+import { readSetting } from "@infrabyx/contracts/setting-read";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
@@ -122,23 +123,22 @@ export class RunRetention {
     );
   }
 
-  /** The retention in days: the setting, never below the owner's 180-day floor. */
+  /**
+   * The retention in days: the setting, never below the owner's 180-day floor. One that cannot be
+   * read refuses, so nothing is deleted that the setting would keep.
+   */
   async retentionDays(): Promise<number> {
-    let v: unknown;
-    try {
-      v = await this.o.settings?.get(
-        {
-          tenantId: PLATFORM_TENANT_ID,
-          scope: "platform",
-          principal: { id: AI_RUN_SWEEP_PRINCIPAL_ID, type: "service", roles: [] },
-        },
-        RETENTION_SETTING,
-      );
-    } catch {
-      v = null;
-    }
-    const n = typeof v === "number" && Number.isInteger(v) ? v : RUN_RETENTION_FLOOR_DAYS;
-    return Math.max(n, RUN_RETENTION_FLOOR_DAYS);
+    const n = await readSetting(
+      this.o.settings,
+      {
+        tenantId: PLATFORM_TENANT_ID,
+        scope: "platform",
+        principal: { id: AI_RUN_SWEEP_PRINCIPAL_ID, type: "service", roles: [] },
+      },
+      RETENTION_SETTING,
+      { is: (v): v is number => Number.isInteger(v) },
+    );
+    return Math.max(n ?? RUN_RETENTION_FLOOR_DAYS, RUN_RETENTION_FLOOR_DAYS);
   }
 
   /**

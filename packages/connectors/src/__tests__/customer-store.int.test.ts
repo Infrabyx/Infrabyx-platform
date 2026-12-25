@@ -13,6 +13,7 @@ import {
   sha256Hex,
   toBase64Url,
 } from "@infrabyx/crypto";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { MemoryRevocationStore, type TokenVerifier } from "../identity/common.js";
 import {
@@ -20,6 +21,7 @@ import {
   CustomerIdentityBase,
   customerIdentitySettings,
   PgCustomerAuthStore,
+  reserveEverywhere,
   type ChallengeRecord,
 } from "../identity/customer.js";
 import { capturingSender } from "../identity/__tests__/dpop-device.js";
@@ -60,6 +62,38 @@ describe("PR-LD-18 the account's limits by who asks: PgCustomerAuthStore", () =>
     () => store(),
     () => newId("dev"),
   );
+});
+
+describe("#357 one address over all workspaces: PgCustomerAuthStore", () => {
+  const address = "+919800000357";
+  const many = (use: "login" | "named", n: number) =>
+    Promise.allSettled(
+      Array.from({ length: n }, () => reserveEverywhere(store(), use, address, s, Date.now())),
+    );
+
+  it("holds for requests at the same moment, and keeps nothing of the address in the ledger", async () => {
+    const [login, named] = await Promise.all([many("login", 36), many("named", 14)]);
+    expect(login.filter((r) => r.status === "fulfilled")).toHaveLength(30);
+    expect(named.filter((r) => r.status === "fulfilled")).toHaveLength(10);
+    for (const r of [...login, ...named])
+      if (r.status === "rejected")
+        expect(r.reason).toMatchObject({ code: "IPB-SEC-019", meta: { reason: "max_sends" } });
+    const guards = await db.admin.query<{ h: string }>(
+      "select account_hash as h from connectors.customer_otp_guard where tenant_id = $1",
+      [PLATFORM_TENANT_ID],
+    );
+    expect(guards.rows.length).toBeGreaterThanOrEqual(2);
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l
+        where tenant_id = $1 and action = 'identity.customer.otp.reserve'`,
+      [PLATFORM_TENANT_ID],
+    );
+    expect(ledger.rows.length).toBeGreaterThanOrEqual(50);
+    for (const { j } of ledger.rows) {
+      expect(j).not.toContain("9800000357");
+      for (const { h } of guards.rows) expect(j).not.toContain(h);
+    }
+  });
 });
 
 describe("PgCustomerAuthStore (connectors/0004)", () => {

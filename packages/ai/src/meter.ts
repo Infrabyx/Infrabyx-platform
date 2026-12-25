@@ -2,6 +2,7 @@
 // (per million tokens, in the currency's major unit); a model without a price records a null cost
 // and the caps fall back to token caps (PL4-D-01 A-07). Usage is summed from `ai.run`, so the
 // metering total always equals the sum of runs. Days and months are UTC.
+import { isNumber, readSetting } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import type { LlmUsage } from "@infrabyx/contracts";
@@ -27,14 +28,9 @@ export interface CapUse {
   unit: "minor" | "tokens";
 }
 
-const num = async (s: SettingsReader, ctx: KernelContext, key: string): Promise<number | null> => {
-  try {
-    const v = await s.get(ctx, key);
-    return typeof v === "number" ? v : null;
-  } catch {
-    return null;
-  }
-};
+/** Null is "no cap"; a cap that cannot be read refuses the run. */
+const num = (s: SettingsReader, ctx: KernelContext, key: string): Promise<number | null> =>
+  readSetting(s, ctx, key, { is: isNumber });
 
 /** The caps that apply to a tenant and feature, with what was used so far this day/month. */
 export async function capUse(

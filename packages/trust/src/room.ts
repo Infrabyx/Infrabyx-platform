@@ -12,6 +12,14 @@
 //                  ever served (OWNER-QUESTIONS #44).
 //   request        a `vadr_` request with its SLA, handed to OH SUPPORT; PENDING_SYNC while OH is down.
 //   subscribe      update subscriptions per document type or for all types.
+import {
+  isNumber,
+  isRecord,
+  isText,
+  isTexts,
+  readSetting,
+  readSettingOr,
+} from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -92,12 +100,9 @@ export class TrustRoom {
     return this.o.now?.() ?? new Date();
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      return ((await this.o.settings?.get(ctx, key)) ?? fallback) as T;
-    } catch {
-      return fallback;
-    }
+  /** The NDA version in force, or null while none is published; one that cannot be read refuses. */
+  private ndaVersion(ctx: KernelContext): Promise<string | null> {
+    return readSetting(this.o.settings, ctx, "trust.gating.nda_version", { is: isText });
   }
 
   private static role(ctx: KernelContext, allowed: readonly string[]): string {
@@ -111,7 +116,8 @@ export class TrustRoom {
   private async viewer(ctx: KernelContext): Promise<string> {
     return TrustRoom.role(
       ctx,
-      await this.setting<string[]>(ctx, "trust.tenant.view_roles", DEFAULT_VIEW_ROLES),
+      (await readSetting(this.o.settings, ctx, "trust.tenant.view_roles", { is: isTexts })) ??
+        DEFAULT_VIEW_ROLES,
     );
   }
 
@@ -176,7 +182,13 @@ export class TrustRoom {
     stale: boolean;
   }> {
     await this.viewer(ctx);
-    const staleMinutes = await this.setting(ctx, "trust.mirror.stale_minutes", 60);
+    // Unreadable: the list says "as of", rather than that it is current.
+    const staleMinutes =
+      (await readSettingOr(this.o.settings, ctx, "trust.mirror.stale_minutes", {
+        is: isNumber,
+        unreadable: 0,
+        used: "strict",
+      })) ?? 60;
     const [rows, nda, s] = await Promise.all([
       this.visible(),
       this.ndaAccepted(ctx),
@@ -193,7 +205,7 @@ export class TrustRoom {
   }
 
   async ndaAccepted(ctx: KernelContext): Promise<boolean> {
-    const version = await this.setting<string | null>(ctx, "trust.gating.nda_version", null);
+    const version = await this.ndaVersion(ctx);
     if (!version) return false;
     return this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query(
@@ -207,7 +219,7 @@ export class TrustRoom {
   /** The standard NDA click-through (IPB-08-08, `@IPB-08-AT-06`). Idempotent per NDA version. */
   async acceptNda(ctx: KernelContext): Promise<{ ndaId: string; version: string }> {
     const role = TrustRoom.role(ctx, TRUST_NDA_ROLES);
-    const version = await this.setting<string | null>(ctx, "trust.gating.nda_version", null);
+    const version = await this.ndaVersion(ctx);
     if (!version)
       throw new IpbError("IPB-TRUST-002", { detail: "no standard NDA version is published yet" });
     return this.o.kernel.mutate(
@@ -453,11 +465,15 @@ export class TrustRoom {
     const purpose = TrustRoom.cleanPurpose(q.purpose);
     if (q.regulatorDeadline && !/^\d{4}-\d{2}-\d{2}$/.test(q.regulatorDeadline))
       throw new IpbError("IPB-CMS-001", { detail: "regulator deadline is a date" });
-    const ackHours = Math.min(24, await this.setting(ctx, "trust.request.ack_hours", 24));
-    const fulfil = await this.setting(ctx, "trust.request.fulfil_days", {
-      default: 10,
-      regulator_deadline: 3,
-    });
+    // The dates promised to the asker: refused for now, rather than promised later than was set.
+    const ackHours = Math.min(
+      24,
+      (await readSetting(this.o.settings, ctx, "trust.request.ack_hours", { is: isNumber })) ?? 24,
+    );
+    const fulfil = (await readSetting(this.o.settings, ctx, "trust.request.fulfil_days", {
+      is: (v): v is { default: number; regulator_deadline: number } =>
+        isRecord(v) && isNumber(v.default) && isNumber(v.regulator_deadline),
+    })) ?? { default: 10, regulator_deadline: 3 };
     const now = this.now();
     const ackDue = new Date(now.getTime() + ackHours * HOUR);
     const fulfilDue = new Date(

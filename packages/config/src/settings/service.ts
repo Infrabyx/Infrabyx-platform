@@ -75,6 +75,7 @@ import {
 } from "./versions.js";
 
 export const SETTING_CHANGE_ACTION = "settings.setting.change";
+const CHECKER_LIST_PREFIX = "mc.checker_roles.";
 /** Ledger action of a change refused by a limit (Udofin PR-UDF-143). */
 export const SETTING_REFUSED_ACTION = "settings.setting.refused";
 /** Which limit refused a change: the key's `min`, its `max`, its regulatory floor, or `tighten`. */
@@ -557,7 +558,7 @@ export class SettingsService {
   ): Promise<SetResult> {
     const key = def.key;
     await this.assertTighten(tx, ctx, def, target, value);
-    await this.assertCustomFields(tx, def, target, value);
+    await this.assertShape(tx, def, target, value);
     const riskClass = await this.changeClass(tx, ctx, def, target, value);
     // With a checker the approval decides the version, notice included; without one it would apply now.
     if (!riskClass) assertNoNotice(def);
@@ -703,7 +704,7 @@ export class SettingsService {
         ctx,
         async (tx) => {
           if (value !== null) await this.assertTighten(tx, ctx, def, target, value);
-          await this.assertCustomFields(tx, def, target, value);
+          await this.assertShape(tx, def, target, value);
           const v = await this.insertVersion(tx, ctx, def, target, value, {
             effectiveFrom: chosen,
             reason,
@@ -744,7 +745,7 @@ export class SettingsService {
           if (v.value !== null) {
             assertWithin(def, target, v.value);
             await this.assertTighten(tx, ctx, def, target, v.value);
-            await this.assertCustomFields(tx, def, target, v.value);
+            await this.assertShape(tx, def, target, v.value);
           }
           const riskClass = await this.changeClass(tx, ctx, def, target, v.value);
           if (riskClass) {
@@ -1338,7 +1339,7 @@ export class SettingsService {
     const target: SettingScopeRef = { tier: "TENANT", scopeId: ctx.tenantId };
     assertWithin(def, target, value);
     await this.assertTighten(tx, ctx, def, target, value);
-    await this.assertCustomFields(tx, def, target, value);
+    await this.assertShape(tx, def, target, value);
     if (this.o.store.versions) {
       const v = await this.insertVersion(tx, ctx, def, target, value, {
         effectiveFrom: null,
@@ -1361,7 +1362,7 @@ export class SettingsService {
     const target = { tier: payload.tier, scopeId: payload.scopeId };
     if (payload.value !== null) assertWithin(def, target, payload.value);
     if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);
-    await this.assertCustomFields(tx, def, target, payload.value);
+    await this.assertShape(tx, def, target, payload.value);
     if (payload.versionId !== undefined) {
       // The version is the record: the payload must be the one the maker submitted.
       const v = await this.lockVersion(tx, payload.versionId, ["PENDING_APPROVAL"]);
@@ -1454,7 +1455,7 @@ export class SettingsService {
     if (value !== null) {
       assertWithin(def, target, value);
       await this.assertTighten(tx, tx.ctx, def, target, value);
-      await this.assertCustomFields(tx, def, target, value);
+      await this.assertShape(tx, def, target, value);
     }
     const versions = this.needVersions();
     const draft = await this.insertVersion(tx, tx.ctx, def, target, value, {
@@ -1752,6 +1753,35 @@ export class SettingsService {
           step_up: true,
           required_acr: "mfa",
         },
+      });
+  }
+
+  /** The rules of single keys that the registry cannot express. */
+  private async assertShape(
+    tx: Tx,
+    def: SettingDef,
+    target: SettingScopeRef,
+    value: unknown,
+  ): Promise<void> {
+    this.assertCheckerList(def, target, value);
+    await this.assertCustomFields(tx, def, target, value);
+  }
+
+  /**
+   * A list of checkers names at least one role that may check its action, or nobody could approve it
+   * (OWNER-QUESTIONS #359, R1-D-630). The approvals engine knows the roles; without one that answers,
+   * the engine refuses at the approval instead.
+   */
+  private assertCheckerList(def: SettingDef, target: SettingScopeRef, value: unknown): void {
+    if (value === null || !def.key.startsWith(CHECKER_LIST_PREFIX)) return;
+    const problem = this.o.approvals?.checkerListProblem?.(
+      def.key.slice(CHECKER_LIST_PREFIX.length),
+      value as string[],
+    );
+    if (problem)
+      throw new IpbError("IPB-UX-008", {
+        detail: `${def.key}: nobody could approve ${problem.action} with this list; name at least one of ${problem.possible.join(", ")}`,
+        meta: { key: def.key, tier: target.tier, possible: [...problem.possible] },
       });
   }
 

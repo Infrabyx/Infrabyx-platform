@@ -63,6 +63,9 @@ async function publish(
   return i;
 }
 
+/** Settings that cannot be read now. */
+const down = new Set<string>();
+
 beforeAll(async () => {
   db = await startPostgres();
   policies = new PolicyStudio({
@@ -72,6 +75,12 @@ beforeAll(async () => {
     outbox: new PgOutbox(),
     lawRegister: new FakeLawRegister(),
     now: () => clock,
+    settings: {
+      get: async (_c, key) => {
+        if (down.has(key)) throw new Error("connection terminated");
+        return undefined;
+      },
+    },
     hooks: {
       params: async () => ({
         ...Object.fromEntries(
@@ -218,6 +227,11 @@ describe("@IPB-05-AT-05 notice period and re-consent", () => {
       db.admin.query("delete from cms.policy_notice where instance_id = $1", [i.id]),
     ).rejects.toThrow(/append-only/);
     expect(await policies.tick(new Date("2026-05-03T00:01:00+05:30"))).toEqual([]);
+    // Without the notice period, nothing that needs notice takes effect, and none is accepted.
+    down.add("pol.notice_days");
+    expect(await policies.tick(new Date("2026-05-05T10:01:00+05:30"))).toEqual([]);
+    expect(await code(policies.noticeStatus(legal, i.id))).toBe("IPB-UX-016");
+    down.clear();
     expect(await policies.tick(new Date("2026-05-05T10:01:00+05:30"))).toEqual([i.id]);
     const ev = await db.admin.query<{ data: { reconsent_required: boolean; version: string } }>(
       "select envelope->'data' as data from cms.outbox where type like '%.PolicyEffective.%' order by created_at desc limit 1",
@@ -264,6 +278,11 @@ describe("@IPB-05-AT-07 review cadence", () => {
     expect(await policies.emitReviewDue(legal)).toBe(1);
     await policies.markReviewed(legal, id);
     expect(await policies.reviewQueue(legal)).toEqual([]);
+    down.add("pol.review_cadence_months.cookies"); // unreadable: due now (R1-D-631)
+    const soon = new Date(Date.now() + 1000);
+    expect((await policies.reviewQueue(legal, soon)).map((i) => i.id)).toContain(id);
+    down.clear();
+    expect((await policies.reviewQueue(legal, soon)).map((i) => i.id)).not.toContain(id);
   });
 });
 

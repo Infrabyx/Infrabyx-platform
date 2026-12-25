@@ -13,6 +13,7 @@
 //   `vidhi.sched.max_skips` consecutive skips the schedule pauses with `IPB-VID-021`.
 // - A scheduled task never runs above L2 unless the owner is ORG_OWNER or ORG_ADMIN and the tenant
 //   allows L3, and never at L4 (IPB-03-67): `Autonomy.effectiveLevel` applies the cap.
+import { isBool, isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -142,13 +143,15 @@ export class Scheduler {
     });
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      const v = await this.o.settings.get(ctx, key);
-      return v === null || v === undefined ? fallback : (v as T);
-    } catch {
-      return fallback;
-    }
+  /** A switch that is on unless somebody turned it off. */
+  private async switchedOn(ctx: KernelContext, key: string): Promise<boolean> {
+    return (await readSetting(this.o.settings, ctx, key, { is: isBool })) ?? true;
+  }
+
+  /** The same for a run, which nobody waits for: a switch that cannot be read counts as off. */
+  private async runsOn(ctx: KernelContext, key: string): Promise<boolean> {
+    const o = { is: isBool, unreadable: false, used: "strict" } as const;
+    return (await readSettingOr(this.o.settings, ctx, key, o)) ?? true;
   }
 
   private eventProduct(): string {
@@ -175,7 +178,7 @@ export class Scheduler {
     if (!skill) throw new IpbError("IPB-VID-001", { detail: `skill ${i.skillKey} is not loaded` });
     if (!skill.manifest.sched_allowed)
       throw new ScheduleError(`${i.skillKey} does not allow scheduling (sched_allowed is false)`);
-    if (!(await this.setting(ctx, "vidhi.sched.enabled", true)))
+    if (!(await this.switchedOn(ctx, "vidhi.sched.enabled")))
       throw new ScheduleError(
         "scheduling is turned off for this organisation (vidhi.sched.enabled)",
       );
@@ -257,8 +260,7 @@ export class Scheduler {
     ctx: KernelContext,
     s: ScheduleRow,
   ): Promise<{ skip: SkipReason } | { roles: string[] }> {
-    if (!(await this.setting(ctx, "vidhi.sched.enabled", true)))
-      return { skip: "scheduling_disabled" };
+    if (!(await this.runsOn(ctx, "vidhi.sched.enabled"))) return { skip: "scheduling_disabled" };
     const member = await (this.o.members ?? memberStatus)(tx, s.owner_id);
     if (!member?.active) return { skip: "owner_inactive" };
     if (s.owner_roles.some((r) => !member.roles.includes(r))) return { skip: "owner_role_removed" };
@@ -270,7 +272,7 @@ export class Scheduler {
     if (this.o.entitled && !(await this.o.entitled(tx, s.skill_key))) return { skip: "plan" };
     const skill = this.o.skills.get(s.skill_key);
     if (!skill || !skill.manifest.sched_allowed) return { skip: "skill_invalid" };
-    const enabled = await this.setting(ctx, `vidhi.skill.${keySegment(s.skill_key)}.enabled`, true);
+    const enabled = await this.runsOn(ctx, `vidhi.skill.${keySegment(s.skill_key)}.enabled`);
     if (!enabled || !(await this.o.autonomy.readState(tx, s.skill_key)).enabled)
       return { skip: "skill_disabled" };
     if ((await this.o.kill.gateway(ctx, s.skill_key)).on) return { skip: "kill_switch" };
@@ -382,7 +384,14 @@ export class Scheduler {
     now: Date,
   ): Promise<Extract<RunOutcome, { outcome: "skipped" }>> {
     const skips = s.consecutive_skips + 1;
-    const max = Math.max(1, Number(await this.setting(ctx, "vidhi.sched.max_skips", 3)));
+    const max = Math.max(
+      1,
+      (await readSettingOr(this.o.settings, ctx, "vidhi.sched.max_skips", {
+        is: isNumber,
+        unreadable: 1,
+        used: "strict",
+      })) ?? 3,
+    );
     const pause = skips >= max;
     const code = pause ? ("IPB-VID-021" as const) : ("IPB-VID-020" as const);
     await tx.query(

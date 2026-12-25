@@ -115,7 +115,10 @@ const NEVER_CHECKS: readonly string[] = ["PLT_AUDITOR_RO", "PLT_SUPPORT", "PLT_F
 
 /** Reads the tenant's value of a parameter's setting (a `SettingsService` fits). */
 export interface RuleParameterSettings {
-  explain(ctx: KernelContext, key: string): Promise<{ value: unknown }>;
+  explain(
+    ctx: KernelContext,
+    key: string,
+  ): Promise<{ value: unknown; ignored?: readonly { looser?: true }[] }>;
 }
 const CLEAR_CLASSES: readonly DataClass[] = ["PUBLIC", "INTERNAL"];
 const CLASS_RANK: Record<DataClass, number> = {
@@ -1756,7 +1759,9 @@ export class RulesService implements RulesPort {
         if (!out.invalid && ruleParameterValueError(p, hit.value)) out.invalid = p.name;
         continue;
       }
-      const read = (await settings!.explain(ctx, p.setting)).value;
+      const { value: read, ignored } = await settings!.explain(ctx, p.setting);
+      // A stored value that was left out may have been stricter: the decision is not made on the rest.
+      if (ignored?.some((i) => !i.looser)) out.invalid ??= p.name;
       const fromSetting = read !== null && read !== undefined;
       const value = fromSetting ? read : p.default;
       out.values[p.name] = value;

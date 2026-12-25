@@ -34,8 +34,10 @@ let runtime: TaskRuntime;
 let autonomy: Autonomy;
 let vidhi: Vidhi;
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key === "ai.cost.tenant_daily_token_cap") return 5_000_000;
@@ -388,6 +390,44 @@ describe("@IPB-03-AT-13 task lifecycle edge cases and the demotion target", () =
       .catch((x: Error & { code: string }) => x);
     expect(t).toMatchObject({ code: "IPB-AI-013" });
     expect((t as Error).message).toMatch(/demoted less than 30 days ago/);
+  });
+
+  it("a limit that cannot be read is the lowest level, and promotes nothing (R1-D-631)", async () => {
+    const at = () =>
+      db.kernel.mutate(
+        agent,
+        async (tx) => {
+          await db.audit.record(tx, {
+            action: "vidhi.test",
+            resourceType: "skill",
+            resourceId: "oh.ticket_triage",
+          });
+          return autonomy.effectiveLevel(agent, tx, "oh.ticket_triage");
+        },
+        { action: "vidhi.test" },
+      );
+    const key = "vidhi.skill.oh_ticket_triage.autonomy_level";
+    values.set(key, "L1");
+    expect((await at()).level).toBe("L1");
+    for (const v of [DOWN, "L9"]) {
+      values.set(key, v);
+      expect(await at()).toMatchObject({ level: "L0", parts: { tenant: "L0" } });
+    }
+    values.delete(key);
+    for (const k of ["promotion_min_runs", "repromotion_cooldown_days"]) {
+      values.set(`vidhi.autonomy.${k}`, DOWN);
+      expect(
+        await code(
+          autonomy.requestPromotion(owner, "oh.ticket_triage", {
+            level: "L3",
+            budget: {},
+            scope: {},
+            killSwitchOwnerId: "usr_owner",
+          }),
+        ),
+      ).toBe("IPB-UX-016");
+      values.delete(`vidhi.autonomy.${k}`);
+    }
   });
 
   it("with the evidence, ORG_OWNER promotion through an R4 approval raises the operating level", async () => {

@@ -9,11 +9,11 @@ import {
   type CustomerOtpChannel,
   type CustomerOtpSender,
 } from "@infrabyx/contracts";
-import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { fromHex, randomBytes, randomInt, sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import {
   customerIdentitySettings,
   customerRefused,
+  reserveEverywhere,
   type CustomerAuthStore,
   type CustomerIdentitySettings,
 } from "./customer.js";
@@ -81,7 +81,6 @@ export class ContactVerification {
     return {
       address,
       to: hash("address", p.tenantId, address),
-      everywhere: hash("address", address),
       // The person and the session together; the column holds 32 bytes in base64url.
       binding: toBase64Url(fromHex(hash("session", p.tenantId, p.principalId, p.session))),
       // Hashed, because the store's column is as long as an id.
@@ -94,18 +93,11 @@ export class ContactVerification {
    * the address in all workspaces together (IPB-SEC-019).
    */
   async start(p: ContactPoint & { locale?: string }): Promise<CustomerChallenge> {
-    const { address, to, everywhere, binding, person } = this.parse(p);
+    const { address, to, binding, person } = this.parse(p);
     // The asker first, so that a refused one uses up nobody else's codes.
     const a = await this.o.store.reserveSend(p.tenantId, person, this.s, this.now);
     // One address does not get more codes because people of several workspaces name it (PR-LD-30).
-    // Only the number in the window counts here: with the interval as well, one asker could keep
-    // the owner of the address waiting for ever. Kept in the platform's own tenant, under a hash.
-    await this.o.store.reserveSend(
-      PLATFORM_TENANT_ID,
-      `contact-to:${everywhere}`,
-      { ...this.s, resendIntervalSeconds: 0 },
-      this.now,
-    );
+    await reserveEverywhere(this.o.store, "named", address, this.s, this.now);
     // Nor because several people of one workspace do.
     const b = await this.o.store.reserveSend(p.tenantId, `contact-to:${to}`, this.s, this.now);
     const id = toBase64Url(randomBytes(16));

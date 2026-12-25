@@ -646,13 +646,25 @@ describe("approvals PL3: expiry, reminder, escalation, diff, mc.* and observers 
     expect((await engine.decide(user("usr_o2", ["ORG_OWNER"]), big.id, "approve")).state).toBe(
       "executed",
     );
-    // A tenant list with no allowed role never widens or locks out: the platform roles apply.
+    // A stored list with no possible role is never dropped for the looser rule (#359, R1-D-630).
+    const waits = await make({
+      action: "payments.refund",
+      riskClass: "R3",
+      payload: { amountMinor: 700 },
+    });
     policy["payments.refund"] = { checkerRoles: ["NOT_A_CHECKER"] };
-    expect(await engine.checkerRolesFor(maker, "payments.refund")).toEqual([
-      "ORG_CHECKER",
-      "ORG_ADMIN",
-      "ORG_OWNER",
-    ]);
+    await expect(engine.checkerRolesFor(maker, "payments.refund")).rejects.toThrow(
+      /names none of ORG_CHECKER, ORG_ADMIN, ORG_OWNER/,
+    );
+    for (const role of ["ORG_CHECKER", "ORG_ADMIN", "ORG_OWNER", "NOT_A_CHECKER"])
+      await expect(
+        engine.decide(user(`usr_${role}`, [role]), waits.id, "approve"),
+      ).rejects.toMatchObject({ code: "IPB-UX-011", action: "payments.refund" });
+    expect((await engine.get(maker, waits.id)).state).toBe("pending");
+    policy["payments.refund"] = {};
+    expect((await engine.decide(user("usr_o3", ["ORG_OWNER"]), waits.id, "approve")).state).toBe(
+      "executed",
+    );
   });
 
   it("PLT_SECURITY_OFFICER may cancel (IPB-02-80); observers see every transition", async () => {

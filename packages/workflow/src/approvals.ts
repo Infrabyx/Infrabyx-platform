@@ -8,6 +8,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
   AuditSink,
+  CheckerListProblem,
   KernelContext,
   MutationKernel,
   OutboxWriter,
@@ -20,6 +21,7 @@ import {
   APPROVAL_ESCALATION_HOURS,
   APPROVAL_ESCALATION_ROLE,
   APPROVAL_REMINDER_HOURS,
+  checkerListKey,
   ConflictError,
   NotFoundError,
   type ApprovalObserver,
@@ -30,6 +32,8 @@ import type { InboxItem, InboxService } from "./inbox.js";
 import type { DueTimer, TimerKind, WorkflowTimers } from "./timers.js";
 
 const HOUR = 3_600_000;
+/** Who is told that a list of checkers names nobody; ORG_OWNER alone changes the list. */
+const CHECKER_LIST_ROLES = [APPROVAL_ESCALATION_ROLE, "ORG_OWNER"];
 const PENDING_TIMERS: readonly TimerKind[] = [
   "approval.remind",
   "approval.escalate",
@@ -155,6 +159,8 @@ export class ApprovalWorkflow implements ApprovalObserver {
    * (`FN:CRO`, …; R1-D-39), or else its checker roles.
    */
   private async recipients(tx: Tx, action: string): Promise<readonly string[]> {
+    if (await this.approvals.storedCheckerListProblem(tx.ctx, action))
+      return [APPROVAL_ESCALATION_ROLE];
     const fns = await this.approvals.checkerFunctionsFor(tx.ctx, action);
     return fns.length ? fns : this.approvals.checkerRolesFor(tx.ctx, action);
   }
@@ -210,6 +216,8 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   async onRequested(tx: Tx, r: ApprovalRecord): Promise<void> {
     await this.raiseApproval(tx, r);
+    const problem = await this.approvals.storedCheckerListProblem(tx.ctx, r.action);
+    if (problem) await this.onCheckerListRefused(tx, problem);
     const remindH = Math.min(
       APPROVAL_REMINDER_HOURS,
       Math.max(1, (await this.o.reminderHours?.(tx.ctx)) ?? APPROVAL_REMINDER_HOURS),
@@ -220,6 +228,39 @@ export class ApprovalWorkflow implements ApprovalObserver {
     if (at(APPROVAL_ESCALATION_HOURS) < r.expiresAt)
       await this.o.timers.schedule(tx, "approval.escalate", r.id, at(APPROVAL_ESCALATION_HOURS));
     await this.o.timers.schedule(tx, "approval.expire", r.id, r.expiresAt);
+  }
+
+  /**
+   * The organisation's list of checkers names no role that may check the action (OWNER-QUESTIONS
+   * #359): its administrator is told, and its owner, who alone changes the list. Once for each
+   * action, until the item is closed.
+   */
+  async onCheckerListRefused(tx: Tx, p: CheckerListProblem): Promise<void> {
+    const recordRef = checkerListKey(p.action);
+    for (const id of CHECKER_LIST_ROLES) {
+      const open = await tx.query(
+        `select 1 from workflow.inbox_item
+          where product_module = 'approvals' and record_ref = $1 and assignee_id = $2
+            and resolved_at is null limit 1`,
+        [recordRef, id],
+      );
+      if (open.rowCount) continue;
+      await this.o.inbox.raise(tx, {
+        type: "task",
+        productModule: "approvals",
+        recordRef,
+        title:
+          `Nobody may approve ${p.action}: its list of checkers must name one of ${p.possible.join(", ")}`.slice(
+            0,
+            200,
+          ),
+        assignee: { kind: "role", id },
+        severity: "critical",
+        actionHint: "correct_setting",
+        deepLink: "/settings/organisation/maker-checker",
+        helpKey: "hlp.approvals.checker_list",
+      });
+    }
   }
 
   async onDecided(tx: Tx, r: ApprovalRecord): Promise<void> {

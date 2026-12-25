@@ -102,6 +102,7 @@ export const WITHHELD = "[withheld]";
 const CITATION = /\[source:([A-Za-z0-9_.:/-]{1,128})\]/g;
 
 export type OutputPolicy = "redact" | "refuse";
+export const isOutputPolicy = (v: unknown): v is OutputPolicy => v === "redact" || v === "refuse";
 export type GuardKind = "injection" | "leak" | "reserved_advice" | "citation" | "schema";
 
 export interface OutputCheck {

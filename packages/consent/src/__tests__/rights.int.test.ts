@@ -212,8 +212,9 @@ describe("a person asks, and the desk answers", () => {
     ]);
     settings = { "priv.requests.outer_days": 120 };
     expect(await code(desk.receive(as(newId("usr")), { kind: "access", text: null }))).toBe(
-      "RangeError",
+      "IPB-UX-016",
     );
+    settings = {};
   });
 
   it("what is refused at the door", async () => {

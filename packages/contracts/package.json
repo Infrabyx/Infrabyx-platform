@@ -52,6 +52,10 @@
       "types": "./dist/db-pool.d.ts",
       "default": "./dist/db-pool.js"
     },
+    "./setting-read": {
+      "types": "./dist/setting-read.d.ts",
+      "default": "./dist/setting-read.js"
+    },
     "./kernel": {
       "types": "./dist/kernel.d.ts",
       "default": "./dist/kernel.js"

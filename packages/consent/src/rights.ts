@@ -11,6 +11,7 @@
 //   and kinds only.
 // - Only a named person with a desk role answers, never about themself, and never an agent. With
 //   nobody in such a role, every organisation owner gets the reminder.
+import { readSetting } from "@infrabyx/contracts/setting-read";
 import type {
   AuditSink,
   HumanQueue,
@@ -305,10 +306,9 @@ export class RightsRequests {
 
   private async days(ctx: KernelContext): Promise<{ answer: number; outer: number }> {
     const read = async (key: string, fallback: number) => {
-      const v = (await this.o.settings?.get(ctx, key)) ?? fallback;
-      if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > RIGHTS_OUTER_DAYS)
-        throw new RangeError(`${key} is not a whole number of days from 1 to 90`);
-      return v;
+      const is = (v: unknown): v is number =>
+        Number.isInteger(v) && (v as number) >= 1 && (v as number) <= RIGHTS_OUTER_DAYS;
+      return (await readSetting(this.o.settings, ctx, key, { is })) ?? fallback;
     };
     const outer = await read(RIGHTS_SETTINGS.outerDays, RIGHTS_OUTER_DAYS);
     return {

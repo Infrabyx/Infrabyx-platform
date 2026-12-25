@@ -33,9 +33,13 @@ const admin2 = withTenant(T2, ["ORG_ADMIN"], {
   principal: { id: "usr_01JB00000000000000000ADM2" },
 });
 const [SUBP, A11Y, SOC2] = fixtureTrustDocuments().map((d) => d.vad_id) as [string, string, string];
+/** Keys that cannot be read now. */
+const down = new Set<string>();
 const settings = {
-  get: async (_: unknown, key: string) =>
-    ({ "trust.gating.nda_version": "2026.1" })[key as "trust.gating.nda_version"],
+  get: async (_: unknown, key: string) => {
+    if (down.has(key)) throw new Error("connection terminated");
+    return { "trust.gating.nda_version": "2026.1" }[key as "trust.gating.nda_version"];
+  },
 };
 const published = (d: VadDocument, eventId = `evt_${d.vad_id}_${d.version}`) => ({
   eventId,
@@ -208,6 +212,29 @@ describe("tenant view (IPB-08 §08.3.2)", () => {
     ]);
     expect(list.ndaAccepted).toBe(false);
     expect(await code(room.list(member1))).toBe("IPB-UX-011");
+  });
+
+  it("a rule that cannot be read is not the default (R1-D-631)", async () => {
+    const request = () =>
+      room.request(admin1, {
+        typeKey: "undertaking_data_localisation",
+        description: "Data localisation undertaking",
+        purpose: "Regulator inspection",
+      });
+    const refused: [string, () => Promise<unknown>][] = [
+      ["trust.tenant.view_roles", () => room.list(admin1)],
+      ["trust.gating.nda_version", () => room.acceptNda(owner1)],
+      ["trust.request.ack_hours", request],
+      ["trust.request.fulfil_days", request],
+    ];
+    for (const [key, ask] of refused) {
+      down.add(key);
+      expect([key, await code(ask())]).toEqual([key, "IPB-UX-016"]);
+      down.clear();
+    }
+    down.add("trust.mirror.stale_minutes");
+    expect((await room.list(admin1)).stale).toBe(true);
+    down.clear();
   });
 
   it("@IPB-08-AT-06 refuses an NDA-gated download until the NDA is accepted, then still never serves an unwatermarked copy", async () => {

@@ -31,10 +31,13 @@ const other = withTenant("tnt_p", ["TEN_ANALYST"], { principal: { id: "usr_p_ana
 /** A settings fake: registered keys only, values per tenant. */
 const REGISTERED = new Set(["ldc.rules.min_score", "ldc.rules.segment"]);
 const values = new Map<string, unknown>();
+/** Set: the settings left a stored value out; with "looser" they did it on purpose. */
+let leftOut: { looser?: true } | null = null;
 const settings: RuleParameterSettings = {
   async explain(ctx, key) {
     if (!REGISTERED.has(key)) throw new Error(`IPB-UX-007 ${key}`);
-    return { value: values.get(`${ctx.tenantId}:${key}`) ?? null };
+    const value = values.get(`${ctx.tenantId}:${key}`) ?? null;
+    return { value, ...(leftOut ? { ignored: [leftOut] } : {}) };
   },
 };
 
@@ -221,6 +224,14 @@ describe("rule parameters from settings (PR-LDC-21 (a), R1-D-88)", () => {
     const e = await svc.evaluate(maker, { ruleSetId }, { bureauScore: 999 });
     expect(e.reason).toBe("parameter_invalid");
     values.delete("tnt_p:ldc.rules.min_score");
+    // A stored value that was left out may have been stricter: no decision on the rest (R1-D-631).
+    leftOut = {};
+    const f = await svc.evaluate(maker, { ruleSetId }, { bureauScore: 850 });
+    expect(f).toMatchObject({ outcome: "UNDETERMINED", reason: "parameter_invalid" });
+    leftOut = { looser: true };
+    const g = await svc.evaluate(maker, { ruleSetId }, { bureauScore: 850 });
+    expect(g).toMatchObject({ outcome: "MATCHED", ruleIds: ["pass"] });
+    leftOut = null;
   });
 
   it("refuses parameters when the service has no settings option", async () => {

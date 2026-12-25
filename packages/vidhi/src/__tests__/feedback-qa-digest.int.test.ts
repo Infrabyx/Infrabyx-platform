@@ -27,8 +27,10 @@ let feedback: Feedback;
 let qa: QaSampler;
 let digest: Digest;
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key.startsWith("ai.kill.")) return false;
@@ -201,6 +203,11 @@ describe("feedback (IPB-03-84)", () => {
     expect(await code(feedback.record(owner, { runId: newId("run"), rating: "up" }))).toBe(
       "disabled",
     );
+    // Nor while the switch cannot be read (R1-D-631).
+    values.set("vidhi.feedback.enabled", DOWN);
+    expect(await code(feedback.record(owner, { runId: newId("run"), rating: "up" }))).toBe(
+      "IPB-UX-016",
+    );
   });
 });
 
@@ -270,8 +277,22 @@ describe("QA sampling (IPB-03-85)", () => {
     // A value below the platform floor (a stale row, a misconfigured reader) reads as the floor.
     values.set("vidhi.qa.min_reviews", 5);
     values.set("vidhi.qa.precision_floor", 0.5);
-    values.set("vidhi.qa.recall_floor", "high");
+    values.set("vidhi.qa.recall_floor", 0.1);
     expect(await qa.floor(lead)).toEqual(QA_PLATFORM_FLOOR);
+  });
+
+  it("a floor that cannot be read refuses the review; a rate samples every task (R1-D-631)", async () => {
+    for (const v of ["high", DOWN]) {
+      values.set("vidhi.qa.recall_floor", v);
+      expect(await code(qa.floor(lead))).toBe("IPB-UX-016");
+    }
+    values.delete("vidhi.qa.recall_floor");
+    // Past the first weeks of the skill, when every tenth task is sampled whatever is set.
+    const later = new Date(Date.now() + 400 * 86_400_000);
+    expect((await qa.maybeSample(owner, await doneTask(), later)).rate).toBe(0.02);
+    values.set("vidhi.qa.sample_rate", DOWN);
+    expect((await qa.maybeSample(owner, await doneTask(), later)).rate).toBe(1);
+    values.delete("vidhi.qa.sample_rate");
   });
 });
 

@@ -15,6 +15,8 @@ let db: TestDatabase;
 let desk: FakeOhDesk;
 let service: FeedbackService;
 let clock = new Date();
+/** Settings that cannot be read now. */
+const down = new Set<string>();
 const TENANT = "tnt_01JB000000000000000000FB01";
 const OTHER = "tnt_01JB000000000000000000FB02";
 const user = withTenant(TENANT, ["ORG_MEMBER"], {
@@ -47,6 +49,12 @@ beforeAll(async () => {
     outbox: new PgOutbox(),
     appVersion: "rel_01JB0000000000000000000001",
     now: () => clock,
+    settings: {
+      get: async (_c, key) => {
+        if (down.has(key)) throw new Error("connection terminated");
+        return undefined;
+      },
+    },
   });
 });
 afterAll(async () => {
@@ -134,6 +142,9 @@ describe("rate limit, anti-spam and the NPS rules", () => {
       await code(service.submit({ type: "nps", summary: "ok", nps_score: 9 }, visitor(cid, true))),
     ).toBe("IPB-FB-002");
     expect(await service.npsDue(visitor(cid))).toBe(true);
+    down.add("fb.nps.interval_days"); // unreadable: nobody is asked (R1-D-631)
+    expect(await service.npsDue(visitor(cid))).toBe(false);
+    down.clear();
     await service.submit({ type: "nps", summary: "ok", nps_score: 9 }, visitor(cid));
     expect(await service.npsDue(visitor(cid))).toBe(false);
   });
@@ -228,6 +239,24 @@ describe("@IPB-04-AT-92 feedback status loop", () => {
       (await db.admin.query("select oh_ref from feedback.item where id = $1", [r.id])).rows[0]
         .oh_ref,
     ).toMatch(/^OH-/);
+  });
+});
+
+describe("due dates that cannot be read (R1-D-631)", () => {
+  it("a report still goes in, with the earliest dates", async () => {
+    for (const k of ["ack_hours", "workaround_days", "fix_days"]) down.add(`a11y.feedback.${k}`);
+    const r = await service.submit(
+      { type: "accessibility", summary: "The form has no labels", route: "/apply" },
+      visitor("AbCdEfGhIjKlMnOpQr77"),
+    );
+    down.clear();
+    const row = (await db.admin.query("select * from feedback.item where id = $1", [r.id])).rows[0];
+    const due = Object.entries(row as Record<string, unknown>)
+      .filter(([k, v]) => /due/.test(k) && v instanceof Date)
+      .map(([, v]) => (v as Date).getTime() - clock.getTime());
+    expect(due.length).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...due)).toBeLessThanOrEqual(3_600_000 + 5_000);
+    expect(Math.max(...due)).toBeLessThanOrEqual(86_400_000 + 5_000);
   });
 });
 

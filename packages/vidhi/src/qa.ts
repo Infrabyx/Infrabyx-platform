@@ -7,6 +7,7 @@
 // and both floors are governed, tighten-only settings (`vidhi.qa.min_reviews`,
 // `vidhi.qa.precision_floor`, `vidhi.qa.recall_floor`; OWNER-QUESTIONS #40, PL4-D-13): a tenant may
 // ask for more evidence or a higher floor, never less, and nothing reads below the platform floor.
+import { isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { sha256Hex } from "@infrabyx/crypto";
@@ -59,16 +60,11 @@ export const sampleDraw = (taskId: string): number =>
 export class QaSampler {
   constructor(private readonly o: QaSamplerOptions) {}
 
-  /** The tenant's floor: its settings, never below the platform floor (unreadable: the floor). */
+  /** The tenant's floor: its settings, never below the platform floor (unreadable: refused). */
   async floor(ctx: KernelContext): Promise<QaFloor> {
     const read = async (key: string, floor: number, int: boolean): Promise<number> => {
-      try {
-        const v = Number(await this.o.settings?.get(ctx, key));
-        if (Number.isFinite(v) && (!int || Number.isInteger(v))) return Math.max(v, floor);
-      } catch {
-        // The platform floor stays.
-      }
-      return floor;
+      const is = (v: unknown): v is number => isNumber(v) && (!int || Number.isInteger(v));
+      return Math.max((await readSetting(this.o.settings, ctx, key, { is })) ?? floor, floor);
     };
     const p = QA_PLATFORM_FLOOR;
     return {
@@ -86,14 +82,14 @@ export class QaSampler {
     const since = first.rows[0]?.first;
     if (!since || now.getTime() - new Date(since).getTime() < QA_NEW_SKILL_DAYS * 86_400_000)
       return QA_NEW_SKILL_RATE;
-    let rate = 0.02;
-    try {
-      const v = Number(await this.o.settings?.get(ctx, "vidhi.qa.sample_rate"));
-      if (Number.isFinite(v) && v > 0 && v <= 1) rate = v;
-    } catch {
-      // The registry default stays.
-    }
-    return rate;
+    // A rate that cannot be read samples every task, not fewer than the organisation asked for.
+    return (
+      (await readSettingOr(this.o.settings, ctx, "vidhi.qa.sample_rate", {
+        is: (v): v is number => isNumber(v) && v > 0 && v <= 1,
+        unreadable: 1,
+        used: "strict",
+      })) ?? 0.02
+    );
   }
 
   /** Call when a task finishes; queues it for review when its draw falls within the rate. */

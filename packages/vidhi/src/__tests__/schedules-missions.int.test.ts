@@ -27,8 +27,10 @@ let scheduler: Scheduler;
 let missions: Missions;
 let planned: string[] = [];
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key.startsWith("ai.kill.")) return false;
@@ -305,6 +307,35 @@ describe("@IPB-03-AT-03 scheduled runs re-check the owner's permissions", () => 
       outcome: "skipped",
       reason: "scheduling_disabled",
     });
+  });
+
+  it("a stop that cannot be read is a stop, and the schedule pauses at once (R1-D-631)", async () => {
+    values.clear();
+    const make = () =>
+      scheduler.create(owner, {
+        skillKey: "oh.ticket_digest",
+        recurrence: "DTSTART;TZID=Asia/Kolkata:20261110T090000\nRRULE:FREQ=WEEKLY",
+        now: at("2026-11-01T00:00:00Z"),
+      });
+    const { scheduleId } = await make();
+    values.set("vidhi.skill.oh_ticket_digest.enabled", DOWN);
+    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u1")).toMatchObject({
+      outcome: "skipped",
+      reason: "skill_disabled",
+    });
+    values.set("vidhi.sched.enabled", DOWN);
+    values.set("vidhi.sched.max_skips", DOWN);
+    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u2")).toMatchObject({
+      outcome: "skipped",
+      reason: "scheduling_disabled",
+    });
+    const s = await db.admin.query<{ state: string }>(
+      "select state from vidhi.schedule where id = $1",
+      [scheduleId],
+    );
+    expect(s.rows[0]!.state).toBe("PAUSED");
+    await expect(make()).rejects.toMatchObject({ code: "IPB-UX-016" });
+    values.clear();
   });
 
   it("event triggers run when the CEL condition is true, once per event", async () => {

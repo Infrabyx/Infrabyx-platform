@@ -29,6 +29,8 @@ const at = (days: number) => new Date(T0.getTime() + days * DAY);
 let now = T0;
 const storage = new MemoryStorage();
 const av = new FakeFileScan(storage);
+/** Settings that cannot be read now. */
+const down = new Set<string>();
 const settings: Record<string, Record<string, unknown>> = {
   tnt_a: { "ntf.reply.enabled": true, "ntf.reply.domain": "reply.a.example" },
   tnt_b: { "ntf.reply.enabled": true, "ntf.reply.domain": "reply.b.example" },
@@ -121,7 +123,12 @@ beforeAll(async () => {
     channels: { email: { port: email, brand: "ld" } },
     flags: { isOn: async () => false },
     consentKey: new SecretKey("consent:test", "hmac-sha-256", new Uint8Array(32).fill(3)),
-    settings: { get: async (ctx, key) => settings[ctx.tenantId]?.[key] },
+    settings: {
+      get: async (ctx, key) => {
+        if (down.has(key)) throw new Error("connection terminated");
+        return settings[ctx.tenantId]?.[key];
+      },
+    },
     replies: { storage, av, onDrop: (r) => void drops.push(r) },
     now: () => now,
   });
@@ -297,6 +304,13 @@ describe("@IPB-01-15 everything else is dropped and counted, never stored (PR-LD
     expect(r.accepted).toEqual([]);
     return Object.keys(r.dropped);
   };
+
+  it("while the settings cannot be read, a reply is refused, not dropped (R1-D-631)", async () => {
+    const to = await invite();
+    down.add("ntf.reply.enabled");
+    await expect(dropped(inbound(to))).rejects.toMatchObject({ code: "IPB-UX-016" });
+    down.clear();
+  });
 
   it("token: none, two, unknown, wrong domain, replies off, expired, used up", async () => {
     const to = await invite();

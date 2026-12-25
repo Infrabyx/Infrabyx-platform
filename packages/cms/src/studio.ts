@@ -3,6 +3,13 @@
 // transaction, and roles are checked here, not by callers (the Studio screens and the product's
 // AUTHZ adapter sit in front). Agents are makers only: they may save drafts and submit, nothing
 // else (`IPB-SEC-004`). A refused attempt from outside the platform context is itself ledgered.
+import {
+  isBool,
+  isNumber,
+  isTexts,
+  readSetting,
+  readSettingOr,
+} from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
@@ -234,13 +241,9 @@ export class CmsStudio {
     return this.o.now?.() ?? new Date();
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      const v = await this.o.settings?.get(ctx, key);
-      return (v ?? fallback) as T;
-    } catch {
-      return fallback;
-    }
+  /** A number of days or hours that limits something; refused while it cannot be read. */
+  private async limit(ctx: KernelContext, key: string, unset: number): Promise<number> {
+    return (await readSetting(this.o.settings, ctx, key, { is: isNumber })) ?? unset;
   }
 
   /**
@@ -279,15 +282,20 @@ export class CmsStudio {
   }
 
   private async legalTypes(ctx: KernelContext): Promise<string[]> {
-    const v = await this.setting<string[]>(ctx, "cms.publish.legal_review_types", [
-      ...LEGAL_REVIEW_TYPES,
-    ]);
-    // The setting may only add types (IPB-04 §04.5).
-    return [...new Set([...LEGAL_REVIEW_TYPES, ...v])];
+    // The setting may only add types (IPB-04 §04.5): unread, an added type would skip its reviewer.
+    const v = await readSetting(this.o.settings, ctx, "cms.publish.legal_review_types", {
+      is: isTexts,
+    });
+    return [...new Set([...LEGAL_REVIEW_TYPES, ...(v ?? [])])];
   }
 
   private async parse(ctx: KernelContext, type: ContentType, input: DraftInput) {
-    const mermaid = await this.setting<boolean>(ctx, "cms.blocks.mermaid.enabled", false);
+    const mermaid =
+      (await readSettingOr(this.o.settings, ctx, "cms.blocks.mermaid.enabled", {
+        is: isBool,
+        unreadable: false,
+        used: "strict",
+      })) ?? false;
     const parsed = parseBody(type, input.body, { mermaid });
     if (parsed.issues.length)
       throw new IpbError("IPB-CMS-001", {
@@ -1132,7 +1140,7 @@ export class CmsStudio {
   async restore(ctx: KernelContext, itemId: string): Promise<Item> {
     await this.platformOnly(ctx, "cms.content.restore");
     this.allow(ctx, "unpublish", EDITOR_ROLES);
-    const days = await this.setting<number>(ctx, "cms.soft_delete.restore_days", 30);
+    const days = await this.limit(ctx, "cms.soft_delete.restore_days", 30);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -1216,7 +1224,7 @@ export class CmsStudio {
 
   /** Published items not reviewed for `cms.review.stale_days` (365). */
   async staleQueue(ctx: KernelContext): Promise<Item[]> {
-    const days = await this.setting<number>(ctx, "cms.review.stale_days", 365);
+    const days = await this.limit(ctx, "cms.review.stale_days", 365);
     return this.o.kernel.read(ctx, async (tx) =>
       (
         await tx.query<ItemRow>(
@@ -1673,7 +1681,7 @@ export class CmsStudio {
   ): Promise<{ token: string; path: string; expiresAt: Date }> {
     await this.platformOnly(ctx, "cms.preview.create");
     this.allow(ctx, "unpublish", EDITOR_ROLES);
-    const ttl = Math.min(await this.setting<number>(ctx, "cms.preview.ttl_hours", 24), 24);
+    const ttl = Math.min(await this.limit(ctx, "cms.preview.ttl_hours", 24), 24);
     const token = Buffer.from(randomBytes(32)).toString("base64url");
     const expiresAt = new Date(this.now().getTime() + ttl * 3_600_000);
     await this.o.kernel.mutate(

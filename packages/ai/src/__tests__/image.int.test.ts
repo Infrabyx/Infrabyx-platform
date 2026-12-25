@@ -22,8 +22,10 @@ let approvals: ApprovalsEngine;
 let images: ImageService;
 const storage = new MemoryStorage();
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key === "ai.cost.tenant_daily_token_cap") return 5_000_000;
@@ -214,5 +216,11 @@ describe("permitted uses and forbidden subjects (IPB-03-05)", () => {
   it("ai.image.enabled off blocks generation (IPB-AI-001)", async () => {
     values.set("ai.image.enabled", false);
     expect(await code(draw())).toBe("IPB-AI-001");
+    values.set("ai.image.enabled", DOWN); // R1-D-631
+    expect(await code(draw())).toBe("IPB-AI-001");
+    values.delete("ai.image.enabled");
+    values.set("ai.cost.tenant_daily_cap", DOWN);
+    expect(await code(draw())).toBe("IPB-UX-016");
+    values.delete("ai.cost.tenant_daily_cap");
   });
 });

@@ -10,6 +10,7 @@
 // traced or stored in the run. In a sandbox tenant (`tx.ctx.sandbox`, set by the kernel; PR-LDC-29,
 // R1-D-87) a call whose data class is above INTERNAL is refused (IPB-PORT-003) and recorded as the
 // other refusals are; so is one in a tenant whose flag the kernel could not read (fail closed).
+import { isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import type { DataClass } from "@infrabyx/contracts/data-class";
 import { IpbError } from "@infrabyx/contracts/errors";
 import {
@@ -45,7 +46,13 @@ import {
 import { internalEvent } from "@infrabyx/config/events";
 import { newId, sha256Hex } from "@infrabyx/crypto";
 import { z } from "zod";
-import { checkOutput, classifyInput, type GuardKind, type OutputPolicy } from "./guard.js";
+import {
+  checkOutput,
+  classifyInput,
+  isOutputPolicy,
+  type GuardKind,
+  type OutputPolicy,
+} from "./guard.js";
 import { keySegment, KillSwitches, type SettingsReader } from "./kill.js";
 import { assertUnderCaps, capUse, costOf, crossings, type CapUse } from "./meter.js";
 import { aiTrace } from "./obs.js";
@@ -251,12 +258,18 @@ export class LlmGateway {
     throw new IpbError("IPB-AI-010", { detail: "no configured adapter supports batch" });
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
+  /** A limit or policy of the organisation; the run is refused while it cannot be read. */
+  private async limit(
+    ctx: KernelContext,
+    run: RunRecord,
+    key: string,
+    unset: number,
+  ): Promise<number> {
     try {
-      const v = await this.o.settings.get(ctx, key);
-      return v === null || v === undefined ? fallback : (v as T);
-    } catch {
-      return fallback;
+      return (await readSetting(this.o.settings, ctx, key, { is: isNumber })) ?? unset;
+    } catch (e) {
+      run.outcome = "refused";
+      throw e;
     }
   }
 
@@ -279,7 +292,7 @@ export class LlmGateway {
     }
     const feature = keySegment(req.featureKey);
     // IPB-03-38: runs per user per hour.
-    const perHour = await this.setting<number>(ctx, "ai.limits.user_runs_per_hour", 120);
+    const perHour = await this.limit(ctx, run, "ai.limits.user_runs_per_hour", 120);
     // The same read gives the tenant's sandbox flag, as the kernel read it (R1-D-87).
     const { recent, sandbox } = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{ n: number }>(
@@ -337,7 +350,7 @@ export class LlmGateway {
     }
 
     // IPB-03-33: the input classifier, over the caller's own text (data blocks are data).
-    const threshold = await this.setting<number>(ctx, `ai.guard.input_threshold.${feature}`, 0.7);
+    const threshold = await this.limit(ctx, run, `ai.guard.input_threshold.${feature}`, 0.7);
     const verdict = classifyInput([
       ...variableText,
       ...(req.messages ?? []).filter((m) => m.role === "user").map((m) => m.content),
@@ -369,7 +382,7 @@ export class LlmGateway {
     if (!messages.length) messages.push({ role: "user", content: "Follow the instructions." });
 
     // IPB-03-38: oversized input is refused for the caller to chunk; never truncated silently.
-    const maxTokens = await this.setting<number>(ctx, "ai.limits.max_input_tokens", 200_000);
+    const maxTokens = await this.limit(ctx, run, "ai.limits.max_input_tokens", 200_000);
     const chars = system.length + messages.reduce((n, m) => n + m.content.length, 0);
     const estimated = Math.ceil(chars / 4);
     if (estimated > maxTokens) {
@@ -391,20 +404,21 @@ export class LlmGateway {
       if (sc.detections.length) inputFlags.push("scrubbed");
     }
 
-    const caps = await this.o.kernel.read(ctx, (tx) =>
-      capUse(tx, this.o.settings, ctx, req.featureKey),
-    );
+    let caps: CapUse[];
     try {
+      caps = await this.o.kernel.read(ctx, (tx) =>
+        capUse(tx, this.o.settings, ctx, req.featureKey),
+      );
       assertUnderCaps(caps);
     } catch (e) {
       run.outcome = "refused";
       throw e;
     }
-    const policy = await this.setting<OutputPolicy>(
-      ctx,
-      `ai.guard.output_policy.${feature}`,
-      "redact",
-    );
+    const policy = await readSettingOr(this.o.settings, ctx, `ai.guard.output_policy.${feature}`, {
+      is: isOutputPolicy,
+      unreadable: "refuse" as const,
+      used: "strict",
+    });
     return {
       dataClass,
       band,
