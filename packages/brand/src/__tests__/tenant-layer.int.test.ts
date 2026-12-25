@@ -542,6 +542,14 @@ describe("typeface, portal name, PNG logo, draft and withdrawal", () => {
     ]);
   });
 
+  it("checks and serves a tenant's colours on the product's own look (PR-LDC-76)", async () => {
+    const looks = { LDC: { product: "LDC", colours: { dark: { surface: "#141414" } } } } as const;
+    const dark = async (l: TenantBrandLayers) =>
+      (await l.resolveForTenant(makerD)).contrast.previews.dark.colours.surface;
+    expect(await dark(other({ looks }))).toBe("#141414");
+    expect(await dark(other({}))).not.toBe("#141414");
+  });
+
   it("a PNG logo is always written again, never stored as it came", async () => {
     const up = await layers.uploadPng(makerD, png(3000, 1500));
     expect(up).toMatchObject({ width: 1280, height: 640 });

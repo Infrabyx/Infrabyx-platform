@@ -7,10 +7,12 @@ import {
   contrastFailures,
   DECLARED_PAIRS,
   devanagariStack,
+  namedColours,
   SCALES,
   SHAPE_TOKENS,
   THEMES,
   type Product,
+  type ProductLook,
   type Theme,
   type TokenSet,
 } from "./themes.js";
@@ -26,7 +28,8 @@ function cssValue(name: string, v: string): string {
 
 export function tokenDeclarations(set: TokenSet): string {
   const lines: string[] = [];
-  for (const [k, v] of Object.entries(set.colours)) lines.push(`--color-${k}: ${v};`);
+  for (const [k, v] of Object.entries({ ...namedColours(set), ...set.colours }))
+    lines.push(`--color-${k}: ${v};`);
   lines.push(`--font-body: ${cssValue("font-body", set.fonts.body)};`);
   lines.push(`--font-heading: ${cssValue("font-heading", set.fonts.heading)};`);
   lines.push(`--font-mono: ${cssValue("font-mono", set.fonts.mono)};`);
@@ -66,8 +69,8 @@ function checked(sets: Readonly<Record<Theme, TokenSet>>): Readonly<Record<Theme
   for (const t of THEMES) {
     if (sets[t].theme !== t)
       throw new Error(`themeCss: ${t}: the set given is for ${sets[t].theme}`);
-    for (const [name, colour] of Object.entries(sets[t].colours))
-      if (!/^#[0-9A-F]{6}$/i.test(colour))
+    for (const [name, colour] of Object.entries({ ...sets[t].named, ...sets[t].colours }))
+      if (!/^[a-z][a-z0-9-]*$/.test(name) || !/^#[0-9A-F]{6}$/i.test(colour))
         throw new Error(`themeCss: ${t}: ${name} is not a #RRGGBB colour: ${colour}`);
   }
   const low = THEMES.flatMap((t) =>
@@ -80,25 +83,29 @@ function checked(sets: Readonly<Record<Theme, TokenSet>>): Readonly<Record<Theme
 }
 
 /**
- * The complete token stylesheet, all four themes: a product's, or a whole set of its own (PR-EQ-019).
+ * The complete token stylesheet, all four themes: a product's, a product's own look (PR-LDC-76), or a
+ * whole set of its own (PR-EQ-019).
  * Start each theme of an own set from `buildTheme(product, theme)` and change what the design system
  * fixes: colours, fonts, `shape`. A set below a contrast floor is refused. The values come from the
  * product's code, never from a person or a tenant (those go through `@infrabyx/brand`).
  */
-export function themeCss(source: Product | Readonly<Record<Theme, TokenSet>>): string {
+export function themeCss(
+  source: Product | ProductLook | Readonly<Record<Theme, TokenSet>>,
+): string {
+  const built = (from: Product | ProductLook) =>
+    Object.fromEntries(THEMES.map((t) => [t, buildTheme(from, t)])) as Record<Theme, TokenSet>;
   const sets =
     typeof source === "string"
-      ? (Object.fromEntries(THEMES.map((t) => [t, buildTheme(source, t)])) as Record<
-          Theme,
-          TokenSet
-        >)
-      : checked(source);
+      ? built(source)
+      : checked("product" in source ? built(source) : source);
   const { product, fonts } = sets.light;
-  // Print shows every chart in the light palette; a fourth series that is not the palette's own
-  // reaches it by this name (`charts.css`).
-  const fourth = sets.light.colours["chart-4"];
-  const print =
-    fourth === buildTheme("GRP", "light").colours["chart-4"] ? "" : ` --chart-4-print: ${fourth};`;
+  // Print shows every chart in the light palette; a colour that is not the palette's own reaches it
+  // by this name (`charts.css`).
+  const palette: Readonly<Record<string, string>> = buildTheme("GRP", "light").colours;
+  const print = Object.entries(sets.light.colours)
+    .filter(([k, v]) => k.startsWith("chart-") && v !== palette[k])
+    .map(([k, v]) => ` --${k}-print: ${v};`)
+    .join("");
   const shape = shapeDeclarations(sets.light);
   const out: string[] = [];
   out.push(`/* @infrabyx/ui tokens: ${product} (IPB-07 §07.4.1) */`);

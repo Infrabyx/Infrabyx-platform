@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contrastRatio } from "@infrabyx/ui/tokens";
+import { contrastRatio, type ProductLook } from "@infrabyx/ui/tokens";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { contrastGuard, contrastMessage } from "./contrast.js";
 import { faviconSet, webManifest } from "./favicon.js";
@@ -235,6 +235,47 @@ describe("contrast guard", () => {
       on_surface: "#111827",
     });
     expect(g.failures.map((f) => [f.pair, f.role])).toEqual([["primary/surface", "border"]]);
+  });
+
+  it("a product's own look is the ground a customer's colours are checked on (PR-LDC-76, 80)", () => {
+    const look: ProductLook = {
+      product: "LDC",
+      colours: { light: { primary: "#101010" }, dark: { primary: "#F0B450", surface: "#141414" } },
+      named: {
+        ribbon: {
+          colours: { light: "#FFFFFF", dark: "#FFFFFF", hc_light: "#FFFFFF", hc_dark: "#FFFFFF" },
+          pairs: [{ as: "fg", with: "panel", kind: "text" }],
+        },
+      },
+    };
+    const pack = {
+      primary: "#101010",
+      accent: "#D08A1D",
+      surface: "#FFFFFF",
+      on_surface: "#111827",
+    };
+    const own = contrastGuard(look, pack);
+    expect(own.failures).toEqual([]);
+    expect(own.previews.dark.colours).toMatchObject({ primary: "#F0B450", surface: "#141414" });
+    const customer = contrastGuard(look, { ...pack, primary: "#7A1F5C" });
+    expect(customer.passed).toBe(true);
+    expect(customer.previews.dark.colours.primary).not.toBe("#F0B450");
+    expect(customer.previews.dark.colours.surface).toBe("#141414");
+    // A colour of the look's own that no longer reads is a failure, in light too.
+    const dim = {
+      ...look,
+      named: {
+        ribbon: {
+          ...look.named!.ribbon!,
+          colours: { ...look.named!.ribbon!.colours, light: "#333333" },
+        },
+      },
+    };
+    expect(contrastGuard(dim, pack).failures).toMatchObject([
+      { pair: "ribbon/panel", scheme: "light" },
+    ]);
+    // Without a look, a near-black primary passes now in every theme (it did not in dark).
+    expect(contrastGuard("LDC", pack).failures).toEqual([]);
   });
 
   it("passes a compliant pack, and the minimums can only be raised", () => {

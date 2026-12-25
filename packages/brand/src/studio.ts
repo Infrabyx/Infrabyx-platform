@@ -19,7 +19,7 @@ import { BRAND_EVENTS, BrandPackPublishedData, ContrastGuardFailedData } from "@
 import { internalEvent } from "@infrabyx/config/events";
 import { newId, sha256Hex, ulid } from "@infrabyx/crypto";
 import { NotFoundError } from "@infrabyx/tenancy";
-import type { Product } from "@infrabyx/ui/tokens";
+import type { Product, ProductLook } from "@infrabyx/ui/tokens";
 import { contrastGuard, contrastMessage, type ContrastGuardResult } from "./contrast.js";
 import { faviconSet, type FaviconSet } from "./favicon.js";
 import { resolveHost, type HostMapEntry, type HostResolution } from "./hosts.js";
@@ -94,6 +94,8 @@ export interface BrandStudioOptions {
   storage: StoragePort;
   hooks: BrandStudioHooks;
   outbox?: OutboxWriter;
+  /** The products' own looks (PR-LDC-76); a product without one is checked on the platform's. */
+  looks?: Partial<Record<Product, ProductLook>>;
   /** `brand.contrast.min_text` and `brand.contrast.min_ui` (raise only). */
   contrastMinimums?: (ctx: KernelContext) => Promise<{ minText?: number; minUi?: number }>;
   /** MEDIA port that rasterises the sanitised logo into the PNG favicon sizes (#53). */
@@ -225,6 +227,10 @@ export class BrandStudio {
     );
   }
 
+  private look(product: string): Product | ProductLook {
+    return this.o.looks?.[product as Product] ?? (product as Product);
+  }
+
   /** The guard on a body's colours, for the four-theme preview before Save (IPB-07-32). */
   async preview(
     ctx: KernelContext,
@@ -232,7 +238,7 @@ export class BrandStudio {
     colour: BrandPackBodyInput["tokens"]["colour"],
   ): Promise<ContrastGuardResult> {
     const body = BrandPackBody.shape.tokens.shape.colour.parse(colour);
-    return contrastGuard(product as Product, body, (await this.o.contrastMinimums?.(ctx)) ?? {});
+    return contrastGuard(this.look(product), body, (await this.o.contrastMinimums?.(ctx)) ?? {});
   }
 
   /**
@@ -253,7 +259,7 @@ export class BrandStudio {
       throw new IpbError("IPB-BRD-002", { detail: `listed twice: ${dup.join(", ")}` });
     const pack = await this.o.kernel.read(ctx, (tx) => this.loadPack(tx, packId));
     const guard = contrastGuard(
-      pack.product as Product,
+      this.look(pack.product),
       body.tokens.colour,
       (await this.o.contrastMinimums?.(ctx)) ?? {},
     );
@@ -578,7 +584,7 @@ export class BrandStudio {
       ? new TextDecoder().decode((await this.o.storage.get(rev.body.logo.svg.key)).body)
       : null;
     const pack = await this.o.kernel.read(ctx, (tx) => this.loadPack(tx, rev.packId));
-    const guard = contrastGuard(pack.product as Product, rev.body.tokens.colour);
+    const guard = contrastGuard(this.look(pack.product), rev.body.tokens.colour);
     return faviconSet(rev.body, svg, guard.previews.light.colours.primary);
   }
 

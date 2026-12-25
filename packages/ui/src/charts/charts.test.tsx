@@ -437,7 +437,8 @@ describe("chart tokens and stylesheet", () => {
     // Print uses the light palette, whatever theme is on screen: Equator's own fourth series too.
     expect(CHARTS_CSS).toContain("--color-chart-4: var(--chart-4-print, #008F9C);");
     expect(themeCss("EQ")).toContain("--chart-4-print: #855B00;");
-    expect(themeCss("FBX")).not.toContain("--chart-4-print");
+    expect(themeCss("EQ").match(/--chart-[\w-]+-print/g)).toEqual(["--chart-4-print"]);
+    expect(themeCss("FBX")).not.toMatch(/--chart-[\w-]+-print/);
     // The sheet's values, except series 3 in light, moved to 3:1 against the surface.
     expect(fbx["chart-1"]).toBe("#2A4DB0");
     expect(fbx["chart-3"]).toBe("#5D8EED");
@@ -448,12 +449,12 @@ describe("chart tokens and stylesheet", () => {
       `.ibx-viz__plot:has(.ibx-viz__marks > :nth-child(${TIP_RULES}):is(:hover, :focus-visible))`,
     );
     expect(CHARTS_CSS).toMatch(
-      /@media print \{\s*\.ibx-viz \{ break-inside: avoid;[^}]*--color-chart-1: #2A4DB0;/,
+      /@media print \{\s*\.ibx-viz \{ break-inside: avoid;[^}]*--color-chart-1: var\(--chart-1-print, #2A4DB0\);/,
     );
     // Numbers never animate; colours come from tokens only (the print block sets the light ones).
     expect(CHARTS_CSS).not.toMatch(/@keyframes|transition|animation/);
     expect(
-      CHARTS_CSS.replace(/--color-[\w-]+: (var\(--chart-4-print, )?#[0-9A-F]{6}\)?;/g, ""),
+      CHARTS_CSS.replace(/--color-[\w-]+: (var\(--chart-[\w-]+-print, )?#[0-9A-F]{6}\)?;/g, ""),
     ).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/);
   });
 });

@@ -19,6 +19,10 @@ ${S} { --wb-side: 15rem; --wb-bar: 2px; }
 /* Frame: the sidebar fixed on the left at 48rem and wider; the top bar sticky over the content. */
 ${S} .ibx-main { max-width: var(--main-width, none); padding: var(--space-4) var(--space-6) var(--space-8); }
 ${S} .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); }
+${S} .ibx-shell__side--panel { --color-primary-tint: var(--color-panel-current); --color-hover: var(--color-panel-current); --color-pressed: var(--color-panel-current);
+  --color-primary-fill: var(--color-on-panel); --color-on-primary-fill: var(--color-panel); }
+@media (min-width: 48.0625rem) { ${S} .ibx-shell__side--panel-wide { --color-primary-tint: var(--color-panel-current); --color-hover: var(--color-panel-current); --color-pressed: var(--color-panel-current);
+  --color-primary-fill: var(--color-on-panel); --color-on-primary-fill: var(--color-panel); } }
 @media (min-width: 48.0625rem) {
   ${R}:has(.ibx-shell__side) body { padding-left: var(--wb-side); }
   ${R} .ibx-shell { display: block; }
@@ -159,6 +163,8 @@ ${S} .ibx-avatar { width: 2rem; height: 2rem; border-radius: 50%; font-size: var
 ${S} .ibx-switcher__menu { min-width: 14rem; max-width: calc(100vw - var(--space-8)); padding: var(--space-2);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); }
 ${S} .ibx-switcher--create .ibx-switcher__menu, ${S} .ibx-switcher--account .ibx-switcher__menu { left: auto; right: 0; }
+${S} .ibx-switcher--tabs .ibx-switcher__button { min-height: var(--control-min); padding: 0 var(--space-3); border-radius: 0; color: var(--color-text-muted); }
+${S} .ibx-switcher--tabs .ibx-switcher__button:hover { color: var(--color-text); background: var(--color-hover); }
 ${S} .ibx-notify__panel { padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); }
 ${S} .ibx-notify[open] > .ibx-notify__bell { color: var(--color-text); background: var(--color-hover); }
 ${S} .ibx-switcher__heading { padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-xs); font-weight: 600;

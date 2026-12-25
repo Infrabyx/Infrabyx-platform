@@ -280,6 +280,20 @@ export const LINK_MENU_KEYS: readonly string[] = [
   "ui.nav.count_one",
   "ui.nav.new_tab",
 ];
+/**
+ * The pages in the line of tabs and those under "More", each in the module's order. The open page is
+ * always in the line: it takes the last place when its own is further on (PR-LDC-85).
+ */
+export function pageLine(
+  pages: readonly NavPage[],
+  shown: number,
+): { line: readonly NavPage[]; more: readonly NavPage[] } {
+  const n = Math.max(1, Math.trunc(shown) || 1);
+  const at = pages.findIndex((p) => p.current);
+  const inLine = (i: number) => (at < n ? i < n : i < n - 1 || i === at);
+  return { line: pages.filter((_, i) => inLine(i)), more: pages.filter((_, i) => !inLine(i)) };
+}
+
 /** The keys `ModuleSwitcherMenu` reads. */
 export const MODULE_SWITCHER_KEYS: readonly string[] = [
   ...LINK_MENU_KEYS,

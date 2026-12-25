@@ -25,6 +25,24 @@ const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 const nav = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ label: `Item ${i}`, href: `/i${i}` }));
 
+describe("the sidebar in the panel's colours (PR-LDC-78)", () => {
+  const side = (p: Partial<Parameters<typeof AppShell>[0]>) =>
+    /class="(ibx-shell__side[^"]*)"/.exec(
+      renderToStaticMarkup(
+        <AppShell header={null} footer={null} sidebar={<nav />} {...p}>
+          x
+        </AppShell>,
+      ),
+    )![1];
+  it("is a choice, for the panel alone or for the drawer too", () => {
+    expect(side({})).toBe("ibx-shell__side");
+    expect(side({ sidebarTone: "panel" })).toBe("ibx-shell__side ibx-shell__side--panel");
+    expect(side({ sidebarTone: "panel-wide", sidebarDrawer: true })).toBe(
+      "ibx-shell__side ibx-shell__side--panel-wide ibx-shell__side--drawer",
+    );
+  });
+});
+
 describe("shell", () => {
   it("puts skip links first, one main landmark, and labels the navigation", () => {
     const out = html(

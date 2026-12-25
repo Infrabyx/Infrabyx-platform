@@ -4383,6 +4383,52 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mr. A product's own look (minor of `brand`, `ui`; PR-LDC-76, 77, 78, 80 and 85; R1-D-633)
+
+No migration, no setting. Without a look, a product looks exactly as before.
+
+**The look.** Write one object and pass it wherever you passed your product's code:
+
+```ts
+import { themeCss, type ProductLook } from "@infrabyx/ui/tokens";
+
+export const LOOK: ProductLook = {
+  product: "LDC",
+  colours: { light: { primary: "#123456" }, dark: { primary: "#9CC4F0" } }, // any of the four themes
+  named: {
+    seal: {
+      colours: { light: "#7A2E2E", dark: "#F2B0B0", hc_light: "#5A1010", hc_dark: "#FFD0D0" },
+      pairs: [{ as: "fg", with: "surface", kind: "text" }],
+    },
+  },
+  fonts: { body: '"Your Sans", sans-serif' },
+  shape: { "radius-md": "0.5rem" },
+};
+export const css = themeCss(LOOK); // --color-seal is in it
+```
+
+- What you leave out stays the platform's. A colour of your own needs all four themes and at least one pair.
+- `themeCss` refuses a look with a pair that cannot be read, and names the pair. `contrastFailures(buildTheme(LOOK, theme))` gives the list for a test.
+- Pass `looks: { LDC: LOOK }` to `BrandStudio` and `TenantBrandLayers`: customers' colours are then checked and previewed on your ground.
+- A customer's own primary replaces yours and what is derived from it. Your named colours stay, so do not name a shade of your primary (a hover colour) if customers may set their own; use `--color-hover`.
+- You may name the chart colours. Their contrast is checked; whether a colour-blind reader can tell the series apart is not, so test that yourself.
+
+**New names in every sheet:** `--color-tint` (a pale ground of the accent), `--color-panel-current` and `--color-panel-line` (the current row and the lines in the panel).
+
+**Side panel:** `<AppShell sidebarTone="panel">` gives the sidebar the panel's colours in every theme; `"panel-wide"` leaves the phone's drawer in the page's colours.
+
+**Status without colour:** `data-ibx-chips="pattern"` on `<html>` gives each status its own pattern, also in print and in forced colours.
+
+**Tabs:** `<PageTabs shown={6}>` keeps one line; the other pages are under "More", under their sections' names. The open page is always in the line and in sight.
+
+**Files that can go** (keep fonts, icons, logos and rules for your own parts):
+
+| Product       | Can go, or shrink to the look                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LawDocsComply | `packages/design/src/tokens.ts` becomes the look; in `packages/design/css/ldc.css` the side panel's and the chips' rules go; `page-tabs.tsx` goes, and `lineOf` in `nav-tree.ts` with it |
+| LawDocs       | `packages/look/src/tokens.ts` becomes the look, its colours read from `kit.ts`; the side panel's rules in `frame-css.ts` go. The scrim is not a plain colour and stays in your own CSS   |
+| Udofin        | `packages/look/src/theme.ts` becomes the look, its extra colours under `named`. `tokens.ts` stays, because the mobile app reads it                                                       |
+
 ## 7mq. A setting that cannot be read is not "not set" (minor of `ai`, `cms`, `consent`, `contracts`, `feedback`, `notify`, `rules`, `trust`, `vidhi`; R1-D-631)
 
 A security fix without a migration. Until now many places took the default when a setting could not be read. "Cannot be read" means: the read failed, the value is not of the setting's kind, or the settings

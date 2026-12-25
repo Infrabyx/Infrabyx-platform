@@ -10,14 +10,17 @@ import type { ReactNode } from "react";
 import { messages, messagesData, type Messages } from "../i18n/messages.js";
 import { MAX_TOP_LEVEL_NAV } from "./limits.js";
 import { assertNavTree } from "./nav-checks.js";
+import { LinkMenu, type LinkMenuSection } from "./link-menu.js";
 import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
 import { NavLabel, newTabLink } from "./nav-label.js";
 import {
   currentNavModule,
   isNavGroup,
+  LINK_MENU_KEYS,
   moduleCurrent,
   MODULE_SWITCHER_KEYS,
   navHintId,
+  pageLine,
   type NavModule,
   type NavPage,
   type NavTree,
@@ -151,15 +154,20 @@ export function SidebarNav({
 
 /**
  * The pages of the current module as tabs above the content. They are links (each page has its own
- * address), so they are a navigation landmark with `aria-current`, not an ARIA tab list.
+ * address), so they are a navigation landmark with `aria-current`, not an ARIA tab list. With `shown`
+ * they keep to one line of at most that many, the open page always among them, and a "More" menu has
+ * the others under the names of their sections (PR-LDC-85).
  */
 export function PageTabs({
   tree,
   id = "page-tabs",
+  shown,
   t = en,
 }: {
   tree: NavTree;
   id?: string;
+  /** One line of at most this many tabs, the rest under "More". Without it, every page has a tab. */
+  shown?: number;
   t?: Messages;
 }) {
   const at = currentNavModule(tree);
@@ -177,6 +185,36 @@ export function PageTabs({
         inline
       />
     ));
+  if (shown !== undefined) {
+    const { line, more } = pageLine(pages, shown);
+    const menu = (pageSections(more) ?? [{ label: undefined, pages: more }]).map(
+      (s, i): LinkMenuSection => ({
+        id: `s${i}`,
+        label: s.label,
+        items: s.pages.map(({ id, label, href, hint, icon, count, newTab }) => ({
+          ...{ id, label, href, hint, icon, count, newTab },
+        })),
+      }),
+    );
+    return (
+      <nav
+        id={id}
+        className="ibx-pagetabs ibx-pagetabs--line"
+        aria-label={t.t("ui.nav.page_tabs", { module: at.module.label })}
+      >
+        <ul className="ibx-pagetabs__list">{items(line)}</ul>
+        {more.length ? (
+          <LinkMenu
+            id={`${id}-more`}
+            variant="ibx-switcher--tabs"
+            sections={menu}
+            button={t.t("ui.nav.more_pages")}
+            strings={messagesData(t, LINK_MENU_KEYS)}
+          />
+        ) : null}
+      </nav>
+    );
+  }
   const sections = pageSections(pages);
   return (
     <nav

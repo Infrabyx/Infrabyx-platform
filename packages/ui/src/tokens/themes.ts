@@ -289,8 +289,9 @@ const PRODUCT_SHAPE: Partial<Readonly<Record<Product, Shape>>> = {
 };
 
 /**
- * The chart palette (R4, R1-D-494): one per theme, never a product's or a tenant's (a locked item of
- * the generator contract; the one exception is Equator's fourth series, PR-EQ-019). Four categorical series in a fixed order that follows the entity, "Other",
+ * The chart palette (R4, R1-D-494): one per theme, never a tenant's. A product may name its own in its
+ * look (R1-D-633; Equator's fourth series, PR-EQ-019): the 3:1 floor is checked, colour-blind
+ * separation is the product's to prove. Four series in a fixed order that follows the entity, "Other",
  * a one-hue sequential ramp for magnitude and ageing buckets (step 5 is the worst, and is hatched
  * where it means NPA), and the grid. The values are the data-visualisation sheet's, validated there
  * for colour-blind separation; `buildTheme` moves a series colour that falls short of 3:1 against a
@@ -447,12 +448,54 @@ export type ColourToken =
   | "chart-seq-5"
   | "chart-grid";
 
+/**
+ * Names every stylesheet has beside `ColourToken` (PR-LDC-77): a soft ground of the accent, and the
+ * current row and the lines of the panel. They are read from the finished set (`namedColours`), so a
+ * product that builds its own set does not have to know them.
+ */
+export const SIDE_COLOURS = ["tint", "panel-current", "panel-line"] as const;
+export type SideColour = (typeof SIDE_COLOURS)[number];
+
 /** `decorative`: a line that carries no meaning and marks no control, so it has no floor (SC 1.4.11). */
 export type PairKind = "text" | "ui" | "decorative";
 export interface ContrastPair {
   fg: ColourToken;
   bg: ColourToken;
   kind: PairKind;
+}
+
+/** A pair of any two names, a product's own among them. */
+export interface NamedPair {
+  fg: string;
+  bg: string;
+  kind: PairKind;
+}
+
+/** A colour the platform has no name for: `--color-<name>` in the stylesheet (PR-LDC-77). */
+export interface NamedColour {
+  colours: Readonly<Record<Theme, string>>;
+  /**
+   * What it is placed on (`as: "fg"`) or carries (`as: "bg"`), by any colour's name, with the floor
+   * to meet. At least one; a colour that carries no meaning says `decorative`.
+   */
+  pairs: readonly { as: "fg" | "bg"; with: string; kind: PairKind }[];
+}
+
+/**
+ * A product's own look (PR-LDC-76), as plain data in the product's code. `buildTheme`, `themeCss`
+ * and the brand package's `contrastGuard` take it in place of the product's code. A colour that is
+ * named is used as it is, never moved; `themeCss` refuses a look with a pair below its floor. What is
+ * left out is derived, as for a product without a look: the dark primary from the light one, too.
+ */
+export interface ProductLook {
+  product: Product;
+  colours: Readonly<
+    Partial<Record<Theme, Readonly<Partial<Record<ColourToken | SideColour, string>>>>>
+  >;
+  named?: Readonly<Record<string, NamedColour>>;
+  fonts?: Readonly<Partial<TokenSet["fonts"]>>;
+  /** In place of the product's own shape. */
+  shape?: Shape;
 }
 
 export interface TokenSet {
@@ -464,6 +507,9 @@ export interface TokenSet {
   shape?: Shape;
   /** Every pair a component may place together, with the floor it must meet. */
   pairs: readonly ContrastPair[];
+  /** What the product's look names beside `ColourToken`, and the pairs of it. */
+  named?: Readonly<Record<string, string>>;
+  namedPairs?: readonly NamedPair[];
 }
 
 /** The pairs IPB-07 §07.4.1 declares; the token test checks every one. */
@@ -530,6 +576,15 @@ export const DECLARED_PAIRS: readonly ContrastPair[] = [
   ),
 ];
 
+const SIDE_PAIRS: readonly NamedPair[] = [
+  { fg: "text", bg: "tint", kind: "text" },
+  { fg: "text-muted", bg: "tint", kind: "text" },
+  { fg: "link", bg: "tint", kind: "text" },
+  { fg: "on-panel", bg: "panel-current", kind: "text" },
+  { fg: "on-panel-muted", bg: "panel-current", kind: "text" },
+  { fg: "panel-line", bg: "panel", kind: "decorative" },
+];
+
 const isHighContrast = (t: Theme) => t === "hc_light" || t === "hc_dark";
 
 /** The floor a pair must meet in a theme. */
@@ -551,7 +606,7 @@ function closestSurface(n: Neutrals): string {
 /**
  * The chart tokens of a theme (R1-D-494): the theme's palette (high-contrast themes start from the
  * light or dark one), each series colour, "Other" and steps 3 to 5 moved to 3:1 against the surface
- * where they fall short. A product or tenant never sets them.
+ * where they fall short. A tenant never sets them; a product may in its own look (PR-LDC-76).
  */
 function chartColours(theme: Theme, surface: string): Record<ChartToken, string> {
   const p = CHART_PALETTE[theme === "dark" || theme === "hc_dark" ? "dark" : "light"];
@@ -601,34 +656,151 @@ function panelFill(brand: string, primary: string, theme: Theme, surface: string
   };
 }
 
+/** Every name of the platform: a look cannot give one of them another meaning. */
+const PLATFORM_NAMES: ReadonlySet<string> = new Set([
+  ...DECLARED_PAIRS.flatMap((p) => [p.fg, p.bg]),
+  ...(["chart-seq-1", "chart-seq-2", "chart-grid"] satisfies ColourToken[]),
+  ...SIDE_COLOURS,
+]);
+
 /**
- * The token set of a product in a theme. `override` is a tenant's white-label layer (IPB-07-32):
+ * What follows the primary and what follows the accent: recomputed, not the look's, when a tenant
+ * sets its own.
+ */
+const OF_PRIMARY: ReadonlySet<string> = new Set<ColourToken | SideColour>([
+  ...(["primary", "on-primary", "link", "primary-tint", "hover", "pressed"] as const),
+  ...(["primary-fill", "on-primary-fill", "panel", "on-panel", "on-panel-muted"] as const),
+  // The tint too: links are read on it.
+  ...(["panel-current", "panel-line", "tint"] as const),
+]);
+const OF_ACCENT: ReadonlySet<string> = new Set<ColourToken | SideColour>([
+  ...(["accent", "on-accent", "tint"] as const),
+]);
+
+function lookNeutrals(base: Neutrals, c: ProductLook["colours"][Theme] = {}): Neutrals {
+  const status = (k: keyof Neutrals["status"]): [string, string] => [
+    c[k] ?? base.status[k][0],
+    c[`${k}-bg`] ?? base.status[k][1],
+  ];
+  return {
+    bg: c.bg ?? base.bg,
+    surface: c.surface ?? base.surface,
+    surfaceRaised: c["surface-raised"] ?? base.surfaceRaised,
+    text: c.text ?? base.text,
+    textMuted: c["text-muted"] ?? base.textMuted,
+    border: c.border ?? base.border,
+    borderStrong: c["border-strong"] ?? base.borderStrong,
+    focus: c.focus ?? base.focus,
+    status: {
+      success: status("success"),
+      warning: status("warning"),
+      danger: status("danger"),
+      info: status("info"),
+    },
+  };
+}
+
+/** What the look names itself in a theme, with the pairs to check. */
+function lookNamed(look: ProductLook, theme: Theme, gone: (name: string) => boolean) {
+  const own = look.colours[theme] ?? {};
+  const named: Record<string, string> = {};
+  for (const k of SIDE_COLOURS)
+    if (own[k] !== undefined && !gone(k)) named[k] = toHex(parseHex(own[k]));
+  const pairs = SIDE_PAIRS.filter((p) => p.fg in named || p.bg in named);
+  for (const [name, c] of Object.entries(look.named ?? {})) {
+    if (!/^[a-z][a-z0-9-]*$/.test(name) || PLATFORM_NAMES.has(name))
+      throw new Error(`a look cannot name a colour "${name}": lower case, and not the platform's`);
+    if (!c.pairs.length)
+      throw new Error(`the look's colour "${name}" needs a pair, or its contrast is not checked`);
+    named[name] = toHex(parseHex(c.colours[theme]));
+    for (const p of c.pairs)
+      pairs.push(
+        p.as === "fg"
+          ? { fg: name, bg: p.with, kind: p.kind }
+          : { fg: p.with, bg: name, kind: p.kind },
+      );
+  }
+  return { named, namedPairs: pairs };
+}
+
+/**
+ * Every colour beside `ColourToken` in a set: `SIDE_COLOURS`, derived where the look names none, and
+ * the look's own. Each derived one is as strong as the text on it allows.
+ */
+export function namedColours(
+  set: Pick<TokenSet, "theme" | "colours" | "named">,
+): Readonly<Record<SideColour, string> & Record<string, string>> {
+  const c = set.colours;
+  const min = pairFloor("text", set.theme);
+  const mixed = (over: string, ground: string, from: number, readers: readonly string[]) =>
+    Array.from({ length: from }, (_, i) => mixColour(over, ground, (from - i) / 100)).find((g) =>
+      readers.every((r) => contrastRatio(r, g) >= min),
+    ) ?? ground;
+  const onPanel = [c["on-panel"], c["on-panel-muted"]];
+  return {
+    tint: isHighContrast(set.theme)
+      ? c.surface
+      : mixed(c.accent, c.surface, 16, [c.text, c["text-muted"], c.link]),
+    "panel-current": mixed(c["on-panel"], c.panel, 14, onPanel),
+    "panel-line": isHighContrast(set.theme)
+      ? c["on-panel-muted"]
+      : mixColour(c["on-panel"], c.panel, 0.2),
+    ...set.named,
+  };
+}
+
+/**
+ * The token set of a product in a theme, or of its own look. `override` is a tenant's white-label layer (IPB-07-32):
  * only primary and accent; derived colours are recomputed and the contrast guard in `brand`
  * refuses an override this function had to move.
  */
 export function buildTheme(
-  product: Product,
+  source: Product | ProductLook,
   theme: Theme,
   override: Partial<Pick<ProductIdentity, "primary" | "accent">> = {},
 ): TokenSet {
-  const id = { ...PRODUCT_IDENTITY[product], ...override };
+  const look = typeof source === "string" ? undefined : source;
+  const product = typeof source === "string" ? source : source.product;
+  const set = look?.colours[theme];
+  const base0 = PRODUCT_IDENTITY[product];
+  const product0: ProductIdentity = {
+    ...base0,
+    ...look?.fonts,
+    primary: look?.colours.light?.primary ?? base0.primary,
+    accent: look?.colours.light?.accent ?? base0.accent,
+  };
+  const id = { ...product0, ...override };
+  const same = (k: "primary" | "accent", of: ProductIdentity) =>
+    id[k].toUpperCase() === of[k].toUpperCase();
+  /** What the look names and a tenant's own colour replaces. */
+  const gone = (name: string) =>
+    (OF_PRIMARY.has(name) && !same("primary", product0)) ||
+    (OF_ACCENT.has(name) && !same("accent", product0));
   const own = OWN_THEMES[product]?.[theme];
-  const n: Neutrals = { ...NEUTRALS[theme], ...own?.neutrals };
-  const brand =
-    id.primary === PRODUCT_IDENTITY[product].primary &&
-    id.accent === PRODUCT_IDENTITY[product].accent
-      ? own?.brand
-      : undefined;
+  const n = lookNeutrals({ ...NEUTRALS[theme], ...own?.neutrals }, set);
+  const brand: Partial<NonNullable<OwnTheme["brand"]>> = {
+    ...(same("primary", base0) && same("accent", base0) ? own?.brand : undefined),
+    ...Object.fromEntries(
+      (["primary", "on-primary", "accent", "on-accent"] as const).flatMap((k) =>
+        set?.[k] === undefined || gone(k) ? [] : [[k, toHex(parseHex(set[k]))]],
+      ),
+    ),
+  };
   const textMin = pairFloor("text", theme);
   // The primary is also the link colour, so it must read as text on every surface.
   const darkest = [n.bg, n.surface, n.surfaceRaised].reduce((worst, s) =>
     contrastRatio(id.primary, s) < contrastRatio(id.primary, worst) ? s : worst,
   );
-  const primary = brand?.primary ?? nearestCompliant(id.primary, darkest, textMin);
+  let derived = nearestCompliant(id.primary, darkest, textMin);
+  // Moved away from the surface it was closest to, a near-black primary can still be too close to a
+  // lighter surface of a dark theme (PR-LDC-80): then away from the one nearest to mid-grey.
+  if ([n.bg, n.surface, n.surfaceRaised].some((s) => contrastRatio(derived, s) < textMin))
+    derived = nearestCompliant(id.primary, closestSurface(n), textMin);
+  const primary = brand.primary ?? derived;
   // The accent is a fill only (badges, highlights, chart fills, decorative bands; PL5-D-05): it
   // need not stand out from the surface, but text on it must meet the text floor. A mid-tone that
   // neither white nor dark text can meet (7:1 in high contrast) moves away from the surface.
-  let accent = brand?.accent ?? toHex(parseHex(id.accent));
+  let accent = brand.accent ?? toHex(parseHex(id.accent));
   if (contrastRatio(onColour(accent, textMin), accent) < textMin) {
     const lightSurface = contrastRatio(n.surface, "#000000") > contrastRatio(n.surface, "#FFFFFF");
     accent = nearestCompliant(accent, lightSurface ? "#FFFFFF" : "#000000", textMin);
@@ -647,9 +819,9 @@ export function buildTheme(
     "primary-tint" | "hover" | "pressed" | "border-control" | keyof PanelFill | ChartToken
   > = {
     primary,
-    "on-primary": brand?.["on-primary"] ?? onColour(primary, textMin),
+    "on-primary": brand["on-primary"] ?? onColour(primary, textMin),
     accent,
-    "on-accent": brand?.["on-accent"] ?? onColour(accent, textMin),
+    "on-accent": brand["on-accent"] ?? onColour(accent, textMin),
     bg: n.bg,
     surface: n.surface,
     "surface-raised": n.surfaceRaised,
@@ -706,25 +878,36 @@ export function buildTheme(
     hover: mix(5, ["text", "text-muted", "primary", "focus"]),
     pressed: mix(10, ["text", "primary", "focus"]),
   };
+  // What the look names is used as it is; `contrastFailures` says where that is too weak.
+  for (const [k, v] of Object.entries(set ?? {}))
+    if (k in colours && v !== undefined && !gone(k)) colours[k as ColourToken] = toHex(parseHex(v));
+  const shape = look?.shape ?? PRODUCT_SHAPE[product];
   return {
     product,
     theme,
     colours,
     fonts: { body: id.body, heading: id.heading, mono: id.mono },
-    ...(PRODUCT_SHAPE[product] ? { shape: PRODUCT_SHAPE[product] } : {}),
+    ...(shape ? { shape } : {}),
     pairs: DECLARED_PAIRS,
+    ...(look ? lookNamed(look, theme, gone) : {}),
   };
 }
 
 /** Pairs below their floor; empty when the set is compliant. */
 export function contrastFailures(
   set: TokenSet,
-): { fg: ColourToken; bg: ColourToken; ratio: number; min: number }[] {
-  return set.pairs
+): { fg: string; bg: string; ratio: number; min: number }[] {
+  const all: Readonly<Record<string, string>> = { ...namedColours(set), ...set.colours };
+  const colour = (name: string) => {
+    const c = all[name];
+    if (c === undefined) throw new Error(`a pair names a colour that is not there: ${name}`);
+    return c;
+  };
+  return [...set.pairs, ...(set.namedPairs ?? [])]
     .map((p) => ({
       fg: p.fg,
       bg: p.bg,
-      ratio: contrastRatio(set.colours[p.fg], set.colours[p.bg]),
+      ratio: contrastRatio(colour(p.fg), colour(p.bg)),
       min: pairFloor(p.kind, set.theme),
     }))
     .filter((r) => r.ratio < r.min);

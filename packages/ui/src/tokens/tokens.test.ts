@@ -8,12 +8,14 @@ import {
   contrastFailures,
   contrastRatio,
   devanagariStack,
+  namedColours,
   nearestCompliant,
   onColour,
   PRODUCTS,
   SCALES,
   THEMES,
   themeCss,
+  type ProductLook,
 } from "./index.js";
 
 describe("@IPB-06-AT-10 four themes meet contrast", () => {
@@ -397,5 +399,113 @@ describe("Keycloak's pages in a product's look (PR-EQ-031)", () => {
           for (const ground of [c.surface, c.bg, c["danger-bg"]])
             expect(contrastRatio(text, ground), `${product} ${theme}`).toBeGreaterThanOrEqual(4.5);
       }
+  });
+});
+
+/** An invented product look: near-black in light, amber in dark, a panel that is always black. */
+const LOOK: ProductLook = {
+  product: "OH",
+  colours: {
+    light: { primary: "#101010", accent: "#D08A1D", panel: "#0C0C0C", "on-panel": "#FFFFFF" },
+    dark: { primary: "#F0B450", panel: "#050505", "panel-current": "#222222", bg: "#0A0A0A" },
+    hc_light: { "chart-1": "#101010" },
+  },
+  named: {
+    seal: {
+      colours: { light: "#7A2E2E", dark: "#F2B0B0", hc_light: "#5A1010", hc_dark: "#FFD0D0" },
+      pairs: [{ as: "fg", with: "surface", kind: "text" }],
+    },
+  },
+  fonts: { body: '"Own Sans", sans-serif' },
+  shape: { "radius-md": "2px" },
+};
+const withDark = (dark: ProductLook["colours"]["dark"]): ProductLook => ({
+  ...LOOK,
+  colours: { ...LOOK.colours, dark: { ...LOOK.colours.dark, ...dark } },
+});
+
+describe("a product's own look (PR-LDC-76, 77 and 80)", () => {
+  it("uses what the look names, derives the rest, and meets every floor", () => {
+    for (const t of THEMES) expect(contrastFailures(buildTheme(LOOK, t))).toEqual([]);
+    const dark = buildTheme(LOOK, "dark");
+    expect(dark.colours).toMatchObject({ primary: "#F0B450", link: "#F0B450", bg: "#0A0A0A" });
+    expect(dark.colours.surface).toBe(buildTheme("OH", "dark").colours.surface);
+    expect(namedColours(dark)).toMatchObject({ "panel-current": "#222222", seal: "#F2B0B0" });
+    const css = themeCss(LOOK);
+    for (const part of [
+      "--color-primary: #101010;",
+      "--color-seal: #FFD0D0;",
+      "--color-panel-line: #",
+      '--font-body: "Own Sans", sans-serif;',
+      "--radius-md: 2px;",
+    ])
+      expect(css).toContain(part);
+    // Nothing named: the product as it is.
+    expect(themeCss({ product: "OH", colours: {} })).toBe(themeCss("OH"));
+  });
+
+  it("refuses a colour that is too weak, the look's own names included", () => {
+    expect(() => themeCss(withDark({ primary: "#4A3A10" }))).toThrow(/dark: primary on /);
+    expect(() => themeCss(withDark({ "panel-current": "#EEEEEE" }))).toThrow(
+      /dark: on-panel on panel-current/,
+    );
+    const pale = {
+      ...LOOK.named!.seal!,
+      colours: { ...LOOK.named!.seal!.colours, light: "#EEEEEE" },
+    };
+    expect(() => themeCss({ ...LOOK, named: { seal: pale } })).toThrow(/light: seal on surface/);
+  });
+
+  it("refuses a name of the platform's, one without a pair, and what is no colour", () => {
+    const seal = LOOK.named!.seal!;
+    for (const name of ["primary", "tint", "chart-grid", "Seal", "x; }"])
+      expect(() => themeCss({ ...LOOK, named: { [name]: seal } })).toThrow(/cannot name a colour/);
+    expect(() => themeCss({ ...LOOK, named: { seal: { ...seal, pairs: [] } } })).toThrow(/a pair/);
+    const lost = { ...seal, pairs: [{ as: "fg", with: "nowhere", kind: "text" }] as const };
+    expect(() => themeCss({ ...LOOK, named: { seal: lost } })).toThrow(/not there: nowhere/);
+    expect(() => themeCss(withDark({ surface: "red; } body {" }))).toThrow();
+  });
+
+  it("gives way to a tenant's own brand, and keeps its own ground and names", () => {
+    const t = buildTheme(LOOK, "dark", { primary: "#7A1F5C" });
+    expect(t.colours.primary).not.toBe("#F0B450");
+    expect(t.colours.panel).not.toBe("#050505");
+    expect([t.colours.bg, t.named!.seal]).toEqual(["#0A0A0A", "#F2B0B0"]);
+    expect(t.named).not.toHaveProperty("panel-current");
+    expect(contrastFailures(t)).toEqual([]);
+    // Its own primary given again, in any case of letters, is still its own.
+    expect(buildTheme(LOOK, "dark", { primary: "#101010" }).colours.primary).toBe("#F0B450");
+  });
+
+  it("every sheet has the three names, readable, for any product and tenant", () => {
+    for (const p of PRODUCTS)
+      for (const t of THEMES)
+        for (const o of [{}, { primary: "#111111" }, { primary: "#F2C200", accent: "#00FFFF" }]) {
+          const set = buildTheme(p, t, o);
+          const c = namedColours(set);
+          const min = t.startsWith("hc") ? 7 : 4.5;
+          for (const [fg, bg] of [
+            ["text", "tint"],
+            ["text-muted", "tint"],
+            ["on-panel", "panel-current"],
+            ["on-panel-muted", "panel-current"],
+          ] as const)
+            expect(contrastRatio(set.colours[fg], c[bg])).toBeGreaterThanOrEqual(min);
+        }
+    expect(themeCss("GRP")).toMatch(/--color-tint: #[0-9A-F]{6};/);
+  });
+
+  it("derives a primary that passes on every surface from any colour (PR-LDC-80)", () => {
+    const steps = ["00", "11", "33", "77", "BB", "FF"];
+    const low: string[] = [];
+    for (const r of steps)
+      for (const g of steps)
+        for (const b of steps)
+          for (const t of THEMES) {
+            const primary = `#${r}${g}${b}`;
+            if (contrastFailures(buildTheme("LDC", t, { primary })).length)
+              low.push(`${t} ${primary}`);
+          }
+    expect(low).toEqual([]);
   });
 });

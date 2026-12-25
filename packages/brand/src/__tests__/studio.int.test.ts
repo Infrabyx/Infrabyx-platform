@@ -278,6 +278,27 @@ describe("Brand Studio publish, maker-checker and rollback", () => {
   });
 });
 
+describe("a product's own look (PR-LDC-76)", () => {
+  it("is what a pack is previewed on; the other products keep the platform's", async () => {
+    const s = new BrandStudio({
+      kernel: db.kernel,
+      audit: db.audit,
+      product: "OH",
+      storage,
+      hooks: { emailIdentityVerified: async () => true, policySetPublished: async () => true },
+      looks: { OH: { product: "OH", colours: { dark: { surface: "#141414" } } } },
+    });
+    const colour = { primary: "#1D4ED8", accent: "#0F766E" };
+    const own = await s.preview(maker, "OH", colour);
+    expect([own.passed, own.previews.dark.colours.surface]).toEqual([true, "#141414"]);
+    for (const other of [
+      await s.preview(maker, "LDC", colour),
+      await studio.preview(maker, "OH", colour),
+    ])
+      expect(other.previews.dark.colours.surface).not.toBe("#141414");
+  });
+});
+
 describe("PNG favicons from the sanitised logo through the MEDIA port (OWNER-QUESTIONS #53)", () => {
   it("rasterises every favicon size from the sanitised SVG, and none when re-encoding is off", async () => {
     let on = true;
