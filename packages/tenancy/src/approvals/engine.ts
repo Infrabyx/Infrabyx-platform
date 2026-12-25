@@ -1810,7 +1810,11 @@ export class ApprovalsEngine implements ApprovalGateway {
               .mutate(noteAs.ctx, async (tx) => ob.onCheckerListRefused!(tx, p), {
                 action: "approvals.checker_list.tell",
               })
-              .catch(unwritten("message"));
+              .catch((cause: unknown) => {
+                // Nothing written: the tasks of an earlier refusal are still open.
+                if ((cause as { code?: unknown } | null)?.code !== "IPB-MOD-003")
+                  unwritten("message")(cause);
+              });
       }
       throw e;
     }

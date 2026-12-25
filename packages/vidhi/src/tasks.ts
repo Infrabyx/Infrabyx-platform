@@ -12,6 +12,7 @@
 //   racing produce one execution, and an approval after a kill switch executes nothing.
 // - An agent that tries to run a locked action without approval fails the task, emits
 //   `LockedActionAttempted` and demotes the skill (IPB-03-70).
+import { SettingUnreadableError } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -261,9 +262,14 @@ export class TaskRuntime {
     );
   }
 
-  /** Kill switches stop a task at every step; a task found under a switch is cancelled. */
+  /**
+   * Kill switches stop a task at every step; a task found under a switch is cancelled. A switch that
+   * cannot be read refuses the step (`IPB-UX-016`) and leaves the task: cancelling is final.
+   */
   private async killed(ctx: KernelContext, skillKey: string): Promise<string | null> {
-    return (await this.o.kill.gateway(ctx, skillKey)).on;
+    const { on, unread } = await this.o.kill.gateway(ctx, skillKey);
+    if (on && unread) throw new SettingUnreadableError(on, undefined);
+    return on;
   }
 
   async start(ctx: KernelContext, taskId: string): Promise<void> {
@@ -638,7 +644,8 @@ export class TaskRuntime {
 
   /**
    * The kill-switch sweep (IPB-03-48; run it on every switch change and once a minute): cancel every
-   * non-terminal task of the caller's tenant whose skill a switch now stops.
+   * non-terminal task of the caller's tenant whose skill a switch now stops. A task whose switches
+   * cannot be read waits for the next sweep.
    */
   async sweepKilled(ctx: KernelContext): Promise<number> {
     const open = await this.o.kernel.read(
@@ -653,8 +660,8 @@ export class TaskRuntime {
     );
     let n = 0;
     for (const t of open) {
-      const sw = await this.killed(ctx, t.skill_key);
-      if (!sw) continue;
+      const { on: sw, unread } = await this.o.kill.gateway(ctx, t.skill_key);
+      if (!sw || unread) continue;
       try {
         await this.cancel(ctx, t.id, `kill switch ${sw}`);
         n++;

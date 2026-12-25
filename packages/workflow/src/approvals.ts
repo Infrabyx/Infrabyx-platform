@@ -125,9 +125,13 @@ const toSca = (r: ScaRow): ScheduledAction => ({
   lastErrorCode: r.last_error_code,
 });
 
-/** Whether settling `r` settles its scheduled action: still waiting, or stopped (R1-D-583). */
+/** A failed run that is now a person's to run or cancel: stopped, or the timer gave it up. */
+const leftToPerson = (r: ApprovalRecord): boolean =>
+  r.runStoppedAt !== null || r.runDelayedAs === "approver";
+
+/** Whether settling `r` settles its scheduled action: still waiting, or left to a person (R1-D-583). */
 const open = (sca: ScaRow, r: ApprovalRecord): boolean =>
-  sca.state === "scheduled" || (sca.state === "failed" && r.runStoppedAt !== null);
+  sca.state === "scheduled" || (sca.state === "failed" && leftToPerson(r));
 
 export type BulkResult =
   { id: string; ok: true; state: string } | { id: string; ok: false; code: string };
@@ -632,12 +636,12 @@ export class ApprovalWorkflow implements ApprovalObserver {
     });
   }
 
-  /** A scheduled action a person may still run or cancel: waiting for its time, or stopped. */
+  /** A scheduled action a person may still run or cancel: waiting for its time, or left to them. */
   private async openSca(ctx: KernelContext, id: string): Promise<ScheduledAction> {
     const sca = await this.loadSca(ctx, id);
     if (
       sca.state === "scheduled" ||
-      (sca.state === "failed" && (await this.approvals.get(ctx, sca.approvalId)).runStoppedAt)
+      (sca.state === "failed" && leftToPerson(await this.approvals.get(ctx, sca.approvalId)))
     )
       return sca;
     throw new ConflictError(`scheduled action ${id} is ${sca.state}`);

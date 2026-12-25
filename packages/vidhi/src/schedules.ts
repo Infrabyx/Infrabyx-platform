@@ -286,7 +286,8 @@ export class Scheduler {
     const key = `vidhi.skill.${keySegment(s.skill_key)}.enabled`;
     const skillOff = await this.offFor(ctx, key, "skill_disabled");
     if (skillOff) return skillOff;
-    if ((await this.o.kill.gateway(ctx, s.skill_key)).on) return { skip: "kill_switch" };
+    const { on, unread } = await this.o.kill.gateway(ctx, s.skill_key);
+    if (on) return { skip: "kill_switch", ...(unread ? { unread } : {}) };
     if (this.o.connectorsValid && !(await this.o.connectorsValid(tx, s)))
       return { skip: "connector" };
     return { roles: member.roles };

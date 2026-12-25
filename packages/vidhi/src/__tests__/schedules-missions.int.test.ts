@@ -330,11 +330,19 @@ describe("@IPB-03-AT-03 scheduled runs re-check the owner's permissions", () => 
         outcome: "skipped",
         reason: "scheduling_disabled",
       });
+    values.clear();
+    values.set("ai.kill.all", DOWN);
+    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u6")).toMatchObject({
+      outcome: "skipped",
+      reason: "kill_switch",
+    });
     const s = await db.admin.query(
       "select state, consecutive_skips from vidhi.schedule where id = $1",
       [scheduleId],
     );
     expect(s.rows[0]).toEqual({ state: "ACTIVE", consecutive_skips: 0 });
+    values.clear();
+    values.set("vidhi.sched.enabled", DOWN);
     await expect(make()).rejects.toMatchObject({ code: "IPB-UX-016" });
     values.clear();
   });

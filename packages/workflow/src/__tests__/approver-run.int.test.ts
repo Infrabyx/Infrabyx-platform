@@ -170,6 +170,31 @@ describe("a delayed approval in its approver's name, by the timer (PR-OH-24)", (
     expect(await items(w.id)).toEqual([]);
   });
 
+  it("one the timer gave up can still be run by a checker, or cancelled (R1-D-630)", async () => {
+    const giveUp = async () => {
+      const w = await waiting();
+      failWith = new Error("the list of checkers is unusable");
+      for (let i = 0; i < 6; i++) {
+        await timers.tick();
+        await dueNow(w.sca);
+      }
+      failWith = null;
+      expect((await sca(w.id)).state).toBe("failed");
+      return w;
+    };
+    const run = await giveUp();
+    await expect(
+      workflow.executeScheduled(ctx(MAKER, ["ORG_CHECKER"]), run.sca),
+    ).rejects.toMatchObject({ code: "IPB-SEC-007" });
+    expect((await workflow.executeScheduled(chk, run.sca)).state).toBe("executed");
+    expect((await sca(run.id)).state).toBe("executed");
+    // Once only.
+    await expect(workflow.executeScheduled(chk, run.sca)).rejects.toThrow(/is executed/);
+    const drop = await giveUp();
+    expect((await workflow.cancelScheduled(maker, drop.sca)).state).toBe("cancelled");
+    expect((await sca(drop.id)).state).toBe("cancelled");
+  });
+
   it("a stopped action can be cancelled", async () => {
     const w = await waiting();
     active = false;

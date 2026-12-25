@@ -446,7 +446,7 @@ describe("@IPB-03-AT-08 kill switches (IPB-03-48, 03-49)", () => {
     t += 29_000;
     expect((await kill.gateway(user, "x.y")).on).toBeNull();
     t += 2_000;
-    expect((await kill.gateway(user, "x.y")).on).toBe("ai.enabled");
+    expect(await kill.gateway(user, "x.y")).toEqual({ on: "ai.enabled", unread: true });
     down = false;
     expect((await kill.gateway(user, "x.y")).on).toBeNull();
     t += 31_000;

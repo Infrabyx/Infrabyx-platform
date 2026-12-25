@@ -17,6 +17,11 @@ export const keySegment = (s: string): string => s.toLowerCase().replace(/[^a-z0
 export interface KillState {
   /** The first switch found on, or null. `ai.enabled=false` reports as `ai.enabled`. */
   on: string | null;
+  /**
+   * No switch was found on, but `on` could not be read. Nothing may start or go on, but nobody has
+   * stopped anything, so do not undo work for it.
+   */
+  unread?: true;
 }
 
 export class KillSwitches {
@@ -26,36 +31,44 @@ export class KillSwitches {
     private readonly o: { cacheSeconds?: number; now?: () => number } = {},
   ) {}
 
-  private async flag(ctx: KernelContext, key: string, onWhen: boolean): Promise<boolean> {
+  private async flag(
+    ctx: KernelContext,
+    key: string,
+    onWhen: boolean,
+  ): Promise<boolean | "unread"> {
     const now = (this.o.now ?? Date.now)();
     const ttl = (this.o.cacheSeconds ?? 30) * 1000;
     const ck = `${ctx.tenantId}|${key}`;
     const hit = this.cache.get(ck);
     if (hit && now - hit.at < ttl) return hit.value;
-    const o = { is: isBool, unreadable: "unreadable", used: "strict" } as const;
+    const o = { is: isBool, unreadable: "unread", used: "strict" } as const;
     const v = await readSettingOr(this.settings, ctx, key, o);
     // Fail closed (IPB-03-20): an older "off" is not kept, or a stop pulled meanwhile would be missed.
     // Not cached, so the next run asks again.
-    if (v === "unreadable") return true;
+    if (v === "unread") return v;
     this.cache.set(ck, { at: now, value: v === onWhen });
     return v === onWhen;
   }
 
   /** Gateway-level switches for this tenant and feature (IPB-AI-001 when one is on). */
   async gateway(ctx: KernelContext, featureKey: string): Promise<KillState> {
-    if (await this.flag(ctx, "ai.enabled", false)) return { on: "ai.enabled" };
-    for (const key of [
-      "ai.kill.all",
-      "ai.kill.tenant",
-      `ai.kill.feature.${keySegment(featureKey)}`,
-    ])
-      if (await this.flag(ctx, key, true)) return { on: key };
-    return { on: null };
+    let unread: string | null = null;
+    for (const [key, onWhen] of [
+      ["ai.enabled", false],
+      ["ai.kill.all", true],
+      ["ai.kill.tenant", true],
+      [`ai.kill.feature.${keySegment(featureKey)}`, true],
+    ] as const) {
+      const v = await this.flag(ctx, key, onWhen);
+      if (v === true) return { on: key };
+      if (v === "unread") unread ??= key;
+    }
+    return unread ? { on: unread, unread: true } : { on: null };
   }
 
   /** True when the provider-level switch for an adapter is on (IPB-03-49). */
   async adapterKilled(ctx: KernelContext, adapterKey: string): Promise<boolean> {
-    return this.flag(ctx, `ai.kill.adapter.${keySegment(adapterKey)}`, true);
+    return (await this.flag(ctx, `ai.kill.adapter.${keySegment(adapterKey)}`, true)) !== false;
   }
 
   /** Forget cached values (on a SettingChanged signal for an `ai.kill.*` key). */
