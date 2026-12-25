@@ -213,7 +213,11 @@ export class FakeIdentityBrokers implements IdentityBrokerAdmin {
       enabled: spec.enabled,
       domains: spec.domains.map((d) => ({ ...d })),
       ...(spec.protocol === "oidc"
-        ? { discoveryUrl: spec.discoveryUrl, clientId: spec.clientId }
+        ? {
+            discoveryUrl: spec.discoveryUrl,
+            clientId: spec.clientId,
+            ...(spec.freshSignIn ? { freshSignIn: true as const } : {}),
+          }
         : { metadataUrl: spec.metadataUrl }),
     });
     return { alias: spec.alias, created: !same };

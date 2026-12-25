@@ -98,6 +98,9 @@ side in nine packages. The answers to #323, #344, #356 and #358 are recorded in 
 **A product's own look, 25 Dec 2026 (R1-D-633; guide §7mr):** `ui` and `brand` take a product's own four themes, named extra colours and dark
 primary, and run the contrast checks on them. Without a look, nothing changes. PR-LDC-76, 77, 78, 80 and 85 are done.
 
+**A step-up through a customer's own provider, 25 Dec 2026 (R1-D-635; guide §7ms):** PR-LDC-86 is done, shown on a running Keycloak, all off by
+default. The product turns it on for each connection.
+
 **#344 (R1-D-634):** the password of a protected PDF is chosen (five short words, each with a digit: 65.5 bits, at most 30 characters). Two
 samples are with the owner. Nothing is built or live before the owner's yes.
 

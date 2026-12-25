@@ -792,6 +792,15 @@ export const IdentityProviderSpec = z.discriminatedUnion("protocol", [
       .min(1)
       .max(20)
       .default(["openid", "email", "profile"]),
+    /**
+     * A step-up may go through this provider (PR-LDC-86): the age your server asks for (`max_age`)
+     * goes on to the provider, and an answer whose signed `auth_time` is missing or older is
+     * refused. The second factor after it is always the platform's own; what the provider says of
+     * its own never counts. A step-up is proved only by all of these: a request your server pushed
+     * (`requirePushedRequests`), its `max_age`, the token's `acr`, and `assertRecentSignIn`. Like every
+     * field it is as given in each call: left out later, it is off again. Refused (`IPB-PORT-001`, `not_supported`) where the adapter cannot.
+     */
+    freshSignIn: z.boolean().default(false),
   }),
   z.strictObject({
     ...brokerBase,
@@ -815,6 +824,8 @@ export interface IdentityProviderInfo {
   discoveryUrl?: string;
   clientId?: string;
   metadataUrl?: string;
+  /** Only where it is on. */
+  freshSignIn?: true;
 }
 
 /**

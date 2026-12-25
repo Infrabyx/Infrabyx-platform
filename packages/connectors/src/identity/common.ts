@@ -723,6 +723,7 @@ export function brokerInfo(b: BrokerRecord): IdentityProviderInfo {
     ...(b.discoveryUrl ? { discoveryUrl: b.discoveryUrl } : {}),
     ...(b.clientId ? { clientId: b.clientId } : {}),
     ...(b.metadataUrl ? { metadataUrl: b.metadataUrl } : {}),
+    ...(b.freshSignIn ? { freshSignIn: true as const } : {}),
   };
 }
 

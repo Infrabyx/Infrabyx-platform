@@ -80,15 +80,18 @@ export class KeycloakLoginDriver {
   /**
    * Log in with a password and answer each page with `answer` until the IdP redirects back with
    * an authorisation code. `answer` gets the page kind and its HTML and returns the form fields.
-   * `params` adds to the authorisation request (`acr_values`, `prompt`).
+   * `params` adds to the authorisation request (`acr_values`, `prompt`). With `pushed`, the request
+   * is pushed first with the client's secret (RFC 9126), and `browser` is what a person then puts in
+   * the link beside the reference.
    */
   async login(
     answer: (page: KeycloakPage, html: string) => Record<string, string>,
     params: Readonly<Record<string, string>> = {},
+    pushed?: { clientSecret: string; browser?: Readonly<Record<string, string>> },
   ): Promise<KeycloakLoginResult> {
     const codeVerifier = toBase64Url(randomBytes(32));
     const challenge = toBase64Url(sha256(codeVerifier));
-    const q = new URLSearchParams({
+    let q = new URLSearchParams({
       ...params,
       client_id: this.clientId,
       redirect_uri: this.redirectUri,
@@ -98,9 +101,20 @@ export class KeycloakLoginDriver {
       code_challenge: challenge,
       code_challenge_method: "S256",
     });
+    if (pushed) {
+      const r = await fetch(`${this.issuer}/protocol/openid-connect/ext/par/request`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([...q, ["client_secret", pushed.clientSecret]]).toString(),
+      });
+      const { request_uri } = (await r.json()) as { request_uri?: string };
+      if (!request_uri) throw new Error(`the pushed request was refused (${r.status})`);
+      q = new URLSearchParams({ ...pushed.browser, client_id: this.clientId, request_uri });
+    }
     let res = await this.go(`${this.issuer}/protocol/openid-connect/auth?${q}`);
     const pages: string[] = [];
-    for (let i = 0; i < 8; i++) {
+    // A sign-in over a tenant's provider with two factors takes a dozen steps, redirects counted.
+    for (let i = 0; i < 16; i++) {
       if (res.status === 302 || res.status === 303) {
         const loc = res.headers.get("location") ?? "";
         if (loc.startsWith(this.redirectUri)) {

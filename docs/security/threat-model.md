@@ -3699,3 +3699,16 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **I:** the log line has the key and what was done, never the value, the tenant or the message of the error.
 - **D:** while the settings cannot be read, these calls stop. The same database holds the settings and the data, so there is little that would have worked. Mandatory messages still go out.
 - **Residual:** a product's own code that catches the error and goes on is outside the platform's reach.
+
+### 3.343 A step-up through a tenant's own provider (PR-LDC-86, R1-D-635)
+
+- **S (an old session at the provider passes for a fresh sign-in):** Keycloak asks the provider for the age and refuses an answer whose signed `auth_time` is missing or older. One in the future passes
+  Keycloak and is refused by `assertRecentSignIn`.
+- **T (the person changes the request in the browser):** the request is pushed by the server; what is then put into the link beside the reference changes nothing. With `requirePushedRequests` any other request is refused.
+- **E (the provider vouches for a second factor):** its `acr` and `amr` are not used. The level comes from the realm's own code or passkey, asked in that very sign-in.
+- **E (a factor added by somebody who has only the provider's session):** the flow offers no enrolment.
+- **E (a level given by a flow that is only half built):** `applyRealm` marks the flow as whole last, after reading it back, and a connection is bound to a whole flow only.
+- **E (an earlier step-up passes for a new one):** `amr` keeps the factor for the session, as at the platform's own sign-in; the level does not, and is asked for anew each time.
+- **D (guessing codes):** the realm's lockout counts here too, so somebody who can sign in at the provider as a person can lock that person out for a while, as at the platform's own page.
+- **Residual:** the provider's word on when the person signed in is the tenant's own trust decision; one that lies about it weakens the first factor only. A product that counts the time of a sign-in for
+  which it asked no age counts Keycloak's own time; guide §7ms says so.
