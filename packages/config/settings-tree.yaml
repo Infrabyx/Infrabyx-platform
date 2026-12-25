@@ -2571,6 +2571,27 @@ keys:
       source: "ADR-0020 STORAGE_TARGET; PR-FBX-904, R1-D-442 (alternative adapter target-s3; owner answer #258)",
     }
 
+  # ---------------------------------------------------------------- R1: MAILBOX (ADR-0021; PR-OH-38, R1-D-621)
+  - {
+      key: int.mailbox.imap.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "ADR-0021 MAILBOX; PR-OH-38, R1-D-621 (off until a mailbox and its provider are agreed)",
+    }
+  - {
+      key: int.mailbox.imap.allow_hosts,
+      tier: PLATFORM,
+      type: json,
+      default: [],
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "mail servers that may be read: [{ host, residency: IN, attestation? }], exact names; residency is the operator's record that the provider keeps the mail in India; empty refuses every host",
+      source: "ADR-0021 MAILBOX; PR-OH-38, R1-D-621",
+    }
+
   # ---------------------------------------------------------------- R1: VIDEO_MEET (IPB-01 VIDEO_MEET; #88, C-26, R1-D-53)
   - {
       key: int.video_meet.livekit.enabled,

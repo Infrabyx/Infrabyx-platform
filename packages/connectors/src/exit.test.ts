@@ -64,6 +64,8 @@ describe("PORT_EXIT (IPB-01 §01.4.13)", () => {
       "AA_FIU",
       "VIDEO_MEET",
       "DOCGEN",
+      // MAILBOX: Microsoft Graph needs an account (R1-D-621).
+      "MAILBOX",
       "OCR",
       // AV: the alternatives need an external account the owner has not chosen (R1-D-117).
       "AV",

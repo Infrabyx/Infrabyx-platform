@@ -43,3 +43,4 @@ export * from "./kms-signing.js";
 export * from "./search.js";
 export * from "./language.js";
 export * from "./crm-marketing.js";
+export * from "./mailbox.js";

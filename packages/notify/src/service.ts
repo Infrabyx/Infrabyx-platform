@@ -47,8 +47,6 @@ import {
   NotificationRequest,
   StaffNotificationRequest,
   emailAttachmentTypeOf,
-  isValidStorageKey,
-  scanDecision,
   type AdapterDescriptor,
   type ChannelMatrix,
   type ContactResolver,
@@ -75,7 +73,6 @@ import {
   type ReceiveRepliesResult,
   type RenderedChannels,
   type ReplyAttachment,
-  type ReplyAttachmentState,
   type ResolvedTemplate,
   type SendResult,
   type SmsDeliveryReport,
@@ -102,6 +99,7 @@ import {
   type SecretKey,
 } from "@infrabyx/crypto";
 import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/tenancy";
+import { keepAttachment } from "./attachment.js";
 import type { Catalogue } from "./catalogue.js";
 import { assertPreferences, effectiveChannels, isCollectionClass, timing } from "./routing.js";
 import {
@@ -2384,7 +2382,16 @@ export class NotifyService implements NotifyPort {
     const text = replyText(parsed.email);
     if (text === "" && files.length === 0) return drop("empty", tenantId, senderHash);
     const attachments: ReplyAttachment[] = [];
-    for (const f of files) attachments.push(await this.quarantine(tenantId, f));
+    for (const f of files)
+      attachments.push(
+        await keepAttachment(
+          this.o.replies as NonNullable<NotifyServiceOptions["replies"]>,
+          tenantId,
+          newId("rpl").slice(4),
+          "reply_attachment",
+          f,
+        ),
+      );
     const id = newId("rpl");
     try {
       await this.o.kernel.mutate(
@@ -2458,43 +2465,6 @@ export class NotifyService implements NotifyPort {
           )
         ).rows.length > 0,
     );
-  }
-
-  /** One attachment into the tenant's STORAGE and through the AV port (IPB-02-44). */
-  private async quarantine(
-    tenantId: string,
-    f: { filename: string | null; mimeType: string; content: ArrayBuffer | Uint8Array | string },
-  ): Promise<ReplyAttachment> {
-    const r = this.o.replies as NonNullable<NotifyServiceOptions["replies"]>;
-    const body =
-      typeof f.content === "string"
-        ? new TextEncoder().encode(f.content)
-        : f.content instanceof Uint8Array
-          ? f.content
-          : new Uint8Array(f.content);
-    const sha256 = sha256Hex(body);
-    const storageKey = `tenant/${tenantId}/notify/${newId("rpl").slice(4)}.bin`;
-    if (!isValidStorageKey(storageKey))
-      throw new IpbError("IPB-SEC-018", { meta: { reason: "prefix" } });
-    await r.storage.put(storageKey, body, {
-      contentType: "application/octet-stream",
-      bucketClass: "CONFIDENTIAL",
-      sha256,
-      tags: { kind: "reply_attachment" },
-    });
-    const scan = await r.av.scan({ storageKey, sha256 }, { tenantId });
-    const d = scanDecision(scan);
-    const state: ReplyAttachmentState =
-      d.action === "release" ? "RELEASED" : d.action === "reject" ? "REJECTED" : "QUARANTINED";
-    return {
-      storageKey,
-      filename: f.filename ? [...f.filename].slice(0, 200).join("") : null,
-      contentType: f.mimeType.toLowerCase().slice(0, 120),
-      bytes: body.byteLength,
-      sha256,
-      state,
-      verdict: scan.verdict,
-    };
   }
 
   /**

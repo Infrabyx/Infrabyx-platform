@@ -3619,3 +3619,19 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **T (supply chain):** four packages, pinned with their hashes, without install scripts and without dependencies. No scanner lists the faults of the C++ inside them, so their updates are read by hand
   with the 7-day policy.
 - **I (the content in logs or left behind):** nothing is logged and nothing is written to a disk.
+
+### 3.335 A mailbox as an intake (`imap`, `MailboxIntake`; PR-OH-38, ADR-0021, R1-D-621)
+
+- **S (a forged sender):** the verdicts come only from the topmost `Authentication-Results`, and only when it names the server that the product has named; anything else is unknown, never a pass. A
+  signature by another domain counts for nothing. Residual: a mail server that writes no such header while the product names it lets a sender write one; the guide says how to look.
+- **T (the platform changes a mailbox):** the port has no method that writes, and the adapter opens the folder read-only and sends a few fixed commands (tested, also that a message stays unread).
+- **S / I (another server, or a listener):** TLS from the first byte, version 1.2 or newer, the certificate checked against the name; no STARTTLS. The host must be on the platform's list as in India, and
+  its addresses public; the address that was checked is the one connected to. The password goes out only after that.
+- **D / T (a hostile mail server):** limits on each line, literal and number of lines, one deadline for the call. A literal is never read as protocol text. An answer that cannot be read is an error and not
+  an empty mailbox.
+- **D (a hostile message):** the limits of an inbound reply (§3.123) and its reader, whose time grows only with the size. A message that cannot be read or taken is set aside and does not block the next.
+- **R / D (a message twice, or lost):** its row, the product's work, the place in the mailbox and the ledger entry are one transaction; the row is unique by the SHA-256 of the bytes. A message that is not
+  handed over is given to a person in the same way, and if that fails the reading stops with an error.
+- **I (mail in logs):** tables, ledger and errors hold hashes, sizes, times and verdicts, and no address, subject or word (tested). Errors name no host and repeat nothing the server said.
+- **E (a file or a text that attacks the reader's user):** attachments pass the virus scan; the text is plain, without control characters or marks that turn its direction. Instructions in it are data.
+- **Open:** nothing deletes mail at the provider. How long it stays there is the product's and the provider's rule.

@@ -157,6 +157,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   23 packages attested (log entries 4579914420 to 4579917513), checksums equal; `config` 1.41.0, `connectors` 1.65.0, `contracts` 1.101.0, `export` 1.26.0, `tenancy` 1.50.0, `ui` 1.28.0. No migration. Not announced on its own (owner).
 - **PR-FBX-104 (step 1), PR-FBX-105, PR-LD-07, [#820](https://github.com/Infrabyx/Infrabyx-platform/pull/820), `a3b7c0c`** (guide §7me, §7mg, §7mh). Version PR [#821](https://github.com/Infrabyx/Infrabyx-platform/pull/821), `65863c5`; release run 770 (51681196328):
   23 packages attested (log entries 4580207971 to 4580212839), checksums equal; `config` 1.42.0, `contracts` 1.102.0, `export` 1.27.0, `ui` 1.29.0. Migration `config` 0014, then `infrabyx-migrate --settings`. Not announced on its own (owner).
+- **PR-OH-39 with PR-LD-09, [#822](https://github.com/Infrabyx/Infrabyx-platform/pull/822), `c7b9e2b`** (guide §7mi). Version PR [#823](https://github.com/Infrabyx/Infrabyx-platform/pull/823), `8814c83`; release run 772 (51689977124):
+  23 packages attested (log entries 4580453626 to 4580458255), checksums equal; `config` 1.43.0, `connectors` 1.66.0. No migration. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.

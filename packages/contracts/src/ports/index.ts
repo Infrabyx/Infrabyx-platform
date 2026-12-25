@@ -61,3 +61,4 @@ export * from "./vector.js";
 export * from "./ocr.js";
 export * from "./translate.js";
 export * from "./crm-marketing.js";
+export * from "./mailbox.js";

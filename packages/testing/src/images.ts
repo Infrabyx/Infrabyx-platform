@@ -131,6 +131,12 @@ export const TEST_IMAGES = {
     version: "OpenSSH 10.3p1 on Alpine 3.24.4",
     role: "OpenSSH SFTP server, chrooted internal-sftp, key login only (FILE_TRANSFER; PR-UDF-071)",
   },
+  dovecot: {
+    image:
+      "dovecot/dovecot:2.4.3@sha256:73c42d0071c54d3c05b9e5c659a1cb5bdd07093d565de87ff06d481d79ebbd94",
+    version: "2.4.3",
+    role: "Dovecot IMAP server with TLS (MAILBOX; PR-OH-38)",
+  },
 } as const satisfies Record<string, TestImage>;
 export type TestImageName = keyof typeof TEST_IMAGES;
 

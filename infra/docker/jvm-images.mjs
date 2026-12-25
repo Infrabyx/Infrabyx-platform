@@ -43,6 +43,7 @@ export const NO_JVM_IMAGES = [
   "cerbos/cerbos",
   "clamav/clamav",
   "clamav/clamav-debian", // TEST_IMAGES.clamav from 8 Dec 2026 (R1-D-397; all seven layers scanned)
+  "dovecot/dovecot", // MAILBOX test server (PR-OH-38; all 14 layers of both architectures scanned 25 Dec 2026)
   "edoburu/pgbouncer",
   "ghcr.io/zitadel/zitadel",
   "grafana/otel-lgtm",

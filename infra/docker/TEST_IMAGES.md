@@ -24,10 +24,13 @@ Container images used by the hermetic contract legs. The source of truth is `TES
 | `unleash`    | `unleashorg/unleash-server@sha256:5020013b7a9a93c8ed3686d36b5025399714020b3fb5ef41afd84ba37a88c050`            | 8.2.0                                                                                                                       | Unleash OSS (FEATURE_FLAG)                                                              |
 | `verapdf`    | `verapdf/cli:v1.30.3@sha256:d74b7026c18a0f171e73c153b617fe6520e1511feb24ca98a348b2bb897669fb`                  | 1.30.3 (pushed 27 Oct 2026, pinned 20 Nov 2026)                                                                             | veraPDF CLI: PDF/A-2b and PDF/UA-1 validation of `toPdf` output (PR-FBX-52)             |
 | `sftp`       | `atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372`                    | OpenSSH 10.3p1 on Alpine 3.24.4                                                                                             | OpenSSH SFTP server, chrooted internal-sftp, key login only (FILE_TRANSFER; PR-UDF-071) |
+| `dovecot`    | `dovecot/dovecot:2.4.3@sha256:73c42d0071c54d3c05b9e5c659a1cb5bdd07093d565de87ff06d481d79ebbd94`                | 2.4.3                                                                                                                       | Dovecot IMAP server with TLS (MAILBOX; PR-OH-38)                                        |
 
 Zitadel (GHCR) runs in CI only.
 
 The SFTP server (`atmoz/sftp`, MIT; OpenSSH under its BSD-style licence) runs the FILE_TRANSFER adapter's hermetic leg only: the test writes a host key and an authorised client key it generates, so nothing is fixed in the image. Built 6 Nov 2026, pinned 21 Nov 2026 (PL2-D-32); no JVM.
+
+The IMAP server (`dovecot/dovecot`, the project's own image; Dovecot under LGPL-2.1 and MIT) runs the MAILBOX adapter's hermetic leg only: the test writes the whole configuration, and a certificate and a password it makes for the run. Built 20 Apr 2026, pinned 24 Dec 2026 (PL2-D-32); no JVM.
 
 veraPDF (`verapdf/cli`, the veraPDF Consortium's own image; GPL-3.0 or MPL-2.0) is a validator run by the `@infrabyx/export` integration suite only, with no network and the PDFs mounted read-only; nothing from it is shipped. It carries a JVM (Temurin 11), so the harness sets the CVE-2026-114938 flag on `JAVA_OPTS` (R1-D-192, R1-D-248). 1.30.4 (pushed 18 Nov 2026) is usable from 25 Nov under PL2-D-32.
 

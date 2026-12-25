@@ -197,6 +197,8 @@ export const PORT_CATALOGUE = {
     ownerFile: "OH v1.1",
     interfaceDefined: true,
   },
+  // Operations Hub PR-OH-38 (ADR-0021): a mailbox as an intake.
+  MAILBOX: { tier: 2, configPrefix: "int.mailbox.", ownerFile: "ADR-0021", interfaceDefined: true },
   ACCOUNTING: {
     tier: 2,
     configPrefix: "int.accounting.",
@@ -362,4 +364,5 @@ export const R1_PORTS = [
   "OCR",
   "TRANSLATE",
   "CRM_MARKETING",
+  "MAILBOX",
 ] as const satisfies readonly PortName[];
