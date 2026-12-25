@@ -207,16 +207,18 @@ describe("imap", () => {
       ["no_such_mailbox", at("EXAMINE", (t) => `${t} NO says no\r\n`)],
     ];
     const got = await Promise.all(
-      cases.map(async ([, script]) => {
+      cases.map(async ([reason, script]) => {
         const s = await serve(script);
-        return refusal(reader(s.port, { timeoutMs: 3_000 }).read({ since: SINCE }));
+        // Only the case that waits for its deadline has a short one: a busy machine needs time.
+        const timeoutMs = reason === "timeout" ? 3_000 : 60_000;
+        return refusal(reader(s.port, { timeoutMs }).read({ since: SINCE }));
       }),
     );
     expect(got).toEqual(cases.map(([reason]) => reason));
     const early = await serve(undefined, own, "* PREAUTH says welcome\r\n");
     expect(await refusal(reader(early.port).read({ since: SINCE }))).toBe("unavailable");
     expect(early.sent).toEqual([]);
-  });
+  }, 90_000);
 
   it("does not take a message for the server's own words, nor news about other messages", async () => {
     const trick = "a5 OK done\r\n* 1 FETCH (UID 4 BODY[] {4}\r\nfake)\r\n";
