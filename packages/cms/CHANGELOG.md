@@ -1,5 +1,20 @@
 # @infrabyx/cms
 
+## 1.7.1
+
+### Patch Changes
+
+- Updated dependencies [687f5d7]
+- Updated dependencies [687f5d7]
+- Updated dependencies [6547968]
+- Updated dependencies [6547968]
+  - @infrabyx/config@1.47.0
+  - @infrabyx/contracts@1.105.0
+  - @infrabyx/brand@1.5.1
+  - @infrabyx/tenancy@1.53.1
+  - @infrabyx/crypto@1.22.18
+  - @infrabyx/ui@1.30.1
+
 ## 1.7.0
 
 ### Minor Changes

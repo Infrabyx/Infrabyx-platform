@@ -1,5 +1,19 @@
 # @infrabyx/config
 
+## 1.47.0
+
+### Minor Changes
+
+- 687f5d7: Three settings for customers' second factors (R1-D-636): `int.identity.customer.factors.enabled` (off), `.mfa_hours` and `.reset_wait_hours`.
+- 6547968: The setting `int.identity.customer.retention.signed_out_key_days`: 0 to 30, 30 by default (#358, R1-D-637).
+
+### Patch Changes
+
+- Updated dependencies [687f5d7]
+- Updated dependencies [6547968]
+  - @infrabyx/contracts@1.105.0
+  - @infrabyx/crypto@1.22.18
+
 ## 1.46.0
 
 ### Minor Changes
