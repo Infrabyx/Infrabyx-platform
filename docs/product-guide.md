@@ -4383,6 +4383,16 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mm. An approval rule that cannot be read refuses (`@infrabyx/workflow` minor; PR-EQ-054 (2); R1-D-627)
+
+A security fix without a migration. `settingsApprovalPolicy`, and `createWorkflow` with `settings`, no longer use the platform's rule when a tenant's `mc.*` setting or `ux.bulk.confirm_threshold` cannot be
+read: the request, the decision or the bulk decision fails with the error of the read. Try again when the database answers. A stored value that is not usable refuses in the same way: put the setting right.
+
+- **With `SettingsService`** nothing changes in your code.
+- **With a reader of your own:** `get` must give `null` where nobody set a value. A reader that throws for that now blocks every approval; only IPB-UX-007 (an unregistered key) still counts as "not set".
+  Give `explain` too if you have it.
+- **A delayed action that failed for this reason** is reported to `ORG_ADMIN`. One failing timer no longer keeps the timers of other tenants waiting.
+
 ## 7ml. One-time codes: tries at the same moment, and one address in all workspaces (`@infrabyx/connectors` minor; PR-LD-30; R1-D-626)
 
 A security fix; nothing is switched on and there is no migration.

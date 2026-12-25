@@ -32,7 +32,12 @@ export interface Resolution {
   /** Every scope the read consulted, in precedence order (set by `explain`). */
   consulted?: SettingScopeRef[];
   /** Stored rows ignored because they would loosen a floor (should not exist; writes refuse them). */
-  ignored: Array<{ tier: SettingTier; reason: string }>;
+  ignored: Array<{
+    tier: SettingTier;
+    reason: string;
+    /** The value that stands is as strict or stricter. Without it the row may have asked for more. */
+    looser?: true;
+  }>;
 }
 
 /** Resolve a value; `upTo` stops before a tier (used to find what a write at that tier inherits). */
@@ -51,13 +56,12 @@ export function resolve(
   for (const r of ordered) {
     if (upTo && tierRank(r.tier) >= tierRank(upTo)) break;
     if (!tierAllowed(def, r.tier) || r.value === null) continue;
-    const why =
-      typeError(def, r.value) ??
-      boundsError(def, r.value) ??
-      floorError(def, r.value) ??
-      tightenError(def, value, r.value);
+    const unusable = typeError(def, r.value) ?? boundsError(def, r.value);
+    const why = unusable ?? floorError(def, r.value) ?? tightenError(def, value, r.value);
     if (why) {
-      ignored.push({ tier: r.tier, reason: why });
+      // Only where the value that stands is as strict in every part (a list can be stricter in one).
+      const looser = !unusable && tightenError(def, r.value, value) === null;
+      ignored.push({ tier: r.tier, reason: why, ...(looser ? { looser: true as const } : {}) });
       continue;
     }
     value = r.value;

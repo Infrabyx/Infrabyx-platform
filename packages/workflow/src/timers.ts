@@ -178,7 +178,16 @@ export class WorkflowTimers {
       [limit],
     );
     let fired = 0;
-    for (const t of due) if (await this.fire(t.tenant_id, t.kind, t.ref)) fired += 1;
+    // One timer whose failure cannot even be written down never keeps the others waiting.
+    const errors: unknown[] = [];
+    for (const t of due)
+      try {
+        if (await this.fire(t.tenant_id, t.kind, t.ref)) fired += 1;
+      } catch (e) {
+        errors.push(e);
+      }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, `${errors.length} timers failed`);
     return fired;
   }
 

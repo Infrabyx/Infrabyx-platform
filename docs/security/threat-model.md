@@ -3658,3 +3658,10 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
   context, so a product gives a neutral one.
 - **Residual:** the codes of sign-in, a login change, a second login and an e-mail address are counted for each account of a workspace only (OWNER-QUESTIONS #357). While old and new processes run side by
   side, the old ones keep the fault.
+
+### 3.338 A stricter approval rule dropped by a fault (PR-EQ-054, R1-D-627)
+
+- **E (approving under a looser rule while the settings cannot be read):** only an unregistered key means that the tenant has no rule; any other failure refuses. Tested with the real engine: a checker whom
+  the tenant's rule leaves out is refused by the rule, and by the fault when the rule cannot be read.
+- **D:** approvals stop while the settings cannot be read. The same database holds both, so there is little that would have worked. One tenant's unreadable rule does not stop the timers of others.
+- **Residual:** a tenant's list that names none of the action's own roles counts as no list (OWNER-QUESTIONS #359).
