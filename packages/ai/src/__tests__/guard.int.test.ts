@@ -22,8 +22,18 @@ let db: TestDatabase;
 let registry: ModelRegistry;
 let prompts: PromptRegistry;
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
+const asked: string[] = [];
+/** The settings that one run reads. */
+const keysRead = async () => {
+  asked.length = 0;
+  await gateway().chat(user, summarise());
+  return [...asked];
+};
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    asked.push(key);
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key === "ai.cost.tenant_daily_token_cap") return 5_000_000;
@@ -293,6 +303,10 @@ describe("guardrails (IPB-03-33, 03-37, 03-39)", () => {
     expect(b).toMatchObject({ blocked: true, text: "" });
     expect((await lastRun()).error_code).toBe("IPB-AI-042");
     expect(await guardEvents(b.runId)).toEqual([{ kind: "leak", action: "refuse" }]);
+    // A policy that cannot be read refuses (R1-D-631).
+    values.set("ai.guard.output_policy.ld_summarise_document", DOWN);
+    expect(await gateway().chat(user, summarise())).toMatchObject({ blocked: true, text: "" });
+    values.delete("ai.guard.output_policy.ld_summarise_document");
   });
 
   it("reserved advice is replaced by the neutral notice", async () => {
@@ -341,6 +355,30 @@ describe("limits (IPB-03-38)", () => {
     values.set("ai.limits.user_runs_per_hour", 1);
     await gateway().chat(solo as KernelContext, summarise());
     expect(await code(gateway().chat(solo as KernelContext, summarise()))).toBe("IPB-SEC-019");
+  });
+});
+
+describe("a limit that cannot be read (R1-D-631)", () => {
+  it("refuses the run before a model is asked", async () => {
+    // The policy of whichever band the run falls in.
+    const band = [...new Set((await keysRead()).filter((k) => k.startsWith("ai.routing.policy.")))];
+    expect(band).toHaveLength(1);
+    const before = bedrock.calls.length;
+    for (const key of [
+      "ai.scrub.patterns",
+      "ai.limits.user_runs_per_hour",
+      "ai.limits.max_input_tokens",
+      "ai.guard.input_threshold.ld_summarise_document",
+      "ai.cost.tenant_daily_cap",
+      "ai.cost.tenant_daily_token_cap",
+      "ai.cost.feature_monthly_cap.ld_summarise_document",
+      band[0]!,
+    ]) {
+      values.set(key, DOWN);
+      expect([key, await code(gateway().chat(user, summarise()))]).toEqual([key, "IPB-UX-016"]);
+      values.delete(key);
+    }
+    expect(bedrock.calls).toHaveLength(before);
   });
 });
 

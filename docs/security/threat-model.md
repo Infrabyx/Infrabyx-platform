@@ -3656,15 +3656,14 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **D (using up a stranger's codes):** one asker can take the ten of a window; the owner of the address waits until it ends. The interval between two codes is not shared, and a refused asker takes none.
 - **I:** the hash of a mobile number can be tried out by somebody who reads the platform tenant's rows or its ledger, which keeps it with the time; the ledger also names the principal of the product's
   context, so a product gives a neutral one.
-- **Residual:** the codes of sign-in, a login change, a second login and an e-mail address are counted for each account of a workspace only (OWNER-QUESTIONS #357). While old and new processes run side by
-  side, the old ones keep the fault.
+- The codes of sign-in, a login change, a second login and an e-mail address follow in 3.340. While old and new processes run side by side, the old ones keep the fault.
 
 ### 3.338 A stricter approval rule dropped by a fault (PR-EQ-054, R1-D-627)
 
 - **E (approving under a looser rule while the settings cannot be read):** only an unregistered key means that the tenant has no rule; any other failure refuses. Tested with the real engine: a checker whom
   the tenant's rule leaves out is refused by the rule, and by the fault when the rule cannot be read.
 - **D:** approvals stop while the settings cannot be read. The same database holds both, so there is little that would have worked. One tenant's unreadable rule does not stop the timers of others.
-- **Residual:** a tenant's list that names none of the action's own roles counts as no list (OWNER-QUESTIONS #359).
+- A tenant's list that names none of the action's own roles: 3.341.
 
 ### 3.339 Platform scope for one approved run of the timer (PR-EQ-056, R1-D-628)
 
@@ -3675,3 +3674,28 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **R:** the run's ledger entry names the service, the scheduled action and the platform scope.
 - **Residual:** code that holds the application's database role can set the scope of its own transaction, as before; an executor runs with platform scope for as long as its transaction lasts, so it is
   reviewed like any code that platform staff run.
+
+### 3.340 One address over all workspaces, for every kind of code (R1-D-629)
+
+- **D (codes to a stranger from many workspaces):** every one-time code to an address is counted under its hash in the platform's tenant: thirty sign-in codes in ten minutes, ten of all other kinds together.
+- **D (locking a customer out by asking for codes):** a device the customer has used before is counted but not refused by this count. On a new device the customer waits until the window ends.
+- **I (does the address have an account, and where):** the count is made whether or not the account exists and with the same refusal, tested for an address with an account, without one, and with accounts in
+  other workspaces.
+- **Residual:** as in 3.337, the hash of a mobile number can be tried out by somebody who reads the platform tenant's rows. Somebody who asks from several workspaces can use up the codes of an address, so its
+  owner waits for the window on a device that is not known yet. The two counts are apart: at most forty codes in ten minutes reach one address.
+
+### 3.341 A list of checkers that shuts out every checker (R1-D-630)
+
+- **E (approving under a looser rule than the organisation believes in):** the list is refused when it is saved. Where one is stored, requests, decisions, further levels and delayed runs of the action are refused;
+  nothing falls back to the default roles.
+- **R:** the refusal is ledgered in a transaction of its own (`approvals.checker_list.refused`), and `ORG_ADMIN` and `ORG_OWNER` get one task for each action. Inside a product's own transaction both share its fate; the refusal itself does not.
+- **D:** the action stops until the list is put right. A list for the approval of settings blocks its own repair (OWNER-QUESTIONS #360).
+
+### 3.342 A protection dropped because a setting could not be read (R1-D-631)
+
+- **E / D (a fault of the database, or a stored value that is not usable, turns a limit off):** one shared reader tells "not set" from "cannot be read". Eight packages refuse or take the stricter side, the stops of the AI gateway included; the table is in
+  guide §7mq. Each package has tests that fail with the old code.
+- **E (an agent's action approved in the Work Inbox while a stop is on):** the executor of a Vidhi approval looks at the stops itself, so the way the approval came in does not matter.
+- **I:** the log line has the key and what was done, never the value, the tenant or the message of the error.
+- **D:** while the settings cannot be read, these calls stop. The same database holds the settings and the data, so there is little that would have worked. Mandatory messages still go out.
+- **Residual:** a product's own code that catches the error and goes on is outside the platform's reach.

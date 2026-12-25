@@ -433,6 +433,21 @@ export interface ApprovalLevelInput {
 /** Maker-checker gateway used by config for settings that require approval (IPB-07-39). */
 export interface ApprovalGateway {
   request(tx: Tx, input: ApprovalRequestInput): Promise<{ id: string }>;
+  /**
+   * What is wrong with a tenant's list of checkers for an action, or null when it can be used: a list
+   * that names none of the action's own roles would leave nobody who may approve (OWNER-QUESTIONS
+   * #359). `segment` is the `{action}` part of `mc.checker_roles.{action}`. The settings service asks
+   * before it stores such a list.
+   */
+  checkerListProblem?(segment: string, list: readonly string[]): CheckerListProblem | null;
+}
+
+/** A list of checkers that nobody could meet, and what it may name instead. */
+export interface CheckerListProblem {
+  /** The action, or the key's segment when no action of that name is registered. */
+  action: string;
+  /** The roles (or named functions) of which the list must name at least one. */
+  possible: readonly string[];
 }
 
 /** Work Inbox item types (IPB-07 §07.4.9). */

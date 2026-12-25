@@ -4,6 +4,7 @@
 // one `ai.run` row (operation `embed`, no content) with its ledger entry and events. A retrieval
 // index pins its embedding model, so every vector in one index version comes from one model. In a
 // sandbox tenant (R1-D-87) an embedding above INTERNAL is refused, as for chat (`sandbox.ts`).
+import { isList, readSetting } from "@infrabyx/contracts/setting-read";
 import type { DataClass } from "@infrabyx/contracts/data-class";
 import { IpbError } from "@infrabyx/contracts/errors";
 import {
@@ -87,7 +88,8 @@ export class EmbeddingGateway {
 
   private async scrubber(ctx: KernelContext): Promise<Scrubber> {
     if (this.o.scrubber) return this.o.scrubber;
-    return new Scrubber((await this.o.settings.get(ctx, "ai.scrub.patterns")) ?? []);
+    const o = { is: isList };
+    return new Scrubber((await readSetting(this.o.settings, ctx, "ai.scrub.patterns", o)) ?? []);
   }
 
   async embed(ctx: KernelContext, req: EmbedRequest): Promise<EmbedResult> {

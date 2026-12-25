@@ -9,6 +9,7 @@
 // The maker is a PLT_LEGAL_REVIEWER, the checker a PLT_SUPER_ADMIN, and privacy-class templates
 // (1, 5, 9, 15) need a PLT_DPO too, never the maker (IPB-05-12). Approval snapshots the parameters
 // and the rendered hash; an approved instance never changes (`IPB-POL-008`, trigger).
+import { isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
@@ -219,12 +220,9 @@ export class PolicyStudio {
       throw new IpbError("IPB-UX-011", { detail: `${what} needs ${roles.join(" or ")}` });
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      return ((await this.o.settings?.get(ctx, key)) ?? fallback) as T;
-    } catch {
-      return fallback;
-    }
+  /** The days between notice and effect; refused while they cannot be read. */
+  private async noticeDays(ctx: KernelContext): Promise<number> {
+    return (await readSetting(this.o.settings, ctx, "pol.notice_days", { is: isNumber })) ?? 30;
   }
 
   // --- Policy sets ---------------------------------------------------------------------
@@ -538,7 +536,7 @@ export class PolicyStudio {
       inst.change_class === "MAJOR" &&
       (NOTICE_PERIOD_KEYS as readonly string[]).includes(inst.policy_key)
     ) {
-      const days = await this.setting<number>(ctx, "pol.notice_days", 30);
+      const days = await this.noticeDays(ctx);
       if (inst.effective_at.getTime() < at.getTime() + days * 86_400_000)
         findings.push({
           code: "IPB-POL-005",
@@ -782,7 +780,7 @@ export class PolicyStudio {
   }
 
   async noticeStatus(ctx: KernelContext, id: string): Promise<PolicyNoticeStatus> {
-    const days = await this.setting<number>(ctx, "pol.notice_days", 30);
+    const days = await this.noticeDays(ctx);
     return this.o.kernel.read(ctx, async (tx) => {
       const cur = await this.row(tx, id);
       const n = await tx.query<{ kind: string; noticed_at: Date }>(
@@ -800,7 +798,13 @@ export class PolicyStudio {
    */
   async tick(now: Date = this.now()): Promise<string[]> {
     const ctx = cmsServiceContext("svc_cms_scheduler");
-    const days = await this.setting<number>(ctx, "pol.notice_days", 30);
+    // Unreadable: null, which holds back every change that needs notice; the others go on.
+    const notice = await readSettingOr(this.o.settings, ctx, "pol.notice_days", {
+      is: isNumber,
+      unreadable: "unreadable" as const,
+      used: "strict",
+    });
+    const days = notice === "unreadable" ? null : (notice ?? 30);
     // A notice-period change is due only once users were notified and the period has passed (#55).
     const due = await this.o.kernel.read(ctx, async (tx) =>
       (
@@ -808,7 +812,7 @@ export class PolicyStudio {
           `select i.id from cms.policy_instance i
             where i.state = 'approved' and i.effective_at <= $1
               and (not (i.change_class = 'MAJOR' and i.policy_key = any($2))
-                   or (select count(*) = 2 and max(n.noticed_at) + make_interval(days => $3) <= $1
+                   or (select count(*) = 2 and max(n.noticed_at) + make_interval(days => $3::int) <= $1
                          from cms.policy_notice n where n.instance_id = i.id))
             order by i.effective_at`,
           [now, [...NOTICE_PERIOD_KEYS], days],
@@ -870,11 +874,13 @@ export class PolicyStudio {
     );
     const out: PolicyInstance[] = [];
     for (const r of rows) {
-      const months = await this.setting<number>(
-        ctx,
-        `pol.review_cadence_months.${r.policy_key}`,
-        policyTemplate(r.policy_key).reviewMonths,
-      );
+      // A cadence that cannot be read makes the review due now.
+      const months =
+        (await readSettingOr(this.o.settings, ctx, `pol.review_cadence_months.${r.policy_key}`, {
+          is: isNumber,
+          unreadable: 0,
+          used: "strict",
+        })) ?? policyTemplate(r.policy_key).reviewMonths;
       const due = new Date(r.last_reviewed_at);
       due.setUTCMonth(due.getUTCMonth() + months);
       if (due <= now) out.push(toInstance(r));

@@ -38,10 +38,12 @@ let notebooks: Notebooks;
 const TENANT = "tnt_demo";
 const OTHER = "tnt_other";
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const platformValues = new Map<string, unknown>();
 const settings: SettingsReader = {
   async get(ctx, key) {
     if (ctx.tenantId === "tnt_platform" && platformValues.has(key)) return platformValues.get(key);
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key.startsWith("ai.kill.")) return false;
@@ -204,8 +206,10 @@ const records = new Map<string, { text: string; dataClass: DataClass }>();
 
 describe("MCP server (IPB-03-75)", () => {
   it("is off until the tenant turns it on", async () => {
-    values.set("ai.mcp.server_enabled", false);
-    expect((await rpc("tools/list"))!.error).toMatchObject({ code: -32001 });
+    for (const v of [false, DOWN]) {
+      values.set("ai.mcp.server_enabled", v);
+      expect((await rpc("tools/list"))!.error).toMatchObject({ code: -32001 });
+    }
   });
 
   it("discovers the 2026-07-28 server and lists the skill tools the caller may use", async () => {
@@ -232,6 +236,23 @@ describe("MCP server (IPB-03-75)", () => {
       await rpc("tools/call", { name: "oh.ticket_triage.tickets.list", arguments: {} }),
     );
     expect(r.structuredContent).toEqual({ tickets: ["tkt_1", "tkt_2"] });
+  });
+
+  it("leaves no task behind when a stop cannot be read (R1-D-631)", async () => {
+    const open = async () =>
+      (
+        await db.admin.query(
+          "select 1 from vidhi.task where tenant_id = $1 and state in ('QUEUED', 'RUNNING')",
+          [TENANT],
+        )
+      ).rowCount;
+    const before = await open();
+    values.set("ai.kill.tenant", DOWN);
+    const r = await rpc("tools/call", { name: "oh.ticket_triage.tickets.list", arguments: {} });
+    values.delete("ai.kill.tenant");
+    expect(result(r)).toMatchObject({ isError: true });
+    expect(JSON.stringify(r)).toContain("IPB-UX-016");
+    expect(await open()).toBe(before);
   });
 
   it("a write tool waits for the product UI's approval at any level, and runs once after it", async () => {
@@ -382,6 +403,27 @@ describe("MCP client allow-list (IPB-03-76)", () => {
         client.callTool(caller, "tenant_only", "circulars.get", {}, { dataClass: "PUBLIC" }),
       ),
     ).toBe("IPB-VID-041");
+  });
+});
+
+describe("a tenant's list that cannot be read (R1-D-631)", () => {
+  it("allows no server, not the platform's whole list", async () => {
+    const entry = {
+      id: "rbi_feed",
+      url: "https://mcp.example.org/rbi",
+      data_class_max: "INTERNAL",
+      tools: ["circulars.get"],
+      rate_per_minute: 10,
+    };
+    const client = new McpClient({ kernel: db.kernel, audit: db.audit, settings, fetch });
+    platformValues.set("vidhi.mcp.client_allowlist", [entry]);
+    values.delete("vidhi.mcp.client_allowlist");
+    expect(await client.allowlist(caller)).toEqual([entry]);
+    for (const v of [DOWN, { id: "rbi_feed" }]) {
+      values.set("vidhi.mcp.client_allowlist", v);
+      expect(await client.allowlist(caller)).toEqual([]);
+    }
+    values.delete("vidhi.mcp.client_allowlist");
   });
 });
 

@@ -397,6 +397,13 @@ export const ERROR_CATALOGUE = {
     title: "Below the regulatory floor",
     source: "R1-D-509 (PR-FBX-15 part (4), floor_violation)",
   },
+  // Not `IPB-UX-007`: the key exists and may hold a limit, a stop or a second person. IPB-07 §07.6.3
+  // entry: PR-079.
+  "IPB-UX-016": {
+    status: 503,
+    title: "A setting could not be read; refused",
+    source: "R1-D-631 (PR-079)",
+  },
   "IPB-HLP-001": {
     status: "ci",
     title: "Missing help key or key not in registry",

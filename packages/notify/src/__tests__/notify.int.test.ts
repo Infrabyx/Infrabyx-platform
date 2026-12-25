@@ -921,3 +921,70 @@ describe("@IPB-02-23 one-time sign-in codes through NOTIFY (R1-D-19)", () => {
     }
   });
 });
+
+describe("a choice that cannot be read opens no channel (R1-D-631)", () => {
+  beforeAll(() => void (now = new Date("2026-10-28T06:00:00Z")));
+  /** Stored, but not of the key's kind, so the settings leave it out. */
+  const bad = async (key: string, tier: "TENANT" | "USER", id: string, tenantId = "tnt_b") => {
+    await db.admin.query(
+      `insert into config.setting_value (id, key, tier, scope_id, tenant_id, value, updated_by)
+       values ($1, $2, $3, $4, $5, '7'::jsonb, 'usr_x')`,
+      [
+        `set_01M5XQT0PRXMKBEGFFSHNHTB${id}`,
+        key,
+        tier,
+        tier === "USER" ? "usr_m" : tenantId,
+        tenantId,
+      ],
+    );
+  };
+  const clear = () => db.admin.query("delete from config.setting_value where tenant_id = 'tnt_b'");
+  const adminB = withTenant("tnt_b", ["ORG_ADMIN"], { principal: { id: "usr_admin_b" } });
+  let n = 0;
+  const channels = async (cls: string) =>
+    (
+      await svc.send(adminB, req(cls, ["usr_m"], `unread-${String(++n).padStart(4, "0")}`))
+    ).deliveries
+      .map((d) => d.channel)
+      .sort();
+
+  it("the person's own choices, their quiet hours, the organisation's routing", async () => {
+    expect(await channels("inbox.mention")).toEqual(["email", "inapp"]);
+    for (const [key, tier] of [
+      ["ntf.user.channels", "USER"],
+      ["ntf.quiet_hours", "USER"],
+      ["ntf.org.routing", "TENANT"],
+    ] as const) {
+      await bad(key, tier, "11");
+      expect([key, await channels("inbox.mention")]).toEqual([key, ["inapp"]]);
+      // What must arrive still does, by the catalogue's own channels.
+      expect(await channels("loan.notice")).toEqual(["email", "inapp"]);
+      // Preferences are not saved while the organisation's rule for them is unknown.
+      if (key === "ntf.org.routing")
+        await expect(
+          svc.setPreferences(user("usr_m", "tnt_b"), "usr_m", {
+            "inbox.mention": { email: false },
+          }),
+        ).rejects.toMatchObject({ code: "IPB-UX-016" });
+      // Marketing has no in-app: refused, and it may be tried again.
+      await expect(channels("mkt.offers")).rejects.toMatchObject({ code: "IPB-UX-016" });
+      await clear();
+    }
+  });
+
+  it("the organisation's quiet hours are not passed over", async () => {
+    now = new Date("2026-10-28T18:00:00Z"); // 23:30 IST
+    const after = async (key: string) => {
+      const r = await svc.send(adminB, req("security.sign_in_code", ["usr_m"], key));
+      const d = await db.admin.query<{ send_after: Date }>(
+        "select send_after from notify.delivery where notification_id = $1",
+        [r.notificationId],
+      );
+      return d.rows[0]!.send_after.getTime() - now.getTime();
+    };
+    expect(await after("unread-bypass-1")).toBe(0);
+    await bad("ntf.org.allow_quiet_hours_bypass", "TENANT", "12");
+    expect(await after("unread-bypass-2")).toBeGreaterThan(3_600_000);
+    await clear();
+  });
+});

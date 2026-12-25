@@ -6,6 +6,7 @@
 // each JPEG, PNG, WebP or AVIF upload also gets AVIF, WebP and a JPEG or PNG fallback at the fixed
 // widths; an image the port cannot decode, or one above the pixel limit, is refused. Without such a
 // port (`passthrough`, or `sharp` not installed) uploads are served as uploaded.
+import { isBool, readSetting } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
@@ -160,8 +161,9 @@ export class MediaLibrary {
   private async reencodeOn(ctx: KernelContext): Promise<boolean> {
     const port = this.o.media;
     if (!port || port.descriptor.capabilities?.reencode === "unsupported") return false;
-    const v = await this.o.settings?.get(ctx, "cms.media.reencode_enabled");
-    return v === undefined ? true : v === true;
+    // Refused while it cannot be read: an upload is not served as it came by mistake.
+    const key = "cms.media.reencode_enabled";
+    return (await readSetting(this.o.settings, ctx, key, { is: isBool })) ?? true;
   }
 
   /** Renditions for a raster upload, or none when re-encoding is off or the port cannot load. */

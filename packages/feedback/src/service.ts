@@ -8,6 +8,7 @@
 //                 is a history row and an internal `FeedbackStatusChanged` for NOTIFY. The submitter
 //                 sees the status in the app (their own items) or through the link with the view key.
 // The person is never contacted from here; `contact_ok` only tells OH whether it may.
+import { isNumber, isRecord, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -150,12 +151,16 @@ export class FeedbackService {
     return this.o.now?.() ?? new Date();
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      return ((await this.o.settings?.get(ctx, key)) ?? fallback) as T;
-    } catch {
-      return fallback;
-    }
+  /** What is set, or `unset`; the strictest while it cannot be read, so that a report still goes in. */
+  private async strictest<T>(
+    ctx: KernelContext,
+    key: string,
+    is: (v: unknown) => v is T,
+    unset: T,
+    unreadable: T,
+  ): Promise<T> {
+    const o = { is, unreadable, used: "strict" } as const;
+    return (await readSettingOr(this.o.settings, ctx, key, o)) ?? unset;
   }
 
   private static subject(s: Submitter): {
@@ -195,7 +200,10 @@ export class FeedbackService {
   async npsDue(s: Submitter): Promise<boolean> {
     if (s.firstSession !== false) return false;
     const who = FeedbackService.subject(s);
-    const days = Math.max(90, await this.setting(who.ctx, "fb.nps.interval_days", 90));
+    // Unreadable: the question is not asked, so nobody is asked more often than was set.
+    const set = await this.strictest(who.ctx, "fb.nps.interval_days", isNumber, 90, Infinity);
+    if (set === Infinity) return false;
+    const days = Math.max(90, set);
     const last = await this.o.kernel.read(who.ctx, (tx) =>
       tx.query<{ n: number }>(
         `select count(*)::int as n from feedback.item where tenant_id = $1 and ${FeedbackService.subjectSql(who.userId)}
@@ -324,9 +332,17 @@ export class FeedbackService {
     regulatedP1: boolean,
     priority: string | null,
   ): Promise<{ ack: Date; interim: Date | null; workaround: Date; fix: Date }> {
-    const ackHours = Math.min(24, await this.setting(ctx, "a11y.feedback.ack_hours", 24));
-    const workDays = Math.min(5, await this.setting(ctx, "a11y.feedback.workaround_days", 5));
-    const fix = await this.setting(ctx, "a11y.feedback.fix_days", { p1: 30, other: 90 });
+    const n = (key: string, unset: number) =>
+      this.strictest(ctx, `a11y.feedback.${key}`, isNumber, unset, 1);
+    const ackHours = Math.min(24, await n("ack_hours", 24));
+    const workDays = Math.min(5, await n("workaround_days", 5));
+    const fix = await this.strictest(
+      ctx,
+      "a11y.feedback.fix_days",
+      (v): v is { p1: number; other: number } => isRecord(v) && isNumber(v.p1) && isNumber(v.other),
+      { p1: 30, other: 90 },
+      { p1: 1, other: 1 },
+    );
     const fixDays = priority === "P1" ? Math.min(30, fix.p1) : Math.min(90, fix.other);
     return {
       ack: new Date(from.getTime() + ackHours * HOUR),

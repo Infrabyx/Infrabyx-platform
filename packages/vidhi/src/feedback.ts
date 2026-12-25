@@ -2,6 +2,7 @@
 // (`fbk_`), and a correction loop: a person edits the output and may mark it "use this as
 // reference". Corrections are sealed with FieldCrypto, feed the tenant's own eval set (read by the
 // skill's owner), and are never used for model training. One rating per person and run.
+import { isBool, readSetting } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -82,13 +83,9 @@ export class Feedback {
   ): Promise<{ feedbackId: string }> {
     if (isAgent(ctx))
       throw new IpbError("IPB-VID-012", { detail: "an agent cannot give feedback" });
-    let enabled = true;
-    try {
-      enabled = (await this.o.settings?.get(ctx, "vidhi.feedback.enabled")) !== false;
-    } catch {
-      // Unreadable setting: the registry default (on) applies.
-    }
-    if (!enabled)
+    // Refused while the switch cannot be read: the organisation may have turned it off.
+    const on = await readSetting(this.o.settings, ctx, "vidhi.feedback.enabled", { is: isBool });
+    if (on === false)
       throw new FeedbackError("feedback is turned off for this organisation", "disabled");
     if (!/^run_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(i.runId))
       throw new FeedbackError("a run id is needed", "invalid");

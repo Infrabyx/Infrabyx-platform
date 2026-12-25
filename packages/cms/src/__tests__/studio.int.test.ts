@@ -67,6 +67,9 @@ async function publish(id: string, maker = a, checker = b) {
   return studio.publishNow(checker, id);
 }
 
+/** Settings that cannot be read now. */
+const down = new Set<string>();
+
 beforeAll(async () => {
   db = await startPostgres();
   const outbox = new PgOutbox();
@@ -75,6 +78,12 @@ beforeAll(async () => {
     audit: db.audit,
     product: "OH",
     outbox,
+    settings: {
+      get: async (_c, key) => {
+        if (down.has(key)) throw new Error("connection terminated");
+        return undefined;
+      },
+    },
     hooks: {
       notifyAuthor: async (_ctx, n) => void notices.push(n),
       onPublished: (n) => void revalidated.push(...n.routes),
@@ -230,6 +239,17 @@ describe("@IPB-04-AT-05 preview URL", () => {
       title: "Preview me",
       body: article("Draft"),
     });
+    // Limits that cannot be read refuse (R1-D-631): the link's life, the legal reviewer's types.
+    for (const [key, ask] of [
+      ["cms.preview.ttl_hours", () => studio.createPreview(a, item.id)],
+      ["cms.publish.legal_review_types", () => studio.submit(a, item.id)],
+      ["cms.soft_delete.restore_days", () => studio.restore(a, item.id)],
+      ["cms.review.stale_days", () => studio.staleQueue(a)],
+    ] as const) {
+      down.add(key);
+      expect([key, await code(ask())]).toEqual([key, "IPB-UX-016"]);
+      down.clear();
+    }
     const p = await studio.createPreview(a, item.id);
     const ok = await reader.preview(p.token);
     expect(ok).toMatchObject({
@@ -375,7 +395,12 @@ describe("@IPB-04-AT-09 raster re-encoding through the MEDIA port (OWNER-QUESTIO
       audit: db.audit,
       storage,
       media: port,
-      settings: { get: async (_c, k) => (k === "cms.media.reencode_enabled" ? on : undefined) },
+      settings: {
+        get: async (_c, k) => {
+          if (down.has(k)) throw new Error("connection terminated");
+          return k === "cms.media.reencode_enabled" ? on : undefined;
+        },
+      },
     });
     const up = await lib.upload(a, {
       mime: "image/png",
@@ -397,6 +422,11 @@ describe("@IPB-04-AT-09 raster re-encoding through the MEDIA port (OWNER-QUESTIO
     expect(plain.renditions).toEqual([]);
     expect((await lib.sources(a, plain.id)).fallback).toBeNull();
     expect(port.calls).toEqual(["reencode 1400x700"]);
+    down.add("cms.media.reencode_enabled"); // unreadable: not stored with its metadata (R1-D-631)
+    expect(
+      await code(lib.upload(a, { mime: "image/png", bytes: testPng(300, 200), altText: "x" })),
+    ).toBe("IPB-UX-016");
+    down.clear();
 
     await lib.softDelete(a, up.id);
     await db.admin.query(

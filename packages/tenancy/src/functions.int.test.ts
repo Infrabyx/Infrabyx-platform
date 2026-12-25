@@ -182,9 +182,19 @@ describe("named tenant functions (PR-FBX-20)", () => {
       await engine.checkerFunctionsFor(user(MAKER, ["ORG_MAKER"]), "fbx.product.approve"),
     ).toEqual(["FN:CCO"]);
     // The tenant may only narrow an action's own functions, never swap them.
-    expect(await engine.checkerFunctionsFor(user(MAKER, ["ORG_MAKER"]), "fbx.product.vet")).toEqual(
-      ["FN:CRO"],
+    // A list that swaps them names nobody, and is refused, not dropped (#359, R1-D-630).
+    expect(engine.checkerListProblem("fbx_product_vet", tenantRoles)).toEqual({
+      action: "fbx.product.vet",
+      possible: ["FN:CRO"],
+    });
+    expect(engine.checkerListProblem("fbx_product_vet", ["ORG_CHECKER"])).toBeNull();
+    expect(engine.checkerListProblem("fbx_product_approve", ["FN:CCO"])).toBeNull();
+    expect(engine.checkerListProblem("fbx_product_approve", ["ORG_MAKER", "FN:CCO"])).toMatchObject(
+      { possible: ["ORG_CHECKER", "ORG_ADMIN", "ORG_OWNER"] },
     );
+    await expect(
+      engine.checkerFunctionsFor(user(MAKER, ["ORG_MAKER"]), "fbx.product.vet"),
+    ).rejects.toThrow(/names none of FN:CRO/);
     const appr = await kernel.mutate(user(MAKER, ["ORG_MAKER"]), (tx) =>
       engine.request(tx, { action: "fbx.product.approve", riskClass: "R2", payload: { p: 2 } }),
     );

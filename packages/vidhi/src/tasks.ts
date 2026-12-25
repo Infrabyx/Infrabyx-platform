@@ -12,6 +12,7 @@
 //   racing produce one execution, and an approval after a kill switch executes nothing.
 // - An agent that tries to run a locked action without approval fails the task, emits
 //   `LockedActionAttempted` and demotes the skill (IPB-03-70).
+import { SettingUnreadableError } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -261,9 +262,39 @@ export class TaskRuntime {
     );
   }
 
-  /** Kill switches stop a task at every step; a task found under a switch is cancelled. */
+  /**
+   * Kill switches stop a task at every step; a task found under a switch is cancelled. A switch that
+   * cannot be read refuses the step (`IPB-UX-016`) and leaves the task: cancelling is final.
+   */
   private async killed(ctx: KernelContext, skillKey: string): Promise<string | null> {
-    return (await this.o.kill.gateway(ctx, skillKey)).on;
+    const { on, unread } = await this.o.kill.gateway(ctx, skillKey);
+    if (on && unread) throw new SettingUnreadableError(on, undefined);
+    return on;
+  }
+
+  /**
+   * For whoever just made the task `taskId` and could not start it: cancels it when `e` says that a
+   * stop could not be read, because nobody comes back to it. A task on which any tool was asked for
+   * already is left alone: a person may have approved one, or be about to.
+   */
+  async dropUnread(ctx: KernelContext, taskId: string, e: unknown): Promise<void> {
+    if (!(e instanceof SettingUnreadableError)) return;
+    await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          const task = await this.load(tx, taskId, true);
+          const used = await tx.query("select 1 from vidhi.task_step where task_id = $1 limit 1", [
+            taskId,
+          ]);
+          if (used.rowCount) throw new IpbError("IPB-VID-022", { detail: "the task is in use" });
+          await this.move(tx, task, ["QUEUED", "RUNNING"], "CANCELLED", {
+            cancel_reason: "a stop could not be read",
+          });
+        },
+        { action: "vidhi.task.cancel" },
+      )
+      .catch(() => undefined);
   }
 
   async start(ctx: KernelContext, taskId: string): Promise<void> {
@@ -445,6 +476,9 @@ export class TaskRuntime {
     const task = await this.load(tx, taskId, true);
     if (task.state !== "NEEDS_APPROVAL" || task.approval_id !== approvalId)
       throw new IpbError("IPB-VID-022", { detail: `task ${taskId} is ${task.state}` });
+    // Here too: an approval in the Work Inbox and a delayed run do not come through `decide`.
+    const sw = await this.killed(tx.ctx, task.skill_key);
+    if (sw) throw new IpbError("IPB-VID-022", { detail: `task ${taskId} is stopped by ${sw}` });
     await this.move(tx, task, ["NEEDS_APPROVAL"], "RUNNING", { pending_tool: null });
     await tx.query(
       `insert into vidhi.task_step (tenant_id, task_id, tool, outcome, approval_id, actor_id)
@@ -638,7 +672,8 @@ export class TaskRuntime {
 
   /**
    * The kill-switch sweep (IPB-03-48; run it on every switch change and once a minute): cancel every
-   * non-terminal task of the caller's tenant whose skill a switch now stops.
+   * non-terminal task of the caller's tenant whose skill a switch now stops. A task whose switches
+   * cannot be read waits for the next sweep.
    */
   async sweepKilled(ctx: KernelContext): Promise<number> {
     const open = await this.o.kernel.read(
@@ -653,8 +688,8 @@ export class TaskRuntime {
     );
     let n = 0;
     for (const t of open) {
-      const sw = await this.killed(ctx, t.skill_key);
-      if (!sw) continue;
+      const { on: sw, unread } = await this.o.kill.gateway(ctx, t.skill_key);
+      if (!sw || unread) continue;
       try {
         await this.cancel(ctx, t.id, `kill switch ${sw}`);
         n++;

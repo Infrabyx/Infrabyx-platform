@@ -1,7 +1,7 @@
 // Scheduled tasks and missions on PostgreSQL with every platform migration applied (PL4 plan §8.5,
 // §8.6; session 7). The mission planner is a stub (its prompt is graded by `ai-eval-gate`); tool
 // handlers are local. No provider is called (O-6).
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { evaluateCel } from "@infrabyx/connectors/rules";
 import { KillSwitches, type SettingsReader } from "@infrabyx/ai";
@@ -27,8 +27,10 @@ let scheduler: Scheduler;
 let missions: Missions;
 let planned: string[] = [];
 const values = new Map<string, unknown>();
+const DOWN = new Error("connection terminated");
 const settings: SettingsReader = {
   async get(_ctx, key) {
+    if (values.get(key) === DOWN) throw DOWN;
     if (values.has(key)) return values.get(key);
     if (key === "ai.enabled") return true;
     if (key.startsWith("ai.kill.")) return false;
@@ -307,6 +309,59 @@ describe("@IPB-03-AT-03 scheduled runs re-check the owner's permissions", () => 
     });
   });
 
+  it("a stop that cannot be read is a stop, but not a reason to pause (R1-D-631)", async () => {
+    values.clear();
+    const make = () =>
+      scheduler.create(owner, {
+        skillKey: "oh.ticket_digest",
+        recurrence: "DTSTART;TZID=Asia/Kolkata:20261110T090000\nRRULE:FREQ=WEEKLY",
+        now: at("2026-11-01T00:00:00Z"),
+      });
+    const { scheduleId } = await make();
+    values.set("vidhi.skill.oh_ticket_digest.enabled", DOWN);
+    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u1")).toMatchObject({
+      outcome: "skipped",
+      reason: "skill_disabled",
+    });
+    values.set("vidhi.sched.enabled", DOWN);
+    values.set("vidhi.sched.max_skips", DOWN);
+    for (const k of ["u2", "u3", "u4", "u5"])
+      expect(await scheduler.runOccurrence(TENANT, scheduleId, k)).toMatchObject({
+        outcome: "skipped",
+        reason: "scheduling_disabled",
+      });
+    values.clear();
+    values.set("ai.kill.all", DOWN);
+    expect(await scheduler.runOccurrence(TENANT, scheduleId, "u6")).toMatchObject({
+      outcome: "skipped",
+      reason: "kill_switch",
+    });
+    values.clear();
+    // Readable for the check of the run, and not a moment later.
+    const create = runtime.create.bind(runtime);
+    const made = vi.spyOn(runtime, "create").mockImplementation(async (...a) => {
+      const t = await create(...a);
+      values.set("ai.kill.all", DOWN);
+      return t;
+    });
+    expect(await code(scheduler.runOccurrence(TENANT, scheduleId, "u7"))).toBe("IPB-UX-016");
+    made.mockRestore();
+    const left = await db.admin.query(
+      "select state from vidhi.task where schedule_id = $1 order by created_at",
+      [scheduleId],
+    );
+    expect(left.rows).toEqual([{ state: "CANCELLED" }]);
+    const s = await db.admin.query(
+      "select state, consecutive_skips from vidhi.schedule where id = $1",
+      [scheduleId],
+    );
+    expect(s.rows[0]).toEqual({ state: "ACTIVE", consecutive_skips: 0 });
+    values.clear();
+    values.set("vidhi.sched.enabled", DOWN);
+    await expect(make()).rejects.toMatchObject({ code: "IPB-UX-016" });
+    values.clear();
+  });
+
   it("event triggers run when the CEL condition is true, once per event", async () => {
     const { scheduleId } = await scheduler.create(owner, {
       skillKey: "oh.ticket_digest",
@@ -443,6 +498,28 @@ describe("missions", () => {
       ),
     ).toBe("MissionError");
     expect(MissionError).toBeDefined();
+  });
+
+  it("a stop that cannot be read leaves no task behind, and the mission goes on later (R1-D-631)", async () => {
+    planned = ["oh.reply_draft"];
+    const m = await missions.start(agent, {
+      goal: "Draft a reply.",
+      scope: ["oh.reply_draft"],
+      budget,
+      ownerId: OWNER,
+      featureKey: "vidhi.mission",
+      dataClass: "INTERNAL",
+    });
+    values.set("ai.kill.tenant", DOWN);
+    expect(await code(missions.advance(agent, m.missionId, runner))).toBe("IPB-UX-016");
+    values.clear();
+    const later = () => new Date(Date.now() + 10 * 60_000);
+    await missions.advance(agent, m.missionId, runner, later);
+    const tasks = await db.admin.query<{ state: string }>(
+      "select state from vidhi.task where mission_id = $1 order by created_at",
+      [m.missionId],
+    );
+    expect(tasks.rows.map((t) => t.state === "CANCELLED")).toEqual([true, false]);
   });
 
   it("two workers advancing at once: one runs the step, the other leaves it", async () => {

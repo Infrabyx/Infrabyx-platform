@@ -13,6 +13,7 @@
 //   `vidhi.sched.max_skips` consecutive skips the schedule pauses with `IPB-VID-021`.
 // - A scheduled task never runs above L2 unless the owner is ORG_OWNER or ORG_ADMIN and the tenant
 //   allows L3, and never at L4 (IPB-03-67): `Autonomy.effectiveLevel` applies the cap.
+import { isBool, isNumber, readSetting, readSettingOr } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -142,13 +143,23 @@ export class Scheduler {
     });
   }
 
-  private async setting<T>(ctx: KernelContext, key: string, fallback: T): Promise<T> {
-    try {
-      const v = await this.o.settings.get(ctx, key);
-      return v === null || v === undefined ? fallback : (v as T);
-    } catch {
-      return fallback;
-    }
+  /** A switch that is on unless somebody turned it off. */
+  private async switchedOn(ctx: KernelContext, key: string): Promise<boolean> {
+    return (await readSetting(this.o.settings, ctx, key, { is: isBool })) ?? true;
+  }
+
+  /**
+   * The same for a run, which nobody waits for: a switch that cannot be read skips this run. Such a
+   * skip is nobody's decision, so it does not count towards the pause.
+   */
+  private async offFor(
+    ctx: KernelContext,
+    key: string,
+    skip: SkipReason,
+  ): Promise<{ skip: SkipReason; unread?: true } | null> {
+    const o = { is: isBool, unreadable: "unread", used: "strict" } as const;
+    const on = (await readSettingOr(this.o.settings, ctx, key, o)) ?? true;
+    return on === "unread" ? { skip, unread: true } : on ? null : { skip };
   }
 
   private eventProduct(): string {
@@ -175,7 +186,7 @@ export class Scheduler {
     if (!skill) throw new IpbError("IPB-VID-001", { detail: `skill ${i.skillKey} is not loaded` });
     if (!skill.manifest.sched_allowed)
       throw new ScheduleError(`${i.skillKey} does not allow scheduling (sched_allowed is false)`);
-    if (!(await this.setting(ctx, "vidhi.sched.enabled", true)))
+    if (!(await this.switchedOn(ctx, "vidhi.sched.enabled")))
       throw new ScheduleError(
         "scheduling is turned off for this organisation (vidhi.sched.enabled)",
       );
@@ -256,9 +267,9 @@ export class Scheduler {
     tx: Tx,
     ctx: KernelContext,
     s: ScheduleRow,
-  ): Promise<{ skip: SkipReason } | { roles: string[] }> {
-    if (!(await this.setting(ctx, "vidhi.sched.enabled", true)))
-      return { skip: "scheduling_disabled" };
+  ): Promise<{ skip: SkipReason; unread?: true } | { roles: string[] }> {
+    const off = await this.offFor(ctx, "vidhi.sched.enabled", "scheduling_disabled");
+    if (off) return off;
     const member = await (this.o.members ?? memberStatus)(tx, s.owner_id);
     if (!member?.active) return { skip: "owner_inactive" };
     if (s.owner_roles.some((r) => !member.roles.includes(r))) return { skip: "owner_role_removed" };
@@ -270,10 +281,13 @@ export class Scheduler {
     if (this.o.entitled && !(await this.o.entitled(tx, s.skill_key))) return { skip: "plan" };
     const skill = this.o.skills.get(s.skill_key);
     if (!skill || !skill.manifest.sched_allowed) return { skip: "skill_invalid" };
-    const enabled = await this.setting(ctx, `vidhi.skill.${keySegment(s.skill_key)}.enabled`, true);
-    if (!enabled || !(await this.o.autonomy.readState(tx, s.skill_key)).enabled)
+    if (!(await this.o.autonomy.readState(tx, s.skill_key)).enabled)
       return { skip: "skill_disabled" };
-    if ((await this.o.kill.gateway(ctx, s.skill_key)).on) return { skip: "kill_switch" };
+    const key = `vidhi.skill.${keySegment(s.skill_key)}.enabled`;
+    const skillOff = await this.offFor(ctx, key, "skill_disabled");
+    if (skillOff) return skillOff;
+    const { on, unread } = await this.o.kill.gateway(ctx, s.skill_key);
+    if (on) return { skip: "kill_switch", ...(unread ? { unread } : {}) };
     if (this.o.connectorsValid && !(await this.o.connectorsValid(tx, s)))
       return { skip: "connector" };
     return { roles: member.roles };
@@ -309,7 +323,7 @@ export class Scheduler {
           const next =
             s.kind === "recurrence" ? nextOccurrence(parseRecurrence(s.recurrence!), now) : null;
           const check = await this.recheck(tx, ctx, s);
-          if ("skip" in check) return this.skip(tx, ctx, s, occurrenceKey, check.skip, next, now);
+          if ("skip" in check) return this.skip(tx, ctx, s, occurrenceKey, check, next, now);
           await tx.query(
             `insert into vidhi.schedule_run (tenant_id, schedule_id, occurrence_key, outcome)
            values ($1, $2, $3, 'started')`,
@@ -362,7 +376,10 @@ export class Scheduler {
       },
       { action: "vidhi.schedule.task" },
     );
-    await this.o.runtime.start(ctx, taskId);
+    await this.o.runtime.start(ctx, taskId).catch(async (e: unknown) => {
+      await this.o.runtime.dropUnread(ctx, taskId, e);
+      throw e;
+    });
     await this.o.onStarted?.(ctx, {
       scheduleId,
       taskId,
@@ -377,13 +394,20 @@ export class Scheduler {
     ctx: KernelContext,
     s: ScheduleRow,
     occurrenceKey: string,
-    reason: SkipReason,
+    { skip: reason, unread }: { skip: SkipReason; unread?: true },
     next: Date | null,
     now: Date,
   ): Promise<Extract<RunOutcome, { outcome: "skipped" }>> {
-    const skips = s.consecutive_skips + 1;
-    const max = Math.max(1, Number(await this.setting(ctx, "vidhi.sched.max_skips", 3)));
-    const pause = skips >= max;
+    const skips = s.consecutive_skips + (unread ? 0 : 1);
+    const max = Math.max(
+      1,
+      (await readSettingOr(this.o.settings, ctx, "vidhi.sched.max_skips", {
+        is: isNumber,
+        unreadable: 3,
+        used: "default",
+      })) ?? 3,
+    );
+    const pause = !unread && skips >= max;
     const code = pause ? ("IPB-VID-021" as const) : ("IPB-VID-020" as const);
     await tx.query(
       `insert into vidhi.schedule_run (tenant_id, schedule_id, occurrence_key, outcome, code, reason)
@@ -406,7 +430,13 @@ export class Scheduler {
       action: pause ? "vidhi.schedule.pause" : "vidhi.schedule.skip",
       resourceType: "vidhi_schedule",
       resourceId: s.id,
-      after: { code, reason, consecutive_skips: skips, occurrence: occurrenceKey },
+      after: {
+        code,
+        reason,
+        consecutive_skips: skips,
+        occurrence: occurrenceKey,
+        ...(unread ? { unread: true } : {}),
+      },
     });
     if (this.o.outbox)
       await this.o.outbox.publish(tx, "vidhi", {
@@ -420,7 +450,7 @@ export class Scheduler {
             skill_key: s.skill_key,
             code,
             reason,
-            consecutive_skips: skips,
+            consecutive_skips: Math.max(1, skips),
           }),
         }),
       });

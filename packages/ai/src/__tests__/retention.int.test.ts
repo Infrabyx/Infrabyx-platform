@@ -72,6 +72,19 @@ describe("AI run retention (PL4-D-05)", () => {
     expect(await retention.sweep()).toEqual({ deleted: 0 });
   });
 
+  it("a retention that cannot be read deletes nothing (R1-D-631)", async () => {
+    const old = await run("tnt_ret_a", 200);
+    const retention = new RunRetention({
+      kernel: db.kernel,
+      audit: db.audit,
+      settings: { get: () => Promise.reject(new Error("connection terminated")) },
+    });
+    await expect(retention.sweep()).rejects.toMatchObject({ code: "IPB-UX-016" });
+    expect(await exists(old)).toBe(true);
+    const set = new RunRetention({ kernel: db.kernel, audit: db.audit });
+    expect(await set.sweep()).toEqual({ deleted: 1 });
+  });
+
   it("PostgreSQL refuses to delete a held or recent run, whoever asks", async () => {
     const retention = new RunRetention({ kernel: db.kernel, audit: db.audit });
     const held = await run("tnt_ret_b", 300);

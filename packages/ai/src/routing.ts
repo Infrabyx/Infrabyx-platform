@@ -2,6 +2,7 @@
 // request's band, capabilities and pin into an ordered list of models that are each allowed to
 // see the data, served by a healthy adapter of the right residency, and not switched off. It never
 // widens eligibility: no candidate means `IPB-AI-021` (fail closed). Failover stays in the band.
+import { isRecord, readSetting } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { AiAdapterDescriptor, ModelCapability, RoutingBand } from "@infrabyx/contracts";
@@ -120,16 +121,14 @@ export class Router<A extends RoutableAdapter> {
     featureKey: string,
     band: RoutingBand,
   ): Promise<Policy | null> {
-    try {
-      const v = await this.o.settings.get(
-        ctx,
-        `ai.routing.policy.${keySegment(featureKey)}.${band}`,
-      );
-      if (v && typeof v === "object" && Array.isArray((v as Policy).candidates)) return v as Policy;
-    } catch {
-      /* unset: the DEFAULT order applies */
-    }
-    return null;
+    // Unset: the DEFAULT order applies. A policy names the only models that may be used, so one that
+    // cannot be read refuses.
+    return readSetting(
+      this.o.settings,
+      ctx,
+      `ai.routing.policy.${keySegment(featureKey)}.${band}`,
+      { is: (v): v is Policy => isRecord(v) && Array.isArray(v.candidates) },
+    );
   }
 
   /**

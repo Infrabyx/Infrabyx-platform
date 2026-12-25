@@ -13,6 +13,7 @@ import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { AGENT_ROLE_REGEX, isFunctionRole, RoleSchema } from "@infrabyx/contracts/roles";
 import type {
   ApprovalGateway,
+  CheckerListProblem,
   ApprovalLevelInput,
   ApprovalRequestInput,
   AuditSink,
@@ -31,7 +32,14 @@ import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, newId, type SecretKey } from "@infrabyx/crypto";
 import { inApprovedRun } from "../approved-run.js";
 import { isAgentPrincipal } from "../context.js";
-import { ApprovalAlteredError, ConflictError, KernelGuardError, NotFoundError } from "../errors.js";
+import {
+  ApprovalAlteredError,
+  checkerListKey,
+  CheckerRuleError,
+  ConflictError,
+  KernelGuardError,
+  NotFoundError,
+} from "../errors.js";
 import type { FieldCrypto } from "../field-crypto.js";
 import type { ScopedBranchReadOptions } from "../kernel.js";
 import { principalUserId } from "../principal-user.js";
@@ -281,6 +289,12 @@ export interface ApprovalObserver {
   onEscalated?(tx: Tx, r: ApprovalRecord, toRole: string): Promise<void>;
   /** A delayed request did not run because its approver failed the check; it waits for a person. */
   onStopped?(tx: Tx, r: ApprovalRecord): Promise<void>;
+  /**
+   * A decision was refused because the organisation's list of checkers for the action names no
+   * possible role (OWNER-QUESTIONS #359). In a transaction of its own, after the refused one. `false`:
+   * nothing was written, because an earlier message is still open.
+   */
+  onCheckerListRefused?(tx: Tx, p: CheckerListProblem): Promise<void | false>;
 }
 
 /** Expiry periods (PL3-D-07): platform policy in code, never a tenant setting. */
@@ -464,9 +478,13 @@ const toRecord = (r: Row, approvals: ReadonlyMap<number, number> = new Map()): A
   })(),
 });
 
-/** The level whose people are to act: the open one, or the last one of a stopped request. */
+/** Approved, but a person is to run it (or cancel it): the last level's people may. */
+const toBeRun = (r: ApprovalRecord): boolean =>
+  r.runStoppedAt !== null || (r.state === "approved" && r.runDelayedAs === "approver");
+
+/** The level whose people are to act: the open one, or the last one of a request to be run. */
 const turnOf = (r: ApprovalRecord): number | null =>
-  r.levels ? (r.currentLevel ?? (r.runStoppedAt ? r.levels.length : null)) : null;
+  r.levels ? (r.currentLevel ?? (toBeRun(r) ? r.levels.length : null)) : null;
 
 const ENCRYPTED: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
 
@@ -948,7 +966,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         entity: row.approved_entity ?? null,
         lock,
       });
-    const first = await this.o.kernel.mutate(
+    const first = await this.mutate(
       ctx,
       async (tx): Promise<ApprovalRecord | KernelContext> => {
         const row = await mine(tx);
@@ -1066,6 +1084,8 @@ export class ApprovalsEngine implements ApprovalGateway {
       row,
       o.level,
     );
+    // The approver is not at fault for an unusable list: it is reported, and the timer tries again.
+    if (refused instanceof CheckerRuleError) throw refused;
     return refused ? "approver_role" : { person, roles };
   }
 
@@ -1381,16 +1401,71 @@ export class ApprovalsEngine implements ApprovalGateway {
     );
   }
 
-  /** Checker roles for an action after the tenant's `mc.checker_roles.<action>` (never wider). */
+  /**
+   * What is wrong with a tenant's list of checkers, or null (OWNER-QUESTIONS #359). A list names at
+   * least one of the action's own roles, or only functions; where the action names functions of its
+   * own, the list's functions include one of them. An action nobody registered has the default roles,
+   * as it has when a request of it is decided.
+   */
+  checkerListProblem(segment: string, list: readonly string[]): CheckerListProblem | null {
+    const actions = [...this.policies.keys()].filter((a) => a.replace(/\./g, "_") === segment);
+    for (const a of actions.length ? actions : [segment]) {
+      const possible = this.missingFrom(a, list);
+      if (possible) return { action: a, possible };
+    }
+    return null;
+  }
+
+  private missingFrom(action: string, list: readonly string[]): readonly string[] | null {
+    const policy = this.policies.get(action);
+    const roles = policy?.checkerRoles ?? DEFAULT_TENANT_CHECKERS;
+    const own = policy?.checkerFunctions ?? [];
+    const named = list.filter((r) => isFunctionRole(r));
+    if (!list.length) return roles;
+    if (named.length < list.length && !roles.some((r) => list.includes(r))) return roles;
+    if (named.length && own.length && !own.some((f) => named.includes(f))) return own;
+    return null;
+  }
+
+  /** The tenant's stored list for the action, or null without one; one that nobody can meet throws. */
+  private async tenantCheckers(
+    ctx: KernelContext,
+    action: string,
+  ): Promise<readonly string[] | null> {
+    if (ctx.scope === "platform" || !this.o.tenantPolicy) return null;
+    const list = (await this.o.tenantPolicy(ctx, action)).checkerRoles ?? null;
+    const possible = list && this.missingFrom(action, list);
+    if (possible) throw new CheckerRuleError({ action, possible });
+    return list;
+  }
+
+  /** The problem with the tenant's stored list for the action, or null when it can be used. */
+  async storedCheckerListProblem(
+    ctx: KernelContext,
+    action: string,
+  ): Promise<CheckerListProblem | null> {
+    try {
+      await this.tenantCheckers(ctx, action);
+      return null;
+    } catch (e) {
+      if (e instanceof CheckerRuleError) return { action: e.action, possible: e.possible };
+      throw e;
+    }
+  }
+
+  /**
+   * Checker roles for an action after the tenant's `mc.checker_roles.<action>` (never wider). A list
+   * that names none of them is a `CheckerRuleError`, never the action's own rule.
+   */
   async checkerRolesFor(ctx: KernelContext, action: string): Promise<readonly string[]> {
     const platform = ctx.scope === "platform";
     const policy = this.policies.get(action);
     const allowed = platform
       ? (policy?.platformCheckerRoles ?? policy?.checkerRoles ?? DEFAULT_PLATFORM_CHECKERS)
       : (policy?.checkerRoles ?? DEFAULT_TENANT_CHECKERS);
-    if (platform || !this.o.tenantPolicy) return allowed;
-    const narrowed = (await this.o.tenantPolicy(ctx, action)).checkerRoles;
+    const narrowed = await this.tenantCheckers(ctx, action);
     const subset = narrowed ? allowed.filter((r) => narrowed.includes(r)) : [];
+    // None left only where the list names functions alone: they come on top of the action's roles.
     return subset.length ? subset : allowed;
   }
 
@@ -1401,24 +1476,21 @@ export class ApprovalsEngine implements ApprovalGateway {
    */
   async checkerFunctionsFor(ctx: KernelContext, action: string): Promise<readonly string[]> {
     const own = this.policies.get(action)?.checkerFunctions ?? [];
-    if (ctx.scope === "platform" || !this.o.tenantPolicy) return own;
-    const named = ((await this.o.tenantPolicy(ctx, action)).checkerRoles ?? []).filter((r) =>
-      isFunctionRole(r),
-    );
+    const named = ((await this.tenantCheckers(ctx, action)) ?? []).filter((r) => isFunctionRole(r));
     if (!named.length) return own;
-    if (!own.length) return named;
-    const subset = own.filter((f) => named.includes(f));
-    return subset.length ? subset : own;
+    return own.length ? own.filter((f) => named.includes(f)) : named;
   }
 
   /**
-   * Whose turn it is to decide `r` now (or, once it is stopped, to run or cancel it): the named functions its action requires, else the roles that
-   * may check it; at a later level, that level's own roles. For the people to tell, not a permission.
+   * Whose turn it is to decide `r` now (or, once a person is to run it, to run or cancel it): the named functions its action requires, else the roles that
+   * may check it; at a later level, that level's own roles. For the people to tell, not a permission:
+   * while the organisation's list of checkers names nobody, the administrator is told.
    */
   async checkersNow(ctx: KernelContext, r: ApprovalRecord): Promise<readonly string[]> {
     const n = turnOf(r);
     const level = n ? r.levels![n - 1]! : null;
     if (level && n! > 1) return level.checkerRoles;
+    if (await this.storedCheckerListProblem(ctx, r.action)) return [APPROVAL_ESCALATION_ROLE];
     const fns = await this.checkerFunctionsFor(ctx, r.action);
     if (fns.length) return fns;
     return level ? level.checkerRoles : this.checkerRolesFor(ctx, r.action);
@@ -1427,14 +1499,14 @@ export class ApprovalsEngine implements ApprovalGateway {
   /**
    * The people who may decide the open level of a request that names an entity (PR-OH-22), by user
    * id: that entity's active officers, without the maker and those who have decided. Null for any
-   * other level, whose checkers are told by role (`checkersNow`). Of a stopped request: the people
+   * other level, whose checkers are told by role (`checkersNow`). Of one a person is to run: the people
    * who may run it, by its last level.
    */
   async checkerPeopleNow(tx: Tx, r: ApprovalRecord): Promise<readonly string[] | null> {
     const n = turnOf(r);
     const level = n ? r.levels![n - 1]! : null;
     if (!level?.entityRef) return null;
-    if (r.runStoppedAt)
+    if (toBeRun(r))
       return (await entityOfficers(tx, level.checkerRoles, level.entityRef))
         .filter((p) => !isPerson(p, r.makerId))
         .map((p) => p.userId);
@@ -1464,7 +1536,11 @@ export class ApprovalsEngine implements ApprovalGateway {
     const bad = (why: string) => new TypeError(`approval levels for ${action}: ${why}`);
     if (!Array.isArray(input) || input.length < 1 || input.length > APPROVAL_MAX_LEVELS)
       throw bad(`1 to ${APPROVAL_MAX_LEVELS} levels`);
-    const allowed = await this.checkerRolesFor(ctx, action);
+    // While the tenant's list names nobody, the levels are held to the action's own roles; level 1 is
+    // still decided under the tenant's list, so nobody passes it before the list is corrected.
+    const allowed = (await this.storedCheckerListProblem(ctx, action))
+      ? (this.policies.get(action)?.checkerRoles ?? DEFAULT_TENANT_CHECKERS)
+      : await this.checkerRolesFor(ctx, action);
     return input.map((l, i) => {
       const roles: string[] = [...new Set<string>(l?.checkerRoles ?? [])];
       if (roles.length < 1 || roles.length > 16) throw bad(`level ${i + 1} needs 1 to 16 roles`);
@@ -1597,6 +1673,8 @@ export class ApprovalsEngine implements ApprovalGateway {
     action: string,
     roles: readonly string[],
   ): Promise<IpbError | null> {
+    const problem = await this.storedCheckerListProblem(ctx, action);
+    if (problem) return new CheckerRuleError(problem);
     const allowed = await this.checkerRolesFor(ctx, action);
     if (!roles.some((r) => allowed.includes(r))) {
       return new IpbError("IPB-UX-011", { detail: `checker needs one of ${allowed.join(", ")}` });
@@ -1704,6 +1782,48 @@ export class ApprovalsEngine implements ApprovalGateway {
           )
           // The refusal matters more than its entry: a ledger that fails must not hide it.
           .catch(() => undefined);
+      if (e instanceof CheckerRuleError) {
+        const p: CheckerListProblem = { action: e.action, possible: e.possible };
+        const unwritten = (what: string) => (cause: unknown) =>
+          void process.stderr.write(
+            `${JSON.stringify({
+              level: "error",
+              msg: "a refusal because of a list of checkers was not recorded",
+              what,
+              action: p.action,
+              error: String((cause as { code?: unknown } | null)?.code ?? "unknown"),
+            })}\n`,
+          );
+        await this.o.kernel
+          .mutate(
+            noteAs.ctx,
+            async (tx) => {
+              await this.o.audit.record(tx, {
+                action: "approvals.checker_list.refused",
+                resourceType: "setting",
+                resourceId: checkerListKey(p.action),
+                after: { refused: opts.action, possible: [...p.possible] },
+              });
+            },
+            { action: "approvals.checker_list.refused" },
+          )
+          .catch(unwritten("ledger"));
+        // Apart from the entry: an inbox that fails must not take it along.
+        for (const ob of this.o.observers ?? [])
+          if (ob.onCheckerListRefused) {
+            let nothing = false;
+            await this.o.kernel
+              .mutate(
+                noteAs.ctx,
+                async (tx) => {
+                  nothing = (await ob.onCheckerListRefused!(tx, p)) === false;
+                },
+                { action: "approvals.checker_list.tell" },
+              )
+              // The kernel refuses a change without an entry; there was none to write.
+              .catch((cause: unknown) => (nothing ? undefined : unwritten("message")(cause)));
+          }
+      }
       throw e;
     }
   }

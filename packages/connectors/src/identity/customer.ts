@@ -13,6 +13,7 @@
 // Codes are delivered by the `CustomerOtpSender` (NOTIFY) and never stored or logged here.
 import { Redis } from "ioredis";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import {
   CUSTOMER_ACR_VALUES,
@@ -177,7 +178,9 @@ export async function readCustomerIdentitySettings(
   const out: Partial<CustomerIdentitySettings> = {};
   for (const [k, b] of Object.entries(CUSTOMER_IDENTITY_SETTINGS)) {
     const v = await get(b.key);
-    if (typeof v === "number") out[k as keyof CustomerIdentitySettings] = v;
+    if (v === null || v === undefined) continue;
+    if (typeof v !== "number") throw new RangeError(`${b.key} must be a number`);
+    out[k as keyof CustomerIdentitySettings] = v;
   }
   return customerIdentitySettings(out);
 }
@@ -828,6 +831,54 @@ function attemptChecks(
   return { ...c, attempts: c.attempts + 1 };
 }
 
+// ---- codes to one address over all workspaces (PR-LD-30, OWNER-QUESTIONS #357; R1-D-629) ---------
+
+/**
+ * What one address gets in all workspaces together, whoever asks. `login`: codes to a login of the
+ * account they are for (sign-in, step-up, the login that stays or is replaced), thirty in ten
+ * minutes, so that nobody keeps a customer out of every workspace with ten requests. `named`: codes
+ * to an address that an asker only names (a new login, an email address, a contact point), at most
+ * ten in the workspace's own window.
+ */
+export const CODES_EVERYWHERE = Object.freeze({ login: 30, loginWindowSeconds: 600 });
+const EVERYWHERE = "code-to:";
+
+/**
+ * Count one code for the address over all workspaces, in the platform's own tenant and under a hash.
+ * Only the number counts: with the interval as well, one asker could keep the owner of the address
+ * waiting for ever. A known device of the account is counted and never refused here: it proved the
+ * login before, so it is no stranger, and strangers cannot use up its codes (PR-LD-18). The refusal
+ * always names the whole window: when the first code of others went out is nobody's business.
+ */
+export async function reserveEverywhere(
+  store: CustomerAuthStore,
+  use: "login" | "named",
+  address: string,
+  s: CustomerIdentitySettings,
+  now: number,
+  guard?: Record<string, string>,
+): Promise<void> {
+  const own: CustomerIdentitySettings = {
+    ...s,
+    resendIntervalSeconds: 0,
+    ...(use === "login"
+      ? { maxSends: CODES_EVERYWHERE.login, sendWindowSeconds: CODES_EVERYWHERE.loginWindowSeconds }
+      : {}),
+  };
+  try {
+    await store.reserveSend(
+      PLATFORM_TENANT_ID,
+      `${EVERYWHERE}${use}:${sha256Hex(`ipb-code-to:${address}`)}`,
+      own,
+      now,
+    );
+  } catch (e) {
+    if (!(e instanceof IpbError) || e.code !== "IPB-SEC-019") throw e;
+    if (use === "login" && guard?.[GUARD_REF] === "known") return;
+    throw limited("max_sends", own.sendWindowSeconds * 1000);
+  }
+}
+
 /** Single-process store for tests and local development. */
 export class MemoryCustomerAuthStore implements CustomerAuthStore {
   private readonly guards = new Map<string, GuardState>();
@@ -1458,7 +1509,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       await this.o.audit.record(tx as never, {
         action: "identity.customer.otp.reserve",
         resourceType: "identity.customer_account",
-        resourceId: hash,
+        // The count over all workspaces is of an address, not of an account: no hash of it stays.
+        resourceId: userId.startsWith(EVERYWHERE) ? "all_workspaces" : hash,
         after: {
           ...(out.ok ? { admitted: true } : { admitted: false, reason: out.reason }),
           ...(guard ? { asker: guard[GUARD_REF] } : {}),
@@ -2335,6 +2387,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt, ...(req.source ? { source: req.source } : {}) },
     );
+    await reserveEverywhere(this.base.store, "login", login, this.s, this.now, guard);
     const { ref, code } = await this.idpSend(
       { tenantId: req.tenantId, userId, login, channel: req.channel },
       req.dpopProof,
@@ -2576,6 +2629,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
+    // The new address last: a request that the current login refuses uses up none of its codes.
+    await reserveEverywhere(this.base.store, "login", from, this.s, this.now, guard);
+    await reserveEverywhere(this.base.store, "named", to, this.s, this.now);
     const salt = toBase64Url(randomBytes(16));
     const oldCode = sixDigits();
     const newCode = sixDigits();
@@ -2859,6 +2915,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
+    await reserveEverywhere(this.base.store, "named", email, this.s, this.now);
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
     const id = toBase64Url(randomBytes(16));
@@ -3003,6 +3060,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
+    await reserveEverywhere(this.base.store, "login", login, this.s, this.now, guard);
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
     const id = toBase64Url(randomBytes(16));
@@ -3273,6 +3331,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
     const to = `login-to:${loginHash(c.tid, two.login)}`;
     const b = await this.base.store.reserveSend(c.tid, to, this.s, this.now);
+    await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, a.guard);
+    await reserveEverywhere(this.base.store, "named", two.login, this.s, this.now);
     const sent = { ...a, resendAfter: Math.max(a.resendAfter, b.resendAfter) };
     return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], sent, req.locale);
   }
@@ -3380,6 +3440,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const jkt = await this.loginDevice(c, req.dpopProof);
     await this.unlinkable(c, second, two, one);
     const sent = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
+    await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, sent.guard);
     // The code goes to the login that stays: whoever holds only the other one cannot do this.
     return this.loginCodes(c, jkt, LOGIN_UNLINK, { one, two }, ["one"], sent, req.locale);
   }

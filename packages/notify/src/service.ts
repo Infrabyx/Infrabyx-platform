@@ -27,6 +27,14 @@
 // reply only with a live token, its recipient as the sole `From`, the adapter's DMARC verdict
 // (`senderAuthenticated`), a bounded parse and scanned attachments; everything else is dropped and
 // counted, its body never stored.
+import {
+  isBool,
+  isNumber,
+  isRecord,
+  isText,
+  readSetting,
+  readSettingOr,
+} from "@infrabyx/contracts/setting-read";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import {
@@ -101,7 +109,13 @@ import {
 import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/tenancy";
 import { keepAttachment } from "./attachment.js";
 import type { Catalogue } from "./catalogue.js";
-import { assertPreferences, effectiveChannels, isCollectionClass, timing } from "./routing.js";
+import {
+  assertPreferences,
+  effectiveChannels,
+  isCollectionClass,
+  strictChannels,
+  timing,
+} from "./routing.js";
 import {
   BRAND_LOGO_VARIABLE,
   renderEmailTemplate,
@@ -364,6 +378,9 @@ export interface DispatchDueOptions {
   refPrefixes?: readonly string[];
 }
 
+/** What a setting holds that could not be read; no stored value is a symbol. */
+const UNREADABLE = Symbol("unreadable");
+
 export class NotifyService implements NotifyPort {
   readonly descriptor: AdapterDescriptor = {
     port: "NOTIFY",
@@ -437,20 +454,31 @@ export class NotifyService implements NotifyPort {
       });
     if (req.attachments) await this.admitAttachments(ctx, cls, req.attachments);
     const at = this.now();
-    const org = await this.setting(ctx, "ntf.org.routing");
-    const bypass = await this.setting(ctx, "ntf.org.allow_quiet_hours_bypass");
+    // What cannot be read never opens a channel (R1-D-631): see `strictChannels`.
+    const org = await this.settingOr(ctx, "ntf.org.routing", isRecord, UNREADABLE);
+    const bypass = await this.settingOr(ctx, "ntf.org.allow_quiet_hours_bypass", isBool, false);
     const plan: Array<{
       ref: string;
       channel: NotifyChannel;
       state: DeliveryState;
       sendAfter: Date;
     }> = [];
+    let strict = false;
     for (const { ref } of req.to) {
       const user = ref.startsWith("usr_") ? { userId: ref } : undefined;
-      const prefs = user
-        ? ((await this.setting(ctx, "ntf.user.channels", user)) as ChannelMatrix)
-        : {};
-      const channels = effectiveChannels(cls, (org as Record<string, unknown>) ?? {}, prefs ?? {});
+      const own = <T>(key: string, is: (v: unknown) => v is T) =>
+        user ? this.settingOr(ctx, key, is, UNREADABLE, { scope: user }) : undefined;
+      const prefs = await own("ntf.user.channels", isRecord);
+      const quiet = await own("ntf.quiet_hours", isText);
+      const unread = [org, prefs, quiet].includes(UNREADABLE);
+      strict ||= unread;
+      const channels = unread
+        ? strictChannels(cls)
+        : effectiveChannels(
+            cls,
+            (org ?? {}) as Record<string, unknown>,
+            (prefs ?? {}) as ChannelMatrix,
+          );
       const tz = await this.o.timezone?.(ctx, ref);
       const window = isCollectionClass(cls)
         ? await this.o.contactWindow?.(ctx, cls, ref)
@@ -458,8 +486,15 @@ export class NotifyService implements NotifyPort {
       const t = timing(cls, at, {
         ...(tz ? { tz } : {}),
         ...(window ? { contactWindow: window } : {}),
-        ...(user ? { quietHours: str(await this.setting(ctx, "ntf.quiet_hours", user)) } : {}),
-        ...(user ? { digestTime: str(await this.setting(ctx, "ntf.user.digest_time", user)) } : {}),
+        ...(user && quiet !== UNREADABLE ? { quietHours: str(quiet) } : {}),
+        ...(user
+          ? {
+              digestTime: await this.settingOr(ctx, "ntf.user.digest_time", isText, undefined, {
+                used: "default",
+                scope: user,
+              }),
+            }
+          : {}),
         orgAllowsBypass: bypass !== false,
       });
       for (const channel of channels) {
@@ -468,7 +503,9 @@ export class NotifyService implements NotifyPort {
         plan.push({ ref, channel, state, sendAfter: t.mode === "now" ? at : t.at });
       }
     }
-    if (plan.length === 0) throw new IpbError("IPB-NTF-003", { meta: { class: cls.id } });
+    if (plan.length === 0)
+      // Nobody chose this: the sender may try again.
+      throw new IpbError(strict ? "IPB-UX-016" : "IPB-NTF-003", { meta: { class: cls.id } });
     if (plan.some((p) => p.channel === "sms" && p.state !== "killed"))
       await this.refuseOverlongSms(ctx, cls, req);
     return { req, cls, plan };
@@ -1109,7 +1146,7 @@ export class NotifyService implements NotifyPort {
         detail,
         meta: { reason, definite: true },
       });
-    if ((await this.setting(ctx, "ntf.email.attachments.enabled")) !== true)
+    if ((await this.settingOr(ctx, "ntf.email.attachments.enabled", isBool, false)) !== true)
       throw off("attachments_off", "attachments are off (ntf.email.attachments.enabled)");
     if (!this.o.attachments) throw off("unsupported", "NOTIFY has no STORAGE for attachments");
     if (!cls.urgent || cls.category === "marketing" || cls.never_channels.includes("email"))
@@ -1155,7 +1192,7 @@ export class NotifyService implements NotifyPort {
         meta: { reason, definite: true },
       });
     const confidentialAllowed =
-      (await this.setting(ctx, "ntf.email.attachments.confidential")) === true;
+      (await this.settingOr(ctx, "ntf.email.attachments.confidential", isBool, false)) === true;
     const files: EmailAttachment[] = [];
     const receipt: AttachmentReceipt[] = [];
     let total = 0;
@@ -1758,7 +1795,7 @@ export class NotifyService implements NotifyPort {
   // -------------------------------------------------------------------------------- preferences
 
   async setPreferences(ctx: KernelContext, userId: string, prefs: ChannelMatrix): Promise<void> {
-    const org = ((await this.setting(ctx, "ntf.org.routing")) ?? {}) as Record<string, unknown>;
+    const org = (await this.setting(ctx, "ntf.org.routing", isRecord)) ?? {};
     const off = new Set<NotifyChannel>();
     for (const c of NOTIFY_CHANNELS) if (await this.killed(c)) off.add(c);
     assertPreferences(this.o.catalogue.all(), prefs, org, off);
@@ -2236,6 +2273,8 @@ export class NotifyService implements NotifyPort {
    * reply or the tenant has replies off or no reply domain. A new token per send attempt; its
    * SHA-256, the thread, the recipient and the address hash (C-23) are stored and ledgered. A mint
    * that fails throws, so the delivery fails closed rather than going out without its reply address.
+   * Settings that cannot be read count as replies off: nobody can answer by mail, but the message,
+   * which may be one that must arrive, still goes out.
    */
   private async replyTo(
     ctx: KernelContext,
@@ -2244,16 +2283,15 @@ export class NotifyService implements NotifyPort {
     address: string,
   ): Promise<string | undefined> {
     if (!n.reply_thread_ref) return undefined;
-    if ((await this.setting(ctx, "ntf.reply.enabled")) !== true) return undefined;
-    const domain =
-      str(await this.setting(ctx, "ntf.reply.domain"))
-        ?.trim()
-        .toLowerCase() ?? "";
+    const reply = async <T>(key: string, is: (v: unknown) => v is T) =>
+      this.settingOr(ctx, `ntf.reply.${key}`, is, UNREADABLE);
+    if ((await reply("enabled", isBool)) !== true) return undefined;
+    const at = await reply("domain", isText);
+    const set = await reply("token_days", isNumber);
+    if (at === UNREADABLE || set === UNREADABLE) return undefined;
+    const domain = at?.trim().toLowerCase() ?? "";
     if (!REPLY_DOMAIN.test(domain)) return undefined;
-    const days = Math.min(
-      Math.max(Math.trunc(Number(await this.setting(ctx, "ntf.reply.token_days")) || 30), 1),
-      90,
-    );
+    const days = Math.min(Math.max(Math.trunc(set ?? 30), 1), 90);
     const { token, hash } = mintReplyToken();
     const expires = new Date(this.now().getTime() + days * 86_400_000);
     await this.o.kernel.mutate(
@@ -2293,11 +2331,18 @@ export class NotifyService implements NotifyPort {
    * Inbound replies (PR-LDC-50): the messages an EMAIL adapter's `verifyInbound` returned (the
    * product's inbound webhook route calls it, as for delivery events). Each is accepted or dropped
    * at the first rule it fails (plan §4); a redelivery of an accepted message consumes nothing.
+   * A message that could not be judged (a setting, the database) does not keep the others waiting:
+   * they are all taken first, then the first fault is thrown, so that the sender delivers again.
    */
   async receiveReplies(messages: readonly InboundEmail[]): Promise<ReceiveRepliesResult> {
     const out: ReceiveRepliesResult = { accepted: [], duplicate: 0, dropped: {} };
+    const faults: unknown[] = [];
     for (const m of messages) {
-      const r = await this.receiveOne(m);
+      const r = await this.receiveOne(m).catch((e: unknown) => {
+        faults.push(e);
+        return null;
+      });
+      if (!r) continue;
       if (r.kind === "accepted") out.accepted.push(r.id);
       else if (r.kind === "duplicate") out.duplicate += 1;
       else {
@@ -2306,6 +2351,7 @@ export class NotifyService implements NotifyPort {
         if (r.tenantId) await this.recordDrop(r.tenantId, r.reason, r.senderHash ?? "none");
       }
     }
+    if (faults.length) throw faults[0];
     return out;
   }
 
@@ -2334,11 +2380,10 @@ export class NotifyService implements NotifyPort {
     const tenantId = owners[0]?.tenant_id;
     if (!tenantId || owners.length !== 1) return drop("unknown_token");
     const ctx = serviceContext(tenantId);
-    if ((await this.setting(ctx, "ntf.reply.enabled")) !== true) return drop("off", tenantId);
+    if ((await this.setting(ctx, "ntf.reply.enabled", isBool)) !== true)
+      return drop("off", tenantId);
     const domain =
-      str(await this.setting(ctx, "ntf.reply.domain"))
-        ?.trim()
-        .toLowerCase() ?? "";
+      (await this.setting(ctx, "ntf.reply.domain", isText))?.trim().toLowerCase() ?? "";
     if (domain === "" || domain !== rcpt.domain) return drop("domain", tenantId);
     const token = await this.o.kernel.read(
       ctx,
@@ -2784,17 +2829,32 @@ export class NotifyService implements NotifyPort {
     return this.o.flags.isOn(`kill.msg.${channel}`);
   }
 
-  private async setting(
+  /** The value, or undefined where nobody set one; one that cannot be read refuses. */
+  private async setting<T>(
     ctx: KernelContext,
     key: string,
+    is: (v: unknown) => v is T,
     scope?: { userId?: string },
-  ): Promise<unknown> {
-    if (!this.o.settings) return undefined;
-    try {
-      return await this.o.settings.get(ctx, key, scope);
-    } catch {
-      return undefined;
-    }
+  ): Promise<T | undefined> {
+    return (await readSetting(this.o.settings, ctx, key, { is, scope })) ?? undefined;
+  }
+
+  /** As `setting`, with the strict side (or a harmless default) where it cannot be read. */
+  private async settingOr<T, U>(
+    ctx: KernelContext,
+    key: string,
+    is: (v: unknown) => v is T,
+    unreadable: U,
+    o: { used?: "strict" | "default"; scope?: { userId?: string } | undefined } = {},
+  ): Promise<T | U | undefined> {
+    return (
+      (await readSettingOr(this.o.settings, ctx, key, {
+        is,
+        unreadable,
+        used: o.used ?? "strict",
+        scope: o.scope,
+      })) ?? undefined
+    );
   }
 
   private title(cls: NotificationClass, ch: "inapp" | "push", n: NotificationRow): string {

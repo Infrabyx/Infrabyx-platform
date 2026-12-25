@@ -8,6 +8,7 @@
 //   override it after counsel review (OWNER-QUESTIONS #33).
 // - The display name is a brand setting (`vidhi.brand.display_name`): the disclosure says
 //   "<name>, an AI assistant", while logs, events, runs and ledger rows keep the kernel id `vidhi`.
+import { isText, readSettingOr } from "@infrabyx/contracts/setting-read";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { AiProvenance, type DataBlock } from "@infrabyx/contracts";
 import type { LlmGateway, LlmResult, SettingsReader } from "@infrabyx/ai";
@@ -139,14 +140,13 @@ export class Vidhi {
   constructor(private readonly o: VidhiOptions) {}
 
   private async displayName(ctx: KernelContext): Promise<string | null> {
-    try {
-      const v = await this.o.settings.get(ctx, "vidhi.brand.display_name");
-      return typeof v === "string" && v.trim() && v.trim().toLowerCase() !== "vidhi"
-        ? v.trim()
-        : null;
-    } catch {
-      return null;
-    }
+    // Only a name: the assistant answers under its own when the brand's cannot be read.
+    const v = await readSettingOr(this.o.settings, ctx, "vidhi.brand.display_name", {
+      is: isText,
+      unreadable: null,
+      used: "default",
+    });
+    return v?.trim() && v.trim().toLowerCase() !== "vidhi" ? v.trim() : null;
   }
 
   /** Answer a question as Vidhi, with citations to the data blocks and a hand-off when needed. */

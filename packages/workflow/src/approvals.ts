@@ -8,6 +8,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
   AuditSink,
+  CheckerListProblem,
   KernelContext,
   MutationKernel,
   OutboxWriter,
@@ -20,6 +21,7 @@ import {
   APPROVAL_ESCALATION_HOURS,
   APPROVAL_ESCALATION_ROLE,
   APPROVAL_REMINDER_HOURS,
+  checkerListKey,
   ConflictError,
   NotFoundError,
   type ApprovalObserver,
@@ -30,6 +32,8 @@ import type { InboxItem, InboxService } from "./inbox.js";
 import type { DueTimer, TimerKind, WorkflowTimers } from "./timers.js";
 
 const HOUR = 3_600_000;
+/** Who is told that a list of checkers names nobody; ORG_OWNER alone changes the list. */
+const CHECKER_LIST_ROLES = [APPROVAL_ESCALATION_ROLE, "ORG_OWNER"];
 const PENDING_TIMERS: readonly TimerKind[] = [
   "approval.remind",
   "approval.escalate",
@@ -121,9 +125,13 @@ const toSca = (r: ScaRow): ScheduledAction => ({
   lastErrorCode: r.last_error_code,
 });
 
-/** Whether settling `r` settles its scheduled action: still waiting, or stopped (R1-D-583). */
+/** A failed run that is now a person's to run or cancel: stopped, or the timer gave it up. */
+const leftToPerson = (r: ApprovalRecord): boolean =>
+  r.runStoppedAt !== null || r.runDelayedAs === "approver";
+
+/** Whether settling `r` settles its scheduled action: still waiting, or left to a person (R1-D-583). */
 const open = (sca: ScaRow, r: ApprovalRecord): boolean =>
-  sca.state === "scheduled" || (sca.state === "failed" && r.runStoppedAt !== null);
+  sca.state === "scheduled" || (sca.state === "failed" && leftToPerson(r));
 
 export type BulkResult =
   { id: string; ok: true; state: string } | { id: string; ok: false; code: string };
@@ -155,6 +163,8 @@ export class ApprovalWorkflow implements ApprovalObserver {
    * (`FN:CRO`, …; R1-D-39), or else its checker roles.
    */
   private async recipients(tx: Tx, action: string): Promise<readonly string[]> {
+    if (await this.approvals.storedCheckerListProblem(tx.ctx, action))
+      return [APPROVAL_ESCALATION_ROLE];
     const fns = await this.approvals.checkerFunctionsFor(tx.ctx, action);
     return fns.length ? fns : this.approvals.checkerRolesFor(tx.ctx, action);
   }
@@ -210,6 +220,8 @@ export class ApprovalWorkflow implements ApprovalObserver {
 
   async onRequested(tx: Tx, r: ApprovalRecord): Promise<void> {
     await this.raiseApproval(tx, r);
+    const problem = await this.approvals.storedCheckerListProblem(tx.ctx, r.action);
+    if (problem) await this.onCheckerListRefused(tx, problem);
     const remindH = Math.min(
       APPROVAL_REMINDER_HOURS,
       Math.max(1, (await this.o.reminderHours?.(tx.ctx)) ?? APPROVAL_REMINDER_HOURS),
@@ -220,6 +232,42 @@ export class ApprovalWorkflow implements ApprovalObserver {
     if (at(APPROVAL_ESCALATION_HOURS) < r.expiresAt)
       await this.o.timers.schedule(tx, "approval.escalate", r.id, at(APPROVAL_ESCALATION_HOURS));
     await this.o.timers.schedule(tx, "approval.expire", r.id, r.expiresAt);
+  }
+
+  /**
+   * The organisation's list of checkers names no role that may check the action (OWNER-QUESTIONS
+   * #359): its administrator is told, and its owner, who alone changes the list. Once for each
+   * action, until the item is closed; `false` when nobody had to be told again.
+   */
+  async onCheckerListRefused(tx: Tx, p: CheckerListProblem): Promise<void | false> {
+    const recordRef = checkerListKey(p.action);
+    let told = false;
+    for (const id of CHECKER_LIST_ROLES) {
+      const open = await tx.query(
+        `select 1 from workflow.inbox_item
+          where product_module = 'approvals' and record_ref = $1 and assignee_id = $2
+            and resolved_at is null limit 1`,
+        [recordRef, id],
+      );
+      if (open.rowCount) continue;
+      await this.o.inbox.raise(tx, {
+        type: "task",
+        productModule: "approvals",
+        recordRef,
+        title:
+          `Nobody may approve ${p.action}: its list of checkers must name one of ${p.possible.join(", ")}`.slice(
+            0,
+            200,
+          ),
+        assignee: { kind: "role", id },
+        severity: "critical",
+        actionHint: "correct_setting",
+        deepLink: "/settings/organisation/maker-checker",
+        helpKey: "hlp.approvals.checker_list",
+      });
+      told = true;
+    }
+    if (!told) return false;
   }
 
   async onDecided(tx: Tx, r: ApprovalRecord): Promise<void> {
@@ -529,17 +577,13 @@ export class ApprovalWorkflow implements ApprovalObserver {
     );
     const sca = r.rows[0];
     if (!sca) return;
-    // Who is told must not depend on a rule that cannot be read: that may be why the action failed.
-    const roles = (await this.byPlatform(tx, sca.approval_id))
-      ? await this.approvals.checkerRolesFor({ ...tx.ctx, scope: "platform" }, sca.action)
-      : await this.recipients(tx, sca.action).catch(() => [APPROVAL_ESCALATION_ROLE]);
-    for (const role of roles)
+    for (const assignee of await this.toldOfFailure(tx, sca))
       await this.o.inbox.raise(tx, {
         type: "job_failed",
         productModule: "approvals",
         recordRef: sca.approval_id,
         title: `Scheduled ${sca.action} failed (${error})`,
-        assignee: { kind: "role", id: role },
+        assignee,
         severity: "critical",
         actionHint: "review_failed",
         deepLink: `/audit/scheduled-actions/${sca.id}`,
@@ -548,6 +592,24 @@ export class ApprovalWorkflow implements ApprovalObserver {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /** Of an action left to a person: the people who may run it. Of any other: its checkers. */
+  private async toldOfFailure(tx: Tx, sca: ScaRow): Promise<readonly InboxItem["assignee"][]> {
+    const roles = (ids: readonly string[]) => ids.map((id) => ({ kind: "role" as const, id }));
+    if (await this.byPlatform(tx, sca.approval_id))
+      return roles(
+        await this.approvals.checkerRolesFor({ ...tx.ctx, scope: "platform" }, sca.action),
+      );
+    try {
+      const r = await this.approvals.get(tx.ctx, sca.approval_id);
+      if (leftToPerson(r))
+        return (await this.askNow(tx, r, await this.approvals.checkersNow(tx.ctx, r))).to;
+      return roles(await this.recipients(tx, sca.action));
+    } catch {
+      // Who is told must not depend on a rule that cannot be read: that may be why it failed.
+      return roles([APPROVAL_ESCALATION_ROLE]);
+    }
+  }
 
   /** Whether every approval of a request was given in platform scope (`tenancy/0050`). */
   private async byPlatform(tx: Tx, approvalId: string): Promise<boolean> {
@@ -591,12 +653,12 @@ export class ApprovalWorkflow implements ApprovalObserver {
     });
   }
 
-  /** A scheduled action a person may still run or cancel: waiting for its time, or stopped. */
+  /** A scheduled action a person may still run or cancel: waiting for its time, or left to them. */
   private async openSca(ctx: KernelContext, id: string): Promise<ScheduledAction> {
     const sca = await this.loadSca(ctx, id);
     if (
       sca.state === "scheduled" ||
-      (sca.state === "failed" && (await this.approvals.get(ctx, sca.approvalId)).runStoppedAt)
+      (sca.state === "failed" && leftToPerson(await this.approvals.get(ctx, sca.approvalId)))
     )
       return sca;
     throw new ConflictError(`scheduled action ${id} is ${sca.state}`);

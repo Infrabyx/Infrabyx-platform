@@ -59,6 +59,16 @@ export function effectiveChannels(
 }
 
 /**
+ * The channels while the organisation's routing or the person's choices cannot be read (R1-D-631): a
+ * mandatory class has the catalogue's own, since it must arrive; any other only in-app, which leaves
+ * nobody's phone ringing; none where the catalogue has no in-app for it.
+ */
+export function strictChannels(cls: NotificationClass): NotifyChannel[] {
+  const all = effectiveChannels(cls);
+  return cls.mandatory ? all : all.filter((c) => c === "inapp");
+}
+
+/**
  * An action item (a maker-checker class: an approval to decide, its reminders and escalations, a
  * decision on the person's own request): in-app stays on whatever the person chose (owner question
  * #312, R1-D-511).
