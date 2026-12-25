@@ -1,5 +1,24 @@
 # @infrabyx/brand
 
+## 1.5.0
+
+### Minor Changes
+
+- af5e240: `contrastGuard` takes a product's own look, and `BrandStudio` and `TenantBrandLayers` take `looks`: colours are checked and previewed on what the product passes (PR-LDC-76, 80). A very dark primary no longer fails in the dark theme. Guide §7mr.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [af5e240]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/ui@1.30.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.4.15
 
 ### Patch Changes

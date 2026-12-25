@@ -1,5 +1,18 @@
 # @infrabyx/config
 
+## 1.46.0
+
+### Minor Changes
+
+- ed1c740: A list of checkers that names none of the possible roles of its action is refused when it is saved (R1-D-630). A gateway wrapped by hand must pass `checkerListProblem` through. Guide §7mp.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.45.0
 
 ### Minor Changes

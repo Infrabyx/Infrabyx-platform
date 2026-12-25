@@ -1,5 +1,17 @@
 # @infrabyx/fakes
 
+## 1.26.2
+
+### Patch Changes
+
+- b67b921: `FakeIdentityBrokers` reports `freshSignIn` where it is on (PR-LDC-86).
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.26.1
 
 ### Patch Changes

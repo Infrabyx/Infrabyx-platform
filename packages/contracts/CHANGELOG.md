@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.104.0
+
+### Minor Changes
+
+- ed1c740: `ApprovalGateway.checkerListProblem` (optional), `@infrabyx/contracts/setting-read` and the error code `IPB-UX-016` (R1-D-630, R1-D-631). Guide §7mp and §7mq.
+- b67b921: `IdentityProviderSpec` takes `freshSignIn` for an OpenID provider, off by default (PR-LDC-86). Guide §7ms.
+
 ## 1.103.0
 
 ### Minor Changes
