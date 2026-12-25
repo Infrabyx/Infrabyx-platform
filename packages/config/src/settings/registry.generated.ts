@@ -1076,6 +1076,22 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "days after its last use that a device is deleted"
   },
   {
+    "key": "int.identity.customer.retention.signed_out_key_days",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 30,
+    "min": 0,
+    "max": 30,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "OWNER-QUESTIONS #358; R1-D-632, R1-D-637",
+    "note": "days after an ordinary sign-out that the browser's key stays known; 0 keeps none"
+  },
+  {
     "key": "int.identity.customer.dpop.max_age_seconds",
     "tier": "PLATFORM",
     "type": "int",
@@ -7709,6 +7725,7 @@ export type SettingValueMap = {
   "int.identity.customer.retention.challenge_hours": number;
   "int.identity.customer.retention.guard_grace_seconds": number;
   "int.identity.customer.retention.device_unused_days": number;
+  "int.identity.customer.retention.signed_out_key_days": number;
   "int.identity.customer.dpop.max_age_seconds": number;
   "int.identity.customer.dpop.max_skew_seconds": number;
   "int.identity.customer.email_capture.enabled": boolean;

@@ -20,7 +20,9 @@ export function guardCases(
   newDevice: () => string,
   tenantId = "tnt_a",
 ): void {
-  const setup = async (o: { device?: boolean; revoked?: "sign_out" | "security" } = {}) => {
+  const setup = async (
+    o: { device?: boolean; revoked?: "sign_out" | "security"; kept?: boolean } = {},
+  ) => {
     const st = store();
     const t0 = Date.now();
     const userId = next("kc-split-", 4);
@@ -37,6 +39,7 @@ export function guardCases(
         lastUsedAt: t0,
       });
       if (o.revoked) await st.revokeDevice(tenantId, id, o.revoked, t0);
+      if (o.kept) expect(await st.knownKeys!.keep(tenantId, id, t0)).toBe(o.revoked === "sign_out");
     }
     const send = async (asker: CodeAsker | undefined, at: number) => {
       const r = await st.reserveSend(tenantId, userId, s, at, asker);
@@ -95,7 +98,7 @@ export function guardCases(
         }
       }
     };
-    return { t0, send, answer, wrongUntilLocked, sendsUntilRefused };
+    return { st, userId, t0, send, answer, wrongUntilLocked, sendsUntilRefused };
   };
 
   it("PR-LD-18: wrong codes by a stranger lock out strangers, not the owner's device", async () => {
@@ -154,6 +157,30 @@ export function guardCases(
     expect((await out.sendsUntilRefused({ jkt: OWNER }, out.t0)).count).toBe(10);
     const revoked = await setup({ revoked: "security" });
     expect((await revoked.sendsUntilRefused({ jkt: OWNER }, revoked.t0)).count).toBe(7);
+  });
+
+  it("PR-OH-40: after an ordinary sign-out the key alone stays, and is known for 30 days", async () => {
+    const DAY = 86_400_000;
+    const codes = async (o: { after: number; forget?: "key" | "all" }) => {
+      const a = await setup({ revoked: "sign_out", kept: true });
+      expect(await a.st.listDevices(tenantId, a.userId)).toEqual([]);
+      if (o.forget)
+        expect(
+          await a.st.knownKeys!.forget(tenantId, a.userId, o.forget === "key" ? OWNER : undefined),
+        ).toBe(1);
+      return (await a.sendsUntilRefused({ jkt: OWNER }, a.t0 + o.after)).count;
+    };
+    expect(await codes({ after: 0 })).toBe(10);
+    expect(await codes({ after: 30 * DAY - 600_000 })).toBe(10);
+    expect(await codes({ after: 30 * DAY })).toBe(7);
+    expect(await codes({ after: 0, forget: "key" })).toBe(7);
+    expect(await codes({ after: 0, forget: "all" })).toBe(7);
+    // Never the key of a device that was revoked for another reason.
+    const revoked = await setup({ revoked: "security", kept: true });
+    expect((await revoked.sendsUntilRefused({ jkt: OWNER }, revoked.t0)).count).toBe(7);
+    // Another key of the same account is a stranger's as before.
+    const a = await setup({ revoked: "sign_out", kept: true });
+    expect((await a.sendsUntilRefused({ jkt: STRANGER }, a.t0)).count).toBe(7);
   });
 
   it("PR-LD-18: the gap between two codes counts for the account as a whole", async () => {

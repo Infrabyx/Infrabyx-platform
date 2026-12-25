@@ -720,6 +720,15 @@ export interface CustomerIdentityPort extends Port {
    */
   revokeDevice(tenantId: string, userId: string, deviceId: string): Promise<void>;
   /**
+   * The ordinary sign-out of the calling session (Operations Hub PR-OH-40): its tokens are refused
+   * and it leaves the list of devices, as with `revokeDevice`. The thumbprint of its key stays known
+   * for `int.identity.customer.retention.signed_out_key_days`, so that the same browser is not
+   * counted among strangers when it asks for the next code. Signed out already: nothing happens. Use
+   * `revokeDevice` for "remove this device". Optional: an adapter without it refuses with
+   * IPB-PORT-001 `unsupported`.
+   */
+  signOut?(claims: CustomerLoginClaims): Promise<void>;
+  /**
    * "Sign out everywhere": every device of the account is signed out, the calling one included, as
    * `revokeDevice` does for one, and the account stays open (EquatorCl PR-EQ-013). The person signs
    * in again with a new code. `signedOut` is how many devices were signed out; 0 when none was. If

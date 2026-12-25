@@ -198,6 +198,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
     );
     expect(grants.rows.map((r) => r.n)).toEqual([
       "app_rw:customer_device",
+      "app_rw:customer_known_key",
       "app_rw:customer_otp_challenge",
       "app_rw:customer_otp_guard",
       "app_rw:customer_second_login",
@@ -221,6 +222,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
     expect(rls.rows).toEqual([
       { relname: "customer_device", relforcerowsecurity: true },
       { relname: "customer_factor_reset", relforcerowsecurity: true },
+      { relname: "customer_known_key", relforcerowsecurity: true },
       { relname: "customer_otp_challenge", relforcerowsecurity: true },
       { relname: "customer_otp_guard", relforcerowsecurity: true },
       { relname: "customer_second_login", relforcerowsecurity: true },
@@ -505,6 +507,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
     );
     expect(del.rows.map((r) => r.t)).toEqual([
       "customer_device",
+      "customer_known_key",
       "customer_otp_challenge",
       "customer_otp_guard",
       "customer_second_login",
@@ -598,7 +601,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     const stale = await device("tnt_a", "kc-ret-2", now - 366 * 24 * H);
     const used = await device("tnt_a", "kc-ret-2", now - 300 * 24 * H);
     const got = await st.purge("tnt_a", cutoffs(now), 100);
-    expect(got).toEqual({ challenges: 1, guards: 1, devices: 1 });
+    expect(got).toEqual({ challenges: 1, guards: 1, devices: 1, keys: 0 });
     expect(await exists("customer_otp_challenge", "id", old.id)).toBe(false);
     expect(await exists("customer_otp_challenge", "id", recent.id)).toBe(true);
     expect(await exists("customer_otp_challenge", "id", otherTenant.id)).toBe(true);
@@ -616,11 +619,54 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
       challenges: 0,
       guards: 0,
       devices: 0,
+      keys: 0,
     });
     expect(
       (await db.admin.query("select 1 from audit.ledger where action = 'identity.customer.purge'"))
         .rows.length,
     ).toBe(3);
+  });
+
+  it("PR-OH-40: a kept key is the thumbprint, the account and the day, and goes when it is due", async () => {
+    const now = Date.now();
+    const st = store();
+    const [ended, held] = ["kc-key-1", "kc-key-2"];
+    const out = async (userId: string, at: number) => {
+      const id = await device("tnt_a", userId, now - H);
+      await st.revokeDevice("tnt_a", id, "sign_out", at);
+      expect(await store().knownKeys.keep("tnt_b", id, at)).toBe(false);
+      expect(await st.knownKeys.keep("tnt_a", id, at)).toBe(true);
+      return id;
+    };
+    const first = await out(ended, now - 31 * 24 * H);
+    // A crash between the two steps leaves a signed-out row: it goes at the same time.
+    const left = await device("tnt_a", held, now - H);
+    await st.revokeDevice("tnt_a", left, "sign_out", now - 31 * 24 * H);
+    await out(held, now - 29 * 24 * H);
+    const cut = { ...cutoffs(now), keysSignedOutBefore: now - 30 * 24 * H };
+    const row = await db.admin.query<{ j: Record<string, unknown> }>(
+      "select row_to_json(k) as j from connectors.customer_known_key k where user_id = $1",
+      [ended],
+    );
+    expect(Object.keys(row.rows[0]!.j).sort()).toEqual([
+      "jkt",
+      "signed_out_at",
+      "tenant_id",
+      "user_id",
+    ]);
+    expect(await st.purge("tnt_b", cut, 100)).toMatchObject({ keys: 0, devices: 0 });
+    expect(await st.purge("tnt_a", cut, 100)).toMatchObject({ keys: 1, devices: 1 });
+    expect(await exists("customer_known_key", "user_id", ended)).toBe(false);
+    expect(await exists("customer_known_key", "user_id", held)).toBe(true);
+    expect(await store().knownKeys.forget("tnt_b", held)).toBe(0);
+    expect(await st.knownKeys.forget("tnt_a", held)).toBe(1);
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l
+        where resource_id = $1 or resource_type = 'identity.customer_known_key'`,
+      [first],
+    );
+    expect(ledger.rows.length).toBeGreaterThanOrEqual(3);
+    for (const { j } of ledger.rows) expect(j).not.toMatch(/kc-key-/);
   });
 
   it("PostgreSQL keeps the floors whatever the caller asks", async () => {
@@ -638,7 +684,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     // A caller that asks for everything gets only what the floors allow.
     const all = { ...cutoffs(now), challengesExpiredBefore: now, devicesUnusedSince: now };
     const got = await st.purge("tnt_c", { ...all, guardsEndedBefore: now + 2 * H }, 100);
-    expect(got).toEqual({ challenges: 0, guards: 0, devices: 0 });
+    expect(got).toEqual({ challenges: 0, guards: 0, devices: 0, keys: 0 });
     expect(await exists("customer_otp_challenge", "id", c.id)).toBe(true);
     expect(await exists("customer_otp_guard", "account_hash", hash)).toBe(true);
     expect(await exists("customer_device", "id", live)).toBe(true);
