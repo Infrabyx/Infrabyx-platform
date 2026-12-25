@@ -91,4 +91,53 @@ describe("ContactVerification", () => {
     expect(await reason(v.start({ ...me, channel: "sms", address: "98000" }))).toBe("address");
     await expect(v.start({ ...me, session: "" })).rejects.toThrow(RangeError);
   });
+
+  it("PR-LD-30: one address gets no more codes because several workspaces ask", async () => {
+    const { v, sent, pass } = setup();
+    await v.start(me);
+    // Another workspace need not wait for the first one's interval: only the number counts.
+    await v.start({ ...me, tenantId: "tnt_b", principalId: "usr_9" });
+    let sends = 2;
+    for (let i = 0; i < 30; i++) {
+      pass(31);
+      const r = await reason(v.start({ ...me, tenantId: `tnt_${i}`, principalId: `usr_x${i}` }));
+      if (r === "max_sends") break;
+      expect(r).toBeNull();
+      sends++;
+    }
+    expect(sends).toBe(10);
+    // Another address is not affected, and an asker who is refused uses up nothing of the address.
+    await v.start({ ...me, tenantId: "tnt_b", principalId: "usr_8", address: "c@example.test" });
+    pass(601);
+    await v.start(me);
+    for (let i = 0; i < 20; i++) expect(await reason(v.start(me))).toBe("resend_interval");
+    await v.start({ ...me, tenantId: "tnt_b", principalId: "usr_9" });
+    expect(sent.filter((m) => m.to === "asha@example.test")).toHaveLength(12);
+  });
+
+  it("PR-LD-30: wrong codes at the same moment do not pass the back-off", async () => {
+    const { v, sent, store } = setup();
+    const tried: string[] = [];
+    const attempt = store.attempt.bind(store);
+    store.attempt = async (...a) => {
+      const r = await attempt(...a);
+      tried.push(a[1]);
+      // Every try is admitted before the first one is answered.
+      await new Promise((done) => setTimeout(done, 5));
+      return r;
+    };
+    const s = { ...me, session: "s-1" };
+    const c = await v.start(s);
+    const bad = { ...s, challengeId: c.challengeId, code: wrong(sent[0]!.code) };
+    const strict = new ContactVerification({
+      store,
+      sender: { send: async () => undefined },
+      settings: { backoffAfterFailures: 1 },
+      now: () => Date.UTC(2026, 11, 23),
+    });
+    const all = await Promise.all(Array.from({ length: 5 }, () => reason(strict.confirm(bad))));
+    expect(all.filter((r) => r === "code")).toHaveLength(1);
+    expect(all.filter((r) => r === "backoff")).toHaveLength(4);
+    expect(tried).toHaveLength(1);
+  });
 });

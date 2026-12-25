@@ -156,3 +156,40 @@ describe("FakeCustomerIdentity (PR-FBX-906)", () => {
     expect(() => make({ tokenTtlSeconds: 30 })).toThrow(RangeError);
   });
 });
+
+it("PR-LD-30: an IdP that gives no answer costs the customer no failure", async () => {
+  let down = true;
+  class Flaky extends FakeCustomerIdentity {
+    protected override async idpVerify(...a: Parameters<FakeCustomerIdentity["idpVerify"]>) {
+      if (down) throw new Error("the IdP is down");
+      return super.idpVerify(...a);
+    }
+  }
+  const settings = { backoffAfterFailures: 1, lockoutAfterFailures: 3 };
+  const idp = new Flaky({
+    appEnv: "dev",
+    store: new MemoryCustomerAuthStore(),
+    replay: new MemoryReplayStore(),
+    revocations: new MemoryRevocationStore(),
+    sender: { send: async () => undefined },
+    settings,
+  });
+  const d = dpopTestDevice();
+  const t = idp.signInProofTarget;
+  const c = await idp.startChallenge({
+    tenantId: "tnt_a",
+    channel: "sms",
+    login,
+    dpopProof: d.proof({ htm: t.htm, htu: t.htu }),
+  });
+  const verify = () =>
+    idp.verifyChallenge({
+      tenantId: "tnt_a",
+      challengeId: c.challengeId,
+      code: idp.lastCode("tnt_a", login)!,
+      dpopProof: d.proof({ htm: t.htm, htu: t.htu }),
+    });
+  for (let i = 0; i < 4; i++) await expect(verify()).rejects.toThrow("the IdP is down");
+  down = false;
+  expect((await verify()).accessToken).toBeTruthy();
+});
