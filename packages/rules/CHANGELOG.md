@@ -1,5 +1,25 @@
 # @infrabyx/rules
 
+## 1.9.0
+
+### Minor Changes
+
+- ed1c740: A setting that cannot be read refuses or takes the stricter side; before, it counted as not set (R1-D-631). Guide §7mq.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/connectors@1.69.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.8.14
 
 ### Patch Changes

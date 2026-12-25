@@ -1,5 +1,11 @@
 # @infrabyx/hlp
 
+## 1.9.0
+
+### Minor Changes
+
+- ed1c740: Help entry `hlp.approvals.checker_list` (R1-D-630).
+
 ## 1.8.0
 
 ### Minor Changes

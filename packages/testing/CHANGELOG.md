@@ -1,5 +1,26 @@
 # @infrabyx/testing
 
+## 1.75.0
+
+### Minor Changes
+
+- b67b921: `KeycloakLoginDriver.login` can push the request first (RFC 9126) and takes up to sixteen steps. Guide §7ms.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/fakes@1.26.2
+  - @infrabyx/audit@1.14.53
+  - @infrabyx/seed@1.7.8
+  - @infrabyx/crypto@1.22.17
+
 ## 1.74.3
 
 ### Patch Changes

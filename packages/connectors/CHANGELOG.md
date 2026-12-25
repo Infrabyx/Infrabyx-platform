@@ -1,5 +1,23 @@
 # @infrabyx/connectors
 
+## 1.69.0
+
+### Minor Changes
+
+- ed1c740: The codes of a sign-in, a login change, a second login and an e-mail address are counted for each address over all workspaces too (R1-D-629). The store must serve `tnt_platform`, or no code is sent. An identity setting that is not a number is refused. Guide §7mo.
+- b67b921: A step-up through a customer's own provider (PR-LDC-86), all off by default: `freshSignIn` on a connection, `brokerSecondFactor` (the realm's own code or passkey after the provider, by level) and `apiClient.requirePushedRequests` in `applyRealm`. Zitadel refuses `freshSignIn`. Guide §7ms.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.68.2
 
 ### Patch Changes

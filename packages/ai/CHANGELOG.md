@@ -1,5 +1,23 @@
 # @infrabyx/ai
 
+## 1.5.0
+
+### Minor Changes
+
+- ed1c740: A setting that cannot be read refuses or takes the stricter side; before, it counted as not set (R1-D-631). Guide §7mq.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/audit@1.14.53
+  - @infrabyx/crypto@1.22.17
+
 ## 1.4.26
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # @infrabyx/tenancy
 
+## 1.53.0
+
+### Minor Changes
+
+- ed1c740: An approval whose stored list of checkers names none of its possible roles is refused; before, every default role could approve (R1-D-630). Guide §7mp.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/crypto@1.22.17
+
 ## 1.52.0
 
 ### Minor Changes

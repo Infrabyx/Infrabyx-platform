@@ -1,5 +1,23 @@
 # @infrabyx/workflow
 
+## 1.19.0
+
+### Minor Changes
+
+- ed1c740: The administrators of an organisation get a task when an approval is refused because of its list of checkers (R1-D-630). Guide §7mp. A run in the approver's name that the timer gave up can still be run by a checker, or cancelled.
+
+### Patch Changes
+
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [ed1c740]
+- Updated dependencies [b67b921]
+  - @infrabyx/config@1.46.0
+  - @infrabyx/contracts@1.104.0
+  - @infrabyx/tenancy@1.53.0
+  - @infrabyx/crypto@1.22.17
+  - @infrabyx/export@1.27.6
+
 ## 1.18.0
 
 ### Minor Changes
