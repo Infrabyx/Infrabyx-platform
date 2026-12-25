@@ -14,8 +14,11 @@ export type SearchPatternClass = (typeof SEARCH_PATTERN_CLASSES)[number];
 export interface SearchRefusal {
   code: "IPB-UX-003";
   patternClass: SearchPatternClass;
-  /** "Search by name or reference instead" (IPB-07-17); a message key for products' catalogues. */
-  messageKey: "ui.search.refused";
+  /**
+   * "Search by name or reference instead" (IPB-07-17); a message key for products' catalogues. The
+   * second one says that a person's PAN is inside the GSTIN they typed.
+   */
+  messageKey: "ui.search.refused" | "ui.search.refused_gstin";
 }
 
 /** True when the digit string passes the Luhn check (payment card numbers). */
@@ -46,21 +49,44 @@ const asciiDigits = (q: string): string =>
     return zero === undefined ? d : String(cp - zero);
   });
 
-/** Every digit run that could be an identifier, read with spaces and hyphens removed. */
+/** What people put between the groups of a number: a space, a full stop, a dash of any kind. */
+const SEP = "[ ._\\-\\u00b7\\u2010-\\u2015\\u2212]{0,3}";
+/** Numbers in the groups a card or an Aadhaar number is printed in, the longest first. */
+const GROUPED = [
+  [4, 4, 4, 4, 3],
+  [4, 4, 4, 4],
+  [4, 6, 5],
+  [4, 6, 4],
+  [4, 4, 4],
+].map((g) => new RegExp(`(?<!\\d)${g.map((n) => `\\d{${n}}`).join(SEP)}(?!\\d)`, "g"));
+
+/**
+ * A court's case number (CNR): four letters for the court, then twelve digits that end in the year,
+ * together or as `MHAU01-001234-2023` (PR-LD-31). Only this exact form is let through. Letters before
+ * a number are otherwise no reason to let it pass, or "id234567890124" would.
+ */
+const CASE_NUMBER =
+  /(?<![\p{L}\p{N}])(?!AADH|ADHA|ADHR|UIDA|UIDN)[A-Z]{4}\d{2}(-?)\d{6}\1(?:19[5-9]\d|20[0-4]\d)(?![\p{L}\p{N}])/giu;
+
+/** Every digit run that could be an identifier, read with what separates its groups removed. */
 function digitCandidates(q: string): string[] {
   const out = new Set<string>();
   for (const run of q.match(/\d[\d -]*\d/g) ?? []) out.add(run.replace(/[ -]/g, ""));
-  // An Aadhaar-shaped group inside a longer run ("2345 6789 0123 99").
-  for (const m of q.matchAll(/(?<!\d)\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)/g))
-    out.add(m[0].replace(/[ -]/g, ""));
+  // One inside a longer run ("2345 6789 0123 99"), or written with full stops ("4111.1111.1111.1111").
+  for (const shape of GROUPED) for (const m of q.matchAll(shape)) out.add(m[0].replace(/\D/g, ""));
   return [...out];
 }
 
-const refuse = (patternClass: SearchPatternClass): SearchRefusal => ({
-  code: "IPB-UX-003",
-  patternClass,
-  messageKey: "ui.search.refused",
-});
+/** A GSTIN: the state, a PAN, and three characters; its parts may stand apart. */
+const GSTIN = /(?<![A-Z0-9])\d{2}[ -]?([A-Z]{5})\d{4}[A-Z][ -]?[A-Z0-9]Z[A-Z0-9](?![A-Z0-9])/gi;
+/** The same with a person's PAN (fourth letter `P`), also when its end is not typed yet. */
+const PERSON_GSTIN =
+  /(?<![A-Z0-9])\d{2}[ -]?[A-Z]{3}P[A-Z]\d{4}[A-Z](?:[ -]?[A-Z0-9]{1,3})?(?![A-Z0-9])/i;
+
+const refuse = (
+  patternClass: SearchPatternClass,
+  messageKey: SearchRefusal["messageKey"] = "ui.search.refused",
+): SearchRefusal => ({ code: "IPB-UX-003", patternClass, messageKey });
 
 /**
  * Why `text` may not be searched or stored as a filter, or null when it may. IPB-07-17 refuses
@@ -68,15 +94,22 @@ const refuse = (patternClass: SearchPatternClass): SearchRefusal => ({
  * twelve-digit run, so every one is refused. A Verhoeff-valid sixteen-digit Aadhaar VID is refused
  * as an Aadhaar, a Luhn-valid run of 13 to 19 digits as a card, and `[A-Z]{5}\d{4}[A-Z]` as a PAN,
  * whatever the caller's role: IPB-07-17 has no exception.
+ *
+ * Two longer identifiers hold such a pattern and may be searched: a court's case number, and the GSTIN
+ * of a company, a firm or another body. A GSTIN with a person's PAN inside is refused, with a message
+ * of its own (owner, 25 Dec 2026, OWNER-QUESTIONS #356; PR-LD-31).
  */
 export function searchRefusal(text: string): SearchRefusal | null {
-  const q = asciiDigits(text.normalize("NFKC"));
+  const q = asciiDigits(text.normalize("NFKC")).replace(CASE_NUMBER, " ; ");
   for (const digits of digitCandidates(q)) {
     if (digits.length === 12) return refuse("aadhaar_pattern");
     if (digits.length === 16 && verhoeffValid(digits)) return refuse("aadhaar_pattern");
     if (digits.length >= 13 && digits.length <= 19 && luhnValid(digits))
       return refuse("card_pattern");
   }
-  if (/(^|[^A-Z0-9])[A-Z]{5}\d{4}[A-Z]($|[^A-Z0-9])/i.test(q)) return refuse("pan_pattern");
+  if (PERSON_GSTIN.test(q)) return refuse("pan_pattern", "ui.search.refused_gstin");
+  // What is left of a GSTIN written in parts is not a PAN of its own.
+  if (/(^|[^A-Z0-9])[A-Z]{5}\d{4}[A-Z]($|[^A-Z0-9])/i.test(q.replace(GSTIN, " ; ")))
+    return refuse("pan_pattern");
   return null;
 }

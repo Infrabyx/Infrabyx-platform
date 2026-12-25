@@ -31,6 +31,8 @@ export interface MarkPlan {
 /** The plan with the 16 bytes that identify the new file. */
 export interface MarkJob extends MarkPlan {
   id: Uint8Array;
+  /** Also in large pale letters across the page, for a mark that is drawn into a picture. */
+  across?: boolean;
 }
 
 /** Text size, line height, the distance from the page's edges, and the most lines, in points. */
@@ -222,12 +224,12 @@ export function appendMark(
         new Map<string, PdfValue>([["WhitePoint", [0.9505, 1, 1.089]]]),
       ],
     ]);
-    const ops = lines.map((line, i) => {
+    const show = (line: readonly MarkGlyph[], size: number) => {
       let font = -1;
       let run = "";
       let out = "";
       const flush = () => {
-        if (run) out += `/${fontNames[font]} ${SIZE} Tf <${run}> Tj `;
+        if (run) out += `/${fontNames[font]} ${fixed(size)} Tf <${run}> Tj `;
         run = "";
       };
       for (const [f, g] of line) {
@@ -238,8 +240,25 @@ export function appendMark(
         run += hex4(g);
       }
       flush();
-      return `1 0 0 1 ${EDGE} ${EDGE + (lines.length - 1 - i) * LEAD} Tm ${out}`;
-    });
+      return out;
+    };
+    const ops = lines.map(
+      (line, i) => `1 0 0 1 ${EDGE} ${EDGE + (lines.length - 1 - i) * LEAD} Tm ${show(line, SIZE)}`,
+    );
+    if (plan.across) {
+      // Rising lines from edge to edge, so that no useful part of the page is without one.
+      const height = turn % 180 === 0 ? y1 - y0 : x1 - x0;
+      const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+      const wide = plan.glyphs.reduce((sum, g) => sum + g[2], 0) / 1000;
+      const size = Math.min(width / c / wide, Math.min(width, height) / 12);
+      const half = (wide * size) / 2;
+      const rows = Math.max(Math.min(Math.round(height / (width * 0.35)), 12), 1);
+      const pale = Array.from({ length: rows + 2 }, (_, i) => {
+        const [x, y] = [width / 2 - half * c, ((i - 0.5) * height) / rows - half * s];
+        return `${[c, s, -s, c, x, y].map(fixed).join(" ")} Tm ${show(plan.glyphs, size)}`;
+      });
+      ops.unshift("0.85 sc", ...pale, "0.25 sc");
+    }
     const open = put(stream("", latin1("q\n".repeat(before + 1))));
     const mark = put(
       stream(

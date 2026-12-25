@@ -182,21 +182,34 @@ describe("PR-FBX-983: panel, primary-fill and border-control", () => {
       expect(pairs).toContain(p);
   });
 
-  it("derives them for the other products and for any tenant primary, always within the floors", () => {
-    const primaries = ["#000000", "#FFFFFF", "#FFD54F", "#E11D48", "#00FF00", "#0000FF", "#7F7F7F"];
-    for (let h = 0; h < 360; h += 24)
-      for (const l of [0.15, 0.35, 0.55, 0.8]) primaries.push(hsl(h, 0.9, l));
-    const isNew = (t: string) => (NAMES as readonly string[]).includes(t);
-    for (const product of PRODUCTS)
-      for (const theme of THEMES)
-        for (const primary of primaries) {
-          const failed = contrastFailures(buildTheme(product, theme, { primary }));
-          expect(
-            failed.filter((f) => isNew(f.fg) || isNew(f.bg)),
-            `${product} ${primary} ${theme}`,
-          ).toEqual([]);
-        }
-  });
+  // Some thousand themes: under a second here, over ten on a busy runner.
+  it(
+    "derives them for the other products and for any tenant primary, always within the floors",
+    { timeout: 120_000 },
+    () => {
+      const primaries = [
+        "#000000",
+        "#FFFFFF",
+        "#FFD54F",
+        "#E11D48",
+        "#00FF00",
+        "#0000FF",
+        "#7F7F7F",
+      ];
+      for (let h = 0; h < 360; h += 24)
+        for (const l of [0.15, 0.35, 0.55, 0.8]) primaries.push(hsl(h, 0.9, l));
+      const isNew = (t: string) => (NAMES as readonly string[]).includes(t);
+      for (const product of PRODUCTS)
+        for (const theme of THEMES)
+          for (const primary of primaries) {
+            const failed = contrastFailures(buildTheme(product, theme, { primary }));
+            expect(
+              failed.filter((f) => isNew(f.fg) || isNew(f.bg)),
+              `${product} ${primary} ${theme}`,
+            ).toEqual([]);
+          }
+    },
+  );
 
   it("follows a tenant's primary rather than keeping the handoff's blue", () => {
     const own = buildTheme("FBX", "light", { primary: "#9F1239" }).colours;

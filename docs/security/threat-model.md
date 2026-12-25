@@ -3766,3 +3766,28 @@ An evidence route can now take pictures from phones and scanners, text, recordin
 - **R:** the SHA-256 of the file as it came is the evidence; the ledger gets the steps and labels.
 
 **Accepted:** nothing here can draw a HEIC, so its picture is not decoded, only its structure is read, and the person who opens it relies on their own program. Places in a camera maker's notes and in pictures inside PDF and Office files are not looked for.
+
+### 3.347 Pages as pictures (PR-LD-29, R1-D-643)
+
+A new adapter opens a file, which can be a stranger's, draws its pages and stores the pictures.
+
+- **I (what was hidden is still in the file):** the copy is made of pictures only. Text under a blacked-out place, pages that were left out, attachments, scripts and names are not in it; a comment is, when it shows on the page. The place is black in the dots before anything is encoded, with one dot more on each side. Tests search the copy for the words.
+- **I (the wrong place is blacked out):** places are parts of the page as it is seen, turned pages too. Another unit, a page that is not there or not in the copy, a place without size, a number given as text, and an empty list are refused.
+- **I (a mark that shows too much):** the guide asks for the masked address.
+- **R (who passed it on):** the mark is in the picture, across every page and at its foot. It is a deterrent, not a proof: it can be painted out, and a screen can be photographed. The guide says so.
+- **T, E (a file made to attack the reader):** the program that opens it (PDFium) is WebAssembly in a thread of its own, without file, network or environment. A fault in it stays in its own memory.
+- **D:** limits on bytes, pages, dots, time for a page and for the call, memory, the pictures of a call together, and files at once in the process. The thread is ended after each call. A page that cannot be drawn refuses the whole call.
+- **T (a copy that lacks something in silence):** the program leaves out what it cannot read and says nothing. So the platform's own parser first looks for pages that the file does not count, drawings that are lost, fonts that are not in the file, and pictures too large to hold; each refuses the call. The program's own refusals of memory are watched too.
+
+**Accepted:** a damaged picture inside a page is drawn as an empty place without a word from the program, and so is a form nested over 35 deep. A file with a password that opens without one is not looked through first, because that parser reads no encrypted file. The copy cannot be read by a screen reader.
+
+### 3.348 A company's values in a register row (PR-LDC-75, R1-D-641)
+
+A derived column can read a value that the tenant set.
+
+- **I:** the value is read in the row's own transaction with the tenant's context, so row-level security answers with its rows only.
+- **T (a value changed after the fact):** the values used are kept with the version. The version guard refuses to change them, and the approval and the ledger hold their digest.
+- **I (a secret among the values):** they are kept in clear with the version; the guide forbids secrets there.
+- **D:** a value that cannot be read refuses the row; the shared value is never taken in its place in silence.
+
+**Search words (PR-LD-31).** A case number and the GSTIN of a company may be searched, a GSTIN with a person's PAN may not. A number with other marks between its groups is now seen as well. A person's number that the rule does not know can still be typed; the search text is not stored.

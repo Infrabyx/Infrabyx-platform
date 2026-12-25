@@ -10,9 +10,10 @@ import {
   type SheetLayout,
 } from "@infrabyx/contracts/registers";
 import { AuditService } from "@infrabyx/audit";
-import { localTenantKeyId } from "@infrabyx/crypto";
+import { canonicalDigest, localTenantKeyId } from "@infrabyx/crypto";
 import { ApprovalsEngine, FieldCrypto } from "@infrabyx/tenancy";
 import { fakeKms, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
+import { deriveRow } from "../derive.js";
 import {
   REGISTER_PERIOD_ACTION,
   REGISTER_ROW_ACTION,
@@ -323,6 +324,205 @@ describe("@infrabyx/registers: derived columns (PR-FBX-65, R1-D-439)", () => {
     expect(() => new RegisterStore({ kernel: db.kernel, audit: db.audit }).define(bad)).toThrow(
       RegisterError,
     );
+  });
+});
+
+describe("@infrabyx/registers: constants of each tenant (PR-LDC-75)", () => {
+  const LIMITS = RegisterDefinition.parse({
+    code: "LIM-A01",
+    version: "1.0.0",
+    title: "Limits",
+    retention: { years: 8 },
+    sheets: [
+      {
+        name: "Exposures",
+        columns: [
+          { key: "name", label: "Name", type: "text", required: true },
+          { key: "amount", label: "Amount", type: "number", required: false },
+          {
+            key: "flag",
+            label: "Flag",
+            type: "text",
+            required: false,
+            derived: { expr: 'IF({amount}>@limit,"Above","Within")' },
+          },
+          {
+            key: "fee",
+            label: "Fee",
+            type: "number",
+            required: false,
+            derived: { expr: "{amount}*@rate" },
+          },
+        ].map((c, i) => ({ ...c, order: i + 1, dataClass: "INTERNAL" })),
+      },
+    ],
+  });
+  const at = new Date("2026-12-12T06:00:00Z");
+  const seen: Array<{ tenant: string; code: string; at: Date }> = [];
+  const make = () =>
+    new RegisterStore({
+      kernel: db.kernel,
+      audit: db.audit,
+      approvals,
+      now: () => at,
+      derive: {
+        constants: () => ({ rate: 0.01, limit: 50, unused: "shared" }),
+        tenantConstants: async (tx, code, when) => {
+          const r = await tx.query<{ tenant_id: string; name: string; value: number }>(
+            "select tenant_id, name, value from public.test_limit",
+          );
+          seen.push({ tenant: tx.ctx.tenantId, code, at: when });
+          // Row-level security answers with this tenant's rows alone.
+          expect(r.rows.every((x) => x.tenant_id === tx.ctx.tenantId)).toBe(true);
+          return Object.fromEntries(r.rows.map((x) => [x.name, x.value]));
+        },
+      },
+    }).define(LIMITS);
+  const set = (tenant: string, value: number) =>
+    db.admin.query(
+      `insert into public.test_limit values ($1, 'limit', $2), ($1, 'own_unused', 1)
+         on conflict (tenant_id, name) do update set value = excluded.value`,
+      [tenant, value],
+    );
+  beforeAll(async () => {
+    await db.admin.query(`create table public.test_limit
+        (tenant_id text, name text, value int, primary key (tenant_id, name));
+      alter table public.test_limit enable row level security;
+      alter table public.test_limit force row level security;
+      create policy t on public.test_limit using (tenant_id = current_setting('app.tenant_id', true));
+      grant select on public.test_limit to app_rw`);
+    await set("tnt_a", 100);
+    await set("tnt_b", 1000);
+  });
+  const data = { name: "Synthetic", amount: 500 };
+
+  it("computes each tenant's row with its own values and keeps those it used", async () => {
+    const s = make();
+    const a = await s.create(maker, "LIM-A01", "Exposures", { data });
+    const b = await s.create(other, "LIM-A01", "Exposures", { data });
+    expect(a.data).toMatchObject({ flag: "Above", fee: 5 });
+    expect(b.data).toMatchObject({ flag: "Within", fee: 5 });
+    expect([a.constants, b.constants]).toEqual([
+      { limit: 100, rate: 0.01 },
+      { limit: 1000, rate: 0.01 },
+    ]);
+    // The ledger's entry covers them.
+    const after = {
+      register_code: "LIM-A01",
+      sheet: "Exposures",
+      version: 1,
+      state: a.state,
+      data_sha256: a.dataSha256,
+      constants_sha256: canonicalDigest(a.constants),
+    };
+    const ledger = await db.admin.query(
+      "select after_digest from audit.ledger where resource_id = $1",
+      [a.rowId],
+    );
+    expect(ledger.rows).toEqual([{ after_digest: canonicalDigest(after) }]);
+    expect(seen.map((x) => x.tenant)).toEqual(["tnt_a", "tnt_b"]);
+    expect(seen[0]).toMatchObject({ code: "LIM-A01", at });
+
+    // The tenant raises its limit: the old version keeps the old one and can be computed again.
+    await set("tnt_a", 900);
+    const v2 = await s.correct(maker, a.rowId, { data });
+    expect(v2).toMatchObject({ data: { flag: "Within" }, constants: { limit: 900 } });
+    const old = (await s.versions(maker, a.rowId)).at(-1)!;
+    expect(old.constants).toEqual({ limit: 100, rate: 0.01 });
+    const again = deriveRow(LIMITS, "Exposures", old.data, {
+      today: "2026-12-12",
+      constants: old.constants!,
+    });
+    expect(again).toEqual(old.data);
+    // An export computes with the tenant's values of now.
+    expect(await s.deriveOptionsFor(other, "LIM-A01", at)).toMatchObject({
+      today: "2026-12-12",
+      constants: { limit: 1000, rate: 0.01 },
+    });
+    expect(() => s.deriveOptions("LIM-A01", at)).toThrow(/deriveOptionsFor/);
+  });
+
+  it("the kept values never change and are part of what a checker approves", async () => {
+    const s = make();
+    approvals.register(REGISTER_ROW_ACTION, s.approvalPolicy({ checkerRoles: ["ORG_CHECKER"] }));
+    try {
+      const p = await s.create(maker, "LIM-A01", "Exposures", {
+        data,
+        approval: { riskClass: "R2" },
+      });
+      const change = (value: string) =>
+        db.admin.query("update registers.row_version set constants = $2 where row_id = $1", [
+          p.rowId,
+          value,
+        ]);
+      expect(await code(change('{"limit":1}'))).toBe("P0001");
+      await db.admin.query("alter table registers.row_version disable trigger row_version_guard");
+      try {
+        await change('{"limit":1}');
+      } finally {
+        await db.admin.query("alter table registers.row_version enable trigger row_version_guard");
+      }
+      expect(await code(approvals.decide(checker, p.approvalId!, "approve"))).toBe("ConflictError");
+    } finally {
+      approvals.register(
+        REGISTER_ROW_ACTION,
+        store.approvalPolicy({ checkerRoles: ["ORG_CHECKER"] }),
+      );
+    }
+  });
+
+  it("a store with shared constants only writes and asks as before 0006", async () => {
+    const shared = (limit: string | number) =>
+      new RegisterStore({
+        kernel: db.kernel,
+        audit: db.audit,
+        approvals,
+        now: () => at,
+        derive: { constants: () => ({ rate: 0.01, limit }) },
+      }).define(LIMITS);
+    const p = await shared(50).create(maker, "LIM-A01", "Exposures", {
+      data,
+      approval: { riskClass: "R2" },
+    });
+    expect(p.constants).toBeUndefined();
+    // Without them the request names none either, so an older process can still approve it.
+    const { rows } = await db.admin.query<{ constants: unknown }>(
+      "select constants from registers.row_version where row_id = $1",
+      [p.rowId],
+    );
+    expect(rows[0]).toEqual({ constants: null });
+    // A tenant's value that is no value is refused with a reason, not by the database.
+    const long = new RegisterStore({
+      kernel: db.kernel,
+      audit: db.audit,
+      derive: { tenantConstants: async () => ({ rate: 1, limit: "9".repeat(5000) }) },
+    }).define(LIMITS);
+    await expect(long.create(maker, "LIM-A01", "Exposures", { data })).rejects.toThrow(RangeError);
+  });
+
+  it("writes no row when the tenant's values cannot be read, and names one that is missing", async () => {
+    const failing = (read: () => Promise<undefined>) =>
+      new RegisterStore({
+        kernel: db.kernel,
+        audit: db.audit,
+        derive: { tenantConstants: read },
+      }).define(LIMITS);
+    const count = async () =>
+      (await db.admin.query("select 1 from registers.row_version where register_code = 'LIM-A01'"))
+        .rowCount;
+    const before = await count();
+    const down = failing(() => Promise.reject(new Error("settings are down")));
+    await expect(down.create(maker, "LIM-A01", "Exposures", { data })).rejects.toThrow(
+      "settings are down",
+    );
+    const none = await failing(() => Promise.resolve(undefined))
+      .create(maker, "LIM-A01", "Exposures", { data })
+      .catch((e: unknown) => e);
+    expect((none as RegisterError).problems).toMatchObject([
+      { reason: "derived_error", column: "flag" },
+      { reason: "derived_error", column: "fee" },
+    ]);
+    expect(await count()).toBe(before);
   });
 });
 

@@ -13,7 +13,7 @@
 // `FilterBarNavigate` answers it with the router's `replace`. If nothing answers, typing sends nothing
 // and Enter submits the form.
 import { useEffect, useRef } from "react";
-import { searchRefusal } from "@infrabyx/contracts/search-refusal";
+import { searchRefusal, type SearchRefusal } from "@infrabyx/contracts/search-refusal";
 import { LIVE_MIN_LENGTH, NAVIGATE_EVENT, isPartialIdentifier } from "./search-typing.js";
 
 const PAUSE_MS = 350;
@@ -22,6 +22,8 @@ const CLEAR_MS = 1500;
 /** The texts, already in the page's language. */
 export interface LiveSearchText {
   refused: string;
+  /** For a GSTIN that holds a person's PAN; without it `refused` is shown. */
+  refusedGstin?: string;
   tooLong: string;
   pressEnter: string;
 }
@@ -40,6 +42,7 @@ export function LiveSearchField({
   text: LiveSearchText;
 }) {
   const { refused, tooLong, pressEnter } = text;
+  const refusedGstin = text.refusedGstin ?? refused;
   /** What the URL holds, and what was sent and has not come back as `value` yet. */
   const url = useRef({ now: value, sent: new Set<string>() });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -96,7 +99,7 @@ export function LiveSearchField({
       return answered;
     };
 
-    const refuse = () => {
+    const refuse = (why: SearchRefusal) => {
       stop();
       afterRefusal = true;
       note.textContent = "";
@@ -105,7 +108,7 @@ export function LiveSearchField({
       // Whatever else follows the field (the type-ahead's rows) sees it empty.
       input.dispatchEvent(new Event("input", { bubbles: true }));
       clearing = false;
-      show(refused);
+      show(why.messageKey === "ui.search.refused_gstin" ? refusedGstin : refused);
       if (isLive()) send();
     };
 
@@ -118,8 +121,8 @@ export function LiveSearchField({
       const found = searchRefusal(q);
       if (found) {
         const pasted = e instanceof InputEvent && /^insertFrom/.test(e.inputType);
-        if (pasted || found.patternClass === "pan_pattern") refuse();
-        else timer.current = setTimeout(refuse, CLEAR_MS);
+        if (pasted || found.patternClass === "pan_pattern") refuse(found);
+        else timer.current = setTimeout(() => refuse(found), CLEAR_MS);
         return;
       }
       if (!isLive()) return;
@@ -138,9 +141,10 @@ export function LiveSearchField({
         e.preventDefault();
         e.stopImmediatePropagation();
       };
-      if (searchRefusal(input.value)) {
+      const found = searchRefusal(input.value);
+      if (found) {
         halt();
-        refuse();
+        refuse(found);
         input.focus();
       } else if (input.value.length > input.maxLength) {
         halt();
@@ -151,7 +155,8 @@ export function LiveSearchField({
       }
     };
     const onBlur = () => {
-      if (searchRefusal(input.value)) refuse();
+      const found = searchRefusal(input.value);
+      if (found) refuse(found);
     };
     // A chip is followed: the search that was waiting must not replace it.
     const bar = form.closest(".ibx-filterbar");
@@ -177,7 +182,7 @@ export function LiveSearchField({
       input.removeEventListener("blur", onBlur);
       bar?.removeEventListener("click", onClick);
     };
-  }, [formId, inputId, refused, tooLong, pressEnter]);
+  }, [formId, inputId, refused, refusedGstin, tooLong, pressEnter]);
   return null;
 }
 

@@ -3,6 +3,7 @@
 // each filter as a row of chips, the URL being the state. `TypeAheadList` finds in rows the server
 // has already sent. Server components: both are plain GET forms that work without script, and
 // `LiveSearchField` adds the typing and the check for protected identifiers.
+import { searchRefusal } from "@infrabyx/contracts/search-refusal";
 import { messages, type Messages } from "../i18n/messages.js";
 import { MAX_QUERY_LENGTH, listQuery } from "../search/index.js";
 import { ListRow, type ListRowProps } from "./blocks.js";
@@ -76,6 +77,7 @@ function SearchField({ id, name, label, hint, raw, t }: FieldProps) {
   const inputId = `${id}-q`;
   const text = {
     refused: t.t("ui.search.refused"),
+    refusedGstin: t.t("ui.search.refused_gstin"),
     tooLong: t.t("ui.search.too_long"),
     pressEnter: t.t("ui.search.press_enter"),
   };
@@ -111,7 +113,7 @@ function SearchField({ id, name, label, hint, raw, t }: FieldProps) {
         </noscript>
       </div>
       <p className="ibx-field__error ibx-search-error" id={`${inputId}-error`} role="alert">
-        {refused ? text.refused : null}
+        {refused ? t.t(searchRefusal(raw ?? "")?.messageKey ?? "ui.search.refused") : null}
       </p>
       <p className="ibx-livesearch__note" id={`${inputId}-note`} role="status" />
       <LiveSearchField formId={`${id}-form`} inputId={inputId} value={value ?? ""} text={text} />

@@ -16,8 +16,20 @@ export type QueryCheck =
   | { ok: false; code: "IPB-UX-003"; patternClass: SearchPatternClass; messageKey: string }
   | { ok: false; code: "too_short" | "too_long"; messageKey: string };
 
+export interface QueryLimits {
+  /**
+   * The shortest query that is searched (default `MIN_QUERY_LENGTH`). A product whose records have short
+   * names ("PF", "घर") sets 1 or 2, in the browser and on the server alike (PR-LD-32).
+   */
+  minLength?: number | undefined;
+}
+
+/** `minLength` as used: a whole number from 1, so an empty query is never searched. */
+export const minQueryLength = (o: QueryLimits = {}): number =>
+  Math.max(1, Math.trunc(o.minLength ?? MIN_QUERY_LENGTH) || MIN_QUERY_LENGTH);
+
 /** Whether a query may be searched; the refusal names the pattern class only. */
-export function checkQuery(raw: string): QueryCheck {
+export function checkQuery(raw: string, o: QueryLimits = {}): QueryCheck {
   const query = raw.trim();
   const refused = searchRefusal(query);
   if (refused)
@@ -27,7 +39,7 @@ export function checkQuery(raw: string): QueryCheck {
       patternClass: refused.patternClass,
       messageKey: refused.messageKey,
     };
-  if (query.length < MIN_QUERY_LENGTH)
+  if (query.length < minQueryLength(o))
     return { ok: false, code: "too_short", messageKey: "ui.search.too_short" };
   if (query.length > MAX_QUERY_LENGTH)
     return { ok: false, code: "too_long", messageKey: "ui.search.too_long" };
@@ -76,7 +88,7 @@ export type SearchResult =
   | { status: "ok"; groups: readonly SearchGroup[]; failed: readonly string[] }
   | (Exclude<QueryCheck, { ok: true }> & { status: "refused" });
 
-export interface GlobalSearchOptions {
+export interface GlobalSearchOptions extends QueryLimits {
   /** Hits per group (default 5). */
   perGroup?: number;
   /** Hits in all (default 20). */
@@ -95,7 +107,7 @@ export async function globalSearch<C>(
   providers: readonly SearchProvider<C>[],
   o: GlobalSearchOptions = {},
 ): Promise<SearchResult> {
-  const check = checkQuery(raw);
+  const check = checkQuery(raw, o);
   if (!check.ok) return { ...check, status: "refused" };
   const perGroup = o.perGroup ?? 5;
   let left = o.total ?? 20;

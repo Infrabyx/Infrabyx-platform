@@ -15,6 +15,7 @@ import { BlockList, ClickableCard, ListRow, StatusChip, type StatusTone } from "
 import { SettingClassBadge } from "./changes.js";
 import { Button, ButtonLink } from "./forms.js";
 import { SearchGuard } from "./search-guard.js";
+import { searchGuardText } from "./search-text.js";
 import { SettingsLiveFilter } from "./settings-filter.js";
 import {
   MAX_SETTINGS_ROWS,
@@ -32,11 +33,8 @@ import {
 
 const en = messages("en-IN");
 
-const searchGuardText = (t: Messages) => ({
-  refused: t.t("ui.search.refused"),
-  tooShort: t.t("ui.search.too_short", { min: 2 }),
-  tooLong: t.t("ui.search.too_long"),
-});
+/** The shortest text of the settings search. */
+const MIN_SETTINGS_QUERY = { minLength: 2 };
 
 /**
  * The settings search: a GET form (`q`) the server filters by, checked by `SearchGuard` before it
@@ -85,7 +83,13 @@ export function SettingsSearch({
       </div>
       <p className="ibx-field__error ibx-search-error" id={errorId} role="alert" />
       <p className="ibx-settings-search__status" id={statusId} role="status" />
-      <SearchGuard formId={formId} inputId={id} errorId={errorId} text={searchGuardText(t)} />
+      <SearchGuard
+        formId={formId}
+        inputId={id}
+        errorId={errorId}
+        text={searchGuardText(t, MIN_SETTINGS_QUERY)}
+        minLength={MIN_SETTINGS_QUERY.minLength}
+      />
       <SettingsLiveFilter
         inputId={id}
         scopeId={scopeId}

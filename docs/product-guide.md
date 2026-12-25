@@ -4382,6 +4382,74 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7mx. Search words, a company's start values, and constants of each tenant (minor of `contracts`, `ui`, `config`, `registers`; PR-LD-31, PR-LD-32, PR-LDC-81, PR-LDC-75; R1-D-639, R1-D-641)
+
+**Search (`searchRefusal`, `SearchGuard`)**
+
+| Typed                                                                  | Until now | Now                                                                     |
+| ---------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------- |
+| a court's case number (`MHAU01-001234-2023`)                           | refused   | searched                                                                |
+| the GSTIN of a company, a firm or another body                         | searched  | searched, also when written in parts                                    |
+| a GSTIN whose PAN is a person's (fourth letter `P`)                    | searched  | refused like a PAN, with words that say why (`ui.search.refused_gstin`) |
+| a card or Aadhaar number written with full stops or other marks inside | searched  | refused                                                                 |
+
+- `SearchRefusal.messageKey` can now also be `ui.search.refused_gstin`. The words are in `@infrabyx/ui` in English and Hindi. If you have your own list of messages, add this key.
+- `SearchGuard` and `searchGuardText` are exported. `SearchGuard`, `TopSearch`, `CommandPalette` and `globalSearch` take `minLength` (3 unless you say otherwise), so that "PF" can be searched. Give the page and the server the same number.
+
+**A company's start values.** An organisation's administrator can now set the theme (`a11y.display.theme`) and the row height (`ux.density`) for its people, and for one of its units; the platform's administrator can for everybody. It is the first value only: what a person chose for themselves stays. Load the settings again (`infrabyx-config`), and show the two on your settings page for administrators.
+
+**Constants of each tenant in registers.** First apply migration `registers/0006` and bring every process that writes or approves rows to this version. Only then turn it on:
+
+```ts
+const store = new RegisterStore({
+  /* … */ derive: {
+    constants: (code) => ({ rate: 0.01 }), // the same for everybody, as before
+    tenantConstants: async (tx, code, at) => ({ limit: await limitOf(tx, at) }), // of tx.ctx.tenantId
+  },
+});
+```
+
+- `tenantConstants` is read in the row's own transaction, so row-level security applies. If it fails, no row is written.
+- **The values a row used are kept with that version** (`version.constants`), cannot be changed, and are part of what a checker approves. `deriveRow(definition, sheet, version.data, { today, constants: version.constants })` gives the old row again.
+- **These values are kept in clear** and shown with the version. Never give a secret here. More than 4,096 characters in all are refused.
+- A store without `tenantConstants` works as before and does not need the migration.
+- For an export use `await store.deriveOptionsFor(ctx, code, asOf)`. `deriveOptions` throws in a store with `tenantConstants`, because it does not know the tenant.
+
+## 7mw. Pages as pictures: mark, extract and black out (minor of `contracts`, `connectors`; PR-LD-29; R1-D-643)
+
+For a person who may see a document but not have the file. The adapter `pdf-pictures` draws every page as a picture. What cannot be seen on the page is then not in the answer either: no text under a black bar, no other page, no attachment, hidden note or author's name. A comment that shows on the page is drawn as it is seen there.
+
+```ts
+import { PdfPictures } from "@infrabyx/connectors/pdf";
+import { pdfMarkPlan } from "@infrabyx/export";
+import { mask } from "@infrabyx/tenancy";
+
+const pdf = new PdfPictures({ storage, font: pdfMarkPlan });
+
+// For your viewer: one picture for each page, as files in STORAGE.
+const pages = await pdf.drawPages(file, `tenant/${tenantId}/shares`, {
+  mark: `${mask("email", visitor.email)} · ${timeInIst} · ${share.id}`,
+});
+// Or a PDF made of such pictures: pages, places and mark together.
+const copy = await pdf.pdf(file, `tenant/${tenantId}/shares`, {
+  pages: [2, 3],
+  regions: [{ page: 2, x: 0.1, y: 0.4, width: 0.5, height: 0.05 }],
+  mark: "Copy for the other side",
+});
+```
+
+`watermark`, `extractPages` and `redact` of the `PDF` port do one of the three each, for all pages or the ones you name.
+
+- **Install two optional packages** in your product, at these versions: `@hyzyla/pdfium@3.0.1` and `sharp@0.35.5`. Your OCR and picture uploads may have them already. `health()` is `down` without them.
+- **Places are parts of the page from 0 to 1,** from its upper left corner as a person sees it, like the `box` of an OCR line. Points or dots are refused, because they would black out another place. `page` is the number in the original, also when the copy has only some pages. A list with no place in it is refused, never a copy that shows everything. **Look at the result before you send it:** the adapter blacks out exactly what you name, and nothing it might also have meant.
+- **The mark** lies in pale letters across the whole page and small at its foot. Give it the masked address, never the whole one: everybody who sees the picture reads it. The letters come from `pdfMarkPlan`; a script that it lacks is refused.
+- **Make the pictures for each visitor when they open the page,** check their right to it then, and delete the pictures when the share ends. STORAGE keeps them until you do.
+- **Tell your users what this is.** It makes a person who passes a copy on think twice, and shows whose copy it was. It does not stop a photo of the screen, and somebody who works at it can paint a mark out. Do not call it "copy-proof".
+- **A picture has no text:** it cannot be selected, searched or read out by a screen reader. Offer such a visitor another way, for example the text from `extractText` where they may have it.
+- **Limits, each can be set lower or higher:** 50 MiB, 100 pages in a call, 200 MiB for all its pictures together, 30 seconds a page, 240 seconds in all, 512 MiB of memory, two files at once in a process (the next waits up to 60 seconds, then `busy`). 150 dots an inch; 72 to 300 are possible.
+- **One page that cannot be drawn whole refuses the call,** and nothing is stored: `damaged`, `memory`, or `font_missing` for letters whose font is only named in the file (seen with Chinese and Japanese texts; ask for the PDF with its fonts embedded). **Not noticed, so look at the copy:** a damaged picture (an empty place, as viewers do), and a gap in a PDF that has a password for printing but opens without one.
+- **Signed PDFs:** the copy has no signature. Keep the original as the record.
+
 ## 7mv. More kinds of evidence, and the files inside them (minor of `contracts`, `connectors`, `testing`; security; PR-EQ-055; R1-D-638)
 
 `releaseUpload` now also takes HEIC and TIFF pictures, plain text, CSV, e-mails (`.eml`), MP3, M4A, WAV, MP4 and ZIP. Nothing new is accepted until you list the type in your route's `accept`.

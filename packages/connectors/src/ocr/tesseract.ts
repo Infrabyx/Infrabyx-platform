@@ -24,6 +24,7 @@ import {
   type StoragePort,
 } from "@infrabyx/contracts/ports";
 import { newId, sha256Hex } from "@infrabyx/crypto";
+import { Turns } from "../turns.js";
 import type { OcrJob, OcrWorkerMessage } from "./read.js";
 
 const PORT = "OCR";
@@ -83,8 +84,7 @@ function kindOf(b: Uint8Array): "pdf" | "image" | null {
 }
 
 // Files being read in this process, whichever adapter asked: the memory they use is shared by all.
-let reading = 0;
-const waiting: (() => void)[] = [];
+const turns = new Turns();
 
 export class TesseractOcr implements OcrPort {
   readonly descriptor: AdapterDescriptor = {
@@ -166,42 +166,19 @@ export class TesseractOcr implements OcrPort {
     if (!kind) throw this.refuse("IPB-SEC-010", "not a PDF, PNG or JPEG file", "type");
 
     const pages = req.pages ? [...new Set(req.pages)].sort((a, b) => a - b) : null;
-    await this.turn();
+    if (!(await turns.take(this.l.atOnce, this.l.waitMs)))
+      throw this.refuse("IPB-PORT-002", "too many files are being read: try again", "busy");
     let read: OcrPage[];
     try {
       read = await this.read(body, kind === "pdf", langs, pages);
     } finally {
-      reading--;
-      waiting.shift()?.();
+      turns.done();
     }
     const answer: OcrText = { pages: read, adapter: ADAPTER, vendorRef: newId("ocr") };
     const problem = ocrTextProblem(pages ? { pages } : {}, answer);
     if (problem)
       throw this.refuse("IPB-PORT-002", "the reader's answer is wrong", `answer_${problem}`);
     return answer;
-  }
-
-  /** Waits until fewer than `atOnce` files are being read. */
-  private async turn(): Promise<void> {
-    const until = Date.now() + this.l.waitMs;
-    while (reading >= this.l.atOnce) {
-      const left = until - Date.now();
-      let wake!: () => void;
-      const woken = await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), Math.max(left, 0));
-        wake = () => {
-          clearTimeout(timer);
-          resolve(true);
-        };
-        waiting.push(wake);
-      });
-      if (!woken) {
-        const i = waiting.indexOf(wake);
-        if (i >= 0) waiting.splice(i, 1);
-        throw this.refuse("IPB-PORT-002", "too many files are being read: try again", "busy");
-      }
-    }
-    reading++;
   }
 
   /** Every page asked for, over as many threads as its bad pages make necessary. */

@@ -12,6 +12,8 @@ export * from "./components/status.js";
 export * from "./components/data.js";
 export * from "./components/media.js";
 export * from "./components/search.js";
+export { SearchGuard, type SearchGuardText } from "./components/search-guard.js";
+export { searchGuardText } from "./components/search-text.js";
 export * from "./components/live-search.js";
 export { FilterBarNavigate } from "./components/live-search-client.js";
 export * from "./components/workspace.js";

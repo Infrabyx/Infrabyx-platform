@@ -69,6 +69,7 @@ import {
   PageTabs,
   PermissionDenied,
   SavedViewPicker,
+  SearchGuard,
   SearchResults,
   SelectField,
   SettingClassBadge,
@@ -105,6 +106,8 @@ import {
   WizardPage,
   WorkspaceSwitcher,
   TypeAheadList,
+  messages,
+  searchGuardText,
 } from "@infrabyx/ui";
 import { LoansNavigate } from "./loans-navigate.jsx";
 
@@ -485,6 +488,19 @@ export default function Page() {
 
       <section aria-label="Search and media">
         <CommandPalette action="/search/run" recent={[{ label: "R-1", href: "/loans/R1" }]} />
+        {/* A search form of the product's own, with the platform's check beside it (PR-LD-32). */}
+        <form id="own-search" action="/search/run">
+          <label htmlFor="own-query">Find a matter</label>
+          <input id="own-query" name="q" aria-describedby="own-error" />
+          <p id="own-error" role="alert" />
+        </form>
+        <SearchGuard
+          formId="own-search"
+          inputId="own-query"
+          errorId="own-error"
+          minLength={2}
+          text={searchGuardText(messages("en"), { minLength: 2 })}
+        />
         <SearchResults
           result={{
             status: "ok",

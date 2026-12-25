@@ -55,6 +55,9 @@ const EN: Catalogue = {
   "ui.search.hint": "Search by name, reference, page or setting. Press Ctrl+K to come here.",
   "ui.search.submit": "Search",
   "ui.search.refused": "Search by name or reference instead.",
+  "ui.search.refused_gstin":
+    "This GSTIN contains a person's PAN, so it cannot be searched. Search by name or reference instead.",
+  "ui.search.empty": "Type what you are looking for.",
   "ui.search.too_short": "Type at least {min} characters.",
   "ui.search.too_long": "Use a shorter search.",
   "ui.search.recent": "Recent",
@@ -386,6 +389,9 @@ const HI: Catalogue = {
   "ui.search.hint": "नाम, संदर्भ, पेज या सेटिंग से खोजें। यहाँ आने के लिए Ctrl+K दबाएँ।",
   "ui.search.submit": "खोजें",
   "ui.search.refused": "इसके बजाय नाम या संदर्भ से खोजें।",
+  "ui.search.refused_gstin":
+    "इस GSTIN में किसी व्यक्ति का PAN है, इसलिए इससे खोज नहीं हो सकती। इसके बजाय नाम या संदर्भ से खोजें।",
+  "ui.search.empty": "जो खोजना है वह लिखें।",
   "ui.search.too_short": "कम से कम {min} अक्षर लिखें।",
   "ui.search.too_long": "छोटी खोज लिखें।",
   "ui.search.recent": "हाल के",

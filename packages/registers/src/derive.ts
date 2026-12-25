@@ -126,6 +126,10 @@ export function checkDerived(def: RegisterDefinition): void {
   if (problems.length) throw new RegisterError("definition_invalid", problems);
 }
 
+/** The names of the constants (`@name`) that the sheet's derived columns read, sorted. */
+export const constantsOf = (sheet: RegisterSheet): string[] =>
+  [...new Set(plan(sheet).order.flatMap(({ expr }) => [...cellExprRefs(expr).constants]))].sort();
+
 /** Whether the sheet has a derived column. */
 export const hasDerived = (sheet: RegisterSheet): boolean => sheet.columns.some((c) => !!c.derived);
 

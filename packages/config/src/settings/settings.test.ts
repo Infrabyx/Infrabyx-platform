@@ -275,6 +275,43 @@ describe("the spacious density (PR-EQ-032)", () => {
   });
 });
 
+describe("a company's first value for theme and row height (PR-LDC-81)", () => {
+  const company = { tier: "TENANT" as const, scopeId: "tnt_a" };
+  const me = { tier: "USER" as const, scopeId: "usr_maker" };
+  it.each([
+    ["a11y.display.theme", "system", "light", "hc_dark"],
+    ["ux.density", "comfortable", "compact", "comfortable"],
+  ] as const)(
+    "%s: an administrator sets it, and the person's own choice wins",
+    async (key, first, theirs, mine) => {
+      const { svc } = setup();
+      const person = ctxFor(["ORG_MEMBER"]);
+      const read = () => svc.get(person, key, { userId: "usr_maker" });
+      expect(await read()).toBe(first);
+      expect(await codeAsync(svc.set(person, key, company, theirs))).toBe("IPB-UX-011");
+      expect(await svc.set(ctxFor(["ORG_ADMIN"]), key, company, theirs)).toMatchObject({
+        status: "applied",
+      });
+      expect(await read()).toBe(theirs);
+      await svc.set(person, key, me, mine);
+      expect(await read()).toBe(mine);
+      // Back to the company's value, not to the platform's.
+      await svc.set(person, key, me, null);
+      expect(await read()).toBe(theirs);
+    },
+  );
+  it("is no way to set another person's value, or another company's", async () => {
+    const { svc } = setup();
+    const admin = ctxFor(["ORG_ADMIN"]);
+    for (const at of [
+      { tier: "USER" as const, scopeId: "usr_other" },
+      { tier: "TENANT" as const, scopeId: "tnt_b" },
+      { tier: "PLATFORM" as const, scopeId: null },
+    ])
+      expect(await codeAsync(svc.set(admin, "ux.density", at, "compact"))).toBe("IPB-UX-011");
+  });
+});
+
 describe("change roles per tier (PR-EQ-039)", () => {
   const def: SettingDef = {
     key: "p.queue.daily_limit",

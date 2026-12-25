@@ -2426,6 +2426,17 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "change": [
       "self"
     ],
+    "changeAt": {
+      "PLATFORM": [
+        "PLT_SUPER_ADMIN"
+      ],
+      "TENANT": [
+        "ORG_ADMIN"
+      ],
+      "ENTITY": [
+        "ORG_ADMIN"
+      ]
+    },
     "mc": false,
     "source": "IPB-07 §07.5"
   },
@@ -6731,6 +6742,17 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "change": [
       "self"
     ],
+    "changeAt": {
+      "PLATFORM": [
+        "PLT_SUPER_ADMIN"
+      ],
+      "TENANT": [
+        "ORG_ADMIN"
+      ],
+      "ENTITY": [
+        "ORG_ADMIN"
+      ]
+    },
     "mc": false,
     "source": "IPB-06 §06.5"
   },
