@@ -93,6 +93,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 762               | `connectors` 0021                                                                              |
 | run 764               | `export` 0007                                                                                  |
 | run 770               | `config` 0014, then `infrabyx-migrate --settings`                                              |
+| run 774               | `notify` 0013                                                                                  |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -159,6 +160,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   23 packages attested (log entries 4580207971 to 4580212839), checksums equal; `config` 1.42.0, `contracts` 1.102.0, `export` 1.27.0, `ui` 1.29.0. Migration `config` 0014, then `infrabyx-migrate --settings`. Not announced on its own (owner).
 - **PR-OH-39 with PR-LD-09, [#822](https://github.com/Infrabyx/Infrabyx-platform/pull/822), `c7b9e2b`** (guide §7mi). Version PR [#823](https://github.com/Infrabyx/Infrabyx-platform/pull/823), `8814c83`; release run 772 (51689977124):
   23 packages attested (log entries 4580453626 to 4580458255), checksums equal; `config` 1.43.0, `connectors` 1.66.0. No migration. Not announced on its own (owner).
+- **PR-OH-38, the mailbox, [#824](https://github.com/Infrabyx/Infrabyx-platform/pull/824), `ca48272`** (guide §7mj; `dev:up` fetches its images again after a registry's fault). Version PR [#825](https://github.com/Infrabyx/Infrabyx-platform/pull/825), `5582092`; release run 774 (51702334798):
+  23 packages attested (log entries 4580669108 to 4580671409), checksums equal; `config` 1.44.0, `connectors` 1.67.0, `contracts` 1.103.0, `fakes` 1.26.0, `notify` 1.17.0, `testing` 1.74.0. Migration `notify` 0013. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
