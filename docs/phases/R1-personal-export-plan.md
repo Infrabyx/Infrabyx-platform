@@ -42,9 +42,13 @@ The rounds of the ZIP and Office schemes, and all that is said of Apple's viewer
 
 Weak points, and what covers them:
 
-- **A guessed passphrase.** The format hashes quickly, so the product offers a generated passphrase (six words from a public list,
-  about 77 bits) and accepts one of the borrower's own only with 14 characters or more that is not on the common list. Udofin shows it
-  once; if it is lost, the borrower asks for a new package.
+- **A guessed password.** The format hashes quickly, so the password itself must be strong. A common reader refuses more than 32
+  characters (owner, 25 Dec 2026, #344). The product therefore offers **five short words, each followed by a digit**, such as
+  `acorn7basil3crisp9donor2eager4`. The words are the 1,100 of three to five letters in the public BIP39 English list of 2,048; the
+  digits are 2 to 9, because 0 and 1 are taken for letters. Strength: 5 × log2(1,100) + 5 × log2(8) = 50.5 + 15 = **65.5 bits**, all
+  from the random choice, so it holds when the attacker knows the list and the rule. Length: 20 to 30
+  characters. A password of the borrower's own has 14 to 32 characters and is not on the common list. Udofin shows it once;
+  if it is lost, the borrower asks for a new package.
 - **A changed file.** PDF encryption does not prove that nothing changed. The signed manifest inside does, for a person who checks it.
 - **The two passwords of a PDF.** The owner password is random and thrown away, so nobody holds a second key.
 
@@ -73,5 +77,5 @@ Size: M to L, one minor of `crypto`, `export` and `contracts`. The purge of the 
 ## 5. For the owner
 
 1. The format: a PDF with a password, revision 6 (recommended)?
-2. The passphrase rule: generated six words, or the borrower's own of 14 characters or more?
+2. The password rule: five short words and digits, or the borrower's own of 14 to 32 characters (settled by #344)?
 3. Who can try the sample on an iPhone, an Android phone, Windows and a Mac?
