@@ -165,6 +165,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   23 packages attested (log entries 4580669108 to 4580671409), checksums equal; `config` 1.44.0, `connectors` 1.67.0, `contracts` 1.103.0, `fakes` 1.26.0, `notify` 1.17.0, `testing` 1.74.0. Migration `notify` 0013. Not announced on its own (owner).
 - **PR-LD-33, [#826](https://github.com/Infrabyx/Infrabyx-platform/pull/826), `1ffc49c`** (security; guide §7mk). Version PR [#827](https://github.com/Infrabyx/Infrabyx-platform/pull/827), `49b7458`; release run 776 (51711170451):
   16 packages attested (log entries 4580827555 to 4580834112), checksums equal; `tenancy` 1.51.0. Migration `tenancy` 0049. Not announced on its own (owner).
+- **PR-LD-30, [#828](https://github.com/Infrabyx/Infrabyx-platform/pull/828), `11d5633`** (security; guide §7ml). Version PR [#829](https://github.com/Infrabyx/Infrabyx-platform/pull/829), `20b9ce7`; release run 778 (51719522713):
+  2 packages attested (log entries 4581004792 to 4581004930), checksums equal; `connectors` 1.68.0. No migration. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.
