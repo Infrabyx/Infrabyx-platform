@@ -527,7 +527,9 @@ export class ApprovalWorkflow implements ApprovalObserver {
     );
     const sca = r.rows[0];
     if (!sca) return;
-    for (const role of await this.recipients(tx, sca.action))
+    // Who is told must not depend on a rule that cannot be read: that may be why the action failed.
+    const roles = await this.recipients(tx, sca.action).catch(() => [APPROVAL_ESCALATION_ROLE]);
+    for (const role of roles)
       await this.o.inbox.raise(tx, {
         type: "job_failed",
         productModule: "approvals",

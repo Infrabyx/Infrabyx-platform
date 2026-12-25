@@ -248,7 +248,7 @@ describe("@IPB-07-AT setting metadata: the regulatory floor (floor_violation)", 
     const r = await s.svc.explain(s.head, cap.key);
     expect(r.value).toBe(200);
     expect(r.ignored).toEqual([
-      { tier: "TENANT", reason: expect.stringMatching(/below the regulatory floor/) },
+      { tier: "TENANT", reason: expect.stringMatching(/below the regulatory floor/), looser: true },
     ]);
   });
 });
