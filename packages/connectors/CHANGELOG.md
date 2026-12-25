@@ -1,5 +1,23 @@
 # @infrabyx/connectors
 
+## 1.70.0
+
+### Minor Changes
+
+- 687f5d7: A second factor and passkeys for customers on Keycloak (PR-LD-12, PR-LD-28), off by default: `factors` in `applyCustomerRealm`, `factorSite`, `factors`, `mayConfirmFactorReset` and `secondLoginOf` on the adapter, migrations `0022` and `0023`. `assertCustomerStepUp` also accepts a fresh factor. `mfa` in the customer claims is the platform's own: what the identity provider writes there no longer passes through. `applyCustomerRealm` switches Keycloak's own `account` and `account-console` clients off in every customer realm. The in-memory store returns the newest session of a key, as PostgreSQL does. Guide §7mt.
+- 6547968: `signOut(claims)` ends one session and keeps only the thumbprint of its key for up to 30 days, so that the next code to the same browser is not counted among strangers (PR-OH-40, R1-D-637). Migration `connectors/0024`. Removing a device, signing out everywhere, closing the account and a security revocation forget it at once. `CustomerSignInRetention` deletes what is due and answers one number more, `keys`.
+
+### Patch Changes
+
+- Updated dependencies [687f5d7]
+- Updated dependencies [687f5d7]
+- Updated dependencies [6547968]
+- Updated dependencies [6547968]
+  - @infrabyx/config@1.47.0
+  - @infrabyx/contracts@1.105.0
+  - @infrabyx/tenancy@1.53.1
+  - @infrabyx/crypto@1.22.18
+
 ## 1.69.0
 
 ### Minor Changes
