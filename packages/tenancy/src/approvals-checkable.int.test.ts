@@ -78,6 +78,20 @@ async function allPages(ctx: KernelContext, limit: number): Promise<string[]> {
   throw new Error("paging did not end");
 }
 
+/** Change a request in a way its content guard (tenancy/0049) refuses, as only a test needs. */
+const unguardedContent = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const guard = (what: string) =>
+    db.admin.query(
+      `alter table tenancy.approval_request ${what} trigger approval_request_content_guard`,
+    );
+  await guard("disable");
+  try {
+    return await fn();
+  } finally {
+    await guard("enable");
+  }
+};
+
 beforeAll(async () => {
   db = await freshDb();
   kernel = new PgKernel({ pool: db.pool });
@@ -349,10 +363,12 @@ describe("the most checkers a policy allows (PR-OH-16)", () => {
     expect(stored.rows[0]?.required_checkers).toBe(30);
     for (const n of [0, 31])
       await expect(
-        db.admin.query("update tenancy.approval_request set required_checkers = $2 where id = $1", [
-          id,
-          n,
-        ]),
+        unguardedContent(() =>
+          db.admin.query(
+            "update tenancy.approval_request set required_checkers = $2 where id = $1",
+            [id, n],
+          ),
+        ),
       ).rejects.toThrow(/check constraint/);
   });
 });

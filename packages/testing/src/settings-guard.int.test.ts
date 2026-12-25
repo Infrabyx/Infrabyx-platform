@@ -99,6 +99,19 @@ let engine: ApprovalsEngine;
 let svc: SettingsService;
 let ahead = 0;
 
+/** Change a request in a way its content guard (tenancy/0049) refuses, as only a test needs. */
+const unguardedContent = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const guard = (what: string) =>
+    db.admin.query(
+      `alter table tenancy.approval_request ${what} trigger approval_request_content_guard`,
+    );
+  await guard("disable");
+  try {
+    return await fn();
+  } finally {
+    await guard("enable");
+  }
+};
 /** The application role's own statement, ledgered so that only the guard can refuse it. */
 const raw = (sql: string, args: unknown[]) =>
   db.kernel.mutate(
@@ -324,7 +337,9 @@ describe("the settings guard in the database (PR-EQ-030)", () => {
 
   it("waits for the cooling-off delay and for the approved instant", async () => {
     const slow = await change(governed.key, 400);
-    await raw("update tenancy.approval_request set delay_minutes = 60 where id = $1", [slow]);
+    await unguardedContent(() =>
+      raw("update tenancy.approval_request set delay_minutes = 60 where id = $1", [slow]),
+    );
     await engine.decide(checker, slow, "approve");
     await expect(forceActive(governed.key, slow)).rejects.toThrow(REFUSED);
 

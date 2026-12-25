@@ -16,6 +16,17 @@ export class ConflictError extends Error {
   }
 }
 
+/**
+ * An approval request whose payload is no longer the one its digest was taken of (PR-LD-33;
+ * R1-D-625): it is neither approved nor run. Reject or cancel it and raise it again.
+ */
+export class ApprovalAlteredError extends ConflictError {
+  constructor(readonly requestId: string) {
+    super(`approval ${requestId} was altered after it was made: it is neither approved nor run`);
+    this.name = "ApprovalAlteredError";
+  }
+}
+
 /** A statement the kernel refuses to run inside a transaction (session-level SET and similar). */
 export class KernelGuardError extends Error {
   constructor(message: string) {

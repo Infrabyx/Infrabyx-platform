@@ -3635,3 +3635,14 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **I (mail in logs):** tables, ledger and errors hold hashes, sizes, times and verdicts, and no address, subject or word (tested). Errors name no host and repeat nothing the server said.
 - **E (a file or a text that attacks the reader's user):** attachments pass the virus scan; the text is plain, without control characters or marks that turn its direction. Instructions in it are data.
 - **Open:** nothing deletes mail at the provider. How long it stays there is the product's and the provider's rule.
+
+### 3.336 A request altered between the maker and the executor (PR-LD-33, R1-D-625)
+
+- **T (somebody with write access to the table changes what was approved):** the payload is compared with its digest at the approval and before the executor, sealed or not; the digest, the action, the
+  classes, the maker, the checkers, the delay and what a checker is shown cannot be updated (trigger, `tenancy` 0049). Tested on PostgreSQL for an approval, a run, a run in the approver's name,
+  `consumeIn` and a mandate.
+- **R:** a refusal is a ledger entry written after the refused transaction; not for `consumeIn` and calls inside an ambient transaction, where the caller sees the error. The error names the request and
+  nothing of its content.
+- **D:** an altered request stays open until a person rejects or cancels it; its timer stops after five tries and tells the checkers.
+- **Residual:** a write to `state` or `expires_at` is not caught here, and the owner of the tables can remove the trigger. Both need more than a product's own code has reason to do; the ledger holds no approval for
+  such a request.
