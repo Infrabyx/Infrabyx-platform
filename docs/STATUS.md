@@ -94,6 +94,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 | run 764               | `export` 0007                                                                                  |
 | run 770               | `config` 0014, then `infrabyx-migrate --settings`                                              |
 | run 774               | `notify` 0013                                                                                  |
+| run 776               | `tenancy` 0049                                                                                 |
 
 - **Run 727** (release run 51451250564; version PR [#777](https://github.com/Infrabyx/Infrabyx-platform/pull/777), `1c6570e`): #338 (3),
   #342 and #343 (guide §7lb). 24 tarballs attested, each in the public log (entries 4572044393 to 4572049236); registry
@@ -162,6 +163,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   23 packages attested (log entries 4580453626 to 4580458255), checksums equal; `config` 1.43.0, `connectors` 1.66.0. No migration. Not announced on its own (owner).
 - **PR-OH-38, the mailbox, [#824](https://github.com/Infrabyx/Infrabyx-platform/pull/824), `ca48272`** (guide §7mj; `dev:up` fetches its images again after a registry's fault). Version PR [#825](https://github.com/Infrabyx/Infrabyx-platform/pull/825), `5582092`; release run 774 (51702334798):
   23 packages attested (log entries 4580669108 to 4580671409), checksums equal; `config` 1.44.0, `connectors` 1.67.0, `contracts` 1.103.0, `fakes` 1.26.0, `notify` 1.17.0, `testing` 1.74.0. Migration `notify` 0013. Not announced on its own (owner).
+- **PR-LD-33, [#826](https://github.com/Infrabyx/Infrabyx-platform/pull/826), `1ffc49c`** (security; guide §7mk). Version PR [#827](https://github.com/Infrabyx/Infrabyx-platform/pull/827), `49b7458`; release run 776 (51711170451):
+  16 packages attested (log entries 4580827555 to 4580834112), checksums equal; `tenancy` 1.51.0. Migration `tenancy` 0049. Not announced on its own (owner).
 - **Owner, 24 Dec, 14:35 IST:** two more requests of the Operations Hub, after the present queue: PR-OH-38 (a mailbox as an intake) and
   PR-OH-39 (the text in pictures and scans, one port with PR-LD-09).
 - **Owner, 24 Dec, 08:35 IST (R1-D-596):** 46 more product requests, in the register with their order; built after the present queue.

@@ -283,7 +283,11 @@ export function admitSend(
   | { ok: false; reason: string; retryAfterMs: number } {
   if (g.lockedUntil !== undefined && g.lockedUntil > now)
     return { ok: false, reason: "locked", retryAfterMs: g.lockedUntil - now };
-  if (g.lastSendAt !== undefined && g.lastSendAt + s.resendIntervalSeconds * 1000 > now)
+  if (
+    s.resendIntervalSeconds > 0 && // with none, a clock a little behind another's is no reason to wait
+    g.lastSendAt !== undefined &&
+    g.lastSendAt + s.resendIntervalSeconds * 1000 > now
+  )
     return {
       ok: false,
       reason: "resend_interval",
@@ -486,17 +490,67 @@ function admitAttemptBy(
   return { ok: true };
 }
 
-/** The answer to a try, counted on every part. */
+/**
+ * What a challenge remembers of a part before its own last try: `<lock it caused>:<failures>:<last
+ * failure>:<the try>`, each a number or empty.
+ */
+const tryRef = (part: GuardPart) => `ipb_try_${part}`;
+
+/**
+ * A try counts as a wrong one on every part when it is admitted, in the same transaction (PR-LD-30;
+ * R1-D-626): counted after the answer, any number of tries at the same moment would all be admitted.
+ * `settledBy` takes it back when the code was right.
+ */
+function countedBy(
+  g: GuardSet,
+  ref: Record<string, string>,
+  s: CustomerIdentitySettings,
+  now: number,
+): { writes: GuardWrites; ref: Record<string, string> } {
+  const writes: GuardWrites = {};
+  const marks: Record<string, string> = {};
+  for (const { part, s: own } of guardParts(g, ref, s, now)) {
+    const next = afterFailure(g[part]!, own, now);
+    writes[part] = next;
+    const { lockedUntil, failures, lastFailureAt } = g[part]!;
+    const lock = next.lockedUntil === lockedUntil ? "" : next.lockedUntil;
+    marks[tryRef(part)] = `${lock}:${failures}:${lastFailureAt ?? ""}:${now}`;
+  }
+  return { writes, ref: { ...ref, ...marks } };
+}
+
+/**
+ * The end of a counted try. Right: the failures are cleared, and a lock that this try caused ends.
+ * `undefined`, nobody could say: only its own count is taken back. Wrong: it is counted already.
+ */
 function settledBy(
   g: GuardSet,
   ref: Record<string, string>,
-  ok: boolean,
+  ok: boolean | undefined,
   s: CustomerIdentitySettings,
   now: number,
 ): GuardWrites {
   const writes: GuardWrites = {};
-  for (const { part, s: own } of guardParts(g, ref, s, now))
-    writes[part] = ok ? afterSuccess(g[part]!) : afterFailure(g[part]!, own, now);
+  if (ok === false) return writes;
+  for (const { part } of guardParts(g, ref, s, now)) {
+    const { lockedUntil, ...state } = g[part]!;
+    const [until, before, last, at] = (ref[tryRef(part)] ?? "").split(":");
+    const own = lockedUntil !== undefined && String(lockedUntil) === until;
+    const held = own || lockedUntil === undefined ? state : { ...state, lockedUntil };
+    if (ok) {
+      writes[part] = afterSuccess(held);
+      continue;
+    }
+    // The back-off counts from the failure before, unless another try has failed since.
+    const { lastFailureAt, ...rest } = held;
+    const newer = lastFailureAt !== undefined && String(lastFailureAt) !== at;
+    const since = newer ? lastFailureAt : last ? Number(last) : undefined;
+    writes[part] = {
+      ...rest,
+      failures: own ? Number(before) : Math.max(0, state.failures - 1),
+      ...(since === undefined ? {} : { lastFailureAt: since }),
+    };
+  }
   return writes;
 }
 
@@ -578,7 +632,9 @@ export interface CustomerAuthStore {
   getChallenge(tenantId: string, id: string): Promise<ChallengeRecord | undefined>;
   /**
    * Count one try at the challenge's code: refused (IPB-SEC-019) while the account is locked or
-   * backing off, and (IPB-IDN-001) when the challenge is used, expired or out of tries.
+   * backing off, and (IPB-IDN-001) when the challenge is used, expired or out of tries. An admitted
+   * try counts as a wrong one from here on, in the same transaction, so that tries at the same
+   * moment cannot all be admitted (PR-LD-30); `settle` takes it back.
    */
   attempt(
     tenantId: string,
@@ -586,11 +642,21 @@ export interface CustomerAuthStore {
     s: CustomerIdentitySettings,
     now: number,
   ): Promise<ChallengeRecord>;
-  /** The IdP's answer: a success consumes the challenge and clears failures; a failure counts. */
+  /**
+   * The answer to a counted try: a success consumes the challenge and clears the failures; a failure
+   * stays counted.
+   */
   settle(
     tenantId: string,
     id: string,
     ok: boolean,
+    s: CustomerIdentitySettings,
+    now: number,
+  ): Promise<void>;
+  /** The IdP gave no answer: take back this try's own count. Without it the try stays counted. */
+  unanswered?(
+    tenantId: string,
+    id: string,
     s: CustomerIdentitySettings,
     now: number,
   ): Promise<void>;
@@ -912,14 +978,31 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
   async attempt(tenantId: string, id: string, s: CustomerIdentitySettings, now: number) {
     const c = this.challenges.get(`${tenantId}|${id}`);
     const keys = guardKeys(c?.userId ?? "", c?.idpRef ?? {});
-    const next = attemptChecks(c, this.guardSet(tenantId, keys, now), s, now);
-    this.challenges.set(`${tenantId}|${id}`, next);
+    const g = this.guardSet(tenantId, keys, now);
+    const next = attemptChecks(c, g, s, now);
+    const counted = countedBy(g, next.idpRef, s, now);
+    this.setGuards(tenantId, keys, counted.writes);
+    this.challenges.set(`${tenantId}|${id}`, { ...next, idpRef: counted.ref });
     return { ...next };
   }
   async settle(
     tenantId: string,
     id: string,
     ok: boolean,
+    s: CustomerIdentitySettings,
+    now: number,
+  ) {
+    return this.finish(tenantId, id, ok, s, now);
+  }
+
+  async unanswered(tenantId: string, id: string, s: CustomerIdentitySettings, now: number) {
+    return this.finish(tenantId, id, undefined, s, now);
+  }
+
+  private async finish(
+    tenantId: string,
+    id: string,
+    ok: boolean | undefined,
     s: CustomerIdentitySettings,
     now: number,
   ) {
@@ -1433,20 +1516,22 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         )
       ).rows[0];
       const c = row ? toChallenge(row) : undefined;
-      const g = c
-        ? await this.lockGuards(tx, tenantId, guardKeys(c.userId, c.idpRef), now)
-        : { others: freshGuard(now) };
+      const keys = guardKeys(c?.userId ?? "", c?.idpRef ?? {});
+      const g = c ? await this.lockGuards(tx, tenantId, keys, now) : { others: freshGuard(now) };
       let result: { ok: true; c: ChallengeRecord } | { ok: false; e: unknown };
       try {
         result = { ok: true, c: attemptChecks(c, g, s, now) };
       } catch (e) {
         result = { ok: false, e };
       }
-      if (result.ok)
-        await tx.query("update connectors.customer_otp_challenge set attempts = $2 where id = $1", [
-          id,
-          result.c.attempts,
-        ]);
+      if (result.ok) {
+        const counted = countedBy(g, result.c.idpRef, s, now);
+        await this.writeGuards(tx, tenantId, keys, counted.writes);
+        await tx.query(
+          "update connectors.customer_otp_challenge set attempts = $2, idp_ref = $3::jsonb where id = $1",
+          [id, result.c.attempts, JSON.stringify(counted.ref)],
+        );
+      }
       await this.o.audit.record(tx as never, {
         action: "identity.customer.challenge.attempt",
         resourceType: "identity.customer_challenge",
@@ -1468,40 +1553,52 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     s: CustomerIdentitySettings,
     now: number,
   ) {
-    await this.mutate(
-      tenantId,
-      `identity.customer.challenge.${ok ? "verified" : "failed"}`,
-      async (tx) => {
-        const row = (
-          await tx.query<ChallengeRow>(
-            "select * from connectors.customer_otp_challenge where id = $1 for update",
-            [id],
-          )
-        ).rows[0];
-        if (!row) return;
-        const keys = guardKeys(row.user_id, row.idp_ref);
-        const g = await this.lockGuards(tx, tenantId, keys, now);
-        const writes = settledBy(g, row.idp_ref, ok, s, now);
-        await this.writeGuards(tx, tenantId, keys, writes);
-        const next = (writes.known ?? writes.others)!;
-        if (ok || row.attempts >= s.attemptsPerCode)
-          await tx.query(
-            "update connectors.customer_otp_challenge set consumed_at = $2 where id = $1 and consumed_at is null",
-            [id, iso(now)],
-          );
-        await this.o.audit.record(tx as never, {
-          action: `identity.customer.challenge.${ok ? "verified" : "failed"}`,
-          resourceType: "identity.customer_challenge",
-          resourceId: id,
-          after: ok
-            ? { verified: true }
-            : {
-                failures: next.failures,
-                locked: next.lockedUntil !== undefined && next.lockedUntil > now,
-              },
-        });
-      },
-    );
+    return this.finish(tenantId, id, ok, s, now);
+  }
+
+  async unanswered(tenantId: string, id: string, s: CustomerIdentitySettings, now: number) {
+    return this.finish(tenantId, id, undefined, s, now);
+  }
+
+  private async finish(
+    tenantId: string,
+    id: string,
+    ok: boolean | undefined,
+    s: CustomerIdentitySettings,
+    now: number,
+  ) {
+    const outcome = ok === undefined ? "unanswered" : ok ? "verified" : "failed";
+    await this.mutate(tenantId, `identity.customer.challenge.${outcome}`, async (tx) => {
+      const row = (
+        await tx.query<ChallengeRow>(
+          "select * from connectors.customer_otp_challenge where id = $1 for update",
+          [id],
+        )
+      ).rows[0];
+      if (!row) return;
+      const keys = guardKeys(row.user_id, row.idp_ref);
+      const g = await this.lockGuards(tx, tenantId, keys, now);
+      const writes = settledBy(g, row.idp_ref, ok, s, now);
+      await this.writeGuards(tx, tenantId, keys, writes);
+      const after = { ...g, ...writes };
+      const next = row.idp_ref[GUARD_REF] === "known" ? after.known! : after.others;
+      if (ok || row.attempts >= s.attemptsPerCode)
+        await tx.query(
+          "update connectors.customer_otp_challenge set consumed_at = $2 where id = $1 and consumed_at is null",
+          [id, iso(now)],
+        );
+      await this.o.audit.record(tx as never, {
+        action: `identity.customer.challenge.${outcome}`,
+        resourceType: "identity.customer_challenge",
+        resourceId: id,
+        after: ok
+          ? { verified: true }
+          : {
+              failures: next.failures,
+              locked: next.lockedUntil !== undefined && next.lockedUntil > now,
+            },
+      });
+    });
   }
 
   async createDevice(d: DeviceRecord) {
@@ -2293,9 +2390,16 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // The key that asked for the code is the only one that may use it.
     const jkt = await this.signInProof(req.dpopProof, pending.jkt);
     const c = await this.base.store.attempt(req.tenantId, req.challengeId, this.s, this.now);
-    const tokens = /^[0-9]{6}$/.test(req.code)
-      ? await this.idpVerify(c, req.code, req.dpopProof)
-      : null;
+    let tokens: IdpTokens | null = null;
+    try {
+      if (/^[0-9]{6}$/.test(req.code)) tokens = await this.idpVerify(c, req.code, req.dpopProof);
+    } catch (e) {
+      // No answer is no wrong code. If this fails too, the try stays counted.
+      await this.base.store
+        .unanswered?.(req.tenantId, c.id, this.s, this.now)
+        .catch(() => undefined);
+      throw e;
+    }
     await this.base.store.settle(req.tenantId, c.id, tokens !== null, this.s, this.now);
     if (!tokens) throw customerRefused("code", "the sign-in code is wrong");
     const { claims, raw } = await this.customerToken(tokens.accessToken);

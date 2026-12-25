@@ -4383,6 +4383,19 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7ml. One-time codes: tries at the same moment, and one address in all workspaces (`@infrabyx/connectors` minor; PR-LD-30; R1-D-626)
+
+A security fix; nothing is switched on and there is no migration.
+
+- **Every one-time code** (contact verification, customer sign-in, step-up, login change, second login, e-mail): a try counts as a wrong one when it is admitted, and the right code takes it back. Limits,
+  errors and calls are the same. When the identity provider does not answer, the try is not held against the customer; the ledger then says `identity.customer.challenge.unanswered`.
+- **`ContactVerification`** also counts the codes to one address over all workspaces: ten in ten minutes, the same setting as inside a workspace. The refusal is the usual IPB-SEC-019 (`max_sends`) with
+  `retryAfterSeconds`.
+- **Your `context` function of `PgCustomerAuthStore` is now also called with the platform's tenant** (`PLATFORM_TENANT_ID`) when you use `ContactVerification`. It must answer for the tenant it is given; one
+  that always answers with the current workspace makes every `start` fail (42501). Give a neutral service principal and no trace id there, because the platform's ledger keeps them. The retention job covers
+  these rows when it runs for the platform's tenant, as `TenantSweep` does.
+- **A store of your own** (`CustomerAuthStore`): count the failure in `attempt` and take it back in `settle(…, true)`. The new `unanswered` is optional; without it a try that nobody answered stays counted.
+
 ## 7mk. An approval request altered in the database (`@infrabyx/tenancy` minor; PR-LD-33; R1-D-625)
 
 A security fix; nothing is switched on. The engine now compares the payload of a request with the digest that was taken when it was made: when it is approved, and again before it runs, for every way to

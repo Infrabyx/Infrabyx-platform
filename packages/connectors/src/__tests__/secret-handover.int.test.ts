@@ -1,5 +1,6 @@
 // A client secret handed straight into SECRETS (connectors/0018; PR-EQ-025 (3), R1-D-556), and a
 // contact point proved on the same tables as customer sign-in (PR-EQ-012).
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MemorySecrets, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { parseBrokerSpec } from "../identity/common.js";
@@ -181,5 +182,39 @@ describe("ContactVerification on PostgreSQL (PR-EQ-012)", () => {
       "select row_to_json(t)::text as j from connectors.customer_otp_challenge t",
     );
     expect(rows.rows[0]!.j).not.toMatch(/9800000001|usr_1/);
+  });
+
+  it("PR-LD-30: counts an address over all workspaces, and does not keep who asked", async () => {
+    const v = new ContactVerification({
+      store: new PgCustomerAuthStore({
+        kernel: db.kernel,
+        audit: db.audit,
+        context: (t) => withTenant(t),
+      }),
+      sender: { send: async () => undefined },
+    });
+    const at = (tenantId: string) => ({
+      tenantId,
+      principalId: `usr_${tenantId}`,
+      session: "s-1",
+      channel: "sms" as const,
+      address: "+919800000077",
+    });
+    // At the same moment, from fourteen workspaces: ten codes go out.
+    const tenants = Array.from({ length: 14 }, (_, i) => `tnt_lots${i}`);
+    for (const t of tenants)
+      await db.admin.query(
+        "insert into tenancy.tenant (id, product, name) values ($1, 'EQ', 'Lots') on conflict do nothing",
+        [t],
+      );
+    const all = await Promise.all(tenants.map((t) => reason(v.start(at(t)))));
+    expect(all.filter((r) => r === null)).toHaveLength(10);
+    expect(all.filter((r) => r === "max_sends")).toHaveLength(4);
+    const rows = await db.admin.query<{ j: string }>(
+      "select row_to_json(t)::text as j from connectors.customer_otp_guard t where tenant_id = $1",
+      [PLATFORM_TENANT_ID],
+    );
+    expect(rows.rows.length).toBeGreaterThan(0);
+    for (const r of rows.rows) expect(r.j).not.toMatch(/9800000077|tnt_lots/);
   });
 });

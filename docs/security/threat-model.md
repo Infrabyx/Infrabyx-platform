@@ -3646,3 +3646,15 @@ A pure package: no I/O, no clock, no randomness, no settings, no logging, and no
 - **D:** an altered request stays open until a person rejects or cancels it; its timer stops after five tries and tells the checkers.
 - **Residual:** a write to `state` or `expires_at` is not caught here, and the owner of the tables can remove the trigger. Both need more than a product's own code has reason to do; the ledger holds no approval for
   such a request.
+
+### 3.337 Tries at a one-time code at the same moment, and codes to a stranger (PR-LD-30, R1-D-626)
+
+- **S (guessing a code with many tries at once):** a try is admitted and counted in one transaction under the row locks of the guard, so the back-off and the lock hold for tries at the same moment. Tested
+  on both stores with twenty at once.
+- **D (an outage locks customers out):** a try that the identity provider does not answer is taken back. A lock caused by a try whose code is right ends with it; another try's lock stays.
+- **D (codes to a stranger from many accounts):** contact verification counts an address over all workspaces, ten codes in ten minutes. The count is under a hash in the platform's tenant.
+- **D (using up a stranger's codes):** one asker can take the ten of a window; the owner of the address waits until it ends. The interval between two codes is not shared, and a refused asker takes none.
+- **I:** the hash of a mobile number can be tried out by somebody who reads the platform tenant's rows or its ledger, which keeps it with the time; the ledger also names the principal of the product's
+  context, so a product gives a neutral one.
+- **Residual:** the codes of sign-in, a login change, a second login and an e-mail address are counted for each account of a workspace only (OWNER-QUESTIONS #357). While old and new processes run side by
+  side, the old ones keep the fault.
