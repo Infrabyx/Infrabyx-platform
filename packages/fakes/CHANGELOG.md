@@ -1,5 +1,23 @@
 # @infrabyx/fakes
 
+## 1.27.0
+
+### Minor Changes
+
+- 0cef664: `FakePayments` has hosted payment pages (`createPaymentPage`, `payPage`, `cancelPaymentPage`) and `findRefund` (PR-OH-41, PR-OH-43).
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [7d4254e]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/config@1.48.0
+  - @infrabyx/crypto@1.22.19
+
 ## 1.26.3
 
 ### Patch Changes

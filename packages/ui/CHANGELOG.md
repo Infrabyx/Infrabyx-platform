@@ -1,5 +1,21 @@
 # @infrabyx/ui
 
+## 1.31.0
+
+### Minor Changes
+
+- 7d4254e: `SearchGuard` and `searchGuardText` are exported; `minLength` on `SearchGuard`, `TopSearch`, `CommandPalette` and `globalSearch` (PR-LD-32, R1-D-639). New words for a GSTIN with a person's PAN. The settings page searches from two letters.
+  The size baseline of a root import grows from 10,433 to 11,572 bytes, for the words of the message catalogue.
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+  - @infrabyx/contracts@1.106.0
+
 ## 1.30.1
 
 ### Patch Changes

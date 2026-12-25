@@ -1,5 +1,28 @@
 # @infrabyx/cms
 
+## 1.8.0
+
+### Minor Changes
+
+- 0cef664: `TenantContent`: texts that belong to one tenant, written by one of its people, published by another, read by it and its customers only, with sources and a review day (PR-UDF-147, R1-D-642). Migration `cms/0007`.
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [0cef664]
+- Updated dependencies [7d4254e]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/ui@1.31.0
+  - @infrabyx/tenancy@1.54.0
+  - @infrabyx/config@1.48.0
+  - @infrabyx/brand@1.5.2
+  - @infrabyx/crypto@1.22.19
+
 ## 1.7.1
 
 ### Patch Changes

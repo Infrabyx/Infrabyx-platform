@@ -1,5 +1,23 @@
 # @infrabyx/tenancy
 
+## 1.54.0
+
+### Minor Changes
+
+- 0cef664: `StaffRegister` keeps the platform's list of its own staff from the staff realm, for `StaffKeys`, `staffAccessReadiness` and the notices (PR-LDC-83, R1-D-640). Opt-in: run it only where the realm decides who your staff are. An approval policy can say `peopleOnly`: agents and services cannot decide then (PR-UDF-147, R1-D-642).
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [7d4254e]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/config@1.48.0
+  - @infrabyx/crypto@1.22.19
+
 ## 1.53.1
 
 ### Patch Changes

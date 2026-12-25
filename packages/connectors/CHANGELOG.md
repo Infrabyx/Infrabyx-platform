@@ -1,5 +1,28 @@
 # @infrabyx/connectors
 
+## 1.71.0
+
+### Minor Changes
+
+- 0cef664: Razorpay (PR-OH-41, PR-OH-43, R1-D-645, R1-D-646): hosted payment pages behind `paymentPages`, off by default and refused with a live key; settlement entries, and lines behind `settlementLines`; `findRefund`. **`subscription.charged`, `subscription.pending` and `subscription.halted` no longer arrive as `mandate.updated`.** Mended: an earlier refund with the same key is looked for among all refunds of the payment, not the first ten; a refund refused for a used reference is answered or unknown, never "not made"; an answer without its list is an error, never "none"; `reconcile` no longer stops at 1,000 entries in silence.
+- d30125e: `releaseUpload` checks and keeps TIFF, HEIC, text, CSV, e-mails, recordings and ZIPs, with every file inside scanned and checked like one of its own (`scanInside`; PR-EQ-055, R1-D-638). Changed on today's evidence routes (`keepOriginalAsEvidence`): a picture that names a place is stored only after the person has seen it (`place_not_shown`, `placeShown`), and one that hides a ZIP or a PDF is refused. A re-encoded copy reports `place_removed`. A photo that holds the letters `<svg` by chance is no longer refused.
+- 7d4254e: New PDF adapter `pdf-pictures` (`PdfPictures`): pages drawn as pictures for a viewer, or a PDF of such pictures, with some pages, places blacked out and a mark across the page (`drawPages`, `pdf`, `extractPages`, `redact`, `watermark`; PR-LD-29, R1-D-643). It needs the optional packages `@hyzyla/pdfium` and `sharp`.
+- 0cef664: The Keycloak adapter lists the staff of a tenant with their platform roles, `staffMembers` (PR-LDC-83, R1-D-640).
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+- Updated dependencies [0cef664]
+- Updated dependencies [7d4254e]
+  - @infrabyx/contracts@1.106.0
+  - @infrabyx/tenancy@1.54.0
+  - @infrabyx/config@1.48.0
+  - @infrabyx/crypto@1.22.19
+
 ## 1.70.0
 
 ### Minor Changes

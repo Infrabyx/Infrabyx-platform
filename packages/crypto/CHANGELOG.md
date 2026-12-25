@@ -1,5 +1,16 @@
 # @infrabyx/crypto
 
+## 1.22.19
+
+### Patch Changes
+
+- Updated dependencies [0cef664]
+- Updated dependencies [d30125e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [7d4254e]
+- Updated dependencies [0cef664]
+  - @infrabyx/contracts@1.106.0
+
 ## 1.22.18
 
 ### Patch Changes
