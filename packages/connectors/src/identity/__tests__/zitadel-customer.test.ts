@@ -25,6 +25,7 @@ interface Account {
   userId: string;
   username: string;
   state: "USER_STATE_ACTIVE" | "USER_STATE_INACTIVE";
+  human?: { phone?: { phone: string }; email?: { email: string } };
 }
 
 function laggingZitadel() {
@@ -60,11 +61,16 @@ function laggingZitadel() {
       "POST",
       "/v2/users/human",
       (r): RecordedReply => {
-        const b = body(r) as { userId: string; username: string };
+        const b = body(r) as { userId: string; username: string } & Account["human"];
         // Zitadel's unique constraints are written with the event, so they are never stale.
         if (live.has(b.userId) || [...live.values()].some((u) => u.username === b.username))
           return { status: 409, body: { code: 6, message: "User already exists" } };
-        live.set(b.userId, { userId: b.userId, username: b.username, state: "USER_STATE_ACTIVE" });
+        live.set(b.userId, {
+          userId: b.userId,
+          username: b.username,
+          state: "USER_STATE_ACTIVE",
+          human: { ...(b.phone ? { phone: b.phone } : {}), ...(b.email ? { email: b.email } : {}) },
+        });
         return { status: 201, body: { userId: b.userId } };
       },
     ],
@@ -101,7 +107,7 @@ function laggingZitadel() {
           else projected.add(u.userId);
         }
         return u
-          ? { status: 200, body: { user: { ...u, human: {} } } }
+          ? { status: 200, body: { user: { ...u, human: u.human ?? {} } } }
           : { status: 404, body: { code: 5, message: "User could not be found" } };
       },
     ],
@@ -294,6 +300,22 @@ describe("R1-D-166 a lagging user search never resolves a login to an account th
     // A 5xx is Zitadel unavailable for new sessions; nothing is created on a guess.
     await expect(p.resolve(LOGIN)).rejects.toMatchObject({ code: "IPB-IDN-002" });
     expect(z.live.size).toBe(1);
+  });
+});
+
+describe("PR-LD-48 the person's own login", () => {
+  const read = (p: Probe, sub: string) => p.accountLogin({ tid: T, sub, deviceId: "dev_1" });
+  it("is the phone or the email the account was made for, and nothing when it is neither", async () => {
+    const z = laggingZitadel();
+    const { p } = adapter(z);
+    const one = await p.resolve(LOGIN);
+    expect(await read(p, one)).toEqual({ channel: "sms", login: LOGIN });
+    const two = await p.resolve("a@example.test", "email");
+    expect(await read(p, two)).toEqual({ channel: "email", login: "a@example.test" });
+    // The number moved by hand in Zitadel, beside the username: it is not said to be the login.
+    z.live.get(one)!.human = { phone: { phone: "+919812345699" } };
+    expect(await read(p, one)).toBeUndefined();
+    expect(await read(p, "gone")).toBeUndefined();
   });
 });
 

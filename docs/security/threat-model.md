@@ -3931,6 +3931,8 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **S (a link in a consent text leads elsewhere):** `consentTextParts` takes a path of the site or an https address, never `javascript:` or `//host`.
 - **T (a consent text shown with a gap):** a missing name is refused, so the ledger's version is what the person saw.
 - **I (new event fields):** the loan events still refuse amounts, a PAN and personal data; `total_repayable` is in the offer, which holds amounts already.
+- **I (`accountLogin` tells a full phone number or address; R1-D-669):** only for the tenant and person of verified claims, never to somebody who acts for the person. **Accepted:** whoever holds the person's device session can read it, as they can read the person's data in the product; a session alone still cannot change it, that needs both codes.
+- **I (`listOwn` shows somebody else's exports; R1-D-669):** the query names the asking person, the page marker too, and row-level security keeps it inside the tenant.
 
 ### 3.368 A database nobody checked, an address in the consent record, and the platform's own clean-up (PR-LD-45, 50, 51; R1-D-668)
 

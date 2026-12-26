@@ -4412,6 +4412,12 @@ const parts = consentTextParts(text.body, { product_name }, { "Privacy Notice": 
 // [{ text: "… as the " }, { text: "Privacy Notice", href: "/legal/privacy" }, { text: " explains." }]
 ```
 
+**A person's own login, and their own exports (R1-D-669).**
+
+- **After a sign-in by passkey (PR-LD-48; minor of `contracts`, `connectors`):** `identity.accountLogin(claims)` gives `{ channel, login }`, which `startStepUp` and `startLoginChange` ask for. Take the claims of a request verified with `fresh: true`. You need not keep the address any more. `undefined`: the provider does not say; ask the person. Never log it.
+- **A page "My exports" (PR-LD-49; minor of `export`):** `exports.listOwn(ctx, { limit, before })`, newest first, up to 200 at once. Each entry is the job with `archive: { id, availableUntil, deletedAt, downloadable }`. `filesLeftOut` counts what was left out; the archive's `00 Start Here/files-left-out.csv` names each file and the reason.
+- **`goldenArchive({ ..., openSealed })`** for a map that `opens` a column.
+
 **Fields of three events (minor of `contracts`; R1-D-662).** The receiver upgrades before the sender uses them.
 
 - **`CollectionActivityLogged` (PR-UDF-151):** leave `allocation_id` out for a contact that belongs to no recovery case, and set `contact_purpose`, such as `REMINDER`. **A lender that reads these events must expect a record without an allocation.**

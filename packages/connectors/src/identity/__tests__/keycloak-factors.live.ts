@@ -508,7 +508,10 @@ export function customerFactorsLive(
             answer: await b.get(s.publicKey),
             dpopProof: proof(d),
           });
-          expect((await claimsOf(d, session.accessToken)).sub).toBe(claims.sub);
+          const again = await claimsOf(d, session.accessToken);
+          expect(again.sub).toBe(claims.sub);
+          // Nobody typed a login here: it is read for the next code (PR-LD-48).
+          expect((await p.accountLogin(again))?.login).toMatch(/^\+91/);
         } finally {
           await browser.close();
           await new Promise((r) => web.close(r));
