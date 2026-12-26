@@ -1,5 +1,16 @@
 # @infrabyx/contracts
 
+## 1.107.0
+
+### Minor Changes
+
+- 2bb7ef2: The shapes of an incident at the provider and `securityIncidentOf` (`@infrabyx/contracts/provider-incident`; PR-FBX-111, R1-D-653). `grcPersonalDataProblems` now also sees a PAN or an Aadhaar number that follows a line break or a tab.
+- b7c5246: Schemas and keys of `ReturnDue`, `ReturnGenerated`, `ReturnValidated`, `ReturnRevised` and of the five bureau events; `ReturnStatusUpdated` takes `legal_entity_id` and `run_no`, which join its key when given (PR-FBX-112, PR-FBX-114, R1-D-649).
+
+### Patch Changes
+
+- 09a31b7: `signOut` and `revokeDevice` end every live session on the device's key, a second tab's included (PR-FBX-1013, R1-D-652). Nothing to change in a product.
+
 ## 1.106.0
 
 ### Minor Changes

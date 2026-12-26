@@ -1,5 +1,20 @@
 # @infrabyx/config
 
+## 1.49.0
+
+### Minor Changes
+
+- b7c5246: `approvalActions` on a key under maker-checker: the settings guard accepts an approved request of these actions too, and `scheduleApproved` is open to such a key (PR-FBX-1011, R1-D-648). Migration `config/0015`; then run `infrabyx-migrate --settings`.
+
+### Patch Changes
+
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+
 ## 1.48.0
 
 ### Minor Changes

@@ -1,5 +1,20 @@
 # @infrabyx/registers
 
+## 1.4.1
+
+### Patch Changes
+
+- ce769e5: The version of a sealed lookup may be the UUID of an AWS Secrets Manager version (PR-FBX-110, R1-D-654). Migration `registers/0007`.
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+  - @infrabyx/tenancy@1.55.0
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.4.0
 
 ### Minor Changes

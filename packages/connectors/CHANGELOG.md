@@ -1,5 +1,25 @@
 # @infrabyx/connectors
 
+## 1.72.0
+
+### Minor Changes
+
+- ce769e5: `VaultTransit` can log in with the Kubernetes service account, as `VaultSecrets` does (one shared login, renewed before it ends), and `AwsKms` takes `replicaRegion`, which gives tenant and sealed-store keys a replica and alias in the recovery region; `scheduleKeyDeletion` now schedules every copy of a multi-Region key (PR-FBX-110, R1-D-654).
+
+### Patch Changes
+
+- 09a31b7: `signOut` and `revokeDevice` end every live session on the device's key, a second tab's included (PR-FBX-1013, R1-D-652). Nothing to change in a product.
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+  - @infrabyx/config@1.49.0
+  - @infrabyx/tenancy@1.55.0
+
 ## 1.71.0
 
 ### Minor Changes

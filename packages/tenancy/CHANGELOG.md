@@ -1,5 +1,22 @@
 # @infrabyx/tenancy
 
+## 1.55.0
+
+### Minor Changes
+
+- b7c5246: `ApprovalsEngine.openForChecker` gives the person who may decide a request its values, and writes each reading in the ledger (PR-FBX-115, R1-D-651). `infrabyx-rls-lint` knows `audit.row_changes`.
+
+### Patch Changes
+
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+  - @infrabyx/config@1.49.0
+
 ## 1.54.0
 
 ### Minor Changes

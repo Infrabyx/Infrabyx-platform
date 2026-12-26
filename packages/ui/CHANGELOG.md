@@ -1,5 +1,19 @@
 # @infrabyx/ui
 
+## 1.32.0
+
+### Minor Changes
+
+- 2bb7ef2: The screens of an incident at the provider, for its own people and for the affected tenant (PR-FBX-111, R1-D-653). A long value in a record's facts now breaks instead of covering the next one, and two review boxes have a space between them.
+
+### Patch Changes
+
+- b7c5246: The root only re-exports, and names what it takes from a client component, so that Next.js can leave out what a page does not use (PR-FBX-1010).
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+
 ## 1.31.0
 
 ### Minor Changes
