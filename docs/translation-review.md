@@ -169,3 +169,40 @@ Placeholders in braces (`{count}`, `{label}`) are filled in at run time and must
 | R1-D-537   | `ui.search.press_enter`           | Press Enter to search.                                                                                  | खोजने के लिए Enter दबाएँ।                                                                                                                   |
 | R1-D-537   | `ui.filters.bar`                  | Filter the list                                                                                         | सूची फ़िल्टर करें                                                                                                                           |
 | R1-D-537   | `ui.filters.all`                  | All                                                                                                     | सभी                                                                                                                                         |
+
+## Hindi, the incident notices (`INCIDENT_DRAFT_WORDS` in `packages/ui/src/i18n/incident-words.ts`; R1-D-653)
+
+| Key                                     | English                                                                    | Hindi (draft)                                                               |
+| --------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `ui.incident.class.DATA_BREACH`         | Data breach                                                                | डेटा उल्लंघन                                                                |
+| `ui.incident.class.UNAUTHORISED_ACCESS` | Unauthorised access                                                        | अनधिकृत पहुँच                                                               |
+| `ui.incident.class.MALWARE`             | Malware                                                                    | मैलवेयर                                                                     |
+| `ui.incident.class.DENIAL_OF_SERVICE`   | Denial of service                                                          | सेवा से इनकार का हमला                                                       |
+| `ui.incident.class.PHISHING`            | Phishing                                                                   | फ़िशिंग                                                                     |
+| `ui.incident.class.SERVICE_DISRUPTION`  | Service disruption                                                         | सेवा में रुकावट                                                             |
+| `ui.incident.class.OTHER`               | Other                                                                      | अन्य                                                                        |
+| `ui.incident.severity.SEV1`             | Severity 1 (highest)                                                       | गंभीरता 1 (सबसे अधिक)                                                       |
+| `ui.incident.severity.SEV2`             | Severity 2                                                                 | गंभीरता 2                                                                   |
+| `ui.incident.severity.SEV3`             | Severity 3                                                                 | गंभीरता 3                                                                   |
+| `ui.incident.severity.SEV4`             | Severity 4 (lowest)                                                        | गंभीरता 4 (सबसे कम)                                                         |
+| `ui.incident.status.OPEN`               | Open                                                                       | खुली                                                                        |
+| `ui.incident.status.CONTAINED`          | Contained                                                                  | नियंत्रण में                                                                |
+| `ui.incident.status.RESOLVED`           | Resolved                                                                   | हल हो गई                                                                    |
+| `ui.incident.status.CLOSED`             | Closed                                                                     | बंद                                                                         |
+| `ui.incident.col.severity`              | Severity                                                                   | गंभीरता                                                                     |
+| `ui.incident.col.status`                | Status                                                                     | स्थिति                                                                      |
+| `ui.incident.notices.title`             | Incidents at your provider                                                 | आपके प्रदाता के यहाँ हुई घटनाएँ                                             |
+| `ui.incident.notices.description`       | What your provider told you about incidents that affect your organisation. | आपके संगठन पर असर डालने वाली घटनाओं के बारे में प्रदाता ने आपको क्या बताया। |
+| `ui.incident.notices.none`              | No incident notices                                                        | घटना की कोई सूचना नहीं                                                      |
+| `ui.incident.notices.none_why`          | Your provider has not reported an incident that affects you.               | आपके प्रदाता ने आप पर असर डालने वाली कोई घटना नहीं बताई है।                 |
+| `ui.incident.notice.first`              | {class}, detected {detected}                                               | {class}, {detected} को पता चला                                              |
+| `ui.incident.notice.more`               | {class}, detected {detected}: update {n}                                   | {class}, {detected} को पता चला: अपडेट {n}                                   |
+| `ui.incident.notice.reference`          | Reference                                                                  | संदर्भ                                                                      |
+| `ui.incident.notice.sent`               | Sent to you                                                                | आपको भेजा गया                                                               |
+| `ui.incident.notice.late`               | {at}, later than two hours after detection                                 | {at}, पता चलने के दो घंटे से अधिक बाद                                       |
+| `ui.incident.notice.report_due`         | Your own report to RBI is due by                                           | RBI को आपकी अपनी रिपोर्ट की अंतिम समय-सीमा                                  |
+| `ui.incident.notice.data`               | Your data that is affected                                                 | आपका प्रभावित डेटा                                                          |
+| `ui.incident.notice.data_none`          | None known so far                                                          | अभी तक कोई ज्ञात नहीं                                                       |
+| `ui.incident.notice.opened`             | Opened for you                                                             | आपके लिए खोला गया                                                           |
+| `ui.incident.notice.known`              | What is known                                                              | क्या पता है                                                                 |
+| `ui.incident.notice.not_known`          | What is not known yet                                                      | अभी क्या पता नहीं है                                                        |

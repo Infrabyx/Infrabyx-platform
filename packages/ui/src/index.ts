@@ -51,6 +51,7 @@ export * from "./components/mobile.js";
 export * from "./components/feedback.js";
 export { DialogKeys } from "./components/feedback-client.js";
 export * from "./components/changes.js";
+export * from "./components/incidents.js";
 export * from "./components/notifications.js";
 export * from "./components/arrange.js";
 export * from "./components/settings-core.js";

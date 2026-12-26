@@ -232,7 +232,7 @@ p.ibx-state__title { font-size: inherit; }
 .ibx-skeleton--cards .ibx-skeleton__line { width: 16rem; height: 8rem; }
 .ibx-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-6); }
 .ibx-facts dt { font-weight: 600; color: var(--color-text-muted); }
-.ibx-facts dd { margin: 0; }
+.ibx-facts dd { margin: 0; overflow-wrap: anywhere; }
 .ibx-steps { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); list-style: decimal inside; margin: 0 0 var(--space-4); padding: 0; }
 .ibx-steps [aria-current="step"] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; }
 .ibx-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--space-4); }
@@ -800,6 +800,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-settings.ibx-settings-customise--page .ibx-settings-customise__form .ibx-button.ibx-button { min-height: max(2.75rem, var(--control-min, 2.75rem)); min-width: 2.75rem; }
 .ibx-settings-empty { color: var(--color-text-muted); }
 .ibx-review { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.ibx-review + .ibx-review, .ibx-table-wrap + .ibx-review { margin-top: var(--space-6); }
 .ibx-review__title { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
 .ibx-review__subtitle { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-base); }
 .ibx-review__diff { width: 100%; border-collapse: collapse; }

@@ -5,3 +5,4 @@ export * from "./mirror.js";
 export * from "./room.js";
 export * from "./centre.js";
 export * from "./sweep.js";
+export * from "./incidents.js";

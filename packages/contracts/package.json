@@ -44,6 +44,10 @@
       "types": "./dist/modules.d.ts",
       "default": "./dist/modules.js"
     },
+    "./provider-incident": {
+      "types": "./dist/provider-incident.d.ts",
+      "default": "./dist/provider-incident.js"
+    },
     "./module-lifecycle": {
       "types": "./dist/module-lifecycle.d.ts",
       "default": "./dist/module-lifecycle.js"
