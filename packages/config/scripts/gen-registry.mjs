@@ -162,6 +162,8 @@ const defs = doc.keys.map((k) => {
           })),
         }
       : {}),
+    // PR-FBX-1011; the registry checks them when it is built.
+    ...(k.approval_actions !== undefined ? { approvalActions: k.approval_actions } : {}),
     ...(k.ui_group !== undefined ? { uiGroup: k.ui_group } : {}),
     ...(k.levels_allowed !== undefined ? { levelsAllowed: k.levels_allowed } : {}),
     ...(k.step_up !== undefined ? { stepUp: k.step_up } : {}),

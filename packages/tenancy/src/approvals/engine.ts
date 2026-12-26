@@ -144,6 +144,15 @@ export interface CheckableApproval {
   approvals: number;
 }
 
+/** What a checker is shown before deciding: the request and the values it was made with. */
+export interface OpenedApproval {
+  record: ApprovalRecord;
+  payload: Record<string, unknown>;
+}
+
+/** The ledger entry of one such read (PR-FBX-115). */
+export const APPROVAL_OPEN_ACTION = "approvals.request.open";
+
 export interface CheckablePage {
   items: CheckableApproval[];
   /** Opaque; pass it back as `cursor` for the next page. Null when there is none. */
@@ -514,6 +523,10 @@ function storedDiff(
   return { fields: [...fields].sort() };
 }
 
+/** Whether a mutation of `ctx` would join an ambient one; a kernel without ambient ones never does. */
+const joinsAmbient = (kernel: MutationKernel, ctx: KernelContext): boolean =>
+  (kernel as { joinsAmbient?: (c: KernelContext) => boolean }).joinsAmbient?.(ctx) === true;
+
 export function riskPolicyFor(action: string, risk: Risk): RiskPolicy {
   return action === TENANT_DELETE_ACTION ? TENANT_DELETE_POLICY : RISK_POLICY[risk];
 }
@@ -754,6 +767,65 @@ export class ApprovalsEngine implements ApprovalGateway {
         nextCursor: found.length > limit ? (page[page.length - 1]?.key ?? null) : null,
       };
     });
+  }
+
+  /**
+   * The values of a pending request, opened for a person who may decide it now (Finbyx PR-FBX-115):
+   * the same rule as `decide`, and under both the person's ids. A request above INTERNAL keeps only
+   * the names of its changed fields in `diff`, so without this a checker sees no amount or date. Each
+   * call writes one ledger entry that names the request, never a value, and answers only once that
+   * entry is committed; so it is refused inside an ambient mutation. Never an agent, a service, an
+   * elevated or a break-glass session. An altered request is refused, as in `decide`.
+   */
+  async openForChecker(ctx: KernelContext, id: string): Promise<OpenedApproval> {
+    if (isAgentPrincipal(ctx))
+      throw new IpbError("IPB-SEC-004", { detail: "an agent never opens a request" });
+    if (ctx.principal.type !== "user" || ctx.act || ctx.breakGlassGrantId || ctx.elevationGrantId)
+      throw new IpbError("IPB-SEC-005", {
+        detail: "a request is opened by the person who may decide it, as themselves",
+      });
+    if (joinsAmbient(this.o.kernel, ctx))
+      throw new KernelGuardError(
+        "a request is opened outside an ambient mutation: its entry must outlive that one",
+      );
+    return this.mutate(
+      ctx,
+      async (tx) => {
+        const row = await this.load(tx, id, false);
+        await this.assertNotExpired(tx, row);
+        if (row.state !== "pending") throw new ConflictError(`approval ${id} is ${row.state}`);
+        const who = this.checkerOf(tx);
+        const person = await who.person();
+        const mine = [
+          ctx.principal.id,
+          ...(ctx.principal.subject ? [ctx.principal.subject] : []),
+          ...(person ? [person.userId, person.subject] : []),
+        ];
+        if (mine.includes(row.maker_id))
+          throw new IpbError("IPB-SEC-007", { meta: { request_id: id } });
+        const record = await this.record(tx, row);
+        const refusal = await this.checkerRefusal(who, row, record.currentLevel);
+        if (refusal) throw refusal;
+        const decided = await tx.query(
+          "select 1 from tenancy.approval_decision where request_id = $1 and checker_id = any($2::text[])",
+          [id, mine],
+        );
+        if (decided.rows.length) throw new ConflictError("this checker has already decided");
+        const payload = await this.payloadOf(tx, row);
+        await this.o.audit.record(tx, {
+          action: APPROVAL_OPEN_ACTION,
+          resourceType: "approval_request",
+          resourceId: id,
+          after: {
+            action: row.action,
+            payload_class: row.payload_class,
+            ...(record.currentLevel !== null ? { level: record.currentLevel } : {}),
+          },
+        });
+        return { record, payload };
+      },
+      { action: APPROVAL_OPEN_ACTION },
+    );
   }
 
   /** Approve or reject. Agents never check (IPB-02-10); the maker never checks (IPB-SEC-007). */

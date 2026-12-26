@@ -169,12 +169,19 @@ export const RETURN_STATUSES = [
 export const RETURN_PERIOD =
   /^(?:\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?|-Q[1-4]|-H[12])?|FY\d{4}-\d{2})$/;
 
-/** Idempotency key (return_code, period, status). `ack_ref` with ACKNOWLEDGED, and only then or REJECTED. */
+/**
+ * Idempotency key (return_code, period, status), and `legal_entity_id` and `run_no` when they are
+ * given (PR-FBX-112 (1)): without them a group's second entity and a revised run repeat the first
+ * one's key. A producer that starts to send one sends it on every event of that return. `ack_ref` with ACKNOWLEDGED, and only then or REJECTED. */
 export const ReturnStatusUpdatedData = z
   .object({
     return_code: z.string().regex(/^[A-Z0-9][A-Z0-9_.-]{1,63}$/),
     period: z.string().regex(RETURN_PERIOD, "a reporting period (see RETURN_PERIOD)"),
     status: z.enum(RETURN_STATUSES),
+    /** The reporting legal entity; part of the key when given. */
+    legal_entity_id: ref.max(64).optional(),
+    /** The run of the return, 1 for the first and one more for each revision; part of the key. */
+    run_no: z.number().int().min(1).max(10_000).optional(),
     /** The regulator's acknowledgement (or rejection) reference. */
     ack_ref: ref.optional(),
     reason_code: code.optional(),
@@ -347,6 +354,8 @@ export interface GrcEventSpec {
   schema: z.ZodType;
   /** The fields of the Specification's idempotency key, in its order. */
   idempotency: readonly string[];
+  /** Fields that join the key when the data holds them; absent for most events. */
+  idempotencyWhenGiven?: readonly string[];
   /** A regulated message (§3.6): none of the GRC events is. */
   regulated: boolean;
   /** Product → GRC system (LDC or the RE's), or the obligation catalogue → products. */
@@ -359,12 +368,14 @@ const spec = (
   schema: z.ZodType,
   idempotency: readonly string[],
   direction: GrcEventSpec["direction"] = "TO_GRC",
+  idempotencyWhenGiven?: readonly string[],
 ): GrcEventSpec => ({
   type,
   schema,
   idempotency,
   regulated: (REGULATED_MESSAGE_EVENTS as readonly string[]).includes(name),
   direction,
+  ...(idempotencyWhenGiven ? { idempotencyWhenGiven } : {}),
 });
 
 /** Every §6.15 GRC event with a schema, by its Specification name. */
@@ -396,6 +407,8 @@ export const GRC_EVENTS = Object.freeze({
     RETURN_STATUS_UPDATED_TYPE,
     ReturnStatusUpdatedData,
     ["return_code", "period", "status"],
+    "TO_GRC",
+    ["legal_entity_id", "run_no"],
   ),
   PolicyAttested: spec("PolicyAttested", POLICY_ATTESTED_TYPE, PolicyAttestedData, [
     "policy_id",
@@ -413,5 +426,7 @@ export type GrcEventName = keyof typeof GRC_EVENTS;
 
 /** The idempotency key of one event's data, as `field=value` pairs joined by `|`. */
 export function grcIdempotencyKey(name: GrcEventName, data: Record<string, unknown>): string {
-  return GRC_EVENTS[name].idempotency.map((f) => `${f}=${String(data[f])}`).join("|");
+  const s: GrcEventSpec = GRC_EVENTS[name];
+  const given = (s.idempotencyWhenGiven ?? []).filter((f) => data[f] !== undefined);
+  return [...s.idempotency, ...given].map((f) => `${f}=${String(data[f])}`).join("|");
 }

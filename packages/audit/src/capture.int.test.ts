@@ -308,4 +308,63 @@ describe("@IPB-02-51 statutory audit capture (audit/0003, R1-D-25)", () => {
   it("rls-lint passes with the capture tables", async () => {
     expect(await lintRls(db.admin, { schemas: ["audit", "books"] })).toEqual([]);
   });
+
+  it("reads one row's changes through the index, in the caller's own tenant alone (PR-FBX-116)", async () => {
+    const c = ctx("tnt_rows");
+    const other = ctx("tnt_rows_b");
+    await post(c, "insert into books.journal_line values ('r1', 'tnt_rows', '1001', 1)", []);
+    await post(other, "insert into books.journal_line values ('r2', 'tnt_rows_b', '1001', 1)", []);
+    for (const n of [2, 3, 4])
+      await post(c, "update books.journal_line set amount = $1 where id = 'r1'", [n]);
+    const q = { table: "books.journal_line", rowKey: { id: "r1" } };
+    const all = await capture.row(c, q);
+    expect(all.map((r) => JSON.parse(r.after_values!).amount)).toEqual([4, 3, 2, 1]);
+    // The same entries as the general reader's, so their hashes still verify.
+    expect([...all].reverse()).toEqual(await capture.query(c, q));
+    const page = await capture.row(c, { ...q, limit: 2 });
+    const next = await capture.row(c, { ...q, beforeSeq: page[1]!.seq, limit: 2 });
+    expect([...page, ...next]).toEqual(all);
+
+    // Another tenant's row, another table, another key and a missing tenant answer nothing.
+    expect(await capture.row(other, q)).toEqual([]);
+    expect(await capture.row(c, { ...q, rowKey: { id: "r2" } })).toEqual([]);
+    expect(await capture.row(c, { ...q, table: "books.other" })).toEqual([]);
+    for (const limit of [0, 501, 1.5])
+      await expect(capture.row(c, { ...q, limit })).rejects.toThrow(RangeError);
+    const direct = db.admin;
+    {
+      await direct.query("begin");
+      await direct.query("set local role app_ro");
+      const none = await direct.query(
+        `select 1 from audit.row_changes('books.journal_line', '{"id":"r1"}', null, 50)`,
+      );
+      expect(none.rows).toEqual([]);
+      await direct.query("rollback");
+      // Nobody but the application's two roles may call it.
+      const may = await direct.query<{ rolname: string; ok: boolean }>(
+        `select rolname, has_function_privilege(oid, 'audit.row_changes(text, jsonb, bigint, integer)', 'execute') as ok
+           from pg_roles where rolname in ('app_rw', 'app_ro', 'app_migrate') order by 1`,
+      );
+      expect(may.rows).toEqual([
+        { rolname: "app_migrate", ok: false },
+        { rolname: "app_ro", ok: true },
+        { rolname: "app_rw", ok: true },
+      ]);
+      // As the function's owner the index serves the whole key; under the tenant's policy it does not.
+      const plan = async (role: string) => {
+        await direct.query("begin");
+        await direct.query("set local enable_seqscan = off");
+        await direct.query(`set local role ${role}`);
+        await direct.query("select set_config('app.tenant_id', 'tnt_rows', true)");
+        const r = await direct.query<{ "QUERY PLAN": string }>(
+          `explain select * from audit.capture where tenant_id = current_setting('app.tenant_id', true)
+             and table_name = 'books.journal_line' and row_key = '{"id":"r1"}'::jsonb`,
+        );
+        await direct.query("rollback");
+        return r.rows.map((x) => x["QUERY PLAN"]).join("\n");
+      };
+      expect(await plan("capture_writer")).toMatch(/Index Cond:.*row_key/);
+      expect(await plan("app_rw")).not.toMatch(/Index Cond:.*row_key/);
+    }
+  });
 });

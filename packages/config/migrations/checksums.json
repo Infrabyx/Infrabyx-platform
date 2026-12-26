@@ -12,5 +12,6 @@
   "0011_setting_guard_removal.sql": "f9943be48f5eaedab6853c4404a0ed23a74145e68ee7b54097459b30b5105a73",
   "0012_setting_guard_switch_off.sql": "42e8ec4cfacf2a5e2229ee59e556602c42fddcf653c9f49c18d4d2a5c2d1f8f9",
   "0013_table_layout_spacious.sql": "cad80bf45c11ea59436d85430a47aa0b19c036d326811994a4b95946ce60dfc0",
-  "0014_setting_guard_custom_fields.sql": "6e07b0d564f30f0457480303c3f3f723d56a4d3372d6a8db5eec36d7a57f8925"
+  "0014_setting_guard_custom_fields.sql": "6e07b0d564f30f0457480303c3f3f723d56a4d3372d6a8db5eec36d7a57f8925",
+  "0015_setting_guard_approval_actions.sql": "1098ab06ec3477bf3e1a66d48f3abe4b3b4b81d593543bde13360c260df85263"
 }

@@ -426,4 +426,16 @@ describe("@IPB-07-AT settings attention (the 05:45 addendum's reads)", () => {
     for (const withinDays of [0, 91, 1.5])
       await expect(s.svc.attention(s.head, { withinDays })).rejects.toThrow(/1 to 90/);
   });
+
+  it("names further approval actions only for a key under maker-checker (PR-FBX-1011)", () => {
+    const with_ = (over: Partial<SettingDef>) =>
+      definitionErrors({ ...plainMc, approvalActions: ["com.policy.loosen"], ...over }).join("; ");
+    expect(with_({})).toBe("");
+    expect(with_({ mc: false })).toMatch(/needs maker-checker/);
+    expect(with_({ locked: true })).toMatch(/not locked/);
+    expect(with_({ approvalActions: [] })).toMatch(/1 to 8 actions/);
+    expect(with_({ approvalActions: ["loosen"] })).toMatch(/action names/);
+    expect(with_({ approvalActions: ["a.b", "a.b"] })).toMatch(/twice/);
+    expect(with_({ approvalActions: ["settings.setting.change"] })).toMatch(/always applies/);
+  });
 });

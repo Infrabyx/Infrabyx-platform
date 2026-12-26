@@ -3830,3 +3830,36 @@ Texts that a tenant writes for its customers are in `cms.tenant_content`, apart 
 - **I (a loan or a person in a bill):** strict shapes: an unknown field is refused by who sends and who receives. References are read for a PAN, Aadhaar number, phone number and e-mail. **Accepted:** a GSTIN holds a PAN, a person's own in a sole proprietorship; a tax invoice must have it. A quantity and an invoice number are not read, because a count of ten digits looks like a phone number; both have a strict form.
 - **S, T:** the three signed types are regulated messages (§3.6); an entitlement also carries the Hub's own signature. The shapes check the form, and the receiver checks the signature.
 - **T (counted twice):** each has the Specification's key, with the tenant where it has it. A plan's revenue has a meter that ends with the plan, because that key has no plan.
+
+### 3.353 A checker reads the values of a request (PR-FBX-115, R1-D-651)
+
+Until now a checker saw the names of the changed fields only. The values are of any class, up to SENSITIVE.
+
+- **I (somebody reads who may not decide):** the rule is the one of `decide`, in the same transaction: pending, not over, this level, this person's roles and entity now, not the maker under the user's id or the subject, not somebody who has decided. A tenant reads its own requests only.
+- **E (an agent, a service, a session with borrowed rights):** refused before anything is read.
+- **R:** the entry is written and committed before the values are given back; inside an ambient mutation (`kernel.ambient`) the call is refused, because that one could still be undone. The entry holds no value.
+- **T:** the payload is checked against the hash the request was made with, as in `decide`.
+- **Accepted:** a checker who may decide can read, and then decide nothing. The ledger shows it.
+
+### 3.354 A product's own approval in front of the settings guard (PR-FBX-1011, R1-D-648)
+
+Changes §3.287 in one point: the guard's list of accepted actions is no longer one fixed name.
+
+- **E (an action nobody meant):** only a key's rule names actions, 1 to 8. The rules come from the registry and are written by the migration role; the application role cannot write them.
+- **T (a request about something else):** key, tier, scope and value are compared with the payload, as before. For a named action a sealed payload is refused, because the database cannot read it, and so is one that leaves out any of the four: a missing value is not an approved removal. The service checks the action too, for a database whose rules are not loaded yet.
+- **T (the same approval twice, too early or with too few people):** unchanged: each request once, after its delay, with its approvals.
+- A key under no maker-checker, or a locked one, cannot have such a list.
+
+### 3.355 The changes of one row, read with the capture's own rights (PR-FBX-116, R1-D-650)
+
+`audit.row_changes` is `SECURITY DEFINER`: row-level security keeps PostgreSQL from using the index for a JSON key.
+
+- **I (another tenant's changes):** the function takes no tenant. It uses the transaction's, in the words of the table's own policy, and without one it gives nothing. Only `app_rw` and `app_ro` may call it, who read the same rows before.
+- **E:** a fixed search path, one query, no dynamic SQL, no write. It is on the reviewed list of `infrabyx-rls-lint`.
+- **D:** at most 500 changes in a call.
+
+### 3.356 Events of returns and bureau files (PR-FBX-112, PR-FBX-114 (1), R1-D-649)
+
+- **I (a borrower in an event):** the known fields are checked by form; an unknown field passes, as for the other Ecosystem events. A bureau event also refuses fields named for an account number, a name, an address or an identity number, at any depth, and values that read as PAN, Aadhaar, phone number or e-mail. **Accepted:** a loan account number under a harmless name cannot be told from a reference.
+- **T (a revised return dropped as a copy):** entity and run join the key of `ReturnStatusUpdated` when they are given.
+- **R:** `BureauFileSubmitted` is a regulated message (§3.6).

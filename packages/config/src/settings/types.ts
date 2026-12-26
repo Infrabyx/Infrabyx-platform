@@ -119,6 +119,14 @@ export interface SettingDef {
    * roles are not among the action's checker roles or that needs fewer checkers than the risk class asks for.
    */
   checkerLevels?: readonly SettingCheckerLevel[];
+  /**
+   * Keys under maker-checker only (PR-FBX-1011): 1 to 8 further approval actions, such as
+   * `com.policy.loosen`, whose approved request may carry this key's value beside
+   * `settings.setting.change`. The product's executor stores it with `applyApproved` or
+   * `scheduleApproved`. The request's payload holds `key`, `tier`, `scopeId` and `value` at its top
+   * level and is not sealed: the database guard compares all four.
+   */
+  approvalActions?: readonly string[];
   /** The settings page's section, a lowercase slug (default: the key's first segment). */
   uiGroup?: string;
   /** The tiers it may be set at, narrowing what `tier` and the `…Override` flags allow. */

@@ -177,6 +177,33 @@ export async function selectCapture(tx: Tx, f: CaptureFilter = {}): Promise<Capt
   return r.rows.map(toEntry);
 }
 
+export interface RowCaptureQuery {
+  /** The registered table, as `schema.table`. */
+  table: string;
+  /** The row key, as the registered key columns' values (e.g. `{ id: "jrn_…" }`). */
+  rowKey: Record<string, unknown>;
+  /** The next page: only changes before this `seq`. */
+  beforeSeq?: number;
+  /** 1 to 500 changes; 50 unless given. */
+  limit?: number;
+}
+
+/**
+ * One row's captured changes in the caller's own tenant, the newest first (Finbyx PR-FBX-116;
+ * `audit.row_changes`, audit/0014). `selectCapture` with a row key reads every captured change of
+ * the table: row security keeps PostgreSQL from comparing a jsonb key in the index.
+ */
+export async function selectRowCapture(tx: Tx, q: RowCaptureQuery): Promise<CaptureEntry[]> {
+  const limit = q.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500)
+    throw new RangeError("a row's changes are read 1 to 500 at a time");
+  const r = await tx.query<Row>(
+    `select ${COLUMNS} from audit.row_changes($1, $2::jsonb, $3::bigint, $4) c order by c.seq desc`,
+    [q.table, JSON.stringify(q.rowKey), q.beforeSeq ?? null, limit],
+  );
+  return r.rows.map(toEntry);
+}
+
 /** The tenant's capture lane heads as PostgreSQL holds them (none when nothing was captured). */
 export async function captureLanes(tx: Tx): Promise<LaneHead[]> {
   const r = await tx.query<{ lane: number; lane_seq: string; entry_hash: string }>(
@@ -200,6 +227,11 @@ export class StatutoryCapture {
   /** The captured changes of the context tenant (auditors, the export slice). */
   query(ctx: KernelContext, f: CaptureFilter = {}): Promise<CaptureEntry[]> {
     return this.o.kernel.read(ctx, (tx) => selectCapture(tx, f));
+  }
+
+  /** One row's captured changes, the newest first (`selectRowCapture`). */
+  row(ctx: KernelContext, q: RowCaptureQuery): Promise<CaptureEntry[]> {
+    return this.o.kernel.read(ctx, (tx) => selectRowCapture(tx, q));
   }
 
   /**

@@ -91,6 +91,21 @@ describe("§6.15 GRC events (PR-FBX-51)", () => {
     );
   });
 
+  it("keys a return's status by its entity and run when they are given (PR-FBX-112)", () => {
+    const key = (over: object) => grcIdempotencyKey("ReturnStatusUpdated", { ...ret, ...over });
+    const plain = key({});
+    expect(plain.startsWith("return_code=")).toBe(true);
+    expect(plain).not.toMatch(/undefined|legal_entity_id|run_no/);
+    expect(key({ legal_entity_id: "ent_b", run_no: 2 })).toBe(
+      `${plain}|legal_entity_id=ent_b|run_no=2`,
+    );
+    expect(
+      ReturnStatusUpdatedData.safeParse({ ...ret, legal_entity_id: "ent_b", run_no: 2 }).success,
+    ).toBe(true);
+    for (const over of [{ run_no: 0 }, { run_no: "2" }, { legal_entity_id: "Asha Finance Ltd" }])
+      expect(ReturnStatusUpdatedData.safeParse({ ...ret, ...over }).success).toBe(false);
+  });
+
   it("takes the Specification's fields", () => {
     expect(ControlTestResultPublishedData.safeParse(ctr).success).toBe(true);
     expect(ComplianceIssueRaisedData.safeParse(issue).success).toBe(true);

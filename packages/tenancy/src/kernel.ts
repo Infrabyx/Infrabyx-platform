@@ -1098,6 +1098,14 @@ export class PgKernel implements MutationKernel {
   }
 
   /**
+   * Whether this call would join an open ambient mutation of `ctx`'s tenant, and so share its fate
+   * (PR-FBX-115): what must stay written once its answer is given is not done there.
+   */
+  joinsAmbient(ctx: KernelContext): boolean {
+    return this.ambientFrame.getStore()?.scope.ctx.tenantId === ctx.tenantId;
+  }
+
+  /**
    * A mutation that every `mutate` on this kernel made within `fn` joins (Udofin PR-UDF-033 (1),
    * Finbyx PR-FBX-21 (1); R1-D-48): a service that opens its own mutation then runs in the caller's
    * transaction, so `idempotent(tx, …)` can wrap a handler whose services each call `mutate`. Each
