@@ -1,6 +1,6 @@
 -- Erasing stored files (PR-LD-24; docs/phases/R1-deletion-plan.md, approved 24 Dec 2026; R1-D-673).
--- Off: a row is written only in a batch of an erasure, and an erasure needs the owner's yes. One row
--- for each file that a batch has tried, so that a long list goes on where it stopped.
+-- Off: a row is written only by an erasure, and an erasure needs the owner's yes. One row for each file:
+-- what the store held when the data was closed, and what became of it.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
@@ -9,14 +9,22 @@ create table connectors.object_erasure (
   erasure_id text        not null check (erasure_id ~ '^ers_[0-9A-HJKMNP-TV-Z]{26}$'),
   -- SHA-256 of the storage key.
   file_hash  text        not null check (file_hash ~ '^[0-9a-f]{64}$'),
-  tried_at   timestamptz not null default clock_timestamp(),
+  -- What the store held at the closing: buckets and ids of versions. Nothing else may go. Null in a
+  -- repetition whose look found an obstacle.
+  held       text[]      check (cardinality(held) <= 10000),
+  tried_at   timestamptz,
+  -- Why the last try left it: the store's own reason.
+  reason     text        check (reason ~ '^[a-z_]{1,40}$'),
   -- No version of it is left, in any region.
   erased_at  timestamptz,
-  primary key (tenant_id, erasure_id, file_hash)
+  primary key (tenant_id, erasure_id, file_hash),
+  check (erased_at is null or reason is null)
 );
 comment on column connectors.object_erasure.tenant_id is 'dataclass:INTERNAL';
 comment on column connectors.object_erasure.erasure_id is 'dataclass:INTERNAL';
 comment on column connectors.object_erasure.file_hash is 'dataclass:INTERNAL';
+comment on column connectors.object_erasure.held is 'dataclass:INTERNAL';
+comment on column connectors.object_erasure.reason is 'dataclass:INTERNAL';
 comment on column connectors.object_erasure.tried_at is 'dataclass:INTERNAL';
 comment on column connectors.object_erasure.erased_at is 'dataclass:INTERNAL';
 
@@ -26,17 +34,30 @@ create policy object_erasure_tenant on connectors.object_erasure for all
   using (tenant_id = current_setting('app.tenant_id', true))
   with check (tenant_id = current_setting('app.tenant_id', true));
 revoke all on connectors.object_erasure from public;
-grant select, insert, update (tried_at, erased_at) on connectors.object_erasure to app_rw;
+grant select, insert, update (held, tried_at, reason, erased_at) on connectors.object_erasure to app_rw;
 grant select on connectors.object_erasure to app_ro;
 
 create function connectors.object_erasure_rules() returns trigger
   language plpgsql security invoker set search_path = pg_catalog as $$
+declare
+  act text := coalesce(current_setting('app.action', true), '');
 begin
   -- Only a file that this erasure names.
-  if tenancy.erasure_in_batch(new.erasure_id) and (tg_op = 'INSERT' or old.erased_at is null)
-     and exists (select 1 from unnest(tenancy.erasure_targets(new.erasure_id)) t
-                  where encode(sha256(convert_to(t, 'UTF8')), 'hex') = new.file_hash) then
-    return new;
+  if exists (select 1 from unnest(tenancy.erasure_targets(new.erasure_id)) t
+              where encode(sha256(convert_to(t, 'UTF8')), 'hex') = new.file_hash) then
+    -- The closing notes what is there; a repetition after a restore notes it again.
+    if num_nulls(new.tried_at, new.reason, new.erased_at) = 3
+       and ((tg_op = 'INSERT' and act = 'tenancy.erasure.close' and new.held is not null)
+            or act = 'tenancy.erasure.repeat') then
+      return new;
+    end if;
+    -- A batch notes each try, with the time of the database.
+    if tg_op = 'UPDATE' and tenancy.erasure_in_batch(new.erasure_id) and old.erased_at is null
+       and new.held is not null and (old.held is null or new.held = old.held) then
+      new.tried_at := clock_timestamp();
+      if new.erased_at is not null then new.erased_at := clock_timestamp(); end if;
+      return new;
+    end if;
   end if;
   raise exception 'connectors.object_erasure is written by an erasure only' using errcode = '42501';
 end $$;

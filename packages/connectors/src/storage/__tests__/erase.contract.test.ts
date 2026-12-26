@@ -138,11 +138,11 @@ describe("eraseObject", () => {
       await s.put(key, enc("two"), { bucketClass: cls });
       await s.delete(key);
       expect(await all(bucket(cls), key)).toHaveLength(3);
-      expect(await s.eraseObject(key)).toEqual({ versions: 2, markers: 1, replica: null });
+      expect(await s.eraseObject(key)).toMatchObject({ versions: 2, markers: 1, replica: null });
       expect(await all(bucket(cls), key)).toEqual([]);
       expect((await s.get(neighbour)).body).toEqual(enc("other"));
       // Again, as a job does after a failure.
-      expect(await s.eraseObject(key)).toEqual({ versions: 0, markers: 0, replica: null });
+      expect(await s.eraseObject(key)).toMatchObject({ versions: 0, markers: 0, replica: null });
     }
   });
 
@@ -202,7 +202,9 @@ describe("eraseObject", () => {
     await s.put(key, enc("one"), { bucketClass: "GENERAL" });
     await s.put(key, enc("two"), { bucketClass: "GENERAL" });
     await s.delete(key);
-    const found = { versions: 2, markers: 1, replica: null };
+    const found = expect.objectContaining({ versions: 2, markers: 1, replica: null, uploads: 0 });
+    const { found: ids } = await s.previewErasure(key);
+    expect(new Set(ids).size).toBe(2);
     expect(await s.previewErasure(key)).toEqual(found);
     expect(await all(bucket("GENERAL"), key)).toHaveLength(3);
     const before = { notAfter: new Date(Date.now() - 60_000) };
@@ -214,7 +216,13 @@ describe("eraseObject", () => {
     await expect(store().previewErasure(key)).rejects.toMatchObject({ code: "IPB-PORT-001" });
     const after = { notAfter: new Date(Date.now() + 60_000) };
     expect(await s.eraseObject(key, after)).toEqual(found);
-    expect(await s.previewErasure(key)).toEqual({ versions: 0, markers: 0, replica: null });
+    expect(await s.previewErasure(key)).toEqual({
+      versions: 0,
+      markers: 0,
+      replica: null,
+      uploads: 0,
+      found: [],
+    });
   });
 
   it("goes on once the retention is over", async () => {
@@ -250,7 +258,7 @@ describe("eraseObject", () => {
         LegalHold: { Status: "ON" },
       }),
     );
-    expect(await s.eraseObject(key)).toEqual({
+    expect(await s.eraseObject(key)).toMatchObject({
       versions: 1,
       markers: 0,
       replica: { versions: 1, markers: 0 },
@@ -316,8 +324,10 @@ describe("eraseObject", () => {
     await expect(s.eraseObject(key)).rejects.toMatchObject(refused("legal_hold"));
     s.objects.get(key)!.legalHold = false;
     await s.delete(key);
-    expect(await s.eraseObject(key)).toEqual({ versions: 1, markers: 1, replica: null });
-    expect(await s.eraseObject(key)).toEqual({ versions: 0, markers: 0, replica: null });
+    const { found } = await s.previewErasure(key);
+    await expect(s.eraseObject(key, { only: [] })).rejects.toMatchObject(refused("newer"));
+    expect(await s.eraseObject(key, { only: found })).toMatchObject({ versions: 1, markers: 1 });
+    expect(await s.eraseObject(key, { only: found })).toMatchObject({ versions: 0, found: [] });
     const [audit, kept] = [newKey(), newKey()];
     await s.put(audit, enc("a"), { bucketClass: "AUDIT" });
     await expect(s.eraseObject(audit)).rejects.toMatchObject(refused("audit"));

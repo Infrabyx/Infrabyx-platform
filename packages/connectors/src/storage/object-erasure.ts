@@ -2,11 +2,12 @@
 // R1-D-673): the handler `objects` for `Erasures` of @infrabyx/tenancy, which asks, approves, waits
 // and keeps the order. Off until the owner's yes for a product: nothing here runs by itself.
 //   request  every file is looked at in every region. One that is missing, locked or on hold refuses.
-//   close    the product stops showing them (`own`). The files stay.
-//   purge    every version of each file, in both regions, and a look that none is left. A file that is
+//   close    the product stops showing them (`own`). The files stay, and the versions that the store
+//            has now are noted: no other content is ever removed.
+//   purge    those versions of each file, in both regions, and a look that none is left. A file that is
 //            locked in the meantime does not stop the others; the erasure then stands still.
 import type { ErasureHandler, ErasurePlace, ErasureWork } from "@infrabyx/contracts";
-import { isValidStorageKey, type StoragePort } from "@infrabyx/contracts/ports";
+import { isValidStorageKey, type ObjectErasure, type StoragePort } from "@infrabyx/contracts/ports";
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { sha256Hex } from "@infrabyx/crypto";
 import { ConflictError, ERASURE_RECORDS } from "@infrabyx/tenancy";
@@ -25,6 +26,16 @@ export const FILES_PLACE = "storage:files";
 const PER_BATCH = 20;
 /** A file that could not go is tried again only after this. */
 const AGAIN_MINUTES = 60;
+
+interface Note {
+  file_hash: string;
+  held: string[] | null;
+  reason: string | null;
+  erased: boolean;
+  later: boolean | null;
+}
+const isThere = (f: ObjectErasure) =>
+  f.versions + f.markers + f.uploads + (f.replica ? f.replica.versions + f.replica.markers : 0) > 0;
 
 type Erasing = Required<Pick<StoragePort, "eraseObject" | "previewErasure">>;
 
@@ -66,87 +77,137 @@ export function objectErasure(
       throw new ConflictError("a file of this list is not one of this tenant");
     return w.targets;
   };
-  const erasedOf = async (tx: Tx, w: ErasureWork): Promise<Map<string, Date | null>> =>
+  /** What the closing and the batches have noted, by the hash of the key. */
+  const notesOf = async (tx: Tx, w: ErasureWork): Promise<Map<string, Note>> =>
     new Map(
       (
-        await tx.query<{ file_hash: string; tried_at: Date; erased_at: Date | null }>(
-          `select file_hash, tried_at, erased_at from connectors.object_erasure
-            where tenant_id = $1 and erasure_id = $2 and
-                  (erased_at is not null or tried_at > clock_timestamp() - make_interval(mins => ${AGAIN_MINUTES}))`,
+        await tx.query<Note>(
+          `select file_hash, held, reason, erased_at is not null as erased,
+                  tried_at > clock_timestamp() - make_interval(mins => ${AGAIN_MINUTES}) as later
+             from connectors.object_erasure where tenant_id = $1 and erasure_id = $2`,
           [w.tenantId, w.id],
         )
-      ).rows.map((r) => [r.file_hash, r.erased_at]),
+      ).rows.map((r) => [r.file_hash, r]),
     );
+  /** Looks at each file; the ones that cannot go, by reason. */
+  const look = async (
+    keys: readonly string[],
+    heldOf: (key: string) => readonly string[] | null | undefined = () => undefined,
+  ) => {
+    const why = new Map<string, number>();
+    const found = new Map<string, ObjectErasure>();
+    await inTens(keys, async (key) => {
+      const only = heldOf(key);
+      try {
+        found.set(key, await store.previewErasure(key, only ? { only } : {}));
+      } catch (e) {
+        const reason = refusal(e);
+        if (!reason) throw e;
+        why.set(reason, (why.get(reason) ?? 0) + 1);
+      }
+    });
+    return { why, found };
+  };
+  const none = (why: ReadonlyMap<string, number>, what: string) => {
+    if (why.size)
+      throw new ConflictError(`${what}: ${[...why].map(([r, n]) => `${n} ${r}`).join(", ")}`);
+  };
   const files = (count: number): ErasurePlace => ({ place: FILES_PLACE, does: "erase", count });
 
   return {
     async plan(tx, w) {
       const keys = keysOf(w);
-      const why = new Map<string, number>();
-      await inTens(keys, async (key) => {
-        const no = await store.previewErasure(key).then(
-          (r) => (r.versions || r.replica?.versions ? undefined : "missing"),
-          (e: unknown) => {
-            const reason = refusal(e);
-            if (!reason) throw e;
-            return reason;
-          },
-        );
-        if (no) why.set(no, (why.get(no) ?? 0) + 1);
-      });
-      if (why.size)
-        throw new ConflictError(
-          `not every file can be erased: ${[...why].map(([r, n]) => `${n} ${r}`).join(", ")}`,
-        );
+      const { why, found } = await look(keys);
+      for (const f of found.values())
+        if (!f.found.length) why.set("missing", (why.get("missing") ?? 0) + 1);
+      none(why, "not every file can be erased");
       return [files(keys.length), ...ownPlaces(await own.plan(tx, w)), ...ERASURE_RECORDS];
     },
-    close: async (tx, w) => void (keysOf(w), await own.close(tx, w)),
+    async close(tx, w) {
+      const keys = keysOf(w);
+      const { why, found } = await look(keys);
+      // After a restore the workspace is closed all the same, and the purge looks again.
+      if (!w.cutoff) none(why, "not every file can be erased");
+      for (const key of keys)
+        await tx.query(
+          `insert into connectors.object_erasure (tenant_id, erasure_id, file_hash, held)
+           values ($1, $2, $3, $4::text[])
+           on conflict (tenant_id, erasure_id, file_hash)
+           do update set held = excluded.held, tried_at = null, reason = null, erased_at = null`,
+          [w.tenantId, w.id, sha256Hex(key), found.get(key)?.found ?? null],
+        );
+      await own.close(tx, w);
+    },
+    async ready(tx, w) {
+      const notes = await notesOf(tx, w);
+      const { why } = await look(keysOf(w), (k) => notes.get(sha256Hex(k))?.held);
+      none(why, "not every file can be erased now");
+      await own.ready?.(tx, w);
+    },
     reopen: (tx, w) => own.reopen(tx, w),
     ...(own.registerExtra ? { registerExtra: own.registerExtra.bind(own) } : {}),
     async eraseBatch(tx, w) {
       if (w.place !== FILES_PLACE) return own.eraseBatch(tx, w);
-      const known = await erasedOf(tx, w);
-      const open = keysOf(w).filter((k) => !known.get(sha256Hex(k)));
-      const now = open.filter((k) => !known.has(sha256Hex(k)));
+      const notes = await notesOf(tx, w);
+      const noteOf = (key: string): Note => {
+        const n = notes.get(sha256Hex(key));
+        if (!n) throw new ConflictError("the files were never closed");
+        return n;
+      };
+      const keys = keysOf(w);
+      const open = keys.filter((k) => !noteOf(k).erased);
+      const now = open.filter((k) => !noteOf(k).later);
+      if (!open.length) {
+        // The product's rows go next: every file is looked at once more before that.
+        const { why, found } = await look(keys, (k) => noteOf(k).held);
+        for (const f of found.values())
+          if (isThere(f)) why.set("there_again", (why.get("there_again") ?? 0) + 1);
+        none(why, "a file that was erased is there again");
+        return { erased: 0, finished: true };
+      }
       if (!now.length) {
-        if (!open.length) return { erased: 0, finished: true };
-        throw new ConflictError(`${open.length} files cannot be erased yet`);
+        const why = new Map<string, number>();
+        for (const { reason } of open.map(noteOf))
+          why.set(reason ?? "unknown", (why.get(reason ?? "unknown") ?? 0) + 1);
+        none(why, "files that cannot be erased yet");
       }
       let erased = 0;
       let passed = 0;
       for (const key of now.slice(0, Math.min(w.size, PER_BATCH))) {
-        const gone = await store.eraseObject(key, { notAfter: w.cutoff }).then(
-          () => true,
-          (e: unknown) => {
-            if (!refusal(e)) throw e;
-            return false;
-          },
-        );
+        let held = noteOf(key).held;
+        let reason: string | undefined;
+        try {
+          held ??= (await store.previewErasure(key)).found;
+          await store.eraseObject(key, { only: held });
+        } catch (e) {
+          reason = refusal(e);
+          if (!reason) throw e;
+        }
         await tx.query(
-          `insert into connectors.object_erasure as f (tenant_id, erasure_id, file_hash, erased_at)
-           values ($1, $2, $3, case when $4::boolean then clock_timestamp() end)
-           on conflict (tenant_id, erasure_id, file_hash)
-           do update set tried_at = clock_timestamp(), erased_at = excluded.erased_at`,
-          [w.tenantId, w.id, sha256Hex(key), gone],
+          `update connectors.object_erasure
+              set held = coalesce(held, $4::text[], '{}'), tried_at = clock_timestamp(), reason = $5,
+                  erased_at = case when $5::text is null then clock_timestamp() end
+            where tenant_id = $1 and erasure_id = $2 and file_hash = $3`,
+          [w.tenantId, w.id, sha256Hex(key), held, reason ?? null],
         );
-        if (gone) erased++;
-        else passed++;
+        if (reason) passed++;
+        else erased++;
       }
-      return { erased, passed, finished: erased === open.length };
+      // The next batch looks at all of them again.
+      return { erased, passed, finished: false };
     },
     async remaining(tx, w) {
-      let left = 0;
-      await inTens(keysOf(w), async (key) => {
-        const there = await store.previewErasure(key).then(
-          (r) => r.versions + r.markers + (r.replica ? r.replica.versions + r.replica.markers : 0),
-          (e: unknown) => {
-            if (!refusal(e)) throw e;
-            return 1;
-          },
-        );
-        if (there) left++;
-      });
-      return [files(left), ...ownPlaces(await own.remaining(tx, w)), ...ERASURE_RECORDS];
+      const { why, found } = await look(keysOf(w));
+      // No clear answer is no count: the end is tried again in the next round.
+      for (const r of why.keys())
+        if (!["retention", "legal_hold", "audit"].includes(r))
+          throw new ConflictError(`the store gives no clear answer: ${r}`);
+      const locked = [...why.values()].reduce((a, n) => a + n, 0);
+      return [
+        files(locked + [...found.values()].filter(isThere).length),
+        ...ownPlaces(await own.remaining(tx, w)),
+        ...ERASURE_RECORDS,
+      ];
     },
   };
 }

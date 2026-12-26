@@ -183,7 +183,7 @@ export interface ErasureWork {
   id: string;
   tenantId: string;
   targets: readonly string[];
-  /** Nothing created later is touched. Null before the start. */
+  /** Nothing created later is touched. Null before the start: a `close` that has one is a repetition. */
   cutoff: Date | null;
 }
 
@@ -202,6 +202,8 @@ export interface ErasureHandler {
    * the erasure: two erasures can close the same data, and the end of one must not open the other's.
    */
   close(tx: Tx, w: ErasureWork): Promise<void>;
+  /** Asked before a person's start is accepted: it throws when the purge could not go through now. */
+  ready?(tx: Tx, w: ErasureWork): Promise<void>;
   /** The way back after a cancellation or a lapse of a closed erasure. */
   reopen(tx: Tx, w: ErasureWork): Promise<void>;
   /** For the register: what a repetition needs besides the ids. Called before the first batch. */

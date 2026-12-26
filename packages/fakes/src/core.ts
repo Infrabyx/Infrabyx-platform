@@ -177,6 +177,14 @@ export class MemoryStorage implements StoragePort {
     maxDataClass: "REGULATED",
   } as const;
   readonly objects = new Map<string, Obj>();
+  /** Each write makes a new object, so each has a version of its own. */
+  private readonly versions = new WeakMap<Obj, string>();
+  private made = 0;
+  private versionOf(o: Obj): string {
+    let v = this.versions.get(o);
+    if (!v) this.versions.set(o, (v = `memory/${++this.made}`));
+    return v;
+  }
   constructor(
     private readonly now: () => Date = () => new Date(),
     private readonly named: MemoryStorageOptions = {},
@@ -350,7 +358,8 @@ export class MemoryStorage implements StoragePort {
           ? "legal_hold"
           : o.retainUntil && o.retainUntil > this.now()
             ? "retention"
-            : opts.notAfter && o.writtenAt && o.writtenAt > opts.notAfter
+            : (opts.notAfter && o.writtenAt && o.writtenAt > opts.notAfter) ||
+                (opts.only && !opts.only.includes(this.versionOf(o)))
               ? "newer"
               : undefined;
     const fails = reason ? undefined : this.named.eraseError?.(key);
@@ -364,7 +373,16 @@ export class MemoryStorage implements StoragePort {
         detail: "the file may not be erased now",
         meta: { reason: reason ?? fails },
       });
-    return { ...(buried(o) ?? { versions: 0, markers: 0 }), replica: null };
+    const held = buried(o) ?? { versions: 0, markers: 0 };
+    return {
+      ...held,
+      replica: null,
+      uploads: 0,
+      // The older ones have no object of their own here.
+      found: o
+        ? Array.from({ length: held.versions }, (_, i) => this.versionOf(o) + (i ? `-${i}` : ""))
+        : [],
+    };
   }
   async list(prefix: string): Promise<{ keys: string[] }> {
     return {

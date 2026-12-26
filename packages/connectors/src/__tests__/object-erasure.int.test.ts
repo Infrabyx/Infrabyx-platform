@@ -36,6 +36,13 @@ const add = async (tenant = b.A) => {
 };
 const many = (n: number) => Promise.all(Array.from({ length: n }, () => add()));
 
+const anHourLater = () =>
+  b.db.admin.query(
+    `alter table connectors.object_erasure disable trigger object_erasure_rules;
+     update connectors.object_erasure set tried_at = tried_at - interval '1 hour';
+     alter table connectors.object_erasure enable trigger object_erasure_rules`,
+  );
+
 beforeAll(async () => {
   b = await erasureBench();
 });
@@ -103,27 +110,78 @@ describe("stored files", () => {
     const x = await b.started(await b.closed("objects", keys));
     storage.objects.get(keys[3]!)!.legalHold = true;
     troubles.set(keys[7]!, "copy_pending");
-    // Its content was written after the start: it is not the file that was meant.
+    // Its content was written after the closing: it is not the file that was meant.
+    const meant = storage.objects.get(keys[9]!)!;
     await storage.put(keys[9]!, new Uint8Array([3]), { bucketClass: "GENERAL" });
-    storage.objects.get(keys[9]!)!.writtenAt = new Date(Date.now() + 60_000);
-    await expect(b.run()).rejects.toThrow("3 files cannot be erased yet");
+    const why = /cannot be erased yet: (?=.*1 legal_hold)(?=.*1 copy_pending)(?=.*1 newer)/;
+    await expect(b.run()).rejects.toThrow(why);
     expect(await b.state(x)).toMatchObject({ state: "held", heldWhy: "unknown", report: null });
     expect([...storage.objects.keys()].sort()).toEqual([keys[3], keys[7], keys[9]].sort());
     // Its rows wait for the last file.
     expect(shown.size).toBe(30);
     storage.objects.get(keys[3]!)!.legalHold = false;
-    storage.objects.get(keys[9]!)!.writtenAt = new Date(0);
+    storage.objects.set(keys[9]!, meant);
     troubles.clear();
-    await expect(b.run()).rejects.toThrow("3 files cannot be erased yet");
-    await b.db.admin.query(
-      `alter table connectors.object_erasure disable trigger object_erasure_rules;
-       update connectors.object_erasure set tried_at = tried_at - interval '1 hour';
-       alter table connectors.object_erasure enable trigger object_erasure_rules`,
-    );
+    await expect(b.run()).rejects.toThrow(why);
+    await anHourLater();
     await b.run();
     const e = await b.state(x);
     expect(e.state).toBe("done");
     expect(b.places(e.report)["storage:files"]).toEqual([30, 0]);
+  });
+
+  it("is not started while a file is locked, or holds what nobody approved", async () => {
+    const [one, two] = await many(2);
+    const x = await b.closed("objects", [one!, two!]);
+    const [lock, meant] = [storage.objects.get(one!)!, storage.objects.get(two!)!];
+    lock.legalHold = true;
+    await storage.put(two!, new Uint8Array([9]), { bucketClass: "GENERAL" });
+    await expect(b.started(x)).rejects.toThrow(/now: (?=.*1 legal_hold)(?=.*1 newer)/);
+    expect((await b.state(x)).state).toBe("closed");
+    expect(storage.objects.size).toBe(2);
+    // It is not lost: a person clears it up and starts it again.
+    lock.legalHold = false;
+    storage.objects.set(two!, meant);
+    await b.start(x);
+    await b.run();
+    expect((await b.state(x)).state).toBe("done");
+  });
+
+  it("the product's rows stay while a file is there again", async () => {
+    const [one, two] = await many(2);
+    const x = await b.started(await b.closed("objects", [one!, two!]));
+    storage.objects.get(two!)!.legalHold = true;
+    await expect(b.run()).rejects.toThrow("1 legal_hold");
+    await storage.put(one!, new Uint8Array([9]), { bucketClass: "GENERAL" });
+    storage.objects.get(two!)!.legalHold = false;
+    await anHourLater();
+    await expect(b.run()).rejects.toThrow("there again: 1 newer");
+    expect(shown.size).toBe(2);
+    storage.objects.delete(one!);
+    await b.run();
+    expect(b.places((await b.state(x)).report)).toMatchObject({
+      "storage:files": [2, 0],
+      "docs.file": [2, 0],
+    });
+  });
+
+  it("no number is signed that the store did not give", async () => {
+    const keys = await many(2);
+    const x = await b.started(await b.closed("objects", keys));
+    const real = own.eraseBatch;
+    own.eraseBatch = async (tx, w) => {
+      keys.forEach((k) => troubles.set(k, "refused_by_store"));
+      return real(tx, w);
+    };
+    try {
+      await expect(b.run()).rejects.toThrow("no clear answer: refused_by_store");
+    } finally {
+      own.eraseBatch = real;
+    }
+    expect(await b.state(x)).toMatchObject({ state: "held", report: null });
+    troubles.clear();
+    await b.run();
+    expect((await b.state(x)).state).toBe("done");
   });
 
   it("a storage that does not answer stops it, and it goes on afterwards", async () => {
@@ -143,8 +201,8 @@ describe("stored files", () => {
     expect(b.places((await b.state(x)).report)["storage:files"]).toEqual([3, 0]);
   });
 
-  it("nobody but a batch writes what was tried", async () => {
-    const [key] = await many(1);
+  it("nobody but an erasure writes a note, and the database gives the time", async () => {
+    const [key, more] = await many(2);
     const x = await b.closed("objects", [key!]);
     for (const action of ["test.probe.write", "tenancy.erasure.batch", "tenancy.erasure.close"])
       await expect(
@@ -158,6 +216,32 @@ describe("stored files", () => {
           { action },
         ),
       ).rejects.toMatchObject({ code: "42501" });
+    const write = (sql: string, v: unknown[]) =>
+      b.db.kernel.mutate(
+        withTenant(b.A),
+        async (tx) => {
+          await tx.query(sql, v);
+          await b.db.audit.record(tx, { action: "x.y", resourceType: "x", resourceId: "x" });
+        },
+        { action: "tenancy.erasure.close" },
+      );
+    // A file that the erasure does not name.
+    await expect(
+      write(
+        "insert into connectors.object_erasure (tenant_id, erasure_id, file_hash, held) values ($1, $2, $3, '{}')",
+        [b.A, x.id, sha256Hex(more!)],
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    // What the closing noted cannot be changed.
+    await expect(
+      write("update connectors.object_erasure set held = '{}' where erasure_id = $1", [x.id]),
+    ).rejects.toMatchObject({ code: "42501" });
+    const { rows } = await b.db.admin.query(
+      "select held, tried_at, erased_at from connectors.object_erasure where erasure_id = $1",
+      [x.id],
+    );
+    expect(rows).toEqual([{ held: ["memory/1", "memory/1-1"], tried_at: null, erased_at: null }]);
+    await b.cancel(x);
   });
 
   it("needs the product's own part, and an adapter that can", () => {

@@ -507,6 +507,7 @@ export class Erasures {
         await lockErasures(tx);
         const now = await this.load(tx, at.id, true);
         await this.clear(tx, now.row.kind, this.work(now.row));
+        await this.handler(now.row.kind).ready?.(tx, this.work(now.row));
         const row = await this.step(
           tx,
           `update tenancy.erasure set started_at = clock_timestamp(), started_by = $2, cutoff = clock_timestamp()

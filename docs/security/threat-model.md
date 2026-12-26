@@ -3998,8 +3998,8 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 ### 3.372 Erasing stored files, switched off (PR-LD-24; R1-D-673)
 
 - **E, T (a file of another tenant):** every key is checked against the tenant of the erasure at each step, besides the adapter's own check.
-- **T (a file that must be kept):** Object Lock in either mode, the store's hold and the audit bucket refuse at the request and again at each removal, and S3 itself refuses last. Content written after the start is left alone.
-- **R (a report that says more than is true):** every place is listed again at the end, in both regions, and a file that cannot be read counts as still there.
-- **D (one locked file holds up the rest):** it is passed by and tried again later; the erasure is held, not ended.
+- **T (a file that must be kept):** Object Lock in either mode, the store's hold and the audit bucket refuse at the request and again at each removal, and S3 itself refuses last. Only the versions that the closing noted are removed; newer content stops the erasure of that file, at the start too.
+- **R (a report that says more than is true):** every file is listed again before the product's rows go and again at the end, in both regions, open uploads in parts included. When the store gives no clear answer, no report is signed and the next round asks again. A noted bucket that is not looked at any more stops it.
+- **D (one locked file holds up the rest):** it is passed by with its reason and tried again later; the erasure is held, not ended. The database gives the time of a try, so nobody can put it off for good.
 - **I (what stays):** the hash of a key and two times; the request and the register hold the keys. A key has no name or address in it.
-- **Accepted:** the store is called inside a transaction that holds the lock of all erasures, at most 20 files at a time. A legal hold that is placed at that moment waits for it.
+- **Accepted:** the store is called inside a transaction that holds the lock of all erasures of that tenant: 20 files at a time while files go, and all of them (up to 500, ten at once) at the request, the closing, the start and the end. A copy that an earlier replication rule made is not found. A legal hold that is placed at that moment waits for it.

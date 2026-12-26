@@ -152,9 +152,10 @@ export async function erasureBench() {
       await bench.age(x.id, 28 * 24);
       await bench.run();
       await bench.age(x.id, 2 * 24);
-      await erasures.start(at(CHECK), claims(CHECK), x);
+      await bench.start(x);
       return x;
     },
+    start: (x: ErasureRef) => erasures.start(at(CHECK), claims(CHECK), x),
     /** `[erased, left]` of each place of the report. */
     places: (r: SignedErasureReport | null): Record<string, [number, number | null]> =>
       Object.fromEntries((r?.report.places ?? []).map((p) => [p.place, [p.erased, p.left]])),
