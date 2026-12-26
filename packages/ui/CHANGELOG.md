@@ -1,5 +1,20 @@
 # @infrabyx/ui
 
+## 1.33.0
+
+### Minor Changes
+
+- 5d59a4a: `CustomerFactorResetsPage` and `CustomerFactorResetPage`, for the platform's console (R1-D-661).
+
+### Patch Changes
+
+- e51ce78: `DataTable` with `rowHref`: a link, button or field in any cell can be pressed (PR-EQ-062, R1-D-657).
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+
 ## 1.32.0
 
 ### Minor Changes

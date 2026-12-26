@@ -1,5 +1,29 @@
 # @infrabyx/testing
 
+## 1.76.2
+
+### Patch Changes
+
+- e51ce78: `fakeCertificateNo` of `@infrabyx/fakes` is passed on, as every fake is (PR-UDF-149, R1-D-657).
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/fakes@1.28.0
+  - @infrabyx/tenancy@1.56.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+  - @infrabyx/audit@1.15.1
+  - @infrabyx/seed@1.7.12
+
 ## 1.76.1
 
 ### Patch Changes

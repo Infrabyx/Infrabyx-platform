@@ -1,5 +1,29 @@
 # @infrabyx/workflow
 
+## 1.20.0
+
+### Minor Changes
+
+- 5a95d3c: `DocumentIssuer` takes `hasher` and then stores the hashes of a document's data and signers under the tenant's key (R1-D-656).
+- 5d59a4a: `CheckerListRepair`: two people of the platform remove an organisation's list of checkers for settings when nobody can approve with it, and its owners are told (R1-D-660).
+
+### Patch Changes
+
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/tenancy@1.56.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+  - @infrabyx/export@1.27.10
+
 ## 1.19.3
 
 ### Patch Changes

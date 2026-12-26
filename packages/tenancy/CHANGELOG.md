@@ -1,5 +1,25 @@
 # @infrabyx/tenancy
 
+## 1.56.0
+
+### Minor Changes
+
+- 5d59a4a: `assertPlatformPerson`, `platformPersonIn` and `isSamePlatformPerson`: the platform's own people at work in a tenant (R1-D-660, R1-D-661).
+- 5a95d3c: `idempotent()` takes `hasher` and then stores the request's hash under the tenant's key (PR-OH-44, R1-D-656). Rows from before still answer their replays.
+
+### Patch Changes
+
+- e51ce78: `PgKernel` listens to the errors of the pool it is given (PR-UDF-159, R1-D-657).
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+
 ## 1.55.0
 
 ### Minor Changes

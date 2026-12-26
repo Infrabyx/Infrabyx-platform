@@ -1,5 +1,29 @@
 # @infrabyx/rules
 
+## 1.9.4
+
+### Patch Changes
+
+- 5a95d3c: The decision log digests a sealed input by its ciphertext, so the digest no longer gives a score or an amount away (R1-D-656).
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+- Updated dependencies [e51ce78]
+  - @infrabyx/connectors@1.73.0
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/tenancy@1.56.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+
 ## 1.9.3
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @infrabyx/crypto
 
+## 1.24.0
+
+### Minor Changes
+
+- 5a95d3c: `valueHasher`, `keptHash` and `keptHashes`: a stored hash of a value that can be guessed, under the tenant's key (R1-D-656).
+
+### Patch Changes
+
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+
 ## 1.23.0
 
 ### Minor Changes
