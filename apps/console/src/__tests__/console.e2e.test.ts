@@ -132,10 +132,15 @@ describe.skipIf(!exe)(`Studio console gate at ${BASE}`, () => {
       const r = await page.goto(`${BASE}${route}`);
       expect(r?.status(), route).toBe(200);
       expect((await page.locator("main h1").first().textContent())?.trim(), route).toBeTruthy();
-      expect(
-        await page.locator('nav[aria-label="Studio sections"] a[aria-current="page"]').count(),
-        route,
-      ).toBe(1);
+      // The page holds the list twice, for a wide screen and folded for a phone; nobody meets both.
+      const current = page.locator(
+        'nav[aria-label="Studio sections"] a[aria-current="page"]:visible',
+      );
+      expect(await current.count(), route).toBe(1);
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await current.count(), `${route}, folded`).toBe(0);
+      await page.locator('nav[aria-label="Studio sections"] summary').click();
+      expect(await current.count(), `${route}, on a phone`).toBe(1);
       await ctx.close();
     }
   });
