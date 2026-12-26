@@ -9,6 +9,7 @@
 import type { ErasureHandler, ErasurePlace, ErasureWork } from "@infrabyx/contracts";
 import { isValidStorageKey, type SearchPort, type StoragePort } from "@infrabyx/contracts/ports";
 import type { Tx } from "@infrabyx/contracts/kernel";
+import { sha256Hex } from "@infrabyx/crypto";
 import { ConflictError, workspaceTables } from "@infrabyx/tenancy";
 import {
   ACCOUNT_PLACE,
@@ -82,7 +83,8 @@ const says = (x: unknown, key: string, ok: (y: never) => boolean): void => {
 interface Part {
   position: string | null;
   gone: number;
-  kept: number;
+  /** Counts the passes, so that what the last one met can be told from what an earlier one did. */
+  pass: number;
   waits: Record<string, number>;
   later: boolean;
 }
@@ -94,19 +96,19 @@ const partOf = async (tx: Tx, w: ErasureWork, place: string): Promise<Part> => {
     await tx.query<{
       position: string | null;
       gone: string;
-      kept: string;
+      pass: string;
       waits: Part["waits"];
       later: boolean;
     }>(
-      `select position, gone, kept, waits,
+      `select position, gone, pass, waits,
               coalesce(paused_at > clock_timestamp() - make_interval(mins => ${AGAIN_MINUTES}), false) as later
          from connectors.workspace_erasure_part where tenant_id = $1 and erasure_id = $2 and place = $3`,
       [w.tenantId, w.id, place],
     )
   ).rows[0];
   return r
-    ? { ...r, gone: Number(r.gone), kept: Number(r.kept) }
-    : { position: null, gone: 0, kept: 0, waits: {}, later: false };
+    ? { ...r, gone: Number(r.gone), pass: Number(r.pass) }
+    : { position: null, gone: 0, pass: 0, waits: {}, later: false };
 };
 const listed = (waits: Part["waits"]) =>
   Object.entries(waits)
@@ -122,29 +124,25 @@ async function batchOf(
   tx: Tx,
   w: ErasureWork,
   place: string,
-  page: (
-    position: string | null,
-  ) => Promise<{ ids: readonly string[]; position: string | null; again?: boolean }>,
-  one: (ids: readonly string[]) => Promise<Outcome[]>,
+  page: (position: string | null) => Promise<{ ids: readonly string[]; position: string | null }>,
+  one: (ids: readonly string[], pass: number) => Promise<Outcome[]>,
 ): Promise<Batch> {
   const part = await partOf(tx, w, place);
   if (part.later) throw new ConflictError(`${place} cannot be erased yet: ${listed(part.waits)}`);
-  let { position, gone, kept, waits } = part;
+  let { position, gone, pass, waits } = part;
   let erased = 0;
   let passed = 0;
   let waiting = 0;
   let ended = false;
   // A page where nothing is left any more is no batch: the next one follows.
   while (!erased && !passed && !ended) {
-    if (position === null) [gone, kept, waits] = [0, 0, {}];
+    if (position === null) [gone, pass, waits] = [0, pass + 1, {}];
     const p = await page(position);
-    for (const o of await one(p.ids)) {
+    for (const o of await one(p.ids, pass)) {
       if (o === "erased") erased++;
       else if (o !== "absent") {
         passed++;
-        // One that stays in both regions is one: the listing of the second says so.
-        if (o === "kept") kept += p.again ? 0 : 1;
-        else waits = { ...waits, [o.waits]: (waits[o.waits] ?? 0) + 1 };
+        if (o !== "kept") waits = { ...waits, [o.waits]: (waits[o.waits] ?? 0) + 1 };
       }
     }
     gone += erased;
@@ -154,12 +152,12 @@ async function batchOf(
   }
   await tx.query(
     `insert into connectors.workspace_erasure_part as x
-       (tenant_id, erasure_id, place, position, gone, kept, waits, paused_at)
+       (tenant_id, erasure_id, place, position, gone, pass, waits, paused_at)
      values ($1, $2, $3, $4, $5, $6, $7::jsonb, case when $8 then clock_timestamp() end)
      on conflict (tenant_id, erasure_id, place) do update set position = excluded.position,
-       gone = excluded.gone, kept = excluded.kept, waits = excluded.waits,
+       gone = excluded.gone, pass = excluded.pass, waits = excluded.waits,
        paused_at = excluded.paused_at`,
-    [w.tenantId, w.id, place, position, gone, kept, JSON.stringify(waits), ended && waiting > 0],
+    [w.tenantId, w.id, place, position, gone, pass, JSON.stringify(waits), ended && waiting > 0],
   );
   // What waits is said even by a batch that met none of it: the place has not ended.
   return {
@@ -195,18 +193,30 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
   const own = isNone(o.own) ? null : o.own;
   const searchPlace = (collection: string) => `search:${collection}`;
 
-  /** Every file once: one that is in both regions is one file. */
-  const countFiles = async (tenantId: string): Promise<number> => {
+  /** Every file once, also one in both regions. `kept` are those that the last pass had to leave. */
+  const countFiles = async (tx: Tx, w: ErasureWork): Promise<{ left: number; kept: number }> => {
     const keys = new Set<string>();
     for (let cursor: string | undefined, more = true; more; more = cursor !== undefined) {
-      const p = await storage!.erasableKeys!(tenantId, {
+      const p = await storage!.erasableKeys!(w.tenantId, {
         limit: PAGE,
         ...(cursor ? { cursor } : {}),
       });
       p.keys.forEach((k) => keys.add(k));
       cursor = p.cursor;
     }
-    return keys.size;
+    const stay = new Set(
+      (
+        await tx.query<{ file_hash: string }>(
+          `select k.file_hash from connectors.workspace_erasure_kept k
+             join connectors.workspace_erasure_part p using (tenant_id, erasure_id, pass)
+            where k.tenant_id = $1 and k.erasure_id = $2 and p.place = $3`,
+          [w.tenantId, w.id, FILES_PLACE],
+        )
+      ).rows.map((r) => r.file_hash),
+    );
+    let kept = 0;
+    if (stay.size) for (const k of keys) if (stay.has(sha256Hex(k))) kept++;
+    return { left: keys.size - kept, kept };
   };
   const snapshots = async (tx: Tx, w: ErasureWork, keys: readonly string[]) =>
     (
@@ -258,10 +268,9 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
     const none = (place: string, x: object) =>
       out.push({ place, does: "stay", count: 0, why: (x as NothingThere).none });
     if (storage) {
-      const n = await countFiles(w.tenantId);
-      const kept = Math.min(n, (await partOf(tx, w, FILES_PLACE)).kept);
+      const { left, kept } = await countFiles(tx, w);
       out.push(
-        { place: FILES_PLACE, does: "erase", count: n - kept },
+        { place: FILES_PLACE, does: "erase", count: left },
         {
           place: KEPT_PLACE,
           does: "stay",
@@ -317,7 +326,7 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
       if (w.cutoff)
         await tx.query(
           `update connectors.workspace_erasure_part
-              set position = null, gone = 0, kept = 0, waits = '{}', paused_at = null
+              set position = null, gone = 0, waits = '{}', paused_at = null
             where tenant_id = $1 and erasure_id = $2`,
           [w.tenantId, w.id],
         );
@@ -347,14 +356,14 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
               limit,
               ...(cursor ? { cursor } : {}),
             });
-            return { ids: p.keys, position: p.cursor ?? null, again: p.again === true };
+            return { ids: p.keys, position: p.cursor ?? null };
           },
-          async (keys) => {
+          async (keys, pass) => {
             const stay = new Set([
               ...(await files!.keeps(tx, keys)),
               ...(await snapshots(tx, w, keys)),
             ]);
-            const out: Outcome[] = keys.filter((k) => stay.has(k)).map(() => "kept");
+            const out: Outcome[] = [];
             const go = keys.filter((k) => !stay.has(k));
             await inTens(go, async (key) => {
               // Something else put it there, and the port refuses to touch it.
@@ -364,9 +373,19 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
               } catch (e) {
                 const why = refusal(e);
                 if (!why) throw e;
-                out.push(why === "retention" || why === "audit" ? "kept" : { waits: why });
+                if (why === "retention" || why === "audit") stay.add(key);
+                else out.push({ waits: why });
               }
             });
+            const kept = keys.filter((k) => stay.has(k));
+            if (kept.length)
+              await tx.query(
+                `insert into connectors.workspace_erasure_kept as x (tenant_id, erasure_id, file_hash, pass)
+                 select $1, $2, h, $4 from unnest($3::text[]) h
+                 on conflict (tenant_id, erasure_id, file_hash) do update set pass = excluded.pass`,
+                [w.tenantId, w.id, [...new Set(kept.map((k) => sha256Hex(k)))], pass],
+              );
+            out.push(...kept.map(() => "kept" as const));
             return out;
           },
         );

@@ -424,6 +424,62 @@ describe("the tables of a workspace", () => {
       await db.admin.query("delete from tenancy.erasure_table where name = 'docs.guarded'");
     });
 
+    it("a partition's own guard lets the erasure by, and a state of its own stays", async () => {
+      await db.admin.query(`
+        create table docs.log (tenant_id text not null, day int not null) partition by list (day);
+        create table docs.log_1 partition of docs.log for values in (1);
+        create table docs.log_2 partition of docs.log for values in (2);
+        create trigger a before delete on docs.log for each row execute function docs.no();
+        create trigger b before delete on docs.log_1 for each row execute function docs.no();
+        alter table docs.log_2 enable always trigger a;
+        select tenancy.erasure_covers('erase', array['docs.log'])`);
+      const { rows } = await db.admin.query(
+        `select tgrelid::regclass::text as t, tgname, tgenabled, pg_get_triggerdef(oid) ~ 'svc_workspace_eraser' as lets_by
+           from pg_trigger where tgrelid = any (array['docs.log', 'docs.log_1', 'docs.log_2']::regclass[]) order by 1, 2`,
+      );
+      expect(rows.map((r) => [r.t, r.tgname, r.tgenabled, r.lets_by])).toEqual([
+        ["docs.log", "a", "O", true],
+        ["docs.log_1", "a", "O", true],
+        ["docs.log_1", "b", "O", true],
+        ["docs.log_2", "a", "A", true],
+      ]);
+      await db.admin.query("drop table docs.log");
+      await db.admin.query("delete from tenancy.erasure_table where name = 'docs.log'");
+    });
+
+    it("another workspace's row does not go by a foreign key that crosses over", async () => {
+      await make("shelf", "note text");
+      await make("book", "shelf text");
+      await db.admin.query(`
+        select tenancy.erasure_covers('erase', array['docs.shelf', 'docs.book']);
+        alter table docs.book add foreign key (shelf) references docs.shelf (id) on delete cascade`);
+      await db.admin.query("insert into docs.shelf values ($1, 's')", [D]);
+      await db.admin.query("insert into docs.book values ($1, 'b', 's')", [B]);
+      const remove = () =>
+        db.admin
+          .query(`begin; set local app.tenant_id = '${D}'; set local app.action = 'tenancy.erasure.batch';
+          delete from docs.shelf; commit`);
+      await db.admin.query(
+        `select tenancy.erasure_covers('erase', array['docs.folder', 'docs.paper'])`,
+      );
+      // The key came after the table was named.
+      await expect(plan()).rejects.toThrow("name docs.book again");
+      await db.admin.query("select tenancy.erasure_covers('erase', array['docs.book'])");
+      await expect(plan()).resolves.toBeDefined();
+      await expect(remove()).rejects.toThrow("a row of another workspace in docs.book");
+      await db.admin.query("rollback");
+      await db.admin.query("update docs.book set tenant_id = $1", [D]);
+      await remove();
+      expect((await db.admin.query("select 1 from docs.book")).rows).toEqual([]);
+      await db.admin.query("drop table docs.book, docs.shelf");
+      await db.admin.query(
+        "delete from tenancy.erasure_table where name in ('docs.book', 'docs.shelf', 'docs.folder', 'docs.paper')",
+      );
+      for (const t of ["folder", "paper"])
+        await db.admin.query(`drop policy workspace_eraser_read on docs.${t};
+          drop policy workspace_eraser_erase on docs.${t}`);
+    });
+
     it("one that nobody named stops the request, and so does a row that stays and points to one that goes", async () => {
       await expect(plan()).rejects.toThrow(/docs\.folder, docs\.paper: name them/);
       await db.admin.query(`select tenancy.erasure_covers('erase', array['docs.folder']);

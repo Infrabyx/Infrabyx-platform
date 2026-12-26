@@ -85,11 +85,7 @@ describe("what stays of a workspace, stays @IPB-02-AT-12 @IPB-02-AT-13", () => {
         : region === "0" && p.keys.length
           ? "1:"
           : undefined;
-      return {
-        keys: p.keys,
-        ...(next ? { cursor: next } : {}),
-        ...(region === "1" ? { again: true } : {}),
-      };
+      return { keys: p.keys, ...(next ? { cursor: next } : {}) };
     };
     const accounts = new Map([["never", true]]);
     const idp: AccountErasureIdp = {
@@ -141,5 +137,47 @@ describe("what stays of a workspace, stays @IPB-02-AT-12 @IPB-02-AT-13", () => {
     });
     expect([...storage.objects.keys()]).toEqual([file("AA1")]);
     expect(accounts.size).toBe(0);
+  }, 120_000);
+});
+
+describe("files that stay are counted @IPB-02-AT-12", () => {
+  beforeAll(async () => {
+    b = await erasureBench();
+  }, 180_000);
+  afterAll(() => b?.db.end());
+
+  it("a kept file counts once wherever it lies, and one that came late is told", async () => {
+    const [both, copy, late] = ["CA1", "CA2", "CA3"].map(file) as [string, string, string];
+    // Two buckets of the first region, then the replica.
+    const lists = [[both], [both], [copy]];
+    const port = new MemoryStorage(() => new Date(), { erasure: true } as never);
+    port.erasableKeys = async (_t, o = {}) => {
+      const i = Number(o.cursor ?? 0);
+      return { keys: lists[i]!, ...(i + 1 < lists.length ? { cursor: String(i + 1) } : {}) };
+    };
+    const cache = (count: number) => [{ place: "shop.cache", does: "erase" as const, count }];
+    use({
+      storage: { port, keeps: async (_tx, keys) => keys.filter((k) => k !== late) },
+      own: {
+        plan: async () => cache(1),
+        close: async () => undefined,
+        reopen: async () => undefined,
+        // After the files: somebody puts another one there.
+        eraseBatch: async () => {
+          if (!lists[2]!.includes(late)) lists[2]!.push(late);
+          return { erased: 1, finished: true };
+        },
+        remaining: async () => cache(0),
+      },
+    });
+    const x = await b.closedWorkspace();
+    await b.started(x);
+    for (let i = 0; i < 4; i++) await b.run();
+    const s = await b.state(x);
+    expect([
+      s.state,
+      b.places(s.report)["storage:files"],
+      b.places(s.report)["storage:kept"],
+    ]).toEqual(["incomplete", [0, 1], [0, 2]]);
   }, 120_000);
 });

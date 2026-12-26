@@ -401,13 +401,12 @@ export interface StoragePort extends Port {
   /**
    * The keys of a tenant under which `eraseObject` would find anything: versions, delete markers and
    * open uploads, in the replica too, and never in the audit store (PR-LD-20, R1-D-674). A key may come
-   * more than once: `again` says that the keys of this page may have come before, such as those of the
-   * replica. It refuses when files cannot be erased there at all.
+   * more than once, such as from the replica. It refuses when files cannot be erased there at all.
    */
   erasableKeys?(
     tenantId: string,
     o?: { cursor?: string; limit?: number },
-  ): Promise<{ keys: string[]; cursor?: string; again?: boolean }>;
+  ): Promise<{ keys: string[]; cursor?: string }>;
   list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
   /**
    * Throws IPB-STOR-003-compatible proof failure if the object is not immutable: the current

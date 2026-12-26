@@ -180,6 +180,7 @@ export async function erasureBench() {
       const tables: [string, string][] = [
         ["connectors.object_erasure", "erasure_id"],
         ["connectors.workspace_erasure_part", "erasure_id"],
+        ["connectors.workspace_erasure_kept", "erasure_id"],
         ["connectors.customer_account_erasure", "erasure_id"],
         ["tenancy.workspace_closure", "erasure_id"],
         ["tenancy.erasure_step", "erasure_id"],

@@ -25,7 +25,9 @@ const TABLES = `select n.nspname || '.' || c.relname as name
                       and d.objid = c.oid and d.deptype = 'e')
    order by 1`;
 const POINTS = `select n.nspname || '.' || c.relname as child, m.nspname || '.' || p.relname as parent,
-         k.confdeltype not in ('n', 'd') as holds
+         k.confdeltype not in ('n', 'd') as holds,
+         k.confdeltype in ('c', 'n', 'd') and not exists (select 1 from pg_catalog.pg_trigger g
+           where g.tgrelid = k.conrelid and g.tgname = 'workspace_erasure_other') as open
     from pg_catalog.pg_constraint k
     join pg_catalog.pg_class c on c.oid = k.conrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     join pg_catalog.pg_class p on p.oid = k.confrelid join pg_catalog.pg_namespace m on m.oid = p.relnamespace
@@ -61,7 +63,7 @@ async function named(tx: Tx): Promise<Map<string, Named>> {
 async function inOrder(tx: Tx, all: ReadonlyMap<string, Named>): Promise<string[]> {
   const goes = (t: string) => all.get(t)?.does === "erase";
   const points = (
-    await tx.query<{ child: string; parent: string; holds: boolean }>(POINTS)
+    await tx.query<{ child: string; parent: string; holds: boolean; open: boolean }>(POINTS)
   ).rows.filter((p) => goes(p.parent));
   // A kept row would hold its parent for ever, or go with it (`on delete cascade`): the parent needs a
   // rule of its own for the rows that stay.
@@ -71,6 +73,12 @@ async function inOrder(tx: Tx, all: ReadonlyMap<string, Named>): Promise<string[
   if (stays.length)
     throw new ConflictError(
       `rows that stay point to rows that go: ${few(stays.map((p) => `${p.child} to ${p.parent}`))}`,
+    );
+  // A foreign key that came after the table was named: the row of another workspace is not guarded.
+  const open = points.filter((p) => p.open);
+  if (open.length)
+    throw new ConflictError(
+      `a foreign key is newer than its table's name: name ${few(open.map((p) => p.child))} again with tenancy.erasure_covers`,
     );
   const left = new Set([...all.keys()].filter(goes));
   const order: string[] = [];

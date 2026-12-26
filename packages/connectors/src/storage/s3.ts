@@ -934,7 +934,7 @@ export class S3Storage implements StoragePort {
   async erasableKeys(
     tenantId: string,
     o: { cursor?: string; limit?: number } = {},
-  ): Promise<{ keys: string[]; cursor?: string; again?: boolean }> {
+  ): Promise<{ keys: string[]; cursor?: string }> {
     const limit = o.limit ?? 1000;
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw new RangeError("limit is an integer from 1 to 1000");
@@ -974,7 +974,6 @@ export class S3Storage implements StoragePort {
         const next = r.more ? [i, r.keys.at(-1)] : i + 1 < places.length ? [i + 1] : null;
         return {
           keys: r.keys,
-          ...(p.client !== this.client || p.what === "uploads" ? { again: true } : {}),
           ...(next ? { cursor: toBase64Url(new TextEncoder().encode(JSON.stringify(next))) } : {}),
         };
       }

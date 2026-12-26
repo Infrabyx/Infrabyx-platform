@@ -214,6 +214,16 @@ comment on column tenancy.erasure_table.left_if is 'dataclass:INTERNAL';
 revoke all on tenancy.erasure_table from public;
 grant select on tenancy.erasure_table to app_rw, app_ro, svc_workspace_eraser;
 
+-- A foreign key with `on delete cascade` or `set null` acts as the table's owner, whom no row policy
+-- stops. So the erasure of one workspace could reach a row of another that points to it by mistake.
+create function tenancy.erasure_other_workspace() returns trigger
+  language plpgsql security invoker set search_path = pg_catalog as $$
+begin
+  raise exception 'a row of another workspace in %.% points to one that is erased', tg_table_schema, tg_table_name
+    using errcode = '23503';
+end $$;
+revoke all on function tenancy.erasure_other_workspace() from public;
+
 -- For migrations, as the owner of the tables. It gives the eraser its narrow way in: rows of the
 -- transaction's tenant, past the guards that keep everybody else from deleting them. It hides the rows of a
 -- closed workspace from the jobs that look for work in all of them.
@@ -232,6 +242,7 @@ create function tenancy.erasure_covers(
     verb   text := case p_does when 'strip' then 'update' else 'delete' end;
     worker text;
     was    text;
+    states jsonb;
   begin
     foreach t in array p_tables loop
       select x.does into was from tenancy.erasure_table x where x.name = t;
@@ -251,6 +262,13 @@ create function tenancy.erasure_covers(
         execute format('drop policy if exists workspace_eraser_read on %s', rel);
         execute format('drop policy if exists workspace_eraser_erase on %s', rel);
         execute format('revoke all on %s from svc_workspace_eraser', rel);
+      end if;
+      if p_does <> 'shared' and exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = rel
+                                          and k.confdeltype in ('c', 'n', 'd')) then
+        execute format('create or replace trigger workspace_erasure_other before update or delete on %s for each row
+                          when (current_user <> ''svc_workspace_eraser'' and current_setting(''app.action'', true) = ''tenancy.erasure.batch''
+                                and old.%I::text is distinct from current_setting(''app.tenant_id'', true))
+                          execute function tenancy.erasure_other_workspace()', rel, p_tenant_column);
       end if;
       if p_does not in ('erase', 'strip') then
         -- What a rule of an erased table asks about is still readable: `erasure_reads`.
@@ -287,9 +305,17 @@ create function tenancy.erasure_covers(
                          coalesce(' with check (current_user = ''svc_workspace_eraser'' or (' || o.chk || '))', ''));
         end if;
       end loop;
-      for o in select g.tgname, g.tgenabled, g.tgqual is not null as conditional, pg_get_triggerdef(g.oid) as def
+      -- A partition has the triggers of its table, and may have its own, or a state of its own for one.
+      select coalesce(jsonb_agg(jsonb_build_object('part', g.tgrelid::regclass::text, 'name', g.tgname, 'is', g.tgenabled)), '[]')
+        into states
+        from pg_partition_tree(rel) q join pg_trigger g on g.tgrelid = q.relid
+        join pg_trigger p on p.oid = g.tgparentid
+       where p.tgenabled <> g.tgenabled;
+      for o in select g.tgrelid::regclass as part, g.tgname, g.tgenabled, g.tgqual is not null as conditional,
+                      pg_get_triggerdef(g.oid) as def
                  from pg_trigger g
-                where g.tgrelid = rel and not g.tgisinternal
+                where (g.tgrelid = rel or g.tgrelid in (select q.relid from pg_partition_tree(rel) q))
+                  and not g.tgisinternal and g.tgparentid = 0
                   and (g.tgtype & 2) = 2 -- before
                   and (g.tgtype & case verb when 'update' then 16 else 8 end) <> 0 loop
         if o.def like '%svc_workspace_eraser%' then
@@ -297,16 +323,20 @@ create function tenancy.erasure_covers(
         end if;
         if o.conditional then
           raise exception 'erasure_covers: the trigger % of % has a condition; write it anew with "current_user <> ''svc_workspace_eraser''"',
-            o.tgname, t;
+            o.tgname, o.part;
         end if;
         def := regexp_replace(o.def, '^CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER');
         def := regexp_replace(def, ' EXECUTE FUNCTION ', ' WHEN (current_user <> ''svc_workspace_eraser'') EXECUTE FUNCTION ');
         execute def;
         -- A replaced trigger is an ordinary one again.
         if o.tgenabled <> 'O' then
-          execute format('alter table %s %s trigger %I', rel, case o.tgenabled
+          execute format('alter table %s %s trigger %I', o.part, case o.tgenabled
             when 'A' then 'enable always' when 'R' then 'enable replica' else 'disable' end, o.tgname);
         end if;
+      end loop;
+      for o in select * from jsonb_to_recordset(states) as x (part text, name text, "is" text) loop
+        execute format('alter table only %s %s trigger %I', o.part, case o."is"
+          when 'A' then 'enable always' when 'R' then 'enable replica' when 'D' then 'disable' else 'enable' end, o.name);
       end loop;
 
       -- Nothing of a closed workspace is sent or started. The clean-ups go on: they only delete.

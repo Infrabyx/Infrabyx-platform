@@ -551,7 +551,8 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
       "session_revocation",
       "statement_analysis",
     ]);
-    // No other role but the table's owner may delete from it (app_ro, app_external, svc_* cannot).
+    // No other role but the table's owner may delete from it (app_ro, app_external, svc_* cannot), and
+    // the one that erases a whole workspace (R1-D-674): nobody can sign in as it.
     const others = await db.admin.query(
       `select grantee from information_schema.role_table_grants
         where table_schema = 'connectors' and table_name = 'customer_verified_email'
@@ -559,7 +560,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
           and grantee <> (select pg_get_userbyid(relowner) from pg_class
                            where oid = 'connectors.customer_verified_email'::regclass)`,
     );
-    expect(others.rows).toEqual([]);
+    expect(others.rows).toEqual([{ grantee: "svc_workspace_eraser" }]);
     // RLS stays enabled and forced.
     const rls = await db.admin.query(
       `select relrowsecurity, relforcerowsecurity from pg_class
