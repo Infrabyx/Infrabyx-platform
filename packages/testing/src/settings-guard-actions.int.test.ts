@@ -209,7 +209,10 @@ describe("a product's own approval of a governed setting (PR-FBX-1011)", () => {
       [LOOSEN, shadow.key],
     ] as const) {
       const id = await ask(action, change(key, 9));
-      await expect(engine.decide(checker, id, "approve")).rejects.toThrow(REFUSED);
+      // The service says so for a key that names actions; the database for every key.
+      await expect(engine.decide(checker, id, "approve")).rejects.toThrow(
+        action === OTHER ? /not one that the key names/ : REFUSED,
+      );
     }
     expect(await stored(cap.key)).toBe(4);
     expect(await stored(plain.key)).toBeUndefined();
@@ -221,8 +224,8 @@ describe("a product's own approval of a governed setting (PR-FBX-1011)", () => {
       const id = await ask(LOOSEN, change(cap.key, 9));
       await expect(engine.decide(checker, id, "approve")).rejects.toThrow(REFUSED);
     }
-    swap = { tier: "TENANT", scopeId: "tnt_a" };
-    for (const missing of ["tier", "scopeId"]) {
+    swap = { tier: "TENANT", scopeId: "tnt_a", value: null };
+    for (const missing of ["tier", "scopeId", "value"]) {
       const { [missing]: _, ...p } = change(cap.key, 9) as Record<string, unknown>;
       const id = await ask(LOOSEN, p);
       await expect(engine.decide(checker, id, "approve")).rejects.toThrow(REFUSED);
@@ -274,6 +277,28 @@ describe("a product's own approval of a governed setting (PR-FBX-1011)", () => {
       code: "IPB-UX-014",
     });
     from = undefined;
+  });
+
+  it("asks for the named action also while the guard's rules are not loaded, and for a value", async () => {
+    const before = await stored(cap.key);
+    await db.admin.query("delete from config.setting_rule");
+    try {
+      const id = await ask(OTHER, change(cap.key, 21));
+      for (const at of [undefined, new Date(Date.now() + 3_600_000)]) {
+        from = at;
+        await expect(engine.decide(checker, id, "approve")).rejects.toMatchObject({
+          code: "IPB-UX-014",
+        });
+      }
+      from = undefined;
+      const { value: _, ...p } = change(cap.key, 21) as Record<string, unknown>;
+      const empty = await ask(LOOSEN, p);
+      await expect(engine.decide(checker, empty, "approve")).rejects.toThrow(/name the value/);
+      expect(await stored(cap.key)).toBe(before);
+    } finally {
+      from = undefined;
+      await syncSettingGuard(db.admin, registry);
+    }
   });
 
   it("goes back to the platform's action alone when the registry names none", async () => {

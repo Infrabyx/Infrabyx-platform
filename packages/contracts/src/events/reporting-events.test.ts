@@ -209,4 +209,19 @@ describe("§6.19 bureau events (PR-FBX-114)", () => {
       }).success,
     ).toBe(true);
   });
+
+  it("reads field names in either case and the codes of a count, and leaves a file's name alone", () => {
+    const file = bureau.BureauFileGenerated;
+    const ok = (over: object) =>
+      BUREAU_EVENTS.BureauFileGenerated.schema.safeParse({ ...file, ...over }).success;
+    expect(ok({ file_name: "cibil_me_2026_11.txt", layoutName: "consumer" })).toBe(true);
+    for (const over of [
+      { borrowerName: "x" },
+      { loanAccountNo: "1" },
+      { phone_no: 1 },
+      { mobileNumber: 1 },
+      { note: { ABCDE1234F: 1 } },
+    ])
+      expect(ok(over), JSON.stringify(over)).toBe(false);
+  });
 });

@@ -3837,7 +3837,7 @@ Until now a checker saw the names of the changed fields only. The values are of 
 
 - **I (somebody reads who may not decide):** the rule is the one of `decide`, in the same transaction: pending, not over, this level, this person's roles and entity now, not the maker under the user's id or the subject, not somebody who has decided. A tenant reads its own requests only.
 - **E (an agent, a service, a session with borrowed rights):** refused before anything is read.
-- **R:** the entry is written and committed before the values are given back; inside another mutation the call is refused, because that one could still be undone. The entry holds no value.
+- **R:** the entry is written and committed before the values are given back; inside an ambient mutation (`kernel.ambient`) the call is refused, because that one could still be undone. The entry holds no value.
 - **T:** the payload is checked against the hash the request was made with, as in `decide`.
 - **Accepted:** a checker who may decide can read, and then decide nothing. The ledger shows it.
 
@@ -3846,7 +3846,7 @@ Until now a checker saw the names of the changed fields only. The values are of 
 Changes §3.287 in one point: the guard's list of accepted actions is no longer one fixed name.
 
 - **E (an action nobody meant):** only a key's rule names actions, 1 to 8. The rules come from the registry and are written by the migration role; the application role cannot write them.
-- **T (a request about something else):** key, tier, scope and value are compared with the payload, as before. For a named action a sealed payload is refused, because the database cannot read it.
+- **T (a request about something else):** key, tier, scope and value are compared with the payload, as before. For a named action a sealed payload is refused, because the database cannot read it, and so is one that leaves out any of the four: a missing value is not an approved removal. The service checks the action too, for a database whose rules are not loaded yet.
 - **T (the same approval twice, too early or with too few people):** unchanged: each request once, after its delay, with its approvals.
 - A key under no maker-checker, or a locked one, cannot have such a list.
 
@@ -3860,6 +3860,6 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 
 ### 3.356 Events of returns and bureau files (PR-FBX-112, PR-FBX-114 (1), R1-D-649)
 
-- **I (a borrower in an event):** strict shapes. A bureau event also refuses fields named for an account number, a name, an address or an identity number, at any depth, and values that read as PAN, Aadhaar, phone number or e-mail. **Accepted:** a loan account number under a harmless name cannot be told from a reference.
+- **I (a borrower in an event):** the known fields are checked by form; an unknown field passes, as for the other Ecosystem events. A bureau event also refuses fields named for an account number, a name, an address or an identity number, at any depth, and values that read as PAN, Aadhaar, phone number or e-mail. **Accepted:** a loan account number under a harmless name cannot be told from a reference.
 - **T (a revised return dropped as a copy):** entity and run join the key of `ReturnStatusUpdated` when they are given.
 - **R:** `BureauFileSubmitted` is a regulated message (§3.6).

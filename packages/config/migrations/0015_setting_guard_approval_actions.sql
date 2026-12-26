@@ -39,7 +39,9 @@ create or replace function config.setting_request_approved(
         from tenancy.approval_request a
        where a.id = p_request
          and (a.action = 'settings.setting.change'
-              or (a.payload is not null and config.setting_rule_allows_action(p_key, a.action)))
+              -- A product writes its own payload: a value it leaves out is not an approved removal.
+              or (a.payload ?& array['key', 'tier', 'scopeId', 'value']
+                  and config.setting_rule_allows_action(p_key, a.action)))
          and a.expired_at is null
          and (a.state = 'executed'
               or (a.state = 'approved' and (a.delay_until is null or a.delay_until <= now())))

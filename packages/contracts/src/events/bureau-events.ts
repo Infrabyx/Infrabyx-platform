@@ -43,21 +43,22 @@ const countsBy = z
   .record(
     z
       .string()
-      .regex(/^(?!.*[0-9]{6})[A-Za-z0-9][A-Za-z0-9_+.-]{0,31}$/, "a code, never an account"),
+      .regex(/^(?!.*[0-9]{6})[<>]?[A-Za-z0-9][A-Za-z0-9_+.-]{0,31}$/, "a code, never an account"),
     count,
   )
   .refine((r) => Object.keys(r).length <= 200, "at most 200 codes");
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
 
-/** Field names that say an account number or a person's data, whatever they hold. */
+/** Field names that say an account number or a person's data, whatever they hold; in snake case. */
 const PERSONAL_FIELD =
-  /^(?:.*_)?(?:account_?(?:no|num|number)|name|pan|aadhaar|uid|voter_?id|passport|dob|date_of_birth|mobile|phone|e?mail|address)$/i;
+  /^(?!(?:file|layout|product|lender|bureau|cic)_name$)(?:.*_)?(?:account_?(?:no|num|number)|name|dob|date_of_birth|address|(?:pan|aadhaar|uid|voter_?id|passport|mobile|phone|e?mail)(?:_?(?:no|num|number|id))?)$/;
+const snake = (k: string) => k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
 function personalFields(v: unknown, out: Set<string> = new Set()): Set<string> {
   if (Array.isArray(v)) for (const x of v) personalFields(x, out);
   else if (v !== null && typeof v === "object")
     for (const [k, x] of Object.entries(v)) {
-      if (PERSONAL_FIELD.test(k)) out.add(k);
+      if (PERSONAL_FIELD.test(snake(k)) || riskPersonalDataProblems({ k }).length) out.add(k);
       personalFields(x, out);
     }
   return out;

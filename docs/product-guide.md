@@ -4393,7 +4393,7 @@ const { record, payload } = await approvals.openForChecker(ctx, requestId);
 ```
 
 - **The rule is the one of `decide`:** the request is pending, the person may decide at the level now open, is not its maker, and has not decided yet. Anyone else is refused. An agent (`IPB-SEC-004`), a service, an elevated or a break-glass session (`IPB-SEC-005`) never gets it.
-- **Each call writes `approvals.request.open` in the ledger,** with the request's id and no value, before it answers. So call it when the person opens the request, not for a list, and never inside `kernel.mutate`: there it is refused.
+- **Each call writes `approvals.request.open` in the ledger,** with the request's id and no value, before it answers. So call it when the person opens the request, not for a list, and never inside `kernel.ambient`: there it is refused.
 - `payload` is your own data and may be of any class. Show it, and keep it out of logs, URLs and caches.
 
 **An approval of your own may carry a setting's value (PR-FBX-1011).** Name the action on the key, and the settings guard accepts its approved request:
@@ -4405,19 +4405,20 @@ const def: SettingDef = {
 };
 ```
 
-- **The request's payload must show `key`, `tier`, `scopeId` and `value` at its top level,** exactly as they will be stored, and it must be of class INTERNAL or lower. The database compares these four; it cannot read a sealed payload.
+- **The request's payload must show `key`, `tier`, `scopeId` and `value` at its top level,** exactly as they will be stored (`null` for `value` removes the stored one), and it must be of class INTERNAL or lower. The database compares these four; it cannot read a sealed payload.
 - Then apply it with `applyApproved` or, for a later day, `scheduleApproved`, inside the executor as before. The guard still asks for enough approvals, the end of the delay, and that the request is used once.
-- Only the registry can name an action. A key without `approvalActions` works as before.
+- Only the registry can name an action; run `infrabyx-migrate --settings` after you do. A key without `approvalActions` works as before.
 
-**Events of returns and of bureau files (PR-FBX-112, PR-FBX-114 (1)).** Strict shapes with the Specification's keys:
+**Events of returns and of bureau files (PR-FBX-112, PR-FBX-114 (1)).** The Specification's fields and keys are checked. An unknown field passes, unless its name or its text says a person or an account:
 
 | Events                                                                                                                                        | Check                           | Key                       |
 | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------- |
 | `ReturnDue`, `ReturnGenerated`, `ReturnValidated`, `ReturnRevised`                                                                            | `REPORTING_EVENTS[name].schema` | `reportingIdempotencyKey` |
 | `BureauFileGenerated`, `BureauFileSubmitted` (regulated), `BureauRejectionReceived`, `BureauCorrectionRequested`, `BureauCorrectionCompleted` | `BUREAU_EVENTS[name].schema`    | `bureauIdempotencyKey`    |
 
-- A bureau event carries references and counts, never an account number, a name or a rejected value. `bureauPersonalDataProblems(data)` says what is wrong before you publish.
-- **`ReturnStatusUpdated` takes `legal_entity_id` and `run_no`,** and both join the key when they are there. Send them from your first event on, or from the first event of a new period: an event with them and one without have different keys, so the same status would count twice.
+- A bureau event carries references and counts, never an account number, a name or a rejected value. `bureauPersonalDataProblems(data)` says what is wrong before you publish. It goes by names and patterns, so it is a net, not a proof. Counts are given by a code without spaces, such as `90+`, `>90` or `WRITTEN_OFF`.
+- **`ReturnStatusUpdated` takes `legal_entity_id` and `run_no`,** and both join the key when they are there. Send them from your first event on, or from the first event of a new period: an event with them and one without have different keys, so the same status would count twice. If you already send one of them as an extra field, let your outbox run empty before you move.
+- **Who receives `ReturnStatusUpdated`** makes the key with `grcIdempotencyKey`. A constraint over the three old fields drops the second entity and the revised run.
 
 **One row's history (PR-FBX-116).** `capture.row(ctx, { table: "books.journal", rowKey: { id } })`, or `selectRowCapture(tx, …)` in your own transaction. The newest first, 50 unless you give a `limit` up to 500, and `beforeSeq` for the next page. It uses the index, whatever the size of the table. `rowKey` holds the same key columns as the registration, or it finds nothing.
 

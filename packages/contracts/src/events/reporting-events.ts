@@ -93,7 +93,7 @@ export const ReturnRevisedData = z
     prior_run_no: runNo,
     reason: z.enum(RETURN_REVISION_REASONS),
     /** What led to the revision, by reference: the query, the journal or the audit. */
-    trigger_ref: ref,
+    trigger_ref: z.string().regex(/^[A-Za-z0-9_.:/-]{3,128}$/, "a reference, never a name"),
     /** SHA-256 of the cell-by-cell difference; the difference itself never travels. */
     diff_hash: sha256,
   })

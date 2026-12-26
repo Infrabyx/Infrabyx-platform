@@ -225,6 +225,33 @@ export interface SettingWithdrawPayload {
   reason: string;
 }
 
+/** A value left out is not a removal: that one is an explicit `null` (R1-D-648). */
+const noValue = (def: SettingDef) =>
+  new RangeError(`${def.key}: name the value; null removes the stored one`);
+
+/**
+ * The approval's action is one that the key names (PR-FBX-1011). The database guard asks the same,
+ * but only once its rules are loaded (`infrabyx-migrate --settings`).
+ */
+async function assertNamedAction(
+  tx: Tx,
+  def: SettingDef,
+  requestId: string,
+  also: readonly string[] = [],
+): Promise<void> {
+  const r = await tx.query<{ action: string }>(
+    "select action from tenancy.approval_request where id = $1",
+    [requestId],
+  );
+  const action = r.rows[0]?.action;
+  if (action !== undefined && (also.includes(action) || def.approvalActions?.includes(action)))
+    return;
+  throw new IpbError("IPB-UX-014", {
+    detail: `${def.key}: this approval's action is not one that the key names`,
+    meta: { key: def.key, request_id: requestId },
+  });
+}
+
 export class SettingsService {
   private readonly o: SettingsServiceOptions;
   private readonly registry: SettingsRegistry;
@@ -1360,6 +1387,10 @@ export class SettingsService {
   async applyApproved(tx: Tx, payload: SettingChangePayload, requestId: string): Promise<number> {
     const def = this.defOf(payload.key);
     const target = { tier: payload.tier, scopeId: payload.scopeId };
+    if (def.approvalActions?.length) {
+      if (payload.value === undefined) throw noValue(def);
+      await assertNamedAction(tx, def, requestId, [SETTING_CHANGE_ACTION]);
+    }
     if (payload.value !== null) assertWithin(def, target, payload.value);
     if (payload.value !== null) await this.assertTighten(tx, tx.ctx, def, target, payload.value);
     await this.assertShape(tx, def, target, payload.value);
@@ -1431,7 +1462,8 @@ export class SettingsService {
   ): Promise<SubmitResult> {
     const def = this.defOf(change.key);
     const target = { tier: change.tier, scopeId: change.scopeId };
-    const value = change.value ?? null;
+    if (change.value === undefined) throw noValue(def);
+    const value = change.value;
     if (tx.ctx.principal.type === "agent" || tx.ctx.principal.type === "external")
       throw new IpbError("IPB-UX-011", {
         detail: `${def.key}: an approved change is applied for a person or a service`,
@@ -1450,6 +1482,7 @@ export class SettingsService {
         detail: `${def.key}: only a key that the system alone changes, or whose approvalActions name the action, is scheduled by a product's own approval; propose and submit a version`,
         meta: { key: def.key },
       });
+    if (named) await assertNamedAction(tx, def, requestId);
     const chosen =
       change.effectiveFrom === undefined ? null : instantOf(change.effectiveFrom, "effectiveFrom");
     if (chosen) await this.assertInstant(def, tx.ctx.tenantId, chosen, this.now());

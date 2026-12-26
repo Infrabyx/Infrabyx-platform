@@ -200,7 +200,7 @@ export interface GrcPort extends Port {
   raiseIssue(d: ComplianceIssueRaisedData, call?: PortCall): Promise<GrcReceipt>;
   /** `SecurityIncidentNotified` data → `Incident` (key: incident_id, update_seq), in `update_seq` order. */
   notifyIncident(d: SecurityIncidentNotifiedData, call?: PortCall): Promise<GrcReceipt>;
-  /** `ReturnStatusUpdated` data → `RegulatoryReturn` (key: return_code, period, status). */
+  /** `ReturnStatusUpdated` data → `RegulatoryReturn` (key: return_code, period, status, and entity and run when given). */
   updateReturnStatus(d: ReturnStatusUpdatedData, call?: PortCall): Promise<GrcReceipt>;
   /** `PolicyAttested` data → `PolicyAttestation` (key: policy_id, version, user_ref). */
   recordPolicyAttestation(d: PolicyAttestedData, call?: PortCall): Promise<GrcReceipt>;

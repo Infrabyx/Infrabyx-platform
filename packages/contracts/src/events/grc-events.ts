@@ -179,7 +179,7 @@ export const ReturnStatusUpdatedData = z
     period: z.string().regex(RETURN_PERIOD, "a reporting period (see RETURN_PERIOD)"),
     status: z.enum(RETURN_STATUSES),
     /** The reporting legal entity; part of the key when given. */
-    legal_entity_id: ref.optional(),
+    legal_entity_id: ref.max(64).optional(),
     /** The run of the return, 1 for the first and one more for each revision; part of the key. */
     run_no: z.number().int().min(1).max(10_000).optional(),
     /** The regulator's acknowledgement (or rejection) reference. */
