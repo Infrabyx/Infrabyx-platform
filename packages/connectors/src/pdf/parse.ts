@@ -848,16 +848,29 @@ function lzw(b: Uint8Array, early: 0 | 1, most: number): Uint8Array | null {
 
 /** RunLengthDecode (PDF 1.7 §7.4.5). */
 function runLengths(b: Uint8Array, most: number): Uint8Array {
-  const parts: Uint8Array[] = [];
+  const each = (take: (n: number, from: number) => void) => {
+    for (let i = 0; i < b.length && b[i] !== 128;) {
+      const n = b[i++]!;
+      take(n, i);
+      i += n < 128 ? n + 1 : 1;
+    }
+  };
+  // Measured first: a part for each run would take many times what the runs unpack to.
   let size = 0;
-  for (let i = 0; i < b.length && b[i] !== 128;) {
-    const n = b[i++]!;
-    const part = n < 128 ? b.subarray(i, i + n + 1) : new Uint8Array(257 - n).fill(b[i] ?? 0);
-    i += n < 128 ? n + 1 : 1;
-    if ((size += part.length) > most) throw unpackedPast(most);
-    parts.push(part);
-  }
-  return new Uint8Array(Buffer.concat(parts));
+  each((n, i) => {
+    size += n < 128 ? Math.min(n + 1, b.length - i) : 257 - n;
+    if (size > most) throw unpackedPast(most);
+  });
+  const out = new Uint8Array(size);
+  let at = 0;
+  each((n, i) => {
+    if (n < 128) {
+      const part = b.subarray(i, i + n + 1);
+      out.set(part, at);
+      at += part.length;
+    } else out.fill(b[i] ?? 0, at, (at += 257 - n));
+  });
+  return out;
 }
 
 /** ASCIIHexDecode (PDF 1.7 §7.4.2); `null` for anything else. */
@@ -1902,34 +1915,30 @@ class Interpreter {
 }
 
 /**
- * Past `BI … ID <bytes> EI`: the image data ends at whitespace, `EI` and whitespace or the end. The
- * answer is whether another program may see its end earlier, at an `EI` with text behind it.
+ * Past `BI … ID <bytes> EI`: the image data ends at whitespace, `EI` and whitespace or the end, or,
+ * when it is written in letters, at the sign that ends those.
  */
-export function skipInlineImage(lx: Lexer): boolean {
+export function skipInlineImage(lx: Lexer): void {
   const b = lx.b;
-  let doubt = false;
+  let letters = false;
   for (;;) {
     const t = lx.token();
     if (t.t === "eof") {
       lx.cut = true;
-      return doubt;
+      return;
     }
+    if (t.t === "name") letters ||= /^(A85|ASCII85Decode|AHx|ASCIIHexDecode)$/.test(t.v);
     if (t.t === "kw" && t.v === "ID") break;
   }
-  const text = (from: number) =>
-    b.subarray(from, from + 12).every((c) => WS[c] || (c > 31 && c < 127));
   for (let i = lx.p + 1; i + 1 < b.length; i++) {
     if (b[i] !== 0x45 || b[i + 1] !== 0x49) continue;
     if (i + 2 < b.length && !WS[b[i + 2]!] && !DELIM[b[i + 2]!]) continue;
-    if (WS[b[i - 1]!]) {
-      lx.p = i + 2;
-      return doubt;
-    }
-    doubt ||= text(i + 2);
+    if (!WS[b[i - 1]!] && !(letters && b[i - 1] === 0x3e)) continue;
+    lx.p = i + 2;
+    return;
   }
   lx.p = b.length;
   lx.cut = true;
-  return doubt;
 }
 
 // ---- pages -------------------------------------------------------------------------------------

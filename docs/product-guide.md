@@ -4439,11 +4439,11 @@ const { file, pageCount, starts } = await pdf.bundle({
 ```
 
 - **The strip is added below each page,** so it covers nothing. `title` becomes a bookmark. `starts` has the first page of each file.
-- **Only what draws a page is taken over.** Scripts, links, attached files, form logic, comments, authors and hidden marks are not. What was cut off from a page stays cut off. A filled field or a text note that has no drawing in the file is refused (`mark_undrawn`): ask for the paper as a print to PDF. A photograph loses its place and time and is shown upright.
+- **Only what draws a page is taken over.** Scripts, links, attached files, form logic, comments, authors and hidden marks are not. What was cut off from a page stays cut off. A filled field or a text note that has no drawing in the file is refused (`mark_undrawn`): ask for the paper as a print to PDF. So is a line or highlight without a drawing that would leave the page. Fields and stamps with a drawing become a part of the page. The words behind a note's sign are left out. A photograph loses its place and time and is shown upright.
 - **Signatures in the papers are not in the joined file.** Keep each paper as it was sent; the joined file is for reading.
 - **Give it scanned files only** (the AV port said clean). A file it cannot read stops the call; `meta.file` says which one, counted from 0, and `meta.reason` why (`encrypted`, `malformed`, `limit`, …).
 - **Limits:** 500 files, 5,000 pages, 250 MiB. One join runs at a time in a process. A long one belongs in a job, not in a request.
-- `merge` joins without a strip or bookmarks. **`stamp`** puts text or a picture at `{ page, x, y }`, where `x` and `y` are parts of the page from its upper left corner (0 to 1). It keeps the file's own bytes. A signature that was there shows as changed. It and `watermark` refuse a page whose content has no clear end (`malformed`).
+- `merge` joins without a strip or bookmarks. **`stamp`** puts text or a picture at `{ page, x, y }`, where `x` and `y` are parts of the page from its upper left corner (0 to 1). It keeps the file's own bytes. A signature that was there shows as changed. It and `watermark` refuse a page whose own drawings leave a layer open (`malformed`).
 
 **A PDF that is not kept (PR-OH-45; minor of `contracts`, `connectors`, `fakes`; R1-D-664).** `docgen.renderHtmlBytes({ html, format: "pdf" })` gives `{ bytes, sha256, pageCount }` and writes nothing. `renderPdf(doc, { ..., keep: false })` does the same for a paper in any language, and always answers `{ via: "inline", pdf }`. Seal or send the bytes; do not log them.
 

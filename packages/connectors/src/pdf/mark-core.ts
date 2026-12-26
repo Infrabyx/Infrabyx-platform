@@ -209,6 +209,10 @@ export function appendMark(
     return lines;
   };
   const seen = new Set<number>();
+  /** Drawings that were looked at, when the file has layers. */
+  const layered = doc.dict(doc.dict(doc.trailer.get("Root"))?.get("OCProperties"))
+    ? new Set<PdfValue>()
+    : null;
   for (const page of pages) {
     if (page.n === undefined || seen.has(page.n))
       throw refuse("malformed", "a page is not an object of its own");
@@ -219,8 +223,10 @@ export function appendMark(
       : contents === null
         ? []
         : [page.dict.get("Contents")!];
-    const { before, after, close, broken } = balance(r, doc, contentOf(r, doc, own, refuse));
-    if (broken) throw refuse("malformed", broken);
+    const content = contentOf(r, doc, own, refuse);
+    const { before, after, close, doubt } = balance(r, doc, content);
+    if (layered && leavesOpen(r, doc, page.resources, layered))
+      throw refuse("malformed", "a drawing of a page leaves a layer open");
 
     const box = visibleBox(r, doc, page.inherited);
     const turn = ((r.num(doc.resolve(page.inherited.get("Rotate"))) % 360) + 360) % 360;
@@ -314,19 +320,31 @@ export function appendMark(
       ? "/Artifact BMC"
       : "/Artifact << /Type /Pagination /Subtype /Watermark >> BDC";
     const text = ops.length ? `/${colour} cs 0.25 sc\nBT\n${ops.join("\n")}\nET\n` : "";
-    const open = put(packed(r, "", latin1("q\n".repeat(before + 1))));
-    const mark = put(
-      packed(
-        r,
-        "",
-        latin1(
-          `\n${close}${"Q\n".repeat(after + 1)}` +
-            `${kind}\nq\n${m.map(fixed).join(" ")} cm\n${picturePlace}${text}Q\nEMC\n`,
-        ),
-      ),
-    );
+    const drawnMark = `${kind}\nq\n${m.map(fixed).join(" ")} cm\n${picturePlace}${text}Q\nEMC\n`;
     const dict: PdfDict = new Map(page.dict);
-    dict.set("Contents", [ref(open), ...own, ref(mark)]);
+    if (doubt) {
+      // Programs may read this content in more ways than one: it becomes a drawing, which ends with
+      // all that it leaves behind, but for a layer in some programs. The name is made of the file's
+      // own hash, so the file cannot name it.
+      const name = secretName("Ibx", plan.id);
+      const form: PdfDict = new Map<string, PdfValue>([
+        ["Type", { k: "name", v: "XObject" }],
+        ["Subtype", { k: "name", v: "Form" }],
+        ["BBox", boxOf(r, doc, page.inherited.get("MediaBox"))!],
+        ["Resources", page.resources ?? new Map()],
+      ]);
+      const inner = write(r, form, limits.maxDepth).slice(2, -2).trim();
+      const drawings: PdfDict = new Map(doc.dict(resources.get("XObject")) ?? []);
+      drawings.set(name, ref(put(packed(r, inner, content))));
+      resources.set("XObject", drawings);
+      const ends = layered ? opened(content) : 0;
+      const whole = `q /${name} Do Q\n${"EMC\n".repeat(ends)}${drawnMark}`;
+      dict.set("Contents", ref(put(packed(r, "", latin1(whole)))));
+    } else {
+      const open = put(packed(r, "", latin1("q\n".repeat(before + 1))));
+      const ends = `\n${close}${"Q\n".repeat(after + 1)}`;
+      dict.set("Contents", [ref(open), ...own, ref(put(packed(r, "", latin1(ends + drawnMark))))]);
+    }
     dict.set("Resources", resources);
     put(write(r, dict, limits.maxDepth), { n: page.n, g: page.g });
   }
@@ -413,49 +431,117 @@ function contentOf(
   return Buffer.concat(parts);
 }
 
+/** Every operator of a content stream (PDF 1.7, Annex A), and the words that are values. */
+const VALUES = new Set(["true", "false", "null"]);
+const OPERATORS = new Set(
+  (
+    "b B b* B* BDC BMC BT BX c cm CS cs d d0 d1 Do DP EMC ET EX f F f* G g gs h i j J K k l m M MP " +
+    "n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' \""
+  ).split(" "),
+);
+const MAX_NESTED = 20;
+
 /**
  * How many `q` to put before and `Q` after a page's own content so that the mark is drawn in the
  * page's first state, whatever that content leaves behind (a moved origin, a clip that hides it),
- * and `close` for text and marked parts left open (one may be a hidden layer). Content that stops
- * inside a value would take the mark in as part of it, and one that programs read in two ways has
- * no one state: both are `broken`.
+ * and `close` for text and marked parts left open (one may be a hidden layer). `doubt`: programs may
+ * read the content in more ways than one, so that none of this can be relied upon. A picture among
+ * the content always is such a doubt, since each program finds its end in a way of its own.
  */
 export function balance(
   r: typeof Reader,
   doc: Doc,
   content: Uint8Array,
-): { before: number; after: number; close: string; broken?: string } {
+): { before: number; after: number; close: string; doubt: boolean } {
   const lx = new r.Lexer(content, 0, doc.l.maxDepth);
   let depth = 0;
   let least = 0;
-  let nested = 0;
   let marked = 0;
   let text = false;
   let doubt = false;
+  /** The lists and dictionaries that are open. */
+  const open: string[] = [];
   for (;;) {
     const t = lx.token();
     if (t.t === "eof") break;
-    if (t.t === "punct") nested = Math.max(0, nested + (/[[{<]/.test(t.v) ? 1 : -1));
-    if (t.t !== "kw") continue;
+    if (t.t === "punct") {
+      if (t.v === "[" || t.v === "<<") {
+        if (open.push(t.v) > MAX_NESTED) doubt = true;
+      } else if (open.pop() !== (t.v === "]" ? "[" : t.v === ">>" ? "<<" : "")) doubt = true;
+      else if (t.v === ">>" && content[lx.p - 2] !== 0x3e) doubt = true;
+      continue;
+    }
+    // Two bytes that are space to some programs.
+    if (t.t === "name" && /[\x80\xff]/.test(t.v)) doubt = true;
+    if (t.t !== "kw" || VALUES.has(t.v)) continue;
+    if (t.v === "BI") r.skipInlineImage(lx);
+    if (!OPERATORS.has(t.v) || open.length) {
+      doubt = true;
+      continue;
+    }
     if (t.v === "q") depth += 1;
     else if (t.v === "Q") least = Math.min(least, (depth -= 1));
     else if (t.v === "BT" || t.v === "ET") text = t.v === "BT";
     else if (t.v === "BDC" || t.v === "BMC") marked += 1;
     else if (t.v === "EMC") marked = Math.max(0, marked - 1);
-    else if (t.v === "BI") doubt = r.skipInlineImage(lx) || doubt;
-    // A number without a space behind it: some programs see two words here, others none.
-    else if (/^[+-]?[\d.]+(q|Q|B[IT]|E[IT]|EMC|BMC|BDC)$/.test(t.v)) doubt = true;
   }
   return {
     before: -least,
     after: depth - least,
     close: (text ? "ET\n" : "") + "EMC\n".repeat(marked),
-    ...(lx.cut || nested
-      ? { broken: "a page's content stops inside a value" }
-      : doubt
-        ? { broken: "a page's content can be read in two ways" }
-        : {}),
+    doubt: doubt || lx.cut || open.length > 0,
   };
+}
+
+/** The most marked parts that a program could see begin in some content. */
+const opened = (content: Uint8Array): number =>
+  Buffer.from(content)
+    .toString("latin1")
+    .match(/B[DM]C/g)?.length ?? 0;
+
+/** A name that a file cannot hold: it is made of `id`, which is a hash over the file. */
+export const secretName = (kind: string, id: Uint8Array): string =>
+  `${kind}${Buffer.from(id).toString("hex")}`;
+
+/**
+ * Whether something that these resources draw leaves a marked part open. If that is a hidden layer,
+ * some programs also hide what the page draws afterwards.
+ */
+function leavesOpen(
+  r: typeof Reader,
+  doc: Doc,
+  resources: PdfDict | null,
+  seen: Set<PdfValue>,
+): boolean {
+  const queue: Array<PdfDict | null> = [resources];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    const inside = (kind: string) => [...(doc.dict(next!.get(kind))?.values() ?? [])];
+    if (!next) continue;
+    const drawn = [...inside("XObject"), ...inside("Pattern")];
+    for (const v of inside("Font")) {
+      const font = doc.dict(v);
+      if (!font?.has("CharProcs") || seen.has(font)) continue;
+      seen.add(font);
+      drawn.push(...(doc.dict(font.get("CharProcs"))?.values() ?? []));
+      queue.push(doc.dict(font.get("Resources")));
+    }
+    for (const v of inside("ExtGState"))
+      drawn.push(doc.dict(doc.dict(v)?.get("SMask"))?.get("G") ?? null);
+    for (const v of drawn) {
+      const s = doc.resolve(v);
+      if (!r.isStream(s) || seen.has(s)) continue;
+      seen.add(s);
+      if ((doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v === "Image") continue;
+      const content = doc.decode(s, true);
+      if (!content) return true;
+      if (opened(content)) {
+        const { close, doubt } = balance(r, doc, content);
+        if (doubt || close.includes("EMC")) return true;
+      }
+      queue.push(doc.dict(s.dict.get("Resources")));
+    }
+  }
+  return false;
 }
 
 /** A box as its lower left and upper right corner; null when it is none. */

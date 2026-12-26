@@ -63,11 +63,14 @@ const MARKS = new Set(
     "Caret Ink Widget"
   ).split(" "),
 );
-/** What such a mark needs to be drawn; its comment, author, action and value are not among it. */
-const MARK_KEYS =
-  "Subtype Rect F OC BS Border BE C IC CA ca BM QuadPoints L LE LL LLE Vertices InkList RD".split(
-    " ",
-  );
+/**
+ * What a mark needs, and what one without a drawing of its own is drawn from. Its comment, author,
+ * action and value are not among it.
+ */
+const MARK_KEYS = "Subtype Rect F OC".split(" ");
+const SHAPE_KEYS = "BS Border BE C IC CA ca BM QuadPoints L LE LL LLE Vertices InkList RD".split(
+  " ",
+);
 /** What resources may hold, each by names that somebody chose. */
 const RESOURCES = new Set(
   "Font XObject ExtGState ColorSpace Pattern Shading Properties".split(" "),
@@ -169,9 +172,13 @@ export function bundle(
   const pages: number[] = [];
   const starts: number[] = [];
   const layers: { all: number[]; off: number[] } = { all: [], off: [] };
+  /** The page's resources are open to what it draws, so no paper may know a name in them. */
+  const [STRIP_NAME, PAGE_NAME, MARK_NAME] = ["S", "P", "M"].map((k) =>
+    m.secretName(k, job.id),
+  ) as [string, string, string];
   /** What is written once every page has its number and every file its place. */
   const strips: Array<{ at: number; wide: number; unit: number; page: number }> = [];
-  const leads: Array<{ at: number; rect: number[]; to: number }> = [];
+  const leads: Array<{ at: number; rect: number[]; to: number; from: number }> = [];
 
   // ---- the strip
   const fonts = job.plan ? m.embedFonts(r, put, job.plan) : [];
@@ -229,13 +236,13 @@ export function bundle(
     const k = Math.min((w - 2 * PICTURE_MARGIN) / p.width, (h - 2 * PICTURE_MARGIN) / p.height);
     const { n, page } = startPage();
     const place = [k * p.width, 0, 0, k * p.height, (w - k * p.width) / 2, (h - k * p.height) / 2];
-    let ops = `q ${place.map(fixed).join(" ")} cm ${p.turn.map(fixed).join(" ")} cm /P Do Q\n`;
-    let drawings = `/P ${picture} 0 R`;
+    let ops = `q ${place.map(fixed).join(" ")} cm ${p.turn.map(fixed).join(" ")} cm /${PAGE_NAME} Do Q\n`;
+    let drawings = `/${PAGE_NAME} ${picture} 0 R`;
     if (strip) {
       const form = reserve();
       strips.push({ at: form, wide: w, unit: 1, page });
-      ops += `${STRIP_TAG}q 1 0 0 1 0 ${-strip} cm /S Do Q\nEMC\n`;
-      drawings += ` /S ${form} 0 R`;
+      ops += `${STRIP_TAG}q 1 0 0 1 0 ${-strip} cm /${STRIP_NAME} Do Q\nEMC\n`;
+      drawings += ` /${STRIP_NAME} ${form} 0 R`;
     }
     const contents = put(m.packed(r, "", latin1(ops)));
     putAt(
@@ -246,7 +253,7 @@ export function bundle(
   };
 
   // ---- one PDF
-  const addPdf = (bytes: Uint8Array, part: BundlePart) => {
+  const addPdf = (bytes: Uint8Array, part: BundlePart, file: number) => {
     const doc = new r.Doc(bytes, limits);
     doc.open();
     const list = r.pageList(doc);
@@ -278,6 +285,12 @@ export function bundle(
       const out: PdfDict = new Map();
       for (const [k, x] of d) {
         const next = as === "Resources" ? k : k === "Resources" || NAMED.has(k) ? k : "";
+        if (as === "Properties" && !isLayer(x) && doc.resolve(x) instanceof Map) {
+          // What it says is left out, but not the name: without it some programs do not see that a
+          // marked part begins, and take its end for that of the hidden layer around it.
+          out.set(k, new Map());
+          continue;
+        }
         if (as === "Resources" ? !RESOURCES.has(k) : as ? !fits(as, x) : !TAKEN.has(k)) continue;
         if (!as && k === "Type" && !TYPES.has(kindOf(d, k) ?? "")) continue;
         if (!as && k === "S" && !STYLES.has(kindOf(d, k) ?? "")) continue;
@@ -358,7 +371,7 @@ export function bundle(
         ["Subtype", { k: "name", v: "Form" }],
         ["BBox", [0, 0, x, y]],
         ["Matrix", [1, 0, 0, 1, p.box[0], p.box[1]]],
-        ["Resources", new Map([["XObject", new Map([["L", copy(look)]])]])],
+        ["Resources", new Map([["XObject", new Map([[MARK_NAME, copy(look)]])]])],
       ]);
       if (a.has("OC")) form.set("OC", copy(a.get("OC")!));
       const at = [...p.matrix.slice(0, 4), p.matrix[4]! - p.box[0], p.matrix[5]! - p.box[1]];
@@ -366,7 +379,7 @@ export function bundle(
         m.packed(
           r,
           m.write(r, form, limits.maxDepth).slice(2, -2).trim(),
-          latin1(`q ${at.map(fixed).join(" ")} cm /L Do Q`),
+          latin1(`q ${at.map(fixed).join(" ")} cm /${MARK_NAME} Do Q`),
         ),
       );
     };
@@ -397,44 +410,50 @@ export function bundle(
         const form = reserve();
         strips.push({ at: form, wide: turn % 180 === 0 ? x1 - x0 : y1 - y0, unit, page });
         const at = m.upright(turn, frame).map(fixed).join(" ");
-        ops += `${STRIP_TAG}q ${at} cm ${draw("S", form)}Q\nEMC\n`;
+        ops += `${STRIP_TAG}q ${at} cm ${draw(STRIP_NAME, form)}Q\nEMC\n`;
       }
       ops += `q ${[x0, y0, x1 - x0, y1 - y0].map(fixed).join(" ")} re W n\n`;
       const body = drawPage(source, box);
-      if (body) ops += draw("P", body);
+      if (body) ops += draw(PAGE_NAME, body);
 
       const marks: PdfValue[] = [];
       for (const v of listOf(doc, source.dict.get("Annots"))) {
         const a = doc.dict(v);
         const rect = a && m.boxOf(r, doc, a.get("Rect"));
-        if (!rect || rect[2] <= rect[0] || rect[3] <= rect[1]) continue;
+        if (!rect) continue;
         const kind = kindOf(a, "Subtype") ?? "";
         const flags = r.num(doc.resolve(a.get("F")));
-        if (MARKS.has(kind) && !(flags & HIDDEN)) {
+        if (kind !== "Link" && kind !== "Popup") {
+          if (flags & HIDDEN) continue;
           const look = lookOf(doc, a);
           const place = placeOf(r, m, doc, look, rect, flags & NO_TURN ? turn : 0);
-          const [l, b, t, u] = place?.box ?? rect;
+          // Of a note, a file or a film without a drawing of it a page shows a sign at the most.
+          if (!place && (!MARKS.has(kind) || isOff(doc, a, kind))) continue;
+          const [l, b, t, u] = place?.box ?? reachOf(r, doc, a, rect);
           if (t <= x0 || l >= x1 || u <= y0 || b >= y1) continue;
           const inside = l >= x0 - 0.01 && b >= y0 - 0.01 && t <= x1 + 0.01 && u <= y1 + 0.01;
           if (!place && (!inside || showsText(r, doc, a, kind)))
             throw refuse("mark_undrawn", "a page has a mark or a field without a drawing of it");
-          if (place && !inside) {
-            // Not as a mark, which would come to stand in the strip or bring back what was cut off.
-            if (!(flags & NO_VIEW)) ops += draw(`M${drawings.size}`, drawMark(a, look, place));
+          if (place && !(inside && MARKS.has(kind) && kind !== "Widget")) {
+            // Not as a mark, which would come to stand in the strip or bring back what was cut off,
+            // or do more than show itself; and some programs show no field without its form.
+            if (!(flags & NO_VIEW))
+              ops += draw(`${MARK_NAME}${drawings.size}`, drawMark(a, look, place));
             continue;
           }
           const mark: PdfDict = new Map([["Type", { k: "name", v: "Annot" } as PdfValue]]);
-          for (const k of MARK_KEYS) if (a.has(k)) mark.set(k, copy(a.get(k)!));
+          for (const k of place ? MARK_KEYS : [...MARK_KEYS, ...SHAPE_KEYS])
+            if (a.has(k)) mark.set(k, copy(a.get(k)!));
           if (place) mark.set("AP", new Map([["N", copy(look)]]));
           marks.push(mark);
-        } else if (kind === "Link" && part.index && job.links) {
+        } else if (kind === "Link" && !(flags & HIDDEN) && part.index && job.links) {
           if (rect[2] <= x0 || rect[0] >= x1 || rect[3] <= y0 || rect[1] >= y1) continue;
           const uri = doc.resolve(doc.dict(a.get("A"))?.get("URI"));
           const text = r.isStr(uri) ? Buffer.from(uri.v).toString("latin1") : "";
           const to = text.startsWith(job.links) ? text.slice(job.links.length) : "";
           if (!/^\d{1,6}$/.test(to)) continue;
           const at = reserve();
-          leads.push({ at, rect, to: Number(to) });
+          leads.push({ at, rect, to: Number(to), from: file });
           marks.push({ k: "ref", n: at, g: 0 });
         }
       }
@@ -463,23 +482,26 @@ export function bundle(
     starts.push(pages.length + 1);
     try {
       if (pics.isJpeg(bytes) || pics.isPng(bytes)) addPicture(bytes);
-      else addPdf(bytes, job.parts[i] ?? {});
+      else addPdf(bytes, job.parts[i] ?? {}, i);
     } catch (e) {
       throw r.refusalOf(e, i);
     }
   });
   strips.forEach(writeStrip);
-  const dest = (file: number): string => {
+  const dest = (file: number, from?: number): string => {
     const page = pages[(starts[file] ?? 0) - 1];
     if (!page)
-      throw refuse("link_invalid", "a link of the index leads to a file that is not there");
+      throw r.refusalOf(
+        refuse("link_invalid", "a link of the index leads to a file that is not there"),
+        from,
+      );
     return `[${page} 0 R /XYZ null null null]`;
   };
   for (const l of leads)
     putAt(
       l.at,
       `<< /Type /Annot /Subtype /Link /Rect [${l.rect.map(fixed).join(" ")}] /Border [0 0 0] ` +
-        `/F 4 /Dest ${dest(l.to)} >>`,
+        `/F 4 /Dest ${dest(l.to, l.from)} >>`,
     );
   const marked = job.parts.flatMap((p, i) => (p.title ? [{ title: p.title, file: i }] : []));
   let outlines = "";
@@ -601,7 +623,12 @@ function showsText(r: typeof Reader, doc: Doc, a: PdfDict, kind: string): boolea
   if (kind === "Stamp") return true;
   if (kind === "FreeText") return said(a.get("Contents")) || said(a.get("RC"));
   if (kind !== "Widget") return false;
-  // A field's kind and value may stand on what it belongs to.
+  const { type, value } = fieldOf(doc, a);
+  return type !== "Sig" && said(value);
+}
+
+/** A field's kind and value, which may stand on what it belongs to. */
+function fieldOf(doc: Doc, a: PdfDict): { type?: string; value?: PdfValue } {
   let at: PdfDict | null = a;
   let type: PdfValue = null;
   let value: PdfValue | undefined;
@@ -610,7 +637,51 @@ function showsText(r: typeof Reader, doc: Doc, a: PdfDict, kind: string): boolea
     value ??= at.get("V");
     at = doc.dict(at.get("Parent"));
   }
-  return (type as { v?: string } | null)?.v !== "Sig" && said(value);
+  const name = (type as { v?: string } | null)?.v;
+  return { ...(name ? { type: name } : {}), ...(value === undefined ? {} : { value }) };
+}
+
+/** A button that is not chosen: its value is that of its group, and it needs no drawing. */
+const isOff = (doc: Doc, a: PdfDict, kind: string): boolean =>
+  kind === "Widget" &&
+  (doc.resolve(a.get("AS")) as { v?: unknown } | null)?.v === "Off" &&
+  fieldOf(doc, a).type === "Btn";
+
+/**
+ * How far a mark without a drawing may reach. Programs draw it from its points, wherever its box
+ * says that it is, with ends and corners that grow with the width of its line.
+ */
+function reachOf(
+  r: typeof Reader,
+  doc: Doc,
+  a: PdfDict,
+  rect: readonly [number, number, number, number],
+): [number, number, number, number] {
+  const out: [number, number, number, number] = [...rect];
+  const flat = (v: PdfValue | undefined): number[] =>
+    listOf(doc, v).flatMap((x) => {
+      const y = doc.resolve(x);
+      return Array.isArray(y) ? flat(y) : [r.num(y)];
+    });
+  const take = (points: readonly number[], more: number) =>
+    points.forEach((p, i) => {
+      out[i % 2] = Math.min(out[i % 2]!, p - more);
+      out[(i % 2) + 2] = Math.max(out[(i % 2) + 2]!, p + more);
+    });
+  const width = r.num(
+    doc.resolve(doc.dict(a.get("BS"))?.get("W") ?? listOf(doc, a.get("Border"))[2]),
+    1,
+  );
+  const ends = ["LL", "LLE"].reduce((sum, k) => sum + Math.abs(r.num(doc.resolve(a.get(k)))), 0);
+  for (const k of ["L", "Vertices", "InkList"])
+    take(flat(a.get(k)), 6 * Math.max(Math.abs(width), 1) + ends);
+  const quads = flat(a.get("QuadPoints"));
+  for (let i = 0; i < quads.length; i += 8) {
+    const one = quads.slice(i, i + 8);
+    const ys = one.filter((_, k) => k % 2);
+    take(one, (Math.max(...ys) - Math.min(...ys)) / 4 + 1);
+  }
+  return out;
 }
 
 /** The layers of a file, by their objects, and whether one is hidden when the file is opened. */

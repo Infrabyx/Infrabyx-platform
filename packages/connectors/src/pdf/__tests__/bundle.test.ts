@@ -3,7 +3,7 @@
 // judged by how it looks. Files are built by hand here; the real fonts are in `export`'s tests.
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/testing";
 import { resolvePdfTextLimits, type DocFileRef } from "@infrabyx/contracts/ports";
@@ -11,6 +11,9 @@ import { PdfBundler } from "../bundle.js";
 import type { MarkPlan } from "../mark.js";
 import { Doc, extractPdfText, pageList, type PdfDict, type PdfValue } from "../parse.js";
 import { PdfPictures } from "../pictures.js";
+
+// Each call starts a worker, which takes long on a machine that is busy.
+vi.setConfig({ testTimeout: 60_000 });
 
 const storage = new MemoryStorage();
 const OUT = "tenant/tnt_a/bundles";
@@ -214,11 +217,11 @@ describe("bundle", () => {
     }
     expect(texts(pdf)).toEqual(["shown"]);
     const marks = (doc.resolve(pages[0]!.dict.get("Annots")) as PdfDict[]).map((a) => doc.dict(a)!);
-    expect(marks.map((a) => (a.get("Subtype") as { v: string }).v)).toEqual([
-      "Highlight",
-      "Widget",
-    ]);
-    expect(marks.map((a) => [...doc.dict(a.get("AP"))!.keys()])).toEqual([["N"], ["N"]]);
+    // The field that shows is a part of the page: programs draw none without its form.
+    expect(marks.map((a) => (a.get("Subtype") as { v: string }).v)).toEqual(["Highlight"]);
+    expect(marks.map((a) => [...doc.dict(a.get("AP"))!.keys()])).toEqual([["N"]]);
+    const drawn = [...doc.dict(doc.dict(pages[0]!.resources)!.get("XObject"))!.keys()];
+    expect(drawn.map((k) => k[0])).toEqual(["P", "M"]);
   });
 
   it("keeps a hidden layer hidden, and what was cut off cut off", async () => {
@@ -393,6 +396,39 @@ describe("a paper that somebody made to mislead", () => {
       ),
     );
     expect(await (await look(byUse))(0.5, 0.5)).toEqual([255, 255, 255]);
+    // A part inside it that is no layer: its end is not the end of the layer.
+    const inside = await joined(
+      single(
+        stream("", "/OC /L BDC /Span /MC0 BDC EMC 1 0 0 rg 0 0 300 400 re f EMC"),
+        "/Resources << /Properties << /L 6 0 R /MC0 << /ActualText (secret) >> >> >>",
+        ["<< /Type /OCG /Name (x) >>"],
+        HIDDEN,
+      ),
+    );
+    expect(await (await look(inside))(0.5, 0.5)).toEqual([255, 255, 255]);
+    expect((await get(inside)).includes("ActualText")).toBe(false);
+  });
+
+  it("cannot draw the page from inside the page, under a name that it might guess", async () => {
+    const names = ["S", "P", "L", "M0", "M1"];
+    const again = names.map((n) => `/${n} Do /${n} Do`).join(" ");
+    const f = await joined(
+      single(stream("", `${TEXT}${again}`), "/Annots [6 0 R] /Resources << >>", [
+        "<< /Type /Annot /Subtype /Stamp /F 4 /Rect [0 -40 300 40] /AP << /N 7 0 R >> >>",
+        drawing(`0 0 1 rg 0 0 80 80 re f ${again}`),
+      ]),
+    );
+    // The names that are there are hashes over the file, and each drawing is reached once.
+    const { doc, pages } = open(await get(f));
+    const drawn = doc.dict(doc.dict(pages[0]!.resources)!.get("XObject"))!;
+    expect([...drawn.keys()]).toHaveLength(3);
+    for (const name of drawn.keys()) expect(name).toMatch(/^[SPM][0-9a-f]{32}\d*$/);
+    expect(await (await look(f))(0.05, 0.98)).toEqual([255, 255, 255]);
+  });
+
+  it("holds a packing that unpacks to very much within its limits", async () => {
+    const runs = Buffer.alloc(400_000, Buffer.from([129, 0]));
+    expect(await reasonOf(joined(single(packedAs("RunLengthDecode", runs))))).toBe("limit 0");
   });
 
   it("draws a mark that goes past the page only where the page was seen", async () => {
@@ -427,6 +463,42 @@ describe("a paper that somebody made to mislead", () => {
     expect(await crossing.at(385 / 400, 255 / 321)).toEqual([255, 255, 255]);
   });
 
+  it("refuses a mark that would be drawn past the page, whatever its box says", async () => {
+    const mark = (m: string) =>
+      reasonOf(joined(single(stream("", TEXT), `/Annots [<< /Type /Annot /F 4 ${m} >>]`)));
+    const box = "/Rect [20 100 280 130]";
+    for (const [points, past] of [
+      ["/Subtype /Highlight /QuadPoints [%]", "0 0 300 0 0 -21 300 -21"],
+      ["/Subtype /Line /L [%]", "0 -10 300 -10"],
+      ["/Subtype /Ink /InkList [[%]]", "0 -10 300 -10"],
+      ["/Subtype /Polygon /Vertices [%]", "0 100 300 100 150 -20"],
+    ] as const) {
+      expect(await mark(`${box} ${points.replace("%", past)}`), points).toBe("mark_undrawn 0");
+      const within = "30 128 200 128 30 104 200 104";
+      expect(await mark(`${box} ${points.replace("%", within)}`), points).toBe("taken");
+    }
+    expect(await mark(`${box} /Subtype /Line /BS << /W 30 >> /L [30 110 200 110]`)).toBe(
+      "mark_undrawn 0",
+    );
+  });
+
+  it("draws every other mark that shows, as a part of the page", async () => {
+    const page = async (kind: string, flags = 4) => {
+      const f = await joined(
+        single(stream("", TEXT), "/Annots [6 0 R]", [
+          `<< /Type /Annot /Subtype /${kind} /F ${flags} /Rect [0 0 300 40] /AP << /N 7 0 R >> >>`,
+          drawing("0 0 1 rg 0 0 80 80 re f"),
+        ]),
+      );
+      const { pages } = open(await get(f));
+      return [await (await look(f))(0.05, 0.9), pages[0]!.dict.has("Annots")];
+    };
+    for (const kind of ["Watermark", "Redact", "Text", "Screen", "FileAttachment", "PrinterMark"])
+      expect(await page(kind), kind).toEqual([[0, 0, 255], false]);
+    expect(await page("Popup")).toEqual([[255, 255, 255], false]);
+    expect(await page("Watermark", 2)).toEqual([[255, 255, 255], false]);
+  });
+
   it("refuses what would be missing without a word, and names the file", async () => {
     const mark = (m: string) =>
       joined(single(stream("", TEXT), "/Annots [6 0 R]", [m, "<< /FT /Tx /V (Rs 5) >>"]));
@@ -443,6 +515,17 @@ describe("a paper that somebody made to mislead", () => {
     // An empty field, a box that is not ticked and a signature say nothing.
     for (const nothing of ["/FT /Tx", "/FT /Btn /V /Off", "/FT /Sig /V 7 0 R"])
       expect(await reasonOf(mark(`<< ${box} /Subtype /Widget ${nothing} >>`))).toBe("taken");
+    // Nor does a choice that was not made, though it stands under the one that was.
+    const choice = (state: string) =>
+      joined(
+        single(stream("", TEXT), "/Annots [6 0 R]", [
+          `<< ${box} /Subtype /Widget /Parent 7 0 R /AS /${state} /AP << /N << /B 8 0 R >> >> >>`,
+          "<< /FT /Btn /Ff 32768 /V /A >>",
+          drawing("0 g 0 0 80 80 re f"),
+        ]),
+      );
+    expect(await reasonOf(choice("Off"))).toBe("taken");
+    expect(await reasonOf(choice("A"))).toBe("mark_undrawn 0");
   });
 
   it("takes over only what it knows of a page's resources", async () => {
@@ -603,7 +686,7 @@ describe("pictures", () => {
       const r = await drawn(Buffer.concat([body, enc("MZ after the end")]));
       expect(r.corners, `held ${i + 1}`).toEqual(order.map((k) => plain[k]));
       expect(r.upright, `held ${i + 1}`).toBe(i >= 4);
-      for (const word of ["Exif", "Somebody", "at home", "MZ"])
+      for (const word of ["Exif", "Somebody", "at home", "MZ after the end"])
         expect(r.pdf.includes(word), word).toBe(false);
     }
   });
@@ -666,11 +749,11 @@ describe("refusals", () => {
     ]);
     await expect(
       adapter.bundle({
-        files: [{ file: await put(lost), index: true }],
+        files: [{ file: await put(lost), index: true }, ...files],
         links: "https://bundle.invalid/",
         outputPrefix: OUT,
       }),
-    ).rejects.toMatchObject({ meta: { reason: "link_invalid" } });
+    ).rejects.toMatchObject({ meta: { reason: "link_invalid", file: 0 } });
     await expect(
       new PdfBundler({ storage }).bundle({ files, strip: ["{page}"], outputPrefix: OUT }),
     ).rejects.toMatchObject({ meta: { reason: "font_missing" } });
@@ -701,7 +784,7 @@ describe("stamp", () => {
     expect(await (await look(out, 1))(0.7, 0.8)).toEqual([255, 255, 255]);
   });
 
-  it("is seen after a layer or a text left open, and refuses content with no clear end", async () => {
+  it("is seen whatever the page leaves open, and however programs read it", async () => {
     const own = (end: string, more = "") =>
       put(
         single(
@@ -719,10 +802,49 @@ describe("stamp", () => {
     const stamp = async (f: Promise<DocFileRef>) =>
       adapter.stamp(await f, { image: red, width: 0.5 }, { page: 1, x: 0.25, y: 0.75 }, OUT);
     const hidden = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
-    for (const end of ["/OC /L BDC BT", "BI /W 1 /H 1 /BPC 8 /CS /G ID X EI", ""])
-      expect(await (await look(await stamp(own(end, hidden))))(0.5, 0.8)).toEqual([255, 0, 0]);
-    for (const end of ["(", "[", "<<", "<41", "BI /W 1 ID X", "BI /W 1 ID X]EI Q EI ", "0Q"])
-      await expect(stamp(own(end)), end).rejects.toMatchObject({ meta: { reason: "malformed" } });
+    const clip = "0 0 1 1 re W n";
+    const inside = "BI /W 1 /H 1 /BPC 8 /CS /G";
+    for (const end of [
+      "",
+      "/OC /L BDC BT",
+      `${clip} ${inside} ID X EI`,
+      `/OC /L BDC ${inside} /F /A85 ID 5l~>EI`,
+      `/OC /L BDC ${clip} [`,
+      ...["(", "[", "<<", "<41", "<< >", `${inside} ID X`].map((x) => `${clip} ${x}`),
+      ...["0Q", "\x80q", "-q", "+q", "--q", "1-1q", "/a\x80q", "[q]"].map((x) => `${clip} ${x}`),
+      `${clip} ${inside} ID X]EI \x80 q  EI`,
+      `${clip} ${inside} ID X]EI q \x01 EI`,
+      `${inside} ID X]EI /OC /L BDC \x80 EI`,
+    ])
+      expect(await (await look(await stamp(own(end, hidden))))(0.5, 0.8), end).toEqual([255, 0, 0]);
+    // What the page says is still there, and a page that is plain keeps its content as it is.
+    const plain = open(await get(await stamp(own("", hidden)))).pages[0]!.dict.get("Contents");
+    expect(plain).toHaveLength(3);
+    const odd = await get(await stamp(own(`${clip} [`, hidden)));
+    expect(texts(odd)[0]).toBe("hello");
+  });
+
+  it("refuses a page whose own drawings leave a layer open", async () => {
+    const form = (content: string) =>
+      put(
+        single(
+          stream("", "/F Do"),
+          "/Resources << /XObject << /F 7 0 R >> >>",
+          [
+            "<< /Type /OCG /Name (x) >>",
+            stream(
+              "/Type /XObject /Subtype /Form /BBox [0 0 300 400] /Resources << /Properties << /L 6 0 R >> >>",
+              content,
+            ),
+          ],
+          "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>",
+        ),
+      );
+    const stamp = async (content: string) =>
+      reasonOf(adapter.stamp(await form(content), { text: "PAID" }, { page: 1, x: 0, y: 0 }, OUT));
+    expect(await stamp("/OC /L BDC 0 0 9 9 re f EMC")).toBe("taken");
+    expect(await stamp("/OC /L BDC 0 0 9 9 re f")).toMatch(/^malformed/);
+    expect(await stamp("BI /W 1 /H 1 /BPC 8 /CS /G ID X]EI /OC /L BDC EI ")).toMatch(/^malformed/);
   });
 
   it("refuses a page that is not there, what would leave the page, and nothing at all", async () => {

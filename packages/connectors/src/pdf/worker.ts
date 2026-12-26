@@ -111,10 +111,10 @@ export function inPdfWorker<T>(
       code: "IPB-SEC-010" | "IPB-SEC-013",
       reason: string,
       detail: string,
-      file = current,
+      file?: number,
     ) => done(refusal(o.adapter, code, reason, detail, file));
     const timer = setTimeout(
-      () => no("IPB-SEC-013", "timeout", `the parse took over ${o.timeoutMs} ms`),
+      () => no("IPB-SEC-013", "timeout", `the parse took over ${o.timeoutMs} ms`, current),
       o.timeoutMs,
     );
     worker.on("message", (m: WorkerReply<T> | { file: number }) => {
@@ -124,11 +124,11 @@ export function inPdfWorker<T>(
     });
     worker.once("error", (e: Error & { code?: string }) =>
       e.code === "ERR_WORKER_OUT_OF_MEMORY"
-        ? no("IPB-SEC-013", "memory", `the parse needed over ${o.memoryMb} MiB`)
-        : no("IPB-SEC-010", "malformed", "the file could not be parsed"),
+        ? no("IPB-SEC-013", "memory", `the parse needed over ${o.memoryMb} MiB`, current)
+        : no("IPB-SEC-010", "malformed", "the file could not be parsed", current),
     );
     worker.once("exit", () =>
-      no("IPB-SEC-010", "malformed", "the parser stopped without an answer"),
+      no("IPB-SEC-010", "malformed", "the parser stopped without an answer", current),
     );
   });
 }
