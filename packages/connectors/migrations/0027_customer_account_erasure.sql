@@ -46,7 +46,11 @@ begin
       return old;
     end if;
   elsif tg_op = 'INSERT' then
-    if (act in ('tenancy.erasure.close', 'tenancy.erasure.repeat') and num_nulls(new.erased_at, new.kept_at) = 2)
+    -- Only an account that this erasure names.
+    if not exists (select 1 from unnest(tenancy.erasure_targets(new.erasure_id)) t
+                    where connectors.customer_account_hash(t) = new.account_hash) then
+      null;
+    elsif (act in ('tenancy.erasure.close', 'tenancy.erasure.repeat') and num_nulls(new.erased_at, new.kept_at) = 2)
        or tenancy.erasure_in_batch(new.erasure_id) then
       return new;
     end if;
@@ -86,7 +90,7 @@ create function connectors.customer_account_open() returns trigger
   language plpgsql security invoker set search_path = pg_catalog as $$
 declare
   h text := connectors.customer_account_hash(
-    case when tg_table_name = 'customer_otp_challenge' then regexp_replace(new.user_id, '^factor-hold:', '')
+    case when tg_table_name = 'customer_otp_challenge' then regexp_replace(new.user_id, '^factor(-hold)?:', '')
          else new.user_id end);
 begin
   perform connectors.customer_account_lock(h, false);
@@ -164,5 +168,5 @@ alter policy customer_factor_reset_delete_retention on connectors.customer_facto
 alter policy customer_otp_challenge_delete_retention on connectors.customer_otp_challenge
   using (
     expires_at < now() - interval '1 hour'
-    or connectors.customer_account_in_batch(tenant_id, regexp_replace(user_id, '^factor-hold:', ''))
+    or connectors.customer_account_in_batch(tenant_id, regexp_replace(user_id, '^factor(-hold)?:', ''))
   );

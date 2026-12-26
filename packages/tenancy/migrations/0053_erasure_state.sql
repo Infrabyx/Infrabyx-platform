@@ -1,6 +1,6 @@
 -- What a guard of another module asks about an erasure (docs/phases/R1-deletion-plan.md; R1-D-672):
--- whether its purge has begun, and whether this very transaction is one of its batches. Both read
--- under the caller's own tenant.
+-- whether its purge has begun, whether this very transaction is one of its batches, and what it names.
+-- All read under the caller's own tenant.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
@@ -22,3 +22,10 @@ create function tenancy.erasure_in_batch(p_erasure text) returns boolean
   $$;
 revoke all on function tenancy.erasure_in_batch(text) from public;
 grant execute on function tenancy.erasure_in_batch(text) to app_rw;
+
+-- Null when there is no such erasure in this tenant.
+create function tenancy.erasure_targets(p_erasure text) returns text[]
+  language sql stable security invoker set search_path = pg_catalog
+  as $$ select e.targets from tenancy.erasure e where e.id = p_erasure $$;
+revoke all on function tenancy.erasure_targets(text) from public;
+grant execute on function tenancy.erasure_targets(text) to app_rw;

@@ -810,3 +810,7 @@ export class TokenVerifier {
     return { ...(sid ? { sid } : {}), ...(sub ? { sub } : {}) };
   }
 }
+
+/** Under which name a check of an address (`ContactVerification`) keeps the person's codes. */
+export const contactPerson = (principalId: string): string =>
+  `contact:${sha256Hex(`ipb-contact-person:${JSON.stringify([principalId])}`)}`;

@@ -934,7 +934,6 @@ export const VERIFIED_EMAIL_DELETE_ACTION = "identity.customer.verified_email.de
 export const VERIFIED_EMAIL_ERASURE_REF = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 const accountHash = accountHashOf;
-/** Thrown inside a purge transaction that found nothing due, so it rolls back unledgered. */
 /** `connectors/0027` refuses a row for an account that is closed for erasure. */
 const refuseClosed = (e: unknown): never => {
   const { code, detail } = e as { code?: unknown; detail?: unknown };
@@ -942,6 +941,7 @@ const refuseClosed = (e: unknown): never => {
     throw customerRefused("account_closed", "this account is closed and will be erased");
   throw e;
 };
+/** Thrown inside a purge transaction that found nothing due, so it rolls back unledgered. */
 const NOTHING_DUE = Symbol("nothing due");
 const LOGIN_TAKEN = Symbol("login taken");
 const DAY_MS = 86_400_000;
@@ -1557,7 +1557,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     const { rows } = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
       tx.query<{ account_hash: string }>(
         `select account_hash from connectors.customer_account_erasure
-          where tenant_id = $1 and account_hash = any($2) and erased_at is not null`,
+          where tenant_id = $1 and account_hash = any($2) and kept_at is null
+            and (erased_at is not null or tenancy.erasure_started(erasure_id))`,
         [tenantId, ids.map(accountHash)],
       ),
     );
@@ -2856,7 +2857,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   ): Promise<{ accounts: UnusedAccount[]; next?: string }> {
     return unusedAccounts(kernel, ctx, this.emptyAccount(), o);
   }
-  /** Which of these ids belonged to an account that was erased: none of them is given again. */
+  /**
+   * Which of these ids belong to an account that is erased, or whose purge has begun: none is given
+   * again, also not in the time between the removal at the IdP and its note here.
+   */
   protected async erasedIds(tenantId: string, ids: readonly string[]): Promise<Set<string>> {
     return new Set((await this.base.store.erasedAccounts?.(tenantId, ids)) ?? []);
   }

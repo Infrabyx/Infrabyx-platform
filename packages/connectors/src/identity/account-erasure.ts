@@ -9,7 +9,8 @@
 import type { ErasureHandler, ErasurePlace, ErasureWork } from "@infrabyx/contracts";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { newId, sha256Hex } from "@infrabyx/crypto";
-import { ConflictError } from "@infrabyx/tenancy";
+import { ConflictError, ERASURE_RECORDS } from "@infrabyx/tenancy";
+import { contactPerson } from "./common.js";
 
 /** The account as the provider has it now. */
 export interface IdpAccountState {
@@ -26,6 +27,8 @@ export interface AccountErasureIdp {
   endSession(userId: string, session: string): Promise<void>;
   /** Nothing but the login: no way to sign in, no session, nothing linked. */
   untouched(tenantId: string, userId: string): Promise<boolean>;
+  /** What the provider itself keeps of an account it has deleted, and who must remove it. */
+  readonly keeps?: string;
 }
 
 export interface CustomerAccountErasureOptions {
@@ -45,41 +48,49 @@ const PER_BATCH = 20;
 const LOOKED_AT = 100;
 
 export const ACCOUNT_PLACE = "identity:account";
+const HISTORY_PLACE = "identity:account.history";
 const KEPT_PLACE = "identity:account.used_since";
 
 export const accountHashOf = (userId: string): string => sha256Hex(`customer:${userId}`);
 const knownHashOf = (userId: string): string => sha256Hex(`customer-known:${userId}`);
 
-/** The tables of this package, each with the condition for "of these accounts" and its own time. */
+/** Every statement names all three values, so that PostgreSQL knows their types. */
+const BY_ID = "user_id = any($2::text[]) and $3::text[] is not null";
+/**
+ * The tables of this package, each with the condition for "of these accounts" and its own time.
+ * `$2` holds the ids, and `$3` the names under which a check of an address keeps a code.
+ */
 const TABLES: ReadonlyArray<{ place: string; of: string; made: string }> = [
-  { place: "connectors.customer_device", of: "user_id = any($2::text[])", made: "created_at" },
+  { place: "connectors.customer_device", of: BY_ID, made: "created_at" },
   {
     place: "connectors.customer_known_key",
-    of: "user_id = any($2::text[])",
+    of: BY_ID,
     made: "signed_out_at",
   },
-  { place: "connectors.customer_second_login", of: "user_id = any($2::text[])", made: "linked_at" },
+  { place: "connectors.customer_second_login", of: BY_ID, made: "linked_at" },
   {
     place: "connectors.customer_verified_email",
-    of: "user_id = any($2::text[])",
+    of: BY_ID,
     made: "verified_at",
   },
   {
     place: "connectors.customer_factor_reset",
-    of: "user_id = any($2::text[])",
+    of: BY_ID,
     made: "requested_at",
   },
   {
     place: "connectors.customer_otp_challenge",
-    of: "user_id = any($2::text[] || array(select 'factor-hold:' || u from unnest($2::text[]) u))",
+    of: `user_id = any($2::text[] || array(
+      select p || u from unnest($2::text[]) u, unnest(array['factor-hold:', 'factor:']) p) || $3::text[])`,
     made: "created_at",
   },
   {
     place: "connectors.customer_unused_account",
-    of: "user_id = any($2::text[])",
+    of: BY_ID,
     made: "opened_at",
   },
 ];
+const contacts = (users: readonly string[]) => users.map(contactPerson);
 const LIST_TABLES = TABLES.filter((t) => /(otp_challenge|unused_account)$/.test(t.place));
 
 const count = async (tx: Tx, sql: string, values: unknown[]): Promise<number> =>
@@ -89,6 +100,7 @@ const countOf = (tx: Tx, t: (typeof TABLES)[number], w: ErasureWork) =>
   count(tx, `select count(*) as n from ${t.place} where tenant_id = $1 and (${t.of})`, [
     w.tenantId,
     [...w.targets],
+    contacts(w.targets),
   ]);
 
 async function eraseRows(
@@ -100,9 +112,9 @@ async function eraseRows(
   // `ctid` is safe here: the rows are deleted by the statement that finds them.
   const r = await tx.query(
     `delete from ${t.place} where ctid = any(array(
-        select ctid from ${t.place} where tenant_id = $1 and (${t.of}) and ${t.made} <= $3 limit $4))
+        select ctid from ${t.place} where tenant_id = $1 and (${t.of}) and ${t.made} <= $4 limit $5))
       returning 1`,
-    [w.tenantId, [...users], w.cutoff, w.size],
+    [w.tenantId, [...users], contacts(users), w.cutoff, w.size],
   );
   return { erased: r.rows.length, finished: r.rows.length < w.size };
 }
@@ -133,7 +145,8 @@ const mark = (tx: Tx, w: ErasureWork, hash: string, what?: "kept_at") =>
 
 /**
  * Remove one account at the provider and prove it. False when it was made after the cutoff: then it
- * is not the account that was meant, and it stays.
+ * is not the account that was meant, and it stays. `first: "disable"` for an account that was in
+ * use. One of a list is not disabled: when its removal fails, it must be found as it was.
  */
 async function removeAccount(
   tx: Tx,
@@ -141,13 +154,17 @@ async function removeAccount(
   w: ErasureWork & { cutoff: Date },
   userId: string,
   hash: string,
+  first?: "disable",
 ): Promise<boolean> {
   const there = await idp.account(w.tenantId, userId);
   if (there) {
     if (!(there.createdAt.getTime() <= w.cutoff.getTime())) return false;
-    await idp.disable(w.tenantId, userId);
-    const now = await idp.account(w.tenantId, userId);
-    if (now?.enabled !== false) throw new ConflictError("the account could not be disabled first");
+    if (first) {
+      await idp.disable(w.tenantId, userId);
+      const now = await idp.account(w.tenantId, userId);
+      if (now?.enabled !== false)
+        throw new ConflictError("the account could not be disabled first");
+    }
     await idp.remove(w.tenantId, userId);
     if (await idp.account(w.tenantId, userId))
       throw new ConflictError("the identity provider still has the account");
@@ -179,7 +196,9 @@ const STAYS = {
   guard:
     "counts of codes that were sent or wrong, under a hash of the account; the daily clean-up removes them",
   mark: "a hash of the account's id, so that the id is never given to anybody else",
-  ledger: "the audit ledger is never changed; it names the account by a hash",
+  revoked: "a hash of the account's id, for a day; the daily clean-up removes it",
+  ledger:
+    "the audit ledger is never changed; it names the account by a hash, and by its id in the entries of what the person did",
 } as const;
 
 async function stays(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> {
@@ -191,6 +210,8 @@ async function stays(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> {
   return [
     { place: "connectors.customer_otp_guard", does: "stay", count: guards, why: STAYS.guard },
     { place: "connectors.customer_account_erasure", does: "stay", count: null, why: STAYS.mark },
+    { place: "connectors.session_revocation", does: "stay", count: null, why: STAYS.revoked },
+    ...ERASURE_RECORDS,
     { place: "audit.ledger", does: "stay", count: null, why: STAYS.ledger },
   ];
 }
@@ -216,7 +237,14 @@ export function accountErasure(
     ];
     for (const t of TABLES)
       out.push({ place: t.place, does: "erase", count: await countOf(tx, t, w) });
+    if (idp.keeps)
+      out.push({ place: HISTORY_PLACE, does: "elsewhere", count: null, why: idp.keeps });
     return [...out, ...(await stays(tx, w))];
+  };
+  /** Rows go only after the account: those of one that is still at the provider stay with it. */
+  const goneOf = async (tx: Tx, w: ErasureWork) => {
+    const known = await marks(tx, w);
+    return w.targets.filter((u) => known.get(accountHashOf(u))?.erased_at);
   };
   return {
     async plan(tx, w) {
@@ -286,7 +314,7 @@ export function accountErasure(
     ...(own?.registerExtra ? { registerExtra: own.registerExtra.bind(own) } : {}),
     async eraseBatch(tx, w) {
       const t = table(w.place);
-      if (t) return eraseRows(tx, t, w, w.targets);
+      if (t) return eraseRows(tx, t, w, await goneOf(tx, w));
       if (w.place !== ACCOUNT_PLACE) {
         if (!own) throw new TypeError(`nobody erases ${w.place}`);
         return own.eraseBatch(tx, w);
@@ -302,7 +330,7 @@ export function accountErasure(
         if (m.erased_at) continue;
         if (erased === most) return { erased, finished: false };
         await lock(tx, hash);
-        if (await removeAccount(tx, idp, w, user, hash)) erased++;
+        if (await removeAccount(tx, idp, w, user, hash, "disable")) erased++;
         else later++;
       }
       return { erased, finished: later === 0 };
@@ -385,7 +413,11 @@ export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): Era
         const unused = await tx.query(
           `${oldEnough} and u.user_id = $2
               and (u.claimed_at is null or u.claimed_at <= clock_timestamp() - interval '3 minutes')
-              and u.opened_at <= $3 for update of u`,
+              and u.opened_at <= $3
+              and not exists (select 1 from connectors.customer_otp_challenge c
+                               where c.tenant_id = u.tenant_id and c.user_id = u.user_id
+                                 and (c.expires_at > clock_timestamp() or c.created_at > $3))
+            for update of u`,
           [w.tenantId, user, w.cutoff],
         );
         // Gone at the provider already: a run that broke after the removal, or somebody by hand.

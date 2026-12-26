@@ -15,7 +15,7 @@ import {
   withTenant,
   type TestDatabase,
 } from "@infrabyx/testing";
-import { PgRevocationStore } from "../identity/common.js";
+import { PgRevocationStore, contactPerson } from "../identity/common.js";
 import { PgCustomerAuthStore } from "../identity/customer.js";
 import { FakeCustomerIdentity } from "../identity/fake-customer.js";
 import type { AccountErasureIdp } from "../identity/account-erasure.js";
@@ -33,10 +33,11 @@ const kms = new LocalKms();
 class Idp extends FakeCustomerIdentity {
   calls: string[] = [];
   broken: Partial<AccountErasureIdp> = {};
+  keeps?: string;
   protected override erasureIdp(): AccountErasureIdp {
     const real = super.erasureIdp();
     const wrap =
-      <K extends keyof AccountErasureIdp>(k: K) =>
+      <K extends Exclude<keyof AccountErasureIdp, "keeps">>(k: K) =>
       (...a: Parameters<AccountErasureIdp[K]>) => {
         this.calls.push(k);
         return ((this.broken[k] ?? real[k]) as (...x: unknown[]) => unknown)(...a);
@@ -47,6 +48,7 @@ class Idp extends FakeCustomerIdentity {
       remove: wrap("remove"),
       endSession: wrap("endSession"),
       untouched: wrap("untouched"),
+      ...(this.keeps ? { keeps: this.keeps } : {}),
     } as AccountErasureIdp;
   }
 }
@@ -382,6 +384,12 @@ describe("one customer's account", () => {
     const x = await closed("account", [me.userId]);
     // A second mark, as of an erasure that was repeated from the register.
     const second = newId("ers");
+    await db.admin.query(`
+      alter table tenancy.erasure disable trigger erasure_rules;
+      insert into tenancy.erasure
+        select (jsonb_populate_record(e, jsonb_build_object('id', '${second}'))).*
+          from tenancy.erasure e where e.id = '${x.id}';
+      alter table tenancy.erasure enable trigger erasure_rules`);
     await db.kernel.mutate(
       service(A),
       async (tx) => {
@@ -447,6 +455,85 @@ describe("one customer's account", () => {
     await host.erasureIdp().remove(A, me.userId);
     await erasures.run(job);
     expect(await state(x)).toMatchObject({ state: "done" });
+  });
+
+  it("gives the id to nobody between the removal and its note, also where ids follow from the login", async () => {
+    const me = await signIn(phone());
+    const store = (
+      idp as unknown as {
+        base: { store: { erasedAccounts(t: string, ids: readonly string[]): Promise<string[]> } };
+      }
+    ).base.store;
+    const x = await closed("account", [me.userId]);
+    expect(await store.erasedAccounts(A, [me.userId, "other"])).toEqual([]);
+    await started(x);
+    expect(await store.erasedAccounts(A, [me.userId, "other"])).toEqual([me.userId]);
+  });
+
+  it("keeps the rows of an account that is not the one meant, and ends as incomplete", async () => {
+    const me = await signIn(phone());
+    await fill(me.userId);
+    const x = await started(await closed("account", [me.userId]));
+    const had = await rows(me.userId);
+    idp.broken = {
+      account: async () => ({ enabled: true, createdAt: new Date(Date.now() + 60_000) }),
+    };
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("incomplete");
+    expect(placesOf(e.report)["identity:account"]).toEqual([0, 1]);
+    expect(await rows(me.userId)).toEqual(had);
+  });
+
+  it("takes codes for a new way to sign in and for an address with it, and names all that stays", async () => {
+    const me = await signIn(phone());
+    for (const [i, user] of [`factor:${me.userId}`, contactPerson(me.userId)].entries())
+      await db.admin.query(
+        `insert into connectors.customer_otp_challenge (id, tenant_id, user_id, channel, jkt, idp_ref, expires_at)
+         values ($1, $2, $3, 'email', $4, '{}', now() - interval '2 hours')`,
+        [sha256Hex(`${i}${me.userId}`).slice(0, 22), A, user, "k".repeat(43)],
+      );
+    const x = await started(await closed("account", [me.userId]));
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)["connectors.customer_otp_challenge"]).toEqual([3, 0]);
+    const left = await db.admin.query(
+      "select 1 from connectors.customer_otp_challenge where user_id = any($1)",
+      [[`factor:${me.userId}`, contactPerson(me.userId)]],
+    );
+    expect(left.rows).toHaveLength(0);
+    // Every table that still names the person is in the report as one that stays.
+    const stay = e.report!.report.places.filter((p) => p.does === "stay").map((p) => p.place);
+    const tables = await db.admin.query<{ t: string }>(
+      `select table_schema || '."' || table_name || '"' as t from information_schema.tables
+        where table_schema in ('audit', 'tenancy', 'connectors') and table_type = 'BASE TABLE'`,
+    );
+    for (const { t } of tables.rows)
+      for (const what of [me.userId, sha256Hex(`user:${me.userId}`)]) {
+        const n = await db.admin.query(
+          `select 1 from ${t} x where strpos(to_jsonb(x)::text, $1) > 0 limit 1`,
+          [what],
+        );
+        if (n.rows.length) expect(stay).toContain(t.replaceAll('"', ""));
+      }
+  });
+
+  it("says what the provider keeps after its own deletion, and is then never done", async () => {
+    const me = await signIn(phone());
+    const x = await started(await closed("account", [me.userId]));
+    idp.keeps = "its event store";
+    build();
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("incomplete");
+    expect(e.report!.report.places).toContainEqual({
+      place: "identity:account.history",
+      does: "elsewhere",
+      erased: 0,
+      left: null,
+      why: "its event store",
+    });
   });
 
   it("asks for nothing when there is no such account here", async () => {
@@ -565,7 +652,10 @@ describe("the rules of the database (connectors/0027)", () => {
       customer_factor_reset: 1,
       customer_otp_challenge: 2,
     });
+    // An erasure writes marks for the accounts it names, and for no other.
     const x = await closed("account", [me.userId]);
+    const you = sha256Hex(`customer:${(await signIn(phone())).userId}`);
+    expect(await as("tenancy.erasure.close", insert, [A, you, x.id])).toBe("42501");
     for (const action of ["test", "tenancy.erasure.close"])
       expect(
         await as(
@@ -576,6 +666,7 @@ describe("the rules of the database (connectors/0027)", () => {
       ).toBe("42501");
     await started(x);
     await erasures.run(job);
+    expect(await as("tenancy.erasure.batch", insert, [A, you, x.id])).toBe("42501");
     expect(
       await as(
         "tenancy.erasure.cancel",
@@ -599,6 +690,11 @@ describe("accounts nobody ever signed in to", () => {
     ).rows[0]!.user_id;
     await db.admin.query(
       "update connectors.customer_unused_account set opened_at = now() - make_interval(days => $2) where user_id = $1",
+      [userId, days],
+    );
+    await db.admin.query(
+      `update connectors.customer_otp_challenge set created_at = now() - make_interval(days => $2),
+              expires_at = now() - make_interval(days => $2) + interval '10 minutes' where user_id = $1`,
       [userId, days],
     );
     return { login, userId, d };
@@ -655,6 +751,50 @@ describe("accounts nobody ever signed in to", () => {
     // One that stays can still be used, and one that is gone starts anew.
     expect((await signIn(recorded!.login)).userId).toBe(recorded!.userId);
     expect((await signIn(rest[0]!.login)).userId).not.toBe(rest[0]!.userId);
+  });
+
+  it("finds an account as it was when its removal failed, and removes it the next time", async () => {
+    const a = await opened();
+    const x = await started(await closed("account_list", [a.userId]));
+    const made = (idp as unknown as { made: Map<string, { enabled: boolean }> }).made;
+    const untouched = async (_t: string, u: string) => made.get(u)!.enabled;
+    idp.broken = { untouched, remove: () => Promise.reject(new Error("503")) };
+    await expect(erasures.run(job)).rejects.toThrow("503");
+    expect(made.get(a.userId)!.enabled).toBe(true);
+    idp.broken = { untouched };
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)["identity:account"]).toEqual([1, 0]);
+    expect(made.has(a.userId)).toBe(false);
+  });
+
+  it("leaves an account whose code still works, or was asked for since the start", async () => {
+    const [before, after, over] = [await opened(), await opened(), await opened()];
+    const x = await closed(
+      "account_list",
+      [before, after, over].map((a) => a.userId),
+    );
+    await age(x.id, 28 * 24);
+    await erasures.run(job);
+    await age(x.id, 2 * 24);
+    const codes: Array<[string, Device, string]> = [];
+    const again = async (a: { login: string }) => {
+      const d = dpopTestDevice();
+      codes.push([a.login, d, (await ask(a.login, d)).challengeId]);
+    };
+    await again(before);
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    await again(after);
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)).toMatchObject({
+      "identity:account": [1, 0],
+      "identity:account.used_since": [0, 2],
+    });
+    for (const [login, d, id] of codes)
+      expect(await confirm(login, d, id)).toMatchObject({ accessToken: expect.any(String) });
   });
 
   it("needs the product's answer about its records", () => {

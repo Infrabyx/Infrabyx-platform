@@ -361,7 +361,18 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     const at = (userId: string) => `/v2/users/${encodeURIComponent(userId)}`;
     const read = async (tenantId: string, userId: string) => {
       const r = await this.call("GET", at(userId));
-      if (r.status === 404) return undefined;
+      if (r.status === 404) {
+        // Also a gateway or a wrong address answers 404. Only a search that works, and does not
+        // find the account, says that it is gone.
+        const s = await this.api<{ result?: Array<{ userId?: string }>; details?: object }>(
+          "POST",
+          "/v2/users",
+          { queries: [{ inUserIdsQuery: { userIds: [userId] } }] },
+        );
+        if (typeof s.details !== "object" || (s.result ?? []).length)
+          this.fail(404, "GET /v2/users/{id} against the search");
+        return undefined;
+      }
       if (r.status !== 200) this.fail(r.status, "GET /v2/users/{id}");
       const u = r.json<{
         user?: {
@@ -395,11 +406,21 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
           await this.api("POST", `${at(userId)}/deactivate`, {});
       },
       remove: async (tenantId, userId) => {
-        if (await read(tenantId, userId)) await this.api("DELETE", at(userId));
+        if (!(await read(tenantId, userId))) return;
+        // 404: an earlier try took effect and its answer was lost. The caller reads the account again.
+        const r = await this.call("DELETE", at(userId));
+        if (r.status >= 300 && r.status !== 404) this.fail(r.status, "DELETE /v2/users/{id}");
       },
       endSession: (userId, session) => this.idpEndSession(userId, session),
       untouched: (tenantId, userId) => this.idpUntouched(tenantId, userId),
+      keeps:
+        "ZITADEL deletes an account by adding an event: its event store keeps the phone number or address and the login name. Whoever runs ZITADEL's database has to remove them",
     };
+  }
+
+  /** ZITADEL's accounts are not noted as unused, and nothing here tells whether one is. */
+  override unusedAccountErasure(): never {
+    throw new TypeError("zitadel-customer has no list of accounts nobody ever signed in to");
   }
 
   /** PR-UDF-034: the account is deactivated under a username no login maps to; its id stays. */

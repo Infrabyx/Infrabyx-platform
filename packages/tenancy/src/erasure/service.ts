@@ -1406,6 +1406,22 @@ export class Erasures {
   }
 }
 
+/** What keeps the ids of every erasure for good: a handler names these places in its plan and report. */
+export const ERASURE_RECORDS: readonly ErasurePlace[] = [
+  {
+    place: "tenancy.erasure",
+    does: "stay",
+    count: null,
+    why: "the request holds the ids of what was asked for: it is the evidence of the approval",
+  },
+  {
+    place: "tenancy.erasure_register",
+    does: "stay",
+    count: null,
+    why: "the register and its files hold the same ids: after a restore the erasure is repeated with them",
+  },
+];
+
 const approver = (a: Approval): PersonRef => ({ id: a.person_id, subject: a.subject });
 
 function checkPlaces(places: ErasurePlace[]): ErasurePlace[] {

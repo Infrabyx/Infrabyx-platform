@@ -775,7 +775,9 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
     const at = (userId: string) => `/users/${encodeURIComponent(userId)}`;
     const read = async (tenantId: string, userId: string): Promise<KcUser | undefined> => {
       const { status, data } = await this.api<KcUser>("GET", at(userId));
-      if (status === 404) return undefined;
+      // A gateway, or a realm that is not there, answers 404 too: only Keycloak's own words count.
+      if (status === 404 && (data as { error?: unknown } | undefined)?.error === "User not found")
+        return undefined;
       if (status !== 200 || data?.id !== userId) this.fail(status, "customer account");
       if (data.attributes?.tenant_id?.[0] !== tenantId)
         this.fail(status, "customer account of this tenant");

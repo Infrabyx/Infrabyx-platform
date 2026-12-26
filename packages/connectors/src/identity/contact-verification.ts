@@ -19,6 +19,7 @@ import {
   toBase64Url,
   type ValueHasher,
 } from "@infrabyx/crypto";
+import { contactPerson } from "./common.js";
 import {
   customerIdentitySettings,
   customerRefused,
@@ -100,7 +101,7 @@ export class ContactVerification {
       // The person and the session together; the column holds 32 bytes in base64url.
       binding: toBase64Url(fromHex(hash("session", p.tenantId, p.principalId, p.session))),
       // Hashed, because the store's column is as long as an id.
-      person: `contact:${hash("person", p.principalId)}`,
+      person: contactPerson(p.principalId),
     };
   }
 

@@ -101,6 +101,27 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
         expect(seen).toMatchObject({ enabled: true });
         expect(Math.abs(seen!.createdAt.getTime() - Date.now())).toBeLessThan(10 * 60_000);
         expect(await idp.account("tnt_a", "11111111-1111-4111-8111-111111111111")).toBeUndefined();
+        // A gateway, or a realm that is not there, answers 404 too. That is no "gone".
+        const host = p as unknown as { egress?: (...a: unknown[]) => Promise<unknown> };
+        if (host.egress) {
+          const real = host.egress;
+          for (const text of ["<html>404</html>", "", '{"error":"Realm not found."}'])
+            try {
+              host.egress = async (url, ...rest) =>
+                /\/users/.test(String(url))
+                  ? {
+                      status: 404,
+                      headers: new Headers(),
+                      body: new TextEncoder().encode(text),
+                      text: () => text,
+                      json: () => JSON.parse(text) as unknown,
+                    }
+                  : real.call(p, url, ...rest);
+              await expect(idp.account("tnt_a", mine)).rejects.toThrow();
+            } finally {
+              host.egress = real;
+            }
+        }
         // Never one of another tenant: not read, not closed, not deleted.
         for (const act of ["account", "disable", "remove"] as const)
           await expect(idp[act]("tnt_b", mine)).rejects.toMatchObject({
