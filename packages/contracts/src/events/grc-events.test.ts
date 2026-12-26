@@ -169,6 +169,9 @@ describe("§6.15 GRC events (PR-FBX-51)", () => {
       expect(schema.safeParse(v).success, JSON.stringify(v)).toBe(false);
     expect(grcPersonalDataProblems(ctr)).toEqual([]);
     expect(grcPersonalDataProblems({ x: PAN, y: UID })).toHaveLength(2);
+    // A line break, a tab or another control character before the number does not hide it.
+    for (const gap of ["\n", "\r\n", "\t", "\v", "\u0001"])
+      expect(grcPersonalDataProblems({ x: `a${gap}${PAN}`, y: `a${gap}${UID}` })).toHaveLength(2);
     // Hex digests are not read as numbers.
     expect(grcPersonalDataProblems({ sha256: `ab${UID}cd${"0".repeat(48)}` })).toEqual([]);
   });

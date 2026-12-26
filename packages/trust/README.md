@@ -35,6 +35,8 @@ const centre = await trustCentre(mirror, { planned, claims, links }); // /trust
 const txt = securityTxt({ contacts, canonical, policy }); // /.well-known/security.txt
 ```
 
+`ProviderIncidents` (migration `trust/0003`; PR-FBX-111) records an incident at the provider, keeps its two-hour clock and sends each affected tenant a notice that two people agree to: product guide §7na.
+
 ## Rules
 
 - **Operations Hub is the system of record.** Only the mirror consumer (`svc_trust_mirror`) can write `trust.mirror_*`, and PostgreSQL enforces it. Nothing here creates or edits a `vad_`.

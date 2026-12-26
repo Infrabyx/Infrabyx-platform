@@ -4382,7 +4382,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
-## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`; patch of `ui`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010; R1-D-648 to R1-D-651)
+## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111; R1-D-648 to R1-D-653)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
 
@@ -4427,6 +4427,31 @@ const def: SettingDef = {
 **PR-FBX-1012** was there already: `scheduleApproved` (§7ma).
 
 **A sign-out ends the whole browser (PR-FBX-1013, R1-D-652; patch of `connectors`).** `signOut(claims)` keeps the browser known for 30 days (§7mu), so use it in place of `revokeDevice` for the ordinary sign-out. From this release it also ends every other live session on the same key, such as an earlier sign-in in a second tab; `revokeDevice` does so too. If it throws, one of them may still be live: say so and let the person try again. Take the release soon.
+
+**An incident at your provider (PR-FBX-111, R1-D-653; minor of `trust`, `contracts` and `ui`; migration `trust/0003`).** One record for every product: when it was detected, which tenants it affects, and the notice to each, which one person writes and another approves.
+
+```ts
+const incidents = new ProviderIncidents({
+  kernel,
+  audit,
+  approvals, // with fieldCrypto
+  inbox,
+  deepLink: "/settings/security/incidents",
+  onNotice: async (tx, notice, { openCase }) => {
+    await outbox.publish(tx, { /* SecurityIncidentNotified */ data: securityIncidentOf(notice) });
+    return openCase ? [await openDraftReport(tx, notice)] : [];
+  },
+});
+```
+
+- **The clock starts when it was detected:** two hours to the first notice, six hours to a regulated entity's own report to RBI. Run `due(job, { withinMinutes: 60 })` every few minutes and raise an alarm for what it answers.
+- **Who:** `PLT_SUPER_ADMIN` and `PLT_SECURITY_OFFICER`, in person and in the platform tenant. You need two such people. `raiseFromJob(job, key, input)` enters what a job found, once for each key, and tells nobody.
+- **What it needs:** a row for `tnt_platform` in `tenancy.tenant` and a field key for it, because the notice waits there, sealed. The affected tenant sees nothing until it is approved.
+- **`onNotice` runs in the notice's transaction in the tenant, before the notice is stored.** What it throws stops the notice. Work on its `tx` only: a write in the platform tenant from there would wait for itself. Send mail through NOTIFY, never directly.
+- **The platform reports to no authority.** What you open is a draft for the tenant's own people.
+- **Screens** (server components of `@infrabyx/ui`): `ProviderIncidentsPage`, `ProviderIncidentForm`, `ProviderIncidentPage` with `ProviderIncidentNoticeForm`, `ProviderIncidentTenantsForm` and `ProviderIncidentWithdrawForm`, and `ProviderIncidentNoticeReview` for your people; `IncidentNoticesPage` for the tenant (`reportsToRbi` for a regulated entity). `providerIncidentFrom` and `providerIncidentNoticeFrom` read the forms. Pass a `BusinessDateTimePicker` named `detectedAt` as `detectedField`.
+- **No row is ever changed.** Correct what a notice said with a further notice. For a tenant recorded by mistake, or a wrong time or class, use `withdrawTenants(caller, incidentId, { tenantIds, reason })` before a notice goes out, and record the incident again where it is needed.
+- **Events of `grc` (all products):** a PAN or an Aadhaar number right after a line break or a tab was not seen before; it is refused now.
 
 ## 7mz. Payment pages, settlements and billing events (minor of `contracts`, `connectors`; PR-OH-41, PR-OH-42, PR-OH-43; R1-D-644, R1-D-645, R1-D-646)
 

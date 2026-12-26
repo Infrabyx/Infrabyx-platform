@@ -33,7 +33,8 @@ const PAN_LIKE = /(?<![A-Za-z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Za-z0-9])/;
  * numbers) or a PAN-shaped value, anywhere in the serialised data.
  */
 export function grcPersonalDataProblems(data: unknown): string[] {
-  const text = JSON.stringify(data) ?? "";
+  // A line break or a tab is written as `\\n`, whose letter would hide the number that follows it.
+  const text = (JSON.stringify(data) ?? "").replace(/\\(?:u[0-9a-f]{4}|[bfnrt])/g, " ");
   const out: string[] = [];
   if (findAadhaarLike(text, { letters: "join" }).length > 0)
     out.push("an Aadhaar number or VID (a GRC system holds references only, §9.2)");

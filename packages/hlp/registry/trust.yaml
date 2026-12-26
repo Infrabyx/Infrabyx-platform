@@ -9,3 +9,24 @@ entries:
     review_by: 2027-10-27
     status: published
     visibility: public
+  - key: hlp.trust.incident
+    term: "Incident at the provider"
+    plain: "Something that went wrong at the provider and may affect customers. Record it as soon as it is noticed, even when little is known."
+    effective_date: 2026-12-26
+    review_by: 2027-12-26
+    status: published
+    visibility: public
+  - key: hlp.trust.incident_clock
+    term: "When the clock starts"
+    plain: "The time at which the provider noticed the incident, not the time at which it began. Each affected customer is told within two hours of it."
+    effective_date: 2026-12-26
+    review_by: 2027-12-26
+    status: published
+    visibility: public
+  - key: hlp.trust.incident_notice
+    term: "Incident notice"
+    plain: "A message to one affected customer that says what is known and what is not. One person writes it and another approves it before it is sent."
+    effective_date: 2026-12-26
+    review_by: 2027-12-26
+    status: published
+    visibility: public

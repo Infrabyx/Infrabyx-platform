@@ -1,0 +1,198 @@
+// @vitest-environment node
+// The incident screens in a real browser (PR-FBX-111): no axe finding and no sideways scrolling, on a
+// desktop and on a phone.
+import { existsSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import type { ReactNode } from "react";
+import { chromium, type Browser } from "playwright-core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type {
+  ProviderIncidentNotice,
+  ProviderIncidentView,
+} from "@infrabyx/contracts/provider-incident";
+import {
+  IncidentNoticesPage,
+  messages,
+  ProviderIncidentForm,
+  ProviderIncidentNoticeForm,
+  ProviderIncidentNoticeReview,
+  ProviderIncidentPage,
+  ProviderIncidentsPage,
+  ProviderIncidentTenantsForm,
+  ProviderIncidentWithdrawForm,
+} from "../index.js";
+import { COMPONENT_CSS } from "../styles.js";
+import { themeCss } from "../tokens/css.js";
+
+function findChromium(): string | undefined {
+  const env = process.env["IPB_CHROMIUM"];
+  if (env && existsSync(env)) return env;
+  for (const root of ["/opt/pw-browsers", `${process.env["HOME"] ?? ""}/.cache/ms-playwright`]) {
+    if (!existsSync(root)) continue;
+    for (const d of readdirSync(root)
+      .filter((x) => /^chromium-\d+$/.test(x))
+      .sort()
+      .reverse())
+      for (const sub of ["chrome-linux64/chrome", "chrome-linux/chrome"])
+        if (existsSync(`${root}/${d}/${sub}`)) return `${root}/${d}/${sub}`;
+  }
+  return ["/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
+}
+const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch({ executablePath: findChromium()! });
+});
+afterAll(() => browser?.close());
+
+const T = [
+  { id: "tnt_a", name: "Alpha Services" },
+  { id: "tnt_b", name: "Beta Services" },
+];
+const incident: ProviderIncidentView = {
+  incidentId: "pic_01JB0000000000000000000001",
+  detectedAt: "2026-12-26T04:00:00.000Z",
+  noticeDueAt: "2026-12-26T06:00:00.000Z",
+  severity: "SEV2",
+  class: "DATA_BREACH",
+  title: "Backup copied to a wrong place",
+  tenants: [
+    {
+      tenantId: "tnt_a",
+      notifiedAt: "2026-12-26T05:00:00.000Z",
+      late: false,
+      overdue: false,
+      withdrawn: false,
+      status: "OPEN",
+      notices: 1,
+    },
+    {
+      tenantId: "tnt_b",
+      notifiedAt: null,
+      late: false,
+      overdue: true,
+      withdrawn: false,
+      status: null,
+      notices: 0,
+    },
+  ],
+  waiting: ["usr_one", "usr_two"].map((writtenBy, i) => ({
+    tenantId: T[i]!.id,
+    requestId: `apr_${i}`,
+    writtenBy,
+    writtenAt: "2026-12-26T06:10:00.000Z",
+  })),
+};
+const notice: ProviderIncidentNotice = {
+  id: "pnt_1",
+  incidentId: incident.incidentId,
+  seq: 1,
+  detectedAt: incident.detectedAt,
+  dueAt: incident.noticeDueAt,
+  notifiedAt: "2026-12-26T07:00:00.000Z",
+  late: true,
+  reportDueAt: "2026-12-26T10:00:00.000Z",
+  severity: "SEV2",
+  class: "DATA_BREACH",
+  status: "OPEN",
+  affectedData: ["CONTACT_DETAILS", "LOAN_ACCOUNTS"],
+  known: "A copy of a backup was in the wrong place.\n\nIt was there for ten minutes.",
+  notKnown: "Whether anybody read it.",
+  opened: ["case_1"],
+};
+const post = { action: "/x", csrfToken: "tok" };
+const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
+  list: {
+    el: (
+      <ProviderIncidentsPage incidents={[incident]} hrefFor={(id) => `/i/${id}`} recordHref="/n" />
+    ),
+  },
+  record: {
+    el: (
+      <ProviderIncidentForm
+        submit={post}
+        tenants={T}
+        errors={[{ fieldId: "tenantIds", message: "Choose a customer" }]}
+      />
+    ),
+  },
+  incident: {
+    el: (
+      <ProviderIncidentPage
+        incident={incident}
+        tenantName={(id) => T.find((x) => x.id === id)!.name}
+        reviewHref={(t, r) => `/review/${t}/${r}`}
+        viewerId="usr_one"
+      >
+        <ProviderIncidentNoticeForm
+          submit={post}
+          tenants={T}
+          severity="SEV2"
+          dataCategories={[{ code: "CONTACT_DETAILS", label: "Contact details" }]}
+          canOpenCase
+        />
+        <ProviderIncidentTenantsForm submit={post} tenants={[{ id: "tnt_c", name: "Gamma" }]} />
+        <ProviderIncidentWithdrawForm submit={post} tenants={[{ id: "tnt_c", name: "Gamma" }]} />
+      </ProviderIncidentPage>
+    ),
+  },
+  review: {
+    el: (
+      <ProviderIncidentNoticeReview
+        notice={{ ...notice, tenantId: "tnt_a", openCase: true }}
+        tenantName="Alpha Services"
+        approve={post}
+        reject={post}
+      />
+    ),
+  },
+  notices: {
+    el: (
+      <IncidentNoticesPage
+        notices={[{ ...notice, id: "pnt_2", seq: 2, late: false, status: "CLOSED" }, notice]}
+        reportsToRbi
+        openedLink={() => ({ label: "Draft report", href: "/r/1" })}
+      />
+    ),
+  },
+  "notices-hi": {
+    el: <IncidentNoticesPage notices={[notice]} reportsToRbi t={messages("hi-IN")} />,
+    lang: "hi",
+  },
+};
+
+describe("the incident screens in a browser", () => {
+  for (const [name, { el, lang = "en" }] of Object.entries(PAGES))
+    for (const width of [1280, 375])
+      it(`${name} at ${width} px`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+          await page.setContent(
+            `<!doctype html><html lang="${lang}"><head><title>Incidents</title><meta name="viewport" content="width=device-width"><style>${themeCss("FBX")}${COMPONENT_CSS}</style></head><body class="ibx"><main style="padding:16px">${renderToStaticMarkup(el)}</main></body></html>`,
+          );
+          const shots = process.env["IPB_SHOTS"];
+          if (shots)
+            await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            ),
+          ).toBe(0);
+          await page.addScriptTag({ path: AXE });
+          const found = await page.evaluate(async () => {
+            const axe = (
+              globalThis as unknown as {
+                axe: {
+                  run(): Promise<{ violations: { id: string; nodes: { html: string }[] }[] }>;
+                };
+              }
+            ).axe;
+            return (await axe.run()).violations.map((v) => `${v.id}: ${v.nodes[0]!.html}`);
+          });
+          expect(found).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      });
+});
