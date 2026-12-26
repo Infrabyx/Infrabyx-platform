@@ -1,5 +1,18 @@
 # @infrabyx/tenancy
 
+## 1.59.0
+
+### Minor Changes
+
+- 6483813: The digest of a sealed approval payload is taken with a random part that is sealed with it, so a value in it cannot be found by trying. New: `ApprovalsEngine.covers(ctx, id, payload)`. Upgrade `cms`, `registers`, `workflow` and `connectors` with it (PR-FBX-1015, R1-D-678).
+
+### Patch Changes
+
+- Updated dependencies [e302f37]
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+
 ## 1.58.0
 
 ### Minor Changes

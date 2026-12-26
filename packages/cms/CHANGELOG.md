@@ -1,5 +1,23 @@
 # @infrabyx/cms
 
+## 1.10.0
+
+### Minor Changes
+
+- 6483813: `TemplateLibrary` and `TenantContent` compare the approved payload, no longer its digest (PR-FBX-1015, R1-D-678).
+- e302f37: The settings type names `explain`, so that a wrapper does not drop it (PR-LDC-89, R1-D-679).
+
+### Patch Changes
+
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/brand@1.6.2
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+  - @infrabyx/ui@1.34.2
+
 ## 1.9.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @infrabyx/contracts
 
+## 1.111.0
+
+### Minor Changes
+
+- e302f37: New type `ExplainedSetting`, what a settings reader's `explain` answers (PR-LDC-89, R1-D-679).
+
 ## 1.110.0
 
 ### Minor Changes

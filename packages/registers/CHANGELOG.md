@@ -1,5 +1,17 @@
 # @infrabyx/registers
 
+## 1.4.5
+
+### Patch Changes
+
+- 6483813: `RegisterStore` compares the approved payload, no longer its digest (PR-FBX-1015, R1-D-678).
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/crypto@1.24.3
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.4.4
 
 ### Patch Changes
