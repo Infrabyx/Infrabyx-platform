@@ -4395,6 +4395,20 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
+
+Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
+
+- **The way of an erasure:** one person asks, others approve, and after the wait one of them closes the data. 30 days later one of them starts the purge, and a job carries it on. For an account, a list of accounts or files: one who approves, and 72 hours. For a workspace: two, and seven days. Nobody can make these smaller.
+- **Two switches:** the platform setting `trust.erasure.decisions` (`product:kind:decision`) and `enabled` in your code name the same decision of the owner. Who changed the setting takes no part.
+- **`Erasures`** has `request`, `approve`, `close`, `start` and `cancel` for people, each with a fresh proof, and `run` for your daily job. `cancel` needs the proof only once the data is closed. What is refused is in the ledger too. Call each of them outside of any mutation of your own. An agent, a service, support access and break glass can do none of the steps of people.
+- **You give three checks:** `hold`, `openRequest` and `retention`. Anything but `clear` stops everything. **Where you place a legal hold, take `lockErasures(tx)` first in the same transaction,** or a batch can pass it.
+- **You give `notify`:** it tells the owners and the people concerned at the request, two days before the closing and two days before the purge. Without the message nothing goes on.
+- **Keep the mark of a closing by the id of the erasure.** Two erasures can close the same data, and the end of one must not open the other's.
+- **When a workspace is closed, its owners, the one who asked and the checkers still need a way in,** to cancel or to start. Your `close` must leave them that one page.
+- **A register outside the database.** A restored database forgets what was erased, so each purge that a person started is written to a write-once file before the first deletion. While that fails, nothing is erased and the job tries again. Its bucket needs a compliance lock, at least 90 days longer than any backup is kept, and no rule that removes its files later: a file that is gone makes the register unknown. When you change the signing key, name the old one in `earlierKeyIds`. The role needs `s3:ListBucket` on it: without that right S3 answers "forbidden" for a file that does not exist, and the register counts as not known.
+- **After a restore** your restore step calls `ErasureRestore.mark()` last. From then on `signInAllowed` answers no for everybody but the two named security officers, until they have called `repeat` and the job has settled it. `repeat` names in `failed` what it could not close again; nobody else comes in until its cause is mended. A purge that fails is held, so the others can sign in. Ask it at each sign-in and each renewal of a session, but only once your product erases something.
+
 ## 7nd. The look of 26 December (R1-D-666)
 
 Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.

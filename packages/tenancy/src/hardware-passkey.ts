@@ -1,16 +1,13 @@
 // The hardware passkey that staff elevation (PR-EQ-028; R1-D-560) and break-glass (owner answer #342;
 // R1-D-578) both ask for.
-import { IpbError } from "@infrabyx/contracts/errors";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
+import { assertOwnClaims, FRESH_PROOF_MAX_AGE_S, isFresh, proofRefused } from "./fresh-proof.js";
 
 /** The `acr` an identity provider issues only for a hardware-bound passkey it has checked. */
 export const HARDWARE_PASSKEY_ACR = "aal3";
 /** How recently the passkey was used, in seconds. */
-export const HARDWARE_PASSKEY_MAX_AGE_S = 300;
-
-const refuse = (detail: string, refusal: string) =>
-  new IpbError("IPB-SEC-005", { detail, meta: { refusal } });
+export const HARDWARE_PASSKEY_MAX_AGE_S = FRESH_PROOF_MAX_AGE_S;
 
 /**
  * Refuses unless the verified claims show that this very person used a hardware passkey in the last
@@ -25,21 +22,11 @@ export function assertHardwarePasskey(
   claims: VerifiedClaims,
   nowMs = Date.now(),
 ): void {
-  const p = ctx.principal;
-  if (
-    (claims.uid ?? claims.sub) !== p.id ||
-    (p.subject !== undefined && p.subject !== claims.sub) ||
-    claims.tid !== ctx.tenantId ||
-    claims.typ !== "user" ||
-    claims.act ||
-    claims.bg
-  )
-    throw refuse("the passkey was shown by somebody else", "passkey_person");
-  const age = claims.auth_time === undefined ? NaN : nowMs / 1000 - claims.auth_time;
+  assertOwnClaims(ctx, claims);
   if (
     claims.acr !== HARDWARE_PASSKEY_ACR ||
     !claims.amr?.includes("hwk") ||
-    !(age >= -5 && age <= HARDWARE_PASSKEY_MAX_AGE_S)
+    !isFresh(claims, nowMs)
   )
-    throw refuse("use your hardware passkey again", "passkey");
+    throw proofRefused("use your hardware passkey again", "passkey");
 }

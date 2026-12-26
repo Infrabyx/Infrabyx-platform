@@ -2176,6 +2176,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "tenant delete 168 locked"
   },
   {
+    "key": "trust.erasure.decisions",
+    "tier": "PLATFORM",
+    "type": "string[]",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN",
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "docs/phases/R1-deletion-plan.md; R1-D-667; IPB-02-80",
+    "note": "product:kind:decision, such as lawdocs:account:R1-D-700; empty: nothing can be erased; whoever changed or approved it takes no part in an erasure"
+  },
+  {
     "key": "trust.ai.allowed_providers",
     "tier": "TENANT",
     "type": "string[]",
@@ -7847,6 +7862,7 @@ export type SettingValueMap = {
   "trust.approvals.r2_publish_requires_checker": boolean;
   "trust.approvals.r4_delay_minutes": number;
   "trust.approvals.r5_delay_hours": number;
+  "trust.erasure.decisions": string[];
   "trust.ai.allowed_providers": string[] | null;
   "trust.ai.residency_floor": "GLOBAL" | "IN" | "IN-ZR" | null;
   "trust.ai.confirmation_scope": "per_action" | "per_batch";
