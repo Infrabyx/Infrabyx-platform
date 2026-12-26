@@ -90,13 +90,13 @@ export function CustomerFactorResetPage(p: {
   viewerId: string;
   /** The name of one of the platform's people; without it, the id. */
   personName?: (id: string) => string;
-  /** Posts `method` and `reference`, for `check`. */
+  /** Posts `code`, `method` and `reference`, for `check`. */
   check: ReviewAction;
   confirm: ReviewAction;
   /** For `stop`. */
   stop: ReviewAction;
-  /** For `tell`, when `confirm` or `tell` answered `noticed: false`. */
-  tellAgain?: ReviewAction;
+  /** For `tell`: shown as long as the person was not told at every address. */
+  tellAgain: ReviewAction;
   values?: Readonly<Record<string, string | undefined>>;
   errors?: readonly FormError[];
   now?: Date;
@@ -137,7 +137,7 @@ export function CustomerFactorResetPage(p: {
       ]}
       t={t}
     >
-      {p.tellAgain && r.confirmed?.byPlatform ? (
+      {r.confirmed?.byPlatform && !r.confirmed.noticed ? (
         <Box title={w("ui.factor_desk.notice.title")}>
           <p>{w("ui.factor_desk.notice.why")}</p>
           <Posted a={p.tellAgain}>
@@ -152,6 +152,18 @@ export function CustomerFactorResetPage(p: {
           <p>{w("ui.factor_desk.check.why")}</p>
           <ErrorSummary errors={p.errors ?? []} t={t} />
           <Posted a={p.check}>
+            <Field
+              id="code"
+              label={w("ui.factor_desk.check.code")}
+              hint={w("ui.factor_desk.check.code_hint")}
+              helpKey={HELP}
+              required
+              maxLength={20}
+              autoComplete="off"
+              defaultValue={v["code"]}
+              error={errorOf(p.errors, "code")}
+              t={t}
+            />
             <SelectField
               id="method"
               label={w("ui.factor_desk.fact.method")}
@@ -199,16 +211,14 @@ export function CustomerFactorResetPage(p: {
           )}
         </Box>
       ) : null}
-      {r.check ? (
-        <Box title={w("ui.factor_desk.stop.title")}>
-          <p>{w("ui.factor_desk.stop.why")}</p>
-          <Posted a={p.stop}>
-            <Button type="submit" t={t}>
-              {w("ui.factor_desk.stop.submit")}
-            </Button>
-          </Posted>
-        </Box>
-      ) : null}
+      <Box title={w("ui.factor_desk.stop.title")}>
+        <p>{w("ui.factor_desk.stop.why")}</p>
+        <Posted a={p.stop}>
+          <Button type="submit" t={t}>
+            {w("ui.factor_desk.stop.submit")}
+          </Button>
+        </Posted>
+      </Box>
     </DetailPage>
   );
 }

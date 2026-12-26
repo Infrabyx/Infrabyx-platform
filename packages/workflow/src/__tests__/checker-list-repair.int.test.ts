@@ -211,6 +211,14 @@ describe("a list of checkers that blocks its own repair (#360)", () => {
     expect(await stored()).toEqual(["ORG_MAKER"]);
   });
 
+  it("nor does break-glass or an elevation approve it through the engine itself", async () => {
+    const { requestId } = await ask();
+    const at: KernelContext = { tenantId: T, scope: "platform", principal: officer.principal };
+    for (const over of [{ breakGlassGrantId: "bgg_1" }, { elevationGrantId: "elv_1" }])
+      expect(await code(approvals.decide({ ...at, ...over }, requestId, "approve"))).not.toBe("ok");
+    expect(await stored()).toEqual(["ORG_MAKER"]);
+  });
+
   it("a rejection leaves the list", async () => {
     const { requestId } = await ask();
     expect(await decide(requestId, officer, "reject")).toEqual({ removed: false });

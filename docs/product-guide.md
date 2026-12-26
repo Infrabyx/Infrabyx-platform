@@ -4470,7 +4470,7 @@ factorResetByPlatform: async ({ tenantId, userId }) => nobodyElseCanConfirm(tena
 
 const desk = new CustomerFactorDesk({ kernel, audit, accounts: customerIdentity });
 await desk.requests(superAdmin, tenantId);
-await desk.check(superAdmin, { tenantId, resetId, method: "video_call", reference: "case 4711" });
+await desk.check(superAdmin, { tenantId, resetId, code, method: "video_call", reference: "case 4711" });
 const r = await desk.confirm(securityOfficer, { tenantId, resetId }); // a different person
 if (!r.noticed) await desk.tell(securityOfficer, { tenantId, resetId });
 ```
@@ -4478,8 +4478,10 @@ if (!r.noticed) await desk.tell(securityOfficer, { tenantId, resetId });
 - Answer `true` in `factorResetByPlatform` only when nobody else in the organisation could confirm; `false` when in doubt.
 - The person's own calls stay the same: `requestFactorReset`, and after 72 hours `finishFactorReset` on the same device.
 - Your text for `factor_reset_confirmed` should say who confirmed: `byPlatform` is set when it was the platform.
+- **Show the person the code of their request** (`code` of `requestFactorReset` and `factorReset`, such as `KQTR-MXVB`) and say: "Read these letters to us when we check who you are." Whoever checks types in what they hear, and never reads it out. Without this, a stranger who reads the person's codes could put a request of their own in its place, and the check would confirm that one.
+- **Do the same where a colleague confirms:** show the code to both, and ask the colleague to compare it with the person before they confirm.
 - Write down for your own people how they check somebody: with an identity document, in person or on a video call, or by the registered address. In `reference` put a case number only.
-- The screens are `CustomerFactorResetsPage` and `CustomerFactorResetPage`. Show `tellAgain` when `noticed` was `false`.
+- The screens are `CustomerFactorResetsPage` and `CustomerFactorResetPage`. They ask to send the notice again as long as `confirmed.noticed` is `false`.
 
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
@@ -4887,8 +4889,8 @@ const get = async (o) =>
 - **With a factor on the account,** changing a login, adding or removing a second login and proving an email address need a fresh factor first. Expect `IPB-SEC-001` with `required_acr: "app"` from those calls.
 - **Read `noticed` and `signedOut`.** `false` means that an address was not told, or that another device was not signed out or the change not written down here: send your own notice, or call `signOutEverywhere`.
 - **After a recovery the same browser goes on.** For seven days only the device that used the recovery code, or finished the reset, may add the first factor or move the login (`recovering` for any other). A reset is finished on the device on which it was asked (`reset_device`); whoever lost that one asks again. `reset_open_elsewhere` means that another device asked first: let the person cancel that request and ask again. Take the person straight to "add a factor".
-- **Answer `mayConfirmFactorReset` with `true` only for an owner or administrator of the same organisation.** Their own factor must be older than the request. Show that person who asks, and tell them to speak with that person first. Staff cannot confirm, and the
-  platform has no call for them.
+- **Answer `mayConfirmFactorReset` with `true` only for an owner or administrator of the same organisation.** Their own factor must be older than the request. Show that person who asks, and tell them to speak with that person first. Staff cannot
+  confirm for them; only for somebody who is alone in an organisation do two people of the platform (§7nb, #362).
 - **Draw the app's QR code yourself** from `uri`. Never send it to a service that draws it, and never log it.
 - Five wrong factors in a row lock the account's factors for an hour. The code to the login goes on working.
 - `FakeCustomerIdentity` takes `factorSite` for your tests, and `appCode(secret)` gives the app's next code. It checks no signature.

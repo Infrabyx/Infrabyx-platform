@@ -27,6 +27,7 @@ export default function Page() {
         check={post}
         confirm={post}
         stop={post}
+        tellAgain={post}
       />
     </main>
   );

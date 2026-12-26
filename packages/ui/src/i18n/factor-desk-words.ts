@@ -32,6 +32,9 @@ const EN = {
   "ui.factor_desk.check.title": "Record the identity check",
   "ui.factor_desk.check.why":
     "Check who is asking before you record it. A call or a message to the login alone is not a check.",
+  "ui.factor_desk.check.code": "Code on the person's screen",
+  "ui.factor_desk.check.code_hint":
+    "Ask the person to read the eight letters to you during the check. Never read them out yourself. If they do not match, stop this request.",
   "ui.factor_desk.check.choose": "Choose one",
   "ui.factor_desk.check.reference": "Where the check is filed",
   "ui.factor_desk.check.reference_hint":

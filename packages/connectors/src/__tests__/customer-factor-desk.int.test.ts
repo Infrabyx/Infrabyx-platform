@@ -121,17 +121,25 @@ async function person() {
     challengeId: c.challengeId,
     answer: key.create(c.publicKey),
   });
-  const ask = async () => ({ tenantId: T, resetId: (await idp.requestFactorReset(await me())).id });
+  const ask = async () => {
+    const r = await idp.requestFactorReset(await me());
+    codes.set(r.id, r.code!);
+    return { tenantId: T, resetId: r.id };
+  };
   return { me, signIn, ask, login };
 }
+/** What each person reads from their own screen. */
+const codes = new Map<string, string>();
 const how = { method: "video_call" as const, reference: "case 4711" };
+
+const said = (r: { resetId: string }) => ({ code: codes.get(r.resetId)! });
 
 describe("a reset for somebody alone in an organisation (#362)", () => {
   it("two people of the platform, 72 hours and the notices, and the person finishes it", async () => {
     const p = await person();
     const r = await p.ask();
     expect(await desk.requests(admin, T)).toMatchObject([{ resetId: r.resetId }]);
-    const checked = await desk.check(admin, { ...r, ...how });
+    const checked = await desk.check(admin, { ...r, ...said(r), ...how });
     expect(checked.check).toMatchObject({ by: "usr_one", ...how });
     expect(checked.confirmed).toBeUndefined();
     expect(await code(idp.finishFactorReset({ ...(await p.me()), resetId: r.resetId }))).toBe(
@@ -182,10 +190,14 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
       { ...admin, elevationGrantId: "elv_1" },
       { ...admin, principal: { ...admin.principal, type: "agent" as const } },
     ] as KernelContext[])
-      expect(await code(desk.check(c, { ...r, ...how }))).toBe("IPB-SEC-005");
+      expect(await code(desk.check(c, { ...r, ...said(r), ...how }))).toBe("IPB-SEC-005");
     expect(await code(desk.confirm(officer, r))).toBe("ConflictError");
     // One person under the subject of the sign-in and under the user's id.
-    await desk.check(platformContext(both, "tnt_platform", "sub_both"), { ...r, ...how });
+    await desk.check(platformContext(both, "tnt_platform", "sub_both"), {
+      ...r,
+      ...said(r),
+      ...how,
+    });
     for (const id of ["sub_both", "usr_01JB0000000000000000000001"])
       expect(await code(desk.confirm(platformContext(both, "tnt_platform", id), r))).toBe(
         "IPB-SEC-007",
@@ -193,7 +205,7 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
     expect(await code(desk.confirm(admin, r))).toBe("IPB-SEC-005");
     expect(await code(desk.requests(inside, T))).toBe("IPB-SEC-005");
     // Checked once, confirmed once, however many try at the same moment.
-    expect(await code(desk.check(admin, { ...r, ...how }))).toBe("ConflictError");
+    expect(await code(desk.check(admin, { ...r, ...said(r), ...how }))).toBe("ConflictError");
     const three = platformContext(["PLT_SECURITY_OFFICER"], "tnt_platform", "usr_three");
     const at = await Promise.all([code(desk.confirm(officer, r)), code(desk.confirm(three, r))]);
     expect(at.sort()).toEqual(["ConflictError", "ok"]);
@@ -206,9 +218,9 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
     alone = true;
     const r = await p.ask();
     alone = false;
-    expect(await code(desk.check(admin, { ...r, ...how }))).toBe("ConflictError");
+    expect(await code(desk.check(admin, { ...r, ...said(r), ...how }))).toBe("ConflictError");
     alone = true;
-    await desk.check(admin, { ...r, ...how });
+    await desk.check(admin, { ...r, ...said(r), ...how });
     alone = false;
     expect(await code(desk.confirm(officer, r))).toBe("ConflictError");
   });
@@ -216,28 +228,57 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
   it("one of them stops it, and the person does too; another tenant's request is not found", async () => {
     const p = await person();
     const r = await p.ask();
-    expect(await code(desk.stop(admin, r))).toBe("ConflictError"); // not theirs yet
-    expect(await code(desk.check(admin, { ...r, tenantId: "tnt_b", ...how }))).toBe(
+    expect(await code(desk.check(admin, { ...r, ...said(r), tenantId: "tnt_b", ...how }))).toBe(
       "NotFoundError",
     );
-    await desk.check(admin, { ...r, ...how });
+    await desk.check(admin, { ...r, ...said(r), ...how });
     await desk.confirm(officer, r);
     await desk.stop(admin, r);
     expect(await idp.factorReset((await p.me()).claims)).toBeUndefined();
     const again = await p.ask();
-    await desk.check(admin, { ...again, ...how });
+    await desk.check(admin, { ...again, ...said(again), ...how });
     await idp.cancelFactorReset({ ...(await p.me()), resetId: again.resetId });
     expect(await code(desk.confirm(officer, again))).toBe("NotFoundError");
   });
 
+  it("a request that a stranger put in the place of the person's own is not confirmed", async () => {
+    const p = await person();
+    const own = await p.ask();
+    await idp.cancelFactorReset({ ...(await p.me()), resetId: own.resetId });
+    const other = await p.ask();
+    expect(codes.get(own.resetId)).toMatch(/^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
+    expect((await idp.factorReset((await p.me()).claims))!.code).toBe(codes.get(other.resetId));
+    // The person reads out the code of their own request, which is no longer there.
+    expect(await code(desk.check(admin, { ...other, ...said(own), ...how }))).toBe("ConflictError");
+    expect(await code(desk.check(admin, { ...other, ...how, code: "" }))).toBe("ConflictError");
+    // One person stops it, although nobody checked anything.
+    await desk.stop(officer, other);
+    expect(await idp.factorReset((await p.me()).claims)).toBeUndefined();
+    const last = await p.ask();
+    const spoken = said(last).code.toLowerCase().replace("-", " ");
+    expect(await desk.check(admin, { ...last, ...how, code: spoken })).toHaveProperty("check");
+  });
+
   it("says when the person was not reached, and tells them once more", async () => {
     const r = await (await person()).ask();
-    await desk.check(admin, { ...r, ...how });
+    await desk.check(admin, { ...r, ...said(r), ...how });
     expect(await code(desk.tell(admin, r))).toBe("ConflictError");
     deaf = true;
-    expect(await desk.confirm(officer, r)).toMatchObject({ noticed: false });
+    expect(await desk.confirm(officer, r)).toMatchObject({
+      noticed: false,
+      confirmed: { noticed: false },
+    });
+    // Whoever looks later sees it too.
+    const seen = async () =>
+      (await desk.requests(admin, T)).find((x) => x.resetId === r.resetId)!.confirmed!.noticed;
+    expect(await seen()).toBe(false);
+    expect(await desk.tell(admin, r)).toEqual({ noticed: false });
     deaf = false;
     expect(await desk.tell(admin, r)).toEqual({ noticed: true });
+    expect(await seen()).toBe(true);
+    const once = notices.length;
+    expect(await desk.tell(officer, r)).toEqual({ noticed: true });
+    expect(notices).toHaveLength(once);
   });
 
   it("refuses a check without a way or a reference", async () => {
@@ -247,7 +288,7 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
       { ...how, reference: " " },
       { ...how, reference: "a\nb c" },
     ])
-      expect(await code(desk.check(admin, { ...r, ...bad }))).toBe("RangeError");
+      expect(await code(desk.check(admin, { ...r, ...said(r), ...bad }))).toBe("RangeError");
   });
 
   it("PostgreSQL holds the two people, their roles and the 72 hours, whatever the code says", async () => {
@@ -291,6 +332,13 @@ describe("a reset for somebody alone in an organisation (#362)", () => {
     expect(await as(officer, "confirm", `${confirm("usr_two", 80)}, checked_by = 'usr_z'`)).toBe(
       "42501",
     );
+    expect(await as(officer, "notice", "noticed_at = now()")).toBe("42501"); // not confirmed
+    expect(await as(officer, "confirm", `${confirm("usr_two", 80)}, noticed_at = now()`)).toBe(
+      "42501",
+    );
     expect(await as(officer, "confirm", confirm("usr_two", 80))).toBe("ok");
+    expect(await as(tenant, "notice", "noticed_at = now()")).toBe("42501");
+    expect(await as(officer, "notice", "noticed_at = now(), opens_at = now()")).toBe("42501");
+    expect(await as(officer, "notice", "noticed_at = now()")).toBe("ok");
   });
 });

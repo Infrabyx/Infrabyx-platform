@@ -1,7 +1,9 @@
 // The way back for somebody who is alone in an organisation and lost every factor and the recovery
 // code (OWNER-QUESTIONS #362; R1-D-661). Nobody there can confirm for them, so two people of the
 // platform do, on the request the person made themselves with a fresh code:
-//   check    a PLT_SUPER_ADMIN has checked who is asking, and records how and where that is filed.
+//   check    a PLT_SUPER_ADMIN has checked who is asking, and records how and where that is filed,
+//            with the code that the person reads from their own screen. A stranger who reads the
+//            person's codes can cancel their request and make another one; that one has another code.
 //   confirm  a different PLT_SECURITY_OFFICER confirms. The person is told at every address, and the
 //            wait of 72 hours begins.
 //   stop     one of them ends it, at any time before it is finished.
@@ -23,7 +25,7 @@ import {
   NotFoundError,
   platformPersonIn,
 } from "@infrabyx/tenancy";
-import { FACTOR_RESET_OPEN_DAYS } from "./customer-factors.js";
+import { FACTOR_RESET_OPEN_DAYS, factorResetCode } from "./customer-factors.js";
 
 /** The wait after the platform confirmed, in hours; no setting makes it shorter. */
 export const CUSTOMER_FACTOR_DESK_WAIT_HOURS = 72;
@@ -31,6 +33,7 @@ const CHECKER = "PLT_SUPER_ADMIN";
 const CONFIRMER = "PLT_SECURITY_OFFICER";
 const CHECK_ACTION = "identity.customer.factor.reset.check";
 const CONFIRM_ACTION = "identity.customer.factor.reset.confirm";
+const NOTICE_ACTION = "identity.customer.factor.reset.notice";
 const END_ACTION = "identity.customer.factor.reset.end";
 
 /** What the desk asks of the customer identity adapter, which has both. */
@@ -59,6 +62,7 @@ interface Row {
   confirmed_at: Date | null;
   confirmed_via: "platform" | null;
   opens_at: Date | null;
+  noticed_at: Date | null;
 }
 const time = (d: Date) => new Date(d).toISOString();
 const view = (r: Row): CustomerFactorDeskRequest => ({
@@ -82,6 +86,7 @@ const view = (r: Row): CustomerFactorDeskRequest => ({
           at: time(r.confirmed_at),
           opensAt: time(r.opens_at!),
           byPlatform: r.confirmed_via === "platform",
+          noticed: r.noticed_at !== null,
         },
       }
     : {}),
@@ -103,12 +108,16 @@ export class CustomerFactorDesk {
     );
   }
 
-  /** `reference`: where the check is filed. Never a document number or anything seen in the check. */
+  /**
+   * `code`: the one on the person's own screen, as they read it out during the check. Never tell it to
+   * them. `reference`: where the check is filed, never a document number or anything seen in it.
+   */
   async check(
     caller: KernelContext,
     input: {
       tenantId: string;
       resetId: string;
+      code: string;
       method: CustomerFactorCheckMethod;
       reference: string;
     },
@@ -119,6 +128,14 @@ export class CustomerFactorDesk {
     const reference = typeof input.reference === "string" ? input.reference.trim() : "";
     if (reference.length < 3 || reference.length > 200 || /\p{Cc}/u.test(reference))
       throw new RangeError("the reference of the check has 3 to 200 characters");
+    const letters = (s: unknown) =>
+      String(s)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "");
+    if (letters(input.code) !== letters(factorResetCode(String(input.resetId))))
+      throw new ConflictError(
+        "the code is not the one of this request: the person's own request may have been replaced",
+      );
     const ctx = platformPersonIn(caller, input.tenantId);
     await this.alone(ctx, input.resetId);
     return this.change(
@@ -162,7 +179,8 @@ export class CustomerFactorDesk {
       ],
       { via: "platform" },
     );
-    return { ...done, noticed: await this.tellThem(input) };
+    const noticed = await this.tellThem(ctx, input.resetId);
+    return { ...done, confirmed: { ...done.confirmed!, noticed }, noticed };
   }
 
   /** Tell the person once more; an address that was reached before gets no second message. */
@@ -171,12 +189,13 @@ export class CustomerFactorDesk {
     input: { tenantId: string; resetId: string },
   ): Promise<{ noticed: boolean }> {
     assertPlatformPerson(caller, CHECKER, CONFIRMER);
-    const row = await this.openRow(platformPersonIn(caller, input.tenantId), input.resetId);
+    const ctx = platformPersonIn(caller, input.tenantId);
+    const row = await this.openRow(ctx, input.resetId);
     if (row.confirmed_via !== "platform") throw new ConflictError("the platform has not confirmed");
-    return { noticed: await this.tellThem(input) };
+    return { noticed: row.noticed_at !== null || (await this.tellThem(ctx, input.resetId)) };
   }
 
-  /** End a request that the platform has checked. One person is enough: the account stays as it is. */
+  /** End an open request at any time. One person is enough: the account stays as it is. */
   async stop(caller: KernelContext, input: { tenantId: string; resetId: string }): Promise<void> {
     assertPlatformPerson(caller, CHECKER, CONFIRMER);
     await this.change(
@@ -184,14 +203,29 @@ export class CustomerFactorDesk {
       END_ACTION,
       input.resetId,
       `update connectors.customer_factor_reset set ended_at = clock_timestamp(), end_reason = 'cancelled'
-        where id = $1 and ended_at is null and checked_by is not null returning *`,
+        where id = $1 and ended_at is null returning *`,
       [],
       { why: "cancelled", via: "platform" },
     );
   }
 
-  private tellThem(r: { tenantId: string; resetId: string }): Promise<boolean> {
-    return this.o.accounts.tellFactorReset(r.tenantId, r.resetId).catch(() => false);
+  /** Tells the person, and writes down that they were told, so that a failure stays to be seen. */
+  private async tellThem(ctx: KernelContext, resetId: string): Promise<boolean> {
+    try {
+      if (!(await this.o.accounts.tellFactorReset(ctx.tenantId, resetId))) return false;
+      await this.change(
+        ctx,
+        NOTICE_ACTION,
+        resetId,
+        `update connectors.customer_factor_reset set noticed_at = coalesce(noticed_at, clock_timestamp())
+          where id = $1 and ${OPEN} and confirmed_via = 'platform' returning *`,
+        [],
+        { via: "platform" },
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async openRow(ctx: KernelContext, resetId: string): Promise<Row> {

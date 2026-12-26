@@ -24,5 +24,5 @@
   "0023_customer_factor_hold_index.sql": "779c24264401086818d97e1057d023eecbcf1a5857175d39b261d1d58d671c62",
   "0024_customer_known_browser.sql": "39f3a5b00cf9eb3163a0b27d6c39b77b4d76368eb8125d42e19e01eb7720f4e5",
   "0025_customer_factor_reset_retention.sql": "14a9e4d04e2818306917ef24ae917259c068aaa5fee4168466269a3d46d90cd7",
-  "0026_customer_factor_reset_platform.sql": "cce3ad04a10aa29cae60ea33abee2298edfe273e895032c3a6064c960ba71a9a"
+  "0026_customer_factor_reset_platform.sql": "c0c1f246ae81ccfea893523fb717702f4f9b2b645a7a68d5bb8957f7f57591e0"
 }

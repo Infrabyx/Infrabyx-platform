@@ -218,8 +218,19 @@ export interface FactorHost {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+const LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
+/** What the person reads out so that nobody confirms another request than theirs. Made from the id. */
+export function factorResetCode(resetId: string): string {
+  const h = sha256Hex(`factor-reset-code:${resetId}`);
+  const letters = Array.from(
+    { length: 8 },
+    (_x, i) => LETTERS[parseInt(h.slice(i * 6, i * 6 + 6), 16) % LETTERS.length],
+  ).join("");
+  return `${letters.slice(0, 4)}-${letters.slice(4)}`;
+}
 const publicReset = (r: FactorResetRecord): CustomerFactorReset => ({
   id: r.id,
+  code: factorResetCode(r.id),
   requestedAt: iso(r.requestedAt),
   ...(r.confirmedAt !== undefined ? { confirmedAt: iso(r.confirmedAt) } : {}),
   ...(r.opensAt !== undefined ? { opensAt: iso(r.opensAt) } : {}),

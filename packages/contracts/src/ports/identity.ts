@@ -674,6 +674,12 @@ export interface CustomerFactorAdded extends CustomerFactorChanged {
  */
 export interface CustomerFactorReset {
   id: string;
+  /**
+   * Eight letters that only the screen of the device that asked shows, such as `KQTR-MXVB`. The person
+   * reads them to whoever confirms, so that nobody confirms a request that a stranger made in their
+   * place. The platform's adapters always give it.
+   */
+  code?: string;
   requestedAt: string;
   /** Set once it was confirmed. */
   confirmedAt?: string;
@@ -697,7 +703,8 @@ export interface CustomerFactorDeskRequest {
   requestedAt: string;
   expiresAt: string;
   check?: { by: string; at: string; method: CustomerFactorCheckMethod; reference: string };
-  confirmed?: { at: string; opensAt: string; byPlatform: boolean };
+  /** `noticed`: after the platform confirmed, the person was told at every address. */
+  confirmed?: { at: string; opensAt: string; byPlatform: boolean; noticed: boolean };
 }
 
 /** What the factor calls look at in the request's verified customer claims. */

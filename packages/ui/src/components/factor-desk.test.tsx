@@ -20,9 +20,13 @@ const checked: CustomerFactorDeskRequest = {
     reference: "case 4711",
   },
 };
-const confirmed = (opensAt: string, byPlatform = true): CustomerFactorDeskRequest => ({
+const confirmed = (
+  opensAt: string,
+  byPlatform = true,
+  noticed = true,
+): CustomerFactorDeskRequest => ({
   ...checked,
-  confirmed: { at: "2026-12-26T06:00:00.000Z", opensAt, byPlatform },
+  confirmed: { at: "2026-12-26T06:00:00.000Z", opensAt, byPlatform, noticed },
 });
 const page = (request: CustomerFactorDeskRequest, over: object = {}) =>
   renderToStaticMarkup(
@@ -33,6 +37,7 @@ const page = (request: CustomerFactorDeskRequest, over: object = {}) =>
       check={{ action: "/check", csrfToken: "tok" }}
       confirm={{ action: "/confirm" }}
       stop={{ action: "/stop" }}
+      tellAgain={{ action: "/tell" }}
       now={NOW}
       {...over}
     />,
@@ -43,7 +48,9 @@ describe("the reset of second factors by the platform", () => {
     const first = page(asked);
     expect(first).toContain('action="/check"');
     expect(first).toContain('name="csrf" value="tok"');
-    expect(first).not.toMatch(/"\/(confirm|stop)"/);
+    expect(first).toContain('name="code"');
+    expect(first).toContain('action="/stop"');
+    expect(first).not.toContain('action="/confirm"');
     const second = page(checked);
     expect(second).toContain('action="/confirm"');
     expect(second).toContain('action="/stop"');
@@ -61,10 +68,12 @@ describe("the reset of second factors by the platform", () => {
     expect(own).not.toContain('action="/confirm"');
   });
 
-  it("asks to send the notice again only after the platform confirmed", () => {
-    const again = { tellAgain: { action: "/tell" } };
-    expect(page(confirmed("2026-12-29T06:00:00.000Z"), again)).toContain('action="/tell"');
-    expect(page(checked, again)).not.toContain('action="/tell"');
+  it("asks to send the notice again as long as the person was not told", () => {
+    const at = "2026-12-29T06:00:00.000Z";
+    expect(page(confirmed(at, true, false))).toContain('action="/tell"');
+    expect(page(confirmed(at))).not.toContain('action="/tell"');
+    expect(page(confirmed(at, false, false))).not.toContain('action="/tell"');
+    expect(page(checked)).not.toContain('action="/tell"');
   });
 
   it("the list says how far each request is, and what the page is for when there is none", () => {

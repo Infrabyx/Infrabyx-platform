@@ -18,6 +18,7 @@ import type {
 import type { SettingsService } from "@infrabyx/config/settings";
 import {
   assertPlatformPerson,
+  assertPlatformPersonIn,
   ConflictError,
   isSamePlatformPerson,
   NotFoundError,
@@ -123,9 +124,9 @@ export class CheckerListRepair {
     makerId: string,
     requestId: string,
   ): Promise<void> {
-    const { principal, scope, tenantId } = tx.ctx;
-    if (scope !== "platform" || !principal.roles.includes(CHECKER))
-      throw new IpbError("IPB-SEC-005", { detail: `only ${CHECKER}, from the platform` });
+    const { tenantId } = tx.ctx;
+    // Also when the engine was asked directly: no break-glass, no elevation, nobody in their name.
+    assertPlatformPersonIn(tx.ctx, tenantId, CHECKER);
     if (p.key !== KEY || p.tier !== "TENANT" || p.scopeId !== tenantId || p.value !== null)
       throw new ConflictError("the request is not the removal of this organisation's list");
     if (await isSamePlatformPerson(this.o.kernel, tx.ctx, makerId))

@@ -35,7 +35,7 @@ read the codes, and support staff have no part in either:
 
 Only the device that asked can finish a request. After either way, only the same device may add the first factor or move the login, for seven days. Else whoever reads the codes could be quicker.
 
-The platform has no call by which staff could remove, confirm or shorten anything: each of these calls acts for the customer whose device signed it.
+No call lets staff remove a factor or shorten a wait: each of these calls acts for the customer whose device signed it. There is one exception for the confirmation.
 Somebody alone in an organisation, without the recovery code, is confirmed by two people of the platform: OWNER-QUESTIONS #362, R1-D-661.
 
 ## How it works

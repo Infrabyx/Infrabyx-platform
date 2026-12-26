@@ -9,9 +9,18 @@ import type { KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
  * no agent, no service, and neither break-glass nor an elevation. Everybody else is `IPB-SEC-005`.
  */
 export function assertPlatformPerson(caller: KernelContext, ...roles: string[]): void {
+  assertPlatformPersonIn(caller, PLATFORM_TENANT_ID, ...roles);
+}
+
+/** The same check for a step inside the tenant they act for, such as an approval's executor. */
+export function assertPlatformPersonIn(
+  caller: KernelContext,
+  tenantId: string,
+  ...roles: string[]
+): void {
   if (
     caller.scope !== "platform" ||
-    caller.tenantId !== PLATFORM_TENANT_ID ||
+    caller.tenantId !== tenantId ||
     caller.principal.type !== "user" ||
     caller.act ||
     caller.breakGlassGrantId ||

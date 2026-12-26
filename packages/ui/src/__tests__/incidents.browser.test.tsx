@@ -129,6 +129,7 @@ const resetPage = (request: CustomerFactorDeskRequest, over: object = {}) => (
     check={post}
     confirm={post}
     stop={post}
+    tellAgain={post}
     now={new Date("2026-12-28T04:00:00.000Z")}
     {...over}
   />
@@ -202,17 +203,15 @@ const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
   },
   "reset-confirm": { el: resetPage(checkedReset) },
   "reset-not-told": {
-    el: resetPage(
-      {
-        ...checkedReset,
-        confirmed: {
-          at: "2026-12-26T06:00:00.000Z",
-          opensAt: "2026-12-29T06:00:00.000Z",
-          byPlatform: true,
-        },
+    el: resetPage({
+      ...checkedReset,
+      confirmed: {
+        at: "2026-12-26T06:00:00.000Z",
+        opensAt: "2026-12-29T06:00:00.000Z",
+        byPlatform: true,
+        noticed: false,
       },
-      { tellAgain: post },
-    ),
+    }),
   },
   "notices-hi": {
     el: <IncidentNoticesPage notices={[notice]} reportsToRbi t={messages("hi-IN")} />,
