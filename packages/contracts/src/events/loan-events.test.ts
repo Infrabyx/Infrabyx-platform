@@ -2,6 +2,7 @@
 // 137, 138). The names, domains, keys and the signed flag are the Specification's (§3.6, §6).
 import { describe, expect, it } from "vitest";
 import {
+  COLLECTION_CONTACT_PURPOSES,
   LOAN_EVENTS,
   LoanPayable,
   RE_CUSTOMER_DOCUMENT_TYPES,
@@ -243,7 +244,12 @@ const CASES: Record<
       attempted_at: at,
       policy_check_id: "pol_1",
     },
-    [{ policy_check_id: undefined }],
+    [
+      { policy_check_id: undefined },
+      { allocation_id: undefined },
+      { allocation_id: undefined, contact_purpose: "ALLOCATED_CASE" },
+      { contact_purpose: "a reminder" },
+    ],
   ],
   InterestCertificateIssued: [
     "finance",
@@ -258,6 +264,9 @@ const CASES: Record<
       issued_at: at,
       income_tax_act: "ITA_2025",
       contains: ["INTEREST_PAID", "LENDER_PAN"],
+      sections: ["22(1)(b)", "123"],
+      period: { from: "2026-04-01", to: "2027-03-31" },
+      sanction_date: "2024-06-10",
     },
     [
       { tax_year: "2026-28" },
@@ -265,6 +274,13 @@ const CASES: Record<
       { totals: [{ amount: "1" }] },
       { lender_pan: "x" },
       { income_tax_act: "ITA_1922" },
+      { income_tax_act: undefined },
+      { sections: [] },
+      { sections: ["123", "123"] },
+      { sections: ["interest up to 200000"] },
+      { period: { from: "2027-04-01", to: "2026-03-31" } },
+      { period: { from: "2026-04-01" } },
+      { sanction_date: "10-06-2024" },
       { contains: ["INTEREST_PAID", "INTEREST_PAID"] },
     ],
   ],
@@ -287,6 +303,32 @@ describe("the lender's events on a booked loan (R1-D-558)", () => {
           `${name} ${JSON.stringify(change)}`,
         ).toBe(false);
     });
+
+  it("a reminder belongs to no recovery case (PR-UDF-151); the certificate's facts are optional", () => {
+    const [, , activity] = CASES.CollectionActivityLogged;
+    const { allocation_id: _a, ...none } = activity as Record<string, unknown>;
+    const { schema } = LOAN_EVENTS.CollectionActivityLogged;
+    for (const contact_purpose of [...COLLECTION_CONTACT_PURPOSES.slice(0, 1), "WELCOME_CALL"])
+      expect(schema.safeParse({ ...none, contact_purpose }).success, contact_purpose).toBe(true);
+    expect(schema.safeParse({ ...activity, contact_purpose: "ALLOCATED_CASE" }).success).toBe(true);
+    const [, , cert] = CASES.InterestCertificateIssued;
+    const {
+      sections: _s,
+      period: _p,
+      sanction_date: _d,
+      ...bare
+    } = cert as Record<string, unknown>;
+    expect(LOAN_EVENTS.InterestCertificateIssued.schema.safeParse(bare).success).toBe(true);
+    for (const s of ["24(b)", "80C", "80EEA"])
+      expect(
+        LOAN_EVENTS.InterestCertificateIssued.schema.safeParse({
+          ...cert,
+          income_tax_act: "ITA_1961",
+          sections: [s],
+        }).success,
+        s,
+      ).toBe(true);
+  });
 
   it("only the interest certificate is a regulated message (§3.6)", () => {
     const signed = Object.entries(LOAN_EVENTS).filter(([, s]) => s.regulated);

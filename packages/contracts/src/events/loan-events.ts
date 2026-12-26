@@ -560,12 +560,23 @@ export const RecoveryAgentNoticeSentData = z
   .superRefine(noPersonalData);
 export type RecoveryAgentNoticeSentData = z.infer<typeof RecoveryAgentNoticeSentData>;
 
-/** Key `attempt_id`: one call, message or visit attempt. */
+/**
+ * What a contact was for (PR-UDF-151). An open code; the list is for spelling. `REMINDER`: about an
+ * instalment that is not yet due, or due today, for a loan with no recovery case.
+ */
+export const COLLECTION_CONTACT_PURPOSES = ["REMINDER", "ALLOCATED_CASE"] as const;
+
+/**
+ * Key `attempt_id`: one call, message or visit attempt. A contact on an allocated case names its
+ * allocation. One that belongs to no case, such as a reminder, says so in `contact_purpose` instead.
+ */
 export const CollectionActivityLoggedData = z
   .object({
     ...refs,
     attempt_id: ref,
-    allocation_id: ref,
+    /** The recovery case. Absent only when `contact_purpose` says what else the contact was for. */
+    allocation_id: ref.optional(),
+    contact_purpose: code.optional(),
     channel: code,
     outcome: code,
     attempted_at: at,
@@ -575,6 +586,12 @@ export const CollectionActivityLoggedData = z
     recording_ref: ref.optional(),
   })
   .loose()
+  .refine(
+    (d) =>
+      d.allocation_id !== undefined ||
+      (d.contact_purpose !== undefined && d.contact_purpose !== "ALLOCATED_CASE"),
+    "a contact names its allocation, or says in contact_purpose what else it was for",
+  )
   .superRefine(noPersonalData);
 export type CollectionActivityLoggedData = z.infer<typeof CollectionActivityLoggedData>;
 
@@ -629,6 +646,29 @@ export const InterestCertificateIssuedData = z
     /** True for one issued before the year has ended. */
     provisional: z.boolean().optional(),
     income_tax_act: z.enum(INCOME_TAX_ACTS).optional(),
+    /**
+     * Facts the certificate is checked by (PR-UDF-152), as the document states them: the sections of
+     * `income_tax_act` it is for, such as `24(b)` or `80C`; the days it covers; the sanction date.
+     */
+    sections: z
+      .array(
+        z
+          .string()
+          .regex(/^[0-9]{1,3}[A-Z]{0,3}(\([0-9a-zA-Z]{1,4}\)){0,4}$/, "a section such as 24(b)"),
+      )
+      .min(1)
+      .max(10)
+      .refine(
+        unique<string>((x) => x),
+        "each section once",
+      )
+      .optional(),
+    period: z
+      .object({ from: date, to: date })
+      .loose()
+      .refine((x) => x.from <= x.to, "the period ends on or after its first day")
+      .optional(),
+    sanction_date: date.optional(),
     contains: z
       .array(code)
       .max(64)
@@ -639,6 +679,10 @@ export const InterestCertificateIssuedData = z
       .optional(),
   })
   .loose()
+  .refine(
+    (d) => d.sections === undefined || d.income_tax_act !== undefined,
+    "sections need income_tax_act: the two Acts number them differently",
+  )
   .refine((d) => !figures(d), "no amount or PAN: they travel in the document (§6.20)")
   .superRefine(noPersonalData);
 export type InterestCertificateIssuedData = z.infer<typeof InterestCertificateIssuedData>;

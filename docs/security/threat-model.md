@@ -3923,6 +3923,15 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I:** the row and the ledger hold a case reference and how the check was made, never a document number; the screen says so.
 - **D (notices that fail):** the request keeps whether the person was told at every address, every later look shows it, and the screen asks to send again. Either person can stop an open request at any time.
 
+### 3.365 Small functions for the products (PR-EQ-057, 059, 061, PR-UDF-151 to 154, 160, PR-LD-39, 40, 42; R1-D-662)
+
+- **E (`reassignFor` used to give an item to the person it excludes):** refused, and nothing of that call stays. Who may hand items over is the product's own check before it calls; row-level security keeps the call inside the tenant.
+- **T (`publishCheck` moves a date before the approved one):** refused with `IPB-RULE-003`, in the publishing transaction.
+- **E (`makerRoles` names a platform or agent role):** refused when the service starts. The approval by another person stays.
+- **S (a link in a consent text leads elsewhere):** `consentTextParts` takes a path of the site or an https address, never `javascript:` or `//host`.
+- **T (a consent text shown with a gap):** a missing name is refused, so the ledger's version is what the person saw.
+- **I (new event fields):** the loan events still refuse amounts, a PAN and personal data; `total_repayable` is in the offer, which holds amounts already.
+
 ### 3.368 A database nobody checked, an address in the consent record, and the platform's own clean-up (PR-LD-45, 50, 51; R1-D-668)
 
 - **S, I (somebody between the app and its database):** from staging up an app does not start unless it declares and sets `verify-full`, for `DB_URL` and for any other variable that holds a PostgreSQL address. `databaseConnection` checks the certificate and the name, sends nothing before that, and is not turned off by `NODE_TLS_REJECT_UNAUTHORIZED` or `PGSSLMODE`. **Accepted:** an app that declares the settings and then opens the database in its own way is not seen; a review looks for `new pg.Pool(` without `databaseConnection`.

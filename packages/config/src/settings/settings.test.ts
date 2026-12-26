@@ -236,6 +236,23 @@ describe("a person's own value inside the caller's transaction (PR-EQ-046)", () 
     expect(kernel.actions).toEqual(["p.profile.save", "p.profile.save"]);
     expect(outbox.events.at(-1)?.envelope.data).toMatchObject({ old: "compact", new: null });
   });
+  it("theme, density and text size start as the organisation says, and each person still chooses (PR-LD-40)", async () => {
+    const { svc } = setup();
+    const admin = ctxFor(["ORG_ADMIN"]);
+    const org = { tier: "TENANT" as const, scopeId: "tnt_a" };
+    for (const [key, start, mine] of [
+      ["a11y.display.theme", "dark", "light"],
+      ["ux.density", "compact", "comfortable"],
+      ["a11y.text.scale", 125, 150],
+    ] as const) {
+      expect(await svc.set(admin, key, org, start)).toMatchObject({ status: "applied" });
+      expect(await svc.get(admin, key, { userId: "usr_maker" })).toBe(start);
+      const person = ctxFor(["ORG_MEMBER"]);
+      expect(await codeAsync(svc.set(person, key, org, mine))).toBe("IPB-UX-011");
+      await svc.set(person, key, me, mine);
+      expect(await svc.get(person, key, { userId: "usr_maker" })).toBe(mine);
+    }
+  });
   it("is refused for another person and for a key that is not self-service", async () => {
     const { svc, kernel } = setup();
     const inTx = (key: string, scopeId: string) =>

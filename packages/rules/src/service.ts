@@ -180,7 +180,7 @@ export interface RulesServiceOptions {
    * throw, and nothing is published and the approval stays unused. It can only refuse. Do not call
    * outside services in it.
    */
-  publishCheck?: (tx: Tx, version: PublishingVersion) => Promise<void>;
+  publishCheck?: (tx: Tx, version: PublishingVersion) => Promise<void | { effectiveFrom: Date }>;
   /**
    * The product's access rule for an entitled reveal of one CONFIDENTIAL input in `explain`
    * (PR-LDC-59, R1-D-173). Without it `entitleReveal` always refuses and `explain` stays
@@ -203,6 +203,18 @@ export interface RulesServiceOptions {
    * the threshold within one window raises `RevealRefusalsRepeated`, once per window.
    */
   revealRefusalAlert?: { threshold?: number; windowMinutes?: number };
+}
+
+/** The date `publishCheck` answered: never earlier than the one the version was approved for. */
+function laterDate(cut: Date, answer: void | { effectiveFrom: Date }): Date {
+  if (!answer) return cut;
+  const at = answer.effectiveFrom;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime()) || at < cut)
+    throw new IpbError("IPB-RULE-003", {
+      detail: "publishCheck may only move the date of a version to a later one",
+      meta: { effective_from: cut.toISOString() },
+    });
+  return at;
 }
 
 /** What `publishCheck` is given. */
@@ -637,23 +649,26 @@ export class RulesService implements RulesPort {
     // The cut-over: the requested instant, or now when the approval came after it (PR-LDC-34). The
     // version in force keeps applying until then; both windows meet exactly at the cut-over.
     const requested = typeof payload.effectiveFrom === "string" ? payload.effectiveFrom : null;
-    const cut = (
+    let cut = (
       await tx.query<{ cut: Date }>(
         "select greatest(coalesce($1::timestamptz, now()), now()) as cut",
         [requested],
       )
     ).rows[0]!.cut;
     refuseBeforeLast(await this.lastPublished(tx, ruleSetId), cut, { rule_set_id: ruleSetId });
-    await this.o.publishCheck?.(tx, {
-      kind: "ruleset",
-      ruleSetId,
-      key: set.key,
-      version,
-      digest: v.digest,
-      approvalId,
-      effectiveFrom: cut,
-      body: v.body,
-    });
+    cut = laterDate(
+      cut,
+      await this.o.publishCheck?.(tx, {
+        kind: "ruleset",
+        ruleSetId,
+        key: set.key,
+        version,
+        digest: v.digest,
+        approvalId,
+        effectiveFrom: cut,
+        body: v.body,
+      }),
+    );
     const prev = await tx.query<{ version: number }>(
       `update rules.rule_set_version set state = 'retired', effective_to = $2
         where rule_set_id = $1 and state = 'published' returning version`,
@@ -988,22 +1003,25 @@ export class RulesService implements RulesPort {
         meta: { schedule: key, version },
       });
     const requested = typeof payload.effectiveFrom === "string" ? payload.effectiveFrom : null;
-    const cut = (
+    let cut = (
       await tx.query<{ cut: Date }>(
         "select greatest(coalesce($1::timestamptz, now()), now()) as cut",
         [requested],
       )
     ).rows[0]!.cut;
     refuseBeforeLast(await this.lastPublishedSchedule(tx, key), cut, { schedule: key });
-    await this.o.publishCheck?.(tx, {
-      kind: "schedule",
-      key,
-      version,
-      digest: v.digest,
-      approvalId,
-      effectiveFrom: cut,
-      body: v.body,
-    });
+    cut = laterDate(
+      cut,
+      await this.o.publishCheck?.(tx, {
+        kind: "schedule",
+        key,
+        version,
+        digest: v.digest,
+        approvalId,
+        effectiveFrom: cut,
+        body: v.body,
+      }),
+    );
     const prev = await tx.query<{ version: number }>(
       `update rules.parameter_schedule_version set state = 'retired', effective_to = $2
         where key = $1 and state = 'published' returning version`,

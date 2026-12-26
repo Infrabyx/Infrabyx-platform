@@ -76,7 +76,7 @@ classes:
     resend: safe
     default_channels: [inapp, email]
     help_key: hlp.notify.staff.key_added
-    variables: [id, added]
+    variables: [id, added, removed_at]
     deep_link: /security/staff-keys/{id}
     templates:
       email: { key: staff.key_added, locales: [en, hi] }
