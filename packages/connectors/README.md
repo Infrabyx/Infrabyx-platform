@@ -47,8 +47,8 @@ Both adapters are `IN` / `SECRET`; paths are `secrets/<env>/<port>/<adapter>/<ke
 
 Both adapters are `IN` / `SECRET`, sign only with `ecdsa-p256-sha256` (DER) and fail decryption closed with `IPB-KMS-001` (`meta.reason`: `integrity`, `unavailable`, `pending_deletion`); there is no plaintext fallback. AAD binds every ciphertext and data key: pass `kmsContext({ tenant_id, purpose })` (C-14). Tenant keys are created once per tenant with annual rotation (C-15); key deletion is accepted only exactly 30 days ahead, after the R5 maker-checker approval, the tenant's purge instruction and the legal-hold check upstream.
 
-- **`aws-kms`** (reference): AWS KMS in ap-south-1 or ap-south-2. `SYMMETRIC_DEFAULT` keys with the AAD as the encryption context (a canonical string map as is, any other AAD under `ipb:aad`); signing with `ECDSA_SHA_256` and `MessageType: DIGEST` over a locally computed SHA-256; tenant keys behind `alias/ipb/tenant/<id>`.
-- **`vault-transit`** (alternative): Vault or OpenBao Transit; AAD as `associated_data`; signatures verified against every key version's public key, so rotation does not break old signatures. `scheduleKeyDeletion` is unsupported, because Transit can only delete at once.
+- **`aws-kms`** (reference): AWS KMS in ap-south-1 or ap-south-2. `SYMMETRIC_DEFAULT` keys with the AAD as the encryption context (a canonical string map as is, any other AAD under `ipb:aad`); signing with `ECDSA_SHA_256` and `MessageType: DIGEST` over a locally computed SHA-256; tenant keys behind `alias/ipb/tenant/<id>`. With `replicaRegion` a tenant key is a multi-Region key with a copy and the same alias in the other India region, and a deletion schedules every copy.
+- **`vault-transit`** (alternative): Vault or OpenBao Transit; AAD as `associated_data`; signatures verified against every key version's public key, so rotation does not break old signatures. `scheduleKeyDeletion` is unsupported, because Transit can only delete at once. In clusters it logs in with the Kubernetes service account, as `VaultSecrets` does.
 
 ## AUTHZ (`@infrabyx/connectors/authz`)
 

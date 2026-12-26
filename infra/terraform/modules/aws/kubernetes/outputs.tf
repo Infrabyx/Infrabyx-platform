@@ -13,3 +13,13 @@ output "oidc_issuer" {
 output "kubeconfig_ref" {
   value = aws_secretsmanager_secret.kubeconfig.name
 }
+
+output "size" {
+  value = {
+    version        = aws_eks_cluster.this.version
+    instance_types = aws_eks_node_group.default.instance_types
+    min            = aws_eks_node_group.default.scaling_config[0].min_size
+    desired        = aws_eks_node_group.default.scaling_config[0].desired_size
+    max            = aws_eks_node_group.default.scaling_config[0].max_size
+  }
+}

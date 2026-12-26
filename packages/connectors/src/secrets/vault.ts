@@ -3,7 +3,6 @@
 // (dynamic PostgreSQL credentials); other paths return the static value. `audit` is unsupported:
 // Vault audit devices are not queryable. Auth: Kubernetes service-account login in clusters
 // (`SECRETS_VAULT_ROLE`), or a token (dev and CI containers only).
-import { readFile } from "node:fs/promises";
 import { PortError } from "@infrabyx/contracts/errors";
 import type {
   AdapterDescriptor,
@@ -14,10 +13,9 @@ import type {
 } from "@infrabyx/contracts/ports";
 import { createEgress, type EgressResponse } from "../core/http.js";
 import { checkPath, metaToTags, notFound, tagsToMeta } from "./common.js";
+import { vaultKubernetesLogin, type VaultAuth } from "./vault-login.js";
 
-export type VaultAuth =
-  | { kind: "token"; token: string }
-  | { kind: "kubernetes"; role: string; mount?: string; jwtPath?: string };
+export type { VaultAuth } from "./vault-login.js";
 
 export interface VaultSecretsOptions {
   address: string;
@@ -41,8 +39,7 @@ export class VaultSecrets implements SecretsPort {
     capabilities: { audit: "unsupported" },
   };
   private readonly egress: ReturnType<typeof createEgress>;
-  private token: string | null = null;
-  private tokenExpires = 0;
+  private readonly authed: ReturnType<typeof vaultKubernetesLogin>;
 
   constructor(private readonly o: VaultSecretsOptions) {
     this.egress = createEgress({
@@ -51,30 +48,22 @@ export class VaultSecrets implements SecretsPort {
       allow: [new URL(o.address).hostname],
       ...(o.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
     });
+    const auth = o.auth;
+    this.authed =
+      auth.kind === "token"
+        ? (send) => send(auth.token)
+        : vaultKubernetesLogin({
+            port: "SECRETS",
+            adapter: "vault",
+            address: o.address,
+            ...(o.namespace ? { namespace: o.namespace } : {}),
+            auth,
+            egress: this.egress,
+          });
   }
 
   private get mount(): string {
     return this.o.mount ?? "secret";
-  }
-
-  private async authToken(): Promise<string> {
-    if (this.o.auth.kind === "token") return this.o.auth.token;
-    if (this.token && Date.now() < this.tokenExpires) return this.token;
-    const a = this.o.auth;
-    const jwt = (
-      await readFile(a.jwtPath ?? "/var/run/secrets/kubernetes.io/serviceaccount/token", "utf8")
-    ).trim();
-    const r = await this.raw(
-      "POST",
-      `/v1/auth/${a.mount ?? "kubernetes"}/login`,
-      { role: a.role, jwt },
-      false,
-    );
-    const auth = r.json<{ auth: { client_token: string; lease_duration: number } }>().auth;
-    this.token = auth.client_token;
-    // Renew a minute early.
-    this.tokenExpires = Date.now() + Math.max(0, auth.lease_duration - 60) * 1000;
-    return this.token;
   }
 
   private async raw(
@@ -83,15 +72,17 @@ export class VaultSecrets implements SecretsPort {
     body?: unknown,
     authed = true,
   ): Promise<EgressResponse> {
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (authed) headers["X-Vault-Token"] = await this.authToken();
-    if (this.o.namespace) headers["X-Vault-Namespace"] = this.o.namespace;
-    const r = await this.egress(`${this.o.address.replace(/\/$/, "")}${path}`, {
-      method,
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    return r;
+    const send = (token?: string) => {
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (token !== undefined) headers["X-Vault-Token"] = token;
+      if (this.o.namespace) headers["X-Vault-Namespace"] = this.o.namespace;
+      return this.egress(`${this.o.address.replace(/\/$/, "")}${path}`, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    };
+    return authed ? this.authed(send) : send();
   }
 
   private async call<T>(

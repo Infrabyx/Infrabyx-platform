@@ -111,6 +111,67 @@ describe("blind-index keys outside test environments (PR-FBX-25, PL1-C-05)", () 
     ).rejects.toThrow(/positive integer/);
   });
 
+  describe("the UUID versions of AWS Secrets Manager (PR-FBX-110)", () => {
+    const V1 = "0f5a2c1e-6b7d-4c3a-9e21-3d4b5c6a7f80";
+    const V2 = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    const load = (s: SecretsPort, version?: string) =>
+      loadBlindIndexRoot(s, { appEnv: "prod", product: "fbx", ...(version ? { version } : {}) });
+
+    it("rotates between two of them, and never confuses their indexes", async () => {
+      // The same value under both versions: only the version in the label keeps them apart.
+      const value = toHex(randomBytes(32));
+      const s = fakeSecrets({
+        [PATH]: [
+          { value, version: V1, meta: {} },
+          { value, version: V2, meta: {} },
+        ],
+      });
+      const previous = await load(s, V1);
+      const current = await load(s);
+      expect([previous.version, current.version]).toEqual([V1, V2]);
+      expect(previous.key.id).toBe(`${PATH}@${V1}`);
+      const before = new BlindIndexer({ product: "fbx", scope: "cif", current: previous });
+      const during = new BlindIndexer({ product: "fbx", scope: "cif", current, previous });
+      const stored = before.index("tnt_a", "ABCDE1234F");
+      expect(during.index("tnt_a", "ABCDE1234F").value).not.toBe(stored.value);
+      expect(during.candidates("tnt_a", "ABCDE1234F")[1]).toEqual(stored);
+      expect(during.needsReindex(stored)).toBe(true);
+    });
+
+    it("leaves the label of a numeric version as it was", async () => {
+      const raw = randomBytes(32);
+      const s = fakeSecrets({ [PATH]: [{ value: toHex(raw), version: "12", meta: {} }] });
+      const root = await load(s);
+      const k = tenantBlindIndexKey(root, { product: "fbx", scope: "cif", tenantId: "tnt_a" });
+      expect(k.id).toBe(`${PATH}@12/fbx/cif/v12/tnt_a`);
+      expect(toHex(keyMaterial(k))).toBe(
+        toHex(keyMaterial(deriveSubKey(root.key, "fbx/cif/v12/tnt_a"))),
+      );
+    });
+
+    it.each([
+      ["upper case", V1.toUpperCase()],
+      ["braces", `{${V1}}`],
+      ["no hyphens", V1.replaceAll("-", "")],
+      ["a line break after it", `${V1}\n`],
+      ["a path after it", `${V1}/tnt_b`],
+      ["a staging label", "AWSCURRENT"],
+      ["zero", "0"],
+      ["a leading zero", "01"],
+      ["a sign", "-1"],
+      ["nothing", ""],
+    ])("refuses a version with %s", async (_what, version) => {
+      const s = fakeSecrets({ [PATH]: [{ value: toHex(randomBytes(32)), version, meta: {} }] });
+      await expect(load(s)).rejects.toThrow(/positive integer or a lower-case UUID/);
+      expect(() =>
+        tenantBlindIndexKey(
+          { key: localDevKey(LOCAL_KMS_KEYS.blindIndex), version },
+          { product: "fbx", scope: "cif", tenantId: "tnt_a" },
+        ),
+      ).toThrow(/invalid version/);
+    });
+  });
+
   it("rotates: writes under current, looks up under both, flags rows to re-index", async () => {
     const s = fakeSecrets({
       [PATH]: [

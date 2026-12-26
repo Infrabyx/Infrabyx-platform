@@ -7,20 +7,65 @@ OpenTofu modules per cloud with one output contract (IPB-01-34, §01.4.9; PL6 pl
 | `contract/outputs.schema.json` | The output contract of §01.4.9.3 and the bucket classes; `contract.test.mjs` checks every cloud against it                                                                                                  |
 | `modules/<cloud>/<module>`     | `aws`, `azure`, `gcp`: `network`, `kubernetes`, `postgres`, `redis`, `object_storage`, `kms`, `secrets`, `dns_cdn_edge`, `observability_backend`, `registry`, `iam_workload_identity`, `bastion_breakglass` |
 | `modules/<cloud>/platform`     | The composition: region check (IPB-01-36), every module, the contract outputs; `tests/contract.tftest.hcl`                                                                                                  |
+| `envs/example/pilot`           | The same for a small `prod`: the pilot sizes in `terraform.tfvars` (PR-FBX-113)                                                                                                                             |
 | `envs/example/preview`         | An example environment stack: providers, the platform module, the contract as one output, client-side state and plan encryption (AES-GCM, `enforced`; PL6-D-16)                                             |
 
 ## What the AWS modules set
 
-- **Regions:** ap-south-1 with DR in ap-south-2; anything else needs `region_adr` (an ADR with the IPB-02 residency review).
+- **Regions:** ap-south-1 with DR in ap-south-2. The recovery environment itself (`env = "dr"`) may run in ap-south-2 with ap-south-1 as its other region: swap `region_primary` and `region_dr`, and the regions of the `aws` and `aws.dr` providers with them. Anything else needs `region_adr` (an ADR with the IPB-02 residency review) and names its `azs`.
 - **Keys:** one multi-region platform CMK, rotated, with a DR replica; every bucket, database, cache, log group, secret, node volume and registry is encrypted with it.
 - **Buckets:** one per class; `AUDIT`, `REGULATED` and `CONFIDENTIAL` with Object Lock in compliance mode (8 years, the product's statutory period, 1 year) and replicated with their lock to the DR region; every bucket private, versioned, TLS-only, SSE-KMS.
+- **Signing keys (PR-FBX-110, off by default):** for each name in `signing_keys`, an ECDSA P-256 key with a replica in the DR region; `kms.signing_keys` returns `{ arn, dr_arn, alias }` per name.
 - **Storage compartments (PR-LDC-60, off by default):** for each `storage_compartments` location (`BOARD_CONFIDENTIAL` or `SEALED` in `CONFIDENTIAL` or `REGULATED`), a bucket `<name>-<conf|reg>-<board|sealed>` with its class's lock, retention and DR replication, under its own multi-region KMS key (rotated, alias `alias/<name>-<conf|reg>-<board|sealed>`, a DR replica); `storage.compartments` returns `{ bucket, key_id }` per location.
 - **QUARANTINE (PR-FBX-59):** a bucket `<name>-quarantine` for uploads waiting for their scan: private, owner-enforced, versioned and TLS only, never locked and never copied to DR (its copies are deleted once promoted), under the platform key or `quarantine_kms_key_arn` (a named tenant key). Two managed policies to attach: `api` (put, delete, and the get the STORAGE adapter heads with before a delete; `kms:GenerateDataKey`) and `av_engine` (get; `kms:Decrypt`); `storage.quarantine` returns `{ bucket, key_id, policies }`. A lifecycle rule (owner answer #229) expires noncurrent versions and noncurrent delete markers 30 days after they became noncurrent and removes orphaned delete markers; it never expires a current object.
-- **PostgreSQL 18:** private, Multi-AZ from staging up, TLS forced, IAM authentication, RDS-managed admin password, deletion protection, 35-day backups.
+- **PostgreSQL 18:** private, Multi-AZ from staging up, TLS forced, IAM authentication, RDS-managed admin password, deletion protection, 35-day backups. In `prod` and `dr` (elsewhere with `postgres_backup_copy = true`) RDS copies the backups and transaction logs to `region_dr`, encrypted with the platform key's replica there and kept as long. This is a copy to restore from, not a running replica.
 - **Redis 7:** TLS required, encryption at rest, IAM-authenticated users only, the default user off.
+- **Sizes (PR-FBX-113):** see below; the defaults are the standard size.
 - **EKS:** private endpoint unless `admin_cidrs` is set, secrets envelope-encrypted, control-plane logs, IMDSv2-only nodes with encrypted volumes, IRSA roles per service account.
 - **Secrets:** placeholders at `secrets/<env>/…` (database, Redis, kubeconfig) whose values the bootstrap writes; never a value in state.
 - **Break-glass:** off by default; an MFA-only role for SSM sessions when enabled.
+
+### AWS sizes and what they cost (PR-FBX-113)
+
+| Input of `platform`                      | Default (standard size)  | `envs/example/pilot`    | In `prod`, `dr`, `pre-prod` and `staging`         |
+| ---------------------------------------- | ------------------------ | ----------------------- | ------------------------------------------------- |
+| `azs`                                    | the region's three zones | two zones               | at least two; three recommended; fixed for good   |
+| `kubernetes_version`                     | 1.33                     | 1.36                    | any version EKS offers                            |
+| `node_instance_types`, `node_count`      | `m7g.large`, 3 (2 to 6)  | `t4g.large`, 2 (2 to 4) | Graviton only; `min` at least 2                   |
+| `nat_gateways`                           | one per zone             | one per zone            | one per zone                                      |
+| `postgres_instance_class`, `_storage_gb` | `db.r7g.large`, 100 GB   | `db.t4g.medium`, 50 GB  | any class, always Multi-AZ                        |
+| `postgres_backup_copy`                   | on in `prod` and `dr`    | on                      | cannot be off in `prod` between ap-south-1 and -2 |
+| `redis_node_type`, `redis_nodes`         | `cache.r7g.large`, 2     | `cache.t4g.small`, 2    | any type, at least 2 nodes with failover          |
+
+A size changes capacity, never a control: encryption, deletion protection, 35-day backups, TLS and logs are the same at every size, and a value that would take a redundancy away from those four environments is refused at plan time. Elsewhere one server, one Redis node and one NAT gateway are allowed.
+
+Fixed monthly cost of a `prod` environment in US dollars, on demand in ap-south-1, for 730 hours:
+
+| Line                                          | Standard size                |          USD | Pilot size                   |        USD |
+| --------------------------------------------- | ---------------------------- | -----------: | ---------------------------- | ---------: |
+| EKS cluster, version in standard support      | 0.10/h                       |        73.00 | the same                     |      73.00 |
+| Servers                                       | 3 `m7g.large` at 0.0583/h    |       127.68 | 2 `t4g.large` at 0.0448/h    |      65.41 |
+| Server disks, 50 GB gp3 each at 0.0912/GB     | 150 GB                       |        13.68 | 100 GB                       |       9.12 |
+| NAT gateways at 0.056/h                       | 3                            |       122.64 | 2                            |      81.76 |
+| Their public IPv4 addresses at 0.005/h        | 3                            |        10.95 | 2                            |       7.30 |
+| PostgreSQL, Multi-AZ                          | `db.r7g.large` at 0.544/h    |       397.12 | `db.t4g.medium` at 0.167/h   |     121.91 |
+| PostgreSQL storage, Multi-AZ gp3 at 0.262/GB  | 100 GB                       |        26.20 | 50 GB                        |      13.10 |
+| Redis, 2 nodes                                | `cache.r7g.large` at 0.224/h |       327.04 | `cache.t4g.small` at 0.041/h |      59.86 |
+| KMS: the platform key and its replica at 1.00 | 2                            |         2.00 | 2                            |       2.00 |
+| Secrets Manager at 0.40                       | 4                            |         1.60 | 4                            |       1.60 |
+| Route 53 zone                                 | 1                            |         0.50 | 1                            |       0.50 |
+| **Total**                                     |                              | **1,102.41** |                              | **435.56** |
+| EKS extended support at 0.50/h more           | today's default, 1.33        |      +365.00 | not with 1.36                |          0 |
+
+Source: AWS's public price list (`pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/`), read on 26 December 2026, prices in force from 1 November or 1 December 2026; EKS support dates from the EKS user guide on the same day. Check both before an order. Tax is not included.
+
+Not included, because it depends on use: data through a NAT gateway (0.056/GB), data between zones and regions, CloudWatch logs (0.67/GB taken in, 0.03/GB-month kept), S3 and the registry, KMS calls (0.03 per 10,000), the copied PostgreSQL backups in ap-south-2 (0.095/GB-month), load above the base speed of t4g types (0.04 for a server and 0.075 for PostgreSQL per vCPU-hour), and each further KMS key (1.00 a month, so 2.00 for a tenant key with its replica, plus 1.00 for each of a key's first two yearly rotations). The modules create no load balancer; one Application Load Balancer from the ingress is 17.45 a month and its use.
+
+Growing later:
+
+- **In place:** the number of servers, Redis nodes and types, the PostgreSQL class (with a short failover, in the maintenance window unless it is applied at once) and its storage, which never shrinks.
+- **Not in place: `node_instance_types`.** AWS cannot change the type of a node group, so the plan says `forces replacement`: every server goes before the new ones come. In a running environment first add a second node group of the new type in the product's own configuration, move the work to it (`kubectl drain`), and only then change the input.
+- **Never: `azs`.** AWS accepts only the zones the cluster was made with. From two zones to three means a new cluster and a move. Choose three at the start if the environment is to grow into full production: the third zone is about USD 45 a month (a NAT gateway and its address).
 
 ## What the Azure modules set
 
@@ -54,13 +99,13 @@ OpenTofu modules per cloud with one output contract (IPB-01-34, §01.4.9; PL6 pl
 ## Version pins (owner answer #321, R1-D-521)
 
 The shared modules keep `required_version = ">= 1.10.0"`, so a product's stack chooses its OpenTofu release; the
-top-level stacks (`envs/<product>/<env>/`, and `envs/example/preview` here) pin OpenTofu exactly, today `1.13.1`,
+top-level stacks (`envs/<product>/<env>/`, and `envs/example/*` here) pin OpenTofu exactly, today `1.13.1`,
 the release `scripts/ci/infra-tools.sh` builds. Renovate does not manage `required_version` (it would propose
 Terraform's numbering, which OpenTofu refuses at `init`); move the stack pin by hand with the CI toolchain.
 
 ## Tests (`infra` CI job)
 
-`tofu fmt -check`, `tofu init -backend=false` and `tofu validate` for every module and the example stack (with a throwaway `TF_VAR_state_passphrase` per run, since the encryption key is needed at init); `tofu test` in each `platform` (mock providers: no credentials, no resources; `@IPB-01-AT-14`); `tflint --recursive` with `.tflint.hcl` (the Terraform recommended preset and the three cloud rulesets); `trivy config`; and `pnpm infra:test` for the contract file check.
+`tofu fmt -check`, `tofu init -backend=false` and `tofu validate` for every module and the example stacks (with a throwaway `TF_VAR_state_passphrase` per run, since the encryption key is needed at init); `tofu test` in each `platform` (mock providers: no credentials, no resources; `@IPB-01-AT-14`); `tflint --recursive` with `.tflint.hcl` (the Terraform recommended preset and the three cloud rulesets); `trivy config`; and `pnpm infra:test` for the contract file check.
 
 | Tool     | Version                                   | Source                                                                                                          |
 | -------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |

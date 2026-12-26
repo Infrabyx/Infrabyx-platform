@@ -13,3 +13,10 @@ output "public_subnet_ids" {
 output "cidr" {
   value = aws_vpc.this.cidr_block
 }
+
+output "size" {
+  value = {
+    azs          = aws_subnet.private[*].availability_zone
+    nat_gateways = length(aws_nat_gateway.this)
+  }
+}

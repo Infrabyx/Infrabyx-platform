@@ -34,6 +34,16 @@ variable "node_type" {
   default = "cache.r7g.large"
 }
 
+variable "nodes" {
+  description = "Nodes: a primary and its replicas in other zones. One node has no failover: its data and service are lost with its zone."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.nodes >= 1 && var.nodes <= 6 && floor(var.nodes) == var.nodes
+    error_message = "nodes is a whole number from 1 to 6."
+  }
+}
+
 variable "secrets_path_prefix" {
   type = string
 }

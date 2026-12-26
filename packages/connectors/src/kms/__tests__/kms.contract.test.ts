@@ -329,6 +329,21 @@ describe("@IPB-01-15 KMS hermetic leg: aws-kms on LocalStack 4.12.0", () => {
     });
   });
 
+  it("a tenant key's replica opens the ciphertext in the recovery region, until it is deleted (PR-FBX-110)", async () => {
+    const o = { endpoint: lsUrl(), credentials: creds };
+    const home = await AwsKms.create({ ...o, region: "ap-south-1", replicaRegion: "ap-south-2" });
+    const dr = await AwsKms.create({ ...o, region: "ap-south-2" });
+    const t = `tnt_dr_${toHex(randomBytes(3))}`;
+    const { keyId } = await home.createTenantKey(t);
+    expect(await home.createTenantKey(t)).toEqual({ keyId });
+    const aad = kmsContext({ tenant_id: t, purpose: "field" });
+    const dk = await home.generateDataKey(`alias/ipb/tenant/${t}`, aad);
+    const open = () => dr.decrypt(`alias/ipb/tenant/${t}`, dk.ciphertext, aad);
+    expect(toHex(await open())).toBe(toHex(dk.plaintext));
+    await home.scheduleKeyDeletion(keyId, 30);
+    await expect(open()).rejects.toMatchObject({ code: "IPB-KMS-001" });
+  });
+
   it("refuses a region outside India at creation", async () => {
     await expect(AwsKms.create({ region: "eu-west-1" })).rejects.toMatchObject({
       code: "IPB-PORT-005",
