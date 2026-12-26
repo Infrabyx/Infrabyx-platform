@@ -434,6 +434,7 @@ export function appendMark(
       rows.writeUInt32BE(e.at, i * 7 + 1);
       rows.writeUInt16BE(e.g, i * 7 + 5);
     });
+    const plainTail = new Map([...tail].filter(([k]) => k !== "Prev"));
     tail.set("Type", { k: "name", v: "XRef" });
     tail.set("W", [1, 4, 2]);
     tail.set(
@@ -444,6 +445,9 @@ export function appendMark(
     push(latin1(`${last} 0 obj\n${write(r, tail, limits.maxDepth)}\nstream\n`));
     push(rows);
     push(latin1("\nendstream\nendobj\n"));
+    // A program that searches the file takes the last trailer, also of a file that needs none.
+    if (Buffer.from(bytes).includes("trailer"))
+      push(latin1(`trailer\n${write(r, plainTail, limits.maxDepth)}\n`));
   } else {
     const table = runs.map(
       (x) =>
@@ -512,6 +516,7 @@ function settle(r: typeof Reader, doc: Doc): Set<number> {
     if (v instanceof Map) for (const [k, x] of v) visit(x, (y) => v.set(k, y));
     else if (Array.isArray(v)) v.forEach((x, i) => visit(x, (y) => (v[i] = y)));
   }
+  doc.search(referred);
   return referred;
 }
 

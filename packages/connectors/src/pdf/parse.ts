@@ -416,6 +416,9 @@ function lastIndexOf(b: Uint8Array, needle: string, from: number): number {
 
 // ---- the document ------------------------------------------------------------------------------
 
+/** The highest object number (PDF 1.7, Annex C). */
+const MAX_NUMBER = 8_388_607;
+
 type XrefEntry = { t: 1; off: number; g: number } | { t: 2; stm: number; idx: number };
 
 export class Doc {
@@ -470,6 +473,7 @@ export class Doc {
     if (this.named.has(n)) this.odd = true;
     this.named.add(n);
     if (this.xref.has(n)) return;
+    if (n > MAX_NUMBER) throw malformed("an object number that programs do not take");
     if (e.t === 1 && e.off < 0) this.free.add(n);
     if (this.xref.size >= this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
     this.xref.set(n, e);
@@ -648,6 +652,47 @@ export class Doc {
     const e = this.xref.get(n);
     if (e?.t !== 1 || !this.sure.has(n)) return false;
     return Buffer.from(bytes).equals(this.b.subarray(e.off, e.off + bytes.length));
+  }
+
+  /**
+   * Programs that cannot use the table search the file, and take the last copy of each object. Of
+   * `numbers`, those that such a program would find elsewhere are not sure, and the file is odd.
+   */
+  search(numbers: ReadonlySet<number>): void {
+    /** Where a program finds each object: by the table here, and by a search, the last one. */
+    const place = (e: XrefEntry | undefined): number => {
+      const at = e?.t === 2 ? this.xref.get(e.stm) : e;
+      if (at?.t !== 1 || at.off < 0) return -1;
+      const lx = new Lexer(this.b, at.off, this.l.maxDepth);
+      lx.skipWs();
+      return lx.p;
+    };
+    const last = new Map<number, number>();
+    const found: Array<[n: number, at: number]> = [];
+    const gap = "(?:[\\0\\t\\n\\f\\r ]|%[^\\r\\n]*[\\r\\n])+";
+    const re = new RegExp(`(?<![\\d.])([+-]?[\\d.]+)${gap}[+-]?[\\d.]+${gap}obj\\b`, "g");
+    for (const m of latin1(this.b, 0, this.b.length).matchAll(re)) {
+      const n = Number(m[1]);
+      last.set(n, m.index);
+      found.push([n, m.index]);
+      if (found.length > this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
+    }
+    // An object stream holds copies too.
+    for (const [n, at] of found) {
+      const e = this.xref.get(n);
+      if (e?.t !== 1 || place(e) !== at) continue;
+      const s = this.object(n);
+      if (!isStream(s) || nameOf(this.resolve(s.dict.get("Type"))) !== "ObjStm") continue;
+      const { offsets } = this.objstm(n);
+      for (let i = 0; i < offsets.length; i += 2)
+        if (at > (last.get(offsets[i]!) ?? -1)) last.set(offsets[i]!, at);
+    }
+    for (const n of numbers) {
+      const e = this.xref.get(n);
+      if (!e || (last.has(n) && place(e) === last.get(n))) continue;
+      this.odd = true;
+      this.sure.delete(n);
+    }
   }
 
   object(n: number): PdfValue {

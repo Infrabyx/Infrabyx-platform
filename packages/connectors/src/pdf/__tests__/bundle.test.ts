@@ -1090,6 +1090,47 @@ describe("stamp", () => {
     }
   });
 
+  it("writes again what a program that searches the file would find elsewhere", async () => {
+    const other = "<< /Type /Pages /Count 0 /Kids [] >>";
+    const pack = (d: string) => stream(`/Type /${d} /N 1 /First 4`, `2 0 ${other}`);
+    const base = paper(["one"], "", [pack("Obj#53tm")]).toString("latin1");
+    const plain = paper(["one"], "", ["null"]).toString("latin1");
+    const before = (f: string, x: string, comment = "") => {
+      const cut = f.indexOf("xref\n");
+      const at = f.slice(0, cut) + `2 0 ${comment}obj\n${x}\nendobj\n`;
+      return at + f.slice(cut).replace(/startxref\n\d+/, `startxref\n${at.length}`);
+    };
+    for (const [name, f] of [
+      ["as it is", plain],
+      ["a later copy", before(plain, other)],
+      ["behind a comment", before(plain, other, "% x\n")],
+      ["in an object stream", base],
+    ] as const) {
+      const stamped = await adapter.stamp(
+        await put(enc(f)),
+        { text: "x" },
+        { page: 1, x: 0, y: 0 },
+        OUT,
+      );
+      const once = await get(stamped);
+      const has = (all: Uint8Array, from: number) =>
+        Buffer.from(all).subarray(from).toString("latin1").includes("\n2 0 obj\n");
+      expect(has(once, f.length), name).toBe(name !== "as it is");
+      // The next mark finds it at the place that a search gives.
+      const twice = await get(
+        await adapter.stamp(stamped, { text: "x" }, { page: 1, x: 0, y: 0.5 }, OUT),
+      );
+      expect(has(twice, once.length), name).toBe(false);
+    }
+    // More than any program takes.
+    const high = plain.replace("trailer\n", "8388608 1\n0000000009 00000 n \ntrailer\n");
+    expect(
+      await reasonOf(
+        adapter.stamp(await put(enc(high)), { text: "x" }, { page: 1, x: 0, y: 0 }, OUT),
+      ),
+    ).toMatch(/^malformed/);
+  });
+
   it("takes content with more values than some programs keep as one in doubt", async () => {
     const out = async (n: number) => {
       const f = paper([`BT /F1 12 Tf (x) Tj ET ${"1 ".repeat(n)} w`]);
