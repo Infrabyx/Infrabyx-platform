@@ -67,10 +67,10 @@ probes:
   startup: /health/startup
 
 migrations:
-  # Pre-install and pre-upgrade hook running `infrabyx-migrate` as app_migrate (expand-only).
+  # Pre-install and pre-upgrade hook running `infrabyx-migrate` as the owner of the database (expand-only).
   job: false
   command: ["node", "node_modules/@infrabyx/tenancy/dist/migrate/cli.js"]
-  # Secret key holding the app_migrate database URL in the CSI mount.
+  # Secret key holding the database URL of that owner in the CSI mount.
   dbUrlFile: /mnt/secrets/db_migrate_url
   # The built module in the image that exports the product's `settingsRegistry` (or `platform`): the
   # job then loads the database guard on locked and maker-checker settings. Empty: the guard is off.

@@ -4,21 +4,21 @@
 
 ## Values
 
-| Key                                                               | Meaning                                                                                                                                               |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `image.repository`, `image.digest`                                | Required. The promoted image by digest (`sha256:…`); a tag is refused                                                                                 |
-| `app.kind`                                                        | Required. `api`, `worker`, `web`, `public` or `console`; a worker gets no Service, the Next.js kinds get a writable `.next/cache`                     |
-| `env.name`                                                        | Required. One of the IPB-09-15 environments                                                                                                           |
-| `env.vars`                                                        | Plain configuration only                                                                                                                              |
-| `routing.configMap`                                               | Required. The ConfigMap with this environment's `routing.yaml`, mounted read-only at `/etc/infrabyx/routing`                                          |
-| `secrets.provider`, `secrets.parameters`                          | The Secrets Store CSI provider and its `SecretProviderClass` parameters, mounted read-only at `/mnt/secrets`; required in staging, pre-prod, prod, dr |
-| `serviceAccount.annotations`                                      | Workload identity (IRSA, Azure, GCP)                                                                                                                  |
-| `replicas`, `autoscaling`, `autoscaling.keda`, `pdb.minAvailable` | Replicas (at least 2 in prod and dr), the CPU autoscaler, KEDA for workers, the disruption budget                                                     |
-| `networkPolicy.ingressFrom`, `networkPolicy.egressTo`             | Peers allowed in and out; everything else is denied (DNS is always allowed). Default-deny cannot be turned off                                        |
-| `probes`                                                          | `/health/live`, `/health/ready`, `/health/startup`                                                                                                    |
-| `migrations.job`                                                  | A pre-install and pre-upgrade hook running `infrabyx-migrate --db-file /mnt/secrets/db_migrate_url` as `app_migrate`                                  |
-| `otel.endpoint`, `otel.samplingRatio`                             | The OTLP collector                                                                                                                                    |
-| `seed.profile`                                                    | Only where seeds may run; refused in prod, dr and pre-prod                                                                                            |
+| Key                                                               | Meaning                                                                                                                                                                        |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `image.repository`, `image.digest`                                | Required. The promoted image by digest (`sha256:…`); a tag is refused                                                                                                          |
+| `app.kind`                                                        | Required. `api`, `worker`, `web`, `public` or `console`; a worker gets no Service, the Next.js kinds get a writable `.next/cache`                                              |
+| `env.name`                                                        | Required. One of the IPB-09-15 environments                                                                                                                                    |
+| `env.vars`                                                        | Plain configuration only                                                                                                                                                       |
+| `routing.configMap`                                               | Required. The ConfigMap with this environment's `routing.yaml`, mounted read-only at `/etc/infrabyx/routing`                                                                   |
+| `secrets.provider`, `secrets.parameters`                          | The Secrets Store CSI provider and its `SecretProviderClass` parameters, mounted read-only at `/mnt/secrets`; required in staging, pre-prod, prod, dr                          |
+| `serviceAccount.annotations`                                      | Workload identity (IRSA, Azure, GCP)                                                                                                                                           |
+| `replicas`, `autoscaling`, `autoscaling.keda`, `pdb.minAvailable` | Replicas (at least 2 in prod and dr), the CPU autoscaler, KEDA for workers, the disruption budget                                                                              |
+| `networkPolicy.ingressFrom`, `networkPolicy.egressTo`             | Peers allowed in and out; everything else is denied (DNS is always allowed). Default-deny cannot be turned off                                                                 |
+| `probes`                                                          | `/health/live`, `/health/ready`, `/health/startup`                                                                                                                             |
+| `migrations.job`                                                  | A pre-install and pre-upgrade hook running `infrabyx-migrate --db-file /mnt/secrets/db_migrate_url`. The login owns the database and may create roles; on RDS, the master user |
+| `otel.endpoint`, `otel.samplingRatio`                             | The OTLP collector                                                                                                                                                             |
+| `seed.profile`                                                    | Only where seeds may run; refused in prod, dr and pre-prod                                                                                                                     |
 
 The security context is not configurable: UID and GID 10001, `runAsNonRoot`, `readOnlyRootFilesystem`, no privilege escalation, every capability dropped, `RuntimeDefault` seccomp, and no service-account token mounted.
 

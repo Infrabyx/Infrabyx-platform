@@ -4456,6 +4456,18 @@ await subjects.setRelationship(caller, consentSubject("form", groupConsentKey, e
 
 **The daily sweep covers `tnt_platform` (PR-LD-45).** `TenantSweep` runs your job for it always, also where `tenancy.tenant` has no row for it, as in production. If you ran a job for it by hand beside the sweep, take that out. A job that is only for customers looks at `ctx.tenantId`.
 
+## 7ng. A database whose owner is no superuser: Amazon RDS, Cloud SQL, Azure (minor of `tenancy`, `testing`; patch of `audit`; R1-D-671)
+
+Before this release the platform's migrations stopped at the second file on a managed database, and emergency access and staff elevation would have been refused there. **Take this release before your first deployment to one.**
+
+- **Run `infrabyx-migrate` as the owner of the database.** On RDS that is the master user. The login needs `CREATEROLE`, the right to create event triggers and the right to install `vector`; RDS gives its master user all three. `app_migrate` is a role for grants, not a login.
+- **Run all migrations of one database with the same login**, yours included. A function reads only tables that its owner may read.
+- **Your own `SECURITY DEFINER` functions:** one that reads rows which its caller may not see finds none there. Give it to a role of its own with a policy for that role, as `tenancy/0051` does.
+- **See it before you deploy:** set `IPB_TEST_PG_OWNER=ordinary` for your integration tests, or `startPostgres({ owner: "ordinary" })` for one. Your migrations then run as such an owner. Pass the variable through if you use Turborepo.
+- **A data change in a migration** sees no rows of a table under forced row-level security. Set `app.tenant_id` for each tenant first, or do it in a job.
+
+Migrations: `tenancy/0051`, `audit/0015`. An existing database needs no step of yours.
+
 ## 7nb. Faults and blockers of 26 December (R1-D-656 onwards)
 
 **A stored hash that nobody can guess back (PR-EQ-064, PR-OH-44; minor of `crypto`, `tenancy`, `connectors`, `workflow`, patch of `rules`; R1-D-656).** All mobile numbers can be hashed and compared, so a plain hash of one gives it away. The ledger no longer gets such a hash (one exception: ZITADEL without your key, see below), and the decision log's digest covers a sealed input by its ciphertext. For the rows that need the hash, give your key:

@@ -1,4 +1,4 @@
-{{/* Expand-only migrations before install and upgrade, as app_migrate (IPB-09 §09.4.6). */}}
+{{/* Expand-only migrations before install and upgrade, as the database owner (IPB-09 §09.4.6). */}}
 {{- if .Values.migrations.job }}
 apiVersion: batch/v1
 kind: Job

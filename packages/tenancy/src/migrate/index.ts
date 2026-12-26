@@ -57,6 +57,8 @@ export interface MigrateResult {
 
 /** Statements that must run outside a transaction mark themselves with this header line. */
 export const NO_TRANSACTION_MARKER = "-- infrabyx:no-transaction";
+export { asOrdinaryOwner, ORDINARY_OWNER } from "./ordinary-owner.js";
+
 const LOCK_KEY = 7_270_140_001; // advisory lock id for concurrent runners
 
 export interface PlatformSourcesOptions {
@@ -152,7 +154,7 @@ comment on column meta.migration_checksums.sha256 is 'dataclass:INTERNAL';
 comment on column meta.migration_checksums.applied_at is 'dataclass:INTERNAL';`;
 
 export interface MigrateOptions {
-  /** Connection as the migration identity (owner or a member of app_migrate). */
+  /** Connection as the owner of the database, a superuser or not (guide §7ng). */
   client: pg.Client | pg.PoolClient;
   sources: readonly MigrationSource[];
   /** Report what would run without applying. */
@@ -166,6 +168,14 @@ export async function migrate(o: MigrateOptions): Promise<MigrateResult> {
   const c = o.client;
   await c.query("select pg_advisory_lock($1)", [LOCK_KEY]);
   try {
+    // A managed database (Amazon RDS, Cloud SQL, Azure) gives its owner no superuser.
+    const plain = !(
+      await c.query<{ rolsuper: boolean }>(
+        "select rolsuper from pg_roles where rolname = current_user",
+      )
+    ).rows[0]?.rolsuper;
+    // Then the roles that the files create are the owner's to use: PostgreSQL 16 and later.
+    if (plain) await c.query("set createrole_self_grant = 'set, inherit'");
     await c.query(META_SQL);
     const known = new Map(
       (
@@ -198,7 +208,7 @@ export async function migrate(o: MigrateOptions): Promise<MigrateResult> {
       const inTx = !f.sql.startsWith(NO_TRANSACTION_MARKER);
       // A multi-statement query is one implicit transaction in PostgreSQL, so a no-transaction
       // file (CREATE INDEX CONCURRENTLY) is sent one statement at a time (PR-UDF-031).
-      const statements = inTx ? [f.sql] : splitStatements(f.sql);
+      const statements = inTx && !plain ? [f.sql] : splitStatements(f.sql);
       let done = 0;
       try {
         if (inTx) {
@@ -208,7 +218,8 @@ export async function migrate(o: MigrateOptions): Promise<MigrateResult> {
           await c.query("select set_config('ipb.migration', $1, true)", [id]);
         }
         for (const sql of statements) {
-          await c.query(sql);
+          if (plain) await asOwner(c, sql);
+          else await c.query(sql);
           done++;
         }
         await c.query(
@@ -230,6 +241,27 @@ export async function migrate(o: MigrateOptions): Promise<MigrateResult> {
   } finally {
     await c.query("select pg_advisory_unlock($1)", [LOCK_KEY]).catch(() => undefined);
   }
+}
+
+const OWNER_CHANGE =
+  /^(?:\s|--[^\n]*\n)*alter\s+(?:function|procedure|table|view|sequence|type)\s+([a-z_][a-z0-9_]*)\.[^;]*?\sowner\s+to\s+([a-z_][a-z0-9_]*)\s*$/i;
+
+/**
+ * One statement for an owner without superuser. PostgreSQL lets such an owner hand an object to
+ * another role only when that role may create in the schema; it gets that right for this statement.
+ */
+async function asOwner(c: MigrateOptions["client"], sql: string): Promise<void> {
+  const m = OWNER_CHANGE.exec(sql);
+  if (!m) return void (await c.query(sql));
+  const [, schema, role] = m;
+  const had = await c.query<{ yes: boolean }>(
+    "select has_schema_privilege($1, $2, 'create') as yes",
+    [role, schema],
+  );
+  const may = had.rows[0]?.yes === true;
+  if (!may) await c.query(`grant create on schema "${schema}" to "${role}"`);
+  await c.query(sql);
+  if (!may) await c.query(`revoke create on schema "${schema}" from "${role}"`);
 }
 
 /**

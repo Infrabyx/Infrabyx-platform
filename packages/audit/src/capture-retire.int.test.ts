@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { LOCAL_KMS_KEYS, localDevKey } from "@infrabyx/crypto";
 import { PgKernel } from "@infrabyx/tenancy";
-import { migrate } from "@infrabyx/tenancy/migrate";
+import { asOrdinaryOwner, migrate } from "@infrabyx/tenancy/migrate";
 import { StatutoryCapture } from "./capture.js";
 import { PgAuditSink } from "./sink.js";
 import { freshDb } from "./__tests__/db.js";
@@ -38,7 +38,9 @@ let n = 0;
 async function productMigration(sql: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "retire-mig-"));
   writeFileSync(join(dir, `${String(++n).padStart(4, "0")}_step.sql`), sql);
-  await migrate({ client: db.admin, sources: [{ name: `product-${n}`, dir }] });
+  await asOrdinaryOwner(db.admin, () =>
+    migrate({ client: db.admin, sources: [{ name: `product-${n}`, dir }] }),
+  );
 }
 const registered = async (rel: string) =>
   (await db.admin.query("select 1 from audit.capture_table where rel_name = $1", [rel])).rowCount;

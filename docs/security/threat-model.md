@@ -3940,3 +3940,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (TLS turned off in the address):** `sslmode`, `ssl` and the like in the address are refused at the start and by the function.
 - **I (an e-mail address that outlives the request it came with):** the consent record holds the keyed address hash C-23, or a name used once. **Accepted:** the same hash is in NOTIFY's suppression list, so who reads both tables sees that they are one person, not who. Records from before keep the address until their end (#373).
 - **I (counters and codes of the platform's own tenant that stay for ever):** the sweep runs for it without a row.
+
+### 3.370 The functions that look past row-level security, on a managed database (R1-D-671)
+
+- **D (nobody gets in when it matters):** where the owner is no superuser, emergency access and staff elevation were always refused. The functions behind them now belong to `svc_access_reader`, whose policies let it read those tables. All database tests run with such an owner.
+- **E (an application role that becomes the reader):** the role cannot sign in, no role of the platform holds it, and `rls-lint` names one that does. Its functions answer what they answered before: a live access of the caller's own, or a list for the caller's own tenant.
+- **E (the owner of the database):** it holds the role, since it created it, and so reads those tables without a tenant. It could always change their policies. Its login is for migrations only.
+- **T (a table retired with rows in it):** the owner lifts the force from its own table to count, under a lock that keeps everybody else out, and puts it back before the drop. Rows still refuse the retirement.
