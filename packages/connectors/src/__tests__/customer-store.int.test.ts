@@ -1065,7 +1065,7 @@ describe("@IPB-02-02 second factors (connectors/0022, R1-D-636)", () => {
     const now = Date.now();
     const old = reset("kc-f-9", { requestedAt: now - 100 * DAY, expiresAt: now - 91 * DAY });
     const recent = reset("kc-f-9b", { requestedAt: now - 95 * DAY, expiresAt: now - 89 * DAY });
-    const elsewhere = { ...reset("kc-f-9", old), id: old.id.replace(/^./, "Z"), tenantId: "tnt_b" };
+    const elsewhere = { ...old, id: reset("kc-f-9").id, tenantId: "tnt_b" };
     for (const r of [old, recent, elsewhere])
       expect(await st.factors.openReset(r.tenantId, r)).toBe(true);
     const cut = {
