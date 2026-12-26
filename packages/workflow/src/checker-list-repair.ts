@@ -7,7 +7,6 @@
 // Only this list, only its removal, and only while it is unusable; the platform never sets one. The
 // request is the organisation's own record, so its people can see it, and an owner can cancel it.
 import { IpbError } from "@infrabyx/contracts/errors";
-import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
   AuditSink,
   CheckerListProblem,
@@ -17,7 +16,14 @@ import type {
   Tx,
 } from "@infrabyx/contracts/kernel";
 import type { SettingsService } from "@infrabyx/config/settings";
-import { ConflictError, NotFoundError, type ApprovalsEngine } from "@infrabyx/tenancy";
+import {
+  assertPlatformPerson,
+  ConflictError,
+  isSamePlatformPerson,
+  NotFoundError,
+  platformPersonIn,
+  type ApprovalsEngine,
+} from "@infrabyx/tenancy";
 
 export const CHECKER_LIST_REMOVE_ACTION = "settings.checker_list.remove";
 export const CHECKER_LIST_REQUEST_ACTION = "settings.checker_list.remove_request";
@@ -49,38 +55,10 @@ export class CheckerListRepair {
     });
   }
 
-  /** One of the platform's people with this role, in person, from the platform tenant. */
-  private operator(caller: KernelContext, role: string): void {
-    if (
-      caller.scope !== "platform" ||
-      caller.tenantId !== PLATFORM_TENANT_ID ||
-      caller.principal.type !== "user" ||
-      caller.act ||
-      caller.breakGlassGrantId ||
-      caller.elevationGrantId ||
-      !caller.principal.roles.includes(role)
-    )
-      throw new IpbError("IPB-SEC-005", { detail: `only ${role}, in person, from the platform` });
-  }
-
-  /** The same person in the organisation. */
-  private inTenant(c: KernelContext, tenantId: string): KernelContext {
-    if (typeof tenantId !== "string" || !tenantId || tenantId === PLATFORM_TENANT_ID)
-      throw new RangeError("the organisation's tenant id is needed");
-    return {
-      tenantId,
-      principal: c.principal,
-      scope: "platform",
-      ...(c.traceId ? { traceId: c.traceId } : {}),
-      ...(c.ip ? { ip: c.ip } : {}),
-      ...(c.userAgent ? { userAgent: c.userAgent } : {}),
-    };
-  }
-
   /** What is wrong with the organisation's list, or null while somebody can approve with it. */
   async problem(caller: KernelContext, tenantId: string): Promise<CheckerListProblem | null> {
-    this.operator(caller, caller.principal.roles.includes(MAKER) ? MAKER : CHECKER);
-    return this.o.kernel.read(this.inTenant(caller, tenantId), (tx) =>
+    assertPlatformPerson(caller, MAKER, CHECKER);
+    return this.o.kernel.read(platformPersonIn(caller, tenantId), (tx) =>
       this.o.settings.unusableCheckerList(tx, SEGMENT),
     );
   }
@@ -90,12 +68,12 @@ export class CheckerListRepair {
     caller: KernelContext,
     input: { tenantId: string; reference: string },
   ): Promise<{ requestId: string }> {
-    this.operator(caller, MAKER);
+    assertPlatformPerson(caller, MAKER);
     const reference = typeof input.reference === "string" ? input.reference.trim() : "";
     if (reference.length < 3 || reference.length > 200 || /\p{Cc}/u.test(reference))
       throw new RangeError("the reference of the organisation's request has 3 to 200 characters");
     return this.o.kernel.mutate(
-      this.inTenant(caller, input.tenantId),
+      platformPersonIn(caller, input.tenantId),
       async (tx) => {
         await this.unusable(tx);
         const { id } = await this.o.approvals.request(tx, {
@@ -125,8 +103,8 @@ export class CheckerListRepair {
     decision: "approve" | "reject",
     reason?: string,
   ): Promise<{ removed: boolean }> {
-    this.operator(caller, CHECKER);
-    const ctx = this.inTenant(caller, input.tenantId);
+    assertPlatformPerson(caller, CHECKER);
+    const ctx = platformPersonIn(caller, input.tenantId);
     if ((await this.o.approvals.get(ctx, input.requestId)).action !== CHECKER_LIST_REMOVE_ACTION)
       throw new NotFoundError(`removal ${input.requestId}`);
     const r = await this.o.approvals.decide(ctx, input.requestId, decision, reason);
@@ -150,7 +128,8 @@ export class CheckerListRepair {
       throw new IpbError("IPB-SEC-005", { detail: `only ${CHECKER}, from the platform` });
     if (p.key !== KEY || p.tier !== "TENANT" || p.scopeId !== tenantId || p.value !== null)
       throw new ConflictError("the request is not the removal of this organisation's list");
-    await this.assertAnotherPerson(tx.ctx, makerId, requestId);
+    if (await isSamePlatformPerson(this.o.kernel, tx.ctx, makerId))
+      throw new IpbError("IPB-SEC-007", { meta: { request_id: requestId } });
     await this.unusable(tx);
     const r = await this.o.settings.scheduleApproved(
       tx,
@@ -171,29 +150,5 @@ export class CheckerListRepair {
       helpKey: "hlp.approvals.checker_list",
     });
     await this.o.onRemoved?.(tx, { requestId, reference: String(p.reference) });
-  }
-
-  /** The user's id and the subject of the sign-in are one person: the platform's table says so. */
-  private async assertAnotherPerson(
-    ctx: KernelContext,
-    makerId: string,
-    requestId: string,
-  ): Promise<void> {
-    const { id, subject } = ctx.principal;
-    const mine = [id, ...(subject ? [subject] : [])];
-    const same =
-      mine.includes(makerId) ||
-      (await this.o.kernel.read(
-        { ...ctx, tenantId: PLATFORM_TENANT_ID },
-        async (at) =>
-          (
-            await at.query(
-              `select 1 from tenancy."user" where $1 in (id, idp_subject)
-                  and (id = any($2::text[]) or idp_subject = any($2::text[]))`,
-              [makerId, mine],
-            )
-          ).rows.length > 0,
-      ));
-    if (same) throw new IpbError("IPB-SEC-007", { meta: { request_id: requestId } });
   }
 }

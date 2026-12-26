@@ -30,3 +30,10 @@ entries:
     review_by: 2027-12-26
     status: published
     visibility: public
+  - key: hlp.trust.factor_reset
+    term: "Reset of second factors"
+    plain: "A way back for somebody who is alone in an organisation and lost every passkey, app and recovery code. One person checks who is asking, another confirms, and the person waits 72 hours."
+    effective_date: 2026-12-26
+    review_by: 2027-12-26
+    status: published
+    visibility: public

@@ -3,6 +3,7 @@ export * from "./keycloak.js";
 export * from "./zitadel.js";
 export * from "./customer.js";
 export * from "./customer-factors.js";
+export * from "./customer-factor-desk.js";
 export * from "./keycloak-customer.js";
 export * from "./customer-retention.js";
 export * from "./fake-customer.js";

@@ -23,5 +23,6 @@
   "0022_customer_factors.sql": "895acc4313590efebd9f9e6b0acd9d2191230b3d6d3ee992169d28197cdb26ef",
   "0023_customer_factor_hold_index.sql": "779c24264401086818d97e1057d023eecbcf1a5857175d39b261d1d58d671c62",
   "0024_customer_known_browser.sql": "39f3a5b00cf9eb3163a0b27d6c39b77b4d76368eb8125d42e19e01eb7720f4e5",
-  "0025_customer_factor_reset_retention.sql": "14a9e4d04e2818306917ef24ae917259c068aaa5fee4168466269a3d46d90cd7"
+  "0025_customer_factor_reset_retention.sql": "14a9e4d04e2818306917ef24ae917259c068aaa5fee4168466269a3d46d90cd7",
+  "0026_customer_factor_reset_platform.sql": "cce3ad04a10aa29cae60ea33abee2298edfe273e895032c3a6064c960ba71a9a"
 }

@@ -1452,6 +1452,8 @@ interface FactorResetRow {
   requested_at: Date;
   confirmed_by: string | null;
   confirmed_at: Date | null;
+  /** `connectors/0026`; absent before that migration. */
+  confirmed_via?: "platform" | null;
   opens_at: Date | null;
   expires_at: Date;
   ended_at: Date | null;
@@ -1506,6 +1508,7 @@ const toReset = (r: FactorResetRow): FactorResetRecord => ({
   jkt: r.jkt,
   requestedAt: ms(r.requested_at)!,
   ...(r.confirmed_by ? { confirmedBy: r.confirmed_by } : {}),
+  ...(r.confirmed_via ? { confirmedVia: r.confirmed_via } : {}),
   ...(r.confirmed_at ? { confirmedAt: ms(r.confirmed_at)! } : {}),
   ...(r.opens_at ? { opensAt: ms(r.opens_at)! } : {}),
   expiresAt: ms(r.expires_at)!,
@@ -2658,6 +2661,16 @@ export interface CustomerIdentityBaseOptions {
     byUserId: string;
     forUserId: string;
     resetId: string;
+  }) => Promise<boolean>;
+  /**
+   * Whether the two people of the platform may stand in for a colleague (`CustomerFactorDesk`; owner
+   * answer #362): answer `true` only for somebody in whose organisation nobody else could confirm.
+   * Asked when the person requests it, and at each of the platform's two steps.
+   */
+  factorResetByPlatform?: (r: {
+    tenantId: string;
+    userId: string;
+    resetId?: string;
   }) => Promise<boolean>;
   /**
    * The account's second login in clear, when your product keeps it: the platform has only its hash.
@@ -4073,6 +4086,15 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   }
   finishFactorReset(req: FactorReq<"finishFactorReset">) {
     return this.factorFlows.finishReset(req);
+  }
+
+  /** For `CustomerFactorDesk`. */
+  factorResetAlone(r: { tenantId: string; userId: string; resetId?: string }) {
+    return this.factorFlows.alone(r);
+  }
+  /** For `CustomerFactorDesk`: tells the person of a reset that the platform confirmed. */
+  tellFactorReset(tenantId: string, resetId: string) {
+    return this.factorFlows.tellReset(tenantId, resetId);
   }
 
   // ---- a second login (PR-EQ-013; R1-D-557) -------------------------------------------------------

@@ -3912,3 +3912,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **E (the platform changes who may approve in an organisation):** only one key, only to nothing, and only while nobody can approve with it; checked at the request, at the approval and by the settings guard of the database. Two different people with different roles, in person. **Accepted:** the two of them together can do it without the organisation's letter; the reference is in the ledger, and the owners are told at once.
 - **T (a request with another payload under the same action):** the executor compares key, tier, organisation and value, and the guard compares them once more.
 - **R:** the request, both people and the removal are in the organisation's own ledger.
+
+### 3.364 Second factors reset by the platform, for somebody alone (#362, R1-D-661)
+
+- **S (a stranger who reads the person's codes asks for the reset and talks the platform into it):** the request alone does nothing. One person checks who is asking by a way that does not run through the login, another confirms, the person is told at every address, and 72 hours pass; a factor shown meanwhile ends the request, and so do the person and either of the two. **Accepted:** a stranger who holds the login, passes the identity check and whose notices nobody reads for three days gets in.
+- **E (one of the platform's people alone):** two different people with two roles, in person and from the platform; one person under two ids is refused in the code, and PostgreSQL ties each step to the role and the id of the sign-in (`connectors/0026`). They never see or set a factor. **Accepted:** the database compares ids; that two ids are one person is known to the code only.
+- **E (used where a colleague could have confirmed):** the product says who is alone and is asked at every step.
+- **T (a shorter wait):** a table constraint holds 72 hours from the moment of the confirmation, and that moment must be now.
+- **I:** the row and the ledger hold a case reference and how the check was made, never a document number; the screen says so.
+- **D (notices that fail):** `confirm` says so, the screen asks to send again, and either person can stop the request.

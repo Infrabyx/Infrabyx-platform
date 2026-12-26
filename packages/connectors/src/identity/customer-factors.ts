@@ -137,6 +137,8 @@ export interface FactorResetRecord {
   jkt: string;
   requestedAt: number;
   confirmedBy?: string;
+  /** Two people of the platform confirmed it (`connectors/0026`). */
+  confirmedVia?: "platform";
   confirmedAt?: number;
   opensAt?: number;
   expiresAt: number;
@@ -399,7 +401,7 @@ export class CustomerFactorFlows {
     userId: string,
     event: CustomerFactorEvent,
     key: string,
-    o: { locale?: string; opensAt?: number } = {},
+    o: { locale?: string; opensAt?: number; byPlatform?: true } = {},
   ): Promise<boolean> {
     try {
       const { idp, notice } = this.parts();
@@ -412,6 +414,7 @@ export class CustomerFactorFlows {
           channel,
           to: l.login,
           ...(o.opensAt !== undefined ? { opensAt: new Date(o.opensAt) } : {}),
+          ...(o.byPlatform ? { byPlatform: true } : {}),
           ...(o.locale ? { locale: o.locale } : {}),
           idempotencyKey: `factor:${key}:${event}:${i}:${channel}`,
         });
@@ -954,8 +957,10 @@ export class CustomerFactorFlows {
   async requestReset(req: Req<"requestFactorReset">) {
     const { idp, store } = this.parts();
     const c = req.claims;
-    if (!this.base.mayConfirmFactorReset)
-      throw this.unsupported("no colleague can confirm a reset here (mayConfirmFactorReset)");
+    if (!this.base.mayConfirmFactorReset && !(await this.alone({ tenantId: c.tid, userId: c.sub })))
+      throw this.unsupported(
+        "nobody can confirm a reset here (mayConfirmFactorReset, factorResetByPlatform)",
+      );
     const { jkt, device } = await this.person(c, req.dpopProof);
     this.needCode(device);
     if (!(await idp.list(c.sub)).factors.length)
@@ -991,6 +996,22 @@ export class CustomerFactorFlows {
       req.locale ? { locale: req.locale } : {},
     );
     return { ...publicReset(r), noticed, signedOut: true };
+  }
+
+  /** Whether the platform's people may stand in: nobody in the organisation could confirm. */
+  async alone(r: { tenantId: string; userId: string; resetId?: string }): Promise<boolean> {
+    return (await this.base.factorResetByPlatform?.(r)) === true;
+  }
+
+  /** After the platform confirmed: say so, and from when the person can finish. */
+  async tellReset(tenantId: string, resetId: string): Promise<boolean> {
+    const { store } = this.parts();
+    const r = await this.openById(store, tenantId, resetId);
+    if (r.confirmedVia !== "platform" || r.opensAt === undefined) return false;
+    return this.tell(tenantId, r.userId, "factor_reset_confirmed", r.id, {
+      opensAt: r.opensAt,
+      byPlatform: true,
+    });
   }
 
   async resetOf(c: CustomerFactorClaims): Promise<CustomerFactorReset | undefined> {

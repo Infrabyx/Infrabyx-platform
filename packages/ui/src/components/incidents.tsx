@@ -4,7 +4,7 @@
 // `ProviderIncidentPage`, `ProviderIncidentTenantsForm`, `ProviderIncidentWithdrawForm`,
 // `ProviderIncidentNoticeForm` and `ProviderIncidentNoticeReview`. The affected tenant: `IncidentNoticesPage`.
 // The service decides who may do what; a screen only shows it.
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   PROVIDER_INCIDENT_SEVERITIES,
   SECURITY_INCIDENT_CLASSES,
@@ -14,7 +14,6 @@ import {
   type ProviderIncidentTenantView,
   type ProviderIncidentView,
 } from "@infrabyx/contracts/provider-incident";
-import { DEFAULT_TIME_ZONE, formatDate } from "../i18n/format.js";
 import { incidentWords, type IncidentWord } from "../i18n/incident-words.js";
 import { messages, type Messages } from "../i18n/messages.js";
 import { BlockList, ListRow, OptionCardGroup, StatusChip } from "./blocks.js";
@@ -22,20 +21,10 @@ import type { ReviewAction } from "./changes.js";
 import { DataTable } from "./data.js";
 import { Button, CheckboxField, ErrorSummary, Field, SelectField } from "./forms.js";
 import { EmptyState } from "./states.js";
+import { at, Box, errorOf, Posted, type FormError } from "./operator-parts.js";
 import { DetailPage, ListPage } from "./templates.js";
 
 const en = messages("en-IN");
-
-/** A moment as `26 Dec 2026, 09:30 IST`. */
-function at(iso: string): string {
-  const time = new Intl.DateTimeFormat("en-GB", {
-    timeZone: DEFAULT_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(iso));
-  return `${formatDate(iso)}, ${time} IST`;
-}
 
 const wordsOf = (code: string) => {
   const s = code.replace(/_/g, " ").toLowerCase();
@@ -48,10 +37,6 @@ const STATUS_TONE = {
   CLOSED: "neutral",
 } as const;
 
-interface FormError {
-  fieldId: string;
-  message: string;
-}
 interface FormProps {
   /** Where the form posts, and its CSRF token. */
   submit: ReviewAction;
@@ -64,18 +49,6 @@ interface FormProps {
   chosen?: readonly string[];
   t?: Messages;
 }
-
-function Posted({ a, children }: { a: ReviewAction; children: ReactNode }) {
-  return (
-    <form method="post" action={a.action}>
-      {a.csrfToken ? <input type="hidden" name="csrf" value={a.csrfToken} /> : null}
-      {a.name ? <input type="hidden" name={a.name} value={a.value ?? ""} /> : null}
-      {children}
-    </form>
-  );
-}
-const errorOf = (errors: readonly FormError[] | undefined, id: string) =>
-  errors?.find((e) => e.fieldId === id)?.message;
 
 /** Where a customer stands, short enough for a card on a phone; the time is in its own column. */
 function Clock({ x, t }: { x: ProviderIncidentTenantView; t: Messages }) {
@@ -228,18 +201,6 @@ export function ProviderIncidentPage(p: {
       />
       {p.children}
     </DetailPage>
-  );
-}
-
-function Box({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="ibx-review" aria-labelledby={id}>
-      <h2 className="ibx-review__title" id={id}>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 

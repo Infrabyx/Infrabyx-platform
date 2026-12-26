@@ -4462,6 +4462,25 @@ if (await repair.problem(superAdmin, tenantId)) {
 - The owners get a task in their Work Inbox. Send your own mail in `onRemoved`.
 - `approvals` of your `SettingsService` needs `checkerListProblem` (R1-D-630).
 
+**Lost second factors of somebody alone in an organisation (#362; minor of `connectors`, `contracts`, `ui`, `tenancy` and `hlp`; migration `connectors/0026`; R1-D-661).** Two people of the platform confirm the reset instead of a colleague.
+
+```ts
+// In the customer identity adapter's options:
+factorResetByPlatform: async ({ tenantId, userId }) => nobodyElseCanConfirm(tenantId, userId),
+
+const desk = new CustomerFactorDesk({ kernel, audit, accounts: customerIdentity });
+await desk.requests(superAdmin, tenantId);
+await desk.check(superAdmin, { tenantId, resetId, method: "video_call", reference: "case 4711" });
+const r = await desk.confirm(securityOfficer, { tenantId, resetId }); // a different person
+if (!r.noticed) await desk.tell(securityOfficer, { tenantId, resetId });
+```
+
+- Answer `true` in `factorResetByPlatform` only when nobody else in the organisation could confirm; `false` when in doubt.
+- The person's own calls stay the same: `requestFactorReset`, and after 72 hours `finishFactorReset` on the same device.
+- Your text for `factor_reset_confirmed` should say who confirmed: `byPlatform` is set when it was the platform.
+- Write down for your own people how they check somebody: with an identity document, in person or on a video call, or by the registered address. In `reference` put a case number only.
+- The screens are `CustomerFactorResetsPage` and `CustomerFactorResetPage`. Show `tellAgain` when `noticed` was `false`.
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.

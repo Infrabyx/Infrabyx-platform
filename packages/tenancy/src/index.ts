@@ -4,6 +4,7 @@
 export const PACKAGE_NAME = "@infrabyx/tenancy" as const;
 export * from "./context.js";
 export * from "./principal-user.js";
+export * from "./platform-people.js";
 export * from "./errors.js";
 export * from "./kernel.js";
 export * from "./service-reader.js";
