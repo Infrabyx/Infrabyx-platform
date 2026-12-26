@@ -1,5 +1,24 @@
 # @infrabyx/fakes
 
+## 1.30.0
+
+### Minor Changes
+
+- 2db5ac6: `MemoryStorage` has `previewErasure` and knows `only` and `notAfter`; its objects keep `writtenAt` (PR-LD-24, R1-D-673).
+- 1f91abd: `MemoryStorage.erasableKeys` (PR-LD-20, R1-D-674).
+
+### Patch Changes
+
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/crypto@1.24.2
+
 ## 1.29.0
 
 ### Minor Changes

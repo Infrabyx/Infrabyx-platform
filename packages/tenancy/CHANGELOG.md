@@ -1,5 +1,26 @@
 # @infrabyx/tenancy
 
+## 1.58.0
+
+### Minor Changes
+
+- 33512bd: An erasure goes on after a batch that only looked at things that stay. Functions `tenancy.erasure_started`, `tenancy.erasure_in_batch` and `tenancy.erasure_targets` for the rules of other schemas. Migration `tenancy/0053` (R1-D-672).
+- cb115e1: `Erasures`, `ErasureRegister` and `ErasureRestore`: what every erasure shares, switched off (R1-D-667; migration `tenancy/0052`). `assertFreshSignIn`. Guide §7nf.
+- 2db5ac6: `Erasures.start` asks the handler's `ready` first, so nothing goes while the purge could not be finished (PR-LD-24, R1-D-673).
+- 1f91abd: `workspaceTables`, `erasure_covers` and the closing of a workspace, for `Erasures`. Off until the owner's yes. **Run the migrations before the new version starts:** the kernel asks in every transaction whether the workspace is closed. `TenantSweep` has `includeClosed` and `withClosed`. A lapsed licence of a closed workspace is left out of `recordLapses`. Migration `tenancy/0054` (PR-LD-20, R1-D-674).
+
+### Patch Changes
+
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/crypto@1.24.2
+
 ## 1.57.0
 
 ### Minor Changes

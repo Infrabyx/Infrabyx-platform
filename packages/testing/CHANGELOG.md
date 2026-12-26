@@ -1,5 +1,31 @@
 # @infrabyx/testing
 
+## 1.77.1
+
+### Patch Changes
+
+- Updated dependencies [33512bd]
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/tenancy@1.58.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/fakes@1.30.0
+  - @infrabyx/audit@1.16.0
+  - @infrabyx/seed@1.8.1
+  - @infrabyx/crypto@1.24.2
+
 ## 1.77.0
 
 ### Minor Changes
