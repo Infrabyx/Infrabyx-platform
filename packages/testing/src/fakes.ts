@@ -11,6 +11,8 @@ export {
   // PAYMENTS (PR-UDF-120).
   FAKE_CHECKOUT_HOST,
   FakePayments,
+  // The certificate number of the lender fake (PR-UDF-149).
+  fakeCertificateNo,
   // Messages kept in memory (PR-EQ-014).
   RecordingEmail,
   RecordingSms,

@@ -154,6 +154,60 @@ describe.skipIf(!exe)("R2c tables and small screens in Chromium (R1-D-488)", () 
     // more than the default 10 s.
   }, 60_000);
 
+  it("a control in any cell of a row that opens a record can be pressed (PR-EQ-062)", async () => {
+    for (const [style, width] of [
+      ["default", 1280],
+      ["workbench", 1280],
+      ["workbench", 700],
+    ] as const) {
+      const page = await open({ style, width });
+      const at = await page.evaluate(() => {
+        // Without a pinned column the link's area is the whole row.
+        document.querySelector("#loans table")!.classList.remove("ibx-table--pin-first");
+        const cells = document.querySelectorAll("#loans tbody tr:first-child td");
+        const cell = cells[cells.length - 3]!; // Not the actions, which were always above the link.
+        cell.innerHTML =
+          '<a href="/own" id="own-link">Own</a> <button type="button" id="own-button">Do</button>' +
+          ' <label id="own-label"><input type="checkbox" id="own-box"> Pick</label>' +
+          ' <span class="ibx-visually-hidden" tabindex="-1" id="own-hidden">note</span>';
+        cell.scrollIntoView({ inline: "center", block: "nearest" });
+        const hit = (id: string) => {
+          const r = document.getElementById(id)!.getBoundingClientRect();
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id;
+        };
+        return {
+          hits: ["own-link", "own-button", "own-box"].map(hit),
+          hidden: getComputedStyle(document.getElementById("own-hidden")!).position,
+        };
+      });
+      expect(at, `${style} ${width}`).toEqual({
+        hits: ["own-link", "own-button", "own-box"],
+        hidden: "absolute",
+      });
+      await page.click("#own-link");
+      await page.click("#own-button");
+      expect(await clicks(page)).toEqual(["/own"]);
+
+      // Scrolled sideways, the control goes under the pinned first cell, and never over it.
+      const over = await page.evaluate(() => {
+        const wrap = document.getElementById("loans")!;
+        document.querySelector("#loans table")!.classList.add("ibx-table--pin-first");
+        const own = document.getElementById("own-link")!;
+        const pinned = document.querySelector("#loans tbody tr:first-child .ibx-table__rowlink")!;
+        wrap.style.width = "20rem";
+        const middle = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        };
+        wrap.scrollLeft += middle(own).x - middle(pinned).x;
+        const p = middle(own);
+        return document.elementFromPoint(p.x, p.y)?.id;
+      });
+      expect(over, `${style} ${width}`).not.toBe("own-link");
+      await page.context().close();
+    }
+  }, 60_000);
+
   for (const product of PRODUCTS)
     for (const theme of THEMES)
       it(`@IPB-06-AT-10 ${product} ${theme}: axe finds nothing, both styles, list, drawer, virtual, sheet and sidebar drawer`, async () => {

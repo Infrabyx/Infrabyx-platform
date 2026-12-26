@@ -3888,3 +3888,8 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **S (one login on two accounts, held under two forms):** every form is looked up before a link and once more after its row is written; the later one is undone. The key is given in two deployments, so that every replica knows every form before one writes it. **Accepted:** a product that leaves the first one out has this gap for the length of its deployment; the guide says so.
 - **D (a lost or replaced key):** an idempotent retry is refused, never run twice. A second login moves to today's key at a proven sign-in; one that was not used since its key was dropped is not found, and a sign-in with it opens a new account. The counters of codes start again with each key.
 - **E (the row of a second login moves while something else happens to it):** a removal looks again until the row is gone, and a change of the first login is made only when the identity provider confirms that login, and is taken back when it cannot be finished.
+
+### 3.360 A database connection that is lost (PR-LD-44, PR-UDF-159, R1-D-657)
+
+- **D (one closed connection ends a whole process):** each lent connection and each pool has a listener. The transaction fails and rolls back; the connection never returns to the pool.
+- **I:** the log line and the metric hold a fixed text, the depth and the server's code; no query, tenant or address.

@@ -285,6 +285,12 @@ interface StoredDocument {
   applicationId: string;
 }
 
+/** With a letter in the middle: twelve digits in a row could read as an Aadhaar number (PR-UDF-149). */
+export function fakeCertificateNo(state: string, documentId: string): string {
+  const tail = documentId.slice(-12).toUpperCase();
+  return `${state}-FAKE-${tail.slice(0, 6)}X${tail.slice(6)}`;
+}
+
 export class FakeLender {
   private readonly signer;
   /** The lender's public keys, as an LSP's verifier holds them. */
@@ -851,7 +857,7 @@ export class FakeLender {
       mode: "E_STAMP",
       payer: "BORROWER",
     } as const;
-    const certificateNo = `${stamp.state}-FAKE-${agreement.documentId.slice(-12).toUpperCase()}`;
+    const certificateNo = fakeCertificateNo(stamp.state, agreement.documentId);
     const certificate = await this.share(
       app,
       "ESTAMP_CERTIFICATE",

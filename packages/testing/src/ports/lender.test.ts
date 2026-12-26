@@ -10,13 +10,23 @@ import {
   parsePageOrClauseRef,
 } from "@infrabyx/contracts/events";
 import { sha256Hex, verifyDocumentJws } from "@infrabyx/crypto";
-import { FakeLender, type LenderMessage } from "@infrabyx/fakes";
+import { holdsAadhaarLike } from "@infrabyx/contracts/aadhaar";
+import { FakeLender, fakeCertificateNo, type LenderMessage } from "@infrabyx/fakes";
 import { lenderContractCases, lspEvent, lspSigner } from "./lender.js";
 
 describe("origination contract (Ecosystem Spec §6.2, §6.3, §6.13): FakeLender", () => {
   const lsp = lspSigner();
   for (const c of lenderContractCases({ lsp }))
     it(c.name, () => c.run(new FakeLender({ lspKeys: lsp.keys })));
+});
+
+it("a certificate number never reads as an Aadhaar number (PR-UDF-149)", () => {
+  // A document id whose last twelve hex digits are all decimal, with a valid check digit.
+  const digits = Array.from({ length: 10 }, (_, d) => `23456789012${d}`).find((n) =>
+    holdsAadhaarLike(`IN-MH-FAKE-${n}`),
+  )!;
+  expect(digits).toHaveLength(12);
+  expect(holdsAadhaarLike(fakeCertificateNo("IN-MH", `doc_abcdefabcdef${digits}`))).toBe(false);
 });
 
 describe("origination contract: FakeLender without the LSP's keys refuses all evidence", () => {

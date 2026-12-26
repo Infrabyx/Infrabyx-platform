@@ -6,6 +6,11 @@
 // only for level n + 1, and the innermost waits for nobody, so somebody can always go on. No wait
 // is for ever: it ends with `IPB-DB-003`, a metric and a log line.
 //
+// A connection that the server ends must not end the process (LawDocs PR-LD-44, Udofin PR-UDF-159;
+// R1-D-657). node-postgres emits `error` then, and Node.js stops a process whose `error` event has
+// no listener. A lent connection is listened to here until it is given back, and the pool from its
+// first use.
+//
 // Server only (`node:async_hooks`); it knows node-postgres by shape, so this package needs no
 // driver.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -15,6 +20,8 @@ import { IpbError } from "./errors.js";
 /** What a checkout gives back: `pg.PoolClient` by shape. */
 export interface Releasable {
   release(err?: Error | boolean): void;
+  on?(event: "error", fn: (err: Error) => void): unknown;
+  removeListener?(event: "error", fn: (err: Error) => void): unknown;
 }
 
 export interface ConnectionSource<C extends Releasable> {
@@ -44,13 +51,15 @@ export const connectionsOf = (max: number, levels: number, nestedMax = Math.ceil
 
 /** Published on `DB_POOL_CHANNEL`: numbers and fixed words only, never a query or a tenant. */
 export interface PoolProblem {
-  kind: "timeout" | "too_deep" | "no_reserve" | "idle_error";
+  kind: "timeout" | "too_deep" | "no_reserve" | "idle_error" | "lent_error";
   /** 0 for the pool itself, n for the reserve of transactions opened inside n others. */
   nesting: number;
   waitedMs?: number;
   max?: number;
   total?: number;
   waiting?: number;
+  /** The server's or the system's code of a lost connection, such as `57P01` or `ECONNRESET`. */
+  code?: string;
 }
 /** `OtelObservability` listens here and counts `db_pool_problem_total`; anyone may. */
 export const DB_POOL_CHANNEL = "infrabyx:db-pool";
@@ -67,7 +76,8 @@ export const poolProblemText = (p: PoolProblem): string =>
     timeout: "no database connection became free in time",
     too_deep: "transactions are opened inside each other too deeply",
     no_reserve: "no reserve could be opened for transactions inside transactions",
-    idle_error: "an idle database connection of a reserve failed",
+    idle_error: "an idle database connection was lost",
+    lent_error: "a database connection was lost while it was in use",
   })[p.kind];
 
 /** node-postgres's `Pool`, as far as this module uses it. */
@@ -100,13 +110,29 @@ interface PoolState {
 const states = new WeakMap<object, PoolState>();
 const stateOf = (pool: object): PoolState => {
   let s = states.get(pool);
-  if (!s) states.set(pool, (s = { settings: {}, reserves: [] }));
+  if (!s) {
+    states.set(pool, (s = { settings: {}, reserves: [] }));
+    // Silent when the product listens as well: then it hears the same error itself.
+    const p = pgPool(pool);
+    p?.on("error", (err: unknown) => {
+      if (!heardByOthers(p)) report({ kind: "idle_error", nesting: 0, ...codeOf(err) });
+    });
+  }
   return s;
+};
+/** Does anyone but this module listen to the pool's errors? */
+const heardByOthers = (pool: PgPoolShape): boolean => pool.listenerCount("error") > 1;
+const codeOf = (err: unknown): { code?: string } => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? { code } : {};
 };
 
 const wholeFrom = (n: number, min: number) => Number.isSafeInteger(n) && n >= min;
 
-/** Settings for one pool, before it is first used; every package that shares the pool follows them. */
+/**
+ * Settings for one pool, before it is first used; every package that shares the pool follows them.
+ * From this call on, a lost idle connection of the pool no longer stops the process.
+ */
 export function configurePool(pool: object, settings: PoolSettings): void {
   if (settings.nestedMax !== undefined && !wholeFrom(settings.nestedMax, 1))
     throw new RangeError("nestedMax is a whole number from 1");
@@ -176,8 +202,8 @@ function reserveOf(pool: PgPoolShape, state: PoolState, n: number, timeoutMs: nu
       reserve.on(event, (client: never) => pool.emit(event, client));
     reserve.on("release", (err: never, client: never) => pool.emit("release", err, client));
     reserve.on("error", (err: never, client: never) => {
-      if (pool.listenerCount("error")) pool.emit("error", err, client);
-      else report({ kind: "idle_error", nesting: n });
+      if (heardByOthers(pool)) pool.emit("error", err, client);
+      else report({ kind: "idle_error", nesting: n, ...codeOf(err) });
     });
     if (!state.reserves.length) endWith(pool, state);
     state.reserves[n - 1] = reserve;
@@ -235,13 +261,22 @@ export async function leaseConnection<C extends Releasable>(
   const from = (reserve ?? pool) as ConnectionSource<C>;
   const client = await inTime(from, timeoutMs, level);
   const frame: Frame = { outer, level, held: true };
+  let lost: Error | undefined;
+  const onError = (err: Error) => {
+    if (!lost) report({ kind: "lent_error", nesting: level, ...codeOf(err) });
+    lost ??= err;
+  };
+  client.on?.("error", onError);
   return {
     client,
     run: (fn) => frames.run(frame, fn),
     release(err) {
       if (!frame.held) return;
       frame.held = false;
-      client.release(err);
+      // A lost connection never goes back into the pool, whatever the caller says.
+      client.release(err || lost);
+      // Last: the pool listens again from the moment it has the connection back.
+      client.removeListener?.("error", onError);
     },
   };
 }
