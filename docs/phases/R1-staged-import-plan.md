@@ -1,7 +1,7 @@
 # Plan: taking in a tenant's own files, checked and sealed before use (PR-FBX-104)
 
-**Status (24 December 2026): step 1 is built** (R1-D-616; guide §7mh). Steps 2 to 4 are approved
-for building, switched off (owner, 24 December 2026, 12:30 IST; #355, R1-D-618 (4) and (5)). Turning them on needs the owner's separate yes, for each product.
+**Status (26 December 2026): all four steps are built** (R1-D-616, R1-D-675; guide §7mh and §7nk). Steps 2 to 4 are
+switched off (owner, 24 December 2026, 12:30 IST; #355, R1-D-618 (4) and (5)). Turning them on needs the owner's separate yes, for each product.
 
 ## Why
 
