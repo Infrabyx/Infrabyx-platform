@@ -321,6 +321,16 @@ export interface PresignOptions {
   contentType?: string;
 }
 
+/** What `eraseObject` removed; all zero when nothing was left under the key. */
+export interface ObjectErasure {
+  /** Versions with content, in the store itself. */
+  versions: number;
+  /** Delete markers, in the store itself. */
+  markers: number;
+  /** The same in the replica; null when the adapter was told that there is none. */
+  replica: { versions: number; markers: number } | null;
+}
+
 export interface StoragePort extends Port {
   put(key: string, body: Uint8Array, meta: ObjectMeta): Promise<void>;
   /**
@@ -354,6 +364,16 @@ export interface StoragePort extends Port {
   ): Promise<string>;
   /** Soft delete (tombstone); refused with IPB-STOR-003 while retention applies. */
   delete(key: string): Promise<void>;
+  /**
+   * Removes every version of the object and its delete markers for good, in the replica too, and
+   * looks again to prove that none is left (PR-EQ-060, PR-LD-24, R1-D-658). **Off** until the
+   * adapter is given its `erasure` option (`IPB-PORT-001`). `IPB-STOR-003`, and nothing removed,
+   * while any version is under retention or a legal hold of the store, and always for AUDIT. With
+   * `meta.partial` the store refused in the middle, and some versions are gone. It knows no hold,
+   * approval or waiting time of the product: ask those first. After a failure call it again: the
+   * answer counts what that call removed, and a key that holds nothing answers zeros.
+   */
+  eraseObject?(key: string): Promise<ObjectErasure>;
   list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
   /**
    * Throws IPB-STOR-003-compatible proof failure if the object is not immutable: the current

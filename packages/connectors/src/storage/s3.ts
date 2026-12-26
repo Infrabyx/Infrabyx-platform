@@ -66,6 +66,7 @@ import {
   type AdapterDescriptor,
   type BucketClass,
   type CompartmentClass,
+  type ObjectErasure,
   type ObjectMeta,
   type ObjectRetention,
   type PortHealth,
@@ -82,6 +83,15 @@ import {
 } from "@infrabyx/contracts/ports";
 import { sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import { createEgress } from "../core/http.js";
+import {
+  copiedTo,
+  copyStates,
+  idsMove,
+  heldVersions,
+  lockedBy,
+  removeVersions,
+  type Held,
+} from "./erase.js";
 
 /** Longest presigned URL (IPB-02-15). */
 export const MAX_PRESIGN_TTL_SECONDS = 300;
@@ -162,6 +172,13 @@ export interface S3StorageOptions {
   tenantKeyRefPrefixes?: (tenantId: string) => Readonly<Record<string, string>> | undefined;
   /** Tenant of the current call (tenancy context); keys of other tenants are refused. */
   currentTenant?: () => string | undefined;
+  /**
+   * Turns `eraseObject` on (PR-EQ-060, R1-D-658). `replica` is the adapter of the recovery region,
+   * or `"none"` when no bucket is copied anywhere; a bucket with a rule to another one is refused.
+   * The product guide lists the rights that its role needs. Leave it out where nothing is to be
+   * erased.
+   */
+  erasure?: { replica: S3Storage | "none" };
   /** `int.storage.presign_ttl_seconds` (≤ 300). */
   presignTtlSeconds?: number;
   /** Tests and MinIO only: endpoint, static credentials, path-style addressing. */
@@ -810,6 +827,103 @@ export class S3Storage implements StoragePort {
         throw new IpbError("IPB-STOR-003", { detail: "the store refused the delete" });
       this.unavailable("write", e);
     }
+  }
+
+  /**
+   * Every version and marker of `key`, here and in the replica, for good (PR-EQ-060, R1-D-658). All
+   * places are read and checked before the first removal. The replica goes first: while anything
+   * is left there, the original still shows it.
+   */
+  async eraseObject(key: string): Promise<ObjectErasure> {
+    this.checkKey(key);
+    if (!this.o.erasure)
+      this.refuseConfig(this.adapter, "erasing files is switched off (`erasure`)");
+    const replica = this.o.erasure.replica === "none" ? null : this.o.erasure.replica;
+    replica?.checkKey(key);
+    let removed = 0;
+    try {
+      // Every bucket, whether it holds the file or not: a copy can outlive its original.
+      await this.refuseUnknownCopies(replica);
+      await replica?.refuseUnknownCopies(this);
+      const own = await this.held(key);
+      await this.refuseMoving(own, replica !== null);
+      // Only now: before, a copy could have arrived after this listing.
+      const copies = (await replica?.held(key)) ?? [];
+      await this.refuseMoving(copies, true);
+      for (const h of [...copies, ...own]) {
+        const why = await lockedBy(h, this.now());
+        if (why) this.refuseErasure(why);
+      }
+      for (const h of [...copies, ...own]) await removeVersions(h, () => removed++);
+      this.located.delete(key);
+      replica?.located.delete(key);
+      const left = [...(await this.held(key)), ...((await replica?.held(key)) ?? [])];
+      if (left.length)
+        this.notErased("not_erased", "a version of the file is still there; erase it again");
+      const count = (hs: Held[]) => {
+        const all = hs.flatMap((h) => h.versions);
+        const markers = all.filter((v) => v.marker).length;
+        return { versions: all.length - markers, markers };
+      };
+      return { ...count(own), replica: replica ? count(copies) : null };
+    } catch (e) {
+      if (statusOf(e) === 403) this.refuseErasure("refused_by_store", removed > 0);
+      this.unavailable("read", e);
+    }
+  }
+
+  /** A bucket for files that is copied to one that `other` does not have. */
+  private async refuseUnknownCopies(other: S3Storage | null): Promise<void> {
+    const known = new Set(other?.slots().map((s) => other.bucket(s)));
+    for (const slot of this.slots()) {
+      if (slot.cls === "AUDIT") continue; // never erased, so its copies do not matter
+      if ((await copiedTo(this.client, this.bucket(slot))).some((b) => !known.has(b)))
+        this.refuseConfig(this.adapter, "a bucket is copied to one that `erasure` does not name");
+    }
+  }
+
+  private async refuseMoving(found: Held[], replica: boolean): Promise<void> {
+    for (const h of found) {
+      if (await idsMove(h))
+        this.refuseConfig(this.adapter, "files are erased only from a bucket with versioning on");
+      const states = await copyStates(h);
+      if (states.length && !replica)
+        this.refuseConfig(this.adapter, "the file was copied, and `erasure` names no replica");
+      if (states.includes("PENDING"))
+        this.notErased("copy_pending", "the file is still being copied; erase it later");
+    }
+  }
+
+  private notErased(reason: "copy_pending" | "not_erased", detail: string): never {
+    throw new PortError("IPB-PORT-002", "STORAGE", {
+      adapter: this.adapter,
+      detail,
+      meta: { reason },
+    });
+  }
+
+  private refuseErasure(
+    reason: "retention" | "legal_hold" | "audit" | "refused_by_store",
+    partial = false,
+  ): never {
+    throw new IpbError("IPB-STOR-003", {
+      detail: partial
+        ? "the store refused a removal after others were done"
+        : "the file may not be erased now",
+      meta: { reason, ...(partial ? { partial } : {}) },
+    });
+  }
+
+  /** The buckets that hold anything under `key`; the audit bucket's files are never erased. */
+  private async held(key: string): Promise<Held[]> {
+    const out: Held[] = [];
+    for (const slot of this.slots()) {
+      const h = await heldVersions(this.client, this.bucket(slot), key);
+      if (!h.versions.length) continue;
+      if (slot.cls === "AUDIT") this.refuseErasure("audit");
+      out.push(h);
+    }
+    return out;
   }
 
   /** Keys under `prefix` across every bucket class; the cursor carries the class and token. */

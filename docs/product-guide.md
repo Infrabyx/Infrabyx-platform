@@ -4418,6 +4418,22 @@ new DocumentIssuer({ ...options, hasher });
 
 **Two small ones (R1-D-657).** `DataTable` with `rowHref`: a control in any cell can be pressed, so remove your line of CSS (PR-EQ-062). `FakeLender`: the certificate number never reads as an Aadhaar number (PR-UDF-149).
 
+**Erasing a stored file for good (PR-EQ-060; minor of `contracts`, `connectors`, `fakes`; R1-D-658). It is off; do not turn it on before the owner says yes for your product.**
+
+```ts
+const recovery = new S3Storage({ region: "ap-south-2", ...recoveryBuckets });
+const storage = new S3Storage({ ...options, erasure: { replica: recovery } }); // or replica: "none"
+const { versions, markers, replica } = await storage.eraseObject(key);
+```
+
+- `delete` hides a file; `eraseObject` removes every version, in both regions, and proves it. Zeros mean that nothing was there.
+- **`IPB-STOR-003`** with `meta.reason` `retention`, `legal_hold` or `audit`: the file is locked, and nothing was removed. `refused_by_store`: the store said no, because of a new lock or a missing right. With `meta.partial: true` some versions are gone already, so never record that as "nothing erased".
+- **`IPB-PORT-002`**: call it again later; `copy_pending` means that the copy to the other region is not finished. The answer counts only what that call removed.
+- **`IPB-PORT-001`**: a bucket is copied to one that `erasure` does not name, or has no versioning.
+- **It asks nobody.** Your legal holds, the approval and the waiting time of IPB-02-80 come first, and the ledger entry is yours.
+- **A file in CONFIDENTIAL is locked for one year from its writing** by the buckets of our OpenTofu modules (IPB-01 §01.4.7), REGULATED and AUDIT for longer. A person's request to delete such a file can be carried out only after that. GENERAL has no lock. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
+- The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
