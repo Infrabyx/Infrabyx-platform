@@ -27,7 +27,7 @@
     "test:int": {
       "dependsOn": ["build"],
       "inputs": ["src/**", "migrations/**", "tsconfig*.json", "package.json", "vitest.config.*"],
-      "passThroughEnv": ["IPB_TEST_PG_URL", "DOCKER_HOST", "TESTCONTAINERS_*"]
+      "passThroughEnv": ["IPB_TEST_PG_URL", "IPB_TEST_PG_OWNER", "DOCKER_HOST", "TESTCONTAINERS_*"]
     }
   }
 }

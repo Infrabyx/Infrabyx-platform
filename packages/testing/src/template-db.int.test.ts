@@ -32,7 +32,7 @@ async function serverQuery<T extends pg.QueryResultRow>(sql: string, params: unk
 }
 
 const open = async (o: Parameters<typeof startPostgres>[0]) => {
-  const d = await startPostgres(o);
+  const d = await startPostgres({ owner: "superuser", ...o });
   opened.push(d);
   const u = new URL(d.url);
   u.pathname = "/postgres";
@@ -105,7 +105,9 @@ describe("startPostgres template databases (LDC-67)", () => {
       return ctx.skip();
     const m = migrations(uniq(), "create table t (id int primary key); select 1/0;");
     const name = await templateDatabaseName(m);
-    await expect(startPostgres({ platform: false, migrations: m })).rejects.toThrow();
+    await expect(
+      startPostgres({ platform: false, migrations: m, owner: "superuser" }),
+    ).rejects.toThrow();
     expect(
       await serverQuery("select datname from pg_database where datname like $1", [`${name}%`]),
     ).toEqual([]);

@@ -722,7 +722,10 @@ async function startPg(run, step, log) {
     `[check:full] PostgreSQL ${run.pgImage} as ${name} on 127.0.0.1:${port}, database ${db}\n`,
   );
   return {
-    env: { IPB_TEST_PG_URL: `postgres://postgres:postgres@127.0.0.1:${port}/${db}` },
+    env: {
+      IPB_TEST_PG_URL: `postgres://postgres:postgres@127.0.0.1:${port}/${db}`,
+      IPB_TEST_PG_OWNER: "ordinary",
+    },
     stop: () => {
       try {
         psql(`drop database if exists ${db} with (force)`);

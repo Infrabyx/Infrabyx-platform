@@ -179,6 +179,20 @@ export async function lintRls(db: Queryable, o: RlsLintOptions = {}): Promise<Rl
       message: "application roles never bypass RLS (IPB-02-12)",
     });
 
+  // `svc_access_reader` (tenancy/0051) reads past the tenant's policy; only its own functions may be it.
+  const readers = await db.query<{ rolname: string }>(
+    `select r.rolname from pg_roles r, pg_roles s
+      where s.rolname = 'svc_access_reader' and r.oid <> s.oid
+        and (r.rolname in ('app_rw', 'app_ro', 'app_external', 'app_migrate') or r.rolname like 'svc\\_%')
+        and pg_has_role(r.oid, s.oid, 'MEMBER')`,
+  );
+  for (const r of readers.rows)
+    findings.push({
+      rule: "no-bypassrls",
+      object: r.rolname,
+      message: "is a member of svc_access_reader, which reads past the tenant's policy",
+    });
+
   const external = (
     await db.query<{ ok: boolean }>(
       "select exists (select 1 from pg_roles where rolname = 'app_external') as ok",

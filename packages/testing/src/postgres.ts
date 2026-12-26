@@ -10,6 +10,7 @@ import { envUrl, envVar, validateEnv } from "@infrabyx/config/env";
 import { randomBytes, sha256, toHex } from "@infrabyx/crypto";
 import { PgKernel } from "@infrabyx/tenancy";
 import {
+  asOrdinaryOwner,
   migrate,
   platformSources,
   readMigrations,
@@ -28,6 +29,13 @@ const testEnv = z.object({
   IPB_TEST_PG_URL: envVar(envUrl(), {
     desc: "Superuser URL of a PostgreSQL 16+ server for integration tests",
     example: "postgres://postgres@127.0.0.1:5432/postgres",
+    required: "opt",
+    sens: "C",
+    port: "IPB",
+  }),
+  IPB_TEST_PG_OWNER: envVar(z.enum(["superuser", "ordinary"]), {
+    desc: "Who migrates the test databases, where a test does not say it itself",
+    example: "ordinary",
     required: "opt",
     sens: "C",
     port: "IPB",
@@ -63,6 +71,12 @@ export interface StartPostgresOptions {
    * this database itself, for a test of the migrations' own behaviour.
    */
   template?: boolean;
+  /**
+   * `ordinary`: the database belongs to a role without superuser and without a way round row-level
+   * security, which applies the migrations, as on a managed database such as Amazon RDS. Default
+   * `superuser`, or what `IPB_TEST_PG_OWNER` says.
+   */
+  owner?: "superuser" | "ordinary";
 }
 
 export interface TestDatabase {
@@ -88,6 +102,11 @@ export const PG_TEST_IMAGE = TEST_IMAGES.pgvector.image;
 
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+async function defaultOwner(): Promise<"superuser" | "ordinary"> {
+  const r = await validateEnv(testEnv, { guards: [], defaultAppEnv: "test" });
+  return (r.ok ? r.values.IPB_TEST_PG_OWNER : undefined) ?? "superuser";
+}
+
 async function serverUrl(image: string): Promise<{ url: string; stop?: () => Promise<void> }> {
   const r = await validateEnv(testEnv, { guards: [], defaultAppEnv: "test" });
   const url = r.ok ? r.values.IPB_TEST_PG_URL : undefined;
@@ -98,9 +117,13 @@ async function serverUrl(image: string): Promise<{ url: string; stop?: () => Pro
 }
 
 /** The template's name: one per migration set, so a changed, added or removed file makes a new one. */
-export async function templateDatabaseName(sources: readonly MigrationSource[]): Promise<string> {
+export async function templateDatabaseName(
+  sources: readonly MigrationSource[],
+  owner: "superuser" | "ordinary" = "superuser",
+): Promise<string> {
   const files = await readMigrations(sources);
-  const set = JSON.stringify([TEMPLATE_FORMAT, files.map((f) => [f.source, f.file, f.sha256])]);
+  const format = owner === "ordinary" ? `${TEMPLATE_FORMAT}:ordinary` : TEMPLATE_FORMAT;
+  const set = JSON.stringify([format, files.map((f) => [f.source, f.file, f.sha256])]);
   return `tpl_${toHex(sha256(new TextEncoder().encode(set))).slice(0, 24)}`;
 }
 
@@ -124,7 +147,8 @@ export async function startPostgres(o: StartPostgresOptions = {}): Promise<TestD
   const server = await serverUrl(o.image ?? PG_TEST_IMAGE);
   const name = `t_${toHex(randomBytes(6))}`;
   const useTemplate = o.template !== false && server.stop === undefined;
-  const template = useTemplate ? await templateDatabaseName(sources) : undefined;
+  const owner = o.owner ?? (await defaultOwner());
+  const template = useTemplate ? await templateDatabaseName(sources, owner) : undefined;
   const root = new pg.Client({ connectionString: server.url });
   await root.connect();
   const dbUrl = (db: string) => {
@@ -146,7 +170,7 @@ export async function startPostgres(o: StartPostgresOptions = {}): Promise<TestD
       if (found.rows[0]?.datistemplate === false)
         await root.query(`drop database ${template} with (force)`);
       if (found.rows[0]?.datistemplate !== true)
-        await buildTemplate(root, template, sources, dbUrl);
+        await buildTemplate(root, template, sources, dbUrl, owner);
       // A copy has the template's schema, roles' grants, data and migration checksums, and is this
       // test's alone: nothing written here reaches the template or another copy.
       await root.query(`create database ${name} template ${template}`);
@@ -155,7 +179,8 @@ export async function startPostgres(o: StartPostgresOptions = {}): Promise<TestD
       const c = new pg.Client({ connectionString: dbUrl(name) });
       await c.connect();
       try {
-        await migrate({ client: c, sources });
+        const run = () => migrate({ client: c, sources });
+        await (owner === "ordinary" ? asOrdinaryOwner(c, run) : run());
       } finally {
         await c.end();
       }
@@ -250,6 +275,7 @@ async function buildTemplate(
   template: string,
   sources: readonly MigrationSource[],
   dbUrl: (db: string) => string,
+  owner: "superuser" | "ordinary",
 ): Promise<void> {
   const building = `${template}_b${toHex(randomBytes(3))}`;
   await root.query(`create database ${building}`);
@@ -257,7 +283,8 @@ async function buildTemplate(
     const c = new pg.Client({ connectionString: dbUrl(building) });
     await c.connect();
     try {
-      await migrate({ client: c, sources });
+      const run = () => migrate({ client: c, sources });
+      await (owner === "ordinary" ? asOrdinaryOwner(c, run) : run());
     } finally {
       await c.end();
     }

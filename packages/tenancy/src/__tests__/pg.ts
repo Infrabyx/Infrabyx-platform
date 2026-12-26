@@ -6,7 +6,7 @@ import pg from "pg";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { randomBytes, toHex } from "@infrabyx/crypto";
-import { migrate, type MigrationSource } from "../migrate/index.js";
+import { asOrdinaryOwner, migrate, type MigrationSource } from "../migrate/index.js";
 
 const pkgRoot = join(fileURLToPath(import.meta.url), "../../..");
 export const TENANCY_SOURCE: MigrationSource = {
@@ -40,7 +40,8 @@ export async function freshDb(
   // on one server migrate one at a time, so no test sees another database's half-applied grants.
   await root.query("select pg_advisory_lock(hashtext('infrabyx:test-migrate'))");
   try {
-    await migrate({ client: admin, sources });
+    // As on a managed database: whatever needs a superuser's functions fails here first.
+    await asOrdinaryOwner(admin, () => migrate({ client: admin, sources }));
   } finally {
     await root.end(); // the session's end releases the lock
   }

@@ -5,6 +5,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ORDINARY_OWNER } from "./migrate/index.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -305,7 +306,11 @@ describe("R1-D-280 a narrower read grant on an inbox's JWS (PR-UDF-084)", () => 
   it("restrict_ecosystem_inbox_jws is idempotent, replaces the readers and refreshes the grants", async () => {
     await db.admin.query("create schema guarded2");
     await db.admin.query("grant usage on schema guarded2 to app_rw, app_ro");
+    // As a product's migration does: the inbox and the function that reads it have the same owner.
+    await db.admin.query(`grant create, usage on schema guarded2 to ${ORDINARY_OWNER}`);
+    await db.admin.query(`set session authorization ${ORDINARY_OWNER}`);
     await db.admin.query("select tenancy.create_ecosystem_inbox('guarded2')");
+    await db.admin.query("reset session authorization");
     const restrict = (roles: string[]) =>
       db.admin.query("select tenancy.restrict_ecosystem_inbox_jws('guarded2', $1::text[])", [
         roles,
@@ -358,7 +363,7 @@ describe("R1-D-280 a narrower read grant on an inbox's JWS (PR-UDF-084)", () => 
     expect(await refused(call, ["guarded2", ["UDF_SECURITY", null]])).toBe("22023");
     expect(await refused(call, ["guarded2", ["UDF_A,UDF_B"]])).toBe("22023");
     expect(await refused(call, ["missing_schema", ["UDF_SECURITY"]])).toBe("42P01");
-    await db.admin.query("create schema notinbox");
+    await db.admin.query(`create schema notinbox authorization ${ORDINARY_OWNER}`);
     await db.admin.query("create table notinbox.eco_inbox (tenant_id text, jws text)");
     expect(await refused(call, ["notinbox", ["UDF_SECURITY"]])).toBe("22023");
     expect(await refused("select tenancy.eco_inbox_jws('notinbox', 'a', 'b')")).toBe("42P01");

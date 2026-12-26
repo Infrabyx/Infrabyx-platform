@@ -47,5 +47,6 @@
   "0047_approval_entity_and_approver_run.sql": "3e3e7521dca2a2d84b54a6064472857bddb5fcca6bd3b7a3d88840b7204aed52",
   "0048_staff_device_events.sql": "0d59a98f269b407142447e54c73564972b7dca239ab62a92301cd5ccce6ca61b",
   "0049_approval_content_guard.sql": "a4ebfe9d77f1930b56fd74e47d9f1b52d11bb447ae29349fe90ff218e1d0de1b",
-  "0050_approval_decision_scope.sql": "76c295c49eaf8c2855982c7cc4cedb83ff5ccc895cea927496f1cc65ec0cab37"
+  "0050_approval_decision_scope.sql": "76c295c49eaf8c2855982c7cc4cedb83ff5ccc895cea927496f1cc65ec0cab37",
+  "0051_definer_owner.sql": "79ca2840bca3b1370060668f0af1ba9c59e903dfc209a857f4d9cea1ad7c8736"
 }
