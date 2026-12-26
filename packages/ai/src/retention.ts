@@ -6,6 +6,7 @@
 // (migration `ai/0002`). The owner of the linked record releases the hold when the record itself
 // is deleted; the run then falls under the 180-day rule.
 import { readSetting } from "@infrabyx/contracts/setting-read";
+import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
@@ -73,7 +74,10 @@ export interface RunRetentionOptions {
 
 export class RunRetention {
   private readonly reader: ServiceReader;
+  /** It goes on in a workspace that an erasure closed (PR-LD-20). */
+  private readonly cleanUp: MutationKernel;
   constructor(private readonly o: RunRetentionOptions) {
+    this.cleanUp = inClosedWorkspaces(o.kernel);
     this.reader = new ServiceReader({
       kernel: o.kernel,
       audit: o.audit,
@@ -184,7 +188,7 @@ export class RunRetention {
   ): Promise<number> {
     if (size <= 0) return 0;
     try {
-      return await this.o.kernel.mutate(
+      return await this.cleanUp.mutate(
         runSweepContext(tenantId),
         async (tx) => {
           const before = unheld?.held ?? 0;

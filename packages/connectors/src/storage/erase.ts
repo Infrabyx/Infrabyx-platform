@@ -147,6 +147,44 @@ export async function idsFixed(h: Held): Promise<"unversioned" | "mfa_delete" | 
     : null;
 }
 
+/** The next keys of a bucket that hold a version, a marker or an open upload; `after` is left out. */
+export async function keysAfter(
+  client: S3Client,
+  bucket: string,
+  prefix: string,
+  what: "versions" | "uploads",
+  after: string | undefined,
+  limit: number,
+): Promise<{ keys: string[]; more: boolean }> {
+  const keys = new Set<string>();
+  let next: Record<string, string> | undefined = after ? { KeyMarker: after } : {};
+  while (next) {
+    const at = { Bucket: bucket, Prefix: prefix, ...next };
+    const r: ListObjectVersionsCommandOutput & ListMultipartUploadsCommandOutput =
+      await client.send(
+        what === "versions"
+          ? new ListObjectVersionsCommand(at)
+          : new ListMultipartUploadsCommand(at),
+      );
+    const found = [...(r.Versions ?? []), ...(r.DeleteMarkers ?? []), ...(r.Uploads ?? [])]
+      .flatMap((v) => (v.Key && v.Key !== after ? [v.Key] : []))
+      .sort();
+    for (const k of found) {
+      if (keys.size === limit && !keys.has(k)) return { keys: [...keys], more: true };
+      keys.add(k);
+    }
+    next =
+      r.IsTruncated && r.NextKeyMarker
+        ? {
+            KeyMarker: r.NextKeyMarker,
+            ...(r.NextVersionIdMarker ? { VersionIdMarker: r.NextVersionIdMarker } : {}),
+            ...(r.NextUploadIdMarker ? { UploadIdMarker: r.NextUploadIdMarker } : {}),
+          }
+        : undefined;
+  }
+  return { keys: [...keys], more: false };
+}
+
 /** An upload in parts that nobody ended: its parts are stored, and ending it brings a version back. */
 export interface OpenUpload {
   client: S3Client;

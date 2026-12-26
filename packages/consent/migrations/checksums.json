@@ -7,5 +7,6 @@
   "0006_register_outbox.sql": "01a43e2ec71b5951aadfa16bfade2f91a0be0789ecb2138b95bed470324d7bdd",
   "0007_purge_report.sql": "a2f648f2bafadbb8b6bd63a2fe2cd8798a5b2fc0735ca7125d2a6390fe096d37",
   "0008_purpose_evidence.sql": "22f576b607fef742a241c71c869976d77d43fea0e0a6ca6bd4ea7de3ff9fdd64",
-  "0009_rights_requests.sql": "fd48f7e72753112cd78157cd8a3fcf50490a47015ab0a1e2df8c247a27361425"
+  "0009_rights_requests.sql": "fd48f7e72753112cd78157cd8a3fcf50490a47015ab0a1e2df8c247a27361425",
+  "0010_workspace_erasure.sql": "5d83849a2d553e866cd73435d0064c1b8b58f5f97ff30033eaafca3a8e198d1b"
 }

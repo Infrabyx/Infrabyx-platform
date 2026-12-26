@@ -119,6 +119,8 @@ export interface MutateOptions {
    * it, with `action`, for the transaction, so the statutory capture records it (R1-D-25).
    */
   reason?: string;
+  /** Go on although the workspace is closed: use `inClosedWorkspaces` (PR-LD-20). */
+  closedWorkspace?: true;
 }
 
 export interface MutationKernel {
@@ -132,7 +134,19 @@ export interface MutationKernel {
 
 export interface ReadOptions {
   snapshot?: boolean;
+  /** As in `MutateOptions`. */
+  closedWorkspace?: true;
 }
+
+/**
+ * The same kernel for the few jobs that go on in a workspace that an erasure closed (PR-LD-20,
+ * R1-D-674): the erasure itself, clean-ups that only delete, and checks of the ledger. Everybody else
+ * is refused there. Never give it to something that a user of the workspace, or an agent, calls.
+ */
+export const inClosedWorkspaces = (kernel: MutationKernel): MutationKernel => ({
+  mutate: (ctx, fn, opts) => kernel.mutate(ctx, fn, { ...opts, closedWorkspace: true }),
+  read: (ctx, fn, opts) => kernel.read(ctx, fn, { ...opts, closedWorkspace: true }),
+});
 
 export interface AuditEntryInput {
   /** Dotted action, e.g. "settings.setting.change". */

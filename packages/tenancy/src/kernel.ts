@@ -1386,7 +1386,7 @@ export class PgKernel implements MutationKernel {
           ? EXTERNAL_DB_ROLE
           : this.readRole,
       opts.snapshot ? "snapshot" : true,
-      {},
+      opts.closedWorkspace ? { closedWorkspace: true } : {},
       fn,
       gate,
     );
@@ -1662,10 +1662,17 @@ export class PgKernel implements MutationKernel {
       // sandbox (fail closed).
       let sandbox: boolean | null = null;
       if (role === this.role || role === this.readRole || role === EXTERNAL_DB_ROLE) {
-        const sb = await client.query<{ sandbox: boolean | null }>(
-          "select tenancy.tenant_sandbox() as sandbox",
+        const sb = await client.query<{ sandbox: boolean | null; closed: boolean }>(
+          "select tenancy.tenant_sandbox() as sandbox, tenancy.workspace_closed() as closed",
         );
         sandbox = sb.rows[0]?.sandbox ?? false;
+        // An erasure closed the workspace (PR-LD-20). The service readers and the relay do not see
+        // its rows at all.
+        if (sb.rows[0]?.closed && !m.closedWorkspace)
+          throw new IpbError("IPB-SEC-005", {
+            detail: "this workspace is closed",
+            meta: { reason: "workspace_closed" },
+          });
       }
       tx = new PgTx(client, withKernelSandbox(ctx, sandbox), readOnly !== false, guard);
       if (readOnly === false) this.mutationTxs.add(tx);

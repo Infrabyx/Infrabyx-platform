@@ -31,6 +31,13 @@ export interface AccountErasureIdp {
   readonly keeps?: string;
 }
 
+/** The customers' accounts of a workspace that is erased as a whole (PR-LD-20). */
+export interface WorkspaceAccounts {
+  idp: AccountErasureIdp;
+  /** Ids of the workspace's customers, in ascending order, after `after`; from your own table. */
+  next(tx: Tx, after: string | null, limit: number): Promise<readonly string[]>;
+}
+
 export interface CustomerAccountErasureOptions {
   audit: AuditSink;
   /**
@@ -48,7 +55,7 @@ const PER_BATCH = 20;
 const LOOKED_AT = 100;
 
 export const ACCOUNT_PLACE = "identity:account";
-const HISTORY_PLACE = "identity:account.history";
+export const HISTORY_PLACE = "identity:account.history";
 const KEPT_PLACE = "identity:account.used_since";
 
 export const accountHashOf = (userId: string): string => sha256Hex(`customer:${userId}`);
@@ -134,9 +141,9 @@ const marks = async (tx: Tx, w: ErasureWork): Promise<Map<string, Mark>> =>
       )
     ).rows.map((m) => [m.account_hash, m]),
   );
-const lock = (tx: Tx, hash: string) =>
+export const lockAccount = (tx: Tx, hash: string) =>
   tx.query("select connectors.customer_account_lock($1, true)", [hash]);
-const mark = (tx: Tx, w: ErasureWork, hash: string, what?: "kept_at") =>
+export const markAccount = (tx: Tx, w: ErasureWork, hash: string, what?: "kept_at") =>
   tx.query(
     `insert into connectors.customer_account_erasure (tenant_id, account_hash, erasure_id${what ? `, ${what}` : ""})
      values ($1, $2, $3${what ? ", clock_timestamp()" : ""}) on conflict do nothing`,
@@ -148,7 +155,7 @@ const mark = (tx: Tx, w: ErasureWork, hash: string, what?: "kept_at") =>
  * is not the account that was meant, and it stays. `first: "disable"` for an account that was in
  * use. One of a list is not disabled: when its removal fails, it must be found as it was.
  */
-async function removeAccount(
+export async function removeAccount(
   tx: Tx,
   idp: AccountErasureIdp,
   w: ErasureWork & { cutoff: Date },
@@ -258,8 +265,8 @@ export function accountErasure(
       const sessions: Array<{ user: string; session: string }> = [];
       for (const user of w.targets) {
         const hash = accountHashOf(user);
-        await lock(tx, hash);
-        await mark(tx, w, hash);
+        await lockAccount(tx, hash);
+        await markAccount(tx, w, hash);
         const ended = (
           await tx.query<{ idp_session: string }>(
             `update connectors.customer_device
@@ -296,7 +303,7 @@ export function accountErasure(
     async reopen(tx, w) {
       for (const user of w.targets) {
         const hash = accountHashOf(user);
-        await lock(tx, hash);
+        await lockAccount(tx, hash);
         await tx.query(
           `delete from connectors.customer_account_erasure
             where tenant_id = $1 and account_hash = $2 and erasure_id = $3`,
@@ -329,7 +336,7 @@ export function accountErasure(
         if (!m) throw new ConflictError("the account was never closed");
         if (m.erased_at) continue;
         if (erased === most) return { erased, finished: false };
-        await lock(tx, hash);
+        await lockAccount(tx, hash);
         if (await removeAccount(tx, idp, w, user, hash, "disable")) erased++;
         else later++;
       }
@@ -409,7 +416,7 @@ export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): Era
         if (erased === most || erased + passed === LOOKED_AT)
           return { erased, passed, finished: false };
         // From here on a first sign-in waits, and is refused once the account is gone.
-        await lock(tx, hash);
+        await lockAccount(tx, hash);
         const unused = await tx.query(
           `${oldEnough} and u.user_id = $2
               and (u.claimed_at is null or u.claimed_at <= clock_timestamp() - interval '3 minutes')
@@ -426,7 +433,7 @@ export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): Era
           unused.rows.length === 1 &&
           (there === undefined ||
             ((await idp.untouched(w.tenantId, user)) && (await empty(w.tenantId, user)) === true));
-        await mark(tx, w, hash, same ? undefined : "kept_at");
+        await markAccount(tx, w, hash, same ? undefined : "kept_at");
         if (!same) passed++;
         else if (await removeAccount(tx, idp, w, user, hash)) erased++;
         else throw new ConflictError("the account was made after the start");

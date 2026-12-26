@@ -4,6 +4,7 @@
 // erasure that a new hold stops is held: its account or workspace stays closed, and the others go on.
 import type { ErasureRegisterEntry } from "@infrabyx/contracts";
 import { IpbError } from "@infrabyx/contracts/errors";
+import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { newId } from "@infrabyx/crypto";
@@ -30,7 +31,10 @@ export class ErasureRestore {
   /** The last entry of the database that was compared with the files, in this process. */
   private compared: string | null = null;
 
+  /** An erasure goes on in the workspace that it closed (PR-LD-20). */
+  private readonly kernel: MutationKernel;
   constructor(private readonly o: ErasureRestoreOptions) {
+    this.kernel = inClosedWorkspaces(o.kernel);
     if (o.officers.length !== 2 || o.officers.some((p) => !p) || o.officers[0] === o.officers[1])
       throw new RangeError("two different security officers are named");
   }
@@ -44,7 +48,7 @@ export class ErasureRestore {
       throw new IpbError("IPB-SEC-005", { detail: "a restore is marked from the platform" });
     this.compared = null;
     const id = newId("rmk");
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         await tx.query(
@@ -72,7 +76,7 @@ export class ErasureRestore {
   }
 
   private async clear(): Promise<boolean> {
-    const { last, marked } = await this.o.kernel.read(this.ctx, async (tx) => {
+    const { last, marked } = await this.kernel.read(this.ctx, async (tx) => {
       const r = await tx.query<{ last: string | null; marked: boolean }>(
         `select (select max(no) from tenancy.erasure_register)::text as last,
                 exists (select 1 from tenancy.erasure_restore where ended_at is null) as marked`,
@@ -123,7 +127,7 @@ export class ErasureRestore {
         });
       await this.mark(caller);
     }
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       caller,
       async (tx) => {
         await this.o.register.takeOver(tx, found);
@@ -133,7 +137,7 @@ export class ErasureRestore {
     );
     // By the signed files, not by what the database says of them.
     await this.o.register.verify();
-    const entries = await this.o.kernel.read(this.ctx, (tx) =>
+    const entries = await this.kernel.read(this.ctx, (tx) =>
       tx.query<{ entry: ErasureRegisterEntry }>(
         `select entry from tenancy.erasure_register
           where phase = 'open' and written_at is not null order by no`,
@@ -167,14 +171,14 @@ export class ErasureRestore {
     if (!(await this.o.register.restoring())) return true;
     if ((await this.o.register.state()) !== "in_step") return false;
     // Not the closed entries: an erasure that had ended before the restore is repeated all the same.
-    const { rows } = await this.o.kernel.read(this.ctx, (tx) =>
+    const { rows } = await this.kernel.read(this.ctx, (tx) =>
       tx.query<{ erasure_id: string; tenant_id: string }>(
         `select erasure_id, entry ->> 'tenant_id' as tenant_id from tenancy.erasure_register
           where phase = 'open' and written_at is not null`,
       ),
     );
     for (const e of rows) {
-      const open = await this.o.kernel.read(contextFor(e.tenant_id), async (tx) => {
+      const open = await this.kernel.read(contextFor(e.tenant_id), async (tx) => {
         const r = await tx.query<{ settled: boolean }>(
           `select started_at is not null and (ended_at is not null or held_at is not null) as settled
              from tenancy.erasure where id = $1`,
@@ -194,7 +198,7 @@ export class ErasureRestore {
     } catch {
       return false;
     }
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       this.ctx,
       async (tx) => {
         await tx.query(

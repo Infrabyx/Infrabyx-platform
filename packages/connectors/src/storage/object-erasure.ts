@@ -30,7 +30,7 @@ export const FILES_PLACE = "storage:files";
 /** Files that one batch tries: each is several calls to the store, in every region. */
 const PER_BATCH = 20;
 /** A file that could not go is tried again only after this. */
-const AGAIN_MINUTES = 60;
+export const AGAIN_MINUTES = 60;
 
 interface Note {
   file_hash: string;
@@ -41,13 +41,13 @@ interface Note {
   counted: boolean;
   later: boolean | null;
 }
-const isThere = (f: ObjectErasure) =>
+export const isThere = (f: ObjectErasure) =>
   f.versions + f.markers + f.uploads + (f.replica ? f.replica.versions + f.replica.markers : 0) > 0;
 
 type Erasing = Required<Pick<StoragePort, "eraseObject" | "previewErasure">>;
 
 /** The store said no for this file, or not yet. Any other failure stops the batch. */
-const refusal = (e: unknown): string | undefined => {
+export const refusal = (e: unknown): string | undefined => {
   const { code, meta } = e as { code?: unknown; meta?: { reason?: unknown } };
   const reason = typeof meta?.reason === "string" ? meta.reason : undefined;
   if (code === "IPB-STOR-003") return reason ?? "refused";
@@ -55,7 +55,10 @@ const refusal = (e: unknown): string | undefined => {
     return reason;
   return undefined;
 };
-const inTens = async <T>(keys: readonly T[], f: (key: T) => Promise<unknown>): Promise<void> => {
+export const inTens = async <T>(
+  keys: readonly T[],
+  f: (key: T) => Promise<unknown>,
+): Promise<void> => {
   for (let i = 0; i < keys.length; i += 10) await Promise.all(keys.slice(i, i + 10).map(f));
 };
 

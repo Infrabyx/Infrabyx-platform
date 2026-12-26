@@ -32,6 +32,12 @@ export interface TenantSweepOptions {
   /** Also run for suspended tenants (default true: their ledgers still need verifying). */
   includeSuspended?: boolean;
   /**
+   * Also run for the workspaces that an erasure closed, before and after their rows are gone
+   * (PR-LD-20). For the job of the erasures, clean-ups that only delete, and checks of the ledger; the
+   * job then needs the kernel of `inClosedWorkspaces`. Default false.
+   */
+  includeClosed?: boolean;
+  /**
    * The service principal each tenant's job runs as (default `svc_tenant_job`). It must not hold a
    * service-reader role, which would make the job read-only.
    */
@@ -61,15 +67,17 @@ export class TenantSweep {
   }
 
   /**
-   * The tenants to run for: every one not deleted (and not suspended, if so configured), and always
+   * The tenants to run for: every one not deleted or closed (and not suspended, if so configured), and always
    * the platform's own.
    */
   async tenants(): Promise<string[]> {
     const states = this.o.includeSuspended === false ? ["active"] : ["active", "suspended"];
     const rows = await this.reader.read<{ tenant_id: string }>(
       "tenancy.tenant",
-      "select id as tenant_id from tenancy.tenant where status = any($1) order by id",
-      [states],
+      `select id as tenant_id from tenancy.tenant
+        where case when id = any (tenancy.closed_workspaces()) then $2 else status = any($1) end
+        order by id`,
+      [states, this.o.includeClosed === true],
     );
     return [...new Set([...rows.map((r) => r.tenant_id), PLATFORM_TENANT_ID])].sort();
   }

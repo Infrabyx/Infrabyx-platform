@@ -10,9 +10,10 @@
 //           document; the purge skips held rows (IPB-08 §08.4.9).
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
+import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
 import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
-import { ServiceReader } from "@infrabyx/tenancy";
+import { lockErasures, ServiceReader } from "@infrabyx/tenancy";
 import type { TrustRoom } from "./room.js";
 
 export const TRUST_SWEEP_PRINCIPAL_ID = "svc_trust_sweep";
@@ -27,6 +28,8 @@ const tenantContext = (tenantId: string, id = TRUST_SWEEP_PRINCIPAL_ID): KernelC
 
 export class TrustSweep {
   private readonly reader: ServiceReader;
+  /** Only for what goes on in a workspace that an erasure closed: the purge and the holds (PR-LD-20). */
+  private readonly closedToo: MutationKernel;
   constructor(
     private readonly o: {
       kernel: MutationKernel;
@@ -40,6 +43,7 @@ export class TrustSweep {
       onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
     },
   ) {
+    this.closedToo = inClosedWorkspaces(o.kernel);
     this.reader = new ServiceReader({
       kernel: o.kernel,
       audit: o.audit,
@@ -141,7 +145,7 @@ export class TrustSweep {
     unheld?: UnheldRecords,
   ): Promise<number> {
     try {
-      return await this.o.kernel.mutate(
+      return await this.closedToo.mutate(
         tenantContext(tenantId),
         async (tx) => {
           const before = unheld?.held ?? 0;
@@ -206,9 +210,11 @@ export class TrustSweep {
       throw new IpbError("IPB-UX-011", { detail: "legal holds need PLT_LEGAL_REVIEWER" });
     if (h.reason.trim().length < 5)
       throw new IpbError("IPB-CMS-001", { detail: "give the reason for the hold" });
-    return this.o.kernel.mutate(
+    return this.closedToo.mutate(
       tenantContext(h.tenantId, "svc_trust_legal_hold"),
       async (tx) => {
+        // A hold and a batch of an erasure never pass each other (R1-D-667).
+        await lockErasures(tx);
         const r = await tx.query(
           "update trust.acknowledgement set legal_hold = $3 where tenant_id = $1 and vad_id = $2 and legal_hold <> $3",
           [h.tenantId, h.vadId, h.on],

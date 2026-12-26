@@ -35,6 +35,7 @@ import {
 import { IpbError } from "@infrabyx/contracts/errors";
 import {
   BUSINESS_ID_PATTERN,
+  inClosedWorkspaces,
   type AuditSink,
   type KernelContext,
   type MutationKernel,
@@ -194,7 +195,10 @@ const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
 });
 
 export class Erasures {
+  /** An erasure goes on in the workspace that it closed (PR-LD-20). */
+  private readonly kernel: MutationKernel;
   constructor(private readonly o: ErasureOptions) {
+    this.kernel = inClosedWorkspaces(o.kernel);
     if (!/^[a-z][a-z0-9_-]{0,62}$/.test(o.product))
       throw new RangeError("the product's id is needed");
     if (!(Number.isInteger(o.backupDays) && o.backupDays >= 0 && o.backupDays <= 3650))
@@ -221,7 +225,7 @@ export class Erasures {
 
   async get(caller: KernelContext, tenantId: string, id: string): Promise<Erasure> {
     const ctx = this.reader(caller, tenantId);
-    return this.o.kernel.read(ctx, async (tx) => {
+    return this.kernel.read(ctx, async (tx) => {
       const { row, approvals } = await this.load(tx, id);
       return view(row, approvals);
     });
@@ -230,7 +234,7 @@ export class Erasures {
   /** The newest first; at most 200. */
   async list(caller: KernelContext, tenantId: string): Promise<Erasure[]> {
     const ctx = this.reader(caller, tenantId);
-    return this.o.kernel.read(ctx, async (tx) => {
+    return this.kernel.read(ctx, async (tx) => {
       const rows = (
         await tx.query<Row>(
           "select * from tenancy.erasure order by requested_at desc, id desc limit 200",
@@ -300,7 +304,7 @@ export class Erasures {
     const rule = ERASURE_RULES[i.kind];
     const wait = rule.waitFixed ? rule.waitHours : Math.max(rule.waitHours, this.o.waitHours ?? 0);
     const work: ErasureWork = { id, tenantId: i.tenantId, targets: i.targets, cutoff: null };
-    const made = await this.o.kernel.mutate(
+    const made = await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -383,7 +387,7 @@ export class Erasures {
         "a checker held the role before the request was made",
         "role_since",
       );
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -454,7 +458,7 @@ export class Erasures {
     if (!r.opens_at || r.closed_at) throw new ConflictError("the data cannot be closed now");
     this.open(r.opens_at);
     this.told(r.told_request_at && r.told_close_at);
-    const row = await this.o.kernel.mutate(
+    const row = await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -501,7 +505,7 @@ export class Erasures {
       throw new ConflictError("the purge cannot be started now");
     this.open(r.purge_at);
     this.told(r.told_purge_at);
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -533,7 +537,7 @@ export class Erasures {
   private async enter(ctx: KernelContext, id: string): Promise<void> {
     const { row: r, approvals } = await this.peek(ctx, id);
     if (r.register_no !== null) return;
-    const extra = await this.o.kernel.read(
+    const extra = await this.kernel.read(
       ctx,
       async (tx) => (await this.handler(r.kind).registerExtra?.(tx, this.work(r))) ?? {},
     );
@@ -549,7 +553,7 @@ export class Erasures {
       evidence: this.evidence(r, approvals),
       extra,
     });
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         await tx.query(
@@ -608,7 +612,7 @@ export class Erasures {
     id: string,
     state: "cancelled" | "lapsed",
   ): Promise<Row | null> {
-    const row = await this.o.kernel.mutate(
+    const row = await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -648,7 +652,7 @@ export class Erasures {
     if (ctx.tenantId === PLATFORM_TENANT_ID) return [];
     this.alone(ctx);
     const open = (
-      await this.o.kernel.read(ctx, (tx) =>
+      await this.kernel.read(ctx, (tx) =>
         tx.query<Row>(
           "select * from tenancy.erasure where ended_at is null and product = $1 order by requested_at, id",
           [this.o.product],
@@ -714,7 +718,7 @@ export class Erasures {
     const handler = this.handler(r.kind);
     if (r.register_no === null) await this.enter(ctx, r.id);
     if (r.held_at && (await this.recheck(ctx, r))) return { state: "held", batches: 0 };
-    const steps = await this.o.kernel.read(ctx, (tx) =>
+    const steps = await this.kernel.read(ctx, (tx) =>
       tx.query<{ place: string }>(
         "select place from tenancy.erasure_step where erasure_id = $1 and finished",
         [r.id],
@@ -744,7 +748,7 @@ export class Erasures {
   /** One that is held: whether it still is, and why. Written only when that has changed. */
   private async recheck(ctx: KernelContext, r: Row): Promise<ErasureStop | null> {
     const on = await this.switchedOn(r);
-    const why = await this.o.kernel.read(ctx, (tx) => this.stop(tx, r, on));
+    const why = await this.kernel.read(ctx, (tx) => this.stop(tx, r, on));
     if (why !== r.held_why) await this.hold(ctx, r.id, why);
     return why;
   }
@@ -753,7 +757,7 @@ export class Erasures {
     if (!row.ended_at && !row.held_at) await this.hold(ctx, id, "unknown");
   }
   private async hold(ctx: KernelContext, id: string, why: ErasureStop | null): Promise<void> {
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         const { row } = await this.load(tx, id, true);
@@ -784,7 +788,7 @@ export class Erasures {
     size: number,
   ): Promise<"held" | "over" | "more" | "finished"> {
     const on = await this.switchedOn(r);
-    return this.o.kernel.mutate(
+    return this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -830,7 +834,7 @@ export class Erasures {
 
   /** Every place is counted again. Only zeros, and what stays for a reason, end as done. */
   private async end(ctx: KernelContext, id: string, handler: ErasureHandler): Promise<string> {
-    const row = await this.o.kernel.mutate(
+    const row = await this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -917,7 +921,7 @@ export class Erasures {
   async settleRegister(contextFor: (tenantId: string) => KernelContext): Promise<number> {
     let n = 0;
     for (const e of await this.o.register.unclosed()) {
-      const r = await this.o.kernel.read(contextFor(e.tenantId), (tx) =>
+      const r = await this.kernel.read(contextFor(e.tenantId), (tx) =>
         tx.query<{ end_state: ErasureEndState }>(
           "select end_state from tenancy.erasure where id = $1 and product = $2 and ended_at is not null",
           [e.erasureId, this.o.product],
@@ -967,7 +971,7 @@ export class Erasures {
     if (e.product !== this.o.product) throw new NotFoundError(`the product ${e.product} here`);
     const kind = e.kind!;
     const handler = this.handler(kind);
-    return this.o.kernel.mutate(
+    return this.kernel.mutate(
       ctx,
       async (tx) => {
         await lockErasures(tx);
@@ -1074,7 +1078,7 @@ export class Erasures {
         const why = String(meta?.refusal ?? code)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "_");
-        await this.o.kernel
+        await this.kernel
           .mutate(
             this.service(at.tenantId),
             (tx) =>
@@ -1155,7 +1159,7 @@ export class Erasures {
 
   private people(ctx: KernelContext, via: ErasureVia): Promise<ErasurePerson[]> {
     if (via === "tenant" && this.o.people) return this.o.people(ctx.tenantId);
-    return this.o.kernel.read(
+    return this.kernel.read(
       // The platform's list is not the caller's to read.
       via === "platform" ? erasureRegisterContext("svc_erasure") : ctx,
       listedPeople,
@@ -1336,7 +1340,7 @@ export class Erasures {
     return { row, approvals };
   }
   private peek(ctx: KernelContext, id: string) {
-    return this.o.kernel.read(ctx, (tx) => this.load(tx, id));
+    return this.kernel.read(ctx, (tx) => this.load(tx, id));
   }
 
   private async step(tx: Tx, sql: string, values: readonly unknown[]): Promise<Row> {
@@ -1393,7 +1397,7 @@ export class Erasures {
       closing: "told_close_at",
       purging: "told_purge_at",
     }[notice];
-    await this.o.kernel.mutate(
+    await this.kernel.mutate(
       ctx,
       async (tx) => {
         await tx.query(

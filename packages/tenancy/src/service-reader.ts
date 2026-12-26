@@ -5,6 +5,7 @@
 // its `tenant_id`, and each read that returned rows is ledgered in every tenant it touched (one
 // `platform.service_read` entry per tenant, with the role, table and row count), so a tenant's
 // ledger shows each time a platform worker looked at its data.
+import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { SERVICE_READER_ROLES, type ServiceReaderRole } from "@infrabyx/contracts/roles";
 import { serviceReaderContext } from "./context.js";
@@ -72,7 +73,7 @@ export class ServiceReader {
       tenants.set(r.tenant_id, (tenants.get(r.tenant_id) ?? 0) + 1);
     }
     for (const [tenantId, n] of tenants)
-      await this.o.kernel.mutate(
+      await inClosedWorkspaces(this.o.kernel).mutate(
         this.tenantContext(tenantId),
         async (tx) => {
           await this.o.audit.record(tx, {

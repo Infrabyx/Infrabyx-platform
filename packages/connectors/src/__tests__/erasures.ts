@@ -25,7 +25,9 @@ export async function erasureBench() {
   const kms = new LocalKms();
   const [A, B] = [newId("tnt"), newId("tnt")];
   const [ADMIN, CHECK, OFFICER] = [newId("usr"), newId("usr"), newId("usr")];
-  const role = (id: string) => (id === ADMIN ? "ORG_ADMIN" : "ORG_CHECKER");
+  const [OWNER, CHECK2] = [newId("usr"), newId("usr")];
+  const role = (id: string) =>
+    id === ADMIN ? "ORG_ADMIN" : id === OWNER ? "ORG_OWNER" : "ORG_CHECKER";
   const at = (id: string): KernelContext =>
     id === OFFICER
       ? platformContext(["PLT_SECURITY_OFFICER"], "tnt_platform", id)
@@ -54,6 +56,8 @@ export async function erasureBench() {
   for (const [id, tenant, r] of [
     [ADMIN, A, "ORG_ADMIN"],
     [CHECK, A, "ORG_CHECKER"],
+    [OWNER, A, "ORG_OWNER"],
+    [CHECK2, A, "ORG_CHECKER"],
     [OFFICER, "tnt_platform", "PLT_SECURITY_OFFICER"],
   ]) {
     await db.admin.query('insert into tenancy."user" (id, idp_subject) values ($1, $2)', [
@@ -148,6 +152,19 @@ export async function erasureBench() {
       await erasures.close(at(CHECK), claims(CHECK), x);
       return x;
     },
+    /** The whole of workspace A: two people approve, and it closes after seven days. */
+    async closedWorkspace(): Promise<ErasureRef> {
+      const { id } = await bench.requestWorkspace();
+      const x = { id, tenantId: A };
+      for (const c of [CHECK, CHECK2]) await erasures.approve(at(c), claims(c), x);
+      await bench.age(id, 120);
+      await bench.run();
+      await bench.age(id, 48);
+      await erasures.close(at(CHECK), claims(CHECK), x);
+      return x;
+    },
+    requestWorkspace: () =>
+      erasures.request(at(OWNER), claims(OWNER), { kind: "workspace", tenantId: A, targets: [A] }),
     /** 30 days later, started by a person. */
     async started(x: ErasureRef): Promise<ErasureRef> {
       await bench.age(x.id, 28 * 24);
@@ -162,6 +179,9 @@ export async function erasureBench() {
     async restored(x: ErasureRef) {
       const tables: [string, string][] = [
         ["connectors.object_erasure", "erasure_id"],
+        ["connectors.workspace_erasure_part", "erasure_id"],
+        ["connectors.customer_account_erasure", "erasure_id"],
+        ["tenancy.workspace_closure", "erasure_id"],
         ["tenancy.erasure_step", "erasure_id"],
         ["tenancy.erasure_approval", "erasure_id"],
         ["tenancy.erasure", "id"],
