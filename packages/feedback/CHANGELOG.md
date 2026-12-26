@@ -1,5 +1,28 @@
 # @infrabyx/feedback
 
+## 1.3.6
+
+### Patch Changes
+
+- 1f91abd: A migration says what an erased workspace leaves in the tables of this package. Off until the owner's yes (PR-LD-20, R1-D-674).
+- Updated dependencies [33512bd]
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/tenancy@1.58.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/ai@1.5.6
+  - @infrabyx/crypto@1.24.2
+  - @infrabyx/ui@1.34.1
+
 ## 1.3.5
 
 ### Patch Changes

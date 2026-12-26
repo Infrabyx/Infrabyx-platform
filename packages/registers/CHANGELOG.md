@@ -1,5 +1,23 @@
 # @infrabyx/registers
 
+## 1.4.4
+
+### Patch Changes
+
+- 1f91abd: A migration says what an erased workspace leaves in the tables of this package. Off until the owner's yes (PR-LD-20, R1-D-674).
+- Updated dependencies [33512bd]
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/tenancy@1.58.0
+  - @infrabyx/crypto@1.24.2
+  - @infrabyx/regcalc@1.11.0
+
 ## 1.4.3
 
 ### Patch Changes

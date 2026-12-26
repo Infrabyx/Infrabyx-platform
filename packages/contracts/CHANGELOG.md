@@ -1,5 +1,14 @@
 # @infrabyx/contracts
 
+## 1.110.0
+
+### Minor Changes
+
+- 33512bd: `ErasureHandler.eraseBatch` may answer `passed`: how many it looked at and left (R1-D-672).
+- cb115e1: The types and floors of an erasure, all switched off (R1-D-667).
+- 2db5ac6: STORAGE: `previewErasure`, `ObjectErasureOptions` with `only` and `notAfter`, and `uploads` and `found` in the answer of `eraseObject`. `ErasureHandler.ready`, asked before a start (PR-LD-24, R1-D-673).
+- 1f91abd: `inClosedWorkspaces`: the kernel for the few jobs that go on in a closed workspace. STORAGE: `erasableKeys`, optional (PR-LD-20, R1-D-674).
+
 ## 1.109.0
 
 ### Minor Changes

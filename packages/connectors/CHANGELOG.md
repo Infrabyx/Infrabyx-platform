@@ -1,5 +1,30 @@
 # @infrabyx/connectors
 
+## 1.75.0
+
+### Minor Changes
+
+- 33512bd: `accountErasure`, `unusedAccountErasure` and `unusedAccounts` of the customer sign-in: handlers that erase one account (Keycloak, ZITADEL and the fake), or accounts nobody ever signed in to (Keycloak and the fake). On ZITADEL an erasure ends as `incomplete`: its event store keeps the phone number or address. Off until the owner's yes. Migration `connectors/0027`. A session that the platform could not note is ended at the provider (PR-LD-17, R1-D-672).
+- 2db5ac6: `objectErasure`: a handler that erases stored files by their keys, for `Erasures` of `@infrabyx/tenancy`. Off until the owner's yes. `S3Storage.previewErasure`, and `only` and `notAfter` for `eraseObject`. `eraseObject` ends uploads in parts under the key too, so its role needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. Migration `connectors/0028` (PR-LD-24, R1-D-673).
+- 1f91abd: `workspaceErasure`: a handler that erases a whole workspace: files, search entries, customers' accounts, the product's own places, and every table. Off until the owner's yes. `S3Storage.erasableKeys`. Migration `connectors/0029` (PR-LD-20, R1-D-674).
+
+### Patch Changes
+
+- Updated dependencies [33512bd]
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/tenancy@1.58.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/crypto@1.24.2
+
 ## 1.74.0
 
 ### Minor Changes

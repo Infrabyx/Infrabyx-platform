@@ -1,5 +1,23 @@
 # @infrabyx/audit
 
+## 1.16.0
+
+### Minor Changes
+
+- 1f91abd: The checks and anchors of the ledger go on in a workspace that an erasure closed: `AuditSweep` asks `TenantSweep` for them by itself. Migration `audit/0016` says which tables stay (PR-LD-20, R1-D-674).
+
+### Patch Changes
+
+- Updated dependencies [33512bd]
+- Updated dependencies [cb115e1]
+- Updated dependencies [cb115e1]
+- Updated dependencies [2db5ac6]
+- Updated dependencies [1f91abd]
+- Updated dependencies [1f91abd]
+  - @infrabyx/contracts@1.110.0
+  - @infrabyx/config@1.52.0
+  - @infrabyx/crypto@1.24.2
+
 ## 1.15.2
 
 ### Patch Changes
