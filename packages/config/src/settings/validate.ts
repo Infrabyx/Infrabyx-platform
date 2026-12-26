@@ -248,6 +248,25 @@ function changeAtErrors(def: SettingDef): string[] {
   }
   return out;
 }
+/** As `tenancy.approval_request.action` takes it. */
+const ACTION = /^(?=.{3,120}$)[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
+/** `approvalActions` (PR-FBX-1011): the product's own approval actions that may carry the value. */
+function approvalActionErrors(def: SettingDef): string[] {
+  const at = `${def.key}: approvalActions`;
+  const actions: unknown = def.approvalActions;
+  if ((!def.mc && !def.mcDeactivate) || def.locked)
+    return [`${at} needs maker-checker (mc) on a key that is not locked`];
+  if (!Array.isArray(actions) || actions.length < 1 || actions.length > 8)
+    return [`${at} has 1 to 8 actions`];
+  const out: string[] = [];
+  if (!actions.every((a) => typeof a === "string" && ACTION.test(a)))
+    out.push(`${at} holds action names such as com.policy.loosen`);
+  if (new Set(actions).size !== actions.length) out.push(`${at} names an action twice`);
+  if (actions.includes("settings.setting.change"))
+    out.push(`${at}: settings.setting.change always applies and is not named`);
+  return out;
+}
 const isRole = (r: unknown): boolean => typeof r === "string" && ROLE.test(r);
 
 function metadataErrors(def: SettingDef): string[] {
@@ -279,6 +298,7 @@ function metadataErrors(def: SettingDef): string[] {
     if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerRole needs maker-checker (mc)`);
     if (!ROLE.test(def.checkerRole)) out.push(`${k}: checkerRole is a role name`);
   }
+  if (def.approvalActions !== undefined) out.push(...approvalActionErrors(def));
   if (def.checkerLevels !== undefined) {
     const levels = def.checkerLevels;
     if (!def.mc && !def.mcDeactivate) out.push(`${k}: checkerLevels needs maker-checker (mc)`);

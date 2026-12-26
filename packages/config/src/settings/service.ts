@@ -1417,8 +1417,9 @@ export class SettingsService {
    * days and mode (IPB-UX-013). As with `applyApproved`, the caller is the approval's executor.
    *
    * For a key that only the system changes (`change: ["system"]`, no `mc`), so that the product's
-   * action is the one way to it. A key under the platform's maker-checker is refused: its checkers
-   * approve the version itself (`propose`, `submit`), as the database guard asks.
+   * action is the one way to it, or for a key under maker-checker whose `approvalActions` name the
+   * product's action (PR-FBX-1011). Any other key under the platform's maker-checker is refused: its
+   * checkers approve the version itself (`propose`, `submit`), as the database guard asks.
    */
   async scheduleApproved(
     tx: Tx,
@@ -1443,9 +1444,10 @@ export class SettingsService {
         detail: `${def.key} is platform-locked`,
         meta: { key: def.key },
       });
-    if (def.mc || def.mcDeactivate || !def.change.every((c) => c === "system"))
+    const named = (def.approvalActions?.length ?? 0) > 0;
+    if (!named && (def.mc || def.mcDeactivate || !def.change.every((c) => c === "system")))
       throw new IpbError("IPB-UX-014", {
-        detail: `${def.key}: only a key that the system alone changes is scheduled by a product's own approval; propose and submit a version`,
+        detail: `${def.key}: only a key that the system alone changes, or whose approvalActions name the action, is scheduled by a product's own approval; propose and submit a version`,
         meta: { key: def.key },
       });
     const chosen =

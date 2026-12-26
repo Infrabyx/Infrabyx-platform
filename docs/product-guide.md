@@ -4220,7 +4220,7 @@ await exports.decide(approverCtx, approvalId, "approve", stepUp);
 ## 7ma. Limits per group, dated settings and self-service workspaces (24 December 2026; R1-D-608)
 
 - **A provider's limits (PR-OH-33).** `new EndpointLimits({ contacts: { perSecond: 10 }, rest: { perHour: 100 } })`; `take(group)` gives 0 or the milliseconds to wait. `createEgress({ …, endpointLimits: { limits, groupOf } })` does it for every call: it waits up to 10 seconds, then fails with `IPB-PORT-002` and `retryAfterMs`. The count is kept by one process: with several senders, give each its share. `ipAllowed(address, networks)` is exported (IPv4).
-- **A value your own approval decided (PR-FBX-103).** `settings.scheduleApproved(tx, { key, tier, scopeId, value, effectiveFrom?, reason? }, requestId)` schedules it in your transaction, never before the key's `minNoticeDays` (`IPB-UX-013`). Register such a key with `change: ["system"]` and `mc: false`: your action is then the only way to it. **Check this now if you call `applyApproved` from an action of your own on a key under maker-checker:** once the database guard is loaded (`infrabyx-migrate --settings`), it accepts only the platform's own request for such a key and refuses yours.
+- **A value your own approval decided (PR-FBX-103).** `settings.scheduleApproved(tx, { key, tier, scopeId, value, effectiveFrom?, reason? }, requestId)` schedules it in your transaction, never before the key's `minNoticeDays` (`IPB-UX-013`). Register such a key with `change: ["system"]` and `mc: false`: your action is then the only way to it. **Check this now if you call `applyApproved` from an action of your own on a key under maker-checker:** once the database guard is loaded (`infrabyx-migrate --settings`), it accepts only the platform's own request for such a key and refuses yours. Since §7na you can name your action on the key.
 - **Notice days hold everywhere.** `set` on a key with `minNoticeDays` and no checker used to change it at once. It now answers `IPB-UX-014`: use `propose` and `submit`.
 - **A date setting (PR-FBX-107).** `type: "date"` already existed. It now also refuses a day that does not exist, such as 30 February.
 - **A workspace the customer opens (PR-LD-16).** `TenantBootstrap.openSelfServe(ctx, tenant, { signUpId, origin, plan, segment, publish })`, for LawDocs and LawDocsComply. The tenant and the event are one transaction. Confirm the person's address and limit new workspaces before you call it. `plan` and `segment` are codes, never free text. Replace `provision` with a made-up request id.
@@ -4381,6 +4381,49 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
   could be read". Show a line with a low `confidence` beside its place in the picture, and let a person confirm amounts and numbers.
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
+
+## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`; patch of `ui`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010; R1-D-648 to R1-D-651)
+
+**Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
+
+**A checker reads what a request would do (PR-FBX-115).** `diff` of a request above INTERNAL keeps the names of the changed fields only. The person who may decide it now can open the values:
+
+```ts
+const { record, payload } = await approvals.openForChecker(ctx, requestId);
+```
+
+- **The rule is the one of `decide`:** the request is pending, the person may decide at the level now open, is not its maker, and has not decided yet. Anyone else is refused. An agent (`IPB-SEC-004`), a service, an elevated or a break-glass session (`IPB-SEC-005`) never gets it.
+- **Each call writes `approvals.request.open` in the ledger,** with the request's id and no value, before it answers. So call it when the person opens the request, not for a list, and never inside `kernel.mutate`: there it is refused.
+- `payload` is your own data and may be of any class. Show it, and keep it out of logs, URLs and caches.
+
+**An approval of your own may carry a setting's value (PR-FBX-1011).** Name the action on the key, and the settings guard accepts its approved request:
+
+```ts
+const def: SettingDef = {
+  ...asToday, // your key, under maker-checker
+  approvalActions: ["com.policy.loosen"], // 1 to 8 actions of yours
+};
+```
+
+- **The request's payload must show `key`, `tier`, `scopeId` and `value` at its top level,** exactly as they will be stored, and it must be of class INTERNAL or lower. The database compares these four; it cannot read a sealed payload.
+- Then apply it with `applyApproved` or, for a later day, `scheduleApproved`, inside the executor as before. The guard still asks for enough approvals, the end of the delay, and that the request is used once.
+- Only the registry can name an action. A key without `approvalActions` works as before.
+
+**Events of returns and of bureau files (PR-FBX-112, PR-FBX-114 (1)).** Strict shapes with the Specification's keys:
+
+| Events                                                                                                                                        | Check                           | Key                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------- |
+| `ReturnDue`, `ReturnGenerated`, `ReturnValidated`, `ReturnRevised`                                                                            | `REPORTING_EVENTS[name].schema` | `reportingIdempotencyKey` |
+| `BureauFileGenerated`, `BureauFileSubmitted` (regulated), `BureauRejectionReceived`, `BureauCorrectionRequested`, `BureauCorrectionCompleted` | `BUREAU_EVENTS[name].schema`    | `bureauIdempotencyKey`    |
+
+- A bureau event carries references and counts, never an account number, a name or a rejected value. `bureauPersonalDataProblems(data)` says what is wrong before you publish.
+- **`ReturnStatusUpdated` takes `legal_entity_id` and `run_no`,** and both join the key when they are there. Send them from your first event on, or from the first event of a new period: an event with them and one without have different keys, so the same status would count twice.
+
+**One row's history (PR-FBX-116).** `capture.row(ctx, { table: "books.journal", rowKey: { id } })`, or `selectRowCapture(tx, …)` in your own transaction. The newest first, 50 unless you give a `limit` up to 500, and `beforeSeq` for the next page. It uses the index, whatever the size of the table. `rowKey` holds the same key columns as the registration, or it finds nothing.
+
+**The root of `ui` (PR-FBX-1010)** now only re-exports, and names what it takes from a client component. Next.js can then leave out what a page does not use; take the setting for `@infrabyx/ui` out of your public site's build again and measure.
+
+**PR-FBX-1012** was there already: `scheduleApproved` (§7ma).
 
 ## 7mz. Payment pages, settlements and billing events (minor of `contracts`, `connectors`; PR-OH-41, PR-OH-42, PR-OH-43; R1-D-644, R1-D-645, R1-D-646)
 

@@ -3,7 +3,9 @@
 // component stylesheet in `@infrabyx/ui/styles.css` (token stylesheets: `@infrabyx/ui/tokens/<product>.css`;
 // the opt-in workbench style: `@infrabyx/ui/workbench.css` with `data-ibx-style="workbench"`).
 // The search logic without React, for the browser, is `@infrabyx/ui/search`.
-export const PACKAGE_NAME = "@infrabyx/ui" as const;
+// Only re-exports here, and a client component's by name (PR-FBX-1010): Next.js then takes this file
+// as a list (`optimizePackageImports`), and a page ships the client components it uses.
+export { PACKAGE_NAME } from "./package-name.js";
 export * from "./components/shell.js";
 export * from "./components/footer.js";
 export * from "./components/forms.js";
@@ -22,7 +24,14 @@ export * from "./components/templates.js";
 export * from "./components/table-views.js";
 export * from "./components/keyboard-map.js";
 export * from "./components/data-grid-core.js";
-export * from "./components/data-grid.js";
+export {
+  ColumnMapper,
+  DataGrid,
+  DataGridView,
+  type ColumnMapperProps,
+  type DataGridProps,
+  type DataGridViewProps,
+} from "./components/data-grid.js";
 export * from "./components/nav-core.js";
 export * from "./components/nav-checks.js";
 export * from "./components/nav.js";

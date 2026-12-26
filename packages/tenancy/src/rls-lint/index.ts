@@ -70,6 +70,9 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // Staff elevation (tenancy/0043, R1-D-560): the modules and access of an open grant, only to its own
   // actor in its own tenant.
   "tenancy.elevation_scope",
+  // One row's captured changes (audit/0014, R1-D-650): the transaction's own tenant's, as the
+  // table's own policy lets both roles read them; nothing without a tenant.
+  "audit.row_changes",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 
