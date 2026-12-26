@@ -556,7 +556,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 /* R2c (R1-D-488): the full DataTable, the bulk bar, the virtual table, the tab bar, the sheet and
    the sidebar drawer below 48rem. */
 .ibx-table-wrap--sticky { max-height: min(70vh, 36rem); overflow: auto; }
-.ibx-table-wrap--sticky thead th { z-index: 2; }
+.ibx-table-wrap--sticky thead th { z-index: 3; }
 .ibx-table__row--link { position: relative; cursor: pointer; }
 .ibx-table__rowlink { color: var(--color-link); font-weight: 600; text-decoration: underline; text-underline-offset: 0.15em; }
 .ibx-table__rowlink::after { content: ""; position: absolute; inset: 0; }
@@ -564,6 +564,8 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-table__rowlink:focus-visible { outline: none; }
 .ibx-table__rowlink:focus-visible::after { outline: var(--focus-width) solid var(--color-focus); outline-offset: -2px; }
 .ibx-table__select, .ibx-table__actions { position: relative; z-index: 1; }
+/* A control in any other cell lies above the row's link (PR-EQ-062); ":where", so that a control's own position wins. */
+:where(.ibx-table__row--link :is(a:not(.ibx-table__rowlink), button, input, select, textarea, label, summary, [role="button"], [tabindex])) { position: relative; z-index: 1; }
 .ibx-table th.ibx-table__select, .ibx-table td.ibx-table__select { width: 3rem; min-width: 3rem; padding-right: 0; }
 .ibx-table__check { width: 1.25rem; height: 1.25rem; margin: 0; vertical-align: middle; accent-color: var(--color-primary); }
 .ibx-table .ibx-table__actions { width: 1%; white-space: nowrap; text-align: right; }
@@ -574,10 +576,10 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-table th[aria-sort="ascending"] .ibx-table__sortmark, .ibx-table th[aria-sort="descending"] .ibx-table__sortmark { color: var(--color-text); font-weight: 700; }
 .ibx-table__empty td { padding: var(--space-6) var(--space-3); }
 .ibx-table--pin-first tr > :first-child,
-.ibx-table--pin-first.ibx-table--select tr > :nth-child(2) { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
+.ibx-table--pin-first.ibx-table--select tr > :nth-child(2) { position: sticky; left: 0; z-index: 2; background: var(--color-surface); }
 .ibx-table--pin-first.ibx-table--select tr > :nth-child(2) { left: 3rem; }
 .ibx-table--pin-first thead tr > :first-child,
-.ibx-table--pin-first.ibx-table--select thead tr > :nth-child(2) { z-index: 3; }
+.ibx-table--pin-first.ibx-table--select thead tr > :nth-child(2) { z-index: 4; }
 .ibx-table--pin-first tr > :first-child:not(.ibx-table__select),
 .ibx-table--pin-first.ibx-table--select tr > :nth-child(2) { box-shadow: inset -1px 0 0 var(--color-border); }
 .ibx-table tbody tr.ibx-vtable__pad { height: 0; }

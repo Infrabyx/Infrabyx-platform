@@ -786,7 +786,8 @@ export class PgKernel implements MutationKernel {
 
   constructor(opts: PgKernelOptions) {
     this.pool = opts.pool;
-    if (opts.connections) configurePool(opts.pool, opts.connections);
+    // Also without settings: from here on a lost idle connection does not stop the process (PR-UDF-159).
+    configurePool(opts.pool, opts.connections ?? {});
     this.role = opts.role ?? "app_rw";
     this.readRole = opts.readRole ?? this.role;
     this.audit = opts.audit;

@@ -4410,6 +4410,14 @@ new DocumentIssuer({ ...options, hasher });
 - **`vendorEventId` of Brevo and MSG91 has a new form.** An event that the vendor repeats across the upgrade can reach you twice.
 - **In your own code:** never store or ledger a plain hash of a phone number, PAN, birth date or address, and pass no such value alone in `before` or `after` of a ledger entry. In a sealed approval payload whose values can be guessed, add a random `nonce`.
 
+**A lost database connection does not stop your process (PR-LD-44, PR-UDF-159; minor of `contracts`, patch of `tenancy`; R1-D-657).** Upgrade, and that is all, for every pool that a `PgKernel` or another platform package uses. The transaction still fails, and the next one takes a new connection.
+
+- You may remove your own listeners. If you keep `pool.on("error", …)`, yours hears the idle losses and the platform does not log them.
+- Watch `db_pool_problem_total` with the kinds `lent_error` and `idle_error`. A few at a restart of the database are normal.
+- A pool that only your own code uses, and a `pg.Client`, still need a listener.
+
+**Two small ones (R1-D-657).** `DataTable` with `rowHref`: a control in any cell can be pressed, so remove your line of CSS (PR-EQ-062). `FakeLender`: the certificate number never reads as an Aadhaar number (PR-UDF-149).
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
