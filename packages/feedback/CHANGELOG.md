@@ -1,5 +1,24 @@
 # @infrabyx/feedback
 
+## 1.3.5
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [4333eb1]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/ui@1.34.0
+  - @infrabyx/ai@1.5.5
+  - @infrabyx/crypto@1.24.1
+
 ## 1.3.4
 
 ### Patch Changes

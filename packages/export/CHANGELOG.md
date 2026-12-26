@@ -1,5 +1,22 @@
 # @infrabyx/export
 
+## 1.28.0
+
+### Minor Changes
+
+- 807403f: `ExportService.listOwn`: a person's own requests with their archive. `goldenArchive` takes `openSealed` (PR-LD-49).
+- b4b7170: The look of a paper: face, text size, line spacing, one colour and a logo in `toPdf`, `toDocx` and `blocksToHtml`, a style sheet and typefaces for the page (PR-UDF-156, PR-LD-43). `renderPdf` with `keep: false` (PR-OH-45).
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.27.10
 
 ### Patch Changes

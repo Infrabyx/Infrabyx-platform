@@ -1,5 +1,27 @@
 # @infrabyx/seed
 
+## 1.8.0
+
+### Minor Changes
+
+- 2315067: The seed reads `DB_SSL_MODE` and `DB_SSL_CA_REF` (PR-LD-51).
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [228ab8b]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/audit@1.15.2
+  - @infrabyx/crypto@1.24.1
+
 ## 1.7.12
 
 ### Patch Changes

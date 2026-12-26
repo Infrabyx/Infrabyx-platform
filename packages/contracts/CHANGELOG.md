@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.109.0
+
+### Minor Changes
+
+- 807403f: `CollectionActivityLogged` without an allocation, facts on `InterestCertificateIssued`, `total_repayable` in an offer (PR-UDF-151, 152, 160). `CustomerIdentityPort.accountLogin` (PR-LD-48).
+- b4b7170: `PdfPort.bundle` joins files with a strip, bookmarks and an index (PR-EQ-063); `DocgenPort.renderHtmlBytes` gives a PDF back and keeps nothing (PR-OH-45). Both are optional in the port.
+
 ## 1.108.0
 
 ### Minor Changes
