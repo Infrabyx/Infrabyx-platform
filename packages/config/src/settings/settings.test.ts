@@ -317,9 +317,20 @@ describe("a company's first value for theme and row height (PR-LDC-81)", () => {
       expect(await read()).toBe(theirs);
     },
   );
-  it("is no way to set another person's value, or another company's", async () => {
+  it.each(["a11y.display.theme", "ux.density", "a11y.text.scale"])(
+    "%s: an owner sets it too, for the company only (PR-LD-47)",
+    async (key) => {
+      const { svc } = setup();
+      const owner = ctxFor(["ORG_OWNER"]);
+      const value = key === "a11y.text.scale" ? 125 : key === "ux.density" ? "compact" : "light";
+      expect(await svc.set(owner, key, company, value)).toMatchObject({ status: "applied" });
+      const entity = { tier: "ENTITY" as const, scopeId: "ent_a" };
+      expect(await codeAsync(svc.set(owner, key, entity, value))).toBe("IPB-UX-011");
+    },
+  );
+  it.each(["ORG_ADMIN", "ORG_OWNER"])("gives %s no way to set another's value", async (role) => {
     const { svc } = setup();
-    const admin = ctxFor(["ORG_ADMIN"]);
+    const admin = ctxFor([role]);
     for (const at of [
       { tier: "USER" as const, scopeId: "usr_other" },
       { tier: "TENANT" as const, scopeId: "tnt_b" },

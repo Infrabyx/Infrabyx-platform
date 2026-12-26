@@ -496,6 +496,12 @@ export interface ProductLook {
   fonts?: Readonly<Partial<TokenSet["fonts"]>>;
   /** In place of the product's own shape. */
   shape?: Shape;
+  /**
+   * What stays the look's when a customer sets a primary of its own (PR-LD-46): `panel`, the side
+   * panel with its texts, its current row and its lines. For a page that shows the panel in the
+   * product's colour for everybody; the contrast is then measured on that panel.
+   */
+  keeps?: readonly "panel"[];
 }
 
 export interface TokenSet {
@@ -673,6 +679,7 @@ const OF_PRIMARY: ReadonlySet<string> = new Set<ColourToken | SideColour>([
   // The tint too: links are read on it.
   ...(["panel-current", "panel-line", "tint"] as const),
 ]);
+const OF_PANEL = ["panel", "on-panel", "on-panel-muted", "panel-current", "panel-line"] as const;
 const OF_ACCENT: ReadonlySet<string> = new Set<ColourToken | SideColour>([
   ...(["accent", "on-accent", "tint"] as const),
 ]);
@@ -773,9 +780,11 @@ export function buildTheme(
   const same = (k: "primary" | "accent", of: ProductIdentity) =>
     id[k].toUpperCase() === of[k].toUpperCase();
   /** What the look names and a tenant's own colour replaces. */
+  const keepsPanel = look?.keeps?.includes("panel") ?? false;
   const gone = (name: string) =>
-    (OF_PRIMARY.has(name) && !same("primary", product0)) ||
-    (OF_ACCENT.has(name) && !same("accent", product0));
+    !(keepsPanel && (OF_PANEL as readonly string[]).includes(name)) &&
+    ((OF_PRIMARY.has(name) && !same("primary", product0)) ||
+      (OF_ACCENT.has(name) && !same("accent", product0)));
   const own = OWN_THEMES[product]?.[theme];
   const n = lookNeutrals({ ...NEUTRALS[theme], ...own?.neutrals }, set);
   const brand: Partial<NonNullable<OwnTheme["brand"]>> = {
@@ -866,13 +875,17 @@ export function buildTheme(
       steps(from).map((pct) => mixColour(n.text, n.surface, pct / 100)),
       readers,
     );
+  const fillOf = (brand: string) =>
+    product === "FBX" && brand === PRODUCT_IDENTITY.FBX.primary
+      ? FBX_PANEL_FILL[theme]
+      : panelFill(brand, primary, theme, n.surface);
+  const { panel, "on-panel": onPanel, "on-panel-muted": onPanelMuted } = fillOf(product0.primary);
   const colours: Record<ColourToken, string> = {
     ...base,
     ...chartColours(theme, closestSurface(n)),
     ...(own ? { "chart-4": nearestCompliant(own.chart4, n.surface, CONTRAST_MIN.ui) } : {}),
-    ...(product === "FBX" && id.primary === PRODUCT_IDENTITY.FBX.primary
-      ? FBX_PANEL_FILL[theme]
-      : panelFill(id.primary, primary, theme, n.surface)),
+    ...fillOf(id.primary),
+    ...(keepsPanel ? { panel, "on-panel": onPanel, "on-panel-muted": onPanelMuted } : {}),
     "border-control": BORDER_CONTROL[theme],
     "primary-tint": tint,
     hover: mix(5, ["text", "text-muted", "primary", "focus"]),

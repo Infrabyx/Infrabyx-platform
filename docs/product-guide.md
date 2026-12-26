@@ -4397,7 +4397,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 
 ## 7nd. The look of 26 December (R1-D-666)
 
-Minor of `ui` and `cms`. No migration, no setting. What several products asked for is built once.
+Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.
 
 **For everybody**
 
@@ -4411,6 +4411,7 @@ Minor of `ui` and `cms`. No migration, no setting. What several products asked f
 - **Phone bar (PR-EQ-058, PR-LD-36):** `TabBar` takes a `count` on an entry. `more: { current: true }` marks "More" when the open page is behind it. While the sheet is open, the mark stands on "More". The sheet now ends above the bar, so the bar stays in reach.
 - **The second line of an entry (PR-LD-37):** in `SidebarNav`, `ModuleSwitcher` and the menus the press area and the mark now cover both lines. Remove your own style for it.
 - **Required file (PR-LD-41):** `FileDrop` writes "(required)" in words. Take it out of your label.
+- **A look whose side panel stays (PR-LD-46):** put `keeps: ["panel"]` in your `ProductLook` when your pages show the panel in your colour for every customer. A customer's own primary then leaves the panel, its texts, its current row and its lines alone, and the guard measures your colours on that panel.
 - **Texts that changed:** a link that opens a new tab now reads "(opens in a new tab)". A test that looks for "(opens in new tab)" needs the new words.
 
 **`TopBarPanel` (PR-EQ-058):** `sections` for more than one list, each with a heading; `aside` for one button beside the title. `rows` is optional then.
@@ -4473,7 +4474,7 @@ Minor of `ui` and `cms`. No migration, no setting. What several products asked f
 - **Open inbox items follow the case (PR-EQ-061; minor of `workflow`):** `inbox.reassignFor(tx, module, recordRef, from, to)` in your own transaction. It gives the number moved; `ConflictError` means that an item must not be shown to the new person. It sends no notice.
 - **A later start from your check (PR-EQ-059; minor of `rules`):** `publishCheck` may return `{ effectiveFrom }`. An earlier day than the approved one is refused with `IPB-RULE-003`.
 - **`staff.key_added` has `removed_at` (PR-EQ-057; minor of `notify`):** use it in your text for a key that is gone again. It is empty for a key that is still there.
-- **Theme, density and text size for the organisation (PR-LD-40; minor of `config`):** set `a11y.display.theme`, `ux.density` or `a11y.text.scale` at `TENANT`, as `ORG_ADMIN`. A person's own choice wins.
+- **Theme, density and text size for the organisation (PR-LD-40; minor of `config`):** set `a11y.display.theme`, `ux.density` or `a11y.text.scale` at `TENANT`, as `ORG_ADMIN` or `ORG_OWNER` (PR-LD-47). A person's own choice wins.
 - **Your own roles for the look (PR-UDF-154; minor of `brand`):** `new TenantBrandLayers({ ..., makerRoles: ["UDF_RE_ADMIN"] })`. `layers.makers` lists who may propose; another person approves, as before.
 - **The same last part under two parent pages (PR-LD-39; minor of `cms`):** `/compliance/rbi` and `/registration/rbi`.
 - **The contact form's text (PR-LD-42; minor of `consent`):** the default is now "{{product_name}} may use these details to reply to me, as the Privacy Notice explains." A text that you have stored stays. Show it so, and give the whole text as the label of the box:
