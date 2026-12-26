@@ -99,7 +99,9 @@ describe.skipIf(!exe && !process.env["CI"])("frame, text size and switches in a 
       await p.getByRole("button", { name: "More" }).click();
       const drawer = p.locator("#ibx-sidebar");
       const box = (await drawer.boundingBox())!;
-      expect(Math.round(box.y + box.height)).toBe(700);
+      // It stands on the tab bar, 56 px and its line.
+      const bar = (await p.locator(".ibx-tabbar").boundingBox())!;
+      expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1);
       expect(Math.round(box.width)).toBe(360);
       expect(box.y).toBeGreaterThan(100);
       await p.keyboard.press("Escape");

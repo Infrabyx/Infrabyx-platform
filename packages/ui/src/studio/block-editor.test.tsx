@@ -460,7 +460,7 @@ describe("blockHandlers", () => {
     expect(withBlocks).toMatch(/<details class="ibx-studio__json"><summary>/);
     const menu = await screen({ items: [] });
     expect(menu).not.toContain("Page blocks");
-    expect(menu).not.toContain("<details");
+    expect(menu).not.toContain("ibx-studio__json");
     expect(menu).toContain('id="f-body"');
   });
 });

@@ -1,10 +1,17 @@
 // The Studio frame's layout on the `ui` tokens: the section list beside the content from 64rem,
-// above it below that; everything reflows at 320 px.
+// a fold above it below that; everything reflows at 320 px.
 export const STUDIO_CSS = String.raw`
 .ibx-studio { display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 64rem) { .ibx-studio { grid-template-columns: 14rem minmax(0, 1fr); } }
-.ibx-studio__nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
-@media (min-width: 64rem) { .ibx-studio__nav ul { flex-direction: column; } }
+.ibx-studio__nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ibx-studio__sections { display: none; }
+.ibx-studio__fold { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }
+.ibx-studio__fold > summary { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); cursor: pointer; font-weight: 700; }
+.ibx-studio__fold > summary::before { content: "\25B8"; content: "\25B8" / ""; width: 1.5rem; }
+.ibx-studio__fold[open] > summary::before { content: "\25BE"; content: "\25BE" / ""; }
+.ibx-studio__fold > ul { gap: 0; padding: 0 0 var(--space-2); }
+.ibx-studio__fold a { display: flex; align-items: center; min-height: 2.75rem; }
+@media (min-width: 64rem) { .ibx-studio__sections { display: block; } .ibx-studio__fold { display: none; } }
 .ibx-studio__nav a { display: block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); }
 .ibx-studio__nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; background: var(--color-surface-raised); }
 .ibx-studio__content { min-width: 0; }

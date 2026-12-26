@@ -3,7 +3,8 @@
 // and the account menu share this one client view and the reducers in `nav-core.ts`.
 // `aria-haspopup="menu"`, `aria-expanded`; Enter, Space and Down open on the first entry, Up on the
 // last; arrows wrap; Home, End and first-letter type-ahead; Escape closes and returns focus to the
-// button; Tab closes; Space follows an entry. Entries are links, so each goes to its own address.
+// button; Tab closes; Space follows an entry. Entries are links, so each goes to its own address;
+// one that changes something (sign out) posts a form (PR-LD-35).
 // Nothing here may reach `@infrabyx/contracts` (PR-FBX-96; the client size test enforces it). No
 // inline styles: the menu is placed by the stylesheet and shown with the `hidden` attribute.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -35,11 +36,22 @@ export interface LinkMenuItem {
   current?: boolean | undefined;
 }
 
+/** An entry that posts a form, such as "Sign out" (PR-LD-35). */
+export interface LinkMenuFormItem {
+  id: string;
+  label: string;
+  /** Where the form posts, and its hidden fields (the form's token). */
+  form: { action: string; fields?: Readonly<Record<string, string>> | undefined };
+  hint?: string | undefined;
+  /** Decorative. */
+  icon?: ReactNode | undefined;
+}
+
 export interface LinkMenuSection {
   id: string;
   /** A heading over the section's entries (a labelled group). */
   label?: string | undefined;
-  items: readonly LinkMenuItem[];
+  items: readonly (LinkMenuItem | LinkMenuFormItem)[];
 }
 
 export interface LinkMenuProps {
@@ -72,7 +84,7 @@ export function LinkMenu({
   const [state, setState] = useState<MenuState>(MENU_CLOSED);
   const [focusTo, setFocusTo] = useState<{ to: "button" | "item"; n: number }>();
   const button = useRef<HTMLButtonElement>(null);
-  const items = useRef<(HTMLAnchorElement | null)[]>([]);
+  const items = useRef<(HTMLElement | null)[]>([]);
   const all = sections.flatMap((s) => s.items);
   const labels = all.map((m) => m.label);
   const menuId = `${id}-menu`;
@@ -92,25 +104,39 @@ export function LinkMenu({
   };
 
   let index = 0;
-  const entry = (m: LinkMenuItem) => {
+  const entry = (m: LinkMenuItem | LinkMenuFormItem) => {
     const i = index++;
     const hintId = m.hint ? navHintId(id, m.id) : undefined;
+    const item = {
+      ref: (el: HTMLElement | null) => {
+        items.current[i] = el;
+      },
+      role: "menuitem",
+      tabIndex: -1,
+      className: "ibx-switcher__item",
+    };
     return (
       <li key={m.id} role="none" className="ibx-switcher__entry">
-        <a
-          ref={(el) => {
-            items.current[i] = el;
-          }}
-          role="menuitem"
-          tabIndex={-1}
-          className="ibx-switcher__item"
-          href={m.href}
-          aria-current={m.current ? "page" : undefined}
-          aria-describedby={hintId}
-          {...newTabLink(m.newTab)}
-        >
-          <NavLabel label={m.label} icon={m.icon} count={m.count} t={t} newTab={m.newTab} />
-        </a>
+        {"form" in m ? (
+          <form method="post" action={m.form.action} role="none" className="ibx-switcher__form">
+            {Object.entries(m.form.fields ?? {}).map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))}
+            <button type="submit" {...item} aria-describedby={hintId}>
+              <NavLabel label={m.label} icon={m.icon} t={t} />
+            </button>
+          </form>
+        ) : (
+          <a
+            {...item}
+            href={m.href}
+            aria-current={m.current ? "page" : undefined}
+            aria-describedby={hintId}
+            {...newTabLink(m.newTab)}
+          >
+            <NavLabel label={m.label} icon={m.icon} count={m.count} t={t} newTab={m.newTab} />
+          </a>
+        )}
         {m.hint ? (
           <span className="ibx-nav-hint" id={hintId}>
             {m.hint}

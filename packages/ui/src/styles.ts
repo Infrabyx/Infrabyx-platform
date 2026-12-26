@@ -49,7 +49,73 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-breadcrumb__list { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
 .ibx-breadcrumb__list li + li::before { content: "/"; margin-right: var(--space-2); color: var(--color-text-muted); }
 
+/* A website's links behind a "Menu" button below 64rem (PR-UDF-157, PR-LD-38): the same list in a
+   native popover, a sheet at the top or, for SiteHeader, the whole screen. */
+.ibx-button.ibx-nav__toggle, .ibx-nav__menuactions { display: none; }
+.ibx-nav__toggle { gap: var(--space-2); }
+.ibx-nav__menu[popover] { display: contents; position: static; inset: auto; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
+  overflow: visible; border: 0; color: inherit; background: transparent; }
+.ibx-siteheader { position: relative; }
+.ibx-sitenav__button { display: flex; align-items: center; list-style: none; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+.ibx-sitenav__button::-webkit-details-marker { display: none; }
+.ibx-sitenav__button::after { content: ""; flex: none; width: 0.4375rem; height: 0.4375rem; margin-left: var(--space-2); border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: translateY(-25%) rotate(45deg); }
+.ibx-sitenav__entry[open] > .ibx-sitenav__button { color: var(--color-link); }
+.ibx-sitenav__button[aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 0.15em; }
+.ibx-sitepanel ul { list-style: none; margin: 0; padding: 0; }
+.ibx-sitepanel__inner { display: flex; gap: var(--space-8); max-width: 72rem; margin: 0 auto; }
+.ibx-sitepanel__lead { flex: 1 1 14rem; }
+.ibx-sitepanel__links { flex: 3 1 28rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-2) var(--space-6); align-content: start; }
+.ibx-sitepanel__note { flex: 1 1 14rem; padding-left: var(--space-6); border-left: 1px solid var(--color-border); }
+.ibx-sitepanel__link { display: block; padding: var(--space-2) 0; text-decoration: none; }
+.ibx-sitepanel__name { display: block; font-weight: 600; text-decoration: underline; text-underline-offset: 0.15em; }
+.ibx-sitepanel__link[aria-current] .ibx-sitepanel__name { text-decoration-thickness: 3px; }
+.ibx-sitepanel__text { display: block; font-size: var(--text-sm); color: var(--color-text-muted); }
+.ibx-sitepanel .ibx-sitepanel__under { padding: var(--space-1) 0 var(--space-2) var(--space-3); border-left: 2px solid var(--color-border); }
+.ibx-sitepanel__lead > a, .ibx-sitepanel__under a { display: inline-flex; align-items: center; min-height: 1.5rem; }
+.ibx-sitepanel__under a { font-size: var(--text-sm); }
+.ibx-sitepanel__under a[aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
+@media (min-width: 64rem) {
+  .ibx-sitepanel { position: absolute; top: 100%; left: 0; right: 0; z-index: 50; max-height: 75vh; overflow: auto; padding: var(--space-6);
+    border-bottom: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface-raised); box-shadow: var(--shadow-2); }
+}
+@media (max-width: 63.9375rem) {
+  /* "Menu" stands at the end of the bar, with what follows it there. */
+  .ibx-nav--menu { margin-left: auto; }
+  .ibx-nav--menu ~ :is(.ibx-header__actions, .ibx-header__end) { margin-left: 0; }
+  .ibx-nav--menu .ibx-nav__toggle { display: inline-flex; }
+  .ibx-siteheader__actions--wide { display: none; }
+  .ibx-nav__menu[popover]:not(:popover-open) { display: none; }
+  .ibx-nav__menu:popover-open { position: fixed; inset: 0 0 auto 0; z-index: 50; display: flex; flex-direction: column; gap: var(--space-3); max-height: 100dvh; overflow: auto;
+    padding: var(--space-3) var(--space-4) var(--space-4); color: var(--color-text); background: var(--color-surface); box-shadow: var(--shadow-2); }
+  .ibx-nav__menu--page:popover-open { inset: 0; height: 100dvh; box-shadow: none; }
+  .ibx-nav__menu::backdrop { background: var(--scrim, color-mix(in srgb, black 55%, transparent)); }
+  .ibx-nav__toggle--close { flex: none; align-self: flex-end; }
+  .ibx-nav__menu .ibx-nav__list { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+  .ibx-nav__menu .ibx-nav__list > li + li { border-top: 1px solid var(--color-border); }
+  .ibx-nav__menu .ibx-nav__link { display: flex; align-items: center; min-height: 3rem; }
+  .ibx-sitenav__button::after { margin-left: auto; }
+  .ibx-sitenav__entry[open] > .ibx-sitenav__button::after { transform: translateY(25%) rotate(225deg); }
+  .ibx-sitepanel { padding: 0 0 var(--space-4) var(--space-3); }
+  .ibx-sitepanel__inner { flex-direction: column; gap: var(--space-3); }
+  .ibx-sitepanel__lead, .ibx-sitepanel__links, .ibx-sitepanel__note { flex: none; }
+  .ibx-sitepanel__lead > a, .ibx-sitepanel__under a, .ibx-sitepanel__link { min-height: 2.75rem; }
+  .ibx-sitepanel__link { box-sizing: border-box; }
+  .ibx-sitepanel__note { padding: var(--space-3) 0 0; border-left: 0; border-top: 1px solid var(--color-border); }
+  .ibx-nav__menuactions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-top: auto; padding-top: var(--space-4); }
+}
+
 .ibx-nav-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
+/* An entry with a hint: the press area, the focus ring and the mark of the current entry cover both
+   lines (PR-LD-37). The link is stretched over its entry, as a table row's is. */
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) { position: relative; border-radius: var(--radius-sm); }
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) :is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) :is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item):focus-visible { outline: none; }
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) :is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item):focus-visible::after { outline: var(--focus-width) solid var(--color-focus); outline-offset: -2px; }
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) :is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item)[aria-current] { box-shadow: none; }
+.ibx-switcher__entry:has(> .ibx-nav-hint) .ibx-switcher__item { background: none; }
+.ibx-switcher__entry:has(> .ibx-nav-hint):has(.ibx-switcher__item:is(:hover, :focus)) { background: var(--color-surface); }
+:is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint):has([aria-current]) { box-shadow: inset 0.25rem 0 0 var(--color-primary); }
 .ibx-shell { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); align-items: start; }
 .ibx-shell__side { border-right: 1px solid var(--color-border); background: var(--color-surface); min-height: 100%; }
 /* The sidebar in the panel's colours (PR-LDC-78): the names change their value inside it, so every part of it follows. */
@@ -97,6 +163,17 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-switcher__item:hover, .ibx-switcher__item:focus { background: var(--color-surface); text-decoration: underline; }
 .ibx-switcher__item[aria-current="page"] { font-weight: 700; box-shadow: inset 0.25rem 0 0 var(--color-primary); }
 .ibx-switcher__entry > .ibx-nav-hint { padding: 0 var(--space-3) var(--space-1); }
+.ibx-switcher__form { margin: 0; }
+button.ibx-switcher__item { width: 100%; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+:where(.ibx-switcher__entry:not(:has(> .ibx-nav-hint))) button.ibx-switcher__item:is(:hover, :focus) { background: var(--color-surface); }
+/* At the right end of the bar a menu opens to the left, or it leaves the screen. */
+@media (min-width: 48.0625rem) { .ibx-header .ibx-switcher--account .ibx-switcher__menu { left: auto; right: 0; } }
+/* On a narrow screen the button can stand anywhere in the bar: the menu hangs from the bar's own end. */
+@media (max-width: 48rem) {
+  .ibx-header:not(.ibx-header--compact) { position: relative; }
+  .ibx-header:not(.ibx-header--compact) .ibx-switcher--account { position: static; }
+  .ibx-header:not(.ibx-header--compact) .ibx-switcher--account .ibx-switcher__menu { left: auto; right: 0; max-width: 100%; box-sizing: border-box; }
+}
 .ibx-tooltip { position: relative; display: inline-flex; }
 .ibx-tooltip__bubble { position: absolute; top: 100%; left: 0; z-index: 60; width: max-content; max-width: 20rem;
   padding: var(--space-2) var(--space-3); border-top: var(--space-1) solid transparent; background-clip: padding-box;
@@ -223,6 +300,7 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-state { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-6); background: var(--color-surface); }
 .ibx-state__title { font-size: var(--text-lg); font-weight: 700; }
 p.ibx-state__title { font-size: inherit; }
+h1.ibx-state__title { font-size: var(--text-3xl); }
 .ibx-state--error, .ibx-state--denied { border-color: var(--color-danger); }
 .ibx-state__ref { color: var(--color-text-muted); font-size: var(--text-sm); }
 .ibx-skeleton { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -247,7 +325,12 @@ p.ibx-state__title { font-size: inherit; }
 .ibx-ctl__frame { width: 100%; aspect-ratio: 16 / 9; border: 0; }
 
 .ibx-footer { border-top: 1px solid var(--color-border); background: var(--color-surface-raised); padding: var(--space-8) var(--space-6); margin-top: var(--space-10); }
-.ibx-footer__nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-6); max-width: 72rem; margin: 0 auto; }
+.ibx-footer__nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-6); max-width: 72rem; margin: 0 auto; }
+.ibx-footer--panel { ${PANEL_TONE} background: var(--color-panel); }
+.ibx-sitefooter__brand, .ibx-sitefooter__row { max-width: 72rem; margin: 0 auto; }
+.ibx-footer .ibx-sitefooter__row { margin: var(--space-6) auto 0; padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.ibx-sitefooter__contact { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
+.ibx-sitefooter__contact .ibx-footer__address { flex-flow: row wrap; gap: 0 var(--space-4); margin: 0; }
 .ibx-footer__heading { font-size: var(--text-base); }
 .ibx-footer ul { list-style: none; margin: 0; padding: 0; }
 .ibx-footer li { margin: 0 0 var(--space-2); }
@@ -256,7 +339,7 @@ p.ibx-state__title { font-size: inherit; }
 .ibx-footer__label { font-weight: 600; }
 .ibx-footer__legal { max-width: 72rem; margin: var(--space-6) auto 0; padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
 .ibx-footer__social, .ibx-footer__utilities { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
-.ibx-footer__entity, .ibx-footer__officers { font-size: var(--text-sm); }
+.ibx-footer__entity, .ibx-footer__officers { font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* Shell parts added by R1-D-480. Base rules only: their dense look is in workbench.css (opt-in). */
 .ibx-nav-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; }
@@ -633,12 +716,18 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
   color: var(--color-text-muted); font-size: var(--text-xs); text-align: center; text-decoration: none; }
 .ibx-tabbar__more { width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; }
 .ibx-tabbar--64 .ibx-tabbar__link { min-height: 4rem; }
-.ibx-tabbar__link[aria-current="page"] { position: relative; color: var(--color-primary); font-weight: 700; }
-.ibx-tabbar__link[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: 3px; border-radius: 0 0 2px 2px;
+.ibx-tabbar__link { position: relative; }
+.ibx-tabbar__link[aria-current], body:has(.ibx-shell__side--drawer:popover-open) .ibx-tabbar__more { color: var(--color-primary); font-weight: 700; }
+body:has(.ibx-shell__side--drawer:popover-open) .ibx-tabbar__link:not(.ibx-tabbar__more) { color: var(--color-text-muted); font-weight: inherit; }
+body:has(.ibx-shell__side--drawer:popover-open) .ibx-tabbar__link:not(.ibx-tabbar__more)::before { display: none; }
+.ibx-tabbar__link[aria-current]::before, body:has(.ibx-shell__side--drawer:popover-open) .ibx-tabbar__more::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: 3px; border-radius: 0 0 2px 2px;
   background: var(--color-primary); }
-@media (forced-colors: active) { .ibx-tabbar__link[aria-current="page"]::before { forced-color-adjust: none; background: Highlight; } }
+@media (forced-colors: active) { .ibx-tabbar__link::before { forced-color-adjust: none; background: Highlight; } }
 .ibx-tabbar__icon { display: inline-flex; width: 1.5rem; height: 1.5rem; }
 .ibx-tabbar__icon > svg { width: 100%; height: 100%; }
+.ibx-tabbar__count { position: absolute; top: var(--space-1); left: calc(50% + var(--space-2)); }
+.ibx-tabbar__count .ibx-nav-count { display: block; min-width: 1.125rem; margin: 0; padding: 0 var(--space-1); border-radius: 999px; font-size: var(--text-xs); font-weight: 700;
+  line-height: 1.125rem; text-align: center; color: var(--color-bg); background: var(--color-text); box-shadow: none; }
 .ibx-sheet { position: fixed; inset: auto 0 0 0; z-index: 45; display: flex; flex-direction: column; max-height: 85vh; border: 1px solid var(--color-border);
   border-bottom: 0; border-radius: var(--radius-dialog, var(--radius-lg, 0.75rem)) var(--radius-dialog, var(--radius-lg, 0.75rem)) 0 0; background: var(--color-surface); box-shadow: var(--shadow-2); }
 .ibx-sheet::before { content: ""; flex: none; align-self: center; width: 2.5rem; height: 0.25rem; margin-top: var(--space-2); border-radius: 999px; background: var(--color-border-strong); }
@@ -664,6 +753,11 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
     border: 0; border-right: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); }
   .ibx-shell__side--bottom:popover-open { inset: auto 0 0 0; width: auto; max-width: none; height: auto; max-height: 85vh; padding-bottom: env(safe-area-inset-bottom);
     border-right: 0; border-top: 1px solid var(--color-border); border-radius: var(--radius-dialog, var(--radius-lg, 0.75rem)) var(--radius-dialog, var(--radius-lg, 0.75rem)) 0 0; }
+  /* The sheet stands on the tab bar, so "More" keeps its mark and closes it again (PR-EQ-058, PR-LD-36). */
+  body:has(.ibx-tabbar) { --ibx-tabbar-space: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
+  body:has(.ibx-tabbar--64) { --ibx-tabbar-space: calc(4rem + 1px + env(safe-area-inset-bottom)); }
+  body:has(.ibx-tabbar) .ibx-shell__side--bottom:popover-open { bottom: var(--ibx-tabbar-space); max-height: calc(85vh - var(--ibx-tabbar-space)); padding-bottom: 0; }
+  body:has(.ibx-tabbar) .ibx-shell__side--bottom::backdrop { inset: 0 0 var(--ibx-tabbar-space) 0; }
   .ibx-shell__side--drawer::backdrop { background: var(--scrim, color-mix(in srgb, black 55%, transparent)); }
 }
 
@@ -718,7 +812,10 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-panel__body { position: absolute; top: 100%; right: 0; z-index: 50; box-sizing: border-box; width: min(24rem, calc(100vw - var(--space-8))); max-height: 70vh; overflow: auto;
   margin-top: var(--space-1); padding: var(--space-2); background: var(--color-surface-raised); color: var(--color-text);
   border: 2px solid var(--color-border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
-.ibx-panel__heading { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+.ibx-panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.ibx-panel__heading { margin: 0; font-size: var(--text-lg); }
+.ibx-panel__body > .ibx-blocklist { margin: 0; }
+.ibx-panel__body > .ibx-blocklist + .ibx-blocklist { margin-top: var(--space-4); }
 .ibx-panel__foot { padding: var(--space-2) 0 0; }
 @media (max-width: 48rem) { .ibx-panel__body { position: fixed; top: 3.5rem; left: var(--space-2); right: var(--space-2); width: auto; max-height: calc(100dvh - 4rem); } }
 
@@ -794,6 +891,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
 .ibx-settings-filters__list > li { display: contents; }
 .ibx-settings-filter { gap: var(--space-2); }
 .ibx-settings-filter__count { font-variant-numeric: tabular-nums; }
+.ibx-settings-customise__group { margin-top: var(--space-6); }
 .ibx-settings-customise__list { margin: var(--space-3) 0; padding: 0; list-style: none; }
 .ibx-settings-customise__item { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; justify-content: space-between;
   padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }
@@ -891,6 +989,7 @@ html:has(.ibx-actionbar) { scroll-padding-bottom: 6rem; }
   .ibx-table--cards.ibx-table--select .ibx-table__cardfield { grid-column: 2 / -1; }
   .ibx-table--cards .ibx-table__cardlabel { display: inline; flex: none; color: var(--color-text-muted); font-size: var(--text-sm); }
   .ibx-table--cards .ibx-table__cardvalue { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+  .ibx-table--cards .ibx-table__cardvalue form { text-align: left; }
   .ibx-table.ibx-table--cards > tbody > tr > .ibx-table__actions { grid-column: 1 / -1; justify-self: end; width: auto; }
   .ibx-table.ibx-table--cards > tbody > tr.ibx-table__empty > td { grid-column: 1 / -1; }
 }

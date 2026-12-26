@@ -4,7 +4,13 @@
 import type { ReactNode } from "react";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { messages, type Messages } from "../i18n/messages.js";
-import { MAX_TOP_LEVEL_NAV, MENU_BUTTON_ID, SEARCH_SHEET_ID, SIDEBAR_ID } from "./limits.js";
+import {
+  MAX_TOP_LEVEL_NAV,
+  MENU_BUTTON_ID,
+  SEARCH_SHEET_ID,
+  SIDEBAR_ID,
+  SITE_MENU_ID,
+} from "./limits.js";
 import { DrawerFocusOut, SheetFocus } from "./overlay-client.js";
 
 export { MAX_TOP_LEVEL_NAV, SEARCH_SHEET_ID };
@@ -44,12 +50,12 @@ export function SkipLinks({
       ) : null}
       {filters ? (
         <a className="ibx-skip__link" href="#filters">
-          Skip to filters
+          {t.t("ui.skip.filters")}
         </a>
       ) : null}
       {table ? (
         <a className="ibx-skip__link" href="#table">
-          Skip to table
+          {t.t("ui.skip.table")}
         </a>
       ) : null}
     </div>
@@ -69,6 +75,12 @@ export interface HeaderProps {
    * when a `SidebarNav` or `GroupedNav` on the page carries `#navigation`.
    */
   nav?: readonly NavLink[];
+  /**
+   * Below 64rem the links of `nav` stand behind a "Menu" button and open as a sheet at the top of
+   * the screen, for a website on a phone (PR-UDF-157; a native popover: Esc, a click outside and
+   * focus return without script). For entries with pages under them, use `SiteHeader`.
+   */
+  menu?: boolean;
   /** The module switcher (`ModuleSwitcher`), placed to the left of `search` (PR-FBX-976). */
   switcher?: ReactNode;
   /** The business date (`BusinessDateChip`), between the switcher and the search (R1-D-480). */
@@ -128,6 +140,7 @@ export function Header({
   start,
   brand,
   nav,
+  menu = false,
   switcher,
   businessDate,
   search,
@@ -148,7 +161,7 @@ export function Header({
       <header className="ibx-header">
         {start}
         <Brand brand={brand} />
-        <TopNav nav={nav} t={t} />
+        <TopNav nav={nav} menu={menu} t={t} />
         {switcher || search ? (
           <div className="ibx-header__tools">
             {switcher}
@@ -176,7 +189,7 @@ export function Header({
     <header className="ibx-header ibx-header--compact">
       {start}
       <Brand brand={brand} />
-      <TopNav nav={nav} t={t} />
+      <TopNav nav={nav} menu={menu} t={t} />
       {switcher || search || businessDate ? (
         <div className="ibx-header__tools">
           {switcher ? <div className="ibx-header__wide">{switcher}</div> : null}
@@ -213,7 +226,8 @@ export function Header({
   );
 }
 
-function Brand({ brand }: { brand: HeaderProps["brand"] }) {
+/** The brand link of a header. Internal: `Header` and `SiteHeader` take it as `brand`. */
+export function Brand({ brand }: { brand: HeaderProps["brand"] }) {
   if (!brand) return null;
   return (
     <a className="ibx-header__brand" href={brand.href}>
@@ -226,23 +240,64 @@ function Brand({ brand }: { brand: HeaderProps["brand"] }) {
   );
 }
 
-function TopNav({ nav, t }: { nav: HeaderProps["nav"]; t: Messages }) {
-  if (!nav) return null;
+/** The button that opens a website's menu below 64rem, and the one inside it that closes it. */
+export function MenuToggle({ close = false, t }: { close?: boolean; t: Messages }) {
   return (
-    <nav id="navigation" className="ibx-nav" aria-label={t.t("ui.nav.main")}>
-      <ul className="ibx-nav__list">
-        {nav.map((item) => (
-          <li key={item.href}>
-            <a
-              className="ibx-nav__link"
-              href={item.href}
-              aria-current={item.current ? "page" : undefined}
-            >
-              {item.label}
-            </a>
-          </li>
-        ))}
-      </ul>
+    <button
+      type="button"
+      className={`ibx-button ibx-nav__toggle${close ? " ibx-nav__toggle--close" : ""}`}
+      popoverTarget={SITE_MENU_ID}
+      popoverTargetAction={close ? "hide" : "toggle"}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+        <path
+          d={close ? "M6 6l12 12M18 6L6 18" : "M4 6h16M4 12h16M4 18h16"}
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+      {t.t(close ? "ui.drawer.close" : "ui.sidebar.menu")}
+    </button>
+  );
+}
+
+function TopNav({ nav, menu, t }: { nav: HeaderProps["nav"]; menu: boolean; t: Messages }) {
+  if (!nav) return null;
+  const list = (
+    <ul className="ibx-nav__list">
+      {nav.map((item) => (
+        <li key={item.href}>
+          <a
+            className="ibx-nav__link"
+            href={item.href}
+            aria-current={item.current ? "page" : undefined}
+          >
+            {item.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+  const folds = menu && nav.length > 0;
+  return (
+    <nav
+      id="navigation"
+      className={folds ? "ibx-nav ibx-nav--menu" : "ibx-nav"}
+      aria-label={t.t("ui.nav.main")}
+    >
+      {folds ? (
+        <>
+          <MenuToggle t={t} />
+          <div className="ibx-nav__menu" id={SITE_MENU_ID} popover="auto">
+            <MenuToggle t={t} close />
+            {list}
+          </div>
+          <DrawerFocusOut drawerId={SITE_MENU_ID} />
+        </>
+      ) : (
+        list
+      )}
     </nav>
   );
 }

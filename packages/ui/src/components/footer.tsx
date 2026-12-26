@@ -37,14 +37,59 @@ export interface FooterProps {
   t?: Messages;
 }
 
-function Link({ link }: { link: FooterLink }) {
+function Link({ link, t }: { link: FooterLink; t: Messages }) {
   return link.external ? (
     <a href={link.href} rel="noopener" target="_blank">
       {link.label}
-      <span className="ibx-visually-hidden"> (opens in new tab)</span>
+      <span className="ibx-visually-hidden"> ({t.t("ui.nav.new_tab")})</span>
     </a>
   ) : (
     <a href={link.href}>{link.label}</a>
+  );
+}
+
+/** A list of links. Internal, as the two parts below: `Footer` and `SiteFooter` share them. */
+export function FooterLinks({
+  links,
+  className,
+  t,
+}: {
+  links: readonly FooterLink[];
+  className?: string;
+  t: Messages;
+}) {
+  return (
+    <ul className={className}>
+      {links.map((l) => (
+        <li key={l.href}>
+          <Link link={l} t={t} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function FooterContact({ contact, t }: { contact: FooterProps["contact"]; t: Messages }) {
+  return (
+    <>
+      <address className="ibx-footer__address">
+        <span className="ibx-footer__label">{t.t("ui.footer.registered_office")}</span>
+        {contact.registeredOffice.map((line) => (
+          <span key={line}>{line}</span>
+        ))}
+        <a href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</a>
+        <a href={`mailto:${contact.email}`}>{contact.email}</a>
+        {contact.textChannel ? <Link link={contact.textChannel} t={t} /> : null}
+      </address>
+      {(contact.offices ?? []).map((o) => (
+        <address className="ibx-footer__address" key={o.label}>
+          <span className="ibx-footer__label">{o.label}</span>
+          {o.lines.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+        </address>
+      ))}
+    </>
   );
 }
 
@@ -60,74 +105,59 @@ export function Footer(p: FooterProps) {
           {p.brand.line ? <p>{p.brand.line}</p> : null}
           {p.groupLink ? (
             <p>
-              <Link link={p.groupLink} />
+              <Link link={p.groupLink} t={t} />
             </p>
           ) : null}
         </div>
         {p.columns.map((col) => (
           <section className="ibx-footer__col" key={col.heading}>
             <h2 className="ibx-footer__heading">{col.heading}</h2>
-            <ul>
-              {col.links.map((l) => (
-                <li key={l.href}>
-                  <Link link={l} />
-                </li>
-              ))}
-            </ul>
+            <FooterLinks links={col.links} t={t} />
           </section>
         ))}
         <section className="ibx-footer__col">
-          <h2 className="ibx-footer__heading">Contact</h2>
-          <address className="ibx-footer__address">
-            <span className="ibx-footer__label">Registered office</span>
-            {p.contact.registeredOffice.map((line) => (
-              <span key={line}>{line}</span>
-            ))}
-            <a href={`tel:${p.contact.phone.replace(/[^+\d]/g, "")}`}>{p.contact.phone}</a>
-            <a href={`mailto:${p.contact.email}`}>{p.contact.email}</a>
-            {p.contact.textChannel ? <Link link={p.contact.textChannel} /> : null}
-          </address>
-          {(p.contact.offices ?? []).map((o) => (
-            <address className="ibx-footer__address" key={o.label}>
-              <span className="ibx-footer__label">{o.label}</span>
-              {o.lines.map((line) => (
-                <span key={line}>{line}</span>
-              ))}
-            </address>
-          ))}
+          <h2 className="ibx-footer__heading">{t.t("ui.footer.contact")}</h2>
+          <FooterContact contact={p.contact} t={t} />
         </section>
       </nav>
-      <div className="ibx-footer__legal">
-        <p className="ibx-footer__entity">{p.entityLine}</p>
-        <p className="ibx-footer__officers">
-          {p.officers.map((o, i) => (
-            <span key={o.role}>
-              {i > 0 ? " · " : ""}
-              <a href={o.href}>{o.role}</a>: {o.name}, <a href={`mailto:${o.email}`}>{o.email}</a>
-            </span>
-          ))}
-        </p>
-        <ul className="ibx-footer__social">
-          {p.social.map((s) => (
-            <li key={s.href}>
-              <a href={s.href} rel="noopener" target="_blank">
-                {s.network}
-                <span className="ibx-visually-hidden"> (opens in new tab)</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <ul className="ibx-footer__utilities">
-          {p.utilities.map((u) => (
-            <li key={u.href}>
-              <Link link={u} />
-            </li>
-          ))}
-        </ul>
-        {p.disclaimer ? <p className="ibx-footer__disclaimer">{p.disclaimer}</p> : null}
-        <p className="ibx-footer__copyright">{p.copyright}</p>
-      </div>
+      <FooterLegal {...p} t={t} />
     </footer>
+  );
+}
+
+/** What every page must say: the entity, the officers, the social and utility links, the copyright. */
+export function FooterLegal({
+  t,
+  ...p
+}: Pick<
+  FooterProps,
+  "entityLine" | "officers" | "social" | "utilities" | "disclaimer" | "copyright"
+> & { t: Messages }) {
+  return (
+    <div className="ibx-footer__legal">
+      <p className="ibx-footer__entity">{p.entityLine}</p>
+      <p className="ibx-footer__officers">
+        {p.officers.map((o, i) => (
+          <span key={o.role}>
+            {i > 0 ? " · " : ""}
+            <a href={o.href}>{o.role}</a>: {o.name}, <a href={`mailto:${o.email}`}>{o.email}</a>
+          </span>
+        ))}
+      </p>
+      <ul className="ibx-footer__social">
+        {p.social.map((s) => (
+          <li key={s.href}>
+            <a href={s.href} rel="noopener" target="_blank">
+              {s.network}
+              <span className="ibx-visually-hidden"> ({t.t("ui.nav.new_tab")})</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <FooterLinks links={p.utilities} className="ibx-footer__utilities" t={t} />
+      {p.disclaimer ? <p className="ibx-footer__disclaimer">{p.disclaimer}</p> : null}
+      <p className="ibx-footer__copyright">{p.copyright}</p>
+    </div>
   );
 }
 

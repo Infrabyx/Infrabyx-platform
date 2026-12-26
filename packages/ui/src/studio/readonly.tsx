@@ -85,6 +85,7 @@ export async function FeedbackScreen<C>(
       </form>
       <DataTable
         caption={`Feedback: ${items.length}`}
+        card={{ columns: ["type", "ref", "sla", "at"], status: "status" }}
         columns={[
           { key: "summary", header: "Summary", rowHeader: true },
           { key: "type", header: "Type" },
@@ -158,6 +159,7 @@ export async function TrustDocumentsScreen<C>(p: ScreenProps<C> & { trust: Trust
       )}
       <DataTable
         caption={`Trust documents: ${rows.length}`}
+        card={{ columns: ["version", "visibility", "valid"], status: "state" }}
         columns={[
           { key: "title", header: "Document", rowHeader: true },
           { key: "version", header: "Version", numeric: true },
@@ -220,6 +222,7 @@ export async function PricingScreen<C>(
       ) : cat ? (
         <DataTable
           caption={`Plans (price list ${cat.catalogue_version}, fetched ${when(cat.fetched_at, true)})`}
+          card={{ columns: ["prices", "trial"] }}
           columns={[
             { key: "plan", header: "Plan", rowHeader: true },
             { key: "prices", header: "Prices" },
@@ -284,6 +287,7 @@ export async function ResourceVersionsPanel(p: {
       ) : (
         <DataTable
           caption={`Versions (current ${v.current})`}
+          card={{ columns: ["at", "action"] }}
           columns={[
             { key: "version", header: "Version", rowHeader: true },
             { key: "at", header: "Published" },

@@ -1680,7 +1680,8 @@ keys:
       values: [comfortable, compact],
       default: comfortable,
       change: [self],
-      change_at: { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_ADMIN], ENTITY: [ORG_ADMIN] },
+      change_at:
+        { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_OWNER, ORG_ADMIN], ENTITY: [ORG_ADMIN] },
       mc: false,
       source: "IPB-07 §07.5",
     }
@@ -4737,7 +4738,8 @@ keys:
       values: [system, light, dark, hc_light, hc_dark],
       default: "system",
       change: [self],
-      change_at: { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_ADMIN], ENTITY: [ORG_ADMIN] },
+      change_at:
+        { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_OWNER, ORG_ADMIN], ENTITY: [ORG_ADMIN] },
       mc: false,
       source: "IPB-06 §06.5",
     }
@@ -4749,7 +4751,8 @@ keys:
       min: 100,
       max: 200,
       change: [self],
-      change_at: { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_ADMIN], ENTITY: [ORG_ADMIN] },
+      change_at:
+        { PLATFORM: [PLT_SUPER_ADMIN], TENANT: [ORG_OWNER, ORG_ADMIN], ENTITY: [ORG_ADMIN] },
       mc: false,
       source: "IPB-06 §06.5",
     }

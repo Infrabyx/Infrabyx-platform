@@ -274,6 +274,26 @@ describe("contrast guard", () => {
     expect(contrastGuard(dim, pack).failures).toMatchObject([
       { pair: "ribbon/panel", scheme: "light" },
     ]);
+    // Gold that reads on the look's own panel, and not on one in the customer's colour (PR-LD-46).
+    const gold = "#B8923A";
+    const onGold = {
+      ...look,
+      colours: { ...look.colours, light: { primary: "#101010", panel: "#0C0C0C" } },
+      named: {
+        gold: {
+          colours: { light: gold, dark: "#FFFFFF", hc_light: "#FFFFFF", hc_dark: "#FFFFFF" },
+          pairs: [{ as: "fg" as const, with: "panel", kind: "text" as const }],
+        },
+      },
+    };
+    const green = { ...pack, primary: "#0B5D3B" };
+    expect(contrastGuard(onGold, green).failures).toMatchObject([
+      { pair: "gold/panel", scheme: "light" },
+    ]);
+    expect(contrastGuard({ ...onGold, keeps: ["panel"] }, green).failures).toEqual([]);
+    // It stays measured: a colour that does not read on the kept panel is refused.
+    const weak = { ...onGold, keeps: ["panel" as const], colours: { light: { panel: "#6B5A2E" } } };
+    expect(contrastGuard(weak, green).passed).toBe(false);
     // Without a look, a near-black primary passes now in every theme (it did not in dark).
     expect(contrastGuard("LDC", pack).failures).toEqual([]);
   });

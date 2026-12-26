@@ -12,3 +12,6 @@ export const MENU_BUTTON_ID = "sidebar-menu";
 
 /** The search sheet's id in a `compact` header (R1-D-530): the search button's popover target. */
 export const SEARCH_SHEET_ID = "ibx-search-sheet";
+
+/** The element id of a website's menu below 64rem (`Header` with `menu`, `SiteHeader`). */
+export const SITE_MENU_ID = "ibx-site-menu";

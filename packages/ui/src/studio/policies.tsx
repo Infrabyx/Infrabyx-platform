@@ -139,6 +139,7 @@ export async function PoliciesScreen<C>(
         <>
           <DataTable
             caption={`Policy versions: ${versions.length}`}
+            card={{ columns: ["version", "class", "effective"], status: "state" }}
             columns={[
               { key: "title", header: "Policy", rowHeader: true },
               { key: "version", header: "Version" },

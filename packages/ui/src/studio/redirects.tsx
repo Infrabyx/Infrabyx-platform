@@ -74,6 +74,7 @@ export async function RedirectsScreen<C>(
       <PackPicker packs={p.packs} packId={p.packId} action={studioPath(p.base, "redirects")} />
       <DataTable
         caption={`Redirects: ${rules.length}`}
+        card={{ columns: ["to", "code", "hits", "action"], status: "state" }}
         columns={[
           { key: "from", header: "From", rowHeader: true },
           { key: "to", header: "To" },

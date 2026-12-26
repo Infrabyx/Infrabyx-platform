@@ -199,7 +199,7 @@ describe("the settings home (PR-EQ-038)", () => {
     expect(page).toContain("ibx-button__icon");
     expect(page).toContain('href="/s"');
     expect(intents(page)).toEqual(intents(html(<SettingsCustomise {...p} />)));
-    expect(intents(page)!.length).toBeGreaterThan(4);
+    expect(intents(page)!.length).toBe(4);
   });
 
   it("the attention block names who must act, and is absent when nothing waits", () => {

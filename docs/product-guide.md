@@ -4395,6 +4395,78 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7nd. The look of 26 December (R1-D-666)
+
+Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.
+
+**For everybody**
+
+- **Open panels close on Esc and on a press outside (PR-EQ-058, PR-UDF-150):** `TopBarPanel` and `NotificationCentre` do it without a change on your side. After Esc the focus is back on the button. Remove your own keys for it. For a `<details>` of your own, render `<DisclosureKeys within="its-id" />` beside it.
+- **"Sign out" in the account menu (PR-LD-35):** an entry can post a form. It works in `AccountMenu`, `ModuleSwitcher` and `LinkMenu`:
+
+```tsx
+{ id: "out", label: "Sign out", form: { action: "/sign-out", fields: { csrf } } }
+```
+
+- **Phone bar (PR-EQ-058, PR-LD-36):** `TabBar` takes a `count` on an entry. `more: { current: true }` marks "More" when the open page is behind it. While the sheet is open, the mark stands on "More". The sheet now ends above the bar, so the bar stays in reach.
+- **The second line of an entry (PR-LD-37):** in `SidebarNav`, `ModuleSwitcher` and the menus the press area and the mark now cover both lines. Remove your own style for it.
+- **Required file (PR-LD-41):** `FileDrop` writes "(required)" in words. Take it out of your label.
+- **A look whose side panel stays (PR-LD-46):** put `keeps: ["panel"]` in your `ProductLook` when your pages show the panel in your colour for every customer. A customer's own primary then leaves the panel, its texts, its current row and its lines alone, and the guard measures your colours on that panel.
+- **Texts that changed:** a link that opens a new tab now reads "(opens in a new tab)". A test that looks for "(opens in new tab)" needs the new words.
+
+**`TopBarPanel` (PR-EQ-058):** `sections` for more than one list, each with a heading; `aside` for one button beside the title. `rows` is optional then.
+
+**`EmptyState` (PR-EQ-058):** `headingLevel={1}` for a page that has nothing else, and `purpose` as a list of sentences, each a paragraph.
+
+**Settings (PR-EQ-058)**
+
+- `SettingsHome`: `title`, `subtitle`, `breadcrumb` and `actions` draw the page's head. `okChip={false}` leaves out "Up to date" where nothing waits. A matter in `attention.items` takes an `icon`.
+- `SettingsCustomisePage`: the three groups have headings. `trail` gives the way back, `saved` and `error` say on the page what happened, and `head={false}` leaves the head to you. "Up" and "down" move a card within its group.
+
+**A website's head and foot (PR-LD-38, PR-UDF-157)**
+
+- **A row of links that folds on a phone:** `<Header menu … />`. Without `menu` nothing changes.
+- **Entries with pages under them:** `SiteHeader`. Each entry opens a panel with links, a line of text for each, a second level and a note at the side. Below 64rem the whole menu is a full page:
+
+```tsx
+<SiteHeader
+  brand={brand}
+  menu={[
+    {
+      label: "Services",
+      href: "/services",
+      lead: "What we do.",
+      links: [
+        {
+          label: "Registration",
+          href: "/registration",
+          text: "From start to licence.",
+          links: [{ label: "NBFC", href: "/registration/nbfc" }],
+        },
+      ],
+      note: (
+        <p>
+          Not sure? <a href="/contact">Ask us</a>
+        </p>
+      ),
+    },
+    { label: "About", href: "/about" },
+  ]}
+  actions={<ButtonLink href="/sign-in">Sign in</ButtonLink>}
+/>
+```
+
+- **`SiteFooter`** has more than one row of columns, and the same legal part as `Footer`.
+- **The words of `Footer`** ("Contact", "Registered office") come from the message set: give it `t` for Hindi.
+
+**Studio (PR-UDF-155):** below 64rem the list of sections folds under the name of the open one. Below 48rem the lists show their rows as cards. Nothing to do.
+
+**`cms` (PR-UDF-158)**
+
+- **A drawing by its name:** the block type `drawing` (`drawing`, `caption`), and `drawing` in a `hero` (in place of `media_id`) and in the items of a `feature_grid`. Your renderer gets the name and draws it. Show nothing for a name that you do not know.
+- **A form's button:** `button_label`, up to 40 characters. Without it, keep your own word.
+- **`Item.parentId`:** `createItem` and the reads give back the parent of a page.
+
 ## 7nc. Functions of 26 December (R1-D-662 onwards)
 
 **Small ones (R1-D-662).** One migration: `cms/0008`. Run `infrabyx-migrate --settings` for the text size.
@@ -4402,7 +4474,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Open inbox items follow the case (PR-EQ-061; minor of `workflow`):** `inbox.reassignFor(tx, module, recordRef, from, to)` in your own transaction. It gives the number moved; `ConflictError` means that an item must not be shown to the new person. It sends no notice.
 - **A later start from your check (PR-EQ-059; minor of `rules`):** `publishCheck` may return `{ effectiveFrom }`. An earlier day than the approved one is refused with `IPB-RULE-003`.
 - **`staff.key_added` has `removed_at` (PR-EQ-057; minor of `notify`):** use it in your text for a key that is gone again. It is empty for a key that is still there.
-- **Theme, density and text size for the organisation (PR-LD-40; minor of `config`):** set `a11y.display.theme`, `ux.density` or `a11y.text.scale` at `TENANT`, as `ORG_ADMIN`. A person's own choice wins.
+- **Theme, density and text size for the organisation (PR-LD-40; minor of `config`):** set `a11y.display.theme`, `ux.density` or `a11y.text.scale` at `TENANT`, as `ORG_ADMIN` or `ORG_OWNER` (PR-LD-47). A person's own choice wins.
 - **Your own roles for the look (PR-UDF-154; minor of `brand`):** `new TenantBrandLayers({ ..., makerRoles: ["UDF_RE_ADMIN"] })`. `layers.makers` lists who may propose; another person approves, as before.
 - **The same last part under two parent pages (PR-LD-39; minor of `cms`):** `/compliance/rbi` and `/registration/rbi`.
 - **The contact form's text (PR-LD-42; minor of `consent`):** the default is now "{{product_name}} may use these details to reply to me, as the Privacy Notice explains." A text that you have stored stays. Show it so, and give the whole text as the label of the box:

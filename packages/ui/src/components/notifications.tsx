@@ -1,5 +1,5 @@
 // The notification centre and the notification preferences (owner question #312, R1-D-511; plan
-// R1-fbx-15 §6.4). Server components, no script: the centre is a `<details>` disclosure opened
+// R1-fbx-15 §6.4). Server components; without script too the centre is a `<details>` disclosure opened
 // from the top bar's bell (the summary is the bell, written as `IconButton` is), never a modal and
 // never a menu, as its items carry a date and a state besides their name. Each item is a whole-row
 // `ListRow` link to the record it is about; unread items carry a "New" chip (text beside the
@@ -14,6 +14,7 @@ import { messages, type Messages } from "../i18n/messages.js";
 import { BlockList, DateDisplay, ListRow, StatusChip } from "./blocks.js";
 import { Button, CheckboxField, Field } from "./forms.js";
 import { CountText } from "./nav-label.js";
+import { DisclosureKeys } from "./overlay-client.js";
 import { EmptyState } from "./states.js";
 
 const en = messages("en-IN");
@@ -121,6 +122,7 @@ export function NotificationCentre(p: NotificationCentreProps) {
           </p>
         ) : null}
       </section>
+      <DisclosureKeys within={id} />
     </details>
   );
 }

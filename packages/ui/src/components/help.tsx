@@ -67,7 +67,7 @@ export function HelpButton({
             <p>Effective {entry.regulatoryReference.effectiveDate}</p>
             {entry.regulatoryReference.url ? (
               <a href={entry.regulatoryReference.url} rel="noopener" target="_blank">
-                Open source<span className="ibx-visually-hidden"> (opens in new tab)</span>
+                Open source<span className="ibx-visually-hidden"> ({t.t("ui.nav.new_tab")})</span>
               </a>
             ) : null}
           </section>

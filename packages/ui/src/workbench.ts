@@ -91,6 +91,13 @@ ${S} .ibx-sidenav__link[aria-current], ${S} .ibx-groupnav__link[aria-current] { 
   color: var(--color-primary); font-weight: 600; box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
 ${S} .ibx-sidenav__item > .ibx-nav-hint, ${S} .ibx-groupnav__item > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-1);
   font-size: var(--text-xs); }
+${S} :is(.ibx-sidenav__link, .ibx-groupnav__link):has(.ibx-nav-icon) + .ibx-nav-hint { padding-left: calc(var(--space-2) + 1.25rem + var(--space-3)); }
+/* With a hint the tint and the bar are the entry's, over both lines (PR-LD-37). */
+${S} :is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint) :is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item) { background: none; box-shadow: none; }
+${S} :is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint):has(:is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item):is(:hover, .ibx-switcher__item:focus)) { background: var(--color-hover); }
+${S} :is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint):has(:is(.ibx-sidenav__link, .ibx-groupnav__link, .ibx-switcher__item):active) { background: var(--color-pressed); }
+${S} :is(.ibx-sidenav__item, .ibx-groupnav__item, .ibx-switcher__entry):has(> .ibx-nav-hint):has([aria-current]) { background: var(--color-primary-tint);
+  box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
 ${S} .ibx-nav-label { flex: 1 1 auto; min-width: 0; }
 ${S} .ibx-nav-icon { width: 1.25rem; height: 1.25rem; color: inherit; }
 ${S} .ibx-nav-count { flex: none; margin-left: auto; min-width: 1.75rem; padding: 0 var(--space-2); border-radius: 999px;
@@ -149,7 +156,7 @@ ${S} .ibx-iconbutton { border: 0; border-radius: var(--radius-sm); color: var(--
 ${S} .ibx-iconbutton:hover { color: var(--color-text); background: var(--color-hover); }
 ${S} .ibx-iconbutton:active { background: var(--color-pressed); }
 ${S} .ibx-iconbutton__badge { position: absolute; top: 0; right: 0; }
-${S} .ibx-iconbutton__badge .ibx-nav-count { display: block; min-width: 1.125rem; margin: 0; padding: 0 var(--space-1);
+${S} :is(.ibx-iconbutton__badge, .ibx-tabbar__count) .ibx-nav-count { display: block; min-width: 1.125rem; margin: 0; padding: 0 var(--space-1);
   line-height: 1.125rem; color: var(--color-danger-bg); background: var(--color-danger); box-shadow: none; }
 ${S} .ibx-switcher--create .ibx-switcher__button::after, ${S} .ibx-switcher--account .ibx-switcher__button::after { content: none; }
 ${S} .ibx-switcher--modules .ibx-switcher__button::after { content: ""; width: 0.4375rem; height: 0.4375rem; margin-left: var(--space-1);
@@ -174,8 +181,8 @@ ${S} .ibx-switcher__item { gap: var(--space-3); min-height: var(--row-height); p
 ${S} .ibx-switcher__item:hover, ${S} .ibx-switcher__item:focus { background: var(--color-hover); text-decoration: none; }
 ${S} .ibx-switcher__item[aria-current="page"] { background: var(--color-primary-tint); color: var(--color-primary);
   box-shadow: inset var(--wb-bar) 0 0 var(--color-primary); }
-${S} .ibx-switcher__entry > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-2) calc(var(--space-2) + 1.25rem + var(--space-3));
-  font-size: var(--text-xs); }
+${S} .ibx-switcher__entry > .ibx-nav-hint { padding: 0 var(--space-2) var(--space-2); font-size: var(--text-xs); }
+${S} .ibx-switcher__entry:has(.ibx-nav-icon) > .ibx-nav-hint { padding-left: calc(var(--space-2) + 1.25rem + var(--space-3)); }
 @media (min-width: 48rem) {
   ${S} .ibx-switcher--modules .ibx-switcher__menu { width: min(40rem, calc(100vw - var(--space-8))); }
   ${S} .ibx-switcher--modules .ibx-switcher__group > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -188,7 +195,7 @@ ${S} .ibx-pagehead { align-items: flex-end; margin: 0 0 var(--space-4); padding-
 ${S} .ibx-pagehead .ibx-breadcrumb { font-size: var(--text-sm); }
 ${S} .ibx-pagehead .ibx-breadcrumb a { color: var(--color-text-muted); text-decoration: none; }
 ${S} .ibx-pagehead .ibx-breadcrumb a:hover { color: var(--color-text); text-decoration: underline; }
-${S} .ibx-pagehead__title { font-size: var(--text-2xl); font-weight: 700; }
+${S} .ibx-pagehead__title, ${S} h1.ibx-state__title { font-size: var(--text-2xl); font-weight: 700; }
 ${S} .ibx-pagehead__subtitle { font-size: var(--text-sm); }
 ${S} .ibx-pagehead__actions .ibx-button { min-height: var(--control-min); padding: 0 var(--space-4); border-width: 1px;
   border-radius: var(--radius-sm); }

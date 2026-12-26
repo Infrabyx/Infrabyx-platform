@@ -61,7 +61,7 @@ export function FileDrop(p: FileDropProps) {
     <div className={`ibx-field ibx-filedrop${p.error ? " ibx-field--invalid" : ""}`}>
       <span className="ibx-field__label" id={`${id}-label`}>
         {p.label}
-        {p.required ? <span aria-hidden="true"> *</span> : null}
+        {p.required ? <span className="ibx-field__req"> ({t.t("ui.field.required")})</span> : null}
       </span>
       <div className="ibx-filedrop__zone">
         <label className="ibx-filedrop__text" htmlFor={id}>

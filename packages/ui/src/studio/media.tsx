@@ -65,6 +65,7 @@ export async function MediaScreen<C>(
       </p>
       <DataTable
         caption={`${p.missingAlt ? "Images without alt text" : "Media"}: ${items.length}`}
+        card={{ columns: ["size", "alt", "at", "action"], status: "kind" }}
         columns={[
           { key: "id", header: "File", rowHeader: true },
           { key: "kind", header: "Kind" },

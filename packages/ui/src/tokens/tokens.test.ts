@@ -490,6 +490,29 @@ describe("a product's own look (PR-LDC-76, 77 and 80)", () => {
     expect(buildTheme(LOOK, "dark", { primary: "#101010" }).colours.primary).toBe("#F0B450");
   });
 
+  it("keeps its panel under a tenant's primary when it says so (PR-LD-46)", () => {
+    const keeps: ProductLook = { ...LOOK, keeps: ["panel"] };
+    const theirs = { primary: "#7A1F5C", accent: "#00AA88" };
+    const names = ["panel", "on-panel", "on-panel-muted", "panel-current", "panel-line"] as const;
+    const panel = (s: ReturnType<typeof buildTheme>) => {
+      const all = { ...namedColours(s), ...s.colours } as Record<string, string>;
+      return names.map((k) => all[k]);
+    };
+    for (const theme of THEMES) {
+      const mine = buildTheme(keeps, theme);
+      const t = buildTheme(keeps, theme, theirs);
+      // Named or derived, in every theme: the same panel as for everybody else.
+      expect(panel(t)).toEqual(panel(mine));
+      expect(mine).toEqual(buildTheme(LOOK, theme));
+      // Everything else is the tenant's, as without the mark.
+      const { colours } = buildTheme(LOOK, theme, theirs);
+      for (const [k, v] of Object.entries(colours))
+        if (!(names as readonly string[]).includes(k))
+          expect([k, t.colours[k as keyof typeof colours]]).toEqual([k, v]);
+      expect(contrastFailures(t)).toEqual([]);
+    }
+  });
+
   it("every sheet has the three names, readable, for any product and tenant", () => {
     for (const p of PRODUCTS)
       for (const t of THEMES)

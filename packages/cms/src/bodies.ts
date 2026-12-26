@@ -236,6 +236,8 @@ export const BODY_SCHEMAS = {
         "dpa_request",
         "grievance",
       ]),
+      /** The words on the form's button; the page's own words without it (PR-UDF-158). */
+      button_label: text(40).optional(),
       success_action: z.string().default("message"),
     })
     .strict(),

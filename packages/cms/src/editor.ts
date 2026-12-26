@@ -263,6 +263,8 @@ const ctaFields = [
   },
 ] as const;
 
+const drawingHint = "The name of a drawing the site has, such as loan-form, in place of a picture.";
+
 const claimHint = "A Claims Register id (clm_…), for a figure or fact that needs evidence.";
 
 /**
@@ -282,6 +284,7 @@ export const BLOCK_EDITOR_SPECS: readonly BlockSpec[] = [
       { kind: "group", name: "primary_cta", label: "Main button", fields: ctaFields },
       { kind: "group", name: "secondary_cta", label: "Second button", fields: ctaFields },
       { kind: "text", name: "media_id", label: "Image", hint: "A media library id (med_…)." },
+      { kind: "text", name: "drawing", label: "Drawing", hint: drawingHint },
     ],
   },
   {
@@ -304,6 +307,7 @@ export const BLOCK_EDITOR_SPECS: readonly BlockSpec[] = [
           { kind: "text", name: "title", label: "Title" },
           { kind: "text", name: "text", label: "Text", multiline: true },
           { kind: "text", name: "icon", label: "Icon name" },
+          { kind: "text", name: "drawing", label: "Drawing", hint: drawingHint },
           { kind: "text", name: "link", label: "Link" },
         ],
       },
@@ -343,6 +347,16 @@ export const BLOCK_EDITOR_SPECS: readonly BlockSpec[] = [
         required: true,
         hint: "A media library id (med_…).",
       },
+      { kind: "text", name: "caption", label: "Caption" },
+    ],
+  },
+  {
+    type: "drawing",
+    label: "Drawing",
+    template: {},
+    ref: { name: "drawing", label: "Drawing's name" },
+    fields: [
+      { kind: "text", name: "drawing", label: "Drawing", required: true, hint: drawingHint },
       { kind: "text", name: "caption", label: "Caption" },
     ],
   },

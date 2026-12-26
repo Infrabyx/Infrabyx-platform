@@ -103,6 +103,8 @@ export interface Item {
   locale: string;
   translationGroupId: string;
   slug: string | null;
+  /** The page this one stands under (PR-UDF-158). */
+  parentId: string | null;
   title: string;
   status: ItemRow["status"];
   currentRevisionId: string;
@@ -195,6 +197,7 @@ const toItem = (r: ItemRow): Item => ({
   locale: r.locale,
   translationGroupId: r.translation_group_id,
   slug: r.slug,
+  parentId: r.parent_id,
   title: r.title,
   status: r.status,
   currentRevisionId: r.current_revision_id,

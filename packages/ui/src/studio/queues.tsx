@@ -152,6 +152,7 @@ export async function ApprovalsScreen<C>(
       {rows.length ? (
         <DataTable
           caption={`Waiting for approval: ${rows.length}`}
+          card={{ columns: ["pack", "waits"], status: "status" }}
           columns={[
             { key: "what", header: "Item", rowHeader: true },
             { key: "pack", header: "Pack" },
@@ -197,6 +198,7 @@ export async function PreviewsScreen<C>(
       </p>
       <DataTable
         caption={`Unpublished items: ${items.length}`}
+        card={{ columns: ["pack", "action"], status: "status" }}
         columns={[
           { key: "title", header: "Item", rowHeader: true },
           { key: "pack", header: "Pack" },

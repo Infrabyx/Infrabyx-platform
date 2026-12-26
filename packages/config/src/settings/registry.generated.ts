@@ -2431,6 +2431,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
         "PLT_SUPER_ADMIN"
       ],
       "TENANT": [
+        "ORG_OWNER",
         "ORG_ADMIN"
       ],
       "ENTITY": [
@@ -6765,6 +6766,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
         "PLT_SUPER_ADMIN"
       ],
       "TENANT": [
+        "ORG_OWNER",
         "ORG_ADMIN"
       ],
       "ENTITY": [
@@ -6791,6 +6793,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
         "PLT_SUPER_ADMIN"
       ],
       "TENANT": [
+        "ORG_OWNER",
         "ORG_ADMIN"
       ],
       "ENTITY": [

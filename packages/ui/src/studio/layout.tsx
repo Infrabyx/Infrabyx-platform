@@ -52,21 +52,26 @@ export function StudioPage({
   sections?: readonly StudioSection[] | undefined;
   children: ReactNode;
 }) {
+  const list = (
+    <ul>
+      {STUDIO_SECTIONS.filter((s) => !sections || sections.includes(s.key)).map((s) => (
+        <li key={s.key}>
+          <a href={studioPath(base, s.key)} aria-current={s.key === section ? "page" : undefined}>
+            {s.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="ibx-studio">
+      {/* The list stands open from 64rem and folds below it (PR-UDF-155); one of the two is shown. */}
       <nav className="ibx-studio__nav" aria-label="Studio sections">
-        <ul>
-          {STUDIO_SECTIONS.filter((s) => !sections || sections.includes(s.key)).map((s) => (
-            <li key={s.key}>
-              <a
-                href={studioPath(base, s.key)}
-                aria-current={s.key === section ? "page" : undefined}
-              >
-                {s.label}
-              </a>
-            </li>
-          ))}
-        </ul>
+        <div className="ibx-studio__sections">{list}</div>
+        <details className="ibx-studio__fold">
+          <summary>{STUDIO_SECTIONS.find((s) => s.key === section)?.label}</summary>
+          {list}
+        </details>
       </nav>
       <div className="ibx-studio__content">
         <h1>{title}</h1>
