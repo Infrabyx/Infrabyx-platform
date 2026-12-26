@@ -1,5 +1,6 @@
 // The upload pipeline after the AV scan (IPB-02-44; PR-FBX-56, R1-D-292).
 export {
+  hidesFile,
   releaseUpload,
   UploadPipeline,
   type PdfFlattener,

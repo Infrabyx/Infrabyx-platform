@@ -34,6 +34,7 @@ import {
   isText,
   readSetting,
   readSettingOr,
+  type ExplainedSetting,
 } from "@infrabyx/contracts/setting-read";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
@@ -185,6 +186,11 @@ export interface NotifyChannels {
 /** The slice of `SettingsService` NOTIFY reads (and writes, for preferences). */
 export interface NotifySettings {
   get(ctx: KernelContext, key: string, scope?: { userId?: string }): Promise<unknown>;
+  /**
+   * Used in place of `get` where it is given. A wrapper hands it on (PR-LDC-89): without it, a
+   * stored choice that cannot be used looks like "nobody set it".
+   */
+  explain?(ctx: KernelContext, key: string, scope?: { userId?: string }): Promise<ExplainedSetting>;
   set?(
     ctx: KernelContext,
     key: string,

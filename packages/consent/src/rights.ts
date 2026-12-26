@@ -11,7 +11,7 @@
 //   and kinds only.
 // - Only a named person with a desk role answers, never about themself, and never an agent. With
 //   nobody in such a role, every organisation owner gets the reminder.
-import { readSetting } from "@infrabyx/contracts/setting-read";
+import { readSetting, type ExplainedSetting } from "@infrabyx/contracts/setting-read";
 import type {
   AuditSink,
   HumanQueue,
@@ -196,7 +196,11 @@ export interface RightsRequestsOptions {
   /** Two to four letters (`EQR`): the events' product and the timers' prefix. */
   product: string;
   outbox?: OutboxWriter;
-  settings?: { get(ctx: KernelContext, key: string): Promise<unknown> };
+  settings?: {
+    get(ctx: KernelContext, key: string): Promise<unknown>;
+    /** Used in place of `get` where it is given. A wrapper hands it on: see `SettingSource`. */
+    explain?(ctx: KernelContext, key: string): Promise<ExplainedSetting>;
+  };
   /** Who answers, e.g. `["ORG_DPO"]`. The caller must be a named person who holds one of them. */
   deskRoles: readonly string[];
   /**

@@ -4035,3 +4035,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (`covers` used to guess):** it is a method for code that makes the payload again from its own record, and no endpoint of ours offers it. Its description says that a person's guess must not reach it.
 - **S (an older session after a new sign-in):** a change clears the kept answer of its key and stops a read under way from being kept. On another replica an answer from before the token, or up to 75 seconds after it, because the clock of the identity provider may be behind, is read again. **Accepted:** with a clock further behind, the older session is answered for up to 15 seconds, as before.
 - **D:** during a deployment an old replica cannot run a sealed request of a new one; nothing runs. A person can decide again. A run after a delay is given up after five tries, some eight minutes, and is then started by the product with `ApprovalsEngine.execute`. The guide says so.
+
+### 3.376 QR codes, several resets at once, the day of a report (PR-LD-53, PR-LDC-87, PR-UDF-162; R1-D-683 to R1-D-685)
+
+- **T (a QR code that leads elsewhere):** the text comes from the product and is drawn as it is. The page has no script, and the code is drawn as an image inside it. **Accepted:** nobody can see on paper what a code says before scanning it; the product checks its source.
+- **D (many QR codes):** one code is at most 177 by 177 modules, and a document has at most 100.
+- **I (`openResetsOf`):** it reads inside one tenant and checks no right of the caller; the product passes only accounts that the caller may see. At most 1,000.
+- **T (the day of a report):** only names of the IANA list are taken as a zone, and the value is a parameter, never part of the SQL text.

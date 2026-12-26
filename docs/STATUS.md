@@ -75,6 +75,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   `connectors` are taken together (guide §7nl). **PR-FBX-1016** is answered: Keycloak 26.8.4-2 has all four fixed packages.
   Merged: [#872](https://github.com/Infrabyx/infrabyx-platform/pull/872) (`6483813`).
 - **PR-LD-52** (R1-D-681): after a new sign-in the older session ends at once, also on another replica (guide §7nl).
+  Merged: [#873](https://github.com/Infrabyx/infrabyx-platform/pull/873) (`18e32f8`).
+- **Five small ones:** `hidesFile` (PR-LDC-88; R1-D-680), `explain` in every settings type (PR-LDC-89; R1-D-679), the read summary by India's day
+  (PR-LDC-87; R1-D-683), the open resets of several accounts (PR-LD-53; R1-D-684) and QR codes in a PDF, with no new dependency (PR-UDF-162;
+  R1-D-685). Guide §7nl and §7nm.
 
 ## Seventy-eighth session (26 Dec 2026, owner chat) — handover
 

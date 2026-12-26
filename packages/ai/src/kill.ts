@@ -4,11 +4,13 @@
 // settings registry). Reads are cached for at most 30 seconds, so a change reaches every gateway
 // instance within 60 seconds. A switch that cannot be read counts as on once its last value has aged.
 import type { KernelContext } from "@infrabyx/contracts/kernel";
-import { isBool, readSettingOr } from "@infrabyx/contracts/setting-read";
+import { isBool, readSettingOr, type ExplainedSetting } from "@infrabyx/contracts/setting-read";
 
 /** The slice of `SettingsService` the gateway reads. */
 export interface SettingsReader {
   get(ctx: KernelContext, key: string): Promise<unknown>;
+  /** Used in place of `get` where it is given. A wrapper hands it on: see `SettingSource`. */
+  explain?(ctx: KernelContext, key: string): Promise<ExplainedSetting>;
 }
 
 /** `ld.summarise_document` → `ld_summarise_document`: the `{feature}`/`{key}` segment of a key. */

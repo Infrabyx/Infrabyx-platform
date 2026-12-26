@@ -37,7 +37,7 @@ import {
 import sharp from "sharp";
 import { SharpMedia } from "../../media/sharp.js";
 import { picturePlaces, recordingPlaces } from "../place.js";
-import { releaseUpload, type UploadPipelineOptions } from "../release.js";
+import { hidesFile, releaseUpload, type UploadPipelineOptions } from "../release.js";
 import { polyglotMarkers, sniffType } from "../sniff.js";
 
 const media = new SharpMedia();
@@ -189,6 +189,23 @@ describe("PR-EQ-055 a clean photo is not refused by chance", () => {
   });
 });
 const randomless = (n: number) => new Uint8Array(n).fill(0x41);
+
+describe("PR-LDC-88 hidesFile: another file in a picture, for a gate of the product's own", () => {
+  it.each([
+    ["markup", enc("<script>1</script>")],
+    ["a PDF", enc("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF")],
+    ["a ZIP", corpusZip({ "setup.exe": "MZ" })],
+  ])("finds %s behind a picture, as releaseUpload does", async (_, other) => {
+    const bad = join(testPng(8, 8), other);
+    expect(hidesFile(bad)).toBe(true);
+    expect((await send("image/png", bad)).released).toBe(false);
+  });
+
+  it("answers false for a clean picture, with its place in it as well", () => {
+    expect(hidesFile(testPng(8, 8))).toBe(false);
+    expect(hidesFile(corpusPngWith("eXIf", corpusExif()))).toBe(false);
+  });
+});
 
 describe("PR-EQ-055 a picture's place is shown before it is kept", () => {
   const withPlace = () => corpusPngWith("eXIf", corpusExif());

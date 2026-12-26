@@ -158,6 +158,14 @@ export interface FactorHold {
   until: number;
 }
 
+/** The most accounts of one `openResetsOf`. */
+export const RESETS_OF_MAX = 1000;
+/** Refuses more accounts than one read takes; each account once. */
+export function resetAccounts(userIds: readonly string[]): string[] {
+  const ids = [...new Set(userIds)];
+  if (ids.length > RESETS_OF_MAX) throw new RangeError(`at most ${RESETS_OF_MAX} accounts`);
+  return ids;
+}
 /** `connectors/0022`. Every change is ledgered with hashes of the accounts. */
 export interface CustomerFactorStore {
   hold(tenantId: string, h: FactorHold): Promise<void>;
@@ -182,6 +190,15 @@ export interface CustomerFactorStore {
     userId: string,
     now: number,
   ): Promise<FactorResetRecord | undefined>;
+  /**
+   * The open requests of several accounts, such as the people of one company (PR-LD-53), by account
+   * and in one read: at most `RESETS_OF_MAX` accounts. Whoever asks must be allowed to see each of them.
+   */
+  openResetsOf?(
+    tenantId: string,
+    userIds: readonly string[],
+    now: number,
+  ): Promise<FactorResetRecord[]>;
   /** By its id, whatever its state. */
   reset(tenantId: string, id: string): Promise<FactorResetRecord | undefined>;
   /** Only an open, unexpired and unconfirmed request; `undefined` otherwise. */

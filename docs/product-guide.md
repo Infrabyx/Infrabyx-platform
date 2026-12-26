@@ -392,7 +392,7 @@ For the shared shell parts of PR-FBX-09 (R1-D-32), use the platform's components
 
 ## 7al. Daily external-read summary (PR-LDC-10; R1-D-81)
 
-- **`AuditService.externalReadSummary(ctx, day)` (`@infrabyx/audit`; `audit` minor).** A tenant context and a UTC day (`YYYY-MM-DD`). Read from the `platform.external_read` entries `ExternalReads` writes, in the tenant's context under the ledger's RLS. Returns `reads`, `firstReadAt` and `lastReadAt` for the day; `byGrantTable` (grant, grantee principal id, `schema.table`, reads, first and last read); `byGrantee`; `byTable`.
+- **`AuditService.externalReadSummary(ctx, day)` (`@infrabyx/audit`; `audit` minor).** A tenant context and a UTC day (`YYYY-MM-DD`). India's day: `{ timeZone: "Asia/Kolkata" }` (§7nm). Read from the `platform.external_read` entries `ExternalReads` writes, in the tenant's context under the ledger's RLS. Returns `reads`, `firstReadAt` and `lastReadAt` for the day; `byGrantTable` (grant, grantee principal id, `schema.table`, reads, first and last read); `byGrantee`; `byTable`.
 - **No personal data.** Ids, counts and times only: never the grantee's name, IP or user-agent hashes, trace ids or digests; join `ExternalGrants.list` in your own report for names. Each entry holds its row count only inside a digest, so the summary counts reads, not rows.
 - **Refusals.** An external principal is refused (`IPB-SEC-005`); a day that is not a calendar date is a `RangeError`. LawDocsComply builds its daily report from this and drops its own ledger scan.
 
@@ -4395,7 +4395,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
-## 7nl. Faults of 26 December, night (minor of `tenancy`, `connectors`, `cms`, `workflow`; patch of `registers`; PR-FBX-1015, PR-LD-52; R1-D-678, R1-D-681)
+## 7nl. Faults of 26 December, night (minor of `tenancy`, `connectors`, `cms`, `workflow`, `contracts`, `ai`, `consent`, `feedback`, `notify`, `trust`; patch of `registers`; PR-FBX-1015, PR-LD-52, PR-LDC-88, PR-LDC-89; R1-D-678 to R1-D-681)
 
 No migration, no setting.
 
@@ -4414,6 +4414,36 @@ if (!(await approvals.covers(ctx, r.id, mine))) throw new ConflictError("another
 - Requests and ledger entries from before keep their digest.
 
 **An older session ends at once when its browser signs in again (PR-LD-52).** Nothing to do. If you call `PgCustomerAuthStore.activeDevice` yourself, pass `tokenIssuedAt` (milliseconds, from the token's `iat`), so that another replica sees the new sign-in too.
+
+**`explain` is in every settings type (PR-LDC-89).** If you wrap the settings for `ai`, `cms`, `consent`, `feedback`, `notify`, `trust`, `vidhi` or `workflow`, hand it on:
+
+```ts
+const settings: NotifySettings = {
+  get: (ctx, key, scope) => service.get(ctx, key, scope),
+  explain: (ctx, key, scope) => service.explain(ctx, key, scope),
+};
+```
+
+**`hidesFile(bytes)` (PR-LDC-88)** from `@infrabyx/connectors/upload`: true when a picture also reads as markup, a PDF or a ZIP. For pictures only: a ZIP or an Office file is one itself.
+
+## 7nm. QR codes and two smaller functions (minor of `export`, `audit`, `connectors`; PR-LD-53, PR-LDC-87, PR-UDF-162; R1-D-683 to R1-D-685)
+
+No migration, no setting.
+
+**A QR code in a PDF (PR-UDF-162).** A new block for `toPdf`, `renderPdf` and `blocksToHtml`. There is no new dependency.
+
+```ts
+{ type: "qr", text: signedCodeOfThePortal, caption: "IRN 1234…", alt: "Signed QR code of the invoice" }
+```
+
+- Up to 2,331 characters of printable ASCII, and up to 100 codes in one document. `points` sets the width; leave it out, and the size fits the text. A code too small to scan is refused with `qr_invalid`.
+- **Whoever scans the page can read the text.** Put no personal data in it that the page does not show anyway.
+- The platform draws what you give it. Whether the code of the portal is real is for you to check before.
+- `toDocx` and `toOdt` do not take this block. For a list of blocks that goes to the PDF, use the type `PdfQrDocument`.
+
+**Open reset requests of several accounts (PR-LD-53).** `store.openResetsOf(tenantId, userIds, now)` takes up to 1,000 accounts and gives the open requests of all of them. It checks no right: pass only the people whom the caller may see.
+
+**External reads by India's day (PR-LDC-87).** `audit.externalReadSummary(ctx, "2026-12-26", { timeZone: "Asia/Kolkata" })`. Without `timeZone` the day is UTC, as before. `+05:30` and `IST` are refused, because the database reads both as something else.
 
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 

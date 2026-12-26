@@ -19,6 +19,7 @@ import {
   isTexts,
   readSetting,
   readSettingOr,
+  type ExplainedSetting,
 } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
@@ -49,6 +50,8 @@ const DAY = 24 * HOUR;
 /** Settings the room reads (registered in `@infrabyx/config`). */
 export interface SettingsReader {
   get(ctx: KernelContext, key: string): Promise<unknown>;
+  /** Used in place of `get` where it is given. A wrapper hands it on: see `SettingSource`. */
+  explain?(ctx: KernelContext, key: string): Promise<ExplainedSetting>;
 }
 
 export interface TenantDocument {

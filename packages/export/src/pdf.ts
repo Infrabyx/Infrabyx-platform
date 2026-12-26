@@ -53,6 +53,7 @@ import {
   type PaperLook,
   type ResolvedLook,
 } from "./look.js";
+import { QR_QUIET, qrModules, qrRuns } from "./qr.js";
 import { bundledFont, type TrueTypeFont } from "./ttf.js";
 
 /**
@@ -70,6 +71,22 @@ export interface PdfRunningText {
 export const PDF_RUNNING_MAX = 200;
 
 /**
+ * A QR code (PR-UDF-162). `text`: 1 to 2,331 printable ASCII characters, drawn at error correction
+ * level M. `points`: the edge of the square with its empty border; without it each module is
+ * `QR_MODULE` points, so that a printed code of about 1,000 characters is 59 mm wide. An edge that is
+ * wider than the text, or that makes a module smaller than `QR_MODULE_MIN`, is refused (`qr_invalid`).
+ */
+export interface PdfQrBlock {
+  type: "qr";
+  text: string;
+  /** A line under the code. */
+  caption?: string;
+  /** What a screen reader says (default: the caption). The text itself is never in the file as text. */
+  alt?: string;
+  points?: number;
+}
+
+/**
  * The block model is the DOCX one, but a `pageBreak` may change the running header or footer: the
  * one it names applies from the page it starts (`{}` removes it; omitted keeps the current one).
  * `toDocx` and `toOdt` take the same document and do not write running texts.
@@ -80,6 +97,11 @@ export type PdfBlock =
 export interface PdfDocument {
   title?: string;
   blocks: readonly PdfBlock[];
+}
+/** A document that may hold QR codes: for the PDF functions only, `toDocx` and `toOdt` draw none. */
+export interface PdfQrDocument {
+  title?: string;
+  blocks: ReadonlyArray<PdfBlock | PdfQrBlock>;
 }
 /** Options: `creator`, a fixed `created` time, the `maxBytes` cap (default 64 MiB), PDF/A. */
 export interface PdfOptions extends Omit<OfficeProperties, "title"> {
@@ -121,6 +143,9 @@ const LEAD = PAPER_LINE_SPACING;
 const TABLE_TEXT = 9;
 const HEADING_SIZES = [20, 16, 14, 12, 12, 12] as const;
 const INDENT = 18;
+/** A QR code's module in points: as drawn by itself (0.44 mm), and the smallest that prints well. */
+export const QR_MODULE = 1.25;
+export const QR_MODULE_MIN = 0.9;
 const CELL_PAD = 4;
 const STYLES = ["Regular", "Bold", "Italic", "BoldItalic"] as const;
 /** Running texts: their size, the gap kept between two parts, and their baselines. */
@@ -533,6 +558,32 @@ class Layout {
     this.y -= 12;
   }
 
+  /** A QR code at the left edge, whole on one page together with its caption. */
+  qr(q: QrDrawing): void {
+    const caption = q.caption ? this.pieces([q.caption], this.small) : [];
+    const lines = caption.length ? wrap(caption, TEXT_W, this.small).length : 0;
+    this.ensure(q.points + 4 + lines * this.small * this.lead);
+    this.y -= q.points;
+    const box = [MARGIN, this.y, MARGIN + q.points, this.y + q.points].map(n).join(" ");
+    const figure = this.begin(
+      "Figure",
+      `/Alt ${textString(q.alt)} /A << /O /Layout /BBox [${box}] /Placement /Block >>`,
+    );
+    // One path in the code's own grid, its first row at the top.
+    const k = (q.points / q.modules).toFixed(5);
+    this.mark(
+      figure,
+      `q 0 g ${k} 0 0 -${k} ${n(MARGIN)} ${n(this.y + q.points)} cm ` +
+        `${q.runs.map(([x, y, w]) => `${x} ${y} ${w} 1 re`).join(" ")} f Q`,
+    );
+    this.end();
+    this.y -= 4;
+    if (!caption.length) return;
+    this.begin("P");
+    this.runs(caption, MARGIN, TEXT_W, this.small);
+    this.end();
+  }
+
   /** A table cell grid: lines of each cell are laid out by the caller's measure. */
   table(header: readonly string[], rows: ReadonlyArray<readonly string[]>, size: number): void {
     const cols = header.length;
@@ -685,7 +736,48 @@ function listItems(
   layout.end();
 }
 
-function block(layout: Layout, b: PdfBlock): void {
+export interface QrDrawing {
+  /** The edge in modules, the empty border counted in. */
+  modules: number;
+  points: number;
+  runs: ReturnType<typeof qrRuns>;
+  caption?: string;
+  alt: string;
+}
+/** The most QR codes of one document: each takes a moment to work out, and nothing else runs then. */
+export const QR_MAX_CODES = 100;
+export function limitQrs(doc: PdfQrDocument): void {
+  if (doc.blocks.reduce((n, b) => n + (b?.type === "qr" ? 1 : 0), 0) > QR_MAX_CODES)
+    throw new OfficeExportError("qr_invalid", `at most ${QR_MAX_CODES} QR codes in a document`);
+}
+/** A QR block, checked and worked out; both the PDF and the HTML page draw this. */
+export function qrOf(b: PdfQrBlock): QrDrawing {
+  const invalid = (why: string) => new OfficeExportError("qr_invalid", why);
+  for (const [k, v] of [
+    ["caption", b.caption],
+    ["alt", b.alt],
+  ] as const)
+    if (v !== undefined && (typeof v !== "string" || !v.trim() || v.length > 500))
+      throw invalid(`a QR code's ${k} is text of 1 to 500 characters`);
+  const drawn = qrModules(b.text);
+  const modules = drawn.length + 2 * QR_QUIET;
+  const points = b.points ?? modules * QR_MODULE;
+  if (typeof points !== "number" || !(points <= TEXT_W))
+    throw invalid(`a QR code is at most ${Math.floor(TEXT_W)} points wide`);
+  if (points < modules * QR_MODULE_MIN)
+    throw invalid(
+      `this QR code needs at least ${Math.ceil(modules * QR_MODULE_MIN)} points to be read from paper`,
+    );
+  return {
+    modules,
+    points,
+    runs: qrRuns(drawn),
+    ...(b.caption ? { caption: b.caption } : {}),
+    alt: b.alt ?? b.caption ?? "QR code",
+  };
+}
+
+function block(layout: Layout, b: PdfBlock | PdfQrBlock): void {
   if (typeof b !== "object" || b === null) throw bad("a block must be an object");
   switch (b.type) {
     case "heading": {
@@ -729,6 +821,10 @@ function block(layout: Layout, b: PdfBlock): void {
       layout.gap(layout.body * 0.5);
       return;
     }
+    case "qr":
+      layout.qr(qrOf(b));
+      layout.gap(layout.body * 0.5);
+      return;
     case "pageBreak": {
       const header = runningOf(b.header, "a page break's header");
       const footer = runningOf(b.footer, "a page break's footer");
@@ -843,7 +939,7 @@ interface PdfA {
   lang: string;
   ua: boolean;
 }
-function pdfaOf(doc: PdfDocument, o: PdfOptions): PdfA | undefined {
+function pdfaOf(doc: PdfQrDocument, o: PdfOptions): PdfA | undefined {
   if (o.pdfa === undefined) {
     if (o.pdfua) throw new OfficeExportError("pdfa_invalid", "pdfua needs pdfa");
     return undefined;
@@ -875,7 +971,7 @@ function pdfaOf(doc: PdfDocument, o: PdfOptions): PdfA | undefined {
 }
 
 /** The XMP metadata packet of a PDF/A file: every entry from the document and `created`. */
-function xmp(doc: PdfDocument, o: PdfOptions, a: PdfA, created: Date, id: string): Buffer {
+function xmp(doc: PdfQrDocument, o: PdfOptions, a: PdfA, created: Date, id: string): Buffer {
   const date = xmpDate(created);
   const uuid = `uuid:${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
   const props = [
@@ -930,11 +1026,12 @@ function xmp(doc: PdfDocument, o: PdfOptions, a: PdfA, created: Date, id: string
 }
 
 /** Render `doc` as a PDF file. */
-export function toPdf(doc: PdfDocument, o: PdfOptions = {}): Buffer {
+export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
   if (typeof doc !== "object" || doc === null || !Array.isArray(doc.blocks))
     throw bad("a document needs a blocks array");
   if (doc.blocks.length > DOCX_MAX_BLOCKS)
     throw new OfficeExportError("too_many_blocks", `at most ${DOCX_MAX_BLOCKS} blocks`);
+  limitQrs(doc);
   if (doc.title !== undefined && typeof doc.title !== "string") throw bad("the title must be text");
   if (o.creator !== undefined && typeof o.creator !== "string")
     throw bad("the creator must be text");
