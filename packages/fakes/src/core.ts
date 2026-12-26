@@ -7,6 +7,7 @@ import type {
   EsignEnvelopeRecord,
   EsignEnvelopeStore,
   IdentityProvisioning,
+  ObjectErasure,
   ObjectMeta,
   ObjectRetention,
   PortHealth,
@@ -105,7 +106,17 @@ interface Obj {
   meta: ObjectMeta;
   retainUntil?: Date;
   deleted?: boolean;
+  /** PR-EQ-060: a legal hold of the store; a test sets it. */
+  legalHold?: boolean;
+  /** What a versioned bucket still holds below this content. */
+  below?: { versions: number; markers: number };
 }
+/** The older versions and markers once `o` is written over. */
+const buried = (o: Obj | undefined) =>
+  o && {
+    versions: (o.below?.versions ?? 0) + 1,
+    markers: (o.below?.markers ?? 0) + (o.deleted ? 1 : 0),
+  };
 
 /** PR-UDF-058: the named tenant keys the in-memory store knows (it holds no key material). */
 export interface MemoryStorageKeyRefs {
@@ -143,6 +154,10 @@ export interface MemoryStorageOptions extends MemoryStorageKeyRefs {
    * methods ignore it. (Editing `objects` directly is not detected, as before.)
    */
   readError?: (key: string) => "integrity" | "unavailable" | undefined;
+  /** PR-EQ-060: turns `eraseObject` on, as the `s3` adapter's option of this name does. */
+  erasure?: boolean;
+  /** PR-EQ-060: how `eraseObject` fails for a key, with the file left as it was. */
+  eraseError?: (key: string) => "copy_pending" | "not_erased" | "refused_by_store" | undefined;
 }
 
 const KEY_REF_CONFIG: ReadonlySet<StorageKeyRefRefusal> = new Set([
@@ -240,7 +255,14 @@ export class MemoryStorage implements StoragePort {
     this.checkLocation(key, meta);
     const keyRef = this.keyRefOf(key, meta);
     this.checkKeyRef(key, keyRef);
-    this.objects.set(key, { body, meta: this.stored(body, meta, keyRef) });
+    const below = buried(cur);
+    this.objects.set(key, {
+      body,
+      meta: this.stored(body, meta, keyRef),
+      ...(below ? { below } : {}),
+      // The older version keeps its hold, and so the file cannot be erased.
+      ...(cur?.legalHold ? { legalHold: true } : {}),
+    });
   }
   async putWithRetention(
     key: string,
@@ -299,6 +321,35 @@ export class MemoryStorage implements StoragePort {
     if (o.retainUntil && o.retainUntil > this.now())
       throw new IpbError("IPB-STOR-003", { detail: "object is under retention" });
     o.deleted = true;
+  }
+  /** As the `s3` adapter without a replica (PR-EQ-060). */
+  async eraseObject(key: string): Promise<ObjectErasure> {
+    this.check(key);
+    if (!this.named.erasure)
+      throw new IpbError("IPB-PORT-001", { detail: "erasing files is switched off (`erasure`)" });
+    const o = this.objects.get(key);
+    const reason = !o
+      ? undefined
+      : o.meta.bucketClass === "AUDIT"
+        ? "audit"
+        : o.legalHold
+          ? "legal_hold"
+          : o.retainUntil && o.retainUntil > this.now()
+            ? "retention"
+            : undefined;
+    const fails = reason ? undefined : this.named.eraseError?.(key);
+    if (fails && fails !== "refused_by_store")
+      throw new IpbError("IPB-PORT-002", {
+        detail: "the file could not be erased yet",
+        meta: { reason: fails },
+      });
+    if (reason ?? fails)
+      throw new IpbError("IPB-STOR-003", {
+        detail: "the file may not be erased now",
+        meta: { reason: reason ?? fails },
+      });
+    this.objects.delete(key);
+    return { ...(buried(o) ?? { versions: 0, markers: 0 }), replica: null };
   }
   async list(prefix: string): Promise<{ keys: string[] }> {
     return {

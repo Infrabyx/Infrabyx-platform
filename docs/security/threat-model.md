@@ -3893,3 +3893,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 
 - **D (one closed connection ends a whole process):** each lent connection and each pool has a listener. The transaction fails and rolls back; the connection never returns to the pool.
 - **I:** the log line and the metric hold a fixed text, the depth and the server's code; no query, tenant or address.
+
+### 3.361 Erasing a stored file (PR-EQ-060, R1-D-658)
+
+- **T, E (a file is erased that must stay):** off by default. Retention in either mode, the store's legal hold and the audit bucket refuse, for every version and in both regions, before the first removal; S3 refuses once more by itself. **Accepted:** the port does not know the product's holds or approvals; the guide says so, and the erasure run of the plan checks them.
+- **I (a copy that stays unseen):** older versions, delete markers and the replica are removed, and a second listing proves it. A copy to a bucket the adapter does not know, by a rule that is switched off now too, and one still on its way, refuse. **Accepted:** a copy that somebody made outside these buckets, one made under a rule that was deleted since while another replica is named, and the database's backups are not reached.
+- **R:** the caller writes the ledger entry; the answer has only counts.
+- **E:** the rights go to the job that erases, not to the API.
