@@ -107,8 +107,8 @@ run "defaults_are_the_standard_size" {
   command = plan
 
   assert {
-    condition     = module.kubernetes.size.instance_types == tolist(["m7g.large"]) && module.kubernetes.size.min == 2 && module.kubernetes.size.desired == 3 && module.kubernetes.size.max == 6 && module.kubernetes.size.version == "1.33"
-    error_message = "servers stay m7g.large, 2 to 6 with 3 to start, on Kubernetes 1.33"
+    condition     = module.kubernetes.size.instance_types == tolist(["m7g.large"]) && module.kubernetes.size.min == 2 && module.kubernetes.size.desired == 3 && module.kubernetes.size.max == 6 && module.kubernetes.size.version == "1.36"
+    error_message = "servers stay m7g.large, 2 to 6 with 3 to start, on Kubernetes 1.36"
   }
   assert {
     condition     = module.postgres.size == { instance_class = "db.r7g.large", storage_gb = 100, multi_az = true } && module.postgres.backup_retention_days == 35
