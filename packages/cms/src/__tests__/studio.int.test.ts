@@ -148,6 +148,38 @@ describe("@IPB-04-AT-01 revision immutability and audit", () => {
   });
 });
 
+describe("the last part of an address (PR-LD-39)", () => {
+  const page = async (slug: string, parentId?: string, type: "page" | "press_item" = "page") =>
+    (
+      await studio.createItem(a, {
+        type,
+        packId: PACK,
+        slug,
+        title: slug,
+        body: article("x"),
+        ...(parentId ? { parentId } : {}),
+      })
+    ).item.id;
+  it("is unique under its parent page, and both pages are served", async () => {
+    const compliance = await page("compliance");
+    const registration = await page("registration");
+    const one = await page("rbi", compliance);
+    const two = await page("rbi", registration);
+    expect(await code(page("rbi", compliance))).toBe("IPB-CMS-002");
+    await page("rbi");
+    expect(await code(page("rbi"))).toBe("IPB-CMS-002");
+    for (const id of [compliance, registration, one, two]) await publish(id);
+    const paths = await db.admin.query(
+      "select published_path from cms.content_item where id = any($1) order by 1",
+      [[one, two]],
+    );
+    expect(paths.rows.map((r) => r.published_path)).toEqual([
+      "/compliance/rbi",
+      "/registration/rbi",
+    ]);
+  });
+});
+
 describe("@IPB-04-AT-02 state machine and agents as makers only", () => {
   it("submit moves to in_review; the author cannot approve; an agent cannot approve or publish", async () => {
     const own = await studio.createItem(a, {

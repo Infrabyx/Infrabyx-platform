@@ -172,6 +172,30 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
   }
 
   /**
+   * The login the account's username was made from: its verified phone or email, when the username
+   * says so. `null` (cannot say) for any other account.
+   */
+  protected override async idpAccountLogin(
+    tenantId: string,
+    userId: string,
+  ): Promise<string | null | undefined> {
+    const r = await this.call("GET", `/v2/users/${encodeURIComponent(userId)}`);
+    if (r.status === 404) return undefined;
+    if (r.status !== 200) this.fail(r.status, "GET /v2/users/{id}");
+    const u = r.json<{
+      user?: {
+        username?: string;
+        human?: { phone?: { phone?: string }; email?: { email?: string } };
+      };
+    }>().user;
+    return (
+      [u?.human?.phone?.phone, u?.human?.email?.email].find(
+        (l) => l && zitadelCustomerUserId(this.o.orgId, tenantId, l) === u?.username,
+      ) ?? null
+    );
+  }
+
+  /**
    * The active account whose username is `username` in the customer organisation (PR-UDF-034).
    * A search hit is used only once `holds` confirms it (R1-D-166): a stale hit, such as an account
    * whose login was just retired or moved on, is never returned.

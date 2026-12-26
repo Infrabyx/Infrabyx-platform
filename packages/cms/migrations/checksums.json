@@ -5,5 +5,6 @@
   "0004_renditions_notices.sql": "da34ad3567cf579c30c88cc55e3e93aeb6c4955e3a1188f1ae11518df3884227",
   "0005_register_outbox.sql": "836136accbe36ee2ae2a63b8bd883ae974feb95094e37c79ac22625eee852d12",
   "0006_template_library.sql": "d8de048b08b109d1d60b18fc38ba781b80926d88de53afb6c1ab86c57bb5501d",
-  "0007_tenant_content.sql": "367ef35f18f6dc626a4c07bce6e55b16b08ca9766949b361fa4b5e6ed069bb0d"
+  "0007_tenant_content.sql": "367ef35f18f6dc626a4c07bce6e55b16b08ca9766949b361fa4b5e6ed069bb0d",
+  "0008_slug_under_parent.sql": "f87845c237c8e9ae4687fadf9e9cc56ea348ec2b1bf36ddad9de1f738147fcdd"
 }

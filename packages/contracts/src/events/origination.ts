@@ -152,6 +152,13 @@ export const OriginationOffer = z
     penal_charges_text: lenderText(2000).optional(),
     /** R1-D-232: the KFS at an `https` URL, beside or instead of the `kfs_link` reference. */
     kfs_url: httpsUrl.optional(),
+    /**
+     * PR-UDF-160: everything the borrower would repay under this offer, as the lender worked it out,
+     * and the day it was worked out for. Only the lender fills it. A receiver shows it as it stands
+     * with its day, and never works it out, corrects it or puts another figure in its place; without
+     * it, the row is not shown.
+     */
+    total_repayable: z.object({ amount_paise: paise, as_of: z.iso.date() }).loose().optional(),
   })
   .loose()
   .refine(

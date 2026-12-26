@@ -253,3 +253,52 @@ async function item(id: string) {
   );
   return { recordRef: r.rows[0]!.record_ref };
 }
+
+describe("open items about a record handed to somebody else (PR-EQ-061)", () => {
+  const user = (id: string) => ({ kind: "user" as const, id });
+  const hand = (ref: string, from: string, to: string, c = raiser) =>
+    db.kernel.mutate(c, async (tx) => {
+      const moved = await inbox.reassignFor(tx, "compliance", ref, user(from), user(to));
+      if (!moved)
+        await db.audit.record(tx, { action: "test.none", resourceType: "test", resourceId: ref });
+      return moved;
+    });
+
+  it("moves them with their due day, unread, and with a ledger entry each", async () => {
+    const due = later(48);
+    const id = await raise({
+      recordRef: "case_1",
+      dueAt: due.toISOString(),
+      excludePrincipal: "usr_maker",
+    });
+    const other = await raise({ recordRef: "case_1", assignee: user("usr_carol") });
+    const done = await raise({ recordRef: "case_1" });
+    await inbox.resolve(alice, done, "done");
+    await inbox.markRead(alice, id);
+    expect(await hand("case_1", "usr_alice", "usr_bob")).toBe(1);
+    expect(await ids(alice)).not.toContain(id);
+    expect((await inbox.list(bob, {})).find((i) => i.id === id)).toMatchObject({
+      dueAt: due,
+      readAt: null,
+    });
+    expect(await ids(carol)).toContain(other);
+    expect(await ledger("inbox.item.reassign", id)).toBe(1);
+    expect(await ledger("inbox.item.reassign", done)).toBe(0);
+    expect(await hand("case_1", "usr_alice", "usr_bob")).toBe(0);
+  });
+
+  it("an item that must not be shown to the new person stops the whole call", async () => {
+    const id = await raise({ recordRef: "case_2", excludePrincipal: "usr_maker" });
+    const free = await raise({ recordRef: "case_2" });
+    expect(await why(hand("case_2", "usr_alice", "usr_maker"))).toBe("ConflictError");
+    expect(await ids(alice)).toEqual(expect.arrayContaining([id, free]));
+  });
+
+  it("reaches the caller's tenant only", async () => {
+    const id = await raise({ recordRef: "case_3" });
+    expect(await hand("case_3", "usr_alice", "usr_bob", ctx("usr_z", ["ORG_ADMIN"], "tnt_b"))).toBe(
+      0,
+    );
+    expect(await ids(alice)).toContain(id);
+  });
+});

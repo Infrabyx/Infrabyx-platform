@@ -12,6 +12,7 @@ import { LocalKms, newId, SecretKey, sha256Hex } from "@infrabyx/crypto";
 import { ApprovalsEngine, fieldCryptoForTenant } from "@infrabyx/tenancy";
 import { MemoryStorage, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { fieldOpener, type SealedValue } from "../attachments.js";
+import { goldenArchive } from "../golden.js";
 import {
   ExportService,
   kmsArchiveSigner,
@@ -290,6 +291,62 @@ describe("a product's own map (PR-OH-35)", () => {
       expect(await code(svc.download(who, job.archiveId!))).toBe("IPB-EXP-005");
     // Nothing staged is left, and the ledger names what was opened.
     expect((await mem.list(`tenant/${T}/export_stage/`)).keys).toEqual([]);
+  });
+
+  it("lists a person's own requests with the archive, its last day and what it can still do (PR-LD-49)", async () => {
+    const third = ctx(user(7), ["CRM_AGENT_LEAD"]);
+    expect(await svc.listOwn(third)).toEqual([]);
+    const done = await approved(svc, third, { map: "CRM", subject: "cmp_a" });
+    const open = await svc.submitOwn(third, { map: "CRM", subject: "cmp_b" });
+    const list = await svc.listOwn(third);
+    expect(list.map((x) => x.id)).toEqual([open.jobId, done.id]);
+    expect(list[0]!.archive).toBeNull();
+    expect(list[1]).toMatchObject({
+      filesLeftOut: 5,
+      archive: { id: done.archiveId, deletedAt: null, downloadable: true },
+    });
+    const days = (list[1]!.archive!.availableUntil.getTime() - Date.now()) / 86_400_000;
+    expect(Math.round(days)).toBe(30);
+    // Page by page.
+    expect((await svc.listOwn(third, { limit: 1 })).map((x) => x.id)).toEqual([open.jobId]);
+    expect(await svc.listOwn(third, { before: open.jobId })).toHaveLength(1);
+    expect(await svc.listOwn(third, { before: done.id })).toEqual([]);
+    expect(await code(svc.listOwn(third, { limit: 0 }))).toBe("IPB-EXP-002");
+    // Nobody else's, whoever asks, nor by another's id; and a role that is lost ends the download.
+    for (const who of [owner, seller])
+      expect((await svc.listOwn(who)).some((x) => x.id === done.id)).toBe(false);
+    expect(await svc.listOwn(seller, { before: done.id })).toEqual([]);
+    expect((await svc.listOwn(ctx(user(7), [])))[1]!.archive!.downloadable).toBe(false);
+    const agent = { ...third, principal: { ...third.principal, type: "agent" as const } };
+    expect(await code(svc.listOwn(agent))).toBe("IPB-EXP-005");
+    // Once the last day is over, and once the sweep has deleted it.
+    await db.admin.query(
+      "update export.archive set created_at = now() - interval '31 days', expires_at = now() - interval '1 day' where id = $1",
+      [done.archiveId],
+    );
+    expect((await svc.listOwn(third))[1]!.archive!.downloadable).toBe(false);
+    await db.admin.query(
+      "insert into export.archive_deletion (archive_id, tenant_id, reason) values ($1, $2, 'expired')",
+      [done.archiveId, T],
+    );
+    const gone = (await svc.listOwn(third))[1]!.archive!;
+    expect(gone.deletedAt).toBeInstanceOf(Date);
+    expect(gone.downloadable).toBe(false);
+  });
+
+  it("makes a golden archive of a map that opens a column (PR-LD-49)", async () => {
+    const o = {
+      kernel: db.kernel,
+      map: map("REF", { contact }),
+      signer: base.signer,
+      tenantId: T,
+      product: "REF",
+    };
+    expect(await code(goldenArchive(o))).toMatch(/no openSealed/);
+    const built = await goldenArchive({ ...o, openSealed: base.openSealed! });
+    const all = [...built.files.values()].map((b) => Buffer.from(b).toString("latin1")).join();
+    expect(all).toContain("12 Lotus Street");
+    expect(all).not.toContain("Foreign Lane");
   });
 
   it("lists every file that was left out, with the reason, and carries the others", async () => {

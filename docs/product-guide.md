@@ -4354,6 +4354,19 @@ const report = checkIntakeFiles([
 pnpm add -E tesseract.js-core@6.1.2 @tesseract.js-data/eng@1.0.0 @tesseract.js-data/hin@1.0.0 @hyzyla/pdfium@3.0.1
 ```
 
+**You do not use it? Keep the packages out (PR-UDF-153).** GitHub Packages leaves `peerDependenciesMeta` out of its answers, so pnpm with `autoInstallPeers` takes them for required and installs them (61 MB). Say it again in your `pnpm-workspace.yaml`:
+
+```yaml
+packageExtensions:
+  "@infrabyx/connectors":
+    peerDependenciesMeta:
+      "@hyzyla/pdfium": { optional: true }
+      "@tesseract.js-data/eng": { optional: true }
+      "@tesseract.js-data/hin": { optional: true }
+      sharp: { optional: true }
+      tesseract.js-core: { optional: true }
+```
+
 ```ts
 import { TesseractOcr } from "@infrabyx/connectors/ocr";
 
@@ -4381,6 +4394,37 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
   could be read". Show a line with a low `confidence` beside its place in the picture, and let a person confirm amounts and numbers.
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
+
+## 7nc. Functions of 26 December (R1-D-662 onwards)
+
+**Small ones (R1-D-662).** One migration: `cms/0008`. Run `infrabyx-migrate --settings` for the text size.
+
+- **Open inbox items follow the case (PR-EQ-061; minor of `workflow`):** `inbox.reassignFor(tx, module, recordRef, from, to)` in your own transaction. It gives the number moved; `ConflictError` means that an item must not be shown to the new person. It sends no notice.
+- **A later start from your check (PR-EQ-059; minor of `rules`):** `publishCheck` may return `{ effectiveFrom }`. An earlier day than the approved one is refused with `IPB-RULE-003`.
+- **`staff.key_added` has `removed_at` (PR-EQ-057; minor of `notify`):** use it in your text for a key that is gone again. It is empty for a key that is still there.
+- **Theme, density and text size for the organisation (PR-LD-40; minor of `config`):** set `a11y.display.theme`, `ux.density` or `a11y.text.scale` at `TENANT`, as `ORG_ADMIN`. A person's own choice wins.
+- **Your own roles for the look (PR-UDF-154; minor of `brand`):** `new TenantBrandLayers({ ..., makerRoles: ["UDF_RE_ADMIN"] })`. `layers.makers` lists who may propose; another person approves, as before.
+- **The same last part under two parent pages (PR-LD-39; minor of `cms`):** `/compliance/rbi` and `/registration/rbi`.
+- **The contact form's text (PR-LD-42; minor of `consent`):** the default is now "{{product_name}} may use these details to reply to me, as the Privacy Notice explains." A text that you have stored stays. Show it so, and give the whole text as the label of the box:
+
+```ts
+const parts = consentTextParts(text.body, { product_name }, { "Privacy Notice": "/legal/privacy" });
+// [{ text: "… as the " }, { text: "Privacy Notice", href: "/legal/privacy" }, { text: " explains." }]
+```
+
+**A person's own login, and their own exports (R1-D-669).**
+
+- **After a sign-in by passkey (PR-LD-48; minor of `contracts`, `connectors`):** `identity.accountLogin(claims)` gives `{ channel, login }`, which `startStepUp` and `startLoginChange` ask for. Take the claims of a request verified with `fresh: true`. You need not keep the address any more. `undefined`: the provider does not say; ask the person. Never log it.
+- **A page "My exports" (PR-LD-49; minor of `export`):** `exports.listOwn(ctx, { limit, before })`, newest first, up to 200 at once. Each entry is the job with `archive: { id, availableUntil, deletedAt, downloadable }`. `filesLeftOut` counts what was left out; the archive's `00 Start Here/files-left-out.csv` names each file and the reason.
+- **`goldenArchive({ ..., openSealed })`** for a map that `opens` a column.
+
+**Fields of three events (minor of `contracts`; R1-D-662).** The receiver upgrades before the sender uses them.
+
+- **`CollectionActivityLogged` (PR-UDF-151):** leave `allocation_id` out for a contact that belongs to no recovery case, and set `contact_purpose`, such as `REMINDER`. **A lender that reads these events must expect a record without an allocation.**
+- **`InterestCertificateIssued` (PR-UDF-152):** `sections` (with `income_tax_act`), `period` and `sanction_date`. Optional, and never an amount.
+- **`total_repayable` in an offer (PR-UDF-160):** `{ amount_paise, as_of }`. Only the lender fills it. Show it with its day; never work it out. Without it, show no row.
+
+**Optional packages that pnpm installs all the same (PR-UDF-153):** see §7mi.
 
 ## 7ne. Three faults found by LawDocs (minor of `config`, `cms`, `seed`; patch of `tenancy`; PR-LD-45, PR-LD-50, PR-LD-51; R1-D-668)
 

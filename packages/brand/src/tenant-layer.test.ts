@@ -93,6 +93,33 @@ describe("the tenant layer shape and merge", () => {
     expect(approvals.registered).toEqual([TENANT_LAYER_ACTION]);
   });
 
+  it("takes roles of the product's own as makers, and no role of the platform (PR-UDF-154)", async () => {
+    const own = (makerRoles: string[]) =>
+      new TenantBrandLayers({
+        kernel: {} as never,
+        audit: {} as never,
+        approvals: approvals as unknown as ApprovalsEngine,
+        storage,
+        brandProduct: "LDC",
+        makerRoles,
+        hooks: { emailIdentityVerified: async () => true },
+      });
+    const upload = (l: TenantBrandLayers, role: string) =>
+      l.uploadSvg(withTenant("tnt_a", [role]), "<not-svg").then(
+        () => "ok",
+        (e: { code?: string }) => e.code ?? "past the role",
+      );
+    const layers2 = own(["UDF_RE_ADMIN"]);
+    expect(layers2.makers).toEqual(["ORG_ADMIN", "ORG_OWNER", "UDF_RE_ADMIN"]);
+    expect(await upload(layers2, "UDF_RE_ADMIN")).not.toBe("IPB-UX-011");
+    expect(await upload(layers2, "ORG_ADMIN")).not.toBe("IPB-UX-011");
+    expect(await upload(layers2, "UDF_AGENT")).toBe("IPB-UX-011");
+    expect(await upload(layers, "UDF_RE_ADMIN")).toBe("IPB-UX-011");
+    for (const r of ["PLT_SUPER_ADMIN", "AGT_VIDHI", "ORG_MEMBER", "re_admin", "SVC_JOB"])
+      expect(() => own([r]), r).toThrow("not a product role");
+    approvals.registered.length = 1;
+  });
+
   it("allows exactly the colour tokens a pack defines", () => {
     expect([...COLOUR_TOKENS].sort()).toEqual(
       Object.keys(BrandPackBody.shape.tokens.shape.colour.shape).sort(),

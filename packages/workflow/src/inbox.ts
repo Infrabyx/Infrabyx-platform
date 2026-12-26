@@ -553,6 +553,40 @@ export class InboxService implements HumanQueue {
     return r.rows.length;
   }
 
+  /**
+   * Hand the open items about a record from one person or role to another, inside the caller's
+   * transaction (PR-EQ-061). Each item keeps its due day, its escalation and whom it excludes; for the
+   * new assignee it is unread. An item that must not be shown to `to` refuses the whole call: raise it
+   * for somebody else. No event is sent; the product tells the people.
+   */
+  async reassignFor(
+    tx: Tx,
+    productModule: string,
+    recordRef: string,
+    from: InboxItemInput["assignee"],
+    to: InboxItemInput["assignee"],
+  ): Promise<number> {
+    if (from.kind === to.kind && from.id === to.id) return 0;
+    const r = await tx.query<Row>(
+      `update workflow.inbox_item set assignee_kind = $5, assignee_id = $6, read_at = null
+        where product_module = $1 and record_ref = $2 and assignee_kind = $3 and assignee_id = $4
+          and resolved_at is null returning *`,
+      [productModule, recordRef, from.kind, from.id, to.kind, to.id],
+    );
+    for (const row of r.rows) {
+      if (to.kind === "user" && row.exclude_principal === to.id)
+        throw new ConflictError(`item ${row.id} must not be shown to its new assignee`);
+      await this.o.audit.record(tx, {
+        action: "inbox.item.reassign",
+        resourceType: "inbox_item",
+        resourceId: row.id,
+        before: { assignee_kind: from.kind, assignee: from.id },
+        after: { assignee_kind: to.kind, assignee: to.id },
+      });
+    }
+    return r.rows.length;
+  }
+
   private async resolved(tx: Tx, row: Row, resolution: string): Promise<void> {
     await this.o.audit.record(tx, {
       action: "inbox.item.resolve",

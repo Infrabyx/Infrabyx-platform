@@ -485,6 +485,12 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
           channel: "sms" as const,
           login: a.login,
         };
+        // The login the call asks for can be read with the person's own claims (PR-LD-48), and never
+        // by somebody who acts for them.
+        expect(await p.accountLogin?.(c0)).toEqual({ channel: "sms", login: a.login });
+        await expect(
+          (async () => p.accountLogin?.({ ...c0, act: { sub: "usr_support", sid: "s_1" } }))(),
+        ).rejects.toMatchObject({ code: "IPB-IDN-001", meta: { reason: "acting" } });
         // Another key cannot start it for this device; nothing is sent.
         const before = ctx.inbox.get(a.login);
         await expect(

@@ -8,6 +8,7 @@
 //   revert(to) ──▶ a new version with that body ──approve──▶ active
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
+import { PRODUCT_ROLE_REGEX } from "@infrabyx/contracts/roles";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { StoragePort } from "@infrabyx/contracts/ports";
 import { storageKey } from "@infrabyx/contracts/ports";
@@ -146,6 +147,11 @@ export interface TenantBrandLayerOptions extends RasteriseOptions {
    * empty, no layer may name one.
    */
   typefaces?: readonly TenantTypeface[];
+  /**
+   * Roles of your own that may change the look beside `ORG_ADMIN` and `ORG_OWNER` (PR-UDF-154), such
+   * as `UDF_RE_ADMIN`. Another person still approves every change; these roles do not make them one.
+   */
+  makerRoles?: readonly string[];
   /** Words no portal name may hold (PR-EQ-034), besides `PORTAL_NAME_BANNED`. */
   bannedPortalNames?: readonly string[];
 }
@@ -188,25 +194,34 @@ interface PackRow {
 
 const digestOf = (packId: string, body: TenantLayerBody) => canonicalDigest({ packId, body });
 
+/** Roles of the platform, of agents, services and support are never a tenant's own. */
+const NOT_A_TENANTS = /^(PLT|AGT|SVC|OPS|SUP|ORG)_/;
+
 export class TenantBrandLayers {
+  /** Who may propose a change here; for the page that says so. */
+  readonly makers: readonly string[];
   constructor(private readonly o: TenantBrandLayerOptions) {
     const ids = (o.typefaces ?? []).map((t) => t.id);
     if (new Set(ids).size !== ids.length) throw new RangeError("a typeface id is listed twice");
+    for (const r of o.makerRoles ?? [])
+      if (NOT_A_TENANTS.test(r) || !PRODUCT_ROLE_REGEX.test(r))
+        throw new Error(`makerRoles: ${r} is not a product role`);
+    this.makers = [...new Set<string>([...TENANT_LAYER_MAKERS, ...(o.makerRoles ?? [])])];
     // Default tenant checkers (ORG_CHECKER, ORG_ADMIN, ORG_OWNER); never the maker (IPB-SEC-007).
     o.approvals.register(TENANT_LAYER_ACTION, {
       execute: (tx, payload, request) => this.executeChange(tx, payload, request),
     });
   }
 
-  /** A tenant context, an ORG_ADMIN or ORG_OWNER, never an agent, on a plan that allows it. */
+  /** A tenant context, one of `makers`, never an agent, on a plan that allows it. */
   private async assertMaker(ctx: KernelContext): Promise<void> {
     if (ctx.scope === "platform" || ctx.tenantId === PLATFORM_TENANT_ID)
       throw new IpbError("IPB-UX-011", { detail: "a tenant brand layer is set in its tenant" });
     if (isAgentPrincipal(ctx))
       throw new IpbError("IPB-SEC-004", { detail: "an agent never changes a tenant's brand" });
-    if (!ctx.principal.roles.some((r) => (TENANT_LAYER_MAKERS as readonly string[]).includes(r)))
+    if (!ctx.principal.roles.some((r) => this.makers.includes(r)))
       throw new IpbError("IPB-UX-011", {
-        detail: `a tenant brand layer is changed by ${TENANT_LAYER_MAKERS.join(" or ")}`,
+        detail: `a tenant brand layer is changed by ${this.makers.join(" or ")}`,
       });
     if (this.o.hooks.enabled && !(await this.o.hooks.enabled(ctx)))
       throw new IpbError("IPB-UX-011", { detail: "the tenant's plan has no brand layer" });

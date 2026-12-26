@@ -213,6 +213,21 @@ describe("origination schemas (PR-UDF-051)", () => {
     expect(
       OriginationOffer.safeParse({ ...base, kfs_link: { document_id: "doc_k1" } }).success,
     ).toBe(true);
+    const total = { amount_paise: 11_000_000, as_of: "2026-12-26" };
+    expect(OriginationOffer.parse({ ...base, total_repayable: total }).total_repayable).toEqual(
+      total,
+    );
+    for (const bad of [
+      { ...total, amount_paise: 1.5 },
+      { ...total, amount_paise: "11000000" },
+      { amount_paise: 11_000_000 },
+      { ...total, as_of: "26-12-2026" },
+      11_000_000,
+    ])
+      expect(
+        OriginationOffer.safeParse({ ...base, total_repayable: bad }).success,
+        JSON.stringify(bad),
+      ).toBe(false);
     for (const f of INSTALMENT_FREQUENCIES)
       expect(
         OriginationOffer.safeParse({

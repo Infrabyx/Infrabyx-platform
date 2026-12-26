@@ -130,6 +130,42 @@ describe("the product's own check", () => {
   });
 });
 
+describe("a later date from the product's own check (PR-EQ-059)", () => {
+  it("is the one published, for rules and for a schedule; an earlier one is refused", async () => {
+    const id = await create("eq.later.rules");
+    await put(id, 10);
+    const day = inDays(2);
+    check = async () => ({ effectiveFrom: day });
+    const v2 = await put(id, 20);
+    const r = await rows(id);
+    expect(r[1]).toMatchObject({ version: v2, state: "published", effective_from: day });
+    expect(r[0].effective_to).toEqual(day);
+    const v3 = await draft(id, 30);
+    const { approvalId } = await svc.publish(maker, id, v3, { effectiveFrom: inDays(9) });
+    let first = true;
+    const attempt = (aid: string) => {
+      const go = first ? run(checker, aid) : approvals.execute(checker, aid);
+      first = false;
+      return go;
+    };
+    for (const bad of [inDays(8), new Date("x")]) {
+      check = async () => ({ effectiveFrom: bad });
+      expect(await code(attempt(approvalId))).toBe("IPB-RULE-003");
+    }
+    expect((await rows(id))[2]).toMatchObject({ state: "pending_approval" });
+    const key = "stat.test.later";
+    await svc.createSchedule(staff, { key });
+    check = async () => ({ effectiveFrom: day });
+    const { version } = await svc.saveScheduleDraft(staff, key, schedule(1));
+    await run(legal, (await svc.publishSchedule(staff, key, version)).approvalId);
+    const s = await db.admin.query(
+      "select effective_from from rules.parameter_schedule_version where key = $1",
+      [key],
+    );
+    expect(s.rows).toEqual([{ effective_from: day }]);
+  });
+});
+
 describe("the platform roles that check a publication", () => {
   it("are the ones named, also for a schedule, which the product's check sees too", async () => {
     const key = "stat.test.levels";

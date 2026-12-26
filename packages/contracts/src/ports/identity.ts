@@ -862,6 +862,13 @@ export interface CustomerIdentityPort extends Port {
     dpopProof: string;
     locale?: string;
   }): Promise<CustomerLoginChanged>;
+  /**
+   * The person's own first login, in full, by their own claims (LawDocs PR-LD-48): what `startStepUp`,
+   * `startLoginChange` and the calls for a second login ask for. After a sign-in by passkey the
+   * product has seen no login, and need not keep one. `undefined` when the provider does not say.
+   * Never to somebody who acts for the person (`acting`). Personal data: do not log it.
+   */
+  accountLogin?(claims: CustomerLoginClaims): Promise<CustomerLoginRef | undefined>;
   /** The account's second login, masked; `undefined` when it has one login. */
   secondLogin?(claims: CustomerLoginClaims): Promise<CustomerSecondLogin | undefined>;
   /**

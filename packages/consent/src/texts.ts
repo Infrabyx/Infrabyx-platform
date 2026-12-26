@@ -73,7 +73,8 @@ export const DEFAULT_TEXTS: readonly DefaultText[] = [
   },
   {
     key: "consent.contact_form",
-    body: "We will use your details to respond to your enquiry. See our Privacy Notice (Contact enquiries).",
+    // What the person agrees to beside the box they tick (PR-LD-42; R1-D-662; PR-083 for IPB-05).
+    body: "{{product_name}} may use these details to reply to me, as the Privacy Notice explains.",
   },
   {
     key: "consent.resource_gate",
@@ -104,6 +105,50 @@ export const DEFAULT_TEXTS: readonly DefaultText[] = [
     body: "We have updated our {{policy_name}} (v{{version_label}}), effective {{effective_date}}. Read the summary of changes and the full text.",
   },
 ];
+
+/** One piece of a text as it is shown: words, or words that are a link. */
+export interface ConsentTextPart {
+  text: string;
+  href?: string;
+}
+
+/**
+ * A text as it is shown (PR-LD-42): each `{{name}}` filled from `vars`, and the first place of each
+ * name in `links`, such as `{ "Privacy Notice": "/legal/privacy" }`, as a link of its own. A name
+ * without a value is refused, so that nobody agrees to a text with a gap. A link is a path of the site
+ * or an https address. The words together are the text that the ledger's version stands for.
+ */
+export function consentTextParts(
+  body: string,
+  vars: Readonly<Record<string, string>> = {},
+  links: Readonly<Record<string, string>> = {},
+): ConsentTextPart[] {
+  let parts: ConsentTextPart[] = [
+    {
+      text: body.replace(/\{\{([a-z_]+)\}\}/g, (_m, n: string) => {
+        const v = Object.hasOwn(vars, n) ? vars[n]!.trim() : "";
+        if (!v) throw new RangeError(`the text needs ${n}`);
+        return v;
+      }),
+    },
+  ];
+  for (const [name, href] of Object.entries(links)) {
+    if (!/^(\/(?![/\\])|https:\/\/)[^\s\\]*$/.test(href))
+      throw new RangeError(`the link of ${name} is a path or an https address`);
+    const at = parts.findIndex((p) => !p.href && name !== "" && p.text.includes(name));
+    if (at < 0) throw new RangeError(`the text does not name ${name}`);
+    const { text } = parts[at]!;
+    const i = text.indexOf(name);
+    parts = [
+      ...parts.slice(0, at),
+      { text: text.slice(0, i) },
+      { text: name, href },
+      { text: text.slice(i + name.length) },
+      ...parts.slice(at + 1),
+    ].filter((p) => p.text !== "");
+  }
+  return parts;
+}
 
 export interface ConsentText {
   id: string;

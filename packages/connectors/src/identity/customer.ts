@@ -4261,6 +4261,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     return { noticed: r.every((x) => x.status === "fulfilled") };
   }
 
+  async accountLogin(claims: CustomerLoginClaims): Promise<CustomerLoginRef | undefined> {
+    if (claims.act) throw customerRefused("acting", "only the person can read their login");
+    const login = await this.idpAccountLogin(claims.tid, claims.sub);
+    return login ? { channel: login.includes("@") ? "email" : "sms", login } : undefined;
+  }
+
   async secondLogin(claims: CustomerLoginClaims): Promise<CustomerSecondLogin | undefined> {
     const r = await this.base.store.secondLogins?.ofAccount(claims.tid, claims.sub);
     if (r?.confirmedAt === undefined) return undefined;

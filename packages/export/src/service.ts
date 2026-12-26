@@ -274,6 +274,20 @@ export interface ExportJob {
   filesLeftOut: number | null;
 }
 
+/** One of a person's own requests, for a page that lists them (LawDocs PR-LD-49). */
+export interface OwnExport extends ExportJob {
+  /** The finished archive; null while there is none. */
+  archive: {
+    id: string;
+    /** The last moment it can be downloaded. */
+    availableUntil: Date;
+    /** When the daily sweep deleted it; null while it is stored. */
+    deletedAt: Date | null;
+    /** Whether `download` and `createLink` would answer this person now. */
+    downloadable: boolean;
+  } | null;
+}
+
 /**
  * A map of a product's own (PR-OH-35, R1-D-605): the product names who asks and who approves. The
  * approver is always another person, and ORG_OWNER may download and cancel as for every archive.
@@ -2189,6 +2203,59 @@ export class ExportService {
       const r = await tx.query<JobRow>("select * from export.export_job where id = $1", [jobId]);
       if (!r.rows[0]) throw new NotFoundError("export job");
       return toJob(r.rows[0]);
+    });
+  }
+
+  /**
+   * The person's own requests, newest first, each with its archive (LawDocs PR-LD-49): never anybody
+   * else's, not for an ORG_OWNER either. `before` is the id of the last one shown, for the next page.
+   * `filesLeftOut` counts what was left out; the archive's `files-left-out.csv` names each with the
+   * reason. A person who lost the role still sees what they asked for, and cannot download it.
+   */
+  async listOwn(
+    ctx: KernelContext,
+    o: { limit?: number; before?: string } = {},
+  ): Promise<OwnExport[]> {
+    if (ctx.principal.type !== "user") throw new IpbError("IPB-EXP-005");
+    const limit = o.limit ?? 50;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+      throw new IpbError("IPB-EXP-002", { meta: { reason: "export_list_limit" } });
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<
+        JobRow & {
+          a_id: string | null;
+          a_until: Date;
+          a_deleted: Date | null;
+          a_live: boolean;
+        }
+      >(
+        `select j.*, a.id as a_id, x.until as a_until, d.deleted_at as a_deleted,
+                (d.archive_id is null and x.until > now()) as a_live
+           from export.export_job j
+           left join export.archive a on a.job_id = j.id
+           left join export.archive_deletion d on d.archive_id = a.id
+           cross join lateral (
+             select coalesce(a.expires_at, a.created_at + make_interval(days => $2)) as until) x
+          where j.requester_id = $1
+            and ($3::text is null or (j.created_at, j.id) <
+                 (select b.created_at, b.id from export.export_job b
+                   where b.id = $3 and b.requester_id = $1))
+          order by j.created_at desc, j.id desc limit $4`,
+        [ctx.principal.id, ARCHIVE_AVAILABLE_DAYS, o.before ?? null, limit],
+      );
+      const owner = this.isUser(ctx, EXPORT_DIRECT_ROLE);
+      return r.rows.map((j) => ({
+        ...toJob(j),
+        archive: j.a_id
+          ? {
+              id: j.a_id,
+              availableUntil: j.a_until,
+              deletedAt: j.a_deleted,
+              downloadable:
+                j.a_live && (owner || (j.approval_id !== null && this.mayAsk(ctx, j.own_map))),
+            }
+          : null,
+      }));
     });
   }
 
