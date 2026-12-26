@@ -8,6 +8,7 @@ import type {
   EsignEnvelopeStore,
   IdentityProvisioning,
   ObjectErasure,
+  ObjectErasureOptions,
   ObjectMeta,
   ObjectRetention,
   PortHealth,
@@ -105,6 +106,8 @@ interface Obj {
   body: Uint8Array;
   meta: ObjectMeta;
   retainUntil?: Date;
+  /** When its newest content was written. */
+  writtenAt?: Date;
   deleted?: boolean;
   /** PR-EQ-060: a legal hold of the store; a test sets it. */
   legalHold?: boolean;
@@ -174,6 +177,14 @@ export class MemoryStorage implements StoragePort {
     maxDataClass: "REGULATED",
   } as const;
   readonly objects = new Map<string, Obj>();
+  /** Each write makes a new object, so each has a version of its own. */
+  private readonly versions = new WeakMap<Obj, string>();
+  private made = 0;
+  private versionOf(o: Obj): string {
+    let v = this.versions.get(o);
+    if (!v) this.versions.set(o, (v = `memory/${++this.made}`));
+    return v;
+  }
   constructor(
     private readonly now: () => Date = () => new Date(),
     private readonly named: MemoryStorageOptions = {},
@@ -259,6 +270,7 @@ export class MemoryStorage implements StoragePort {
     this.objects.set(key, {
       body,
       meta: this.stored(body, meta, keyRef),
+      writtenAt: this.now(),
       ...(below ? { below } : {}),
       // The older version keeps its hold, and so the file cannot be erased.
       ...(cur?.legalHold ? { legalHold: true } : {}),
@@ -275,7 +287,12 @@ export class MemoryStorage implements StoragePort {
       throw new IpbError("IPB-STOR-003", { detail: "write-once object exists" });
     this.checkLocation(key, meta);
     const keyRef = this.keyRefOf(key, meta);
-    this.objects.set(key, { body, meta: this.stored(body, meta, keyRef), retainUntil });
+    this.objects.set(key, {
+      body,
+      meta: this.stored(body, meta, keyRef),
+      retainUntil,
+      writtenAt: this.now(),
+    });
   }
   async get(key: string): Promise<StoredObject> {
     const o = this.objects.get(key);
@@ -323,7 +340,12 @@ export class MemoryStorage implements StoragePort {
     o.deleted = true;
   }
   /** As the `s3` adapter without a replica (PR-EQ-060). */
-  async eraseObject(key: string): Promise<ObjectErasure> {
+  async eraseObject(key: string, opts: ObjectErasureOptions = {}): Promise<ObjectErasure> {
+    const found = await this.previewErasure(key, opts);
+    this.objects.delete(key);
+    return found;
+  }
+  async previewErasure(key: string, opts: ObjectErasureOptions = {}): Promise<ObjectErasure> {
     this.check(key);
     if (!this.named.erasure)
       throw new IpbError("IPB-PORT-001", { detail: "erasing files is switched off (`erasure`)" });
@@ -336,7 +358,10 @@ export class MemoryStorage implements StoragePort {
           ? "legal_hold"
           : o.retainUntil && o.retainUntil > this.now()
             ? "retention"
-            : undefined;
+            : (opts.notAfter && o.writtenAt && o.writtenAt > opts.notAfter) ||
+                (opts.only && !opts.only.includes(this.versionOf(o)))
+              ? "newer"
+              : undefined;
     const fails = reason ? undefined : this.named.eraseError?.(key);
     if (fails && fails !== "refused_by_store")
       throw new IpbError("IPB-PORT-002", {
@@ -348,8 +373,16 @@ export class MemoryStorage implements StoragePort {
         detail: "the file may not be erased now",
         meta: { reason: reason ?? fails },
       });
-    this.objects.delete(key);
-    return { ...(buried(o) ?? { versions: 0, markers: 0 }), replica: null };
+    const held = buried(o) ?? { versions: 0, markers: 0 };
+    return {
+      ...held,
+      replica: null,
+      uploads: 0,
+      // The older ones have no object of their own here.
+      found: o
+        ? Array.from({ length: held.versions }, (_, i) => this.versionOf(o) + (i ? `-${i}` : ""))
+        : [],
+    };
   }
   async list(prefix: string): Promise<{ keys: string[] }> {
     return {

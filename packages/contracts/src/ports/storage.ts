@@ -329,6 +329,24 @@ export interface ObjectErasure {
   markers: number;
   /** The same in the replica; null when the adapter was told that there is none. */
   replica: { versions: number; markers: number } | null;
+  /** Uploads in parts that were begun and never ended, in both. */
+  uploads: number;
+  /** Where each version with content lies, and which it is: for `only`. */
+  found: string[];
+}
+
+/** PR-LD-24 (R1-D-673). */
+export interface ObjectErasureOptions {
+  /**
+   * A version with content that was written later refuses all of it: `IPB-STOR-003` with
+   * `meta.reason` `newer`, and nothing is removed.
+   */
+  notAfter?: Date;
+  /**
+   * The `found` of an earlier look. Any other version refuses all of it as `newer`, and a place that
+   * the adapter does not look at any more is `IPB-PORT-001`: the file could still be there.
+   */
+  only?: readonly string[];
 }
 
 export interface StoragePort extends Port {
@@ -370,10 +388,16 @@ export interface StoragePort extends Port {
    * adapter is given its `erasure` option (`IPB-PORT-001`). `IPB-STOR-003`, and nothing removed,
    * while any version is under retention or a legal hold of the store, and always for AUDIT. With
    * `meta.partial` the store refused in the middle, and some versions are gone. It knows no hold,
-   * approval or waiting time of the product: ask those first. After a failure call it again: the
+   * approval or waiting time of the product: ask those first. An upload in parts that was begun under
+   * the key ends too. After a failure call it again: the
    * answer counts what that call removed, and a key that holds nothing answers zeros.
    */
-  eraseObject?(key: string): Promise<ObjectErasure>;
+  eraseObject?(key: string, o?: ObjectErasureOptions): Promise<ObjectErasure>;
+  /**
+   * What `eraseObject` would remove now. It refuses for the same reasons, and removes nothing
+   * (PR-LD-24, R1-D-673).
+   */
+  previewErasure?(key: string, o?: ObjectErasureOptions): Promise<ObjectErasure>;
   list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
   /**
    * Throws IPB-STOR-003-compatible proof failure if the object is not immutable: the current

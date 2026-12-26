@@ -1,6 +1,7 @@
 // Every version of one object, for `S3Storage.eraseObject` (PR-EQ-060, PR-LD-24; R1-D-658; plan
 // `docs/phases/R1-deletion-plan.md`): what a bucket holds under a key, what locks it, and its removal.
 import {
+  AbortMultipartUploadCommand,
   DeleteObjectCommand,
   GetBucketReplicationCommand,
   GetBucketVersioningCommand,
@@ -8,6 +9,8 @@ import {
   GetObjectLockConfigurationCommand,
   GetObjectRetentionCommand,
   HeadObjectCommand,
+  ListMultipartUploadsCommand,
+  type ListMultipartUploadsCommandOutput,
   ListObjectVersionsCommand,
   type ListObjectVersionsCommandOutput,
   type S3Client,
@@ -16,6 +19,8 @@ import {
 export interface HeldVersion {
   versionId: string;
   marker: boolean;
+  /** When it was written, in milliseconds, rounded down to the second. `Infinity`: nobody says. */
+  at: number;
 }
 /** What one bucket holds under one key, the oldest first and delete markers last. */
 export interface Held {
@@ -29,7 +34,7 @@ const nameOf = (e: unknown) => (e as { name?: string } | null)?.name ?? "";
 
 /** Every version and delete marker of exactly `key`. */
 export async function heldVersions(client: S3Client, bucket: string, key: string): Promise<Held> {
-  const found: Array<HeldVersion & { at: number }> = [];
+  const found: HeldVersion[] = [];
   let next: { KeyMarker?: string; VersionIdMarker?: string } | undefined = {};
   while (next) {
     const r: ListObjectVersionsCommandOutput = await client.send(
@@ -42,7 +47,11 @@ export async function heldVersions(client: S3Client, bucket: string, key: string
       for (const v of list ?? [])
         // The prefix also finds `<key>.pdf`.
         if (v.Key === key)
-          found.push({ versionId: v.VersionId ?? "null", marker, at: +(v.LastModified ?? 0) });
+          found.push({
+            versionId: v.VersionId ?? "null",
+            marker,
+            at: +(v.LastModified ?? Infinity),
+          });
     // A listing is in the order of the keys, so another key after this one ends it.
     const past = r.NextKeyMarker !== undefined && r.NextKeyMarker > key;
     next =
@@ -56,8 +65,10 @@ export async function heldVersions(client: S3Client, bucket: string, key: string
   // S3 lists the newest first, also within one second: the oldest goes first, so that no older
   // content becomes readable while the newer goes, and a marker goes when nothing is behind it.
   found.reverse();
-  found.sort((a, b) => Number(a.marker) - Number(b.marker) || a.at - b.at);
-  return { client, bucket, key, versions: found.map(({ at: _at, ...v }) => v) };
+  found.sort(
+    (a, b) => Number(a.marker) - Number(b.marker) || (a.at < b.at ? -1 : Number(a.at > b.at)),
+  );
+  return { client, bucket, key, versions: found };
 }
 
 /**
@@ -124,13 +135,57 @@ export async function copyStates(h: Held): Promise<string[]> {
 }
 
 /**
- * Would a removal by id take content that was written after the listing? In a bucket without
- * versioning every content has the id `null`.
+ * Why no version could go by its id. In a bucket without versioning every content has the id `null`,
+ * and a removal could take content that was written after the listing. With "MFA delete" only the
+ * account's root user removes a version, with a device in hand.
  */
-export async function idsMove(h: Held): Promise<boolean> {
-  if (!h.versions.some((v) => v.versionId === "null")) return false;
+export async function idsFixed(h: Held): Promise<"unversioned" | "mfa_delete" | null> {
   const r = await h.client.send(new GetBucketVersioningCommand({ Bucket: h.bucket }));
-  return r.Status !== "Enabled";
+  if (r.MFADelete === "Enabled") return "mfa_delete";
+  return r.Status !== "Enabled" && h.versions.some((v) => v.versionId === "null")
+    ? "unversioned"
+    : null;
+}
+
+/** An upload in parts that nobody ended: its parts are stored, and ending it brings a version back. */
+export interface OpenUpload {
+  client: S3Client;
+  bucket: string;
+  key: string;
+  uploadId: string;
+}
+export async function openUploads(
+  client: S3Client,
+  bucket: string,
+  key: string,
+): Promise<OpenUpload[]> {
+  const found: OpenUpload[] = [];
+  let next: { KeyMarker?: string; UploadIdMarker?: string } | undefined = {};
+  while (next) {
+    const r: ListMultipartUploadsCommandOutput = await client.send(
+      new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key, ...next }),
+    );
+    for (const u of r.Uploads ?? [])
+      if (u.Key === key && u.UploadId) found.push({ client, bucket, key, uploadId: u.UploadId });
+    const past = r.NextKeyMarker !== undefined && r.NextKeyMarker > key;
+    next =
+      r.IsTruncated && r.NextKeyMarker && !past
+        ? {
+            KeyMarker: r.NextKeyMarker,
+            ...(r.NextUploadIdMarker ? { UploadIdMarker: r.NextUploadIdMarker } : {}),
+          }
+        : undefined;
+  }
+  return found;
+}
+export async function endUpload(u: OpenUpload): Promise<void> {
+  try {
+    await u.client.send(
+      new AbortMultipartUploadCommand({ Bucket: u.bucket, Key: u.key, UploadId: u.uploadId }),
+    );
+  } catch (e) {
+    if (nameOf(e) !== "NoSuchUpload") throw e;
+  }
 }
 
 /** Removes each version by its id. S3 itself refuses one that was locked in the meantime. */

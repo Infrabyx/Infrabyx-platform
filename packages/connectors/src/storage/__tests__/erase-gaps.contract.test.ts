@@ -3,8 +3,11 @@
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
+  CompleteMultipartUploadCommand,
   CreateBucketCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  ListMultipartUploadsCommand,
   ListObjectVersionsCommand,
   PutBucketReplicationCommand,
   PutBucketVersioningCommand,
@@ -12,6 +15,7 @@ import {
   PutObjectLegalHoldCommand,
   PutObjectRetentionCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import type { StoragePort } from "@infrabyx/contracts/ports";
 import { ulid } from "@infrabyx/crypto";
@@ -30,6 +34,8 @@ let origin = "";
 /** Runs before a request is passed on; a number answers with that status instead. */
 let hook: ((method: string, url: string) => Promise<number | void>) | undefined;
 let status: string | undefined;
+/** The bucket answers as one with "MFA delete", which moto does not know. */
+let mfa = false;
 
 beforeAll(async () => {
   moto = await startService("moto", { ports: [5000], readyLog: /Running on/ });
@@ -42,6 +48,12 @@ beforeAll(async () => {
         const code = refuse === 403 ? "AccessDenied" : "InternalError";
         return void res.end(
           req.method === "HEAD" ? "" : `<Error><Code>${code}</Code><Message>x</Message></Error>`,
+        );
+      }
+      if (mfa && req.method === "GET" && /[?&]versioning\b/.test(req.url!)) {
+        res.writeHead(200, { "content-type": "application/xml" });
+        return void res.end(
+          "<VersioningConfiguration><Status>Enabled</Status><MfaDelete>Enabled</MfaDelete></VersioningConfiguration>",
         );
       }
       const ask = req.method === "GET" && /[?&]retention\b/.test(req.url!);
@@ -74,6 +86,7 @@ beforeAll(async () => {
 afterEach(() => {
   hook = undefined;
   status = undefined;
+  mfa = false;
 });
 afterAll(async () => {
   relay?.close();
@@ -143,6 +156,7 @@ async function pair(lock = true, versioning: "Enabled" | "Suspended" | null = "E
     );
   return {
     names,
+    make,
     count,
     put,
     copyRule,
@@ -458,10 +472,106 @@ describe("the fake", () => {
     const run = async (s: StoragePort) => {
       await s.put(key, enc("one"), { bucketClass: "CONFIDENTIAL" });
       await s.put(key, enc("two"), { bucketClass: "CONFIDENTIAL" });
-      return s.eraseObject!(key);
+      const { found, ...counts } = await s.eraseObject!(key);
+      return { ...counts, found: found.length };
     };
     expect(await run(new MemoryStorage(undefined, { erasure: true }))).toEqual(
       await run(b.alone()),
     );
+  });
+});
+
+describe("only what was looked at (PR-LD-24)", () => {
+  it("content that was written since refuses all of it, and a copy that arrived since", async () => {
+    const [b, key] = [await pair(), newKey()];
+    await b.put("own", key);
+    const { found: only } = await b.both().previewErasure(key);
+    expect(only).toHaveLength(1);
+    await b.put("own", key, "nobody saw this");
+    expect(await outcome(b.both().eraseObject(key, { only }))).toMatchObject({ reason: "newer" });
+    expect(await b.count("own", key)).toBe(2);
+    const [k2, d] = [newKey(), await pair()];
+    await d.put("own", k2);
+    const seen = await d.both().previewErasure(k2);
+    await d.put("dr", k2);
+    expect(await outcome(d.both().eraseObject(k2, { only: seen.found }))).toMatchObject({
+      reason: "newer",
+    });
+    expect([await d.count("own", k2), await d.count("dr", k2)]).toEqual([1, 1]);
+  });
+
+  it("a bucket that the settings do not name any more is no proof that the file is gone", async () => {
+    const [b, other, key] = [await pair(), await pair(), newKey()];
+    await b.put("own", key);
+    const { found: only } = await b.alone().previewErasure(key);
+    const moved = other.alone();
+    expect(await outcome(moved.previewErasure(key, { only }))).toMatchObject({
+      code: "IPB-PORT-001",
+    });
+    expect(await outcome(moved.eraseObject(key, { only }))).toMatchObject({ code: "IPB-PORT-001" });
+    expect(await b.count("own", key)).toBe(1);
+  });
+
+  it("an upload in parts that nobody ended goes too, and no other", async () => {
+    const [b, key] = [await pair(), newKey()];
+    const begin = async (Key: string) => {
+      const at = { Bucket: b.names.own, Key };
+      const { UploadId } = await raw().send(new CreateMultipartUploadCommand(at));
+      const p = await raw().send(
+        new UploadPartCommand({ ...at, UploadId, PartNumber: 1, Body: "a customer's bytes" }),
+      );
+      return () =>
+        raw().send(
+          new CompleteMultipartUploadCommand({
+            ...at,
+            UploadId,
+            MultipartUpload: { Parts: [{ PartNumber: 1, ETag: p.ETag }] },
+          }),
+        );
+    };
+    await b.put("own", key);
+    const end = await begin(key);
+    await begin(`${key}.pdf`);
+    expect(await b.alone().previewErasure(key)).toMatchObject({ versions: 1, uploads: 1 });
+    expect(await b.alone().eraseObject(key)).toMatchObject({ versions: 1, uploads: 1 });
+    const open = await raw().send(new ListMultipartUploadsCommand({ Bucket: b.names.own }));
+    expect((open.Uploads ?? []).map((u) => u.Key)).toEqual([`${key}.pdf`]);
+    await expect(end()).rejects.toThrow();
+    expect(await b.count("own", key)).toBe(0);
+  });
+
+  it("an upload that went before the store refused is said", async () => {
+    const b = await pair();
+    const key = newKey();
+    await b.put("own", key);
+    await raw().send(new CreateMultipartUploadCommand({ Bucket: b.names.own, Key: key }));
+    hook = async (m, u) => (m === "DELETE" && u.includes("versionId") ? 403 : undefined);
+    const r = await outcome(b.alone().eraseObject(key));
+    expect(await b.count("own", key)).toBe(1);
+    expect(r).toEqual({ code: "IPB-STOR-003", reason: "refused_by_store", partial: true });
+  });
+  it("an id of a version may hold a slash", async () => {
+    const b = await pair();
+    const only = [`${b.names.own}/3/L4kqtJlcpXroDTDmJ`];
+    await expect(b.alone().previewErasure!(newKey(), { only })).resolves.toMatchObject({
+      versions: 0,
+    });
+  });
+  it("MFA delete is said beforehand", async () => {
+    const [b, key] = [await pair(), newKey()];
+    await b.put("own", key);
+    mfa = true;
+    expect(await outcome(b.alone().previewErasure(key))).toMatchObject({ code: "IPB-PORT-001" });
+    expect(await b.count("own", key)).toBe(1);
+  });
+
+  it("content of the same second as the limit is not taken for older", async () => {
+    const [b, key] = [await pair(), newKey()];
+    await b.put("own", key);
+    const at = new Date();
+    expect(await outcome(b.alone().eraseObject(key, { notAfter: at }))).toMatchObject({
+      reason: "newer",
+    });
+    expect(await b.count("own", key)).toBe(1);
   });
 });

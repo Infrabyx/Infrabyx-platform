@@ -4424,6 +4424,21 @@ Minor of `connectors`, `contracts` and `tenancy`; migrations `tenancy/0053` and 
 - **When the identity provider's own database is restored** from a backup, an erased account comes back there. Nobody can sign in to it, because the platform keeps the mark: the login answers `account_closed`. Erase the account again; put this step in your restore plan.
 - **No new rights at the identity provider.** Keycloak's admin client (`manage-users`) and ZITADEL's login client with `ORG_USER_MANAGER` can delete an account already.
 
+## 7ni. Erasing stored files (PR-LD-24; R1-D-673). Off: do not turn it on before the owner's yes
+
+Minor of `connectors`, `contracts` and `fakes`; migration `connectors/0028`. Read §7nf first. **There is nothing to do now but run the migration.**
+
+- **`objects: objectErasure(storage, { own })`** in the `handlers` of `Erasures`, from `@infrabyx/connectors/storage`. `targets` are up to 500 storage keys of one tenant. The storage needs its option `erasure` (guide §7nb).
+- **`own` is a handler for what your product keeps about the files:** rows, texts taken from them, search entries, previews. Its `close` stops every way to show, send or download them. The files go first and your rows last.
+- **The request is refused** when a file is missing, locked, on hold, in the audit bucket or of another tenant. It says how many and why.
+- **A compliance lock is for REGULATED and audit data only.** Do NOT put ordinary customer files in such a bucket: they can never be erased before the lock's date. Our CONFIDENTIAL buckets lock for one year (#372).
+- **The closing notes which versions the store holds,** and no other version is ever removed. An upload in parts that is still open always goes. The start is refused while a file is locked, on hold, or has newer content. Try the role that erases once on a test file: a missing right to remove a version is found only when the first file goes.
+- **A file that is locked after the start** stays, the others go, and the erasure is held until it can go too. The error says how many files wait and why (`legal_hold`, `retention`, `newer`, `refused_by_store`, `copy_pending`). `newer` does not end by itself: a person looks at the new content, keeps it under another key if it is needed, and removes it with the store's own tools.
+- **Do not take a bucket out of the storage's settings while an erasure is open.** It stops, because the file could still be there.
+- **`previewErasure(key)`** answers what `eraseObject` would remove, and removes nothing. `eraseObject(key, { only })` removes only the versions of an earlier `found`; `{ notAfter }` refuses a file with content that is not surely older (S3 knows whole seconds only).
+- **Two more rights in S3 for the role that erases:** `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`, in both regions. An upload in parts that nobody ended is erased too. "MFA delete" on a bucket makes erasing impossible, and the request says so.
+- **Not covered:** a copy in a bucket that an earlier replication rule pointed to, a copy in a CDN, and a file that a storage restore brought back under a new version. Look at those by hand.
+
 ## 7nd. The look of 26 December (R1-D-666)
 
 Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.
@@ -4665,7 +4680,7 @@ const { versions, markers, replica } = await storage.eraseObject(key);
 - **`IPB-PORT-001`**: a bucket is copied to one that `erasure` does not name, or has no versioning.
 - **It asks nobody.** Your legal holds, the approval and the waiting time of IPB-02-80 come first, and the ledger entry is yours.
 - **A file in CONFIDENTIAL is locked for one year from its writing** by the buckets of our OpenTofu modules (IPB-01 §01.4.7), REGULATED and AUDIT for longer. A person's request to delete such a file can be carried out only after that. GENERAL has no lock. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
-- The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
+- The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:ListBucketMultipartUploads`, `s3:AbortMultipartUpload`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
 
 **The owner's answers on sign-in (minor of `connectors`; migration `connectors/0025`; R1-D-659).**
 
