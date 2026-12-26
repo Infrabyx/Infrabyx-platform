@@ -1,7 +1,8 @@
 # Plan: OpenPGP for outgoing files (PR-FBX-114 (2))
 
-**Status: waiting for the owner's yes (OWNER-QUESTIONS #371). Nothing is built and nothing is installed.** A new way to encrypt is on the list of
-things a session must ask about.
+**Status: approved by the owner on 26 December 2026 (OWNER-QUESTIONS #371), to be built after the pilot has started. Nothing is built and nothing is
+installed.** The yes is for `openpgp`, exactly 6.3.2, with an exception for its licence LGPL-3.0, and for the algorithms below. RSA with 2048 bits stays
+refused until the owner says yes for the bureau that needs it.
 
 ## Why
 
@@ -65,8 +66,8 @@ servers, a lawyer should confirm point 3 against the licence agreement.
 One pull request for port, adapter, fake and tests, with a second reader. No migration. One minor each of `contracts`, `connectors`, `fakes` and
 `config`. Before it is switched on, one file is tried with the bureau's own test system; that needs the bureau's consent and is the owner's step.
 
-## What the owner decides (#371)
+## What the owner decided (#371, 26 December 2026)
 
-1. Yes to `openpgp` 6.3.2 with the exception for LGPL-3.0, or no.
-2. Yes to the algorithms above.
-3. Now, or after the pilot. **Recommended:** yes to 1 and 2, and build it after the pilot starts, when a bureau has said what it takes.
+1. Yes to `openpgp` 6.3.2 with the exception for LGPL-3.0.
+2. Yes to the algorithms above. RSA 2048 waits for a yes of its own, for the bureau that needs it.
+3. After the pilot has started.
