@@ -311,11 +311,10 @@ export class BrevoEmail implements EmailPort, IdempotencyLookup {
       const messageId = e["message-id"];
       if (!type || !messageId) continue;
       const tsMs = e.ts_epoch ?? (e.ts_event ? e.ts_event * 1000 : Date.parse(e.date ?? ""));
-      // Brevo's `id` is the webhook's, not the event's; the event is its message, kind, time and address.
-      const vendorEventId = sha256Hex(`${messageId}|${e.event}|${tsMs}|${e.email ?? ""}`).slice(
-        0,
-        40,
-      );
+      // Brevo's `id` is the webhook's, not the event's; the event is its message, kind, time and
+      // address. Of the address only 16 bits: enough within one message, too few to find it.
+      const to = sha256Hex(e.email ?? "").slice(0, 4);
+      const vendorEventId = sha256Hex(`${messageId}|${e.event}|${tsMs}|${to}`).slice(0, 40);
       out.push({
         vendorEventId,
         messageId,

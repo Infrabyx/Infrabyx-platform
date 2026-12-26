@@ -153,7 +153,9 @@ export class Msg91Sms implements SmsPort {
       // Status 0 ("sent") is not final; anything unknown is a failure.
       if (!d.requestId || String(d.status) === "0") continue;
       out.push({
-        vendorEventId: `${d.requestId}:${d.telNum ?? ""}:${d.status}`,
+        // Products keep this id, so the number is not in it: 16 bits tell two numbers of one request
+        // apart and are too few to find one.
+        vendorEventId: `${d.requestId}:${sha256Hex(d.telNum ?? "").slice(0, 4)}:${d.status}`,
         messageId: d.requestId,
         status: status ?? "failed",
         at: parseTime(d.deliveryTime),

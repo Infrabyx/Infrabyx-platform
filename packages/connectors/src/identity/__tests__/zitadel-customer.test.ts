@@ -9,9 +9,10 @@
 // it, the request that brings the projection up to date.
 import { describe, expect, it } from "vitest";
 import type { CustomerOtpChannel } from "@infrabyx/contracts";
-import { MemoryReplayStore } from "@infrabyx/crypto";
+import { MemoryReplayStore, type ValueHasher } from "@infrabyx/crypto";
 import { MemoryRevocationStore } from "../common.js";
 import { MemoryCustomerAuthStore } from "../customer.js";
+import { firstStep, testHasher } from "./hash-mode.js";
 import { ZitadelCustomerIdentity, zitadelCustomerUserId } from "../zitadel-customer.js";
 import { capturingSender, testDevice } from "./dpop-device.js";
 import { recordedFetch, type RecordedRequest, type RecordedReply } from "./recorded-idp.js";
@@ -159,7 +160,10 @@ class Probe extends ZitadelCustomerIdentity {
   }
 }
 
-function adapter(z: ReturnType<typeof laggingZitadel>) {
+function adapter(
+  z: ReturnType<typeof laggingZitadel>,
+  o: { hasher?: ValueHasher; store?: MemoryCustomerAuthStore } = {},
+) {
   const mail = capturingSender();
   const p = new Probe({
     baseUrl: Z,
@@ -170,6 +174,7 @@ function adapter(z: ReturnType<typeof laggingZitadel>) {
     redirectUri: "http://localhost/ipb-customer-callback",
     loginClient: { userId: "login_client", token: "pat" },
     store: new MemoryCustomerAuthStore(),
+    ...o,
     replay: new MemoryReplayStore(),
     revocations: new MemoryRevocationStore(),
     sender: mail.sender,
@@ -181,6 +186,53 @@ function adapter(z: ReturnType<typeof laggingZitadel>) {
 
 const LOGIN = "+919812345678";
 const firstId = (login: string) => zitadelCustomerUserId(ORG, T, login);
+
+describe("R1-D-656 the id of an account does not give its login away", () => {
+  it("is made under the tenant's key, found again, and an earlier account keeps its plain one", async () => {
+    const z = laggingZitadel();
+    const old = await adapter(z).p.resolve(LOGIN);
+    expect(old).toBe(firstId(LOGIN));
+    const hasher = testHasher();
+    const { p } = adapter(z, { hasher });
+    // Before the search knows it, and after.
+    expect(await p.resolve(LOGIN)).toBe(old);
+    expect(await p.find(LOGIN)).toBe(old);
+    const made = await p.resolve("+919812345679");
+    expect(made).not.toBe(firstId("+919812345679"));
+    expect(await p.find("+919812345679")).toBe(made);
+    // During a deployment the replicas of the first step find it as well, and so does a later key.
+    for (const h of [firstStep(), testHasher("2", "1")])
+      expect(await adapter(z, { hasher: h }).p.resolve("+919812345679")).toBe(made);
+    z.index();
+    expect(await adapter(z).p.resolve("+919812345679")).toBe(made);
+    expect(z.live.size).toBe(2);
+  });
+
+  it("nothing the store is given for a new account can be guessed from the number", async () => {
+    const seen: string[] = [];
+    const store = new Proxy(new MemoryCustomerAuthStore(), {
+      get: (o, k) => {
+        const v = Reflect.get(o, k) as unknown;
+        return typeof v !== "function"
+          ? v
+          : (...a: unknown[]) => {
+              seen.push(JSON.stringify(a));
+              return (v as (...x: unknown[]) => unknown).apply(o, a);
+            };
+      },
+    });
+    const { p } = adapter(laggingZitadel(), { hasher: testHasher(), store });
+    const t = p.signInProofTarget;
+    await p.startChallenge({
+      tenantId: T,
+      channel: "sms",
+      login: LOGIN,
+      dpopProof: testDevice().proof(t.htm, t.htu),
+    });
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen.filter((x) => x.includes(firstId(LOGIN)))).toEqual([]);
+  });
+});
 
 describe("R1-D-166 a lagging user search never resolves a login to an account that no longer holds it", () => {
   it("a just-retired login gets a new account, and its code is issued for the new one", async () => {

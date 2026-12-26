@@ -96,6 +96,24 @@ describe("#357 one address over all workspaces: PgCustomerAuthStore", () => {
   });
 });
 
+describe("PR-EQ-064 a count of an address or a visitor in the ledger", () => {
+  it.each([
+    ["contact-to:", "named_address"],
+    ["login-to:", "named_address"],
+    ["passkey-from:", "passkey_start"],
+  ])("%s says what was counted and keeps no hash of it", async (prefix, says) => {
+    const of = `${prefix}${sha256Hex("+919800000064")}`;
+    const before = await db.admin.query("select id from audit.ledger");
+    await store().reserveSend("tnt_a", of, s, Date.now());
+    const now = await db.admin.query<{ resource_id: string; j: string }>(
+      "select resource_id, row_to_json(l)::text as j from audit.ledger l where id <> all($1)",
+      [before.rows.map((r: { id: string }) => r.id)],
+    );
+    expect(now.rows.map((r) => r.resource_id)).toEqual([says]);
+    expect(now.rows[0]!.j).not.toContain(sha256Hex(`customer:${of}`));
+  });
+});
+
 describe("PgCustomerAuthStore (connectors/0004)", () => {
   it("the send guard holds across replicas: one code per interval, then the window", async () => {
     const t0 = Date.now();
@@ -612,7 +630,8 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     const ledger = await db.admin.query<{ resource_id: string; tenant_id: string }>(
       "select resource_id, tenant_id from audit.ledger where action = 'identity.customer.purge'",
     );
-    expect(ledger.rows.map((r) => r.resource_id).sort()).toEqual([old.id, ended, stale].sort());
+    // A guard's key can be the plain hash of an address, so the ledger has only their number.
+    expect(ledger.rows.map((r) => r.resource_id).sort()).toEqual([old.id, "ended", stale].sort());
     expect(new Set(ledger.rows.map((r) => r.tenant_id))).toEqual(new Set(["tnt_a"]));
     // Nothing more is due: nothing deleted, nothing ledgered.
     expect(await st.purge("tnt_a", cutoffs(now), 100)).toEqual({

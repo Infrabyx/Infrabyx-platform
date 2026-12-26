@@ -28,6 +28,13 @@ export {
 } from "./envelope.js";
 export { blindIndex, normaliseForIndex } from "./blind-index.js";
 export {
+  keptHash,
+  keptHashes,
+  valueHasher,
+  type ValueHasher,
+  type ValueHasherOptions,
+} from "./kept-hash.js";
+export {
   BlindIndexer,
   blindIndexSecretPath,
   loadBlindIndexRoot,

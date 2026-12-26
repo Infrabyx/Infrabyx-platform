@@ -13,7 +13,7 @@
 import { IpbError } from "@infrabyx/contracts/errors";
 import { UUIDV7_REGEX } from "@infrabyx/contracts/events";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
-import { canonicalize, sha256Hex } from "@infrabyx/crypto";
+import { canonicalize, keptHash, keptHashes, sha256Hex, type ValueHasher } from "@infrabyx/crypto";
 
 /** IPB-10 §10.4: responses are kept 24 hours at least (`int.api.idempotency_ttl_hours`). */
 export const IDEMPOTENCY_TTL_FLOOR_HOURS = 24;
@@ -48,7 +48,8 @@ export function parseIdempotencyKey(value: string | undefined): string {
 /**
  * SHA-256 over the canonical method, route and body (key order does not matter), and the route's
  * parameters when there are any (`/v1/branches/:id/change` for two branches hashes differently;
- * PR-FBX-21 (2)). Without parameters the hash is the one earlier releases computed.
+ * PR-FBX-21 (2)). Without parameters the hash is the one earlier releases computed. It is a plain
+ * hash: never store it as it is when a body can hold a value that can be guessed (PR-OH-44).
  */
 export function idempotencyRequestHash(
   method: string,
@@ -85,6 +86,11 @@ export async function idempotent<T>(
     /** Records each replay (`api.idempotency.replay`): the transaction writes nothing else then. */
     audit: AuditSink;
     ttlHours?: number;
+    /**
+     * Stores the request's hash under the tenant's key (PR-OH-44). Without it the plain hash is
+     * stored, and whoever reads the table can find a phone number or PAN in the body by trying all.
+     */
+    hasher?: ValueHasher;
   },
 ): Promise<IdempotentResult<T>> {
   const key = parseIdempotencyKey(req.key);
@@ -109,7 +115,7 @@ export async function idempotent<T>(
   ).rows[0];
   if (found && !found.expired) {
     if (
-      found.request_hash !== req.requestHash ||
+      !keptHashes(o.hasher, tx.ctx.tenantId, req.requestHash).includes(found.request_hash) ||
       found.route !== req.route ||
       (found.principal_id !== null && found.principal_id !== tx.ctx.principal.id)
     )
@@ -140,7 +146,7 @@ export async function idempotent<T>(
       tx.ctx.tenantId,
       key,
       req.route,
-      req.requestHash,
+      keptHash(o.hasher, tx.ctx.tenantId, req.requestHash),
       req.requestId ?? null,
       out.status,
       out.body === undefined ? null : JSON.stringify(out.body),

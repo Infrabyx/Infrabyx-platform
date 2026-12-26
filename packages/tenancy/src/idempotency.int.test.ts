@@ -2,6 +2,7 @@
 // runs its work once, a replay returns the stored response, another body or a key still running is
 // refused, a failed request stores nothing, keys are per tenant, and only expired keys are deleted.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BlindIndexer, localBlindIndexRoot } from "@infrabyx/crypto";
 import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import {
   IdempotencyExpiry,
@@ -177,5 +178,49 @@ describe("@IPB-10-07 inbound idempotency (R1-D-27)", () => {
     expect(audit.actions).toContain("api.idempotency.expire");
     // The key is free again.
     expect((await createLoan(user(), { amount: 5 })).replayed).toBe(false);
+  });
+});
+
+describe("PR-OH-44 the stored hash of a request", () => {
+  const hasher = new BlindIndexer({
+    product: "ipb",
+    scope: "value-hash",
+    current: localBlindIndexRoot(),
+  });
+  const send = (body: unknown, key: string, keyed = true) =>
+    kernel.mutate(user(), (tx) =>
+      idempotent(
+        tx,
+        req(body, key),
+        async () => {
+          await audit.record(tx, { action: "a.b.c", resourceType: "x", resourceId: "1" });
+          return { status: 201, body: { ok: true } };
+        },
+        { audit, ...(keyed ? { hasher } : {}) },
+      ),
+    );
+  const body = { pan: "ABCDE1234F" };
+  const kept = async (key: string) =>
+    (
+      await db.admin.query<{ request_hash: string }>(
+        "select request_hash from tenancy.idempotency_key where key = $1",
+        [key],
+      )
+    ).rows[0]!.request_hash;
+
+  it("is under the tenant's key, so nobody finds the PAN by trying all", async () => {
+    const key = uuid7(4401);
+    await send(body, key);
+    expect(await kept(key)).not.toBe(req(body, key).requestHash);
+    expect(await send(body, key)).toMatchObject({ replayed: true });
+    await expect(send({ pan: "ABCDE1234G" }, key)).rejects.toMatchObject({ code: "IPB-PORT-004" });
+  });
+
+  it("a row from before the key still answers its replay", async () => {
+    const key = uuid7(4402);
+    await send(body, key, false);
+    expect(await kept(key)).toBe(req(body, key).requestHash);
+    expect(await send(body, key)).toMatchObject({ replayed: true });
+    await expect(send({ pan: "ABCDE1234G" }, key)).rejects.toMatchObject({ code: "IPB-PORT-004" });
   });
 });

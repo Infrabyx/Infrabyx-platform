@@ -465,7 +465,11 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
     if (typeof b.ipb_otp_challenge !== "string" || typeof b.ipb_otp_code !== "string")
       this.fail(r.status, "send code without a challenge (is the extension installed?)");
     return {
-      ref: { challenge: b.ipb_otp_challenge as string, username },
+      ref: {
+        challenge: b.ipb_otp_challenge as string,
+        // A plain hash of the login, beside the keyed one: not once the key is in use (R1-D-656).
+        ...(this.keyed ? {} : { username }),
+      },
       code: b.ipb_otp_code as string,
     };
   }
@@ -490,7 +494,7 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
     const r = await this.token(
       {
         grant_type: "password",
-        username: c.idpRef.username!,
+        username: c.idpRef.username ?? (await this.userById(c.userId)).username,
         ipb_otp_step: "verify",
         ipb_otp_challenge: c.idpRef.challenge!,
         ipb_otp_code: code,

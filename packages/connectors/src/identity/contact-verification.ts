@@ -2,14 +2,23 @@
 // IPB-02-01, IPB-02-05). For staff and customers alike: it proves an address, never an identity, and
 // signs nobody in. It uses the one-time-code tables of customer sign-in (`connectors/0004`) under
 // guards of its own, so a wrong code here never locks anyone out of signing in. The address and the
-// code are kept only as hashes.
+// code are kept only as hashes, and no hash of the address reaches the ledger (PR-EQ-064).
 import {
   customerLogin,
   type CustomerChallenge,
   type CustomerOtpChannel,
   type CustomerOtpSender,
 } from "@infrabyx/contracts";
-import { fromHex, randomBytes, randomInt, sha256Hex, toBase64Url } from "@infrabyx/crypto";
+import {
+  fromHex,
+  keptHash,
+  keptHashes,
+  randomBytes,
+  randomInt,
+  sha256Hex,
+  toBase64Url,
+  type ValueHasher,
+} from "@infrabyx/crypto";
 import {
   customerIdentitySettings,
   customerRefused,
@@ -51,6 +60,11 @@ export class ContactVerification {
       sender: CustomerOtpSender;
       /** The code settings of customer sign-in (`int.identity.customer.otp.*`). */
       settings?: Partial<CustomerIdentitySettings>;
+      /**
+       * Keeps the address's hash under the tenant's key (PR-EQ-064); the platform's own tenant needs
+       * a key as well. Without it the short-lived rows of a code hold a plain hash of the address.
+       */
+      hasher?: ValueHasher;
       now?: () => number;
     },
   ) {
@@ -78,9 +92,11 @@ export class ContactVerification {
         p.channel === "email" ? "an email address is needed" : "an E.164 mobile number is needed",
       );
     }
+    const plain = hash("address", p.tenantId, address);
     return {
       address,
-      to: hash("address", p.tenantId, address),
+      to: keptHash(this.o.hasher, p.tenantId, plain),
+      tos: keptHashes(this.o.hasher, p.tenantId, plain),
       // The person and the session together; the column holds 32 bytes in base64url.
       binding: toBase64Url(fromHex(hash("session", p.tenantId, p.principalId, p.session))),
       // Hashed, because the store's column is as long as an id.
@@ -100,7 +116,15 @@ export class ContactVerification {
     const b = await this.o.store.reserveSend(p.tenantId, `contact-to:${to}`, this.s, this.now);
     // Nor because people of several workspaces do (PR-LD-30). Last, so that a request the workspace
     // refuses uses up nothing that others need.
-    await reserveEverywhere(this.o.store, "named", address, this.s, this.now);
+    await reserveEverywhere(
+      this.o.store,
+      "named",
+      address,
+      this.s,
+      this.now,
+      undefined,
+      this.o.hasher,
+    );
     const id = toBase64Url(randomBytes(16));
     const salt = toBase64Url(randomBytes(16));
     const code = String(randomInt(1_000_000)).padStart(6, "0");
@@ -111,7 +135,12 @@ export class ContactVerification {
       userId: person,
       channel: p.channel,
       jkt: binding,
-      idpRef: { purpose: PURPOSE, salt, code: hash("code", salt, code), to },
+      idpRef: {
+        purpose: PURPOSE,
+        salt,
+        code: keptHash(this.o.hasher, p.tenantId, hash("code", salt, code)),
+        to,
+      },
       attempts: 0,
       expiresAt,
     });
@@ -135,7 +164,7 @@ export class ContactVerification {
 
   /** The proved address, once. Refused for another person, session, address or purpose. */
   async confirm(p: ContactPoint & { challengeId: string; code: string }): Promise<VerifiedContact> {
-    const { address, to, binding, person } = this.parse(p);
+    const { address, tos, binding, person } = this.parse(p);
     const c = await this.o.store.getChallenge(p.tenantId, p.challengeId);
     if (
       !c ||
@@ -150,8 +179,10 @@ export class ContactVerification {
     await this.o.store.attempt(p.tenantId, c.id, this.s, this.now);
     const ok =
       /^[0-9]{6}$/.test(p.code) &&
-      c.idpRef.to === to &&
-      c.idpRef.code === hash("code", c.idpRef.salt ?? "", p.code);
+      tos.includes(c.idpRef.to ?? "") &&
+      keptHashes(this.o.hasher, p.tenantId, hash("code", c.idpRef.salt ?? "", p.code)).includes(
+        c.idpRef.code ?? "",
+      );
     await this.o.store.settle(p.tenantId, c.id, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "the code is wrong");
     return { channel: p.channel, address, verifiedAt: new Date(this.now).toISOString() };

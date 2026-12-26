@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CustomerOtpMessage } from "@infrabyx/contracts";
 import { ContactVerification } from "../contact-verification.js";
 import { MemoryCustomerAuthStore } from "../customer.js";
+import { hashMode } from "./hash-mode.js";
 
 const me = {
   tenantId: "tnt_a",
@@ -19,6 +20,7 @@ function setup() {
     store,
     sender: { send: async (m) => void sent.push(m) },
     now: () => now,
+    ...hashMode,
   });
   return { v, store, sent, pass: (s: number) => (now += s * 1000), at: () => now };
 }

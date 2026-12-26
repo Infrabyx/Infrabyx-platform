@@ -33,7 +33,7 @@ import {
   type NewFactorChallenge,
   type PasskeyChallenge,
 } from "@infrabyx/contracts";
-import { randomBytes, sha256Hex, toBase64Url } from "@infrabyx/crypto";
+import { keptHash, randomBytes, sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import type {
   ChallengeRecord,
   CustomerIdentityBaseOptions,
@@ -543,7 +543,9 @@ export class CustomerFactorFlows {
     const { idp } = this.parts();
     this.on();
     const jkt = await this.h.proof(req.dpopProof);
-    const from = req.source ? sha256Hex(`ipb-passkey-from:${req.source}`) : jkt;
+    const from = req.source
+      ? keptHash(this.base.hasher, req.tenantId, sha256Hex(`ipb-passkey-from:${req.source}`))
+      : jkt;
     await this.base.store.reserveSend(
       req.tenantId,
       `passkey-from:${from}`,

@@ -4382,6 +4382,34 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7nb. Faults and blockers of 26 December (R1-D-656 onwards)
+
+**A stored hash that nobody can guess back (PR-EQ-064, PR-OH-44; minor of `crypto`, `tenancy`, `connectors`, `workflow`, patch of `rules`; R1-D-656).** All mobile numbers can be hashed and compared, so a plain hash of one gives it away. The ledger no longer gets such a hash (one exception: ZITADEL without your key, see below), and the decision log's digest covers a sealed input by its ciphertext. For the rows that need the hash, give your key:
+
+```ts
+const indexer = new BlindIndexer({ product, scope: "value-hash", current, previous });
+const hasher = valueHasher(indexer, { readOnly: true }); // the first deployment
+const hasher = valueHasher(indexer); //                    the next one
+
+await idempotent(tx, request, work, { audit, hasher });
+new PgIdempotencyStore({ ...options, hasher });
+new ContactVerification({ store, sender, hasher });
+new KeycloakCustomerIdentity({ ...options, hasher }); // ZITADEL alike
+new DocumentIssuer({ ...options, hasher });
+```
+
+- `current` and `previous` are the roots you load for your blind indexes (`loadBlindIndexRoot`). Keep the scope `value-hash` for this alone.
+- **Always two deployments.** (1) This release with `readOnly: true`, until every replica runs it. (2) Without `readOnly`. If you leave the first one out, a replica that is not replaced yet does not find a second login kept under the key, and opens a second account for that person.
+- **A new key also takes two deployments.** (1) The old key stays `current`, and `also: [new BlindIndexer({ product, scope: "value-hash", current: newRoot })]` makes the new one known. (2) The new key is `current`, the old one `previous`.
+- **To go back,** return to the first step and not to a release from before this one.
+- **A second login moves to today's key when its owner signs in with it.** Keep an old key in `previous` or `also` as long as a second login may not have been used since. If its key is in neither, the login opens a new account, and the old account cannot remove it or add another one: only closing that account clears it.
+- Rows from before are found in every place. Entries that are in your ledger already stay as they are.
+- **While replicas of two releases run side by side,** a correct repeat of a request can be refused with `IPB-PORT-004` instead of getting the first answer. Nothing runs twice.
+- Counters of codes start once from zero when a key comes, the first or a new one. While both deployments run side by side, an address can get up to twice its limit.
+- **ZITADEL:** with your key, new accounts get an id made under it. Without a key, in the first deployment, and for earlier accounts, the id can be guessed from the login, and its hash is in the ledger.
+- **`vendorEventId` of Brevo and MSG91 has a new form.** An event that the vendor repeats across the upgrade can reach you twice.
+- **In your own code:** never store or ledger a plain hash of a phone number, PAN, birth date or address, and pass no such value alone in `before` or `after` of a ledger entry. In a sealed approval payload whose values can be guessed, add a random `nonce`.
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
