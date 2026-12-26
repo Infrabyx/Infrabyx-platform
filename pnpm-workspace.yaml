@@ -30,6 +30,9 @@ blockExoticSubdeps: true
 # GHSA-w3gc-668g-rf8f; Windows only) under @changesets/cli's spawndamnit; terser 5.51.3 (GHSA-6jpm-p5cq-9q44)
 # under vite; semver 7.8.6 (GHSA-rfgr-cjwv-66j6) under @changesets/cli; minimatch 11.0.10
 # (GHSA-3924-r96c-gp9w) under eslint. Drop each once its parent asks for the fixed version.
+# GHSA-mc5p-3gj7-h877 (es-toolkit, fixed in 1.53.1), R1-D-676: only commitlint asks for it, with a range
+# that already allows the fixed version, and it does not call the faulty function. Drop it once the
+# lockfile has moved on by itself.
 overrides:
   body-parser@2.3.0: 2.4.0
   multer@2.4.0: 2.5.0
@@ -39,3 +42,4 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.1": ^7.1.1
   "terser@>=5.0.0 <5.51.3": ^5.51.3
   "semver@>=7.0.0 <7.8.6": ^7.8.6
+  "es-toolkit@>=1.26.0 <1.53.1": ^1.53.1
