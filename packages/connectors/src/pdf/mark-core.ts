@@ -2,6 +2,8 @@
 // `pdf-mark` adapter, run inside the worker of `parse.ts`, which hands it its reader. It writes an
 // incremental update: the file's own bytes stay as they are, and new page objects, one content
 // stream for each page, the font and a cross-reference section of the file's own kind follow them.
+// Of a file with layers, and of one that programs may read in more ways than one, every object that
+// the document reaches follows too, as it was read here: so no program finds others.
 // So a PDF/A stays one: the text is an artifact in an embedded font, in a colour space that needs no
 // output intent, with nothing transparent.
 //
@@ -72,7 +74,7 @@ export const streamOf = (dict: string, data: Uint8Array): Uint8Array =>
     latin1("\nendstream"),
   ]);
 export const pdfName = (s: string): string =>
-  `/${s.replace(/[^A-Za-z0-9_.+*-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, "0")}`)}`;
+  `/${s.replace(/\0/g, "_").replace(/[^A-Za-z0-9_.+*-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, "0")}`)}`;
 /** A value as it is written in a file. */
 export function write(r: typeof Reader, v: PdfValue, maxDepth: number, depth = 0): string {
   const refuse = (detail: string) => new r.PdfRefusal("IPB-SEC-010", "malformed", detail);
@@ -83,7 +85,11 @@ export function write(r: typeof Reader, v: PdfValue, maxDepth: number, depth = 0
   if (typeof v === "number") return fixed(v);
   if (Array.isArray(v)) return `[${v.map(next).join(" ")}]`;
   if (v instanceof Map)
-    return `<< ${[...v].map(([k, x]) => `${pdfName(k)} ${next(x)}`).join(" ")} >>`;
+    // A key with a zero byte is another key to some programs.
+    return `<< ${[...v]
+      .filter(([k]) => !k.includes("\0"))
+      .map(([k, x]) => `${pdfName(k)} ${next(x)}`)
+      .join(" ")} >>`;
   if (v.k === "name") return pdfName(v.v);
   if (v.k === "ref") return `${v.n} ${v.g} R`;
   if (v.k === "str") return `<${Buffer.from(v.v).toString("hex")}>`;
@@ -211,23 +217,51 @@ export function appendMark(
   const seen = new Set<number>();
   /** Drawings that were looked at, when the file has layers. */
   const layered = doc.dict(doc.dict(doc.trailer.get("Root"))?.get("OCProperties"))
-    ? new Set<PdfValue>()
+    ? { sound: new Set<PdfValue>(), facts: new Map<PdfValue, Facts>() }
     : null;
-  for (const page of pages) {
-    if (page.n === undefined || seen.has(page.n))
-      throw refuse("malformed", "a page is not an object of its own");
-    seen.add(page.n);
+  /** The pages that share their content, which is read and written once. */
+  const uses = new Map<string, number>();
+  const contentsOf = (page: Reader.PageRef): PdfValue[] => {
     const contents = doc.resolve(page.dict.get("Contents"));
-    const own: PdfValue[] = Array.isArray(contents)
+    return Array.isArray(contents)
       ? contents
       : contents === null
         ? []
         : [page.dict.get("Contents")!];
-    const content = contentOf(r, doc, own, refuse);
-    const { before, after, close, doubt } = balance(r, doc, content);
+  };
+  const keyOf = (own: readonly PdfValue[]) => write(r, [...own], limits.maxDepth);
+  for (const page of pages) {
+    const key = keyOf(contentsOf(page));
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  const shared = new Map<string, { content: Uint8Array; state: ReturnType<typeof balance> }>();
+  const written = new Map<string, number>();
+  /** Writes a stream, but once only for those of the same `key`. */
+  const once = (key: string, make: () => Uint8Array): number => {
+    const n = written.get(key) ?? put(make());
+    written.set(key, n);
+    return n;
+  };
+  const done: Array<{ n: number; g: number; dict: PdfDict }> = [];
+  for (const page of pages) {
+    if (page.n === undefined || seen.has(page.n))
+      throw refuse("malformed", "a page is not an object of its own");
+    seen.add(page.n);
+    const own = contentsOf(page);
+    const key = keyOf(own);
+    const many = uses.get(key)! > 1;
+    let read = shared.get(key);
+    if (!read) {
+      const plain = contentOf(r, doc, own, refuse);
+      read = { content: plain, state: balance(r, doc, plain) };
+      if (many) shared.set(key, read);
+    }
+    const { content, state } = read;
+    const { before, after, close, doubt } = state;
     // A layer that a drawing leaves open can hide the mark: as many ends as could be missing.
     const missing = layered
-      ? leftOpen(r, doc, page.resources, content, layered) + (doubt ? opened(content) : 0)
+      ? leftOpen(r, doc, page.resources, factsOf(content, state), layered) +
+        (doubt ? opened(content) : 0)
       : 0;
     if (missing > MAX_ENDS) throw refuse("malformed", "a drawing of a page leaves a layer open");
     const ends = "EMC\n".repeat(missing);
@@ -338,23 +372,31 @@ export function appendMark(
       ]);
       const inner = write(r, form, limits.maxDepth).slice(2, -2).trim();
       const drawings: PdfDict = new Map(doc.dict(resources.get("XObject")) ?? []);
-      drawings.set(name, ref(put(packed(r, inner, content))));
+      drawings.set(name, ref(once(`${key} ${inner}`, () => packed(r, inner, content))));
       resources.set("XObject", drawings);
       const whole = `q /${name} Do Q\n${ends}${drawnMark}`;
       dict.set("Contents", ref(put(packed(r, "", latin1(whole)))));
     } else {
       // As it was read here, and not the page's own streams, which another program may read
       // differently (a wrong length, a filter under another name).
-      const whole = [
-        latin1("q\n".repeat(before + 1)),
-        content,
-        latin1(`\n${close}${"Q\n".repeat(after + 1)}${ends}${drawnMark}`),
-      ];
-      dict.set("Contents", ref(put(packed(r, "", Buffer.concat(whole)))));
+      const head = latin1("q\n".repeat(before + 1));
+      const tail = latin1(`\n${close}${"Q\n".repeat(after + 1)}${ends}${drawnMark}`);
+      dict.set(
+        "Contents",
+        many
+          ? [
+              ref(once(`q ${before}`, () => packed(r, "", head))),
+              ref(once(key, () => packed(r, "", content))),
+              ref(put(packed(r, "", tail))),
+            ]
+          : ref(put(packed(r, "", Buffer.concat([head, content, tail])))),
+      );
     }
     dict.set("Resources", resources);
-    put(write(r, dict, limits.maxDepth), { n: page.n, g: page.g });
+    done.push({ n: page.n, g: page.g, dict });
   }
+  for (const { n, g, dict } of done) put(write(r, dict, limits.maxDepth), { n, g });
+  if (layered || doc.odd) restate(r, doc, put, limits.maxDepth, done, seen);
 
   // ---- the cross-reference section, of the file's own kind
   const id = doc.resolve(doc.trailer.get("ID"));
@@ -420,6 +462,42 @@ export function upright(turn: number, box: readonly [number, number, number, num
         : [1, 0, 0, 1, x0, y0];
 }
 
+/** Entries of a stream that some programs read for want of the right ones, or that name a file. */
+const STRAY = new Set(["Length", "DP", "F", "FFilter", "FDecodeParms"]);
+
+/** Writes every object that the document reaches as it was read here, but for the pages in `written`. */
+function restate(
+  r: typeof Reader,
+  doc: Doc,
+  put: (body: string | Uint8Array, id: { n: number; g: number }) => number,
+  maxDepth: number,
+  pages: ReadonlyArray<{ dict: PdfDict }>,
+  written: ReadonlySet<number>,
+): void {
+  const known = new Set(written);
+  const queue: PdfValue[] = [doc.trailer.get("Root") ?? null, ...pages.map((p) => p.dict)];
+  while (queue.length) {
+    let v: PdfValue = queue.pop() ?? null;
+    if (v instanceof Map) queue.push(...v.values());
+    else if (Array.isArray(v)) for (const x of v) queue.push(x);
+    else if (v !== null && typeof v === "object" && v.k === "ref") {
+      // An object that was not there before was written here.
+      if (known.has(v.n) || !doc.xref.has(v.n)) continue;
+      known.add(v.n);
+      const { n, g } = v;
+      v = doc.object(n);
+      if (r.isStream(v)) {
+        const dict: PdfDict = new Map([...v.dict].filter(([k]) => !STRAY.has(k)));
+        put(streamOf(write(r, dict, maxDepth).slice(2, -2).trim(), v.raw), { n, g });
+        queue.push(dict);
+      } else {
+        put(write(r, v, maxDepth), { n, g });
+        queue.push(v);
+      }
+    }
+  }
+}
+
 /** A page's own content, unpacked and in one piece. */
 function contentOf(
   r: typeof Reader,
@@ -446,6 +524,16 @@ const OPERATORS = new Set(
     "n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' \""
   ).split(" "),
 );
+/** How many values an operator needs before it: with fewer, some programs stop drawing the page. */
+const NEEDS = new Map(
+  (
+    "' 1 \" 3 BDC 2 BMC 1 CS 1 cs 1 DP 2 Do 1 G 1 g 1 J 1 j 1 K 4 k 4 M 1 MP 1 RG 3 rg 3 TD 2 Td 2 " +
+    "TJ 1 Tj 1 TL 1 Tf 2 Tm 6 Tr 1 Ts 1 Tw 1 Tz 1 Tc 1 c 6 cm 6 d 2 d0 2 d1 6 gs 1 i 1 l 2 m 2 " +
+    "re 4 ri 1 sh 1 v 4 y 4 w 1"
+  )
+    .match(/\S+ \d/g)!
+    .map((x) => [x.slice(0, -2), Number(x.slice(-1))] as const),
+);
 const MAX_NESTED = 20;
 /** The most ends of marked parts that are written before a mark, and drawings followed to count them. */
 const MAX_ENDS = 50_000;
@@ -456,13 +544,14 @@ const MAX_STEPS = 2000;
  * page's first state, whatever that content leaves behind (a moved origin, a clip that hides it),
  * and `close` for text and marked parts left open (one may be a hidden layer). `doubt`: programs may
  * read the content in more ways than one, so that none of this can be relied upon. A picture among
- * the content always is such a doubt, since each program finds its end in a way of its own.
+ * the content always is such a doubt, since each program finds its end in a way of its own. `drawn`:
+ * the names that it draws, and how often.
  */
 export function balance(
   r: typeof Reader,
   doc: Doc,
   content: Uint8Array,
-): { before: number; after: number; close: string; doubt: boolean } {
+): { before: number; after: number; close: string; doubt: boolean; drawn: Map<string, number> } {
   const lx = new r.Lexer(content, 0, doc.l.maxDepth);
   let depth = 0;
   let least = 0;
@@ -471,24 +560,36 @@ export function balance(
   let doubt = false;
   /** The lists and dictionaries that are open. */
   const open: string[] = [];
+  /** The values since the last operator, and the last name among them. */
+  let values = 0;
+  let name = "";
+  const drawn = new Map<string, number>();
   for (;;) {
     const t = lx.token();
     if (t.t === "eof") break;
+    if (!open.length && t.t !== "kw") values += 1;
     if (t.t === "punct") {
       if (t.v === "[" || t.v === "<<") {
         if (open.push(t.v) > MAX_NESTED) doubt = true;
       } else if (open.pop() !== (t.v === "]" ? "[" : t.v === ">>" ? "<<" : "")) doubt = true;
-      else if (t.v === ">>" && content[lx.p - 2] !== 0x3e) doubt = true;
       continue;
     }
     // Two bytes that are space to some programs.
     if (t.t === "name" && /[\x80\xff]/.test(t.v)) doubt = true;
-    if (t.t !== "kw" || VALUES.has(t.v)) continue;
+    if (t.t === "name") name = t.v;
+    if (t.t !== "kw") continue;
+    if (VALUES.has(t.v)) {
+      if (!open.length) values += 1;
+      continue;
+    }
     if (t.v === "BI") r.skipInlineImage(lx);
     if (!OPERATORS.has(t.v) || open.length) {
       doubt = true;
       continue;
     }
+    if (values < (NEEDS.get(t.v) ?? 0)) doubt = true;
+    values = 0;
+    if (t.v === "Do") drawn.set(name, (drawn.get(name) ?? 0) + 1);
     if (t.v === "q") depth += 1;
     else if (t.v === "Q") least = Math.min(least, (depth -= 1));
     else if (t.v === "BT" || t.v === "ET") text = t.v === "BT";
@@ -499,7 +600,8 @@ export function balance(
     before: -least,
     after: depth - least,
     close: (text ? "ET\n" : "") + "EMC\n".repeat(marked),
-    doubt: doubt || lx.cut || open.length > 0,
+    doubt: doubt || lx.cut || lx.odd || open.length > 0,
+    drawn,
   };
 }
 
@@ -513,6 +615,19 @@ const times = (content: Uint8Array, what: RegExp): number =>
 export const secretName = (kind: string, id: Uint8Array): string =>
   `${kind}${Buffer.from(id).toString("hex")}`;
 
+/** What matters of some content: the marked parts it could leave open and the drawings it calls. */
+interface Facts {
+  open: number;
+  calls: number;
+  /** The calls by name; null when programs may read the content in more ways than one. */
+  drawn: ReadonlyMap<string, number> | null;
+}
+const factsOf = (content: Uint8Array, state: ReturnType<typeof balance>): Facts => ({
+  open: state.doubt ? opened(content) : state.close.split("EMC").length - 1,
+  calls: drawsIn(content),
+  drawn: state.doubt ? null : state.drawn,
+});
+
 /**
  * How many marked parts the drawings of a page could leave open, in any reading of them; Infinity
  * when that cannot be said. If one is a hidden layer, some programs also hide what the page draws
@@ -523,27 +638,30 @@ function leftOpen(
   r: typeof Reader,
   doc: Doc,
   resources: PdfDict | null,
-  content: Uint8Array,
-  sound: Set<PdfValue>,
+  content: Facts,
+  known: { sound: Set<PdfValue>; facts: Map<PdfValue, Facts> },
 ): number {
-  /** Drawings that leave something open. */
-  const open = new Map<PdfValue, number>();
+  const { sound, facts } = known;
   const seen = new Set<PdfValue>();
+  let some = false;
   /** Whether a glyph or a pattern draws something by its name. */
   let loose = false;
+  const isForm = (s: PdfValue): s is Reader.PdfStream =>
+    r.isStream(s) && (doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v !== "Image";
   /** `form`: drawn by its name; anything else (a glyph, a pattern) as often as a program likes. */
   const look = (v: PdfValue | undefined, form: boolean): boolean => {
     const s = doc.resolve(v);
-    if (!r.isStream(s) || sound.has(s)) return true;
-    if ((doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v === "Image") return true;
-    const text = s.unsure ? null : doc.decode(s, true);
-    if (!text) return false;
-    const { close, doubt } = opened(text) ? balance(r, doc, text) : { close: "", doubt: false };
-    const most = doubt ? opened(text) : close.split("EMC").length - 1;
-    if (most && !form) return false;
-    if (!form && drawsIn(text)) loose = true;
-    if (most) open.set(s, most);
-    if (seen.has(s)) return true;
+    if (!isForm(s)) return true;
+    let f = facts.get(s);
+    if (!f) {
+      const text = doc.decode(s, true);
+      if (!text) return false;
+      facts.set(s, (f = factsOf(text, balance(r, doc, text))));
+    }
+    if (f.open && !form) return false;
+    if (!form && f.calls) loose = true;
+    if (f.open) some = true;
+    if (seen.has(s) || sound.has(s)) return true;
     seen.add(s);
     return inside(doc.dict(s.dict.get("Resources")));
   };
@@ -569,36 +687,46 @@ function leftOpen(
     );
   };
   if (!inside(resources)) return Infinity;
-  if (!open.size) {
+  if (!some) {
     seen.forEach((s) => sound.add(s));
     return 0;
   }
   if (loose) return Infinity;
 
-  // Each `Do` could draw any drawing whose name can be seen from there.
+  // A name can stand for a drawing of its own resources, or of those around it. Content in doubt
+  // could draw any of them.
   let steps = 0;
-  const most = (text: Uint8Array, scope: ReadonlySet<PdfValue>, path: PdfValue[]): number => {
-    const calls = drawsIn(text);
-    let worst = 0;
-    for (const s of calls ? scope : []) {
-      if (!r.isStream(s)) continue;
+  const most = (f: Facts, scopes: readonly PdfDict[], path: readonly PdfValue[]): number => {
+    const one = (v: PdfValue | undefined): number => {
+      const s = doc.resolve(v);
+      if (!isForm(s) || s === path.at(-1)) return 0;
       if (path.includes(s) || (steps += 1) > MAX_STEPS) return Infinity;
-      const own = doc.dict(s.dict.get("Resources"));
-      const names = new Set([...scope, ...drawings(own)]);
-      names.delete(s);
-      worst = Math.max(worst, (open.get(s) ?? 0) + most(doc.decode(s, true)!, names, [...path, s]));
-    }
-    return worst && calls * worst;
-  };
-  const drawings = (from: PdfDict | null) =>
-    [...(doc.dict(from?.get("XObject"))?.values() ?? [])]
-      .map((v) => doc.resolve(v))
-      .filter(
-        (s) =>
-          r.isStream(s) &&
-          (doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v !== "Image",
+      const own = drawings(doc.dict(s.dict.get("Resources")));
+      const its = facts.get(s)!;
+      return its.open + most(its, [...own, ...scopes], [...path, s]);
+    };
+    const times = (n: number, all: Iterable<PdfValue | undefined>) => {
+      const worst = Math.max(0, ...[...all].map(one));
+      return worst && n * worst;
+    };
+    if (!f.drawn)
+      return (
+        f.calls &&
+        times(f.calls, new Set(scopes.flatMap((d) => [...d.values()].map((v) => doc.resolve(v)))))
       );
-  return most(content, new Set(drawings(resources)), []);
+    let sum = 0;
+    for (const [name, n] of f.drawn)
+      sum += times(
+        n,
+        scopes.map((d) => d.get(name)),
+      );
+    return sum;
+  };
+  const drawings = (from: PdfDict | null): PdfDict[] => {
+    const d = doc.dict(from?.get("XObject"));
+    return d ? [d] : [];
+  };
+  return most(content, drawings(resources), []);
 }
 
 /** A box as its lower left and upper right corner; null when it is none. */

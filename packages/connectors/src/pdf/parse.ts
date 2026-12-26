@@ -108,8 +108,6 @@ export interface PdfStream {
   k: "stream";
   dict: PdfDict;
   raw: Uint8Array;
-  /** Other programs may take other bytes for it: its length is not the one it gives, or it names a file. */
-  unsure?: true;
 }
 export type PdfDict = Map<string, PdfValue>;
 export type PdfValue =
@@ -147,6 +145,8 @@ export class Lexer {
   p: number;
   /** Set once a string, or a picture among the text, has no end. */
   cut = false;
+  /** Set once something was read that programs take in more ways than one. */
+  odd = false;
   readonly maxDepth: number;
   constructor(b: Uint8Array, p: number, maxDepth: number) {
     this.b = b;
@@ -203,7 +203,9 @@ export class Lexer {
         }
         return { t: "str", v: this.hex() };
       case 0x3e:
-        this.p += this.c(this.p + 1) === 0x3e ? 2 : 1;
+        if (this.c(this.p + 1) === 0x3e) this.p += 1;
+        else this.odd = true;
+        this.p += 1;
         return { t: "punct", v: ">>" };
       default:
         break;
@@ -223,10 +225,12 @@ export class Lexer {
     let out = "";
     while (this.p < b.length && !WS[b[this.p]!] && !DELIM[b[this.p]!]) {
       const c = b[this.p]!;
-      if (c === 0x23 && this.p + 2 < b.length) {
-        const h = parseInt(latin1(b, this.p + 1, this.p + 3), 16);
-        if (Number.isFinite(h)) {
-          out += String.fromCharCode(h);
+      if (c === 0x23) {
+        const [h, l] = [hexVal(this.c(this.p + 1)), hexVal(this.c(this.p + 2))];
+        // A name with a zero byte ends there for some programs.
+        if (h < 0 || l < 0 || h + l === 0) this.odd = true;
+        if (h >= 0 && l >= 0) {
+          out += String.fromCharCode(h * 16 + l);
           this.p += 3;
           continue;
         }
@@ -376,6 +380,7 @@ export class Lexer {
             const v = this.value(refs, depth + 1);
             if (v === undefined) break;
             if ((v as PdfOp | null)?.k === "op") continue;
+            if (out.has(k.v)) this.odd = true;
             out.set(k.v, v as PdfValue);
           }
           return out;
@@ -423,6 +428,8 @@ export class Doc {
   /** Where the newest cross-reference section is, and whether it is a stream (`mark-core.ts`). */
   startAt: number | null = null;
   xrefStream = false;
+  /** Other programs may find other objects or values in the file than were read here. */
+  odd = false;
   private readonly cache = new Map<number, PdfValue>();
   private readonly resolving = new Set<number>();
   private readonly objstms = new Map<number, { data: Uint8Array; offsets: number[] }>();
@@ -452,8 +459,12 @@ export class Doc {
     if (this.trailer.has("Encrypt")) throw new PdfRefusal("IPB-SEC-010", "encrypted", "encrypted");
   }
 
+  /** Objects that the section being read says are free. */
+  private readonly free = new Set<number>();
+
   private addEntry(n: number, e: XrefEntry): void {
     if (this.xref.has(n)) return;
+    if (e.t === 1 && e.off < 0) this.free.add(n);
     if (this.xref.size >= this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
     this.xref.set(n, e);
   }
@@ -472,13 +483,19 @@ export class Doc {
       if (seen.has(off) || seen.size >= MAX_XREF_SECTIONS) break;
       seen.add(off);
       if (!(off >= 0 && off < this.b.length)) return false;
+      this.free.clear();
       const trailer = this.readXrefSection(off);
       if (!trailer) return false;
       for (const [k, v] of trailer) if (!this.trailer.has(k)) this.trailer.set(k, v);
       const stm = trailer.get("XRefStm");
       if (typeof stm === "number" && !seen.has(stm)) {
         seen.add(stm);
+        // A table calls the objects free that only its stream can point to; old programs miss them.
+        this.odd = true;
+        const free = [...this.free];
+        for (const n of free) this.xref.delete(n);
         this.readXrefSection(stm);
+        for (const n of free) this.addEntry(n, { t: 1, off: -1 });
       }
       const prev = trailer.get("Prev");
       off = typeof prev === "number" ? prev : null;
@@ -621,14 +638,19 @@ export class Doc {
     this.resolving.add(n);
     try {
       let v: PdfValue;
-      if (e.t === 1) v = this.objectAt(e.off, n);
-      else {
+      if (e.t === 1) {
+        v = this.objectAt(e.off, n);
+        this.odd ||= v === null;
+      } else {
         const st = this.objstm(e.stm);
         const off = st.offsets[e.idx * 2 + 1];
-        if (off === undefined || st.offsets[e.idx * 2] !== n) v = null;
-        else {
+        if (off === undefined || st.offsets[e.idx * 2] !== n) {
+          this.odd = true;
+          v = null;
+        } else {
           const lx = new Lexer(st.data, off, this.l.maxDepth);
           const r = lx.value(true);
+          this.odd ||= lx.odd || lx.cut;
           v = r === undefined || (r as PdfOp | null)?.k === "op" ? null : (r as PdfValue);
         }
       }
@@ -649,6 +671,7 @@ export class Doc {
     if (n.t !== "num" || g.t !== "num" || o.t !== "kw" || o.v !== "obj") return null;
     if (expect !== undefined && n.v !== expect) return null;
     const v = lx.value(true);
+    this.odd ||= lx.odd || lx.cut;
     if (v === undefined || (v as PdfOp | null)?.k === "op") return null;
     if (!isDict(v)) return v as PdfValue;
     const save = lx.p;
@@ -677,8 +700,9 @@ export class Doc {
       if (this.b[end - 1] === 0x0a) end -= 1;
       if (this.b[end - 1] === 0x0d) end -= 1;
     }
+    this.odd ||= !sure || v.has("F") || v.has("DP");
     const raw = this.b.subarray(start, Math.max(start, end));
-    return { k: "stream", dict: v, raw, ...(sure && !v.has("F") ? {} : { unsure: true }) };
+    return { k: "stream", dict: v, raw };
   }
 
   private objstm(n: number): { data: Uint8Array; offsets: number[] } {
@@ -2129,7 +2153,7 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
 }
 
 /** For the files beside this one, which import nothing by themselves. */
-export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 });
+export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b);
 /** At most `most` bytes unpacked, and how many of the packed ones that took. */
 export function unpack(b: Uint8Array, most: number): { data: Uint8Array; used: number } {
   const { buffer, engine } = inflateSync(b, {

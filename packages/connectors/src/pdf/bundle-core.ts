@@ -117,6 +117,8 @@ const NEVER = new Set(
   ).split(" "),
 );
 
+/** The kind of thing that the look of a mark is, where a page comes to draw it. */
+const LOOK = "Look";
 /** What a mark's flags say: never shown, printed too, not turned with its page, not on a screen. */
 const HIDDEN = 2;
 const PRINT = 4;
@@ -321,6 +323,8 @@ export function bundle(
         const v = doc.object(from);
         if (r.isStream(v)) {
           const d = copyDict(v.dict, "", 0);
+          // Programs do not heed the group of a mark's own look, but would once a page draws it.
+          if (as === LOOK) d?.delete("Group");
           putAt(
             to,
             d ? m.streamOf(m.write(r, d, limits.maxDepth).slice(2, -2).trim(), v.raw) : "null",
@@ -380,7 +384,7 @@ export function bundle(
         ["Subtype", { k: "name", v: "Form" }],
         ["BBox", [0, 0, x, y]],
         ["Matrix", [1, 0, 0, 1, p.box[0], p.box[1]]],
-        ["Resources", new Map([["XObject", new Map([[MARK_NAME, copy(look)]])]])],
+        ["Resources", new Map([["XObject", new Map([[MARK_NAME, copy(look, LOOK)]])]])],
       ]);
       if (a.has("OC")) form.set("OC", copy(a.get("OC")!));
       const at = [...p.matrix.slice(0, 4), p.matrix[4]! - p.box[0], p.matrix[5]! - p.box[1]];
@@ -447,7 +451,7 @@ export function bundle(
           // Nor is a field or a stamp seen that has no size.
           if (
             !place &&
-            /^(Widget|Stamp)$/.test(kind) &&
+            /^(Widget|Stamp|FreeText)$/.test(kind) &&
             (rect[0] === rect[2] || rect[1] === rect[3])
           )
             continue;

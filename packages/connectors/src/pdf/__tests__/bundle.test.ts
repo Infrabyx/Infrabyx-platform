@@ -8,7 +8,7 @@ import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/testing";
 import { resolvePdfTextLimits, type DocFileRef } from "@infrabyx/contracts/ports";
 import { PdfBundler } from "../bundle.js";
-import type { MarkPlan } from "../mark.js";
+import { PdfMarker, type MarkPlan } from "../mark.js";
 import { Doc, extractPdfText, pageList, type PdfDict, type PdfValue } from "../parse.js";
 import { PdfPictures } from "../pictures.js";
 
@@ -468,6 +468,54 @@ describe("a paper that somebody made to mislead", () => {
     expect(await crossing.at(385 / 400, 255 / 321)).toEqual([255, 255, 255]);
   });
 
+  it("keeps the text under a highlight that brings a group of its own", async () => {
+    const page = single(stream("", "0 0 0 rg 20 200 40 10 re f"), "/Annots [6 0 R]", [
+      "<< /Type /Annot /Subtype /Highlight /F 4 /Rect [10 190 110 220] " +
+        "/QuadPoints [10 220 110 220 10 190 110 190] /AP << /N 7 0 R >> >>",
+      stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 30] /Group << /S /Transparency /I true >> " +
+          "/Resources << /ExtGState << /G << /BM /Multiply >> >> >>",
+        "/G gs 1 1 0 rg 0 0 100 30 re f",
+      ),
+    ]);
+    const at = await look(await joined(page));
+    expect(await at(40 / 300, 195 / 421)).toEqual([0, 0, 0]);
+    expect(await at(90 / 300, 195 / 421)).toEqual([255, 255, 0]);
+  });
+
+  it("takes over what a table calls free and its stream points to", async () => {
+    // A file for old and new programs: the page's content is only in the stream.
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Count 1 /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Kids [4 0 R] >>",
+      F1,
+      "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+      stream("", "BT /F1 12 Tf 20 200 Td (only new) Tj ET"),
+    ];
+    const plain = file(objects).toString("latin1");
+    const at = plain.indexOf("5 0 obj");
+    const table = plain.indexOf("xref\n");
+    const row = Buffer.alloc(7);
+    row.writeUInt8(1, 0);
+    row.writeUInt32BE(at, 1);
+    const body = Buffer.concat([
+      enc(plain.slice(0, table) + "6 0 obj\n"),
+      stream("/Type /XRef /W [1 4 2] /Index [5 1] /Size 7", row.toString("latin1")),
+      enc("\nendobj\n"),
+    ]);
+    const both = Buffer.concat([
+      body,
+      enc(
+        plain
+          .slice(table)
+          .replace(`${String(at).padStart(10, "0")} 00000 n`, "0000000000 00001 f")
+          .replace("/Root 1 0 R", `/Root 1 0 R /XRefStm ${table}`)
+          .replace(`startxref\n${table}`, `startxref\n${body.length}`),
+      ),
+    ]);
+    expect(texts(await get(await joined(both)))[0]).toContain("only new");
+  });
+
   it("refuses a mark that would be drawn past the page, whatever its box says", async () => {
     const mark = (m: string) =>
       reasonOf(joined(single(stream("", TEXT), `/Annots [<< /Type /Annot /F 4 ${m} >>]`)));
@@ -864,6 +912,9 @@ describe("stamp", () => {
       `/OC /L BDC ${clip} [`,
       ...["(", "[", "<<", "<41", "<< >", `${inside} ID X`].map((x) => `${clip} ${x}`),
       ...["0Q", "\x80q", "-q", "+q", "--q", "1-1q", "/a\x80q", "[q]"].map((x) => `${clip} ${x}`),
+      // An order without its values, half a sign of a dictionary, a name that eats what follows.
+      ...["rg", "1 re", "/P BDC", "Tj", "/OC << /M <00>> >> BDC"].map((x) => `${clip} ${x}`),
+      ...["/A#0 q", "/A# q", "/A#zq q", "/A#00 q"].map((x) => `${clip} ${x}`),
       `${clip} ${inside} ID X]EI \x80 q  EI`,
       `${clip} ${inside} ID X]EI q \x01 EI`,
       `${inside} ID X]EI /OC /L BDC \x80 EI`,
@@ -912,6 +963,105 @@ describe("stamp", () => {
     expect(await reasonOf(stamp(await page("/G gs", mask, "/OC /L BDC 0 0 9 9 re f")))).toMatch(
       /^malformed/,
     );
+  });
+
+  it("counts the drawings that a page calls, and the letters that draw them on a later page", async () => {
+    const layer = "<< /Type /OCG /Name (x) >>";
+    const own = "/Resources << /Properties << /L 4 0 R >> >>";
+    const form = (n: string, x: string, resources = own) =>
+      stream(`/Type /XObject /Subtype /Form /BBox [0 0 300 400] ${resources} ${n}`, x);
+    // Six drawings side by side, each with a picture, and one that programs may read differently.
+    const picture = "BI /W 1 /H 1 /BPC 8 /CS /G ID X EI";
+    const six = Array.from({ length: 6 }, () => form("", "0 0 9 9 re f /Im Do"));
+    const names = [...six, ""].map((_, i) => `/F${i} ${i + 5} 0 R`).join(" ");
+    const f = await put(
+      paper(
+        [[...six, ""].map((_, i) => `/F${i} Do`).join(" ") + " (x) Tj"],
+        `/Resources << /XObject << ${names} >> >>`,
+        [layer, ...six, form("", `/OC /L BDC ${picture} EMC`)],
+        HIDDEN_LAYER.replaceAll("6 0 R", "4 0 R"),
+      ),
+    );
+    const red = { image: await put(await redPicture()), width: 0.5 };
+    const at = await look(await adapter.stamp(f, red, { page: 1, x: 0.25, y: 0.75 }, OUT));
+    expect(await at(0.5, 0.8)).toEqual([255, 0, 0]);
+
+    // The letter draws /X: harmless on the first page, a layer left open on the second.
+    const letter =
+      "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /FirstChar 65 " +
+      "/LastChar 65 /Widths [9] /Encoding << /Differences [65 /A] >> /CharProcs << /A 6 0 R >> >>";
+    const page = (x: number) =>
+      `<< /Type /Page /Parent 2 0 R /Contents 9 0 R /Resources << /Font << /T 5 0 R >> ` +
+      `/XObject << /X ${x} 0 R >> >> >>`;
+    const pages = file([
+      `<< /Type /Catalog /Pages 2 0 R ${HIDDEN_LAYER.replaceAll("6 0 R", "4 0 R")} >>`,
+      "<< /Type /Pages /Count 2 /MediaBox [0 0 300 400] /Kids [10 0 R 11 0 R] >>",
+      F1,
+      layer,
+      letter,
+      stream("", "9 0 d0 /X Do"),
+      form("", "0 0 9 9 re f"),
+      form("", "/OC /L BDC 0 0 9 9 re f"),
+      stream("", "BT /T 1 Tf (A) Tj ET"),
+      page(7),
+      page(8),
+    ]);
+    const place = { page: 2, x: 0.25, y: 0.75 };
+    const first = await adapter.stamp(await put(pages), red, { ...place, page: 1 }, OUT);
+    expect(await reasonOf(adapter.stamp(first, red, place, OUT))).toMatch(/^malformed/);
+    const marker = new PdfMarker({ storage, font });
+    expect(await reasonOf(marker.watermark(await put(pages), "COPY", OUT))).toMatch(/^malformed/);
+  });
+
+  it("leaves programs nothing to find that was not read here", async () => {
+    const f = await put(
+      file([
+        // Some programs end a name at a zero byte, or take the first of two values.
+        "<< /Type /Catalog /Pages 2 0 R /OCProperties#00 << /OCGs [6 0 R] >> >>",
+        "<< /Type /Pages /Count 1 /MediaBox [0 0 300 400] /Kids [4 0 R] >>",
+        F1,
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /XObject 7 0 R >> >>",
+        stream("", "0 0 9 9 re f"),
+        "<< /Type /OCG /Name (x) >>",
+        "<< /X 8 0 R /X 9 0 R >>",
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "/OC /L BDC"),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /DP << /Predictor 2 >>", "0 g"),
+      ]),
+    );
+    const own = await get(f);
+    const all = await get(await adapter.stamp(f, { text: "x" }, { page: 1, x: 0, y: 0 }, OUT));
+    expect(all.subarray(0, own.length).equals(own)).toBe(true);
+    const added = all.subarray(own.length).toString("latin1");
+    for (const n of [1, 2, 4, 7, 9]) expect(added, `${n}`).toContain(`\n${n} 0 obj\n`);
+    expect(added).not.toMatch(/OCProperties|\/DP|\n8 0 obj/);
+    expect(added).toContain("/X 9 0 R");
+    // A file that every program reads in the same way gets nothing but its marks.
+    const plain = await put(paper(["one"]));
+    const marked = await get(
+      await adapter.stamp(plain, { text: "x" }, { page: 1, x: 0, y: 0 }, OUT),
+    );
+    expect(marked.subarray((await get(plain)).length).toString("latin1")).not.toContain(
+      "\n1 0 obj",
+    );
+  });
+
+  it("writes content that many pages share once", async () => {
+    const shared = file([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Count 3 /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Kids [5 0 R 6 0 R 7 0 R] >>",
+      F1,
+      stream("", "0 0 1 1 re W n q BT /F1 12 Tf 20 200 Td (same) Tj ET"),
+      ...Array.from({ length: 3 }, () => "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>"),
+    ]);
+    const out = await get(
+      await new PdfMarker({ storage, font }).watermark(await put(shared), "COPY", OUT),
+    );
+    expect(texts(out).map((t) => t.split(/\s*\n\s*/))).toEqual(Array(3).fill(["same", "COPY"]));
+    const { doc, pages } = open(out);
+    const parts = pages.map((p) => (p.dict.get("Contents") as PdfValue[]).map(refOf));
+    expect(new Set(parts.map((p) => p[1])).size).toBe(1);
+    expect(new Set(parts.map((p) => p[2])).size).toBe(3);
+    expect(doc.odd).toBe(false);
   });
 
   it("is seen on a paper with a hidden layer and a picture in it, the second time too", async () => {
