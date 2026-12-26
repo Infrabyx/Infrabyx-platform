@@ -140,6 +140,69 @@ describe("what stays of a workspace, stays @IPB-02-AT-12 @IPB-02-AT-13", () => {
   }, 120_000);
 });
 
+describe("a table in partitions of partitions @IPB-02-AT-12", () => {
+  beforeAll(async () => {
+    b = await erasureBench();
+    await b.db.admin.query("create schema shop; grant usage on schema shop to app_rw");
+  }, 180_000);
+  afterAll(() => b?.db.end());
+
+  it("keeps the state of each guard, and a foreign key of one partition counts", async () => {
+    await table("deal", "id text primary key");
+    await table("line", "id text, day int, half int, deal text", "partition by list (day)");
+    await b.db.admin.query(`
+      create table shop.line_1 partition of shop.line for values in (1) partition by list (half);
+      create table shop.line_1a partition of shop.line_1 for values in (1);
+      create table shop.line_1b partition of shop.line_1 for values in (2);
+      create table shop.line_2 partition of shop.line for values in (2);
+      alter table shop.line_2 add foreign key (deal) references shop.deal (id) on delete cascade;
+      alter table shop.line_1a add foreign key (deal) references shop.deal (id);
+      create function shop.no() returns trigger language plpgsql as $$ begin raise exception 'append-only'; end $$;
+      create trigger guard before delete on shop.line for each row execute function shop.no();
+      alter table shop.line_1 disable trigger guard;
+      alter table shop.line_1b enable replica trigger guard;
+      alter table shop.line_2 enable always trigger guard;`);
+    const guards = async () =>
+      (
+        await b.db.admin.query<{ g: string }>(
+          `select tgrelid::regclass || ' ' || tgenabled::text as g from pg_trigger where tgname = 'guard' order by tgrelid::regclass::text collate "C"`,
+        )
+      ).rows.map((r) => r.g);
+    const before = await guards();
+    expect(before).toEqual([
+      "shop.line O",
+      "shop.line_1 D",
+      "shop.line_1a D",
+      "shop.line_1b R",
+      "shop.line_2 A",
+    ]);
+    const name = "select tenancy.erasure_covers('erase', array['shop.deal', 'shop.line'])";
+    await b.db.admin.query(name);
+    expect(await guards()).toEqual(before);
+    await b.db.admin.query(name);
+    expect(await guards()).toEqual(before);
+
+    use();
+    await b.db.admin.query(`
+      insert into shop.deal values ('${b.A}', 'd1'), ('${b.A}', 'd3'), ('${b.B}', 'd2');
+      insert into shop.line values ('${b.A}', 'gone', 2, 1, 'd1'),
+        ('${b.A}', 'gone too', 1, 1, 'd3'), ('${b.B}', 'other', 2, 1, 'd2')`);
+    const x = await b.closedWorkspace();
+    await b.started(x);
+    for (let i = 0; i < 3; i++) await b.run();
+    expect([await ids("deal"), await ids("line")]).toEqual([["d2"], ["other"]]);
+    expect(b.places((await b.state(x)).report)).toMatchObject({
+      "shop.deal": [2, 0],
+      "shop.line": [2, 0],
+    });
+    // Another workspace's row under a row that goes: the guard is in the partition with the key.
+    const has = await b.db.admin.query(
+      "select 1 from pg_trigger where tgname = 'workspace_erasure_other' and tgrelid = 'shop.line_2'::regclass",
+    );
+    expect(has.rowCount).toBe(1);
+  }, 120_000);
+});
+
 describe("files that stay are counted @IPB-02-AT-12", () => {
   beforeAll(async () => {
     b = await erasureBench();

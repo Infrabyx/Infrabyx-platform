@@ -263,7 +263,8 @@ create function tenancy.erasure_covers(
         execute format('drop policy if exists workspace_eraser_erase on %s', rel);
         execute format('revoke all on %s from svc_workspace_eraser', rel);
       end if;
-      if p_does <> 'shared' and exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = rel
+      if p_does <> 'shared' and exists (select 1 from pg_constraint k where k.contype = 'f'
+                                          and (k.conrelid = rel or k.conrelid in (select q.relid from pg_partition_tree(rel) q))
                                           and k.confdeltype in ('c', 'n', 'd')) then
         execute format('create or replace trigger workspace_erasure_other before update or delete on %s for each row
                           when (current_user <> ''svc_workspace_eraser'' and current_setting(''app.action'', true) = ''tenancy.erasure.batch''
@@ -305,12 +306,14 @@ create function tenancy.erasure_covers(
                          coalesce(' with check (current_user = ''svc_workspace_eraser'' or (' || o.chk || '))', ''));
         end if;
       end loop;
-      -- A partition has the triggers of its table, and may have its own, or a state of its own for one.
+      -- A partition has the triggers of its table, and may have its own, or a state of its own for one:
+      -- so may a partition of a partition. A new trigger, and a state that is set, go down to all of them.
       select coalesce(jsonb_agg(jsonb_build_object('part', g.tgrelid::regclass::text, 'name', g.tgname, 'is', g.tgenabled)), '[]')
         into states
         from pg_partition_tree(rel) q join pg_trigger g on g.tgrelid = q.relid
-        join pg_trigger p on p.oid = g.tgparentid
-       where p.tgenabled <> g.tgenabled;
+       where g.tgparentid <> 0
+         and exists (select 1 from pg_partition_tree(rel) q2 join pg_trigger p on p.tgrelid = q2.relid
+                      where p.tgname = g.tgname and p.tgenabled <> g.tgenabled);
       for o in select g.tgrelid::regclass as part, g.tgname, g.tgenabled, g.tgqual is not null as conditional,
                       pg_get_triggerdef(g.oid) as def
                  from pg_trigger g
@@ -417,17 +420,20 @@ create function tenancy.erasure_rows(p_erasure text, p_table text, p_size intege
     else
       -- A row goes when no other row points to it: in a table that points to itself the last ones first,
       -- and never the one that a kept row of another table needs, also not by its `on delete cascade`.
-      select string_agg(format(' and not exists (select 1 from %s c where %s%s)', k.conrelid::regclass, (
+      -- A key that only one partition has is asked of its whole table: that can only keep more.
+      select string_agg(format(' and not exists (select 1 from %s c where %s%s)', r.child, (
                select string_agg(format('c.%I = %I.%I', a.attname, name_, b.attname), ' and ')
-                 from unnest(k.conkey, k.confkey) as u (f, r)
+                 from unnest(k.conkey, k.confkey) as u (f, t)
                  join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.f
-                 join pg_attribute b on b.attrelid = k.confrelid and b.attnum = u.r),
-               case when k.conrelid = rel then format(' and (c.tableoid, c.ctid) <> (%1$I.tableoid, %1$I.ctid)', name_)
+                 join pg_attribute b on b.attrelid = k.confrelid and b.attnum = u.t),
+               case when r.child = rel then format(' and (c.tableoid, c.ctid) <> (%1$I.tableoid, %1$I.ctid)', name_)
                     else '' end), '')
         into leaf
         from pg_constraint k
-       where k.contype = 'f' and k.confrelid = rel and k.conparentid = 0
-         and (k.conrelid = rel or k.confdeltype not in ('n', 'd'));
+        cross join lateral (select coalesce(pg_partition_root(k.conrelid), k.conrelid)::regclass as child,
+                                   coalesce(pg_partition_root(k.confrelid), k.confrelid)::regclass as parent) r
+       where k.contype = 'f' and r.parent = rel and k.conparentid = 0
+         and (r.child = rel or k.confdeltype not in ('n', 'd'));
       which := coalesce('(' || x.keep_if || ') is false', 'true');
       act := format('delete from %s', rel);
     end if;

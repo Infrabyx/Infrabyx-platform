@@ -51,5 +51,5 @@
   "0051_definer_owner.sql": "79ca2840bca3b1370060668f0af1ba9c59e903dfc209a857f4d9cea1ad7c8736",
   "0052_erasure.sql": "f276784c221467dfe27feb0d7dbcf62b8d25ac372a494962d058f7547b6a3b2c",
   "0053_erasure_state.sql": "d0e8ed4ab2cea0e079462725a6bb6e09f2a5e6c60187436c0518cd536da48884",
-  "0054_workspace_erasure.sql": "a6dcf1dfc7fc70127d2dc1d35f2f8cc6d221688e91101aff1d5d9be46f649f5e"
+  "0054_workspace_erasure.sql": "1bdf68b7c127a3eca6dd8f9430f51e0f99399366a229ad4bea13bf7a84caa25a"
 }

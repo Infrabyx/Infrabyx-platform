@@ -24,14 +24,17 @@ const TABLES = `select n.nspname || '.' || c.relname as name
      and not exists (select 1 from pg_catalog.pg_depend d where d.classid = 'pg_catalog.pg_class'::regclass
                       and d.objid = c.oid and d.deptype = 'e')
    order by 1`;
+// A key that only one partition has is one of its table. A partition is not named: its table is.
 const POINTS = `select n.nspname || '.' || c.relname as child, m.nspname || '.' || p.relname as parent,
          k.confdeltype not in ('n', 'd') as holds,
          k.confdeltype in ('c', 'n', 'd') and not exists (select 1 from pg_catalog.pg_trigger g
-           where g.tgrelid = k.conrelid and g.tgname = 'workspace_erasure_other') as open
+           where g.tgrelid = k.conrelid and g.tgname = 'workspace_erasure_other' and g.tgenabled in ('O', 'A')) as open
     from pg_catalog.pg_constraint k
-    join pg_catalog.pg_class c on c.oid = k.conrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-    join pg_catalog.pg_class p on p.oid = k.confrelid join pg_catalog.pg_namespace m on m.oid = p.relnamespace
-   where k.contype = 'f' and k.conparentid = 0 and k.conrelid <> k.confrelid`;
+    join pg_catalog.pg_class c on c.oid = coalesce(pg_catalog.pg_partition_root(k.conrelid), k.conrelid)
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    join pg_catalog.pg_class p on p.oid = coalesce(pg_catalog.pg_partition_root(k.confrelid), k.confrelid)
+    join pg_catalog.pg_namespace m on m.oid = p.relnamespace
+   where k.contype = 'f' and k.conparentid = 0 and c.oid <> p.oid`;
 
 const few = (names: readonly string[]) =>
   names.slice(0, 10).join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");

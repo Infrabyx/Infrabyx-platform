@@ -4462,7 +4462,7 @@ select tenancy.erasure_covers('shared', array['docs.country'], 'a list of countr
 - **The words:** `erase`; `strip` (the row stays as evidence, `p_sets` empties its content); `stay` (kept, and why); `shared` (not a workspace's). `p_tenant_column` is for a table whose column is not `tenant_id`. A trigger that forbids a deletion lets the erasure by from then on, and is as it was for everybody else. One with a condition of its own is refused: the error says what to write.
 - **If you put a trigger on a table of the platform** that forbids a deletion and has a condition, `infrabyx-migrate` stops at this upgrade with the same error. Change the trigger first.
 - **A reference with `on delete set null`** is emptied in a kept row when its parent goes. If the kept row needs it, give the parent a rule too.
-- **After a new foreign key** with `on delete cascade` or `set null`, name the table again. The request stops otherwise.
+- **After a new foreign key** with `on delete cascade` or `set null`, name the table again, also when only one partition has the key. The request stops otherwise. If a row of another workspace points to one that goes, the erasure is held as `unknown`, and the error of the job names the table.
 - **Names with upper-case letters cannot be named.** Rename such a table before you turn it on.
 - **A table under the edit log** (`audit.register_capture`): the log keeps the old values of every row, also of those that go. So its content is not gone, and the report says so.
 - **Add the handler,** from `@infrabyx/connectors/storage`. Each part is needed. Where there is nothing, say `{ none: "why" }`:
