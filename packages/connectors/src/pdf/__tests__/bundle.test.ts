@@ -1,7 +1,7 @@
 // The `pdf-bundle` adapter (PR-EQ-063, R1-D-663): files joined into one PDF, and a stamp at one place.
 // What it writes is read back with the platform's own reader and drawn with pdfium, so that a page is
 // judged by how it looks. Files are built by hand here; the real fonts are in `export`'s tests.
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
@@ -131,7 +131,7 @@ describe("bundle", () => {
     expect(sha256Hex(pdf)).toBe(r.file.sha256);
     const { doc, pages, root } = open(pdf);
     expect(texts(pdf).map((t) => t.split(/\s*\n\s*/))).toEqual(
-      ["Index", "one", "two", "three"].map((t, i) => [t, `Page ${i + 1} of 4`, "Case 1 / 2027"]),
+      ["Index", "one", "two", "three"].map((t, i) => [`Page ${i + 1} of 4`, "Case 1 / 2027", t]),
     );
     // A strip below each page as it is seen: nothing is covered.
     expect(pages.map((p) => numbers(p.dict, "MediaBox"))).toEqual([
@@ -266,6 +266,224 @@ describe("bundle", () => {
   });
 });
 
+/** LZWDecode as other programs write it: codes that grow from 9 to 12 bits. */
+function lzw(data: Buffer): Buffer {
+  let bits = "";
+  let width = 9;
+  const put9 = (code: number) => (bits += code.toString(2).padStart(width, "0"));
+  let table = new Map<string, number>();
+  let next = 258;
+  const fresh = () => {
+    put9(256);
+    table = new Map(Array.from({ length: 256 }, (_, i) => [String.fromCharCode(i), i]));
+    [next, width] = [258, 9];
+  };
+  fresh();
+  let word = "";
+  for (const c of data.toString("latin1")) {
+    if (table.has(word + c)) {
+      word += c;
+      continue;
+    }
+    put9(table.get(word)!);
+    table.set(word + c, next++);
+    if (next === 4095) fresh();
+    else if (next === 512 || next === 1024 || next === 2048) width += 1;
+    word = c;
+  }
+  put9(table.get(word)!);
+  put9(257);
+  return Buffer.from((bits + "0000000").match(/.{8}/g)!.map((b) => Number.parseInt(b, 2)));
+}
+const packedAs = (filter: string, data: Buffer) =>
+  Buffer.concat([
+    enc(`<< /Filter /${filter} /Length ${data.length} >>\nstream\n`),
+    data,
+    enc("\nendstream"),
+  ]);
+/** One page with this content. */
+const single = (content: Buffer, page = "", more: Array<string | Buffer> = [], catalog = "") =>
+  file([
+    `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
+    "<< /Type /Pages /Count 1 /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Kids [4 0 R] >>",
+    F1,
+    `<< /Type /Page /Parent 2 0 R /Contents 5 0 R ${page} >>`,
+    content,
+    ...more,
+  ]);
+const drawing = (ops: string, box = "0 0 80 80") =>
+  stream(`/Type /XObject /Subtype /Form /BBox [${box}] /Resources << >>`, ops);
+const reasonOf = (e: Promise<unknown>) =>
+  e.then(
+    () => "taken",
+    (x: { meta?: { reason?: string; file?: number } }) => `${x.meta?.reason} ${x.meta?.file ?? ""}`,
+  );
+
+describe("a paper that somebody made to mislead", () => {
+  const TEXT = "BT /F1 12 Tf 20 200 Td (hello) Tj ET\n";
+  /** Red over the place of the strip, and over all below the page. */
+  const OVER = "1 0 0 rg -50 -60 400 60 re f ";
+  const joined = async (body: Buffer) => {
+    const { file: f } = await adapter.bundle({
+      files: [{ file: await put(body) }],
+      strip: ["Page {page} of {pages}"],
+      outputPrefix: OUT,
+    });
+    return f;
+  };
+  const LAYER = "/Resources << /Font << /F1 3 0 R >> /Properties << /L 6 0 R >> >>";
+  const HIDDEN = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+
+  it.each([
+    ["an open string", `${TEXT}(abc`],
+    ["an open array", `${TEXT}[`],
+    ["an open dictionary", `${TEXT}/Span <<`],
+    ["an open picture", `${TEXT}BI /W 1 /H 1 /BPC 8 /CS /G ID `],
+    [
+      "an end of a picture that is none",
+      `${TEXT}BI /W 1 /H 1 /BPC 8 /CS /G ID X]EI Q ${OVER} EI\n`,
+    ],
+    ["a number before an operator", `${TEXT}0Q ${OVER}`],
+    ["more ends than starts", `${TEXT}Q Q Q ${OVER}`],
+    ["a clip left behind", `${TEXT}q 0 0 1 1 re W n`],
+    ["the strip's own name", `${TEXT}/S Do /IbxStrip Do`],
+  ])("cannot reach the strip with %s", async (_, content) => {
+    const f = await joined(single(stream("", content)));
+    expect(texts(await get(f))[0]!.split(/\s*\n\s*/)).toEqual(["Page 1 of 1", "hello"]);
+    const at = await look(f);
+    expect(await at(0.05, 0.98)).toEqual([255, 255, 255]);
+  });
+
+  it("cannot reach it from a packing that few programs write", async () => {
+    // Long enough for codes of 12 bits and a second table.
+    const long = Array.from({ length: 900 }, (_, i) => `${(i * 7919) % 10007} 0 m\n`).join("");
+    const content = enc(`0 1 0 rg 0 0 300 200 re f ${long} n Q ${OVER}`);
+    const f = await joined(single(packedAs("LZWDecode", lzw(content))));
+    const at = await look(f);
+    expect(await at(0.5, 0.7)).toEqual([0, 255, 0]);
+    expect(await at(0.05, 0.98)).toEqual([255, 255, 255]);
+    const raw = single(packedAs("LZWDecode", lzw(content)));
+    const { doc, pages } = open(raw);
+    const read = (d: Doc, p: PdfDict) =>
+      Buffer.from(d.decode(d.resolve(p.get("Contents")) as never, true)!);
+    expect(read(doc, pages[0]!.dict).equals(content)).toBe(true);
+    // Lengths: "ab" as it is, then "c" five times.
+    const runs = open(single(packedAs("RunLengthDecode", Buffer.from([1, 97, 98, 252, 99, 128]))));
+    expect(read(runs.doc, runs.pages[0]!.dict).toString()).toBe("abccccc");
+    expect(await reasonOf(joined(single(packedAs("LZWDecode", Buffer.from([255, 255])))))).toBe(
+      "unreadable 0",
+    );
+    expect(await reasonOf(joined(single(packedAs("JPXDecode", content))))).toBe("unreadable 0");
+  });
+
+  it("keeps a layer hidden that does not say what it is, or is left open", async () => {
+    const red = "/OC /L BDC 1 0 0 rg 0 0 300 400 re f";
+    for (const layer of ["<< /Name (x) >>", "<< /Type /OCG /Name (x) >>"])
+      for (const end of ["", " EMC"]) {
+        const f = await joined(single(stream("", red + end), LAYER, [layer], HIDDEN));
+        expect(await (await look(f))(0.5, 0.5)).toEqual([255, 255, 255]);
+      }
+    // Hidden by what the layer is for, not by the list.
+    const byUse = await joined(
+      single(
+        stream("", `${red} EMC`),
+        LAYER,
+        ["<< /Type /OCG /Name (x) /Usage << /View << /ViewState /OFF >> >> >>"],
+        "/OCProperties << /OCGs [6 0 R] /D << /AS [<< /Event /View /Category [/View] /OCGs [6 0 R] >>] >> >>",
+      ),
+    );
+    expect(await (await look(byUse))(0.5, 0.5)).toEqual([255, 255, 255]);
+  });
+
+  it("draws a mark that goes past the page only where the page was seen", async () => {
+    const stamp = (rect: string, flags = 4) =>
+      `<< /Type /Annot /Subtype /Stamp /F ${flags} /Rect [${rect}] /AP << /N 7 0 R >> >>`;
+    const look1 = async (page: string, mark: string) => {
+      const f = await joined(
+        single(stream("", TEXT), `/Annots [6 0 R] ${page}`, [
+          mark,
+          drawing("0 0 1 rg 0 0 80 80 re f"),
+        ]),
+      );
+      return { at: await look(f), pages: open(await get(f)).pages };
+    };
+    const below = await look1("", stamp("0 -32 300 40"));
+    expect(await below.at(0.05, 0.98)).toEqual([255, 255, 255]);
+    expect(await below.at(0.05, 0.9)).toEqual([0, 0, 255]);
+    expect(below.pages[0]!.dict.has("Annots")).toBe(false);
+    // Within the page it stays a mark, and one that is wholly outside is not taken over.
+    const within = await look1("", stamp("0 0 300 40"));
+    expect(within.pages[0]!.dict.has("Annots")).toBe(true);
+    const outside = await look1("/CropBox [0 100 300 400]", stamp("0 0 300 90"));
+    expect(outside.pages[0]!.dict.has("Annots")).toBe(false);
+    // One that is not turned with its page, from its upper left corner: past the paper's edge as
+    // its box says, but within the page as it is seen, and the other way round.
+    const unturned = await look1("/Rotate 90", stamp("200 200 300 240", 20));
+    expect(unturned.pages[0]!.dict.has("Annots")).toBe(true);
+    const crossing = await look1("/Rotate 90", stamp("250 340 350 390", 20));
+    // Its corner is at (250, 390) of the page, which is (390, 250) of 400 by 316 as it is seen.
+    expect(crossing.pages[0]!.dict.has("Annots")).toBe(false);
+    expect(await crossing.at(395 / 400, 255 / 321)).toEqual([0, 0, 255]);
+    expect(await crossing.at(385 / 400, 255 / 321)).toEqual([255, 255, 255]);
+  });
+
+  it("refuses what would be missing without a word, and names the file", async () => {
+    const mark = (m: string) =>
+      joined(single(stream("", TEXT), "/Annots [6 0 R]", [m, "<< /FT /Tx /V (Rs 5) >>"]));
+    const box = "/Type /Annot /Rect [20 100 280 130] /F 4";
+    expect(await reasonOf(mark(`<< ${box} /Subtype /Widget /FT /Tx /V (Rs 5) >>`))).toBe(
+      "mark_undrawn 0",
+    );
+    expect(await reasonOf(mark(`<< ${box} /Subtype /Widget /Parent 7 0 R >>`))).toBe(
+      "mark_undrawn 0",
+    );
+    expect(await reasonOf(mark(`<< ${box} /Subtype /FreeText /Contents (No) >>`))).toBe(
+      "mark_undrawn 0",
+    );
+    // An empty field, a box that is not ticked and a signature say nothing.
+    for (const nothing of ["/FT /Tx", "/FT /Btn /V /Off", "/FT /Sig /V 7 0 R"])
+      expect(await reasonOf(mark(`<< ${box} /Subtype /Widget ${nothing} >>`))).toBe("taken");
+  });
+
+  it("takes over only what it knows of a page's resources", async () => {
+    const f = await joined(
+      single(
+        stream("", TEXT),
+        "/Resources << /Font << /F1 7 0 R >> /Shading << /X << /S /JavaScript /JS (app.alert\\(1\\)) >> >> " +
+          "/Launch 6 0 R /XObject << /P 6 0 R /Q 8 0 R >> >>",
+        [
+          "<< /S /URI /URI (https://elsewhere.example/) /Win << /F (cmd.exe) >> >>",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Unknown (private note) >>",
+          stream("/Type /EmbeddedFile", "MZ"),
+        ],
+      ),
+    );
+    const raw = (await get(f)).toString("latin1");
+    for (const word of ["JavaScript", "JS", "URI", "Win", "Launch", "Unknown", "EmbeddedFile"])
+      expect(raw, word).not.toMatch(new RegExp(`/${word}\\b`));
+    expect(texts(await get(f))[0]).toContain("hello");
+  });
+
+  it("copes with sizes that programs read in their own way", async () => {
+    const f = await joined(single(stream("/Type /EmbeddedFile", TEXT), "/CropBox [0 0 0 0]"));
+    expect(numbers(open(await get(f)).pages[0]!.dict, "MediaBox")).toEqual([0, -21, 300, 400]);
+    expect(texts(await get(f))[0]).toContain("hello");
+    expect(await reasonOf(joined(single(stream("", TEXT), "/UserUnit 10000000")))).toBe(
+      "malformed 0",
+    );
+    // A small number keeps its digits.
+    const small = await joined(
+      single(
+        stream("", "q /Pattern cs /P1 scn 0 0 300 400 re f Q"),
+        "/Resources << /Pattern << /P1 << /Type /Pattern /PatternType 2 /Matrix [0.000004 0 0 0.000004 0 0] " +
+          "/Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 75000000 0] /Extend [true true] " +
+          "/Function << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 1 0] /N 1 >> >> >> >> >>",
+      ),
+    );
+    expect(await (await look(small))(0.5, 0.5)).toEqual([0, 255, 0]);
+  });
+});
+
 /** The page as it looks: the colour at a place, in parts of its sides from its upper left corner. */
 async function look(f: DocFileRef, page = 1) {
   const [p] = await new PdfPictures({ storage, dpi: 72 }).drawPages(f, OUT, {
@@ -348,6 +566,19 @@ describe("pictures", () => {
       .png({ palette: true, colours: 2 })
       .toBuffer();
     expect((await drawn(grey)).corners).toEqual([[0, 0, 0], WHITE, WHITE, [0, 0, 0]]);
+    // One colour that is see-through, as it is packed and woven.
+    const chunk = (kind: string, b: Buffer) => {
+      const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+      size.writeUInt32BE(b.length);
+      sum.writeUInt32BE(crc32(Buffer.concat([enc(kind), b])));
+      return Buffer.concat([size, enc(kind), b, sum]);
+    };
+    for (const progressive of [false, true]) {
+      const own = await quarters(61, 93, 3).png({ progressive }).toBuffer();
+      const red = chunk("tRNS", Buffer.from([0, 255, 0, 0, 0, 0]));
+      const body = Buffer.concat([own.subarray(0, 33), red, own.subarray(33)]);
+      expect((await drawn(body)).corners).toEqual(clear);
+    }
   });
 
   it("draws a photograph the way it was held, and leaves out what it says about itself", async () => {
@@ -468,6 +699,30 @@ describe("stamp", () => {
     expect(await at(0.2, 0.8)).toEqual([255, 255, 255]);
     expect(await at(0.7, 0.73)).toEqual([255, 255, 255]);
     expect(await (await look(out, 1))(0.7, 0.8)).toEqual([255, 255, 255]);
+  });
+
+  it("is seen after a layer or a text left open, and refuses content with no clear end", async () => {
+    const own = (end: string, more = "") =>
+      put(
+        single(
+          stream("", `BT /F1 12 Tf 20 200 Td (hello) Tj ET\n${end}`),
+          "/Resources << /Font << /F1 3 0 R >> /Properties << /L 6 0 R >> >>",
+          ["<< /Type /OCG /Name (x) >>"],
+          more,
+        ),
+      );
+    const red = await put(
+      await sharp({ create: { width: 40, height: 20, channels: 3, background: "#f00" } })
+        .png()
+        .toBuffer(),
+    );
+    const stamp = async (f: Promise<DocFileRef>) =>
+      adapter.stamp(await f, { image: red, width: 0.5 }, { page: 1, x: 0.25, y: 0.75 }, OUT);
+    const hidden = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+    for (const end of ["/OC /L BDC BT", "BI /W 1 /H 1 /BPC 8 /CS /G ID X EI", ""])
+      expect(await (await look(await stamp(own(end, hidden))))(0.5, 0.8)).toEqual([255, 0, 0]);
+    for (const end of ["(", "[", "<<", "<41", "BI /W 1 ID X", "BI /W 1 ID X]EI Q EI ", "0Q"])
+      await expect(stamp(own(end)), end).rejects.toMatchObject({ meta: { reason: "malformed" } });
   });
 
   it("refuses a page that is not there, what would leave the page, and nothing at all", async () => {

@@ -4439,11 +4439,11 @@ const { file, pageCount, starts } = await pdf.bundle({
 ```
 
 - **The strip is added below each page,** so it covers nothing. `title` becomes a bookmark. `starts` has the first page of each file.
-- **Only what draws a page is taken over.** Scripts, links, attached files, form logic, comments, authors and hidden marks are not. What was cut off from a page stays cut off. A photograph loses its place and time and is shown upright.
+- **Only what draws a page is taken over.** Scripts, links, attached files, form logic, comments, authors and hidden marks are not. What was cut off from a page stays cut off. A filled field or a text note that has no drawing in the file is refused (`mark_undrawn`): ask for the paper as a print to PDF. A photograph loses its place and time and is shown upright.
 - **Signatures in the papers are not in the joined file.** Keep each paper as it was sent; the joined file is for reading.
 - **Give it scanned files only** (the AV port said clean). A file it cannot read stops the call; `meta.file` says which one, counted from 0, and `meta.reason` why (`encrypted`, `malformed`, `limit`, …).
 - **Limits:** 500 files, 5,000 pages, 250 MiB. One join runs at a time in a process. A long one belongs in a job, not in a request.
-- `merge` joins without a strip or bookmarks. **`stamp`** puts text or a picture at `{ page, x, y }`, where `x` and `y` are parts of the page from its upper left corner (0 to 1). It keeps the file's own bytes. A signature that was there shows as changed.
+- `merge` joins without a strip or bookmarks. **`stamp`** puts text or a picture at `{ page, x, y }`, where `x` and `y` are parts of the page from its upper left corner (0 to 1). It keeps the file's own bytes. A signature that was there shows as changed. It and `watermark` refuse a page whose content has no clear end (`malformed`).
 
 **A PDF that is not kept (PR-OH-45; minor of `contracts`, `connectors`, `fakes`; R1-D-664).** `docgen.renderHtmlBytes({ html, format: "pdf" })` gives `{ bytes, sha256, pageCount }` and writes nothing. `renderPdf(doc, { ..., keep: false })` does the same for a paper in any language, and always answers `{ via: "inline", pdf }`. Seal or send the bytes; do not log them.
 
@@ -4469,7 +4469,7 @@ blocksToHtml(doc, {
 - **Without a look nothing changes,** to the byte.
 - The colour must be readable on white (4.5 to 1), and a logo needs `alt`. Otherwise `look_invalid`.
 - A logo is a PNG of 8 bits that is not interlaced, or a JPEG that is not CMYK. At most 1 MiB. `toDocx` takes no logo, and names Cambria or Calibri without embedding it.
-- **`css` and `fonts` are for the HTML page.** Drop the lines with which you change the finished page and its content rule. The page still loads nothing from outside: an address in the style sheet is `data:`, and `<`, a backslash and `@import` are refused. `renderPdf` with `css` or `fonts` always goes to DOCGEN.
+- **`css` and `fonts` are for the HTML page.** Drop the lines with which you change the finished page and its content rule. The page still loads nothing from outside: an address in the style sheet is `data:`, and `<`, a backslash, `@import`, `image-set()` and `src()` are refused. `renderPdf` with `css` or `fonts` always goes to DOCGEN.
 - Hindi with `face: "serif"` needs Noto Serif Devanagari in the renderer's image. Where it is missing, the page falls back to the Sans, and stays readable.
 
 ## 7ne. Three faults found by LawDocs (minor of `config`, `cms`, `seed`; patch of `tenancy`; PR-LD-45, PR-LD-50, PR-LD-51; R1-D-668)

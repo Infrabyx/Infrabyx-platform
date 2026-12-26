@@ -5,7 +5,13 @@
 // what the content uses, its size and turn, and those marks on it that are part of how it looks (a
 // highlight, a stamp, a filled field), each without what it would do. So a script, a link, an attached
 // file, a hidden earlier version or the name of an author has no way in. Layers keep being shown or
-// hidden as the file says. What was cut off a page stays cut off when a strip is added under it.
+// hidden as the file says.
+//
+// A page's content becomes a drawing of its own, cut to what is seen of the page, and the strip is
+// drawn before it: whatever that content says or leaves open ends with it. So it cannot reach the
+// strip, and what was cut off a page stays cut off. A mark that goes past that edge is drawn in the
+// same way. What would be missing without a word (a field that has a value and no drawing of it) is
+// refused.
 //
 // Type imports only: the worker loads this file alone. Erasable TypeScript syntax only.
 import type * as Reader from "./parse.js";
@@ -58,21 +64,48 @@ const MARKS = new Set(
   ).split(" "),
 );
 /** What such a mark needs to be drawn; its comment, author, action and value are not among it. */
-const MARK_KEYS = (
-  "Subtype Rect F OC BS Border BE C IC CA ca BM QuadPoints L LE LL LLE Vertices InkList RD " +
-  "Matrix"
-).split(" ");
-/** Dictionaries whose entries are names somebody chose: every entry is looked at, none by its name. */
-const NAMED = new Set(
-  "Font XObject ExtGState ColorSpace Pattern Shading Properties CharProcs Colorants".split(" "),
+const MARK_KEYS =
+  "Subtype Rect F OC BS Border BE C IC CA ca BM QuadPoints L LE LL LLE Vertices InkList RD".split(
+    " ",
+  );
+/** What resources may hold, each by names that somebody chose. */
+const RESOURCES = new Set(
+  "Font XObject ExtGState ColorSpace Pattern Shading Properties".split(" "),
 );
-/** Entries that draw nothing and may lead out of the page or hide something. */
-const LEFT_OUT = new Set(
+/** Two more dictionaries of chosen names, inside a font and a colour space. */
+const NAMED = new Set(["CharProcs", "Colorants"]);
+/** Every other entry that says how something is drawn; one that is not here is left out. */
+const TAKEN = new Set(
+  // any object, a stream, a picture, a drawing
   (
-    "A AA AF EF JS OpenAction Metadata PieceInfo StructParent StructParents OPI Ref Thumb Parent " +
-    "Annots LastModified F FFilter FDecodeParms Measure PtData"
+    "Type Subtype Name Filter DecodeParms Predictor Colors BitsPerComponent Columns Rows " +
+    "EarlyChange K EndOfLine EncodedByteAlign EndOfBlock BlackIs1 DamagedRowsBeforeError " +
+    "ColorTransform JBIG2Globals Width Height ColorSpace Intent ImageMask Mask Decode Interpolate " +
+    "SMask SMaskInData Matte OC FormType BBox Matrix Resources Group S CS I " +
+    // fonts
+    "BaseFont FirstChar LastChar Widths FontDescriptor Encoding ToUnicode DescendantFonts " +
+    "CIDSystemInfo Registry Ordering Supplement W W2 DW DW2 CIDToGIDMap FontBBox FontMatrix " +
+    "CharProcs FontName FontFamily FontStretch FontWeight Flags ItalicAngle Ascent Descent Leading " +
+    "CapHeight XHeight StemV StemH AvgWidth MaxWidth MissingWidth FontFile FontFile2 FontFile3 " +
+    "Length1 Length2 Length3 CharSet CIDSet FD Style Panose BaseEncoding Differences CMapName WMode " +
+    "UseCMap " +
+    // states, patterns, shadings, functions, colours
+    "LW LC LJ ML D RI OP op OPM Font BG BG2 UCR UCR2 TR TR2 FL SM SA BM CA ca AIS TK G BC " +
+    "PatternType PaintType TilingType XStep YStep Shading ExtGState ShadingType Background AntiAlias " +
+    "Coords Domain Function Extend BitsPerCoordinate BitsPerFlag VerticesPerRow FunctionType Range " +
+    "Size BitsPerSample Order Encode C0 C1 N Functions Bounds Alternate WhitePoint BlackPoint Gamma " +
+    "Colorants Process Components MixingHints Solidities PrintingOrder DotGain " +
+    // layers
+    "OCGs P VE"
   ).split(" "),
 );
+/** The names that `Type` and `S` may give; `S` is also the name of what an action does. */
+const TYPES = new Set(
+  "Font FontDescriptor Encoding CMap XObject ExtGState Pattern Shading Group Mask OCG OCMD Border".split(
+    " ",
+  ),
+);
+const STYLES = new Set("Alpha Luminosity Transparency S D B I U C".split(" "));
 /** Things that are never part of a page's look, wherever they are named. */
 const NEVER = new Set(
   (
@@ -81,6 +114,13 @@ const NEVER = new Set(
   ).split(" "),
 );
 
+/** What a mark's flags say: never shown, not turned with its page, shown on paper only. */
+const HIDDEN = 2;
+const NO_TURN = 16;
+const NO_VIEW = 32;
+/** The largest unit a page may have (PDF 1.7, Annex C). */
+const MAX_UNIT = 75_000;
+
 export function bundle(
   r: typeof Reader,
   m: typeof Marks,
@@ -88,6 +128,8 @@ export function bundle(
   files: readonly Uint8Array[],
   limits: Reader.PdfParseLimits,
   job: BundleJob,
+  /** Told before each file, so that a call that is stopped can name it. */
+  onFile?: (i: number) => void,
 ): Bundled {
   const { latin1, fixed, hex4 } = m;
   const refuse = (reason: string, detail: string) =>
@@ -210,66 +252,132 @@ export function bundle(
     const list = r.pageList(doc);
     if (!list.length) throw refuse("malformed", "the document has no page");
     const kindOf = (d: PdfDict | null, k: string) => nameOf(doc.resolve(d?.get(k)));
-    const hidden = hiddenLayers(doc, isRef, nameOf);
+    const layersHere = layersOf(doc, isRef, nameOf);
 
     /** Objects of the file and what they are in the new one, and those not written yet. */
     const known = new Map<string, number>();
-    const queue: Array<{ from: number; to: number; named: boolean }> = [];
-    const copy = (v: PdfValue, named = false, depth = 0): PdfValue => {
+    const queue: Array<{ from: number; to: number; as: string }> = [];
+    /** `as`: "" for a value, "Resources" for resources, else the kind of thing that names stand for. */
+    const copy = (v: PdfValue, as = "", depth = 0): PdfValue => {
       if (depth > limits.maxDepth) throw refuse("malformed", "a value is nested too deeply");
       if (isRef(v)) {
-        const key = `${v.n} ${named}`;
+        const key = `${v.n} ${as}`;
         let to = known.get(key);
         if (!to) {
           known.set(key, (to = reserve()));
-          queue.push({ from: v.n, to, named });
+          queue.push({ from: v.n, to, as });
         }
         return { k: "ref", n: to, g: 0 };
       }
-      if (Array.isArray(v)) return v.map((x) => copy(x, false, depth + 1));
-      if (v instanceof Map) return copyDict(v, named, depth);
+      if (Array.isArray(v)) return v.map((x) => copy(x, "", depth + 1));
+      if (v instanceof Map) return copyDict(v, as, depth);
       return v;
     };
-    const copyDict = (d: PdfDict, named: boolean, depth: number): PdfDict | null => {
-      if (!named && (NEVER.has(kindOf(d, "Type") ?? "") || d.has("JS") || d.has("EF"))) return null;
+    const copyDict = (d: PdfDict, as: string, depth: number): PdfDict | null => {
+      if (!as && (NEVER.has(kindOf(d, "Type") ?? "") || d.has("JS") || d.has("EF"))) return null;
       const out: PdfDict = new Map();
-      for (const [k, x] of d)
-        if (named || !LEFT_OUT.has(k)) out.set(k, copy(x, !named && NAMED.has(k), depth + 1));
+      for (const [k, x] of d) {
+        const next = as === "Resources" ? k : k === "Resources" || NAMED.has(k) ? k : "";
+        if (as === "Resources" ? !RESOURCES.has(k) : as ? !fits(as, x) : !TAKEN.has(k)) continue;
+        if (!as && k === "Type" && !TYPES.has(kindOf(d, k) ?? "")) continue;
+        if (!as && k === "S" && !STYLES.has(kindOf(d, k) ?? "")) continue;
+        out.set(k, copy(x, as && as !== "Resources" ? "" : next, depth + 1));
+      }
       return out;
+    };
+    const isLayer = (x: PdfValue) =>
+      (isRef(x) && layersHere.all.has(x.n)) || /^OC(G|MD)$/.test(kindOf(doc.dict(x), "Type") ?? "");
+    /** Whether a thing is of the kind that its place in the resources asks for. */
+    const fits = (as: string, x: PdfValue): boolean => {
+      const v = doc.resolve(x);
+      const drawing = r.isStream(v) ? (kindOf(v.dict, "Subtype") ?? "") : "";
+      if (as === "XObject") return drawing === "Form" || drawing === "Image";
+      if (as === "CharProcs") return r.isStream(v);
+      if (as === "Properties") return isLayer(x);
+      if (as === "ColorSpace" || as === "Colorants") return Array.isArray(v) || nameOf(v) !== null;
+      return v instanceof Map || (r.isStream(v) && (as === "Pattern" || as === "Shading"));
     };
     const drain = () => {
       for (let next = queue.pop(); next; next = queue.pop()) {
-        const { from, to, named } = next;
+        const { from, to, as } = next;
         const v = doc.object(from);
         if (r.isStream(v)) {
-          const d = kindOf(v.dict, "Subtype") === "PS" ? null : copyDict(v.dict, false, 0);
-          d?.delete("Length");
+          const d = copyDict(v.dict, "", 0);
           putAt(
             to,
             d ? m.streamOf(m.write(r, d, limits.maxDepth).slice(2, -2).trim(), v.raw) : "null",
           );
           continue;
         }
-        if (v instanceof Map && kindOf(v, "Type") === "OCG") {
+        const out = copy(v, as);
+        if (out instanceof Map && (layersHere.all.has(from) || kindOf(out, "Type") === "OCG")) {
+          out.set("Type", { k: "name", v: "OCG" });
           layers.all.push(to);
-          if (hidden(from)) layers.off.push(to);
+          if (layersHere.hidden(from)) layers.off.push(to);
         }
-        putAt(to, m.write(r, copy(v, named), limits.maxDepth));
+        putAt(to, m.write(r, out, limits.maxDepth));
       }
+    };
+
+    /** The page's content as one drawing, cut to what is seen of the page; 0 for an empty page. */
+    const drawPage = (source: Reader.PageRef, box: readonly number[]): number => {
+      const given = source.dict.get("Contents") ?? null;
+      const contents = doc.resolve(given);
+      const own = (Array.isArray(contents) ? contents : given === null ? [] : [given]).map((v) =>
+        doc.resolve(v),
+      );
+      const plain = own.map((s) => (r.isStream(s) ? doc.decode(s, true) : null));
+      if (plain.includes(null)) throw refuse("unreadable", "a page's content is not there");
+      if (!plain.length) return 0;
+      const form: PdfDict = new Map<string, PdfValue>([
+        ["Type", { k: "name", v: "XObject" }],
+        ["Subtype", { k: "name", v: "Form" }],
+        ["BBox", [...box]],
+        ["Resources", source.resources ? copyDict(source.resources, "Resources", 0) : new Map()],
+      ]);
+      const whole = Buffer.concat(plain.flatMap((d) => [d!, Uint8Array.of(10)]));
+      // A hidden layer left open stays open past a drawing in some programs.
+      const { close } = m.balance(r, doc, whole);
+      const only = own.length === 1 && !close ? (own[0] as Reader.PdfStream) : undefined;
+      if (only)
+        for (const k of ["Filter", "DecodeParms"])
+          if (only.dict.has(k)) form.set(k, copy(only.dict.get(k)!));
+      const dict = m.write(r, form, limits.maxDepth).slice(2, -2).trim();
+      return put(
+        only
+          ? m.streamOf(dict, only.raw)
+          : m.packed(r, dict, close ? Buffer.concat([whole, latin1(close)]) : whole),
+      );
+    };
+
+    /** A mark drawn at its place, by the look it brings (PDF 1.7 §12.5.5), with its layer. */
+    const drawMark = (a: PdfDict, look: PdfValue, p: MarkPlace): number => {
+      const [x, y] = [p.box[2] - p.box[0], p.box[3] - p.box[1]];
+      const form: PdfDict = new Map<string, PdfValue>([
+        ["Type", { k: "name", v: "XObject" }],
+        ["Subtype", { k: "name", v: "Form" }],
+        ["BBox", [0, 0, x, y]],
+        ["Matrix", [1, 0, 0, 1, p.box[0], p.box[1]]],
+        ["Resources", new Map([["XObject", new Map([["L", copy(look)]])]])],
+      ]);
+      if (a.has("OC")) form.set("OC", copy(a.get("OC")!));
+      const at = [...p.matrix.slice(0, 4), p.matrix[4]! - p.box[0], p.matrix[5]! - p.box[1]];
+      return put(
+        m.packed(
+          r,
+          m.write(r, form, limits.maxDepth).slice(2, -2).trim(),
+          latin1(`q ${at.map(fixed).join(" ")} cm /L Do Q`),
+        ),
+      );
     };
 
     for (const source of list) {
       const box = m.visibleBox(r, doc, source.inherited, 0, 0);
       const turn = ((r.num(doc.resolve(source.inherited.get("Rotate"))) % 360) + 360) % 360;
-      if (!box || turn % 90 !== 0) throw refuse("malformed", "a page without a usable size");
-      const [x0, y0, x1, y1] = box;
       const unit = Math.max(r.num(doc.resolve(source.dict.get("UserUnit")), 1), 0.01);
-      const given = source.dict.get("Contents") ?? null;
-      const contents = doc.resolve(given);
-      const own = Array.isArray(contents) ? contents : given === null ? [] : [given];
-      if (!own.every((v) => isRef(v) && r.isStream(doc.resolve(v))))
-        throw refuse("unreadable", "a page's content is not there");
-      const { before, after } = m.balance(r, doc, own, refuse, true);
+      if (!box || turn % 90 !== 0 || unit > MAX_UNIT)
+        throw refuse("malformed", "a page without a usable size");
+      const [x0, y0, x1, y1] = box;
 
       const { n, page } = startPage();
       const room = strip / unit;
@@ -279,42 +387,48 @@ export function bundle(
         x1 + (turn === 90 ? room : 0),
         y1 + (turn === 180 ? room : 0),
       ];
-      const resources: PdfDict = new Map();
-      for (const [k, v] of source.resources ?? [])
-        if (k !== "XObject" && !LEFT_OUT.has(k)) resources.set(k, copy(v, NAMED.has(k)));
       const drawings: PdfDict = new Map();
-      for (const [k, v] of doc.dict(source.resources?.get("XObject")) ?? [])
-        drawings.set(k, copy(v));
-
-      let close = `\n${"Q\n".repeat(after + 1)}`;
+      const draw = (name: string, form: number) => {
+        drawings.set(name, { k: "ref", n: form, g: 0 });
+        return `/${name} Do `;
+      };
+      let ops = "";
       if (strip) {
-        let label = "IbxStrip";
-        while (drawings.has(label)) label += "0";
         const form = reserve();
-        drawings.set(label, { k: "ref", n: form, g: 0 });
         strips.push({ at: form, wide: turn % 180 === 0 ? x1 - x0 : y1 - y0, unit, page });
-        close += `${STRIP_TAG}q ${m.upright(turn, frame).map(fixed).join(" ")} cm /${label} Do Q\nEMC\n`;
+        const at = m.upright(turn, frame).map(fixed).join(" ");
+        ops += `${STRIP_TAG}q ${at} cm ${draw("S", form)}Q\nEMC\n`;
       }
-      resources.set("XObject", drawings);
-      const seen = [x0, y0, x1 - x0, y1 - y0].map(fixed).join(" ");
-      const open = put(m.packed(r, "", latin1(`q ${seen} re W n\n${"q\n".repeat(before)}`)));
-      const end = put(m.packed(r, "", latin1(close)));
+      ops += `q ${[x0, y0, x1 - x0, y1 - y0].map(fixed).join(" ")} re W n\n`;
+      const body = drawPage(source, box);
+      if (body) ops += draw("P", body);
 
       const marks: PdfValue[] = [];
       for (const v of listOf(doc, source.dict.get("Annots"))) {
         const a = doc.dict(v);
         const rect = a && m.boxOf(r, doc, a.get("Rect"));
-        // A mark outside what is seen of the page would come to stand in the strip.
-        if (!rect || rect[2] <= x0 || rect[0] >= x1 || rect[3] <= y0 || rect[1] >= y1) continue;
+        if (!rect || rect[2] <= rect[0] || rect[3] <= rect[1]) continue;
         const kind = kindOf(a, "Subtype") ?? "";
-        const HIDDEN = 2;
-        if (MARKS.has(kind) && !(r.num(doc.resolve(a.get("F"))) & HIDDEN)) {
+        const flags = r.num(doc.resolve(a.get("F")));
+        if (MARKS.has(kind) && !(flags & HIDDEN)) {
+          const look = lookOf(doc, a);
+          const place = placeOf(r, m, doc, look, rect, flags & NO_TURN ? turn : 0);
+          const [l, b, t, u] = place?.box ?? rect;
+          if (t <= x0 || l >= x1 || u <= y0 || b >= y1) continue;
+          const inside = l >= x0 - 0.01 && b >= y0 - 0.01 && t <= x1 + 0.01 && u <= y1 + 0.01;
+          if (!place && (!inside || showsText(r, doc, a, kind)))
+            throw refuse("mark_undrawn", "a page has a mark or a field without a drawing of it");
+          if (place && !inside) {
+            // Not as a mark, which would come to stand in the strip or bring back what was cut off.
+            if (!(flags & NO_VIEW)) ops += draw(`M${drawings.size}`, drawMark(a, look, place));
+            continue;
+          }
           const mark: PdfDict = new Map([["Type", { k: "name", v: "Annot" } as PdfValue]]);
           for (const k of MARK_KEYS) if (a.has(k)) mark.set(k, copy(a.get(k)!));
-          const look = lookOf(doc, a);
-          if (look) mark.set("AP", new Map([["N", copy(look)]]));
+          if (place) mark.set("AP", new Map([["N", copy(look)]]));
           marks.push(mark);
         } else if (kind === "Link" && part.index && job.links) {
+          if (rect[2] <= x0 || rect[0] >= x1 || rect[3] <= y0 || rect[1] >= y1) continue;
           const uri = doc.resolve(doc.dict(a.get("A"))?.get("URI"));
           const text = r.isStr(uri) ? Buffer.from(uri.v).toString("latin1") : "";
           const to = text.startsWith(job.links) ? text.slice(job.links.length) : "";
@@ -325,6 +439,8 @@ export function bundle(
         }
       }
       const group = doc.dict(source.dict.get("Group"));
+      ops += "Q\n";
+      const contents = put(m.packed(r, "", latin1(ops)));
       const out: PdfDict = new Map<string, PdfValue>([
         ["Type", { k: "name", v: "Page" }],
         ["Parent", { k: "ref", n: tree, g: 0 }],
@@ -332,11 +448,8 @@ export function bundle(
         ...(turn ? ([["Rotate", turn]] as const) : []),
         ...(unit !== 1 ? ([["UserUnit", unit]] as const) : []),
         ...(group ? ([["Group", copy(group)]] as const) : []),
-        ["Resources", resources],
-        [
-          "Contents",
-          [{ k: "ref", n: open, g: 0 }, ...own.map((v) => copy(v)), { k: "ref", n: end, g: 0 }],
-        ],
+        ["Resources", new Map([["XObject", drawings]])],
+        ["Contents", { k: "ref", n: contents, g: 0 }],
         ...(marks.length ? ([["Annots", marks]] as const) : []),
       ]);
       putAt(n, m.write(r, out, limits.maxDepth));
@@ -346,6 +459,7 @@ export function bundle(
 
   // ---- all of them
   files.forEach((bytes, i) => {
+    onFile?.(i);
     starts.push(pages.length + 1);
     try {
       if (pics.isJpeg(bytes) || pics.isPng(bytes)) addPicture(bytes);
@@ -429,18 +543,102 @@ function lookOf(doc: Doc, a: PdfDict): PdfValue {
   return typeof state?.v === "string" ? (v.get(state.v) ?? null) : null;
 }
 
-/** Whether a layer, by its object, is hidden when the file is opened. */
-function hiddenLayers(
+/** Where a mark is drawn: the box that it takes, and its look's own space brought there. */
+interface MarkPlace {
+  box: [number, number, number, number];
+  matrix: Reader.Matrix;
+}
+/** `turn`: how far the page is turned when the mark is not turned with it. */
+function placeOf(
+  r: typeof Reader,
+  m: typeof Marks,
+  doc: Doc,
+  look: PdfValue,
+  rect: readonly [number, number, number, number],
+  turn: number,
+): MarkPlace | null {
+  const s = doc.resolve(look);
+  if (!r.isStream(s)) return null;
+  const inner = m.boxOf(r, doc, s.dict.get("BBox"));
+  if (!inner) return null;
+  const given = listOf(doc, s.dict.get("Matrix")).map((x) => r.num(doc.resolve(x)));
+  const own = given.length === 6 ? given : [1, 0, 0, 1, 0, 0];
+  const [left, low, right, high] = around(own, inner);
+  const [x, y] = [right - left, high - low];
+  if (!(x > 0 && y > 0)) return null;
+  const [w, h] = [(rect[2] - rect[0]) / x, (rect[3] - rect[1]) / y];
+  const flat: Reader.Matrix = [w, 0, 0, h, rect[0] - left * w, rect[1] - low * h];
+  if (!turn) return { box: [...rect], matrix: flat };
+  // It stands upright on the turned page, around its upper left corner.
+  const [c, d] = [
+    Math.round(Math.cos((turn * Math.PI) / 180)),
+    turn === 90 ? 1 : turn === 270 ? -1 : 0,
+  ];
+  const [px, py] = [rect[0], rect[3]];
+  const spin: Reader.Matrix = [c, d, -d, c, px - c * px + d * py, py - d * px - c * py];
+  return { box: around(spin, rect), matrix: r.times(flat, spin) };
+}
+
+/** The box around another one that a matrix has moved. */
+function around(m: readonly number[], b: readonly number[]): [number, number, number, number] {
+  const [xs, ys] = [0, 1].map((k) =>
+    [0, 2].flatMap((i) => [1, 3].map((j) => m[k]! * b[i]! + m[k + 2]! * b[j]! + m[k + 4]!)),
+  ) as [number[], number[]];
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Whether a mark without a drawing has something to say, which would be missing. */
+function showsText(r: typeof Reader, doc: Doc, a: PdfDict, kind: string): boolean {
+  const said = (v: PdfValue | undefined): boolean => {
+    const x = doc.resolve(v);
+    if (r.isStr(x)) return x.v.length > 0;
+    if (Array.isArray(x)) return x.some(said);
+    return (
+      r.isStream(x) ||
+      ((x as { k?: string } | null)?.k === "name" && !/^Off$/.test((x as { v: string }).v))
+    );
+  };
+  if (kind === "Stamp") return true;
+  if (kind === "FreeText") return said(a.get("Contents")) || said(a.get("RC"));
+  if (kind !== "Widget") return false;
+  // A field's kind and value may stand on what it belongs to.
+  let at: PdfDict | null = a;
+  let type: PdfValue = null;
+  let value: PdfValue | undefined;
+  for (let i = 0; at && i < doc.l.maxDepth; i++) {
+    type ??= doc.resolve(at.get("FT"));
+    value ??= at.get("V");
+    at = doc.dict(at.get("Parent"));
+  }
+  return (type as { v?: string } | null)?.v !== "Sig" && said(value);
+}
+
+/** The layers of a file, by their objects, and whether one is hidden when the file is opened. */
+function layersOf(
   doc: Doc,
   isRef: IsRef,
   nameOf: (v: PdfValue) => string | null,
-): (n: number) => boolean {
-  const usual = doc.dict(
-    doc.dict(doc.dict(doc.trailer.get("Root"))?.get("OCProperties"))?.get("D"),
-  );
-  const of = (k: string) =>
-    new Set(listOf(doc, usual?.get(k)).flatMap((v) => (isRef(v) ? [v.n] : [])));
-  const [on, off] = [of("ON"), of("OFF")];
+): { all: Set<number>; hidden: (n: number) => boolean } {
+  const about = doc.dict(doc.dict(doc.trailer.get("Root"))?.get("OCProperties"));
+  const usual = doc.dict(about?.get("D"));
+  const objects = (v: PdfValue | undefined) =>
+    listOf(doc, v).flatMap((x) => (isRef(x) ? [x.n] : []));
+  const [on, off] = [new Set(objects(usual?.get("ON"))), new Set(objects(usual?.get("OFF")))];
   const none = nameOf(doc.resolve(usual?.get("BaseState"))) === "OFF";
-  return (n) => (none ? !on.has(n) : off.has(n));
+  /** Layers that programs show or hide by what they are for. */
+  const byUse = new Set(
+    listOf(doc, usual?.get("AS")).flatMap((x) => {
+      const use = doc.dict(x);
+      return nameOf(doc.resolve(use?.get("Event"))) === "View" ? objects(use?.get("OCGs")) : [];
+    }),
+  );
+  return {
+    all: new Set([...objects(about?.get("OCGs")), ...on, ...off]),
+    hidden: (n) => {
+      const use = byUse.has(n) ? doc.dict(doc.dict(doc.object(n))?.get("Usage")) : null;
+      const state = nameOf(doc.resolve(doc.dict(use?.get("View"))?.get("ViewState")));
+      if (state) return state === "OFF";
+      return none ? !on.has(n) : off.has(n);
+    },
+  };
 }

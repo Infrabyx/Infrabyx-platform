@@ -53,8 +53,13 @@ const MAX_LINES = 3;
 
 export const latin1 = (s: string) => Buffer.from(s, "latin1");
 export const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
-export const fixed = (x: number) =>
-  Number.isInteger(x) ? x.toFixed(0) : x.toFixed(5).replace(/0+$/, "");
+/** A number as a PDF writes it: never with an exponent, and a small one with its digits. */
+export function fixed(x: number): string {
+  if (!Number.isFinite(x)) return "0";
+  if (Number.isInteger(x)) return BigInt(x).toString();
+  const small = Math.max(0, -Math.floor(Math.log10(Math.abs(x)) + 1));
+  return x.toFixed(Math.min(5 + small, 20)).replace(/\.?0+$/, "");
+}
 
 /** A stream object of `data`, packed. */
 export const packed = (r: typeof Reader, dict: string, data: Uint8Array): Uint8Array =>
@@ -214,7 +219,8 @@ export function appendMark(
       : contents === null
         ? []
         : [page.dict.get("Contents")!];
-    const { before, after } = balance(r, doc, own, refuse);
+    const { before, after, close, broken } = balance(r, doc, contentOf(r, doc, own, refuse));
+    if (broken) throw refuse("malformed", broken);
 
     const box = visibleBox(r, doc, page.inherited);
     const turn = ((r.num(doc.resolve(page.inherited.get("Rotate"))) % 360) + 360) % 360;
@@ -314,7 +320,7 @@ export function appendMark(
         r,
         "",
         latin1(
-          `\n${"Q\n".repeat(after + 1)}` +
+          `\n${close}${"Q\n".repeat(after + 1)}` +
             `${kind}\nq\n${m.map(fixed).join(" ")} cm\n${picturePlace}${text}Q\nEMC\n`,
         ),
       ),
@@ -389,39 +395,67 @@ export function upright(turn: number, box: readonly [number, number, number, num
         : [1, 0, 0, 1, x0, y0];
 }
 
-/**
- * How many `q` to put before and `Q` after a page's own content so that the mark is drawn in the
- * page's first state, whatever that content leaves behind (a moved origin, a clip that hides it).
- */
-export function balance(
+/** A page's own content, unpacked and in one piece. */
+function contentOf(
   r: typeof Reader,
   doc: Doc,
   own: readonly PdfValue[],
   refuse: (reason: string, detail: string) => Error,
-  /** Content packed in a way that this reader does not know is taken to be in order. */
-  lenient = false,
-): { before: number; after: number } {
+): Uint8Array {
   const parts: Uint8Array[] = [];
   for (const v of own) {
     const s = doc.resolve(v);
     if (!r.isStream(s)) continue;
-    const d = doc.decode(s);
-    if (!d && lenient && r.packedOtherwise(doc, s)) return { before: 0, after: 0 };
+    const d = doc.decode(s, true);
     if (!d) throw refuse("unreadable", "a page's content cannot be read");
     parts.push(d, Uint8Array.of(10));
   }
-  const lx = new r.Lexer(Buffer.concat(parts), 0, doc.l.maxDepth);
+  return Buffer.concat(parts);
+}
+
+/**
+ * How many `q` to put before and `Q` after a page's own content so that the mark is drawn in the
+ * page's first state, whatever that content leaves behind (a moved origin, a clip that hides it),
+ * and `close` for text and marked parts left open (one may be a hidden layer). Content that stops
+ * inside a value would take the mark in as part of it, and one that programs read in two ways has
+ * no one state: both are `broken`.
+ */
+export function balance(
+  r: typeof Reader,
+  doc: Doc,
+  content: Uint8Array,
+): { before: number; after: number; close: string; broken?: string } {
+  const lx = new r.Lexer(content, 0, doc.l.maxDepth);
   let depth = 0;
   let least = 0;
+  let nested = 0;
+  let marked = 0;
+  let text = false;
+  let doubt = false;
   for (;;) {
     const t = lx.token();
     if (t.t === "eof") break;
+    if (t.t === "punct") nested = Math.max(0, nested + (/[[{<]/.test(t.v) ? 1 : -1));
     if (t.t !== "kw") continue;
     if (t.v === "q") depth += 1;
     else if (t.v === "Q") least = Math.min(least, (depth -= 1));
-    else if (t.v === "BI") r.skipInlineImage(lx);
+    else if (t.v === "BT" || t.v === "ET") text = t.v === "BT";
+    else if (t.v === "BDC" || t.v === "BMC") marked += 1;
+    else if (t.v === "EMC") marked = Math.max(0, marked - 1);
+    else if (t.v === "BI") doubt = r.skipInlineImage(lx) || doubt;
+    // A number without a space behind it: some programs see two words here, others none.
+    else if (/^[+-]?[\d.]+(q|Q|B[IT]|E[IT]|EMC|BMC|BDC)$/.test(t.v)) doubt = true;
   }
-  return { before: -least, after: depth - least };
+  return {
+    before: -least,
+    after: depth - least,
+    close: (text ? "ET\n" : "") + "EMC\n".repeat(marked),
+    ...(lx.cut || nested
+      ? { broken: "a page's content stops inside a value" }
+      : doubt
+        ? { broken: "a page's content can be read in two ways" }
+        : {}),
+  };
 }
 
 /** A box as its lower left and upper right corner; null when it is none. */
@@ -447,7 +481,9 @@ export function visibleBox(
 ): [number, number, number, number] | null {
   const media = boxOf(r, doc, inherited.get("MediaBox"));
   if (!media) return null;
-  const crop = boxOf(r, doc, inherited.get("CropBox")) ?? media;
+  // An empty crop box is none, as programs take it.
+  const asked = boxOf(r, doc, inherited.get("CropBox"));
+  const crop = asked && asked[2] > asked[0] && asked[3] > asked[1] ? asked : media;
   const out: [number, number, number, number] = [
     Math.max(media[0], crop[0]),
     Math.max(media[1], crop[1]),

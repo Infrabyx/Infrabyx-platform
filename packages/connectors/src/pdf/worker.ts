@@ -83,6 +83,8 @@ export function inPdfWorker<T>(
   ];
   return new Promise<T>((resolve, reject) => {
     let settled = false;
+    /** The file that is being read, when there are several. */
+    let current: number | undefined;
     const worker = new Worker(WORKER_URL, {
       workerData: { ...job, body: undefined, bytes: copy.buffer, files },
       transferList: [copy, ...files].map((b) => b.buffer),
@@ -109,14 +111,15 @@ export function inPdfWorker<T>(
       code: "IPB-SEC-010" | "IPB-SEC-013",
       reason: string,
       detail: string,
-      file?: number,
+      file = current,
     ) => done(refusal(o.adapter, code, reason, detail, file));
     const timer = setTimeout(
       () => no("IPB-SEC-013", "timeout", `the parse took over ${o.timeoutMs} ms`),
       o.timeoutMs,
     );
-    worker.once("message", (m: WorkerReply<T>) => {
-      if (m.ok) done(null, m.result);
+    worker.on("message", (m: WorkerReply<T> | { file: number }) => {
+      if (!("ok" in m)) current = m.file;
+      else if (m.ok) done(null, m.result);
       else no(m.code, m.reason, m.detail, m.file);
     });
     worker.once("error", (e: Error & { code?: string }) =>

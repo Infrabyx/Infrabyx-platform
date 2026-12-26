@@ -206,16 +206,17 @@ function png(r: typeof Reader, b: Buffer): PdfPicture {
     `/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace ${space} ` +
     `/BitsPerComponent ${bits} /Filter /FlateDecode${more}`;
   const plain = { width: w, height: h, turn: UPRIGHT };
-  const seeThrough = type === 4 || type === 6 || (type === 3 && clear !== undefined);
+  /** The one colour of a grey or coloured PNG that is see-through, in samples as they are packed. */
+  const gone =
+    clear && (type === 0 || type === 2) && clear.length >= samples * 2
+      ? Array.from({ length: samples }, (_, k) => clear!.readUInt16BE(k * 2))
+      : undefined;
+  const seeThrough =
+    type === 4 || type === 6 || (type === 3 && clear !== undefined) || (woven && !!gone);
   if (!woven && !seeThrough) {
     // The dots go in as they are packed, without what may follow them.
     const colours = samples;
-    const key =
-      clear && type !== 3 && clear.length >= samples * 2
-        ? ` /Mask [${Array.from({ length: samples }, (_, k) => clear!.readUInt16BE(k * 2))
-            .flatMap((v) => [v, v])
-            .join(" ")}]`
-        : "";
+    const key = gone ? ` /Mask [${gone.flatMap((v) => [v, v]).join(" ")}]` : "";
     return {
       ...plain,
       dict: dict(
@@ -251,13 +252,22 @@ function png(r: typeof Reader, b: Buffer): PdfPicture {
       const at = k * depth;
       return (part[y * row + (at >> 3)]! >> (8 - depth - (at & 7))) & (2 ** depth - 1);
     };
+    /** The same with both bytes of 16 bits. */
+    const whole = (y: number, k: number): number =>
+      depth === 16 ? sample(y, k) * 256 + part[y * row + k * 2 + 1]! : sample(y, k);
     for (let y = 0; y < p.h; y++)
       for (let x = 0; x < p.w; x++) {
         const at = (p.y + y * p.dy) * w + p.x + x * p.dx;
         for (let c = 0; c < colours; c++)
           out[at * colours + c] = sample(y, x * samples + c) * stretch;
         if (mask)
-          mask[at] = type === 3 ? (clear![out[at]!] ?? 255) : sample(y, x * samples + colours);
+          mask[at] = gone
+            ? gone.every((v, c) => v === whole(y, x * samples + c))
+              ? 0
+              : 255
+            : type === 3
+              ? (clear![out[at]!] ?? 255)
+              : sample(y, x * samples + colours);
       }
   }
   return {

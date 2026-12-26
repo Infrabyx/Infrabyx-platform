@@ -159,8 +159,8 @@ function lookOf(o: PdfPageLook): { faces: string; rules: string; csp: string; to
   const css = o.css ?? "";
   if (css.length > 200_000) throw badLook("the style sheet is at most 200,000 characters");
   // `<` could end the style element; a backslash could spell what is looked for here.
-  if (/[<\\]|@import|@charset/i.test(css))
-    throw badLook("the style sheet has a <, a backslash or an @import");
+  if (/[<\\]|@import|@charset|image-set\(|\bsrc\(/i.test(css))
+    throw badLook("the style sheet has a <, a backslash, an @import, image-set() or src()");
   for (const [, address = ""] of css.matchAll(/url\(\s*['"]?([^)]{0,12})/gi))
     if (!/^data:/i.test(address)) throw badLook("an address in the style sheet is a data: one");
   const own = (o.fonts ?? []).map((f) => {

@@ -3,3 +3,5 @@
 ---
 
 The PDF adapter `pdf-bundle`: `bundle`, `merge` and `stamp` (PR-EQ-063). `renderHtmlBytes` of the Gotenberg adapter (PR-OH-45).
+
+`watermark` of `pdf-mark` reads content packed with LZW or run lengths too, closes text and layers that a page left open, and refuses content that has no clear end (`malformed`).
