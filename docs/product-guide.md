@@ -4395,7 +4395,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
-## 7nl. Faults of 26 December, night (minor of `tenancy`, `connectors`, `cms`, `workflow`; patch of `registers`; PR-FBX-1015; R1-D-678)
+## 7nl. Faults of 26 December, night (minor of `tenancy`, `connectors`, `cms`, `workflow`; patch of `registers`; PR-FBX-1015, PR-LD-52; R1-D-678, R1-D-681)
 
 No migration, no setting.
 
@@ -4412,6 +4412,8 @@ if (!(await approvals.covers(ctx, r.id, mine))) throw new ConflictError("another
 - **While you deploy,** an old replica cannot run a sealed request that a new one took in. Decide again after the deployment. If you set a delay for such an action: a run is given up after five tries, some eight minutes, so finish the deployment sooner, or start the approved request afterwards with `ApprovalsEngine.execute`. After a step back to the older version such a request must be made again.
 - **A random part or `nonce` of your own** in sealed payloads can go. **Finbyx:** `sealed-digest.ts` still works with this version; remove it when nothing sealed with it is open.
 - Requests and ledger entries from before keep their digest.
+
+**An older session ends at once when its browser signs in again (PR-LD-52).** Nothing to do. If you call `PgCustomerAuthStore.activeDevice` yourself, pass `tokenIssuedAt` (milliseconds, from the token's `iat`), so that another replica sees the new sign-in too.
 
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 

@@ -73,6 +73,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   Merged: [#871](https://github.com/Infrabyx/infrabyx-platform/pull/871) (`de92f45`).
 - **PR-FBX-1015** (R1-D-678): the digest beside a sealed approval cannot be found by trying any more. `tenancy`, `cms`, `registers`, `workflow` and
   `connectors` are taken together (guide §7nl). **PR-FBX-1016** is answered: Keycloak 26.8.4-2 has all four fixed packages.
+  Merged: [#872](https://github.com/Infrabyx/infrabyx-platform/pull/872) (`6483813`).
+- **PR-LD-52** (R1-D-681): after a new sign-in the older session ends at once, also on another replica (guide §7nl).
 
 ## Seventy-eighth session (26 Dec 2026, owner chat) — handover
 

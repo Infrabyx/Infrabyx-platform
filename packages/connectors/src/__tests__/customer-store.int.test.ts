@@ -736,7 +736,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
 describe("the step-up of a device session (connectors/0017; PR-UDF-056, R1-D-244)", () => {
   const t0 = Date.parse("2026-11-20T15:00:00Z");
   const at = (t: number) => new Date(t).toISOString();
-  const newDevice = async (st: PgCustomerAuthStore, userId: string, jkt = JKT) => {
+  const newDevice = async (st: PgCustomerAuthStore, userId: string, jkt = JKT, at = t0) => {
     const id = newId("dev");
     await st.createDevice({
       id,
@@ -745,8 +745,8 @@ describe("the step-up of a device session (connectors/0017; PR-UDF-056, R1-D-244
       jkt,
       idpSession: `sess-${id}`,
       refreshHash: sha256Hex(id),
-      createdAt: t0,
-      lastUsedAt: t0,
+      createdAt: at,
+      lastUsedAt: at,
     });
     return id;
   };
@@ -832,6 +832,58 @@ describe("the step-up of a device session (connectors/0017; PR-UDF-056, R1-D-244
     );
     t += 1000;
     expect((await reader.activeDevice("tnt_a", "kc-step-2", jkt))?.stepUpAt).toBe(t - 1000);
+  });
+
+  it("a new sign-in with the same key is the one answered, at once (PR-LD-52)", async () => {
+    let t = Date.now();
+    const writer = store(() => t);
+    const reader = store(() => t);
+    const jkt = "e".repeat(43);
+    const read = async (s: typeof writer, o?: { tokenIssuedAt?: number }) =>
+      (await s.activeDevice("tnt_a", "kc-ld-52", jkt, o))?.id;
+    const first = await newDevice(writer, "kc-ld-52", jkt);
+    expect([await read(writer), await read(reader)]).toEqual([first, first]);
+
+    t += 5000;
+    // The identity provider's clock may be a minute behind.
+    const tokenIssuedAt = t - 60_000;
+    t += 800;
+    const second = await newDevice(writer, "kc-ld-52", jkt, t0 + 1000);
+    // Where the sign-in ran, with whatever token.
+    expect(await read(writer)).toBe(second);
+    // On another replica the new token says that the kept answer is from before it.
+    expect(await read(reader)).toBe(first);
+    expect(await read(reader, { tokenIssuedAt })).toBe(second);
+    expect(await read(reader)).toBe(second);
+  });
+
+  it("an answer read while the key signed in is not kept (PR-LD-52)", async () => {
+    const jkt = "f".repeat(43);
+    let held: (() => Promise<void>) | undefined;
+    const slow = new PgCustomerAuthStore({
+      audit: db.audit,
+      context: (t) => withTenant(t),
+      kernel: new Proxy(db.kernel, {
+        get(k, p) {
+          const v = Reflect.get(k, p) as unknown;
+          if (typeof v !== "function") return v;
+          if (p !== "read") return v.bind(k) as unknown;
+          return async (...args: unknown[]) => {
+            const r = (await v.apply(k, args)) as unknown;
+            const wait = held;
+            held = undefined;
+            await wait?.();
+            return r;
+          };
+        },
+      }) as typeof db.kernel,
+    });
+    const first = await newDevice(slow, "kc-ld-52b", jkt);
+    let second = "";
+    held = async () => void (second = await newDevice(slow, "kc-ld-52b", jkt, t0 + 1000));
+    expect((await slow.activeDevice("tnt_a", "kc-ld-52b", jkt))?.id).toBe(first);
+    expect(second).not.toBe("");
+    expect((await slow.activeDevice("tnt_a", "kc-ld-52b", jkt))?.id).toBe(second);
   });
 });
 
