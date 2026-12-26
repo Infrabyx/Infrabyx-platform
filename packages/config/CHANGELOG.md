@@ -1,5 +1,21 @@
 # @infrabyx/config
 
+## 1.50.0
+
+### Minor Changes
+
+- 5d59a4a: `SettingsService.unusableCheckerList`: what is wrong with a stored list of checkers that nobody can meet. The key `mc.checker_roles.settings_setting_change` has an entry of its own, which the platform's removal action may clear; run `infrabyx-migrate --settings` (R1-D-660).
+
+### Patch Changes
+
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/crypto@1.24.0
+
 ## 1.49.0
 
 ### Minor Changes

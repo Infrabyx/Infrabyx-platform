@@ -1,5 +1,30 @@
 # @infrabyx/connectors
 
+## 1.73.0
+
+### Minor Changes
+
+- 5d59a4a: A customer's sign-in by passkey counts as two factors (`mfa: true`). `CustomerSignInRetention` deletes requests to reset the second factors 90 days after their end, and closing the account deletes them at once (migration `connectors/0025`). The staff realm accepts the one-time code of the step beside the present one; apply your staff realm again (R1-D-659).
+- d9d7594: `S3Storage.eraseObject`, off until the option `erasure` is given (PR-EQ-060, R1-D-658). It removes every version and marker in both regions, and nothing while any of them is locked.
+- 5d59a4a: `CustomerFactorDesk` and `factorResetByPlatform`: two people of the platform confirm a reset of the second factors for somebody alone in an organisation, after an identity check and with a wait of 72 hours. Migration `connectors/0026` (R1-D-661).
+- 5a95d3c: The ledger no longer gets a hash of an address, a login or a visitor (PR-EQ-064, R1-D-656). `ContactVerification`, customer sign-in and `PgIdempotencyStore` take `hasher` and keep such hashes under the tenant's key. `PgIdempotencyStore` binds the request's hash to the idempotency key in every case. Give it in two deployments (guide §7nb). A second login moves to the current key at the next sign-in with it. A change of the first login that cannot be finished is taken back in every case. `vendorEventId` of Brevo and MSG91 has a new form without the address.
+
+### Patch Changes
+
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/tenancy@1.56.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+
 ## 1.72.0
 
 ### Minor Changes

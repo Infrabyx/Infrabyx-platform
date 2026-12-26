@@ -1,5 +1,17 @@
 # @infrabyx/contracts
 
+## 1.108.0
+
+### Minor Changes
+
+- d9d7594: `StoragePort.eraseObject` (optional) and `ObjectErasure`: every version of a stored file, removed for good (PR-EQ-060, R1-D-658).
+- 5d59a4a: `CustomerFactorDeskRequest`, `CUSTOMER_FACTOR_CHECK_METHODS`, and `byPlatform` in the notice of a confirmed reset (R1-D-661).
+- e51ce78: A database connection that is lost no longer stops the process (PR-LD-44, PR-UDF-159, R1-D-657). `leaseConnection` listens while a connection is lent, and to the pool. `PoolProblem` has the kind `lent_error` and a `code`.
+
+### Patch Changes
+
+- 5d59a4a: The text of `VerifiedCustomerClaims.factor` says when `mfa` is true (R1-D-659).
+
 ## 1.107.0
 
 ### Minor Changes

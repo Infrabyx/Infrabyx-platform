@@ -1,5 +1,24 @@
 # @infrabyx/fakes
 
+## 1.28.0
+
+### Minor Changes
+
+- d9d7594: `MemoryStorage` has `eraseObject` with the option `erasure`, and a legal hold that a test can set (PR-EQ-060, R1-D-658).
+
+### Patch Changes
+
+- e51ce78: `FakeLender`: a certificate number can no longer read as an Aadhaar number (PR-UDF-149, R1-D-657).
+- Updated dependencies [5d59a4a]
+- Updated dependencies [d9d7594]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [5a95d3c]
+- Updated dependencies [5d59a4a]
+- Updated dependencies [e51ce78]
+  - @infrabyx/contracts@1.108.0
+  - @infrabyx/crypto@1.24.0
+  - @infrabyx/config@1.50.0
+
 ## 1.27.1
 
 ### Patch Changes

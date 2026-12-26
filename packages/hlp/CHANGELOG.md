@@ -1,5 +1,11 @@
 # @infrabyx/hlp
 
+## 1.10.0
+
+### Minor Changes
+
+- 5d59a4a: Help for the reset of second factors by the platform (R1-D-661).
+
 ## 1.9.1
 
 ### Patch Changes
