@@ -4439,6 +4439,56 @@ Minor of `connectors`, `contracts` and `fakes`; migration `connectors/0028`. Rea
 - **Two more rights in S3 for the role that erases:** `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`, in both regions. An upload in parts that nobody ended is erased too. "MFA delete" on a bucket makes erasing impossible, and the request says so.
 - **Not covered:** a copy in a bucket that an earlier replication rule pointed to, a copy in a CDN, and a file that a storage restore brought back under a new version. Look at those by hand.
 
+## 7nj. Erasing a whole workspace (PR-LD-20; R1-D-674). Off: do not turn it on before the owner's yes
+
+Minor of `tenancy`, `connectors`, `contracts`, `fakes` and `audit`; patch of `consent`, `trust` and `ai`. **One migration in every package with tables. Run `infrabyx-migrate` before the new version of your app starts:** the kernel now asks the database whether a workspace is closed, and refuses everything while it cannot ask. Read §7nf, §7nh and §7ni first.
+
+**When you turn it on**
+
+- **Name your own tables.** Write it in a migration of yours. A table that nobody names stops the request, and the error names it:
+
+```sql
+select tenancy.erasure_covers('erase', array['docs.file', 'docs.folder']);
+-- Rows that must be kept until a date, and why.
+select tenancy.erasure_covers('erase', array['docs.contract'], 'a contract is kept until its date',
+  p_keep_if => 'retain_until > now()'); -- without a date in the row, it stays for ever: add coalesce(…, false)
+-- What a kept row points to stays with it: the request stops when this rule is missing.
+select tenancy.erasure_covers('erase', array['docs.deal'], 'the deal of a contract that is kept',
+  p_keep_if => 'exists (select 1 from docs.contract c where c.deal_id = deal.id and c.retain_until > now())');
+-- No row belongs to a workspace.
+select tenancy.erasure_covers('shared', array['docs.country'], 'a list of countries for all');
+```
+
+- **The words:** `erase`; `strip` (the row stays as evidence, `p_sets` empties its content); `stay` (kept, and why); `shared` (not a workspace's). `p_tenant_column` is for a table whose column is not `tenant_id`. A trigger that forbids a deletion lets the erasure by from then on, and is as it was for everybody else. One with a condition of its own is refused: the error says what to write.
+- **If you put a trigger on a table of the platform** that forbids a deletion and has a condition, `infrabyx-migrate` stops at this upgrade with the same error. Change the trigger first.
+- **A reference with `on delete set null`** is emptied in a kept row when its parent goes. If the kept row needs it, give the parent a rule too.
+- **After a new foreign key** with `on delete cascade` or `set null`, name the table again, also when only one partition has the key. The request stops otherwise. If a row of another workspace points to one that goes, the erasure is held as `unknown`, and the error of the job names the table.
+- **Names with upper-case letters cannot be named.** Rename such a table before you turn it on.
+- **A table under the edit log** (`audit.register_capture`): the log keeps the old values of every row, also of those that go. So its content is not gone, and the report says so.
+- **Add the handler,** from `@infrabyx/connectors/storage`. Each part is needed. Where there is nothing, say `{ none: "why" }`:
+
+```ts
+workspace: workspaceErasure({
+  storage: { port: storage, keeps: (tx, keys) => files.neededByKeptRows(tx, keys) },
+  search: { none: "the entries are rows of connectors.search_document" },
+  accounts: customerIdentity.workspaceAccounts((tx, after, limit) => people.ids(tx, after, limit)),
+  own, // a handler for caches, providers and copies outside the database
+});
+```
+
+- **`keeps`** answers which of these files must stay because a kept row points to them, such as a document that somebody accepted in the Trust Centre. A file under a lock with a date stays by itself, and so does a saved web page that has a date.
+- **A file whose key was not made by `storageKey`** holds the erasure up as `not_a_storage_key`. Somebody else put it there: look at it and remove it by hand.
+- **`workspaceAccounts`** takes a function that gives the ids of the workspace's customers in ascending order, from your own table. Accounts that nobody ever signed in to are added by themselves. Staff accounts are not removed: look at them by hand.
+- **Give the job more batches:** `erasures.run(ctx, { batches: 1000 })`, or several rounds. Every table needs at least one batch, and the default of 100 does not reach the end of a workspace in one round.
+- **`TenantSweep` with `includeClosed: true`** for the job of the erasures. Every other job leaves a closed workspace out, but `AuditSweep`: the ledger stays, so it is still checked and anchored.
+- **The log of what a model was asked** stays for `ai.obs.run_retention_days`. The daily clean-up (`RunRetention.sweep`) removes it: run it.
+- **Nobody of a closed workspace can sign in.** So the pages to cancel, to open again and to start the purge run for people of the platform, or for the customer with a kernel of `inClosedWorkspaces` and a fresh proof. Never give that kernel to anything else.
+- **Send the messages after the closing from the platform's own workspace.** The workspace's own notices are no longer sent.
+- **An answer to show:** `IPB-SEC-005` with `meta.reason` `workspace_closed` means "this workspace is closed".
+- **Your own service roles** (`svc_…`) that read rows of all workspaces stop seeing those of a closed one, once the table is named. Create the role before that migration.
+- **Registers, signed documents and saved web pages stay until their date,** and the report counts them. No clean-up removes them afterwards: put a date in your calendar for whoever runs the database.
+- **Not covered:** copies in backups until their day (the report names it), files that the product keeps outside `tenant/<id>/`, and what other companies hold. Name the last two in `own` as `elsewhere`, with who must do it.
+
 ## 7nd. The look of 26 December (R1-D-666)
 
 Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.

@@ -36,7 +36,7 @@ import {
   type CaptureVerifyResult,
 } from "./capture.js";
 import type { PgAuditSink } from "./sink.js";
-import { BUSINESS_ID_PATTERN } from "@infrabyx/contracts/kernel";
+import { BUSINESS_ID_PATTERN, inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 
 export const LEDGER_RETENTION_DAYS = 2922; // 8 years (IPB-02-52)
 export const ANCHOR_FORMAT = "infrabyx-audit-anchor/1";
@@ -225,7 +225,11 @@ const plain = (h: readonly DayHead[]): LaneHead[] =>
   h.map(({ lane, seq, hash }) => ({ lane, seq, hash }));
 
 export class AuditService {
-  constructor(private readonly o: AuditServiceOptions) {}
+  /** The ledger of a workspace that an erasure closed is checked and anchored as before (PR-LD-20). */
+  private readonly checks: MutationKernel;
+  constructor(private readonly o: AuditServiceOptions) {
+    this.checks = inClosedWorkspaces(o.kernel);
+  }
 
   /** Tenant-scoped read for the Audit trails node and the tenant export slice (IPB-02-18). */
   async query(ctx: KernelContext, f: LedgerFilter = {}): Promise<LedgerEntry[]> {
@@ -344,7 +348,7 @@ export class AuditService {
 
   /** Recompute the tenant's chain; on a break, emit LedgerChainBroken (weekly verifier job). */
   async verify(ctx: KernelContext): Promise<VerifyResult> {
-    const result = await this.o.kernel.read(
+    const result = await this.checks.read(
       ctx,
       async (tx) => {
         const r = verifyChain(await this.select(tx, {}));
@@ -369,7 +373,7 @@ export class AuditService {
     );
     if (!result.ok && result.break) {
       const brk = result.break;
-      await this.o.kernel.mutate(
+      await this.checks.mutate(
         ctx,
         async (tx) => {
           await this.o.sink.record(tx, {
@@ -396,10 +400,10 @@ export class AuditService {
    * `audit.capture_problems()`. A break or a problem is ledgered and raises LedgerChainBroken.
    */
   async verifyCapture(ctx: KernelContext): Promise<CaptureVerifyResult> {
-    const result = await new StatutoryCapture({ kernel: this.o.kernel }).verify(ctx);
+    const result = await new StatutoryCapture({ kernel: this.checks }).verify(ctx);
     if (!result.ok) {
       const reason = result.break ? `capture-${result.break.reason}` : "capture-incomplete";
-      await this.o.kernel.mutate(
+      await this.checks.mutate(
         ctx,
         async (tx) => {
           await this.o.sink.record(tx, {
@@ -427,7 +431,7 @@ export class AuditService {
     if (!storage || !kms || !anchorKeyId)
       throw new Error("anchors need STORAGE, KMS and anchorKeyId");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("date must be YYYY-MM-DD");
-    return this.o.kernel.mutate(
+    return this.checks.mutate(
       ctx,
       async (tx) => {
         // Every lane head of both chains at the end of the day (format 3, PR-FBX-32).

@@ -186,6 +186,9 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
   audit: [
     ["0011_business_ids_index.sql", 1],
     ["0013_security_event_retrieval_host.sql", 1],
+    // PR-LD-20 (R1-D-674): `erasure_covers` in the same file has just made this policy; the relay still
+    // tells of a break in the ledger of a closed workspace. No policy that has shipped is dropped.
+    ["0016_workspace_erasure.sql", 1],
   ],
 };
 

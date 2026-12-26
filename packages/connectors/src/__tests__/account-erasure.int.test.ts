@@ -546,6 +546,11 @@ describe("one customer's account", () => {
 
   it("takes the places of the product with it, and refuses one that is ours", async () => {
     expect(() => idp.accountErasure({ audit: db.audit } as never)).toThrow("own");
+    const next = async () => [];
+    expect(idp.workspaceAccounts(next)).toMatchObject({
+      next,
+      idp: { account: expect.any(Function) },
+    });
     const steps: string[] = [];
     let left = 2;
     const mine = (place: string): ErasureHandler => ({

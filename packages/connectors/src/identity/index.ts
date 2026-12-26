@@ -16,4 +16,5 @@ export {
   type CustomerAccountErasureOptions,
   type IdpAccountState,
   type UnusedAccount,
+  type WorkspaceAccounts,
 } from "./account-erasure.js";

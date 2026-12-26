@@ -333,27 +333,33 @@ export class TenantEntitlements {
     );
     let n = 0;
     for (const d of due)
-      n += await this.o.kernel.mutate(
-        this.contextFor(caller, d.tenant_id),
-        async (tx) => {
-          const r = await tx.query(
-            `select ${VERSION_COLUMNS} from tenancy.entitlement where id = $1`,
-            [d.entitlement_id],
-          );
-          if (!r.rows[0]) return 0;
-          const v = toVersion(r.rows[0]);
-          const added = await this.notice(tx, v, "LAPSE");
-          if (added)
-            await this.o.audit.record(tx, {
-              action: ENTITLEMENT_LAPSE_ACTION,
-              resourceType: "entitlement",
-              resourceId: v.id,
-              after: { sku: v.sku, version: v.version, valid_until: v.validUntil },
-            });
-          return added ? 1 : 0;
-        },
-        { action: ENTITLEMENT_LAPSE_ACTION },
-      );
+      n += await this.o.kernel
+        .mutate(
+          this.contextFor(caller, d.tenant_id),
+          async (tx) => {
+            const r = await tx.query(
+              `select ${VERSION_COLUMNS} from tenancy.entitlement where id = $1`,
+              [d.entitlement_id],
+            );
+            if (!r.rows[0]) return 0;
+            const v = toVersion(r.rows[0]);
+            const added = await this.notice(tx, v, "LAPSE");
+            if (added)
+              await this.o.audit.record(tx, {
+                action: ENTITLEMENT_LAPSE_ACTION,
+                resourceType: "entitlement",
+                resourceId: v.id,
+                after: { sku: v.sku, version: v.version, valid_until: v.validUntil },
+              });
+            return added ? 1 : 0;
+          },
+          { action: ENTITLEMENT_LAPSE_ACTION },
+        )
+        .catch((e: unknown) => {
+          // An erasure closed the workspace: it is told nothing, unless it opens again.
+          if ((e as { meta?: { reason?: unknown } }).meta?.reason === "workspace_closed") return 0;
+          throw e;
+        });
     return n;
   }
 

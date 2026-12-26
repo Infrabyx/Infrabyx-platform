@@ -78,6 +78,11 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // One row's captured changes (audit/0014, R1-D-650): the transaction's own tenant's, as the
   // table's own policy lets both roles read them; nothing without a tenant.
   "audit.row_changes",
+  // Erasing a workspace (tenancy/0054; R1-D-674): whether the transaction's own workspace is closed;
+  // how many of its rows a table has, and their removal, only in a batch of its own erasure.
+  "tenancy.workspace_closed",
+  "tenancy.erasure_count",
+  "tenancy.erasure_rows",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 

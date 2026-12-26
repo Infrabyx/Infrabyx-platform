@@ -575,3 +575,83 @@ describe("only what was looked at (PR-LD-24)", () => {
     expect(await b.count("own", key)).toBe(1);
   });
 });
+
+describe("the files of a whole workspace (PR-LD-20)", () => {
+  const all = async (s: S3Storage, tenant: string, limit?: number) => {
+    const keys: string[] = [];
+    let pages = 0;
+    for (let cursor: string | undefined, more = true; more; more = cursor !== undefined) {
+      const p = await s.erasableKeys(tenant, {
+        ...(limit ? { limit } : {}),
+        ...(cursor ? { cursor } : {}),
+      });
+      if (limit) expect(p.keys.length).toBeLessThanOrEqual(limit);
+      keys.push(...p.keys);
+      cursor = p.cursor;
+      pages++;
+    }
+    return { keys: [...new Set(keys)].sort(), pages };
+  };
+
+  it("finds what only a version, a marker, an open upload or the replica holds", async () => {
+    const { make, names, put } = await pair();
+    const tenant = `tnt_${ulid()}`;
+    const key = () => `tenant/${tenant}/docs/${ulid()}`;
+    const [twice, marker, upload, copy] = [key(), key(), key(), key()];
+    await put("own", twice);
+    await put("own", twice, "b");
+    await raw().send(new DeleteObjectCommand({ Bucket: names.own, Key: twice }));
+    const { VersionId } = await put("own", marker);
+    await raw().send(new DeleteObjectCommand({ Bucket: names.own, Key: marker }));
+    await raw().send(new DeleteObjectCommand({ Bucket: names.own, Key: marker, VersionId }));
+    await raw().send(new CreateMultipartUploadCommand({ Bucket: names.own, Key: upload }));
+    await put("dr", copy);
+    // The id of the other workspace begins with this one.
+    await put("own", `tenant/${tenant}x/docs/${ulid()}`);
+    const s = make("own", { erasure: { replica: make("dr", { erasure: { replica: "none" } }) } });
+    const want = [twice, marker, upload, copy].sort();
+    expect((await all(s, tenant)).keys).toEqual(want);
+    expect((await all(s, tenant, 1)).keys).toEqual(want);
+    for (const k of want) await s.eraseObject(k);
+    expect((await all(s, tenant)).keys).toEqual([]);
+    expect((await s.erasableKeys(`${tenant}x`)).keys).toHaveLength(1);
+  });
+
+  // The emulator leaves out one file after a page that is gone, which S3 does not: the handler goes
+  // through all of it until a pass finds nothing.
+  it("goes on after a page whose files are gone", async () => {
+    const { make, put } = await pair();
+    const tenant = `tnt_${ulid()}`;
+    const keys = Array.from({ length: 7 }, () => `tenant/${tenant}/docs/${ulid()}`).sort();
+    for (const k of keys) await put("own", k);
+    const s = make("own", { erasure: { replica: "none" } });
+    const seen: string[] = [];
+    while (seen.length < keys.length)
+      for (let cursor: string | undefined, more = true; more; more = cursor !== undefined) {
+        const p = await s.erasableKeys(tenant, { limit: 3, ...(cursor ? { cursor } : {}) });
+        for (const k of p.keys) {
+          seen.push(k);
+          await s.eraseObject(k);
+        }
+        cursor = p.cursor;
+      }
+    expect(seen.sort()).toEqual(keys);
+    expect((await all(s, tenant)).keys).toEqual([]);
+  });
+
+  it("refuses when it is off, for somebody else's workspace, and where files cannot be erased", async () => {
+    const { make } = await pair();
+    const tenant = `tnt_${ulid()}`;
+    await expect(make("own").erasableKeys(tenant)).rejects.toMatchObject({ code: "IPB-PORT-001" });
+    const other = make("own", { erasure: { replica: "none" }, currentTenant: () => "tnt_other" });
+    await expect(other.erasableKeys(tenant)).rejects.toMatchObject({ code: "IPB-PORT-003" });
+    const plain = await pair(false, null);
+    await expect(
+      plain.make("own", { erasure: { replica: "none" } }).erasableKeys(tenant),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001" });
+    mfa = true;
+    await expect(
+      make("own", { erasure: { replica: "none" } }).erasableKeys(tenant),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001" });
+  });
+});

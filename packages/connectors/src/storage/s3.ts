@@ -89,6 +89,7 @@ import {
   copyStates,
   endUpload,
   idsFixed,
+  keysAfter,
   openUploads,
   type OpenUpload,
   heldVersions,
@@ -929,6 +930,70 @@ export class S3Storage implements StoragePort {
     return { own, copies, uploads: await this.uploads(key, replica), replica };
   }
 
+  /** PR-LD-20: every key of a tenant with anything to erase, bucket by bucket, in both regions. */
+  async erasableKeys(
+    tenantId: string,
+    o: { cursor?: string; limit?: number } = {},
+  ): Promise<{ keys: string[]; cursor?: string }> {
+    const limit = o.limit ?? 1000;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+      throw new RangeError("limit is an integer from 1 to 1000");
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(tenantId)) throw new RangeError("not the id of a tenant");
+    const mine = this.o.currentTenant?.();
+    if (mine !== undefined && mine !== tenantId)
+      throw new PortError("IPB-PORT-003", "STORAGE", {
+        adapter: this.adapter,
+        detail: "not the caller's tenant",
+      });
+    if (!this.o.erasure)
+      this.refuseConfig(this.adapter, "erasing files is switched off (`erasure`)");
+    const replica = this.o.erasure.replica === "none" ? null : this.o.erasure.replica;
+    const places = [this, ...(replica ? [replica] : [])].flatMap((s) =>
+      s
+        .buckets()
+        .flatMap((bucket) =>
+          (["versions", "uploads"] as const).map((what) => ({ client: s.client, bucket, what })),
+        ),
+    );
+    let [i, after]: [number, string | undefined] = o.cursor
+      ? (JSON.parse(Buffer.from(o.cursor, "base64url").toString("utf8")) as [number, string])
+      : [0, undefined];
+    try {
+      if (!o.cursor) {
+        await this.refuseUnknownCopies(replica, true);
+        await replica?.refuseUnknownCopies(this, true);
+        // What `eraseObject` would say of the first file.
+        const any = [{ versionId: "null", marker: false, at: 0 }];
+        for (const p of places.filter((x) => x.what === "versions"))
+          this.refuseFixed(await idsFixed({ ...p, key: "", versions: any }));
+      }
+      for (; i < places.length; i++, after = undefined) {
+        const p = places[i]!;
+        const r = await keysAfter(p.client, p.bucket, `tenant/${tenantId}/`, p.what, after, limit);
+        if (!r.keys.length) continue;
+        const next = r.more ? [i, r.keys.at(-1)] : i + 1 < places.length ? [i + 1] : null;
+        return {
+          keys: r.keys,
+          ...(next ? { cursor: toBase64Url(new TextEncoder().encode(JSON.stringify(next))) } : {}),
+        };
+      }
+      return { keys: [] };
+    } catch (e) {
+      if (statusOf(e) === 403) this.refuseErasure("refused_by_store");
+      this.unavailable("read", e);
+    }
+  }
+
+  private refuseFixed(fixed: Awaited<ReturnType<typeof idsFixed>>): void {
+    if (fixed)
+      this.refuseConfig(
+        this.adapter,
+        fixed === "mfa_delete"
+          ? "the bucket has MFA delete on: only the account's root user removes a version there"
+          : "files are erased only from a bucket with versioning on",
+      );
+  }
+
   private buckets(): string[] {
     return this.slots()
       .filter((s) => s.cls !== "AUDIT")
@@ -958,14 +1023,7 @@ export class S3Storage implements StoragePort {
 
   private async refuseMoving(found: Held[], replica: boolean): Promise<void> {
     for (const h of found) {
-      const fixed = await idsFixed(h);
-      if (fixed)
-        this.refuseConfig(
-          this.adapter,
-          fixed === "mfa_delete"
-            ? "the bucket has MFA delete on: only the account's root user removes a version there"
-            : "files are erased only from a bucket with versioning on",
-        );
+      this.refuseFixed(await idsFixed(h));
       const states = await copyStates(h);
       if (states.length && !replica)
         this.refuseConfig(this.adapter, "the file was copied, and `erasure` names no replica");

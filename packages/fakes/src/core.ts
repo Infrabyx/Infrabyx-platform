@@ -384,6 +384,20 @@ export class MemoryStorage implements StoragePort {
         : [],
     };
   }
+  async erasableKeys(
+    tenantId: string,
+    o: { cursor?: string; limit?: number } = {},
+  ): Promise<{ keys: string[]; cursor?: string }> {
+    if (!this.named.erasure)
+      throw new IpbError("IPB-PORT-001", { detail: "erasing files is switched off (`erasure`)" });
+    const all = [...this.objects.entries()]
+      .filter(([k, v]) => k.startsWith(`tenant/${tenantId}/`) && v.meta.bucketClass !== "AUDIT")
+      .map(([k]) => k)
+      .filter((k) => !o.cursor || k > o.cursor)
+      .sort();
+    const keys = all.slice(0, o.limit ?? 1000);
+    return { keys, ...(all.length > keys.length ? { cursor: keys.at(-1)! } : {}) };
+  }
   async list(prefix: string): Promise<{ keys: string[] }> {
     return {
       keys: [...this.objects.entries()]

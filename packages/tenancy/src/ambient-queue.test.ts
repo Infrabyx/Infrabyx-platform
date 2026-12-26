@@ -62,7 +62,7 @@ describe("@IPB-02-12 PR-UDF-062 ambient queue (statement order)", () => {
       "begin",
       'set local role "app_rw"',
       "settings usr_a api.x",
-      "select tenancy.tenant_sandbox() as sandbox",
+      "select tenancy.tenant_sandbox() as sandbox, tenancy.workspace_closed() as closed",
       "savepoint ipb_unit_0",
       "settings usr_b x.usr_b.run",
       "select 'usr_b'",

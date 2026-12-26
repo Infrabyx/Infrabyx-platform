@@ -11,5 +11,6 @@
   "0010_digest_entries.sql": "57b2ad46f473faa86160aaaae265e751a35d1cd2defb266177ee79d173a049ed",
   "0011_template_notice.sql": "dfa0cd95c9071d1509ceb12c834fa1699307ab2ad11eddb0fbc227c05f81b425",
   "0012_template_draft.sql": "6f691c51adbd32f9e10b34aed1907f1a7c0c7897d95d06607bce17f40eed4425",
-  "0013_mailbox.sql": "251ef33ac004357eea61e91e21597eeda03751e360b3ad58f041977a4dd95dad"
+  "0013_mailbox.sql": "251ef33ac004357eea61e91e21597eeda03751e360b3ad58f041977a4dd95dad",
+  "0014_workspace_erasure.sql": "c2ba88c4664cd280ba51e6d8a945b0a088f35073bf5f3ebcf7f6f058c1c4e78f"
 }

@@ -21,6 +21,7 @@
 // personal data). Retired tenant notices no longer cited go in the same transaction; retired
 // platform notices go once no record in any tenant cites them (the foreign key decides), in one
 // `consent.purpose_notice.purge` entry in the platform tenant. Re-running it finds nothing more.
+import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
   UnheldRecords,
@@ -155,6 +156,8 @@ const purgeContext = (tenantId: string): KernelContext => ({
 
 export class ConsentPurge {
   private readonly reader: ServiceReader;
+  /** It goes on in a workspace that an erasure closed (PR-LD-20). */
+  private readonly kernel: MutationKernel;
   constructor(
     private readonly o: {
       kernel: MutationKernel;
@@ -164,6 +167,7 @@ export class ConsentPurge {
       onRead?: ConstructorParameters<typeof ServiceReader>[0]["onRead"];
     },
   ) {
+    this.kernel = inClosedWorkspaces(o.kernel);
     this.reader = new ServiceReader({
       kernel: o.kernel,
       audit: o.audit,
@@ -267,7 +271,7 @@ export class ConsentPurge {
     const seen = await this.reportOf(ctx);
     if (seen) return seen.settled ? undefined : { records: seen.records, subjects: seen.subjects };
     try {
-      return await this.o.kernel.mutate(
+      return await this.kernel.mutate(
         ctx,
         async (tx) => {
           const due = (
@@ -301,7 +305,7 @@ export class ConsentPurge {
   }
 
   private reportOf(ctx: KernelContext) {
-    return this.o.kernel.read(
+    return this.kernel.read(
       ctx,
       async (tx) =>
         (
@@ -362,7 +366,7 @@ export class ConsentPurge {
    */
   async dryRunPurposes(tenantId: string, o: { max?: number } = {}): Promise<PurposePurgeReport> {
     const max = Math.max(1, Math.min(o.max ?? 10_000, 50_000));
-    return this.o.kernel.mutate(
+    return this.kernel.mutate(
       purgeContext(tenantId),
       async (tx) => {
         if (!tx.unit) throw new Error("a dry run needs a kernel with savepoint units");
@@ -436,7 +440,7 @@ export class ConsentPurge {
     o: { dryRunId: string; batch?: number },
   ): Promise<PurposeSweepResult> {
     const batch = Math.max(1, Math.min(o.batch ?? 500, 1000));
-    const dry = await this.o.kernel.read(purgeContext(tenantId), async (tx) => {
+    const dry = await this.kernel.read(purgeContext(tenantId), async (tx) => {
       const r = await tx.query<{ record_ids: string[]; fresh: boolean }>(
         `select record_ids, ran_at > now() - make_interval(hours => $2) as fresh
            from consent.purpose_purge_run where id = $1 and kind = 'dry_run'`,
@@ -472,7 +476,7 @@ export class ConsentPurge {
     live?: { dryRunId: string; ids: readonly string[] },
   ): Promise<{ records: number; notices: number }> {
     try {
-      return await this.o.kernel.mutate(
+      return await this.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
           const before = unheld?.held ?? 0;
@@ -553,7 +557,7 @@ export class ConsentPurge {
   /** Retired platform notice versions once no record in any tenant cites them (#95). */
   private async purgePlatformNotices(ids: Set<string>): Promise<number> {
     try {
-      return await this.o.kernel.mutate(
+      return await this.kernel.mutate(
         purgeContext(PLATFORM_TENANT_ID),
         async (tx) => {
           let n = 0;
@@ -594,7 +598,7 @@ export class ConsentPurge {
   private async purgeSubjects(tenantId: string, size: number): Promise<number> {
     const unheld = this.unheld(tenantId, "consent.subject_status");
     try {
-      return await this.o.kernel.mutate(
+      return await this.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
           const free = await unheld?.pick(tx, size, async (exclude, n) =>
@@ -645,7 +649,7 @@ export class ConsentPurge {
   ): Promise<number> {
     let upto = from.at;
     try {
-      const n = await this.o.kernel.mutate(
+      const n = await this.kernel.mutate(
         purgeContext(tenantId),
         async (tx) => {
           const before = unheld?.held ?? 0;

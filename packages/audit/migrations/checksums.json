@@ -13,5 +13,6 @@
   "0012_security_event.sql": "ad006c9cf3dc87285c4deb1d7487f2843e856ec1fec5b23af2e876b6449fe03e",
   "0013_security_event_retrieval_host.sql": "8a642c98c05d6df2ff4df56bc97967c08363b7f3bac02878f89078ba6eb61f3f",
   "0014_row_changes.sql": "39a56f8122b8b8a417deac6d35608cb4c3c2c958224494b40dc03dda3cf19a78",
-  "0015_retire_as_owner.sql": "e4ea026e5269c4ccebdd752eba77e7cc4d13a97ece0653f6ab3996e4481a9b0c"
+  "0015_retire_as_owner.sql": "e4ea026e5269c4ccebdd752eba77e7cc4d13a97ece0653f6ab3996e4481a9b0c",
+  "0016_workspace_erasure.sql": "c4e7783ff16afcb4f1855c09a8bfd62f1debb653640165cfa388a682265a7aab"
 }

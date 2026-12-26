@@ -24,6 +24,7 @@ import {
   type AccountErasureIdp,
   type CustomerAccountErasureOptions,
   type UnusedAccount,
+  type WorkspaceAccounts,
 } from "./account-erasure.js";
 import {
   CUSTOMER_ACR_VALUES,
@@ -2844,6 +2845,13 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
    */
   accountErasure(o: CustomerAccountErasureOptions): ErasureHandler {
     return accountErasure(this.erasing(), o);
+  }
+  /**
+   * The part `accounts` of `workspaceErasure` (PR-LD-20; guide §7nj). `next` gives the ids of the
+   * workspace's customers in ascending order, after the one named.
+   */
+  workspaceAccounts(next: WorkspaceAccounts["next"]): WorkspaceAccounts {
+    return { idp: this.erasing(), next };
   }
   /** The handler for `account_list`: accounts nobody ever signed in to. Needs `holdsNoRecord`. */
   unusedAccountErasure(): ErasureHandler {
