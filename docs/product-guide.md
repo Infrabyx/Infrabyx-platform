@@ -4532,6 +4532,7 @@ await intake.close(ctx, id);
 
 - **Both switches** name the same decision: `enabled`, and the platform's setting `connectors.intake.decisions` with `finbyx:R1-D-700`.
 - **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant, and raise an alarm when it throws: something could not be removed. `held` names batches whose deletion a legal hold has stopped; a run looks at ten deletions. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
+- **The rights of the store.** Its role needs those of `eraseObject` (§7nb), above all `s3:DeleteObjectVersion`, in both regions. Without them a clear copy stays in quarantine, and `tidy` throws at each run until you give them. Try one invented file first.
 - **Checkers.** Register who may approve `connectors.intake.delete` (`INTAKE_DELETE_ACTION`) in your approvals. Without that the tenant's own checker roles decide.
 - **Rights.** The store does not ask who may open a row, only that it is no agent. A service of yours can, for the loading. Check the rest in your app before each call.
 - **Not inside `kernel.ambient`** (§7g): `add`, `check`, `read`, `find`, `runDeletion` and `tidy` refuse there. Do your own idempotency around them without it.
