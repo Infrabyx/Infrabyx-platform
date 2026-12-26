@@ -4028,9 +4028,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (large files):** 18 MB and 200,000 rows for a file, one file for each template. **Accepted:** the whole file is in the memory of the process while it is taken in.
 - **Accepted:** real data in a rehearsal cannot be recognised; the person who opens the batch says that it is invented.
 
-### 3.375 The digest of a sealed approval (PR-FBX-1015; R1-D-678)
+### 3.375 The digest of a sealed approval, and a session answered from memory (PR-FBX-1015, PR-LD-52; R1-D-678, R1-D-681)
 
 - **I (a reader of the requests or the ledger finds a sealed value by trying):** the digest of a sealed payload is taken with 256 random bits that are sealed with it. Whoever cannot open the payload cannot check a guess. When the tenant's key is destroyed, the digest says nothing any more. **Accepted:** requests and ledger entries from before keep the plain digest.
 - **T (a payload altered in the table):** as before, the digest is compared when the payload is opened, before it runs and before a checker sees it. The executors of documents, templates, tenant content and registers compare the payload that the engine has checked with their own record, so an approval cannot be used for another one.
 - **I (`covers` used to guess):** it is a method for code that makes the payload again from its own record, and no endpoint of ours offers it. Its description says that a person's guess must not reach it.
+- **S (an older session after a new sign-in):** a change clears the kept answer of its key and stops a read under way from being kept. On another replica an answer from before the token, or up to 75 seconds after it, because the clock of the identity provider may be behind, is read again. **Accepted:** with a clock further behind, the older session is answered for up to 15 seconds, as before.
 - **D:** during a deployment an old replica cannot run a sealed request of a new one; nothing runs. A person can decide again. A run after a delay is given up after five tries, some eight minutes, and is then started by the product with `ApprovalsEngine.execute`. The guide says so.

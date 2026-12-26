@@ -757,13 +757,15 @@ export interface CustomerAuthStore {
   ): Promise<boolean>;
   /**
    * The active device of the user with this key. A store may cache the answer for at most 15 s;
-   * `fresh` reads past any cache (a step-up check, PR-UDF-056).
+   * `fresh` reads past any cache (a step-up check, PR-UDF-056). `tokenIssuedAt` is when the
+   * identity provider made the request's token: an answer kept from before the sign-in that the
+   * token comes from must not be given (PR-LD-52).
    */
   activeDevice(
     tenantId: string,
     userId: string,
     jkt: string,
-    o?: { fresh?: boolean },
+    o?: { fresh?: boolean; tokenIssuedAt?: number },
   ): Promise<DeviceRecord | undefined>;
   listDevices(tenantId: string, userId: string): Promise<DeviceRecord[]>;
   revokeDevice(
@@ -1537,15 +1539,30 @@ const toReset = (r: FactorResetRow): FactorResetRecord => ({
 
 type Q = { query<T = unknown>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
 
+/**
+ * From the making of a token to its session being stored, with room for an identity provider whose
+ * clock is behind: the 60 seconds that `verifyJwt` allows, and 15 more. What was read earlier than
+ * this after a token was made may still lack its session.
+ */
+const SIGN_IN_SETTLED_MS = 75_000;
+
 /** PostgreSQL store on the `connectors/0004` tables; every mutation is ledgered (no codes, no logins). */
 export class PgCustomerAuthStore implements CustomerAuthStore {
   private readonly cache = new Map<string, { at: number; d: DeviceRecord }>();
+  /** Counts what `forget` dropped: a read that was under way then must not be kept. */
+  private forgotten = 0;
   private readonly now: () => number;
 
   constructor(private readonly o: PgCustomerAuthStoreOptions) {
     if ((o.deviceCacheMs ?? 15_000) > 15_000)
       throw new RangeError("the device cache refreshes at least every 15 s");
     this.now = o.now ?? Date.now;
+  }
+
+  /** After a change is committed: the next request of this key reads the database. */
+  private forget(key: string): void {
+    this.forgotten++;
+    this.cache.delete(key);
   }
 
   private mutate<T>(tenantId: string, action: string, fn: (tx: Q) => Promise<T>): Promise<T> {
@@ -1862,7 +1879,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         });
         return row;
       });
-      if (d) this.cache.delete(`${tenantId}|${d.user_id}|${d.jkt}`);
+      if (d) this.forget(`${tenantId}|${d.user_id}|${d.jkt}`);
       return d !== undefined;
     },
     openReset: (tenantId, r) =>
@@ -2186,6 +2203,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         },
       });
     });
+    // The key's newest session is this one from now on (PR-LD-52).
+    this.forget(`${d.tenantId}|${d.userId}|${d.jkt}`);
   }
 
   async deviceByRefresh(tenantId: string, refreshHash: string) {
@@ -2215,10 +2234,23 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     });
   }
 
-  async activeDevice(tenantId: string, userId: string, jkt: string, o: { fresh?: boolean } = {}) {
+  async activeDevice(
+    tenantId: string,
+    userId: string,
+    jkt: string,
+    o: { fresh?: boolean; tokenIssuedAt?: number } = {},
+  ) {
     const k = `${tenantId}|${userId}|${jkt}`;
     const c = this.cache.get(k);
-    if (!o.fresh && c && this.now() - c.at < (this.o.deviceCacheMs ?? 15_000)) return { ...c.d };
+    // A new sign-in on another replica clears nothing here, but its token is new (PR-LD-52).
+    const outdated =
+      c !== undefined &&
+      o.tokenIssuedAt !== undefined &&
+      c.at < o.tokenIssuedAt + SIGN_IN_SETTLED_MS;
+    if (!o.fresh && c && !outdated && this.now() - c.at < (this.o.deviceCacheMs ?? 15_000))
+      return { ...c.d };
+    const before = this.forgotten;
+    const at = this.now();
     const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
       (tx as unknown as Q).query<DeviceRow>(
         `select * from connectors.customer_device
@@ -2227,7 +2259,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       ),
     );
     const d = r.rows[0] ? toDevice(r.rows[0]) : undefined;
-    if (d) this.cache.set(k, { at: this.now(), d });
+    // What changed while this was read may not be in it: then it answers once and is not kept.
+    if (d && before === this.forgotten) this.cache.set(k, { at, d });
     else this.cache.delete(k);
     return d;
   }
@@ -2263,7 +2296,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       });
       return r.rows[0] ? toDevice(r.rows[0]) : undefined;
     });
-    if (d) this.cache.delete(`${tenantId}|${d.userId}|${d.jkt}`);
+    if (d) this.forget(`${tenantId}|${d.userId}|${d.jkt}`);
     return d;
   }
 
@@ -2283,7 +2316,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       });
       return r.rows[0];
     });
-    if (gone) this.cache.delete(`${tenantId}|${gone.user_id}|${gone.jkt}`);
+    if (gone) this.forget(`${tenantId}|${gone.user_id}|${gone.jkt}`);
     return gone !== undefined;
   }
 
@@ -2311,7 +2344,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         });
         return d;
       });
-      if (gone) this.cache.delete(`${tenantId}|${gone.user_id}|${gone.jkt}`);
+      if (gone) this.forget(`${tenantId}|${gone.user_id}|${gone.jkt}`);
       return gone !== undefined;
     },
     forget: async (tenantId, userId, jkt) => {
@@ -2349,8 +2382,9 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       });
     });
     // Devices may now belong to another login's story; drop any cached answers for the account.
+    this.forgotten++;
     for (const k of [...this.cache.keys()])
-      if (k.startsWith(`${tenantId}|${userId}|`)) this.cache.delete(k);
+      if (k.startsWith(`${tenantId}|${userId}|`)) this.forget(k);
   }
 
   /** PR-UDF-055: one row per account (`connectors/0015`); the ledger entry has no address. */
@@ -2459,7 +2493,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       });
       return row;
     });
-    if (d) this.cache.delete(`${tenantId}|${d.user_id}|${d.jkt}`);
+    if (d) this.forget(`${tenantId}|${d.user_id}|${d.jkt}`);
     return d !== undefined;
   }
 
@@ -2528,7 +2562,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
             resourceId,
             after: { reason: "retention" },
           });
-        for (const d of devices.rows) this.cache.delete(`${tenantId}|${d.user_id}|${d.jkt}`);
+        for (const d of devices.rows) this.forget(`${tenantId}|${d.user_id}|${d.jkt}`);
         return {
           challenges: challenges.rows.length,
           guards: guards.rows.length,
@@ -3381,12 +3415,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       accessToken: token,
       ...(bound ? { jkt: bound } : {}),
     });
-    const device = await this.base.store.activeDevice(
-      claims.tid,
-      claims.sub,
-      jkt,
-      req.fresh === true ? { fresh: true } : undefined,
-    );
+    const device = await this.base.store.activeDevice(claims.tid, claims.sub, jkt, {
+      ...(req.fresh === true ? { fresh: true } : {}),
+      ...(typeof raw.iat === "number" ? { tokenIssuedAt: raw.iat * 1000 } : {}),
+    });
     if (!device) throw customerRefused("device", "the device is signed out");
     // The assurance is the platform's: whatever the IdP writes about it into its token is dropped.
     const { mfa: _mfa, acr: _acr, ...rest } = claims;
