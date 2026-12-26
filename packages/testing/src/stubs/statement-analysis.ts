@@ -77,7 +77,8 @@ export async function startStatementAnalysisStub(): Promise<StatementAnalysisStu
       if (bodies.some((x, i) => sha256Hex(x) !== b.documents![i]!.sha256))
         return { status: 422, body: { error: "a document does not match its sha256" } };
       const a: Analysis = {
-        id: `an_${toHex(randomBytes(8))}`,
+        // The x: sixteen random hex characters alone are digits only now and then, and read as a VID.
+        id: `an_x${toHex(randomBytes(8))}`,
         referenceId: b.referenceId,
         status: "COMPLETED",
         digests: b.documents.map((d) => d.sha256!),

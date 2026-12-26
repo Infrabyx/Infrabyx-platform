@@ -221,6 +221,22 @@ const toTask = (r: TaskRow): ObligationTask => ({
 });
 const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
 
+/** Evidence by reference: at most 20 files, each read back when STORAGE is given. */
+export async function checkEvidence(
+  evidence: readonly EvidenceRef[],
+  storage: StoragePort | undefined,
+  refuse: (why: "too_many" | "unverified", detail: string) => Error,
+): Promise<void> {
+  if (evidence.length > 20) throw refuse("too_many", "at most 20 evidence files");
+  for (const e of evidence)
+    if (typeof e?.storageKey !== "string" || !e.storageKey || !SHA.test(e?.sha256 ?? ""))
+      throw refuse("unverified", "evidence is a STORAGE key and its SHA-256");
+  if (storage)
+    for (const e of evidence)
+      if (sha256Hex((await storage.get(e.storageKey)).body) !== e.sha256)
+        throw refuse("unverified", "an evidence file does not have its SHA-256");
+}
+
 export class ObligationLibrary {
   private readonly now: () => Date;
   constructor(private readonly o: ObligationLibraryOptions) {
@@ -488,22 +504,12 @@ export class ObligationLibrary {
     const evidence = [...(input.evidence ?? [])];
     if (!evidence.length)
       throw new ObligationError("evidence_required", "a task is completed with evidence");
-    if (evidence.length > 20) throw new ObligationError("row_invalid", "at most 20 evidence files");
-    for (const e of evidence)
-      if (typeof e?.storageKey !== "string" || !e.storageKey || !SHA.test(e?.sha256 ?? ""))
-        throw new ObligationError(
-          "evidence_unverified",
-          "evidence is a STORAGE key and its SHA-256",
-        );
-    if (this.o.storage)
-      for (const e of evidence) {
-        const got = sha256Hex((await this.o.storage.get(e.storageKey)).body);
-        if (got !== e.sha256)
-          throw new ObligationError(
-            "evidence_unverified",
-            "an evidence file does not have its SHA-256",
-          );
-      }
+    await checkEvidence(
+      evidence,
+      this.o.storage,
+      (why, detail) =>
+        new ObligationError(why === "too_many" ? "row_invalid" : "evidence_unverified", detail),
+    );
     const note = input.note?.trim() || null;
     return this.o.kernel.mutate(
       ctx,
@@ -615,12 +621,28 @@ export class ObligationLibrary {
           "business_calendar_required",
           "business days need a business calendar",
         );
+      if (e instanceof RecurrenceError && e.reason === "calendar_year_missing")
+        throw new ObligationError(
+          "business_calendar_required",
+          "the calendar has no holidays for the year of the due day",
+        );
       throw e;
     }
   }
 
+  /**
+   * The next task. While the calendar lacks the year of its due day there is none yet, and
+   * `schedule` raises it once the list is there: a missing list must not stop the current task.
+   */
   private async raiseNext(tx: Tx, o: OblRow, after: Date): Promise<ObligationTask | null> {
-    const dueAt = this.compute(() => nextDue(o.recurrence, after, this.due));
+    const dueAt = this.compute(() => {
+      try {
+        return nextDue(o.recurrence, after, this.due);
+      } catch (e) {
+        if (e instanceof RecurrenceError && e.reason === "calendar_year_missing") return null;
+        throw e;
+      }
+    });
     if (!dueAt) return null;
     return this.insertTask(tx, o, localDateOf(dueAt, this.due.utcOffsetMinutes), dueAt);
   }

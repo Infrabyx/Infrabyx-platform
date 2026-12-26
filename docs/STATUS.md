@@ -78,7 +78,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   Merged: [#873](https://github.com/Infrabyx/infrabyx-platform/pull/873) (`18e32f8`).
 - **Five small ones:** `hidesFile` (PR-LDC-88; R1-D-680), `explain` in every settings type (PR-LDC-89; R1-D-679), the read summary by India's day
   (PR-LDC-87; R1-D-683), the open resets of several accounts (PR-LD-53; R1-D-684) and QR codes in a PDF, with no new dependency (PR-UDF-162;
-  R1-D-685). Guide §7nl and §7nm.
+  R1-D-685). Guide §7nl and §7nm. Merged: [#875](https://github.com/Infrabyx/infrabyx-platform/pull/875) (`e302f37`).
+- **PR-LD-54** (R1-D-682): duties of one record, with a person as owner and the holidays of a State; migration `workflow/0014_record_duty.sql`
+  (guide §7nm). **PR-UDF-161** is a proposal for the Specification: PR-086, for the owner to file (R1-D-686). Nothing is built for it.
 
 ## Seventy-eighth session (26 Dec 2026, owner chat) — handover
 
