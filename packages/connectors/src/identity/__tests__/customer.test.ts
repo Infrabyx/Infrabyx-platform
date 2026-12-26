@@ -510,17 +510,14 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     expect(await kept(a.sub)).toBe(0);
 
     // A second tab signed in with the same key: one sign-out ends both, and the key stays known.
-    const live = async (d = browser) => {
-      now += 1000;
-      const jkt = (await store.listDevices("tnt_a", a.sub)).find((x) => x.revokedAt === undefined);
-      return jkt && (await store.activeDevice("tnt_a", a.sub, d.jkt));
-    };
     const first = await signIn();
     const elsewhere = await signIn(testDevice());
     const tab = await signIn();
     expect(first.deviceId).not.toBe(tab.deviceId);
+    const jkt = (await store.listDevices("tnt_a", a.sub)).find((x) => x.id === tab.deviceId)!.jkt;
+    expect((await store.activeDevice("tnt_a", a.sub, jkt))?.jkt).toBe(jkt);
     await p.signOut(tab);
-    expect(await live()).toBeUndefined();
+    expect(await store.activeDevice("tnt_a", a.sub, jkt)).toBeUndefined();
     expect((await store.listDevices("tnt_a", a.sub)).map((x) => x.id)).toEqual([
       elsewhere.deviceId,
     ]);
