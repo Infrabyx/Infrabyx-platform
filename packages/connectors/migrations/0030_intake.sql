@@ -134,21 +134,55 @@ create table connectors.intake_deletion (
   foreign key (tenant_id, batch_id) references connectors.intake_batch (tenant_id, id)
 );
 
-do $$
-declare
-  t text;
-  c record;
-begin
-  foreach t in array array['intake_batch', 'intake_file', 'intake_part', 'intake_row', 'intake_finding',
-                           'intake_access', 'intake_deletion'] loop
-    execute format('alter table connectors.%I enable row level security', t);
-    execute format('alter table connectors.%I force row level security', t);
-    execute format('create policy %I on connectors.%I for all using (tenant_id = current_setting(''app.tenant_id'', true)) with check (tenant_id = current_setting(''app.tenant_id'', true))',
-                   t || '_tenant', t);
-    execute format('revoke all on connectors.%I from public', t);
-    execute format('grant select on connectors.%I to app_ro', t);
-  end loop;
-end $$;
+alter table connectors.intake_batch enable row level security;
+alter table connectors.intake_batch force row level security;
+create policy intake_batch_tenant on connectors.intake_batch for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_batch from public;
+grant select on connectors.intake_batch to app_ro;
+alter table connectors.intake_file enable row level security;
+alter table connectors.intake_file force row level security;
+create policy intake_file_tenant on connectors.intake_file for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_file from public;
+grant select on connectors.intake_file to app_ro;
+alter table connectors.intake_part enable row level security;
+alter table connectors.intake_part force row level security;
+create policy intake_part_tenant on connectors.intake_part for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_part from public;
+grant select on connectors.intake_part to app_ro;
+alter table connectors.intake_row enable row level security;
+alter table connectors.intake_row force row level security;
+create policy intake_row_tenant on connectors.intake_row for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_row from public;
+grant select on connectors.intake_row to app_ro;
+alter table connectors.intake_finding enable row level security;
+alter table connectors.intake_finding force row level security;
+create policy intake_finding_tenant on connectors.intake_finding for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_finding from public;
+grant select on connectors.intake_finding to app_ro;
+alter table connectors.intake_access enable row level security;
+alter table connectors.intake_access force row level security;
+create policy intake_access_tenant on connectors.intake_access for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_access from public;
+grant select on connectors.intake_access to app_ro;
+alter table connectors.intake_deletion enable row level security;
+alter table connectors.intake_deletion force row level security;
+create policy intake_deletion_tenant on connectors.intake_deletion for all
+  using (tenant_id = current_setting('app.tenant_id', true))
+  with check (tenant_id = current_setting('app.tenant_id', true));
+revoke all on connectors.intake_deletion from public;
+grant select on connectors.intake_deletion to app_ro;
 
 comment on column connectors.intake_batch.id is 'dataclass:INTERNAL';
 comment on column connectors.intake_batch.tenant_id is 'dataclass:INTERNAL';
