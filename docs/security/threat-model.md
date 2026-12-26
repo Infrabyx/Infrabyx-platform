@@ -3906,3 +3906,9 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **E (a customer's passkey used by somebody else counts as two factors):** the passkey is accepted only when the device checked the person, by PIN or biometrics, in this one sign-in. **Accepted:** somebody who knows the device's PIN passes as the person; a bank card with a PIN has the same limit.
 - **R (a reset request is gone when it is asked about):** 90 days after its end only, held by PostgreSQL, and the ledger keeps who asked and who confirmed, as hashes. **Accepted:** when the account closes, the request goes at once.
 - **S (a one-time code of a staff member seen by somebody else):** it is valid for up to 30 seconds longer, works once and only with the password. Five wrong ones lock.
+
+### 3.363 Removing a list of checkers that blocks its own repair (#360, R1-D-660)
+
+- **E (the platform changes who may approve in an organisation):** only one key, only to nothing, and only while nobody can approve with it; checked at the request, at the approval and by the settings guard of the database. Two different people with different roles, in person. **Accepted:** the two of them together can do it without the organisation's letter; the reference is in the ledger, and the owners are told at once.
+- **T (a request with another payload under the same action):** the executor compares key, tier, organisation and value, and the guard compares them once more.
+- **R:** the request, both people and the removal are in the organisation's own ledger.

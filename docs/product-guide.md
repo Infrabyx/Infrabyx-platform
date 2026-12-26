@@ -4440,6 +4440,28 @@ const { versions, markers, replica } = await storage.eraseObject(key);
 - **Requests to reset the second factors are deleted** 90 days after their end, and at once when the account closes (#363). Your daily `CustomerSignInRetention` does it; its result has a new number, `resets`.
 - **Apply your staff realm again.** It then also accepts the one-time code that has just changed (#365).
 
+**A list of checkers that blocks its own repair (#360; minor of `workflow` and `config`; R1-D-660).** If an organisation once stored a list for the approval of settings that names nobody who may approve, two people of the platform can now remove it. Run `infrabyx-migrate --settings`, then:
+
+```ts
+const repair = new CheckerListRepair({
+  kernel,
+  audit,
+  approvals,
+  settings,
+  inbox,
+  deepLink: "/settings/approvals",
+});
+if (await repair.problem(superAdmin, tenantId)) {
+  const { requestId } = await repair.request(superAdmin, { tenantId, reference: "ticket 4711" });
+  await repair.decide(securityOfficer, { tenantId, requestId }, "approve"); // somebody else
+}
+```
+
+- Build it once at the start, in every process that uses the approvals engine: it registers its action there.
+- The contexts are those of the platform tenant (`scope: "platform"`). `reference` says where the organisation's written request is filed; put no personal data in it.
+- The owners get a task in their Work Inbox. Send your own mail in `onRemoved`.
+- `approvals` of your `SettingsService` needs `checkerListProblem` (R1-D-630).
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
