@@ -9,16 +9,19 @@
 //     Chromium is told to fail on a console exception and not to wait for network.
 //   * The PDF comes back in the response and is written to the tenant's STORAGE under the
 //     request's output prefix, with its SHA-256; a response that is not a PDF is refused.
+//     `renderHtmlBytes` gives it to the caller instead and writes nothing (PR-OH-45).
 //   * HTTPS to the configured host only (the SSRF guard; plain HTTP to loopback in tests). Off
 //     behind `int.docgen.gotenberg.enabled`. No external account: Gotenberg runs in the cluster.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  HtmlBytesRequest,
   HtmlRenderRequest,
   type AdapterDescriptor,
   type BucketClass,
   type DocgenPort,
   type PortCall,
   type PortHealth,
+  type RenderedBytes,
   type RenderedDocument,
   type StoragePort,
   type TemplateInfo,
@@ -106,12 +109,32 @@ export class GotenbergDocgen implements DocgenPort {
   }
 
   async renderHtml(raw: unknown, _call?: PortCall): Promise<RenderedDocument> {
-    if (!(await this.o.enabled()))
+    const { outputPrefix, ...page } = HtmlRenderRequest.parse(raw);
+    // One object per render: `tenant/<id>/<module>/<ULID>.pdf` (the STORAGE key scheme).
+    const storageKey = `${outputPrefix.replace(/\/$/, "")}/${ulid()}.pdf`;
+    if (!isValidStorageKey(storageKey))
       throw new PortError("IPB-PORT-001", PORT, {
         adapter: ADAPTER,
-        detail: "int.docgen.gotenberg.enabled is off",
+        detail: "the output prefix must be tenant/<tenant id>/<module>",
       });
-    const req = HtmlRenderRequest.parse(raw);
+    const { bytes, sha256, format, pageCount: pages } = await this.renderHtmlBytes(page);
+    await this.o.storage.put(storageKey, bytes, {
+      contentType: "application/pdf",
+      bucketClass: this.o.bucketClass ?? "CONFIDENTIAL",
+      sha256,
+    });
+    return {
+      file: { storageKey, sha256 },
+      format,
+      pageCount: pages,
+      templateVersion: null,
+      adapter: ADAPTER,
+    };
+  }
+
+  /** The PDF of a page, given back and written nowhere (PR-OH-45, R1-D-664). */
+  async renderHtmlBytes(raw: unknown, _call?: PortCall): Promise<RenderedBytes> {
+    const req = HtmlBytesRequest.parse(raw);
     const form = new FormData();
     form.append("files", new Blob([req.html], { type: "text/html" }), "index.html");
     form.append("paperWidth", A4.width);
@@ -124,39 +147,12 @@ export class GotenbergDocgen implements DocgenPort {
       form.append("pdfa", "PDF/A-2b");
       form.append("pdfua", "true");
     }
-    const r = await this.egress(
-      `${this.base}/forms/chromium/convert/html`,
-      await this.init({ method: "POST", body: form }),
-    );
-    if (r.status !== 200)
-      throw new PortError(r.status >= 500 ? "IPB-PORT-002" : "IPB-PORT-001", PORT, {
-        adapter: ADAPTER,
-        detail: `Gotenberg answered ${r.status}`,
-      });
-    const pdf = r.body;
-    if (!isPdf(pdf))
-      throw new PortError("IPB-PORT-002", PORT, {
-        adapter: ADAPTER,
-        detail: "Gotenberg did not return a PDF",
-      });
-    const sha256 = sha256Hex(pdf);
-    // One object per render: `tenant/<id>/<module>/<ULID>.pdf` (the STORAGE key scheme).
-    const storageKey = `${req.outputPrefix.replace(/\/$/, "")}/${ulid()}.pdf`;
-    if (!isValidStorageKey(storageKey))
-      throw new PortError("IPB-PORT-001", PORT, {
-        adapter: ADAPTER,
-        detail: "the output prefix must be tenant/<tenant id>/<module>",
-      });
-    await this.o.storage.put(storageKey, pdf, {
-      contentType: "application/pdf",
-      bucketClass: this.o.bucketClass ?? "CONFIDENTIAL",
-      sha256,
-    });
+    const bytes = await this.convert("/forms/chromium/convert/html", form);
     return {
-      file: { storageKey, sha256 },
+      bytes,
+      sha256: sha256Hex(bytes),
       format: req.format,
-      pageCount: pageCount(pdf),
-      templateVersion: null,
+      pageCount: pageCount(bytes),
       adapter: ADAPTER,
     };
   }

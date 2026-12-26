@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 import { PdfMarker, PdfTextExtractor } from "@infrabyx/connectors/pdf";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
@@ -66,6 +67,10 @@ const STATEMENT: PdfDocument = {
     { type: "paragraph", runs: [] },
   ],
 };
+
+/** 12 by 4 dots of one red. */
+const JPEG =
+  "/9j/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAEAAwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCMAKi//9k=";
 
 const work = mkdtempSync(join(tmpdir(), "ipb-pdfa-int-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -161,6 +166,30 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
       footer: { left: "Printed 2 Dec 2026 14:05 IST", right: "Page {page} of {pages}" },
     };
     const files = { "statement-running.pdf": toPdf(STATEMENT, running) };
+    expectPass("2b", files);
+    expectPass("ua1", files);
+  });
+
+  it("PR-UDF-156, PR-LD-43: passes both profiles with serifs, a colour and a logo that is partly clear", () => {
+    const alt = "Example Limited";
+    const look = { face: "serif" as const, textSize: 12, lineSpacing: 1.5, colour: "#7a1f2b" };
+    // 60 by 20 dots with an alpha channel; the checksums of the parts are not read.
+    const part = (kind: string, body: Buffer) => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([size, Buffer.from(kind, "latin1"), body, Buffer.alloc(4)]);
+    };
+    const row = [0, ...Array.from({ length: 60 }, (_, x) => [122, 31, 43, x * 4]).flat()];
+    const png = Buffer.concat([
+      Buffer.from("89504e470d0a1a0a", "hex"),
+      part("IHDR", Buffer.from([0, 0, 0, 60, 0, 0, 0, 20, 8, 6, 0, 0, 0])),
+      part("IDAT", deflateSync(Buffer.from(Array(20).fill(row).flat()))),
+    ]);
+    const jpeg = Buffer.from(JPEG, "base64");
+    const files = {
+      "look-png.pdf": toPdf(STATEMENT, { ...UA, look: { ...look, logo: { bytes: png, alt } } }),
+      "look-jpeg.pdf": toPdf(STATEMENT, { ...UA, look: { ...look, logo: { bytes: jpeg, alt } } }),
+    };
     expectPass("2b", files);
     expectPass("ua1", files);
   });

@@ -11,6 +11,13 @@
 import type { DocgenPort, RenderedDocument } from "@infrabyx/contracts/ports";
 import type { PortCall } from "@infrabyx/contracts/ports";
 import { assertHttpsUrl, type DocxListItem, type DocxRun } from "./docx.js";
+import {
+  PAPER_LINE_SPACING,
+  PAPER_TEXT_SIZE,
+  resolveLook,
+  type PaperLook,
+  type ResolvedLook,
+} from "./look.js";
 import { OfficeExportError } from "./ooxml.js";
 import {
   PDF_LANG_TAG,
@@ -27,6 +34,27 @@ import {
 export interface PdfRunning {
   header?: PdfRunningText;
   footer?: PdfRunningText;
+}
+
+/** A typeface that the page brings with it. */
+export interface PaperFont {
+  /** Its name, for the style sheet and before the platform's own typefaces. */
+  family: string;
+  /** WOFF2, TrueType or OpenType. */
+  bytes: Uint8Array;
+  weight?: number;
+  style?: "normal" | "italic";
+}
+/** How the HTML page looks (PR-UDF-156, R1-D-665). */
+export interface PdfPageLook {
+  look?: PaperLook;
+  /**
+   * The product's own style sheet, after the platform's. It can load nothing: an address in it is
+   * `data:` or the sheet is refused, and the page's CSP forbids any other all the same.
+   */
+  css?: string;
+  /** Embedded typefaces, the first one before the others. */
+  fonts?: readonly PaperFont[];
 }
 
 const runningTexts = (r: PdfRunningText | undefined): string[] =>
@@ -119,15 +147,59 @@ const MARGIN_BOXES = [
   ["footer", "right", "bottom-right"],
 ] as const;
 
+const FACES = {
+  sans: "'Noto Sans Devanagari','Noto Sans Gurmukhi','Noto Sans',sans-serif",
+  serif: "'Noto Serif Devanagari','Noto Serif Gurmukhi','Noto Serif',serif",
+};
+const badLook = (why: string) => new OfficeExportError("look_invalid", why);
+
+/** The page's families, what it embeds, and the rules that its look adds. */
+function lookOf(o: PdfPageLook): { faces: string; rules: string; csp: string; top: string } {
+  const look = resolveLook(o.look);
+  const css = o.css ?? "";
+  if (css.length > 200_000) throw badLook("the style sheet is at most 200,000 characters");
+  // `<` could end the style element; a backslash could spell what is looked for here.
+  if (/[<\\]|@import|@charset|image-set\(|\bsrc\(/i.test(css))
+    throw badLook("the style sheet has a <, a backslash, an @import, image-set() or src()");
+  for (const [, address = ""] of css.matchAll(/url\(\s*['"]?([^)]{0,12})/gi))
+    if (!/^data:/i.test(address)) throw badLook("an address in the style sheet is a data: one");
+  const own = (o.fonts ?? []).map((f) => {
+    if (!/^[A-Za-z][A-Za-z0-9 -]{0,59}$/.test(f.family)) throw badLook("the name of a typeface");
+    if (!Number.isInteger(f.weight ?? 400) || (f.weight ?? 400) < 1 || (f.weight ?? 400) > 1000)
+      throw badLook("the weight of a typeface is 1 to 1000");
+    const b = Buffer.from(f.bytes.buffer, f.bytes.byteOffset, f.bytes.byteLength);
+    const kind = { "774f4632": "woff2", "00010000": "ttf", "4f54544f": "otf" }[
+      b.toString("hex", 0, 4)
+    ];
+    if (!kind) throw badLook("a typeface is WOFF2, TrueType or OpenType");
+    return (
+      `@font-face{font-family:'${f.family}';font-weight:${f.weight ?? 400};` +
+      `font-style:${f.style === "italic" ? "italic" : "normal"};` +
+      `src:url(data:font/${kind};base64,${b.toString("base64")})}`
+    );
+  });
+  const families = [...new Set((o.fonts ?? []).map((f) => `'${f.family}',`))].join("");
+  const colour = look.colour ? `h1,h2,h3,h4,h5,h6{color:#${look.colour}}` : "";
+  return {
+    faces: families + FACES[look.serif ? "serif" : "sans"],
+    rules: own.join("") + colour + (look.logo ? logoRules(look) : "") + css,
+    csp:
+      (look.logo || css ? "; img-src data:" : "") + (own.length || css ? "; font-src data:" : ""),
+    top: look.logo
+      ? `<header class="logo"><img alt="${esc(look.logo.alt)}" src="data:${look.logo.mime};base64,` +
+        `${Buffer.from(look.logo.bytes).toString("base64")}"></header>\n`
+      : "",
+  };
+}
+const logoRules = (look: ResolvedLook) =>
+  `.logo{margin:0 0 12pt;padding:0 0 8pt${look.colour ? `;border-bottom:1pt solid #${look.colour}` : ""}}` +
+  `.logo img{display:block;height:${look.logo!.points}pt;max-width:100%;object-fit:contain;object-position:left}`;
+
 /** The `@page` rule of a named page with these running texts. */
-function pageRule(name: string, r: PdfRunning): string {
+function pageRule(name: string, r: PdfRunning, faces: string): string {
   const boxes = MARGIN_BOXES.flatMap(([which, part, box]) => {
     const t = r[which]?.[part];
-    return t
-      ? [
-          `@${box}{content:${cssContent(t)};font-family:'Noto Sans Devanagari','Noto Sans Gurmukhi','Noto Sans',sans-serif;font-size:8.5pt}`,
-        ]
-      : [];
+    return t ? [`@${box}{content:${cssContent(t)};font-family:${faces};font-size:8.5pt}`] : [];
   });
   return `@page ${name}{${boxes.join("")}}`;
 }
@@ -136,11 +208,17 @@ function pageRule(name: string, r: PdfRunning): string {
  * The blocks as one self-contained HTML page for DOCGEN's `renderHtml`: A4, 2.54 cm margins,
  * Noto Sans with the Indic Noto families first, the table header repeated on each page, no script
  * and no external resource (the CSP forbids any fetch). `lang` is the document's language (BCP 47,
- * e.g. `hi`, `pa`), which the renderer uses to choose fonts and shaping.
+ * e.g. `hi`, `pa`), which the renderer uses to choose fonts and shaping. `look`, `css` and `fonts`
+ * give it the product's own look (PR-UDF-156): the CSP then allows `data:` pictures and typefaces,
+ * which are part of the page, and still nothing from outside. Without them the page is as before.
  */
-export function blocksToHtml(doc: PdfDocument, o: { lang: string } & PdfRunning): string {
+export function blocksToHtml(
+  doc: PdfDocument,
+  o: { lang: string } & PdfRunning & PdfPageLook,
+): string {
   if (!PDF_LANG_TAG.test(o.lang))
     throw new OfficeExportError("block_invalid", "lang is a BCP 47 tag");
+  const page = lookOf(o);
   const html = (b: PdfBlock) => {
     switch (b.type) {
       case "heading":
@@ -192,21 +270,24 @@ export function blocksToHtml(doc: PdfDocument, o: { lang: string } & PdfRunning)
   const pages = any
     ? sections
         .filter((s, i) => i === 0 || s.parts.length)
-        .map((s, i) => pageRule(`r${i}`, s.running))
+        .map((s, i) => pageRule(`r${i}`, s.running, page.faces))
         .join("")
     : "";
+  const size = o.look?.textSize ?? PAPER_TEXT_SIZE;
+  const small = Math.round((size / PAPER_TEXT_SIZE) * 900) / 100;
   const title = doc.title !== undefined ? `<title>${esc(doc.title)}</title>` : "";
   return (
     `<!doctype html><html lang="${o.lang}"><head><meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">` +
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${page.csp}">` +
     title +
     "<style>@page{size:A4;margin:2.54cm}" +
-    "body{font-family:'Noto Sans Devanagari','Noto Sans Gurmukhi','Noto Sans',sans-serif;font-size:10.5pt;line-height:1.35}" +
-    "table{border-collapse:collapse;width:100%;font-size:9pt}th,td{border:0.5pt solid #000;padding:4pt;text-align:left;vertical-align:top}" +
+    `body{font-family:${page.faces};font-size:${size}pt;line-height:${o.look?.lineSpacing ?? PAPER_LINE_SPACING}}` +
+    `table{border-collapse:collapse;width:100%;font-size:${small}pt}th,td{border:0.5pt solid #000;padding:4pt;text-align:left;vertical-align:top}` +
     "thead{display:table-header-group}tr{break-inside:avoid}.page-break{break-after:page}" +
     pages +
+    page.rules +
     "</style>" +
-    `</head><body>\n${body}\n</body></html>`
+    `</head><body>\n${page.top}${body}\n</body></html>`
   );
 }
 
@@ -218,7 +299,9 @@ export type PdfRoute =
  * DOCGEN (`renderHtml`, format `pdf` or `pdfa`) when any text is in an Indic script. The DOCGEN
  * path needs the port, the document's `lang` and the STORAGE `outputPrefix` it writes to. In
  * process, `pdfa: "2b"` gives PDF/A-2b with `lang` as its language (PR-FBX-52); `format` applies
- * to the DOCGEN path only.
+ * to the DOCGEN path only. A page with `css` or `fonts` always takes the DOCGEN path, because `toPdf`
+ * knows only `look`. With `keep: false` the DOCGEN path writes nothing and gives the bytes back as the
+ * other one does (PR-OH-45): the port needs `renderHtmlBytes`, and no `outputPrefix` is needed.
  */
 export async function renderPdf(
   doc: PdfDocument,
@@ -227,28 +310,45 @@ export async function renderPdf(
     lang?: string;
     outputPrefix?: string;
     format?: "pdf" | "pdfa";
+    keep?: boolean;
     call?: PortCall;
-  } = {},
+  } & Omit<PdfPageLook, "look"> = {},
 ): Promise<PdfRoute> {
   const running: PdfRunning = {
     ...(o.header !== undefined ? { header: o.header } : {}),
     ...(o.footer !== undefined ? { footer: o.footer } : {}),
   };
-  if (!pdfNeedsShaping(doc, running)) {
-    const { docgen: _d, outputPrefix: _p, format: _f, call: _c, ...pdf } = o;
+  const dressed = o.css !== undefined || o.fonts !== undefined;
+  if (!dressed && !pdfNeedsShaping(doc, running)) {
+    const { docgen: _d, outputPrefix: _p, format: _f, call: _c, keep: _k, ...pdf } = o;
     return { via: "inline", pdf: toPdf(doc, pdf) };
   }
-  if (!o.docgen || !o.lang || !o.outputPrefix)
+  const keep = o.keep !== false;
+  if (!o.docgen || !o.lang || (keep && !o.outputPrefix))
     throw new OfficeExportError(
-      "shaping_required",
-      "the document has Indic text: pass docgen, lang and outputPrefix to render it through DOCGEN",
+      dressed ? "docgen_required" : "shaping_required",
+      `the document has ${dressed ? "a style sheet or typefaces of its own" : "Indic text"}: ` +
+        "pass docgen, lang and outputPrefix to render it through DOCGEN",
     );
+  const html = blocksToHtml(doc, {
+    lang: o.lang,
+    ...running,
+    ...(o.look === undefined ? {} : { look: o.look }),
+    ...(o.css === undefined ? {} : { css: o.css }),
+    ...(o.fonts === undefined ? {} : { fonts: o.fonts }),
+  });
+  const format = o.format ?? "pdf";
+  if (!keep) {
+    if (!o.docgen.renderHtmlBytes)
+      throw new OfficeExportError(
+        "docgen_required",
+        "keep: false needs a DOCGEN port with renderHtmlBytes",
+      );
+    const { bytes } = await o.docgen.renderHtmlBytes({ html, format }, o.call);
+    return { via: "inline", pdf: Buffer.from(bytes) };
+  }
   const document = await o.docgen.renderHtml(
-    {
-      html: blocksToHtml(doc, { lang: o.lang, ...running }),
-      format: o.format ?? "pdf",
-      outputPrefix: o.outputPrefix,
-    },
+    { html, format, outputPrefix: o.outputPrefix! },
     o.call,
   );
   return { via: "docgen", document };

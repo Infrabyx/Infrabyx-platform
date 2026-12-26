@@ -27,6 +27,7 @@
 // can run the source as a worker in tests; the build emits plain JavaScript beside it.
 import { deflateSync, inflateSync, constants as zlibConstants } from "node:zlib";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import type { BundleJob } from "./bundle-core.js";
 import type { MarkJob } from "./mark-core.js";
 
 export interface PdfParseLimits {
@@ -60,6 +61,8 @@ export type PdfRefusalCode = "IPB-SEC-010" | "IPB-SEC-013";
 export class PdfRefusal extends Error {
   readonly code: PdfRefusalCode;
   readonly reason: string;
+  /** Which of several files, counted from 0. */
+  file?: number;
   constructor(code: PdfRefusalCode, reason: string, detail: string) {
     super(detail);
     this.code = code;
@@ -140,6 +143,10 @@ const EOF: Tok = { t: "eof" };
 export class Lexer {
   readonly b: Uint8Array;
   p: number;
+  /** Set once a string, or a picture among the text, has no end. */
+  cut = false;
+  /** Set once something was read that programs take in more ways than one. */
+  odd = false;
   readonly maxDepth: number;
   constructor(b: Uint8Array, p: number, maxDepth: number) {
     this.b = b;
@@ -196,7 +203,9 @@ export class Lexer {
         }
         return { t: "str", v: this.hex() };
       case 0x3e:
-        this.p += this.c(this.p + 1) === 0x3e ? 2 : 1;
+        if (this.c(this.p + 1) === 0x3e) this.p += 1;
+        else this.odd = true;
+        this.p += 1;
         return { t: "punct", v: ">>" };
       default:
         break;
@@ -216,10 +225,12 @@ export class Lexer {
     let out = "";
     while (this.p < b.length && !WS[b[this.p]!] && !DELIM[b[this.p]!]) {
       const c = b[this.p]!;
-      if (c === 0x23 && this.p + 2 < b.length) {
-        const h = parseInt(latin1(b, this.p + 1, this.p + 3), 16);
-        if (Number.isFinite(h)) {
-          out += String.fromCharCode(h);
+      if (c === 0x23) {
+        const [h, l] = [hexVal(this.c(this.p + 1)), hexVal(this.c(this.p + 2))];
+        // A name with a zero byte ends there for some programs.
+        if (h < 0 || l < 0 || h + l === 0) this.odd = true;
+        if (h >= 0 && l >= 0) {
+          out += String.fromCharCode(h * 16 + l);
           this.p += 3;
           continue;
         }
@@ -282,6 +293,7 @@ export class Lexer {
       }
       out.push(c);
     }
+    if (depth > 0) this.cut = true;
     return Uint8Array.from(out);
   }
 
@@ -290,6 +302,7 @@ export class Lexer {
     this.p += 1;
     const out: number[] = [];
     let hi = -1;
+    this.cut ||= indexOf(b, ">", this.p) < 0;
     while (this.p < b.length) {
       const c = b[this.p++]!;
       if (c === 0x3e) break;
@@ -367,6 +380,7 @@ export class Lexer {
             const v = this.value(refs, depth + 1);
             if (v === undefined) break;
             if ((v as PdfOp | null)?.k === "op") continue;
+            if (out.has(k.v)) this.odd = true;
             out.set(k.v, v as PdfValue);
           }
           return out;
@@ -402,7 +416,10 @@ function lastIndexOf(b: Uint8Array, needle: string, from: number): number {
 
 // ---- the document ------------------------------------------------------------------------------
 
-type XrefEntry = { t: 1; off: number } | { t: 2; stm: number; idx: number };
+/** The highest object number (PDF 1.7, Annex C). */
+const MAX_NUMBER = 8_388_607;
+
+type XrefEntry = { t: 1; off: number; g: number } | { t: 2; stm: number; idx: number };
 
 export class Doc {
   readonly b: Uint8Array;
@@ -414,6 +431,10 @@ export class Doc {
   /** Where the newest cross-reference section is, and whether it is a stream (`mark-core.ts`). */
   startAt: number | null = null;
   xrefStream = false;
+  /** Other programs may find other objects or values in the file than were read here. */
+  odd = false;
+  /** The objects whose place every program finds: from the newest sections, up to the first odd one. */
+  readonly sure = new Set<number>();
   private readonly cache = new Map<number, PdfValue>();
   private readonly resolving = new Set<number>();
   private readonly objstms = new Map<number, { data: Uint8Array; offsets: number[] }>();
@@ -443,8 +464,17 @@ export class Doc {
     if (this.trailer.has("Encrypt")) throw new PdfRefusal("IPB-SEC-010", "encrypted", "encrypted");
   }
 
+  /** Objects that the section being read says are free, and all that it names. */
+  private readonly free = new Set<number>();
+  private readonly named = new Set<number>();
+
   private addEntry(n: number, e: XrefEntry): void {
+    // Named twice in one section: programs differ about which one counts.
+    if (this.named.has(n)) this.odd = true;
+    this.named.add(n);
     if (this.xref.has(n)) return;
+    if (n > MAX_NUMBER) throw malformed("an object number that programs do not take");
+    if (e.t === 1 && e.off < 0) this.free.add(n);
     if (this.xref.size >= this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
     this.xref.set(n, e);
   }
@@ -463,21 +493,30 @@ export class Doc {
       if (seen.has(off) || seen.size >= MAX_XREF_SECTIONS) break;
       seen.add(off);
       if (!(off >= 0 && off < this.b.length)) return false;
+      this.free.clear();
       const trailer = this.readXrefSection(off);
       if (!trailer) return false;
       for (const [k, v] of trailer) if (!this.trailer.has(k)) this.trailer.set(k, v);
       const stm = trailer.get("XRefStm");
       if (typeof stm === "number" && !seen.has(stm)) {
         seen.add(stm);
+        // A table calls the objects free that only its stream can point to; old programs miss them.
+        this.odd = true;
+        const free = [...this.free];
+        for (const n of free) this.xref.delete(n);
         this.readXrefSection(stm);
+        for (const n of free) this.addEntry(n, { t: 1, off: -1, g: 0 });
       }
-      const prev = trailer.get("Prev");
+      const prev = trailer.get("Prev") ?? null;
       off = typeof prev === "number" ? prev : null;
+      if (prev !== off || (trailer.has("XRefStm") && typeof stm !== "number")) this.odd = true;
+      if (!this.odd) for (const n of this.named) this.sure.add(n);
     }
     return this.trailer.has("Root") && this.xref.size > 0;
   }
 
   private readXrefSection(off: number): PdfDict | null {
+    this.named.clear();
     const lx = new Lexer(this.b, off, this.l.maxDepth);
     const first = lx.token();
     if (first.t === "kw" && first.v === "xref") {
@@ -492,8 +531,8 @@ export class Doc {
           const g = lx.token();
           const f = lx.token();
           if (o.t !== "num" || g.t !== "num" || f.t !== "kw") return null;
-          if (f.v === "n" && o.v > 0) this.addEntry(s.v + i, { t: 1, off: o.v });
-          else if (f.v === "f") this.addEntry(s.v + i, { t: 1, off: -1 });
+          if (f.v === "n" && o.v > 0) this.addEntry(s.v + i, { t: 1, off: o.v, g: g.v });
+          else if (f.v === "f") this.addEntry(s.v + i, { t: 1, off: -1, g: 0 });
         }
       }
       const tr = lx.value(true);
@@ -535,9 +574,9 @@ export class Doc {
         const type = field(w1, 1);
         const a = field(w2, 0);
         const c = field(w3, 0);
-        if (type === 1) this.addEntry(start + i, { t: 1, off: a });
+        if (type === 1) this.addEntry(start + i, { t: 1, off: a, g: c });
         else if (type === 2) this.addEntry(start + i, { t: 2, stm: a, idx: c });
-        else this.addEntry(start + i, { t: 1, off: -1 });
+        else this.addEntry(start + i, { t: 1, off: -1, g: 0 });
       }
     }
   }
@@ -558,7 +597,7 @@ export class Doc {
       if (found.size > this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
     }
     // Later definitions win, as an incremental update would.
-    for (const [n, off] of found) this.xref.set(n, { t: 1, off });
+    for (const [n, off] of found) this.xref.set(n, { t: 1, off, g: 0 });
     for (const tm of text.matchAll(/trailer\s*<</g)) {
       const lx = new Lexer(this.b, tm.index + 7, this.l.maxDepth);
       const d = lx.value(true);
@@ -602,6 +641,60 @@ export class Doc {
     return null;
   }
 
+  /** Whether the file says where object `n` is, and its generation. */
+  listed(n: number): { g: number } | null {
+    const e = this.xref.get(n);
+    return !e || (e.t === 1 && e.off < 0) ? null : { g: e.t === 1 ? e.g : 0 };
+  }
+
+  /** Whether exactly `bytes` stand in the file as object `n`, at the place that every program finds. */
+  standsAs(n: number, bytes: Uint8Array): boolean {
+    const e = this.xref.get(n);
+    if (e?.t !== 1 || !this.sure.has(n)) return false;
+    return Buffer.from(bytes).equals(this.b.subarray(e.off, e.off + bytes.length));
+  }
+
+  /**
+   * Programs that cannot use the table search the file, and take the last copy of each object. Of
+   * `numbers`, those that such a program would find elsewhere are not sure, and the file is odd.
+   */
+  search(numbers: ReadonlySet<number>): void {
+    /** Where a program finds each object: by the table here, and by a search, the last one. */
+    const place = (e: XrefEntry | undefined): number => {
+      const at = e?.t === 2 ? this.xref.get(e.stm) : e;
+      if (at?.t !== 1 || at.off < 0) return -1;
+      const lx = new Lexer(this.b, at.off, this.l.maxDepth);
+      lx.skipWs();
+      return lx.p;
+    };
+    const last = new Map<number, number>();
+    const found: Array<[n: number, at: number]> = [];
+    const gap = "(?:[\\0\\t\\n\\f\\r ]|%[^\\r\\n]*[\\r\\n])+";
+    const re = new RegExp(`(?<![\\d.])([+-]?[\\d.]+)${gap}[+-]?[\\d.]+${gap}obj\\b`, "g");
+    for (const m of latin1(this.b, 0, this.b.length).matchAll(re)) {
+      const n = Number(m[1]);
+      last.set(n, m.index);
+      found.push([n, m.index]);
+      if (found.length > this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
+    }
+    // An object stream holds copies too.
+    for (const [n, at] of found) {
+      const e = this.xref.get(n);
+      if (e?.t !== 1 || place(e) !== at) continue;
+      const s = this.object(n);
+      if (!isStream(s) || nameOf(this.resolve(s.dict.get("Type"))) !== "ObjStm") continue;
+      const { offsets } = this.objstm(n);
+      for (let i = 0; i < offsets.length; i += 2)
+        if (at > (last.get(offsets[i]!) ?? -1)) last.set(offsets[i]!, at);
+    }
+    for (const n of numbers) {
+      const e = this.xref.get(n);
+      if (!e || (last.has(n) && place(e) === last.get(n))) continue;
+      this.odd = true;
+      this.sure.delete(n);
+    }
+  }
+
   object(n: number): PdfValue {
     if (this.cache.has(n)) return this.cache.get(n)!;
     if (this.resolving.has(n)) return null;
@@ -612,14 +705,19 @@ export class Doc {
     this.resolving.add(n);
     try {
       let v: PdfValue;
-      if (e.t === 1) v = this.objectAt(e.off, n);
-      else {
+      if (e.t === 1) {
+        v = this.objectAt(e.off, n, e.g);
+        this.odd ||= v === null;
+      } else {
         const st = this.objstm(e.stm);
         const off = st.offsets[e.idx * 2 + 1];
-        if (off === undefined || st.offsets[e.idx * 2] !== n) v = null;
-        else {
+        if (off === undefined || st.offsets[e.idx * 2] !== n) {
+          this.odd = true;
+          v = null;
+        } else {
           const lx = new Lexer(st.data, off, this.l.maxDepth);
           const r = lx.value(true);
+          this.odd ||= lx.odd || lx.cut;
           v = r === undefined || (r as PdfOp | null)?.k === "op" ? null : (r as PdfValue);
         }
       }
@@ -631,7 +729,7 @@ export class Doc {
   }
 
   /** `n g obj <value> [stream … endstream]` at a file offset. */
-  private objectAt(off: number, expect?: number): PdfValue {
+  private objectAt(off: number, expect?: number, gen?: number): PdfValue {
     if (!(off >= 0 && off < this.b.length)) return null;
     const lx = new Lexer(this.b, off, this.l.maxDepth);
     const n = lx.token();
@@ -639,7 +737,9 @@ export class Doc {
     const o = lx.token();
     if (n.t !== "num" || g.t !== "num" || o.t !== "kw" || o.v !== "obj") return null;
     if (expect !== undefined && n.v !== expect) return null;
+    if (gen !== undefined && g.v !== gen) this.odd = true;
     const v = lx.value(true);
+    this.odd ||= lx.odd || lx.cut;
     if (v === undefined || (v as PdfOp | null)?.k === "op") return null;
     if (!isDict(v)) return v as PdfValue;
     const save = lx.p;
@@ -660,14 +760,17 @@ export class Doc {
       if (e <= this.b.length && indexOf(this.b, "endstream", after.p, after.p + 9) === after.p)
         end = e;
     }
-    if (end < 0) {
+    const sure = end >= 0;
+    if (!sure) {
       const es = indexOf(this.b, "endstream", start);
       if (es < 0) throw malformed("a stream without endstream");
       end = es;
       if (this.b[end - 1] === 0x0a) end -= 1;
       if (this.b[end - 1] === 0x0d) end -= 1;
     }
-    return { k: "stream", dict: v, raw: this.b.subarray(start, Math.max(start, end)) };
+    this.odd ||= !sure || v.has("F") || v.has("DP");
+    const raw = this.b.subarray(start, Math.max(start, end));
+    return { k: "stream", dict: v, raw };
   }
 
   private objstm(n: number): { data: Uint8Array; offsets: number[] } {
@@ -698,7 +801,8 @@ export class Doc {
    * A stream's data through its filters, or null for a filter this parser does not read or data
    * that does not inflate (the caller decides: a page goes to OCR, a structural stream is refused).
    */
-  decode(s: PdfStream): Uint8Array | null {
+  /** The bytes of a stream unpacked; `old` knows the packings of old files too. */
+  decode(s: PdfStream, old = false): Uint8Array | null {
     const f = this.resolve(s.dict.get("Filter"));
     const filters = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) =>
       nameOf(this.resolve(x)),
@@ -725,8 +829,13 @@ export class Doc {
         data = plain;
         continue;
       }
-      if (name !== "FlateDecode" && name !== "Fl") return null;
-      const out = this.inflate(data);
+      const kind = name?.replace(/^Fl$/, "FlateDecode") ?? "";
+      const out =
+        kind === "FlateDecode"
+          ? this.inflate(data)
+          : old && DRAWN_FILTERS.has(kind)
+            ? this.unpackOld(data, kind, parms[i] ?? null)
+            : null;
       if (!out) return null;
       const predicted = predict(out, parms[i] ?? null);
       if (!predicted) return null;
@@ -735,12 +844,27 @@ export class Doc {
     return data;
   }
 
-  private inflate(raw: Uint8Array): Uint8Array | null {
+  private unpackOld(raw: Uint8Array, name: string, parms: PdfDict | null): Uint8Array | null {
+    const { cap } = this.room(raw);
+    const early = num(this.resolve(parms?.get("EarlyChange")), 1) === 0 ? 0 : 1;
+    const out = name.startsWith("L") ? lzw(raw, early, cap) : runLengths(raw, cap);
+    this.inflated += out?.length ?? 0;
+    return out;
+  }
+
+  /** The most that a stream may unpack to, and what is left of the file's own allowance. */
+  private room(raw: Uint8Array): { cap: number; left: number } {
     const l = this.l;
     const left = l.maxTotalInflateBytes - this.inflated;
     const byRatio = Math.max(RATIO_FLOOR, raw.length * l.maxRatio);
     const cap = Math.min(l.maxStreamBytes, byRatio, left);
     if (cap <= 0) throw limit(`over ${l.maxTotalInflateBytes} bytes inflated in all`);
+    return { cap, left };
+  }
+
+  private inflate(raw: Uint8Array): Uint8Array | null {
+    const l = this.l;
+    const { cap, left } = this.room(raw);
     let out: Buffer;
     try {
       out = inflateSync(raw, {
@@ -759,6 +883,90 @@ export class Doc {
     this.inflated += out.length;
     return out;
   }
+}
+
+const unpackedPast = (most: number) => limit(`a stream unpacks past ${most} bytes`);
+
+/** LZWDecode (PDF 1.7 §7.4.4); `null` for anything else. */
+function lzw(b: Uint8Array, early: 0 | 1, most: number): Uint8Array | null {
+  const [CLEAR, END, FULL] = [256, 257, 4096];
+  // Each code is an earlier one and a byte.
+  const before = new Int16Array(FULL).fill(-1);
+  const last = Uint8Array.from({ length: FULL }, (_, i) => i);
+  const long = new Uint16Array(FULL).fill(1);
+  const first = (code: number): number => {
+    let c = code;
+    while (before[c]! >= 0) c = before[c]!;
+    return last[c]!;
+  };
+  let out = new Uint8Array(Math.min(most, Math.max(1024, b.length * 4)));
+  let size = 0;
+  let next = END + 1;
+  let width = 9;
+  let prev = -1;
+  let held = 0;
+  let have = 0;
+  for (const byte of b) {
+    held = ((held << 8) | byte) & 0xffffff;
+    have += 8;
+    if (have < width) continue;
+    have -= width;
+    const code = (held >> have) & (2 ** width - 1);
+    if (code === END) break;
+    if (code === CLEAR) {
+      next = END + 1;
+      width = 9;
+      prev = -1;
+      continue;
+    }
+    const known = code < CLEAR || (code > END && code < next);
+    if (prev < 0 ? code > 255 : !known && !(code === next && next < FULL)) return null;
+    if (prev >= 0 && next < FULL) {
+      before[next] = prev;
+      last[next] = first(known ? code : prev);
+      long[next] = long[prev]! + 1;
+      next += 1;
+    }
+    const to = size + long[code]!;
+    if (to > most) throw unpackedPast(most);
+    if (to > out.length) {
+      const more = new Uint8Array(Math.min(most, Math.max(to, out.length * 2)));
+      more.set(out);
+      out = more;
+    }
+    for (let at = to - 1, c = code; at >= size; c = before[c]!) out[at--] = last[c]!;
+    size = to;
+    prev = code;
+    if (next + early >= 2 ** width && width < 12) width += 1;
+  }
+  return out.slice(0, size);
+}
+
+/** RunLengthDecode (PDF 1.7 §7.4.5). */
+function runLengths(b: Uint8Array, most: number): Uint8Array {
+  const each = (take: (n: number, from: number) => void) => {
+    for (let i = 0; i < b.length && b[i] !== 128;) {
+      const n = b[i++]!;
+      take(n, i);
+      i += n < 128 ? n + 1 : 1;
+    }
+  };
+  // Measured first: a part for each run would take many times what the runs unpack to.
+  let size = 0;
+  each((n, i) => {
+    size += n < 128 ? Math.min(n + 1, b.length - i) : 257 - n;
+    if (size > most) throw unpackedPast(most);
+  });
+  const out = new Uint8Array(size);
+  let at = 0;
+  each((n, i) => {
+    if (n < 128) {
+      const part = b.subarray(i, i + n + 1);
+      out.set(part, at);
+      at += part.length;
+    } else out.fill(b[i] ?? 0, at, (at += 257 - n));
+  });
+  return out;
 }
 
 /** ASCIIHexDecode (PDF 1.7 §7.4.2); `null` for anything else. */
@@ -815,7 +1023,7 @@ function ascii85(b: Uint8Array): Uint8Array | null {
 }
 
 /** PNG (10 to 15) and TIFF (2) predictors, as cross-reference and object streams use them. */
-function predict(data: Uint8Array, parms: PdfDict | null): Uint8Array | null {
+export function predict(data: Uint8Array, parms: PdfDict | null): Uint8Array | null {
   const pred = num(parms?.get("Predictor"), 1);
   if (pred <= 1) return data;
   const colors = num(parms?.get("Colors"), 1);
@@ -1363,9 +1571,9 @@ const DEFAULT_FONT: Font = simpleFont(
 class TruncatedText extends Error {}
 
 /** A matrix [a b c d e f] of PDF 1.7 §8.3.3, and `m` applied before `n`. */
-type Matrix = readonly [number, number, number, number, number, number];
+export type Matrix = readonly [number, number, number, number, number, number];
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
-const times = (m: Matrix, n: Matrix): Matrix => [
+export const times = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[1] * n[2],
   m[0] * n[1] + m[1] * n[3],
   m[2] * n[0] + m[3] * n[2],
@@ -1802,28 +2010,31 @@ class Interpreter {
   }
 }
 
-/** Past `BI … ID <bytes> EI`: the image data ends at whitespace, `EI` and whitespace or the end. */
+/**
+ * Past `BI … ID <bytes> EI`: the image data ends at whitespace, `EI` and whitespace or the end, or,
+ * when it is written in letters, at the sign that ends those.
+ */
 export function skipInlineImage(lx: Lexer): void {
   const b = lx.b;
+  let letters = false;
   for (;;) {
     const t = lx.token();
-    if (t.t === "eof") return;
-    if (t.t === "kw" && t.v === "ID") break;
-  }
-  let i = lx.p + 1;
-  while (i + 1 < b.length) {
-    if (
-      WS[b[i - 1]!] &&
-      b[i] === 0x45 &&
-      b[i + 1] === 0x49 &&
-      (i + 2 >= b.length || WS[b[i + 2]!] || DELIM[b[i + 2]!])
-    ) {
-      lx.p = i + 2;
+    if (t.t === "eof") {
+      lx.cut = true;
       return;
     }
-    i += 1;
+    if (t.t === "name") letters ||= /^(A85|ASCII85Decode|AHx|ASCIIHexDecode)$/.test(t.v);
+    if (t.t === "kw" && t.v === "ID") break;
+  }
+  for (let i = lx.p + 1; i + 1 < b.length; i++) {
+    if (b[i] !== 0x45 || b[i + 1] !== 0x49) continue;
+    if (i + 2 < b.length && !WS[b[i + 2]!] && !DELIM[b[i + 2]!]) continue;
+    if (!WS[b[i - 1]!] && !(letters && b[i - 1] === 0x3e)) continue;
+    lx.p = i + 2;
+    return;
   }
   lx.p = b.length;
+  lx.cut = true;
 }
 
 // ---- pages -------------------------------------------------------------------------------------
@@ -1941,6 +2152,14 @@ const MAX_RESOURCES = 10_000;
 /** Four bytes for each dot of it are 2 GiB. */
 const MAX_PICTURE_DOTS = 2 ** 29;
 
+/** Whether a stream is packed in a way that drawing programs know and this parser does not. */
+function packedOtherwise(doc: Doc, s: PdfStream): boolean {
+  const f = doc.resolve(s.dict.get("Filter"));
+  const names = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) => nameOf(doc.resolve(x)));
+  const other = names.filter((n) => !DECODED.has(n ?? ""));
+  return other.length > 0 && other.every((n) => DRAWN_FILTERS.has(n ?? ""));
+}
+
 /** Looks through the pages named, or all of them. Run it in the worker. */
 export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[] | null): PdfGaps {
   const doc = new Doc(bytes, limits);
@@ -1949,8 +2168,6 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
   const readable = (v: PdfValue): boolean => {
     const s = doc.resolve(v);
     if (!isStream(s)) return false;
-    const f = doc.resolve(s.dict.get("Filter"));
-    const names = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) => nameOf(doc.resolve(x)));
     try {
       if (doc.decode(s)) return true;
     } catch (e) {
@@ -1958,8 +2175,7 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
       if (e instanceof PdfRefusal && e.code === "IPB-SEC-013") return true;
       throw e;
     }
-    const other = names.filter((n) => !DECODED.has(n ?? ""));
-    return other.length > 0 && other.every((n) => DRAWN_FILTERS.has(n ?? ""));
+    return packedOtherwise(doc, s);
   };
   const out: PdfGaps = {
     pageCount: list.length,
@@ -2004,17 +2220,28 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
   return out;
 }
 
-/** For `mark-core.ts`, which imports nothing by itself. */
-export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 });
+/** For the files beside this one, which import nothing by themselves. */
+export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b);
+/** At most `most` bytes unpacked, and how many of the packed ones that took. */
+export function unpack(b: Uint8Array, most: number): { data: Uint8Array; used: number } {
+  const { buffer, engine } = inflateSync(b, {
+    maxOutputLength: most,
+    finishFlush: zlibConstants.Z_SYNC_FLUSH,
+    info: true,
+  }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+  return { data: buffer, used: engine.bytesWritten };
+}
 
 // ---- worker entry ------------------------------------------------------------------------------
 
 export const PDF_TEXT_WORKER_TASK = "infrabyx-pdf-text";
 export const PDF_MARK_WORKER_TASK = "infrabyx-pdf-mark";
 export const PDF_GAPS_WORKER_TASK = "infrabyx-pdf-gaps";
+export const PDF_BUNDLE_WORKER_TASK = "infrabyx-pdf-bundle";
 
 export type WorkerReply<T = ParsedPdf> =
-  { ok: true; result: T } | { ok: false; code: PdfRefusalCode; reason: string; detail: string };
+  | { ok: true; result: T }
+  | { ok: false; code: PdfRefusalCode; reason: string; detail: string; file?: number };
 
 const job = workerData as {
   task?: unknown;
@@ -2022,23 +2249,29 @@ const job = workerData as {
   limits?: PdfParseLimits;
   plan?: MarkJob;
   pages?: number[];
+  files?: Uint8Array[];
+  bundle?: BundleJob;
 } | null;
 
+/** Whatever went wrong while a file was read, as a refusal that says nothing about its content. */
+export function refusalOf(e: unknown, file?: number): PdfRefusal {
+  const out =
+    e instanceof PdfRefusal
+      ? e
+      : e instanceof RangeError
+        ? limit("a parser limit was reached")
+        : malformed("the file could not be parsed");
+  if (file !== undefined) out.file = file;
+  return out;
+}
 function failed(e: unknown): WorkerReply {
-  if (e instanceof PdfRefusal)
-    return { ok: false, code: e.code, reason: e.reason, detail: e.message };
-  if (e instanceof RangeError)
-    return {
-      ok: false,
-      code: "IPB-SEC-013",
-      reason: "limit",
-      detail: "a parser limit was reached",
-    };
+  const r = refusalOf(e);
   return {
     ok: false,
-    code: "IPB-SEC-010",
-    reason: "malformed",
-    detail: "the file could not be parsed",
+    code: r.code,
+    reason: r.reason,
+    detail: r.message,
+    ...(r.file === undefined ? {} : { file: r.file }),
   };
 }
 
@@ -2062,18 +2295,27 @@ if (!isMainThread && parentPort && job?.bytes && job.limits) {
       reply = failed(e) as WorkerReply<PdfGaps>;
     }
     port.postMessage(reply);
-  } else if (job.task === PDF_MARK_WORKER_TASK && job.plan) {
-    const plan = job.plan;
-    // `.ts` when the source runs under the tests, `.js` once built, as the worker itself.
+  } else {
+    // The files beside this one, loaded when they are needed: `.ts` when the source runs under the
+    // tests, `.js` once built, as the worker itself.
     const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
-    const core = import(new URL(`./mark-core${ext}`, import.meta.url).href) as Promise<
-      typeof import("./mark-core.js")
-    >;
-    core
-      .then(async ({ appendMark }) => {
-        const self = (await import(import.meta.url)) as typeof import("./parse.js");
-        port.postMessage({ ok: true, result: appendMark(self, bytes, limits, plan) });
-      })
+    const beside = <T>(name: string) =>
+      import(new URL(`./${name}${ext}`, import.meta.url).href) as Promise<T>;
+    const work = async (): Promise<unknown> => {
+      const self = await beside<typeof import("./parse.js")>("parse");
+      const marks = await beside<typeof import("./mark-core.js")>("mark-core");
+      const pictures = await beside<typeof import("./picture-core.js")>("picture-core");
+      if (job.task === PDF_MARK_WORKER_TASK && job.plan)
+        return marks.appendMark(self, bytes, limits, job.plan, pictures);
+      if (job.task !== PDF_BUNDLE_WORKER_TASK || !job.files || !job.bundle)
+        throw new Error("no such task");
+      const { bundle } = await beside<typeof import("./bundle-core.js")>("bundle-core");
+      return bundle(self, marks, pictures, job.files, limits, job.bundle, (file) =>
+        port.postMessage({ file }),
+      );
+    };
+    work()
+      .then((result) => port.postMessage({ ok: true, result }))
       .catch((e: unknown) => port.postMessage(failed(e)));
   }
 }

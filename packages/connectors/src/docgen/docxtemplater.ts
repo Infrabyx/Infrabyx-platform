@@ -18,6 +18,7 @@
 import { createRequire } from "node:module";
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  HtmlBytesRequest,
   HtmlRenderRequest,
   RenderRequest,
   type AdapterDescriptor,
@@ -26,6 +27,7 @@ import {
   type DocgenPort,
   type PortCall,
   type PortHealth,
+  type RenderedBytes,
   type RenderedDocument,
   type StoragePort,
   type TemplateInfo,
@@ -85,6 +87,7 @@ export interface DocgenTemplateStore {
 export interface DocxConverter {
   convertDocx(docx: Uint8Array, format: "pdf" | "pdfa"): Promise<Uint8Array>;
   renderHtml?: DocgenPort["renderHtml"];
+  renderHtmlBytes?: DocgenPort["renderHtmlBytes"];
 }
 
 export interface DocxtemplaterDocgenOptions {
@@ -242,6 +245,7 @@ export class DocxtemplaterDocgen implements DocgenPort {
   constructor(private readonly o: DocxtemplaterDocgenOptions) {
     const caps: Record<string, "unsupported"> = { previewHtml: "unsupported" };
     if (!o.converter?.renderHtml) caps.renderHtml = "unsupported";
+    if (!o.converter?.renderHtmlBytes) caps.renderHtmlBytes = "unsupported";
     this.descriptor = {
       port: PORT,
       adapter: ADAPTER,
@@ -383,6 +387,14 @@ export class DocxtemplaterDocgen implements DocgenPort {
         method: "renderHtml",
       });
     return this.o.converter.renderHtml(HtmlRenderRequest.parse(raw), call);
+  }
+
+  async renderHtmlBytes(raw: unknown, call?: PortCall): Promise<RenderedBytes> {
+    if (!this.o.converter?.renderHtmlBytes)
+      throw refused("unsupported", "renderHtmlBytes needs a converter (Gotenberg)", {
+        method: "renderHtmlBytes",
+      });
+    return this.o.converter.renderHtmlBytes(HtmlBytesRequest.parse(raw), call);
   }
 
   async previewHtml(): Promise<string> {

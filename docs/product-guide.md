@@ -4426,6 +4426,52 @@ const parts = consentTextParts(text.body, { product_name }, { "Privacy Notice": 
 
 **Optional packages that pnpm installs all the same (PR-UDF-153):** see §7mi.
 
+**Papers joined into one PDF (PR-EQ-063; minor of `contracts`, `connectors`; R1-D-663).** The adapter `pdf-bundle` joins PDF, JPEG and PNG files:
+
+```ts
+const pdf = new PdfBundler({ storage, font: pdfMarkPlan }); // connectors/pdf, export
+const { file, pageCount, starts } = await pdf.bundle({
+  files: [{ file: index, index: true }, { file: contract, title: "C-1 Contract" }, { file: photo }],
+  links: "https://bundle.invalid/", // …/1 in your index leads to the file at place 1 of `files`
+  strip: ["Page {page} of {pages}", "Case 12 / 2027"],
+  outputPrefix,
+});
+```
+
+- **The strip is added below each page,** so it covers nothing. `title` becomes a bookmark. `starts` has the first page of each file.
+- **Only what draws a page is taken over.** Scripts, links, attached files, form logic, comments, authors and hidden marks are not. What was cut off from a page stays cut off. A filled field or a text note that has no drawing in the file is refused (`mark_undrawn`): ask for the paper as a print to PDF. So is a line or highlight without a drawing that would leave the page. Fields and stamps with a drawing become a part of the page. The words behind a note's sign are left out. A photograph loses its place and time and is shown upright.
+- **Signatures in the papers are not in the joined file.** Keep each paper as it was sent; the joined file is for reading.
+- **Give it scanned files only** (the AV port said clean). A file it cannot read stops the call; `meta.file` says which one, counted from 0, and `meta.reason` why (`encrypted`, `malformed`, `limit`, …).
+- **Limits:** 500 files, 5,000 pages, 250 MiB. One join runs at a time in a process. A long one belongs in a job, not in a request.
+- `merge` joins without a strip or bookmarks. **`stamp`** puts text or a picture at `{ page, x, y }`, where `x` and `y` are parts of the page from its upper left corner (0 to 1). It keeps the file's own bytes. A signature that was there shows as changed. It and `watermark` refuse a page only where a letter, a pattern or a soft mask leaves a layer open (`malformed`). A copy of a file with layers is about twice as long; later marks add little more. A paper can carry a mark of its own that covers the page; it covers the stamp too, so look at the copy before you rely on it.
+
+**A PDF that is not kept (PR-OH-45; minor of `contracts`, `connectors`, `fakes`; R1-D-664).** `docgen.renderHtmlBytes({ html, format: "pdf" })` gives `{ bytes, sha256, pageCount }` and writes nothing. `renderPdf(doc, { ..., keep: false })` does the same for a paper in any language, and always answers `{ via: "inline", pdf }`. Seal or send the bytes; do not log them.
+
+**The look of a paper (PR-UDF-156, PR-LD-43; minor of `export`; R1-D-665).** The same words for `toPdf`, `toDocx`, `blocksToHtml` and `renderPdf`:
+
+```ts
+const look = {
+  face: "serif", // an agreement; "sans" is the default
+  textSize: 12, // points, 8 to 14
+  lineSpacing: 1.5, // 1.1 to 2
+  colour: "#7a1f2b", // headings, and the line under the logo
+  logo: { bytes: png, alt: "Example Limited", height: 40 },
+};
+toPdf(doc, { look, pdfa: "2b", pdfua: true, lang: "en" });
+blocksToHtml(doc, {
+  lang: "hi",
+  look,
+  css,
+  fonts: [{ family: "House", bytes: woff2, weight: 700 }],
+});
+```
+
+- **Without a look nothing changes,** to the byte.
+- The colour must be readable on white (4.5 to 1), and a logo needs `alt`. Otherwise `look_invalid`.
+- A logo is a PNG of 8 bits that is not interlaced, or a JPEG that is not CMYK. At most 1 MiB. `toDocx` takes no logo, and names Cambria or Calibri without embedding it.
+- **`css` and `fonts` are for the HTML page.** Drop the lines with which you change the finished page and its content rule. The page still loads nothing from outside: an address in the style sheet is `data:`, and `<`, a backslash, `@import`, `image-set()` and `src()` are refused. `renderPdf` with `css` or `fonts` always goes to DOCGEN.
+- Hindi with `face: "serif"` needs Noto Serif Devanagari in the renderer's image. Where it is missing, the page falls back to the Sans, and stays readable.
+
 ## 7ne. Three faults found by LawDocs (minor of `config`, `cms`, `seed`; patch of `tenancy`; PR-LD-45, PR-LD-50, PR-LD-51; R1-D-668)
 
 **Every product with a database: your app must say how it checks the database (PR-LD-51).** From staging up an app that declares `DB_URL`, or another variable that holds a PostgreSQL address, no longer starts without `DB_SSL_MODE=verify-full`. If you copied the reference apps, you are affected: they opened the database without TLS and nothing said so.

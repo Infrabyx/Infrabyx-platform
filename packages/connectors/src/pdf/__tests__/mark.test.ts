@@ -151,7 +151,7 @@ describe("pdf-mark: a line on every page", () => {
 
   it("draws in the page's first state, whatever the page's own content leaves open", async () => {
     const [open] = await added(doc([`q q 0 0 0 0 re W n ${text("x")}`]));
-    expect(open!.match(/^\n(Q\n)+/)![0]).toBe("\nQ\nQ\nQ\n");
+    expect(open!.match(/\n(Q\n)+/)![0]).toBe("\nQ\nQ\nQ\n");
     // A page that closes more than it opened gets the missing `q` before it.
     const over = doc([`Q Q ${text("x")}`]);
     const { inflateSync } = await import("node:zlib");
@@ -163,7 +163,7 @@ describe("pdf-mark: a line on every page", () => {
         return [];
       }
     });
-    expect(starts).toContain("q\nq\nq\n");
+    expect(starts.some((s) => s.startsWith("q\nq\nq\nQ Q"))).toBe(true);
   });
 
   it("stands at the foot of the page as it is seen: rotated pages and a crop box", async () => {
@@ -184,10 +184,10 @@ describe("pdf-mark: a line on every page", () => {
     expect(r).toMatchObject({ code: "IPB-SEC-010", meta: { reason: "mark_too_long" } });
   });
 
-  it("keeps a page's own fonts, also under the names the mark would take", async () => {
+  it("keeps a page's own fonts, and takes names that no page can know", async () => {
     const page = "/Resources << /Font << /F1 3 0 R /IbxMark0 3 0 R >> >>";
     const [ops] = await added(doc([text("x")], page));
-    expect(ops).toContain("/IbxMark1 8 Tf");
+    expect(ops).toMatch(/\/IbxMark0x[0-9a-f]{32} 8 Tf/);
   });
 });
 

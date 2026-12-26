@@ -12,7 +12,9 @@ import {
   DdeRegistration,
   DutyQuoteRequest,
   EstampPurchase,
+  HtmlBytesRequest,
   HtmlRenderRequest,
+  PdfBundleRequest,
   MandateRegistration,
   PayoutSpec,
   RenderRequest,
@@ -39,12 +41,14 @@ import {
   type PdfTextResult,
   type PortHealth,
   type RenderFormat,
+  type PdfBundled,
+  type RenderedBytes,
   type RenderedDocument,
   type StoragePort,
   type TemplateInfo,
 } from "@infrabyx/contracts/ports";
 import { sha256Hex } from "@infrabyx/crypto";
-import { fakeExtractText } from "./pdf-text.js";
+import { fakeExtractText, pdfFixture } from "./pdf-text.js";
 
 const up = async (): Promise<PortHealth> => ({
   status: "up",
@@ -649,6 +653,13 @@ export class FakeDocgen implements DocgenPort {
     return t;
   }
 
+  private pdf(files: FakeDocgenFiles, doc: FakeDocgenDocument, format: "pdf" | "pdfa"): Uint8Array {
+    return files.renderers.pdf(
+      doc,
+      format === "pdfa" ? { pdfa: "2b", pdfua: true, lang: "en" } : {},
+    );
+  }
+
   /** Renders `doc` in `format` and writes it to STORAGE under `outputPrefix`. */
   private async write(
     files: FakeDocgenFiles,
@@ -659,10 +670,7 @@ export class FakeDocgen implements DocgenPort {
     let body: Uint8Array;
     let ext: keyof typeof CONTENT_TYPES;
     if (format === "pdf" || format === "pdfa") {
-      body = files.renderers.pdf(
-        doc,
-        format === "pdfa" ? { pdfa: "2b", pdfua: true, lang: "en" } : {},
-      );
+      body = this.pdf(files, doc, format);
       ext = "pdf";
     } else if (format === "docx") {
       if (!files.renderers.docx)
@@ -723,6 +731,21 @@ export class FakeDocgen implements DocgenPort {
       format: r.format,
       pageCount: 1 + Math.floor(r.html.length / 3000),
       templateVersion: null,
+      adapter: "fake-docgen",
+    };
+  }
+
+  /** The page's PDF, written nowhere (PR-OH-45); a small one of fixed text without `renderers`. */
+  async renderHtmlBytes(req: unknown): Promise<RenderedBytes> {
+    const r = HtmlBytesRequest.parse(req);
+    const bytes = this.files
+      ? this.pdf(this.files, htmlDocument(r.html), r.format)
+      : pdfFixture(["fake-docgen"]);
+    return {
+      bytes,
+      sha256: sha256Hex(bytes),
+      format: r.format,
+      pageCount: pdfPages(bytes),
       adapter: "fake-docgen",
     };
   }
@@ -797,6 +820,20 @@ export class FakePdf implements PdfPort {
       this.pages.set(f.sha256, r.to - r.from + 1);
       return f;
     });
+  }
+  /** As `merge`, with the first page of each file; a picture is a file of one page (`setPages`). */
+  async bundle(raw: unknown): Promise<PdfBundled> {
+    const req = PdfBundleRequest.parse(raw);
+    const starts: number[] = [];
+    let pageCount = 0;
+    for (const { file } of req.files) {
+      starts.push(pageCount + 1);
+      pageCount += await this.pageCount(file);
+    }
+    const { outputPrefix, ...rest } = req;
+    const file = this.out(outputPrefix, "bundle", JSON.stringify(rest));
+    this.pages.set(file.sha256, pageCount);
+    return { file, pageCount, starts };
   }
   async stamp(
     file: DocFileRef,

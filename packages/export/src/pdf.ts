@@ -45,6 +45,14 @@ import {
   xmlText,
   type OfficeProperties,
 } from "./ooxml.js";
+import {
+  PAPER_LINE_SPACING,
+  PAPER_TEXT_SIZE,
+  channels,
+  resolveLook,
+  type PaperLook,
+  type ResolvedLook,
+} from "./look.js";
 import { bundledFont, type TrueTypeFont } from "./ttf.js";
 
 /**
@@ -95,6 +103,8 @@ export interface PdfOptions extends Omit<OfficeProperties, "title"> {
   header?: PdfRunningText;
   /** The running footer from the first page (PR-LDC-72); a `pageBreak` may change it. */
   footer?: PdfRunningText;
+  /** Face, size, spacing, one colour and a logo (PR-UDF-156, PR-LD-43). Without it the bytes are as before. */
+  look?: PaperLook;
 }
 
 /** A BCP 47 language tag, as /Lang and `lang` take it. */
@@ -106,8 +116,9 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MARGIN = 72;
 const TEXT_W = PAGE_W - 2 * MARGIN;
-const BODY = 10.5;
-const LEAD = 1.35;
+const BODY = PAPER_TEXT_SIZE;
+const LEAD = PAPER_LINE_SPACING;
+const TABLE_TEXT = 9;
 const HEADING_SIZES = [20, 16, 14, 12, 12, 12] as const;
 const INDENT = 18;
 const CELL_PAD = 4;
@@ -135,6 +146,9 @@ export interface Style {
   italic: boolean;
   underline: boolean;
   href?: string;
+  serif?: boolean;
+  /** Set in the look's colour. */
+  coloured?: boolean;
 }
 interface Piece {
   /** Glyph ids, the font each is in (an index of `fontAt`) and the code point each one shows. */
@@ -150,15 +164,21 @@ function bad(why: string): OfficeExportError {
 }
 
 function fontOf(s: Style): number {
-  return (s.bold ? 1 : 0) + (s.italic ? 2 : 0);
+  return (s.bold ? 1 : 0) + (s.italic ? 2 : 0) + (s.serif ? FONT_SERIF : 0);
 }
 /** The fallback font's index: Noto Sans Math, the Arrows block only (PR-LDC-36). */
 const FONT_MATH = STYLES.length;
+/** The first of the four styles of Noto Serif (PR-LD-43). */
+const FONT_SERIF = FONT_MATH + 1;
 const FALLBACK_FIRST = 0x2190;
 const FALLBACK_LAST = 0x21ff;
-/** Font `i`: the four styles, then the fallback. */
+/** Font `i`: the four styles, the fallback, then the four styles with serifs. */
 export const fontAt = (i: number): TrueTypeFont =>
-  bundledFont(i === FONT_MATH ? "Math" : STYLES[i]!);
+  i === FONT_MATH
+    ? bundledFont("Math")
+    : i >= FONT_SERIF
+      ? bundledFont(STYLES[i - FONT_SERIF]!, true)
+      : bundledFont(STYLES[i]!);
 
 /** Glyph ids for `text` in the style's font, arrows from the fallback; refuses the rest. */
 export function glyphs(
@@ -217,6 +237,11 @@ function textString(s: string): string {
 }
 
 const n = (x: number) => (Math.round(x * 100) / 100).toString();
+/** A colour as the operands of `rg` and `RG`. */
+const rgb = (hex: string) =>
+  channels(hex)
+    .map((c) => (Math.round(c * 1000) / 1000).toString())
+    .join(" ");
 
 /**
  * A structure element of the tagged PDF/A (IPB-06-26). Its kids are elements, marked content (a
@@ -261,12 +286,22 @@ class Layout {
   /** The running texts that a new page takes, and the page drawn on instead of the last one. */
   private running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined };
   private onPage: number | undefined;
+  /** The size of the running text and of a table's, the space between lines, and the headings' scale. */
+  readonly body: number;
+  readonly small: number;
+  readonly lead: number;
+  readonly scale: number;
   constructor(
     private readonly max: number,
     private readonly tagged = false,
     running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined } = {},
+    readonly look: ResolvedLook = { serif: false },
   ) {
     this.running = running;
+    this.body = look.textSize ?? BODY;
+    this.lead = look.lineSpacing ?? LEAD;
+    this.scale = this.body / BODY;
+    this.small = TABLE_TEXT * this.scale;
     this.newPage();
   }
   private get page(): Page {
@@ -357,7 +392,7 @@ class Layout {
         if (!text || (!text.left && !text.center && !text.right)) continue;
         const fill = (s: string | undefined) =>
           s
-            ? piecesOf(
+            ? this.pieces(
                 [
                   {
                     text: s
@@ -415,7 +450,7 @@ class Layout {
     label?: Elem,
   ): void {
     const lines = wrap(pieces, width, size);
-    const lead = size * LEAD;
+    const lead = size * this.lead;
     lines.forEach((line, i) => {
       this.ensure(lead);
       this.y -= lead;
@@ -449,10 +484,8 @@ class Layout {
       const used = this.used.get(f) ?? new Map<number, number>();
       this.used.set(f, used);
       gids.forEach((g, k) => used.set(g, p.cps[i + k]!));
-      this.mark(
-        target,
-        `BT /F${f + 1} ${n(size)} Tf ${n(cx)} ${n(base)} Td <${gids.map(hex4).join("")}> Tj ET`,
-      );
+      const shown = `BT /F${f + 1} ${n(size)} Tf ${n(cx)} ${n(base)} Td <${gids.map(hex4).join("")}> Tj ET`;
+      this.mark(target, p.style.coloured ? `q ${rgb(this.look.colour!)} rg ${shown} Q` : shown);
       cx += widthOf(gids, p.fonts.slice(i, j), size);
       i = j;
     }
@@ -469,13 +502,44 @@ class Layout {
     }
   }
 
+  /** Runs as pieces in the look's face. */
+  pieces(runs: readonly DocxRun[], size = this.body, coloured = false): Piece[] {
+    return piecesOf(runs, size, {
+      ...(this.look.serif ? { serif: true } : {}),
+      ...(coloured && this.look.colour ? { coloured: true } : {}),
+    });
+  }
+
+  /** The logo at the top of the first page, and a line under it in the look's colour. */
+  drawLogo(): void {
+    const l = this.look.logo;
+    if (!l) return;
+    const k = Math.min(l.points / l.height, TEXT_W / l.width);
+    const [w, h] = [l.width * k, l.height * k];
+    this.y -= h;
+    const box = [MARGIN, this.y, MARGIN + w, this.y + h].map(n).join(" ");
+    const figure = this.begin(
+      "Figure",
+      `/Alt ${textString(l.alt)} /A << /O /Layout /BBox [${box}] /Placement /Block >>`,
+    );
+    this.mark(figure, `q ${n(w)} 0 0 ${n(h)} ${n(MARGIN)} ${n(this.y)} cm /Logo Do Q`);
+    this.end();
+    this.y -= 8;
+    if (this.look.colour)
+      this.mark(
+        "layout",
+        `q ${rgb(this.look.colour)} RG 1 w ${n(MARGIN)} ${n(this.y)} m ${n(MARGIN + TEXT_W)} ${n(this.y)} l S Q`,
+      );
+    this.y -= 12;
+  }
+
   /** A table cell grid: lines of each cell are laid out by the caller's measure. */
   table(header: readonly string[], rows: ReadonlyArray<readonly string[]>, size: number): void {
     const cols = header.length;
     const cw = TEXT_W / cols;
-    const lead = size * LEAD;
+    const lead = size * this.lead;
     const cellLines = (row: readonly string[], bold: boolean) =>
-      row.map((c) => wrap(piecesOf([{ text: c, bold }]), cw - 2 * CELL_PAD, size));
+      row.map((c) => wrap(this.pieces([{ text: c, bold }], size), cw - 2 * CELL_PAD, size));
     const head = cellLines(header, true);
     const heightOf = (cells: Piece[][][]) =>
       Math.max(1, ...cells.map((l) => l.length)) * lead + 2 * CELL_PAD;
@@ -525,7 +589,11 @@ class Layout {
 }
 
 /** Split runs into words (each keeps its trailing space) with their style and width. */
-function piecesOf(runs: readonly DocxRun[], size = BODY): Piece[] {
+function piecesOf(
+  runs: readonly DocxRun[],
+  size: number,
+  look: Pick<Style, "serif" | "coloured">,
+): Piece[] {
   const out: Piece[] = [];
   for (const r of runs) {
     const run = typeof r === "string" ? { text: r } : r;
@@ -536,6 +604,7 @@ function piecesOf(runs: readonly DocxRun[], size = BODY): Piece[] {
       italic: run.italic === true,
       underline: run.underline === true,
       ...(run.href !== undefined ? { href: assertHttpsUrl(run.href) } : {}),
+      ...look,
     };
     // Line breaks in a run become spaces: a paragraph is one flow of text.
     for (const word of run.text.replace(/\r\n?|\n/g, " ").split(/(?<= )/)) {
@@ -598,15 +667,13 @@ function listItems(
     const nested = Array.isArray(item) ? undefined : (item as { items?: unknown }).items;
     if (!Array.isArray(runs)) throw bad("a list item needs runs");
     const marker = numbered ? `${i + 1}.` : level === 0 ? "•" : "-";
-    const plain: Style = { bold: false, italic: false, underline: false };
-    const g = glyphs(marker, plain);
-    const prefix: Piece = { ...g, style: plain, width: widthOf(g.gids, g.fonts, BODY) };
+    const [prefix] = layout.pieces([marker]);
     const x = MARGIN + INDENT * (level + 1);
     layout.begin("LI");
     const label = layout.begin("Lbl");
     layout.end();
     layout.begin("LBody");
-    layout.runs(piecesOf(runs), x, TEXT_W - INDENT * (level + 1), BODY, prefix, label);
+    layout.runs(layout.pieces(runs), x, TEXT_W - INDENT * (level + 1), layout.body, prefix, label);
     if (nested !== undefined) {
       if (level > 0) throw bad("lists nest one level only");
       if (!Array.isArray(nested)) throw bad("nested items must be an array");
@@ -624,11 +691,11 @@ function block(layout: Layout, b: PdfBlock): void {
     case "heading": {
       if (![1, 2, 3, 4, 5, 6].includes(b.level)) throw bad("a heading level is 1 to 6");
       if (typeof b.text !== "string") throw bad("a heading needs text");
-      const size = HEADING_SIZES[b.level - 1]!;
-      layout.ensure(size * LEAD * 2);
+      const size = HEADING_SIZES[b.level - 1]! * layout.scale;
+      layout.ensure(size * layout.lead * 2);
       if (!layout.atTop) layout.gap(size * 0.5);
       layout.begin(`H${b.level}`);
-      layout.runs(piecesOf([{ text: b.text, bold: true }], size), MARGIN, TEXT_W, size);
+      layout.runs(layout.pieces([{ text: b.text, bold: true }], size, true), MARGIN, TEXT_W, size);
       layout.end();
       layout.gap(size * 0.25);
       return;
@@ -636,15 +703,15 @@ function block(layout: Layout, b: PdfBlock): void {
     case "paragraph":
       if (!Array.isArray(b.runs)) throw bad("a paragraph needs runs");
       layout.begin("P");
-      layout.runs(piecesOf(b.runs), MARGIN, TEXT_W, BODY);
+      layout.runs(layout.pieces(b.runs), MARGIN, TEXT_W, layout.body);
       layout.end();
-      layout.gap(BODY * 0.5);
+      layout.gap(layout.body * 0.5);
       return;
     case "bulletList":
     case "numberedList":
       if (!Array.isArray(b.items)) throw bad("a list needs items");
       listItems(layout, b.items, b.type === "numberedList", 0);
-      layout.gap(BODY * 0.5);
+      layout.gap(layout.body * 0.5);
       return;
     case "table": {
       if (!Array.isArray(b.header) || !b.header.length) throw bad("a table needs a header row");
@@ -657,9 +724,9 @@ function block(layout: Layout, b: PdfBlock): void {
       for (const c of [...b.header, ...b.rows.flat()])
         if (typeof c !== "string") throw bad("table cells are text");
       layout.begin("Table");
-      layout.table(b.header, b.rows, 9);
+      layout.table(b.header, b.rows, layout.small);
       layout.end();
-      layout.gap(BODY * 0.5);
+      layout.gap(layout.body * 0.5);
       return;
     }
     case "pageBreak": {
@@ -876,10 +943,16 @@ export function toPdf(doc: PdfDocument, o: PdfOptions = {}): Buffer {
   const pdfa = pdfaOf(doc, o);
   const header = runningOf(o.header, "the header");
   const footer = runningOf(o.footer, "the footer");
-  const layout = new Layout(max, pdfa !== undefined, {
-    ...(header ? { header } : {}),
-    ...(footer ? { footer } : {}),
-  });
+  const layout = new Layout(
+    max,
+    pdfa !== undefined,
+    {
+      ...(header ? { header } : {}),
+      ...(footer ? { footer } : {}),
+    },
+    resolveLook(o.look),
+  );
+  layout.drawLogo();
   for (const b of doc.blocks) block(layout, b);
   layout.close();
   layout.drawRunning();
@@ -902,6 +975,27 @@ export function toPdf(doc: PdfDocument, o: PdfOptions = {}): Buffer {
   for (const [idx, used] of [...layout.used].sort((a, b) => a[0] - b[0]))
     fontRefs.push(`/F${idx + 1} ${embedFont(add, fontAt(idx), used)} 0 R`);
   const fonts = fontRefs.join(" ");
+  const logo = layout.look.logo;
+  let logoId = 0;
+  if (logo) {
+    const picture = `/Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} /BitsPerComponent 8`;
+    const mask = logo.mask ? add(stream(`${picture} /ColorSpace /DeviceGray`, logo.mask)) : 0;
+    const dict =
+      `${picture} /ColorSpace /${logo.grey ? "DeviceGray" : "DeviceRGB"}` +
+      (mask ? ` /SMask ${mask} 0 R` : "");
+    logoId = add(
+      logo.dots
+        ? stream(dict, logo.dots)
+        : Buffer.concat([
+            Buffer.from(
+              `<< ${dict} /Filter /DCTDecode /Length ${logo.bytes.length} >>\nstream\n`,
+              "latin1",
+            ),
+            logo.bytes,
+            Buffer.from("\nendstream", "latin1"),
+          ]),
+    );
+  }
   const kids: number[] = [];
   // Per page, the object numbers of its link annotations (PDF/A: their OBJR and StructParent).
   const annots: number[][] = [];
@@ -913,7 +1007,7 @@ export function toPdf(doc: PdfDocument, o: PdfOptions = {}): Buffer {
     const linkIds = p.links.map((_, i) => contentsId + 1 + i);
     add(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(PAGE_W)} ${n(PAGE_H)}] ` +
-        `/Resources << /Font << ${fonts} >> >> /Contents ${contentsId} 0 R` +
+        `/Resources << /Font << ${fonts} >>${logoId && pi === 0 ? ` /XObject << /Logo ${logoId} 0 R >>` : ""} >> /Contents ${contentsId} 0 R` +
         (linkIds.length ? ` /Annots [${linkIds.map((id) => `${id} 0 R`).join(" ")}]` : "") +
         (pdfa ? ` /StructParents ${pi} /Tabs /S` : "") +
         " >>",

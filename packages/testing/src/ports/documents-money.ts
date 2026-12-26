@@ -327,6 +327,32 @@ export function docgenStorageContractCases(storage: StoragePort): Array<Contract
         }
       },
     },
+    {
+      name: "gives a rendered PDF back as bytes and writes it nowhere, when it offers that",
+      method: "renderHtmlBytes",
+      async run(p) {
+        if (!p.renderHtmlBytes || p.descriptor.capabilities?.["renderHtmlBytes"] === "unsupported")
+          return;
+        let written = 0;
+        const put = storage.put;
+        storage.put = async (...a) => {
+          written++;
+          return put.apply(storage, a);
+        };
+        try {
+          const r = await p.renderHtmlBytes({
+            html: '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Slip</title></head><body><h1>Slip</h1><p>Net pay: 40,000</p></body></html>',
+            format: "pdf",
+          });
+          expect(Buffer.from(r.bytes.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
+          expect(sha256Hex(r.bytes)).toBe(r.sha256);
+          expect(r.pageCount).toBeGreaterThan(0);
+        } finally {
+          storage.put = put;
+        }
+        expect(written).toBe(0);
+      },
+    },
   ];
 }
 
@@ -343,6 +369,14 @@ export function pdfContractCases(): Array<ContractCase<PdfPort>> {
         const parts = await p.split(m, [{ from: 1, to: 1 }], PREFIX);
         expect(await p.pageCount(parts[0]!)).toBe(1);
         await expect(p.split(m, [{ from: 1, to: 999 }], PREFIX)).rejects.toThrow();
+        const j = await p.bundle?.({
+          files: [{ file: a, title: "A" }, { file: b }],
+          outputPrefix: PREFIX,
+        });
+        if (j) {
+          expect(j.starts).toEqual([1, 1 + (await p.pageCount(a))]);
+          expect(j.pageCount).toBe(await p.pageCount(m));
+        }
         const x = await p.toPdfA(a, PREFIX);
         expect(x.sha256).not.toBe(a.sha256);
         expect((await p.toPdfA(a, PREFIX)).sha256).toBe(x.sha256);
