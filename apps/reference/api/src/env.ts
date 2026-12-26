@@ -9,6 +9,7 @@ import {
   envBool,
   envInt,
   envList,
+  databaseEnv,
   envUrl,
   envVar,
   loadAndValidate,
@@ -64,6 +65,7 @@ export const apiEnvSchema = z.object({
     sens: "C",
     port: "APP",
   }),
+  ...databaseEnv,
   DB_URL: envVar(envUrl(), {
     desc: "PostgreSQL URL of the platform database (read through the kernel as app_rw)",
     example: "postgres://app@localhost:5432/product",

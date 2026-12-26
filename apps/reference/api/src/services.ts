@@ -9,6 +9,7 @@ import pg from "pg";
 import { KillSwitches, type SettingsReader as AiSettingsReader } from "@infrabyx/ai";
 import { PgAuditSink } from "@infrabyx/audit";
 import { PublicContent } from "@infrabyx/cms";
+import { databaseConnection } from "@infrabyx/config/env";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import { CerbosAuthz } from "@infrabyx/connectors/authz";
 import { KeycloakIdentity, PgRevocationStore } from "@infrabyx/connectors/identity";
@@ -212,7 +213,7 @@ function fixtureAdapters(env: ApiEnv) {
 async function build(o: BuildOptions): Promise<Services> {
   const env = o.env ?? (await apiEnv());
   const owned = !o.pool;
-  const pool = o.pool ?? new pg.Pool({ connectionString: env.DB_URL, max: 10 });
+  const pool = o.pool ?? new pg.Pool({ ...databaseConnection(env), max: 10 });
   const kernel = new PgKernel({ pool });
   const audit = new PgAuditSink();
   const outbox = new PgOutbox();

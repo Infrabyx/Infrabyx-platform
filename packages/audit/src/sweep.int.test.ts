@@ -75,6 +75,25 @@ describe("PR-UDF-013 per-tenant scheduled jobs (TenantSweep, AuditSweep)", () =>
     );
   });
 
+  it("runs for the platform's own tenant too, which has no row in production (PR-LD-45)", async () => {
+    const row = await db.admin.query("select 1 from tenancy.tenant where id = 'tnt_platform'");
+    expect(row.rowCount).toBe(0);
+    const sweep = new TenantSweep({ kernel, audit: sink });
+    for (const s of [sweep, new TenantSweep({ kernel, audit: sink, includeSuspended: false })])
+      expect((await s.tenants()).filter((t) => t === "tnt_platform")).toHaveLength(1);
+    const did = await sweep.run((ctx) =>
+      kernel.mutate(ctx, async (tx) => {
+        await sink.record(tx, { action: "sweep.test", resourceType: "x", resourceId: "x" });
+        return tx.ctx.tenantId;
+      }),
+    );
+    expect(did.find((r) => r.tenantId === "tnt_platform")).toEqual({
+      tenantId: "tnt_platform",
+      ok: true,
+      value: "tnt_platform",
+    });
+  });
+
   it("the sweep's database role reads id and status only", async () => {
     await db.admin.query("begin");
     try {

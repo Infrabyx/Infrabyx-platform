@@ -4,7 +4,9 @@
 // once per tenant in that tenant's own context, under its RLS, as the job's own service principal
 // (a reader is read-only, so the job is not run as one); its writes are ledgered under that
 // principal. One tenant's failure is reported and does not stop the others. The platform tenant
-// is included (its ledger holds the platform-scope actions).
+// is always included (its ledger holds the platform-scope actions), also where it has no row in
+// `tenancy.tenant`: only the seed makes one, and the seed never runs in production (PR-LD-45).
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
   AuditSink,
   KernelContext,
@@ -58,7 +60,10 @@ export class TenantSweep {
     });
   }
 
-  /** The tenants to run for: every one not deleted (and not suspended, if so configured). */
+  /**
+   * The tenants to run for: every one not deleted (and not suspended, if so configured), and always
+   * the platform's own.
+   */
   async tenants(): Promise<string[]> {
     const states = this.o.includeSuspended === false ? ["active"] : ["active", "suspended"];
     const rows = await this.reader.read<{ tenant_id: string }>(
@@ -66,7 +71,7 @@ export class TenantSweep {
       "select id as tenant_id from tenancy.tenant where status = any($1) order by id",
       [states],
     );
-    return rows.map((r) => r.tenant_id);
+    return [...new Set([...rows.map((r) => r.tenant_id), PLATFORM_TENANT_ID])].sort();
   }
 
   /** The context a job runs in for one tenant: tenant scope, the job's service principal. */

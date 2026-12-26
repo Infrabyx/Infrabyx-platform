@@ -22,8 +22,17 @@ describe("apiEnv (IPB-11 §11.4)", () => {
   });
   it("refuses fixtures from staging upwards", async () => {
     await expect(
-      load({ ...base, APP_ENV: "staging", APP_FIXTURE_ADAPTERS: "true" }),
+      load({
+        ...base,
+        APP_ENV: "staging",
+        DB_PASSWORD: "secret://db/password",
+        DB_SSL_MODE: "verify-full",
+        APP_FIXTURE_ADAPTERS: "true",
+      }),
     ).rejects.toThrow(/refused in staging/);
+  });
+  it("does not start from staging upwards when the check of the database is not set (PR-LD-51)", async () => {
+    await expect(load({ ...base, APP_ENV: "staging" })).rejects.toThrow(/DB_SSL_MODE: required/);
   });
   it("keeps the named ports on fixtures only where fixtures run", async () => {
     const real = {

@@ -11,6 +11,7 @@ import {
 import type { IpbErrorCode } from "@infrabyx/contracts/errors";
 import { isSecretRef } from "@infrabyx/contracts/ports";
 import { matchesDevKey } from "@infrabyx/crypto";
+import { tlsNamesIn } from "./database.js";
 import type { EnvVarInfo } from "./schema.js";
 
 export interface GuardFailure {
@@ -222,12 +223,28 @@ export const GUARDS: readonly Guard[] = [
     applies: (e) => isProdGuarded(e) || e === "staging",
     check: (i) => {
       const f: GuardFailure[] = [];
-      if (i.vars.some((v) => v.name === "DB_SSL_MODE") && val(i, "DB_SSL_MODE") !== "verify-full") {
+      // Also a second address under a name of the product's own (R1-D-668).
+      const addresses = i.vars.filter(
+        (v) => v.name === "DB_URL" || /^postgres(?:ql)?:/i.test(val(i, v.name) ?? ""),
+      );
+      const declared = i.vars.some((v) => v.name === "DB_SSL_MODE");
+      if (!declared && addresses.length)
+        f.push({
+          name: "DB_SSL_MODE",
+          code: "IPB-ENV-007",
+          reason: "not declared by the app; use databaseEnv and databaseConnection",
+        });
+      if (declared && val(i, "DB_SSL_MODE") !== "verify-full")
         f.push({ name: "DB_SSL_MODE", code: "IPB-ENV-007", reason: "must be verify-full" });
+      for (const { name } of addresses) {
+        const db = val(i, name);
+        if (!db || !URL.canParse(db)) continue;
+        const u = new URL(db);
+        if (u.password !== "" || u.searchParams.has("password"))
+          f.push({ name, code: "IPB-ENV-003", reason: "password in URL; use DB_PASSWORD" });
+        if (tlsNamesIn(db).length)
+          f.push({ name, code: "IPB-ENV-007", reason: "TLS in URL; use DB_SSL_MODE" });
       }
-      const db = val(i, "DB_URL");
-      if (db && URL.canParse(db) && new URL(db).password !== "")
-        f.push({ name: "DB_URL", code: "IPB-ENV-003", reason: "password in URL; use DB_PASSWORD" });
       return f;
     },
   },

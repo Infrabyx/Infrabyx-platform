@@ -14,6 +14,7 @@ import {
   TRANSITIONS,
 } from "@infrabyx/cms";
 import { ConsentTexts, PgConsentLedger } from "@infrabyx/consent";
+import { databaseConnection } from "@infrabyx/config/env";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
@@ -48,7 +49,7 @@ function missingPort<T extends object>(port: string): T {
 async function build() {
   const env: ConsoleEnv = await consoleEnv();
   const fixtures = env.APP_FIXTURE_ADAPTERS;
-  const pool = new pg.Pool({ connectionString: env.DB_URL, max: 10 });
+  const pool = new pg.Pool({ ...databaseConnection(env), max: 10 });
   const kernel = new PgKernel({ pool });
   const audit = new PgAuditSink();
   const outbox = new PgOutbox();

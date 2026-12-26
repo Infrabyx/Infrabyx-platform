@@ -3922,3 +3922,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a shorter wait):** a table constraint holds 72 hours from the moment of the confirmation, and that moment must be now.
 - **I:** the row and the ledger hold a case reference and how the check was made, never a document number; the screen says so.
 - **D (notices that fail):** the request keeps whether the person was told at every address, every later look shows it, and the screen asks to send again. Either person can stop an open request at any time.
+
+### 3.368 A database nobody checked, an address in the consent record, and the platform's own clean-up (PR-LD-45, 50, 51; R1-D-668)
+
+- **S, I (somebody between the app and its database):** from staging up an app does not start unless it declares and sets `verify-full`, for `DB_URL` and for any other variable that holds a PostgreSQL address. `databaseConnection` checks the certificate and the name, sends nothing before that, and is not turned off by `NODE_TLS_REJECT_UNAUTHORIZED` or `PGSSLMODE`. **Accepted:** an app that declares the settings and then opens the database in its own way is not seen; a review looks for `new pg.Pool(` without `databaseConnection`.
+- **T (TLS turned off in the address):** `sslmode`, `ssl` and the like in the address are refused at the start and by the function.
+- **I (an e-mail address that outlives the request it came with):** the consent record holds the keyed address hash C-23, or a name used once. **Accepted:** the same hash is in NOTIFY's suppression list, so who reads both tables sees that they are one person, not who. Records from before keep the address until their end (#373).
+- **I (counters and codes of the platform's own tenant that stay for ever):** the sweep runs for it without a row.

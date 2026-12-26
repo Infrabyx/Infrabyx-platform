@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { devKeyFingerprints } from "@infrabyx/crypto";
+import { databaseEnv } from "./database.js";
 import { generateEnvExample, exampleDrift } from "./example.js";
 import { loadAndValidate, validateEnv, type SecretResolver } from "./load.js";
 import { REDACTED, redact, redactionMap } from "./redact.js";
-import { envBool, envInt, envList, envUrl, envVar, secretRef, describeSchema } from "./schema.js";
+import {
+  envBool,
+  envInt,
+  envList,
+  envUrl,
+  envVar,
+  secretRef,
+  describeSchema,
+  type EnvShape,
+} from "./schema.js";
 
 const schema = z.object({
   APP_ENV: envVar(
@@ -273,6 +283,48 @@ describe("IPB-11-02 schema failures", () => {
     );
     expect(r.err).toMatch(/IPB-ENV-010 APP_BASE_URL/);
     expect(r.err).toMatch(/IPB-ENV-007 DB_SSL_MODE/);
+  });
+  it("an app that names a database and no TLS mode does not start (PR-LD-51)", async () => {
+    const start = async (shape: EnvShape, over: Record<string, string>) => {
+      const r = await validateEnv(z.object(shape), {
+        source: { APP_ENV: "prod", NODE_ENV: "production", ...over },
+        secrets,
+      });
+      return r.ok ? [] : r.failures.map((f) => `${f.code} ${f.name}`).sort();
+    };
+    const url = envVar(envUrl(), {
+      desc: "x",
+      example: "postgres://app@localhost/x",
+      required: "all",
+      sens: "C",
+      port: "DB",
+    });
+    const DB_URL = "postgres://app@db.example.org:5432/ldc";
+    // Set, but the app does not read it: nothing would say so.
+    for (const over of [{}, { DB_SSL_MODE: "verify-full" }] as Record<string, string>[]) {
+      expect(await start({ DB_URL: url }, { DB_URL, ...over })).toEqual([
+        "IPB-ENV-007 DB_SSL_MODE",
+      ]);
+      expect(await start({ LDC_REPORTS_URL: url }, { LDC_REPORTS_URL: DB_URL, ...over })).toEqual([
+        "IPB-ENV-007 DB_SSL_MODE",
+      ]);
+    }
+    const DB_PASSWORD = "secret://aws-sm/infrabyx/ldc/prod/db#password";
+    const good = { DB_URL, DB_PASSWORD, DB_SSL_MODE: "verify-full" };
+    expect(await start(databaseEnv, good)).toEqual([]);
+    expect(await start(databaseEnv, { DB_URL, DB_PASSWORD })).toContain("IPB-ENV-007 DB_SSL_MODE");
+    for (const q of ["sslmode=no-verify", "ssl=0", "uselibpqcompat=true"])
+      expect(await start(databaseEnv, { ...good, DB_URL: `${DB_URL}?${q}` })).toEqual([
+        "IPB-ENV-007 DB_URL",
+      ]);
+    expect(await start(databaseEnv, { ...good, DB_URL: `${DB_URL}?password=x` })).toEqual([
+      "IPB-ENV-003 DB_URL",
+    ]);
+    // No database, nothing asked; and nothing on a person's own computer.
+    expect(await start({ LDC_SITE_URL: url }, { LDC_SITE_URL: "https://example.org" })).toEqual([]);
+    expect(
+      await start({ DB_URL: url }, { DB_URL: "postgres://app@localhost/x", APP_ENV: "local" }),
+    ).toEqual([]);
   });
   it("refuses committed LocalKms dev keys in staging (IPB-11-17)", async () => {
     const devKey = devKeyFingerprints()[0]?.fingerprint as string;

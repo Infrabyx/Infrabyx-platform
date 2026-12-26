@@ -3,7 +3,8 @@
 // last interaction (IPB-05 template 9) and is then deleted by the ledgered sweep 3 years later (#48),
 // unless the person has an active relationship. The product reports interactions and relationships;
 // a PLT_LEGAL_REVIEWER places legal holds, which stop every consent-record deletion for the person.
-// Subjects are named as in the ledger: the `principal_ref` (`form:<email>` for the website forms) or
+// Subjects are named as in the ledger: the `principal_ref` (for the website forms and the gated
+// downloads `consentSubject()` of `@infrabyx/cms`; `form:<email>` before PR-LD-50) or
 // `cid:<cid>` for a cookie-only subject. The product also reports when a relationship ends
 // (`endRelationship`), without which #95 never purges the person's purpose-consent records; the
 // same legal hold stops that purge too (OWNER-QUESTIONS #95; R1-plan M41; R1-D-72).

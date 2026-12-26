@@ -21,6 +21,7 @@ export * from "./policy-template.js";
 export * from "./policies.js";
 export * from "./resources.js";
 export * from "./forms.js";
+export { consentSubject } from "./consent-subject.js";
 export * from "./pricing.js";
 export * from "./editor.js";
 export * from "./template-library.js";

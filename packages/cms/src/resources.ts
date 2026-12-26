@@ -16,8 +16,9 @@ import type {
 } from "@infrabyx/contracts/kernel";
 import type { ConsentPort, ConsentRegion, CrmPort, StoragePort } from "@infrabyx/contracts/ports";
 import { CMS_EVENTS } from "@infrabyx/contracts";
-import { newId } from "@infrabyx/crypto";
+import { newId, type SecretKey } from "@infrabyx/crypto";
 import { NotFoundError } from "@infrabyx/tenancy";
+import { consentSubject } from "./consent-subject.js";
 import { isLeadEmail } from "./email-shape.js";
 import { publicReadContext } from "./public.js";
 import { cmsServiceContext, emit, type Deps } from "./repo.js";
@@ -101,6 +102,8 @@ export class ResourceService {
       /** The organisation named in `cite_as` (the pack's legal entity or brand name). */
       author: (packId: string) => Promise<string>;
       base: (packId: string) => Promise<string>;
+      /** As `subjectKey` of `FormService`: `consentSubject("lead", key, email)`. */
+      subjectKey?: SecretKey;
       /** The consent text version for `consent.resource_gate` (from `@infrabyx/consent`). */
       noticeVersion?: (packId: string) => Promise<string>;
       now?: () => Date;
@@ -206,7 +209,9 @@ export class ResourceService {
         ...(lead.marketingEmail ? ["MARKETING_EMAIL" as const] : []),
       ] as ("LEAD_CONTACT" | "MARKETING_EMAIL")[];
       const r = await this.o.consent.recordConsent({
-        ...(lead.cid ? { cid: lead.cid } : { principalRef: `lead:${lead.email.toLowerCase()}` }),
+        ...(lead.cid
+          ? { cid: lead.cid }
+          : { principalRef: consentSubject("lead", this.o.subjectKey, lead.email) }),
         brandPackId: req.packId,
         method: "FORM",
         purposes,

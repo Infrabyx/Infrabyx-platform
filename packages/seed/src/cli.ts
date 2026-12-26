@@ -17,7 +17,8 @@ import type { ProductRoleCatalogue } from "@infrabyx/contracts/roles";
 import {
   envBool,
   envInt,
-  envUrl,
+  databaseConnection,
+  databaseEnv,
   envVar,
   loadAndValidate,
   secretRef,
@@ -73,13 +74,7 @@ export const seedEnvSchema = gateSchema.extend({
     sens: "C",
     port: "APP",
   }),
-  DB_URL: envVar(envUrl(), {
-    desc: "PostgreSQL URL without password",
-    example: "postgres://app@localhost:5432/ldc",
-    required: "all",
-    sens: "C",
-    port: "DB",
-  }),
+  ...databaseEnv,
   DB_PASSWORD: secretRef({
     desc: "PostgreSQL password",
     example: "app",
@@ -218,7 +213,7 @@ export async function main(
   const product = env.APP_PRODUCT;
 
   if (command === "purge") {
-    const client = new pg.Client(connectionConfig(connectionString, env.DB_PASSWORD));
+    const client = new pg.Client(databaseConnection({ ...env, DB_URL: connectionString }));
     await client.connect();
     try {
       const r = await purgeSeed(client, env, profile);
@@ -257,7 +252,7 @@ export async function main(
       ...(connectionString
         ? {
             onProvisioned: async (links: readonly SeedSubjectLink[]) => {
-              const pool = new pg.Pool(connectionConfig(connectionString, env.DB_PASSWORD));
+              const pool = new pg.Pool(databaseConnection({ ...env, DB_URL: connectionString }));
               try {
                 const r = await linkSeedSubjects({
                   kernel: new PgKernel({ pool }),
@@ -281,7 +276,7 @@ export async function main(
     platformSeedModule,
     ...(values.modules ? await importNamed<SeedModule[]>(values.modules, "seedModules") : []),
   ];
-  const pool = new pg.Pool(connectionConfig(connectionString, env.DB_PASSWORD));
+  const pool = new pg.Pool(databaseConnection({ ...env, DB_URL: connectionString }));
   try {
     const report = await runSeed({
       kernel: new PgKernel({ pool }),
