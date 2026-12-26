@@ -4426,6 +4426,8 @@ const def: SettingDef = {
 
 **PR-FBX-1012** was there already: `scheduleApproved` (§7ma).
 
+**A sign-out ends the whole browser (PR-FBX-1013, R1-D-652; patch of `connectors`).** `signOut(claims)` keeps the browser known for 30 days (§7mu), so use it in place of `revokeDevice` for the ordinary sign-out. From this release it also ends every other live session on the same key, such as an earlier sign-in in a second tab; `revokeDevice` does so too. If it throws, one of them may still be live: say so and let the person try again. Take the release soon.
+
 ## 7mz. Payment pages, settlements and billing events (minor of `contracts`, `connectors`; PR-OH-41, PR-OH-42, PR-OH-43; R1-D-644, R1-D-645, R1-D-646)
 
 **Nothing here has met Razorpay itself yet.** It is tested against a stand-in that answers as Razorpay's public documents say. A run with their test account comes first (issue #38).

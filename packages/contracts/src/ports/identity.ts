@@ -733,14 +733,16 @@ export interface CustomerIdentityPort extends Port {
   listDevices(tenantId: string, userId: string): Promise<CustomerDevice[]>;
   /**
    * The customer unbinds the device: it is signed out (its tokens are refused within 60 s and its
-   * refresh token is dead) and deleted at once (owner answer #86).
+   * refresh token is dead) and deleted at once (owner answer #86). A device is its key: every
+   * other live session on the same key, such as a second tab's, ends with it (PR-FBX-1013).
    */
   revokeDevice(tenantId: string, userId: string, deviceId: string): Promise<void>;
   /**
    * The ordinary sign-out of the calling session (Operations Hub PR-OH-40): its tokens are refused
    * and it leaves the list of devices, as with `revokeDevice`. The thumbprint of its key stays known
    * for `int.identity.customer.retention.signed_out_key_days`, so that the same browser is not
-   * counted among strangers when it asks for the next code. Signed out already: nothing happens. Use
+   * counted among strangers when it asks for the next code. Every live session on the same key
+   * ends with it, a second tab's included (PR-FBX-1013). Signed out already: nothing happens. Use
    * `revokeDevice` for "remove this device". Optional: an adapter without it refuses with
    * IPB-PORT-001 `unsupported`.
    */

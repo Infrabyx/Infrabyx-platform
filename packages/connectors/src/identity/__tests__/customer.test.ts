@@ -509,6 +509,40 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     await make({ signedOutKeyDays: 0 }).signOut(await signIn());
     expect(await kept(a.sub)).toBe(0);
 
+    // A second tab signed in with the same key: one sign-out ends both, and the key stays known.
+    const first = await signIn();
+    const elsewhere = await signIn(testDevice());
+    const tab = await signIn();
+    expect(first.deviceId).not.toBe(tab.deviceId);
+    const jkt = (await store.listDevices("tnt_a", a.sub)).find((x) => x.id === tab.deviceId)!.jkt;
+    expect((await store.activeDevice("tnt_a", a.sub, jkt))?.jkt).toBe(jkt);
+    await p.signOut(tab);
+    expect(await store.activeDevice("tnt_a", a.sub, jkt)).toBeUndefined();
+    expect((await store.listDevices("tnt_a", a.sub)).map((x) => x.id)).toEqual([
+      elsewhere.deviceId,
+    ]);
+    expect(await kept(a.sub)).toBe(1);
+    // From the older tab as well, and when one session fails to end the other still does.
+    const older = await signIn();
+    await signIn();
+    const end = store.revokeDevice.bind(store);
+    store.revokeDevice = async (t2, id, ...rest) => {
+      if (id !== older.deviceId) throw new Error("the database is away");
+      return end(t2, id, ...rest);
+    };
+    await expect(p.signOut(older)).rejects.toThrow(/away/);
+    store.revokeDevice = end;
+    expect((await store.listDevices("tnt_a", a.sub)).map((x) => x.id)).not.toContain(
+      older.deviceId,
+    );
+    await p.signOutEverywhere("tnt_a", a.sub);
+    // Removing the device ends every session on its key too, and forgets it.
+    const one = await signIn();
+    await signIn();
+    await p.revokeDevice("tnt_a", one.sub, one.deviceId);
+    expect(await store.listDevices("tnt_a", a.sub)).toEqual([]);
+    expect(await kept(a.sub)).toBe(0);
+
     // When the key cannot be kept the person is signed out all the same, and the row goes.
     const keep = store.knownKeys.keep;
     store.knownKeys.keep = async () => {

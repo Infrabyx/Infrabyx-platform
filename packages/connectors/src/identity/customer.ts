@@ -3109,7 +3109,34 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         detail: "no such device for this customer",
         meta: { reason: "not_found", definite: true },
       });
-    await this.unbind(d);
+    await this.endAll([...(await this.sameKey(d)), d], (x) => this.unbind(x));
+  }
+
+  /**
+   * The other live sessions on a device's key (PR-FBX-1013). A key that signs in again, as in a
+   * second tab, has a row for each time, and a request is matched by its key: a row left live would
+   * let the signed-out browser go on.
+   */
+  private async sameKey(d: DeviceRecord): Promise<DeviceRecord[]> {
+    return (await this.base.store.listDevices(d.tenantId, d.userId)).filter(
+      (x) => x.id !== d.id && x.jkt === d.jkt && x.revokedAt === undefined,
+    );
+  }
+
+  /** Every one tried, in order; then what failed is thrown. */
+  private async endAll(
+    devices: readonly DeviceRecord[],
+    end: (d: DeviceRecord) => Promise<void>,
+  ): Promise<void> {
+    const errors: unknown[] = [];
+    for (const d of devices)
+      try {
+        await end(d);
+      } catch (e) {
+        errors.push(e);
+      }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "some sessions were not signed out");
   }
 
   async signOutEverywhere(tenantId: string, userId: string): Promise<{ signedOut: number }> {
@@ -3139,20 +3166,25 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
 
   /**
    * The ordinary sign-out (PR-OH-40; OWNER-QUESTIONS #358, R1-D-637). What is kept is the key's
-   * thumbprint, so that the same browser is not a stranger's when it asks for the next code.
+   * thumbprint, so that the same browser is not a stranger's when it asks for the next code. Every
+   * live session on that key ends with it (PR-FBX-1013).
    */
   async signOut(c: CustomerLoginClaims): Promise<void> {
     const { store } = this.base;
     const d = (await store.listDevices(c.tid, c.sub)).find((x) => x.id === c.deviceId);
     if (!d) return;
-    if (!store.knownKeys || this.s.signedOutKeyDays === 0) return this.unbind(d);
-    await this.revoke(d, "sign_out");
-    try {
-      await store.knownKeys.keep(c.tid, d.id, this.now);
-    } catch {
-      // Signed out it is; rather forget the browser than keep its whole row.
-      await store.deleteDevice(c.tid, d.id, "unbound");
-    }
+    const { knownKeys } = store;
+    // The calling session last, so that its key is kept after the others forgot it.
+    await this.endAll([...(await this.sameKey(d)), d], async (x) => {
+      if (x.id !== d.id || !knownKeys || this.s.signedOutKeyDays === 0) return this.unbind(x);
+      await this.revoke(x, "sign_out");
+      try {
+        await knownKeys.keep(c.tid, x.id, this.now);
+      } catch {
+        // Signed out it is; rather forget the browser than keep its whole row.
+        await store.deleteDevice(c.tid, x.id, "unbound");
+      }
+    });
   }
 
   private async unbind(d: DeviceRecord): Promise<void> {

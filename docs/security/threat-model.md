@@ -3751,6 +3751,7 @@ After an ordinary sign-out the thumbprint of the browser's key stays for up to 3
 - **T (it is kept longer than allowed):** the setting only shortens the 30 days, and an older key counts as a stranger's even before the job has deleted it. "Remove this device", "sign out everywhere", a revocation for a security reason, a
   change of login or factor and the end of the account delete it at once.
 - **S (the next user of a shared browser):** gets the known device's part of the codes for that account, not the account. Nobody is told that the browser is known.
+- **S (a session that outlives the sign-out; PR-FBX-1013, R1-D-652):** a browser that signed in twice has one key and two sessions. A sign-out and "remove this device" end every live session on that key; if one cannot be ended, the call fails instead of saying that it is done.
 - **R:** every deletion is in the ledger with a hash of the account.
 
 ### 3.346 More kinds of evidence, and files inside files (PR-EQ-055, R1-D-638)
