@@ -6,11 +6,14 @@
 --   * `tenancy.erasure`, `erasure_approval`, `erasure_step`: one request, who approved it, and how far
 --     its run came. Ids and counts only. The triggers hold the rules for SQL that goes round the
 --     service: other people than the one who asked, two of them for a workspace; 72 hours, seven days
---     for a workspace; 30 days closed; a start by one of the checkers, after the entry in the register
---     was written; a cancellation until then; and nothing is ever deleted here.
+--     for a workspace; 30 days closed; a start by one of the checkers; a cancellation until then; no
+--     batch before the entry in the register was written; and nothing is ever deleted here.
 --   * `tenancy.erasure_register`: the platform's copy of the register whose files are in STORAGE.
 --   * `tenancy.erasure_restore`: the mark that the database was restored.
 --   * `tenancy.erasure_lock()`: the lock that placing a hold and deleting a batch share.
+-- What PostgreSQL cannot check: the signature of a file of the register. After a restore the service
+-- compares every entry with its file. Whoever can write SQL as the app role in the name of a security
+-- officer could mark a restore and write a false entry; both are in the audit ledger.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
@@ -25,7 +28,7 @@ create function tenancy.membership_roles_since() returns trigger
     v_out  jsonb := '{}'::jsonb;
   begin
     foreach v_role in array coalesce(new.roles, '{}') loop
-      if tg_op = 'UPDATE' and v_role = any (old.roles) then
+      if tg_op = 'UPDATE' and new.user_id = old.user_id and new.tenant_id = old.tenant_id and v_role = any (old.roles) then
         if old.roles_since ? v_role then
           v_out := v_out || jsonb_build_object(v_role, old.roles_since -> v_role);
         end if;
@@ -127,18 +130,6 @@ revoke all on function tenancy.erasure_register_rules() from public;
 create trigger erasure_register_rules before insert or update on tenancy.erasure_register
   for each row execute function tenancy.erasure_register_rules();
 
--- Whether the register holds this erasure as opened, and its file was written. For the trigger below,
--- which runs in the tenant's own context.
-create function tenancy.erasure_registered(p_no bigint, p_erasure text, p_tenant text) returns boolean
-  language sql stable security definer set search_path = pg_catalog
-  as $$
-    select exists (select 1 from tenancy.erasure_register r
-      where r.no = p_no and r.erasure_id = p_erasure and r.phase = 'open' and r.written_at is not null
-        and r.entry ->> 'tenant_id' = p_tenant and p_tenant = current_setting('app.tenant_id', true))
-  $$;
-revoke all on function tenancy.erasure_registered(bigint, text, text) from public;
-grant execute on function tenancy.erasure_registered(bigint, text, text) to app_rw;
-
 create table tenancy.erasure_restore (
   id         text        primary key check (id ~ '^rmk_[0-9A-HJKMNP-TV-Z]{26}$'),
   tenant_id  text        not null references tenancy.tenant (id) check (tenant_id = 'tnt_platform'),
@@ -163,6 +154,80 @@ create policy erasure_restore_platform on tenancy.erasure_restore for all
 revoke all on tenancy.erasure_restore from public;
 grant select, insert, update (ended_at, ended_by) on tenancy.erasure_restore to app_rw;
 grant select on tenancy.erasure_restore to app_ro;
+
+-- The three questions below are asked from a tenant's own context and answered from the platform's
+-- rows. They set the platform's context for one query, because the owner of a function is under the
+-- forced row-level security too, unless it may bypass it.
+
+-- The entry of this erasure in the register, once its file was written.
+create function tenancy.erasure_register_entry(p_no bigint, p_erasure text, p_tenant text) returns jsonb
+  language plpgsql volatile security definer set search_path = pg_catalog
+  as $$
+  declare
+    v_tenant text := coalesce(current_setting('app.tenant_id', true), '');
+    v_scope  text := coalesce(current_setting('app.scope', true), '');
+    v_entry  jsonb;
+  begin
+    if p_tenant is distinct from v_tenant then
+      return null;
+    end if;
+    perform set_config('app.tenant_id', 'tnt_platform', true), set_config('app.scope', 'platform', true);
+    select r.entry into v_entry from tenancy.erasure_register r
+      where r.no = p_no and r.erasure_id = p_erasure and r.phase = 'open' and r.written_at is not null
+        and r.entry ->> 'tenant_id' = p_tenant;
+    perform set_config('app.tenant_id', v_tenant, true), set_config('app.scope', v_scope, true);
+    return v_entry;
+  end
+  $$;
+revoke all on function tenancy.erasure_register_entry(bigint, text, text) from public;
+grant execute on function tenancy.erasure_register_entry(bigint, text, text) to app_rw;
+
+-- Whether a restore is marked and not settled.
+create function tenancy.erasure_restoring() returns boolean
+  language plpgsql volatile security definer set search_path = pg_catalog
+  as $$
+  declare
+    v_tenant text := coalesce(current_setting('app.tenant_id', true), '');
+    v_scope  text := coalesce(current_setting('app.scope', true), '');
+    v_yes    boolean;
+  begin
+    perform set_config('app.tenant_id', 'tnt_platform', true), set_config('app.scope', 'platform', true);
+    v_yes := exists (select 1 from tenancy.erasure_restore m where m.ended_at is null);
+    perform set_config('app.tenant_id', v_tenant, true), set_config('app.scope', v_scope, true);
+    return v_yes;
+  end
+  $$;
+revoke all on function tenancy.erasure_restoring() from public;
+grant execute on function tenancy.erasure_restoring() to app_rw;
+
+-- Whether the caller is on the list of people with this role since before p_before. Null for a tenant's
+-- person whom `tenancy.membership` does not know: a product may keep its people elsewhere, and then
+-- the service alone checks them.
+create function tenancy.erasure_role_held(p_via text, p_role text, p_before timestamptz) returns boolean
+  language plpgsql volatile security definer set search_path = pg_catalog
+  as $$
+  declare
+    v_tenant text := coalesce(current_setting('app.tenant_id', true), '');
+    v_scope  text := coalesce(current_setting('app.scope', true), '');
+    v_actor  text := current_setting('app.actor_id', true);
+    v_held   boolean;
+  begin
+    if p_via = 'platform' then
+      perform set_config('app.tenant_id', 'tnt_platform', true), set_config('app.scope', 'platform', true);
+    end if;
+    select u.type = 'user' and u.status = 'active' and p_role = any (m.roles)
+           and coalesce((m.roles_since ->> p_role)::timestamptz <= p_before, true)
+      into v_held
+      from tenancy.membership m join tenancy."user" u on u.id = m.user_id
+      where m.tenant_id = case p_via when 'platform' then 'tnt_platform' else v_tenant end
+        and (u.id = v_actor or u.idp_subject = v_actor)
+      limit 1;
+    perform set_config('app.tenant_id', v_tenant, true), set_config('app.scope', v_scope, true);
+    return case when v_held is null and p_via = 'platform' then false else v_held end;
+  end
+  $$;
+revoke all on function tenancy.erasure_role_held(text, text, timestamptz) from public;
+grant execute on function tenancy.erasure_role_held(text, text, timestamptz) to app_rw;
 
 -- ---- one erasure
 
@@ -201,7 +266,8 @@ create table tenancy.erasure (
   report            jsonb,
   repeated          boolean     not null default false,
   check (num_nulls(closed_at, closed_by, purge_at) in (0, 3)),
-  check (num_nulls(started_at, started_by, register_no, cutoff) in (0, 4)),
+  check (num_nulls(started_at, started_by, cutoff) in (0, 3)),
+  check (register_no is null or started_at is not null),
   check (num_nulls(ended_at, ended_by, end_state) in (0, 3)),
   check ((held_at is null) = (held_why is null)),
   check (closed_at is null or opens_at is not null),
@@ -244,7 +310,7 @@ comment on column tenancy.erasure.end_state is 'dataclass:INTERNAL';
 comment on column tenancy.erasure.report is 'dataclass:INTERNAL';
 comment on column tenancy.erasure.repeated is 'dataclass:INTERNAL';
 create index erasure_open_idx on tenancy.erasure (tenant_id, id) where ended_at is null;
-create unique index erasure_one_workspace on tenancy.erasure (tenant_id) where kind = 'workspace' and ended_at is null;
+create unique index erasure_one_workspace on tenancy.erasure (tenant_id) where kind = 'workspace' and ended_at is null and not repeated;
 create index erasure_targets_idx on tenancy.erasure using gin (targets);
 alter table tenancy.erasure enable row level security;
 alter table tenancy.erasure force row level security;
@@ -337,7 +403,10 @@ create function tenancy.erasure_approval_rules() returns trigger
     if not found then
       raise exception 'no such erasure' using errcode = '42501';
     end if;
-    if current_setting('app.action', true) = 'tenancy.erasure.repeat' and e.repeated and e.ended_at is null then
+    if current_setting('app.action', true) = 'tenancy.erasure.repeat' and e.repeated and e.ended_at is null
+       and exists (select 1 from jsonb_array_elements(
+                     tenancy.erasure_register_entry(e.register_no, e.id, e.tenant_id) #> '{evidence,approved}') a
+                    where a ->> 'by' = new.person_id and a ->> 'via' = new.via) then
       return new;
     end if;
     if current_setting('app.action', true) is distinct from 'tenancy.erasure.approve'
@@ -357,7 +426,7 @@ create function tenancy.erasure_approval_rules() returns trigger
        or e.requested_at <= clock_timestamp() - interval '14 days' then
       raise exception 'the request no longer waits for an approval' using errcode = '42501';
     end if;
-    if new.role_since > e.requested_at then
+    if new.role_since > e.requested_at or not tenancy.erasure_role_held(new.via, new.role, e.requested_at) then
       raise exception 'a checker held the role before the request' using errcode = '42501', detail = 'role_since';
     end if;
     if new.proof_at not between clock_timestamp() - interval '6 minutes' and clock_timestamp() + interval '1 minute' then
@@ -377,7 +446,7 @@ create function tenancy.erasure_step_rules() returns trigger
   begin
     if current_setting('app.action', true) is distinct from 'tenancy.erasure.batch'
        or not exists (select 1 from tenancy.erasure e where e.id = new.erasure_id and e.tenant_id = new.tenant_id
-                       and e.started_at is not null and e.ended_at is null and e.held_at is null)
+                       and e.register_no is not null and e.ended_at is null and e.held_at is null)
        or (tg_op = 'UPDATE' and ((new.erasure_id, new.tenant_id, new.place) is distinct from (old.erasure_id, old.tenant_id, old.place)
                                  or new.erased < old.erased)) then
       raise exception 'progress is written by a run that goes on' using errcode = '42501';
@@ -389,6 +458,33 @@ create function tenancy.erasure_step_rules() returns trigger
 revoke all on function tenancy.erasure_step_rules() from public;
 create trigger erasure_step_rules before insert or update on tenancy.erasure_step
   for each row execute function tenancy.erasure_step_rules();
+
+-- What is repeated after a restore is what the register holds, to the letter, with the evidence that it
+-- was approved by enough others and started after its wait; and only while the restore is marked.
+create function tenancy.erasure_repeats(n tenancy.erasure) returns boolean
+  language plpgsql volatile security invoker set search_path = pg_catalog
+  as $$
+  declare
+    r jsonb := tenancy.erasure_register_entry(n.register_no, n.id, n.tenant_id);
+    v jsonb := r -> 'evidence';
+  begin
+    return coalesce(r is not null and tenancy.erasure_restoring()
+      and tenancy.erasure_acts_as('platform', array['PLT_SECURITY_OFFICER'])
+      and n.repeated and n.ended_at is null and n.held_at is null and n.started_at is not null
+      and n.kind = r ->> 'kind' and n.product = r ->> 'product' and n.decision = r ->> 'decision'
+      and to_jsonb(n.targets) = r -> 'targets' and n.cutoff = (r ->> 'cutoff')::timestamptz
+      and n.requested_by = v #>> '{asked,by}' and n.started_by = v #>> '{started,by}'
+      and n.opens_at = (v #>> '{closed,opens_at}')::timestamptz
+      and n.closed_at = (v #>> '{closed,at}')::timestamptz and n.closed_at >= n.opens_at
+      and n.purge_at = (v #>> '{closed,purge_at}')::timestamptz
+      and (v #>> '{started,at}')::timestamptz >= n.purge_at
+      and n.checkers <= (select count(distinct a ->> 'by') from jsonb_array_elements(v -> 'approved') a
+                          where a ->> 'by' <> n.requested_by
+                            and a ->> 'by' is distinct from v #>> '{asked,subject}'), false);
+  end
+  $$;
+revoke all on function tenancy.erasure_repeats(tenancy.erasure) from public;
+grant execute on function tenancy.erasure_repeats(tenancy.erasure) to app_rw;
 
 create function tenancy.erasure_rules() returns trigger
   language plpgsql security invoker set search_path = pg_catalog
@@ -407,9 +503,7 @@ create function tenancy.erasure_rules() returns trigger
       raise exception 'an erasure is written by somebody' using errcode = '42501';
     end if;
     if tg_op = 'INSERT' then
-      if act = 'tenancy.erasure.repeat' and tenancy.erasure_acts_as('platform', array['PLT_SECURITY_OFFICER'])
-         and new.repeated and new.ended_at is null and new.started_at is not null and new.held_at is null
-         and tenancy.erasure_registered(new.register_no, new.id, new.tenant_id) then
+      if act = 'tenancy.erasure.repeat' and tenancy.erasure_repeats(new) then
         return new;
       end if;
       if act <> 'tenancy.erasure.request' or new.repeated or new.requested_by <> actor
@@ -426,10 +520,14 @@ create function tenancy.erasure_rules() returns trigger
       return new;
     end if;
 
-    if old.ended_at is not null then
+    -- The register knows better than a restored database: what was purged was not cancelled.
+    if old.ended_at is not null and not (act = 'tenancy.erasure.repeat' and old.started_at is null) then
       raise exception 'an erasure that has ended never changes' using errcode = '42501';
     end if;
-    select count(*), max(a.approved_at), bool_or(a.person_id = actor) into v_count, v_last, v_mine
+    select count(*), max(a.approved_at), bool_or(a.person_id = actor and tenancy.erasure_acts_as(a.via,
+             case a.via when 'platform' then array['PLT_SUPER_ADMIN', 'PLT_SECURITY_OFFICER']
+                        else array['ORG_OWNER', 'ORG_ADMIN', 'ORG_CHECKER'] end))
+      into v_count, v_last, v_mine
       from tenancy.erasure_approval a where a.erasure_id = old.id;
     v_mine := coalesce(v_mine, false);
 
@@ -464,23 +562,31 @@ create function tenancy.erasure_rules() returns trigger
       new.closed_at := now_;
       new.purge_at := greatest(new.purge_at, now_ + interval '30 days');
     when 'tenancy.erasure.start' then
-      v_free := array['started_at', 'started_by', 'register_no', 'cutoff'];
+      v_free := array['started_at', 'started_by', 'cutoff'];
       if old.started_at is not null or not v_mine or new.started_by is distinct from actor
          or v_count < old.checkers or old.closed_at is null
          or now_ < old.purge_at or now_ >= old.purge_at + interval '14 days'
          or old.told_purge_at is null or old.told_purge_at > now_ - interval '48 hours'
-         or not tenancy.erasure_registered(new.register_no, old.id, old.tenant_id) then
-        raise exception 'a checker starts the purge after the 30 days, its message and its entry in the register'
-          using errcode = '42501';
+         or tenancy.erasure_restoring() then
+        raise exception 'a checker starts the purge after the 30 days and its message' using errcode = '42501';
       end if;
       new.started_at := now_;
+      -- In whole milliseconds, as the register holds it.
+      new.cutoff := date_trunc('milliseconds', now_);
+    when 'tenancy.erasure.register' then
+      v_free := array['register_no'];
+      if old.started_at is null or old.register_no is not null
+         or not coalesce((select r ->> 'kind' = old.kind and r ->> 'product' = old.product
+                             and r -> 'targets' = to_jsonb(old.targets) and (r ->> 'cutoff')::timestamptz = old.cutoff
+                            from tenancy.erasure_register_entry(new.register_no, old.id, old.tenant_id) r), false) then
+        raise exception 'a purge that was started gets the number of its entry in the register' using errcode = '42501';
+      end if;
     when 'tenancy.erasure.repeat' then
       -- The database was restored to a day before the purge, which the register holds.
       v_free := array['opens_at', 'told_request_at', 'told_close_at', 'told_purge_at', 'closed_at', 'closed_by',
-                      'purge_at', 'started_at', 'started_by', 'register_no', 'cutoff', 'repeated'];
-      if old.started_at is not null or new.started_at is null or not new.repeated
-         or not tenancy.erasure_acts_as('platform', array['PLT_SECURITY_OFFICER'])
-         or not tenancy.erasure_registered(new.register_no, old.id, old.tenant_id) then
+                      'purge_at', 'started_at', 'started_by', 'register_no', 'cutoff', 'repeated',
+                      'ended_at', 'ended_by', 'end_state'];
+      if old.started_at is not null or not tenancy.erasure_repeats(new) then
         raise exception 'only what the register holds is repeated' using errcode = '42501';
       end if;
     when 'tenancy.erasure.batch' then
@@ -490,9 +596,19 @@ create function tenancy.erasure_rules() returns trigger
       end if;
     when 'tenancy.erasure.end' then
       v_free := array['ended_at', 'ended_by', 'end_state', 'report'];
-      if old.started_at is null or old.held_at is not null
-         or coalesce(new.end_state, '') not in ('done', 'incomplete') then
-        raise exception 'a purge ends as done or as incomplete' using errcode = '42501';
+      if old.register_no is null or old.held_at is not null
+         or coalesce(new.end_state, '') not in ('done', 'incomplete')
+         or new.report #>> '{report,erasure_id}' is distinct from old.id
+         or new.report #>> '{report,state}' is distinct from new.end_state
+         or exists (select 1 from jsonb_array_elements(old.plan) p
+                     where p ->> 'does' = 'erase' and not exists
+                           (select 1 from tenancy.erasure_step s
+                             where s.erasure_id = old.id and s.place = p ->> 'place' and s.finished))
+         or (new.end_state = 'done' and exists
+              (select 1 from jsonb_array_elements(new.report #> '{report,places}') p
+                where not (p ->> 'does' = 'stay' or (p ->> 'does' = 'erase' and p ->> 'left' is not distinct from '0')))) then
+        raise exception 'a purge ends when every place was gone through, as done only when nothing is left'
+          using errcode = '42501';
       end if;
       new.ended_at := now_;
     when 'tenancy.erasure.cancel' then

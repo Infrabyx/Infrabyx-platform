@@ -70,8 +70,11 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // Staff elevation (tenancy/0043, R1-D-560): the modules and access of an open grant, only to its own
   // actor in its own tenant.
   "tenancy.elevation_scope",
-  // Whether the register holds this erasure of this tenant as opened (tenancy/0051; R1-D-667).
-  "tenancy.erasure_registered",
+  // For the triggers of an erasure (tenancy/0052; R1-D-667): the entry of the register for an erasure
+  // of the transaction's own tenant; whether a restore is marked; whether the caller holds a role.
+  "tenancy.erasure_register_entry",
+  "tenancy.erasure_restoring",
+  "tenancy.erasure_role_held",
   // One row's captured changes (audit/0014, R1-D-650): the transaction's own tenant's, as the
   // table's own policy lets both roles read them; nothing without a tenant.
   "audit.row_changes",

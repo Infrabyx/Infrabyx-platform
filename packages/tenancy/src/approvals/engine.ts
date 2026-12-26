@@ -30,6 +30,7 @@ import {
 } from "@infrabyx/contracts/tiers";
 import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, newId, type SecretKey } from "@infrabyx/crypto";
+import { joinsAmbient } from "../ambient.js";
 import { inApprovedRun } from "../approved-run.js";
 import { isAgentPrincipal } from "../context.js";
 import {
@@ -522,10 +523,6 @@ function storedDiff(
   const fields = new Set([...Object.keys(diff.before ?? {}), ...Object.keys(diff.after)]);
   return { fields: [...fields].sort() };
 }
-
-/** Whether a mutation of `ctx` would join an ambient one; a kernel without ambient ones never does. */
-const joinsAmbient = (kernel: MutationKernel, ctx: KernelContext): boolean =>
-  (kernel as { joinsAmbient?: (c: KernelContext) => boolean }).joinsAmbient?.(ctx) === true;
 
 export function riskPolicyFor(action: string, risk: Risk): RiskPolicy {
   return action === TENANT_DELETE_ACTION ? TENANT_DELETE_POLICY : RISK_POLICY[risk];

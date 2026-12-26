@@ -5,11 +5,15 @@
 //   in_step    the last entry of the database is there and as written, and no later file exists.
 //   ahead      a later file exists: the database was restored to an earlier day.
 //   not_known  the register is empty, or a file is missing, changed or unreadable. Never "nothing to do".
+// An entry `open` is written after a person started the purge and before the first deletion, so what
+// has one is always to be repeated after a restore. Files are never expired: one that is gone makes
+// the register unknown.
 import type { ErasureEndState, ErasureRegisterEntry, ErasureSignature } from "@infrabyx/contracts";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { storageKey, type KmsPort, type StoragePort } from "@infrabyx/contracts/ports";
 import { canonicalDigest, canonicalize, fromBase64Url, signRecord } from "@infrabyx/crypto";
+import { joinsAmbient } from "../ambient.js";
 import { PLATFORM_TENANT_ID } from "../context.js";
 import { assertPlatformPerson } from "../platform-people.js";
 
@@ -23,6 +27,8 @@ export interface ErasureRegisterOptions {
   kms: KmsPort;
   /** The signing key (ECDSA P-256), such as the one of the audit anchors. */
   signingKeyId: string;
+  /** Keys that signed earlier files. Name the old key here when `signingKeyId` changes, and keep it. */
+  earlierKeyIds?: readonly string[];
   /** How long the files are locked: longer than any backup of the database is kept. */
   retainDays: number;
   now?: () => number;
@@ -46,6 +52,8 @@ const DAY = 86_400_000;
 const MODULE = "erasure_register";
 /** A register of this many entries is far beyond any use; the search for the next file ends there. */
 const MAX_NO = 9_999_999_999;
+/** How far beyond the last entry a file is looked for, so that one that is missing hides no later one. */
+const LOOK_AHEAD = 5;
 
 /** The job's own context: it can read and write the register, and take no part in an erasure. */
 export const erasureRegisterContext = (principalId = "svc_erasure_register"): KernelContext => ({
@@ -69,6 +77,11 @@ export class ErasureRegister {
   constructor(private readonly o: ErasureRegisterOptions) {
     if (!(Number.isInteger(o.retainDays) && o.retainDays >= 90 && o.retainDays <= 3650))
       throw new RangeError("the files of the register are kept for 90 to 3,650 days");
+  }
+
+  /** For how many days a file is locked. */
+  get retainDays(): number {
+    return this.o.retainDays;
   }
 
   private now(): Date {
@@ -97,13 +110,14 @@ export class ErasureRegister {
       (no === 0) !== (e.phase === "first")
     )
       throw unknown(`entry ${no} is not an entry of this register`);
-    // By this key alone: a key that the file names itself proves nothing.
-    const { alg, value } = f.signature ?? {};
+    // Only by the keys that were given: another key that the file names itself proves nothing.
+    const { alg, value, key_id } = f.signature ?? {};
     if (
       alg !== "ecdsa-p256-sha256" ||
       typeof value !== "string" ||
+      ![this.o.signingKeyId, ...(this.o.earlierKeyIds ?? [])].includes(key_id) ||
       !(await this.o.kms.verify(
-        this.o.signingKeyId,
+        key_id,
         new TextEncoder().encode(canonicalize(e)),
         fromBase64Url(value),
         alg,
@@ -119,12 +133,49 @@ export class ErasureRegister {
       .then((r) => r.rows[0]);
   }
 
+  /** The next file after `no`, or null. A later file without the next one: something is missing. */
+  async next(no: number): Promise<ErasureRegisterEntry | null> {
+    const found = await Promise.all(
+      Array.from({ length: LOOK_AHEAD }, (_, i) => this.read(no + 1 + i)),
+    );
+    if (found[0] === null && found.some((f) => f !== null))
+      throw unknown(`entry ${no + 1} is missing`);
+    return found[0] ?? null;
+  }
+
+  /** Whether a restore is marked and not settled. */
+  async restoring(): Promise<boolean> {
+    const r = await this.o.kernel.read(this.ctx, (tx) =>
+      tx.query("select 1 from tenancy.erasure_restore where ended_at is null limit 1"),
+    );
+    return r.rows.length > 0;
+  }
+
+  /** Every entry of the database is compared with its file, and each file with the one before it. */
+  async verify(): Promise<void> {
+    const { rows } = await this.o.kernel.read(this.ctx, (tx) =>
+      tx.query<Row>("select * from tenancy.erasure_register order by no"),
+    );
+    if (!rows.length) throw unknown("it was never opened");
+    let previous: string | null = null;
+    for (const [i, r] of rows.entries()) {
+      const no = Number(r.no);
+      const file = await this.read(no);
+      // Only the last one may be waiting for its file.
+      if (!file && r.written_at === null && i === rows.length - 1) break;
+      if (!file || no !== i || canonicalDigest(file) !== r.digest || file.previous !== previous)
+        throw unknown(`entry ${no} is missing, or is not the one the database knows`);
+      if (canonicalDigest(r.entry) !== r.digest) throw unknown(`entry ${no} was changed`);
+      previous = r.digest;
+    }
+  }
+
   /** Never throws for what it finds: whatever cannot be read is `not_known`. */
   async state(): Promise<ErasureRegisterState> {
     try {
       const last = await this.o.kernel.read(this.ctx, (tx) => this.last(tx));
       const no = last ? Number(last.no) : -1;
-      if ((await this.read(no + 1)) !== null) return "ahead";
+      if ((await this.next(no)) !== null) return "ahead";
       if (!last) return "not_known";
       const file = await this.read(no);
       // Reserved, and the process stopped before the file was written: the next entry finishes it.
@@ -149,15 +200,35 @@ export class ErasureRegister {
     });
   }
 
+  /** In step, and no restore under way: what every step of a person needs. */
+  async assertQuiet(): Promise<void> {
+    if (await this.restoring())
+      throw new IpbError("IPB-PORT-002", {
+        detail: "the database was restored: nothing goes on until the erasures have been repeated",
+        meta: { refusal: "restored" },
+      });
+    await this.assertInStep();
+  }
+
+  /** What is written here stays written when the caller's own transaction does not. */
+  private alone(): void {
+    if (joinsAmbient(this.o.kernel, this.ctx))
+      throw new Error("the erasure register is written outside of any other mutation");
+  }
+
   /**
    * Open the register once, before the first erasure. A person does it, because an empty register can
-   * also mean that the files are gone. It refuses when any entry is known.
+   * also mean that the files are gone. It refuses when any entry is known. After a marked restore it
+   * refuses too, unless the officer states that there never was one: `neverOpened`.
    */
-  async open(caller: KernelContext): Promise<void> {
+  async open(caller: KernelContext, o: { neverOpened?: true } = {}): Promise<void> {
     assertPlatformPerson(caller, "PLT_SECURITY_OFFICER");
+    this.alone();
+    if (o.neverOpened !== true && (await this.restoring()))
+      throw unknown("the database was restored; look for the files first");
     if (await this.o.kernel.read(this.ctx, (tx) => this.last(tx)))
       throw unknown("it was opened before");
-    if (await this.read(0))
+    if (await this.next(-1))
       throw unknown("its files are there, and the database does not know them");
     await this.write(caller, { phase: "first" });
   }
@@ -166,6 +237,7 @@ export class ErasureRegister {
   async append(
     e: Omit<ErasureRegisterEntry, "format" | "no" | "previous" | "at"> & { erasure_id: string },
   ): Promise<{ no: number; entry: ErasureRegisterEntry }> {
+    this.alone();
     await this.assertInStep();
     return this.write(this.ctx, e);
   }
@@ -297,7 +369,7 @@ export class ErasureRegister {
     return this.o.kernel.read(this.ctx, async (tx) => {
       const r = await tx.query<{ erasure_id: string; tenant_id: string }>(
         `select o.erasure_id, o.entry ->> 'tenant_id' as tenant_id from tenancy.erasure_register o
-          where o.phase = 'open' and not exists
+          where o.phase = 'open' and o.written_at is not null and not exists
                 (select 1 from tenancy.erasure_register c where c.erasure_id = o.erasure_id and c.phase = 'close')
           order by o.no`,
       );
@@ -334,21 +406,24 @@ export class ErasureRegister {
       out.push(e);
       previous = canonicalDigest(e);
     }
+    if (await this.next(no - 1)) throw unknown(`entry ${no} appeared in the meantime`);
     return out;
   }
 
   /** Take over what `ahead` found, in the transaction of `tx` (platform scope). */
   async takeOver(tx: Tx, entries: readonly ErasureRegisterEntry[]): Promise<void> {
     await tx.query("select pg_advisory_xact_lock(hashtextextended('tenancy.erasure_register', 0))");
+    const last = await this.last(tx);
     for (const e of entries)
       await tx.query(
-        `insert into tenancy.erasure_register
-           (tenant_id, no, erasure_id, phase, entry, digest, previous, storage_key, retain_until, written_at)
-         values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, clock_timestamp())
-         on conflict (tenant_id, no) do update
-           set erasure_id = excluded.erasure_id, phase = excluded.phase, entry = excluded.entry,
-               digest = excluded.digest, retain_until = excluded.retain_until, written_at = excluded.written_at
-         where erasure_register.written_at is null`,
+        // An entry that was only reserved gives its place to the file that exists.
+        last?.written_at === null && Number(last.no) === e.no
+          ? `update tenancy.erasure_register set erasure_id = $3, phase = $4, entry = $5::jsonb, digest = $6,
+                    previous = $7, storage_key = $8, retain_until = $9, written_at = clock_timestamp()
+              where tenant_id = $1 and no = $2`
+          : `insert into tenancy.erasure_register
+               (tenant_id, no, erasure_id, phase, entry, digest, previous, storage_key, retain_until, written_at)
+             values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, clock_timestamp())`,
         [
           PLATFORM_TENANT_ID,
           e.no,

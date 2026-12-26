@@ -1,16 +1,16 @@
 // Erasing accounts, stored files and workspaces (docs/phases/R1-deletion-plan.md, approved
 // 24 Dec 2026; R1-D-667; IPB-02-24, -80, -81). This is what all kinds share; what one kind erases is
-// its `ErasureHandler`. The way of an erasure, each step checked again by PostgreSQL (tenancy/0051):
-//   request   one person asks; every owner is told.
+// its `ErasureHandler`. The way of an erasure, each step checked again by PostgreSQL (tenancy/0052):
+//   request   one person asks, with a fresh proof; every owner is told.
 //   approve   others approve, each with a fresh proof; the wait begins with the last one: 72 hours,
 //             seven days for a workspace.
 //   close     after the wait one of them closes the data. Nobody signs in and nothing is processed.
-//   start     30 days later one of them starts the purge, after its entry in the register outside
-//             the database was written.
-//   run       the job carries it on in batches, each with the checks again and under the lock that
-//             placing a hold takes too. It ends with a signed report, as done or as incomplete.
+//   start     30 days later one of them starts the purge. From here on it cannot be cancelled.
+//   run       first the entry in the register outside the database; without it nothing is erased.
+//             Then batches, each with the checks again and under the lock that placing a hold takes
+//             too. It ends with a signed report, as done or as incomplete.
 //   cancel    until the start, by who asked, any owner or a security officer, alone.
-// Off unless the platform setting and the product's own option both name the same decision.
+// What is refused is in the ledger too. Off unless the platform setting and the product's own option both name the same decision.
 import {
   ERASURE_CLOSED_DAYS,
   ERASURE_KINDS,
@@ -33,9 +33,16 @@ import {
   type SignedErasureReport,
 } from "@infrabyx/contracts";
 import { IpbError } from "@infrabyx/contracts/errors";
-import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import {
+  BUSINESS_ID_PATTERN,
+  type AuditSink,
+  type KernelContext,
+  type MutationKernel,
+  type Tx,
+} from "@infrabyx/contracts/kernel";
 import type { KmsPort, VerifiedClaims } from "@infrabyx/contracts/ports";
 import { canonicalize, newId, signRecord } from "@infrabyx/crypto";
+import { joinsAmbient } from "../ambient.js";
 import { PLATFORM_TENANT_ID } from "../context.js";
 import { ConflictError, NotFoundError } from "../errors.js";
 import { assertFreshSignIn } from "../fresh-proof.js";
@@ -133,6 +140,8 @@ interface Approval {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** The files of the register outlive every backup by at least this long. */
+const REGISTER_MARGIN_DAYS = 90;
 const PLACE = /^[a-z][a-z0-9_.:-]{0,127}$/;
 const date = (d: Date | null) => (d === null ? null : new Date(d));
 const refuse = (
@@ -190,6 +199,10 @@ export class Erasures {
       throw new RangeError("the product's id is needed");
     if (!(Number.isInteger(o.backupDays) && o.backupDays >= 0 && o.backupDays <= 3650))
       throw new RangeError("backupDays: how many days backups are kept, 0 to 3,650");
+    if (!(o.register.retainDays >= o.backupDays + REGISTER_MARGIN_DAYS))
+      throw new RangeError(
+        `the register is kept ${REGISTER_MARGIN_DAYS} days longer than any backup`,
+      );
     if (
       o.waitHours !== undefined &&
       !(Number.isInteger(o.waitHours) && o.waitHours >= 72 && o.waitHours <= 8760)
@@ -250,9 +263,23 @@ export class Erasures {
 
   // ---- the steps of people
 
-  async request(caller: KernelContext, input: ErasureRequestInput): Promise<Erasure> {
+  request(
+    caller: KernelContext,
+    claims: VerifiedClaims,
+    input: ErasureRequestInput,
+  ): Promise<Erasure> {
     const i = ErasureRequestInput.parse(input);
-    const ctx = this.inTenant(caller, i.tenantId);
+    return this.person("request", caller, { tenantId: i.tenantId }, (ctx) =>
+      this.doRequest(caller, ctx, claims, i),
+    );
+  }
+  private async doRequest(
+    caller: KernelContext,
+    ctx: KernelContext,
+    claims: VerifiedClaims,
+    i: ErasureRequestInput,
+  ): Promise<Erasure> {
+    this.proof(caller, claims);
     const via = viaOf(ctx);
     if (i.kind === "workspace" && (i.targets.length !== 1 || i.targets[0] !== i.tenantId))
       throw new RangeError("a workspace is asked for by its own id alone");
@@ -260,7 +287,7 @@ export class Erasures {
       throw new RangeError("one account is asked for at a time");
     const decision = await this.on(i.kind);
     const handler = this.handler(i.kind);
-    await this.o.register.assertInStep();
+    await this.o.register.assertQuiet();
     const me = await this.listed(ctx);
     await this.notAuthor(me);
     const role = roleHeldBefore(
@@ -279,8 +306,8 @@ export class Erasures {
         await lockErasures(tx);
         await this.clear(tx, i.kind, work);
         const twice = await tx.query(
-          "select 1 from tenancy.erasure where ended_at is null and (kind = 'workspace' or (kind = $1 and targets && $2::text[])) limit 1",
-          [i.kind, i.targets],
+          "select 1 from tenancy.erasure where ended_at is null and (kind = 'workspace' or targets && $1::text[]) limit 1",
+          [i.targets],
         );
         if (twice.rows.length) throw new ConflictError("an erasure of this is open already");
         const plan = checkPlaces(await handler.plan(tx, work));
@@ -322,12 +349,19 @@ export class Erasures {
     return this.get(caller, i.tenantId, id);
   }
 
-  async approve(
+  approve(
     caller: KernelContext,
     claims: VerifiedClaims,
     at: { tenantId: string; id: string },
   ): Promise<Erasure> {
-    const ctx = this.inTenant(caller, at.tenantId);
+    return this.person("approve", caller, at, (ctx) => this.doApprove(caller, ctx, claims, at));
+  }
+  private async doApprove(
+    caller: KernelContext,
+    ctx: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
     const proofAt = this.proof(caller, claims);
     const before = await this.peek(ctx, at.id);
     await this.still(before);
@@ -398,12 +432,19 @@ export class Erasures {
   }
 
   /** After the wait: nobody signs in, and nothing is shown, sent or processed from here on. */
-  async close(
+  close(
     caller: KernelContext,
     claims: VerifiedClaims,
     at: { tenantId: string; id: string },
   ): Promise<Erasure> {
-    const ctx = this.inTenant(caller, at.tenantId);
+    return this.person("close", caller, at, (ctx) => this.doClose(caller, ctx, claims, at));
+  }
+  private async doClose(
+    caller: KernelContext,
+    ctx: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
     this.proof(caller, claims);
     const before = await this.peek(ctx, at.id);
     await this.still(before);
@@ -437,49 +478,29 @@ export class Erasures {
   }
 
   /** 30 days after the closing: the purge begins, and from here on nothing brings it back. */
-  async start(
+  start(
     caller: KernelContext,
     claims: VerifiedClaims,
     at: { tenantId: string; id: string },
   ): Promise<Erasure> {
-    const ctx = this.inTenant(caller, at.tenantId);
+    return this.person("start", caller, at, (ctx) => this.doStart(caller, ctx, claims, at));
+  }
+  private async doStart(
+    caller: KernelContext,
+    ctx: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
     const proofAt = this.proof(caller, claims);
     const before = await this.peek(ctx, at.id);
     await this.still(before);
-    const evidence = await this.everybody(ctx, before);
+    await this.everybody(ctx, before);
     this.mine(ctx, before);
     const r = before.row;
     if (!r.closed_at || !r.purge_at || r.started_at)
       throw new ConflictError("the purge cannot be started now");
     this.open(r.purge_at);
     this.told(r.told_purge_at);
-    // Everything that could refuse is asked before the entry is written, and again after it.
-    const extra = await this.o.kernel.read(ctx, async (tx) => {
-      await this.clear(tx, r.kind, this.work(r));
-      return (await this.handler(r.kind).registerExtra?.(tx, this.work(r))) ?? {};
-    });
-    const cutoff = new Date(this.now());
-    const { no, entry } = await this.o.register.append({
-      phase: "open",
-      erasure_id: r.id,
-      tenant_id: r.tenant_id,
-      kind: r.kind,
-      product: r.product,
-      decision: r.decision,
-      targets: r.targets,
-      cutoff: cutoff.toISOString(),
-      evidence: {
-        ...evidence,
-        started: {
-          by: ctx.principal.id,
-          at: cutoff.toISOString(),
-          proof_at: proofAt.toISOString(),
-        },
-        plan: r.plan,
-        backup_days: r.backup_days,
-      },
-      extra,
-    });
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -488,29 +509,81 @@ export class Erasures {
         await this.clear(tx, now.row.kind, this.work(now.row));
         const row = await this.step(
           tx,
-          `update tenancy.erasure set started_at = clock_timestamp(), started_by = $2, register_no = $3, cutoff = $4
+          `update tenancy.erasure set started_at = clock_timestamp(), started_by = $2, cutoff = clock_timestamp()
             where id = $1 and started_at is null and ended_at is null returning *`,
-          // An entry of an earlier try keeps its cut-off: nothing newer than that is touched.
-          [at.id, ctx.principal.id, no, new Date(entry.cutoff!)],
+          [at.id, ctx.principal.id],
         );
-        await this.ledger(tx, "start", row, { register_no: no, cutoff: entry.cutoff });
+        await this.ledger(tx, "start", row, {
+          cutoff: new Date(row.cutoff!).toISOString(),
+          proof_at: proofAt.toISOString(),
+        });
       },
       { action: "tenancy.erasure.start" },
     );
+    // The job tries again when this fails. Until then nothing is erased.
+    await this.enter(ctx, at.id).catch(() => undefined);
     return this.get(caller, at.tenantId, at.id);
   }
 
+  /**
+   * The entry in the register, before the first deletion. It is written after the start, so that an
+   * entry always means a purge: one that a person started and nobody can cancel any more.
+   */
+  private async enter(ctx: KernelContext, id: string): Promise<void> {
+    const { row: r, approvals } = await this.peek(ctx, id);
+    if (r.register_no !== null) return;
+    const extra = await this.o.kernel.read(
+      ctx,
+      async (tx) => (await this.handler(r.kind).registerExtra?.(tx, this.work(r))) ?? {},
+    );
+    const { no } = await this.o.register.append({
+      phase: "open",
+      erasure_id: r.id,
+      tenant_id: r.tenant_id,
+      kind: r.kind,
+      product: r.product,
+      decision: r.decision,
+      targets: r.targets,
+      cutoff: new Date(r.cutoff!).toISOString(),
+      evidence: this.evidence(r, approvals),
+      extra,
+    });
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          "update tenancy.erasure set register_no = $2 where id = $1 and register_no is null",
+          [id, no],
+        );
+        await this.ledger(tx, "register", r, { register_no: no });
+      },
+      { action: "tenancy.erasure.register" },
+    );
+  }
+
   /** Until the start: who asked, any owner or a security officer, alone, also when it is switched off. */
-  async cancel(
+  cancel(
     caller: KernelContext,
     at: { tenantId: string; id: string },
     claims?: VerifiedClaims,
   ): Promise<Erasure> {
-    const ctx = this.inTenant(caller, at.tenantId);
+    return this.person("cancel", caller, at, (ctx) => this.doCancel(caller, ctx, at, claims));
+  }
+  private async doCancel(
+    caller: KernelContext,
+    ctx: KernelContext,
+    at: { tenantId: string; id: string },
+    claims?: VerifiedClaims,
+  ): Promise<Erasure> {
     const p = ctx.principal;
     if (p.type !== "user" || ctx.act || ctx.breakGlassGrantId || ctx.elevationGrantId)
       throw refuse("IPB-SEC-005", "a person cancels in their own name", "not_a_person");
     const before = await this.peek(ctx, at.id);
+    if (before.row.product !== this.o.product) throw new NotFoundError("the erasure");
+    // A restored database does not know what was purged since: the register says it first. A register
+    // that does not answer stops no cancellation, and what was purged is repeated all the same.
+    if ((await this.o.register.restoring()) || (await this.o.register.state()) === "ahead")
+      throw refuse("IPB-SEC-005", "the database was restored; the erasures go first", "restored");
     const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
     if (
       !samePersonRef(p, asker) &&
@@ -556,9 +629,6 @@ export class Erasures {
       { action: `tenancy.erasure.${action}` },
     );
     if (!row) return null;
-    // An entry of a start that was refused half-way must not be repeated after a restore. The job
-    // closes it when this fails.
-    await this.o.register.close(id, state).catch(() => undefined);
     await this.say(row, state);
     return row;
   }
@@ -575,31 +645,41 @@ export class Erasures {
     o: { batches?: number; size?: number } = {},
   ): Promise<Array<{ id: string; state: string; batches: number }>> {
     if (ctx.tenantId === PLATFORM_TENANT_ID) return [];
+    this.alone(ctx);
     const open = (
       await this.o.kernel.read(ctx, (tx) =>
         tx.query<Row>(
-          "select * from tenancy.erasure where ended_at is null order by requested_at, id",
+          "select * from tenancy.erasure where ended_at is null and product = $1 order by requested_at, id",
+          [this.o.product],
         ),
       )
     ).rows;
     let left = o.batches ?? 100;
     const out: Array<{ id: string; state: string; batches: number }> = [];
     const errors: unknown[] = [];
+    // After a restore an erasure can look as if it had never been started: then nothing lapses.
+    let quiet: Promise<boolean> | undefined;
     for (const r of open)
       try {
         const did = r.started_at
           ? await this.purge(ctx, r, left, o.size ?? 500)
-          : { state: await this.wait(ctx, r), batches: 0 };
+          : {
+              state: await this.wait(ctx, r, () => (quiet ??= this.quiet())),
+              batches: 0,
+            };
         left -= did.batches;
         out.push({ id: r.id, ...did });
       } catch (e) {
         errors.push(e);
+        // A purge that fails is held: after a restore the others can sign in, and it stays closed.
+        if (r.started_at) await this.fail(ctx, r.id).catch((x: unknown) => errors.push(x));
       }
     if (errors.length) throw errors[0];
     return out;
   }
 
-  private async wait(ctx: KernelContext, r: Row): Promise<string> {
+  private async wait(ctx: KernelContext, r: Row, quiet: () => Promise<boolean>): Promise<string> {
+    if (!(await quiet())) return "waiting";
     const now = this.now();
     const from = r.purge_at ?? r.opens_at ?? r.requested_at;
     if (now >= +from + ERASURE_LAPSE_DAYS * DAY)
@@ -612,6 +692,16 @@ export class Erasures {
     return "waiting";
   }
 
+  private quiet(): Promise<boolean> {
+    return this.o.register.assertQuiet().then(
+      () => true,
+      (e: { meta?: { refusal?: unknown } }) => {
+        if (e.meta?.refusal === "restored" || e.meta?.refusal === "register_ahead") return false;
+        throw e;
+      },
+    );
+  }
+
   private async purge(
     ctx: KernelContext,
     r: Row,
@@ -621,8 +711,17 @@ export class Erasures {
     if (!(Number.isInteger(size) && size >= 1 && size <= 10_000))
       throw new RangeError("a batch has 1 to 10,000");
     const handler = this.handler(r.kind);
+    if (r.register_no === null) await this.enter(ctx, r.id);
+    if (r.held_at && (await this.recheck(ctx, r))) return { state: "held", batches: 0 };
+    const steps = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ place: string }>(
+        "select place from tenancy.erasure_step where erasure_id = $1 and finished",
+        [r.id],
+      ),
+    );
+    const over = new Set(steps.rows.map((s) => s.place));
     let batches = 0;
-    for (const { place } of r.plan.filter((p) => p.does === "erase"))
+    for (const { place } of r.plan.filter((p) => p.does === "erase" && !over.has(p.place)))
       for (;;) {
         if (batches >= most) return { state: "running", batches };
         const step = await this.batch(ctx, r, handler, place, size);
@@ -632,6 +731,43 @@ export class Erasures {
         if (step === "finished") break;
       }
     return { state: await this.end(ctx, r.id, handler), batches };
+  }
+
+  private switchedOn(r: Row): Promise<boolean> {
+    return this.on(r.kind, r.decision).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** One that is held: whether it still is, and why. Written only when that has changed. */
+  private async recheck(ctx: KernelContext, r: Row): Promise<ErasureStop | null> {
+    const on = await this.switchedOn(r);
+    const why = await this.o.kernel.read(ctx, (tx) => this.stop(tx, r, on));
+    if (why !== r.held_why) await this.hold(ctx, r.id, why);
+    return why;
+  }
+  private async fail(ctx: KernelContext, id: string): Promise<void> {
+    const { row } = await this.peek(ctx, id);
+    if (!row.ended_at && !row.held_at) await this.hold(ctx, id, "unknown");
+  }
+  private async hold(ctx: KernelContext, id: string, why: ErasureStop | null): Promise<void> {
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const { row } = await this.load(tx, id, true);
+        if (!row.ended_at) await this.setHeld(tx, id, why);
+        await this.ledger(tx, why ? "hold" : "go_on", row, { why });
+      },
+      { action: "tenancy.erasure.batch" },
+    );
+  }
+  private async setHeld(tx: Tx, id: string, why: ErasureStop | null): Promise<void> {
+    await tx.query(
+      `update tenancy.erasure set held_why = $2, held_at = case when $2::text is null then null
+          else clock_timestamp() end where id = $1`,
+      [id, why],
+    );
   }
 
   /** Why nothing may go on now, or null. Asked again before every batch. */
@@ -646,10 +782,7 @@ export class Erasures {
     place: string,
     size: number,
   ): Promise<"held" | "over" | "more" | "finished"> {
-    const on = await this.on(r.kind, r.decision).then(
-      () => true,
-      () => false,
-    );
+    const on = await this.switchedOn(r);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -662,12 +795,7 @@ export class Erasures {
           )
         ).rows[0];
         const why = await this.stop(tx, row, on);
-        if (why !== row.held_why)
-          await tx.query(
-            `update tenancy.erasure set held_why = $2, held_at = case when $2::text is null then null
-                else clock_timestamp() end where id = $1`,
-            [r.id, why],
-          );
+        if (why !== row.held_why && !row.ended_at) await this.setHeld(tx, r.id, why);
         if (why) {
           await this.ledger(tx, "hold", row, { why });
           return "held";
@@ -684,14 +812,15 @@ export class Erasures {
         });
         if (!(Number.isInteger(did.erased) && did.erased >= 0))
           throw new TypeError(`the handler gave no count for ${place}`);
+        const over = did.finished === true || did.erased === 0;
         await tx.query(
           `insert into tenancy.erasure_step as s (erasure_id, tenant_id, place, erased, finished)
            values ($1, $2, $3, $4, $5) on conflict (erasure_id, place)
            do update set erased = s.erased + excluded.erased, finished = excluded.finished`,
-          [r.id, row.tenant_id, place, did.erased, did.finished === true],
+          [r.id, row.tenant_id, place, did.erased, over],
         );
         await this.ledger(tx, "batch", row, { place, erased: did.erased });
-        return did.finished === true || did.erased === 0 ? "finished" : "more";
+        return over ? "finished" : "more";
       },
       { action: "tenancy.erasure.batch" },
     );
@@ -788,8 +917,8 @@ export class Erasures {
     for (const e of await this.o.register.unclosed()) {
       const r = await this.o.kernel.read(contextFor(e.tenantId), (tx) =>
         tx.query<{ end_state: ErasureEndState }>(
-          "select end_state from tenancy.erasure where id = $1 and ended_at is not null",
-          [e.erasureId],
+          "select end_state from tenancy.erasure where id = $1 and product = $2 and ended_at is not null",
+          [e.erasureId, this.o.product],
         ),
       );
       if (!r.rows[0]) continue;
@@ -833,6 +962,7 @@ export class Erasures {
       backup_days: number;
       plan: ErasurePlace[];
     };
+    if (e.product !== this.o.product) throw new NotFoundError(`the product ${e.product} here`);
     const kind = e.kind!;
     const handler = this.handler(kind);
     return this.o.kernel.mutate(
@@ -872,7 +1002,8 @@ export class Erasures {
           await tx.query(
             `update tenancy.erasure set opens_at = $2, told_request_at = $3, told_close_at = $4,
                  told_purge_at = $5, closed_at = $6, closed_by = $7, purge_at = $8, started_by = $9,
-                 register_no = $10, cutoff = $11, started_at = clock_timestamp(), repeated = true where id = $1`,
+                 register_no = $10, cutoff = $11, started_at = clock_timestamp(), repeated = true,
+                 ended_at = null, ended_by = null, end_state = null where id = $1`,
             values,
           );
         else
@@ -922,6 +1053,55 @@ export class Erasures {
 
   // ---- shared
 
+  /** One step of a person. What is refused is in the ledger too, by the id of who tried. */
+  private async person<T>(
+    step: string,
+    caller: KernelContext,
+    at: { tenantId: string; id?: string },
+    fn: (ctx: KernelContext) => Promise<T>,
+  ): Promise<T> {
+    const ctx = this.inTenant(caller, at.tenantId);
+    this.alone(ctx);
+    try {
+      return await fn(ctx);
+    } catch (e) {
+      const { code, meta } = e as { code?: unknown; meta?: { refusal?: unknown } };
+      if (typeof code === "string" && !(e instanceof NotFoundError)) {
+        const by = caller.principal.id;
+        // The ledger keeps what follows the action as a digest only, so the action names the reason.
+        const why = String(meta?.refusal ?? code)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_");
+        await this.o.kernel
+          .mutate(
+            this.service(at.tenantId),
+            (tx) =>
+              this.o.audit.record(tx, {
+                action: `tenancy.erasure.refused.${step}.${/^[a-z]/.test(why) ? why : `e_${why}`}`,
+                resourceType: "tenancy.erasure",
+                resourceId: at.id ?? at.tenantId,
+                after: { step, why, by },
+                ...(BUSINESS_ID_PATTERN.test(by) ? { businessIds: [by] } : {}),
+              }),
+            { action: "tenancy.erasure.refused" },
+          )
+          // The refusal itself stands in any case.
+          .catch(() => undefined);
+      }
+      throw e;
+    }
+  }
+
+  private service(tenantId: string): KernelContext {
+    return { tenantId, principal: { id: "svc_erasure", type: "service", roles: [] } };
+  }
+
+  /** The register is written in between: a transaction around it could take back one and not the other. */
+  private alone(ctx: KernelContext): void {
+    if (joinsAmbient(this.o.kernel, ctx))
+      throw new Error("a step of an erasure runs outside of any other mutation");
+  }
+
   private inTenant(caller: KernelContext, tenantId: string): KernelContext {
     if (caller.scope === "platform") {
       if (caller.tenantId !== PLATFORM_TENANT_ID)
@@ -968,7 +1148,7 @@ export class Erasures {
     if (e.row.ended_at) throw new ConflictError("the erasure has ended");
     if (e.row.product !== this.o.product) throw new NotFoundError("the erasure");
     await this.on(e.row.kind, e.row.decision);
-    await this.o.register.assertInStep();
+    await this.o.register.assertQuiet();
   }
 
   private people(ctx: KernelContext, via: ErasureVia): Promise<ErasurePerson[]> {
@@ -1041,18 +1221,18 @@ export class Erasures {
     const own: ErasurePerson[] = [];
     next: for (const p of people) {
       if (!roleHeldBefore(p, ERASURE_CHECKER_ROLES.tenant, new Date(r.requested_at))) continue;
-      if (authors.some((id) => samePersonRef(p, { id }))) continue;
-      for (const other of [asker, ...own]) if (await this.same(p, other)) continue next;
+      for (const other of [asker, ...own, ...authors.map((id) => ({ id }))])
+        if (await this.same(p, other)) continue next;
       own.push(p);
     }
     return Math.max(0, r.checkers - own.length);
   }
 
-  /** Whoever asked and approved is still active and still holds the role; what the register keeps. */
+  /** Whoever asked and approved is still active and still holds the role. */
   private async everybody(
     ctx: KernelContext,
     e: { row: Row; approvals: Approval[] },
-  ): Promise<Record<string, unknown>> {
+  ): Promise<void> {
     const { row, approvals } = e;
     const at = new Date(row.requested_at);
     const lists: Partial<Record<ErasureVia, ErasurePerson[]>> = {};
@@ -1060,7 +1240,9 @@ export class Erasures {
     const check = async (ref: PersonRef, via: ErasureVia, roles: readonly string[]) => {
       lists[via] ??= await this.people(ctx, via);
       const p = lists[via].find((x) => samePersonRef(x, ref));
-      if (!p || !roleHeldBefore(p, roles, at) || authors.some((id) => samePersonRef(p, { id })))
+      let still = !!p && !!roleHeldBefore(p, roles, at);
+      for (const id of authors) still &&= !(await this.same(p!, { id }));
+      if (!still)
         throw refuse(
           "IPB-SEC-005",
           "somebody who asked or approved is no longer active in that role; ask again",
@@ -1075,6 +1257,10 @@ export class Erasures {
     if (approvals.length < row.checkers)
       throw refuse("IPB-SEC-005", "not every checker has approved", "approvals");
     for (const a of approvals) await check(approver(a), a.via, ERASURE_CHECKER_ROLES[a.via]);
+  }
+
+  /** Who asked, approved, closed and started, for the register. */
+  private evidence(row: Row, approvals: readonly Approval[]): Record<string, unknown> {
     const time = (d: Date | null) => (d === null ? null : new Date(d).toISOString());
     return {
       asked: {
@@ -1099,7 +1285,10 @@ export class Erasures {
         purge_at: time(row.purge_at),
         told: [time(row.told_request_at), time(row.told_close_at), time(row.told_purge_at)],
       },
+      started: { by: row.started_by, at: time(row.started_at) },
       wait_hours: row.wait_hours,
+      backup_days: row.backup_days,
+      plan: row.plan,
     };
   }
 

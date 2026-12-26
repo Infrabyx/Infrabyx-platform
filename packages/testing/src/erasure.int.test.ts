@@ -199,7 +199,7 @@ let n = 0;
 const asked = async (by = ADMIN, kind: ErasureKind = "account") => {
   const target = `cust${++n}`;
   await seed(people[by]!.tenant === P ? A : people[by]!.tenant, target, 3);
-  const e = await erasures.request(at(by), { kind, tenantId: A, targets: [target] });
+  const e = await erasures.request(at(by), claims(by), { kind, tenantId: A, targets: [target] });
   return { target, id: e.id, tenantId: A, e };
 };
 const approved = async (by = CHECK) => {
@@ -266,6 +266,7 @@ beforeAll(async () => {
 });
 afterAll(() => db?.end());
 beforeEach(() => {
+  for (const k of ["get", "putWithRetention"] as const) Reflect.deleteProperty(storage, k);
   decisions = KINDS.map((k) => `docs:${k}:${DECISION}`);
   authors = [];
   told = [];
@@ -338,16 +339,22 @@ describe("@IPB-02-AT-12 people", () => {
       { ...at(ADMIN), act: { sub: "x", sessionId: "y" } },
     ])
       expect(
-        await refusal(erasures.request(ctx, { kind: "account", tenantId: A, targets: ["c"] })),
-      ).toMatch(/^(not_a_person|IPB-SEC-00[59])$/);
+        await refusal(
+          erasures.request(ctx, claims(ADMIN), { kind: "account", tenantId: A, targets: ["c"] }),
+        ),
+      ).toMatch(/^(not_a_person|passkey_person|IPB-SEC-00[59])$/);
     for (const id of [MEMBER, CHECK, OFFICER])
       expect(
-        await refusal(erasures.request(at(id), { kind: "account", tenantId: A, targets: ["c"] })),
+        await refusal(
+          erasures.request(at(id), claims(id), { kind: "account", tenantId: A, targets: ["c"] }),
+        ),
       ).toBe("role");
     // A token that says administrator for somebody whose list does not.
     const stale = withTenant(A, ["ORG_ADMIN"], { principal: { id: MEMBER } });
     expect(
-      await refusal(erasures.request(stale, { kind: "account", tenantId: A, targets: ["c"] })),
+      await refusal(
+        erasures.request(stale, claims(MEMBER), { kind: "account", tenantId: A, targets: ["c"] }),
+      ),
     ).toBe("role");
     const x = await asked();
     expect(await refusal(erasures.approve(at(ADMIN), claims(ADMIN), x))).toBe("same_person");
@@ -400,7 +407,7 @@ describe("@IPB-02-AT-12 people", () => {
     expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe("own_checkers_first");
     await erasures.cancel(at(OWNER), x);
 
-    const w = await erasures.request(at(ALONE), {
+    const w = await erasures.request(at(ALONE), claims(ALONE), {
       kind: "workspace",
       tenantId: SOLO,
       targets: [SOLO],
@@ -421,7 +428,7 @@ describe("@IPB-02-AT-12 people", () => {
 
   it("a workspace is asked for by its owner alone, and approved by two", async () => {
     const ask = (id: string) =>
-      erasures.request(at(id), { kind: "workspace", tenantId: A, targets: [A] });
+      erasures.request(at(id), claims(id), { kind: "workspace", tenantId: A, targets: [A] });
     expect(await refusal(ask(ADMIN))).toBe("role");
     expect(await refusal(ask(ROOT))).toBe("role");
     const w = await ask(OWNER);
@@ -643,15 +650,8 @@ describe("the purge", () => {
     expect(await register.state()).toBe("in_step");
   });
 
-  it("nothing starts when the register cannot be written or read", async () => {
+  it("nothing is erased when the register cannot be written, and nothing starts when it cannot be read", async () => {
     const x = await ripe();
-    const put = storage.putWithRetention;
-    storage.putWithRetention = async () => {
-      throw new Error("no bucket");
-    };
-    expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toBe("no bucket");
-    expect((await erasures.get(at(OWNER), A, x.id)).state).toBe("closed");
-    storage.putWithRetention = put;
     const get = storage.get;
     storage.get = async () => {
       throw new Error("no bucket");
@@ -659,10 +659,61 @@ describe("the purge", () => {
     expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toBe("register_not_known");
     expect(await refusal(asked())).toBe("register_not_known");
     storage.get = get;
-    // The entry of the first try is still to be written: cancelled now, it must never be repeated.
-    await erasures.cancel(at(OWNER), x, claims(OWNER));
+    const put = storage.putWithRetention;
+    storage.putWithRetention = async () => {
+      throw new Error("no bucket");
+    };
+    // Started, and nobody can cancel it any more; but its entry comes before the first deletion.
+    expect((await erasures.start(at(CHECK), claims(CHECK), x)).state).toBe("running");
+    expect(await refusal(erasures.run(job(A)))).toBe("no bucket");
+    expect((await files(A)).filter((f) => f.startsWith(`${x.target}-`))).toHaveLength(3);
+    expect(await erasures.get(at(OWNER), A, x.id)).toMatchObject({
+      state: "held",
+      heldWhy: "unknown",
+    });
+    storage.putWithRetention = put;
+    expect(await erasures.run(job(A))).toEqual([{ id: x.id, state: "done", batches: 1 }]);
     expect(await register.unclosed()).toEqual([]);
     expect(await register.state()).toBe("in_step");
+  });
+
+  it("another product's job touches nothing of this one", async () => {
+    const x = await ripe();
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    const other = build({ product: "other" });
+    expect(await other.run(job(A))).toEqual([]);
+    const y = await asked();
+    expect(await refusal(other.cancel(at(OWNER), y))).toMatch(/not found/);
+    await erasures.cancel(at(OWNER), y);
+    await erasures.run(job(A));
+  });
+
+  it("no step runs inside another mutation, which could take back one half", async () => {
+    const x = await asked();
+    for (const fn of [
+      () => erasures.cancel(at(OWNER), x),
+      () => erasures.run(job(A)),
+      () => asked(),
+    ] as Array<() => Promise<unknown>>)
+      await expect(kernel.ambient(at(OWNER), fn, { action: "x" })).rejects.toThrow(
+        /outside of any/,
+      );
+    await erasures.cancel(at(OWNER), x);
+  });
+
+  it("each refusal is in the ledger, by the id of who tried", async () => {
+    const x = await asked();
+    await refusal(erasures.approve(at(ADMIN), claims(ADMIN), x));
+    await refusal(erasures.approve(at(MEMBER), claims(MEMBER), x));
+    const r = await db.admin.query<{ action: string; who: string[] }>(
+      "select action, business_ids as who from audit.ledger where resource_id = $1 and action like '%.refused.%' order by seq",
+      [x.id],
+    );
+    expect(r.rows).toEqual([
+      { action: "tenancy.erasure.refused.approve.same_person", who: [ADMIN] },
+      { action: "tenancy.erasure.refused.approve.role_since", who: [MEMBER] },
+    ]);
+    await erasures.cancel(at(ADMIN), x);
   });
 
   it("one that fails does not hold up another", async () => {
@@ -681,6 +732,7 @@ describe("the purge", () => {
     });
     expect(await refusal(erasures.run(job(A)))).toBe("the disk is full");
     expect((await erasures.get(at(OWNER), A, y.id)).state).toBe("done");
+    expect((await erasures.get(at(OWNER), A, x.id)).state).toBe("held");
     erasures = build();
     expect(await erasures.run(job(A))).toEqual([{ id: x.id, state: "done", batches: 1 }]);
   });
@@ -727,8 +779,9 @@ describe("PostgreSQL's own rules, for SQL that goes round the service", () => {
       [
         at(CHECK),
         "start",
-        `${set} started_at = now(), started_by = '${CHECK}', register_no = 1, cutoff = now() where id = $1`,
+        `${set} started_at = now(), started_by = '${CHECK}', cutoff = now() where id = $1`,
       ],
+      [job_, "register", `${set} register_no = 1 where id = $1`],
       [job_, "batch", `${set} held_at = now(), held_why = 'hold' where id = $1`],
       [
         job_,
@@ -788,6 +841,76 @@ describe("PostgreSQL's own rules, for SQL that goes round the service", () => {
     ).toBe("42501");
   });
 
+  it("a purge that runs ends only with its report, when every place was gone through", async () => {
+    const x = await ripe();
+    // Who only carries the id of a checker is none.
+    const start =
+      "update tenancy.erasure set started_at = now(), started_by = $2, cutoff = now() where id = $1";
+    const posing = { ...at(CHECK), principal: { ...at(CHECK).principal, roles: [] } };
+    expect(await raw(posing, "tenancy.erasure.start", start, [x.id, CHECK])).toBe("42501");
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    const end = `update tenancy.erasure set ended_at = now(), ended_by = 'x', end_state = 'done', report = $2::jsonb where id = $1`;
+    const report = (places: unknown[]) =>
+      JSON.stringify({ report: { erasure_id: x.id, state: "done", places } });
+    for (const p of ["{}", report([])])
+      expect(await raw(job(A), "tenancy.erasure.end", end, [x.id, p])).toBe("42501");
+    await erasures.run(job(A), { batches: 1, size: 2 });
+    expect(
+      await raw(job(A), "tenancy.erasure.end", end, [
+        x.id,
+        report([{ place: "docs.file", does: "erase", left: 1 }]),
+      ]),
+    ).toBe("42501");
+    await erasures.run(job(A));
+    expect((await erasures.get(at(OWNER), A, x.id)).state).toBe("done");
+  });
+
+  it("the date of a role is read from the list, also when nobody states it", async () => {
+    const x = await asked();
+    await db.admin.query(
+      "update tenancy.membership set roles = '{ORG_MEMBER,ORG_CHECKER}' where user_id = $1",
+      [MEMBER],
+    );
+    const now = withTenant(A, ["ORG_CHECKER"], { principal: { id: MEMBER } });
+    const sql = `insert into tenancy.erasure_approval (erasure_id, tenant_id, person_id, via, role, proof_at)
+                 values ($1, '${A}', '${MEMBER}', 'tenant', 'ORG_CHECKER', now())`;
+    expect(await raw(now, "tenancy.erasure.approve", sql, [x.id])).toBe("42501");
+    // A membership that is given to somebody else does not hand on its dates.
+    const other = newId("usr");
+    await db.admin.query('insert into tenancy."user" (id, idp_subject) values ($1, $1)', [other]);
+    await db.admin.query("update tenancy.membership set roles_since = '{}' where user_id = $1", [
+      MEMBER,
+    ]);
+    const r = await db.admin.query<{ roles_since: Record<string, string> }>(
+      "update tenancy.membership set user_id = $2 where user_id = $1 returning roles_since",
+      [MEMBER, other],
+    );
+    expect(Object.keys(r.rows[0]!.roles_since).sort()).toEqual(["ORG_CHECKER", "ORG_MEMBER"]);
+    await db.admin.query(
+      "update tenancy.membership set user_id = $1, roles = '{ORG_MEMBER}' where user_id = $2",
+      [MEMBER, other],
+    );
+    await erasures.cancel(at(ADMIN), x);
+  });
+
+  it("the rules answer also when their owner is under row-level security itself", async () => {
+    const fns = [
+      "tenancy.erasure_register_entry(bigint, text, text)",
+      "tenancy.erasure_restoring()",
+      "tenancy.erasure_role_held(text, text, timestamptz)",
+    ];
+    await db.admin.query(`create role erasure_owner nologin nosuperuser nobypassrls;
+      grant usage, create on schema tenancy to erasure_owner;
+      grant select on tenancy.erasure_register, tenancy.erasure_restore, tenancy.membership, tenancy."user" to erasure_owner;`);
+    const was = (await db.admin.query<{ o: string }>("select current_user as o")).rows[0]!.o;
+    for (const f of fns) await db.admin.query(`alter function ${f} owner to erasure_owner`);
+    const x = await ripe();
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    expect(await erasures.run(job(A))).toEqual([{ id: x.id, state: "done", batches: 1 }]);
+    for (const f of fns) await db.admin.query(`alter function ${f} owner to "${was}"`);
+    await db.admin.query("drop owned by erasure_owner; drop role erasure_owner");
+  });
+
   it("the register is appended to in order, and never changed", async () => {
     const p = erasuresPlatform();
     expect(await raw(p, "x", "update tenancy.erasure_register set digest = repeat('0', 64)")).toBe(
@@ -807,81 +930,87 @@ describe("PostgreSQL's own rules, for SQL that goes round the service", () => {
 });
 
 describe("a restored database", () => {
-  it("lets nobody in but the two officers until what was erased is erased again", async () => {
-    const restore = () =>
-      new ErasureRestore({
-        kernel,
-        audit: db.audit,
-        register,
-        erasures,
-        officers: [OFFICER, `sub-${OFFICER2}`],
-      });
-    let gate = restore();
-    const user = { id: OWNER, platform: false };
-    expect(await gate.signInAllowed(user)).toBe(true);
-    const gone = await ripe();
-    const held = await ripe();
-    const kept = await ripe();
-
-    // The backup is taken here; then two are erased, and one is started, refused and cancelled.
-    const tables = [
-      "tenancy.erasure",
-      "tenancy.erasure_approval",
-      "tenancy.erasure_step",
-      "tenancy.erasure_register",
-      "docs.file",
-    ];
+  const tables = [
+    "tenancy.erasure",
+    "tenancy.erasure_approval",
+    "tenancy.erasure_step",
+    "tenancy.erasure_register",
+    "tenancy.erasure_restore",
+    "docs.file",
+  ];
+  const copy = (t: string) => `public.${t.replace(".", "_")}_bak`;
+  const backup = async () => {
     for (const t of tables)
-      await db.admin.query(`create table public.${t.replace(".", "_")}_bak as table ${t}`);
-    for (const x of [gone, held]) await erasures.start(at(CHECK), claims(CHECK), x);
-    await erasures.run(job(A));
-    await register.append({
-      phase: "open",
-      erasure_id: kept.id,
-      tenant_id: A,
-      kind: "account",
-    });
-    await erasures.cancel(at(OWNER), kept, claims(OWNER));
-    const last = (await register.ahead()).length;
-    expect(last).toBe(0);
+      await db.admin.query(
+        `drop table if exists ${copy(t)}; create table ${copy(t)} as table ${t}`,
+      );
+  };
+  const restored = async () => {
     await db.admin.query("set session_replication_role = replica");
     for (const t of [...tables].reverse()) await db.admin.query(`delete from ${t}`);
-    for (const t of tables)
-      await db.admin.query(`insert into ${t} select * from public.${t.replace(".", "_")}_bak`);
+    for (const t of tables) await db.admin.query(`insert into ${t} select * from ${copy(t)}`);
     await db.admin.query("set session_replication_role = origin");
-    expect((await files(A)).filter((f) => f.startsWith(`${gone.target}-`))).toHaveLength(3);
+  };
+  const gate = () =>
+    new ErasureRestore({
+      kernel,
+      audit: db.audit,
+      register,
+      erasures,
+      officers: [OFFICER, `sub-${OFFICER2}`],
+    });
+  const user = { id: OWNER, platform: false };
+  const left = async (x: { target: string }) =>
+    (await files(A)).filter((f) => f.startsWith(`${x.target}-`));
+  const repeat = () => gate().repeat(at(OFFICER), claims(OFFICER));
+
+  it("lets nobody in but the two officers until what was erased is erased again", async () => {
+    let g = gate();
+    expect(await g.signInAllowed(user)).toBe(true);
+    // Not restored: there is nothing to repeat, and nothing is marked.
+    expect(await refusal(repeat())).toBe("not_restored");
+    expect(await g.signInAllowed(user)).toBe(true);
+    const [gone, held, kept] = [await ripe(), await ripe(), await ripe()];
+    await backup();
+    for (const x of [gone, held]) await erasures.start(at(CHECK), claims(CHECK), x);
+    await erasures.run(job(A));
+    await erasures.cancel(at(OWNER), kept, claims(OWNER));
+    await restored();
+    expect(await left(gone)).toHaveLength(3);
 
     // Without any mark: the files are ahead of the database. The same process notices it too.
     expect(await register.state()).toBe("ahead");
-    for (const g of [gate, restore()]) {
-      gate = g;
-      expect(await gate.signInAllowed(user)).toBe(false);
-      expect(await gate.signInAllowed({ id: ROOT, platform: true })).toBe(false);
-      expect(await gate.signInAllowed({ id: OFFICER, platform: true })).toBe(true);
-      expect(
-        await gate.signInAllowed({ id: "x", subject: `sub-${OFFICER2}`, platform: true }),
-      ).toBe(true);
-      expect(await gate.signInAllowed({ id: OFFICER, platform: false })).toBe(false);
+    for (const each of [g, gate()]) {
+      g = each;
+      expect(await g.signInAllowed(user)).toBe(false);
+      expect(await g.signInAllowed({ id: ROOT, platform: true })).toBe(false);
+      expect(await g.signInAllowed({ id: OFFICER, platform: true })).toBe(true);
+      expect(await g.signInAllowed({ id: "x", subject: `sub-${OFFICER2}`, platform: true })).toBe(
+        true,
+      );
+      expect(await g.signInAllowed({ id: OFFICER, platform: false })).toBe(false);
     }
     expect(await refusal(asked())).toBe("register_ahead");
-    expect(await gate.settle(job)).toBe(true); // no mark yet; the register itself keeps the door shut
-    expect(await gate.signInAllowed(user)).toBe(false);
+    expect(await g.settle(job)).toBe(true); // no mark yet; the register itself keeps the door shut
+    expect(await g.signInAllowed(user)).toBe(false);
 
-    expect(await refusal(gate.repeat(at(ROOT), claims(ROOT)))).toBe("IPB-SEC-005");
-    expect(await refusal(gate.repeat(at(OFFICER), claims(OFFICER, { amr: ["pwd"] })))).toBe(
-      "passkey",
-    );
+    expect(await refusal(g.repeat(at(ROOT), claims(ROOT)))).toBe("IPB-SEC-005");
+    expect(await refusal(g.repeat(at(OFFICER), claims(OFFICER, { amr: ["pwd"] })))).toBe("passkey");
     // Something newer than the erasure, made with the same id after the restore.
     await db.admin.query("insert into docs.file (tenant_id, id, owner) values ($1, $2, $3)", [
       A,
       `${gone.target}-new`,
       gone.target,
     ]);
-    const did = await gate.repeat(at(OFFICER), claims(OFFICER));
-    expect(did).toMatchObject({ repeated: [gone.id, held.id], withoutTenant: [] });
-    expect(await gate.repeat(at(OFFICER), claims(OFFICER))).toMatchObject({ repeated: [] });
-    expect(await gate.signInAllowed(user)).toBe(false);
-    expect(await gate.settle(job)).toBe(false);
+    expect(await repeat()).toMatchObject({
+      repeated: [gone.id, held.id],
+      withoutTenant: [],
+      failed: [],
+    });
+    expect(await repeat()).toMatchObject({ repeated: [] });
+    expect(await g.signInAllowed(user)).toBe(false);
+    expect(await g.settle(job)).toBe(false);
+    expect(await refusal(asked())).toBe("restored");
 
     // A new hold on one of them.
     erasures = build({
@@ -897,19 +1026,181 @@ describe("a restored database", () => {
       [held.id]: "held",
       [kept.id]: "waiting",
     });
-    expect((await files(A)).filter((f) => f.startsWith(`${gone.target}-`))).toEqual([
-      `${gone.target}-new`,
-    ]);
-    expect(await gate.settle(job)).toBe(true);
-    expect(await gate.signInAllowed(user)).toBe(true);
+    expect(await left(gone)).toEqual([`${gone.target}-new`]);
+    expect(await g.settle(job)).toBe(true);
+    expect(await g.signInAllowed(user)).toBe(true);
     const e: Erasure = await erasures.get(at(OWNER), A, held.id);
     expect(e).toMatchObject({ state: "held", repeated: true, approvals: [{ by: CHECK }] });
     const f = await db.admin.query("select closed from docs.file where owner = $1", [held.target]);
     expect(f.rows).toEqual([{ closed: true }, { closed: true }, { closed: true }]);
-    // `kept` is closed as in the backup, and its cancellation is known: it is not repeated.
+    // `kept` was never started: it is closed as in the backup, and can be cancelled again.
     expect((await erasures.get(at(OWNER), A, kept.id)).state).toBe("closed");
+    await erasures.cancel(at(OWNER), kept, claims(OWNER));
+    erasures = build();
+    await erasures.run(job(A));
   });
 
+  it("nothing lapses and nobody cancels before it is known what was purged", async () => {
+    const x = await ripe();
+    await backup();
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    await erasures.run(job(A));
+    await restored();
+    await age(x.id, 20 * 24);
+    expect((await erasures.run(job(A))).find((r) => r.id === x.id)?.state).toBe("waiting");
+    expect(await refusal(erasures.cancel(at(OWNER), x, claims(OWNER)))).toBe("restored");
+    await gate().mark();
+    expect((await erasures.run(job(A))).find((r) => r.id === x.id)?.state).toBe("waiting");
+    // Ended all the same, as when the register did not answer: the register knows better.
+    await db.admin.query(`alter table tenancy.erasure disable trigger erasure_rules;
+      update tenancy.erasure set ended_at = now(), ended_by = 'x', end_state = 'cancelled' where id = '${x.id}';
+      alter table tenancy.erasure enable trigger erasure_rules`);
+    await gate().repeat(at(OFFICER), claims(OFFICER));
+    expect(await gate().settle(job)).toBe(false);
+    await erasures.run(job(A));
+    expect(await left(x)).toEqual([]);
+    expect(await gate().settle(job)).toBe(true);
+    expect(await gate().signInAllowed(user)).toBe(true);
+  });
+
+  it("a backup taken while an entry was being written can be opened again", async () => {
+    const [x, y] = [await ripe(), await ripe()];
+    const put = storage.putWithRetention;
+    storage.putWithRetention = async () => {
+      throw new Error("no bucket");
+    };
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    storage.putWithRetention = put;
+    await backup();
+    // In the life after the backup the number went to another entry.
+    await db.admin.query(`set session_replication_role = replica;
+      delete from tenancy.erasure_register where written_at is null;
+      set session_replication_role = origin`);
+    await erasures.start(at(CHECK), claims(CHECK), y);
+    await erasures.run(job(A));
+    await restored();
+    expect(await register.state()).toBe("ahead");
+    expect(await repeat()).toMatchObject({ repeated: [y.id], failed: [] });
+    await erasures.run(job(A));
+    expect([await left(x), await left(y)]).toEqual([[], []]);
+    expect(await gate().settle(job)).toBe(true);
+    expect(await register.state()).toBe("in_step");
+  });
+
+  it("one that cannot be repeated or erased does not hold up the others", async () => {
+    const [bad, good] = [await ripe(), await ripe()];
+    await backup();
+    for (const x of [bad, good]) await erasures.start(at(CHECK), claims(CHECK), x);
+    await erasures.run(job(A));
+    await restored();
+    const breaks = (step: "close" | "eraseBatch") =>
+      build({
+        handlers: {
+          account: {
+            ...handler,
+            [step]: async (tx: Tx, w: { id: string }) => {
+              if (w.id === bad.id) throw new Error("broken");
+              return (handler[step] as (t: Tx, w: unknown) => Promise<unknown>)(tx, w);
+            },
+          } as typeof handler,
+        },
+      });
+    erasures = breaks("close");
+    expect(await repeat()).toMatchObject({
+      repeated: [good.id],
+      failed: [{ erasureId: bad.id, why: "error" }],
+    });
+    await erasures.run(job(A));
+    // Its data is open again, so nobody comes in before the cause is mended.
+    expect(await gate().settle(job)).toBe(false);
+    erasures = breaks("eraseBatch");
+    expect(await repeat()).toMatchObject({ repeated: [bad.id], failed: [] });
+    expect(await refusal(erasures.run(job(A)))).toBe("broken");
+    // Closed and held: the others can sign in.
+    expect((await erasures.get(at(OWNER), A, bad.id)).state).toBe("held");
+    expect(await gate().settle(job)).toBe(true);
+    erasures = build();
+    await erasures.run(job(A));
+    expect(await left(bad)).toEqual([]);
+  });
+
+  it("PostgreSQL repeats only what the register holds, to the letter, and only after a restore", async () => {
+    const x = await ripe();
+    await backup();
+    await erasures.start(at(CHECK), claims(CHECK), x);
+    await erasures.run(job(A));
+    const { register: no } = (await erasures.get(at(OWNER), A, x.id)).report!.report;
+    await restored();
+    const entry = (await register.read(no))!;
+    const ev = entry.evidence as { closed: Record<string, string>; started: { by: string } };
+    const officer = { ...at(OFFICER), tenantId: A };
+    const sql = `update tenancy.erasure set opens_at = $2, closed_at = $3, purge_at = $4, started_by = $5,
+      register_no = $6, cutoff = $7, started_at = clock_timestamp(), repeated = true where id = $1`;
+    const values = (over: Record<number, unknown> = {}) =>
+      [
+        x.id,
+        ev.closed.opens_at,
+        ev.closed.at,
+        ev.closed.purge_at,
+        ev.started.by,
+        no,
+        entry.cutoff,
+      ].map((v, i) => over[i] ?? v);
+    const write = (v: unknown[]) =>
+      refusal(
+        kernel.mutate(
+          officer,
+          async (tx) => {
+            await tx.query(sql, v);
+            await db.audit.record(tx, { action: "test.raw", resourceType: "x", resourceId: "x" });
+            throw new Error("allowed");
+          },
+          { action: "tenancy.erasure.repeat" },
+        ),
+      );
+    const takeOver = async () =>
+      kernel.mutate(
+        at(OFFICER),
+        async (tx) => {
+          await register.takeOver(tx, await register.ahead());
+          await db.audit.record(tx, { action: "test.raw", resourceType: "x", resourceId: "x" });
+        },
+        { action: "tenancy.erasure.register.read" },
+      );
+    expect(await write(values())).toBe("42501"); // the register does not know it yet
+    await takeOver();
+    expect(await write(values())).toBe("42501"); // no restore is marked
+    await gate().mark();
+    for (const over of [
+      { 3: new Date(Date.parse(ev.closed.purge_at!) - 1000) },
+      { 4: OWNER },
+      { 5: no - 1 },
+      { 6: new Date(Date.parse(entry.cutoff!) + 1000) },
+    ] as Record<number, unknown>[])
+      expect([over, await write(values(over))]).toEqual([over, "42501"]);
+    expect(await write(values())).toBe("allowed");
+    await repeat();
+    await erasures.run(job(A));
+    expect(await gate().settle(job)).toBe(true);
+  });
+
+  it("a false entry in the database is found by its file, and the register is not opened anew", async () => {
+    await gate().mark();
+    const all = new Map(storage.objects);
+    const last = [...all.keys()].sort().at(-1)!;
+    storage.objects.clear();
+    expect(await gate().settle(job)).toBe(false);
+    await backup();
+    await db.admin.query(
+      "set session_replication_role = replica; delete from tenancy.erasure_register; set session_replication_role = origin",
+    );
+    expect(await refusal(register.open(at(OFFICER)))).toBe("register_not_known");
+    await restored();
+    storage.objects.set(last, all.get(last)!);
+    expect(await refusal(repeat())).toBe("register_not_known");
+    for (const [k, v] of all) storage.objects.set(k, v);
+    expect(await gate().settle(job)).toBe(true);
+  });
   it("an empty register, a missing file and a changed one are not known, never in step", async () => {
     const files_ = new Map(storage.objects);
     const lastKey = [...storage.objects.keys()].sort().at(-1)!;
@@ -935,6 +1226,36 @@ describe("a restored database", () => {
     }
     expect(await register.state()).toBe("in_step");
     expect(await refusal(register.open(at(OFFICER)))).toBe("register_not_known");
+  });
+
+  it("a later file without the next one is a gap, and not in step", async () => {
+    const keys = [...storage.objects.keys()].sort();
+    const no = keys.length;
+    const key = keys
+      .at(-1)!
+      .replace(String(no - 1).padStart(26, "0"), String(no + 1).padStart(26, "0"));
+    expect(keys).not.toContain(key);
+    storage.objects.set(key, storage.objects.get(keys.at(-1)!)!);
+    expect(await register.state()).toBe("not_known");
+    storage.objects.delete(key);
+    expect(await register.state()).toBe("in_step");
+  });
+
+  it("a new signing key reads the old files only when the old key is named", async () => {
+    const of = (o: { earlierKeyIds?: string[]; retainDays?: number }) =>
+      new ErasureRegister({
+        kernel,
+        audit: db.audit,
+        storage,
+        kms,
+        signingKeyId: "local:sign:erasure-2",
+        retainDays: 125,
+        ...o,
+      });
+    expect(await of({}).state()).toBe("not_known");
+    expect(await of({ earlierKeyIds: [LOCAL_KMS_KEYS.anchorSigning] }).state()).toBe("in_step");
+    // Its files outlive every backup.
+    expect(() => build({ register: of({ retainDays: 124 }) })).toThrow(/90 days longer/);
   });
 });
 void ROOT2;

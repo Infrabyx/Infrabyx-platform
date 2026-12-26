@@ -197,11 +197,14 @@ export interface ErasureHandler {
    * nobody named, and nothing can then be asked for.
    */
   plan(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]>;
-  /** Nobody signs in, and nothing is shown, sent or processed from now on. */
+  /**
+   * Nobody signs in, and nothing is shown, sent or processed from now on. Keep the mark by the id of
+   * the erasure: two erasures can close the same data, and the end of one must not open the other's.
+   */
   close(tx: Tx, w: ErasureWork): Promise<void>;
   /** The way back after a cancellation or a lapse of a closed erasure. */
   reopen(tx: Tx, w: ErasureWork): Promise<void>;
-  /** For the register: what a repetition needs besides the ids. Called at the start. */
+  /** For the register: what a repetition needs besides the ids. Called before the first batch. */
   registerExtra?(tx: Tx, w: ErasureWork): Promise<Record<string, unknown>>;
   /**
    * Erase at most `size` of one place of the plan. `finished`: nothing is left there that may go.

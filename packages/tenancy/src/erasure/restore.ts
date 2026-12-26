@@ -84,12 +84,10 @@ export class ErasureRestore {
       // Compared before: only a file after it can have changed that. While the storage does not
       // answer, what this process found before still counts, or nobody could sign in meanwhile.
       return (
-        (await this.o.register
-          .read(Number(last) + 1)
-          .catch((e: { meta?: { refusal?: unknown } }) => {
-            if (e?.meta?.refusal === "register_not_known") throw e;
-            return null;
-          })) === null
+        (await this.o.register.next(Number(last)).catch((e: { meta?: { refusal?: unknown } }) => {
+          if (e?.meta?.refusal === "register_not_known") throw e;
+          return null;
+        })) === null
       );
     if ((await this.o.register.state()) !== "in_step") return false;
     this.compared = last;
@@ -98,19 +96,33 @@ export class ErasureRestore {
 
   /**
    * One of the two officers repeats what the register holds. Everything is closed again here; the job
-   * erases it (`Erasures.run`), and `settle` lets the others in. It can be called again.
+   * erases it (`Erasures.run`), and `settle` lets the others in. One that fails does not hold up the
+   * others: it is named in `failed`, and nobody else signs in until its cause is mended and this was
+   * called again. It refuses on a database that was not restored.
    */
   async repeat(
     caller: KernelContext,
     claims: VerifiedClaims,
-  ): Promise<{ repeated: string[]; known: number; withoutTenant: string[] }> {
+  ): Promise<{
+    repeated: string[];
+    known: number;
+    withoutTenant: string[];
+    failed: Array<{ erasureId: string; why: string }>;
+  }> {
     assertPlatformPerson(caller, OFFICER);
     if (!this.o.officers.some((id) => samePersonRef(caller.principal, { id })))
       throw new IpbError("IPB-SEC-005", { detail: "one of the two named officers does this" });
     assertHardwarePasskey(caller, claims);
     const found = await this.o.register.ahead();
     // The mark first: with the entries taken over the register is in step again.
-    if (!(await this.marked())) await this.mark(caller);
+    if (!(await this.o.register.restoring())) {
+      if (!found.length)
+        throw new IpbError("IPB-SEC-005", {
+          detail: "nothing says that this database was restored",
+          meta: { refusal: "not_restored" },
+        });
+      await this.mark(caller);
+    }
     await this.o.kernel.mutate(
       caller,
       async (tx) => {
@@ -119,53 +131,53 @@ export class ErasureRestore {
       },
       { action: "tenancy.erasure.register.read" },
     );
+    // By the signed files, not by what the database says of them.
+    await this.o.register.verify();
     const entries = await this.o.kernel.read(this.ctx, (tx) =>
       tx.query<{ entry: ErasureRegisterEntry }>(
-        `select o.entry from tenancy.erasure_register o
-          where o.phase = 'open' and not exists
-                (select 1 from tenancy.erasure_register c where c.erasure_id = o.erasure_id and c.phase = 'close'
-                    and c.entry ->> 'state' in ('cancelled', 'lapsed'))
-          order by o.no`,
+        `select entry from tenancy.erasure_register
+          where phase = 'open' and written_at is not null order by no`,
       ),
     );
-    const out = { repeated: [] as string[], known: 0, withoutTenant: [] as string[] };
-    for (const { entry } of entries.rows) {
-      const did = await this.o.erasures.repeat(platformPersonIn(caller, entry.tenant_id!), entry);
-      if (did === "repeated") out.repeated.push(entry.erasure_id!);
-      else if (did === "known") out.known++;
-      else out.withoutTenant.push(entry.erasure_id!);
-    }
+    const out = {
+      repeated: [] as string[],
+      known: 0,
+      withoutTenant: [] as string[],
+      failed: [] as Array<{ erasureId: string; why: string }>,
+    };
+    for (const { entry } of entries.rows)
+      try {
+        const did = await this.o.erasures.repeat(platformPersonIn(caller, entry.tenant_id!), entry);
+        if (did === "repeated") out.repeated.push(entry.erasure_id!);
+        else if (did === "known") out.known++;
+        else out.withoutTenant.push(entry.erasure_id!);
+      } catch (e) {
+        const { meta, code } = e as { meta?: { refusal?: string; reason?: string }; code?: string };
+        const why = meta?.refusal ?? meta?.reason ?? code ?? "error";
+        out.failed.push({ erasureId: entry.erasure_id!, why });
+      }
     return out;
-  }
-
-  private async marked(): Promise<boolean> {
-    const r = await this.o.kernel.read(this.ctx, (tx) =>
-      tx.query("select 1 from tenancy.erasure_restore where ended_at is null limit 1"),
-    );
-    return r.rows.length > 0;
   }
 
   /**
    * In each round of the job, after `Erasures.run`: ends the mark when the register is in step and every
-   * erasure in it has ended or is held. True when nothing stands in the way of a sign-in any more.
+   * erasure in it was started again and has ended, or is held. True when nothing stands in the way of a sign-in any more.
    */
   async settle(contextFor: (tenantId: string) => KernelContext): Promise<boolean> {
-    if (!(await this.marked())) return true;
+    if (!(await this.o.register.restoring())) return true;
     if ((await this.o.register.state()) !== "in_step") return false;
     // Not the closed entries: an erasure that had ended before the restore is repeated all the same.
     const { rows } = await this.o.kernel.read(this.ctx, (tx) =>
-      tx.query<{ erasure_id: string; tenant_id: string; over: boolean }>(
-        `select o.erasure_id, o.entry ->> 'tenant_id' as tenant_id,
-                exists (select 1 from tenancy.erasure_register c where c.erasure_id = o.erasure_id
-                    and c.phase = 'close' and c.entry ->> 'state' in ('cancelled', 'lapsed')) as over
-           from tenancy.erasure_register o where o.phase = 'open'`,
+      tx.query<{ erasure_id: string; tenant_id: string }>(
+        `select erasure_id, entry ->> 'tenant_id' as tenant_id from tenancy.erasure_register
+          where phase = 'open' and written_at is not null`,
       ),
     );
     for (const e of rows) {
-      if (e.over) continue;
       const open = await this.o.kernel.read(contextFor(e.tenant_id), async (tx) => {
         const r = await tx.query<{ settled: boolean }>(
-          "select ended_at is not null or held_at is not null as settled from tenancy.erasure where id = $1",
+          `select started_at is not null and (ended_at is not null or held_at is not null) as settled
+             from tenancy.erasure where id = $1`,
           [e.erasure_id],
         );
         if (r.rows[0]) return !r.rows[0].settled;
@@ -176,6 +188,11 @@ export class ErasureRestore {
         );
       });
       if (open) return false;
+    }
+    try {
+      await this.o.register.verify();
+    } catch {
+      return false;
     }
     await this.o.kernel.mutate(
       this.ctx,
