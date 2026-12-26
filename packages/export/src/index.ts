@@ -25,8 +25,11 @@ export {
   type PdfBlock,
   type PdfDocument,
   type PdfOptions,
+  type PdfQrBlock,
+  type PdfQrDocument,
   type PdfRunningText,
 } from "./pdf.js";
+export { QR_MAX_CHARS } from "./qr.js";
 export * from "./pdf-mark.js";
 export * from "./pdf-route.js";
 export type { PaperLogo, PaperLook } from "./look.js";

@@ -72,6 +72,7 @@ import {
   CustomerFactorFlows,
   deviceCodeAt,
   FACTOR_FRESH_SECONDS,
+  resetAccounts,
   type CustomerFactorStore,
   type FactorHold,
   type FactorIdp,
@@ -1084,7 +1085,7 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     },
   };
   private readonly resets = new Map<string, FactorResetRecord & { why?: FactorResetEnd }>();
-  readonly factors: CustomerFactorStore = {
+  readonly factors: CustomerFactorStore & Required<Pick<CustomerFactorStore, "openResetsOf">> = {
     hold: async (_tenantId, h) => this.saveChallenge(holdRow(h)),
     holds: async (tenantId, userId, now) =>
       [...this.challenges.values()]
@@ -1130,6 +1131,12 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
           x.expiresAt > now,
       );
       return r && { ...r };
+    },
+    openResetsOf: async (tenantId, userIds, now) => {
+      const found = await Promise.all(
+        resetAccounts(userIds).map((id) => this.factors.openResetOf(tenantId, id, now)),
+      );
+      return found.filter((r) => r !== undefined);
     },
     reset: async (tenantId, id) => {
       const r = this.resets.get(id);
@@ -1820,7 +1827,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     return x.rows.length === 1;
   }
 
-  readonly factors: CustomerFactorStore = {
+  readonly factors: CustomerFactorStore & Required<Pick<CustomerFactorStore, "openResetsOf">> = {
     hold: (_tenantId, h) => this.saveChallenge(holdRow(h)),
     holds: async (tenantId, userId, now) => {
       const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
@@ -1897,15 +1904,19 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         );
         return made.rows.length === 1;
       }),
-    openResetOf: async (tenantId, userId, now) => {
-      const r = await this.readReset(
-        tenantId,
-        "user_id = $1 and ended_at is null and expires_at > $2",
-        [userId, iso(now)],
-      );
-      return r;
+    openResetOf: async (tenantId, userId, now) =>
+      (await this.factors.openResetsOf(tenantId, [userId], now))[0],
+    openResetsOf: async (tenantId, userIds, now) => {
+      const ids = resetAccounts(userIds);
+      return ids.length
+        ? this.readResets(
+            tenantId,
+            "user_id = any($1::text[]) and ended_at is null and expires_at > $2",
+            [ids, iso(now)],
+          )
+        : [];
     },
-    reset: (tenantId, id) => this.readReset(tenantId, "id = $1", [id]),
+    reset: async (tenantId, id) => (await this.readResets(tenantId, "id = $1", [id]))[0],
     confirmReset: async (tenantId, id, c) => {
       let row: FactorResetRow | undefined;
       await this.changeReset(
@@ -1961,14 +1972,14 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     },
   };
 
-  private async readReset(tenantId: string, where: string, values: unknown[]) {
+  private async readResets(tenantId: string, where: string, values: unknown[]) {
     const r = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
       (tx as unknown as Q).query<FactorResetRow>(
         `select * from connectors.customer_factor_reset where ${where}`,
         values,
       ),
     );
-    return r.rows[0] && toReset(r.rows[0]);
+    return r.rows.map(toReset);
   }
 
   private changeReset(

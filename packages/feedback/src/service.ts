@@ -8,7 +8,12 @@
 //                 is a history row and an internal `FeedbackStatusChanged` for NOTIFY. The submitter
 //                 sees the status in the app (their own items) or through the link with the view key.
 // The person is never contacted from here; `contact_ok` only tells OH whether it may.
-import { isNumber, isRecord, readSettingOr } from "@infrabyx/contracts/setting-read";
+import {
+  isNumber,
+  isRecord,
+  readSettingOr,
+  type ExplainedSetting,
+} from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -46,6 +51,8 @@ const SUPPORT_TYPES: readonly FeedbackType[] = ["bug", "accessibility"];
 /** Settings the service reads (registered in `@infrabyx/config`). */
 export interface SettingsReader {
   get(ctx: KernelContext, key: string): Promise<unknown>;
+  /** Used in place of `get` where it is given. A wrapper hands it on: see `SettingSource`. */
+  explain?(ctx: KernelContext, key: string): Promise<ExplainedSetting>;
 }
 
 /** Who sent it: an authenticated context, or a public visitor of a pack's tenant by consent id. */

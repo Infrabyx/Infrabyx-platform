@@ -5,6 +5,12 @@
 import { IpbError } from "./errors.js";
 import type { KernelContext } from "./kernel.js";
 
+/** What `explain` answers: the value in force, and the stored values that were left out. */
+export interface ExplainedSetting {
+  value: unknown;
+  ignored?: readonly { reason?: unknown; looser?: true }[];
+}
+
 /** `SettingsService` by shape, or a product's own reader. */
 export interface SettingSource {
   /** Null or undefined where nobody set a value; IPB-UX-007 for a key that is not registered. */
@@ -13,12 +19,9 @@ export interface SettingSource {
    * Used in place of `get` where it is given. Give it: only this names the stored values that `get`
    * leaves out because they are not usable; with `get` alone they look like "nobody set it".
    */
-  explain?(
-    ctx: KernelContext,
-    key: string,
-    scope?: never,
-  ): Promise<{ value: unknown; ignored?: readonly { reason?: unknown; looser?: true }[] }>;
+  explain?(ctx: KernelContext, key: string, scope?: never): Promise<ExplainedSetting>;
 }
+
 /** A setting that could not be read, or holds a value that is not usable: refused, try again later. */
 export class SettingUnreadableError extends IpbError {
   constructor(

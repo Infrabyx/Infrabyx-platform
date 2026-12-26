@@ -402,6 +402,53 @@ describe("external-read summary (PR-LDC-10, R1-D-81)", () => {
       byTable: [],
     });
     await expect(svc.externalReadSummary(ctx("tnt_s"), "2026-02-30")).rejects.toThrow(RangeError);
+
+    // PR-LDC-87: India's day starts at 18:30 UTC of the day before.
+    const own = "tnt_zone";
+    await db.admin.query(
+      "insert into tenancy.tenant (id, product, name) values ($1, 'LDC', 'Z') on conflict do nothing",
+      [own],
+    );
+    // Entries of a chosen time: written past the chain, which stamps its own.
+    await db.admin.query("alter table audit.ledger disable trigger ledger_chain");
+    await db.admin.query("select set_config('app.tenant_id', $1, false)", [own]);
+    const at = (seq: number, when: string) =>
+      db.admin.query(
+        `insert into audit.ledger select (jsonb_populate_record(l, $1::jsonb)).* from audit.ledger l
+          where l.tenant_id = 'tnt_s' and l.action = 'platform.external_read' limit 1`,
+        [
+          JSON.stringify({
+            id: newId("led"),
+            tenant_id: own,
+            seq,
+            lane_seq: seq,
+            occurred_at: when,
+          }),
+        ],
+      );
+    await at(1, "2026-12-25T18:29:59.999Z");
+    await at(2, "2026-12-25T18:30:00Z");
+    await at(3, "2026-12-26T18:29:59.999Z");
+    await at(4, "2026-12-26T18:30:00Z");
+    await db.admin.query("alter table audit.ledger enable trigger ledger_chain");
+    await db.admin.query("select set_config('app.tenant_id', '', false)");
+    const zone = { timeZone: "Asia/Kolkata" };
+    expect(await svc.externalReadSummary(ctx(own), "2026-12-26", zone)).toMatchObject({
+      ...zone,
+      day: "2026-12-26",
+      reads: 2,
+      firstReadAt: "2026-12-25T18:30:00.000Z",
+      lastReadAt: "2026-12-26T18:29:59.999Z",
+    });
+    expect((await svc.externalReadSummary(ctx(own), "2026-12-26")).reads).toBe(2);
+    expect((await svc.externalReadSummary(ctx(own), "2026-12-25")).reads).toBe(2);
+    expect((await svc.externalReadSummary(ctx(own), "2026-12-25", zone)).reads).toBe(1);
+    // PostgreSQL would take `+05:30` as west of Greenwich, and `IST` as Israel's time.
+    for (const timeZone of ["+05:30", "IST", "Asia/Nowhere", "", "asia/kolkata'"])
+      await expect(
+        svc.externalReadSummary(ctx(own), "2026-12-26", { timeZone }),
+        timeZone,
+      ).rejects.toThrow(RangeError);
     await expect(svc.externalReadSummary(as("tnt_s", "ext_one", g1), today)).rejects.toMatchObject({
       code: "IPB-SEC-005",
     });

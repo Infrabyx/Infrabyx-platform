@@ -194,6 +194,22 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
     expectPass("ua1", files);
   });
 
+  it("PR-UDF-162: passes both profiles with QR codes and their captions", () => {
+    const qr = toPdf(
+      {
+        title: "Tax invoice",
+        blocks: [
+          { type: "heading", level: 1, text: "Tax invoice" },
+          { type: "qr", text: "aZ0-_.".repeat(170), caption: "Signed code of the invoice portal" },
+          { type: "qr", text: "https://example.in/i/1", alt: "Address of the invoice", points: 60 },
+        ],
+      },
+      UA,
+    );
+    expectPass("2b", { "qr.pdf": qr });
+    expectPass("ua1", { "qr.pdf": qr });
+  });
+
   it("PR-UDF-139: a copy marked by the pdf-mark adapter still passes both profiles", async () => {
     const storage = new MemoryStorage();
     const marker = new PdfMarker({ storage, font: pdfMarkPlan });

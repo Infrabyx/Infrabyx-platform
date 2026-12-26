@@ -9,6 +9,7 @@ import {
   isTexts,
   readSetting,
   readSettingOr,
+  type ExplainedSetting,
 } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
@@ -65,6 +66,8 @@ export const LEGAL_REVIEWER = "PLT_LEGAL_REVIEWER";
 /** Settings the Studio reads (registered in `@infrabyx/config`). */
 export interface SettingsReader {
   get(ctx: KernelContext, key: string): Promise<unknown>;
+  /** Used in place of `get` where it is given. A wrapper hands it on: see `SettingSource`. */
+  explain?(ctx: KernelContext, key: string): Promise<ExplainedSetting>;
 }
 
 export interface CmsHooks {

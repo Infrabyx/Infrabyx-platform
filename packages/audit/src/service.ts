@@ -110,8 +110,10 @@ export interface ExternalReadCount extends ExternalReadTotal {
  */
 export interface ExternalReadSummary {
   tenantId: string;
-  /** `YYYY-MM-DD`, UTC. */
+  /** `YYYY-MM-DD`, UTC or in `timeZone`. */
   day: string;
+  /** The zone whose day it is, when the caller named one. */
+  timeZone?: string;
   reads: number;
   firstReadAt: string | null;
   lastReadAt: string | null;
@@ -124,6 +126,17 @@ export interface ExternalReadSummary {
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** An IANA name. An offset or a short form is refused: PostgreSQL reads `+05:30` and `IST` otherwise. */
+const ZONE = /^(UTC|[A-Z][A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2})$/;
+function knownZone(zone: string): boolean {
+  if (!ZONE.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function rollUp<T extends ExternalReadTotal>(
@@ -253,19 +266,27 @@ export class AuditService {
   }
 
   /**
-   * The context tenant's external reads on `day` (`YYYY-MM-DD`, UTC) for its daily report
+   * The context tenant's external reads on `day` (`YYYY-MM-DD`, UTC, or the day of `timeZone`, an
+   * IANA name such as `Asia/Kolkata`: PR-LDC-87) for its daily report
    * (PR-LDC-10, R1-D-81): reads per grant and table, per grantee and per table, each with its first
    * and last read time, from the `platform.external_read` entries `ExternalReads` writes. It reads
    * in the tenant's context, so the ledger's RLS keeps it to that tenant; an external grantee may
    * not call it.
    */
-  async externalReadSummary(ctx: KernelContext, day: string): Promise<ExternalReadSummary> {
+  async externalReadSummary(
+    ctx: KernelContext,
+    day: string,
+    o: { timeZone?: string } = {},
+  ): Promise<ExternalReadSummary> {
     if (ctx.principal.type === "external")
       throw new IpbError("IPB-SEC-005", {
         detail: "an external grantee does not read the tenant's external-read summary",
       });
     if (!DAY.test(day) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day)
       throw new RangeError("day must be a calendar date, YYYY-MM-DD");
+    const { timeZone } = o;
+    if (timeZone !== undefined && !knownZone(timeZone))
+      throw new RangeError("timeZone must be an IANA time zone, such as Asia/Kolkata");
     const rows = await this.o.kernel.read(
       ctx,
       async (tx) =>
@@ -281,10 +302,10 @@ export class AuditService {
                     max(occurred_at) as last_at
                from audit.ledger
               where action = $1 and resource_type = $2
-                and occurred_at >= $3::date::timestamp at time zone 'UTC'
-                and occurred_at < ($3::date + 1)::timestamp at time zone 'UTC'
+                and occurred_at >= $3::date::timestamp at time zone $4
+                and occurred_at < ($3::date + 1)::timestamp at time zone $4
               group by resource_id, actor_id`,
-            [EXTERNAL_READ_LEDGER_ACTION, EXTERNAL_READ_RESOURCE, day],
+            [EXTERNAL_READ_LEDGER_ACTION, EXTERNAL_READ_RESOURCE, day, timeZone ?? "UTC"],
           )
         ).rows,
     );
@@ -326,6 +347,7 @@ export class AuditService {
     return {
       tenantId: ctx.tenantId,
       day,
+      ...(timeZone === undefined ? {} : { timeZone }),
       reads: total?.reads ?? 0,
       firstReadAt: total?.firstReadAt ?? null,
       lastReadAt: total?.lastReadAt ?? null,

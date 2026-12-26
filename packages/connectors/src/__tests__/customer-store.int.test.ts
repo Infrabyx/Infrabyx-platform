@@ -1100,6 +1100,22 @@ describe("@IPB-02-02 second factors (connectors/0022, R1-D-636)", () => {
     const open = (await st.factors.openResetOf("tnt_a", "kc-f-2", at))!;
     expect(open).toMatchObject({ userId: "kc-f-2", requestedAt: at });
     expect(await st.factors.openResetOf("tnt_b", "kc-f-2", at)).toBeUndefined();
+    // PR-LD-53: the open requests of several accounts, in their own workspace.
+    expect(await st.factors.openReset("tnt_a", reset("kc-f-2b"))).toBe(true);
+    const company = ["kc-f-2", "kc-f-2b", "kc-f-2", "kc-f-none"];
+    const several = await st.factors.openResetsOf("tnt_a", company, at);
+    expect(several.map((x) => x.userId).sort()).toEqual(["kc-f-2", "kc-f-2b"]);
+    expect(several.find((x) => x.userId === "kc-f-2")).toEqual(open);
+    expect(await st.factors.openResetsOf("tnt_a", ["kc-f-2b"], at + 365 * DAY)).toEqual([]);
+    expect(await st.factors.openResetsOf("tnt_b", company, at)).toEqual([]);
+    expect(await st.factors.openResetsOf("tnt_a", [], at)).toEqual([]);
+    await expect(
+      st.factors.openResetsOf(
+        "tnt_a",
+        Array.from({ length: 1001 }, (_, i) => `u${i}`),
+        at,
+      ),
+    ).rejects.toThrow(RangeError);
     expect(await st.factors.reset("tnt_b", open.id)).toBeUndefined();
     expect(await st.factors.confirmReset("tnt_b", open.id, confirmation)).toBeUndefined();
     expect(await st.factors.endReset("tnt_b", open.id, "cancelled", at)).toBe(false);

@@ -237,6 +237,15 @@ function hidden(b: Uint8Array): string[] {
   return out;
 }
 
+/**
+ * Whether a program would find another file in a picture: markup, a PDF, or the list of a ZIP. The
+ * whole of the check that `releaseUpload` makes on a picture kept as evidence, for a product with an
+ * upload gate of its own (PR-LDC-88). Not for a PDF, a ZIP or an Office file, which are one.
+ */
+export function hidesFile(bytes: Uint8Array): boolean {
+  return polyglotMarkers(bytes).length > 0 || hidden(bytes).length > 0;
+}
+
 const stored = (bytes: Uint8Array, mime: string): StoredUpload => ({
   bytes,
   mime,

@@ -22,11 +22,14 @@ import { OfficeExportError } from "./ooxml.js";
 import {
   PDF_LANG_TAG,
   needsShaping,
+  limitQrs,
+  qrOf,
   runningOf,
   toPdf,
   type PdfBlock,
-  type PdfDocument,
   type PdfOptions,
+  type PdfQrBlock,
+  type PdfQrDocument,
   type PdfRunningText,
 } from "./pdf.js";
 
@@ -61,7 +64,7 @@ const runningTexts = (r: PdfRunningText | undefined): string[] =>
   r ? [r.left, r.center, r.right].filter((t): t is string => typeof t === "string") : [];
 
 /** Whether any text of the document is in an Indic script (and so needs DOCGEN). */
-export function pdfNeedsShaping(doc: PdfDocument, running: PdfRunning = {}): boolean {
+export function pdfNeedsShaping(doc: PdfQrDocument, running: PdfRunning = {}): boolean {
   const texts: string[] = [];
   const runs = (rs: readonly DocxRun[]) => {
     for (const r of rs) texts.push(typeof r === "string" ? r : r.text);
@@ -83,6 +86,7 @@ export function pdfNeedsShaping(doc: PdfDocument, running: PdfRunning = {}): boo
     else if (b.type === "paragraph") runs(b.runs);
     else if (b.type === "bulletList" || b.type === "numberedList") items(b.items);
     else if (b.type === "table") texts.push(...b.header, ...b.rows.flat());
+    else if (b.type === "qr") texts.push(b.caption ?? "");
     else if (b.type === "pageBreak")
       texts.push(...runningTexts(b.header), ...runningTexts(b.footer));
   }
@@ -122,6 +126,21 @@ function listHtml(items: readonly DocxListItem[], tag: "ul" | "ol"): string {
     return `<li>${runsHtml(o.runs)}${sub}</li>`;
   });
   return `<${tag}>${li.join("")}</${tag}>`;
+}
+
+/** A QR code as a drawing in the page: the CSP needs to allow nothing for it. */
+function qrHtml(b: PdfQrBlock): string {
+  const q = qrOf(b);
+  const path = q.runs.map(([x, y, w]) => `M${x} ${y}h${w}v1h-${w}z`).join("");
+  const edge = Math.round(q.points * 100) / 100;
+  return (
+    `<figure class="qr" style="margin:0 0 6pt;break-inside:avoid"><svg xmlns="http://www.w3.org/2000/svg" ` +
+    `role="img" aria-label="${esc(q.alt)}" width="${edge}pt" height="${edge}pt" ` +
+    `viewBox="0 0 ${q.modules} ${q.modules}" style="display:block;background:#fff">` +
+    `<path fill="#000" d="${path}"/></svg>` +
+    (q.caption ? `<figcaption style="font-size:0.85em">${esc(q.caption)}</figcaption>` : "") +
+    "</figure>"
+  );
 }
 
 /** A CSS string of `s`, every character other than a letter, a digit or a space escaped. */
@@ -213,13 +232,14 @@ function pageRule(name: string, r: PdfRunning, faces: string): string {
  * which are part of the page, and still nothing from outside. Without them the page is as before.
  */
 export function blocksToHtml(
-  doc: PdfDocument,
+  doc: PdfQrDocument,
   o: { lang: string } & PdfRunning & PdfPageLook,
 ): string {
   if (!PDF_LANG_TAG.test(o.lang))
     throw new OfficeExportError("block_invalid", "lang is a BCP 47 tag");
+  limitQrs(doc);
   const page = lookOf(o);
-  const html = (b: PdfBlock) => {
+  const html = (b: PdfBlock | PdfQrBlock) => {
     switch (b.type) {
       case "heading":
         return `<h${b.level}>${esc(b.text)}</h${b.level}>`;
@@ -234,6 +254,8 @@ export function blocksToHtml(
           `<table><thead><tr>${b.header.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` +
           `<tbody>${b.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
         );
+      case "qr":
+        return qrHtml(b);
       case "pageBreak":
         return '<div class="page-break"></div>';
       default:
@@ -304,7 +326,7 @@ export type PdfRoute =
  * other one does (PR-OH-45): the port needs `renderHtmlBytes`, and no `outputPrefix` is needed.
  */
 export async function renderPdf(
-  doc: PdfDocument,
+  doc: PdfQrDocument,
   o: PdfOptions & {
     docgen?: DocgenPort;
     lang?: string;
