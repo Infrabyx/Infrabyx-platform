@@ -868,7 +868,10 @@ export class S3Storage implements StoragePort {
     try {
       const all = await this.erasable(key, o, true);
       const { own, copies, uploads, replica } = all;
-      for (const u of uploads) await endUpload(u);
+      for (const u of uploads) {
+        await endUpload(u);
+        removed++;
+      }
       for (const h of [...copies, ...own]) await removeVersions(h, () => removed++);
       this.located.delete(key);
       replica?.located.delete(key);
@@ -904,7 +907,7 @@ export class S3Storage implements StoragePort {
     await replica?.refuseUnknownCopies(this, fresh);
     if (o.only) {
       const looked = new Set([...this.buckets(), ...(replica?.buckets() ?? [])]);
-      if (o.only.some((f) => !looked.has(f.slice(0, f.lastIndexOf("/")))))
+      if (o.only.some((f) => !looked.has(f.slice(0, f.indexOf("/")))))
         this.refuseConfig(this.adapter, "the file was in a bucket that is not looked at any more");
     }
     const own = await this.held(key);

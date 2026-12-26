@@ -540,6 +540,23 @@ describe("only what was looked at (PR-LD-24)", () => {
     expect(await b.count("own", key)).toBe(0);
   });
 
+  it("an upload that went before the store refused is said", async () => {
+    const b = await pair();
+    const key = newKey();
+    await b.put("own", key);
+    await raw().send(new CreateMultipartUploadCommand({ Bucket: b.names.own, Key: key }));
+    hook = async (m, u) => (m === "DELETE" && u.includes("versionId") ? 403 : undefined);
+    const r = await outcome(b.alone().eraseObject(key));
+    expect(await b.count("own", key)).toBe(1);
+    expect(r).toEqual({ code: "IPB-STOR-003", reason: "refused_by_store", partial: true });
+  });
+  it("an id of a version may hold a slash", async () => {
+    const b = await pair();
+    const only = [`${b.names.own}/3/L4kqtJlcpXroDTDmJ`];
+    await expect(b.alone().previewErasure!(newKey(), { only })).resolves.toMatchObject({
+      versions: 0,
+    });
+  });
   it("MFA delete is said beforehand", async () => {
     const [b, key] = [await pair(), newKey()];
     await b.put("own", key);

@@ -155,14 +155,81 @@ describe("stored files", () => {
     await storage.put(one!, new Uint8Array([9]), { bucketClass: "GENERAL" });
     storage.objects.get(two!)!.legalHold = false;
     await anHourLater();
-    await expect(b.run()).rejects.toThrow("there again: 1 newer");
+    await expect(b.run()).rejects.toThrow("cannot be erased yet: 1 newer");
     expect(shown.size).toBe(2);
+    const { rows } = await b.db.admin.query(
+      "select file_hash, reason from connectors.object_erasure where erasure_id = $1 and back_at is not null",
+      [x.id],
+    );
+    expect(rows).toEqual([{ file_hash: sha256Hex(one!), reason: "newer" }]);
     storage.objects.delete(one!);
+    await anHourLater();
     await b.run();
     expect(b.places((await b.state(x)).report)).toMatchObject({
       "storage:files": [2, 0],
       "docs.file": [2, 0],
     });
+  });
+
+  it("the same file is there again, and goes again", async () => {
+    const [one, two] = await many(2);
+    const x = await b.started(await b.closed("objects", [one!, two!]));
+    const meant = storage.objects.get(one!)!;
+    storage.objects.get(two!)!.legalHold = true;
+    await expect(b.run()).rejects.toThrow("1 legal_hold");
+    expect(storage.objects.has(one!)).toBe(false);
+    storage.objects.set(one!, meant);
+    storage.objects.get(two!)!.legalHold = false;
+    await anHourLater();
+    await b.run();
+    expect(b.places((await b.state(x)).report)["storage:files"]).toEqual([2, 0]);
+    expect(storage.objects.size).toBe(0);
+  });
+
+  it("is not closed when the store finds nothing: it may be asked in the wrong place", async () => {
+    const [key] = await many(1);
+    const x = { id: (await b.request("objects", [key!])).id, tenantId: b.A };
+    await b.approve(x);
+    await b.run();
+    await b.age(x.id, 72);
+    const meant = storage.objects.get(key!)!;
+    storage.objects.delete(key!);
+    await expect(b.close(x)).rejects.toThrow("1 missing");
+    storage.objects.set(key!, meant);
+    await b.close(x);
+    await b.cancel(x);
+  });
+
+  it("a repetition after a restore: a file that is locked then goes later", async () => {
+    const [key] = await many(1);
+    const x = await b.started(await b.closed("objects", [key!]));
+    const meant = storage.objects.get(key!)!;
+    meant.legalHold = true;
+    await expect(b.run()).rejects.toThrow("1 legal_hold");
+    expect(await b.restored(x)).toMatchObject({ repeated: [x.id], failed: [] });
+    await expect(b.run()).rejects.toThrow("1 legal_hold");
+    meant.legalHold = false;
+    await anHourLater();
+    await b.run();
+    expect((await b.state(x)).state).toBe("done");
+    expect(storage.objects.size).toBe(0);
+    expect(await b.settled()).toBe(true);
+  });
+
+  it("a repetition after a restore leaves what was written after the first start", async () => {
+    const [key] = await many(1);
+    const x = await b.started(await b.closed("objects", [key!]));
+    await b.run();
+    expect((await b.state(x)).state).toBe("done");
+    await storage.put(key!, new Uint8Array([9]), { bucketClass: "GENERAL" });
+    expect(await b.restored(x)).toMatchObject({ repeated: [x.id], failed: [] });
+    await expect(b.run()).rejects.toThrow("1 newer");
+    expect(storage.objects.has(key!)).toBe(true);
+    storage.objects.delete(key!);
+    await anHourLater();
+    await b.run();
+    expect((await b.state(x)).state).toBe("done");
+    expect(await b.settled()).toBe(true);
   });
 
   it("no number is signed that the store did not give", async () => {

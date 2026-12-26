@@ -4,7 +4,7 @@ import type { ErasureHandler, ErasureKind, SignedErasureReport } from "@infrabyx
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { LOCAL_KMS_KEYS, LocalKms, newId } from "@infrabyx/crypto";
-import { ErasureRegister, Erasures } from "@infrabyx/tenancy";
+import { ErasureRegister, ErasureRestore, Erasures } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
   platformContext,
@@ -79,6 +79,7 @@ export async function erasureBench() {
   await register.open(at(OFFICER));
 
   let erasures!: Erasures;
+  let restore!: ErasureRestore;
   const bench = {
     db,
     A,
@@ -155,6 +156,39 @@ export async function erasureBench() {
       await bench.start(x);
       return x;
     },
+    approve: (x: ErasureRef) => erasures.approve(at(CHECK), claims(CHECK), x),
+    close: (x: ErasureRef) => erasures.close(at(CHECK), claims(CHECK), x),
+    /** The database is restored to before the request, and the register is worked off again. */
+    async restored(x: ErasureRef) {
+      const tables: [string, string][] = [
+        ["connectors.object_erasure", "erasure_id"],
+        ["tenancy.erasure_step", "erasure_id"],
+        ["tenancy.erasure_approval", "erasure_id"],
+        ["tenancy.erasure", "id"],
+      ];
+      for (const [table, id] of tables)
+        await db.admin.query(`
+          alter table ${table} disable trigger user;
+          delete from ${table} where ${id} = '${x.id}';
+          alter table ${table} enable trigger user;`);
+      const officers = [OFFICER, "usr_other"] as const;
+      restore = new ErasureRestore({
+        kernel: db.kernel,
+        audit: db.audit,
+        register,
+        erasures,
+        officers,
+      });
+      await restore.mark();
+      const roles = ["PLT_SECURITY_OFFICER"];
+      return restore.repeat(at(OFFICER), {
+        ...claims(OFFICER),
+        tid: "tnt_platform",
+        roles,
+      } as VerifiedClaims);
+    },
+    /** The repeated ones have ended, so the others go on. */
+    settled: () => restore.settle(service),
     start: (x: ErasureRef) => erasures.start(at(CHECK), claims(CHECK), x),
     /** `[erased, left]` of each place of the report. */
     places: (r: SignedErasureReport | null): Record<string, [number, number | null]> =>

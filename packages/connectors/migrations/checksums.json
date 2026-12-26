@@ -26,5 +26,5 @@
   "0025_customer_factor_reset_retention.sql": "14a9e4d04e2818306917ef24ae917259c068aaa5fee4168466269a3d46d90cd7",
   "0026_customer_factor_reset_platform.sql": "c0c1f246ae81ccfea893523fb717702f4f9b2b645a7a68d5bb8957f7f57591e0",
   "0027_customer_account_erasure.sql": "779ea58242702f513e306765cfba4cfdc2d0ecdc9a42368055b3af9c8466907f",
-  "0028_object_erasure.sql": "e88cbd7e542fae94068ee49af7ca5874e0161686328a67f844430f3e7603d78e"
+  "0028_object_erasure.sql": "8cbabb298441ef817e506e1eda20e6dc0a3ad0ab5aedd4d8e2abe03ab92e7908"
 }
