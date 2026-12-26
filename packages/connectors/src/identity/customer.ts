@@ -14,7 +14,17 @@
 import { Redis } from "ioredis";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
+import type { ErasureHandler } from "@infrabyx/contracts";
 import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
+import {
+  accountErasure,
+  accountHashOf,
+  unusedAccountErasure,
+  unusedAccounts,
+  type AccountErasureIdp,
+  type CustomerAccountErasureOptions,
+  type UnusedAccount,
+} from "./account-erasure.js";
 import {
   CUSTOMER_ACR_VALUES,
   CustomerAcr,
@@ -765,6 +775,8 @@ export interface CustomerAuthStore {
   deleteDevice(tenantId: string, deviceId: string, reason: DeviceDeletionReason): Promise<boolean>;
   /** Delete what the cut-offs make due, at most `limit` rows per table; each deletion ledgered. */
   purge(tenantId: string, c: CustomerRetentionCutoffs, limit: number): Promise<CustomerPurgeCounts>;
+  /** Of these ids, the ones whose account was erased (`connectors/0027`; PR-LD-17). */
+  erasedAccounts?(tenantId: string, ids: readonly string[]): Promise<string[]>;
   /**
    * Ledger an account event without personal data (PR-UDF-034: `identity.customer.login.change`,
    * `identity.customer.login.retire`; PR-EQ-013: `identity.customer.sign_out_everywhere`). Optional for stores written before 1.x of this method.
@@ -921,8 +933,15 @@ export const VERIFIED_EMAIL_DELETE_ACTION = "identity.customer.verified_email.de
 /** An erasure request's reference, as the product's erasure workflow names it (as config's). */
 export const VERIFIED_EMAIL_ERASURE_REF = /^[A-Za-z0-9_.:-]{1,128}$/;
 
-const accountHash = (userId: string) => sha256Hex(`customer:${userId}`);
+const accountHash = accountHashOf;
 /** Thrown inside a purge transaction that found nothing due, so it rolls back unledgered. */
+/** `connectors/0027` refuses a row for an account that is closed for erasure. */
+const refuseClosed = (e: unknown): never => {
+  const { code, detail } = e as { code?: unknown; detail?: unknown };
+  if (code === "55006" && detail === "account_erasure")
+    throw customerRefused("account_closed", "this account is closed and will be erased");
+  throw e;
+};
 const NOTHING_DUE = Symbol("nothing due");
 const LOGIN_TAKEN = Symbol("login taken");
 const DAY_MS = 86_400_000;
@@ -1529,9 +1548,20 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
   }
 
   private mutate<T>(tenantId: string, action: string, fn: (tx: Q) => Promise<T>): Promise<T> {
-    return this.o.kernel.mutate(this.o.context(tenantId), (tx) => fn(tx as unknown as Q), {
-      action,
-    });
+    return this.o.kernel
+      .mutate(this.o.context(tenantId), (tx) => fn(tx as unknown as Q), { action })
+      .catch(refuseClosed);
+  }
+
+  async erasedAccounts(tenantId: string, ids: readonly string[]): Promise<string[]> {
+    const { rows } = await this.o.kernel.read(this.o.context(tenantId), (tx) =>
+      tx.query<{ account_hash: string }>(
+        `select account_hash from connectors.customer_account_erasure
+          where tenant_id = $1 and account_hash = any($2) and erased_at is not null`,
+        [tenantId, ids.map(accountHash)],
+      ),
+    );
+    return ids.filter((id) => rows.some((r) => r.account_hash === accountHash(id)));
   }
 
   private async lockGuard(tx: Q, tenantId: string, hash: string, now: number): Promise<GuardState> {
@@ -2793,6 +2823,43 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   protected factorIdp(): FactorIdp | undefined {
     return undefined;
   }
+  /** An adapter that can delete an account at its IdP returns it here (PR-LD-17, R1-D-672). */
+  protected erasureIdp(): AccountErasureIdp | undefined {
+    return undefined;
+  }
+  private erasing(): AccountErasureIdp {
+    const idp = this.erasureIdp();
+    if (!idp) throw new TypeError(`${this.descriptor.adapter} cannot erase an account`);
+    return idp;
+  }
+  private emptyAccount(): (tenantId: string, userId: string) => Promise<boolean> {
+    const empty = this.base.holdsNoRecord;
+    if (!empty) throw new TypeError("give `holdsNoRecord`: your product answers for its records");
+    return (tenantId, userId) => empty({ tenantId, userId });
+  }
+  /**
+   * The handler for `account` in `Erasures` of @infrabyx/tenancy: one customer's account, here and
+   * at the IdP (guide §7nh). Off until the owner's yes for your product. Needs `connectors/0027`.
+   */
+  accountErasure(o: CustomerAccountErasureOptions): ErasureHandler {
+    return accountErasure(this.erasing(), o);
+  }
+  /** The handler for `account_list`: accounts nobody ever signed in to. Needs `holdsNoRecord`. */
+  unusedAccountErasure(): ErasureHandler {
+    return unusedAccountErasure(this.erasing(), this.emptyAccount());
+  }
+  /** Accounts that such a list may name: 30 days old, never used, and without a record of yours. */
+  unusedAccounts(
+    kernel: MutationKernel,
+    ctx: KernelContext,
+    o?: { limit?: number; after?: string },
+  ): Promise<{ accounts: UnusedAccount[]; next?: string }> {
+    return unusedAccounts(kernel, ctx, this.emptyAccount(), o);
+  }
+  /** Which of these ids belonged to an account that was erased: none of them is given again. */
+  protected async erasedIds(tenantId: string, ids: readonly string[]): Promise<Set<string>> {
+    return new Set((await this.base.store.erasedAccounts?.(tenantId, ids)) ?? []);
+  }
   private readonly factorFlows: CustomerFactorFlows = new CustomerFactorFlows(this.factorHost());
 
   /** The account a login leads to: its second login's first, then the IdP's. Creates nothing. */
@@ -3236,7 +3303,13 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       lastUsedAt: this.now,
       ...(a.signedInWith ? { signedInWith: a.signedInWith } : {}),
     };
-    await this.base.store.createDevice(device);
+    try {
+      await this.base.store.createDevice(device);
+    } catch (e) {
+      // Nobody will use this session: the account is closed, or the write failed.
+      await this.idpEndSession(a.userId, session).catch(() => undefined);
+      throw e;
+    }
     const good = await stillGood().catch(async (e) => {
       await this.unbind(device);
       throw e;

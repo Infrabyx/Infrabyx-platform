@@ -9,3 +9,11 @@ export * from "./customer-retention.js";
 export * from "./fake-customer.js";
 export * from "./contact-verification.js";
 export * from "./secret-handover.js";
+export {
+  ACCOUNT_PLACE,
+  UNUSED_ACCOUNT_MIN_DAYS,
+  type AccountErasureIdp,
+  type CustomerAccountErasureOptions,
+  type IdpAccountState,
+  type UnusedAccount,
+} from "./account-erasure.js";

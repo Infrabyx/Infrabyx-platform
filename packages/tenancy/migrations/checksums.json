@@ -49,5 +49,6 @@
   "0049_approval_content_guard.sql": "a4ebfe9d77f1930b56fd74e47d9f1b52d11bb447ae29349fe90ff218e1d0de1b",
   "0050_approval_decision_scope.sql": "76c295c49eaf8c2855982c7cc4cedb83ff5ccc895cea927496f1cc65ec0cab37",
   "0051_definer_owner.sql": "79ca2840bca3b1370060668f0af1ba9c59e903dfc209a857f4d9cea1ad7c8736",
-  "0052_erasure.sql": "f276784c221467dfe27feb0d7dbcf62b8d25ac372a494962d058f7547b6a3b2c"
+  "0052_erasure.sql": "f276784c221467dfe27feb0d7dbcf62b8d25ac372a494962d058f7547b6a3b2c",
+  "0053_erasure_state.sql": "6eb12a7ba7a9dfb00024fc0ee7e8a503e1bfc802073f311aad1cde2827ed35b9"
 }

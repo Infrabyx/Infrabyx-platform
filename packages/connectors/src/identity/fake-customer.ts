@@ -16,6 +16,7 @@ import type {
   VerifiedClaims,
 } from "@infrabyx/contracts";
 import { randomBytes, randomInt, sha256Hex, toBase64Url } from "@infrabyx/crypto";
+import type { AccountErasureIdp, IdpAccountState } from "./account-erasure.js";
 import { toVerifiedClaims, type TokenVerifier } from "./common.js";
 import {
   CustomerIdentityBase,
@@ -70,6 +71,7 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   protected override readonly secondLoginSupported = true;
   private readonly ttl: number;
   private readonly accounts = new Map<string, string>();
+  private readonly made = new Map<string, IdpAccountState & { tenantId: string }>();
   private readonly codes = new Map<string, string>();
   private readonly lastCodes = new Map<string, string>();
   private readonly access = new Map<string, Issued>();
@@ -236,6 +238,7 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
     if (!id) {
       id = `fake-${toBase64Url(randomBytes(12))}`;
       this.accounts.set(k, id);
+      this.made.set(id, { tenantId, enabled: true, createdAt: new Date(this.now) });
       await this.accountOpened(tenantId, id);
     }
     return id;
@@ -263,6 +266,33 @@ export class FakeCustomerIdentity extends CustomerIdentityBase {
   }
   protected override async idpRetireLogin(a: { tenantId: string; login: string }) {
     this.accounts.delete(`${a.tenantId}|${a.login}`);
+  }
+  protected override erasureIdp(): AccountErasureIdp {
+    const of = (tenantId: string, userId: string) => {
+      const u = this.made.get(userId);
+      if (u && u.tenantId !== tenantId) throw new TypeError("an account of another tenant");
+      return u;
+    };
+    return {
+      account: async (tenantId, userId) => {
+        const u = of(tenantId, userId);
+        return u && { enabled: u.enabled, createdAt: u.createdAt };
+      },
+      disable: async (tenantId, userId) => {
+        const u = of(tenantId, userId);
+        if (u) u.enabled = false;
+        for (const [k, r] of this.refresh) if (r.userId === userId) this.refresh.delete(k);
+        for (const [k, i] of this.access) if (i.raw.sub === userId) this.access.delete(k);
+      },
+      remove: async (tenantId, userId) => {
+        if (!of(tenantId, userId)) return;
+        this.made.delete(userId);
+        this.kept.delete(userId);
+        for (const [k, u] of this.accounts) if (u === userId) this.accounts.delete(k);
+      },
+      endSession: (userId, session) => this.idpEndSession(userId, session),
+      untouched: () => this.idpUntouched(),
+    };
   }
   protected async idpSend(a: { tenantId: string; userId: string; login: string }) {
     const ref = String(++this.n);

@@ -4409,6 +4409,19 @@ Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `inf
 - **A register outside the database.** A restored database forgets what was erased, so each purge that a person started is written to a write-once file before the first deletion. While that fails, nothing is erased and the job tries again. Its bucket needs a compliance lock, at least 90 days longer than any backup is kept, and no rule that removes its files later: a file that is gone makes the register unknown. When you change the signing key, name the old one in `earlierKeyIds`. The role needs `s3:ListBucket` on it: without that right S3 answers "forbidden" for a file that does not exist, and the register counts as not known.
 - **After a restore** your restore step calls `ErasureRestore.mark()` last. From then on `signInAllowed` answers no for everybody but the two named security officers, until they have called `repeat` and the job has settled it. `repeat` names in `failed` what it could not close again; nobody else comes in until its cause is mended. A purge that fails is held, so the others can sign in. Ask it at each sign-in and each renewal of a session, but only once your product erases something.
 
+## 7nh. Erasing a customer's account (PR-LD-17; R1-D-672). Off: do not turn it on before the owner's yes
+
+Minor of `connectors`, `contracts` and `tenancy`; migrations `tenancy/0053` and `connectors/0027`. Read §7nf first: the steps, the people and the two switches are there. **There is nothing to do now but run the migrations.**
+
+- **One account:** `account: identity.accountErasure({ audit, own })` in the `handlers` of `Erasures`. `targets` holds one user id, the `sub` of the session.
+- **`own` is a handler for everything that your product keeps about the person,** or the word `"nothing"`. It names each place, erases it in batches and says what stays and why. Your places come after the ones of the platform.
+- **What other packages keep under the person's id is yours to name too:** `notify` (messages, deliveries, device tokens, replies), `consent` (records, requests, acceptances), `config` (preferences, table layouts, saved views), `feedback`, `trust` (acknowledgements, subscriptions), `cms` (submissions, tenant content), `export` (jobs and archives), `workflow` (inbox) and `vidhi`. Consent records and requests are evidence with a period of their own: name them as `stay`, with the reason.
+- **From the closing on** every session ends and nobody signs in: `customerRefused("account_closed")`, only for who entered the right code. Show how to cancel. 30 days later a person starts the purge.
+- **Afterwards the address is free.** A later sign-up is a new account with a new id. A hash of the old id stays, so nobody gets it again.
+- **Accounts nobody ever signed in to:** `account_list: identity.unusedAccountErasure()`, at most 500 in one list. `identity.unusedAccounts(kernel, ctx, { limit, after })` gives the ones to choose from: 30 days old, the code never confirmed. Both need `holdsNoRecord` in the options of the adapter. Accounts opened before `connectors/0020` count as used.
+- **An account of the list that is used in the meantime stays.** The report counts these under `identity:account.used_since`.
+- **No new rights at the identity provider.** Keycloak's admin client (`manage-users`) and ZITADEL's login client with `ORG_USER_MANAGER` can delete an account already.
+
 ## 7nd. The look of 26 December (R1-D-666)
 
 Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.

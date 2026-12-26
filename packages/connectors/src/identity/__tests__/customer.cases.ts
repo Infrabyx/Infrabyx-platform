@@ -6,6 +6,7 @@ import type { CustomerIdentityPort } from "@infrabyx/contracts/ports";
 import { jwkThumbprint, randomInt } from "@infrabyx/crypto";
 import type { ContractCase } from "@infrabyx/testing";
 import { assertCustomerStepUp, customerStepUpChallenge } from "../customer.js";
+import type { AccountErasureIdp } from "../account-erasure.js";
 import { testDevice, type TestDevice } from "./dpop-device.js";
 
 export interface CustomerCaseContext {
@@ -82,6 +83,47 @@ async function afterResendInterval<T>(fn: () => Promise<T>): Promise<T> {
 
 export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<CustomerIdentityPort>> {
   return [
+    {
+      name: "PR-LD-17 an account is closed and deleted at the IdP, for its own tenant only; the login then opens a new account with a new id",
+      async run(p) {
+        const { erasureIdp, base } = p as unknown as {
+          erasureIdp(): AccountErasureIdp;
+          base: {
+            store: { erasedAccounts?(tenantId: string, ids: readonly string[]): Promise<string[]> };
+          };
+        };
+        const idp = erasureIdp.call(p);
+        const a = await signIn(p, ctx);
+        const b = await signIn(p, ctx);
+        const id = async (s: typeof a) => (await call(p, s.device, s.session.accessToken)).sub;
+        const [mine, other] = [await id(a), await id(b)];
+        const seen = await idp.account("tnt_a", mine);
+        expect(seen).toMatchObject({ enabled: true });
+        expect(Math.abs(seen!.createdAt.getTime() - Date.now())).toBeLessThan(10 * 60_000);
+        expect(await idp.account("tnt_a", "11111111-1111-4111-8111-111111111111")).toBeUndefined();
+        // Never one of another tenant: not read, not closed, not deleted.
+        for (const act of ["account", "disable", "remove"] as const)
+          await expect(idp[act]("tnt_b", mine)).rejects.toMatchObject({
+            code: expect.stringMatching(/^IPB-/),
+          });
+        await idp.disable("tnt_a", mine);
+        expect(await idp.account("tnt_a", mine)).toMatchObject({ enabled: false });
+        await idp.disable("tnt_a", mine);
+        await idp.remove("tnt_a", mine);
+        expect(await idp.account("tnt_a", mine)).toBeUndefined();
+        await idp.disable("tnt_a", mine);
+        await idp.remove("tnt_a", mine);
+        expect(await idp.account("tnt_a", other)).toMatchObject({ enabled: true });
+        expect(await id(b)).toBe(other);
+        base.store.erasedAccounts = async (_t, ids) => ids.filter((x) => x === mine);
+        try {
+          const again = await afterResendInterval(() => signIn(p, ctx, { login: a.login }));
+          expect(await id(again)).not.toBe(mine);
+        } finally {
+          delete base.store.erasedAccounts;
+        }
+      },
+    },
     {
       name: "PR-UDF-034 a login moves with both codes and keeps the account and its devices; the old login, and a retired one, open new accounts",
       async run(p) {

@@ -16,6 +16,7 @@ import type {
 } from "@infrabyx/contracts";
 import { randomBytes, sha256, sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import type { createEgress, EgressResponse } from "../core/http.js";
+import type { AccountErasureIdp } from "./account-erasure.js";
 import { TokenVerifier } from "./common.js";
 import {
   CustomerIdentityBase,
@@ -218,14 +219,27 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     return undefined;
   }
 
-  /** The `n`th id an account for a login may have, from one of its `loginSeeds`: `seed`, `seed#1` to `#4`. */
+  /** The `n`th id an account for a login may have, from one of its `loginSeeds`: `seed`, `seed#1` and so on. */
   private candidateId(tenantId: string, seed: string, n: number): string {
     return zitadelCustomerUserId(this.o.orgId, tenantId, n === 0 ? seed : `${seed}#${n}`);
   }
 
   /**
+   * The ids an account for this login may have, in order, without those of accounts that were erased
+   * (PR-LD-17): such an id is never given again. Five are left, however many were erased.
+   */
+  private async candidateIds(tenantId: string, seed: string): Promise<string[]> {
+    for (let most = 5; ; most *= 2) {
+      const ids = Array.from({ length: most }, (_, n) => this.candidateId(tenantId, seed, n));
+      const erased = await this.erasedIds(tenantId, ids);
+      const free = ids.filter((id) => !erased.has(id));
+      if (free.length >= 5) return free.slice(0, 5);
+    }
+  }
+
+  /**
    * An account made for this login and not yet in the search is found by its own id (R1-D-166).
-   * Ids are taken in order and the platform never deletes an account, so the walk stops at the
+   * Ids are taken in order and those of erased accounts are left out, so the walk stops at the
    * first id nobody has (an account deleted by hand can make it miss; Zitadel's unique usernames
    * still refuse a second holder).
    */
@@ -235,8 +249,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     seeds: readonly string[],
   ): Promise<string | undefined> {
     for (const seed of seeds)
-      for (let n = 0; n < 5; n++) {
-        const userId = this.candidateId(tenantId, seed, n);
+      for (const userId of await this.candidateIds(tenantId, seed)) {
         const held = await this.holds(userId, username);
         if (held === "holds") return userId;
         if (held === "absent") break;
@@ -257,8 +270,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     const [seed, ...others] = this.loginSeeds(tenantId, login);
     const earlier = await this.holderAmong(tenantId, username, others);
     if (earlier) return earlier;
-    for (let n = 0; n < 5; n++) {
-      const userId = this.candidateId(tenantId, seed!, n);
+    for (const userId of await this.candidateIds(tenantId, seed!)) {
       // The account made under this id may hold the login although the search has not indexed
       // it yet (R1-D-166); an id held by an account whose login moved on, or was retired, is
       // skipped before trying to create it.
@@ -339,6 +351,55 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
         ? { email: { email: a.to, isVerified: true } }
         : { phone: { phone: a.to, isVerified: true } }),
     });
+  }
+
+  /**
+   * PR-LD-17: `GET` and `DELETE /v2/users/{id}`, `POST /v2/users/{id}/deactivate`. The tenant is in
+   * the account's metadata, written when it was made.
+   */
+  protected override erasureIdp(): AccountErasureIdp {
+    const at = (userId: string) => `/v2/users/${encodeURIComponent(userId)}`;
+    const read = async (tenantId: string, userId: string) => {
+      const r = await this.call("GET", at(userId));
+      if (r.status === 404) return undefined;
+      if (r.status !== 200) this.fail(r.status, "GET /v2/users/{id}");
+      const u = r.json<{
+        user?: {
+          userId?: string;
+          state?: string;
+          details?: { creationDate?: string; resourceOwner?: string };
+        };
+      }>().user;
+      if (u?.userId !== userId || u.details?.resourceOwner !== this.o.orgId)
+        this.fail(200, "GET /v2/users/{id} of another organisation");
+      const m = await this.call(
+        "GET",
+        `/management/v1/users/${encodeURIComponent(userId)}/metadata/tenant_id`,
+      );
+      if (m.status !== 200) this.fail(m.status, "GET metadata/tenant_id");
+      if (m.json<{ metadata?: { value?: string } }>().metadata?.value !== b64(tenantId))
+        this.fail(200, "GET /v2/users/{id} of another tenant");
+      return u;
+    };
+    return {
+      account: async (tenantId, userId) => {
+        const u = await read(tenantId, userId);
+        if (!u) return undefined;
+        const createdAt = new Date(u.details?.creationDate ?? "");
+        if (Number.isNaN(createdAt.getTime())) this.fail(200, "age of the customer account");
+        return { enabled: !RELEASED_STATES.has(u.state ?? ""), createdAt };
+      },
+      disable: async (tenantId, userId) => {
+        const u = await read(tenantId, userId);
+        if (u && !RELEASED_STATES.has(u.state ?? ""))
+          await this.api("POST", `${at(userId)}/deactivate`, {});
+      },
+      remove: async (tenantId, userId) => {
+        if (await read(tenantId, userId)) await this.api("DELETE", at(userId));
+      },
+      endSession: (userId, session) => this.idpEndSession(userId, session),
+      untouched: (tenantId, userId) => this.idpUntouched(tenantId, userId),
+    };
   }
 
   /** PR-UDF-034: the account is deactivated under a username no login maps to; its id stays. */

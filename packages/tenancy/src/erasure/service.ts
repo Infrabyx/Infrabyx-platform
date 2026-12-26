@@ -810,16 +810,17 @@ export class Erasures {
           place,
           size,
         });
-        if (!(Number.isInteger(did.erased) && did.erased >= 0))
+        const passed = did.passed ?? 0;
+        if (![did.erased, passed].every((n) => Number.isInteger(n) && n >= 0))
           throw new TypeError(`the handler gave no count for ${place}`);
-        const over = did.finished === true || did.erased === 0;
+        const over = did.finished === true || did.erased + passed === 0;
         await tx.query(
           `insert into tenancy.erasure_step as s (erasure_id, tenant_id, place, erased, finished)
            values ($1, $2, $3, $4, $5) on conflict (erasure_id, place)
            do update set erased = s.erased + excluded.erased, finished = excluded.finished`,
           [r.id, row.tenant_id, place, did.erased, over],
         );
-        await this.ledger(tx, "batch", row, { place, erased: did.erased });
+        await this.ledger(tx, "batch", row, { place, erased: did.erased, passed });
         return over ? "finished" : "more";
       },
       { action: "tenancy.erasure.batch" },
