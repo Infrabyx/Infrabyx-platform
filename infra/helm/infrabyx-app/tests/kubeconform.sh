@@ -5,7 +5,7 @@ set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 HELM="${IPB_HELM:-helm}"
 KUBECONFORM="${IPB_KUBECONFORM:-kubeconform}"
-K8S_VERSION="1.33.0"
+K8S_VERSION="1.36.0"
 K8S_SCHEMAS="89a35a5e9a1412a692a2603d79c3786f602238a4" # yannh/kubernetes-json-schema
 CRD_SCHEMAS="3eb90d47aba8d61919d4419dd38301536e32a94b" # datreeio/CRDs-catalog
 TRIES=4

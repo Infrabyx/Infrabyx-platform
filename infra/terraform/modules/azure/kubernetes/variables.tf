@@ -34,7 +34,7 @@ variable "tenant_id" {
 variable "kubernetes_version" {
   description = "AKS minor version (a currently supported one)"
   type        = string
-  default     = "1.33"
+  default     = "1.36"
 }
 
 variable "node_vm_size" {

@@ -40,7 +40,7 @@ infra/helm/infrabyx-app/tests/kubeconform.sh
 kyverno test infra/policy/kyverno/tests   # the admission policies
 ```
 
-The examples in `infrabyx-app/ci/` (public in dev, api in prod, worker in staging, console in preview) are rendered by every test. `kubeconform` reads Kubernetes 1.33 and CRD schemas pinned to commits. `helm diff` needs a cluster and is not run (PL6-D-01).
+The examples in `infrabyx-app/ci/` (public in dev, api in prod, worker in staging, console in preview) are rendered by every test. `kubeconform` reads Kubernetes 1.36 and CRD schemas pinned to commits. `helm diff` needs a cluster and is not run (PL6-D-01).
 
 | Tool        | Version | Source                                                                            |
 | ----------- | ------- | --------------------------------------------------------------------------------- |

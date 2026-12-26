@@ -30,7 +30,7 @@ OpenTofu modules per cloud with one output contract (IPB-01-34, §01.4.9; PL6 pl
 | Input of `platform`                      | Default (standard size)  | `envs/example/pilot`    | In `prod`, `dr`, `pre-prod` and `staging`         |
 | ---------------------------------------- | ------------------------ | ----------------------- | ------------------------------------------------- |
 | `azs`                                    | the region's three zones | two zones               | at least two; three recommended; fixed for good   |
-| `kubernetes_version`                     | 1.33                     | 1.36                    | any version EKS offers                            |
+| `kubernetes_version`                     | 1.36                     | 1.36                    | any version EKS offers                            |
 | `node_instance_types`, `node_count`      | `m7g.large`, 3 (2 to 6)  | `t4g.large`, 2 (2 to 4) | Graviton only; `min` at least 2                   |
 | `nat_gateways`                           | one per zone             | one per zone            | one per zone                                      |
 | `postgres_instance_class`, `_storage_gb` | `db.r7g.large`, 100 GB   | `db.t4g.medium`, 50 GB  | any class, always Multi-AZ                        |
@@ -55,7 +55,9 @@ Fixed monthly cost of a `prod` environment in US dollars, on demand in ap-south-
 | Secrets Manager at 0.40                       | 4                            |         1.60 | 4                            |       1.60 |
 | Route 53 zone                                 | 1                            |         0.50 | 1                            |       0.50 |
 | **Total**                                     |                              | **1,102.41** |                              | **435.56** |
-| EKS extended support at 0.50/h more           | today's default, 1.33        |      +365.00 | not with 1.36                |          0 |
+| EKS extended support at 0.50/h more           | not with 1.36                |            0 | not with 1.36                |          0 |
+
+The default is 1.36 (owner, 26 December 2026; OWNER-QUESTIONS #369), in standard support until 2 August 2027. A version past its standard support costs 0.50 an hour more, 365.00 a month for each cluster.
 
 Source: AWS's public price list (`pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/`), read on 26 December 2026, prices in force from 1 November or 1 December 2026; EKS support dates from the EKS user guide on the same day. Check both before an order. Tax is not included.
 

@@ -61,9 +61,9 @@ variable "azs" {
 # zone is refused. Capacity is the product's own choice: burstable (t4g) types are allowed anywhere.
 
 variable "kubernetes_version" {
-  description = "EKS minor version. AWS bills a version past its standard support (1.33 since 29 July 2026) at six times the price of the cluster; an upgrade in place goes one minor version at a time."
+  description = "EKS minor version. 1.36 is in standard support until 2 August 2027; AWS bills a version past it at six times the price of the cluster. An upgrade in place goes one minor version at a time."
   type        = string
-  default     = "1.33"
+  default     = "1.36"
   validation {
     condition     = can(regex("^1\\.[0-9]{2}$", var.kubernetes_version))
     error_message = "kubernetes_version is a minor version such as 1.36."

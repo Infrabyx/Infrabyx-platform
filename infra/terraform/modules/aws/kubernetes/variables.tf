@@ -16,7 +16,7 @@ variable "tags" {
 variable "kubernetes_version" {
   description = "EKS minor version (a currently supported one)"
   type        = string
-  default     = "1.33"
+  default     = "1.36"
 }
 
 variable "subnet_ids" {
