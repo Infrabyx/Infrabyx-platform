@@ -307,6 +307,53 @@ describe("@infrabyx/registers: REGULATED columns sealed (R1-D-330)", () => {
     ).toEqual([]);
   });
 
+  it("finds a row whose index was made under a UUID version, as AWS Secrets Manager gives (PR-FBX-110)", async () => {
+    const version = "0f5a2c1e-6b7d-4c3a-9e21-3d4b5c6a7f80";
+    const old = localBlindIndexRoot("1");
+    const uuid = new RegisterStore({
+      kernel: db.kernel,
+      audit: db.audit,
+      approvals,
+      ledger,
+      fieldCrypto: new FieldCrypto({ kms: new LocalKms(), keyIdFor: localTenantKeyId }),
+      blindIndex: new BlindIndexer({
+        product: "ld",
+        scope: REGISTER_LOOKUP_SCOPE,
+        current: { key: old.key, version },
+        previous: old,
+      }),
+    }).define(KYC);
+    const before = await store.create(maker, "KYC-A20", SHEET, { data: row(41) });
+    const after = await uuid.create(maker, "KYC-A20", SHEET, { data: row(42) });
+    const find = async (i: number) => {
+      const p = await uuid.list(maker, {
+        code: "KYC-A20",
+        sheet: SHEET,
+        where: { kyc_identifier: kycId(i) },
+      });
+      return p.items.map((x) => x.rowId);
+    };
+    expect(await find(42)).toEqual([after.rowId]);
+    expect(await find(41)).toEqual([before.rowId]); // still under version 1
+    const kept = await db.admin.query<{ v: string }>(
+      "select lookup_version as v from registers.row_sealed where row_id = $1 and lookup_version is not null",
+      [after.rowId],
+    );
+    expect(kept.rows).toEqual([{ v: version }]);
+    // Any other spelling is still refused by the table itself.
+    for (const bad of [version.toUpperCase(), "01", `${version}x`])
+      await expect(
+        db.admin.query(
+          `insert into registers.row_sealed (tenant_id, row_id, version, column_key, value_enc,
+              value_key_id, value_alg, lookup_index, lookup_version, retain_until)
+           select tenant_id, row_id, version, 'other_key', value_enc, value_key_id, value_alg,
+              lookup_index, $2, retain_until
+             from registers.row_sealed where row_id = $1 and lookup_version is not null`,
+          [after.rowId, bad],
+        ),
+      ).rejects.toThrow(/row_sealed_lookup_version_check/);
+  });
+
   it("the database refuses changing, deleting before retention, and truncating a sealed value", async () => {
     const a = await store.create(maker, "KYC-A20", SHEET, { data: row(8) });
     await expect(

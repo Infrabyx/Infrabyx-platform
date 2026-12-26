@@ -5,8 +5,26 @@ locals {
   name        = "infrabyx-${var.product}-${var.env}"
   secrets     = "secrets/${var.env}"
   tags        = { product = var.product, env = var.env, managed_by = "opentofu", standard = "IPB-01" }
-  regions_ok  = var.region_adr != "" || (var.region_primary == "ap-south-1" && var.region_dr == "ap-south-2")
   cluster_net = module.network.cidr
+
+  # The environments that keep every redundancy, whatever sizes they are given.
+  protected = contains(["prod", "dr", "pre-prod", "staging"], var.env)
+
+  # IPB-01-36: ap-south-1 with recovery in ap-south-2. The recovery environment itself runs in the
+  # recovery region, so for `dr` alone the pair may be given the other way round (PR-FBX-113).
+  reference_regions = (
+    (var.region_primary == "ap-south-1" && var.region_dr == "ap-south-2") ||
+    (var.env == "dr" && var.region_primary == "ap-south-2" && var.region_dr == "ap-south-1")
+  )
+  regions_ok = var.region_adr != "" || local.reference_regions
+
+  reference_azs = {
+    "ap-south-1" = ["ap-south-1a", "ap-south-1b", "ap-south-1c"]
+    "ap-south-2" = ["ap-south-2a", "ap-south-2b", "ap-south-2c"]
+  }
+  azs = var.azs != null ? var.azs : lookup(local.reference_azs, var.region_primary, [])
+
+  backup_copy = var.postgres_backup_copy != null ? var.postgres_backup_copy : contains(["prod", "dr"], var.env)
 }
 
 resource "terraform_data" "region_check" {
@@ -14,7 +32,7 @@ resource "terraform_data" "region_check" {
   lifecycle {
     precondition {
       condition     = local.regions_ok
-      error_message = "IPB-01-36: production runs in ap-south-1 with DR in ap-south-2; other regions need region_adr (an ADR with the IPB-02 residency review)."
+      error_message = "IPB-01-36: production runs in ap-south-1 with DR in ap-south-2 (env dr may run in ap-south-2 with ap-south-1 as its other region); other regions need region_adr (an ADR with the IPB-02 residency review)."
     }
   }
 }
@@ -24,15 +42,17 @@ module "kms" {
   providers    = { aws = aws, aws.dr = aws.dr }
   name         = local.name
   compartments = [for p in var.storage_compartments : "${p.class}.${p.compartment}"]
+  signing_keys = var.signing_keys
   tags         = local.tags
 }
 
 module "network" {
-  source      = "../network"
-  name        = local.name
-  azs         = var.azs
-  kms_key_arn = module.kms.platform_key_arn
-  tags        = local.tags
+  source       = "../network"
+  name         = local.name
+  azs          = local.azs
+  nat_gateways = var.nat_gateways
+  kms_key_arn  = module.kms.platform_key_arn
+  tags         = local.tags
 }
 
 module "secrets" {
@@ -50,25 +70,42 @@ module "kubernetes" {
   kms_key_arn         = module.kms.platform_key_arn
   secrets_path_prefix = local.secrets
   admin_cidrs         = var.admin_cidrs
+  kubernetes_version  = var.kubernetes_version
+  node_instance_types = var.node_instance_types
+  node_count          = var.node_count
   tags                = local.tags
 }
 
 module "postgres" {
-  source              = "../postgres"
-  name                = local.name
-  db_name             = var.product
-  vpc_id              = module.network.vpc_id
-  subnet_ids          = module.network.private_subnet_ids
-  allowed_cidrs       = [local.cluster_net]
-  kms_key_arn         = module.kms.platform_key_arn
-  multi_az            = contains(["prod", "dr", "pre-prod", "staging"], var.env)
-  secrets_path_prefix = local.secrets
-  tags                = local.tags
+  source               = "../postgres"
+  name                 = local.name
+  db_name              = var.product
+  vpc_id               = module.network.vpc_id
+  subnet_ids           = module.network.private_subnet_ids
+  allowed_cidrs        = [local.cluster_net]
+  kms_key_arn          = module.kms.platform_key_arn
+  instance_class       = var.postgres_instance_class
+  allocated_storage_gb = var.postgres_storage_gb
+  multi_az             = local.protected
+  secrets_path_prefix  = local.secrets
+  tags                 = local.tags
+}
+
+# PR-FBX-113: the daily backups and transaction logs of PostgreSQL, copied by RDS to the DR region
+# and encrypted there with the platform key's replica. Made in the DR region, so by its provider.
+resource "aws_db_instance_automated_backups_replication" "postgres" {
+  count                  = local.backup_copy ? 1 : 0
+  provider               = aws.dr
+  source_db_instance_arn = module.postgres.instance_arn
+  kms_key_id             = module.kms.dr_key_arn
+  retention_period       = module.postgres.backup_retention_days
 }
 
 module "redis" {
   source              = "../redis"
   name                = local.name
+  node_type           = var.redis_node_type
+  nodes               = var.redis_nodes
   vpc_id              = module.network.vpc_id
   subnet_ids          = module.network.private_subnet_ids
   allowed_cidrs       = [local.cluster_net]

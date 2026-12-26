@@ -3,6 +3,7 @@
 // encryption context; ECC_NIST_P256 with ECDSA_SHA_256 and MessageType DIGEST for signing; one
 // customer-managed key per tenant (alias `alias/ipb/tenant/<id>`, annual rotation); HMAC_256 keys
 // with GenerateMac for tenant feed pseudonyms (PR-FBX-90); deletion only with 30 days. Decrypt fails closed with IPB-KMS-001; there is no plaintext fallback.
+// With `replicaRegion`, tenant keys are multi-Region keys with a copy there (PR-FBX-110).
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   SEALED_STORE_NAME,
@@ -12,6 +13,7 @@ import {
   type PortHealth,
 } from "@infrabyx/contracts/ports";
 import { sha256 } from "@infrabyx/crypto";
+import { AwsMultiRegionKeys, isMultiRegionKeyId } from "./aws-multi-region.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
@@ -32,6 +34,15 @@ export interface AwsKmsOptions {
   region: string;
   /** Platform key, used by health() for the encrypt/decrypt canary. */
   platformKeyId?: string;
+  /**
+   * The recovery region: `createTenantKey` and `createSealedStoreKey` then make a multi-Region key
+   * with a replica and the same alias there, so what it sealed opens in both regions
+   * (PR-FBX-110). A single-Region key already behind the alias is refused, not replaced: AWS cannot
+   * convert it. Not for `createTenantMacKey`, whose id is the ARN of one region's key.
+   */
+  replicaRegion?: string;
+  /** Tests only: how long to wait for a new replica (default 20 s). */
+  replicaWaitMs?: number;
   /** Tests only: LocalStack endpoint and static credentials. */
   endpoint?: string;
   credentials?: { accessKeyId: string; secretAccessKey: string };
@@ -52,6 +63,7 @@ export class AwsKms implements KmsPort {
     private readonly o: AwsKmsOptions,
     private readonly k: K,
     private readonly client: InstanceType<K["KMSClient"]>,
+    private readonly multiRegion: AwsMultiRegionKeys,
   ) {}
 
   static async create(o: AwsKmsOptions): Promise<AwsKms> {
@@ -60,16 +72,28 @@ export class AwsKms implements KmsPort {
         adapter: "aws-kms",
         detail: `region ${o.region} is not an India region (residency IN)`,
       });
+    if (
+      o.replicaRegion !== undefined &&
+      (!REGIONS.has(o.replicaRegion) || o.replicaRegion === o.region)
+    )
+      throw new PortError("IPB-PORT-005", "KMS", {
+        adapter: "aws-kms",
+        detail: `replica region ${o.replicaRegion} is not the other India region (residency IN)`,
+      });
     const k = await import("@aws-sdk/client-kms");
-    return new AwsKms(
-      o,
-      k,
+    const clientFor = (region: string) =>
       new k.KMSClient({
-        region: o.region,
+        region,
         maxAttempts: 3,
         ...(o.endpoint ? { endpoint: o.endpoint } : {}),
         ...(o.credentials ? { credentials: o.credentials } : {}),
-      }),
+      });
+    const client = clientFor(o.region);
+    return new AwsKms(
+      o,
+      k,
+      client,
+      new AwsMultiRegionKeys(k, o.region, client, clientFor, o.replicaWaitMs),
     );
   }
 
@@ -278,6 +302,8 @@ export class AwsKms implements KmsPort {
     description: string,
     tags: { TagKey: string; TagValue: string }[],
   ): Promise<{ keyId: string }> {
+    if (this.o.replicaRegion)
+      return this.multiRegion.ensure(alias, this.o.replicaRegion, description, tags);
     try {
       const d = await this.client.send(new this.k.DescribeKeyCommand({ KeyId: alias }));
       return { keyId: d.KeyMetadata?.KeyId as string };
@@ -374,10 +400,15 @@ export class AwsKms implements KmsPort {
 
   /**
    * Schedule deletion exactly 30 days ahead. The R5 maker-checker approval with its 72 h delay, the
-   * tenant's purge instruction and the legal-hold check happen before this call (C-15).
+   * tenant's purge instruction and the legal-hold check happen before this call (C-15). For a
+   * multi-Region key every copy is scheduled, and the date is the day the last one is gone.
    */
   async scheduleKeyDeletion(keyId: string, days: number): Promise<{ deletionDate: string }> {
     checkDeletionDays("aws-kms", days);
+    if (isMultiRegionKeyId(keyId))
+      return {
+        deletionDate: (await this.multiRegion.scheduleDeletion(keyId, REGIONS)).toISOString(),
+      };
     const r = await this.client.send(
       new this.k.ScheduleKeyDeletionCommand({ KeyId: keyId, PendingWindowInDays: 30 }),
     );

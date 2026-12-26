@@ -4382,7 +4382,7 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
-## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111; R1-D-648 to R1-D-653)
+## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
 
@@ -4452,6 +4452,25 @@ const incidents = new ProviderIncidents({
 - **Screens** (server components of `@infrabyx/ui`): `ProviderIncidentsPage`, `ProviderIncidentForm`, `ProviderIncidentPage` with `ProviderIncidentNoticeForm`, `ProviderIncidentTenantsForm` and `ProviderIncidentWithdrawForm`, and `ProviderIncidentNoticeReview` for your people; `IncidentNoticesPage` for the tenant (`reportsToRbi` for a regulated entity). `providerIncidentFrom` and `providerIncidentNoticeFrom` read the forms. Pass a `BusinessDateTimePicker` named `detectedAt` as `detectedField`.
 - **No row is ever changed.** Correct what a notice said with a further notice. For a tenant recorded by mistake, or a wrong time or class, use `withdrawTenants(caller, incidentId, { tenantIds, reason })` before a notice goes out, and record the incident again where it is needed.
 - **Events of `grc` (all products):** a PAN or an Aadhaar number right after a line break or a tab was not seen before; it is refused now.
+
+**Keys in the recovery region (PR-FBX-110, R1-D-654; minor of `connectors` and `crypto`, patch of `registers`; migration `registers/0007`).** Give `AwsKms.create` a `replicaRegion` (`ap-south-2` when you run in `ap-south-1`). `createTenantKey` and `createSealedStoreKey` then make a key that is in both regions under the same alias.
+
+- Turn it on before your first real tenant. A tenant that has a single-region key is refused with `single_region_key`: AWS cannot convert it, so its data would have to be sealed again.
+- Call again when it answers `replica_creating`. No new tenant can be added while the other region cannot be reached; the key of a tenant that has its copy is still found.
+- **Only one region makes tenant keys at a time.** If both make the same new tenant's key at the same moment, every later call answers `replica_conflict`. Nothing was sealed then: delete the alias in one region, schedule that key's deletion, and call again.
+- `scheduleKeyDeletion` schedules every copy. When it answers `replica_not_scheduled`, call it again until it succeeds. The date is about 60 days ahead; the key is unusable at once.
+- The workload's role needs, at home, `kms:DescribeKey`, `CreateKey`, `TagResource`, `EnableKeyRotation`, `CreateAlias`, `GetKeyPolicy`, `ReplicateKey` and `ScheduleKeyDeletion`; in the other region `DescribeKey`, `CreateKey`, `TagResource`, `CreateAlias` and `ScheduleKeyDeletion`; and `iam:CreateServiceLinkedRole`, which AWS asks for with every multi-Region key and not only the first.
+- `createTenantMacKey` stays in one region.
+- **Vault or OpenBao:** `auth: { kind: "kubernetes", role }` works for `VaultTransit` as for `VaultSecrets`. Remove your own token provider.
+- **Blind index on AWS:** `loadBlindIndexRoot` takes the secret's UUID version. Store it with each index in a text column of 36 characters or more, and look at your own checks on that column. Finish the re-index before the next rotation: AWS promises to keep only the current version and the one before.
+
+**Sizes of the AWS composition (PR-FBX-113, R1-D-654; `infra/terraform`, not a package).** Copy `envs/example/pilot` and set the sizes in `terraform.tfvars`. At AWS's list prices of 26 Dec 2026 the pilot size costs about USD 436 a month in fixed parts and the standard size about USD 1,102, before tax and use; the table is in `infra/terraform/README.md`.
+
+- **Choose the zones and the servers' type before the first apply.** AWS fixes a cluster's zones when it is made: from two zones to three needs a new cluster. Another server type replaces the group with all its servers at once; the README says how to change it without a stop. The number of servers, Redis and PostgreSQL can grow later.
+- For the recovery environment set `env = "dr"`, swap `region_primary` and `region_dr`, and swap the regions of both `aws` providers.
+- The next apply in `prod` and `dr` adds a copy of the database backups in the other region. The deploying role needs `rds:StartDBInstanceAutomatedBackupsReplication` there, and `kms:DescribeKey` and `kms:CreateGrant` on the key there.
+- Signing keys: name them in `signing_keys` and read `kms.signing_keys`.
+- **Not tested on a real AWS account.** Before the first apply ask `aws rds describe-orderable-db-instance-options` whether PostgreSQL 18 is offered on `db.t4g.medium`, and look whether your servers' type is sold in ap-south-2.
 
 ## 7mz. Payment pages, settlements and billing events (minor of `contracts`, `connectors`; PR-OH-41, PR-OH-42, PR-OH-43; R1-D-644, R1-D-645, R1-D-646)
 

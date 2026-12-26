@@ -35,6 +35,9 @@ mock_provider "aws" {
   mock_resource "aws_s3_bucket" {
     defaults = { arn = "arn:aws:s3:::mock" }
   }
+  mock_resource "aws_db_instance" {
+    defaults = { arn = "arn:aws:rds:ap-south-1:111122223333:db:mock" }
+  }
   # IDs the provider checks for their prefix.
   mock_resource "aws_vpc" {
     defaults = { id = "vpc-0123456789abcdef0" }
@@ -64,6 +67,9 @@ mock_provider "aws" {
 
 mock_provider "aws" {
   alias = "dr"
+  mock_resource "aws_db_instance_automated_backups_replication" {
+    defaults = { id = "arn:aws:rds:ap-south-2:111122223333:auto-backup:mock" }
+  }
   mock_resource "aws_kms_key" {
     defaults = {
       arn    = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
@@ -156,6 +162,62 @@ run "output_contract" {
     condition     = output.region.primary == "ap-south-1" && output.region.dr == "ap-south-2"
     error_message = "the reference regions are ap-south-1 and ap-south-2"
   }
+}
+
+# PR-FBX-113 (3): the copy is made in the DR region, from this database, under the DR key.
+run "postgres_backups_are_copied_to_the_dr_region" {
+  command = apply
+
+  assert {
+    condition = (
+      length(aws_db_instance_automated_backups_replication.postgres) == 1 &&
+      aws_db_instance_automated_backups_replication.postgres[0].source_db_instance_arn == module.postgres.instance_arn &&
+      aws_db_instance_automated_backups_replication.postgres[0].kms_key_id == module.kms.dr_key_arn &&
+      startswith(aws_db_instance_automated_backups_replication.postgres[0].kms_key_id, "arn:aws:kms:ap-south-2:") &&
+      startswith(aws_db_instance_automated_backups_replication.postgres[0].id, "arn:aws:rds:ap-south-2:")
+    )
+    error_message = "prod copies this database's backups to the DR region, under the key replica there"
+  }
+  assert {
+    condition     = aws_db_instance_automated_backups_replication.postgres[0].retention_period == 35 && module.postgres.backup_retention_days == 35
+    error_message = "the copies are kept as long as the originals"
+  }
+}
+
+# PR-FBX-110 (4): signing keys are asked for on the platform, and come back in its kms output.
+run "no_signing_keys_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(output.kms.signing_keys) == 0
+    error_message = "no signing key unless signing_keys names one"
+  }
+}
+
+run "signing_keys_with_their_replicas" {
+  command = apply
+  variables {
+    signing_keys = ["events-1", "approvals-1"]
+  }
+
+  assert {
+    condition     = toset(keys(output.kms.signing_keys)) == toset(["events-1", "approvals-1"])
+    error_message = "kms.signing_keys has every name asked for"
+  }
+  assert {
+    condition = alltrue([for name, k in output.kms.signing_keys :
+      startswith(k.arn, "arn:aws:kms:ap-south-1:") && startswith(k.dr_arn, "arn:aws:kms:ap-south-2:") && k.alias == "alias/infrabyx-fbx-prod-sign-${name}"
+    ])
+    error_message = "each signing key returns its ARN, its replica's ARN in the DR region and its alias"
+  }
+}
+
+run "bad_signing_key_name_refused" {
+  command = plan
+  variables {
+    signing_keys = ["Events_1"]
+  }
+  expect_failures = [var.signing_keys]
 }
 
 run "other_regions_need_an_adr" {

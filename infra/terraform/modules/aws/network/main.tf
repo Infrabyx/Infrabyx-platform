@@ -1,3 +1,7 @@
+locals {
+  nat_gateways = var.nat_gateways == null ? length(var.azs) : var.nat_gateways
+}
+
 resource "aws_vpc" "this" {
   cidr_block           = var.cidr
   enable_dns_support   = true
@@ -34,13 +38,13 @@ resource "aws_internet_gateway" "this" {
 }
 
 resource "aws_eip" "nat" {
-  count  = length(var.azs)
+  count  = local.nat_gateways
   domain = "vpc"
   tags   = var.tags
 }
 
 resource "aws_nat_gateway" "this" {
-  count         = length(var.azs)
+  count         = local.nat_gateways
   allocation_id = aws_eip.nat[count.index].id
   subnet_id     = aws_subnet.public[count.index].id
   tags          = var.tags
@@ -66,7 +70,7 @@ resource "aws_route_table" "private" {
   vpc_id = aws_vpc.this.id
   route {
     cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.this[count.index].id
+    nat_gateway_id = aws_nat_gateway.this[count.index % local.nat_gateways].id
   }
   tags = var.tags
 }

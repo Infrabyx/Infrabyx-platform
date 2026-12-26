@@ -4,5 +4,6 @@
   "0003_period_lock.sql": "41b7dd3de433857ccafde7036a99f3e3cf521d633a2bfd21e3e595a53456b117",
   "0004_source_id.sql": "12fd3464bc7f72ce8454c80e2de28662759670fc3b15deaeb921dd390fc7ea8c",
   "0005_source_id_index.sql": "b15d28d0edfeb68c09a6b945e9577a204f91b25af58d1ae7a03f6c0f20de3f27",
-  "0006_constants.sql": "aa1c08085efc496439c610a9966cac224aba0468a58bf5242a6e286fadf7a2eb"
+  "0006_constants.sql": "aa1c08085efc496439c610a9966cac224aba0468a58bf5242a6e286fadf7a2eb",
+  "0007_lookup_version_uuid.sql": "4c8d61b8914b906feb7edc5bde44e957dc9351f380d415a745fd407e9112cbc8"
 }

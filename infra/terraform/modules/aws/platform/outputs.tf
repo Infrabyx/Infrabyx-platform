@@ -34,6 +34,13 @@ output "storage" {
 output "kms" {
   value = {
     platform_key_id = module.kms.platform_key_arn
+    # PR-FBX-110: signing key name => its ARN (the id the KMS adapter signs with), its replica's
+    # ARN in the DR region and its alias; empty unless signing_keys names one.
+    signing_keys = { for k, arn in module.kms.signing_key_arns : k => {
+      arn    = arn
+      dr_arn = module.kms.signing_dr_key_arns[k]
+      alias  = module.kms.signing_aliases[k]
+    } }
   }
 }
 

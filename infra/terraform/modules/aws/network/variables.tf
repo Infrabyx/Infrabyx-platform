@@ -20,8 +20,18 @@ variable "cidr" {
 }
 
 variable "azs" {
-  description = "Availability zones (three in prod)"
+  description = "Availability zones (two at least; three recommended in prod)"
   type        = list(string)
+}
+
+variable "nat_gateways" {
+  description = "NAT gateways, spread over the zones; null for one per zone. With fewer, the loss of one zone cuts the others' way out."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.nat_gateways == null ? true : var.nat_gateways >= 1 && var.nat_gateways <= length(var.azs) && floor(var.nat_gateways) == var.nat_gateways
+    error_message = "nat_gateways is a whole number from 1 to the number of zones."
+  }
 }
 
 variable "flow_log_retention_days" {

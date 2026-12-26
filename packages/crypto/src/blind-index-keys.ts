@@ -16,11 +16,17 @@ import { LOCAL_KMS_KEYS, localDevKey, matchesDevKey } from "./local-kms.js";
 const SEGMENT = /^[a-z][a-z0-9_-]{0,31}$/;
 const TENANT = /^[A-Za-z0-9_]{1,64}$/;
 const VERSION = /^[1-9][0-9]{0,5}$/;
+/** An AWS Secrets Manager version id. Lower case only, so one version has one spelling. */
+const UUID_VERSION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const isVersion = (v: string): boolean => VERSION.test(v) || UUID_VERSION.test(v);
 
 /** A root blind-index key and the version that goes into every sub-key label and stored index. */
 export interface BlindIndexRoot {
   key: SecretKey;
-  /** Positive integer as a string ("1", "2", …); store it next to each index value. */
+  /**
+   * Positive integer as a string ("1", "2", …), or the UUID of an AWS Secrets Manager version;
+   * store it next to each index value.
+   */
   version: string;
 }
 
@@ -44,7 +50,9 @@ function decodeRoot(value: string): Uint8Array {
  * Read the root key from SECRETS. The value is at least 32 random bytes, hex or base64url
  * (`generateWebhookSecret()` makes one). A dev-key value is refused in every environment: a
  * secrets store never holds the public local key. `version` reads an older version during a
- * rotation; the returned version is the store's own when it is a positive integer.
+ * rotation; the returned version is the store's own: a positive integer (Vault, OpenBao) or a UUID
+ * (AWS Secrets Manager, PR-FBX-110). AWS promises to keep only versions with a staging label, the
+ * current and the one before, so finish the re-index before the next rotation.
  */
 export async function loadBlindIndexRoot(
   secrets: SecretsPort,
@@ -57,8 +65,10 @@ export async function loadBlindIndexRoot(
   if (material.byteLength < 32)
     throw new Error("blind index: the root key is shorter than 32 bytes");
   const version = opts.version ?? s.version;
-  if (!VERSION.test(version)) {
-    throw new Error("blind index: the secret version must be a positive integer; pass `version`");
+  if (!isVersion(version)) {
+    throw new Error(
+      "blind index: the secret version must be a positive integer or a lower-case UUID; pass `version`",
+    );
   }
   return { key: new SecretKey(`${path}@${version}`, "hmac-sha-256", material), version };
 }
@@ -78,7 +88,7 @@ export function tenantBlindIndexKey(
   if (!SEGMENT.test(product)) throw new Error("blind index: invalid product code");
   if (!SEGMENT.test(opts.scope)) throw new Error("blind index: invalid scope");
   if (!TENANT.test(opts.tenantId)) throw new Error("blind index: invalid tenant id");
-  if (!VERSION.test(root.version)) throw new Error("blind index: invalid version");
+  if (!isVersion(root.version)) throw new Error("blind index: invalid version");
   return deriveSubKey(root.key, `${product}/${opts.scope}/v${root.version}/${opts.tenantId}`);
 }
 

@@ -14,7 +14,7 @@ import {
 } from "@infrabyx/contracts/ports";
 import { randomBytes, toBase64Url, toHex, verifyRecord } from "@infrabyx/crypto";
 import { createEgress, type EgressResponse } from "../core/http.js";
-import type { VaultAuth } from "../secrets/vault.js";
+import { vaultKubernetesLogin, type VaultAuth } from "../secrets/vault-login.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
@@ -30,10 +30,11 @@ import {
 
 export interface VaultTransitOptions {
   address: string;
-  /** Token auth only in dev and CI; clusters use the Kubernetes login of the SECRETS adapter. */
-  auth:
-    | Extract<VaultAuth, { kind: "token" }>
-    | { kind: "token-provider"; token: () => Promise<string> };
+  /**
+   * `kubernetes` in clusters: the service-account login the SECRETS adapter `vault` uses
+   * (PR-FBX-110). `token` only in dev and CI. `token-provider` is asked for the token at each call.
+   */
+  auth: VaultAuth | { kind: "token-provider"; token: () => Promise<string> };
   mount?: string;
   namespace?: string;
   platformKeyId?: string;
@@ -55,6 +56,7 @@ export class VaultTransit implements KmsPort {
     capabilities: { scheduleKeyDeletion: "unsupported" },
   };
   private readonly egress: ReturnType<typeof createEgress>;
+  private readonly authed: ReturnType<typeof vaultKubernetesLogin>;
   /** Key names already read as `hmac` keys, so a MAC is one call (a key's type never changes). */
   private readonly macKeys = new Set<string>();
 
@@ -65,14 +67,22 @@ export class VaultTransit implements KmsPort {
       allow: [new URL(o.address).hostname],
       ...(o.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
     });
+    const auth = o.auth;
+    this.authed =
+      auth.kind === "kubernetes"
+        ? vaultKubernetesLogin({
+            port: "KMS",
+            adapter: "vault-transit",
+            address: o.address,
+            ...(o.namespace ? { namespace: o.namespace } : {}),
+            auth,
+            egress: this.egress,
+          })
+        : async (send) => send(auth.kind === "token" ? auth.token : await auth.token());
   }
 
   private get mount(): string {
     return this.o.mount ?? "transit";
-  }
-
-  private async token(): Promise<string> {
-    return this.o.auth.kind === "token" ? this.o.auth.token : this.o.auth.token();
   }
 
   private async call<T>(
@@ -80,16 +90,17 @@ export class VaultTransit implements KmsPort {
     path: string,
     body?: unknown,
   ): Promise<{ status: number; data: T; raw: EgressResponse }> {
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      "X-Vault-Token": await this.token(),
-    };
-    if (this.o.namespace) headers["X-Vault-Namespace"] = this.o.namespace;
-    const raw = await this.egress(`${this.o.address.replace(/\/$/, "")}/v1/${this.mount}/${path}`, {
-      method,
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const raw = await this.authed((token) =>
+      this.egress(`${this.o.address.replace(/\/$/, "")}/v1/${this.mount}/${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "X-Vault-Token": token,
+          ...(this.o.namespace ? { "X-Vault-Namespace": this.o.namespace } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
     const parsed = raw.body.byteLength ? raw.json<{ data: T }>() : ({ data: null } as { data: T });
     return { status: raw.status, data: parsed.data, raw };
   }
