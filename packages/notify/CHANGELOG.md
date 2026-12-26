@@ -1,5 +1,20 @@
 # @infrabyx/notify
 
+## 1.21.0
+
+### Minor Changes
+
+- e302f37: `NotifySettings` names `explain`, so that a wrapper does not drop it (PR-LDC-89, R1-D-679).
+
+### Patch Changes
+
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+
 ## 1.20.1
 
 ### Patch Changes

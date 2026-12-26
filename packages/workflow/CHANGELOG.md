@@ -1,5 +1,23 @@
 # @infrabyx/workflow
 
+## 1.22.0
+
+### Minor Changes
+
+- 6483813: `DocumentIssuer` compares the approved payload, no longer its digest, and `engineRefundApprovals` answers `covers` (PR-FBX-1015, R1-D-678).
+- 5cc3dc0: `RecordDuties`: the duties of one record, with a person as owner, a note or a file as proof, and lists only for those who may see the record. `holidayListCalendar` and `onHoliday`: due days that move off the holidays of a State. Migration `0014_record_duty.sql`. `nextDue` leaves out no turn of a daily, weekly or fortnightly rule with a long time to act, so `ObligationLibrary` raises more tasks for such rows. A calendar that lacks the next year no longer stops the completion of a task (PR-LD-54, R1-D-682).
+
+### Patch Changes
+
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/export@1.29.0
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+
 ## 1.21.1
 
 ### Patch Changes

@@ -1,5 +1,23 @@
 # @infrabyx/connectors
 
+## 1.76.0
+
+### Minor Changes
+
+- 6483813: `RefundApprovals` may answer `covers`, which a refund with a sealed approval needs (PR-FBX-1015, R1-D-678).
+- e302f37: `openResetsOf`: the open requests to reset a second factor for up to 1,000 accounts at once (PR-LD-53, R1-D-684).
+- 18e32f8: After a new sign-in the older session is no longer answered from memory (PR-LD-52, R1-D-681).
+- e302f37: `hidesFile` in `upload`: the whole check for another file in a picture (PR-LDC-88, R1-D-680).
+
+### Patch Changes
+
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+
 ## 1.75.0
 
 ### Minor Changes

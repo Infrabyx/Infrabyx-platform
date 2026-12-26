@@ -1,5 +1,21 @@
 # @infrabyx/testing
 
+## 1.77.2
+
+### Patch Changes
+
+- 5cc3dc0: The ids that the statement analysis and GRC stubs make up can no longer read as an Aadhaar VID, which failed a test about once in 2,000 runs.
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/audit@1.17.0
+  - @infrabyx/seed@1.8.2
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+  - @infrabyx/fakes@1.30.1
+
 ## 1.77.1
 
 ### Patch Changes

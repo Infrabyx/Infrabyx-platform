@@ -1,5 +1,12 @@
 # @infrabyx/ui
 
+## 1.34.2
+
+### Patch Changes
+
+- Updated dependencies [e302f37]
+  - @infrabyx/contracts@1.111.0
+
 ## 1.34.1
 
 ### Patch Changes

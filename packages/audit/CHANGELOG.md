@@ -1,5 +1,18 @@
 # @infrabyx/audit
 
+## 1.17.0
+
+### Minor Changes
+
+- e302f37: `externalReadSummary` takes `{ timeZone }`, such as `Asia/Kolkata`, for the day of that zone (PR-LDC-87, R1-D-683).
+
+### Patch Changes
+
+- Updated dependencies [e302f37]
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/config@1.52.1
+  - @infrabyx/crypto@1.24.3
+
 ## 1.16.0
 
 ### Minor Changes

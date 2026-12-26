@@ -1,5 +1,19 @@
 # @infrabyx/export
 
+## 1.29.0
+
+### Minor Changes
+
+- e302f37: QR codes in a PDF and in the page it is made from: the block `{ type: "qr", text, caption }` (PR-UDF-162, R1-D-685).
+
+### Patch Changes
+
+- Updated dependencies [6483813]
+- Updated dependencies [e302f37]
+  - @infrabyx/tenancy@1.59.0
+  - @infrabyx/contracts@1.111.0
+  - @infrabyx/crypto@1.24.3
+
 ## 1.28.1
 
 ### Patch Changes
