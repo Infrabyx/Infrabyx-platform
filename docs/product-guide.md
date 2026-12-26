@@ -4531,7 +4531,7 @@ await intake.close(ctx, id);
 **Before you turn it on**
 
 - **Both switches** name the same decision: `enabled`, and the platform's setting `connectors.intake.decisions` with `finbyx:R1-D-700`.
-- **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant, and raise an alarm when it throws: something could not be removed. `held` names the batches whose deletion a legal hold has stopped. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
+- **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant, and raise an alarm when it throws: something could not be removed. `held` names batches whose deletion a legal hold has stopped; a run looks at ten deletions. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
 - **Checkers.** Register who may approve `connectors.intake.delete` (`INTAKE_DELETE_ACTION`) in your approvals. Without that the tenant's own checker roles decide.
 - **Rights.** The store does not ask who may open a row, only that it is no agent. A service of yours can, for the loading. Check the rest in your app before each call.
 - **Not inside `kernel.ambient`** (§7g): `add`, `check`, `read`, `find`, `runDeletion` and `tidy` refuse there. Do your own idempotency around them without it.
@@ -4540,7 +4540,7 @@ await intake.close(ctx, id);
 **What it does**
 
 - **Outside production** a batch must be a rehearsal (`rehearsal: true`), with invented data.
-- **`add`** throws `IntakeFileError` when the file does not fit its template, and `IntakeRefusedError` when the scan does not release it (`infected`, `not_scanned`) or the sealed form is not whole (`not_verified`). Nothing of the file is kept. After any other error the file is not finished: the batch says so, and `tidy` settles it after an hour. One file for each template in a batch. When a template gets a new version, begin a new batch: the dry run refuses the old file.
+- **`add`** throws `IntakeFileError` when the file does not fit its template, and `IntakeRefusedError` when the scan does not release it (`infected`, `not_scanned`) or the sealed form is not whole (`not_verified`). Nothing of the file is kept. After any other error the file is not finished: the batch says so, and `tidy` settles it after an hour. The switches are asked when a file begins. One file for each template in a batch. When a template gets a new version, begin a new batch: the dry run refuses the old file.
 - **`read` and `find`** need a purpose of 10 to 500 characters. The log has the person, the rows and the time before a row is opened. `find` takes the record's own id in the old system.
 - **Your own `rules`** get the rows in parts of up to 1,000 and answer with a row number, a column and a code of yours (small letters, digits and `_`). Never put a value into a code.
 - **Loading** the rows is yours: read them in parts and write them into your tables under your own approval.

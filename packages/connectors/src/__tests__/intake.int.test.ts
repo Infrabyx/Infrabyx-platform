@@ -311,6 +311,61 @@ describe("a file comes in", () => {
     expect([storage.objects.size, (await b.store.batch(maker, id)).files]).toEqual([0, []]);
   });
 
+  it("a refused file is refused once, and no deletion ends while its clear copy is there", async () => {
+    const b = setup();
+    let down = true;
+    const store = but(b, {
+      storage: storageBut(b, {
+        eraseObject: async (key) => {
+          if (down && b.storage.objects.has(key)) throw new Error("the store is down");
+          return b.storage.eraseObject(key);
+        },
+      }),
+    });
+    const { id } = await store.open(maker, { rehearsal: true });
+    const bytes = csv(
+      "old_id,name",
+      `C1,"${new TextDecoder().decode(EICAR).replaceAll('"', '""')}"`,
+    );
+    await expect(store.add(maker, { batchId: id, template: "customer", bytes })).rejects.toThrow(
+      "the store is down",
+    );
+    await store.close(maker, id);
+    await older(id, 31);
+    await expect(store.askDeletion(maker, id)).rejects.toThrow("clear copy");
+    await expect(store.tidy(job)).rejects.toThrow("the store is down");
+    down = false;
+    expect((await store.tidy(job)).files).toBe(1);
+    expect((await store.tidy(job)).files).toBe(0);
+    expect(b.storage.objects.size).toBe(0);
+    const refusals = await db.admin.query(
+      "select 1 from audit.ledger where resource_id = $1 and action = 'connectors.intake.refuse'",
+      [id],
+    );
+    expect(refusals.rowCount).toBe(1);
+    await store.askDeletion(maker, id);
+  });
+
+  it("a write around the code cannot hide a clear copy", async () => {
+    const b = setup();
+    const { id } = await b.store.open(maker, { rehearsal: true });
+    b.scan.scan = async () => {
+      throw new Error("the scanner stopped");
+    };
+    await expect(
+      b.store.add(maker, { batchId: id, template: "customer", bytes: CUSTOMERS }),
+    ).rejects.toThrow("the scanner stopped");
+    await expect(
+      direct(
+        "update connectors.intake_file set state = 'refused', refused_for = 'x', clear_key = null where batch_id = $1",
+        [id],
+      ),
+    ).rejects.toThrow("in order");
+    await aged(id, 25);
+    expect((await b.store.tidy(job)).files).toBe(1);
+    expect(b.storage.objects.size).toBe(0);
+  });
+
   it("one that cannot be settled does not keep the next one waiting", async () => {
     const b = setup();
     const stuck: string[] = [];

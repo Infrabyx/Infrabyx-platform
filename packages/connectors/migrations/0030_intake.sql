@@ -326,8 +326,9 @@ begin
   end if;
   if new.state = 'taking' and old.state <> 'taking'
      or new.state = 'ready' and old.state <> 'sealed'
+     -- Noted as gone with the last step, or after the refusal: never together with it.
      or new.clear_key is distinct from old.clear_key
-        and (new.clear_key is not null or new.state not in ('ready', 'refused')) then
+        and (new.clear_key is not null or new.state <> 'ready' and old.state <> 'refused') then
     raise exception 'a file goes on in order' using errcode = '42501';
   end if;
   if new.state = 'ready' then new.ready_at := clock_timestamp(); end if;
@@ -395,6 +396,9 @@ begin
          and b.closed_at <= clock_timestamp() - make_interval(days => b.retain_days)
     ) then
       raise exception 'the rows of this batch must stay for now' using errcode = '42501';
+    end if;
+    if exists (select 1 from connectors.intake_file f where f.batch_id = new.batch_id and f.clear_key is not null) then
+      raise exception 'a clear copy of this batch is not removed yet' using errcode = '42501';
     end if;
     if not tenancy.approval_was_used(new.approval_id, 'connectors.intake.delete', 'batchId', new.batch_id) then
       raise exception 'nobody approved the deletion of this batch' using errcode = '42501';

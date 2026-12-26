@@ -184,12 +184,14 @@ export class IntakeStore {
   private readonly templates: ReadonlyMap<string, IntakeTemplate>;
   private readonly retainDays: number;
   private readonly erase: NonNullable<StoragePort["eraseObject"]>;
+  private readonly assertErasable: NonNullable<StoragePort["erasableKeys"]>;
 
   constructor(private readonly o: IntakeStoreOptions) {
     this.templates = new Map(intakeTemplates(o.templates).map((t) => [t.key, t]));
-    if (!o.storage.eraseObject)
+    if (!o.storage.eraseObject || !o.storage.erasableKeys)
       throw new TypeError("this storage adapter cannot erase a clear copy for good");
     this.erase = o.storage.eraseObject.bind(o.storage);
+    this.assertErasable = o.storage.erasableKeys.bind(o.storage);
     if (typeof o.legalHolds !== "function") throw new TypeError("`legalHolds` is needed");
     this.retainDays = o.retainDays ?? INTAKE_MIN_RETAIN_DAYS;
     if (
@@ -230,9 +232,9 @@ export class IntakeStore {
 
   /**
    * Takes one file in, for one template of the batch. Not inside a transaction of yours
-   * (`kernel.ambient`): what it notes on the way must stay when the rest fails. `IntakeFileError` and `IntakeRefusedError` refuse
-   * the whole file, and nothing of it is kept. Any other failure means that it is not finished: the
-   * clear copy may still be in quarantine. The batch stays open until `tidy` has settled that.
+   * (`kernel.ambient`): what it notes on the way must stay when the rest fails. `IntakeFileError` and
+   * `IntakeRefusedError` refuse the whole file, and nothing of it is kept. After any other failure the
+   * clear copy may still be in quarantine: `tidy` settles that.
    */
   async add(
     ctx: KernelContext,
@@ -251,8 +253,9 @@ export class IntakeStore {
     const key = `tenant/${ctx.tenantId}/intake/${ulid()}`;
     const sha256 = sha256Hex(req.bytes);
     const index = this.batchKey(ctx.tenantId, req.batchId);
-    // Nothing is there yet: a store that cannot erase for good says so here, before a clear copy exists.
-    await this.erase(key);
+    // A store that cannot erase for good says so here, before a clear copy exists: its option is off, or
+    // a bucket has no versioning.
+    await this.assertErasable(ctx.tenantId, { limit: 1 });
     // Noted before it is written, so that no clear copy can be forgotten.
     await this.mutate(ctx, "connectors.intake.take", req.batchId, async (tx) => {
       const b = await tx.query<{
@@ -611,11 +614,12 @@ export class IntakeStore {
           id: string;
           batch_id: string;
           clear_key: string;
-          given_up: boolean;
+          state: IntakeFileState;
           late: boolean;
         }>(
-          `select id, batch_id, clear_key, coalesce(refused_for = 'not_finished', false) as given_up,
-                  added_at > now() - make_interval(hours => $3) as late
+          `select id, batch_id, clear_key, state,
+                  coalesce(refused_for, 'not_finished') = 'not_finished'
+                    and added_at > now() - make_interval(hours => $3) as late
              from connectors.intake_file
             where tenant_id = $1 and clear_key is not null
               and (state = 'refused' or added_at < now() - make_interval(mins => $2))
@@ -638,11 +642,11 @@ export class IntakeStore {
       try {
         // Not finished within the hour: given up. The person uploads it again. A process that was only
         // asleep may still write the clear copy, so its place is kept for a day.
-        if (f.given_up && f.late) await this.erase(f.clear_key);
-        else {
-          await this.refuse(ctx, f.batch_id, f.id, f.clear_key, "not_finished", !f.late);
-          done.files++;
-        }
+        if (f.state !== "refused") await this.drop(ctx, f.batch_id, f.id, "not_finished");
+        await this.erase(f.clear_key);
+        if (f.late) continue;
+        await this.forget(ctx, f.batch_id, f.id);
+        done.files++;
       } catch (e) {
         failed.push(e);
       }
@@ -908,7 +912,17 @@ export class IntakeStore {
     fileId: string,
     key: string,
     reason: string,
-    last = false,
+  ): Promise<void> {
+    await this.drop(ctx, batchId, fileId, reason);
+    await this.erase(key);
+    await this.forget(ctx, batchId, fileId);
+  }
+
+  private async drop(
+    ctx: KernelContext,
+    batchId: string,
+    fileId: string,
+    reason: string,
   ): Promise<void> {
     await this.mutate(ctx, "connectors.intake.refuse", batchId, async (tx) => {
       await tx.query(
@@ -924,9 +938,10 @@ export class IntakeStore {
         );
       return { file: fileId, reason };
     });
-    await this.erase(key);
-    // Its writer may only be asleep: `tidy` looks once more, a day later.
-    if (reason === "not_finished" && !last) return;
+  }
+
+  /** Its clear copy is gone: nobody has to look for it again. */
+  private async forget(ctx: KernelContext, batchId: string, fileId: string): Promise<void> {
     await this.mutate(ctx, "connectors.intake.clear_copy_gone", batchId, async (tx) => {
       await tx.query(
         "update connectors.intake_file set clear_key = null where id = $1 and state = 'refused'",
@@ -1053,6 +1068,8 @@ export class IntakeStore {
     if (b.state !== "closed") throw new ConflictError("this batch is not closed");
     if (b.deleting !== null) throw new ConflictError("this deletion was started already");
     if (!b.due) throw new ConflictError("the rows of this batch must stay for now");
+    if (b.files.some((f) => f.clear_key !== null))
+      throw new ConflictError("a clear copy of this batch is not removed yet: `tidy` does that");
     return b;
   }
 

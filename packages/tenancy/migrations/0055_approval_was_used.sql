@@ -13,7 +13,7 @@ create function tenancy.approval_was_used(p_request text, p_action text, p_field
        where a.id = p_request and a.action = p_action and a.state = 'executed'
          and (select count(*) from tenancy.approval_decision d
                where d.request_id = a.id and d.decision = 'approve') >= a.required_checkers
-         -- What the approvers saw. It is null only where a product seals it.
+         -- What the approvers saw. It is null only where a product seals it: then the code compares.
          and (a.payload is null or a.payload ->> p_field = p_value))
   $$;
 revoke all on function tenancy.approval_was_used(text, text, text, text) from public;
