@@ -225,8 +225,12 @@ export function appendMark(
         : [page.dict.get("Contents")!];
     const content = contentOf(r, doc, own, refuse);
     const { before, after, close, doubt } = balance(r, doc, content);
-    if (layered && leavesOpen(r, doc, page.resources, layered))
-      throw refuse("malformed", "a drawing of a page leaves a layer open");
+    // A layer that a drawing leaves open can hide the mark: as many ends as could be missing.
+    const missing = layered
+      ? leftOpen(r, doc, page.resources, content, layered) + (doubt ? opened(content) : 0)
+      : 0;
+    if (missing > MAX_ENDS) throw refuse("malformed", "a drawing of a page leaves a layer open");
+    const ends = "EMC\n".repeat(missing);
 
     const box = visibleBox(r, doc, page.inherited);
     const turn = ((r.num(doc.resolve(page.inherited.get("Rotate"))) % 360) + 360) % 360;
@@ -240,11 +244,11 @@ export function appendMark(
     const resources: PdfDict = new Map(page.resources ?? []);
     const put1 = (kind: string, prefix: string, values: PdfValue[]): string[] => {
       const d: PdfDict = new Map(doc.dict(resources.get(kind)) ?? []);
-      const names = values.map((v) => {
-        let i = 0;
-        while (d.has(`${prefix}${i}`)) i += 1;
-        d.set(`${prefix}${i}`, v);
-        return `${prefix}${i}`;
+      // No name that the page could draw by itself, at a place of its own choice.
+      const names = values.map((v, i) => {
+        const name = secretName(`${prefix}${i}x`, plan.id);
+        d.set(name, v);
+        return name;
       });
       resources.set(kind, d);
       return names;
@@ -324,8 +328,7 @@ export function appendMark(
     const dict: PdfDict = new Map(page.dict);
     if (doubt) {
       // Programs may read this content in more ways than one: it becomes a drawing, which ends with
-      // all that it leaves behind, but for a layer in some programs. The name is made of the file's
-      // own hash, so the file cannot name it.
+      // all that it leaves behind, but for a layer in some programs.
       const name = secretName("Ibx", plan.id);
       const form: PdfDict = new Map<string, PdfValue>([
         ["Type", { k: "name", v: "XObject" }],
@@ -337,13 +340,17 @@ export function appendMark(
       const drawings: PdfDict = new Map(doc.dict(resources.get("XObject")) ?? []);
       drawings.set(name, ref(put(packed(r, inner, content))));
       resources.set("XObject", drawings);
-      const ends = layered ? opened(content) : 0;
-      const whole = `q /${name} Do Q\n${"EMC\n".repeat(ends)}${drawnMark}`;
+      const whole = `q /${name} Do Q\n${ends}${drawnMark}`;
       dict.set("Contents", ref(put(packed(r, "", latin1(whole)))));
     } else {
-      const open = put(packed(r, "", latin1("q\n".repeat(before + 1))));
-      const ends = `\n${close}${"Q\n".repeat(after + 1)}`;
-      dict.set("Contents", [ref(open), ...own, ref(put(packed(r, "", latin1(ends + drawnMark))))]);
+      // As it was read here, and not the page's own streams, which another program may read
+      // differently (a wrong length, a filter under another name).
+      const whole = [
+        latin1("q\n".repeat(before + 1)),
+        content,
+        latin1(`\n${close}${"Q\n".repeat(after + 1)}${ends}${drawnMark}`),
+      ];
+      dict.set("Contents", ref(put(packed(r, "", Buffer.concat(whole)))));
     }
     dict.set("Resources", resources);
     put(write(r, dict, limits.maxDepth), { n: page.n, g: page.g });
@@ -440,6 +447,9 @@ const OPERATORS = new Set(
   ).split(" "),
 );
 const MAX_NESTED = 20;
+/** The most ends of marked parts that are written before a mark, and drawings followed to count them. */
+const MAX_ENDS = 50_000;
+const MAX_STEPS = 2000;
 
 /**
  * How many `q` to put before and `Q` after a page's own content so that the mark is drawn in the
@@ -493,55 +503,102 @@ export function balance(
   };
 }
 
-/** The most marked parts that a program could see begin in some content. */
-const opened = (content: Uint8Array): number =>
-  Buffer.from(content)
-    .toString("latin1")
-    .match(/B[DM]C/g)?.length ?? 0;
+/** The most marked parts that a program could see begin in some content, and drawings called. */
+const opened = (content: Uint8Array): number => times(content, /B[DM]C/g);
+const drawsIn = (content: Uint8Array): number => times(content, /Do/g);
+const times = (content: Uint8Array, what: RegExp): number =>
+  Buffer.from(content).toString("latin1").match(what)?.length ?? 0;
 
 /** A name that a file cannot hold: it is made of `id`, which is a hash over the file. */
 export const secretName = (kind: string, id: Uint8Array): string =>
   `${kind}${Buffer.from(id).toString("hex")}`;
 
 /**
- * Whether something that these resources draw leaves a marked part open. If that is a hidden layer,
- * some programs also hide what the page draws afterwards.
+ * How many marked parts the drawings of a page could leave open, in any reading of them; Infinity
+ * when that cannot be said. If one is a hidden layer, some programs also hide what the page draws
+ * afterwards. Of a drawing that programs may read in more ways than one (a picture among its
+ * content), every part that begins counts, for each time that it could be drawn.
  */
-function leavesOpen(
+function leftOpen(
   r: typeof Reader,
   doc: Doc,
   resources: PdfDict | null,
-  seen: Set<PdfValue>,
-): boolean {
-  const queue: Array<PdfDict | null> = [resources];
-  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    const inside = (kind: string) => [...(doc.dict(next!.get(kind))?.values() ?? [])];
-    if (!next) continue;
-    const drawn = [...inside("XObject"), ...inside("Pattern")];
-    for (const v of inside("Font")) {
+  content: Uint8Array,
+  sound: Set<PdfValue>,
+): number {
+  /** Drawings that leave something open. */
+  const open = new Map<PdfValue, number>();
+  const seen = new Set<PdfValue>();
+  /** Whether a glyph or a pattern draws something by its name. */
+  let loose = false;
+  /** `form`: drawn by its name; anything else (a glyph, a pattern) as often as a program likes. */
+  const look = (v: PdfValue | undefined, form: boolean): boolean => {
+    const s = doc.resolve(v);
+    if (!r.isStream(s) || sound.has(s)) return true;
+    if ((doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v === "Image") return true;
+    const text = s.unsure ? null : doc.decode(s, true);
+    if (!text) return false;
+    const { close, doubt } = opened(text) ? balance(r, doc, text) : { close: "", doubt: false };
+    const most = doubt ? opened(text) : close.split("EMC").length - 1;
+    if (most && !form) return false;
+    if (!form && drawsIn(text)) loose = true;
+    if (most) open.set(s, most);
+    if (seen.has(s)) return true;
+    seen.add(s);
+    return inside(doc.dict(s.dict.get("Resources")));
+  };
+  const inside = (from: PdfDict | null): boolean => {
+    const all = (kind: string) => [...(doc.dict(from?.get(kind))?.values() ?? [])];
+    const fonts = all("Font");
+    for (const v of all("ExtGState")) {
+      const state = doc.dict(v);
+      if (!look(doc.dict(state?.get("SMask"))?.get("G"), false)) return false;
+      const font = doc.resolve(state?.get("Font"));
+      if (Array.isArray(font)) fonts.push(font[0] ?? null);
+    }
+    for (const v of fonts) {
       const font = doc.dict(v);
       if (!font?.has("CharProcs") || seen.has(font)) continue;
       seen.add(font);
-      drawn.push(...(doc.dict(font.get("CharProcs"))?.values() ?? []));
-      queue.push(doc.dict(font.get("Resources")));
+      for (const glyph of doc.dict(font.get("CharProcs"))?.values() ?? [])
+        if (!look(glyph, false)) return false;
+      if (!inside(doc.dict(font.get("Resources")))) return false;
     }
-    for (const v of inside("ExtGState"))
-      drawn.push(doc.dict(doc.dict(v)?.get("SMask"))?.get("G") ?? null);
-    for (const v of drawn) {
-      const s = doc.resolve(v);
-      if (!r.isStream(s) || seen.has(s)) continue;
-      seen.add(s);
-      if ((doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v === "Image") continue;
-      const content = doc.decode(s, true);
-      if (!content) return true;
-      if (opened(content)) {
-        const { close, doubt } = balance(r, doc, content);
-        if (doubt || close.includes("EMC")) return true;
-      }
-      queue.push(doc.dict(s.dict.get("Resources")));
-    }
+    return (
+      all("Pattern").every((v) => look(v, false)) && all("XObject").every((v) => look(v, true))
+    );
+  };
+  if (!inside(resources)) return Infinity;
+  if (!open.size) {
+    seen.forEach((s) => sound.add(s));
+    return 0;
   }
-  return false;
+  if (loose) return Infinity;
+
+  // Each `Do` could draw any drawing whose name can be seen from there.
+  let steps = 0;
+  const most = (text: Uint8Array, scope: ReadonlySet<PdfValue>, path: PdfValue[]): number => {
+    const calls = drawsIn(text);
+    let worst = 0;
+    for (const s of calls ? scope : []) {
+      if (!r.isStream(s)) continue;
+      if (path.includes(s) || (steps += 1) > MAX_STEPS) return Infinity;
+      const own = doc.dict(s.dict.get("Resources"));
+      const names = new Set([...scope, ...drawings(own)]);
+      names.delete(s);
+      worst = Math.max(worst, (open.get(s) ?? 0) + most(doc.decode(s, true)!, names, [...path, s]));
+    }
+    return worst && calls * worst;
+  };
+  const drawings = (from: PdfDict | null) =>
+    [...(doc.dict(from?.get("XObject"))?.values() ?? [])]
+      .map((v) => doc.resolve(v))
+      .filter(
+        (s) =>
+          r.isStream(s) &&
+          (doc.resolve(s.dict.get("Subtype")) as { v?: unknown } | null)?.v !== "Image",
+      );
+  return most(content, new Set(drawings(resources)), []);
 }
 
 /** A box as its lower left and upper right corner; null when it is none. */

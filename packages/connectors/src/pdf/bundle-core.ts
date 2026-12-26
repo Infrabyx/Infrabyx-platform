@@ -117,10 +117,14 @@ const NEVER = new Set(
   ).split(" "),
 );
 
-/** What a mark's flags say: never shown, not turned with its page, shown on paper only. */
+/** What a mark's flags say: never shown, printed too, not turned with its page, not on a screen. */
 const HIDDEN = 2;
+const PRINT = 4;
 const NO_TURN = 16;
 const NO_VIEW = 32;
+/** The most entries that the lists of a mark may have, and how deep they may lie in each other. */
+const MAX_LISTED = 200_000;
+const MAX_LISTS = 8;
 /** The largest unit a page may have (PDF 1.7, Annex C). */
 const MAX_UNIT = 75_000;
 
@@ -173,9 +177,9 @@ export function bundle(
   const starts: number[] = [];
   const layers: { all: number[]; off: number[] } = { all: [], off: [] };
   /** The page's resources are open to what it draws, so no paper may know a name in them. */
-  const [STRIP_NAME, PAGE_NAME, MARK_NAME] = ["S", "P", "M"].map((k) =>
+  const [STRIP_NAME, PAGE_NAME, MARK_NAME, GREY] = ["S", "P", "M", "G"].map((k) =>
     m.secretName(k, job.id),
-  ) as [string, string, string];
+  ) as [string, string, string, string];
   /** What is written once every page has its number and every file its place. */
   const strips: Array<{ at: number; wide: number; unit: number; page: number }> = [];
   const leads: Array<{ at: number; rect: number[]; to: number; from: number }> = [];
@@ -215,8 +219,9 @@ export function bundle(
       m.packed(
         r,
         `/Type /XObject /Subtype /Form /BBox [0 0 ${fixed(wide)} ${fixed(strip / unit)}] ` +
-          `/Resources << /Font << ${named} >> >>`,
-        latin1(`BT 0 g ${ops.join(" ")} ET`),
+          `/Resources << /Font << ${named} >> /ColorSpace << /${GREY} [/CalGray << /WhitePoint [0.9505 1 1.089] >>] >> >>`,
+        // A grey of its own: what "grey" means on a page, that page's paper may have changed.
+        latin1(`BT /${GREY} cs 0 sc ${ops.join(" ")} ET`),
       ),
     );
   };
@@ -333,7 +338,11 @@ export function bundle(
     };
 
     /** The page's content as one drawing, cut to what is seen of the page; 0 for an empty page. */
-    const drawPage = (source: Reader.PageRef, box: readonly number[]): number => {
+    const drawPage = (
+      source: Reader.PageRef,
+      resources: PdfDict,
+      box: readonly number[],
+    ): number => {
       const given = source.dict.get("Contents") ?? null;
       const contents = doc.resolve(given);
       const own = (Array.isArray(contents) ? contents : given === null ? [] : [given]).map((v) =>
@@ -346,7 +355,7 @@ export function bundle(
         ["Type", { k: "name", v: "XObject" }],
         ["Subtype", { k: "name", v: "Form" }],
         ["BBox", [...box]],
-        ["Resources", source.resources ? copyDict(source.resources, "Resources", 0) : new Map()],
+        ["Resources", resources],
       ]);
       const whole = Buffer.concat(plain.flatMap((d) => [d!, Uint8Array.of(10)]));
       // A hidden layer left open stays open past a drawing in some programs.
@@ -400,7 +409,13 @@ export function bundle(
         x1 + (turn === 90 ? room : 0),
         y1 + (turn === 180 ? room : 0),
       ];
-      const drawings: PdfDict = new Map();
+      // What a drawing's own resources lack, some programs look for in those of the page: a layer that
+      // is hidden, the shape of a letter. So the page keeps its own beside the names of this file.
+      const resources =
+        (source.resources && copyDict(source.resources, "Resources", 0)) ?? new Map();
+      const drawings: PdfDict =
+        copyDict(doc.dict(source.resources?.get("XObject")) ?? new Map(), "XObject", 0) ??
+        new Map();
       const draw = (name: string, form: number) => {
         drawings.set(name, { k: "ref", n: form, g: 0 });
         return `/${name} Do `;
@@ -413,7 +428,7 @@ export function bundle(
         ops += `${STRIP_TAG}q ${at} cm ${draw(STRIP_NAME, form)}Q\nEMC\n`;
       }
       ops += `q ${[x0, y0, x1 - x0, y1 - y0].map(fixed).join(" ")} re W n\n`;
-      const body = drawPage(source, box);
+      const body = drawPage(source, resources, box);
       if (body) ops += draw(PAGE_NAME, body);
 
       const marks: PdfValue[] = [];
@@ -429,16 +444,26 @@ export function bundle(
           const place = placeOf(r, m, doc, look, rect, flags & NO_TURN ? turn : 0);
           // Of a note, a file or a film without a drawing of it a page shows a sign at the most.
           if (!place && (!MARKS.has(kind) || isOff(doc, a, kind))) continue;
-          const [l, b, t, u] = place?.box ?? reachOf(r, doc, a, rect);
+          // Nor is a field or a stamp seen that has no size.
+          if (
+            !place &&
+            /^(Widget|Stamp)$/.test(kind) &&
+            (rect[0] === rect[2] || rect[1] === rect[3])
+          )
+            continue;
+          const [l, b, t, u] = place?.box ?? reachOf(r, doc, a, rect, flags & NO_TURN ? turn : 0);
           if (t <= x0 || l >= x1 || u <= y0 || b >= y1) continue;
           const inside = l >= x0 - 0.01 && b >= y0 - 0.01 && t <= x1 + 0.01 && u <= y1 + 0.01;
           if (!place && (!inside || showsText(r, doc, a, kind)))
             throw refuse("mark_undrawn", "a page has a mark or a field without a drawing of it");
-          if (place && !(inside && MARKS.has(kind) && kind !== "Widget")) {
+          const paper = (flags & (PRINT | NO_VIEW)) === PRINT;
+          if (place && (paper || !inside || !MARKS.has(kind) || kind === "Widget")) {
             // Not as a mark, which would come to stand in the strip or bring back what was cut off,
-            // or do more than show itself; and some programs show no field without its form.
+            // or do more than show itself; some programs show no field without its form; and those
+            // that lie on each other keep their order. A mark that is only seen, or only printed,
+            // stays one.
             if (!(flags & NO_VIEW))
-              ops += draw(`${MARK_NAME}${drawings.size}`, drawMark(a, look, place));
+              ops += draw(`${MARK_NAME}x${drawings.size}`, drawMark(a, look, place));
             continue;
           }
           const mark: PdfDict = new Map([["Type", { k: "name", v: "Annot" } as PdfValue]]);
@@ -467,7 +492,7 @@ export function bundle(
         ...(turn ? ([["Rotate", turn]] as const) : []),
         ...(unit !== 1 ? ([["UserUnit", unit]] as const) : []),
         ...(group ? ([["Group", copy(group)]] as const) : []),
-        ["Resources", new Map([["XObject", drawings]])],
+        ["Resources", new Map([...resources, ["XObject", drawings]])],
         ["Contents", { k: "ref", n: contents, g: 0 }],
         ...(marks.length ? ([["Annots", marks]] as const) : []),
       ]);
@@ -591,14 +616,18 @@ function placeOf(
   const [w, h] = [(rect[2] - rect[0]) / x, (rect[3] - rect[1]) / y];
   const flat: Reader.Matrix = [w, 0, 0, h, rect[0] - left * w, rect[1] - low * h];
   if (!turn) return { box: [...rect], matrix: flat };
-  // It stands upright on the turned page, around its upper left corner.
+  const spin = spinOf(rect, turn);
+  return { box: around(spin, rect), matrix: r.times(flat, spin) };
+}
+
+/** A mark that stands upright on a turned page is turned around its upper left corner. */
+function spinOf(rect: readonly number[], turn: number): Reader.Matrix {
   const [c, d] = [
     Math.round(Math.cos((turn * Math.PI) / 180)),
     turn === 90 ? 1 : turn === 270 ? -1 : 0,
   ];
-  const [px, py] = [rect[0], rect[3]];
-  const spin: Reader.Matrix = [c, d, -d, c, px - c * px + d * py, py - d * px - c * py];
-  return { box: around(spin, rect), matrix: r.times(flat, spin) };
+  const [px, py] = [rect[0]!, rect[3]!];
+  return [c, d, -d, c, px - c * px + d * py, py - d * px - c * py];
 }
 
 /** The box around another one that a matrix has moved. */
@@ -611,15 +640,13 @@ function around(m: readonly number[], b: readonly number[]): [number, number, nu
 
 /** Whether a mark without a drawing has something to say, which would be missing. */
 function showsText(r: typeof Reader, doc: Doc, a: PdfDict, kind: string): boolean {
-  const said = (v: PdfValue | undefined): boolean => {
-    const x = doc.resolve(v);
-    if (r.isStr(x)) return x.v.length > 0;
-    if (Array.isArray(x)) return x.some(said);
-    return (
-      r.isStream(x) ||
-      ((x as { k?: string } | null)?.k === "name" && !/^Off$/.test((x as { v: string }).v))
+  const said = (v: PdfValue | undefined): boolean =>
+    allOf(r, doc, v).some(
+      (x) =>
+        (r.isStr(x) && x.v.length > 0) ||
+        r.isStream(x) ||
+        ((x as { k?: string } | null)?.k === "name" && !/^Off$/.test((x as { v: string }).v)),
     );
-  };
   if (kind === "Stamp") return true;
   if (kind === "FreeText") return said(a.get("Contents")) || said(a.get("RC"));
   if (kind !== "Widget") return false;
@@ -641,11 +668,33 @@ function fieldOf(doc: Doc, a: PdfDict): { type?: string; value?: PdfValue } {
   return { ...(name ? { type: name } : {}), ...(value === undefined ? {} : { value }) };
 }
 
-/** A button that is not chosen: its value is that of its group, and it needs no drawing. */
-const isOff = (doc: Doc, a: PdfDict, kind: string): boolean =>
-  kind === "Widget" &&
-  (doc.resolve(a.get("AS")) as { v?: unknown } | null)?.v === "Off" &&
-  fieldOf(doc, a).type === "Btn";
+/**
+ * A button that is not chosen: its value is that of its group, and it needs no drawing. One that does
+ * not say its state is not chosen when the value is none that it has a drawing for.
+ */
+const isOff = (doc: Doc, a: PdfDict, kind: string): boolean => {
+  const { type, value } = kind === "Widget" ? fieldOf(doc, a) : {};
+  if (type !== "Btn") return false;
+  const said = (x: PdfValue | undefined) => (doc.resolve(x) as { v?: unknown } | null)?.v;
+  if (a.has("AS")) return said(a.get("AS")) === "Off";
+  const looks = doc.resolve(doc.dict(a.get("AP"))?.get("N"));
+  const chosen = said(value);
+  return looks instanceof Map && !(typeof chosen === "string" && looks.has(chosen));
+};
+
+/** Everything in a list and in the lists inside it; a file can make a few of them without end. */
+function allOf(r: typeof Reader, doc: Doc, v: PdfValue | undefined): PdfValue[] {
+  const out: PdfValue[] = [];
+  let seen = 0;
+  const take = (x: PdfValue, depth: number) => {
+    if ((seen += 1) > MAX_LISTED || depth > MAX_LISTS)
+      throw new r.PdfRefusal("IPB-SEC-013", "limit", "a mark has too long a list");
+    if (Array.isArray(x)) for (const y of x) take(doc.resolve(y), depth + 1);
+    else out.push(x);
+  };
+  take(doc.resolve(v), 0);
+  return out;
+}
 
 /**
  * How far a mark without a drawing may reach. Programs draw it from its points, wherever its box
@@ -656,13 +705,12 @@ function reachOf(
   doc: Doc,
   a: PdfDict,
   rect: readonly [number, number, number, number],
+  /** How far the page is turned when the mark is not turned with it. */
+  turn: number,
 ): [number, number, number, number] {
   const out: [number, number, number, number] = [...rect];
   const flat = (v: PdfValue | undefined): number[] =>
-    listOf(doc, v).flatMap((x) => {
-      const y = doc.resolve(x);
-      return Array.isArray(y) ? flat(y) : [r.num(y)];
-    });
+    v === undefined ? [] : allOf(r, doc, v).map((x) => r.num(x));
   const take = (points: readonly number[], more: number) =>
     points.forEach((p, i) => {
       out[i % 2] = Math.min(out[i % 2]!, p - more);
@@ -681,7 +729,15 @@ function reachOf(
     const ys = one.filter((_, k) => k % 2);
     take(one, (Math.max(...ys) - Math.min(...ys)) / 4 + 1);
   }
-  return out;
+  if (!turn) return out;
+  // Whether a program turns it or not.
+  const spun = around(spinOf(rect, turn), out);
+  return [
+    Math.min(out[0], spun[0]),
+    Math.min(out[1], spun[1]),
+    Math.max(out[2], spun[2]),
+    Math.max(out[3], spun[3]),
+  ];
 }
 
 /** The layers of a file, by their objects, and whether one is hidden when the file is opened. */

@@ -221,7 +221,8 @@ describe("bundle", () => {
     expect(marks.map((a) => (a.get("Subtype") as { v: string }).v)).toEqual(["Highlight"]);
     expect(marks.map((a) => [...doc.dict(a.get("AP"))!.keys()])).toEqual([["N"]]);
     const drawn = [...doc.dict(doc.dict(pages[0]!.resources)!.get("XObject"))!.keys()];
-    expect(drawn.map((k) => k[0])).toEqual(["P", "M"]);
+    // The page's own drawing is there too, for programs that look for it there; nothing names it.
+    expect(drawn.map((k) => k[0])).toEqual(["F", "P", "M"]);
   });
 
   it("keeps a hidden layer hidden, and what was cut off cut off", async () => {
@@ -422,7 +423,7 @@ describe("a paper that somebody made to mislead", () => {
     const { doc, pages } = open(await get(f));
     const drawn = doc.dict(doc.dict(pages[0]!.resources)!.get("XObject"))!;
     expect([...drawn.keys()]).toHaveLength(3);
-    for (const name of drawn.keys()) expect(name).toMatch(/^[SPM][0-9a-f]{32}\d*$/);
+    for (const name of drawn.keys()) expect(name).toMatch(/^([SP][0-9a-f]{32}|M[0-9a-f]{32}x\d+)$/);
     expect(await (await look(f))(0.05, 0.98)).toEqual([255, 255, 255]);
   });
 
@@ -447,14 +448,18 @@ describe("a paper that somebody made to mislead", () => {
     expect(await below.at(0.05, 0.98)).toEqual([255, 255, 255]);
     expect(await below.at(0.05, 0.9)).toEqual([0, 0, 255]);
     expect(below.pages[0]!.dict.has("Annots")).toBe(false);
-    // Within the page it stays a mark, and one that is wholly outside is not taken over.
-    const within = await look1("", stamp("0 0 300 40"));
+    // Within the page one that is only for the screen stays a mark; one that is printed too is a
+    // part of the page; and one that is wholly outside is not taken over.
+    const within = await look1("", stamp("0 0 300 40", 0));
     expect(within.pages[0]!.dict.has("Annots")).toBe(true);
+    const printed = await look1("", stamp("0 0 300 40"));
+    expect(printed.pages[0]!.dict.has("Annots")).toBe(false);
+    expect(await printed.at(0.05, 0.9)).toEqual([0, 0, 255]);
     const outside = await look1("/CropBox [0 100 300 400]", stamp("0 0 300 90"));
     expect(outside.pages[0]!.dict.has("Annots")).toBe(false);
     // One that is not turned with its page, from its upper left corner: past the paper's edge as
     // its box says, but within the page as it is seen, and the other way round.
-    const unturned = await look1("/Rotate 90", stamp("200 200 300 240", 20));
+    const unturned = await look1("/Rotate 90", stamp("200 200 300 240", 16));
     expect(unturned.pages[0]!.dict.has("Annots")).toBe(true);
     const crossing = await look1("/Rotate 90", stamp("250 340 350 390", 20));
     // Its corner is at (250, 390) of the page, which is (390, 250) of 400 by 316 as it is seen.
@@ -526,6 +531,47 @@ describe("a paper that somebody made to mislead", () => {
       );
     expect(await reasonOf(choice("Off"))).toBe("taken");
     expect(await reasonOf(choice("A"))).toBe("mark_undrawn 0");
+  });
+
+  it("keeps a layer hidden that only the page has a name for, as some programs look it up", async () => {
+    const f = await joined(
+      single(
+        stream("", "/F Do"),
+        "/Resources << /Properties << /L 6 0 R >> /XObject << /F 7 0 R >> >>",
+        [
+          "<< /Type /OCG /Name (x) >>",
+          stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 300 400] /Resources << >>",
+            "/OC /L BDC 1 0 0 rg 0 0 300 400 re f EMC",
+          ),
+        ],
+        HIDDEN,
+      ),
+    );
+    expect(await (await look(f))(0.5, 0.5)).toEqual([255, 255, 255]);
+  });
+
+  it("refuses a mark that turns out of the page, and lists without end; takes one without size", async () => {
+    const mark = (m: string, page = "") =>
+      reasonOf(joined(single(stream("", TEXT), `${page} /Annots [6 0 R]`, [m])));
+    const square = "/Type /Annot /Subtype /Square /Rect [10 10 40 200]";
+    // It stands upright on the turned page, and so reaches past its edge.
+    expect(await mark(`<< ${square} /F 20 >>`, "/Rotate 270")).toBe("mark_undrawn 0");
+    expect(await mark(`<< ${square} /F 4 >>`, "/Rotate 270")).toBe("taken");
+    expect(
+      await mark("<< /Type /Annot /Subtype /Widget /FT /Tx /V (x) /Rect [0 0 0 0] /F 4 >>"),
+    ).toBe("taken");
+    const twice = (k: number) => (k > 30 ? "[1 1]" : `[${7 + k} 0 R ${7 + k} 0 R]`);
+    expect(
+      await reasonOf(
+        joined(
+          single(stream("", TEXT), "/Annots [6 0 R]", [
+            "<< /Type /Annot /Subtype /Ink /F 4 /Rect [10 10 40 40] /InkList 7 0 R >>",
+            ...Array.from({ length: 31 }, (_, k) => twice(k + 1)),
+          ]),
+        ),
+      ),
+    ).toBe("limit 0");
   });
 
   it("takes over only what it knows of a page's resources", async () => {
@@ -761,6 +807,12 @@ describe("refusals", () => {
   });
 });
 
+const HIDDEN_LAYER = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+const redPicture = () =>
+  sharp({ create: { width: 40, height: 20, channels: 3, background: "#f00" } })
+    .png()
+    .toBuffer();
+
 describe("stamp", () => {
   it("puts text and a picture at one place of one page, and keeps the file's bytes", async () => {
     const own = paper(["one", "two"]);
@@ -817,19 +869,18 @@ describe("stamp", () => {
       `${inside} ID X]EI /OC /L BDC \x80 EI`,
     ])
       expect(await (await look(await stamp(own(end, hidden))))(0.5, 0.8), end).toEqual([255, 0, 0]);
-    // What the page says is still there, and a page that is plain keeps its content as it is.
-    const plain = open(await get(await stamp(own("", hidden)))).pages[0]!.dict.get("Contents");
-    expect(plain).toHaveLength(3);
+    // What the page says is still there.
+    expect(texts(await get(await stamp(own("", hidden))))[0]).toBe("hello");
     const odd = await get(await stamp(own(`${clip} [`, hidden)));
     expect(texts(odd)[0]).toBe("hello");
   });
 
-  it("refuses a page whose own drawings leave a layer open", async () => {
-    const form = (content: string) =>
+  it("is seen where a drawing of the page leaves a layer open, or refuses", async () => {
+    const page = async (use: string, resources: string, content: string) =>
       put(
         single(
-          stream("", "/F Do"),
-          "/Resources << /XObject << /F 7 0 R >> >>",
+          stream("", use),
+          `/Resources << ${resources} >>`,
           [
             "<< /Type /OCG /Name (x) >>",
             stream(
@@ -837,14 +888,78 @@ describe("stamp", () => {
               content,
             ),
           ],
-          "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>",
+          HIDDEN_LAYER,
         ),
       );
-    const stamp = async (content: string) =>
-      reasonOf(adapter.stamp(await form(content), { text: "PAID" }, { page: 1, x: 0, y: 0 }, OUT));
-    expect(await stamp("/OC /L BDC 0 0 9 9 re f EMC")).toBe("taken");
-    expect(await stamp("/OC /L BDC 0 0 9 9 re f")).toMatch(/^malformed/);
-    expect(await stamp("BI /W 1 /H 1 /BPC 8 /CS /G ID X]EI /OC /L BDC EI ")).toMatch(/^malformed/);
+    const stamp = async (f: DocFileRef) =>
+      adapter.stamp(
+        f,
+        { image: await put(await redPicture()), width: 0.5 },
+        { page: 1, x: 0.25, y: 0.75 },
+        OUT,
+      );
+    // As many ends as could be missing are written before the stamp: for each time it is drawn.
+    for (const content of [
+      "/OC /L BDC 0 0 9 9 re f EMC",
+      "/OC /L BDC 0 0 9 9 re f",
+      "BI /W 1 /H 1 /BPC 8 /CS /G ID X]EI /OC /L BDC EI ",
+    ]) {
+      const f = await stamp(await page("/F Do /F Do", "/XObject << /F 7 0 R >>", content));
+      expect(await (await look(f))(0.5, 0.8), content).toEqual([255, 0, 0]);
+    }
+    // How often a program draws a soft mask, a pattern or a letter is its own affair.
+    const mask = "/ExtGState << /G << /SMask << /S /Alpha /G 7 0 R >> >> >>";
+    expect(await reasonOf(stamp(await page("/G gs", mask, "/OC /L BDC 0 0 9 9 re f")))).toMatch(
+      /^malformed/,
+    );
+  });
+
+  it("is seen on a paper with a hidden layer and a picture in it, the second time too", async () => {
+    const picture = "q 40 0 0 40 20 100 cm BI /W 2 /H 2 /BPC 8 /CS /G ID abcd\nEI Q";
+    const once = async (f: DocFileRef, y: number) =>
+      adapter.stamp(
+        f,
+        { image: await put(await redPicture()), width: 0.5 },
+        { page: 1, x: 0.25, y },
+        OUT,
+      );
+    const own = await put(
+      single(
+        stream("", `/OC /L BDC 0 0 9 9 re f EMC ${picture}`),
+        "/Resources << /Properties << /L 6 0 R >> >>",
+        ["<< /Type /OCG /Name (x) >>"],
+        HIDDEN_LAYER,
+      ),
+    );
+    const at = await look(await once(await once(own, 0.75), 0.1));
+    expect(await at(0.5, 0.8)).toEqual([255, 0, 0]);
+    expect(await at(0.5, 0.15)).toEqual([255, 0, 0]);
+  });
+
+  it("cannot be drawn by the page itself, nor hidden by content that programs unpack differently", async () => {
+    const page = async (content: Buffer | string, page = "") => {
+      const f = await put(single(content as never, page));
+      return adapter.stamp(
+        f,
+        { image: await put(await redPicture()), width: 0.2 },
+        { page: 1, x: 0.1, y: 0.1 },
+        OUT,
+      );
+    };
+    // The names of what a stamp adds are hashes over the file.
+    const guess = await page(stream("", "q 300 0 0 300 0 0 cm /IbxStamp0 Do Q"));
+    expect(await (await look(guess))(0.8, 0.8)).toEqual([255, 255, 255]);
+    const { doc, pages } = open(await get(guess));
+    for (const kind of ["XObject", "ColorSpace"])
+      for (const name of doc.dict(doc.dict(pages[0]!.resources)!.get(kind))!.keys())
+        expect(name).toMatch(/^Ibx[A-Za-z0-9]*x[0-9a-f]{32}$/);
+    // A length that is wrong, so that another program may read other bytes: what was read here is
+    // what is written, and not the stream of the file.
+    const wrong = await page("<< /Length 3 >>\nstream\n0 0 9 9 re f 0 0 1 1 re W n\nendstream");
+    const last = open(await get(wrong));
+    const content = last.doc.resolve(last.pages[0]!.dict.get("Contents"));
+    expect(Array.isArray(content)).toBe(false);
+    expect(String(Buffer.from(last.doc.decode(content as never)!))).toContain("0 0 9 9 re f");
   });
 
   it("refuses a page that is not there, what would leave the page, and nothing at all", async () => {

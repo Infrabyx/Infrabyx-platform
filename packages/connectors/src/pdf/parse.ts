@@ -108,6 +108,8 @@ export interface PdfStream {
   k: "stream";
   dict: PdfDict;
   raw: Uint8Array;
+  /** Other programs may take other bytes for it: its length is not the one it gives, or it names a file. */
+  unsure?: true;
 }
 export type PdfDict = Map<string, PdfValue>;
 export type PdfValue =
@@ -667,14 +669,16 @@ export class Doc {
       if (e <= this.b.length && indexOf(this.b, "endstream", after.p, after.p + 9) === after.p)
         end = e;
     }
-    if (end < 0) {
+    const sure = end >= 0;
+    if (!sure) {
       const es = indexOf(this.b, "endstream", start);
       if (es < 0) throw malformed("a stream without endstream");
       end = es;
       if (this.b[end - 1] === 0x0a) end -= 1;
       if (this.b[end - 1] === 0x0d) end -= 1;
     }
-    return { k: "stream", dict: v, raw: this.b.subarray(start, Math.max(start, end)) };
+    const raw = this.b.subarray(start, Math.max(start, end));
+    return { k: "stream", dict: v, raw, ...(sure && !v.has("F") ? {} : { unsure: true }) };
   }
 
   private objstm(n: number): { data: Uint8Array; offsets: number[] } {
