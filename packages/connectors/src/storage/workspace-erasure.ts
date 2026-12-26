@@ -7,7 +7,7 @@
 // A closed workspace never opens again once the purge has begun, so everything in it goes, whenever it
 // was made. Every key of the options is needed: a product says "none" with the reason, not by silence.
 import type { ErasureHandler, ErasurePlace, ErasureWork } from "@infrabyx/contracts";
-import type { SearchPort, StoragePort } from "@infrabyx/contracts/ports";
+import { isValidStorageKey, type SearchPort, type StoragePort } from "@infrabyx/contracts/ports";
 import type { Tx } from "@infrabyx/contracts/kernel";
 import { ConflictError, workspaceTables } from "@infrabyx/tenancy";
 import {
@@ -33,7 +33,8 @@ export interface WorkspaceErasureOptions {
         port: StoragePort;
         /**
          * Which of these files must stay, because a row that stays points to them, or a law says so. A
-         * file under a lock with a date stays by itself. Asked before every removal.
+         * file under a lock with a date stays by itself, and so does one of `connectors.web_snapshot`
+         * that must be kept. Asked before every removal.
          */
         keeps(tx: Tx, keys: readonly string[]): Promise<readonly string[]>;
       }
@@ -121,7 +122,9 @@ async function batchOf(
   tx: Tx,
   w: ErasureWork,
   place: string,
-  page: (position: string | null) => Promise<{ ids: readonly string[]; position: string | null }>,
+  page: (
+    position: string | null,
+  ) => Promise<{ ids: readonly string[]; position: string | null; again?: boolean }>,
   one: (ids: readonly string[]) => Promise<Outcome[]>,
 ): Promise<Batch> {
   const part = await partOf(tx, w, place);
@@ -139,7 +142,8 @@ async function batchOf(
       if (o === "erased") erased++;
       else if (o !== "absent") {
         passed++;
-        if (o === "kept") kept++;
+        // One that stays in both regions is one: the listing of the second says so.
+        if (o === "kept") kept += p.again ? 0 : 1;
         else waits = { ...waits, [o.waits]: (waits[o.waits] ?? 0) + 1 };
       }
     }
@@ -204,6 +208,14 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
     }
     return keys.size;
   };
+  const snapshots = async (tx: Tx, w: ErasureWork, keys: readonly string[]) =>
+    (
+      await tx.query<{ storage_key: string }>(
+        `select storage_key from connectors.web_snapshot
+          where tenant_id = $1 and storage_key = any($2::text[]) and retain_until > now()`,
+        [w.tenantId, keys],
+      )
+    ).rows.map((r) => r.storage_key);
   const erasedOf = async (tx: Tx, w: ErasureWork, ids: readonly string[]) =>
     new Set(
       (
@@ -214,7 +226,7 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
         )
       ).rows.map((r) => r.account_hash),
     );
-  const nextAccounts = async (tx: Tx, after: string | null, limit: number) => {
+  const nextAccounts = async (tx: Tx, w: ErasureWork, after: string | null, limit: number) => {
     const ids = await accounts!.next(tx, after, limit);
     let last = after;
     for (const id of ids) {
@@ -222,12 +234,19 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
       last = id;
     }
     if (ids.length > limit) throw new TypeError("`next` gives at most `limit` ids");
-    return ids;
+    // Accounts that nobody ever signed in to: your table may not know them, the provider does.
+    const unused = await tx.query<{ user_id: string }>(
+      `select user_id from connectors.customer_unused_account
+        where tenant_id = $1 and ($2::text is null or user_id collate "C" > $2)
+        order by user_id collate "C" limit $3`,
+      [w.tenantId, after, limit],
+    );
+    return [...new Set([...ids, ...unused.rows.map((r) => r.user_id)])].sort().slice(0, limit);
   };
   const countAccounts = async (tx: Tx, w: ErasureWork): Promise<number> => {
     let n = 0;
     for (let after: string | null = null; ;) {
-      const ids = await nextAccounts(tx, after, PAGE);
+      const ids = await nextAccounts(tx, w, after, PAGE);
       n += ids.length - (await erasedOf(tx, w, ids)).size;
       if (ids.length < PAGE) return n;
       after = ids.at(-1)!;
@@ -328,13 +347,18 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
               limit,
               ...(cursor ? { cursor } : {}),
             });
-            return { ids: p.keys, position: p.cursor ?? null };
+            return { ids: p.keys, position: p.cursor ?? null, again: p.again === true };
           },
           async (keys) => {
-            const stay = new Set(await files!.keeps(tx, keys));
+            const stay = new Set([
+              ...(await files!.keeps(tx, keys)),
+              ...(await snapshots(tx, w, keys)),
+            ]);
             const out: Outcome[] = keys.filter((k) => stay.has(k)).map(() => "kept");
             const go = keys.filter((k) => !stay.has(k));
             await inTens(go, async (key) => {
+              // Something else put it there, and the port refuses to touch it.
+              if (!isValidStorageKey(key)) return void out.push({ waits: "not_a_storage_key" });
               try {
                 out.push(isThere(await storage.eraseObject!(key)) ? "erased" : "absent");
               } catch (e) {
@@ -353,7 +377,7 @@ export function workspaceErasure(o: WorkspaceErasureOptions): ErasureHandler {
           ACCOUNT_PLACE,
           async (after) => {
             const limit = Math.min(w.size, ACCOUNTS_PER_BATCH);
-            const ids = await nextAccounts(tx, after, limit);
+            const ids = await nextAccounts(tx, w, after, limit);
             return { ids, position: ids.length === limit ? ids.at(-1)! : null };
           },
           async (ids) => {

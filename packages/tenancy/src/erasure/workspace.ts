@@ -24,7 +24,8 @@ const TABLES = `select n.nspname || '.' || c.relname as name
      and not exists (select 1 from pg_catalog.pg_depend d where d.classid = 'pg_catalog.pg_class'::regclass
                       and d.objid = c.oid and d.deptype = 'e')
    order by 1`;
-const POINTS = `select n.nspname || '.' || c.relname as child, m.nspname || '.' || p.relname as parent
+const POINTS = `select n.nspname || '.' || c.relname as child, m.nspname || '.' || p.relname as parent,
+         k.confdeltype not in ('n', 'd') as holds
     from pg_catalog.pg_constraint k
     join pg_catalog.pg_class c on c.oid = k.conrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     join pg_catalog.pg_class p on p.oid = k.confrelid join pg_catalog.pg_namespace m on m.oid = p.relnamespace
@@ -59,10 +60,14 @@ async function named(tx: Tx): Promise<Map<string, Named>> {
 /** The tables whose rows go, each before the ones it points to. */
 async function inOrder(tx: Tx, all: ReadonlyMap<string, Named>): Promise<string[]> {
   const goes = (t: string) => all.get(t)?.does === "erase";
-  const points = (await tx.query<{ child: string; parent: string }>(POINTS)).rows.filter((p) =>
-    goes(p.parent),
+  const points = (
+    await tx.query<{ child: string; parent: string; holds: boolean }>(POINTS)
+  ).rows.filter((p) => goes(p.parent));
+  // A kept row would hold its parent for ever, or go with it (`on delete cascade`): the parent needs a
+  // rule of its own for the rows that stay.
+  const stays = points.filter(
+    (p) => !goes(p.child) || (p.holds && all.get(p.child)!.keep_if && !all.get(p.parent)!.keep_if),
   );
-  const stays = points.filter((p) => !goes(p.child));
   if (stays.length)
     throw new ConflictError(
       `rows that stay point to rows that go: ${few(stays.map((p) => `${p.child} to ${p.parent}`))}`,

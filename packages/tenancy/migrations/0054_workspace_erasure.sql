@@ -89,6 +89,97 @@ create function tenancy.closed_workspaces() returns text[]
           from tenancy.workspace_closure c where c.opened_at is null $$;
 revoke all on function tenancy.workspace_closed(), tenancy.closed_workspaces() from public;
 grant execute on function tenancy.workspace_closed() to app_rw, app_ro, app_external;
+-- A sealed store's transaction asks too: those that are there, and in `register_sealed_store` the next.
+do $$
+declare
+  s record;
+begin
+  for s in select 'sealed_' || x.store as role from tenancy.sealed_store x
+            where exists (select 1 from pg_roles r where r.rolname = 'sealed_' || x.store) loop
+    execute format('grant execute on function tenancy.workspace_closed() to %I', s.role);
+  end loop;
+end
+$$;
+-- As in 0042, with the two changes named in it.
+create or replace function tenancy.register_sealed_store(p_schema text, p_store text) returns void
+  language plpgsql security invoker set search_path = pg_catalog
+  as $$
+  declare
+    v_role   text := 'sealed_' || p_store;
+    v_other  text;
+    v_bad    text;
+    r        record;
+  begin
+    if p_store is null or p_store !~ '^[a-z][a-z0-9_]{1,30}$' then
+      raise exception 'a sealed store name is a lower-case letter and 1 to 30 of a-z 0-9 _';
+    end if;
+    if p_schema is null or p_schema !~ '^[a-z][a-z0-9_]{0,62}$'
+       or p_schema in ('public', 'information_schema', 'tenancy', 'audit', 'config') or p_schema like 'pg\_%'
+       or not exists (select 1 from pg_namespace where nspname = p_schema) then
+      raise exception 'schema % cannot be a sealed store', p_schema;
+    end if;
+    -- One store, one schema, for good.
+    insert into tenancy.sealed_store (store, schema_name) values (p_store, p_schema)
+      on conflict (store) do nothing;
+    select schema_name into v_other from tenancy.sealed_store where store = p_store;
+    if v_other <> p_schema then
+      raise exception 'sealed store % is schema %', p_store, v_other;
+    end if;
+
+    select string_agg(c.relname, ', ') into v_bad
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = p_schema
+       and (c.relkind in ('v', 'm', 'f')
+            or (c.relkind in ('r', 'p')
+                and (not c.relrowsecurity or not c.relforcerowsecurity
+                     or not exists (select 1 from pg_attribute a
+                                     where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped))));
+    if v_bad is not null then
+      raise exception 'sealed store %: % must be tables with tenant_id and forced row level security', p_store, v_bad;
+    end if;
+    if to_regclass('audit.capture_table') is not null then
+      execute 'select string_agg(t.rel_name, '', '') from audit.capture_table t where t.rel_name like $1'
+        into v_bad using replace(p_schema, '_', '\_') || '.%';
+      if v_bad is not null then
+        raise exception 'sealed store %: % is captured, which copies its rows out of the store', p_store, v_bad;
+      end if;
+    end if;
+
+    if not exists (select 1 from pg_roles where rolname = v_role) then
+      execute format('create role %I nologin noinherit nosuperuser nobypassrls nocreatedb nocreaterole', v_role);
+    end if;
+    -- Roles are cluster-wide: one that was there already must be as harmless as one made here.
+    if exists (select 1 from tenancy.sealed_role_unsafe u where u.rolname = v_role) then
+      raise exception 'role % exists with rights a sealed store''s role may not have', v_role;
+    end if;
+
+    for r in select rolname from pg_roles
+              where rolname in ('app_rw', 'app_ro', 'app_external', 'capture_writer')
+                 -- What `erasure_covers` gave the eraser stays: it cannot sign in, and nobody holds it.
+                 or (rolname like 'svc\_%' and rolname <> 'svc_workspace_eraser') or (rolname like 'sealed\_%' and rolname <> v_role) loop
+      if exists (select 1 from pg_auth_members m join pg_roles x on x.oid = m.member join pg_roles g on g.oid = m.roleid
+                  where x.rolname = r.rolname and g.rolname = v_role) then
+        raise exception 'role % is a member of %', r.rolname, v_role;
+      end if;
+      execute format('revoke all on schema %I from %I', p_schema, r.rolname);
+      execute format('revoke all on all tables in schema %I from %I', p_schema, r.rolname);
+      execute format('revoke all on all sequences in schema %I from %I', p_schema, r.rolname);
+      execute format('revoke all on all functions in schema %I from %I', p_schema, r.rolname);
+    end loop;
+    execute format('revoke all on schema %I from public', p_schema);
+    execute format('revoke all on all tables in schema %I from public', p_schema);
+    execute format('revoke all on all sequences in schema %I from public', p_schema);
+    execute format('revoke all on all functions in schema %I from public', p_schema);
+
+    execute format('grant usage on schema %I to %I', p_schema, v_role);
+    execute format('grant select, insert on all tables in schema %I to %I', p_schema, v_role);
+    -- What a kernel transaction needs: its sandbox flag, the ledger append and the access log.
+    execute format('grant usage on schema tenancy, audit to %I', v_role);
+    execute format('grant execute on function tenancy.tenant_sandbox(), tenancy.workspace_closed() to %I', v_role);
+    execute format('grant insert on audit.ledger to %I', v_role);
+    execute format('grant select, insert on tenancy.sealed_access to %I', v_role);
+  end
+  $$;
 -- `TenantSweep` leaves them out, or asks for them.
 grant execute on function tenancy.closed_workspaces() to svc_tenant_sweep;
 
@@ -196,10 +287,10 @@ create function tenancy.erasure_covers(
                          coalesce(' with check (current_user = ''svc_workspace_eraser'' or (' || o.chk || '))', ''));
         end if;
       end loop;
-      for o in select g.tgname, g.tgqual is not null as conditional, pg_get_triggerdef(g.oid) as def
+      for o in select g.tgname, g.tgenabled, g.tgqual is not null as conditional, pg_get_triggerdef(g.oid) as def
                  from pg_trigger g
                 where g.tgrelid = rel and not g.tgisinternal
-                  and (g.tgtype & 3) = 3 -- before, for each row
+                  and (g.tgtype & 2) = 2 -- before
                   and (g.tgtype & case verb when 'update' then 16 else 8 end) <> 0 loop
         if o.def like '%svc_workspace_eraser%' then
           continue;
@@ -211,6 +302,11 @@ create function tenancy.erasure_covers(
         def := regexp_replace(o.def, '^CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER');
         def := regexp_replace(def, ' EXECUTE FUNCTION ', ' WHEN (current_user <> ''svc_workspace_eraser'') EXECUTE FUNCTION ');
         execute def;
+        -- A replaced trigger is an ordinary one again.
+        if o.tgenabled <> 'O' then
+          execute format('alter table %s %s trigger %I', rel, case o.tgenabled
+            when 'A' then 'enable always' when 'R' then 'enable replica' else 'disable' end, o.tgname);
+        end if;
       end loop;
 
       -- Nothing of a closed workspace is sent or started. The clean-ups go on: they only delete.
@@ -271,6 +367,8 @@ create function tenancy.erasure_rows(p_erasure text, p_table text, p_size intege
     x      tenancy.erasure_table;
     rel    regclass := p_table::regclass;
     name_  name := (select relname from pg_class where oid = p_table::regclass);
+    which  text;
+    act    text;
     leaf   text;
     n      bigint;
   begin
@@ -284,22 +382,32 @@ create function tenancy.erasure_rows(p_erasure text, p_table text, p_size intege
     end if;
     select * into strict x from tenancy.erasure_table where name = p_table and does in ('erase', 'strip');
     if x.does = 'strip' then
-      execute format('update %1$s set %2$s where ctid = any (array(select ctid from %1$s
-                        where %3$I::text = current_setting(''app.tenant_id'', true) and (%4$s) limit %5$s))',
-                     rel, x.sets, x.tenant_column, x.left_if, p_size);
+      which := format('(%s)', x.left_if);
+      act := format('update %s set %s', rel, x.sets);
     else
-      -- A table that points to itself loses the rows first to which no other row points.
-      select string_agg(format(' and not exists (select 1 from %s c where %s and c.ctid <> %I.ctid)', rel, (
+      -- A row goes when no other row points to it: in a table that points to itself the last ones first,
+      -- and never the one that a kept row of another table needs, also not by its `on delete cascade`.
+      select string_agg(format(' and not exists (select 1 from %s c where %s%s)', k.conrelid::regclass, (
                select string_agg(format('c.%I = %I.%I', a.attname, name_, b.attname), ' and ')
                  from unnest(k.conkey, k.confkey) as u (f, r)
                  join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.f
-                 join pg_attribute b on b.attrelid = k.confrelid and b.attnum = u.r), name_), '')
+                 join pg_attribute b on b.attrelid = k.confrelid and b.attnum = u.r),
+               case when k.conrelid = rel then format(' and (c.tableoid, c.ctid) <> (%1$I.tableoid, %1$I.ctid)', name_)
+                    else '' end), '')
         into leaf
-        from pg_constraint k where k.contype = 'f' and k.conrelid = rel and k.confrelid = rel and k.conparentid = 0;
-      execute format('delete from %s where ctid = any (array(select ctid from %1$s
-                        where %I::text = current_setting(''app.tenant_id'', true)%s%s limit %s))',
-                     rel, x.tenant_column, coalesce(' and (' || x.keep_if || ') is false', ''), coalesce(leaf, ''), p_size);
+        from pg_constraint k
+       where k.contype = 'f' and k.confrelid = rel and k.conparentid = 0
+         and (k.conrelid = rel or k.confdeltype not in ('n', 'd'));
+      which := coalesce('(' || x.keep_if || ') is false', 'true');
+      act := format('delete from %s', rel);
     end if;
+    -- The place of a row is its own only together with its partition. The rules are asked again for the
+    -- row that goes, so nothing else can go by the way it was found.
+    execute format('with p as materialized (select tableoid as t, ctid as c from %2$s
+                      where %3$I::text = current_setting(''app.tenant_id'', true) and %4$s%5$s limit %6$s)
+                    %1$s where ctid = any (array(select c from p)) and (tableoid, ctid) in (select t, c from p)
+                       and %3$I::text = current_setting(''app.tenant_id'', true) and %4$s',
+                   act, rel, x.tenant_column, which, coalesce(leaf, ''), p_size);
     get diagnostics n = row_count;
     return n;
   end
@@ -350,10 +458,17 @@ select tenancy.erasure_covers('strip', array[
   p_left_if => 'status <> ''deleted''',
   p_tenant_column => 'id');
 
-select tenancy.erasure_covers('stay', array[
-  'tenancy.approval_decision', 'tenancy.external_grant_source'
+select tenancy.erasure_covers('strip', array[
+  'tenancy.approval_decision'
 ],
-  'the evidence of who decided, which the audit ledger points to: ids and times');
+  'the evidence of who decided, which the audit ledger points to; the reason in their words goes',
+  p_sets => 'reason = null',
+  p_left_if => 'reason is not null');
+
+select tenancy.erasure_covers('stay', array[
+  'tenancy.external_grant_source'
+],
+  'the evidence of what somebody from outside could read: ids and times');
 
 select tenancy.erasure_covers('stay', array[
   'tenancy.breakglass_grant', 'tenancy.breakglass_tenant_approval', 'tenancy.breakglass_use',

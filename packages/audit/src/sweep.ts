@@ -13,6 +13,8 @@ export interface TenantRunner {
   run<T>(
     job: (ctx: KernelContext) => Promise<T>,
   ): Promise<{ tenantId: string; ok: boolean; value?: T; error?: string }[]>;
+  /** With the workspaces that an erasure closed: their ledger stays, so it is still checked. */
+  withClosed?(): TenantRunner;
 }
 
 export interface SweepSummary<T> {
@@ -35,7 +37,10 @@ function summarise<T>(
 }
 
 export class AuditSweep {
-  constructor(private readonly o: { service: AuditService; tenants: TenantRunner }) {}
+  private readonly o: { service: AuditService; tenants: TenantRunner };
+  constructor(o: { service: AuditService; tenants: TenantRunner }) {
+    this.o = { ...o, tenants: o.tenants.withClosed?.() ?? o.tenants };
+  }
 
   /** Weekly: verify every tenant's chain; `broken` names the tenants whose chain broke. */
   async verifyAll(): Promise<SweepSummary<VerifyResult> & { broken: string[] }> {

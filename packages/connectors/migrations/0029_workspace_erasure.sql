@@ -11,8 +11,14 @@ select tenancy.erasure_covers('erase', array[
   'connectors.kyc_bank_account_verify', 'connectors.kyc_digilocker_pull', 'connectors.kyc_score_check',
   'connectors.search_document', 'connectors.search_removal', 'connectors.secret_handover',
   'connectors.session_revocation', 'connectors.statement_analysis', 'connectors.tally_read',
-  'connectors.tally_journal', 'connectors.tally_agent', 'connectors.web_snapshot'
+  'connectors.tally_journal', 'connectors.tally_agent'
 ]);
+
+select tenancy.erasure_covers('erase', array[
+  'connectors.web_snapshot'
+],
+  'a snapshot of a page that must be kept until its date (`retain_until`)',
+  p_keep_if => 'coalesce(retain_until > now(), false)');
 
 select tenancy.erasure_covers('stay', array[
   'connectors.customer_account_erasure'

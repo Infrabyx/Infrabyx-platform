@@ -11,7 +11,14 @@ import {
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { LOCAL_KMS_KEYS, LocalKms, newId } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/fakes";
-import { ErasureRegister, Erasures, TenantSweep, workspaceTables } from "@infrabyx/tenancy";
+import { AuditService, AuditSweep } from "@infrabyx/audit";
+import {
+  ErasureRegister,
+  Erasures,
+  TenantEntitlements,
+  TenantSweep,
+  workspaceTables,
+} from "@infrabyx/tenancy";
 import { platformContext, withTenant } from "./context.js";
 import { startPostgres, type TestDatabase } from "./postgres.js";
 
@@ -334,6 +341,33 @@ describe("the tables of a workspace", () => {
     expect(await photo(all, B)).toEqual(other);
   });
 
+  it("a lapsed licence of a closed workspace stops nobody's notice, and its ledger is still checked", async () => {
+    // C is closed since the test before.
+    for (const [t, n] of [
+      [C, "A"],
+      [B, "B"],
+    ])
+      await db.admin.query(
+        `insert into tenancy.entitlement (id, tenant_id, sku, version, kind, valid_from, valid_until,
+           reason, requested_by, approved_by, approval_id)
+         values ($1, $2, 'LAPSED', 1, 'GRANT', current_date - 90, current_date - 9, 'a licence that ended', 'a', 'b', 'c')`,
+        [`lic_01JAAAAAAAAAAAAAAAAAAAAAA${n}`, t],
+      );
+    const licences = new TenantEntitlements({ kernel: db.kernel, audit: db.audit });
+    expect(
+      await licences.recordLapses(
+        platformContext(["PLT_SUPER_ADMIN"], "tnt_platform", "svc_lapse"),
+      ),
+    ).toBe(1);
+    const sweep = new AuditSweep({
+      service: new AuditService({ kernel: db.kernel, sink: db.audit, product: "LD" }),
+      tenants: new TenantSweep({ kernel: db.kernel, audit: db.audit }),
+    });
+    const done = await sweep.verifyAll();
+    expect(done.failed).toEqual([]);
+    expect(done.results.map((r) => r.tenantId)).toContain(C);
+  });
+
   describe("tables of a product", () => {
     const make = (table: string, more: string) =>
       db.admin.query(`
@@ -367,6 +401,29 @@ describe("the tables of a workspace", () => {
       );
     });
 
+    it("a guard is as it was for everybody else: always on, for a statement, or switched off", async () => {
+      await make("guarded", "note text");
+      await db.admin.query(`
+        create function docs.no() returns trigger language plpgsql as $$ begin raise exception 'never'; end $$;
+        create trigger a before delete on docs.guarded for each row execute function docs.no();
+        create trigger b before delete on docs.guarded for each statement execute function docs.no();
+        create trigger c before delete on docs.guarded for each row execute function docs.no();
+        alter table docs.guarded enable always trigger a, disable trigger c;
+        select tenancy.erasure_covers('erase', array['docs.guarded'])`);
+      const { rows } = await db.admin.query(
+        `select tgname, tgenabled, pg_get_triggerdef(oid) ~ 'svc_workspace_eraser' as lets_by
+           from pg_trigger where tgrelid = 'docs.guarded'::regclass order by 1`,
+      );
+      expect(rows).toEqual([
+        { tgname: "a", tgenabled: "A", lets_by: true },
+        { tgname: "b", tgenabled: "O", lets_by: true },
+        { tgname: "c", tgenabled: "D", lets_by: true },
+      ]);
+      await expect(db.admin.query("delete from docs.guarded")).rejects.toThrow("never");
+      await db.admin.query("drop table docs.guarded");
+      await db.admin.query("delete from tenancy.erasure_table where name = 'docs.guarded'");
+    });
+
     it("one that nobody named stops the request, and so does a row that stays and points to one that goes", async () => {
       await expect(plan()).rejects.toThrow(/docs\.folder, docs\.paper: name them/);
       await db.admin.query(`select tenancy.erasure_covers('erase', array['docs.folder']);
@@ -380,6 +437,11 @@ describe("the tables of a workspace", () => {
     it("rows that point to rows of the same table go level by level, and a row with a date stays until then", async () => {
       await db.admin.query(`select tenancy.erasure_covers('erase', array['docs.paper'],
         'a paper that must be kept until its date', p_keep_if => 'keep_until > now()')`);
+      // A kept paper would hold its folder for ever, or go with it.
+      await expect(plan()).rejects.toThrow("docs.paper to docs.folder");
+      await db.admin.query(`select tenancy.erasure_covers('erase', array['docs.folder'],
+        'the folder of a paper that must be kept',
+        p_keep_if => 'exists (select 1 from docs.paper p where p.folder = folder.id and p.keep_until > now())')`);
       const places = await plan();
       expect(places.filter((p) => p.place.startsWith("docs."))).toEqual([
         { place: "docs.paper", does: "erase", count: 1 },
@@ -390,6 +452,12 @@ describe("the tables of a workspace", () => {
           why: "a paper that must be kept until its date",
         },
         { place: "docs.folder", does: "erase", count: 4 },
+        {
+          place: "docs.folder:kept",
+          does: "stay",
+          count: 0,
+          why: "the folder of a paper that must be kept",
+        },
       ]);
       const x = await closed(D);
       await started(x);

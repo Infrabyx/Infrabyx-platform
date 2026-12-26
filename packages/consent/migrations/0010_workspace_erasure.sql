@@ -17,4 +17,4 @@ select tenancy.erasure_covers('stay', array[
 select tenancy.erasure_covers('stay', array[
   'consent.rights_request', 'consent.rights_entry'
 ],
-  'the evidence of a person''s request and of its answer');
+  'the evidence of a person''s request and of its answer, sealed, in their own words');

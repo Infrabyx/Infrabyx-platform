@@ -8,13 +8,12 @@ select tenancy.erasure_covers('erase', array[
   'ai.model', 'ai.image', 'ai.prompt_version'
 ]);
 
--- OWNER-QUESTIONS #30: a run is kept 180 days, and longer under a hold. The clean-up removes it then.
-select tenancy.erasure_reads('ai.run_hold');
-select tenancy.erasure_covers('erase', array[
+-- OWNER-QUESTIONS #30: a run is kept for the days of `ai.obs.run_retention_days` (180 or more), and longer
+-- under a hold. The clean-up knows both, and goes on in a closed workspace.
+select tenancy.erasure_covers('stay', array[
   'ai.run'
 ],
-  'the log of what a model was asked is kept 180 days, and longer under a hold',
-  p_keep_if => 'created_at > now() - interval ''180 days'' or exists (select 1 from ai.run_hold h where h.run_id = run.id and h.released_at is null)');
+  'the log of what a model was asked is kept 180 days or longer, as set, and under a hold: the daily clean-up removes it then');
 
 select tenancy.erasure_covers('stay', array[
   'ai.run_hold', 'ai.resource_erasure'

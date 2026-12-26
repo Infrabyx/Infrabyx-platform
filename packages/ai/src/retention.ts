@@ -74,7 +74,7 @@ export interface RunRetentionOptions {
 
 export class RunRetention {
   private readonly reader: ServiceReader;
-  /** It goes on in a workspace that an erasure closed (PR-LD-20). */
+  /** Holds and the clean-up go on in a workspace that an erasure closed (PR-LD-20). */
   private readonly cleanUp: MutationKernel;
   constructor(private readonly o: RunRetentionOptions) {
     this.cleanUp = inClosedWorkspaces(o.kernel);
@@ -90,7 +90,7 @@ export class RunRetention {
   /** Keep a run for as long as the linked record is kept. Idempotent; ledgered. */
   async hold(ctx: KernelContext, runId: string, hold: RunHold): Promise<void> {
     checkHold(hold);
-    await this.o.kernel.mutate(
+    await this.cleanUp.mutate(
       ctx,
       async (tx) => {
         const r = await tx.query("select 1 from ai.run where id = $1", [runId]);
@@ -107,7 +107,7 @@ export class RunRetention {
    */
   async release(ctx: KernelContext, runId: string, hold: RunHold): Promise<void> {
     checkHold(hold);
-    await this.o.kernel.mutate(
+    await this.cleanUp.mutate(
       ctx,
       async (tx) => {
         const r = await tx.query(

@@ -8,11 +8,16 @@ select tenancy.erasure_covers('erase', array[
 ]);
 
 select tenancy.erasure_covers('stay', array[
-  'audit.anchor', 'audit.batch_member', 'audit.capture', 'audit.capture_head', 'audit.capture_lane',
+  'audit.anchor', 'audit.batch_member', 'audit.capture_head', 'audit.capture_lane',
   'audit.capture_retirement', 'audit.chain_head', 'audit.ledger', 'audit.ledger_lane',
   'audit.security_event'
 ],
   'the audit ledger and what proves it are never changed: ids, hashes and times');
+
+select tenancy.erasure_covers('stay', array[
+  'audit.capture'
+],
+  'the edit log that the law asks for: it keeps the old values of every table it covers, also of rows that went');
 
 select tenancy.erasure_covers('shared', array[
   'audit.capture_table', 'audit.lane_setting'

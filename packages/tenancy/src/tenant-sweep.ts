@@ -66,6 +66,11 @@ export class TenantSweep {
     });
   }
 
+  /** The same sweep, for the workspaces too that an erasure closed. `AuditSweep` asks for it. */
+  withClosed(): TenantSweep {
+    return new TenantSweep({ ...this.o, includeClosed: true });
+  }
+
   /**
    * The tenants to run for: every one not deleted or closed (and not suspended, if so configured), and always
    * the platform's own.
