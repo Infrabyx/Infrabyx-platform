@@ -1514,6 +1514,16 @@ keys:
       source: "docs/phases/R1-deletion-plan.md; R1-D-667; IPB-02-80",
     }
   - {
+      key: connectors.intake.decisions,
+      tier: PLATFORM,
+      type: "string[]",
+      default: [],
+      change: [PLT_SUPER_ADMIN, PLT_SECURITY_OFFICER],
+      mc: R4,
+      note: "product:decision, such as finbyx:R1-D-700; empty: no product takes in a tenant's own files",
+      source: "docs/phases/R1-staged-import-plan.md; R1-D-675; IPB-02-80",
+    }
+  - {
       key: trust.ai.allowed_providers,
       tier: TENANT,
       type: "string[]",

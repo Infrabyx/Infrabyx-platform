@@ -39,3 +39,4 @@ export * from "./entity-ecosystem-ids.js";
 export * from "./legal-entities.js";
 export * from "./record-number.js";
 export * from "./entitlements.js";
+export { joinsAmbient } from "./ambient.js";

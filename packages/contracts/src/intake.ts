@@ -276,52 +276,80 @@ export interface IntakeReport {
 }
 
 /**
- * The dry run's own checks over all files of a batch: each cell, doubles, and the links between the
- * files. It changes nothing. A product runs its own rules afterwards.
+ * The dry run's own checks, one row at a time, for rows that are read in parts: each cell, doubles,
+ * and the links between the files. It keeps the ids, never a whole row.
  */
-export function checkIntakeFiles(files: readonly IntakeFile[]): IntakeReport {
-  const report: IntakeReport = { findings: [], counts: {}, rows: {}, total: 0 };
-  const add = (template: string, rowNo: number, code: IntakeFindingCode, column?: string) => {
-    const of = (report.counts[template] ??= {});
-    of[code] = (of[code] ?? 0) + 1;
-    report.total++;
-    if (report.findings.length < INTAKE_MAX_LISTED)
-      report.findings.push({ template, rowNo, code, ...(column === undefined ? {} : { column }) });
-  };
-  const ids = new Map<string, Set<string>>();
-  const links: { template: string; rowNo: number; column: string; ref: string; id: string }[] = [];
-  for (const { template: t, rows } of files) {
-    if (ids.has(t.key)) throw new TypeError(`intake: the file ${t.key} is given twice`);
+export class IntakeCheck {
+  private readonly out: IntakeReport = { findings: [], counts: {}, rows: {}, total: 0 };
+  private readonly ids = new Map<string, Set<string>>();
+  private readonly links: {
+    template: string;
+    rowNo: number;
+    column: string;
+    ref: string;
+    id: string;
+  }[] = [];
+
+  /** The rows of this template come next. Each template once. */
+  file(t: IntakeTemplate): (row: IntakeFileRow) => void {
+    if (this.ids.has(t.key)) throw new TypeError(`intake: the file ${t.key} is given twice`);
     const seen = new Set<string>();
-    ids.set(t.key, seen);
-    report.rows[t.key] = 0;
-    for (const { rowNo, values } of rows) {
-      report.rows[t.key]!++;
-      if (values === null) {
-        add(t.key, rowNo, "cells");
-        continue;
-      }
+    this.ids.set(t.key, seen);
+    this.out.rows[t.key] = 0;
+    return ({ rowNo, values }) => {
+      this.out.rows[t.key]!++;
+      if (values === null) return this.add(t.key, rowNo, "cells");
       for (const c of t.columns) {
         const v = values[c.name] ?? "";
         if (v === "") {
           if (typeof c.required === "function" ? c.required(values) : c.required)
-            add(t.key, rowNo, "required", c.name);
+            this.add(t.key, rowNo, "required", c.name);
           continue;
         }
-        if (!intakeCellFits(c.type, v)) add(t.key, rowNo, "type", c.name);
+        if (!intakeCellFits(c.type, v)) this.add(t.key, rowNo, "type", c.name);
         if (c.name === t.id) {
-          if (seen.has(v)) add(t.key, rowNo, "double", c.name);
+          if (seen.has(v)) this.add(t.key, rowNo, "double", c.name);
           seen.add(v);
         }
         if (c.ref !== undefined)
-          links.push({ template: t.key, rowNo, column: c.name, ref: c.ref, id: v });
+          this.links.push({ template: t.key, rowNo, column: c.name, ref: c.ref, id: v });
       }
+    };
+  }
+
+  /** Once, after the last file: the links are checked now. */
+  report(): IntakeReport {
+    for (const l of this.links.splice(0)) {
+      const known = this.ids.get(l.ref);
+      if (!known) this.add(l.template, l.rowNo, "file_missing", l.column);
+      else if (!known.has(l.id)) this.add(l.template, l.rowNo, "no_such_record", l.column);
     }
+    return this.out;
   }
-  for (const l of links) {
-    const known = ids.get(l.ref);
-    if (!known) add(l.template, l.rowNo, "file_missing", l.column);
-    else if (!known.has(l.id)) add(l.template, l.rowNo, "no_such_record", l.column);
+
+  private add(template: string, rowNo: number, code: IntakeFindingCode, column?: string): void {
+    const of = (this.out.counts[template] ??= {});
+    of[code] = (of[code] ?? 0) + 1;
+    this.out.total++;
+    if (this.out.findings.length < INTAKE_MAX_LISTED)
+      this.out.findings.push({
+        template,
+        rowNo,
+        code,
+        ...(column === undefined ? {} : { column }),
+      });
   }
-  return report;
+}
+
+/**
+ * The dry run's own checks over all files of a batch. It changes nothing. A product runs its own
+ * rules afterwards.
+ */
+export function checkIntakeFiles(files: readonly IntakeFile[]): IntakeReport {
+  const check = new IntakeCheck();
+  for (const { template, rows } of files) {
+    const row = check.file(template);
+    for (const r of rows) row(r);
+  }
+  return check.report();
 }
