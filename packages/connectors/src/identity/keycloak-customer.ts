@@ -21,6 +21,7 @@ import type {
 } from "@infrabyx/contracts";
 import { sha256Hex } from "@infrabyx/crypto";
 import type { createEgress, EgressResponse } from "../core/http.js";
+import type { AccountErasureIdp } from "./account-erasure.js";
 import { TokenVerifier } from "./common.js";
 import {
   CustomerIdentityBase,
@@ -254,6 +255,7 @@ interface KcUser {
   id: string;
   username: string;
   enabled: boolean;
+  createdTimestamp?: number;
   email?: string;
   firstName?: string;
   lastName?: string;
@@ -766,6 +768,46 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
       if (status !== 200 || !Array.isArray(data) || data.length > 0) return false;
     }
     return true;
+  }
+
+  /** PR-LD-17: `GET`, `PUT` and `DELETE /admin/realms/{realm}/users/{id}`; 404 is "no such account". */
+  protected override erasureIdp(): AccountErasureIdp {
+    const at = (userId: string) => `/users/${encodeURIComponent(userId)}`;
+    const read = async (tenantId: string, userId: string): Promise<KcUser | undefined> => {
+      const { status, data } = await this.api<KcUser>("GET", at(userId));
+      // A gateway, or a realm that is not there, answers 404 too: only Keycloak's own words count.
+      if (status === 404 && (data as { error?: unknown } | undefined)?.error === "User not found")
+        return undefined;
+      if (status !== 200 || data?.id !== userId) this.fail(status, "customer account");
+      if (data.attributes?.tenant_id?.[0] !== tenantId)
+        this.fail(status, "customer account of this tenant");
+      return data;
+    };
+    return {
+      account: async (tenantId, userId) => {
+        const u = await read(tenantId, userId);
+        if (!u) return undefined;
+        if (typeof u.createdTimestamp !== "number") this.fail(200, "age of the customer account");
+        return { enabled: u.enabled, createdAt: new Date(u.createdTimestamp) };
+      },
+      disable: async (tenantId, userId) => {
+        const u = await read(tenantId, userId);
+        if (!u) return;
+        await this.update(
+          userId,
+          { username: u.username, enabled: false, attributes: u.attributes ?? {} },
+          "disable customer account",
+        );
+        await this.api("POST", `${at(userId)}/logout`);
+      },
+      remove: async (tenantId, userId) => {
+        if (!(await read(tenantId, userId))) return;
+        const { status } = await this.api("DELETE", at(userId));
+        if (status !== 204 && status !== 404) this.fail(status, "delete customer account");
+      },
+      endSession: (userId, session) => this.idpEndSession(userId, session),
+      untouched: (tenantId, userId) => this.idpUntouched(tenantId, userId),
+    };
   }
 
   protected async idpRetireLogin(a: {

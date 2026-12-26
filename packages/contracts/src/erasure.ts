@@ -209,12 +209,13 @@ export interface ErasureHandler {
   /**
    * Erase at most `size` of one place of the plan. `finished`: nothing is left there that may go.
    * Called while the lock is held and after the checks, in the transaction that keeps the progress.
-   * A batch that erases nothing ends the place too; what is left there makes the end "incomplete".
+   * `passed`: how many were looked at in this batch and stay for a reason. A batch that neither
+   * erases nor passes anything ends the place too; what is left there makes the end "incomplete".
    */
   eraseBatch(
     tx: Tx,
     w: ErasureWork & { place: string; size: number; cutoff: Date },
-  ): Promise<{ erased: number; finished: boolean }>;
+  ): Promise<{ erased: number; finished: boolean; passed?: number }>;
   /** Every place counted again, at the end. */
   remaining(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]>;
 }

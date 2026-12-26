@@ -215,6 +215,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
           and grantee in ('app_rw', 'app_ro') order by 1`,
     );
     expect(grants.rows.map((r) => r.n)).toEqual([
+      "app_rw:customer_account_erasure",
       "app_rw:customer_device",
       "app_rw:customer_factor_reset",
       "app_rw:customer_known_key",
@@ -244,6 +245,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       "select relname, relforcerowsecurity from pg_class where relname like 'customer_%' and relkind = 'r' order by relname",
     );
     expect(rls.rows).toEqual([
+      { relname: "customer_account_erasure", relforcerowsecurity: true },
       { relname: "customer_device", relforcerowsecurity: true },
       { relname: "customer_factor_reset", relforcerowsecurity: true },
       { relname: "customer_known_key", relforcerowsecurity: true },
@@ -530,6 +532,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
         order by 1`,
     );
     expect(del.rows.map((r) => r.t)).toEqual([
+      "customer_account_erasure",
       "customer_device",
       "customer_factor_reset",
       "customer_known_key",
