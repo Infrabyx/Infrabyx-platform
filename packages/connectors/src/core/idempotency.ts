@@ -7,7 +7,19 @@ import type { DataClass } from "@infrabyx/contracts/data-class";
 import { IpbError, PortError, isIpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { LookupResult } from "@infrabyx/contracts/ports";
-import { canonicalize, fromBase64Url, newId, sha256Hex, toBase64Url } from "@infrabyx/crypto";
+import {
+  canonicalize,
+  fromBase64Url,
+  hmacSha256Hex,
+  keptHash,
+  keptHashes,
+  newId,
+  SecretKey,
+  sha256,
+  sha256Hex,
+  toBase64Url,
+  type ValueHasher,
+} from "@infrabyx/crypto";
 
 export interface IdempotencyRequest {
   port: string;
@@ -41,6 +53,15 @@ export const IDEMPOTENCY_TTL_HOURS = 24;
 
 export const requestHash = (request: unknown): string => sha256Hex(canonicalize(request));
 export const keyHash = (key: string): string => sha256Hex(key);
+/**
+ * The request's hash bound to the idempotency key, which is stored only as a hash. A key that can
+ * be guessed protects nothing; the store's `hasher` does (R1-D-656).
+ */
+const boundRequestHash = (key: string, plain: string): string =>
+  hmacSha256Hex(
+    new SecretKey("idempotency-request", "hmac-sha-256", sha256(`idempotency-request:${key}`)),
+    plain,
+  );
 
 /** A definite vendor rejection: the operation did not happen, so the key may be used again. */
 export function isDefiniteRejection(e: unknown): boolean {
@@ -217,12 +238,16 @@ export class PgIdempotencyStore implements IdempotencyStore {
       context: () => KernelContext;
       sealer?: ResultSealer;
       ttlHours?: number;
+      /** Stores the request's hash under the tenant's key as well (R1-D-656). */
+      hasher?: ValueHasher;
     },
   ) {}
 
   async reserve(req: IdempotencyRequest): Promise<Reservation> {
     const ctx = this.o.context();
-    const h = requestHash(req.request);
+    const plain = requestHash(req.request);
+    const bound = boundRequestHash(req.key, plain);
+    const h = keptHash(this.o.hasher, ctx.tenantId, bound);
     const kh = keyHash(req.key);
     return this.o.kernel.mutate(
       ctx,
@@ -264,7 +289,9 @@ export class PgIdempotencyStore implements IdempotencyStore {
           )
         ).rows[0];
         if (!cur) throw new IpbError("IPB-PORT-002", { detail: "idempotency record vanished" });
-        if (cur.request_hash !== h) throw conflict(req);
+        // A record from before R1-D-656 holds the plain hash.
+        if (![...keptHashes(this.o.hasher, ctx.tenantId, bound), plain].includes(cur.request_hash))
+          throw conflict(req);
         if (cur.status === "succeeded") {
           const result =
             cur.result_sealed && this.o.sealer

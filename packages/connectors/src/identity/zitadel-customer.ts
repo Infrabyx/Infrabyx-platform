@@ -194,9 +194,30 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     return undefined;
   }
 
-  /** The `n`th id an account for `login` may have: the login's own, then `login#1` to `#4`. */
-  private candidateId(tenantId: string, login: string, n: number): string {
-    return zitadelCustomerUserId(this.o.orgId, tenantId, n === 0 ? login : `${login}#${n}`);
+  /** The `n`th id an account for a login may have, from one of its `loginSeeds`: `seed`, `seed#1` to `#4`. */
+  private candidateId(tenantId: string, seed: string, n: number): string {
+    return zitadelCustomerUserId(this.o.orgId, tenantId, n === 0 ? seed : `${seed}#${n}`);
+  }
+
+  /**
+   * An account made for this login and not yet in the search is found by its own id (R1-D-166).
+   * Ids are taken in order and the platform never deletes an account, so the walk stops at the
+   * first id nobody has (an account deleted by hand can make it miss; Zitadel's unique usernames
+   * still refuse a second holder).
+   */
+  private async holderAmong(
+    tenantId: string,
+    username: string,
+    seeds: readonly string[],
+  ): Promise<string | undefined> {
+    for (const seed of seeds)
+      for (let n = 0; n < 5; n++) {
+        const userId = this.candidateId(tenantId, seed, n);
+        const held = await this.holds(userId, username);
+        if (held === "holds") return userId;
+        if (held === "absent") break;
+      }
+    return undefined;
   }
 
   protected async resolveUser(
@@ -209,8 +230,11 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     const username = zitadelCustomerUserId(this.o.orgId, tenantId, login);
     const found = await this.userByName(username);
     if (found) return found;
+    const [seed, ...others] = this.loginSeeds(tenantId, login);
+    const earlier = await this.holderAmong(tenantId, username, others);
+    if (earlier) return earlier;
     for (let n = 0; n < 5; n++) {
-      const userId = this.candidateId(tenantId, login, n);
+      const userId = this.candidateId(tenantId, seed!, n);
       // The account made under this id may hold the login although the search has not indexed
       // it yet (R1-D-166); an id held by an account whose login moved on, or was retired, is
       // skipped before trying to create it.
@@ -236,7 +260,12 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
         if ((await this.holds(userId, username)) === "holds") return userId;
         const now = await this.userByName(username);
         if (now) return now;
-        if (created.status === 409) continue;
+        if (created.status === 409) {
+          // Another replica made it under an id from another seed, and the search lags behind.
+          const made = await this.holderAmong(tenantId, username, others);
+          if (made) return made;
+          continue;
+        }
         throw new PortError("IPB-PORT-002", "IDENTITY", {
           adapter: "zitadel-customer",
           detail: `POST /v2/users/human answered ${created.status}: ${created.text().slice(0, 200)}`,
@@ -269,17 +298,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     const username = zitadelCustomerUserId(this.o.orgId, tenantId, login);
     const found = await this.userByName(username);
     if (found) return found;
-    // An account made for this login and not yet in the search is found by its own id (R1-D-166).
-    // Ids are taken in order and the platform never deletes an account, so the walk stops at the
-    // first id nobody has (an account deleted by hand can make it miss; Zitadel's unique usernames
-    // still refuse a second holder).
-    for (let n = 0; n < 5; n++) {
-      const userId = this.candidateId(tenantId, login, n);
-      const held = await this.holds(userId, username);
-      if (held === "holds") return userId;
-      if (held === "absent") return undefined;
-    }
-    return undefined;
+    return this.holderAmong(tenantId, username, this.loginSeeds(tenantId, login));
   }
 
   /** PR-UDF-034: username, and the verified phone or email, follow the new login. */

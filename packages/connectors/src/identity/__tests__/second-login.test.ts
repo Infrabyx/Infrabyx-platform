@@ -6,6 +6,7 @@ import { MemoryRevocationStore } from "../common.js";
 import { loginHint, MemoryCustomerAuthStore } from "../customer.js";
 import { FakeCustomerIdentity, type FakeCustomerIdentityOptions } from "../fake-customer.js";
 import { testDevice, type TestDevice } from "./dpop-device.js";
+import { hashMode } from "./hash-mode.js";
 
 const T = "tnt_a";
 const PHONE = { channel: "sms" as const, login: "+919800000001" };
@@ -31,6 +32,7 @@ function setup(o: Partial<FakeCustomerIdentityOptions> = {}, noNotice = false) {
       sender,
       secondLogin: true,
       now: () => now,
+      ...hashMode,
       ...o,
       ...more,
     });

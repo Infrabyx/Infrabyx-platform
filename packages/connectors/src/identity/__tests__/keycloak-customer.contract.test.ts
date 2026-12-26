@@ -22,6 +22,7 @@ import {
   keycloakCustomerRealmSettings,
   keycloakCustomerUsername,
 } from "../keycloak-customer.js";
+import { testHasher } from "./hash-mode.js";
 import { capturingSender, testDevice } from "./dpop-device.js";
 import { customerCases } from "./customer.cases.js";
 import { customerFactorsLive } from "./keycloak-factors.live.js";
@@ -82,6 +83,8 @@ const adapter = () =>
     adminClientSecret: secrets.adminClientSecret,
     audience: spec.audience,
     store,
+    // As a product runs it from R1-D-656 on: nothing of the login in the row of a code.
+    hasher: testHasher(),
     replay,
     revocations,
     sender: mail.sender,

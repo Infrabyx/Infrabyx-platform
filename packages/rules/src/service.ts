@@ -56,7 +56,7 @@ import { RevealRefusalsRepeatedData } from "@infrabyx/contracts/events";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { PLATFORM_ROLES, PRODUCT_ROLE_REGEX, TENANT_ROLES } from "@infrabyx/contracts/roles";
 import { internalEvent } from "@infrabyx/config/events";
-import { canonicalDigest, FIELD_ALG, newId, type SecretKey } from "@infrabyx/crypto";
+import { canonicalDigest, FIELD_ALG, newId, sha256Hex, type SecretKey } from "@infrabyx/crypto";
 import {
   APPROVAL_ESCALATION_HOURS,
   DEFAULT_PLATFORM_CHECKERS,
@@ -1162,7 +1162,7 @@ export class RulesService implements RulesPort {
             result.outcome,
             result.reason,
             result.ruleIds,
-            safeDigest(input),
+            inputsDigest(input, inputs, enc),
             inputs ? JSON.stringify(inputs.clear) : null,
             enc,
             keyId,
@@ -2199,6 +2199,20 @@ function splitInputs(
     }
   }
   return { clear, sealed: Object.keys(sealed).length ? sealed : null, sealedClass };
+}
+
+/**
+ * What was decided on. A sealed input counts by its ciphertext, never by its value: a score or an
+ * amount has so few values that a digest of it gives it away (R1-D-656). Input that did not fit is
+ * not kept, so nothing is said about it.
+ */
+function inputsDigest(
+  input: unknown,
+  kept: { clear: Record<string, unknown> } | null,
+  enc: Uint8Array | null,
+): string {
+  if (!kept) return canonicalDigest("input_invalid");
+  return enc ? safeDigest({ data: kept.clear, sealed: sha256Hex(enc) }) : safeDigest(input);
 }
 
 function safeDigest(input: unknown): string {

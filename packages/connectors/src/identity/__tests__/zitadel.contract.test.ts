@@ -40,6 +40,7 @@ import { MemoryRefreshTokenLedger, MemoryRevocationStore } from "../common.js";
 import { MemoryCustomerAuthStore } from "../customer.js";
 import { scimUserId, ZITADEL_IPB_SETTINGS, ZitadelIdentity } from "../zitadel.js";
 import { ZitadelCustomerIdentity, zitadelCustomerUserId } from "../zitadel-customer.js";
+import { testHasher } from "./hash-mode.js";
 import { customerCases } from "./customer.cases.js";
 import { capturingSender, testDevice } from "./dpop-device.js";
 
@@ -523,6 +524,7 @@ describe("@IPB-01-15 IDENTITY hermetic leg: zitadel v4.19.5", () => {
         redirectUri: "http://localhost/ipb-customer-callback",
         loginClient: customer.loginClient,
         store: customerStore,
+        hasher: testHasher(),
         replay: customerReplay,
         revocations,
         sender: mail.sender,

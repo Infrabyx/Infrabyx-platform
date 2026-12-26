@@ -45,6 +45,8 @@ import {
   type VerifiedCustomerEmail,
 } from "@infrabyx/contracts";
 import {
+  keptHash,
+  keptHashes,
   newId,
   randomBytes,
   randomInt,
@@ -52,6 +54,7 @@ import {
   toBase64Url,
   verifyDpopProof,
   type ReplayStore,
+  type ValueHasher,
 } from "@infrabyx/crypto";
 import type { RevocationStore, TokenVerifier } from "./common.js";
 import {
@@ -838,8 +841,17 @@ export interface SecondLoginStore {
   confirm(tenantId: string, userId: string, loginHash: string, at: number): Promise<boolean>;
   /** Remove the account's row for this login; false when there is none. */
   unlink(tenantId: string, userId: string, loginHash: string, reason: string): Promise<boolean>;
-  /** Swap the account's second login `from` for `to`; false when `from` is gone or `to` is taken. */
-  replace(tenantId: string, from: string, to: SecondLoginRecord): Promise<boolean>;
+  /**
+   * Swap the account's second login `from` for `to`; false when `from` is gone or `to` is taken. With
+   * `at` (now), a pending row for `to` that a stopped process left is removed first, as in `link`.
+   */
+  replace(
+    tenantId: string,
+    from: string,
+    to: SecondLoginRecord,
+    reason?: "new_key",
+    at?: number,
+  ): Promise<boolean>;
 }
 
 /** Ledgered actions on an account nobody signed in to (`connectors/0020`). */
@@ -941,6 +953,15 @@ function attemptChecks(
  */
 export const CODES_EVERYWHERE = Object.freeze({ login: 30, loginWindowSeconds: 600 });
 const EVERYWHERE = "code-to:";
+/** What the ledger says for a guard that counts something other than an account. */
+const NOT_ACCOUNTS: ReadonlyArray<readonly [prefix: string, says: string]> = [
+  [EVERYWHERE, "all_workspaces"],
+  ["contact-to:", "named_address"],
+  ["login-to:", "named_address"],
+  ["passkey-from:", "passkey_start"],
+];
+const notAnAccount = (userId: string): string | undefined =>
+  NOT_ACCOUNTS.find(([prefix]) => userId.startsWith(prefix))?.[1];
 
 /**
  * Count one code for the address over all workspaces, in the platform's own tenant and under a hash.
@@ -956,6 +977,7 @@ export async function reserveEverywhere(
   s: CustomerIdentitySettings,
   now: number,
   guard?: Record<string, string>,
+  hasher?: ValueHasher,
 ): Promise<void> {
   const own: CustomerIdentitySettings = {
     ...s,
@@ -967,7 +989,7 @@ export async function reserveEverywhere(
   try {
     await store.reserveSend(
       PLATFORM_TENANT_ID,
-      `${EVERYWHERE}${use}:${sha256Hex(`ipb-code-to:${address}`)}`,
+      `${EVERYWHERE}${use}:${keptHash(hasher, PLATFORM_TENANT_ID, sha256Hex(`ipb-code-to:${address}`))}`,
       own,
       now,
     );
@@ -1167,10 +1189,13 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       this.events.push({ tenantId, userId, action: UNLINK_ACTION });
       return this.second.get(k)?.userId === userId && this.second.delete(k);
     },
-    replace: async (tenantId, from, to) => {
+    replace: async (tenantId, from, to, _reason, at) => {
       const k = `${tenantId}|${from}`;
       if (this.second.get(k)?.userId !== to.userId) return false;
-      if (this.second.has(`${tenantId}|${to.loginHash}`)) return false;
+      const there = this.second.get(`${tenantId}|${to.loginHash}`);
+      const left = (x: SecondLoginRecord) =>
+        at !== undefined && x.confirmedAt === undefined && x.linkedAt <= at - LINK_PENDING_MS;
+      if (there && !left(there)) return false;
       this.second.delete(k);
       this.second.set(`${tenantId}|${to.loginHash}`, to);
       this.events.push({ tenantId, userId: to.userId, action: REPLACE_ACTION });
@@ -1619,15 +1644,21 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       this.changeSecond(tenantId, UNLINK_ACTION, userId, { reason }, (tx) =>
         this.deleteSecond(tx, tenantId, userId, loginHash),
       ),
-    replace: async (tenantId, from, to) => {
+    replace: async (tenantId, from, to, reason, at) => {
       try {
         return await this.changeSecond(
           tenantId,
           REPLACE_ACTION,
           to.userId,
-          { channel: to.channel },
+          { channel: to.channel, ...(reason ? { reason } : {}) },
           async (tx) => {
             if (!(await this.deleteSecond(tx, tenantId, to.userId, from))) return false;
+            if (at !== undefined)
+              await tx.query(
+                `delete from connectors.customer_second_login where tenant_id = $1
+                    and login_hash = $2 and confirmed_at is null and linked_at <= $3`,
+                [tenantId, to.loginHash, iso(at - LINK_PENDING_MS)],
+              );
             // Taken meanwhile: roll the removal back.
             if (!(await this.insertSecond(tx, tenantId, to))) throw LOGIN_TAKEN;
             return true;
@@ -1897,8 +1928,9 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       await this.o.audit.record(tx as never, {
         action: "identity.customer.otp.reserve",
         resourceType: "identity.customer_account",
-        // The count over all workspaces is of an address, not of an account: no hash of it stays.
-        resourceId: userId.startsWith(EVERYWHERE) ? "all_workspaces" : hash,
+        // A count of an address or of a visitor is not of an account: no hash of it stays, because
+        // the ledger is never deleted and all numbers can be tried (PR-EQ-064).
+        resourceId: notAnAccount(userId) ?? hash,
         after: {
           ...(out.ok ? { admitted: true } : { admitted: false, reason: out.reason }),
           ...(guard ? { asker: guard[GUARD_REF] } : {}),
@@ -2393,12 +2425,19 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         );
         const all = [
           ...challenges.rows.map((x) => ["identity.customer_otp_challenge", x.id] as const),
-          ...guards.rows.map((x) => ["identity.customer_otp_guard", x.id] as const),
           ...devices.rows.map((x) => ["identity.customer_device", x.id] as const),
           ...keys.rows.map((x) => ["identity.customer_known_key", accountHash(x.user_id)] as const),
         ];
         // Nothing due: roll back and ledger nothing.
-        if (!all.length) throw NOTHING_DUE;
+        if (!all.length && !guards.rows.length) throw NOTHING_DUE;
+        // A guard's key can be the plain hash of an address: the ledger gets their number only.
+        if (guards.rows.length)
+          await this.o.audit.record(tx as never, {
+            action: "identity.customer.purge",
+            resourceType: "identity.customer_otp_guard",
+            resourceId: "ended",
+            after: { reason: "retention", count: guards.rows.length },
+          });
         for (const [resourceType, resourceId] of all)
           await this.o.audit.record(tx as never, {
             action: "identity.customer.purge",
@@ -2579,6 +2618,12 @@ export interface CustomerIdentityBaseOptions {
     tenantId: string;
     userId: string;
   }) => Promise<CustomerLoginRef | undefined>;
+  /**
+   * Keeps the hashes of logins, addresses and visitors under the tenant's key (R1-D-656); the
+   * platform's own tenant needs a key as well. Rows from before are still found. Give it only once
+   * every replica runs a release that knows it: an older one does not find a second login kept so.
+   */
+  hasher?: ValueHasher;
   now?: () => number;
 }
 
@@ -2626,8 +2671,6 @@ const codeHash = (salt: string, code: string) => sha256Hex(`ipb-login-change:${s
 const loginHash = (tenantId: string, login: string) => sha256Hex(`ipb-login:${tenantId}:${login}`);
 const emailCodeHash = (salt: string, code: string) => sha256Hex(`ipb-email-verify:${salt}:${code}`);
 const emailHash = (tenantId: string, email: string) => sha256Hex(`ipb-email:${tenantId}:${email}`);
-/** Digests of salted codes are compared, never the codes, so a plain comparison leaks nothing useful. */
-const sameHash = (a: string | undefined, b: string): boolean => a !== undefined && a === b;
 const loginChangeUnsupported = (adapter: string): PortError =>
   new PortError("IPB-PORT-001", "IDENTITY", {
     adapter,
@@ -2702,14 +2745,122 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   }
 
   private async linkedTo(tenantId: string, login: string): Promise<string | undefined> {
-    const r = await this.base.store.secondLogins?.byLogin(tenantId, loginHash(tenantId, login));
-    return this.settled(r)?.userId;
+    return this.settled(await this.secondLoginRow(tenantId, login))?.userId;
+  }
+
+  /** The hash as it is stored: under the tenant's key when there is one (R1-D-656). */
+  private storedHash(tenantId: string, plainHash: string): string {
+    return keptHash(this.base.hasher, tenantId, plainHash);
+  }
+  /** Is there a key, and are new hashes written under it? */
+  protected get keyed(): boolean {
+    return this.base.hasher !== undefined && !this.base.hasher.readOnly;
+  }
+  /**
+   * What the id of an account made for this login may be derived from, the one for a new account
+   * first. An id is in our tables and in the ledger, so it must not give the login away.
+   */
+  protected loginSeeds(tenantId: string, login: string): string[] {
+    const plain = loginHash(tenantId, login);
+    return keptHashes(this.base.hasher, tenantId, plain).map((h) => (h === plain ? login : h));
+  }
+  private isStoredHash(tenantId: string, stored: string | undefined, plainHash: string): boolean {
+    return (
+      stored !== undefined && keptHashes(this.base.hasher, tenantId, plainHash).includes(stored)
+    );
+  }
+
+  /** The row of a second login, in whichever form its hash was stored. */
+  private async secondLoginRow(
+    tenantId: string,
+    login: string,
+  ): Promise<SecondLoginRecord | undefined> {
+    const store = this.base.store.secondLogins;
+    if (!store) return undefined;
+    let abandoned: SecondLoginRecord | undefined;
+    const forms = keptHashes(this.base.hasher, tenantId, loginHash(tenantId, login));
+    // The first form once more at the end: a sign-in may move the row between two of the questions.
+    for (const h of forms.length > 1 ? [...forms, forms[0]!] : forms) {
+      const r = await store.byLogin(tenantId, h);
+      // A row that was never confirmed must not hide the real one under another form.
+      if (r && !this.lapsed(r)) return r;
+      abandoned ??= r;
+    }
+    return abandoned;
+  }
+  /**
+   * Remove the account's second login that `find` names. A sign-in may move the row to another form
+   * at this moment, so it is looked up again until it is gone; false when the account has none.
+   */
+  private async dropSecond(
+    tenantId: string,
+    userId: string,
+    find: () => Promise<SecondLoginRecord | undefined>,
+    reason: string,
+  ): Promise<boolean> {
+    for (let n = 0; n < 5; n++) {
+      const r = await find();
+      if (r?.userId !== userId) return false;
+      if (await this.base.store.secondLogins!.unlink(tenantId, userId, r.loginHash, reason))
+        return true;
+    }
+    throw customerRefused("busy", "this login is being used to sign in; try again shortly");
+  }
+  /**
+   * What a code's row keeps of its login: the hash of a second login's row, the one it should move to
+   * (`ipb_login_new`), and those another replica may move it to meanwhile. Never the plain hash while
+   * there is a key, except where the row itself still has it.
+   */
+  private async sentToRef(tenantId: string, login: string): Promise<Record<string, string>> {
+    const row = await this.secondLoginRow(tenantId, login);
+    const plain = loginHash(tenantId, login);
+    const now = this.storedHash(tenantId, plain);
+    const others = keptHashes(this.base.hasher, tenantId, plain).filter(
+      (h) => h !== plain && h !== now && h !== row?.loginHash,
+    );
+    return {
+      ipb_login: row?.loginHash ?? now,
+      ...(this.keyed && row && row.loginHash !== now ? { ipb_login_new: now } : {}),
+      ...(row && others.length ? { ipb_login_also: others.join(" ") } : {}),
+    };
+  }
+  /**
+   * Is the login also held under another form of its hash? The table's own uniqueness does not
+   * see that, so it is asked after a row was written.
+   */
+  private async heldInOtherForm(tenantId: string, login: string): Promise<boolean> {
+    const [, ...others] = keptHashes(this.base.hasher, tenantId, loginHash(tenantId, login));
+    for (const h of others)
+      if (this.settled(await this.base.store.secondLogins?.byLogin(tenantId, h))) return true;
+    return false;
+  }
+
+  /** Where a request came from, for its guard row: there are few enough addresses to try them all. */
+  private source(tenantId: string, source: string): string {
+    return this.keyed ? this.storedHash(tenantId, sha256Hex(`ipb-source:${source}`)) : source;
+  }
+
+  private everywhere(use: "login" | "named", address: string, guard?: Record<string, string>) {
+    return reserveEverywhere(
+      this.base.store,
+      use,
+      address,
+      this.s,
+      this.now,
+      guard,
+      this.base.hasher,
+    );
+  }
+
+  /** A row that was never confirmed in its time. */
+  private lapsed(r: SecondLoginRecord): boolean {
+    return r.confirmedAt === undefined && r.linkedAt <= this.now - LINK_PENDING_MS;
   }
 
   /** The row once it counts. One being made refuses for a moment; an abandoned one is nothing. */
   private settled(r: SecondLoginRecord | undefined): SecondLoginRecord | undefined {
     if (!r || r.confirmedAt !== undefined) return r;
-    if (r.linkedAt <= this.now - LINK_PENDING_MS) return undefined;
+    if (this.lapsed(r)) return undefined;
     throw customerRefused("busy", "this login is being added to an account; try again shortly");
   }
 
@@ -2722,11 +2873,35 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   }
 
   /** Does the login a code was sent to still lead to the account? (It may have been removed.) */
-  private async stillLeads(tenantId: string, hash: string, userId: string): Promise<boolean> {
-    const r = await this.base.store.secondLogins?.byLogin(tenantId, hash);
-    if (r?.confirmedAt !== undefined) return r.userId === userId;
+  private async stillLeads(
+    tenantId: string,
+    ref: Record<string, string>,
+    userId: string,
+  ): Promise<boolean> {
+    const { ipb_login: hash, ipb_login_new: moveTo, ipb_login_also: also } = ref;
+    if (hash === undefined) return true;
+    const store = this.base.store.secondLogins;
+    const r = await store?.byLogin(tenantId, hash);
+    if (r?.confirmedAt !== undefined) {
+      if (r.userId !== userId) return false;
+      // Proven just now, so the row moves to today's key: one under an old key is lost with it. A
+      // failure changes nothing; the next sign-in tries again.
+      if (moveTo !== undefined)
+        await store!
+          .replace(tenantId, hash, { ...r, loginHash: moveTo }, "new_key", this.now)
+          .catch(() => false);
+      return true;
+    }
+    // Another sign-in moved it since the code was sent.
+    for (const h of [moveTo, ...(also?.split(" ") ?? [])]) {
+      const moved = h === undefined ? undefined : await store?.byLogin(tenantId, h);
+      if (moved?.confirmedAt !== undefined) return moved.userId === userId;
+    }
     const own = await this.idpAccountLogin(tenantId, userId);
-    return own === null || (own !== undefined && sameHash(loginHash(tenantId, own), hash));
+    return (
+      own === null ||
+      (own !== undefined && this.isStoredHash(tenantId, hash, loginHash(tenantId, own)))
+    );
   }
 
   /** Sign devices out, every one tried; the failures are returned, not thrown. */
@@ -2888,9 +3063,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       userId,
       this.s,
       this.now,
-      { jkt, ...(req.source ? { source: req.source } : {}) },
+      {
+        jkt,
+        ...(req.source ? { source: this.source(req.tenantId, req.source) } : {}),
+      },
     );
-    await reserveEverywhere(this.base.store, "login", login, this.s, this.now, guard);
+    await this.everywhere("login", login, guard);
     const { ref, code } = await this.idpSend(
       { tenantId: req.tenantId, userId, login, channel: req.channel },
       req.dpopProof,
@@ -2903,7 +3081,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       userId,
       channel: req.channel,
       jkt,
-      idpRef: { ...ref, ipb_login: loginHash(req.tenantId, login), ...guard },
+      idpRef: { ...ref, ...(await this.sentToRef(req.tenantId, login)), ...guard },
       attempts: 0,
       expiresAt,
     });
@@ -2959,7 +3137,6 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     await this.base.store.settle(req.tenantId, c.id, tokens !== null, this.s, this.now);
     if (!tokens) throw customerRefused("code", "the sign-in code is wrong");
     // Asked after the device exists, so a removal of the login either signs it out or is seen here.
-    const sentTo = c.idpRef.ipb_login;
     return this.openSession(
       tokens,
       {
@@ -2968,7 +3145,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         jkt,
         ...(req.deviceLabel ? { label: req.deviceLabel } : {}),
       },
-      async () => sentTo === undefined || this.stillLeads(req.tenantId, sentTo, c.userId),
+      () => this.stillLeads(req.tenantId, c.idpRef, c.userId),
     );
   }
 
@@ -3224,8 +3401,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       { jkt },
     );
     // The new address last: a request that the current login refuses uses up none of its codes.
-    await reserveEverywhere(this.base.store, "login", from, this.s, this.now, guard);
-    await reserveEverywhere(this.base.store, "named", to, this.s, this.now);
+    await this.everywhere("login", from, guard);
+    await this.everywhere("named", to);
     const salt = toBase64Url(randomBytes(16));
     const oldCode = sixDigits();
     const newCode = sixDigits();
@@ -3240,9 +3417,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       idpRef: {
         purpose: LOGIN_CHANGE,
         salt,
-        old: codeHash(salt, oldCode),
-        new: codeHash(salt, newCode),
-        to: loginHash(req.tenantId, to),
+        old: this.storedHash(req.tenantId, codeHash(salt, oldCode)),
+        new: this.storedHash(req.tenantId, codeHash(salt, newCode)),
+        to: this.storedHash(req.tenantId, loginHash(req.tenantId, to)),
         ...guard,
       },
       attempts: 0,
@@ -3308,9 +3485,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const ok =
       /^[0-9]{6}$/.test(req.oldCode) &&
       /^[0-9]{6}$/.test(req.newCode) &&
-      sameHash(ref.old, codeHash(ref.salt ?? "", req.oldCode)) &&
-      sameHash(ref.new, codeHash(ref.salt ?? "", req.newCode)) &&
-      sameHash(ref.to, loginHash(req.tenantId, to));
+      this.isStoredHash(req.tenantId, ref.old, codeHash(ref.salt ?? "", req.oldCode)) &&
+      this.isStoredHash(req.tenantId, ref.new, codeHash(ref.salt ?? "", req.newCode)) &&
+      this.isStoredHash(req.tenantId, ref.to, loginHash(req.tenantId, to));
     await this.base.store.settle(req.tenantId, c.id, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "a code is wrong");
     // Still this account's: a login removed since the codes were sent changes nothing.
@@ -3329,25 +3506,47 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const second = this.base.store.secondLogins;
     if (second && (await this.linkedTo(req.tenantId, from)) === req.userId) {
       // The second login changes; the first one, at the IdP, stays as it is.
-      const row = (login: string): SecondLoginRecord => ({
-        loginHash: loginHash(req.tenantId, login),
+      const row = (login: string, loginHash: string): SecondLoginRecord => ({
+        loginHash,
         userId: req.userId,
         channel: req.channel,
         hint: loginHint(req.channel, login),
         linkedAt: this.now,
         confirmedAt: this.now,
       });
-      const [a, b] = [row(from), row(to)];
-      if (!(await second.replace(req.tenantId, a.loginHash, b))) throw taken();
-      if ((await this.idpFindUser(req.tenantId, req.channel, to)) !== undefined) {
+      const b = row(to, this.storedHash(req.tenantId, loginHash(req.tenantId, to)));
+      let a: SecondLoginRecord | undefined;
+      // A sign-in may move the row from one form to another between the look-up and the change.
+      for (let n = 0; ; n++) {
+        const held = await this.secondLoginRow(req.tenantId, from);
+        if (held?.userId !== req.userId)
+          throw customerRefused("login", "the current login is not this account's");
+        if (held.loginHash === a?.loginHash || n === 5) throw taken();
+        a = row(from, held.loginHash);
+        if (await second.replace(req.tenantId, a.loginHash, b, undefined, this.now)) break;
+      }
+      try {
+        if (
+          (await this.idpFindUser(req.tenantId, req.channel, to)) !== undefined ||
+          (await this.heldInOtherForm(req.tenantId, to))
+        )
+          throw taken();
+      } catch (e) {
+        // Also when the question itself failed: a change that is refused changes nothing.
         await second.replace(req.tenantId, b.loginHash, a);
-        throw taken();
+        throw e;
       }
     } else {
+      // The first login changes, so the IdP must know it as this account's: it is never replaced in
+      // place of a second login whose row was not found.
+      if ((await this.idpFindUser(req.tenantId, req.channel, from)) !== req.userId)
+        throw customerRefused("login", "the current login is not this account's");
       await move(from, to);
-      if ((await this.linkedTo(req.tenantId, to)) !== undefined) {
-        await move(to, from); // linked to an account meanwhile
-        throw taken();
+      try {
+        if ((await this.linkedTo(req.tenantId, to)) !== undefined) throw taken();
+      } catch (e) {
+        await move(to, from); // linked to an account meanwhile, or nobody can say
+        throw e;
       }
     }
     await this.base.store.recordAccountEvent?.(
@@ -3376,8 +3575,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       throw customerRefused("login", "a valid login is needed");
     }
     const second = this.base.store.secondLogins;
-    const hash = loginHash(req.tenantId, login);
-    if (second && (await second.byLogin(req.tenantId, hash))?.userId === req.userId) {
+    const held = await this.secondLoginRow(req.tenantId, login);
+    if (second && held?.userId === req.userId) {
       // The second login only (a recycled number, say). Whoever holds it now may be signed in, so
       // every device is signed out; the account and its first login stay.
       // Before the row goes, so that a failure can be retried; and after it, for a late sign-in.
@@ -3386,7 +3585,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         if (errors.length) throw new AggregateError(errors, "some devices were not signed out");
       };
       await signOut();
-      await second.unlink(req.tenantId, req.userId, hash, "retired");
+      await this.dropSecond(
+        req.tenantId,
+        req.userId,
+        () => this.secondLoginRow(req.tenantId, login),
+        "retired",
+      );
       await signOut();
       // After a removal of the first login that stopped half-way, this login is the IdP's as well:
       // then it is the account's only one, and the account closes.
@@ -3401,8 +3605,13 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // deletion finds nothing and does not fail).
     await deleteEmail?.(req.tenantId, req.userId, "account_closed");
     const dropOther = async () => {
-      const other = await second?.ofAccount(req.tenantId, req.userId);
-      if (other) await second!.unlink(req.tenantId, req.userId, other.loginHash, "account_closed");
+      if (second)
+        await this.dropSecond(
+          req.tenantId,
+          req.userId,
+          () => second.ofAccount(req.tenantId, req.userId),
+          "account_closed",
+        );
     };
     await dropOther();
     await this.idpRetireLogin({
@@ -3517,7 +3726,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
-    await reserveEverywhere(this.base.store, "named", email, this.s, this.now);
+    await this.everywhere("named", email);
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
     const id = toBase64Url(randomBytes(16));
@@ -3531,8 +3740,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       idpRef: {
         purpose: EMAIL_VERIFY,
         salt,
-        code: emailCodeHash(salt, code),
-        email: emailHash(req.tenantId, email),
+        code: this.storedHash(req.tenantId, emailCodeHash(salt, code)),
+        email: this.storedHash(req.tenantId, emailHash(req.tenantId, email)),
         ...guard,
       },
       attempts: 0,
@@ -3591,8 +3800,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const ref = c.idpRef;
     const ok =
       /^[0-9]{6}$/.test(req.code) &&
-      sameHash(ref.code, emailCodeHash(ref.salt ?? "", req.code)) &&
-      sameHash(ref.email, emailHash(req.tenantId, email));
+      this.isStoredHash(req.tenantId, ref.code, emailCodeHash(ref.salt ?? "", req.code)) &&
+      this.isStoredHash(req.tenantId, ref.email, emailHash(req.tenantId, email));
     await this.base.store.settle(req.tenantId, c.id, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "the code is wrong");
     const verifiedAt = this.now;
@@ -3669,7 +3878,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       this.now,
       { jkt },
     );
-    await reserveEverywhere(this.base.store, "login", login, this.s, this.now, guard);
+    await this.everywhere("login", login, guard);
     const salt = toBase64Url(randomBytes(16));
     const code = sixDigits();
     const id = toBase64Url(randomBytes(16));
@@ -3683,7 +3892,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       idpRef: {
         purpose: STEP_UP,
         salt,
-        code: stepUpCodeHash(salt, code),
+        code: this.storedHash(req.tenantId, stepUpCodeHash(salt, code)),
         device: req.deviceId,
         ...guard,
       },
@@ -3737,7 +3946,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const c = await this.base.store.attempt(req.tenantId, req.challengeId, this.s, this.now);
     const ref = c.idpRef;
     const ok =
-      /^[0-9]{6}$/.test(req.code) && sameHash(ref.code, stepUpCodeHash(ref.salt ?? "", req.code));
+      /^[0-9]{6}$/.test(req.code) &&
+      this.isStoredHash(req.tenantId, ref.code, stepUpCodeHash(ref.salt ?? "", req.code));
     await this.base.store.settle(req.tenantId, c.id, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "the code is wrong");
     const at = this.now;
@@ -3889,9 +4099,11 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         purpose,
         salt,
         device: c.deviceId,
-        oneLogin: loginHash(c.tid, logins.one.login),
-        twoLogin: loginHash(c.tid, logins.two.login),
-        ...Object.fromEntries(codes.map((x) => [x.part, linkCodeHash(salt, x.part, x.code)])),
+        oneLogin: this.storedHash(c.tid, loginHash(c.tid, logins.one.login)),
+        twoLogin: this.storedHash(c.tid, loginHash(c.tid, logins.two.login)),
+        ...Object.fromEntries(
+          codes.map((x) => [x.part, this.storedHash(c.tid, linkCodeHash(salt, x.part, x.code))]),
+        ),
         ...guard,
       },
       attempts: 0,
@@ -3938,11 +4150,12 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     await this.loginDevice(c, dpopProof, pending.jkt);
     const { idpRef: ref } = await this.base.store.attempt(c.tid, challengeId, this.s, this.now);
     const ok =
-      sameHash(ref.oneLogin, loginHash(c.tid, logins.one.login)) &&
-      sameHash(ref.twoLogin, loginHash(c.tid, logins.two.login)) &&
+      this.isStoredHash(c.tid, ref.oneLogin, loginHash(c.tid, logins.one.login)) &&
+      this.isStoredHash(c.tid, ref.twoLogin, loginHash(c.tid, logins.two.login)) &&
       Object.entries(codes).every(
         ([part, code]) =>
-          /^[0-9]{6}$/.test(code) && sameHash(ref[part], linkCodeHash(ref.salt ?? "", part, code)),
+          /^[0-9]{6}$/.test(code) &&
+          this.isStoredHash(c.tid, ref[part], linkCodeHash(ref.salt ?? "", part, code)),
       );
     await this.base.store.settle(c.tid, challengeId, ok, this.s, this.now);
     if (!ok) throw customerRefused("code", "a code is wrong");
@@ -4007,10 +4220,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     // Nothing is said here about the new login: whether it has an account is told only to
     // someone who proved it.
     const a = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
-    const to = `login-to:${loginHash(c.tid, two.login)}`;
+    const to = `login-to:${this.storedHash(c.tid, loginHash(c.tid, two.login))}`;
     const b = await this.base.store.reserveSend(c.tid, to, this.s, this.now);
-    await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, a.guard);
-    await reserveEverywhere(this.base.store, "named", two.login, this.s, this.now);
+    await this.everywhere("login", one.login, a.guard);
+    await this.everywhere("named", two.login);
     const sent = { ...a, resendAfter: Math.max(a.resendAfter, b.resendAfter) };
     return this.loginCodes(c, jkt, LOGIN_LINK, { one, two }, ["one", "two"], sent, req.locale);
   }
@@ -4040,7 +4253,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     if (this.base.holdsNoRecord && this.base.store.unusedAccounts) {
       if ((await this.linkedTo(c.tid, two.login)) !== undefined) throw taken();
     } else if ((await this.accountOf(c.tid, two.channel, two.login)) !== undefined) throw taken();
-    const hash = loginHash(c.tid, two.login);
+    const hash = this.storedHash(c.tid, loginHash(c.tid, two.login));
     const linked = await second.link(c.tid, {
       loginHash: hash,
       userId: c.sub,
@@ -4056,6 +4269,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const undo = (reason: string) => second.unlink(c.tid, c.sub, hash, reason);
     const holder = () => this.idpFindUser(c.tid, two.channel, two.login);
     try {
+      if (await this.heldInOtherForm(c.tid, two.login)) throw taken();
       if ((await this.idpFindUser(c.tid, one.channel, one.login)) !== c.sub)
         throw customerRefused("login", "the current login is not this account's");
       const has = await holder();
@@ -4090,12 +4304,13 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   ): Promise<"first" | "second"> {
     const row = this.settled(await second.ofAccount(c.tid, c.sub));
     if (!row) throw customerRefused("last_login", "the account's only login cannot be removed");
-    const [r, s] = [loginHash(c.tid, removed.login), loginHash(c.tid, stays.login)];
-    const first = r === row.loginHash ? stays : s === row.loginHash ? removed : undefined;
+    const isRow = (login: string) =>
+      this.isStoredHash(c.tid, row.loginHash, loginHash(c.tid, login));
+    const first = isRow(removed.login) ? stays : isRow(stays.login) ? removed : undefined;
     if (!first || (await this.idpFindUser(c.tid, first.channel, first.login)) !== c.sub) {
       // The removal of the first login stopped after the IdP moved: only the row is left to delete.
       if (
-        s === row.loginHash &&
+        isRow(stays.login) &&
         (await this.idpFindUser(c.tid, stays.channel, stays.login)) === c.sub
       )
         return "first";
@@ -4119,7 +4334,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     await this.unlinkable(c, second, two, one);
     await this.factorFlows.beforeLoginMoves(c.tid, c.sub, jkt);
     const sent = await this.base.store.reserveSend(c.tid, c.sub, this.s, this.now, { jkt });
-    await reserveEverywhere(this.base.store, "login", one.login, this.s, this.now, sent.guard);
+    await this.everywhere("login", one.login, sent.guard);
     // The code goes to the login that stays: whoever holds only the other one cannot do this.
     return this.loginCodes(c, jkt, LOGIN_UNLINK, { one, two }, ["one"], sent, req.locale);
   }
@@ -4158,12 +4373,21 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         this.idpChangeLogin({ tenantId: c.tid, userId: c.sub, channel: one.channel, from, to });
       // The IdP takes the second login first; until the row goes, both lead to this account.
       if (holder === undefined) await move(two.login, one.login);
-      if (!(await second.unlink(c.tid, c.sub, loginHash(c.tid, one.login), "first_removed"))) {
+      if (
+        !(await this.dropSecond(
+          c.tid,
+          c.sub,
+          () => this.secondLoginRow(c.tid, one.login),
+          "first_removed",
+        ))
+      ) {
         // The login that stays was retired meanwhile: the first one stays instead.
         if (holder === undefined) await move(one.login, two.login);
         throw customerRefused("login", "these are not the two logins of this account");
       }
-    } else if (!(await second.unlink(c.tid, c.sub, loginHash(c.tid, two.login), "removed")))
+    } else if (
+      !(await this.dropSecond(c.tid, c.sub, () => this.secondLoginRow(c.tid, two.login), "removed"))
+    )
       throw customerRefused("login", "these are not the two logins of this account");
     // Again, for a sign-in that was under way. The notices go out whatever happens here.
     const late = await this.signOutDevices(c.tid, c.sub, c.deviceId);

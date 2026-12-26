@@ -3,7 +3,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { StoragePort } from "@infrabyx/contracts/ports";
-import { localTenantKeyId, sha256Hex } from "@infrabyx/crypto";
+import {
+  BlindIndexer,
+  canonicalDigest,
+  localBlindIndexRoot,
+  localTenantKeyId,
+  sha256Hex,
+} from "@infrabyx/crypto";
 import { FieldCrypto, PgOutbox, type ApprovalsEngine } from "@infrabyx/tenancy";
 import {
   FakeDocgen,
@@ -28,6 +34,7 @@ let approvals: ApprovalsEngine;
 let storage: MemoryStorage;
 let esign: FakeEsign;
 let issuer: DocumentIssuer;
+let issuerDocgen: FakeDocgen;
 
 const ctx = (id: string, roles: string[], tenantId = "tnt_a"): KernelContext =>
   withTenant(tenantId, roles, { principal: { id } });
@@ -93,14 +100,14 @@ beforeAll(async () => {
   esign = new FakeEsign({ storage });
   const pdf = (doc: unknown) =>
     new TextEncoder().encode(`%PDF-1.4\n% synthetic\n${JSON.stringify(doc)}\n%%EOF\n`);
-  const docgen = new FakeDocgen(
+  const docgen = (issuerDocgen = new FakeDocgen(
     [
       { templateId: "deposit_receipt", version: "2", formats: ["pdf", "pdfa", "docx"] },
       { templateId: "board_notice", version: "5", formats: ["pdf", "docx"] },
       { templateId: "unregistered", version: "1", formats: ["pdf"] },
     ],
     { storage, renderers: { pdf, docx: pdf } },
-  );
+  ));
   issuer = new DocumentIssuer({
     kernel: db.kernel,
     audit: db.audit,
@@ -289,6 +296,34 @@ describe("issueDocument: render → approve → esign → archive (plan §8, 2a 
     expect((await issuer.sendForSignature(maker, issued.id, { signers: [SIGNER] })).state).toBe(
       "signing",
     );
+  });
+
+  it("R1-D-656: with a tenant key the hashes of the data and the signers cannot be guessed", async () => {
+    const keyed = new DocumentIssuer({
+      kernel: db.kernel,
+      audit: db.audit,
+      docgen: issuerDocgen,
+      storage,
+      esign,
+      approvals,
+      hasher: new BlindIndexer({
+        product: "ipb",
+        scope: "value-hash",
+        current: localBlindIndexRoot(),
+      }),
+    }).registerTemplate("deposit_receipt", { signing: "required" });
+    const plain = await issuer.issue(maker, receipt());
+    const issued = await keyed.issue(maker, receipt());
+    expect(plain.signersSha256).toBe(canonicalDigest([SIGNER]));
+    expect(issued.signersSha256).not.toBe(plain.signersSha256);
+    expect(issued.dataSha256).not.toBe(plain.dataSha256);
+    const other = { signers: [{ ...SIGNER, email: "someone.else@example.test" }] };
+    expect(await refusal(keyed.sendForSignature(maker, issued.id, other))).toBe("signers_changed");
+    // One issued before the key is sent as before.
+    for (const d of [issued, plain])
+      expect((await keyed.sendForSignature(maker, d.id, { signers: [SIGNER] })).state).toBe(
+        "signing",
+      );
   });
 
   it("a signed file whose hash changes before the archive is failed, and nothing is archived", async () => {

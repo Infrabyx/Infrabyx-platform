@@ -32,7 +32,15 @@ import type {
   Signer,
   StoragePort,
 } from "@infrabyx/contracts/ports";
-import { canonicalDigest, newId, sha256Hex, ulid } from "@infrabyx/crypto";
+import {
+  canonicalDigest,
+  keptHash,
+  keptHashes,
+  newId,
+  sha256Hex,
+  ulid,
+  type ValueHasher,
+} from "@infrabyx/crypto";
 import {
   ConflictError,
   NotFoundError,
@@ -272,6 +280,12 @@ export interface DocumentIssuerOptions {
    * default `document_archive`.
    */
   archiveModule?: string;
+  /**
+   * Stores the hashes of the document's data and of its signers under the tenant's key (R1-D-656).
+   * Without it both are plain: whoever knows a signer's name can find the number by trying all.
+   * `dataSha256` and `signersSha256` are then no longer the SHA-256 of what you passed.
+   */
+  hasher?: ValueHasher;
   now?: () => Date;
 }
 
@@ -622,10 +636,10 @@ export class DocumentIssuer {
             rendered.templateVersion,
             input.format,
             policy.signing,
-            canonicalDigest(input.data),
+            keptHash(this.o.hasher, ctx.tenantId, canonicalDigest(input.data)),
             rendered.file.storageKey,
             rendered.file.sha256,
-            signers.length ? canonicalDigest(signers) : null,
+            signers.length ? keptHash(this.o.hasher, ctx.tenantId, canonicalDigest(signers)) : null,
             input.retainUntil,
             ctx.principal.id,
             policy.template?.code ?? null,
@@ -785,7 +799,12 @@ export class DocumentIssuer {
         detail: "an agent may not send a document for signature without an approval",
         meta: { action: "workflow.document_issue.send" },
       });
-    if (!input.signers.length || canonicalDigest(input.signers) !== cur.signers_sha256)
+    if (
+      !input.signers.length ||
+      !keptHashes(this.o.hasher, ctx.tenantId, canonicalDigest(input.signers)).includes(
+        cur.signers_sha256 ?? "",
+      )
+    )
       throw new DocumentIssueError(
         "signers_changed",
         "the signers are not the ones given when the document was issued",

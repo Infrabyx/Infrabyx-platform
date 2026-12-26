@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { HumanQueue, InboxItemInput, KernelContext } from "@infrabyx/contracts/kernel";
 import type { RuleSetBody } from "@infrabyx/contracts/ports";
-import { localTenantKeyId } from "@infrabyx/crypto";
+import { canonicalDigest, localTenantKeyId, sha256Hex } from "@infrabyx/crypto";
 import { ApprovalsEngine, FieldCrypto, OutboxRelay, PgOutbox } from "@infrabyx/tenancy";
 import {
   agentContext,
@@ -339,6 +339,14 @@ describe("@IPB-07-AT-11 deterministic next best action (backend)", () => {
     expect(row.inputs).toEqual({ stage: "underwriting", docsComplete: true });
     expect(row.inputs_enc).not.toBeNull();
     expect(Buffer.from(row.inputs_enc).toString("latin1")).not.toContain("742");
+    // R1-D-656: nor does the digest give the score away to someone who tries every one.
+    const scores = Array.from({ length: 700 }, (_, i) => 250 + i);
+    const known = { stage: "underwriting", docsComplete: true };
+    const tries = scores.map((bureauScore) => canonicalDigest({ ...known, bureauScore }));
+    expect(tries).not.toContain(row.inputs_digest);
+    expect(row.inputs_digest).toBe(
+      canonicalDigest({ data: known, sealed: sha256Hex(row.inputs_enc) }),
+    );
   });
 
   it("an AI source never produces the decision: an agent evaluates, but cannot publish or approve", async () => {

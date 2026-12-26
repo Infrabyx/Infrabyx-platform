@@ -1,6 +1,13 @@
 // PgIdempotencyStore on PostgreSQL 18 with every platform migration applied, connectors included.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { localTenantKeyId } from "@infrabyx/crypto";
+import {
+  BlindIndexer,
+  canonicalize,
+  localBlindIndexRoot,
+  localTenantKeyId,
+  sha256Hex,
+  type ValueHasher,
+} from "@infrabyx/crypto";
 import { FieldCrypto } from "@infrabyx/tenancy";
 import { fakeKms, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import {
@@ -30,12 +37,13 @@ const req = (over: Partial<IdempotencyRequest> = {}): IdempotencyRequest => ({
   ...over,
 });
 
-const store = (tenant: string) =>
+const store = (tenant: string, hasher?: ValueHasher) =>
   new PgIdempotencyStore({
     kernel: db.kernel,
     audit: db.audit,
     context: () => withTenant(tenant),
     sealer: sealerFromFieldCrypto(new FieldCrypto({ kms: fakeKms(), keyIdFor: localTenantKeyId })),
+    ...(hasher ? { hasher } : {}),
   });
 
 describe("connectors.idempotency_record (plan §3.5, @NN-01, @NN-45)", () => {
@@ -122,5 +130,46 @@ describe("connectors.idempotency_record (plan §3.5, @NN-01, @NN-45)", () => {
         call: async () => 1,
       }),
     ).rejects.toMatchObject({ code: "IPB-PORT-004" });
+  });
+
+  it("R1-D-656 the request's hash gives a guessable value away to nobody, and old rows still match", async () => {
+    const hasher = new BlindIndexer({
+      product: "ipb",
+      scope: "value-hash",
+      current: localBlindIndexRoot(),
+    });
+    const pan = { pan: "ABCDE1234F" };
+    const kept = async () =>
+      (
+        await db.admin.query<{ request_hash: string }>(
+          "select request_hash from connectors.idempotency_record where tenant_id = 'tnt_b' and operation = 'pan'",
+        )
+      ).rows.map((r) => r.request_hash);
+    const hashes = new Set<string>();
+    for (const h of [undefined, hasher]) {
+      const s = store("tnt_b", h);
+      const r = req({ key: "pan-key", operation: "pan", request: pan, money: false });
+      const call = async () => ({ ok: 1 });
+      await runIdempotent({ store: s, req: r, call });
+      const [now] = await kept();
+      expect(now).not.toBe(sha256Hex(canonicalize(pan)));
+      hashes.add(now!);
+      const other = { ...r, request: { pan: "ABCDE1234G" } };
+      await expect(runIdempotent({ store: s, req: other, call })).rejects.toMatchObject({
+        code: "IPB-PORT-004",
+      });
+      // A row that an earlier release wrote.
+      await db.admin.query(
+        "update connectors.idempotency_record set request_hash = $1 where operation = 'pan'",
+        [sha256Hex(canonicalize(pan))],
+      );
+      const never = () => Promise.reject(new Error("called again"));
+      expect(await runIdempotent({ store: s, req: r, call: never })).toEqual({ ok: 1 });
+      await expect(runIdempotent({ store: s, req: other, call })).rejects.toMatchObject({
+        code: "IPB-PORT-004",
+      });
+      await db.admin.query("delete from connectors.idempotency_record where operation = 'pan'");
+    }
+    expect(hashes.size).toBe(2);
   });
 });

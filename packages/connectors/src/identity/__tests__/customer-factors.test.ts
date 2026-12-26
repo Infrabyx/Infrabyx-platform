@@ -17,6 +17,7 @@ import {
 import { type FactorIdp, readCustomerFactors } from "../customer-factors.js";
 import { FakeCustomerIdentity, type FakeCustomerIdentityOptions } from "../fake-customer.js";
 import { testDevice, type TestDevice } from "./dpop-device.js";
+import { hashMode } from "./hash-mode.js";
 import { PasskeyDevice, type Wrong } from "./passkey-device.js";
 
 const T = "tnt_a";
@@ -48,6 +49,7 @@ function setup(o: Partial<FakeCustomerIdentityOptions> = {}, noNotice = false) {
       factorSite: { rpId: "example.test", name: "Example" },
       mayConfirmFactorReset: async () => true,
       now: () => now,
+      ...hashMode,
       ...o,
       ...more,
     });
