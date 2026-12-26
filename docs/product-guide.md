@@ -4395,6 +4395,24 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7nl. Faults of 26 December, night (minor of `tenancy`, `connectors`, `cms`, `workflow`; patch of `registers`; PR-FBX-1015; R1-D-678)
+
+No migration, no setting.
+
+**A sealed approval request no longer gives its values away (PR-FBX-1015).** `payload_digest` was a plain hash of the payload, also in the ledger. For a `CONFIDENTIAL` or `REGULATED` payload it now has a random part that is sealed with it.
+
+```ts
+// Before: r.payloadDigest === canonicalDigest(mine). Never true again for a sealed request.
+if (!(await approvals.covers(ctx, r.id, mine))) throw new ConflictError("another payload");
+```
+
+- **Take `tenancy`, `cms`, `registers`, `workflow` and `connectors` together.** An older `DocumentIssuer`, `TemplateLibrary` or `RegisterStore` refuses every approval that the new engine takes in.
+- **In an executor** compare the `payload` that you are handed. The engine has checked that it is the approved one.
+- **Refunds:** `engineRefundApprovals` does it for you. If you wrote your own `RefundApprovals`, pass `covers` on; without it a refund with a sealed approval is refused.
+- **While you deploy,** an old replica cannot run a sealed request that a new one took in. Decide again after the deployment. If you set a delay for such an action: a run is given up after five tries, some eight minutes, so finish the deployment sooner, or start the approved request afterwards with `ApprovalsEngine.execute`. After a step back to the older version such a request must be made again.
+- **A random part or `nonce` of your own** in sealed payloads can go. **Finbyx:** `sealed-digest.ts` still works with this version; remove it when nothing sealed with it is open.
+- Requests and ledger entries from before keep their digest.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
@@ -4767,7 +4785,7 @@ new DocumentIssuer({ ...options, hasher });
 - Counters of codes start once from zero when a key comes, the first or a new one. While both deployments run side by side, an address can get up to twice its limit.
 - **ZITADEL:** with your key, new accounts get an id made under it. Without a key, in the first deployment, and for earlier accounts, the id can be guessed from the login, and its hash is in the ledger.
 - **`vendorEventId` of Brevo and MSG91 has a new form.** An event that the vendor repeats across the upgrade can reach you twice.
-- **In your own code:** never store or ledger a plain hash of a phone number, PAN, birth date or address, and pass no such value alone in `before` or `after` of a ledger entry. In a sealed approval payload whose values can be guessed, add a random `nonce`.
+- **In your own code:** never store or ledger a plain hash of a phone number, PAN, birth date or address, and pass no such value alone in `before` or `after` of a ledger entry. A sealed approval payload needs no `nonce` of yours any more (§7nl).
 
 **A lost database connection does not stop your process (PR-LD-44, PR-UDF-159; minor of `contracts`, patch of `tenancy`; R1-D-657).** Upgrade, and that is all, for every pool that a `PgKernel` or another platform package uses. The transaction still fails, and the next one takes a new connection.
 

@@ -551,7 +551,7 @@ export class DocumentIssuer {
         const cur = await this.lock(tx, id);
         if (
           cur.approval_id !== request.id ||
-          request.payloadDigest !== canonicalDigest(approvalPayload(cur))
+          canonicalDigest(payload) !== canonicalDigest(approvalPayload(cur))
         )
           throw new DocumentIssueError(
             "approval_mismatch",
@@ -720,7 +720,7 @@ export class DocumentIssuer {
    * Bring the record in line with its approval request: `rejected` when rejected or cancelled,
    * `expired` when expired. Approval itself arrives through `approvalPolicy`'s executor; this also
    * catches an executed request whose record is still pending (`approved`). The
-   * request's payload digest must still be this record's render; anything else is refused.
+   * payload of an executed request must still be this record's render; anything else is refused.
    */
   async refreshApproval(ctx: KernelContext, id: string): Promise<DocumentIssue> {
     const cur = await this.get(ctx, id);
@@ -747,7 +747,9 @@ export class DocumentIssuer {
           return toIssue(await this.stale(tx, "approval", row0));
         if (
           apr.action !== DOCUMENT_ISSUE_ACTION ||
-          apr.payloadDigest !== canonicalDigest(approvalPayload(row0))
+          // Only a yes needs the payload: one that cannot be opened can still be refused.
+          (next.state === "approved" &&
+            !(await this.o.approvals!.covers(ctx, apr.id, approvalPayload(row0))))
         )
           throw new DocumentIssueError(
             "approval_mismatch",
