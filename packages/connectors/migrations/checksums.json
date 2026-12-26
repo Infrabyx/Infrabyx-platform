@@ -28,5 +28,5 @@
   "0027_customer_account_erasure.sql": "779ea58242702f513e306765cfba4cfdc2d0ecdc9a42368055b3af9c8466907f",
   "0028_object_erasure.sql": "8cbabb298441ef817e506e1eda20e6dc0a3ad0ab5aedd4d8e2abe03ab92e7908",
   "0029_workspace_erasure.sql": "542b616c843eb5b7d00016d5df3793991467d1baafb67db824a1d0c0f8dc8068",
-  "0030_intake.sql": "48fb48fccdbe040d0d8f3aad7e127534064bd6785c7f10cbb2271a700dd67d62"
+  "0030_intake.sql": "75224d729bd088d43dde436cfadeab12def936fa13ac699564d8990d6a86d8df"
 }

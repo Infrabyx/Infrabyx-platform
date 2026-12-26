@@ -10,6 +10,8 @@ set statement_timeout = '60s';
 create table connectors.intake_batch (
   id          text        primary key check (id ~ '^itb_[0-9A-HJKMNP-TV-Z]{26}$'),
   tenant_id   text        not null,
+  -- Its keys are made with the product's name.
+  product     text        not null check (product ~ '^[a-z][a-z0-9_-]{0,59}$'),
   state       text        not null default 'draft' check (state in ('draft', 'staged', 'checked', 'closed')),
   -- Invented data. Outside production every batch is one.
   rehearsal   boolean     not null,
@@ -48,6 +50,8 @@ create table connectors.intake_file (
   index_version text        not null check (length(index_version) between 1 and 100),
   size_bytes    integer     not null check (size_bytes between 1 and 18874368),
   row_count     integer     not null check (row_count between 1 and 200000),
+  -- In the order of the cells of a sealed row.
+  columns       text[]      not null check (cardinality(columns) between 1 and 500),
   part_count    integer     check (part_count between 1 and 100),
   scanned_by    text        check (length(scanned_by) between 1 and 200),
   scanned_at    timestamptz,
@@ -148,6 +152,7 @@ end $$;
 
 comment on column connectors.intake_batch.id is 'dataclass:INTERNAL';
 comment on column connectors.intake_batch.tenant_id is 'dataclass:INTERNAL';
+comment on column connectors.intake_batch.product is 'dataclass:INTERNAL';
 comment on column connectors.intake_batch.state is 'dataclass:INTERNAL';
 comment on column connectors.intake_batch.rehearsal is 'dataclass:INTERNAL';
 comment on column connectors.intake_batch.retain_days is 'dataclass:INTERNAL';
@@ -171,6 +176,7 @@ comment on column connectors.intake_file.file_hash is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.index_version is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.size_bytes is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.row_count is 'dataclass:INTERNAL';
+comment on column connectors.intake_file.columns is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.part_count is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.scanned_by is 'dataclass:INTERNAL';
 comment on column connectors.intake_file.scanned_at is 'dataclass:INTERNAL';
@@ -247,9 +253,16 @@ begin
       raise exception 'a check needs files that are ready' using errcode = '42501';
     end if;
     new.checked_at := clock_timestamp();
+  elsif new.state = 'staged' then
+    -- A file came in: what the last check found is not about it.
+    new.counts := null;
+    new.checked_at := null;
+  else
+    new.counts := old.counts;
+    new.checked_at := old.checked_at;
   end if;
   if new.state = 'closed' then
-    if exists (select 1 from connectors.intake_file f where f.batch_id = new.id and f.clear_key is not null) then
+    if exists (select 1 from connectors.intake_file f where f.batch_id = new.id and f.state in ('taking', 'sealed')) then
       raise exception 'a file of this batch is not finished' using errcode = '42501';
     end if;
     new.closed_at := clock_timestamp();
@@ -279,7 +292,8 @@ begin
   end if;
   if new.state = 'taking' and old.state <> 'taking'
      or new.state = 'ready' and old.state <> 'sealed'
-     or new.clear_key is distinct from old.clear_key and new.clear_key is not null then
+     or new.clear_key is distinct from old.clear_key
+        and (new.clear_key is not null or new.state not in ('ready', 'refused')) then
     raise exception 'a file goes on in order' using errcode = '42501';
   end if;
   if new.state = 'ready' then new.ready_at := clock_timestamp(); end if;
@@ -347,6 +361,9 @@ begin
          and b.closed_at <= clock_timestamp() - make_interval(days => b.retain_days)
     ) then
       raise exception 'the rows of this batch must stay for now' using errcode = '42501';
+    end if;
+    if not tenancy.approval_was_used(new.approval_id, 'connectors.intake.delete', 'batchId', new.batch_id) then
+      raise exception 'nobody approved the deletion of this batch' using errcode = '42501';
     end if;
     new.started_at := clock_timestamp();
     return new;

@@ -78,7 +78,7 @@ function setup(over: Partial<IntakeStoreOptions> = {}) {
   const storage = new MemoryStorage(undefined, { erasure: true });
   const scan = new FakeFileScan(storage);
   const state = { decisions: ["finbyx:R1-D-900"] as string[], held: new Set<string>() };
-  const approvals = new ApprovalsEngine({ kernel: db.kernel, audit: db.audit });
+  const approvals = new ApprovalsEngine({ kernel: db.kernel, audit: db.audit, product: "FBX" });
   approvals.register(INTAKE_DELETE_ACTION, { checkerRoles: ["ORG_CHECKER"] });
   const store = new IntakeStore({
     kernel: db.kernel,
@@ -108,6 +108,31 @@ const count = async (table: string, where = "true", params: unknown[] = []) =>
       )
     ).rows[0]!.n,
   );
+/** Two hours, or a day, later. */
+const aged = async (batchId: string, hours: number) => {
+  await db.admin.query("alter table connectors.intake_file disable trigger intake_file_rules");
+  await db.admin.query(
+    "update connectors.intake_file set added_at = added_at - make_interval(hours => $2) where batch_id = $1",
+    [batchId, hours],
+  );
+  await db.admin.query("alter table connectors.intake_file enable trigger intake_file_rules");
+};
+/** The same store, with something of its options replaced. */
+const but = (b: Bench, over: Partial<IntakeStoreOptions>) =>
+  new IntakeStore({ ...(b.store as unknown as { o: IntakeStoreOptions }).o, ...over });
+const storageBut = (b: Bench, over: Partial<MemoryStorage>) =>
+  Object.assign(Object.create(b.storage) as MemoryStorage, over);
+const approved = async (b: Bench, batchId: string) => {
+  await b.store.close(maker, batchId);
+  await older(batchId, 31);
+  const { approvalId } = await b.store.askDeletion(maker, batchId);
+  await b.approvals.decide(checker, approvalId, "approve");
+  await db.admin.query(
+    "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = $1",
+    [approvalId],
+  );
+  return approvalId;
+};
 const filled = async (b: Bench) => {
   const { id } = await b.store.open(maker, { rehearsal: true });
   const customers = await b.store.add(maker, {
@@ -152,7 +177,7 @@ describe("a file comes in", () => {
          (select string_agg(f::text, '') from connectors.intake_file f),
          (select string_agg(l::text, '') from audit.ledger l)) as t`,
     );
-    for (const word of ["Asha", "Ravi", "C1", "L1,"]) expect(dump.rows[0]!.t).not.toContain(word);
+    for (const word of ["Asha", "Ravi", "C1,", "L1,"]) expect(dump.rows[0]!.t).not.toContain(word);
   });
 
   it("is refused whole for a wrong header, an Aadhaar number and a virus, and nothing stays", async () => {
@@ -214,11 +239,10 @@ describe("a file comes in", () => {
     const { id } = await b.store.open(maker, { rehearsal: true });
     const erase = b.storage.eraseObject.bind(b.storage);
     let down = true;
-    const store = new IntakeStore({
-      ...(b.store as unknown as { o: IntakeStoreOptions }).o,
-      storage: Object.assign(Object.create(b.storage) as MemoryStorage, {
+    const store = but(b, {
+      storage: storageBut(b, {
         eraseObject: async (k: string) => {
-          if (down) throw new Error("the store is down");
+          if (down && b.storage.objects.size) throw new Error("the store is down");
           return erase(k);
         },
       }),
@@ -234,22 +258,89 @@ describe("a file comes in", () => {
         id,
       ]),
     ).rejects.toThrow("not finished");
-    expect(await store.tidy(job)).toEqual({ files: 0, deletions: 0 });
-    await db.admin.query("alter table connectors.intake_file disable trigger intake_file_rules");
-    await db.admin.query(
-      "update connectors.intake_file set added_at = added_at - interval '2 hours' where batch_id = $1",
-      [id],
-    );
-    await db.admin.query("alter table connectors.intake_file enable trigger intake_file_rules");
+    expect(await store.tidy(job)).toEqual({ files: 0, deletions: 0, held: [] });
+    await aged(id, 2);
     await expect(store.tidy(job)).rejects.toThrow("the store is down");
     down = false;
-    expect(await store.tidy(job)).toEqual({ files: 1, deletions: 0 });
+    expect(await store.tidy(job)).toEqual({ files: 0, deletions: 0, held: [] });
     expect(b.storage.objects.size).toBe(0);
     expect((await store.batch(maker, id)).files[0]).toMatchObject({
       state: "refused",
       refusedFor: "not_finished",
     });
+    // Its place is forgotten a day later.
+    await aged(id, 24);
+    expect(await store.tidy(job)).toEqual({ files: 1, deletions: 0, held: [] });
+    expect(await store.tidy(job)).toEqual({ files: 0, deletions: 0, held: [] });
     await store.add(maker, { batchId: id, template: "customer", bytes: CUSTOMERS });
+  });
+
+  it("leaves no clear copy that nobody knows of: not in a transaction around it, nor when it is written late", async () => {
+    const b = setup();
+    const { id } = await b.store.open(maker, { rehearsal: true });
+    const req = { batchId: id, template: "customer", bytes: CUSTOMERS };
+    await expect(db.kernel.ambient(maker, () => b.store.add(maker, req))).rejects.toThrow(
+      "outside of any other mutation",
+    );
+    // The process sleeps for two hours before it writes.
+    const late = but(b, {
+      storage: storageBut(b, {
+        put: async (...a) => {
+          await aged(id, 2);
+          await b.store.tidy(job);
+          return b.storage.put(...a);
+        },
+      }),
+    });
+    await expect(late.add(maker, req)).rejects.toThrow("with its file only");
+    expect(b.storage.objects.size).toBe(1);
+    await b.store.tidy(job);
+    expect(b.storage.objects.size).toBe(0);
+    await b.store.close(maker, id);
+    await aged(id, 24);
+    expect((await b.store.tidy(job)).files).toBe(1);
+  });
+
+  it("is not begun where the store cannot erase for good", async () => {
+    const storage = new MemoryStorage();
+    const b = setup({ storage, scan: new FakeFileScan(storage) });
+    const { id } = await b.store.open(maker, { rehearsal: true });
+    await expect(
+      b.store.add(maker, { batchId: id, template: "customer", bytes: CUSTOMERS }),
+    ).rejects.toMatchObject({ code: "IPB-PORT-001" });
+    expect([storage.objects.size, (await b.store.batch(maker, id)).files]).toEqual([0, []]);
+  });
+
+  it("one that cannot be settled does not keep the next one waiting", async () => {
+    const b = setup();
+    const stuck: string[] = [];
+    let down = true;
+    const store = but(b, {
+      storage: storageBut(b, {
+        put: async (key, ...a) => {
+          stuck.push(key);
+          return b.storage.put(key, ...a);
+        },
+        eraseObject: async (key) => {
+          if (b.storage.objects.has(key) && (down || key === stuck[0]))
+            throw new Error("no answer");
+          return b.storage.eraseObject(key);
+        },
+      }),
+    });
+    for (let i = 0; i < 2; i++) {
+      const { id } = await store.open(maker, { rehearsal: true });
+      await store
+        .add(maker, { batchId: id, template: "customer", bytes: CUSTOMERS })
+        .catch(() => 0);
+      await aged(id, 2);
+    }
+    down = false;
+    await expect(store.tidy(job)).rejects.toThrow("1 files or deletions");
+    expect([...b.storage.objects.keys()]).toEqual([stuck[0]]);
+    stuck[0] = "";
+    await store.tidy(job);
+    expect(b.storage.objects.size).toBe(0);
   });
 
   it("comes once for a template, into an open batch, from a person, and only while both switches are on", async () => {
@@ -263,10 +354,14 @@ describe("a file comes in", () => {
     await expect(b.store.add(maker, { ...again, template: "loan", bytes: LOANS })).rejects.toThrow(
       "closed",
     );
-    await expect(setup({ appEnv: "stg" }).store.open(maker, { rehearsal: false })).rejects.toThrow(
-      "rehearsal",
-    );
-    await setup({ appEnv: "prod" }).store.open(maker, { rehearsal: false });
+    await expect(
+      setup({ appEnv: "staging" }).store.open(maker, { rehearsal: false }),
+    ).rejects.toThrow("rehearsal");
+    const real = await setup({ appEnv: "prod" }).store.open(maker, { rehearsal: false });
+    await expect(
+      setup({ appEnv: "staging" }).store.add(maker, { ...again, batchId: real.id }),
+    ).rejects.toThrow("rehearsal");
+    await expect(setup({ product: "equator" }).store.batch(maker, id)).rejects.toThrow("renamed");
     for (const off of [setup({ enabled: "R1-D-901" }), setup({ enabled: " " })])
       await expect(off.store.open(maker, { rehearsal: true })).rejects.toThrow("switched off");
     b.state.decisions = [];
@@ -300,6 +395,20 @@ describe("the dry run", () => {
     // Again, and after a new file: the older findings are not taken for the new ones.
     expect((await b.store.check(maker, id)).counts).toEqual(done.counts);
     expect(await count("intake_finding", "tenant_id = $1", [A])).toBe(4);
+  });
+
+  it("an older one is not taken for one of the files that came after it", async () => {
+    const b = setup();
+    const { id } = await b.store.open(maker, { rehearsal: true });
+    await b.store.add(maker, {
+      batchId: id,
+      template: "customer",
+      bytes: csv("old_id,name", "C1,"),
+    });
+    expect((await b.store.check(maker, id)).counts).toEqual({ customer: { required: 1 } });
+    await b.store.add(maker, { batchId: id, template: "loan", bytes: LOANS });
+    expect(await b.store.findings(maker, id)).toEqual([]);
+    expect(await b.store.close(maker, id)).toMatchObject({ checkedAt: null, counts: null });
   });
 
   it("refuses the product's finding that holds something else than a place and a code", async () => {
@@ -357,6 +466,10 @@ describe("rows are opened", () => {
       "purpose",
     );
     await expect(b.store.read(agentContext(A), { ...of, from: 1 })).rejects.toThrow("agent");
+    // A transaction around it could take the entry back after the row was seen.
+    await expect(
+      db.kernel.ambient(maker, () => b.store.read(maker, { ...of, from: 1 })),
+    ).rejects.toThrow("outside of any other mutation");
     await expect(b.store.read(withTenant(B, ["ORG_ADMIN"]), { ...of, from: 1 })).rejects.toThrow(
       "not found",
     );
@@ -434,6 +547,12 @@ describe("the deletion", () => {
       direct("delete from connectors.intake_row where file_id = $1", [loans.id]),
     ).rejects.toThrow("approved deletion");
     await older(id, 2);
+    await expect(
+      direct(
+        "insert into connectors.intake_deletion (batch_id, tenant_id, approval_id, asked_by, started_by) values ($1, $2, $3, 'a', 'b')",
+        [id, A, newId("apr")],
+      ),
+    ).rejects.toThrow("nobody approved");
     b.state.held.add(id);
     await expect(b.store.askDeletion(maker, id)).rejects.toThrow("legal hold");
     b.state.held.clear();
@@ -464,6 +583,9 @@ describe("the deletion", () => {
       b.store.isFile(maker, { batchId: id, template: "loan", bytes });
     expect([await is(LOANS), await is(CUSTOMERS)]).toEqual([true, false]);
     await expect(
+      b.store.isFile(agentContext(A), { batchId: id, template: "loan", bytes: LOANS }),
+    ).rejects.toThrow("a person");
+    await expect(
       b.store.read(maker, { batchId: id, template: "loan", purpose: WHY, from: 1 }),
     ).rejects.toThrow("deleted");
     await expect(run()).rejects.toThrow("started already");
@@ -472,16 +594,9 @@ describe("the deletion", () => {
   it("goes on after a stop in the middle, and not for another batch's approval", async () => {
     const b = setup();
     const [one, two] = [await filled(b), await filled(b)];
-    for (const x of [one, two]) {
-      await b.store.close(maker, x.id);
-      await older(x.id, 31);
-    }
-    const { approvalId } = await b.store.askDeletion(maker, one.id);
-    await b.approvals.decide(checker, approvalId, "approve");
-    await db.admin.query(
-      "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = $1",
-      [approvalId],
-    );
+    const approvalId = await approved(b, one.id);
+    await b.store.close(maker, two.id);
+    await older(two.id, 31);
     await expect(b.store.runDeletion(maker, { batchId: two.id, approvalId })).rejects.toThrow(
       "another batch",
     );
@@ -494,7 +609,14 @@ describe("the deletion", () => {
       "legal hold",
     );
     expect((await b.store.batch(maker, one.id)).deleted).toBe("running");
-    expect(await b.store.tidy(job)).toEqual({ files: 0, deletions: 1 });
+    // What is held can still be read, and does not stop the deletion of another one.
+    b.state.held.add(one.id);
+    expect(await b.store.tidy(job)).toEqual({ files: 0, deletions: 0, held: [one.id] });
+    expect(
+      await b.store.read(maker, { batchId: one.id, template: "loan", purpose: WHY, from: 1 }),
+    ).toHaveLength(1);
+    b.state.held.clear();
+    expect(await b.store.tidy(job)).toEqual({ files: 0, deletions: 1, held: [] });
     expect((await b.store.batch(maker, one.id)).deleted).toBe("done");
     expect(await count("intake_row", "file_id = $1", [two.loans.id])).toBe(3);
   });
@@ -536,7 +658,12 @@ describe("the database on its own", () => {
       ],
     ] as const)
       await expect(direct(sql, [...params]), sql).rejects.toThrow(why);
-    await b.store.close(maker, id);
+    await direct(
+      `update connectors.intake_batch set state = 'closed', closed_by = 'x', counts = '{"a": {"b": 1}}',
+         checked_at = now() where id = $1`,
+      [id],
+    );
+    expect(await b.store.batch(maker, id)).toMatchObject({ checkedAt: null, counts: null });
     await expect(
       direct("update connectors.intake_batch set state = 'staged' where id = $1", [id]),
     ).rejects.toThrow("closed");

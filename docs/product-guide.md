@@ -4531,20 +4531,23 @@ await intake.close(ctx, id);
 **Before you turn it on**
 
 - **Both switches** name the same decision: `enabled`, and the platform's setting `connectors.intake.decisions` with `finbyx:R1-D-700`.
-- **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
+- **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant, and raise an alarm when it throws: something could not be removed. `held` names the batches whose deletion a legal hold has stopped. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
 - **Checkers.** Register who may approve `connectors.intake.delete` (`INTAKE_DELETE_ACTION`) in your approvals. Without that the tenant's own checker roles decide.
-- **Rights.** The store does not ask who may open a row, only that it is no agent. Check that in your app before each call.
+- **Rights.** The store does not ask who may open a row, only that it is no agent. A service of yours can, for the loading. Check the rest in your app before each call.
+- **Not inside `kernel.ambient`** (§7g): `add`, `check`, `read`, `find`, `runDeletion` and `tidy` refuse there. Do your own idempotency around them without it.
+- **Keep the name in `product`.** The keys are made with it, so a batch opens under that name only.
 
 **What it does**
 
 - **Outside production** a batch must be a rehearsal (`rehearsal: true`), with invented data.
-- **`add`** throws `IntakeFileError` when the file does not fit its template, and `IntakeRefusedError` when the scan does not release it (`infected`, `not_scanned`) or the sealed form is not whole (`not_verified`). Nothing of the file is kept. After any other error the file is not finished: the batch says so, and `tidy` settles it after an hour. One file for each template in a batch.
-- **`read` and `find`** need a purpose of 10 to 500 characters. Each call is in the log, with the person, the rows and the time, before a row is opened. `find` takes the record's own id in the old system.
+- **`add`** throws `IntakeFileError` when the file does not fit its template, and `IntakeRefusedError` when the scan does not release it (`infected`, `not_scanned`) or the sealed form is not whole (`not_verified`). Nothing of the file is kept. After any other error the file is not finished: the batch says so, and `tidy` settles it after an hour. One file for each template in a batch. When a template gets a new version, begin a new batch: the dry run refuses the old file.
+- **`read` and `find`** need a purpose of 10 to 500 characters. The log has the person, the rows and the time before a row is opened. `find` takes the record's own id in the old system.
 - **Your own `rules`** get the rows in parts of up to 1,000 and answer with a row number, a column and a code of yours (small letters, digits and `_`). Never put a value into a code.
 - **Loading** the rows is yours: read them in parts and write them into your tables under your own approval.
 - **`isFile`** says whether a file is the very one that came in, also after the rows are gone.
-- **Deletion:** `close`, then after the days `askDeletion`. A second person approves; after an hour `runDeletion`. Your `legalHolds` is asked about the resource `connectors.intake_batch`; answer with an empty list when you have none.
-- **Space:** the sealed rows and the sealed file are in your database, so plan for several times the size of the files until the deletion.
+- **Deletion:** `close`, then after the days `askDeletion`. A second person approves; after an hour `runDeletion`. Your `legalHolds` is asked about the resource `connectors.intake_batch`; answer with an empty list when you have none. A hold on a person is not known here: answer it with the batches that hold them.
+- **Close every batch,** also one that was given up. The days begin with the closing, so an open batch keeps its rows without an end. Show your people the open ones.
+- **Space and time:** the sealed rows and the sealed file are in your database until the deletion. The largest files (200,000 rows, about 15 MB) took 15 to 20 times their size, 15 seconds, and up to 0.8 GB of memory in a test. Take large files one at a time, in a worker.
 
 ## 7nd. The look of 26 December (R1-D-666)
 

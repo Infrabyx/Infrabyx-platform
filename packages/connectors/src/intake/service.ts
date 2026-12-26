@@ -36,6 +36,7 @@ import {
 import {
   ConflictError,
   isAgentPrincipal,
+  joinsAmbient,
   NotFoundError,
   PLATFORM_TENANT_ID,
   type ApprovalsEngine,
@@ -54,6 +55,8 @@ const ROWS_PER_DELETE = 10_000;
 const PART_BYTES = 1024 * 1024;
 /** After this a file that was never finished is taken as given up. */
 const GIVEN_UP_MINUTES = 60;
+/** The clear copy of a file that was given up is looked for again for so long: a write can come late. */
+const LOOKED_FOR_HOURS = 24;
 const NAME = /^[a-z][a-z0-9_]{0,59}$/;
 
 export type IntakeBatchState = "draft" | "staged" | "checked" | "closed";
@@ -161,6 +164,7 @@ interface FileRow {
   index_version: string;
   size_bytes: number;
   row_count: number;
+  columns: string[];
   part_count: number | null;
   added_by: string;
   added_at: Date;
@@ -170,6 +174,8 @@ interface Sealed {
   sealed: Buffer;
   key_id: string;
 }
+
+class HeldError extends ConflictError {}
 
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
 const text = (v: Uint8Array) => new TextDecoder().decode(v);
@@ -201,14 +207,21 @@ export class IntakeStore {
   async open(ctx: KernelContext, req: { rehearsal: boolean }): Promise<{ id: string }> {
     this.person(ctx);
     const decision = await this.decision();
-    if (req.rehearsal !== true && this.o.appEnv !== "prod" && this.o.appEnv !== "dr")
-      throw new ConflictError("outside production a batch is a rehearsal, with invented data");
+    if (req.rehearsal !== true) this.assertProduction();
     const id = newId("itb");
     await this.mutate(ctx, "connectors.intake.open", id, async (tx) => {
       await tx.query(
-        `insert into connectors.intake_batch (id, tenant_id, rehearsal, retain_days, decision, created_by)
-         values ($1, $2, $3, $4, $5, $6)`,
-        [id, ctx.tenantId, req.rehearsal === true, this.retainDays, decision, ctx.principal.id],
+        `insert into connectors.intake_batch (id, tenant_id, product, rehearsal, retain_days, decision, created_by)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          id,
+          ctx.tenantId,
+          this.o.product,
+          req.rehearsal === true,
+          this.retainDays,
+          decision,
+          ctx.principal.id,
+        ],
       );
       return { rehearsal: req.rehearsal === true, retain_days: this.retainDays, decision };
     });
@@ -216,7 +229,8 @@ export class IntakeStore {
   }
 
   /**
-   * Takes one file in, for one template of the batch. `IntakeFileError` and `IntakeRefusedError` refuse
+   * Takes one file in, for one template of the batch. Not inside a transaction of yours
+   * (`kernel.ambient`): what it notes on the way must stay when the rest fails. `IntakeFileError` and `IntakeRefusedError` refuse
    * the whole file, and nothing of it is kept. Any other failure means that it is not finished: the
    * clear copy may still be in quarantine. The batch stays open until `tidy` has settled that.
    */
@@ -225,6 +239,7 @@ export class IntakeStore {
     req: { batchId: string; template: string; bytes: Uint8Array },
   ): Promise<IntakeStoredFile> {
     this.person(ctx);
+    this.alone(ctx);
     await this.decision();
     const t = this.template(req.template);
     // Read first, in memory: a file with an Aadhaar number never reaches a disk.
@@ -236,10 +251,17 @@ export class IntakeStore {
     const key = `tenant/${ctx.tenantId}/intake/${ulid()}`;
     const sha256 = sha256Hex(req.bytes);
     const index = this.batchKey(ctx.tenantId, req.batchId);
+    // Nothing is there yet: a store that cannot erase for good says so here, before a clear copy exists.
+    await this.erase(key);
     // Noted before it is written, so that no clear copy can be forgotten.
     await this.mutate(ctx, "connectors.intake.take", req.batchId, async (tx) => {
-      const b = await tx.query<{ state: IntakeBatchState; there: boolean }>(
-        `select b.state, exists (select 1 from connectors.intake_file f
+      const b = await tx.query<{
+        state: IntakeBatchState;
+        rehearsal: boolean;
+        product: string;
+        there: boolean;
+      }>(
+        `select b.state, b.rehearsal, b.product, exists (select 1 from connectors.intake_file f
                                   where f.batch_id = b.id and f.template = $3 and f.state <> 'refused') as there
            from connectors.intake_batch b where b.id = $1 and b.tenant_id = $2 for no key update of b`,
         [req.batchId, ctx.tenantId, t.key],
@@ -247,12 +269,14 @@ export class IntakeStore {
       const batch = b.rows[0];
       if (!batch) throw new NotFoundError("intake batch");
       if (batch.state === "closed") throw new ConflictError("this batch is closed");
+      this.assertMine(batch.product);
+      if (!batch.rehearsal) this.assertProduction();
       if (batch.there) throw new ConflictError(`the batch has a file for ${t.key} already`);
       await tx.query(
         `insert into connectors.intake_file
            (id, tenant_id, batch_id, template, version, clear_key, file_hash, index_version, size_bytes,
-            row_count, added_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            row_count, columns, added_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           id,
           ctx.tenantId,
@@ -264,8 +288,15 @@ export class IntakeStore {
           index.version,
           req.bytes.byteLength,
           rows.length,
+          t.columns.map((c) => c.name),
           ctx.principal.id,
         ],
+      );
+      // The last dry run was of other files.
+      await tx.query(
+        `delete from connectors.intake_finding
+          where file_id in (select id from connectors.intake_file where batch_id = $1)`,
+        [req.batchId],
       );
       await tx.query(
         "update connectors.intake_batch set state = 'staged', revision = revision + 1 where id = $1",
@@ -305,6 +336,7 @@ export class IntakeStore {
    */
   async check(ctx: KernelContext, batchId: string): Promise<IntakeBatch> {
     this.person(ctx);
+    this.alone(ctx);
     await this.decision();
     const before = await this.batchRow(ctx, batchId);
     if (before.state === "closed") throw new ConflictError("this batch is closed");
@@ -403,8 +435,9 @@ export class IntakeStore {
   }
 
   /**
-   * Opens rows of one file, for a purpose in words. The log is written first: without it nothing is
-   * opened. Your product decides who may call this; an agent never may.
+   * Opens rows of one file, for a purpose in words. The log is written and committed first: without it
+   * nothing is opened, and inside a transaction of yours it refuses. Your product decides who may call
+   * this; an agent never may.
    */
   async read(
     ctx: KernelContext,
@@ -447,16 +480,22 @@ export class IntakeStore {
     return out;
   }
 
-  /** Is this the very file that was taken in? Works after its rows were deleted too. */
+  /** Is this the very file that was taken in? Works after its rows were deleted too. A person asks. */
   async isFile(
     ctx: KernelContext,
     req: { batchId: string; template: string; bytes: Uint8Array },
   ): Promise<boolean> {
+    this.person(ctx);
     const b = await this.batchRow(ctx, req.batchId);
     const f = b.files.find((x) => x.template === req.template && x.state === "ready");
     if (!f) throw new NotFoundError("intake file");
     const { key } = this.batchKey(ctx.tenantId, req.batchId, f.index_version);
-    return blindIndex(key, `file:${sha256Hex(req.bytes)}`, (v) => v) === f.file_hash;
+    const same = blindIndex(key, `file:${sha256Hex(req.bytes)}`, (v) => v) === f.file_hash;
+    await this.mutate(ctx, "connectors.intake.file_compared", req.batchId, async () => ({
+      file: f.id,
+      same,
+    }));
+    return same;
   }
 
   async batch(ctx: KernelContext, batchId: string): Promise<IntakeBatch> {
@@ -467,8 +506,8 @@ export class IntakeStore {
       rehearsal: b.rehearsal,
       createdBy: b.created_by,
       createdAt: iso(b.created_at)!,
-      checkedAt: b.state === "staged" ? null : iso(b.checked_at),
-      counts: b.state === "staged" ? null : b.counts,
+      checkedAt: iso(b.checked_at),
+      counts: b.counts,
       closedAt: iso(b.closed_at),
       deletableFrom: iso(b.deletable_from),
       deleted: b.deleting === null ? "no" : b.deleting ? "running" : "done",
@@ -491,7 +530,7 @@ export class IntakeStore {
     this.person(ctx);
     const b = await this.batchRow(ctx, batchId);
     if (b.state === "closed") throw new ConflictError("this batch is closed");
-    if (b.files.some((f) => f.clear_key !== null))
+    if (b.files.some((f) => f.state === "taking" || f.state === "sealed"))
       throw new ConflictError("a file of this batch is not finished");
     await this.mutate(ctx, "connectors.intake.close", batchId, async (tx) => {
       const r = await tx.query(
@@ -536,6 +575,7 @@ export class IntakeStore {
     req: { batchId: string; approvalId: string },
   ): Promise<void> {
     this.person(ctx);
+    this.alone(ctx);
     await this.deletable(ctx, req.batchId);
     await this.mutate(ctx, "connectors.intake.delete", req.batchId, async (tx) => {
       await this.assertNoHold(tx, req.batchId);
@@ -559,35 +599,87 @@ export class IntakeStore {
   /**
    * For a job, every few minutes for each tenant: settles files that were never finished, so that no
    * clear copy stays, and goes on with a deletion that stopped. It works while the switches are off too.
+   * One that cannot be settled does not stop the others: it throws at the end. `held` are the batches
+   * whose deletion a legal hold has stopped.
    */
-  async tidy(ctx: KernelContext): Promise<{ files: number; deletions: number }> {
+  async tidy(ctx: KernelContext): Promise<{ files: number; deletions: number; held: string[] }> {
     if (isAgentPrincipal(ctx)) throw new ConflictError("an agent cannot do this");
+    this.alone(ctx);
     const left = await this.o.kernel.read(ctx, async (tx) => ({
       files: (
-        await tx.query<{ id: string; batch_id: string; clear_key: string; state: IntakeFileState }>(
-          `select id, batch_id, clear_key, state from connectors.intake_file
+        await tx.query<{
+          id: string;
+          batch_id: string;
+          clear_key: string;
+          given_up: boolean;
+          late: boolean;
+        }>(
+          `select id, batch_id, clear_key, coalesce(refused_for = 'not_finished', false) as given_up,
+                  added_at > now() - make_interval(hours => $3) as late
+             from connectors.intake_file
             where tenant_id = $1 and clear_key is not null
               and (state = 'refused' or added_at < now() - make_interval(mins => $2))
-            order by added_at limit 100`,
-          [ctx.tenantId, GIVEN_UP_MINUTES],
+            -- In no order: some that never go must not keep the others waiting.
+            order by random() limit 100`,
+          [ctx.tenantId, GIVEN_UP_MINUTES, LOOKED_FOR_HOURS],
         )
       ).rows,
       deletions: (
         await tx.query<{ batch_id: string }>(
           `select batch_id from connectors.intake_deletion
-            where tenant_id = $1 and finished_at is null order by started_at limit 10`,
+            where tenant_id = $1 and finished_at is null order by random() limit 10`,
           [ctx.tenantId],
         )
       ).rows,
     }));
-    // Not finished within the hour: given up. The person uploads it again.
+    const done = { files: 0, deletions: 0, held: [] as string[] };
+    const failed: unknown[] = [];
     for (const f of left.files)
-      await this.refuse(ctx, f.batch_id, f.id, f.clear_key, "not_finished");
-    for (const d of left.deletions) await this.goOn(ctx, d.batch_id);
-    return { files: left.files.length, deletions: left.deletions.length };
+      try {
+        // Not finished within the hour: given up. The person uploads it again. A process that was only
+        // asleep may still write the clear copy, so its place is kept for a day.
+        if (f.given_up && f.late) await this.erase(f.clear_key);
+        else {
+          await this.refuse(ctx, f.batch_id, f.id, f.clear_key, "not_finished", !f.late);
+          done.files++;
+        }
+      } catch (e) {
+        failed.push(e);
+      }
+    for (const d of left.deletions)
+      try {
+        await this.goOn(ctx, d.batch_id);
+        done.deletions++;
+      } catch (e) {
+        if (e instanceof HeldError) done.held.push(d.batch_id);
+        else failed.push(e);
+      }
+    if (failed.length)
+      throw new AggregateError(
+        failed,
+        `${failed.length} files or deletions of the import could not be settled: ${(failed[0] as Error).message}`,
+      );
+    return done;
   }
 
   // ---------------------------------------------------------------------------------------------------
+
+  /** What is noted must be there when the next step fails: a transaction around it would take it back. */
+  private alone(ctx: KernelContext): void {
+    if (joinsAmbient(this.o.kernel, ctx))
+      throw new ConflictError("this runs outside of any other mutation (`kernel.ambient`)");
+  }
+
+  private assertProduction(): void {
+    if (this.o.appEnv !== "prod" && this.o.appEnv !== "dr")
+      throw new ConflictError("outside production a batch is a rehearsal, with invented data");
+  }
+
+  /** Its keys are made with the product's name. */
+  private assertMine(product: string): void {
+    if (product !== this.o.product)
+      throw new ConflictError("this batch belongs to another product, or the product was renamed");
+  }
 
   private person(ctx: KernelContext): void {
     if (isAgentPrincipal(ctx) || ctx.principal.type !== "user")
@@ -595,6 +687,7 @@ export class IntakeStore {
   }
 
   private purpose(ctx: KernelContext, purpose: string): string {
+    this.alone(ctx);
     if (isAgentPrincipal(ctx)) throw new ConflictError("an agent never opens a tenant's rows");
     const p = typeof purpose === "string" ? purpose.trim() : "";
     if (p.length < 10 || p.length > 500) throw new RangeError("`purpose` has 10 to 500 characters");
@@ -705,7 +798,8 @@ export class IntakeStore {
       const s = await crypto.encryptField(
         ctx.tenantId,
         "REGULATED",
-        JSON.stringify(r.values),
+        // The names of the columns stand with the file, once.
+        JSON.stringify(r.values && t.columns.map((c) => r.values![c.name] ?? "")),
         this.rowAt(fileId, r.rowNo),
       );
       const id = t.id === undefined ? "" : (r.values?.[t.id] ?? "");
@@ -814,6 +908,7 @@ export class IntakeStore {
     fileId: string,
     key: string,
     reason: string,
+    last = false,
   ): Promise<void> {
     await this.mutate(ctx, "connectors.intake.refuse", batchId, async (tx) => {
       await tx.query(
@@ -830,6 +925,8 @@ export class IntakeStore {
       return { file: fileId, reason };
     });
     await this.erase(key);
+    // Its writer may only be asleep: `tidy` looks once more, a day later.
+    if (reason === "not_finished" && !last) return;
     await this.mutate(ctx, "connectors.intake.clear_copy_gone", batchId, async (tx) => {
       await tx.query(
         "update connectors.intake_file set clear_key = null where id = $1 and state = 'refused'",
@@ -874,19 +971,20 @@ export class IntakeStore {
     if (r.rows.length !== Math.min(count, f.row_count - from + 1))
       throw new ConflictError("rows of this file are missing");
     const out: IntakeFileRow[] = [];
-    for (const x of r.rows)
-      out.push({
-        rowNo: x.row_no,
-        values: JSON.parse(
-          text(
-            await this.o.fieldCrypto.decryptField(
-              ctx.tenantId,
-              { enc: new Uint8Array(x.sealed), keyId: x.key_id, alg: FIELD_ALG },
-              this.rowAt(f.id, x.row_no),
-            ),
+    for (const x of r.rows) {
+      const cells = JSON.parse(
+        text(
+          await this.o.fieldCrypto.decryptField(
+            ctx.tenantId,
+            { enc: new Uint8Array(x.sealed), keyId: x.key_id, alg: FIELD_ALG },
+            this.rowAt(f.id, x.row_no),
           ),
-        ) as IntakeRow | null,
-      });
+        ),
+      ) as string[] | null;
+      const values: IntakeRow | null =
+        cells && Object.fromEntries(f.columns.map((name, i) => [name, cells[i]!]));
+      out.push({ rowNo: x.row_no, values });
+    }
     return out;
   }
 
@@ -909,6 +1007,7 @@ export class IntakeStore {
       const b = await tx.query<{
         id: string;
         state: IntakeBatchState;
+        product: string;
         rehearsal: boolean;
         created_by: string;
         created_at: Date;
@@ -920,7 +1019,7 @@ export class IntakeStore {
         due: boolean;
         deleting: boolean | null;
       }>(
-        `select b.id, b.state, b.rehearsal, b.created_by, b.created_at, b.revision, b.checked_at, b.counts,
+        `select b.id, b.state, b.product, b.rehearsal, b.created_by, b.created_at, b.revision, b.checked_at, b.counts,
                 b.closed_at, b.closed_at + make_interval(days => b.retain_days) as deletable_from,
                 coalesce(b.closed_at + make_interval(days => b.retain_days) <= now(), false) as due,
                 (select d.finished_at is null from connectors.intake_deletion d where d.batch_id = b.id) as deleting
@@ -929,9 +1028,10 @@ export class IntakeStore {
       );
       const row = b.rows[0];
       if (!row) throw new NotFoundError("intake batch");
+      this.assertMine(row.product);
       const f = await tx.query<FileRow>(
         `select id, batch_id, template, version, state, clear_key, refused_for, file_hash, index_version,
-                size_bytes, row_count, part_count, added_by, added_at
+                size_bytes, row_count, columns, part_count, added_by, added_at
            from connectors.intake_file where batch_id = $1 and tenant_id = $2 order by added_at, id`,
         [batchId, ctx.tenantId],
       );
@@ -941,7 +1041,8 @@ export class IntakeStore {
 
   private async readyFile(ctx: KernelContext, batchId: string, template: string): Promise<FileRow> {
     const b = await this.batchRow(ctx, batchId);
-    if (b.deleting !== null) throw new ConflictError("the rows of this batch are deleted");
+    // One that a legal hold has stopped can still be read, as far as its rows are there.
+    if (b.deleting === false) throw new ConflictError("the rows of this batch are deleted");
     const f = b.files.find((x) => x.template === template && x.state === "ready");
     if (!f) throw new NotFoundError("intake file");
     return f;
@@ -965,7 +1066,7 @@ export class IntakeStore {
       },
       tx,
     );
-    if (held.size) throw new ConflictError("this batch is under a legal hold");
+    if (held.size) throw new HeldError("this batch is under a legal hold");
   }
 
   /** The rows of a started deletion, in parts; a hold that came in the meantime stops it. */
