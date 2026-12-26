@@ -162,6 +162,7 @@ export function appendMark(
   // An update must point at cross-reference data that readers can follow.
   const prev = doc.startAt;
   if (doc.rebuilt || prev === null) throw refuse("malformed", "the cross-reference data is broken");
+  const referred = settle(r, doc);
   const all = r.pageList(doc);
   const pages = plan.at ? all.slice(plan.at.page - 1, plan.at.page) : all;
   if (!pages.length)
@@ -171,6 +172,11 @@ export function appendMark(
 
   // ---- writing
   let size = Math.max(r.num(doc.trailer.get("Size")), ...[...doc.xref.keys()].map((n) => n + 1));
+  /** A number for a new object: none that the file refers to, or it could draw that object itself. */
+  const next = (): number => {
+    while (referred.has(size)) size += 1;
+    return size++;
+  };
   const chunks: Uint8Array[] = [bytes, latin1("\n")];
   let at = bytes.length + 1;
   const entries: Array<{ n: number; g: number; at: number }> = [];
@@ -179,11 +185,16 @@ export function appendMark(
     at += b.length;
   };
   const put = (body: string | Uint8Array, id?: { n: number; g: number }): number => {
-    const { n, g } = id ?? { n: size++, g: 0 };
+    const { n, g } = id ?? { n: next(), g: 0 };
+    const whole = Buffer.concat([
+      latin1(`${n} ${g} obj\n`),
+      typeof body === "string" ? latin1(body) : body,
+      latin1("\nendobj\n"),
+    ]);
+    // An earlier mark wrote it already.
+    if (id && doc.standsAs(n, whole)) return n;
     entries.push({ n, g, at });
-    push(latin1(`${n} ${g} obj\n`));
-    push(typeof body === "string" ? latin1(body) : body);
-    push(latin1("\nendobj\n"));
+    push(whole);
     return n;
   };
   const ref = (n: number, g = 0): PdfValue => ({ k: "ref", n, g });
@@ -406,13 +417,14 @@ export function appendMark(
   for (const k of ["Root", "Info"]) if (doc.trailer.has(k)) tail.set(k, doc.trailer.get(k)!);
   tail.set("ID", [first, fresh]);
   const start = at;
-  if (doc.xrefStream) entries.push({ n: size++, g: 0, at });
+  const last = doc.xrefStream ? next() : 0;
+  if (last) entries.push({ n: last, g: 0, at });
   tail.set("Size", size);
   entries.sort((a, b) => a.n - b.n);
   const runs: Array<typeof entries> = [];
   for (const e of entries) {
-    const last = runs.at(-1);
-    if (last && last.at(-1)!.n + 1 === e.n) last.push(e);
+    const run = runs.at(-1);
+    if (run && run.at(-1)!.n + 1 === e.n) run.push(e);
     else runs.push([e]);
   }
   if (doc.xrefStream) {
@@ -429,7 +441,7 @@ export function appendMark(
       runs.flatMap((x) => [x[0]!.n, x.length]),
     );
     tail.set("Length", rows.length);
-    push(latin1(`${size - 1} 0 obj\n${write(r, tail, limits.maxDepth)}\nstream\n`));
+    push(latin1(`${last} 0 obj\n${write(r, tail, limits.maxDepth)}\nstream\n`));
     push(rows);
     push(latin1("\nendstream\nendobj\n"));
   } else {
@@ -465,6 +477,44 @@ export function upright(turn: number, box: readonly [number, number, number, num
 /** Entries of a stream that some programs read for want of the right ones, or that name a file. */
 const STRAY = new Set(["Length", "DP", "F", "FFilter", "FDecodeParms"]);
 
+const isRef = (v: PdfValue): v is Extract<PdfValue, { k: "ref" }> =>
+  v !== null && typeof v === "object" && "k" in v && v.k === "ref";
+
+/**
+ * Reads all that the document reaches, and returns the numbers that it refers to. A reference to an
+ * object that the file does not list becomes nothing, as it is here: some programs search the file
+ * for it. One of another generation than the list has gets that one.
+ */
+function settle(r: typeof Reader, doc: Doc): Set<number> {
+  const referred = new Set<number>();
+  const queue: PdfValue[] = [];
+  const visit = (v: PdfValue, set: (x: PdfValue) => void): void => {
+    if (v === null || typeof v !== "object") return;
+    if (v instanceof Map || Array.isArray(v)) queue.push(v);
+    else if (isRef(v)) {
+      const at = doc.listed(v.n);
+      if (!at || at.g !== v.g) {
+        doc.odd = true;
+        set(at && { k: "ref", n: v.n, g: at.g });
+      }
+      if (referred.has(v.n)) return;
+      referred.add(v.n);
+      if (!at) return;
+      const x = doc.object(v.n);
+      // An object that is only a reference: nothing here, and followed by some programs.
+      if (isRef(x)) doc.odd = true;
+      queue.push(r.isStream(x) ? x.dict : x);
+    }
+  };
+  for (const k of ["Root", "Info"]) visit(doc.trailer.get(k) ?? null, (x) => doc.trailer.set(k, x));
+  while (queue.length) {
+    const v = queue.pop()!;
+    if (v instanceof Map) for (const [k, x] of v) visit(x, (y) => v.set(k, y));
+    else if (Array.isArray(v)) v.forEach((x, i) => visit(x, (y) => (v[i] = y)));
+  }
+  return referred;
+}
+
 /** Writes every object that the document reaches as it was read here, but for the pages in `written`. */
 function restate(
   r: typeof Reader,
@@ -480,7 +530,7 @@ function restate(
     let v: PdfValue = queue.pop() ?? null;
     if (v instanceof Map) queue.push(...v.values());
     else if (Array.isArray(v)) for (const x of v) queue.push(x);
-    else if (v !== null && typeof v === "object" && v.k === "ref") {
+    else if (isRef(v)) {
       // An object that was not there before was written here.
       if (known.has(v.n) || !doc.xref.has(v.n)) continue;
       known.add(v.n);
@@ -491,6 +541,7 @@ function restate(
         put(streamOf(write(r, dict, maxDepth).slice(2, -2).trim(), v.raw), { n, g });
         queue.push(dict);
       } else {
+        if (isRef(v)) v = null;
         put(write(r, v, maxDepth), { n, g });
         queue.push(v);
       }
@@ -535,6 +586,8 @@ const NEEDS = new Map(
     .map((x) => [x.slice(0, -2), Number(x.slice(-1))] as const),
 );
 const MAX_NESTED = 20;
+/** More values before an operator than some programs keep. */
+const MAX_VALUES = 32;
 /** The most ends of marked parts that are written before a mark, and drawings followed to count them. */
 const MAX_ENDS = 50_000;
 const MAX_STEPS = 2000;
@@ -587,7 +640,7 @@ export function balance(
       doubt = true;
       continue;
     }
-    if (values < (NEEDS.get(t.v) ?? 0)) doubt = true;
+    if (values < (NEEDS.get(t.v) ?? 0) || values > MAX_VALUES) doubt = true;
     values = 0;
     if (t.v === "Do") drawn.set(name, (drawn.get(name) ?? 0) + 1);
     if (t.v === "q") depth += 1;

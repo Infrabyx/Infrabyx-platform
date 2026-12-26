@@ -416,7 +416,7 @@ function lastIndexOf(b: Uint8Array, needle: string, from: number): number {
 
 // ---- the document ------------------------------------------------------------------------------
 
-type XrefEntry = { t: 1; off: number } | { t: 2; stm: number; idx: number };
+type XrefEntry = { t: 1; off: number; g: number } | { t: 2; stm: number; idx: number };
 
 export class Doc {
   readonly b: Uint8Array;
@@ -430,6 +430,8 @@ export class Doc {
   xrefStream = false;
   /** Other programs may find other objects or values in the file than were read here. */
   odd = false;
+  /** The objects whose place every program finds: from the newest sections, up to the first odd one. */
+  readonly sure = new Set<number>();
   private readonly cache = new Map<number, PdfValue>();
   private readonly resolving = new Set<number>();
   private readonly objstms = new Map<number, { data: Uint8Array; offsets: number[] }>();
@@ -459,10 +461,14 @@ export class Doc {
     if (this.trailer.has("Encrypt")) throw new PdfRefusal("IPB-SEC-010", "encrypted", "encrypted");
   }
 
-  /** Objects that the section being read says are free. */
+  /** Objects that the section being read says are free, and all that it names. */
   private readonly free = new Set<number>();
+  private readonly named = new Set<number>();
 
   private addEntry(n: number, e: XrefEntry): void {
+    // Named twice in one section: programs differ about which one counts.
+    if (this.named.has(n)) this.odd = true;
+    this.named.add(n);
     if (this.xref.has(n)) return;
     if (e.t === 1 && e.off < 0) this.free.add(n);
     if (this.xref.size >= this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
@@ -495,15 +501,18 @@ export class Doc {
         const free = [...this.free];
         for (const n of free) this.xref.delete(n);
         this.readXrefSection(stm);
-        for (const n of free) this.addEntry(n, { t: 1, off: -1 });
+        for (const n of free) this.addEntry(n, { t: 1, off: -1, g: 0 });
       }
-      const prev = trailer.get("Prev");
+      const prev = trailer.get("Prev") ?? null;
       off = typeof prev === "number" ? prev : null;
+      if (prev !== off || (trailer.has("XRefStm") && typeof stm !== "number")) this.odd = true;
+      if (!this.odd) for (const n of this.named) this.sure.add(n);
     }
     return this.trailer.has("Root") && this.xref.size > 0;
   }
 
   private readXrefSection(off: number): PdfDict | null {
+    this.named.clear();
     const lx = new Lexer(this.b, off, this.l.maxDepth);
     const first = lx.token();
     if (first.t === "kw" && first.v === "xref") {
@@ -518,8 +527,8 @@ export class Doc {
           const g = lx.token();
           const f = lx.token();
           if (o.t !== "num" || g.t !== "num" || f.t !== "kw") return null;
-          if (f.v === "n" && o.v > 0) this.addEntry(s.v + i, { t: 1, off: o.v });
-          else if (f.v === "f") this.addEntry(s.v + i, { t: 1, off: -1 });
+          if (f.v === "n" && o.v > 0) this.addEntry(s.v + i, { t: 1, off: o.v, g: g.v });
+          else if (f.v === "f") this.addEntry(s.v + i, { t: 1, off: -1, g: 0 });
         }
       }
       const tr = lx.value(true);
@@ -561,9 +570,9 @@ export class Doc {
         const type = field(w1, 1);
         const a = field(w2, 0);
         const c = field(w3, 0);
-        if (type === 1) this.addEntry(start + i, { t: 1, off: a });
+        if (type === 1) this.addEntry(start + i, { t: 1, off: a, g: c });
         else if (type === 2) this.addEntry(start + i, { t: 2, stm: a, idx: c });
-        else this.addEntry(start + i, { t: 1, off: -1 });
+        else this.addEntry(start + i, { t: 1, off: -1, g: 0 });
       }
     }
   }
@@ -584,7 +593,7 @@ export class Doc {
       if (found.size > this.l.maxObjects) throw limit(`more than ${this.l.maxObjects} objects`);
     }
     // Later definitions win, as an incremental update would.
-    for (const [n, off] of found) this.xref.set(n, { t: 1, off });
+    for (const [n, off] of found) this.xref.set(n, { t: 1, off, g: 0 });
     for (const tm of text.matchAll(/trailer\s*<</g)) {
       const lx = new Lexer(this.b, tm.index + 7, this.l.maxDepth);
       const d = lx.value(true);
@@ -628,6 +637,19 @@ export class Doc {
     return null;
   }
 
+  /** Whether the file says where object `n` is, and its generation. */
+  listed(n: number): { g: number } | null {
+    const e = this.xref.get(n);
+    return !e || (e.t === 1 && e.off < 0) ? null : { g: e.t === 1 ? e.g : 0 };
+  }
+
+  /** Whether exactly `bytes` stand in the file as object `n`, at the place that every program finds. */
+  standsAs(n: number, bytes: Uint8Array): boolean {
+    const e = this.xref.get(n);
+    if (e?.t !== 1 || !this.sure.has(n)) return false;
+    return Buffer.from(bytes).equals(this.b.subarray(e.off, e.off + bytes.length));
+  }
+
   object(n: number): PdfValue {
     if (this.cache.has(n)) return this.cache.get(n)!;
     if (this.resolving.has(n)) return null;
@@ -639,7 +661,7 @@ export class Doc {
     try {
       let v: PdfValue;
       if (e.t === 1) {
-        v = this.objectAt(e.off, n);
+        v = this.objectAt(e.off, n, e.g);
         this.odd ||= v === null;
       } else {
         const st = this.objstm(e.stm);
@@ -662,7 +684,7 @@ export class Doc {
   }
 
   /** `n g obj <value> [stream … endstream]` at a file offset. */
-  private objectAt(off: number, expect?: number): PdfValue {
+  private objectAt(off: number, expect?: number, gen?: number): PdfValue {
     if (!(off >= 0 && off < this.b.length)) return null;
     const lx = new Lexer(this.b, off, this.l.maxDepth);
     const n = lx.token();
@@ -670,6 +692,7 @@ export class Doc {
     const o = lx.token();
     if (n.t !== "num" || g.t !== "num" || o.t !== "kw" || o.v !== "obj") return null;
     if (expect !== undefined && n.v !== expect) return null;
+    if (gen !== undefined && g.v !== gen) this.odd = true;
     const v = lx.value(true);
     this.odd ||= lx.odd || lx.cut;
     if (v === undefined || (v as PdfOp | null)?.k === "op") return null;

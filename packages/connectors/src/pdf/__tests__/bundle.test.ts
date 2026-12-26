@@ -1032,7 +1032,9 @@ describe("stamp", () => {
     const all = await get(await adapter.stamp(f, { text: "x" }, { page: 1, x: 0, y: 0 }, OUT));
     expect(all.subarray(0, own.length).equals(own)).toBe(true);
     const added = all.subarray(own.length).toString("latin1");
-    for (const n of [1, 2, 4, 7, 9]) expect(added, `${n}`).toContain(`\n${n} 0 obj\n`);
+    // Object 2 stands in the file as it would be written.
+    for (const n of [1, 4, 7, 9]) expect(added, `${n}`).toContain(`\n${n} 0 obj\n`);
+    expect(added).not.toContain("\n2 0 obj");
     expect(added).not.toMatch(/OCProperties|\/DP|\n8 0 obj/);
     expect(added).toContain("/X 9 0 R");
     // A file that every program reads in the same way gets nothing but its marks.
@@ -1043,6 +1045,80 @@ describe("stamp", () => {
     expect(marked.subarray((await get(plain)).length).toString("latin1")).not.toContain(
       "\n1 0 obj",
     );
+  });
+
+  it("gives a paper no way to draw the marks, or what no table lists", async () => {
+    const at = { page: 1, x: 0.1, y: 0.1 };
+    const added = async (f: Buffer, content: Parameters<PdfBundler["stamp"]>[1]) =>
+      (await get(await adapter.stamp(await put(f), content, at, OUT)))
+        .subarray(f.length)
+        .toString("latin1");
+    const page = (contents: string, x: string) =>
+      paper([`BT /F1 12 Tf (x) Tj ET ${contents}`], `/Resources << /XObject << ${x} >> >>`);
+
+    // The picture would have been object 7, and the page draws that.
+    const red = { image: await put(await redPicture()), width: 0.5 };
+    const own = page("/X Do", "/X 7 0 R");
+    const guessed = await added(own, red);
+    expect(open(own).doc.trailer.get("Size")).toBeLessThanOrEqual(7);
+    expect(guessed).not.toContain("\n7 0 obj");
+    expect(guessed).toContain("/X null");
+
+    // An object that no table lists, another generation, and an object that is a reference.
+    const base = page("/X Do", "/X 4 1 R /Y 99 0 R").toString("latin1");
+    const cut = base.indexOf("xref\n");
+    const hidden = "99 0 obj\n<< /Hidden true >>\nendobj\n";
+    const f = enc(
+      base.slice(0, cut) +
+        hidden +
+        base.slice(cut).replace(/startxref\n\d+/, `startxref\n${cut + hidden.length}`),
+    );
+    expect(await added(f, { text: "x" })).toMatch(/\/X 4 0 R \/Y null/);
+
+    // One object twice in a table, and a table before that programs may or may not find.
+    const plain = paper(["one"]).toString("latin1");
+    const row = /\nxref\n0 (\d+)\n/.exec(plain)!;
+    const first = plain.slice(row.index + row[0].length + 20, row.index + row[0].length + 40);
+    const twice = plain.replace("trailer\n", `1 1\n${first}trailer\n`);
+    for (const [name, x] of [
+      ["as it is", plain],
+      ["twice", twice],
+      ["before", plain.replace(/trailer\s*<</, "trailer\n<< /Prev 3 0 R")],
+    ] as const) {
+      const catalog = (await added(enc(x), { text: "x" })).includes("\n1 0 obj\n");
+      expect(catalog, name).toBe(name !== "as it is");
+    }
+  });
+
+  it("takes content with more values than some programs keep as one in doubt", async () => {
+    const out = async (n: number) => {
+      const f = paper([`BT /F1 12 Tf (x) Tj ET ${"1 ".repeat(n)} w`]);
+      const all = await get(
+        await adapter.stamp(await put(f), { text: "x" }, { page: 1, x: 0, y: 0 }, OUT),
+      );
+      return all.subarray(f.length).toString("latin1").includes("/Subtype /Form");
+    };
+    expect([await out(32), await out(33)]).toEqual([false, true]);
+  });
+
+  it("copies a layered paper once, however many marks follow", async () => {
+    const big = Array.from({ length: 300 }, (_, i) => `<< /N ${i} /T (${"t".repeat(300)}) >>`);
+    const kids = big.map((_, i) => `${i + 7} 0 R`).join(" ");
+    const f = paper(
+      ["one"],
+      "",
+      ["null", "null", "<< /Type /OCG /Name (x) >>", ...big],
+      `${HIDDEN_LAYER} /Kept#5f [${kids}]`,
+    );
+    const sizes = [f.length];
+    let last = await put(f);
+    for (const y of [0.1, 0.2, 0.3]) {
+      last = await adapter.stamp(last, { text: "x" }, { page: 1, x: 0, y }, OUT);
+      sizes.push((await get(last)).length);
+    }
+    const grown = sizes.slice(1).map((n, i) => n - sizes[i]!);
+    expect(grown[0]).toBeGreaterThan(100_000);
+    expect(Math.max(...grown.slice(1))).toBeLessThan(40_000);
   });
 
   it("writes content that many pages share once", async () => {
