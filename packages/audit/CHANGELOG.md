@@ -1,5 +1,22 @@
 # @infrabyx/audit
 
+## 1.15.0
+
+### Minor Changes
+
+- b7c5246: `StatutoryCapture.row` and `selectRowCapture` read one row's captured changes through the index (PR-FBX-116, R1-D-650). Migration `audit/0014`.
+
+### Patch Changes
+
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+  - @infrabyx/config@1.49.0
+
 ## 1.14.55
 
 ### Patch Changes

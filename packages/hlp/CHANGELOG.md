@@ -1,5 +1,11 @@
 # @infrabyx/hlp
 
+## 1.9.1
+
+### Patch Changes
+
+- 2bb7ef2: Help entries for incidents at the provider (PR-FBX-111, R1-D-653).
+
 ## 1.9.0
 
 ### Minor Changes

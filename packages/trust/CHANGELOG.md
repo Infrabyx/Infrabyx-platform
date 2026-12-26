@@ -1,5 +1,25 @@
 # @infrabyx/trust
 
+## 1.4.0
+
+### Minor Changes
+
+- 2bb7ef2: `ProviderIncidents`: an incident at the provider, the tenants it affects, the notice to each that two people send, its two-hour clock, and the withdrawal of a tenant recorded by mistake (PR-FBX-111, R1-D-653). Migration `trust/0003`.
+
+### Patch Changes
+
+- Updated dependencies [2bb7ef2]
+- Updated dependencies [ce769e5]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [b7c5246]
+- Updated dependencies [09a31b7]
+  - @infrabyx/contracts@1.107.0
+  - @infrabyx/crypto@1.23.0
+  - @infrabyx/config@1.49.0
+  - @infrabyx/tenancy@1.55.0
+  - @infrabyx/ai@1.5.3
+
 ## 1.3.2
 
 ### Patch Changes
