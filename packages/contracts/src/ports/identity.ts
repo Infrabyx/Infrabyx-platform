@@ -390,6 +390,8 @@ export interface CustomerFactorNotice {
   to: string;
   /** When a reset can be finished, for `factor_reset_confirmed`. */
   opensAt?: Date;
+  /** The platform's two people confirmed it, not a colleague: the text should say so. */
+  byPlatform?: true;
   locale?: string;
   idempotencyKey: string;
 }
@@ -484,8 +486,9 @@ export interface VerifiedCustomerClaims extends VerifiedClaims {
   auth_time?: number;
   /**
    * The last passkey or app code shown on this device session, and when (epoch seconds; R1-D-636).
-   * `mfa` is true while it is younger than `int.identity.customer.factors.mfa_hours` and the session
-   * also proved a one-time code. `amr` then names it: `passkey` or `totp`.
+   * `mfa` is true while it is younger than `int.identity.customer.factors.mfa_hours` and it is a
+   * passkey, which always checks the person (R1-D-659), or the session also proved a one-time code or
+   * a passkey. `amr` then names it: `passkey` or `totp`.
    */
   factor?: { acr: CustomerFactorAcr; auth_time: number };
 }
@@ -666,16 +669,42 @@ export interface CustomerFactorAdded extends CustomerFactorChanged {
 
 /**
  * A request to remove every factor after they were lost: made by the person, confirmed by a
- * colleague, finished by the person after the wait.
+ * colleague (or, for somebody alone in an organisation, by two people of the platform), finished by
+ * the person after the wait.
  */
 export interface CustomerFactorReset {
   id: string;
+  /**
+   * Eight letters that only the screen of the device that asked shows, such as `KQTR-MXVB`. The person
+   * reads them to whoever confirms, so that nobody confirms a request that a stranger made in their
+   * place. The platform's adapters always give it.
+   */
+  code?: string;
   requestedAt: string;
-  /** Set once a colleague confirmed it. */
+  /** Set once it was confirmed. */
   confirmedAt?: string;
   /** When the person can finish it; set with `confirmedAt`. */
   opensAt?: string;
   expiresAt: string;
+}
+
+export const CUSTOMER_FACTOR_CHECK_METHODS = [
+  "in_person",
+  "video_call",
+  "registered_address",
+] as const;
+/** How the person's identity was checked: never by a call or a message to a login alone. */
+export type CustomerFactorCheckMethod = (typeof CUSTOMER_FACTOR_CHECK_METHODS)[number];
+
+/** One open request, for the platform's console. */
+export interface CustomerFactorDeskRequest {
+  resetId: string;
+  userId: string;
+  requestedAt: string;
+  expiresAt: string;
+  check?: { by: string; at: string; method: CustomerFactorCheckMethod; reference: string };
+  /** `noticed`: after the platform confirmed, the person was told at every address. */
+  confirmed?: { at: string; opensAt: string; byPlatform: boolean; noticed: boolean };
 }
 
 /** What the factor calls look at in the request's verified customer claims. */

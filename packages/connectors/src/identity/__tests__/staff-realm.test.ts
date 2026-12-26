@@ -57,6 +57,9 @@ describe("a realm's own pages and hardware passkeys (PR-EQ-031, R1-D-567)", () =
     expect(ipbRealm(spec({ hardwarePasskeys: { aaguids: [MODEL] } }))).toMatchObject({
       webAuthnPolicyPasswordlessAttestationConveyancePreference: "direct",
       webAuthnPolicyPasswordlessAcceptableAaguids: [MODEL],
+      otpPolicyPeriod: 30,
+      otpPolicyLookAheadWindow: 1,
+      otpPolicyCodeReusable: false,
       webAuthnPolicyPasswordlessUserVerificationRequirement: "required",
     });
     for (const aaguids of [[], ["x"], ["00000000-0000-0000-0000-000000000000"]])

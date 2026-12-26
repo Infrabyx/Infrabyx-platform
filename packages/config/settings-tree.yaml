@@ -2982,6 +2982,20 @@ keys:
       source: "PL3-D-08; IPB-07 node 8",
     }
   - {
+      # The list for the approval of settings themselves: the platform may remove it, never set it,
+      # and only while nobody could approve with it (#360; `CheckerListRepair` of workflow).
+      key: mc.checker_roles.settings_setting_change,
+      tier: TENANT,
+      type: "string[]",
+      default: null,
+      tighten: subset,
+      change: [ORG_OWNER],
+      mc: R4,
+      approval_actions: [settings.checker_list.remove],
+      note: "a non-empty subset of the allowed checker roles for settings; never widens them",
+      source: "PL3-D-08; IPB-07 node 8; R1-D-660",
+    }
+  - {
       key: "mc.checker_roles.{action}",
       tier: TENANT,
       type: "string[]",

@@ -12,6 +12,7 @@ import type {
   ApprovalLevelInput,
   ApprovalGateway,
   AuditSink,
+  CheckerListProblem,
   KernelContext,
   MutationKernel,
   OutboxWriter,
@@ -62,6 +63,7 @@ import {
   floorError,
   isCustomFieldsKey,
   tightenError,
+  typeError,
 } from "./validate.js";
 import {
   checkReason,
@@ -1789,6 +1791,24 @@ export class SettingsService {
           required_acr: "mfa",
         },
       });
+  }
+
+  /**
+   * What is wrong with the tenant's stored list of checkers for an action (`segment`: the `{action}`
+   * of `mc.checker_roles.{action}`) when nobody can approve with it, or null while it can be used or
+   * none is stored (owner answer #360). In the tenant's own transaction.
+   */
+  async unusableCheckerList(tx: Tx, segment: string): Promise<CheckerListProblem | null> {
+    const problemOf = this.o.approvals?.checkerListProblem?.bind(this.o.approvals);
+    if (!problemOf) throw new Error("the approvals gateway has no checkerListProblem");
+    const def = this.defOf(`${CHECKER_LIST_PREFIX}${segment}`);
+    const target = { tier: "TENANT", scopeId: tx.ctx.tenantId } as const;
+    const value = (await this.o.store.read(tx, def.key, [target])).find((r) =>
+      sameRef(r, target),
+    )?.value;
+    if (value === undefined || value === null) return null;
+    // A value that is no list at all stops the approval too; an empty list names what is possible.
+    return problemOf(segment, typeError(def, value) ? [] : (value as string[]));
   }
 
   /** The rules of single keys that the registry cannot express. */

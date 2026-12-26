@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The incident screens in a real browser (PR-FBX-111): no axe finding and no sideways scrolling, on a
+// The operators' screens in a real browser: incidents (PR-FBX-111) and the reset of second factors
+// (R1-D-661): no axe finding and no sideways scrolling, on a
 // desktop and on a phone.
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,7 +12,10 @@ import type {
   ProviderIncidentNotice,
   ProviderIncidentView,
 } from "@infrabyx/contracts/provider-incident";
+import type { CustomerFactorDeskRequest } from "@infrabyx/contracts";
 import {
+  CustomerFactorResetPage,
+  CustomerFactorResetsPage,
   IncidentNoticesPage,
   messages,
   ProviderIncidentForm,
@@ -102,6 +106,34 @@ const notice: ProviderIncidentNotice = {
   opened: ["case_1"],
 };
 const post = { action: "/x", csrfToken: "tok" };
+const reset: CustomerFactorDeskRequest = {
+  resetId: "AAAAAAAAAAAAAAAAAAAAAA",
+  userId: "usr_1",
+  requestedAt: "2026-12-26T04:00:00.000Z",
+  expiresAt: "2027-01-05T06:00:00.000Z",
+};
+const checkedReset: CustomerFactorDeskRequest = {
+  ...reset,
+  check: {
+    by: "usr_one",
+    at: "2026-12-26T05:00:00.000Z",
+    method: "registered_address",
+    reference: "case 4711",
+  },
+};
+const resetPage = (request: CustomerFactorDeskRequest, over: object = {}) => (
+  <CustomerFactorResetPage
+    request={request}
+    accountName="Account 7"
+    viewerId="usr_two"
+    check={post}
+    confirm={post}
+    stop={post}
+    tellAgain={post}
+    now={new Date("2026-12-28T04:00:00.000Z")}
+    {...over}
+  />
+);
 const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
   list: {
     el: (
@@ -156,13 +188,38 @@ const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
       />
     ),
   },
+  resets: {
+    el: (
+      <CustomerFactorResetsPage
+        requests={[reset, checkedReset]}
+        accountName={(id) => `Account ${id}`}
+        hrefFor={(id) => `/r/${id}`}
+        now={new Date("2026-12-28T04:00:00.000Z")}
+      />
+    ),
+  },
+  "reset-check": {
+    el: resetPage(reset, { errors: [{ fieldId: "reference", message: "Enter the case number" }] }),
+  },
+  "reset-confirm": { el: resetPage(checkedReset) },
+  "reset-not-told": {
+    el: resetPage({
+      ...checkedReset,
+      confirmed: {
+        at: "2026-12-26T06:00:00.000Z",
+        opensAt: "2026-12-29T06:00:00.000Z",
+        byPlatform: true,
+        noticed: false,
+      },
+    }),
+  },
   "notices-hi": {
     el: <IncidentNoticesPage notices={[notice]} reportsToRbi t={messages("hi-IN")} />,
     lang: "hi",
   },
 };
 
-describe("the incident screens in a browser", () => {
+describe("the operators' screens in a browser", () => {
   for (const [name, { el, lang = "en" }] of Object.entries(PAGES))
     for (const width of [1280, 375])
       it(`${name} at ${width} px`, async () => {

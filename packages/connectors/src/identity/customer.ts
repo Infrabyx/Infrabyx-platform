@@ -658,6 +658,8 @@ export interface CustomerRetentionCutoffs {
   lockoutMs: number;
   /** Keys of ordinary sign-outs before this (PR-OH-40). */
   keysSignedOutBefore?: number;
+  /** Requests to reset the second factors that ended before this (#363, R1-D-659). */
+  resetsEndedBefore?: number;
 }
 export interface CustomerPurgeCounts {
   challenges: number;
@@ -665,6 +667,8 @@ export interface CustomerPurgeCounts {
   devices: number;
   /** Keys kept after an ordinary sign-out; absent from a store without them. */
   keys?: number;
+  /** Requests to reset the second factors; absent from a store without them. */
+  resets?: number;
 }
 
 /**
@@ -907,6 +911,8 @@ const toHold = (c: ChallengeRecord, userId: string): FactorHold => ({
 const RESET_REQUEST_ACTION = "identity.customer.factor.reset.request";
 const RESET_CONFIRM_ACTION = "identity.customer.factor.reset.confirm";
 const RESET_END_ACTION = "identity.customer.factor.reset.end";
+/** The delete policy of `connectors/0025` names it. */
+const RESET_FORGET_ACTION = "identity.customer.factor.reset.forget";
 
 /** Why a verified email is deleted (R1-D-235): the account was closed, or the borrower asked. */
 export type VerifiedEmailDeletionReason = "account_closed" | "erasure_request";
@@ -1128,6 +1134,14 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       this.resets.set(id, { ...r, endedAt: at, why });
       this.events.push({ tenantId, userId: r.userId, action: RESET_END_ACTION });
       return true;
+    },
+    forgetResets: async (tenantId, userId) => {
+      const all = [...this.resets.values()].filter(
+        (r) => r.tenantId === tenantId && r.userId === userId,
+      );
+      for (const r of all) this.resets.delete(r.id);
+      if (all.length) this.events.push({ tenantId, userId, action: RESET_FORGET_ACTION });
+      return all.length;
     },
   };
 
@@ -1372,6 +1386,11 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
         this.keys,
         (k, at) => k.startsWith(`${tenantId}|`) && at < (c.keysSignedOutBefore ?? 0),
       ),
+      resets: take(
+        this.resets,
+        (_k, r) =>
+          r.tenantId === tenantId && (r.endedAt ?? r.expiresAt) < (c.resetsEndedBefore ?? 0),
+      ),
     };
   }
 }
@@ -1433,6 +1452,8 @@ interface FactorResetRow {
   requested_at: Date;
   confirmed_by: string | null;
   confirmed_at: Date | null;
+  /** `connectors/0026`; absent before that migration. */
+  confirmed_via?: "platform" | null;
   opens_at: Date | null;
   expires_at: Date;
   ended_at: Date | null;
@@ -1487,6 +1508,7 @@ const toReset = (r: FactorResetRow): FactorResetRecord => ({
   jkt: r.jkt,
   requestedAt: ms(r.requested_at)!,
   ...(r.confirmed_by ? { confirmedBy: r.confirmed_by } : {}),
+  ...(r.confirmed_via ? { confirmedVia: r.confirmed_via } : {}),
   ...(r.confirmed_at ? { confirmedAt: ms(r.confirmed_at)! } : {}),
   ...(r.opens_at ? { opensAt: ms(r.opens_at)! } : {}),
   expiresAt: ms(r.expires_at)!,
@@ -1867,6 +1889,27 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
         );
         return r.rows.length === 1;
       }),
+    forgetResets: async (tenantId, userId) => {
+      try {
+        return await this.mutate(tenantId, RESET_FORGET_ACTION, async (tx) => {
+          const gone = await tx.query(
+            "delete from connectors.customer_factor_reset where user_id = $1 returning id",
+            [userId],
+          );
+          if (!gone.rows.length) throw NOTHING_DUE;
+          await this.o.audit.record(tx as never, {
+            action: RESET_FORGET_ACTION,
+            resourceType: "identity.customer_account",
+            resourceId: accountHash(userId),
+            after: { reason: "account_closed", count: gone.rows.length },
+          });
+          return gone.rows.length;
+        });
+      } catch (e) {
+        if (e === NOTHING_DUE) return 0;
+        throw e;
+      }
+    },
   };
 
   private async readReset(tenantId: string, where: string, values: unknown[]) {
@@ -2423,7 +2466,15 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
            returning user_id, jkt`,
           [iso(c.keysSignedOutBefore ?? 0), limit],
         );
+        const resets = await tx.query<{ id: string }>(
+          `delete from connectors.customer_factor_reset where id in (
+             select id from connectors.customer_factor_reset
+              where coalesce(ended_at, expires_at) < $1 order by requested_at, id limit $2)
+           returning id`,
+          [iso(c.resetsEndedBefore ?? 0), limit],
+        );
         const all = [
+          ...resets.rows.map((x) => ["identity.customer_factor_reset", x.id] as const),
           ...challenges.rows.map((x) => ["identity.customer_otp_challenge", x.id] as const),
           ...devices.rows.map((x) => ["identity.customer_device", x.id] as const),
           ...keys.rows.map((x) => ["identity.customer_known_key", accountHash(x.user_id)] as const),
@@ -2451,10 +2502,11 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           guards: guards.rows.length,
           devices: devices.rows.length,
           keys: keys.rows.length,
+          resets: resets.rows.length,
         };
       });
     } catch (e) {
-      if (e === NOTHING_DUE) return { challenges: 0, guards: 0, devices: 0, keys: 0 };
+      if (e === NOTHING_DUE) return { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 };
       throw e;
     }
   }
@@ -2609,6 +2661,16 @@ export interface CustomerIdentityBaseOptions {
     byUserId: string;
     forUserId: string;
     resetId: string;
+  }) => Promise<boolean>;
+  /**
+   * Whether the two people of the platform may stand in for a colleague (`CustomerFactorDesk`; owner
+   * answer #362): answer `true` only for somebody in whose organisation nobody else could confirm.
+   * Asked when the person requests it, and at each of the platform's two steps.
+   */
+  factorResetByPlatform?: (r: {
+    tenantId: string;
+    userId: string;
+    resetId?: string;
   }) => Promise<boolean>;
   /**
    * The account's second login in clear, when your product keeps it: the platform has only its hash.
@@ -3248,8 +3310,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
 
   /**
    * The session's assurance (PR-UDF-056; R1-D-244): its latest proof, a code to the login or a second
-   * factor, and when. `mfa` needs both on this session (OWNER-QUESTIONS #354, R1-D-636): a passkey on
-   * its own is a safer way in than a code, and still one step.
+   * factor, and when. `mfa` needs both on this session (#354, R1-D-636), or a passkey alone: it is
+   * the device and the person, whom the platform always has it check (owner answer #361, R1-D-659).
    */
   private assurance(
     d: DeviceRecord,
@@ -3266,7 +3328,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       code !== undefined && code > d.factorAt
         ? { acr: "otp" as const, auth_time: seconds(code) }
         : factor;
-    const both = code !== undefined && this.now - d.factorAt < this.s.factorMfaHours * 3_600_000;
+    const both =
+      (code !== undefined || d.factorAcr === "passkey" || d.signedInWith === "passkey") &&
+      this.now - d.factorAt < this.s.factorMfaHours * 3_600_000;
     return {
       ...latest,
       factor,
@@ -4024,6 +4088,15 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     return this.factorFlows.finishReset(req);
   }
 
+  /** For `CustomerFactorDesk`. */
+  factorResetAlone(r: { tenantId: string; userId: string; resetId?: string }) {
+    return this.factorFlows.alone(r);
+  }
+  /** For `CustomerFactorDesk`: tells the person of a reset that the platform confirmed. */
+  tellFactorReset(tenantId: string, resetId: string) {
+    return this.factorFlows.tellReset(tenantId, resetId);
+  }
+
   // ---- a second login (PR-EQ-013; R1-D-557) -------------------------------------------------------
 
   private secondLoginParts(): { second: SecondLoginStore; notice: NoticeSender } {
@@ -4429,6 +4502,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       await this.base.store.deleteDevice(tenantId, d.id, "account_closed");
     }
     await this.base.store.knownKeys?.forget(tenantId, userId);
+    await this.base.store.factors?.forgetResets?.(tenantId, userId);
   }
 
   private async revoke(d: DeviceRecord, reason: DeviceRevocationReason): Promise<void> {

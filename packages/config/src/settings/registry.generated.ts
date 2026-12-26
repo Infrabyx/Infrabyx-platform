@@ -4234,6 +4234,24 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "minor units; above it two distinct checkers decide"
   },
   {
+    "key": "mc.checker_roles.settings_setting_change",
+    "tier": "TENANT",
+    "type": "string[]",
+    "default": null,
+    "locked": false,
+    "tighten": "subset",
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R4",
+    "approvalActions": [
+      "settings.checker_list.remove"
+    ],
+    "source": "PL3-D-08; IPB-07 node 8; R1-D-660",
+    "note": "a non-empty subset of the allowed checker roles for settings; never widens them"
+  },
+  {
     "key": "mc.checker_roles.{action}",
     "tier": "TENANT",
     "type": "string[]",
@@ -7956,6 +7974,7 @@ export type SettingValueMap = {
   "rules.reveal.refusal_alert_window_minutes": number;
   "workflow.timers.engine": "temporal" | "pg";
   "mc.extra_actions": string[];
+  "mc.checker_roles.settings_setting_change": string[] | null;
   "mc.reminder_hours": number;
   "eng.export.map_version": string | null;
   "eng.export.dual_run_days": number;

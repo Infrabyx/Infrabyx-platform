@@ -3726,7 +3726,7 @@ The stranger here can read the codes to a person's address (a stolen SIM, a read
 - **E (two first factors at once):** a first factor is added alone. Of two at the same moment at most one stays.
 - **E (Keycloak's own account pages remove a factor):** a session by code could do that at the realm's `account` client, without a notice and without a line in the ledger. `applyCustomerRealm` now switches that client and
   `account-console` off in every customer realm. A realm applied before this release has them on until it is applied again.
-- **E (support staff switch a factor off):** no call of the platform does it for them. Each acts for the customer whose device key signed it, and a session with an actor (`act`) is refused.
+- **E (support staff switch a factor off):** no call of the platform does it for them; for somebody alone, two people of the platform confirm the person's own request (§3.364). Each acts for the customer whose device key signed it, and a session with an actor (`act`) is refused.
 - **S (a passkey answer made for another site, person, tenant or moment):** Keycloak checks the site name and origins of the realm, the person's verification, the signature and the counter. The platform makes the challenge from 32 random
   bytes, binds it to the tenant, the purpose, the account and the device key, and takes one answer, right or wrong.
 - **S (a passkey removed while it signs in):** the passkey and the account are looked at again once the session exists; it is taken back if either is gone.
@@ -3734,7 +3734,7 @@ The stranger here can read the codes to a person's address (a stolen SIM, a read
 - **D and T (guessing):** wrong factors count on a guard of their own: five in a row lock the factors for an hour, and a right code to the login clears nothing. The codes keep working. Keycloak's own guard stands behind it.
 - **I (does an account exist):** the challenge of a sign-in names nobody and each refusal is the same. The ledger has hashes of accounts, and neither codes nor secrets. The secret of an app and the recovery code are shown once. Keycloak
   keeps the recovery code as a hash and the app's secret in clear in its database, as it does for staff: protect and encrypt that database as before.
-- **D (a stranger with the codes stops the person's way back):** they can cancel a request, use up the three requests of a day, or lock the factors for an hour with wrong answers. They gain nothing by it. Two wrong answers within one second also
+- **D (a stranger with the codes stops the person's way back):** they can cancel a request, use up the three requests of a day, or lock the factors for an hour with wrong answers. They could also put a request of their own in its place and hope that it is confirmed: whoever confirms compares the code that only the person's own screen shows (§3.364). Two wrong answers within one second also
   make Keycloak refuse every sign-in to that account for a minute, as two wrong sign-in codes do today.
 - **D (the platform's database fails after Keycloak made a change):** the answer still goes out, with the recovery code and the notices; `signedOut: false` says that something was not written down.
 - **R:** every factor shown, request, confirmation and end is in the ledger.
@@ -3900,3 +3900,25 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (a copy that stays unseen):** older versions, delete markers and the replica are removed, and a second listing proves it. A copy to a bucket the adapter does not know, by a rule that is switched off now too, and one still on its way, refuse. **Accepted:** a copy that somebody made outside these buckets, one made under a rule that was deleted since while another replica is named, and the database's backups are not reached.
 - **R:** the caller writes the ledger entry; the answer has only counts.
 - **E:** the rights go to the job that erases, not to the API.
+
+### 3.362 The owner's answers on sign-in (#361, #363, #365, R1-D-659)
+
+- **E (a customer's passkey used by somebody else counts as two factors):** the passkey is accepted only when the device checked the person, by PIN or biometrics, in this one sign-in. **Accepted:** somebody who knows the device's PIN passes as the person; a bank card with a PIN has the same limit.
+- **R (a reset request is gone when it is asked about):** 90 days after its end only, held by PostgreSQL, and the ledger keeps who asked and who confirmed, as hashes. **Accepted:** when the account closes, the request goes at once.
+- **S (a one-time code of a staff member seen by somebody else):** it is valid for up to 30 seconds longer, works once and only with the password. Five wrong ones lock.
+
+### 3.363 Removing a list of checkers that blocks its own repair (#360, R1-D-660)
+
+- **E (the platform changes who may approve in an organisation):** only one key, only to nothing, and only while nobody can approve with it; checked at the request, at the approval and by the settings guard of the database. Two different people with different roles, in person. **Accepted:** the two of them together can do it without the organisation's letter; the reference is in the ledger, and the owners are told at once.
+- **T (a request with another payload under the same action):** the executor compares key, tier, organisation and value, and the guard compares them once more.
+- **R:** the request, both people and the removal are in the organisation's own ledger.
+
+### 3.364 Second factors reset by the platform, for somebody alone (#362, R1-D-661)
+
+- **S (a stranger who reads the person's codes asks for the reset and talks the platform into it):** the request alone does nothing. One person checks who is asking by a way that does not run through the login, another confirms, the person is told at every address, and 72 hours pass; a factor shown meanwhile ends the request, and so do the person and either of the two. **Accepted:** a stranger who holds the login, passes the identity check and whose notices nobody reads for three days gets in.
+- **S (a stranger puts a request of their own in the place of the person's):** whoever reads the codes can cancel the person's request and make another one, and the real person would then pass the check for it. Each request has a code of eight letters that only the device that asked shows; `check` refuses without it, and the platform's list never shows it. The same code is there for a colleague who confirms, where the product shows it to both.
+- **E (one of the platform's people alone):** two different people with two roles, in person and from the platform; one person under two ids is refused in the code, and PostgreSQL ties each step to the role and the id of the sign-in (`connectors/0026`). They never see or set a factor. **Accepted:** the database compares ids; that two ids are one person is known to the code only.
+- **E (used where a colleague could have confirmed):** the product says who is alone and is asked at every step.
+- **T (a shorter wait):** a table constraint holds 72 hours from the moment of the confirmation, and that moment must be now.
+- **I:** the row and the ledger hold a case reference and how the check was made, never a document number; the screen says so.
+- **D (notices that fail):** the request keeps whether the person was told at every address, every later look shows it, and the screen asks to send again. Either person can stop an open request at any time.

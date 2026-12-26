@@ -642,6 +642,9 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     otpPolicyAlgorithm: "HmacSHA1",
     otpPolicyDigits: 6,
     otpPolicyPeriod: 30,
+    // The step beside the present one too, as RFC 6238 and the customers' realm (#365, R1-D-659).
+    otpPolicyLookAheadWindow: 1,
+    otpPolicyCodeReusable: false,
     webAuthnPolicyPasswordlessRpId: spec.rpId ?? "",
     webAuthnPolicyPasswordlessUserVerificationRequirement: "required",
     webAuthnPolicyPasswordlessResidentKey: "Yes",

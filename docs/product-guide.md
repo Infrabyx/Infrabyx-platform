@@ -4434,6 +4434,55 @@ const { versions, markers, replica } = await storage.eraseObject(key);
 - **A file in CONFIDENTIAL is locked for one year from its writing** by the buckets of our OpenTofu modules (IPB-01 §01.4.7), REGULATED and AUDIT for longer. A person's request to delete such a file can be carried out only after that. GENERAL has no lock. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
 - The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
 
+**The owner's answers on sign-in (minor of `connectors`; migration `connectors/0025`; R1-D-659).**
+
+- **A customer's sign-in by passkey now gives `mfa: true`,** with `amr: ["passkey"]` (#361). If you ask for a code after a passkey sign-in only to reach `mfa`, you can take that step out.
+- **Requests to reset the second factors are deleted** 90 days after their end, and at once when the account closes (#363). Your daily `CustomerSignInRetention` does it; its result has a new number, `resets`.
+- **Apply your staff realm again.** It then also accepts the one-time code that has just changed (#365).
+
+**A list of checkers that blocks its own repair (#360; minor of `workflow` and `config`; R1-D-660).** If an organisation once stored a list for the approval of settings that names nobody who may approve, two people of the platform can now remove it. Run `infrabyx-migrate --settings`, then:
+
+```ts
+const repair = new CheckerListRepair({
+  kernel,
+  audit,
+  approvals,
+  settings,
+  inbox,
+  deepLink: "/settings/approvals",
+});
+if (await repair.problem(superAdmin, tenantId)) {
+  const { requestId } = await repair.request(superAdmin, { tenantId, reference: "ticket 4711" });
+  await repair.decide(securityOfficer, { tenantId, requestId }, "approve"); // somebody else
+}
+```
+
+- Build it once at the start, in every process that uses the approvals engine: it registers its action there.
+- The contexts are those of the platform tenant (`scope: "platform"`). `reference` says where the organisation's written request is filed; put no personal data in it.
+- The owners get a task in their Work Inbox. Send your own mail in `onRemoved`.
+- `approvals` of your `SettingsService` needs `checkerListProblem` (R1-D-630).
+
+**Lost second factors of somebody alone in an organisation (#362; minor of `connectors`, `contracts`, `ui`, `tenancy` and `hlp`; migration `connectors/0026`; R1-D-661).** Two people of the platform confirm the reset instead of a colleague.
+
+```ts
+// In the customer identity adapter's options:
+factorResetByPlatform: async ({ tenantId, userId }) => nobodyElseCanConfirm(tenantId, userId),
+
+const desk = new CustomerFactorDesk({ kernel, audit, accounts: customerIdentity });
+await desk.requests(superAdmin, tenantId);
+await desk.check(superAdmin, { tenantId, resetId, code, method: "video_call", reference: "case 4711" });
+const r = await desk.confirm(securityOfficer, { tenantId, resetId }); // a different person
+if (!r.noticed) await desk.tell(securityOfficer, { tenantId, resetId });
+```
+
+- Answer `true` in `factorResetByPlatform` only when nobody else in the organisation could confirm; `false` when in doubt.
+- The person's own calls stay the same: `requestFactorReset`, and after 72 hours `finishFactorReset` on the same device.
+- Your text for `factor_reset_confirmed` should say who confirmed: `byPlatform` is set when it was the platform.
+- **Show the person the code of their request** (`code` of `requestFactorReset` and `factorReset`, such as `KQTR-MXVB`) and say: "Read these letters to us when we check who you are." Whoever checks types in what they hear, and never reads it out. Without this, a stranger who reads the person's codes could put a request of their own in its place, and the check would confirm that one.
+- **Do the same where a colleague confirms:** show the code to both, and ask the colleague to compare it with the person before they confirm.
+- Write down for your own people how they check somebody: with an identity document, in person or on a video call, or by the registered address. In `reference` put a case number only.
+- The screens are `CustomerFactorResetsPage` and `CustomerFactorResetPage`. They ask to send the notice again as long as `confirmed.noticed` is `false`.
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.
@@ -4840,8 +4889,8 @@ const get = async (o) =>
 - **With a factor on the account,** changing a login, adding or removing a second login and proving an email address need a fresh factor first. Expect `IPB-SEC-001` with `required_acr: "app"` from those calls.
 - **Read `noticed` and `signedOut`.** `false` means that an address was not told, or that another device was not signed out or the change not written down here: send your own notice, or call `signOutEverywhere`.
 - **After a recovery the same browser goes on.** For seven days only the device that used the recovery code, or finished the reset, may add the first factor or move the login (`recovering` for any other). A reset is finished on the device on which it was asked (`reset_device`); whoever lost that one asks again. `reset_open_elsewhere` means that another device asked first: let the person cancel that request and ask again. Take the person straight to "add a factor".
-- **Answer `mayConfirmFactorReset` with `true` only for an owner or administrator of the same organisation.** Their own factor must be older than the request. Show that person who asks, and tell them to speak with that person first. Staff cannot confirm, and the
-  platform has no call for them.
+- **Answer `mayConfirmFactorReset` with `true` only for an owner or administrator of the same organisation.** Their own factor must be older than the request. Show that person who asks, and tell them to speak with that person first. Staff cannot
+  confirm for them; only for somebody who is alone in an organisation do two people of the platform (§7nb, #362).
 - **Draw the app's QR code yourself** from `uri`. Never send it to a service that draws it, and never log it.
 - Five wrong factors in a row lock the account's factors for an hour. The code to the login goes on working.
 - `FakeCustomerIdentity` takes `factorSite` for your tests, and `appCode(secret)` gives the app's next code. It checks no signature.

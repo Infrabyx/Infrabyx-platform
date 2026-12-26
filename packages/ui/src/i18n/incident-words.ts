@@ -2,7 +2,8 @@
 // are not in the base catalogue every client view carries. A product's catalogue wins, as elsewhere:
 // it may set any of these keys. The tenant's page is in English and Hindi (`docs/translation-review.md`);
 // the operators' screens are the provider's own and in English, as the Studio is.
-import type { Catalogue, Messages } from "./messages.js";
+import type { Messages } from "./messages.js";
+import { ownWords, type Words } from "./own-words.js";
 
 const EN = {
   "ui.incident.class.DATA_BREACH": "Data breach",
@@ -144,14 +145,4 @@ export type IncidentWord = keyof typeof EN;
 export const INCIDENT_DRAFT_WORDS = HI;
 
 /** `t` with the incident screens' own words behind the product's catalogue. */
-export function incidentWords(
-  t: Messages,
-): (key: IncidentWord, vars?: Readonly<Record<string, string | number>>) => string {
-  const own = /^hi\b/.test(t.locale) ? HI : {};
-  return (key, vars = {}) => {
-    const set = t.t(key, vars);
-    if (set !== key) return set;
-    const text = (own as Catalogue)[key] ?? EN[key];
-    return text.replace(/\{([a-z_]+)\}/g, (m, n: string) => (n in vars ? String(vars[n]) : m));
-  };
-}
+export const incidentWords = (t: Messages): Words<IncidentWord> => ownWords(t, EN, HI);
