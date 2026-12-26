@@ -250,7 +250,18 @@ export class PublicContent {
       else if (v && typeof v === "object")
         for (const [k, x] of Object.entries(v)) {
           if (
-            ["type", "slot", "key", "href", "url", "media_id", "claims_ref", "template"].includes(k)
+            [
+              "type",
+              "slot",
+              "key",
+              "href",
+              "url",
+              "media_id",
+              "drawing",
+              "icon",
+              "claims_ref",
+              "template",
+            ].includes(k)
           )
             continue;
           walk(x);

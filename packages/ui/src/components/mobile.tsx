@@ -5,6 +5,7 @@ import { useId, type ReactNode } from "react";
 import { messages, type Messages } from "../i18n/messages.js";
 import { overlayCloseHref } from "./blocks.js";
 import { MENU_BUTTON_ID, SIDEBAR_ID } from "./limits.js";
+import { CountText } from "./nav-label.js";
 import { OverlayKeys } from "./overlay-client.js";
 
 export { SIDEBAR_ID };
@@ -20,6 +21,8 @@ export interface TabBarItem {
   /** Decorative. */
   icon?: ReactNode;
   current?: boolean;
+  /** Shown beside the icon when it is above 0, and read as "(3 items)" (PR-EQ-058). */
+  count?: number;
 }
 
 /** The tab bar's height in CSS pixels: 56 by default, 64 for the field app's larger targets. */
@@ -45,9 +48,11 @@ export function TabBar({
   /**
    * A last entry that opens the sidebar drawer (`AppShell` with `sidebarDrawer`), which comes up from
    * the bottom with `drawerFrom="bottom"` (PR-EQ-036). It counts towards the five. `skipTarget`: this
-   * is the page's only button for the drawer, so the skip link leads here.
+   * is the page's only button for the drawer, so the skip link leads here. `current`: the open page
+   * is one that people reach through "More" (PR-EQ-058, PR-LD-36). While the drawer is open the mark
+   * stands on "More".
    */
-  more?: { label?: string; icon?: ReactNode; skipTarget?: boolean };
+  more?: { label?: string; icon?: ReactNode; skipTarget?: boolean; current?: boolean };
   t?: Messages;
 }) {
   const count = items.length + (more ? 1 : 0);
@@ -76,6 +81,11 @@ export function TabBar({
                 </span>
               ) : null}
               <span className="ibx-tabbar__label">{i.label}</span>
+              {i.count !== undefined && i.count > 0 ? (
+                <span className="ibx-tabbar__count">
+                  <CountText count={i.count} t={t} />
+                </span>
+              ) : null}
             </a>
           </li>
         ))}
@@ -86,6 +96,7 @@ export function TabBar({
               id={more.skipTarget ? MENU_BUTTON_ID : undefined}
               className="ibx-tabbar__link ibx-tabbar__more"
               popoverTarget={SIDEBAR_ID}
+              aria-current={more.current ? "true" : undefined}
             >
               <span className="ibx-tabbar__icon" aria-hidden="true">
                 {more.icon ?? (

@@ -131,7 +131,7 @@ describe("footer (IPB-04 §04.3.8)", () => {
     expect(out).toContain("Example Group Private Limited · CIN U00000DL2026PTC000000");
     expect(out).toContain("Grievance Officer</a>: A. Officer");
     expect(out).toContain("© 2026 Example Group Private Limited. All rights reserved.");
-    expect(out).toContain("(opens in new tab)");
+    expect(out).toContain("(opens in a new tab)");
   });
 
   it("leaves out GSTIN only when the entity has none", () => {

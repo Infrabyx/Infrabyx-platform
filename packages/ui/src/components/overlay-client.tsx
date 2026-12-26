@@ -14,10 +14,21 @@
 // - `DrawerFocusOut`: the sidebar drawer (a native popover, R2c) closes when keyboard focus leaves
 //   it (Tab past its last link or Shift+Tab before its first), and focus returns to the menu button
 //   that opened it (FinbyxCl P14-B093). No focus trap: Tab still moves on, it just closes the drawer.
+// - `DisclosureKeys`: an open `<details>` that lies over the page (a top-bar panel, the notification
+//   centre, a site menu's entry) closes on Esc, on a press outside and when focus moves on
+//   (PR-EQ-058, PR-UDF-150). Without script its own button still closes it.
 import { useEffect } from "react";
 
-function nestedLayerTakesEscape(target: EventTarget | null): boolean {
-  if (document.querySelector(":popover-open, dialog[open]")) return true;
+/** The disclosures that lie over the page. */
+const LAYERS =
+  "details.ibx-panel[open], details.ibx-notify[open], details.ibx-sitenav__entry[open]";
+
+// An entry left open in a phone menu that was closed since is not on the screen, and takes no Esc.
+const layerOpen = () =>
+  [...document.querySelectorAll(LAYERS)].some((d) => d.checkVisibility?.() ?? true);
+
+function nestedLayerTakesEscape(target: EventTarget | null, layers = true): boolean {
+  if (document.querySelector(":popover-open, dialog[open]") || (layers && layerOpen())) return true;
   const el = target instanceof Element ? target : null;
   return Boolean(el?.closest('[aria-expanded="true"], [role="combobox"], [role="listbox"]'));
 }
@@ -56,6 +67,46 @@ export function OverlayKeys({
       }
     };
   }, [containerId, titleId, returnFocusId]);
+  return null;
+}
+
+/**
+ * Closes the open `<details>` with the id `within`, or one inside the element with that id. After Esc
+ * the focus is back on its button. Inside an open popover (a site's menu on a phone) the entries are
+ * folds of a list, and the popover's own keys apply.
+ */
+export function DisclosureKeys({ within }: { within: string }) {
+  useEffect(() => {
+    const root = document.getElementById(within);
+    if (!root) return;
+    const opened = () => {
+      const all =
+        root instanceof HTMLDetailsElement ? [root] : [...root.querySelectorAll("details")];
+      return all.find((d) => d.open && !d.closest(":popover-open"));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      const d = opened();
+      if (!d || nestedLayerTakesEscape(e.target, false)) return;
+      e.preventDefault();
+      const active = document.activeElement;
+      const inside = active === null || active === document.body || d.contains(active);
+      d.open = false;
+      if (inside) d.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
+    };
+    const onOutside = (e: Event) => {
+      const d = opened();
+      if (d && e.target instanceof Node && !d.contains(e.target)) d.open = false;
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("click", onOutside, true);
+    document.addEventListener("focusin", onOutside);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("click", onOutside, true);
+      document.removeEventListener("focusin", onOutside);
+    };
+  }, [within]);
   return null;
 }
 
@@ -108,7 +159,9 @@ export function TableRows({ scope }: { scope: string }) {
  * Close the popover `drawerId` once focus has left it for another element of the page, and put
  * focus on its menu button (the element with `popovertarget` naming it). Nothing happens while the
  * popover is closed (from 48rem the sidebar is always shown), when focus leaves the window, or when
- * a click outside has already closed it (the popover's own light dismiss).
+ * a click outside has already closed it (the popover's own light dismiss). A screen that becomes wide
+ * enough to show the content in its place, such as a turned tablet, closes the popover too: it would
+ * stay above the page without a place of its own.
  */
 export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
   useEffect(() => {
@@ -133,9 +186,17 @@ export function DrawerFocusOut({ drawerId }: { drawerId: string }) {
         back?.focus({ preventScroll: true });
       }, 0);
     };
+    // The menu button is shown only where the popover is one.
+    const onResize = () => {
+      const outside = [...document.querySelectorAll(selector)].filter((b) => !drawer.contains(b));
+      if (isOpen() && outside.length && outside.every((b) => b.checkVisibility?.() === false))
+        drawer.hidePopover();
+    };
     drawer.addEventListener("focusout", onFocusOut);
     document.addEventListener("click", onPress, true);
+    window.addEventListener("resize", onResize);
     return () => {
+      window.removeEventListener("resize", onResize);
       drawer.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("click", onPress, true);
     };

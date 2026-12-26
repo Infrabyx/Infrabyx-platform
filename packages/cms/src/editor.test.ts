@@ -9,6 +9,7 @@ import {
   BLOCK_SCHEMAS,
   htmlToPortableText,
   parseBlocks,
+  parseBody,
   portableTextToText,
   textToPortableText,
   type PortableText,
@@ -17,6 +18,7 @@ import {
 const MED = "med_01JC0000000000000000000000";
 const REFS: Record<string, string> = {
   media: MED,
+  drawing: "loan-form",
   logo_wall: MED,
   testimonial: "tst_1",
   form: "frm_1",
@@ -50,6 +52,40 @@ describe("BLOCK_EDITOR_SPECS", () => {
       const r = parseBlocks([block], { mermaid: true });
       expect(r.issues, spec.type).toEqual([]);
     }
+  });
+});
+
+describe("a drawing of the product by name (PR-UDF-158)", () => {
+  const issues = (b: Record<string, unknown>) =>
+    parseBlocks([b], { mermaid: true }).issues.map((i) => i.path);
+  it("stands in a block of its own, in a feature and in a hero in place of a picture", () => {
+    expect(issues({ type: "drawing", drawing: "loan-form", caption: "The form" })).toEqual([]);
+    expect(issues({ type: "hero", heading: "H", drawing: "loan-form" })).toEqual([]);
+    expect(
+      issues({
+        type: "feature_grid",
+        items: [{ title: "T", text: "Words", drawing: "loan-form" }],
+      }),
+    ).toEqual([]);
+    expect(issues({ type: "hero", heading: "H", drawing: "loan-form", media_id: MED })).toEqual([
+      "blocks[0].drawing",
+    ]);
+  });
+  it("is a name, never an address or markup", () => {
+    for (const drawing of ["", "../x", "a/b", "https://x.example", "<svg>", "Loan", "a--b", "-a"])
+      expect(issues({ type: "drawing", drawing }), drawing).toEqual(["blocks[0].drawing"]);
+  });
+  it("a form names the words on its button", () => {
+    const form = (button_label?: string) => ({
+      fields: [{ name: "email", label: "Email", kind: "email" }],
+      destination: "crm_lead",
+      ...(button_label === undefined ? {} : { button_label }),
+    });
+    expect(parseBody("form", form("Ask for a call")).body["button_label"]).toBe("Ask for a call");
+    expect(parseBody("form", form()).body["button_label"]).toBeUndefined();
+    expect(parseBody("form", form("x".repeat(41))).issues.map((i) => i.path)).toEqual([
+      "body.button_label",
+    ]);
   });
 });
 

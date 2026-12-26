@@ -6,8 +6,27 @@
 // Only re-exports here, and a client component's by name (PR-FBX-1010): Next.js then takes this file
 // as a list (`optimizePackageImports`), and a page ships the client components it uses.
 export { PACKAGE_NAME } from "./package-name.js";
-export * from "./components/shell.js";
-export * from "./components/footer.js";
+export {
+  AppShell,
+  Breadcrumb,
+  Header,
+  MAX_TOP_LEVEL_NAV,
+  pageTitle,
+  SEARCH_SHEET_ID,
+  SkipLinks,
+  type AppShellProps,
+  type HeaderProps,
+  type NavLink,
+} from "./components/shell.js";
+export {
+  copyrightLine,
+  entityLine,
+  Footer,
+  type FooterLink,
+  type FooterProps,
+} from "./components/footer.js";
+export * from "./components/site.js";
+export { DisclosureKeys } from "./components/overlay-client.js";
 export * from "./components/forms.js";
 export * from "./components/help.js";
 export * from "./components/status.js";
@@ -38,6 +57,7 @@ export * from "./components/nav.js";
 export { Tooltip, type TooltipProps } from "./components/nav-client.js";
 export {
   LinkMenu,
+  type LinkMenuFormItem,
   type LinkMenuItem,
   type LinkMenuProps,
   type LinkMenuSection,

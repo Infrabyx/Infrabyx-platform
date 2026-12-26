@@ -3950,6 +3950,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **S (a page draws the stamp by itself, larger or in another place):** the names of what a stamp adds hold a hash over the file, so no page can know them. Their object numbers are none that the file refers to.
 - **Remaining:** what a paper shows is not judged. White text, or words drawn as a picture, go through as they are. Drawing programs differ in rare cases that this reader does not know. Such a difference stays inside the paper's own drawing. A paper's own mark that covers its whole page also covers a stamp that is added later.
 
+### 3.367 Menus that post, a website's menu, and drawings by name (PR-EQ-058, PR-UDF-150, 155, 157, 158, PR-LD-35 to 38, 41; R1-D-666)
+
+- **S/T (another site signs a person out, or uses a menu's form for something else):** an entry that changes something posts a form and carries the product's token as a hidden field. The part has no default address and no default token. The product checks the token on the server, as for every form.
+- **T (a name of a drawing brings script or an address into a page):** the name is checked as letters, digits and hyphens when the content is saved. The platform never makes an address or markup from it.
+- **D (a panel that cannot be closed covers the page):** without script the panel's own button closes it. Esc never closes a layer below another one that is open.
+- **I:** nothing new is read or sent. Counts and texts come from the product.
+
 ### 3.368 A database nobody checked, an address in the consent record, and the platform's own clean-up (PR-LD-45, 50, 51; R1-D-668)
 
 - **S, I (somebody between the app and its database):** from staging up an app does not start unless it declares and sets `verify-full`, for `DB_URL` and for any other variable that holds a PostgreSQL address. `databaseConnection` checks the certificate and the name, sends nothing before that, and is not turned off by `NODE_TLS_REJECT_UNAUTHORIZED` or `PGSSLMODE`. **Accepted:** an app that declares the settings and then opens the database in its own way is not seen; a review looks for `new pg.Pool(` without `databaseConnection`.

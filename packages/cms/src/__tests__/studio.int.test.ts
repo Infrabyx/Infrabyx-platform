@@ -162,6 +162,16 @@ describe("the last part of an address (PR-LD-39)", () => {
     ).item.id;
   it("is unique under its parent page, and both pages are served", async () => {
     const compliance = await page("compliance");
+    // The answer says where the page stands (PR-UDF-158).
+    const under = await studio.createItem(a, {
+      type: "page",
+      packId: PACK,
+      slug: "under",
+      title: "Under",
+      body: article("x"),
+      parentId: compliance,
+    });
+    expect(under.item.parentId).toBe(compliance);
     const registration = await page("registration");
     const one = await page("rbi", compliance);
     const two = await page("rbi", registration);

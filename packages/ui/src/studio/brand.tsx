@@ -65,6 +65,7 @@ export async function BrandListScreen<C>(
     >
       <DataTable
         caption={`Brand packs: ${packs.length}`}
+        card={{ columns: ["product", "default", "updated"], status: "status" }}
         columns={[
           { key: "label", header: "Pack", rowHeader: true },
           { key: "product", header: "Product" },
@@ -257,6 +258,7 @@ export async function BrandEditScreen<C>(
       <StudioSectionBox id="history" title="Revisions">
         <DataTable
           caption="Revisions, newest first"
+          card={{ columns: ["maker", "checker", "action"], status: "status" }}
           columns={[
             { key: "id", header: "Revision", rowHeader: true },
             { key: "status", header: "Status" },

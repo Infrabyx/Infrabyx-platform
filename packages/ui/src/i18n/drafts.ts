@@ -9,6 +9,14 @@
  */
 export const DRAFT_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
   "hi-IN": [
+    "ui.skip.filters",
+    "ui.skip.table",
+    "ui.footer.contact",
+    "ui.footer.registered_office",
+    "ui.site.all_of",
+    "ui.settings.done",
+    "ui.settings.saved",
+    "ui.settings.not_changed",
     "ui.nav.new_tab",
     "ui.tabbar.more",
     "ui.dialog.type_word_wrong",

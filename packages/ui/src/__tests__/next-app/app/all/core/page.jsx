@@ -21,6 +21,7 @@ import {
   ChangeReview,
   CheckboxField,
   DialogKeys,
+  DisclosureKeys,
   ClickToLoad,
   ClickableCard,
   ColumnChooser,
@@ -95,6 +96,8 @@ import {
   StatusChip,
   Stepper,
   StickyActionBar,
+  SiteFooter,
+  SiteHeader,
   TabBar,
   TableToolbar,
   Tile,
@@ -118,6 +121,31 @@ const icon = (d) => (
     <path d={d} />
   </svg>
 );
+const FOOTER = {
+  brand: { name: "Example Co", href: "/", line: "Synthetic footer." },
+  groupLink: { label: "Part of the example group", href: "/group" },
+  columns: [{ heading: "Company", links: [{ label: "About", href: "/about" }] }],
+  contact: {
+    registeredOffice: ["1 Example Road", "Example City 000000"],
+    phone: "+91 00000 00000",
+    email: "help@example.com",
+    textChannel: { label: "Chat with us", href: "/chat" },
+  },
+  entityLine: "Example Co Private Limited · CIN U00000XX2026PTC000000",
+  officers: [
+    {
+      role: "Grievance Officer",
+      name: "A. Sample",
+      email: "grievance@example.com",
+      href: "/grievance",
+    },
+  ],
+  social: [{ network: "LinkedIn", href: "https://example.com/social" }],
+  utilities: [{ label: "Accessibility", href: "/accessibility" }],
+  disclaimer: "Synthetic data.",
+  copyright: "© 2026 Example Co Private Limited. All rights reserved.",
+};
+
 const HOME = icon("M3 11l9-7 9 7v9H3z");
 const SETTINGS_DEMO = [
   {
@@ -257,32 +285,7 @@ export default function Page() {
           account={<AccountMenu name="A. Sample" sections={MENU} />}
         />
       }
-      footer={
-        <Footer
-          brand={{ name: "Example Co", href: "/", line: "Synthetic footer." }}
-          groupLink={{ label: "Part of the example group", href: "/group" }}
-          columns={[{ heading: "Company", links: [{ label: "About", href: "/about" }] }]}
-          contact={{
-            registeredOffice: ["1 Example Road", "Example City 000000"],
-            phone: "+91 00000 00000",
-            email: "help@example.com",
-            textChannel: { label: "Chat with us", href: "/chat" },
-          }}
-          entityLine="Example Co Private Limited · CIN U00000XX2026PTC000000"
-          officers={[
-            {
-              role: "Grievance Officer",
-              name: "A. Sample",
-              email: "grievance@example.com",
-              href: "/grievance",
-            },
-          ]}
-          social={[{ network: "LinkedIn", href: "https://example.com/social" }]}
-          utilities={[{ label: "Accessibility", href: "/accessibility" }]}
-          disclaimer="Synthetic data."
-          copyright="© 2026 Example Co Private Limited. All rights reserved."
-        />
-      }
+      footer={<Footer {...FOOTER} />}
       beforeMain={
         <Breadcrumb
           items={[
@@ -295,8 +298,9 @@ export default function Page() {
         <TabBar
           items={[
             { label: "Home", href: "/", icon: HOME, current: true },
-            { label: "Loans", href: "/all/core", icon: HOME },
+            { label: "Loans", href: "/all/core", icon: HOME, count: 2 },
           ]}
+          more={{ current: true }}
         />
       }
       sidebar={
@@ -630,7 +634,28 @@ export default function Page() {
             { id: "n", title: "North desk", post: { name: "place", value: "n" }, selected: true },
             { id: "s", title: "South desk", href: "/south" },
           ]}
+          aside={<a href="/places">All places</a>}
+          sections={[
+            {
+              id: "recent",
+              heading: "Opened lately",
+              rows: [{ id: "e", title: "East desk", href: "/east" }],
+            },
+          ]}
         />
+        <SiteHeader
+          brand={{ name: "Example Co", href: "/" }}
+          menu={[
+            {
+              label: "Services",
+              href: "/services",
+              links: [{ label: "Advice", href: "/advice", text: "One question, answered." }],
+            },
+          ]}
+          actions={<a href="/sign-in">Sign in</a>}
+        />
+        <SiteFooter {...FOOTER} rows={[{ columns: FOOTER.columns }]} policies={[]} tone="panel" />
+        <DisclosureKeys within="no-such-panel" />
         <DialogKeys dialogId="no-such-dialog" />
         <NotificationCentre
           icon={<span aria-hidden="true">!</span>}

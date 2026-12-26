@@ -207,8 +207,8 @@ export function CreateMenu({
 
 /**
  * The account menu: initials (or a picture) on the button, the person's name as its accessible
- * name, and links (profile, preferences, sign out; a sign-out link goes to a page that confirms
- * and POSTs, as links cannot).
+ * name, and links (profile, preferences). "Sign out" is an entry with a `form`, which posts to the
+ * product with the form's token (PR-LD-35).
  */
 export function AccountMenu({
   name,

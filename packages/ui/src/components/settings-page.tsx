@@ -16,6 +16,9 @@ import { SettingClassBadge } from "./changes.js";
 import { Button, ButtonLink } from "./forms.js";
 import { SearchGuard } from "./search-guard.js";
 import { searchGuardText } from "./search-text.js";
+import type { NavLink } from "./shell.js";
+import { Notice } from "./status.js";
+import { PageHeader } from "./topbar.js";
 import { SettingsLiveFilter } from "./settings-filter.js";
 import {
   MAX_SETTINGS_ROWS,
@@ -119,6 +122,8 @@ export interface SettingsAttentionItem {
   who: string;
   /** Where it is done. */
   href: string;
+  /** Decorative (PR-EQ-058). */
+  icon?: ReactNode;
 }
 
 const NO_LINE: SettingsAttentionLine = { count: 0, href: "" };
@@ -169,6 +174,7 @@ export function SettingsAttentionBlock({
             title={i.title}
             href={i.href}
             {...(i.note ? { description: i.note } : {})}
+            {...(i.icon !== undefined ? { icon: i.icon } : {})}
             facts={[t.t("ui.settings.attention.who", { who: i.who })]}
             t={t}
           />
@@ -213,7 +219,19 @@ export function SettingsSectionChip({
   );
 }
 
-function SectionCard({ s, level, t }: { s: SettingsSection; level: 2 | 3 | 4; t: Messages }) {
+function SectionCard({
+  s,
+  level,
+  okChip,
+  t,
+}: {
+  s: SettingsSection;
+  level: 2 | 3 | 4;
+  okChip: boolean;
+  t: Messages;
+}) {
+  const status = settingsSectionStatus(s.lines);
+  const chip = okChip || status !== "ok" || s.state !== undefined;
   return (
     <ClickableCard
       className="ibx-settings-card"
@@ -227,7 +245,7 @@ function SectionCard({ s, level, t }: { s: SettingsSection; level: 2 | 3 | 4; t:
           ? t.t("ui.settings.count_one")
           : t.t("ui.settings.count", { count: s.lines.length })
       }
-      status={<SettingsSectionChip status={settingsSectionStatus(s.lines)} state={s.state} t={t} />}
+      {...(chip ? { status: <SettingsSectionChip status={status} state={s.state} t={t} /> } : {})}
       t={t}
     />
   );
@@ -240,10 +258,13 @@ function SectionCard({ s, level, t }: { s: SettingsSection; level: 2 | 3 | 4; t:
 export function SettingsSectionCards({
   sections,
   arrangement,
+  okChip = true,
   t = en,
 }: {
   sections: readonly SettingsSection[];
   arrangement?: SectionArrangement | null | undefined;
+  /** `false`: a card says its state only where something waits, not "Up to date" (PR-EQ-058). */
+  okChip?: boolean;
   t?: Messages;
 }) {
   const { pinned, shown, hidden } = arrangeSections(sections, arrangement);
@@ -252,13 +273,13 @@ export function SettingsSectionCards({
       {pinned.length ? (
         <BlockList layout="cards" heading={t.t("ui.settings.pinned")} level={2}>
           {pinned.map((s) => (
-            <SectionCard key={s.id} s={s} level={3} t={t} />
+            <SectionCard key={s.id} s={s} level={3} okChip={okChip} t={t} />
           ))}
         </BlockList>
       ) : null}
       <BlockList layout="cards" heading={t.t("ui.settings.sections")} level={2}>
         {shown.map((s) => (
-          <SectionCard key={s.id} s={s} level={3} t={t} />
+          <SectionCard key={s.id} s={s} level={3} okChip={okChip} t={t} />
         ))}
       </BlockList>
       {hidden.length ? (
@@ -266,7 +287,7 @@ export function SettingsSectionCards({
           <summary>{t.t("ui.settings.hidden", { count: hidden.length })}</summary>
           <BlockList layout="cards" label={t.t("ui.settings.hidden_label")}>
             {hidden.map((s) => (
-              <SectionCard key={s.id} s={s} level={3} t={t} />
+              <SectionCard key={s.id} s={s} level={3} okChip={okChip} t={t} />
             ))}
           </BlockList>
         </details>
@@ -479,17 +500,18 @@ const ActionIcon = ({ name }: { name: keyof typeof PATHS }) => (
   </svg>
 );
 
+type CustomiseSection = CustomiseProps["sections"][number];
+
 function CustomiseForm({
   sections,
   arrangement,
   action,
   csrf,
-  icons = false,
+  page = false,
   t = en,
-}: CustomiseProps & { icons?: boolean }) {
+}: CustomiseProps & { page?: boolean }) {
   const id = useId();
   const { pinned, shown, hidden } = arrangeSections(sections, arrangement);
-  const order = [...pinned, ...shown, ...hidden];
   const isPinned = new Set(pinned.map((s) => s.id));
   const isHidden = new Set(hidden.map((s) => s.id));
   const button = (what: keyof typeof PATHS, s: { id: string; title: string }) => (
@@ -497,49 +519,79 @@ function CustomiseForm({
       type="submit"
       name="intent"
       value={`${what}:${s.id}`}
-      {...(icons ? { icon: <ActionIcon name={what} /> } : {})}
+      {...(page ? { icon: <ActionIcon name={what} /> } : {})}
       t={t}
     >
       {t.t(`ui.settings.${what}`)}
       <span className="ibx-visually-hidden">: {s.title}</span>
     </Button>
   );
+  /**
+   * The moves a section has: one place within its own group, which is all that `customiseSections`
+   * does. A hidden section has none.
+   */
+  const moves = (s: CustomiseSection) => {
+    const among = isPinned.has(s.id) ? pinned : shown;
+    const at = among.findIndex((x) => x.id === s.id);
+    return { up: at > 0, down: at >= 0 && at < among.length - 1 };
+  };
+  /** One list; on the page of its own each group is one, and its heading says what the chip would. */
+  const list = (order: readonly CustomiseSection[], labelId?: string) => (
+    <ol
+      className="ibx-settings-customise__list"
+      aria-labelledby={labelId}
+      aria-describedby={`${id}-hint`}
+    >
+      {order.map((s) => (
+        <li key={s.id} className="ibx-settings-customise__item">
+          <span className="ibx-settings-customise__name">
+            {page && s.icon ? (
+              <span className="ibx-block__icon" aria-hidden="true">
+                {s.icon}
+              </span>
+            ) : null}
+            {s.title}
+            {!page && isPinned.has(s.id) ? (
+              <StatusChip tone="info">{t.t("ui.settings.pinned")}</StatusChip>
+            ) : null}
+            {!page && isHidden.has(s.id) ? (
+              <StatusChip tone="neutral">{t.t("ui.settings.is_hidden")}</StatusChip>
+            ) : null}
+          </span>
+          <span className="ibx-settings-customise__actions">
+            {isPinned.has(s.id) ? button("unpin", s) : isHidden.has(s.id) ? null : button("pin", s)}
+            {button(isHidden.has(s.id) ? "show" : "hide", s)}
+            {moves(s).up ? button("up", s) : null}
+            {moves(s).down ? button("down", s) : null}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+  const group = (key: string, heading: string, order: readonly CustomiseSection[]) =>
+    order.length ? (
+      <section className="ibx-settings-customise__group">
+        <h2 className="ibx-blocklist__heading" id={`${id}-${key}`}>
+          {heading}
+        </h2>
+        {list(order, `${id}-${key}`)}
+      </section>
+    ) : null;
   return (
     <form method="post" action={action} className="ibx-settings-customise__form">
       {csrf ? <input type="hidden" name={csrf.name} value={csrf.value} /> : null}
       <p className="ibx-field__hint" id={`${id}-hint`}>
         {t.t("ui.settings.customise_hint")}
       </p>
-      <ol className="ibx-settings-customise__list" aria-describedby={`${id}-hint`}>
-        {order.map((s, i) => (
-          <li key={s.id} className="ibx-settings-customise__item">
-            <span className="ibx-settings-customise__name">
-              {icons && s.icon ? (
-                <span className="ibx-block__icon" aria-hidden="true">
-                  {s.icon}
-                </span>
-              ) : null}
-              {s.title}
-              {isPinned.has(s.id) ? (
-                <StatusChip tone="info">{t.t("ui.settings.pinned")}</StatusChip>
-              ) : null}
-              {isHidden.has(s.id) ? (
-                <StatusChip tone="neutral">{t.t("ui.settings.is_hidden")}</StatusChip>
-              ) : null}
-            </span>
-            <span className="ibx-settings-customise__actions">
-              {isPinned.has(s.id)
-                ? button("unpin", s)
-                : isHidden.has(s.id)
-                  ? null
-                  : button("pin", s)}
-              {button(isHidden.has(s.id) ? "show" : "hide", s)}
-              {i > 0 ? button("up", s) : null}
-              {i < order.length - 1 ? button("down", s) : null}
-            </span>
-          </li>
-        ))}
-      </ol>
+      {page ? (
+        <>
+          {group("pinned", t.t("ui.settings.pinned"), pinned)}
+          {group("shown", t.t("ui.settings.sections"), shown)}
+          {group("hidden", t.t("ui.settings.hidden_label"), hidden)}
+        </>
+      ) : (
+        list([...pinned, ...shown, ...hidden])
+      )}
       <Button type="submit" name="intent" value="reset" t={t}>
         {t.t("ui.settings.reset")}
       </Button>
@@ -562,25 +614,58 @@ export function SettingsCustomise({ t = en, ...p }: CustomiseProps) {
 }
 
 /**
- * The same choices as a page of its own (PR-EQ-038): the page's `h1`, each section with its icon,
- * and buttons with an icon and a word, at least 44 px high whatever the density. The settings home
- * links to it with `customise={{ href }}`.
+ * The same choices as a page of its own (PR-EQ-038): the sections under "Pinned", "Sections" and
+ * "Hidden sections", each with its icon, and buttons with an icon and a word, at least 44 px high
+ * whatever the density. The settings home links to it with `customise={{ href }}`. With a `trail` the
+ * page has the product's page head (the way back above the title, "Done" beside it); `head={false}`
+ * leaves the head to a page frame that draws its own (PR-EQ-058).
  */
 export function SettingsCustomisePage({
   backHref,
+  trail,
+  head = true,
+  saved = false,
+  error,
   t = en,
   ...p
 }: CustomiseProps & {
   /** The settings home. */
   backHref: string;
+  /** The pages above this one, this page left out ("Home", "Settings"). */
+  trail?: readonly NavLink[];
+  head?: boolean;
+  /** The last choice was kept: said on the page. */
+  saved?: boolean;
+  /** Why the last choice was refused, in a sentence. */
+  error?: ReactNode;
 }) {
+  const title = t.t("ui.settings.customise");
+  const back = !(trail || !head);
   return (
     <div className="ibx-settings ibx-settings-customise--page">
-      <h1>{t.t("ui.settings.customise")}</h1>
-      <CustomiseForm {...p} icons t={t} />
-      <p>
-        <ButtonLink href={backHref}>{t.t("ui.settings.customise_back")}</ButtonLink>
-      </p>
+      {!head ? null : trail ? (
+        <PageHeader
+          title={title}
+          breadcrumb={[...trail, { label: title, href: "" }]}
+          primaryAction={{ label: t.t("ui.settings.done"), href: backHref }}
+          t={t}
+        />
+      ) : (
+        <h1>{title}</h1>
+      )}
+      {error !== undefined ? (
+        <Notice tone="danger" title={t.t("ui.settings.not_changed")}>
+          <p>{error}</p>
+        </Notice>
+      ) : saved ? (
+        <Notice tone="success" title={t.t("ui.settings.saved")} />
+      ) : null}
+      <CustomiseForm {...p} page t={t} />
+      {back ? (
+        <p>
+          <ButtonLink href={backHref}>{t.t("ui.settings.customise_back")}</ButtonLink>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -588,7 +673,8 @@ export function SettingsCustomisePage({
 /**
  * The settings home (plan §6.1): the search, "Needs your attention", every setting as search
  * results (shown while a search is typed, or when the page is sent with `q`), the section cards,
- * and "Customise this page" when `customise` is given.
+ * and "Customise this page" when `customise` is given. With a `title` it has the page's own head
+ * (the one `h1`, a subtitle, buttons), and the way to the customise page stands there (PR-EQ-058).
  */
 export function SettingsHome({
   sections,
@@ -597,6 +683,11 @@ export function SettingsHome({
   searchAction,
   query,
   customise,
+  title,
+  subtitle,
+  breadcrumb,
+  actions,
+  okChip,
   id = "settings-home",
   t = en,
 }: {
@@ -608,14 +699,44 @@ export function SettingsHome({
   query?: string | undefined;
   /** The form folded into this page (`action`), or a link to `SettingsCustomisePage` (`href`). */
   customise?: { action: string; csrf?: { name: string; value: string } } | { href: string };
+  /** The page's title. Without it the page has no head, for a frame that draws one. */
+  title?: string;
+  subtitle?: string;
+  breadcrumb?: readonly NavLink[];
+  /** The head's own buttons. */
+  actions?: ReactNode;
+  /** `false`: no "Up to date" on a card where nothing waits. */
+  okChip?: boolean;
   id?: string;
   t?: Messages;
 }) {
   const q = settingsQuery(query);
   const searching = q.length >= 2;
   const all = sections.flatMap((s) => s.lines);
+  const toCustomise =
+    customise && "href" in customise ? (
+      <ButtonLink href={customise.href}>{t.t("ui.settings.customise")}</ButtonLink>
+    ) : null;
   return (
     <div className="ibx-settings" id={id}>
+      {title !== undefined ? (
+        <PageHeader
+          title={title}
+          {...(subtitle !== undefined ? { subtitle } : {})}
+          {...(breadcrumb ? { breadcrumb } : {})}
+          {...(actions || toCustomise
+            ? {
+                actions: (
+                  <>
+                    {actions}
+                    {toCustomise}
+                  </>
+                ),
+              }
+            : {})}
+          t={t}
+        />
+      ) : null}
       <SettingsSearch action={searchAction} query={query} scopeId={id} id={`${id}-q`} t={t} />
       <div data-ibx-show-on-search="" hidden={!searching}>
         <SettingsLines
@@ -627,12 +748,17 @@ export function SettingsHome({
       </div>
       <div className="ibx-settings__home" data-ibx-hide-on-search="" hidden={searching}>
         {attention ? <SettingsAttentionBlock {...attention} t={t} /> : null}
-        <SettingsSectionCards sections={sections} arrangement={arrangement} t={t} />
-        {customise && "href" in customise ? (
-          <p>
-            <ButtonLink href={customise.href}>{t.t("ui.settings.customise")}</ButtonLink>
-          </p>
-        ) : customise ? (
+        <SettingsSectionCards
+          sections={sections}
+          arrangement={arrangement}
+          {...(okChip !== undefined ? { okChip } : {})}
+          t={t}
+        />
+        {toCustomise ? (
+          title === undefined ? (
+            <p>{toCustomise}</p>
+          ) : null
+        ) : customise && "action" in customise ? (
           <SettingsCustomise
             sections={sections}
             arrangement={arrangement}

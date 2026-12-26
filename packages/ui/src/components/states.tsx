@@ -16,8 +16,11 @@ export interface LinkAction {
 export interface EmptyStateProps {
   /** The title, where the page can say what is empty ("No reports yet"); else a general one. */
   title?: string;
-  /** One sentence on what the area is for (from the `hlp.` entry). */
-  purpose: string;
+  /**
+   * One sentence on what the area is for (from the `hlp.` entry). For an empty state that is the
+   * whole page, a list of them: each is a paragraph of its own (PR-EQ-058).
+   */
+  purpose: string | readonly string[];
   /** The primary action that creates the first item. */
   action?: LinkAction;
   tutorial?: LinkAction;
@@ -27,10 +30,10 @@ export interface EmptyStateProps {
   clearFiltersHref?: string;
   helpKey?: string;
   /**
-   * Make the title a heading of this level, where the page's outline has a place for it. Without
-   * it the title is a paragraph at body size (PR-OH-17).
+   * Make the title a heading of this level, where the page's outline has a place for it: 1 when the
+   * state is all there is on the page. Without it the title is a paragraph at body size (PR-OH-17).
    */
-  headingLevel?: 2 | 3 | 4;
+  headingLevel?: 1 | 2 | 3 | 4;
   /** A decorative icon or illustration above the title (R1-D-483). */
   icon?: ReactNode;
   t?: Messages;
@@ -56,7 +59,9 @@ export function EmptyState(p: EmptyStateProps) {
         </span>
       ) : null}
       <Title className="ibx-state__title">{p.title || t.t("ui.state.empty")}</Title>
-      <p>{p.purpose}</p>
+      {[p.purpose].flat().map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
       <div className="ibx-state__actions">
         {p.action ? (
           <a className="ibx-button ibx-button--primary" href={p.action.href}>

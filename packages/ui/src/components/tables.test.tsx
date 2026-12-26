@@ -345,7 +345,7 @@ describe("Small screens and overlays (R1-D-488)", () => {
     expect(() => html(<TabBar items={items} height={48 as 56} />)).toThrow(/56 or 64/);
     expect(COMPONENT_CSS).toContain(".ibx-tabbar--64 .ibx-tabbar__link { min-height: 4rem; }");
     expect(COMPONENT_CSS).toMatch(
-      /\.ibx-tabbar__link\[aria-current="page"\]::before \{[^}]*height: 3px;/,
+      /\.ibx-tabbar__link\[aria-current\]::before,[^{]*\{[^}]*height: 3px;/,
     );
     for (const css of [COMPONENT_CSS, WORKBENCH_CSS]) {
       const tabRules = css.split("\n").filter((l) => l.includes("ibx-tabbar"));

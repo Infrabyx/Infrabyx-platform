@@ -51,6 +51,7 @@ export async function ConsentTextsScreen<C>(
     >
       <DataTable
         caption={`Consent texts: ${texts.length}`}
+        card={{ columns: ["where", "version", "body", "action"], status: "state" }}
         columns={[
           { key: "key", header: "Text", rowHeader: true },
           { key: "where", header: "Region and language" },

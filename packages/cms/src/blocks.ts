@@ -7,6 +7,14 @@ import { PortableTextSchema, safeHref } from "./sanitise.js";
 const text = (max: number) => z.string().trim().min(1).max(max);
 const href = z.string().refine((h) => safeHref(h) !== null, "a site path, #anchor or https: URL");
 const mediaId = z.string().regex(/^med_[0-7][0-9A-HJKMNP-TV-Z]{25}$/, "a media library id");
+/**
+ * A drawing of the product by its name, such as `loan-form` (PR-UDF-158): the product draws it, in its
+ * own colours and with its own text alternative, where a picture from the media library would age.
+ */
+const drawing = z
+  .string()
+  .max(60)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "a drawing's name: small letters, digits and hyphens");
 const claimRef = z.string().regex(/^clm_[0-7][0-9A-HJKMNP-TV-Z]{25}$/, "a Claims Register id");
 const cta = z.object({ label: text(60), href }).strict();
 const common = {
@@ -61,8 +69,13 @@ export const BLOCK_SCHEMAS = {
       primary_cta: cta.optional(),
       secondary_cta: cta.optional(),
       media_id: mediaId.optional(),
+      drawing: drawing.optional(),
     })
-    .strict(),
+    .strict()
+    .refine((b) => !(b.media_id && b.drawing), {
+      path: ["drawing"],
+      message: "a picture or a drawing, not both",
+    }),
   feature_grid: z
     .object({
       type: z.literal("feature_grid"),
@@ -76,6 +89,7 @@ export const BLOCK_SCHEMAS = {
                 .string()
                 .regex(/^[a-z0-9-]+$/)
                 .optional(),
+              drawing: drawing.optional(),
               title: text(80),
               text: text(400),
               link: href.optional(),
@@ -104,6 +118,14 @@ export const BLOCK_SCHEMAS = {
       type: z.literal("media"),
       ...common,
       media_id: mediaId,
+      caption: text(200).optional(),
+    })
+    .strict(),
+  drawing: z
+    .object({
+      type: z.literal("drawing"),
+      ...common,
+      drawing,
       caption: text(200).optional(),
     })
     .strict(),

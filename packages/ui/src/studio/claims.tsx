@@ -66,19 +66,23 @@ export async function ClaimsScreen<C>(
     >
       <DataTable
         caption={`Claims: ${claims.length}`}
+        card={{ columns: ["value", "evidence", "due", "action"], status: "status" }}
         columns={[
           { key: "text", header: "Claim", rowHeader: true },
           { key: "value", header: "Value" },
-          { key: "kind", header: "Kind" },
           { key: "evidence", header: "Evidence" },
           { key: "status", header: "Status" },
           { key: "due", header: "Review by" },
           { key: "action", header: "Action" },
         ]}
         rows={claims.map((c) => ({
-          text: c.text,
+          text: (
+            <>
+              {c.text}
+              <span className="ibx-nav-hint">Kind: {c.kind}</span>
+            </>
+          ),
           value: c.value ? `${c.value}${c.unit ? ` ${c.unit}` : ""} (as of ${when(c.asOf)})` : "—",
-          kind: c.kind,
           evidence: c.evidenceClass,
           status: <StatusBadge status={c.status} />,
           due: when(c.reviewDue),

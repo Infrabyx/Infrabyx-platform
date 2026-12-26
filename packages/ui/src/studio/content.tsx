@@ -124,6 +124,7 @@ export async function ContentListScreen<C>(
       <PackPicker packs={p.packs} packId={p.packId} action={studioPath(p.base, p.section)} />
       <DataTable
         caption={`${p.title}: ${items.length} item${items.length === 1 ? "" : "s"}`}
+        card={{ columns: ["type", "path", "reviewed"], status: "status" }}
         columns={[
           { key: "title", header: "Title", rowHeader: true },
           { key: "type", header: "Type" },
@@ -451,6 +452,7 @@ export async function ContentEditScreen<C>(
       <StudioSectionBox id="history" title="Revisions">
         <DataTable
           caption={`Revisions of ${item.title}`}
+          card={{ columns: ["title", "by", "at", "action"] }}
           columns={[
             { key: "seq", header: "Revision", rowHeader: true, numeric: true },
             { key: "title", header: "Title" },
