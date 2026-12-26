@@ -1,5 +1,23 @@
 # @infrabyx/tenancy
 
+## 1.57.0
+
+### Minor Changes
+
+- 228ab8b: `infrabyx-migrate` works for a database owner without superuser, as on Amazon RDS, and emergency access, staff elevation and licence lapses work there too (migration `tenancy/0051`). `asOrdinaryOwner` for tests. Guide §7ng.
+
+### Patch Changes
+
+- 2315067: `TenantSweep` always runs for `tnt_platform`, also without a row for it (PR-LD-45).
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.56.0
 
 ### Minor Changes

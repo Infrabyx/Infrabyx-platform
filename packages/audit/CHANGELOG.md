@@ -1,5 +1,19 @@
 # @infrabyx/audit
 
+## 1.15.2
+
+### Patch Changes
+
+- 228ab8b: A capture registration can be retired by a database owner without superuser (migration `audit/0015`).
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.15.1
 
 ### Patch Changes

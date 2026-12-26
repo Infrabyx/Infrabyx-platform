@@ -1,5 +1,20 @@
 # @infrabyx/config
 
+## 1.51.0
+
+### Minor Changes
+
+- 2315067: `databaseEnv` and `databaseConnection`: an app that names a database and no checked TLS does not start from staging up (PR-LD-51).
+- 807403f: `a11y.text.scale` can be set for an organisation, as the theme and the density can (PR-LD-40).
+- 4333eb1: An `ORG_OWNER` too sets theme, density and text size for the organisation (PR-LD-47).
+
+### Patch Changes
+
+- Updated dependencies [807403f]
+- Updated dependencies [b4b7170]
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.50.0
 
 ### Minor Changes
