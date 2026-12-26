@@ -1,5 +1,28 @@
 # @infrabyx/rules
 
+## 1.10.0
+
+### Minor Changes
+
+- 807403f: `publishCheck` may answer a later `effectiveFrom`, never an earlier one (PR-EQ-059).
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/connectors@1.74.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.9.4
 
 ### Patch Changes

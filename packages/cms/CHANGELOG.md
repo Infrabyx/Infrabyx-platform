@@ -1,5 +1,31 @@
 # @infrabyx/cms
 
+## 1.9.0
+
+### Minor Changes
+
+- 2315067: A visitor's e-mail address is no longer in the consent record: `subjectKey` and `consentSubject` (PR-LD-50).
+- 807403f: The last part of a page's address is unique under its parent page (PR-LD-39; migration `cms/0008`).
+- 4333eb1: The block type `drawing`, a drawing by its name in `hero` and `feature_grid`, `button_label` on forms, and `Item.parentId` (PR-UDF-158). No migration. Guide §7nd.
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [4333eb1]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/brand@1.6.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/ui@1.34.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.8.2
 
 ### Patch Changes

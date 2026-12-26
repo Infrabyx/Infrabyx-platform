@@ -1,5 +1,30 @@
 # @infrabyx/connectors
 
+## 1.74.0
+
+### Minor Changes
+
+- 807403f: `accountLogin`: a person's own first login, read with their claims, on Keycloak and ZITADEL (PR-LD-48).
+- b4b7170: The PDF adapter `pdf-bundle`: `bundle`, `merge` and `stamp` (PR-EQ-063). `renderHtmlBytes` of the Gotenberg adapter (PR-OH-45).
+
+  `watermark` of `pdf-mark` reads content packed with LZW or run lengths too, closes text and layers that a page left open, and is no longer lost where programs read a page's content in different ways. Of a file with layers, and of one that programs may read in more ways than one, it writes every object that the document reaches again, so such a copy is about twice as long; later marks add little more. A page is refused (`malformed`) only where a letter, a pattern or a soft mask leaves a layer open.
+
+  The reader of `pdf-text` now finds what a file for old and new programs keeps only in its cross-reference stream.
+
+### Patch Changes
+
+- Updated dependencies [2315067]
+- Updated dependencies [2315067]
+- Updated dependencies [807403f]
+- Updated dependencies [807403f]
+- Updated dependencies [4333eb1]
+- Updated dependencies [228ab8b]
+- Updated dependencies [b4b7170]
+  - @infrabyx/config@1.51.0
+  - @infrabyx/tenancy@1.57.0
+  - @infrabyx/contracts@1.109.0
+  - @infrabyx/crypto@1.24.1
+
 ## 1.73.0
 
 ### Minor Changes
