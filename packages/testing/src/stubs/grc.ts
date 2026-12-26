@@ -80,7 +80,8 @@ export async function startGrcStub(): Promise<GrcStub> {
           return { status: 409, body: { code: "out_of_order" } };
         incidents.set(id, seq);
       }
-      const answer = { id: `rec_${toHex(randomBytes(8))}`, received_at: new Date().toISOString() };
+      // The x: see the statement analysis stub.
+      const answer = { id: `rec_x${toHex(randomBytes(8))}`, received_at: new Date().toISOString() };
       keys.set(`${resource}|${key}`, { body, answer });
       accepted++;
       return { status: 201, body: answer };

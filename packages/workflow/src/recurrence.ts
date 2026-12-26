@@ -8,7 +8,9 @@
 // - `event` with an offset before or after it (the product records each occurrence);
 // - `interval` (LDC-71): every `count` `unit` from an anchor date, plus an optional span.
 // A span is a count and a unit: hours, days, weeks, months, years, or business days, which need
-// a `BusinessCalendar` (none exists in the platform yet, so they are refused without one).
+// a `BusinessCalendar`, so they are refused without one. `holidayListCalendar` makes one from the
+// holidays of a State that the product or the company gives (PR-LD-54): the platform ships no list,
+// because each State notifies its own every year.
 // Dates are local to the tenant's UTC offset (India's +05:30 by default, which has no daylight
 // saving); a date-only due falls at the end of that local day.
 import { z } from "zod";
@@ -70,9 +72,65 @@ export const Recurrence = z.discriminatedUnion("kind", [
 ]);
 export type Recurrence = z.infer<typeof Recurrence>;
 
-/** Which local dates are business days; the platform has none yet (LDC-71). */
+/** Which local dates are business days (LDC-71); see `holidayListCalendar`. */
 export interface BusinessCalendar {
   isBusinessDay(localDate: string): boolean;
+}
+
+/** The days that are off every week: Sundays; Saturdays too; or Sundays and the banks' two Saturdays. */
+export const WEEKLY_OFF = ["SUN", "SAT_SUN", "SUN_AND_2ND_4TH_SAT"] as const;
+export type WeeklyOff = (typeof WEEKLY_OFF)[number];
+/** The holidays of one State or Union Territory, as somebody took them from its notification. */
+export const HolidayList = z
+  .object({
+    /** Its two letters, `MH`. */
+    state: z.string().regex(/^[A-Z]{2}$/),
+    weeklyOff: z.enum(WEEKLY_OFF),
+    /** The years for which the list is complete. A day of any other year is not guessed. */
+    years: z.array(z.number().int().min(1900).max(9999)).min(1).max(100),
+    holidays: z.array(localDate).max(5000),
+  })
+  .strict()
+  .refine((l) => l.holidays.every((h) => l.years.includes(Number(h.slice(0, 4)))), {
+    message: "a holiday lies outside the years of the list",
+    path: ["holidays"],
+  });
+export type HolidayList = z.infer<typeof HolidayList>;
+
+/**
+ * The business days of a State from its list. A day of a year that the list does not cover throws
+ * `RecurrenceError` with `calendar_year_missing`: a missing year must not read as a year without
+ * holidays.
+ */
+export function holidayListCalendar(list: HolidayList): BusinessCalendar {
+  const l = HolidayList.parse(list);
+  const off = new Set(l.holidays);
+  const years = new Set(l.years);
+  return {
+    isBusinessDay: (date) => {
+      const x = ymd(localDate.parse(date));
+      if (!years.has(x.y)) throw new RecurrenceError("calendar_year_missing");
+      const day = new Date(toDays(x) * DAY).getUTCDay();
+      if (day === 0 || off.has(date)) return false;
+      if (day !== 6 || l.weeklyOff === "SUN") return true;
+      const nth = Math.ceil(x.d / 7);
+      return l.weeklyOff === "SUN_AND_2ND_4TH_SAT" && nth !== 2 && nth !== 4;
+    },
+  };
+}
+
+/** Where a due day goes that is no business day: to the one after it or the one before it. */
+export type HolidayMove = "next" | "previous";
+/** `date` itself when it is a business day, otherwise the nearest one in the direction. */
+export function moveToBusinessDay(
+  date: string,
+  move: HolidayMove,
+  calendar: BusinessCalendar,
+): string {
+  let n = toDays(ymd(localDate.parse(date)));
+  for (let guard = 0; guard < 400; guard++, n += move === "next" ? 1 : -1)
+    if (calendar.isBusinessDay(iso(fromDays(n)))) return iso(fromDays(n));
+  throw new RecurrenceError("recurrence_invalid");
 }
 
 export interface DueOptions {
@@ -81,12 +139,16 @@ export interface DueOptions {
   /** The financial year's first month, 1 to 12 (default 4, April). */
   fiscalYearStartMonth?: number;
   calendar?: BusinessCalendar;
+  /** With `calendar`: move a due day that is no business day (PR-LD-54); without it, it stays. */
+  onHoliday?: HolidayMove;
 }
 
-/** A due date the vocabulary cannot compute without more (a business calendar). */
+/** A due date the vocabulary cannot compute without more (a business calendar, or a year of it). */
 export class RecurrenceError extends Error {
   readonly status = 422;
-  constructor(readonly reason: "business_calendar_required" | "recurrence_invalid") {
+  constructor(
+    readonly reason: "business_calendar_required" | "calendar_year_missing" | "recurrence_invalid",
+  ) {
     super(reason);
     this.name = "RecurrenceError";
   }
@@ -122,7 +184,9 @@ function opts(o: DueOptions) {
   const fy = o.fiscalYearStartMonth ?? 4;
   if (!Number.isInteger(off) || off < -720 || off > 840) throw new RangeError("utcOffsetMinutes");
   if (!Number.isInteger(fy) || fy < 1 || fy > 12) throw new RangeError("fiscalYearStartMonth");
-  return { off, fy, calendar: o.calendar };
+  if (o.onHoliday !== undefined && !o.calendar)
+    throw new RecurrenceError("business_calendar_required");
+  return { off, fy, calendar: o.calendar, onHoliday: o.onHoliday };
 }
 
 /** The local date of an instant at the offset. */
@@ -166,8 +230,20 @@ function addDateSpan(
   }
 }
 
-/** A base local date (the end of that day) moved by a span. */
+/** A base local date (the end of that day) moved by a span, then off a holiday. */
 function applySpan(
+  base: string,
+  span: Span | undefined,
+  sign: 1 | -1,
+  o: ReturnType<typeof opts>,
+): Date {
+  const due = spanned(base, span, sign, o);
+  if (!o.onHoliday) return due;
+  const on = localDateOf(due, o.off);
+  const to = moveToBusinessDay(on, o.onHoliday, o.calendar!);
+  return to === on ? due : endOfLocalDay(to, o.off);
+}
+function spanned(
   base: string,
   span: Span | undefined,
   sign: 1 | -1,
@@ -185,6 +261,49 @@ const MONTHS: Partial<Record<RecurrencePeriod, number>> = {
   half_yearly: 6,
   annual: 12,
 };
+
+/** The days of the periods that are shorter than a month. */
+const PERIOD_DAYS: Partial<Record<RecurrencePeriod, number>> = {
+  daily: 1,
+  weekly: 7,
+  fortnightly: 14,
+};
+
+/**
+ * Whether the due day of `base` is over at `after` for certain. It is told from the days that the
+ * calendar knows, so that last year's list is not needed for a day that has long passed: enough
+ * business days between the two settle it. False means: work it out, and refuse if a year is missing.
+ */
+function isOver(
+  base: string,
+  span: Span | undefined,
+  after: Date,
+  o: ReturnType<typeof opts>,
+): boolean {
+  let first: number;
+  let need = 1;
+  if (span?.unit === "business_days" && span.count > 0) {
+    if (!o.calendar) return false;
+    first = toDays(ymd(base)) + 1;
+    need = span.count;
+  } else {
+    const raw = spanned(base, span, 1, o);
+    if (raw > after) return false;
+    // No State has a month of holidays in a row.
+    if (o.onHoliday !== "next" || raw.getTime() + 31 * DAY <= after.getTime()) return true;
+    first = toDays(ymd(localDateOf(raw, o.off)));
+  }
+  const today = localDateOf(after, o.off);
+  let n = toDays(ymd(today)) - (endOfLocalDay(today, o.off) > after ? 1 : 0);
+  for (; n >= first && need > 0; n--)
+    try {
+      if (o.calendar!.isBusinessDay(iso(fromDays(n)))) need--;
+    } catch (e) {
+      if (!(e instanceof RecurrenceError && e.reason === "calendar_year_missing")) throw e;
+      return false; // every day before it lies in an older year
+    }
+  return need === 0;
+}
 
 /** The end of the period that holds `date`, moved by `k` periods; null before a weekly anchor. */
 function periodEnd(
@@ -225,15 +344,17 @@ export function nextDue(
   const today = localDateOf(after, o.off);
   if (r.kind === "event") return null;
   if (r.kind === "once") {
-    const at = endOfLocalDay(r.on, o.off);
+    if (isOver(r.on, undefined, after, o)) return null;
+    const at = applySpan(r.on, undefined, 1, o);
     return at > after ? at : null;
   }
   if (r.kind === "period") {
     // A due offset can carry the due of an earlier period past `after`: start a few periods back.
-    const back = r.due ? 2 + Math.ceil(spanDays(r.due) / 28) : 1;
+    const length = PERIOD_DAYS[r.period] ?? 28;
+    const back = r.due ? 2 + Math.ceil(spanDays(r.due) / length) : 1;
     for (let k = -back; k < 100_000; k++) {
       const end = periodEnd(r, today, k, o.fy);
-      if (end === null) continue;
+      if (end === null || isOver(end, r.due, after, o)) continue;
       const due = applySpan(end, r.due, 1, o);
       if (due > after) return due;
     }
@@ -247,6 +368,7 @@ export function nextDue(
       1,
       o.calendar,
     );
+    if (isOver(base, r.due, after, o)) continue;
     const due = applySpan(base, r.due, 1, o);
     if (due > after) return due;
   }

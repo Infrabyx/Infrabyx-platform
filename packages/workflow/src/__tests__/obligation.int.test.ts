@@ -20,7 +20,7 @@ import {
   ObligationLibrary,
   type ObligationImport,
 } from "../obligation.js";
-import { localDateOf, type Recurrence } from "../recurrence.js";
+import { holidayListCalendar, localDateOf, type Recurrence } from "../recurrence.js";
 import { createWorkflow } from "../setup.js";
 import type { InboxService } from "../inbox.js";
 
@@ -323,5 +323,39 @@ describe("LDC-71: intervals, hours and business days", () => {
       ref: "ex_1",
     });
     expect(localDateOf(exit!.dueAt)).toBe("2026-12-01");
+  });
+
+  it("a missing year of the calendar stops neither the task at hand nor the other rows", async () => {
+    await db.admin.query(
+      "insert into tenancy.tenant (id, product, name) values ('tnt_c', 'LDC', 'C') on conflict do nothing",
+    );
+    const c = ctx("usr_c_cs", ["ORG_ADMIN", "LDC_COMPANY_SECRETARY"], "tnt_c");
+    const withYears = (years: number[]) =>
+      new ObligationLibrary({
+        kernel: db.kernel,
+        audit: db.audit,
+        inbox,
+        calendar: holidayListCalendar({ state: "MH", weeklyOff: "SUN", years, holidays: [] }),
+        now: () => new Date("2027-09-20T06:00:00Z"),
+      });
+    const one = withYears([2027]);
+    await one.import(c, "LD54-SYN", {
+      rows: rows.slice(0, 2).map((r, i) => ({ ...r, "Frequency / timeline": `Q${i}` })),
+      frequencies: {
+        Q0: P("quarterly", { count: 10, unit: "business_days" }),
+        Q1: P("quarterly"),
+      },
+      responsible,
+    });
+    const [ten, plain] = await one.schedule(c);
+    expect([ten, plain].map((t) => localDateOf(t!.dueAt))).toEqual(["2027-10-12", "2027-09-30"]);
+    const done = await one.complete(c, ten!.id, { evidence: [evidence] });
+    expect(done).toMatchObject({ task: { state: "done" }, next: null });
+    // The other row goes on, and the first one has its next task once the list is there.
+    const other = await one.complete(c, plain!.id, { evidence: [evidence] });
+    expect(localDateOf(other.next!.dueAt)).toBe("2027-12-31");
+    expect(await one.schedule(c)).toEqual([]);
+    const later = await withYears([2027, 2028]).schedule(c);
+    expect(later.map((t) => localDateOf(t.dueAt))).toEqual(["2028-01-12"]);
   });
 });

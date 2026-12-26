@@ -7,7 +7,9 @@ import {
   endOfLocalDay,
   eventDue,
   frequencyKey,
+  holidayListCalendar,
   localDateOf,
+  moveToBusinessDay,
   nextDue,
   type BusinessCalendar,
 } from "./recurrence.js";
@@ -130,5 +132,145 @@ describe("recurrence (item (e); LDC-71)", () => {
     );
     expect(nextDue({ kind: "once", on: "2026-03-31" }, at("2026-11-28T00:00:00Z"))).toBeNull();
     expect(frequencyKey("  Within 30 days\n (regulatory) ")).toBe("Within 30 days (regulatory)");
+  });
+});
+
+describe("the holidays of a State (PR-LD-54)", () => {
+  // 26 January 2027 is a Tuesday, 25 January a Monday.
+  const list = {
+    state: "MH",
+    weeklyOff: "SUN_AND_2ND_4TH_SAT" as const,
+    years: [2027],
+    holidays: ["2027-01-26"],
+  };
+  const mh = holidayListCalendar(list);
+  const reason = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      return e instanceof RecurrenceError ? e.reason : (e as Error).name;
+    }
+    return "none";
+  };
+
+  it("knows Sundays, the State's holidays and the Saturdays that are off", () => {
+    const saturdays = ["2027-01-02", "2027-01-09", "2027-01-16", "2027-01-23", "2027-01-30"];
+    const open = (weeklyOff: "SUN" | "SAT_SUN" | "SUN_AND_2ND_4TH_SAT") => {
+      const c = holidayListCalendar({ ...list, weeklyOff });
+      return saturdays.map((d) => c.isBusinessDay(d));
+    };
+    expect(open("SUN_AND_2ND_4TH_SAT")).toEqual([true, false, true, false, true]);
+    expect(open("SUN")).toEqual([true, true, true, true, true]);
+    expect(open("SAT_SUN")).toEqual([false, false, false, false, false]);
+    expect(mh.isBusinessDay("2027-01-03")).toBe(false);
+    expect(mh.isBusinessDay("2027-01-26")).toBe(false);
+    expect(mh.isBusinessDay("2027-01-25")).toBe(true);
+  });
+
+  it("never reads a year that is not in the list as a year without holidays", () => {
+    expect(reason(() => mh.isBusinessDay("2028-01-26"))).toBe("calendar_year_missing");
+    expect(reason(() => moveToBusinessDay("2026-12-27", "next", mh))).toBe("calendar_year_missing");
+    expect(() => holidayListCalendar({ ...list, holidays: ["2028-01-26"] })).toThrow();
+    expect(() => holidayListCalendar({ ...list, state: "Maharashtra" })).toThrow();
+    expect(() => holidayListCalendar({ ...list, years: [] })).toThrow();
+  });
+
+  it("nextDue moves a due day to the next or the previous business day, and never gives one twice", () => {
+    const monthly = {
+      kind: "interval" as const,
+      every: { count: 1, unit: "months" as const },
+      anchor: "2027-01-26",
+    };
+    const due = (after: string, onHoliday?: "next" | "previous") =>
+      day(
+        nextDue(monthly, endOfLocalDay(after), {
+          calendar: mh,
+          ...(onHoliday ? { onHoliday } : {}),
+        }),
+      );
+    expect(due("2027-01-10")).toBe("2027-01-26");
+    expect(due("2027-01-10", "next")).toBe("2027-01-27");
+    expect(due("2027-01-10", "previous")).toBe("2027-01-25");
+    // After the moved day comes the next one, not the 26th again.
+    expect(due("2027-01-25", "previous")).toBe("2027-02-26");
+    expect(due("2027-01-26", "next")).toBe("2027-01-27");
+    expect(due("2027-01-27", "next")).toBe("2027-02-26");
+    // 26 June 2027 is the fourth Saturday, 27 June a Sunday.
+    expect(due("2027-06-01", "next")).toBe("2027-06-28");
+    expect(due("2027-06-01", "previous")).toBe("2027-06-25");
+    const once = { kind: "once" as const, on: "2027-01-26" };
+    const o = { calendar: mh, onHoliday: "next" as const };
+    expect(day(nextDue(once, endOfLocalDay("2027-01-26"), o))).toBe("2027-01-27");
+    expect(nextDue(once, endOfLocalDay("2027-01-27"), o)).toBeNull();
+    expect(
+      day(
+        eventDue(
+          { kind: "event", event: "AGM", offset: { count: 1, unit: "days", direction: "after" } },
+          at("2027-01-25T12:00:00+05:30"),
+          o,
+        ),
+      ),
+    ).toBe("2027-01-27");
+  });
+
+  it("asks the list only for days that can still be due", () => {
+    const annual = { kind: "period" as const, period: "annual" as const };
+    // The end of the last financial year lies in a year that the list lacks.
+    const y = holidayListCalendar({ ...list, years: [2028], holidays: [] });
+    const o = { calendar: y, onHoliday: "next" as const };
+    expect(day(nextDue(annual, at("2027-06-01T12:00:00+05:30"), o))).toBe("2028-03-31");
+    expect(reason(() => nextDue(annual, at("2028-06-01T12:00:00+05:30"), o))).toBe(
+      "calendar_year_missing",
+    );
+    expect(
+      reason(() => nextDue(annual, at("2027-06-01T12:00:00+05:30"), { onHoliday: "next" })),
+    ).toBe("business_calendar_required");
+  });
+
+  it("needs last year's list only where it decides", () => {
+    const monthly = { kind: "period" as const, period: "monthly" as const };
+    const o = { calendar: mh, onHoliday: "next" as const };
+    // 31 December 2026 is not in the list, but ten January days are.
+    expect(day(nextDue(monthly, at("2027-01-10T12:00:00+05:30"), o))).toBe("2027-02-01");
+    expect(
+      nextDue({ kind: "once", on: "2026-12-31" }, at("2027-01-10T12:00:00+05:30"), o),
+    ).toBeNull();
+    const quarterly = {
+      kind: "period" as const,
+      period: "quarterly" as const,
+      due: { count: 10, unit: "business_days" as const },
+    };
+    // Ten business days after 31 March 2027, a Wednesday; 10 April is a second Saturday.
+    expect(day(nextDue(quarterly, at("2027-02-20T12:00:00+05:30"), { calendar: mh }))).toBe(
+      "2027-04-13",
+    );
+    // The first of January is a day of the list, but nothing before it is known.
+    const newYear = holidayListCalendar({ ...list, holidays: ["2027-01-01"] });
+    expect(
+      reason(() =>
+        nextDue(monthly, endOfLocalDay("2027-01-01"), { calendar: newYear, onHoliday: "next" }),
+      ),
+    ).toBe("calendar_year_missing");
+  });
+});
+
+describe("a long time to act after a short period", () => {
+  const walk = (r: Recurrence, n: number) => {
+    let after = at("2027-01-01T12:00:00+05:30");
+    return Array.from({ length: n }, () => {
+      after = nextDue(r, after)!;
+      return day(after);
+    });
+  };
+  it("leaves no turn out", () => {
+    for (const count of [10, 30, 100])
+      expect(
+        walk({ kind: "period", period: "daily", due: { count, unit: "days" } }, 4),
+        `${count}`,
+      ).toEqual(["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"]);
+    const weekly = (period: "weekly" | "fortnightly", count: number) =>
+      walk({ kind: "period", period, anchor: "2026-01-05", due: { count, unit: "days" } }, 3);
+    expect(weekly("weekly", 45)).toEqual(["2027-01-07", "2027-01-14", "2027-01-21"]);
+    expect(weekly("fortnightly", 90)).toEqual(["2027-01-10", "2027-01-24", "2027-02-07"]);
   });
 });

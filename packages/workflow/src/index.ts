@@ -15,3 +15,4 @@ export * from "./checklist.js";
 export * from "./checklist-docx.js";
 export * from "./obligation.js";
 export * from "./recurrence.js";
+export * from "./duty.js";

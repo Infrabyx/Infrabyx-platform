@@ -4426,9 +4426,48 @@ const settings: NotifySettings = {
 
 **`hidesFile(bytes)` (PR-LDC-88)** from `@infrabyx/connectors/upload`: true when a picture also reads as markup, a PDF or a ZIP. For pictures only: a ZIP or an Office file is one itself.
 
-## 7nm. QR codes and two smaller functions (minor of `export`, `audit`, `connectors`; PR-LD-53, PR-LDC-87, PR-UDF-162; R1-D-683 to R1-D-685)
+## 7nm. Duties of a record, QR codes and two smaller functions (minor of `workflow`, `export`, `audit`, `connectors`; PR-LD-53, PR-LD-54, PR-LDC-87, PR-UDF-162; R1-D-682 to R1-D-685)
 
-No migration, no setting.
+One migration, `workflow/0014_record_duty.sql`, with two new tables. No setting.
+
+**The duties of one record (PR-LD-54).** For what has to be done under one agreement or one matter. `ObligationLibrary` stays for a filed list with a role in each row.
+
+```ts
+const duties = new RecordDuties({
+  kernel,
+  audit,
+  inbox,
+  storage,
+  // Your own rule. Asked on every read and before every change, with at most 200 references.
+  records: { allowed: (ctx, what, type, refs, userId) => myRights(ctx, what, type, refs, userId) },
+  deepLink: (d) => `/agreements/${d.record.ref}/duties/${d.dutyId}`,
+  calendar: async (ctx, state) => {
+    const list = await myHolidays(ctx, state); // the list that somebody typed in from the notification
+    return list && holidayListCalendar(list);
+  },
+});
+await duties.add(ctx, {
+  record: { type: "agreement", ref: agreementId },
+  title: "Send the insurance certificate",
+  ownerId: userId,
+  recurrence: { kind: "interval", every: { count: 1, unit: "years" }, anchor: "2027-04-01" },
+  state: "MH",
+  onHoliday: "next",
+});
+```
+
+- **`allowed` decides everything.** Answer for the `userId` that you are handed, which can be the future owner and not the caller. Give back only references of this tenant. Whoever may `change` a record must also be one who may `read` it.
+- **Run `duties.remind(ctx)` once a day for each workspace,** as a service. Without it no reminder comes for a later day. A duty that is added in the context of a legal entity belongs to it, so run it for each of them too.
+- **Look at what `remind` gives back.** `unseen` names duties whose owner may no longer see the record: nobody was told, so assign them anew. `failed` names what went wrong, such as the list of one State; the rest was done.
+- **On a screen, give `upcoming` an `until` or an `ownerId`.** It searches until the page is full, and asks your rule once for each 200 duties.
+- **A person who leaves:** their duties stay with them. Find them with `upcoming({ ownerId })` and use `assign`.
+- **Holidays:** you give the list, with the years it covers. For a year that is missing, the turn keeps the day of its rule and has `awaitsCalendar: true`; say so on the screen. `remind` moves it once the list is there.
+- **`title` and `note` are confidential.** The inbox item says only that a duty is due; `inboxTitle` can change these words, but keep the agreement out of them.
+- **LawDocs:** move `clm.duty` and `clm.duty_turn` over when it suits you; nothing forces you.
+
+`nextDue` and `eventDue` take `calendar` and `onHoliday` as well. A year that is missing gives `RecurrenceError` with `calendar_year_missing`. Last year's list is needed only in the first days of January.
+
+**`ObligationLibrary`: two changes without any work for you.** A daily, weekly or fortnightly rule with a long time to act, such as weekly with 45 days, left turns out. Now each one comes, so such a row gets more tasks than before. And with `holidayListCalendar`, a missing year does not stop anybody from completing a task; run `schedule` once the new list is there, and the next task comes.
 
 **A QR code in a PDF (PR-UDF-162).** A new block for `toPdf`, `renderPdf` and `blocksToHtml`. There is no new dependency.
 
