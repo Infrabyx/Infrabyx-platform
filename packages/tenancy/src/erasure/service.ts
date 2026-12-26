@@ -1,0 +1,1241 @@
+// Erasing accounts, stored files and workspaces (docs/phases/R1-deletion-plan.md, approved
+// 24 Dec 2026; R1-D-667; IPB-02-24, -80, -81). This is what all kinds share; what one kind erases is
+// its `ErasureHandler`. The way of an erasure, each step checked again by PostgreSQL (tenancy/0051):
+//   request   one person asks; every owner is told.
+//   approve   others approve, each with a fresh proof; the wait begins with the last one: 72 hours,
+//             seven days for a workspace.
+//   close     after the wait one of them closes the data. Nobody signs in and nothing is processed.
+//   start     30 days later one of them starts the purge, after its entry in the register outside
+//             the database was written.
+//   run       the job carries it on in batches, each with the checks again and under the lock that
+//             placing a hold takes too. It ends with a signed report, as done or as incomplete.
+//   cancel    until the start, by who asked, any owner or a security officer, alone.
+// Off unless the platform setting and the product's own option both name the same decision.
+import {
+  ERASURE_CLOSED_DAYS,
+  ERASURE_KINDS,
+  ERASURE_LAPSE_DAYS,
+  ERASURE_NOTICE_HOURS,
+  ERASURE_RULES,
+  ErasureRequestInput,
+  type Erasure,
+  type ErasureChecks,
+  type ErasureEndState,
+  type ErasureHandler,
+  type ErasureKind,
+  type ErasureNoticeKind,
+  type ErasureNotice,
+  type ErasurePlace,
+  type ErasureRegisterEntry,
+  type ErasureReport,
+  type ErasureStop,
+  type ErasureWork,
+  type SignedErasureReport,
+} from "@infrabyx/contracts";
+import { IpbError } from "@infrabyx/contracts/errors";
+import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import type { KmsPort, VerifiedClaims } from "@infrabyx/contracts/ports";
+import { canonicalize, newId, signRecord } from "@infrabyx/crypto";
+import { PLATFORM_TENANT_ID } from "../context.js";
+import { ConflictError, NotFoundError } from "../errors.js";
+import { assertFreshSignIn } from "../fresh-proof.js";
+import { assertHardwarePasskey } from "../hardware-passkey.js";
+import { platformPersonIn } from "../platform-people.js";
+import {
+  ERASURE_CHECKER_ROLES,
+  callerListed,
+  erasureAskerRoles,
+  listedPeople,
+  roleHeldBefore,
+  samePersonRef,
+  viaOf,
+  type ErasurePerson,
+  type ErasureVia,
+  type PersonRef,
+} from "./people.js";
+import { erasureRegisterContext, type ErasureRegister } from "./register.js";
+import { erasureDecision, type ErasureSwitch } from "./switch.js";
+
+export interface ErasureOptions {
+  kernel: MutationKernel;
+  audit: AuditSink;
+  product: string;
+  /** The product's own switch: for each kind, the owner's recorded decision. Empty: all off. */
+  enabled: Readonly<Partial<Record<ErasureKind, string>>>;
+  /** The platform's switch (`erasureSwitch`). */
+  switch: ErasureSwitch;
+  handlers: Readonly<Partial<Record<ErasureKind, ErasureHandler>>>;
+  /** All three, or nothing can be asked for. */
+  checks: ErasureChecks;
+  register: ErasureRegister;
+  /** Signs the report. */
+  kms: KmsPort;
+  signingKeyId: string;
+  /** How long backups are kept, with the write-ahead log and every copy at a second provider. */
+  backupDays: number;
+  /** Longer than the 72 hours, for the kinds that allow it. */
+  waitHours?: number;
+  /**
+   * Tells every owner of the tenant and the people concerned. True only when each of them was reached;
+   * otherwise the job asks again. Without the message neither the closing nor the purge goes on.
+   */
+  notify(n: ErasureNotice): Promise<boolean>;
+  /** The active people of a tenant, for a product that keeps them outside `tenancy.membership`. */
+  people?(tenantId: string): Promise<ErasurePerson[]>;
+  /** Whether two accounts belong to one human being, as far as the product knows. */
+  samePerson?(a: PersonRef, b: PersonRef): Promise<boolean>;
+  now?: () => number;
+}
+
+interface Row {
+  id: string;
+  tenant_id: string;
+  kind: ErasureKind;
+  product: string;
+  decision: string;
+  targets: string[];
+  requested_by: string;
+  requested_subject: string | null;
+  requested_via: ErasureVia;
+  requested_at: Date;
+  checkers: number;
+  wait_hours: number;
+  backup_days: number;
+  plan: ErasurePlace[];
+  opens_at: Date | null;
+  told_request_at: Date | null;
+  told_close_at: Date | null;
+  told_purge_at: Date | null;
+  closed_at: Date | null;
+  closed_by: string | null;
+  purge_at: Date | null;
+  started_at: Date | null;
+  started_by: string | null;
+  register_no: string | null;
+  cutoff: Date | null;
+  held_at: Date | null;
+  held_why: ErasureStop | null;
+  ended_at: Date | null;
+  end_state: ErasureEndState | null;
+  report: SignedErasureReport | null;
+  repeated: boolean;
+}
+interface Approval {
+  erasure_id: string;
+  person_id: string;
+  subject: string | null;
+  via: ErasureVia;
+  role: string;
+  role_since: Date | null;
+  proof_at: Date;
+  approved_at: Date;
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const PLACE = /^[a-z][a-z0-9_.:-]{0,127}$/;
+const date = (d: Date | null) => (d === null ? null : new Date(d));
+const refuse = (
+  code: "IPB-SEC-005" | "IPB-SEC-007" | "IPB-SEC-008" | "IPB-SEC-022",
+  detail: string,
+  refusal: string,
+) => new IpbError(code, { detail, meta: { refusal } });
+
+/**
+ * The lock that placing a legal hold and erasing a batch share: take it in the transaction that places
+ * the hold, before the hold is written. It ends with the transaction.
+ */
+export async function lockErasures(tx: Tx): Promise<void> {
+  await tx.query("select tenancy.erasure_lock()");
+}
+
+const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
+  id: r.id,
+  tenantId: r.tenant_id,
+  kind: r.kind,
+  product: r.product,
+  decision: r.decision,
+  targets: r.targets,
+  state:
+    r.end_state ??
+    (r.started_at
+      ? r.held_at
+        ? "held"
+        : "running"
+      : r.closed_at
+        ? "closed"
+        : r.opens_at
+          ? "approved"
+          : "requested"),
+  requestedBy: r.requested_by,
+  requestedAt: new Date(r.requested_at),
+  checkers: r.checkers,
+  approvals: approvals
+    .filter((a) => a.erasure_id === r.id)
+    .map((a) => ({ by: a.person_id, via: a.via, role: a.role, at: new Date(a.approved_at) })),
+  opensAt: date(r.opens_at),
+  closedAt: date(r.closed_at),
+  purgeAt: date(r.purge_at),
+  startedAt: date(r.started_at),
+  heldWhy: r.held_why,
+  endedAt: date(r.ended_at),
+  plan: r.plan,
+  report: r.report,
+  repeated: r.repeated,
+});
+
+export class Erasures {
+  constructor(private readonly o: ErasureOptions) {
+    if (!/^[a-z][a-z0-9_-]{0,62}$/.test(o.product))
+      throw new RangeError("the product's id is needed");
+    if (!(Number.isInteger(o.backupDays) && o.backupDays >= 0 && o.backupDays <= 3650))
+      throw new RangeError("backupDays: how many days backups are kept, 0 to 3,650");
+    if (
+      o.waitHours !== undefined &&
+      !(Number.isInteger(o.waitHours) && o.waitHours >= 72 && o.waitHours <= 8760)
+    )
+      throw new RangeError("the wait is 72 to 8,760 hours");
+    for (const k of ["hold", "openRequest", "retention"] as const)
+      if (typeof o.checks?.[k] !== "function") throw new TypeError(`the check ${k} is missing`);
+    if (typeof o.notify !== "function") throw new TypeError("the people concerned have to be told");
+  }
+
+  private now(): number {
+    return this.o.now?.() ?? Date.now();
+  }
+
+  // ---- reading
+
+  async get(caller: KernelContext, tenantId: string, id: string): Promise<Erasure> {
+    const ctx = this.reader(caller, tenantId);
+    return this.o.kernel.read(ctx, async (tx) => {
+      const { row, approvals } = await this.load(tx, id);
+      return view(row, approvals);
+    });
+  }
+
+  /** The newest first; at most 200. */
+  async list(caller: KernelContext, tenantId: string): Promise<Erasure[]> {
+    const ctx = this.reader(caller, tenantId);
+    return this.o.kernel.read(ctx, async (tx) => {
+      const rows = (
+        await tx.query<Row>(
+          "select * from tenancy.erasure order by requested_at desc, id desc limit 200",
+        )
+      ).rows;
+      const approvals = (
+        await tx.query<Approval>(
+          "select * from tenancy.erasure_approval where erasure_id = any($1::text[]) order by approved_at",
+          [rows.map((r) => r.id)],
+        )
+      ).rows;
+      return rows.map((r) => view(r, approvals));
+    });
+  }
+
+  private reader(caller: KernelContext, tenantId: string): KernelContext {
+    const ctx = this.inTenant(caller, tenantId);
+    const roles = [
+      ...ERASURE_CHECKER_ROLES[viaOf(ctx)],
+      ...(ctx.scope === "platform" ? ["PLT_DPO"] : []),
+    ];
+    if (!roles.some((r) => ctx.principal.roles.includes(r)))
+      throw refuse(
+        "IPB-SEC-005",
+        "erasures are shown to owners, administrators and checkers",
+        "role",
+      );
+    return ctx;
+  }
+
+  // ---- the steps of people
+
+  async request(caller: KernelContext, input: ErasureRequestInput): Promise<Erasure> {
+    const i = ErasureRequestInput.parse(input);
+    const ctx = this.inTenant(caller, i.tenantId);
+    const via = viaOf(ctx);
+    if (i.kind === "workspace" && (i.targets.length !== 1 || i.targets[0] !== i.tenantId))
+      throw new RangeError("a workspace is asked for by its own id alone");
+    if (i.kind === "account" && i.targets.length !== 1)
+      throw new RangeError("one account is asked for at a time");
+    const decision = await this.on(i.kind);
+    const handler = this.handler(i.kind);
+    await this.o.register.assertInStep();
+    const me = await this.listed(ctx);
+    await this.notAuthor(me);
+    const role = roleHeldBefore(
+      me,
+      this.held(ctx, erasureAskerRoles(i.kind, via)),
+      new Date(this.now()),
+    );
+    if (!role) throw refuse("IPB-SEC-005", "you may not ask for this erasure", "role");
+    const id = newId("ers");
+    const rule = ERASURE_RULES[i.kind];
+    const wait = rule.waitFixed ? rule.waitHours : Math.max(rule.waitHours, this.o.waitHours ?? 0);
+    const work: ErasureWork = { id, tenantId: i.tenantId, targets: i.targets, cutoff: null };
+    const made = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        await this.clear(tx, i.kind, work);
+        const twice = await tx.query(
+          "select 1 from tenancy.erasure where ended_at is null and (kind = 'workspace' or (kind = $1 and targets && $2::text[])) limit 1",
+          [i.kind, i.targets],
+        );
+        if (twice.rows.length) throw new ConflictError("an erasure of this is open already");
+        const plan = checkPlaces(await handler.plan(tx, work));
+        const row = (
+          await tx.query<Row>(
+            `insert into tenancy.erasure
+               (id, tenant_id, kind, product, decision, targets, requested_by, requested_subject,
+                requested_via, checkers, wait_hours, backup_days, plan)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb) returning *`,
+            [
+              id,
+              i.tenantId,
+              i.kind,
+              this.o.product,
+              decision,
+              i.targets,
+              ctx.principal.id,
+              ctx.principal.subject ?? me.subject,
+              via,
+              rule.checkers,
+              wait,
+              this.o.backupDays,
+              JSON.stringify(plan),
+            ],
+          )
+        ).rows[0]!;
+        await this.ledger(tx, "request", row, {
+          kind: i.kind,
+          decision,
+          targets: i.targets.length,
+          role: role.role,
+          places: plan.map(({ place, does, count }) => ({ place, does, count })),
+        });
+        return row;
+      },
+      { action: "tenancy.erasure.request" },
+    );
+    await this.tell(ctx, made, "requested");
+    return this.get(caller, i.tenantId, id);
+  }
+
+  async approve(
+    caller: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
+    const ctx = this.inTenant(caller, at.tenantId);
+    const proofAt = this.proof(caller, claims);
+    const before = await this.peek(ctx, at.id);
+    await this.still(before);
+    const via = viaOf(ctx);
+    const me = await this.listed(ctx);
+    const authors = await this.notAuthor(me);
+    const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
+    for (const other of [asker, ...before.approvals.map(approver)])
+      if (await this.same(me, other))
+        throw refuse("IPB-SEC-007", "each person of an erasure is another one", "same_person");
+    const role = roleHeldBefore(
+      me,
+      this.held(ctx, ERASURE_CHECKER_ROLES[via]),
+      new Date(before.row.requested_at),
+    );
+    if (!role)
+      throw refuse(
+        "IPB-SEC-005",
+        "a checker held the role before the request was made",
+        "role_since",
+      );
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row, approvals } = await this.load(tx, at.id, true);
+        if (row.ended_at || row.opens_at)
+          throw new ConflictError("it no longer waits for an approval");
+        if (+row.requested_at + ERASURE_LAPSE_DAYS * DAY <= this.now())
+          throw new ConflictError("the request has lapsed");
+        await this.clear(tx, row.kind, this.work(row));
+        if (via === "platform") {
+          const free = await this.platformPlaces(ctx, tx, row, asker, authors);
+          if (approvals.filter((a) => a.via === "platform").length >= free)
+            throw refuse(
+              "IPB-SEC-005",
+              "the workspace has checkers of its own; the platform fills only the missing places",
+              "own_checkers_first",
+            );
+        }
+        await tx.query(
+          `insert into tenancy.erasure_approval
+             (erasure_id, tenant_id, person_id, subject, via, role, role_since, proof_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            row.id,
+            row.tenant_id,
+            ctx.principal.id,
+            ctx.principal.subject ?? me.subject,
+            via,
+            role.role,
+            role.since,
+            proofAt,
+          ],
+        );
+        const full = approvals.length + 1 >= row.checkers;
+        if (full)
+          await tx.query(
+            `update tenancy.erasure e set opens_at = (select max(a.approved_at) from tenancy.erasure_approval a
+                 where a.erasure_id = e.id) + make_interval(hours => e.wait_hours) where e.id = $1`,
+            [row.id],
+          );
+        await this.ledger(tx, "approve", row, { via, role: role.role, complete: full });
+      },
+      { action: "tenancy.erasure.approve" },
+    );
+    return this.get(caller, at.tenantId, at.id);
+  }
+
+  /** After the wait: nobody signs in, and nothing is shown, sent or processed from here on. */
+  async close(
+    caller: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
+    const ctx = this.inTenant(caller, at.tenantId);
+    this.proof(caller, claims);
+    const before = await this.peek(ctx, at.id);
+    await this.still(before);
+    await this.everybody(ctx, before);
+    this.mine(ctx, before);
+    const r = before.row;
+    if (!r.opens_at || r.closed_at) throw new ConflictError("the data cannot be closed now");
+    this.open(r.opens_at);
+    this.told(r.told_request_at && r.told_close_at);
+    const row = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const now = await this.load(tx, at.id, true);
+        await this.clear(tx, now.row.kind, this.work(now.row));
+        const done = await this.step(
+          tx,
+          `update tenancy.erasure set closed_at = clock_timestamp(), closed_by = $2,
+                  purge_at = clock_timestamp() + make_interval(days => $3)
+            where id = $1 and closed_at is null and ended_at is null returning *`,
+          [at.id, ctx.principal.id, ERASURE_CLOSED_DAYS],
+        );
+        await this.handler(done.kind).close(tx, this.work(done));
+        await this.ledger(tx, "close", done, { purge_at: new Date(done.purge_at!).toISOString() });
+        return done;
+      },
+      { action: "tenancy.erasure.close" },
+    );
+    await this.say(row, "closed");
+    return this.get(caller, at.tenantId, at.id);
+  }
+
+  /** 30 days after the closing: the purge begins, and from here on nothing brings it back. */
+  async start(
+    caller: KernelContext,
+    claims: VerifiedClaims,
+    at: { tenantId: string; id: string },
+  ): Promise<Erasure> {
+    const ctx = this.inTenant(caller, at.tenantId);
+    const proofAt = this.proof(caller, claims);
+    const before = await this.peek(ctx, at.id);
+    await this.still(before);
+    const evidence = await this.everybody(ctx, before);
+    this.mine(ctx, before);
+    const r = before.row;
+    if (!r.closed_at || !r.purge_at || r.started_at)
+      throw new ConflictError("the purge cannot be started now");
+    this.open(r.purge_at);
+    this.told(r.told_purge_at);
+    // Everything that could refuse is asked before the entry is written, and again after it.
+    const extra = await this.o.kernel.read(ctx, async (tx) => {
+      await this.clear(tx, r.kind, this.work(r));
+      return (await this.handler(r.kind).registerExtra?.(tx, this.work(r))) ?? {};
+    });
+    const cutoff = new Date(this.now());
+    const { no, entry } = await this.o.register.append({
+      phase: "open",
+      erasure_id: r.id,
+      tenant_id: r.tenant_id,
+      kind: r.kind,
+      product: r.product,
+      decision: r.decision,
+      targets: r.targets,
+      cutoff: cutoff.toISOString(),
+      evidence: {
+        ...evidence,
+        started: {
+          by: ctx.principal.id,
+          at: cutoff.toISOString(),
+          proof_at: proofAt.toISOString(),
+        },
+        plan: r.plan,
+        backup_days: r.backup_days,
+      },
+      extra,
+    });
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const now = await this.load(tx, at.id, true);
+        await this.clear(tx, now.row.kind, this.work(now.row));
+        const row = await this.step(
+          tx,
+          `update tenancy.erasure set started_at = clock_timestamp(), started_by = $2, register_no = $3, cutoff = $4
+            where id = $1 and started_at is null and ended_at is null returning *`,
+          // An entry of an earlier try keeps its cut-off: nothing newer than that is touched.
+          [at.id, ctx.principal.id, no, new Date(entry.cutoff!)],
+        );
+        await this.ledger(tx, "start", row, { register_no: no, cutoff: entry.cutoff });
+      },
+      { action: "tenancy.erasure.start" },
+    );
+    return this.get(caller, at.tenantId, at.id);
+  }
+
+  /** Until the start: who asked, any owner or a security officer, alone, also when it is switched off. */
+  async cancel(
+    caller: KernelContext,
+    at: { tenantId: string; id: string },
+    claims?: VerifiedClaims,
+  ): Promise<Erasure> {
+    const ctx = this.inTenant(caller, at.tenantId);
+    const p = ctx.principal;
+    if (p.type !== "user" || ctx.act || ctx.breakGlassGrantId || ctx.elevationGrantId)
+      throw refuse("IPB-SEC-005", "a person cancels in their own name", "not_a_person");
+    const before = await this.peek(ctx, at.id);
+    const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
+    if (
+      !samePersonRef(p, asker) &&
+      !p.roles.includes(viaOf(ctx) === "platform" ? "PLT_SECURITY_OFFICER" : "ORG_OWNER")
+    )
+      throw refuse("IPB-SEC-005", "who asked, an owner or a security officer cancels", "role");
+    // Opening closed data again asks for a fresh proof.
+    if (before.row.closed_at) {
+      if (!claims) throw refuse("IPB-SEC-005", "sign in again to open the data", "fresh_sign_in");
+      this.proof(caller, claims);
+    }
+    const row = await this.finish(ctx, "cancel", at.id, "cancelled");
+    if (!row) throw new ConflictError("the purge has started, or it has ended already");
+    return this.get(caller, at.tenantId, at.id);
+  }
+
+  /** End what has not started, and open again what was closed. */
+  private async finish(
+    ctx: KernelContext,
+    action: "cancel" | "lapse",
+    id: string,
+    state: "cancelled" | "lapsed",
+  ): Promise<Row | null> {
+    const row = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row: old } = await this.load(tx, id, true);
+        if (old.started_at || old.ended_at) {
+          await this.ledger(tx, `${action}.refused`, old, {});
+          return null;
+        }
+        const done = await this.step(
+          tx,
+          `update tenancy.erasure set ended_at = clock_timestamp(), ended_by = $2, end_state = $3
+            where id = $1 returning *`,
+          [id, ctx.principal.id, state],
+        );
+        if (old.closed_at) await this.handler(old.kind).reopen(tx, this.work(old));
+        await this.ledger(tx, action, done, { reopened: old.closed_at !== null });
+        return done;
+      },
+      { action: `tenancy.erasure.${action}` },
+    );
+    if (!row) return null;
+    // An entry of a start that was refused half-way must not be repeated after a restore. The job
+    // closes it when this fails.
+    await this.o.register.close(id, state).catch(() => undefined);
+    await this.say(row, state);
+    return row;
+  }
+
+  // ---- the job
+
+  /**
+   * One round for a tenant, in the job's own context (`TenantSweep`): messages, lapses, and the purges
+   * that a person started. `batches`: at most this many in this round. One that fails does not hold up
+   * the others; the first error is thrown at the end, and the next round goes on where it stopped.
+   */
+  async run(
+    ctx: KernelContext,
+    o: { batches?: number; size?: number } = {},
+  ): Promise<Array<{ id: string; state: string; batches: number }>> {
+    if (ctx.tenantId === PLATFORM_TENANT_ID) return [];
+    const open = (
+      await this.o.kernel.read(ctx, (tx) =>
+        tx.query<Row>(
+          "select * from tenancy.erasure where ended_at is null order by requested_at, id",
+        ),
+      )
+    ).rows;
+    let left = o.batches ?? 100;
+    const out: Array<{ id: string; state: string; batches: number }> = [];
+    const errors: unknown[] = [];
+    for (const r of open)
+      try {
+        const did = r.started_at
+          ? await this.purge(ctx, r, left, o.size ?? 500)
+          : { state: await this.wait(ctx, r), batches: 0 };
+        left -= did.batches;
+        out.push({ id: r.id, ...did });
+      } catch (e) {
+        errors.push(e);
+      }
+    if (errors.length) throw errors[0];
+    return out;
+  }
+
+  private async wait(ctx: KernelContext, r: Row): Promise<string> {
+    const now = this.now();
+    const from = r.purge_at ?? r.opens_at ?? r.requested_at;
+    if (now >= +from + ERASURE_LAPSE_DAYS * DAY)
+      return (await this.finish(ctx, "lapse", r.id, "lapsed")) ? "lapsed" : "running";
+    if (!r.told_request_at) await this.tell(ctx, r, "requested");
+    // A day before it is due, so that one failure does not move the date.
+    const soon = (d: Date | null) => d && now >= +d - (ERASURE_NOTICE_HOURS + 24) * HOUR;
+    if (!r.closed_at && !r.told_close_at && soon(r.opens_at)) await this.tell(ctx, r, "closing");
+    if (r.closed_at && !r.told_purge_at && soon(r.purge_at)) await this.tell(ctx, r, "purging");
+    return "waiting";
+  }
+
+  private async purge(
+    ctx: KernelContext,
+    r: Row,
+    most: number,
+    size: number,
+  ): Promise<{ state: string; batches: number }> {
+    if (!(Number.isInteger(size) && size >= 1 && size <= 10_000))
+      throw new RangeError("a batch has 1 to 10,000");
+    const handler = this.handler(r.kind);
+    let batches = 0;
+    for (const { place } of r.plan.filter((p) => p.does === "erase"))
+      for (;;) {
+        if (batches >= most) return { state: "running", batches };
+        const step = await this.batch(ctx, r, handler, place, size);
+        if (step === "held") return { state: "held", batches };
+        if (step === "over") break;
+        batches++;
+        if (step === "finished") break;
+      }
+    return { state: await this.end(ctx, r.id, handler), batches };
+  }
+
+  /** Why nothing may go on now, or null. Asked again before every batch. */
+  private async stop(tx: Tx, r: Row, on: boolean): Promise<ErasureStop | null> {
+    return on ? this.obstacle(tx, r.kind, this.work(r)) : "switched_off";
+  }
+
+  private async batch(
+    ctx: KernelContext,
+    r: Row,
+    handler: ErasureHandler,
+    place: string,
+    size: number,
+  ): Promise<"held" | "over" | "more" | "finished"> {
+    const on = await this.on(r.kind, r.decision).then(
+      () => true,
+      () => false,
+    );
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row } = await this.load(tx, r.id, true);
+        const had = (
+          await tx.query<{ finished: boolean }>(
+            "select finished from tenancy.erasure_step where erasure_id = $1 and place = $2",
+            [r.id, place],
+          )
+        ).rows[0];
+        const why = await this.stop(tx, row, on);
+        if (why !== row.held_why)
+          await tx.query(
+            `update tenancy.erasure set held_why = $2, held_at = case when $2::text is null then null
+                else clock_timestamp() end where id = $1`,
+            [r.id, why],
+          );
+        if (why) {
+          await this.ledger(tx, "hold", row, { why });
+          return "held";
+        }
+        if (had?.finished || row.ended_at) {
+          await this.ledger(tx, "batch", row, { place, erased: 0 });
+          return "over";
+        }
+        const did = await handler.eraseBatch(tx, {
+          ...this.work(row),
+          cutoff: new Date(row.cutoff!),
+          place,
+          size,
+        });
+        if (!(Number.isInteger(did.erased) && did.erased >= 0))
+          throw new TypeError(`the handler gave no count for ${place}`);
+        await tx.query(
+          `insert into tenancy.erasure_step as s (erasure_id, tenant_id, place, erased, finished)
+           values ($1, $2, $3, $4, $5) on conflict (erasure_id, place)
+           do update set erased = s.erased + excluded.erased, finished = excluded.finished`,
+          [r.id, row.tenant_id, place, did.erased, did.finished === true],
+        );
+        await this.ledger(tx, "batch", row, { place, erased: did.erased });
+        return did.finished === true || did.erased === 0 ? "finished" : "more";
+      },
+      { action: "tenancy.erasure.batch" },
+    );
+  }
+
+  /** Every place is counted again. Only zeros, and what stays for a reason, end as done. */
+  private async end(ctx: KernelContext, id: string, handler: ErasureHandler): Promise<string> {
+    const row = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row: r } = await this.load(tx, id, true);
+        if (r.ended_at || r.held_at) {
+          await this.ledger(tx, "end.refused", r, {});
+          return r;
+        }
+        const left = checkPlaces(await handler.remaining(tx, this.work(r)));
+        const steps = new Map(
+          (
+            await tx.query<{ place: string; erased: string }>(
+              "select place, erased from tenancy.erasure_step where erasure_id = $1",
+              [id],
+            )
+          ).rows.map((s) => [s.place, Number(s.erased)]),
+        );
+        const now = new Date(this.now());
+        // A place of the plan that is not counted any more is no proof that it is empty.
+        const gone = r.plan.filter((p) => !left.some((l) => l.place === p.place));
+        const places: ErasureReport["places"] = [
+          ...left,
+          ...gone.map((p) => ({ ...p, count: null })),
+        ].map((p) => ({
+          place: p.place,
+          does: p.does,
+          erased: steps.get(p.place) ?? 0,
+          left: p.count,
+          ...(p.why ? { why: p.why } : {}),
+        }));
+        const state = places.every((p) => p.does === "stay" || (p.does === "erase" && p.left === 0))
+          ? "done"
+          : "incomplete";
+        const report: ErasureReport = {
+          format: "infrabyx-erasure/1",
+          erasure_id: id,
+          tenant_id: r.tenant_id,
+          kind: r.kind,
+          product: r.product,
+          decision: r.decision,
+          state,
+          started_at: new Date(r.started_at!).toISOString(),
+          ended_at: now.toISOString(),
+          backups_until: new Date(+now + r.backup_days * DAY).toISOString().slice(0, 10),
+          places,
+          register: Number(r.register_no),
+        };
+        const signature = await signRecord(this.o.kms, this.o.signingKeyId, canonicalize(report), {
+          now,
+        });
+        const signed: SignedErasureReport = { report, signature };
+        const done = await this.step(
+          tx,
+          `update tenancy.erasure set ended_at = clock_timestamp(), ended_by = $2, end_state = $3, report = $4::jsonb
+            where id = $1 returning *`,
+          [id, ctx.principal.id, state, JSON.stringify(signed)],
+        );
+        await this.ledger(tx, "end", done, {
+          state,
+          places: places.map(({ place, does, erased, left: l }) => ({
+            place,
+            does,
+            erased,
+            left: l,
+          })),
+        });
+        return done;
+      },
+      { action: "tenancy.erasure.end" },
+    );
+    if (row.end_state === "done" || row.end_state === "incomplete") {
+      // The job closes the entry when this fails (`settleRegister`).
+      await this.o.register.close(id, row.end_state).catch(() => undefined);
+      await this.say(row, "done");
+      return row.end_state;
+    }
+    return row.held_at ? "held" : (row.end_state ?? "running");
+  }
+
+  /**
+   * Once in each round of the job, for all tenants: closes the entries of erasures that have ended and
+   * whose entry a failure left open. `contextFor`: as `TenantSweep.tenantContext`.
+   */
+  async settleRegister(contextFor: (tenantId: string) => KernelContext): Promise<number> {
+    let n = 0;
+    for (const e of await this.o.register.unclosed()) {
+      const r = await this.o.kernel.read(contextFor(e.tenantId), (tx) =>
+        tx.query<{ end_state: ErasureEndState }>(
+          "select end_state from tenancy.erasure where id = $1 and ended_at is not null",
+          [e.erasureId],
+        ),
+      );
+      if (!r.rows[0]) continue;
+      await this.o.register.close(e.erasureId, r.rows[0].end_state);
+      n++;
+    }
+    return n;
+  }
+
+  // ---- after a restore
+
+  /**
+   * Bring back an erasure that the register holds and the restored database does not know: closed, and
+   * ready for the job. For `ErasureRestore`, in the context of a security officer in that tenant.
+   */
+  async repeat(
+    ctx: KernelContext,
+    e: ErasureRegisterEntry,
+  ): Promise<"repeated" | "known" | "no_tenant"> {
+    const id = e.erasure_id!;
+    const ev = e.evidence as {
+      asked: { by: string; subject: string | null; via: ErasureVia; at: string };
+      approved: Array<{
+        by: string;
+        subject: string | null;
+        via: ErasureVia;
+        role: string;
+        role_since: string | null;
+        proof_at: string;
+        at: string;
+      }>;
+      closed: {
+        by: string;
+        at: string;
+        opens_at: string;
+        purge_at: string;
+        told: (string | null)[];
+      };
+      started: { by: string; at: string };
+      wait_hours: number;
+      backup_days: number;
+      plan: ErasurePlace[];
+    };
+    const kind = e.kind!;
+    const handler = this.handler(kind);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const note = async (state: "repeated" | "known" | "no_tenant") => {
+          await this.o.audit.record(tx, {
+            action: "tenancy.erasure.repeat",
+            resourceType: "tenancy.erasure",
+            resourceId: id,
+            after: { state, register_no: e.no },
+          });
+          return state;
+        };
+        const tenant = await tx.query("select 1 from tenancy.tenant where id = $1", [e.tenant_id]);
+        if (!tenant.rows.length) return note("no_tenant");
+        const had = (
+          await tx.query<Row>("select * from tenancy.erasure where id = $1 for update", [id])
+        ).rows[0];
+        if (had?.started_at) return note("known");
+        const [toldRequest, toldClose, toldPurge] = ev.closed.told;
+        const values = [
+          id,
+          ev.closed.opens_at,
+          toldRequest,
+          toldClose,
+          toldPurge,
+          ev.closed.at,
+          ev.closed.by,
+          ev.closed.purge_at,
+          ev.started.by,
+          e.no,
+          e.cutoff,
+        ];
+        if (had)
+          await tx.query(
+            `update tenancy.erasure set opens_at = $2, told_request_at = $3, told_close_at = $4,
+                 told_purge_at = $5, closed_at = $6, closed_by = $7, purge_at = $8, started_by = $9,
+                 register_no = $10, cutoff = $11, started_at = clock_timestamp(), repeated = true where id = $1`,
+            values,
+          );
+        else
+          await tx.query(
+            `insert into tenancy.erasure
+               (id, opens_at, told_request_at, told_close_at, told_purge_at, closed_at, closed_by, purge_at,
+                started_by, register_no, cutoff, started_at, repeated, tenant_id, kind, product, decision,
+                targets, requested_by, requested_subject, requested_via, requested_at, checkers, wait_hours,
+                backup_days, plan)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, clock_timestamp(), true, $12, $13, $14, $15,
+                $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb)`,
+            [
+              ...values,
+              e.tenant_id,
+              kind,
+              e.product,
+              e.decision,
+              e.targets,
+              ev.asked.by,
+              ev.asked.subject,
+              ev.asked.via,
+              ev.asked.at,
+              ERASURE_RULES[kind].checkers,
+              ev.wait_hours,
+              ev.backup_days,
+              JSON.stringify(ev.plan),
+            ],
+          );
+        for (const a of ev.approved)
+          await tx.query(
+            `insert into tenancy.erasure_approval
+               (erasure_id, tenant_id, person_id, subject, via, role, role_since, proof_at, approved_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
+            [id, e.tenant_id, a.by, a.subject, a.via, a.role, a.role_since, a.proof_at, a.at],
+          );
+        await handler.close(tx, {
+          id,
+          tenantId: e.tenant_id!,
+          targets: e.targets!,
+          cutoff: new Date(e.cutoff!),
+        });
+        return note("repeated");
+      },
+      { action: "tenancy.erasure.repeat" },
+    );
+  }
+
+  // ---- shared
+
+  private inTenant(caller: KernelContext, tenantId: string): KernelContext {
+    if (caller.scope === "platform") {
+      if (caller.tenantId !== PLATFORM_TENANT_ID)
+        throw refuse("IPB-SEC-005", "platform staff act from the platform", "scope");
+      return platformPersonIn(caller, tenantId);
+    }
+    if (caller.tenantId !== tenantId || tenantId === PLATFORM_TENANT_ID)
+      throw new NotFoundError("the erasure");
+    return caller;
+  }
+
+  /** The proof of the person: the hardware passkey of platform staff, a fresh sign-in of a tenant's. */
+  private proof(caller: KernelContext, claims: VerifiedClaims): Date {
+    if (viaOf(caller) === "platform") assertHardwarePasskey(caller, claims, this.now());
+    else assertFreshSignIn(caller, claims, this.now());
+    return new Date(claims.auth_time! * 1000);
+  }
+
+  private handler(kind: ErasureKind): ErasureHandler {
+    const h = Object.hasOwn(this.o.handlers, kind) ? this.o.handlers[kind] : undefined;
+    if (!h)
+      throw new IpbError("IPB-PORT-001", {
+        detail: `nothing here erases ${kind}`,
+        meta: { reason: "unsupported" },
+      });
+    return h;
+  }
+
+  /** Both switches, read now. `decision`: the one an open erasure was asked for under. */
+  private async on(kind: ErasureKind, decision?: string): Promise<string> {
+    if (!ERASURE_KINDS.includes(kind)) throw new RangeError("no kind of erasure");
+    const d = erasureDecision(
+      await this.o.switch.decisions(),
+      this.o.product,
+      this.o.enabled,
+      kind,
+    );
+    if (d === null || (decision !== undefined && d !== decision))
+      throw refuse("IPB-SEC-005", "this erasure is switched off", "switched_off");
+    return d;
+  }
+
+  private async still(e: { row: Row }): Promise<void> {
+    if (e.row.ended_at) throw new ConflictError("the erasure has ended");
+    if (e.row.product !== this.o.product) throw new NotFoundError("the erasure");
+    await this.on(e.row.kind, e.row.decision);
+    await this.o.register.assertInStep();
+  }
+
+  private people(ctx: KernelContext, via: ErasureVia): Promise<ErasurePerson[]> {
+    if (via === "tenant" && this.o.people) return this.o.people(ctx.tenantId);
+    return this.o.kernel.read(
+      // The platform's list is not the caller's to read.
+      via === "platform" ? erasureRegisterContext("svc_erasure") : ctx,
+      listedPeople,
+    );
+  }
+
+  private async listed(ctx: KernelContext): Promise<ErasurePerson> {
+    return callerListed(ctx, await this.people(ctx, viaOf(ctx)));
+  }
+
+  /** The roles both the sign-in and the list have to show. */
+  private held(ctx: KernelContext, roles: readonly string[]): string[] {
+    return roles.filter((r) => ctx.principal.roles.includes(r));
+  }
+
+  private async same(a: PersonRef, b: PersonRef): Promise<boolean> {
+    return samePersonRef(a, b) || (await this.o.samePerson?.(a, b)) === true;
+  }
+
+  private async notAuthor(me: PersonRef): Promise<readonly string[]> {
+    const authors = await this.o.switch.authors();
+    for (const id of authors)
+      if (await this.same(me, { id }))
+        throw refuse("IPB-SEC-007", "who changed the switch takes no part", "switch_author");
+    return authors;
+  }
+
+  private work(r: Row): ErasureWork {
+    return { id: r.id, tenantId: r.tenant_id, targets: r.targets, cutoff: date(r.cutoff) };
+  }
+
+  private async obstacle(tx: Tx, kind: ErasureKind, w: ErasureWork): Promise<ErasureStop | null> {
+    for (const [check, why] of [
+      ["hold", "hold"],
+      ["openRequest", "open_request"],
+      ["retention", "retention"],
+    ] as const) {
+      // A check that fails may have broken the transaction, so its error goes up and nothing is erased.
+      const a: unknown = await this.o.checks[check](tx, { ...w, kind });
+      if (a === "stop") return why;
+      if (a !== "clear") return "unknown";
+    }
+    return null;
+  }
+
+  private async clear(tx: Tx, kind: ErasureKind, w: ErasureWork): Promise<void> {
+    const why = await this.obstacle(tx, kind, w);
+    if (why)
+      throw refuse(
+        "IPB-SEC-022",
+        "a legal hold, an open request or a legal retention period stops this erasure",
+        why,
+      );
+  }
+
+  /** How many places of this erasure the tenant's own people cannot fill. */
+  private async platformPlaces(
+    ctx: KernelContext,
+    tx: Tx,
+    r: Row,
+    asker: PersonRef,
+    authors: readonly string[],
+  ): Promise<number> {
+    const people = this.o.people ? await this.o.people(ctx.tenantId) : await listedPeople(tx);
+    const own: ErasurePerson[] = [];
+    next: for (const p of people) {
+      if (!roleHeldBefore(p, ERASURE_CHECKER_ROLES.tenant, new Date(r.requested_at))) continue;
+      if (authors.some((id) => samePersonRef(p, { id }))) continue;
+      for (const other of [asker, ...own]) if (await this.same(p, other)) continue next;
+      own.push(p);
+    }
+    return Math.max(0, r.checkers - own.length);
+  }
+
+  /** Whoever asked and approved is still active and still holds the role; what the register keeps. */
+  private async everybody(
+    ctx: KernelContext,
+    e: { row: Row; approvals: Approval[] },
+  ): Promise<Record<string, unknown>> {
+    const { row, approvals } = e;
+    const at = new Date(row.requested_at);
+    const lists: Partial<Record<ErasureVia, ErasurePerson[]>> = {};
+    const authors = await this.o.switch.authors();
+    const check = async (ref: PersonRef, via: ErasureVia, roles: readonly string[]) => {
+      lists[via] ??= await this.people(ctx, via);
+      const p = lists[via].find((x) => samePersonRef(x, ref));
+      if (!p || !roleHeldBefore(p, roles, at) || authors.some((id) => samePersonRef(p, { id })))
+        throw refuse(
+          "IPB-SEC-005",
+          "somebody who asked or approved is no longer active in that role; ask again",
+          "people_changed",
+        );
+    };
+    await check(
+      { id: row.requested_by, subject: row.requested_subject },
+      row.requested_via,
+      erasureAskerRoles(row.kind, row.requested_via),
+    );
+    if (approvals.length < row.checkers)
+      throw refuse("IPB-SEC-005", "not every checker has approved", "approvals");
+    for (const a of approvals) await check(approver(a), a.via, ERASURE_CHECKER_ROLES[a.via]);
+    const time = (d: Date | null) => (d === null ? null : new Date(d).toISOString());
+    return {
+      asked: {
+        by: row.requested_by,
+        subject: row.requested_subject,
+        via: row.requested_via,
+        at: time(row.requested_at),
+      },
+      approved: approvals.map((a) => ({
+        by: a.person_id,
+        subject: a.subject,
+        via: a.via,
+        role: a.role,
+        role_since: time(a.role_since),
+        proof_at: time(a.proof_at),
+        at: time(a.approved_at),
+      })),
+      closed: {
+        by: row.closed_by,
+        at: time(row.closed_at),
+        opens_at: time(row.opens_at),
+        purge_at: time(row.purge_at),
+        told: [time(row.told_request_at), time(row.told_close_at), time(row.told_purge_at)],
+      },
+      wait_hours: row.wait_hours,
+    };
+  }
+
+  private mine(ctx: KernelContext, e: { approvals: Approval[] }): void {
+    if (!e.approvals.some((a) => a.via === viaOf(ctx) && a.person_id === ctx.principal.id))
+      throw refuse("IPB-SEC-005", "one of those who approved does this", "not_a_checker");
+  }
+
+  private open(from: Date): void {
+    if (this.now() < +from)
+      throw refuse("IPB-SEC-008", `the wait ends at ${new Date(from).toISOString()}`, "wait");
+    if (this.now() >= +from + ERASURE_LAPSE_DAYS * DAY)
+      throw new ConflictError("the approval has lapsed; ask again");
+  }
+
+  private told(at: Date | null): void {
+    if (!at || +at + ERASURE_NOTICE_HOURS * HOUR > this.now())
+      throw refuse(
+        "IPB-SEC-008",
+        `the people concerned are told ${ERASURE_NOTICE_HOURS} hours before`,
+        "notice",
+      );
+  }
+
+  private async load(
+    tx: Tx,
+    id: string,
+    lock = false,
+  ): Promise<{ row: Row; approvals: Approval[] }> {
+    const row = (
+      await tx.query<Row>(
+        `select * from tenancy.erasure where id = $1${lock ? " for update" : ""}`,
+        [id],
+      )
+    ).rows[0];
+    if (!row) throw new NotFoundError("the erasure");
+    const approvals = (
+      await tx.query<Approval>(
+        "select * from tenancy.erasure_approval where erasure_id = $1 order by approved_at, person_id",
+        [id],
+      )
+    ).rows;
+    return { row, approvals };
+  }
+  private peek(ctx: KernelContext, id: string) {
+    return this.o.kernel.read(ctx, (tx) => this.load(tx, id));
+  }
+
+  private async step(tx: Tx, sql: string, values: readonly unknown[]): Promise<Row> {
+    const row = (await tx.query<Row>(sql, values)).rows[0];
+    if (!row) throw new ConflictError("the erasure has changed in the meantime");
+    return row;
+  }
+
+  private async ledger(
+    tx: Tx,
+    step: string,
+    r: Row,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    await this.o.audit.record(tx, {
+      action: `tenancy.erasure.${step}`,
+      resourceType: "tenancy.erasure",
+      resourceId: r.id,
+      after: detail,
+    });
+  }
+
+  private notice(r: Row, notice: ErasureNoticeKind): ErasureNotice {
+    const closes = date(r.closed_at ?? r.opens_at);
+    return {
+      notice,
+      erasureId: r.id,
+      tenantId: r.tenant_id,
+      kind: r.kind,
+      targets: r.targets,
+      closesAt: closes,
+      purgesAt: date(r.purge_at) ?? (closes && new Date(+closes + ERASURE_CLOSED_DAYS * DAY)),
+    };
+  }
+
+  /** A message that nothing waits for. */
+  private async say(r: Row, notice: ErasureNoticeKind): Promise<boolean> {
+    try {
+      return (await this.o.notify(this.notice(r, notice))) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A message that has to be sent before the next step; noted only when everybody was reached. */
+  private async tell(
+    ctx: KernelContext,
+    r: Row,
+    notice: "requested" | "closing" | "purging",
+  ): Promise<void> {
+    if (!(await this.say(r, notice))) return;
+    const column = {
+      requested: "told_request_at",
+      closing: "told_close_at",
+      purging: "told_purge_at",
+    }[notice];
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          `update tenancy.erasure set ${column} = clock_timestamp() where id = $1 and ${column} is null and ended_at is null`,
+          [r.id],
+        );
+        await this.ledger(tx, "tell", r, { notice });
+      },
+      { action: "tenancy.erasure.tell" },
+    );
+  }
+}
+
+const approver = (a: Approval): PersonRef => ({ id: a.person_id, subject: a.subject });
+
+function checkPlaces(places: ErasurePlace[]): ErasurePlace[] {
+  const seen = new Set<string>();
+  for (const p of places) {
+    if (!PLACE.test(p.place) || seen.has(p.place)) throw new TypeError("a place is named once");
+    seen.add(p.place);
+    const counted = Number.isInteger(p.count) && p.count! >= 0;
+    if (
+      !["erase", "stay", "elsewhere"].includes(p.does) ||
+      !(counted || (p.count === null && p.does !== "erase"))
+    )
+      throw new TypeError(`${p.place} has no count`);
+    if (p.does !== "erase" && !p.why?.trim())
+      throw new TypeError(`${p.place} stays without a reason`);
+  }
+  return places.map((p) => ({
+    place: p.place,
+    does: p.does,
+    count: p.count,
+    ...(p.why ? { why: p.why } : {}),
+  }));
+}

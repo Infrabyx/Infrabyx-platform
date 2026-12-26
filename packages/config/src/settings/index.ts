@@ -8,3 +8,4 @@ export * from "./resolve.js";
 export * from "./store.js";
 export * from "./service.js";
 export * from "./guard.js";
+export * from "./authors.js";

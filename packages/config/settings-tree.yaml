@@ -1504,6 +1504,16 @@ keys:
       source: "IPB-02 §02.5",
     }
   - {
+      key: trust.erasure.decisions,
+      tier: PLATFORM,
+      type: "string[]",
+      default: [],
+      change: [PLT_SUPER_ADMIN, PLT_SECURITY_OFFICER],
+      mc: R4,
+      note: "product:kind:decision, such as lawdocs:account:R1-D-700; empty: nothing can be erased; whoever changed or approved it takes no part in an erasure",
+      source: "docs/phases/R1-deletion-plan.md; R1-D-667; IPB-02-80",
+    }
+  - {
       key: trust.ai.allowed_providers,
       tier: TENANT,
       type: "string[]",

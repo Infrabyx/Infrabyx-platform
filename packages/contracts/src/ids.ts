@@ -24,6 +24,8 @@ export const ID_PREFIXES = {
   stv: "effective-dated setting version (config/0007; PR-FBX-15, R1-D-503)",
   run: "seed, job or AI run (IPB-03 §03.2)",
   evt: "internal event",
+  ers: "erasure (tenancy/0051; R1-D-667)",
+  rmk: "mark of a restored database (tenancy/0051; R1-D-667)",
   org: "organisation (Ecosystem Spec §4.1)",
   re: "regulated entity (Ecosystem Spec §4.1)",
   brd: "brand pack (IPB-D-10)",

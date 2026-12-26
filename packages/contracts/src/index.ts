@@ -43,3 +43,4 @@ export {
   type AadhaarNamedFieldFind,
   type FindAadhaarOptions,
 } from "./aadhaar.js";
+export * from "./erasure.js";
