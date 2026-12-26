@@ -1,6 +1,6 @@
 # Fonts embedded by `toPdf`
 
-Noto Sans (Regular, Bold, Italic, Bold Italic) and Noto Sans Math (Regular, the Arrows block only), © 2022 The Noto Project Authors, under the SIL Open Font License 1.1 (`OFL.txt`). Subset once for the platform's PDF writer (OWNER-QUESTIONS #117, R1-D-96); no font is fetched at run time.
+Noto Sans and Noto Serif (each Regular, Bold, Italic, Bold Italic) and Noto Sans Math (Regular, the Arrows block only), © 2022 The Noto Project Authors, under the SIL Open Font License 1.1 (`OFL.txt`). Subset once for the platform's PDF writer (OWNER-QUESTIONS #117, R1-D-96); no font is fetched at run time.
 
 | File                              | Upstream file (unhinted TTF) | Upstream SHA-256                                                   | Subset SHA-256                                                     |
 | --------------------------------- | ---------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
@@ -9,9 +9,15 @@ Noto Sans (Regular, Bold, Italic, Bold Italic) and Noto Sans Math (Regular, the 
 | `NotoSans-Italic.subset.ttf`      | `NotoSans-Italic.ttf`        | `678288f868807d4d64a6f3b51466871d117d915780381ce9d0ed4b3bcbd06d37` | `67abd0e133087532a997ca08453afd8256b6757090d8fca0e85f33267fe3c9ac` |
 | `NotoSans-BoldItalic.subset.ttf`  | `NotoSans-BoldItalic.ttf`    | `3d367743f371f28671d2764e911a53d7c20ec9b6aa8791d059e7090389fc52a5` | `10352e91b18d741a17122425a76e40b39376c613c3150cb0297551f7569ce9be` |
 | `NotoSansMath-Regular.subset.ttf` | `NotoSansMath-Regular.ttf`   | `b127e84699212b6b2ef50aff58e0ebebeec04ffe6db1b9eb9e209c8c3d97b4aa` | `9cd374f6f8b6581ba2bc70e040349962df7e7960cbaef63152503609e908d74c` |
+| `NotoSerif-Regular.subset.ttf`    | `NotoSerif-Regular.ttf`      | `a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1` | `706157ba3298445638ec4c79dea76ba50cc3e59611b0bc01ac66bd6a31ff139b` |
+| `NotoSerif-Bold.subset.ttf`       | `NotoSerif-Bold.ttf`         | `24ad531e6b05ddad8c3d89572d2c93eb86a6b74e652ce7ee3c3e171de68e84c3` | `bed050e331bb786a182812e84770b0d531428a32ed16916f6114f2477e170062` |
+| `NotoSerif-Italic.subset.ttf`     | `NotoSerif-Italic.ttf`       | `c4b3c971741ecdb40f5a443bce754e8fe91efe761b6ea10c92be7c3597cdadc4` | `2de4e27c3bd1d3405b8db5435b7d4d6d93ce4070ab0b6ef8e952581ade3a235a` |
+| `NotoSerif-BoldItalic.subset.ttf` | `NotoSerif-BoldItalic.ttf`   | `1bc4f86502eaa368718f6192bee022ea9a703d5af1c18b7d291212657b63074a` | `ebc09584be053e6ef936a623225525800de2a8037546ece9b12cdf1fba75a21c` |
 
 **Source.** `https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSans/unhinted/ttf/<file>` (Noto Sans Math: `fonts/NotoSansMath/unhinted/ttf/<file>`) at commit `ac9cdcd317b3c34c7578f609189c963c7eeff3c5` (5 Nov 2026); `OFL.txt` from `notofonts/latin-greek-cyrillic`.
 
 **Subset.** fontTools 4.55.3 `pyftsubset <file> --unicodes="U+0020-007E,U+00A0-017F,U+0192,U+02C6,U+02DC,U+2013,U+2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039,U+203A,U+20AC,U+20B9,U+2122,U+2212" --no-hinting --layout-features='' --drop-tables+=GSUB,GPOS,GDEF,DSIG,STAT,MVAR,HVAR,fvar,gvar --name-IDs='*' --name-legacy --name-languages='*' --notdef-outline`: Basic Latin, Latin-1, Latin Extended-A, the WinAnsi punctuation, the euro and the **rupee sign (U+20B9)**, and the minus sign. No layout tables, so no shaping: Indic scripts go through DOCGEN (guide §7ay).
 
 **Arrows fallback (PR-LDC-36, R1-D-129).** Noto Sans lacks the Arrows block, so `toPdf` falls back glyph by glyph to Noto Sans Math for U+2190 to U+21FF only, embedded only when a document uses an arrow. Same commit as above (its Noto Sans Regular matches the SHA-256 recorded here); fontTools 4.55.3 `pyftsubset NotoSansMath-Regular.ttf --unicodes="U+2190-21FF" --no-hinting --layout-features='' --drop-tables+=GSUB,GPOS,GDEF,DSIG,STAT,MVAR,HVAR,fvar,gvar,MATH --name-IDs='*' --name-legacy --name-languages='*' --notdef-outline` (two runs gave the same bytes). There is one style: an arrow in bold or italic text is drawn upright and regular.
+
+**With serifs (PR-LD-43, R1-D-665).** Noto Serif from `fonts/NotoSerif/unhinted/ttf/<file>` at the same commit, subset with the same command. Embedded only when a paper's look asks for it; arrows come from Noto Sans Math there too.

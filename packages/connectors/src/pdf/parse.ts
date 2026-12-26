@@ -27,6 +27,7 @@
 // can run the source as a worker in tests; the build emits plain JavaScript beside it.
 import { deflateSync, inflateSync, constants as zlibConstants } from "node:zlib";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import type { BundleJob } from "./bundle-core.js";
 import type { MarkJob } from "./mark-core.js";
 
 export interface PdfParseLimits {
@@ -60,6 +61,8 @@ export type PdfRefusalCode = "IPB-SEC-010" | "IPB-SEC-013";
 export class PdfRefusal extends Error {
   readonly code: PdfRefusalCode;
   readonly reason: string;
+  /** Which of several files, counted from 0. */
+  file?: number;
   constructor(code: PdfRefusalCode, reason: string, detail: string) {
     super(detail);
     this.code = code;
@@ -815,7 +818,7 @@ function ascii85(b: Uint8Array): Uint8Array | null {
 }
 
 /** PNG (10 to 15) and TIFF (2) predictors, as cross-reference and object streams use them. */
-function predict(data: Uint8Array, parms: PdfDict | null): Uint8Array | null {
+export function predict(data: Uint8Array, parms: PdfDict | null): Uint8Array | null {
   const pred = num(parms?.get("Predictor"), 1);
   if (pred <= 1) return data;
   const colors = num(parms?.get("Colors"), 1);
@@ -1941,6 +1944,14 @@ const MAX_RESOURCES = 10_000;
 /** Four bytes for each dot of it are 2 GiB. */
 const MAX_PICTURE_DOTS = 2 ** 29;
 
+/** Whether a stream is packed in a way that drawing programs know and this parser does not. */
+export function packedOtherwise(doc: Doc, s: PdfStream): boolean {
+  const f = doc.resolve(s.dict.get("Filter"));
+  const names = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) => nameOf(doc.resolve(x)));
+  const other = names.filter((n) => !DECODED.has(n ?? ""));
+  return other.length > 0 && other.every((n) => DRAWN_FILTERS.has(n ?? ""));
+}
+
 /** Looks through the pages named, or all of them. Run it in the worker. */
 export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[] | null): PdfGaps {
   const doc = new Doc(bytes, limits);
@@ -1949,8 +1960,6 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
   const readable = (v: PdfValue): boolean => {
     const s = doc.resolve(v);
     if (!isStream(s)) return false;
-    const f = doc.resolve(s.dict.get("Filter"));
-    const names = (Array.isArray(f) ? f : f === null ? [] : [f]).map((x) => nameOf(doc.resolve(x)));
     try {
       if (doc.decode(s)) return true;
     } catch (e) {
@@ -1958,8 +1967,7 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
       if (e instanceof PdfRefusal && e.code === "IPB-SEC-013") return true;
       throw e;
     }
-    const other = names.filter((n) => !DECODED.has(n ?? ""));
-    return other.length > 0 && other.every((n) => DRAWN_FILTERS.has(n ?? ""));
+    return packedOtherwise(doc, s);
   };
   const out: PdfGaps = {
     pageCount: list.length,
@@ -2004,17 +2012,28 @@ export function pdfGaps(bytes: Uint8Array, limits: PdfParseLimits, only: number[
   return out;
 }
 
-/** For `mark-core.ts`, which imports nothing by itself. */
+/** For the files beside this one, which import nothing by themselves. */
 export const deflate = (b: Uint8Array): Uint8Array => deflateSync(b, { level: 9 });
+/** At most `most` bytes unpacked, and how many of the packed ones that took. */
+export function unpack(b: Uint8Array, most: number): { data: Uint8Array; used: number } {
+  const { buffer, engine } = inflateSync(b, {
+    maxOutputLength: most,
+    finishFlush: zlibConstants.Z_SYNC_FLUSH,
+    info: true,
+  }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+  return { data: buffer, used: engine.bytesWritten };
+}
 
 // ---- worker entry ------------------------------------------------------------------------------
 
 export const PDF_TEXT_WORKER_TASK = "infrabyx-pdf-text";
 export const PDF_MARK_WORKER_TASK = "infrabyx-pdf-mark";
 export const PDF_GAPS_WORKER_TASK = "infrabyx-pdf-gaps";
+export const PDF_BUNDLE_WORKER_TASK = "infrabyx-pdf-bundle";
 
 export type WorkerReply<T = ParsedPdf> =
-  { ok: true; result: T } | { ok: false; code: PdfRefusalCode; reason: string; detail: string };
+  | { ok: true; result: T }
+  | { ok: false; code: PdfRefusalCode; reason: string; detail: string; file?: number };
 
 const job = workerData as {
   task?: unknown;
@@ -2022,23 +2041,29 @@ const job = workerData as {
   limits?: PdfParseLimits;
   plan?: MarkJob;
   pages?: number[];
+  files?: Uint8Array[];
+  bundle?: BundleJob;
 } | null;
 
+/** Whatever went wrong while a file was read, as a refusal that says nothing about its content. */
+export function refusalOf(e: unknown, file?: number): PdfRefusal {
+  const out =
+    e instanceof PdfRefusal
+      ? e
+      : e instanceof RangeError
+        ? limit("a parser limit was reached")
+        : malformed("the file could not be parsed");
+  if (file !== undefined) out.file = file;
+  return out;
+}
 function failed(e: unknown): WorkerReply {
-  if (e instanceof PdfRefusal)
-    return { ok: false, code: e.code, reason: e.reason, detail: e.message };
-  if (e instanceof RangeError)
-    return {
-      ok: false,
-      code: "IPB-SEC-013",
-      reason: "limit",
-      detail: "a parser limit was reached",
-    };
+  const r = refusalOf(e);
   return {
     ok: false,
-    code: "IPB-SEC-010",
-    reason: "malformed",
-    detail: "the file could not be parsed",
+    code: r.code,
+    reason: r.reason,
+    detail: r.message,
+    ...(r.file === undefined ? {} : { file: r.file }),
   };
 }
 
@@ -2062,18 +2087,25 @@ if (!isMainThread && parentPort && job?.bytes && job.limits) {
       reply = failed(e) as WorkerReply<PdfGaps>;
     }
     port.postMessage(reply);
-  } else if (job.task === PDF_MARK_WORKER_TASK && job.plan) {
-    const plan = job.plan;
-    // `.ts` when the source runs under the tests, `.js` once built, as the worker itself.
+  } else {
+    // The files beside this one, loaded when they are needed: `.ts` when the source runs under the
+    // tests, `.js` once built, as the worker itself.
     const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
-    const core = import(new URL(`./mark-core${ext}`, import.meta.url).href) as Promise<
-      typeof import("./mark-core.js")
-    >;
-    core
-      .then(async ({ appendMark }) => {
-        const self = (await import(import.meta.url)) as typeof import("./parse.js");
-        port.postMessage({ ok: true, result: appendMark(self, bytes, limits, plan) });
-      })
+    const beside = <T>(name: string) =>
+      import(new URL(`./${name}${ext}`, import.meta.url).href) as Promise<T>;
+    const work = async (): Promise<unknown> => {
+      const self = await beside<typeof import("./parse.js")>("parse");
+      const marks = await beside<typeof import("./mark-core.js")>("mark-core");
+      const pictures = await beside<typeof import("./picture-core.js")>("picture-core");
+      if (job.task === PDF_MARK_WORKER_TASK && job.plan)
+        return marks.appendMark(self, bytes, limits, job.plan, pictures);
+      if (job.task !== PDF_BUNDLE_WORKER_TASK || !job.files || !job.bundle)
+        throw new Error("no such task");
+      const { bundle } = await beside<typeof import("./bundle-core.js")>("bundle-core");
+      return bundle(self, marks, pictures, job.files, limits, job.bundle);
+    };
+    work()
+      .then((result) => port.postMessage({ ok: true, result }))
       .catch((e: unknown) => port.postMessage(failed(e)));
   }
 }

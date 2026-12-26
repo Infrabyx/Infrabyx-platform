@@ -7,6 +7,7 @@
 //
 // Type imports only: the worker loads this file alone. Erasable TypeScript syntax only.
 import type * as Reader from "./parse.js";
+import type * as Pictures from "./picture-core.js";
 
 type Doc = Reader.Doc;
 type PdfDict = Reader.PdfDict;
@@ -33,6 +34,15 @@ export interface MarkJob extends MarkPlan {
   id: Uint8Array;
   /** Also in large pale letters across the page, for a mark that is drawn into a picture. */
   across?: boolean;
+  /** One place on one page instead of the foot of every page (`stamp`). */
+  at?: {
+    page: number;
+    /** The upper left corner, in parts of the page's sides, and the size of the text in points. */
+    x: number;
+    y: number;
+    size: number;
+    picture?: { bytes: Uint8Array; width: number };
+  };
 }
 
 /** Text size, line height, the distance from the page's edges, and the most lines, in points. */
@@ -41,76 +51,52 @@ const LEAD = 10;
 const EDGE = 10;
 const MAX_LINES = 3;
 
-const latin1 = (s: string) => Buffer.from(s, "latin1");
-const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
-const fixed = (x: number) => (Number.isInteger(x) ? x.toFixed(0) : x.toFixed(5).replace(/0+$/, ""));
+export const latin1 = (s: string) => Buffer.from(s, "latin1");
+export const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
+export const fixed = (x: number) =>
+  Number.isInteger(x) ? x.toFixed(0) : x.toFixed(5).replace(/0+$/, "");
 
-export function appendMark(
+/** A stream object of `data`, packed. */
+export const packed = (r: typeof Reader, dict: string, data: Uint8Array): Uint8Array =>
+  streamOf(`${dict} /Filter /FlateDecode`, r.deflate(data));
+/** A stream object of bytes that are packed already, or as they are. */
+export const streamOf = (dict: string, data: Uint8Array): Uint8Array =>
+  Buffer.concat([
+    latin1(`<< ${dict} /Length ${data.length} >>\nstream\n`),
+    data,
+    latin1("\nendstream"),
+  ]);
+export const pdfName = (s: string): string =>
+  `/${s.replace(/[^A-Za-z0-9_.+*-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, "0")}`)}`;
+/** A value as it is written in a file. */
+export function write(r: typeof Reader, v: PdfValue, maxDepth: number, depth = 0): string {
+  const refuse = (detail: string) => new r.PdfRefusal("IPB-SEC-010", "malformed", detail);
+  if (depth > maxDepth) throw refuse("a dictionary is nested too deeply");
+  const next = (x: PdfValue) => write(r, x, maxDepth, depth + 1);
+  if (v === null) return "null";
+  if (typeof v === "boolean") return String(v);
+  if (typeof v === "number") return fixed(v);
+  if (Array.isArray(v)) return `[${v.map(next).join(" ")}]`;
+  if (v instanceof Map)
+    return `<< ${[...v].map(([k, x]) => `${pdfName(k)} ${next(x)}`).join(" ")} >>`;
+  if (v.k === "name") return pdfName(v.v);
+  if (v.k === "ref") return `${v.n} ${v.g} R`;
+  if (v.k === "str") return `<${Buffer.from(v.v).toString("hex")}>`;
+  throw refuse("a stream stands where a value belongs");
+}
+
+/** Writes the fonts once for the document: the object of each, 0 for one that is not used. */
+export function embedFonts(
   r: typeof Reader,
-  bytes: Uint8Array,
-  limits: Reader.PdfParseLimits,
-  plan: MarkJob,
-): Uint8Array {
-  const doc = new r.Doc(bytes, limits);
-  doc.open();
-  const refuse = (reason: string, detail: string) =>
-    new r.PdfRefusal("IPB-SEC-010", reason, detail);
-  // An update must point at cross-reference data that readers can follow.
-  const prev = doc.startAt;
-  if (doc.rebuilt || prev === null) throw refuse("malformed", "the cross-reference data is broken");
-  const pages = r.pageList(doc);
-  if (!pages.length) throw refuse("malformed", "the document has no page");
-
-  // ---- writing
-  let size = Math.max(r.num(doc.trailer.get("Size")), ...[...doc.xref.keys()].map((n) => n + 1));
-  const chunks: Uint8Array[] = [bytes, latin1("\n")];
-  let at = bytes.length + 1;
-  const entries: Array<{ n: number; g: number; at: number }> = [];
-  const push = (b: Uint8Array) => {
-    chunks.push(b);
-    at += b.length;
-  };
-  const put = (body: string | Uint8Array, id?: { n: number; g: number }): number => {
-    const { n, g } = id ?? { n: size++, g: 0 };
-    entries.push({ n, g, at });
-    push(latin1(`${n} ${g} obj\n`));
-    push(typeof body === "string" ? latin1(body) : body);
-    push(latin1("\nendobj\n"));
-    return n;
-  };
-  const stream = (dict: string, data: Uint8Array) => {
-    const z = r.deflate(data);
-    return Buffer.concat([
-      latin1(`<< ${dict} /Length ${z.length} /Filter /FlateDecode >>\nstream\n`),
-      z,
-      latin1("\nendstream"),
-    ]);
-  };
-  const ref = (n: number, g = 0): PdfValue => ({ k: "ref", n, g });
-  const name = (s: string) =>
-    `/${s.replace(/[^A-Za-z0-9_.+*-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, "0")}`)}`;
-  const write = (v: PdfValue, depth = 0): string => {
-    if (depth > limits.maxDepth)
-      throw refuse("malformed", "a page dictionary is nested too deeply");
-    if (v === null) return "null";
-    if (typeof v === "boolean") return String(v);
-    if (typeof v === "number") return fixed(v);
-    if (Array.isArray(v)) return `[${v.map((x) => write(x, depth + 1)).join(" ")}]`;
-    if (v instanceof Map)
-      return `<< ${[...v].map(([k, x]) => `${name(k)} ${write(x, depth + 1)}`).join(" ")} >>`;
-    if (v.k === "name") return name(v.v);
-    if (v.k === "ref") return `${v.n} ${v.g} R`;
-    if (v.k === "str") return `<${Buffer.from(v.v).toString("hex")}>`;
-    throw refuse("malformed", "a stream stands where a value belongs");
-  };
-
-  // ---- the fonts, once for the document
+  put: (body: string | Uint8Array) => number,
+  plan: MarkPlan,
+): number[] {
   const used = plan.fonts.map(() => new Map<number, [number, number]>());
   for (const [f, g, w, cp] of plan.glyphs) used[f]!.set(g, [w, cp]);
-  const fonts = plan.fonts.map((f, i) => {
+  return plan.fonts.map((f, i) => {
     const glyphs = [...used[i]!].sort((a, b) => a[0] - b[0]);
     if (!glyphs.length) return 0;
-    const file = put(stream(`/Length1 ${f.file.length}`, f.file));
+    const file = put(packed(r, `/Length1 ${f.file.length}`, f.file));
     const descriptor = put(
       `<< /Type /FontDescriptor /FontName /${f.name} /Flags 32 /FontBBox [${f.bbox.join(" ")}] ` +
         `/ItalicAngle ${fixed(f.italicAngle)} /Ascent ${f.ascent} /Descent ${f.descent} ` +
@@ -132,7 +118,8 @@ export function appendMark(
       parts.push(`${p.length} beginbfchar\n${p.join("\n")}\nendbfchar`);
     }
     const unicode = put(
-      stream(
+      packed(
+        r,
         "",
         latin1(
           "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
@@ -148,6 +135,50 @@ export function appendMark(
         `/DescendantFonts [${cid} 0 R] /ToUnicode ${unicode} 0 R >>`,
     );
   });
+}
+
+export function appendMark(
+  r: typeof Reader,
+  bytes: Uint8Array,
+  limits: Reader.PdfParseLimits,
+  plan: MarkJob,
+  pictures: typeof Pictures,
+): Uint8Array {
+  const doc = new r.Doc(bytes, limits);
+  doc.open();
+  const refuse = (reason: string, detail: string) =>
+    new r.PdfRefusal("IPB-SEC-010", reason, detail);
+  // An update must point at cross-reference data that readers can follow.
+  const prev = doc.startAt;
+  if (doc.rebuilt || prev === null) throw refuse("malformed", "the cross-reference data is broken");
+  const all = r.pageList(doc);
+  const pages = plan.at ? all.slice(plan.at.page - 1, plan.at.page) : all;
+  if (!pages.length)
+    throw plan.at && all.length
+      ? refuse("page_missing", "the file has no such page")
+      : refuse("malformed", "the document has no page");
+
+  // ---- writing
+  let size = Math.max(r.num(doc.trailer.get("Size")), ...[...doc.xref.keys()].map((n) => n + 1));
+  const chunks: Uint8Array[] = [bytes, latin1("\n")];
+  let at = bytes.length + 1;
+  const entries: Array<{ n: number; g: number; at: number }> = [];
+  const push = (b: Uint8Array) => {
+    chunks.push(b);
+    at += b.length;
+  };
+  const put = (body: string | Uint8Array, id?: { n: number; g: number }): number => {
+    const { n, g } = id ?? { n: size++, g: 0 };
+    entries.push({ n, g, at });
+    push(latin1(`${n} ${g} obj\n`));
+    push(typeof body === "string" ? latin1(body) : body);
+    push(latin1("\nendobj\n"));
+    return n;
+  };
+  const ref = (n: number, g = 0): PdfValue => ({ k: "ref", n, g });
+  const fonts = embedFonts(r, put, plan);
+  const picture = plan.at?.picture && pictures.readPicture(r, plan.at.picture.bytes);
+  const drawn = picture ? pictures.putPicture(put, streamOf, picture) : 0;
 
   // ---- the pages
   /** The lines that fit `width`, broken at spaces, else inside a word. */
@@ -189,17 +220,10 @@ export function appendMark(
     const turn = ((r.num(doc.resolve(page.inherited.get("Rotate"))) % 360) + 360) % 360;
     if (!box || turn % 90 !== 0) throw refuse("malformed", "a page without a usable size");
     const [x0, y0, x1, y1] = box;
-    // The page as it is seen: its lower left corner and the direction of its lower edge.
-    const m =
-      turn === 90
-        ? [0, 1, -1, 0, x1, y0]
-        : turn === 180
-          ? [-1, 0, 0, -1, x1, y1]
-          : turn === 270
-            ? [0, -1, 1, 0, x0, y1]
-            : [1, 0, 0, 1, x0, y0];
+    const m = upright(turn, box);
     const width = turn % 180 === 0 ? x1 - x0 : y1 - y0;
-    const lines = linesFor(width - 2 * EDGE);
+    const height = turn % 180 === 0 ? y1 - y0 : x1 - x0;
+    const lines = plan.at ? [] : linesFor(width - 2 * EDGE);
 
     const resources: PdfDict = new Map(page.resources ?? []);
     const put1 = (kind: string, prefix: string, values: PdfValue[]): string[] => {
@@ -247,7 +271,6 @@ export function appendMark(
     );
     if (plan.across) {
       // Rising lines from edge to edge, so that no useful part of the page is without one.
-      const height = turn % 180 === 0 ? y1 - y0 : x1 - x0;
       const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
       const wide = plan.glyphs.reduce((sum, g) => sum + g[2], 0) / 1000;
       const size = Math.min(width / c / wide, Math.min(width, height) / 12);
@@ -259,21 +282,47 @@ export function appendMark(
       });
       ops.unshift("0.85 sc", ...pale, "0.25 sc");
     }
-    const open = put(stream("", latin1("q\n".repeat(before + 1))));
+    let picturePlace = "";
+    if (plan.at) {
+      const { x, y, size: tall, picture: asked } = plan.at;
+      const [left, top] = [x * width, (1 - y) * height];
+      const wide = plan.glyphs.reduce((sum, g) => sum + g[2], 0) / 1000;
+      if (picture && asked) {
+        const w = asked.width * width;
+        const h = (w * picture.height) / picture.width;
+        if (left + w > width || top - h < 0) throw refuse("no_room", "the picture leaves the page");
+        const [label] = put1("XObject", "IbxStamp", [ref(drawn)]);
+        picturePlace =
+          `q ${[w, 0, 0, h, left, top - h].map(fixed).join(" ")} cm ` +
+          `${picture.turn.map(fixed).join(" ")} cm /${label} Do Q\n`;
+      }
+      if (plan.glyphs.length) {
+        if (left + wide * tall > width || top - tall * 1.1 < 0)
+          throw refuse("no_room", "the text leaves the page");
+        ops.push(
+          `0 sc 1 0 0 1 ${fixed(left)} ${fixed(top - tall * 0.8)} Tm ${show(plan.glyphs, tall)}`,
+        );
+      }
+    }
+    const kind = plan.at
+      ? "/Artifact BMC"
+      : "/Artifact << /Type /Pagination /Subtype /Watermark >> BDC";
+    const text = ops.length ? `/${colour} cs 0.25 sc\nBT\n${ops.join("\n")}\nET\n` : "";
+    const open = put(packed(r, "", latin1("q\n".repeat(before + 1))));
     const mark = put(
-      stream(
+      packed(
+        r,
         "",
         latin1(
           `\n${"Q\n".repeat(after + 1)}` +
-            "/Artifact << /Type /Pagination /Subtype /Watermark >> BDC\nq\n" +
-            `${m.map(fixed).join(" ")} cm\n/${colour} cs 0.25 sc\nBT\n${ops.join("\n")}\nET\nQ\nEMC\n`,
+            `${kind}\nq\n${m.map(fixed).join(" ")} cm\n${picturePlace}${text}Q\nEMC\n`,
         ),
       ),
     );
     const dict: PdfDict = new Map(page.dict);
     dict.set("Contents", [ref(open), ...own, ref(mark)]);
     dict.set("Resources", resources);
-    put(write(dict), { n: page.n, g: page.g });
+    put(write(r, dict, limits.maxDepth), { n: page.n, g: page.g });
   }
 
   // ---- the cross-reference section, of the file's own kind
@@ -307,7 +356,7 @@ export function appendMark(
       runs.flatMap((x) => [x[0]!.n, x.length]),
     );
     tail.set("Length", rows.length);
-    push(latin1(`${size - 1} 0 obj\n${write(tail)}\nstream\n`));
+    push(latin1(`${size - 1} 0 obj\n${write(r, tail, limits.maxDepth)}\nstream\n`));
     push(rows);
     push(latin1("\nendstream\nendobj\n"));
   } else {
@@ -318,27 +367,46 @@ export function appendMark(
           .map((e) => `${String(e.at).padStart(10, "0")} ${String(e.g).padStart(5, "0")} n \n`)
           .join(""),
     );
-    push(latin1(`xref\n0 1\n0000000000 65535 f \n${table.join("")}trailer\n${write(tail)}\n`));
+    push(
+      latin1(
+        `xref\n0 1\n0000000000 65535 f \n${table.join("")}trailer\n${write(r, tail, limits.maxDepth)}\n`,
+      ),
+    );
   }
   push(latin1(`startxref\n${start}\n%%EOF\n`));
   return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** The page as it is seen: its lower left corner and the direction of its lower edge, as a matrix. */
+export function upright(turn: number, box: readonly [number, number, number, number]): number[] {
+  const [x0, y0, x1, y1] = box;
+  return turn === 90
+    ? [0, 1, -1, 0, x1, y0]
+    : turn === 180
+      ? [-1, 0, 0, -1, x1, y1]
+      : turn === 270
+        ? [0, -1, 1, 0, x0, y1]
+        : [1, 0, 0, 1, x0, y0];
 }
 
 /**
  * How many `q` to put before and `Q` after a page's own content so that the mark is drawn in the
  * page's first state, whatever that content leaves behind (a moved origin, a clip that hides it).
  */
-function balance(
+export function balance(
   r: typeof Reader,
   doc: Doc,
   own: readonly PdfValue[],
   refuse: (reason: string, detail: string) => Error,
+  /** Content packed in a way that this reader does not know is taken to be in order. */
+  lenient = false,
 ): { before: number; after: number } {
   const parts: Uint8Array[] = [];
   for (const v of own) {
     const s = doc.resolve(v);
     if (!r.isStream(s)) continue;
     const d = doc.decode(s);
+    if (!d && lenient && r.packedOtherwise(doc, s)) return { before: 0, after: 0 };
     if (!d) throw refuse("unreadable", "a page's content cannot be read");
     parts.push(d, Uint8Array.of(10));
   }
@@ -356,27 +424,35 @@ function balance(
   return { before: -least, after: depth - least };
 }
 
-/** The page's crop box within its media box, lower left and upper right. */
-function visibleBox(
+/** A box as its lower left and upper right corner; null when it is none. */
+export function boxOf(
+  r: typeof Reader,
+  doc: Doc,
+  value: PdfValue | undefined,
+): [number, number, number, number] | null {
+  const v = doc.resolve(value);
+  if (!Array.isArray(v) || v.length < 4) return null;
+  const [a, b, c, d] = v.map((x) => r.num(doc.resolve(x), Number.NaN)) as number[];
+  if (![a, b, c, d].every((x) => Math.abs(x!) < 1e6)) return null;
+  return [Math.min(a!, c!), Math.min(b!, d!), Math.max(a!, c!), Math.max(b!, d!)];
+}
+
+/** The page's crop box within its media box, over a size that has room for a mark. */
+export function visibleBox(
   r: typeof Reader,
   doc: Doc,
   inherited: PdfDict,
+  wide = 2 * EDGE,
+  high = MAX_LINES * LEAD + 2 * EDGE,
 ): [number, number, number, number] | null {
-  const box = (key: string): [number, number, number, number] | null => {
-    const v = doc.resolve(inherited.get(key));
-    if (!Array.isArray(v) || v.length < 4) return null;
-    const [a, b, c, d] = v.map((x) => r.num(doc.resolve(x), Number.NaN)) as number[];
-    if (![a, b, c, d].every((x) => Math.abs(x!) < 1e6)) return null;
-    return [Math.min(a!, c!), Math.min(b!, d!), Math.max(a!, c!), Math.max(b!, d!)];
-  };
-  const media = box("MediaBox");
+  const media = boxOf(r, doc, inherited.get("MediaBox"));
   if (!media) return null;
-  const crop = box("CropBox") ?? media;
+  const crop = boxOf(r, doc, inherited.get("CropBox")) ?? media;
   const out: [number, number, number, number] = [
     Math.max(media[0], crop[0]),
     Math.max(media[1], crop[1]),
     Math.min(media[2], crop[2]),
     Math.min(media[3], crop[3]),
   ];
-  return out[2] - out[0] > 2 * EDGE && out[3] - out[1] > MAX_LINES * LEAD + 2 * EDGE ? out : null;
+  return out[2] - out[0] > wide && out[3] - out[1] > high ? out : null;
 }

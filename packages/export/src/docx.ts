@@ -24,6 +24,7 @@ import {
   type OfficeProperties,
   type Rel,
 } from "./ooxml.js";
+import { resolveLook, type PaperLook, type ResolvedLook } from "./look.js";
 
 /** One run of text. `href` makes it a hyperlink (https only, no user name or password). */
 export interface DocxTextRun {
@@ -55,7 +56,14 @@ export interface DocxDocument {
 }
 
 /** Options: `creator`, a fixed `created` time and the `maxBytes` cap (default 64 MiB). */
-export type DocxOptions = Omit<OfficeProperties, "title">;
+export interface DocxOptions extends Omit<OfficeProperties, "title"> {
+  /**
+   * Face, size, spacing and one colour (PR-LD-43); without it the document is as before. The face is
+   * named, not embedded: Cambria with serifs, Calibri without, or what the reader's program puts in
+   * its place. A logo is refused (`look_invalid`): the document holds no pictures.
+   */
+  look?: PaperLook;
+}
 
 /** Blocks per document, and Word's limit of 63 table columns. */
 export const DOCX_MAX_BLOCKS = 100_000;
@@ -75,21 +83,28 @@ const MARGIN = 1440;
 const TEXT_W = PAGE_W - 2 * MARGIN;
 
 const HEADING_SIZES = [32, 26, 24, 22, 22, 22] as const; // half-points
-const STYLES = (() => {
-  const headings = HEADING_SIZES.map(
-    (sz, i) =>
-      `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/>` +
-      `<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>` +
-      `<w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${i === 0 ? 360 : 240}" w:after="120"/>` +
-      `<w:outlineLvl w:val="${i}"/></w:pPr>` +
-      `<w:rPr><w:b/>${i >= 4 ? "<w:i/>" : ""}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`,
-  ).join("");
+function stylesXml(look: ResolvedLook): string {
+  const face = look.serif ? "Cambria" : "Calibri";
+  // Half-points; Word's own spacing is 259 parts of 240 to the line.
+  const text = Math.round((look.textSize ?? 11) * 2);
+  const line = look.lineSpacing ? Math.round((look.lineSpacing / 1.17) * 240) : 259;
+  const colour = look.colour ? `<w:color w:val="${look.colour.toUpperCase()}"/>` : "";
+  const headings = HEADING_SIZES.map((sz) => Math.round((sz * text) / 22))
+    .map(
+      (sz, i) =>
+        `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/>` +
+        `<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>` +
+        `<w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${i === 0 ? 360 : 240}" w:after="120"/>` +
+        `<w:outlineLvl w:val="${i}"/></w:pPr>` +
+        `<w:rPr><w:b/>${i >= 4 ? "<w:i/>" : ""}${colour}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`,
+    )
+    .join("");
   return (
     XML_DECL +
     `<w:styles xmlns:w="${W}">` +
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>' +
-    '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>' +
-    '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
+    `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` +
+    `<w:sz w:val="${text}"/><w:szCs w:val="${text}"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>` +
+    `<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="${line}" w:lineRule="auto"/></w:pPr></w:pPrDefault>` +
     "</w:docDefaults>" +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
     headings +
@@ -119,7 +134,7 @@ const STYLES = (() => {
     "</w:tblBorders></w:tblPr></w:style>" +
     "</w:styles>"
   );
-})();
+}
 
 function lvl(ilvl: number, fmt: string, text: string): string {
   const left = 720 * (ilvl + 1);
@@ -320,6 +335,8 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
   if (doc.blocks.length > DOCX_MAX_BLOCKS)
     throw new OfficeExportError("too_many_blocks", `at most ${DOCX_MAX_BLOCKS} blocks`);
   if (doc.title !== undefined) str(doc.title, "the title");
+  const look = resolveLook(o.look);
+  if (look.logo) throw new OfficeExportError("look_invalid", "a DOCX holds no pictures: no logo");
   const props: OfficeProperties = { ...o };
   if (doc.title !== undefined) props.title = doc.title;
   const created = createdOf(props);
@@ -369,7 +386,7 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
     ],
     ["docProps/core.xml", coreXml(props, created)],
     ["word/document.xml", document],
-    ["word/styles.xml", STYLES],
+    ["word/styles.xml", stylesXml(look)],
     ["word/numbering.xml", numberingXml(r.numberedLists)],
     ["word/_rels/document.xml.rels", relsXml(rels)],
   ]);

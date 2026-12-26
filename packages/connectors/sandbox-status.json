@@ -367,6 +367,10 @@
       "port": "PDF",
       "kind": "in-process"
     },
+    "pdf-bundle": {
+      "port": "PDF",
+      "kind": "in-process"
+    },
     "pdf-pictures": {
       "port": "PDF",
       "kind": "in-process"

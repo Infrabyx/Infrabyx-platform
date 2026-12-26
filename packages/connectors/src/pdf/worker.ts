@@ -12,6 +12,7 @@ import {
   type StoragePort,
 } from "@infrabyx/contracts/ports";
 import { sha256Hex } from "@infrabyx/crypto";
+import type { BundleJob } from "./bundle-core.js";
 import type { MarkJob } from "./mark-core.js";
 import type { PdfParseLimits, WorkerReply } from "./parse.js";
 
@@ -64,16 +65,27 @@ export async function readPdf(
 
 /** One worker per call: resource limits, an empty environment, terminated at the deadline. */
 export function inPdfWorker<T>(
-  job: { task: string; body: Uint8Array; limits: PdfParseLimits; plan?: MarkJob; pages?: number[] },
+  job: {
+    task: string;
+    body: Uint8Array;
+    limits: PdfParseLimits;
+    plan?: MarkJob;
+    pages?: number[];
+    files?: Uint8Array[];
+    bundle?: BundleJob;
+  },
   o: { memoryMb: number; timeoutMs: number; adapter: string },
 ): Promise<T> {
-  const copy = new Uint8Array(job.body.byteLength);
-  copy.set(job.body);
+  // Copies that are handed over whole, so that the worker holds the only one.
+  const [copy, ...files] = [job.body, ...(job.files ?? [])].map((b) => new Uint8Array(b)) as [
+    Uint8Array<ArrayBuffer>,
+    ...Uint8Array<ArrayBuffer>[],
+  ];
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const worker = new Worker(WORKER_URL, {
-      workerData: { ...job, body: undefined, bytes: copy.buffer },
-      transferList: [copy.buffer],
+      workerData: { ...job, body: undefined, bytes: copy.buffer, files },
+      transferList: [copy, ...files].map((b) => b.buffer),
       env: {},
       execArgv: [],
       stdout: true,
@@ -93,15 +105,19 @@ export function inPdfWorker<T>(
       if (err) reject(err);
       else resolve(value as T);
     };
-    const no = (code: "IPB-SEC-010" | "IPB-SEC-013", reason: string, detail: string) =>
-      done(refusal(o.adapter, code, reason, detail));
+    const no = (
+      code: "IPB-SEC-010" | "IPB-SEC-013",
+      reason: string,
+      detail: string,
+      file?: number,
+    ) => done(refusal(o.adapter, code, reason, detail, file));
     const timer = setTimeout(
       () => no("IPB-SEC-013", "timeout", `the parse took over ${o.timeoutMs} ms`),
       o.timeoutMs,
     );
     worker.once("message", (m: WorkerReply<T>) => {
       if (m.ok) done(null, m.result);
-      else no(m.code, m.reason, m.detail);
+      else no(m.code, m.reason, m.detail, m.file);
     });
     worker.once("error", (e: Error & { code?: string }) =>
       e.code === "ERR_WORKER_OUT_OF_MEMORY"
@@ -130,6 +146,8 @@ export function refusal(
   code: "IPB-SEC-010" | "IPB-SEC-013" | "IPB-SEC-015",
   reason: string,
   detail: string,
+  file?: number,
 ): PortError {
-  return new PortError(code, PORT, { adapter, detail, meta: { reason } });
+  const meta = { reason, ...(file === undefined ? {} : { file }) };
+  return new PortError(code, PORT, { adapter, detail, meta });
 }

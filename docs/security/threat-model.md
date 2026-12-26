@@ -3934,6 +3934,18 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (`accountLogin` tells a full phone number or address; R1-D-669):** only for the tenant and person of verified claims, never to somebody who acts for the person. **Accepted:** whoever holds the person's device session can read it, as they can read the person's data in the product; a session alone still cannot change it, that needs both codes.
 - **I (`listOwn` shows somebody else's exports; R1-D-669):** the query names the asking person, the page marker too, and row-level security keeps it inside the tenant.
 
+### 3.366 Papers joined, a PDF that is not kept, and the look of a paper (PR-EQ-063, PR-OH-45, PR-UDF-156, PR-LD-43; R1-D-663 to 665)
+
+- **D/E (a prepared file attacks the joiner):** the files are from people nobody knows. They are read in the worker of `pdf-text`, with its limits on time, heap, objects and unpacked bytes, and after the AV port. Pages, files, bytes and joins at once have limits too. A picture is refused by its stated size before it is unpacked.
+- **E (a paper brings a script, link or program into the file that a judge or a lender opens):** a new file is written from a list of the entries that draw a page. An entry that is not on the list is not there. Tests look for scripts, attached files, addresses, form values and authors.
+- **I (something that was cut off or hidden becomes visible):** each page keeps its cut, hidden layers stay hidden, and a photograph loses its place, time and owner.
+- **S/T (a joined file is taken for the signed original):** signatures are not taken over, and the guide tells products to keep each paper as it was sent. `stamp` adds to a file without changing its bytes, so a reader shows an earlier signature as "changed after signing".
+- **S (a paper imitates the strip or an index link):** the strip stands below each page, on a place that the paper does not reach. Links count only in the file that the product names as its index, and lead only to pages.
+- **I (a pay slip lies in the storage unsealed):** `renderHtmlBytes` never calls the storage. A contract case counts the writes, against the real renderer as well.
+- **T/I (a style sheet ends its element, or fetches an address that tells who reads):** `<`, backslash, `@import` and addresses other than `data:` are refused, and the page's CSP still forbids every fetch. The colour is six digits, a typeface's name is letters and digits, the words of the logo are escaped.
+- **D (a logo that unpacks to gigabytes):** at most 1 MiB and 4 million dots, checked before unpacking, and unpacking stops at the stated size.
+- **Remaining:** what a paper shows is not judged. White text, or words drawn as a picture, go through as they are.
+
 ### 3.368 A database nobody checked, an address in the consent record, and the platform's own clean-up (PR-LD-45, 50, 51; R1-D-668)
 
 - **S, I (somebody between the app and its database):** from staging up an app does not start unless it declares and sets `verify-full`, for `DB_URL` and for any other variable that holds a PostgreSQL address. `databaseConnection` checks the certificate and the name, sends nothing before that, and is not turned off by `NODE_TLS_REJECT_UNAUTHORIZED` or `PGSSLMODE`. **Accepted:** an app that declares the settings and then opens the database in its own way is not seen; a review looks for `new pg.Pool(` without `databaseConnection`.

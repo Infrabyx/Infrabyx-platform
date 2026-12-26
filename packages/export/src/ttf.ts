@@ -138,17 +138,21 @@ function nameOf(b: Buffer, at: number): string {
   throw new Error("the font has no PostScript name");
 }
 
-/** The four bundled styles and the Arrows fallback (`Math`, Noto Sans Math), read once. */
+/** The four bundled styles, with serifs or without, and the Arrows fallback (`Math`), read once. */
 const cache = new Map<string, TrueTypeFont>();
 export function bundledFont(
   style: "Regular" | "Bold" | "Italic" | "BoldItalic" | "Math",
+  serif = false,
 ): TrueTypeFont {
-  let f = cache.get(style);
+  const key = serif ? `Serif-${style}` : style;
+  let f = cache.get(key);
   if (!f) {
     const file =
-      style === "Math" ? "NotoSansMath-Regular.subset.ttf" : `NotoSans-${style}.subset.ttf`;
+      style === "Math"
+        ? "NotoSansMath-Regular.subset.ttf"
+        : `Noto${serif ? "Serif" : "Sans"}-${style}.subset.ttf`;
     f = parseTrueType(readFileSync(new URL(`../fonts/${file}`, import.meta.url)));
-    cache.set(style, f);
+    cache.set(key, f);
   }
   return f;
 }
