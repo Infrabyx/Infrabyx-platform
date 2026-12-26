@@ -14,11 +14,12 @@ import type {
   SupportPort,
   WebConsentPurpose,
 } from "@infrabyx/contracts/ports";
-import { newId } from "@infrabyx/crypto";
+import { newId, type SecretKey } from "@infrabyx/crypto";
 import { NotFoundError } from "@infrabyx/tenancy";
 import { BODY_SCHEMAS } from "./bodies.js";
 import { isFormEmail } from "./email-shape.js";
 import { publicReadContext } from "./public.js";
+import { consentSubject } from "./consent-subject.js";
 import { cmsServiceContext, emit, type Deps } from "./repo.js";
 
 export const CMS_FORMS_PRINCIPAL_ID = "svc_cms_forms";
@@ -66,6 +67,12 @@ export class FormService {
       outbox?: OutboxWriter;
       /** The anti-spam rate limit per client (IPB-04 §04.3.1 form block). */
       allow?: (clientKey: string) => Promise<boolean> | boolean;
+      /**
+       * The group consent key, as NOTIFY has it: a visitor without a cookie choice is then named in
+       * the consent record by `consentSubject("form", key, email)`. Without it by a reference nobody
+       * can find again. The address itself is never kept there (PR-LD-50).
+       */
+      subjectKey?: SecretKey;
       /** The version of a consent text key (`@infrabyx/consent` texts). */
       textVersion?: (key: string, packId: string) => Promise<string>;
     },
@@ -124,7 +131,7 @@ export class FormService {
     const receipt = await this.o.consent.recordConsent({
       ...(s.cid
         ? { cid: s.cid }
-        : { principalRef: `form:${(email ?? newId("fsb")).toLowerCase()}`.slice(0, 120) }),
+        : { principalRef: consentSubject("form", this.o.subjectKey, email?.trim()) }),
       brandPackId: s.packId,
       method: "FORM",
       purposes,

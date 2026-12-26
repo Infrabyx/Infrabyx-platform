@@ -8,6 +8,7 @@ import { PgAuditSink } from "@infrabyx/audit";
 import { BrandStudio, type BrandProduct, type Revision } from "@infrabyx/brand";
 import { FormService, PublicContent, PublicPolicies, type PublishedContent } from "@infrabyx/cms";
 import { ConsentTexts, PgConsentLedger } from "@infrabyx/consent";
+import { databaseConnection } from "@infrabyx/config/env";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type {
@@ -65,7 +66,7 @@ export interface Site {
 
 async function build(): Promise<Site> {
   const env = await siteEnv();
-  const pool = new pg.Pool({ connectionString: env.DB_URL, max: 10 });
+  const pool = new pg.Pool({ ...databaseConnection(env), max: 10 });
   const kernel = new PgKernel({ pool });
   const audit = new PgAuditSink();
   const outbox = new PgOutbox();

@@ -2,7 +2,15 @@
 // which applies the production guards; no other file reads the process environment.
 import { z } from "zod";
 import { AppEnv, isStagingGuarded } from "@infrabyx/contracts/env";
-import { GUARDS, envBool, envUrl, envVar, loadAndValidate, type Guard } from "@infrabyx/config/env";
+import {
+  GUARDS,
+  databaseEnv,
+  envBool,
+  envUrl,
+  envVar,
+  loadAndValidate,
+  type Guard,
+} from "@infrabyx/config/env";
 
 /** Environments where fixture adapters and directory storage may run (never demo, staging or above). */
 export const FIXTURE_ENVS = ["local", "dev", "test", "preview"] as const;
@@ -36,6 +44,7 @@ export const siteEnvSchema = z.object({
     sens: "C",
     port: "APP",
   }),
+  ...databaseEnv,
   DB_URL: envVar(envUrl(), {
     desc: "PostgreSQL URL of the platform database (read through the kernel as app_rw)",
     example: "postgres://app@localhost:5432/group",

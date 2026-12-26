@@ -1,5 +1,6 @@
 // Resources, forms and pricing copy on PostgreSQL (PL5 plan §5.8, session 5b).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { addressHash, SecretKey } from "@infrabyx/crypto";
 import { PgOutbox } from "@infrabyx/tenancy";
 import {
   FakeCatalogue,
@@ -13,7 +14,14 @@ import {
   startPostgres,
   type TestDatabase,
 } from "@infrabyx/testing";
-import { CmsStudio, FormService, MediaLibrary, PricingService, ResourceService } from "../index.js";
+import {
+  consentSubject,
+  CmsStudio,
+  FormService,
+  MediaLibrary,
+  PricingService,
+  ResourceService,
+} from "../index.js";
 
 let db: TestDatabase;
 let studio: CmsStudio;
@@ -24,6 +32,7 @@ let pricing: PricingService;
 const storage = new MemoryStorage();
 const crm = new FakeCrm();
 const consent = new FakeConsentLedger();
+const KEY = new SecretKey("group-consent-test", "HS256", new Uint8Array(32).fill(7));
 const PACK = "brd_01JB0000000000000000000004";
 const a = platformContext(["PLT_CONTENT_EDITOR"], "tnt_platform", "usr_editor_a");
 const b = platformContext(["PLT_CONTENT_EDITOR"], "tnt_platform", "usr_editor_b");
@@ -73,6 +82,7 @@ beforeAll(async () => {
     crm,
     consent,
     outbox,
+    subjectKey: KEY,
     author: async () => "Example Group",
     base: async () => "https://group.example.org",
   });
@@ -84,6 +94,7 @@ beforeAll(async () => {
     crm,
     hr: new FakeHr(),
     support: new FakeOhDesk(),
+    subjectKey: KEY,
     outbox,
   });
 });
@@ -212,6 +223,7 @@ describe("@IPB-04-AT-61 gating and download tracking", () => {
       source: "RESOURCE_GATE",
       consentReceiptId: expect.stringMatching(/^cns_/),
     });
+    expect(consent.records.at(-1)!.principalRef).toBe(consentSubject("lead", KEY, lead.email));
     const row = (
       await db.admin.query(
         "select lead_ref, consent_receipt_id, gating, utm from cms.resource_download order by created_at desc limit 1",
@@ -342,6 +354,10 @@ describe("@IPB-04-AT-47 lead and consent hand-off", () => {
       purposes: ["LEAD_CONTACT", "MARKETING_EMAIL"],
       textKey: "consent.contact_form",
     });
+    // The address is not in the consent record (PR-LD-50): the keyed name the product can make too.
+    const ref = () => consent.records.at(-1)!.principalRef!;
+    expect(ref()).toBe(`form:${addressHash(KEY, "email", "A.Person@example.org ")}`);
+    expect(ref()).toBe(consentSubject("form", KEY, fields.email));
     crm.failNext = true;
     expect(
       await code(
@@ -363,6 +379,30 @@ describe("@IPB-04-AT-47 lead and consent hand-off", () => {
       expect(r.j).not.toContain("a.person@example.org");
       expect(r.j).not.toContain("Hello");
     }
+  });
+
+  it("names a visitor once, never by the address, when there is no key (PR-LD-50)", async () => {
+    const keyless = new FormService({
+      kernel: db.kernel,
+      audit: db.audit,
+      product: "OH",
+      consent,
+      crm,
+    });
+    const names = new Set<string>();
+    for (let i = 0; i < 2; i++) {
+      await keyless.submit({
+        packId: PACK,
+        formId,
+        fields,
+        consent: true,
+        clientKey: "ip1",
+        pageUrl: "/contact",
+      });
+      names.add(consent.records.at(-1)!.principalRef!);
+    }
+    expect(names.size).toBe(2);
+    for (const n of names) expect(n).toMatch(/^form:fsb_[0-9A-Z]{26}$/);
   });
 });
 

@@ -4382,6 +4382,36 @@ const forAPerson = ocrUnreadPages(answer); // from @infrabyx/contracts/ports
 - **Name only the languages you expect, the likeliest first.** An English page read as Hindi only is `UNREADABLE`.
 - PDF, PNG and JPEG, turned any way. The file needs a CLEAN scan of exactly these bytes. Nothing is kept or logged.
 
+## 7ne. Three faults found by LawDocs (minor of `config`, `cms`, `seed`; patch of `tenancy`; PR-LD-45, PR-LD-50, PR-LD-51; R1-D-668)
+
+**Every product with a database: your app must say how it checks the database (PR-LD-51).** From staging up an app that declares `DB_URL`, or another variable that holds a PostgreSQL address, no longer starts without `DB_SSL_MODE=verify-full`. If you copied the reference apps, you are affected: they opened the database without TLS and nothing said so.
+
+```ts
+import { databaseConnection, databaseEnv } from "@infrabyx/config/env";
+
+const schema = z.object({ ...databaseEnv /* DB_URL, DB_PASSWORD, DB_SSL_MODE, DB_SSL_CA_REF */ });
+const pool = new pg.Pool({ ...databaseConnection(env), max: 10 });
+```
+
+- **Set before the upgrade reaches staging or production:** `DB_SSL_MODE=verify-full`, `DB_PASSWORD` as a `secret://` reference, and `DB_SSL_CA_REF`, a reference to your provider's CA certificates in PEM. Amazon RDS needs its regional bundle there; without it only public CAs are known and the connection is refused.
+- `DB_URL` holds no password and nothing about TLS (`sslmode`, `ssl`, `sslrootcert`): both are refused, because `pg` puts what the address says above every option.
+- `require` checks the certificate and the name too. Only `disable` does not, and it is for a person's own computer.
+- `infrabyx-migrate` takes one address and does not read these settings. Give it `?sslmode=verify-full&sslrootcert=/path/to/ca.pem`.
+
+**A visitor's address is no longer in the consent record (PR-LD-50).** Who sent a form or took a gated download without a cookie choice was named there by e-mail address, in plain text.
+
+```ts
+new FormService({ ...options, subjectKey: groupConsentKey }); // the key NOTIFY has
+new ResourceService({ ...options, subjectKey: groupConsentKey });
+await subjects.setRelationship(caller, consentSubject("form", groupConsentKey, email), true);
+```
+
+- **If you call `ConsentSubjects` with `form:<email>` or `lead:<email>`** (a relationship, an interaction, a legal hold), give the key and call it with `consentSubject(...)` as well. Otherwise new records are not found, and they end as if the person had never become a customer.
+- Without a key each record gets a name that is used once. The address is never written.
+- Records from before keep the address until they end by their own rule. They cannot be changed (OWNER-QUESTIONS #373).
+
+**The daily sweep covers `tnt_platform` (PR-LD-45).** `TenantSweep` runs your job for it always, also where `tenancy.tenant` has no row for it, as in production. If you ran a job for it by hand beside the sweep, take that out. A job that is only for customers looks at `ctx.tenantId`.
+
 ## 7nb. Faults and blockers of 26 December (R1-D-656 onwards)
 
 **A stored hash that nobody can guess back (PR-EQ-064, PR-OH-44; minor of `crypto`, `tenancy`, `connectors`, `workflow`, patch of `rules`; R1-D-656).** All mobile numbers can be hashed and compared, so a plain hash of one gives it away. The ledger no longer gets such a hash (one exception: ZITADEL without your key, see below), and the decision log's digest covers a sealed input by its ciphertext. For the rows that need the hash, give your key:
