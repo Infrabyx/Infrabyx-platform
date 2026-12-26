@@ -184,6 +184,10 @@
       "types": "./dist/content-coding/index.d.ts",
       "default": "./dist/content-coding/index.js"
     },
+    "./intake": {
+      "types": "./dist/intake/index.d.ts",
+      "default": "./dist/intake/index.js"
+    },
     "./web-snapshot": {
       "types": "./dist/web-snapshot/index.d.ts",
       "default": "./dist/web-snapshot/index.js"

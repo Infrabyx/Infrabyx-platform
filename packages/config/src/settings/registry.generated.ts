@@ -2191,6 +2191,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "product:kind:decision, such as lawdocs:account:R1-D-700; empty: nothing can be erased; whoever changed or approved it takes no part in an erasure"
   },
   {
+    "key": "connectors.intake.decisions",
+    "tier": "PLATFORM",
+    "type": "string[]",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN",
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "docs/phases/R1-staged-import-plan.md; R1-D-675; IPB-02-80",
+    "note": "product:decision, such as finbyx:R1-D-700; empty: no product takes in a tenant's own files"
+  },
+  {
     "key": "trust.ai.allowed_providers",
     "tier": "TENANT",
     "type": "string[]",
@@ -7863,6 +7878,7 @@ export type SettingValueMap = {
   "trust.approvals.r4_delay_minutes": number;
   "trust.approvals.r5_delay_hours": number;
   "trust.erasure.decisions": string[];
+  "connectors.intake.decisions": string[];
   "trust.ai.allowed_providers": string[] | null;
   "trust.ai.residency_floor": "GLOBAL" | "IN" | "IN-ZR" | null;
   "trust.ai.confirmation_scope": "per_action" | "per_batch";

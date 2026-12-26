@@ -10,13 +10,14 @@ const SRC = fileURLToPath(new URL(".", import.meta.url));
  * Adapter folders under src/ and their ports (`llm` is LLM; shared folders have no port;
  * `provisioning` consumes an Ecosystem event and is not an IPB-01 port, R1-D-68; `web-snapshot` is
  * a platform service over EGRESS, STORAGE and AV, R1-D-176; `upload` is the IPB-02-44 step after
- * the AV scan, over MEDIA, R1-D-292).
+ * the AV scan, over MEDIA, R1-D-292; `intake` is a service over AV, STORAGE and CRYPTO, R1-D-675).
  */
 const NOT_PORTS = new Set([
   "__tests__",
   "ai",
   "content-coding",
   "core",
+  "intake",
   "messaging",
   "provisioning",
   "upload",

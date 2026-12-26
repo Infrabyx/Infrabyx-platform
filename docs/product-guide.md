@@ -4342,7 +4342,7 @@ const report = checkIntakeFiles([
   ten of which looks like an Aadhaar number, and never on a column in which people type freely.
 - **The report** has the wrong cells, the doubles and the links to nobody, by file, row number and column. It never holds a value, so you
   may show, store and log it. It lists 5,000 findings at most; the counts are complete. Run your own rules after it.
-- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging follows, off until
+- **Your part:** scan the upload before you read it, and seal what you keep. The platform's sealed staging is in §7nk, off until
   the owner says yes for your product (#355).
 
 ## 7mi. The text in pictures and scans (`@infrabyx/connectors`, `@infrabyx/config` minors; PR-OH-39, PR-LD-09; R1-D-620)
@@ -4488,6 +4488,67 @@ workspace: workspaceErasure({
 - **Your own service roles** (`svc_…`) that read rows of all workspaces stop seeing those of a closed one, once the table is named. Create the role before that migration.
 - **Registers, signed documents and saved web pages stay until their date,** and the report counts them. No clean-up removes them afterwards: put a date in your calendar for whoever runs the database.
 - **Not covered:** copies in backups until their day (the report names it), files that the product keeps outside `tenant/<id>/`, and what other companies hold. Name the last two in `own` as `elsewhere`, with who must do it.
+
+## 7nk. Taking in a tenant's own files (`connectors`, `contracts`, `config` minors; PR-FBX-104; R1-D-675). Off: do not turn it on before the owner's yes
+
+`IntakeStore` checks, scans and seals a tenant's CSV files, tries them out, and deletes them again with two people. It replaces a staging of your own. Migration `connectors/0030`. The templates and the checks are those of §7mh.
+
+```ts
+import { IntakeStore } from "@infrabyx/connectors/intake";
+
+const intake = new IntakeStore({
+  kernel,
+  audit,
+  product: "finbyx",
+  enabled: undefined, // the owner's decision for your product, such as "R1-D-700"
+  settings,
+  appEnv: env.APP_ENV,
+  templates: [customer, loan],
+  storage, // with its option `erasure`
+  scan,
+  fieldCrypto,
+  index: { current: blindIndexRoot },
+  approvals,
+  legalHolds: (q, tx) => holds.of(q, tx), // the ids that are held
+  retainDays: 180,
+  rules: (ctx, { template, rows }) => myRules(ctx, template, rows),
+});
+
+const { id } = await intake.open(ctx, { rehearsal: false });
+await intake.add(ctx, { batchId: id, template: "customer", bytes });
+const batch = await intake.check(ctx, id); // the dry run; `counts` is empty when nothing was found
+const findings = await intake.findings(ctx, id);
+const rows = await intake.read(ctx, {
+  batchId: id,
+  template: "customer",
+  purpose,
+  from: 1,
+  count: 1000,
+});
+await intake.close(ctx, id);
+```
+
+**Before you turn it on**
+
+- **Both switches** name the same decision: `enabled`, and the platform's setting `connectors.intake.decisions` with `finbyx:R1-D-700`.
+- **The job.** Run `intake.tidy(ctx)` every few minutes for each tenant, and raise an alarm when it throws: something could not be removed. `held` names batches whose deletion a legal hold has stopped; a run looks at ten deletions. It removes the clear copy of a file that was never finished, and goes on with a deletion that stopped. **Without it a clear copy can stay behind.**
+- **The rights of the store.** Its role needs those of `eraseObject` (§7nb), above all `s3:DeleteObjectVersion`, in both regions. Without them a clear copy stays in quarantine, and `tidy` throws at each run until you give them. Try one invented file first.
+- **Checkers.** Register who may approve `connectors.intake.delete` (`INTAKE_DELETE_ACTION`) in your approvals. Without that the tenant's own checker roles decide.
+- **Rights.** The store does not ask who may open a row, only that it is no agent. A service of yours can, for the loading. Check the rest in your app before each call.
+- **Not inside `kernel.ambient`** (§7g): `add`, `check`, `read`, `find`, `runDeletion` and `tidy` refuse there. Do your own idempotency around them without it.
+- **Keep the name in `product`.** The keys are made with it, so a batch opens under that name only.
+
+**What it does**
+
+- **Outside production** a batch must be a rehearsal (`rehearsal: true`), with invented data.
+- **`add`** throws `IntakeFileError` when the file does not fit its template, and `IntakeRefusedError` when the scan does not release it (`infected`, `not_scanned`) or the sealed form is not whole (`not_verified`). Nothing of the file is kept. After any other error the file is not finished: the batch says so, and `tidy` settles it after an hour. The switches are asked when a file begins. One file for each template in a batch. When a template gets a new version, begin a new batch: the dry run refuses the old file.
+- **`read` and `find`** need a purpose of 10 to 500 characters. The log has the person, the rows and the time before a row is opened. `find` takes the record's own id in the old system.
+- **Your own `rules`** get the rows in parts of up to 1,000 and answer with a row number, a column and a code of yours (small letters, digits and `_`). Never put a value into a code.
+- **Loading** the rows is yours: read them in parts and write them into your tables under your own approval.
+- **`isFile`** says whether a file is the very one that came in, also after the rows are gone.
+- **Deletion:** `close`, then after the days `askDeletion`. A second person approves; after an hour `runDeletion`. Your `legalHolds` is asked about the resource `connectors.intake_batch`; answer with an empty list when you have none. A hold on a person is not known here: answer it with the batches that hold them.
+- **Close every batch,** also one that was given up. The days begin with the closing, so an open batch keeps its rows without an end. Show your people the open ones.
+- **Space and time:** the sealed rows and the sealed file are in your database until the deletion. The largest files (200,000 rows, about 15 MB) took 15 to 20 times their size, 15 seconds, and up to 0.8 GB of memory in a test. Take large files one at a time, in a worker.
 
 ## 7nd. The look of 26 December (R1-D-666)
 

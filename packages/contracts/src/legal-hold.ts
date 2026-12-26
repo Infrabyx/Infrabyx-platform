@@ -16,6 +16,7 @@ export const LEGAL_HOLD_RESOURCES = [
   "trust.acknowledgement",
   "ai.run",
   "export.archive",
+  "connectors.intake_batch",
 ] as const;
 export type LegalHoldResource = (typeof LEGAL_HOLD_RESOURCES)[number];
 
