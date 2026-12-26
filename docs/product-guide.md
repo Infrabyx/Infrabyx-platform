@@ -4424,6 +4424,17 @@ Minor of `connectors`, `contracts` and `tenancy`; migrations `tenancy/0053` and 
 - **When the identity provider's own database is restored** from a backup, an erased account comes back there. Nobody can sign in to it, because the platform keeps the mark: the login answers `account_closed`. Erase the account again; put this step in your restore plan.
 - **No new rights at the identity provider.** Keycloak's admin client (`manage-users`) and ZITADEL's login client with `ORG_USER_MANAGER` can delete an account already.
 
+## 7ni. Erasing stored files (PR-LD-24; R1-D-673). Off: do not turn it on before the owner's yes
+
+Minor of `connectors`, `contracts` and `fakes`; migration `connectors/0028`. Read §7nf first. **There is nothing to do now but run the migration.**
+
+- **`objects: objectErasure(storage, { own })`** in the `handlers` of `Erasures`, from `@infrabyx/connectors/storage`. `targets` are up to 500 storage keys of one tenant. The storage needs its option `erasure` (guide §7nb).
+- **`own` is a handler for what your product keeps about the files:** rows, texts taken from them, search entries, previews. Its `close` stops every way to show, send or download them. The files go first and your rows last.
+- **The request is refused** when a file is missing, locked, on hold, in the audit bucket or of another tenant. It says how many and why.
+- **A compliance lock is for REGULATED and audit data only.** Do NOT put ordinary customer files in such a bucket: they can never be erased before the lock's date. Our CONFIDENTIAL buckets lock for one year (#372).
+- **A file that is locked after the start** stays, the others go, and the erasure is held until it can go too.
+- **`previewErasure(key)`** answers what `eraseObject` would remove, and removes nothing. `eraseObject(key, { notAfter })` refuses a file with newer content (`meta.reason` `newer`).
+
 ## 7nd. The look of 26 December (R1-D-666)
 
 Minor of `ui`, `cms` and `config`. No migration. Run `infrabyx-migrate --settings` for the owner role (§7nc). What several products asked for is built once.

@@ -16,6 +16,8 @@ import {
 export interface HeldVersion {
   versionId: string;
   marker: boolean;
+  /** When it was written, in milliseconds; 0 when the store does not say. */
+  at: number;
 }
 /** What one bucket holds under one key, the oldest first and delete markers last. */
 export interface Held {
@@ -29,7 +31,7 @@ const nameOf = (e: unknown) => (e as { name?: string } | null)?.name ?? "";
 
 /** Every version and delete marker of exactly `key`. */
 export async function heldVersions(client: S3Client, bucket: string, key: string): Promise<Held> {
-  const found: Array<HeldVersion & { at: number }> = [];
+  const found: HeldVersion[] = [];
   let next: { KeyMarker?: string; VersionIdMarker?: string } | undefined = {};
   while (next) {
     const r: ListObjectVersionsCommandOutput = await client.send(
@@ -57,7 +59,7 @@ export async function heldVersions(client: S3Client, bucket: string, key: string
   // content becomes readable while the newer goes, and a marker goes when nothing is behind it.
   found.reverse();
   found.sort((a, b) => Number(a.marker) - Number(b.marker) || a.at - b.at);
-  return { client, bucket, key, versions: found.map(({ at: _at, ...v }) => v) };
+  return { client, bucket, key, versions: found };
 }
 
 /**

@@ -331,6 +331,15 @@ export interface ObjectErasure {
   replica: { versions: number; markers: number } | null;
 }
 
+/** PR-LD-24 (R1-D-673). */
+export interface ObjectErasureOptions {
+  /**
+   * A version with content that was written later refuses all of it: `IPB-STOR-003` with
+   * `meta.reason` `newer`, and nothing is removed.
+   */
+  notAfter?: Date;
+}
+
 export interface StoragePort extends Port {
   put(key: string, body: Uint8Array, meta: ObjectMeta): Promise<void>;
   /**
@@ -373,7 +382,12 @@ export interface StoragePort extends Port {
    * approval or waiting time of the product: ask those first. After a failure call it again: the
    * answer counts what that call removed, and a key that holds nothing answers zeros.
    */
-  eraseObject?(key: string): Promise<ObjectErasure>;
+  eraseObject?(key: string, o?: ObjectErasureOptions): Promise<ObjectErasure>;
+  /**
+   * What `eraseObject` would remove now. It refuses for the same reasons, and removes nothing
+   * (PR-LD-24, R1-D-673).
+   */
+  previewErasure?(key: string, o?: ObjectErasureOptions): Promise<ObjectErasure>;
   list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
   /**
    * Throws IPB-STOR-003-compatible proof failure if the object is not immutable: the current

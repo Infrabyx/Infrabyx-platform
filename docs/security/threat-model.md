@@ -3994,3 +3994,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (what the identity provider keeps):** ZITADEL's event store keeps the phone number or address of a deleted account. The report names it and never says "done" there (OWNER-QUESTIONS #375). Keycloak's database is not searched after the deletion; its backups and logs are the product's to name.
 - **I (what stays):** the id in the request, the register and the ledger entries of what the person did; the hash of the id; counts of codes under a hash until the daily clean-up. The hash of an id has no key; the id is random, or at ZITADEL itself a hash of the login. **Accepted:** who holds the login and ZITADEL's organisation id can find out that this account was erased.
 - **R (a place that nobody named):** the handler is not made without the product's answer, and the guide lists what the other packages keep. **Accepted:** the platform does not find a table that the product forgot; PR-LD-20 looks for tables by their tenant column.
+
+### 3.372 Erasing stored files, switched off (PR-LD-24; R1-D-673)
+
+- **E, T (a file of another tenant):** every key is checked against the tenant of the erasure at each step, besides the adapter's own check.
+- **T (a file that must be kept):** Object Lock in either mode, the store's hold and the audit bucket refuse at the request and again at each removal, and S3 itself refuses last. Content written after the start is left alone.
+- **R (a report that says more than is true):** every place is listed again at the end, in both regions, and a file that cannot be read counts as still there.
+- **D (one locked file holds up the rest):** it is passed by and tried again later; the erasure is held, not ended.
+- **I (what stays):** the hash of a key and two times; the request and the register hold the keys. A key has no name or address in it.
+- **Accepted:** the store is called inside a transaction that holds the lock of all erasures, at most 20 files at a time. A legal hold that is placed at that moment waits for it.

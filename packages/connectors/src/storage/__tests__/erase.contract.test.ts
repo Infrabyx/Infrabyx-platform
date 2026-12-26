@@ -197,6 +197,26 @@ describe("eraseObject", () => {
     }
   });
 
+  it("PR-LD-24 tells beforehand what it would remove, and leaves a file with newer content alone", async () => {
+    const [s, key, kept] = [alone(), newKey(), newKey()];
+    await s.put(key, enc("one"), { bucketClass: "GENERAL" });
+    await s.put(key, enc("two"), { bucketClass: "GENERAL" });
+    await s.delete(key);
+    const found = { versions: 2, markers: 1, replica: null };
+    expect(await s.previewErasure(key)).toEqual(found);
+    expect(await all(bucket("GENERAL"), key)).toHaveLength(3);
+    const before = { notAfter: new Date(Date.now() - 60_000) };
+    await expect(s.previewErasure(key, before)).rejects.toMatchObject(refused("newer"));
+    await expect(s.eraseObject(key, before)).rejects.toMatchObject(refused("newer"));
+    expect(await all(bucket("GENERAL"), key)).toHaveLength(3);
+    await s.putWithRetention(kept, enc("a"), inAMonth(), { bucketClass: "REGULATED" });
+    await expect(s.previewErasure(kept)).rejects.toMatchObject(refused("retention"));
+    await expect(store().previewErasure(key)).rejects.toMatchObject({ code: "IPB-PORT-001" });
+    const after = { notAfter: new Date(Date.now() + 60_000) };
+    expect(await s.eraseObject(key, after)).toEqual(found);
+    expect(await s.previewErasure(key)).toEqual({ versions: 0, markers: 0, replica: null });
+  });
+
   it("goes on once the retention is over", async () => {
     const key = newKey();
     await alone().putWithRetention(key, enc("a"), new Date(Date.now() + 1500), {
