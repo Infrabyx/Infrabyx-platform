@@ -190,6 +190,8 @@ export interface CustomerFactorStore {
   ): Promise<FactorResetRecord | undefined>;
   /** False when it had ended. */
   endReset(tenantId: string, id: string, why: FactorResetEnd, at: number): Promise<boolean>;
+  /** The account closes or is erased: delete every request of it (#363). How many there were. */
+  forgetResets?(tenantId: string, userId: string): Promise<number>;
 }
 
 /** What the flows need of the adapter around them. */

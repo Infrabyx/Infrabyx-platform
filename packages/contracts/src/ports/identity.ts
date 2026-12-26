@@ -484,8 +484,9 @@ export interface VerifiedCustomerClaims extends VerifiedClaims {
   auth_time?: number;
   /**
    * The last passkey or app code shown on this device session, and when (epoch seconds; R1-D-636).
-   * `mfa` is true while it is younger than `int.identity.customer.factors.mfa_hours` and the session
-   * also proved a one-time code. `amr` then names it: `passkey` or `totp`.
+   * `mfa` is true while it is younger than `int.identity.customer.factors.mfa_hours` and it is a
+   * passkey, which always checks the person (R1-D-659), or the session also proved a one-time code or
+   * a passkey. `amr` then names it: `passkey` or `totp`.
    */
   factor?: { acr: CustomerFactorAcr; auth_time: number };
 }

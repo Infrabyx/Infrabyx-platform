@@ -4434,6 +4434,12 @@ const { versions, markers, replica } = await storage.eraseObject(key);
 - **A file in CONFIDENTIAL is locked for one year from its writing** by the buckets of our OpenTofu modules (IPB-01 §01.4.7), REGULATED and AUDIT for longer. A person's request to delete such a file can be carried out only after that. GENERAL has no lock. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
 - The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
 
+**The owner's answers on sign-in (minor of `connectors`; migration `connectors/0025`; R1-D-659).**
+
+- **A customer's sign-in by passkey now gives `mfa: true`,** with `amr: ["passkey"]` (#361). If you ask for a code after a passkey sign-in only to reach `mfa`, you can take that step out.
+- **Requests to reset the second factors are deleted** 90 days after their end, and at once when the account closes (#363). Your daily `CustomerSignInRetention` does it; its result has a new number, `resets`.
+- **Apply your staff realm again.** It then also accepts the one-time code that has just changed (#365).
+
 ## 7na. Finbyx's requests for the pilot, first part (minor of `tenancy`, `config`, `contracts`, `audit`, `trust`, `ui`, `connectors`, `crypto`; PR-FBX-115, PR-FBX-1011, PR-FBX-112, PR-FBX-114 (1), PR-FBX-116, PR-FBX-1010, PR-FBX-1013, PR-FBX-111, PR-FBX-110, PR-FBX-113; R1-D-648 to R1-D-654)
 
 **Apply `config/0015` and `audit/0014`,** then `infrabyx-migrate --settings`. Both only add.

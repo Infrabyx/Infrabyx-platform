@@ -3900,3 +3900,9 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (a copy that stays unseen):** older versions, delete markers and the replica are removed, and a second listing proves it. A copy to a bucket the adapter does not know, by a rule that is switched off now too, and one still on its way, refuse. **Accepted:** a copy that somebody made outside these buckets, one made under a rule that was deleted since while another replica is named, and the database's backups are not reached.
 - **R:** the caller writes the ledger entry; the answer has only counts.
 - **E:** the rights go to the job that erases, not to the API.
+
+### 3.362 The owner's answers on sign-in (#361, #363, #365, R1-D-659)
+
+- **E (a customer's passkey used by somebody else counts as two factors):** the passkey is accepted only when the device checked the person, by PIN or biometrics, in this one sign-in. **Accepted:** somebody who knows the device's PIN passes as the person; a bank card with a PIN has the same limit.
+- **R (a reset request is gone when it is asked about):** 90 days after its end only, held by PostgreSQL, and the ledger keeps who asked and who confirmed, as hashes. **Accepted:** when the account closes, the request goes at once.
+- **S (a one-time code of a staff member seen by somebody else):** it is valid for up to 30 seconds longer, works once and only with the password. Five wrong ones lock.

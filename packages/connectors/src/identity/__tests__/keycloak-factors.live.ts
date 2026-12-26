@@ -263,8 +263,8 @@ export function customerFactorsLive(
       const s = await withPasskey(k, d);
       const signedIn = await claimsOf(d, s.accessToken);
       expect(signedIn).toMatchObject({ sub, tid: TENANT, acr: "passkey" });
-      // One step in, however safe: not MFA (OWNER-QUESTIONS #354).
-      expect(signedIn.mfa).toBe(false);
+      // The device and the person, whom Keycloak has it check: MFA (owner answer #361).
+      expect(signedIn).toMatchObject({ mfa: true, amr: ["passkey"] });
 
       // Keycloak's own guard locks for a minute after ten wrong answers in ten minutes.
       await (

@@ -2,9 +2,10 @@
 // per tenant through `TenantSweep` and deletes, each deletion ledgered in the same transaction:
 // a challenge 24 hours after it expired, a guard row once its lockout window has ended, and a device
 // 12 months after its last use. The key of a browser that signed out in the ordinary way goes 30 days
-// later (`int.identity.customer.retention.signed_out_key_days`, #358, PR-OH-40). Each period is a setting. A device the customer unbinds, or every
-// device of a closed account, is deleted at once by the IDENTITY adapter, not by this job. Sign-in
-// events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
+// later (`int.identity.customer.retention.signed_out_key_days`, #358, PR-OH-40). Each of these periods is
+// a setting. A request to reset the second factors goes 90 days after its end (#363, R1-D-659). A
+// device the customer unbinds, and every device and reset request of a closed account, is deleted at
+// once by the IDENTITY adapter, not by this job. Sign-in events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
 // below the settings (migration `connectors/0005`).
 import type { TenantRunResult, TenantSweep } from "@infrabyx/tenancy";
 import {
@@ -88,6 +89,8 @@ export interface CustomerSignInRetentionOptions {
 }
 
 const HOUR = 3_600_000;
+/** The owner's period (#363); `connectors/0025` refuses a shorter one. */
+const RESET_KEPT_DAYS = 90;
 
 export class CustomerSignInRetention {
   private readonly batch: number;
@@ -111,15 +114,18 @@ export class CustomerSignInRetention {
       sendWindowMs: s.sendWindowSeconds * 1000,
       lockoutMs: s.lockoutSeconds * 1000,
       keysSignedOutBefore: now - s.signedOutKeyDays * 24 * HOUR,
+      resetsEndedBefore: now - RESET_KEPT_DAYS * 24 * HOUR,
     };
-    const total: CustomerPurgeCounts = { challenges: 0, guards: 0, devices: 0, keys: 0 };
+    const total: CustomerPurgeCounts = { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 };
     for (;;) {
       const n = await this.o.store.purge(tenantId, cutoffs, this.batch);
       total.challenges += n.challenges;
       total.guards += n.guards;
       total.devices += n.devices;
       total.keys = (total.keys ?? 0) + (n.keys ?? 0);
-      if (Math.max(n.challenges, n.guards, n.devices, n.keys ?? 0) < this.batch) return total;
+      total.resets = (total.resets ?? 0) + (n.resets ?? 0);
+      if (Math.max(n.challenges, n.guards, n.devices, n.keys ?? 0, n.resets ?? 0) < this.batch)
+        return total;
     }
   }
 

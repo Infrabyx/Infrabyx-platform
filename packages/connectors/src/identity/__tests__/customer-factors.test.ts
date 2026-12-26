@@ -14,6 +14,7 @@ import {
   customerStepUpChallenge,
   MemoryCustomerAuthStore,
 } from "../customer.js";
+import type { DeviceRecord } from "../customer.js";
 import { type FactorIdp, readCustomerFactors } from "../customer-factors.js";
 import { FakeCustomerIdentity, type FakeCustomerIdentityOptions } from "../fake-customer.js";
 import { testDevice, type TestDevice } from "./dpop-device.js";
@@ -281,8 +282,40 @@ describe("@IPB-02-02 what a factor gives", () => {
     });
     expect(p.acr).toBe("passkey");
     expect(p.factor?.acr).toBe("passkey");
-    expect(p.mfa).toBe(false);
-    expect(p.amr ?? []).not.toContain("passkey");
+    // The device and the person: two factors in one step (owner answer #361).
+    expect(p.mfa).toBe(true);
+    expect(p.amr).toEqual(["passkey"]);
+  });
+
+  it("a passkey sign-in lapses as MFA too, and not one second is counted without its passkey", async () => {
+    const f = setup({ settings: { factorMfaHours: 1 } });
+    const a = await f.person(A);
+    await a.addPasskey();
+    const { d, s } = await f.passkeyIn(a.key);
+    const rows = (f.store as unknown as { devices: Map<string, DeviceRecord> }).devices;
+    const row = [...rows.values()].find((r) => r.signedInWith === "passkey")!;
+    const iat = Math.floor(row.factorAt! / 1000) + 5;
+    const mfa = async () =>
+      (
+        await f.idp.verifyRequest({
+          authorization: `DPoP ${s.accessToken}`,
+          dpopProof: d.proof("GET", URL_, { accessToken: s.accessToken, iat }),
+          method: "GET",
+          url: URL_,
+          fresh: true,
+        })
+      ).mfa;
+    expect(await mfa()).toBe(true);
+    const at = row.factorAt!;
+    row.factorAt = at - HOUR - 1000;
+    expect(await mfa()).toBe(false);
+    // An app code after a passkey sign-in: two things as well.
+    Object.assign(row, { factorAt: at, factorAcr: "app" });
+    expect(await mfa()).toBe(true);
+    // The factor was removed: nothing on the session is proved.
+    delete row.factorAt;
+    delete row.factorAcr;
+    expect(await mfa()).toBe(false);
   });
 
   it("MFA lapses after the hours of the setting", async () => {

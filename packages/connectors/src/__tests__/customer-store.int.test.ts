@@ -216,6 +216,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
     );
     expect(grants.rows.map((r) => r.n)).toEqual([
       "app_rw:customer_device",
+      "app_rw:customer_factor_reset",
       "app_rw:customer_known_key",
       "app_rw:customer_otp_challenge",
       "app_rw:customer_otp_guard",
@@ -228,7 +229,12 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
         where schemaname = 'connectors' and policyname like 'customer_%_delete_retention' order by 1`,
     );
     expect(floors.rows).toEqual(
-      ["customer_device", "customer_otp_challenge", "customer_otp_guard"].map((tablename) => ({
+      [
+        "customer_device",
+        "customer_factor_reset",
+        "customer_otp_challenge",
+        "customer_otp_guard",
+      ].map((tablename) => ({
         tablename,
         permissive: "RESTRICTIVE",
         cmd: "DELETE",
@@ -525,6 +531,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
     );
     expect(del.rows.map((r) => r.t)).toEqual([
       "customer_device",
+      "customer_factor_reset",
       "customer_known_key",
       "customer_otp_challenge",
       "customer_otp_guard",
@@ -619,7 +626,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     const stale = await device("tnt_a", "kc-ret-2", now - 366 * 24 * H);
     const used = await device("tnt_a", "kc-ret-2", now - 300 * 24 * H);
     const got = await st.purge("tnt_a", cutoffs(now), 100);
-    expect(got).toEqual({ challenges: 1, guards: 1, devices: 1, keys: 0 });
+    expect(got).toEqual({ challenges: 1, guards: 1, devices: 1, keys: 0, resets: 0 });
     expect(await exists("customer_otp_challenge", "id", old.id)).toBe(false);
     expect(await exists("customer_otp_challenge", "id", recent.id)).toBe(true);
     expect(await exists("customer_otp_challenge", "id", otherTenant.id)).toBe(true);
@@ -639,6 +646,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
       guards: 0,
       devices: 0,
       keys: 0,
+      resets: 0,
     });
     expect(
       (await db.admin.query("select 1 from audit.ledger where action = 'identity.customer.purge'"))
@@ -703,7 +711,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     // A caller that asks for everything gets only what the floors allow.
     const all = { ...cutoffs(now), challengesExpiredBefore: now, devicesUnusedSince: now };
     const got = await st.purge("tnt_c", { ...all, guardsEndedBefore: now + 2 * H }, 100);
-    expect(got).toEqual({ challenges: 0, guards: 0, devices: 0, keys: 0 });
+    expect(got).toEqual({ challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 });
     expect(await exists("customer_otp_challenge", "id", c.id)).toBe(true);
     expect(await exists("customer_otp_guard", "account_hash", hash)).toBe(true);
     expect(await exists("customer_device", "id", live)).toBe(true);
@@ -1052,6 +1060,47 @@ describe("@IPB-02-02 second factors (connectors/0022, R1-D-636)", () => {
     for (const { j } of ledger.rows) expect(j).not.toMatch(/kc-f-(2|boss|other)/);
   });
 
+  it("an ended request goes after 90 days and no sooner, and at once when the account closes (#363)", async () => {
+    const st = store();
+    const now = Date.now();
+    const old = reset("kc-f-9", { requestedAt: now - 100 * DAY, expiresAt: now - 91 * DAY });
+    const recent = reset("kc-f-9b", { requestedAt: now - 95 * DAY, expiresAt: now - 89 * DAY });
+    const elsewhere = { ...reset("kc-f-9", old), id: old.id.replace(/^./, "Z"), tenantId: "tnt_b" };
+    for (const r of [old, recent, elsewhere])
+      expect(await st.factors.openReset(r.tenantId, r)).toBe(true);
+    const cut = {
+      challengesExpiredBefore: 0,
+      devicesUnusedSince: 0,
+      guardsEndedBefore: 0,
+      sendWindowMs: 600_000,
+      lockoutMs: 900_000,
+      resetsEndedBefore: now - 90 * DAY,
+    };
+    expect(await st.purge("tnt_a", cut, 100)).toMatchObject({ resets: 1 });
+    expect(await st.factors.reset("tnt_a", old.id)).toBeUndefined();
+    expect(await st.factors.reset("tnt_b", elsewhere.id)).toBeDefined();
+    // A caller that asks for more gets no more: PostgreSQL holds the 90 days.
+    expect(await st.purge("tnt_a", { ...cut, resetsEndedBefore: now + DAY }, 100)).toMatchObject({
+      resets: 0,
+    });
+    expect(await st.factors.reset("tnt_a", recent.id)).toBeDefined();
+    // The account closes: its requests go, an open one too, and nobody else's.
+    const other = reset("kc-f-9c");
+    await st.factors.openReset("tnt_a", other);
+    expect(await st.factors.openReset("tnt_a", reset("kc-f-9b"))).toBe(true);
+    expect(await st.factors.forgetResets!("tnt_a", "kc-f-9b")).toBe(2);
+    expect(await st.factors.forgetResets!("tnt_a", "kc-f-9b")).toBe(0);
+    expect(await st.factors.reset("tnt_a", other.id)).toBeDefined();
+    const ledger = await db.admin.query<{ j: string }>(
+      `select row_to_json(l)::text as j from audit.ledger l
+        where action = 'identity.customer.factor.reset.forget' or resource_id = $1`,
+      [old.id],
+    );
+    // Asked, purged; forgotten once.
+    expect(ledger.rows).toHaveLength(3);
+    for (const { j } of ledger.rows) expect(j).not.toContain("kc-f-9");
+  });
+
   it("an expired request gives way, and a factor shown ends an open one", async () => {
     const st = store();
     const old = reset("kc-f-3", { requestedAt: at - 9 * DAY, expiresAt: at - 2 * DAY });
@@ -1139,7 +1188,10 @@ describe("@IPB-02-02 second factors (connectors/0022, R1-D-636)", () => {
     await expect(
       as("tnt_a", END, `update ${T} set ended_at = null, end_reason = null where id = $1`, [r.id]),
     ).rejects.toMatchObject({ code: "42501" });
-    await expect(as("tnt_a", END, `delete from ${T}`)).rejects.toMatchObject({ code: "42501" });
+    // Ended just now: no other action reaches it, and a shorter wait than 90 days is none (0025).
+    await as("tnt_a", END, `delete from ${T}`).catch(() => undefined);
+    await as("tnt_a", "identity.customer.purge", `delete from ${T}`).catch(() => undefined);
+    expect(await st.factors.reset("tnt_a", r.id)).toBeDefined();
     await expect(
       as(
         "tnt_a",

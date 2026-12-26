@@ -404,8 +404,8 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     });
     // With 48 h, only tnt_a's 25 h challenge is too young as well; nothing in tnt_b is due.
     expect(runs.map((r) => r.value)).toEqual([
-      { challenges: 0, guards: 0, devices: 0, keys: 0 },
-      { challenges: 0, guards: 0, devices: 0, keys: 0 },
+      { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 },
+      { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 },
     ]);
     const job24 = new CustomerSignInRetention({ store, now: () => now, batch: 1 });
     expect(await job24.purgeTenant("tnt_a")).toEqual({
@@ -413,6 +413,7 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
       guards: 0,
       devices: 0,
       keys: 0,
+      resets: 0,
     });
     expect(await store.getChallenge("tnt_a", "c-old")).toBeUndefined();
     expect(await store.getChallenge("tnt_a", "c-new")).toBeDefined();
@@ -421,6 +422,7 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
       guards: 0,
       devices: 0,
       keys: 0,
+      resets: 0,
     });
   });
 
