@@ -326,7 +326,7 @@ export class TemplateLibrary {
         if (
           !s ||
           s.approval_id !== request.id ||
-          request.payloadDigest !== canonicalDigest(approvalPayload(s))
+          canonicalDigest(payload) !== canonicalDigest(approvalPayload(s))
         )
           throw new ConflictError("the approval request does not cover this submission");
         if (s.state !== "pending") return;

@@ -702,9 +702,13 @@ export function engineRefundApprovals(
   engine: ApprovalsEngine,
   context: () => KernelContext,
 ): {
-  get(
-    ref: string,
-  ): Promise<{ action: string; state: string; payloadDigest: string; delayUntil: Date | null }>;
+  get(ref: string): Promise<{
+    action: string;
+    state: string;
+    payloadDigest: string;
+    delayUntil: Date | null;
+    covers: (payload: Record<string, unknown>) => Promise<boolean>;
+  }>;
 } {
   return {
     async get(ref) {
@@ -714,6 +718,7 @@ export function engineRefundApprovals(
         state: r.state,
         payloadDigest: r.payloadDigest,
         delayUntil: r.delayUntil,
+        covers: (payload) => engine.covers(context(), ref, payload),
       };
     },
   };

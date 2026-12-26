@@ -29,7 +29,7 @@ import {
   type RiskPolicy,
 } from "@infrabyx/contracts/tiers";
 import { internalEvent } from "@infrabyx/config/events";
-import { canonicalDigest, newId, type SecretKey } from "@infrabyx/crypto";
+import { canonicalDigest, newId, randomBytes, toHex, type SecretKey } from "@infrabyx/crypto";
 import { joinsAmbient } from "../ambient.js";
 import { inApprovedRun } from "../approved-run.js";
 import { isAgentPrincipal } from "../context.js";
@@ -69,6 +69,15 @@ const dueRun = (run: KernelContext, trigger: ApprovalRunTrigger): Record<string,
 /** The classes whose payload `request` seals. */
 const SEALED_CLASSES: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED"];
 
+/**
+ * A sealed payload is sealed with a random part before it, `s1.<64 hex>.`, that its digest is taken
+ * with (Finbyx PR-FBX-1015; R1-D-678). The digest is stored and ledgered in clear: without that part
+ * a payload with one unknown, such as a mobile number, could be found by trying. JSON never starts
+ * so; a payload sealed before has no part, and its digest is the plain one.
+ */
+const SEALED_WITH_PART = /^s1\.([0-9a-f]{64})\./;
+const digestWith = (part: string, payload: unknown) => canonicalDigest({ part, payload });
+
 export type ApprovalState =
   "pending" | "approved" | "rejected" | "cancelled" | "executed" | "expired";
 type Risk = ApprovalRequestInput["riskClass"];
@@ -78,6 +87,10 @@ export interface ApprovalRecord {
   tenantId: string;
   action: string;
   riskClass: Risk;
+  /**
+   * Of a CONFIDENTIAL or REGULATED payload it is taken with a random part, so it never equals a
+   * digest made of the payload again: `covers` compares (R1-D-678).
+   */
   payloadDigest: string;
   payloadClass: DataClass;
   summary: string | null;
@@ -593,16 +606,19 @@ export class ApprovalsEngine implements ApprovalGateway {
     // compared with what is read back (PR-LD-33).
     canonicalDigest(input.payload);
     let payload: string | null = JSON.stringify(input.payload);
-    const digest = canonicalDigest(JSON.parse(payload));
+    let digest = canonicalDigest(JSON.parse(payload));
     let enc: Buffer | null = null;
     let keyId: string | null = null;
     if (SEALED_CLASSES.includes(cls)) {
       if (!this.o.fieldCrypto) throw new Error(`${cls} approval payloads need FieldCrypto`);
-      const sealed = await this.o.fieldCrypto.encryptField(ctx.tenantId, cls, payload, {
-        table: "tenancy.approval_request",
-        column: "payload",
-        rowId: id,
-      });
+      const part = toHex(randomBytes(32));
+      digest = digestWith(part, JSON.parse(payload));
+      const sealed = await this.o.fieldCrypto.encryptField(
+        ctx.tenantId,
+        cls,
+        `s1.${part}.${payload}`,
+        { table: "tenancy.approval_request", column: "payload", rowId: id },
+      );
       enc = Buffer.from(sealed.enc);
       keyId = sealed.keyId;
       payload = null;
@@ -663,6 +679,20 @@ export class ApprovalsEngine implements ApprovalGateway {
 
   async get(ctx: KernelContext, id: string): Promise<ApprovalRecord> {
     return this.o.kernel.read(ctx, async (tx) => this.record(tx, await this.load(tx, id, false)));
+  }
+
+  /**
+   * Whether the request was made with exactly this payload, sealed or not (R1-D-678). For code that
+   * makes the payload again from its own record; `payloadDigest` cannot answer it for a sealed one.
+   * An altered request is refused. Not for a person's guess: it would tell them what is sealed.
+   */
+  async covers(ctx: KernelContext, id: string, payload: unknown): Promise<boolean> {
+    return this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        canonicalDigest(await this.payloadOf(tx, await this.load(tx, id, false))) ===
+        canonicalDigest(payload),
+    );
   }
 
   /**
@@ -1310,7 +1340,8 @@ export class ApprovalsEngine implements ApprovalGateway {
           throw new IpbError("IPB-SEC-008", {
             meta: { request_id: approvalRef, delay_until: row.delay_until.toISOString() },
           });
-        const got = MandateApprovalSubject.safeParse(await this.payloadOf(tx, row));
+        const payload = await this.payloadOf(tx, row);
+        const got = MandateApprovalSubject.safeParse(payload);
         if (!got.success)
           refuse("subject_invalid", "the request's payload is not a mandate subject");
         const have = got.data;
@@ -1319,7 +1350,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         if (have.mandate !== want.mandate) refuse("other_mandate", "approved for another mandate");
         if (have.maxAmountMinor !== want.maxAmountMinor)
           refuse("other_amount", "approved for another amount");
-        if (canonicalDigest(want) !== row.payload_digest)
+        if (canonicalDigest(want) !== canonicalDigest(payload))
           refuse("subject_mismatch", "the approved payload differs");
         await this.o.audit.record(tx, {
           action: "approvals.request.consume",
@@ -1830,14 +1861,14 @@ export class ApprovalsEngine implements ApprovalGateway {
 
   /**
    * The payload is the one the request was made with (PR-LD-33; R1-D-625): in clear, by its digest;
-   * a sealed one only where its class is sealed, and by its digest once it is `opened`.
+   * a sealed one only where its class is sealed, and by the digest of what was `opened`.
    */
-  private assertUnaltered(row: Row, opened?: unknown): void {
+  private assertUnaltered(row: Row, opened?: string): void {
     const sealed = row.payload_enc !== null;
     if (sealed && !SEALED_CLASSES.includes(row.payload_class))
       throw new ApprovalAlteredError(row.id);
     if (sealed && opened === undefined) return;
-    if (canonicalDigest(sealed ? opened : row.payload) !== row.payload_digest)
+    if ((sealed ? opened : canonicalDigest(row.payload)) !== row.payload_digest)
       throw new ApprovalAlteredError(row.id);
   }
 
@@ -1926,8 +1957,9 @@ export class ApprovalsEngine implements ApprovalGateway {
       { enc: new Uint8Array(row.payload_enc), keyId: row.payload_key_id, alg: "aes-256-gcm" },
       { table: "tenancy.approval_request", column: "payload", rowId: row.id },
     );
-    const payload = JSON.parse(text) as Record<string, unknown>;
-    this.assertUnaltered(row, payload);
+    const part = SEALED_WITH_PART.exec(text);
+    const payload = JSON.parse(part ? text.slice(part[0].length) : text) as Record<string, unknown>;
+    this.assertUnaltered(row, part ? digestWith(part[1]!, payload) : canonicalDigest(payload));
     return payload;
   }
 

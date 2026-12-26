@@ -500,6 +500,11 @@ describe("RefundApprovals (gate A product ask, PL3 plan §5.5)", () => {
       state: "pending",
       payloadDigest: canonicalDigest(payload),
     });
+    const { covers } = await ra.get(id);
+    expect([await covers(payload), await covers({ ...payload, amountMinor: 501 })]).toEqual([
+      true,
+      false,
+    ]);
     await approvals.decide(checker, id, "approve");
     expect((await ra.get(id)).state).toBe("executed");
   });

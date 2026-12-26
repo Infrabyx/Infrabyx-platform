@@ -70,6 +70,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **The owner's answers to #368 to #376** (R1-D-677): Kubernetes 1.36 is the default (AWS and Azure), the text for the Standard is PR-085
   (`docs/phases/R1-confidential-lock-proposal.md`), and the page for the lawyer is `docs/platform/what-stays-after-a-workspace-is-erased.md`.
+  Merged: [#871](https://github.com/Infrabyx/infrabyx-platform/pull/871) (`de92f45`).
+- **PR-FBX-1015** (R1-D-678): the digest beside a sealed approval cannot be found by trying any more. `tenancy`, `cms`, `registers`, `workflow` and
+  `connectors` are taken together (guide §7nl). **PR-FBX-1016** is answered: Keycloak 26.8.4-2 has all four fixed packages.
 
 ## Seventy-eighth session (26 Dec 2026, owner chat) — handover
 

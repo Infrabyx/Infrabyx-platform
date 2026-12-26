@@ -60,6 +60,12 @@ export interface RefundApprovals {
     state: string;
     payloadDigest: string;
     delayUntil: Date | null;
+    /**
+     * Whether the request was made with this payload (`ApprovalsEngine.covers`). Needed for a
+     * CONFIDENTIAL or REGULATED one, whose digest has a random part (R1-D-678); without it the
+     * digests are compared, and such a request is refused.
+     */
+    covers?: (payload: Record<string, unknown>) => Promise<boolean>;
   }>;
 }
 
@@ -92,7 +98,8 @@ export async function assertRefundApproved(
   if (a.state !== "approved") throw refuse(`the approval is ${a.state}, not approved`);
   if (a.delayUntil && a.delayUntil.getTime() > now())
     throw refuse("the approval is still in its delay window");
-  if (a.payloadDigest !== canonicalDigest(refundPayload(spec)))
+  const payload = refundPayload(spec);
+  if (!(a.covers ? await a.covers(payload) : a.payloadDigest === canonicalDigest(payload)))
     throw refuse("the refund does not match the approved request");
 }
 

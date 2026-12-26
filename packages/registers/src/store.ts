@@ -602,7 +602,7 @@ export class RegisterStore {
         if (
           !row ||
           row.approval_id !== request.id ||
-          request.payloadDigest !== canonicalDigest(approvalPayload(row))
+          canonicalDigest(payload) !== canonicalDigest(approvalPayload(row))
         )
           throw new ConflictError("the approval request does not cover this row version");
         if (row.state !== "pending") return;
@@ -1115,7 +1115,7 @@ export class RegisterStore {
     return {
       ...base,
       autoExecute: true,
-      execute: async (tx, payload, request) => {
+      execute: async (tx, payload) => {
         const code = payload["register_code"];
         const sheet = payload["sheet"];
         const until = payload["closed_until"];
@@ -1123,7 +1123,7 @@ export class RegisterStore {
           typeof code !== "string" ||
           typeof sheet !== "string" ||
           typeof until !== "string" ||
-          request.payloadDigest !==
+          canonicalDigest(payload) !==
             canonicalDigest({ register_code: code, sheet, closed_until: until })
         )
           throw new ConflictError("not a register period close");

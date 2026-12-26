@@ -256,7 +256,7 @@ export class TenantContent {
         const row = await this.lock(tx, id);
         if (
           row?.approval_id !== request.id ||
-          request.payloadDigest !== canonicalDigest(approvalPayload(row))
+          canonicalDigest(payload) !== canonicalDigest(approvalPayload(row))
         )
           throw new ConflictError("the approval request does not cover this text");
         if (row.state !== "waiting") return;

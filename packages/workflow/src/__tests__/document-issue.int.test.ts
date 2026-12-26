@@ -272,6 +272,17 @@ describe("issueDocument: render → approve → esign → archive (plan §8, 2a 
     expect(await refusal(issuer.archive(maker, b.id))).toBe("not_archivable");
   });
 
+  it("a rejection arrives also when the sealed payload can no longer be opened (R1-D-678)", async () => {
+    const issued = await issuer.issue(maker, receipt({ approval: { riskClass: "R2" } }));
+    await db.admin.query(
+      "update tenancy.approval_request set payload_enc = '\\x00'::bytea where id = $1",
+      [issued.approvalId],
+    );
+    await expect(approvals.decide(checker, issued.approvalId!, "approve")).rejects.toThrow();
+    await approvals.decide(checker, issued.approvalId!, "reject", "synthetic: unreadable");
+    expect((await issuer.refreshApproval(maker, issued.id)).state).toBe("rejected");
+  });
+
   it("a rejected approval never signs", async () => {
     const issued = await issuer.issue(maker, receipt({ approval: { riskClass: "R2" } }));
     await approvals.decide(checker, issued.approvalId!, "reject", "synthetic: wrong amount");
