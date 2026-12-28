@@ -4057,3 +4057,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **E (a moment without a factor):** the new factor is asked for before the old ones go. The sessions end last, also when a removal failed, so a sign-in with an old factor meanwhile ends too.
 - **T (an old password chosen again):** the password and its history stay; a live test on Keycloak looks at both.
 - **D (nobody can sign in any more):** refused where neither a password nor a linked provider would be left.
+
+### 3.378 External access, engineering and proof, and the risk feed (PR-UDF-168, 164, 163, PR-OH-46; R1-D-688)
+
+- **I (a name in a message):** the seven shapes refuse a field that they do not know. Persons are references, and the scope of a grant is a list of codes. Texts with an Aadhaar number, a PAN, a telephone number or an e-mail address are refused. **Accepted:** a reference that is itself a name without a space (`a_person`) cannot be recognised.
+- **I (the risk feed):** the same check runs before anything is sent through the GRC port. The figures (`value`, `threshold`, amounts) are not read, because an amount of twelve digits looks like an Aadhaar number. **Accepted:** a number that a product puts in such a field on purpose passes, as in the schemas since R1-D-430.
+- **T (a message under another one's key):** the key is the Specification's, and another body under it is refused. **Accepted, not solved:** a revoked certification and an extended grant have the key of the first message; the guide says not to send them until PR-087 is answered.
+- **R (who approved, who looked):** a change that is not from the catalogue names its approvers, and decided evidence names its reviewer. The two messages that open and close an access are signed (§3.6).
+- **D (a 503 that is repeated for ever):** `IPB-PORT-001` has no `Retry-After`; the guide tells a client to read the code.
+- **I (a 404 for a setting):** it says that a key does not exist. The keys are in the public package.

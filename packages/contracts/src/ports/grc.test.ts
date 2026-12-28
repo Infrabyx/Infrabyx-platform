@@ -2,10 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { verhoeffValid } from "../aadhaar.js";
 import { GRC_EVENTS } from "../events/grc-events.js";
+import { RISK_EVENTS } from "../events/risk-events.js";
 import { PORT_CATALOGUE, R1_PORTS } from "./catalogue.js";
 import { portDefaultDataClass } from "./common.js";
 import {
   GRC_POST_METHODS,
+  GRC_RISK_POST_METHODS,
   GrcObligation,
   GrcObligationQuery,
   GrcReceiptSchema,
@@ -73,6 +75,44 @@ describe("GRC port (PR-FBX-51)", () => {
         }),
       );
     expect(() => assertGrcClass("a", { dataClass: "CONFIDENTIAL" })).not.toThrow();
+  });
+
+  it("PR-UDF-163: the risk feed's messages have the §6.22 key, and their figures are no person's number", () => {
+    for (const m of Object.values(GRC_RISK_POST_METHODS)) {
+      expect(Object.keys(RISK_EVENTS)).toContain(m.event);
+      expect(m.path).toMatch(/^\/v1\/grc\/[a-z-]+$/);
+    }
+    const uid = withCheck("23456789012");
+    const kri = {
+      legal_entity_id: "le_1",
+      kri_id: "kri_1",
+      metric_id: "disbursed",
+      metric_version: "1",
+      unit: "PAISE",
+      value: uid,
+      threshold_version: "1",
+      rag: "RED",
+      episode_id: "ep_1",
+      update_seq: 2,
+      status: "CURED",
+      observed_at: T,
+    };
+    const post = prepareGrcPost("a", "publishKriBreach", kri);
+    expect(post).toMatchObject({
+      resource: "KRI",
+      path: "/v1/grc/kri-breaches",
+      idempotencyKey: "kri_id=kri_1|episode_id=ep_1|update_seq=2",
+    });
+    expect(post.data).toEqual(kri);
+    // The same digits in a text are refused, and so is a list or a text in place of the message.
+    for (const raw of [{ ...kri, note: uid }, { metrics: [{ value: "1", note: uid }] }, [uid], uid])
+      expect(() => prepareGrcPost("a", "publishKriBreach", raw)).toThrow(
+        expect.objectContaining({ meta: expect.objectContaining({ reason: "personal_data" }) }),
+      );
+    expect(() => prepareGrcPost("a", "publishKriBreach", { ...kri, rag: "PINK" })).toThrow();
+    expect(() =>
+      prepareGrcPost("a", "publishKriBreach", kri, { dataClass: "REGULATED" }),
+    ).toThrow();
   });
 
   it("checks the obligation query, the obligation and the receipt", () => {

@@ -31,6 +31,14 @@ import {
   grcPersonalDataProblems,
   type GrcEventName,
 } from "../events/grc-events.js";
+import {
+  KriBreachedData,
+  LossEventRecordedData,
+  RiskSnapshotPublishedData,
+  riskIdempotencyKey,
+  riskPersonalDataProblems,
+  type RiskEventName,
+} from "../events/risk-events.js";
 import { EvidenceSubmittedData } from "../events/spec-events.js";
 import type { Port, PortCall } from "./common.js";
 import { effectiveDataClass } from "./payload-class.js";
@@ -46,6 +54,10 @@ export const GRC_RESOURCES = [
   "Incident",
   "RegulatoryReturn",
   "PolicyAttestation",
+  // PR-UDF-163 (R1-D-688): §9.2's KRI, and the records of the §6.22 risk feed.
+  "KRI",
+  "LossEvent",
+  "RiskSnapshot",
 ] as const;
 export type GrcResource = (typeof GRC_RESOURCES)[number];
 
@@ -85,6 +97,29 @@ export const GRC_POST_METHODS = {
 >;
 export type GrcPostMethod = keyof typeof GRC_POST_METHODS;
 
+/**
+ * The three messages of the §6.22 risk feed that a product sends through the port (PR-UDF-163;
+ * R1-D-688). In a table of their own, because an adapter may be without them. The paths are
+ * STUB-SHAPED ([VERIFY] against the first counterparty).
+ */
+export const GRC_RISK_POST_METHODS = {
+  publishKriBreach: { event: "KriBreached", resource: "KRI", path: "/v1/grc/kri-breaches" },
+  recordLossEvent: {
+    event: "LossEventRecorded",
+    resource: "LossEvent",
+    path: "/v1/grc/loss-events",
+  },
+  publishRiskSnapshot: {
+    event: "RiskSnapshotPublished",
+    resource: "RiskSnapshot",
+    path: "/v1/grc/risk-snapshots",
+  },
+} as const satisfies Record<
+  string,
+  { event: RiskEventName; resource: GrcResource; path: `/v1/grc/${string}` }
+>;
+export type GrcRiskPostMethod = keyof typeof GRC_RISK_POST_METHODS;
+
 const POST_SCHEMAS: Readonly<Record<GrcPostMethod, z.ZodType>> = {
   publishControlTestResult: ControlTestResultPublishedData,
   submitEvidence: EvidenceSubmittedData,
@@ -93,6 +128,22 @@ const POST_SCHEMAS: Readonly<Record<GrcPostMethod, z.ZodType>> = {
   updateReturnStatus: ReturnStatusUpdatedData,
   recordPolicyAttestation: PolicyAttestedData,
 };
+const RISK_POST_SCHEMAS: Readonly<Record<GrcRiskPostMethod, z.ZodType>> = {
+  publishKriBreach: KriBreachedData,
+  recordLossEvent: LossEventRecordedData,
+  publishRiskSnapshot: RiskSnapshotPublishedData,
+};
+const isRiskMethod = (m: GrcPostMethod | GrcRiskPostMethod): m is GrcRiskPostMethod =>
+  Object.hasOwn(GRC_RISK_POST_METHODS, m);
+
+/** A risk body without its figures (`value`, `threshold`): a long amount is no person's number. */
+function withoutFigures(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { value: _v, threshold: _t, ...rest } = raw as Record<string, unknown>;
+  return Array.isArray(rest.metrics)
+    ? { ...rest, metrics: rest.metrics.map(withoutFigures) }
+    : rest;
+}
 
 /**
  * The fixed `meta.reason` labels an adapter refuses with: `adapter_disabled` and
@@ -204,6 +255,16 @@ export interface GrcPort extends Port {
   updateReturnStatus(d: ReturnStatusUpdatedData, call?: PortCall): Promise<GrcReceipt>;
   /** `PolicyAttested` data → `PolicyAttestation` (key: policy_id, version, user_ref). */
   recordPolicyAttestation(d: PolicyAttestedData, call?: PortCall): Promise<GrcReceipt>;
+  /**
+   * `KriBreached` data → `KRI` (key: kri_id, episode_id, update_seq). This and the two below are
+   * optional (PR-UDF-163): an adapter without them sends nothing, and the caller keeps the message.
+   * The receiver keeps the highest `update_seq` of an episode.
+   */
+  publishKriBreach?(d: KriBreachedData, call?: PortCall): Promise<GrcReceipt>;
+  /** `LossEventRecorded` data → `LossEvent` (key: loss_event_id, version); the highest version counts. */
+  recordLossEvent?(d: LossEventRecordedData, call?: PortCall): Promise<GrcReceipt>;
+  /** `RiskSnapshotPublished` data → `RiskSnapshot` (key: producer, scope, as_of, run_no). */
+  publishRiskSnapshot?(d: RiskSnapshotPublishedData, call?: PortCall): Promise<GrcReceipt>;
 }
 
 // ---- shared by every adapter and the fake ------------------------------------------------------
@@ -240,7 +301,7 @@ export function assertGrcClass(adapter: string, call?: PortCall): void {
 
 /** A POST, checked and keyed: what an adapter sends. */
 export interface GrcPost {
-  method: GrcPostMethod;
+  method: GrcPostMethod | GrcRiskPostMethod;
   resource: GrcResource;
   path: string;
   /** The parsed data, unknown fields kept (the Specification's schemas pass them through). */
@@ -255,17 +316,23 @@ export interface GrcPost {
  */
 export function prepareGrcPost(
   adapter: string,
-  method: GrcPostMethod,
+  method: GrcPostMethod | GrcRiskPostMethod,
   raw: unknown,
   call?: PortCall,
 ): GrcPost {
   assertGrcClass(adapter, call);
-  const found = grcPersonalDataProblems(raw);
+  const risk = isRiskMethod(method);
+  const found = risk ? riskPersonalDataProblems(withoutFigures(raw)) : grcPersonalDataProblems(raw);
   if (found.length > 0)
     throw grcRefusal("IPB-PORT-003", adapter, "personal_data", found.join("; "));
-  const m = GRC_POST_METHODS[method];
-  const data = POST_SCHEMAS[method].parse(raw) as Record<string, unknown>;
-  const idempotencyKey = call?.idempotencyKey ?? grcIdempotencyKey(m.event, data);
+  const m = risk ? GRC_RISK_POST_METHODS[method] : GRC_POST_METHODS[method];
+  const schema = risk ? RISK_POST_SCHEMAS[method] : POST_SCHEMAS[method];
+  const data = schema.parse(raw) as Record<string, unknown>;
+  const idempotencyKey =
+    call?.idempotencyKey ??
+    (risk
+      ? riskIdempotencyKey(GRC_RISK_POST_METHODS[method].event, data)
+      : grcIdempotencyKey(GRC_POST_METHODS[method].event, data));
   if (!GRC_IDEMPOTENCY_KEY.test(idempotencyKey))
     throw new PortError("IPB-PORT-001", PORT, {
       adapter,
