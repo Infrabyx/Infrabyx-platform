@@ -4521,20 +4521,20 @@ No migration, no setting.
 
 **Shapes** (`@infrabyx/contracts/events`), all strict:
 
-| Event                      | Table                | Signed | Key                                             |
-| -------------------------- | -------------------- | ------ | ----------------------------------------------- |
-| `ExternalAccessGranted`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
-| `ExternalAccessUsed`       | `ACCESS_EVENTS`      | no     | `grant_id`, `date`, and `session_id` when given |
-| `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
-| `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                            |
-| `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                 |
-| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`         |
-| `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`      |
+| Event                      | Table                | Signed | Key                                                              |
+| -------------------------- | -------------------- | ------ | ---------------------------------------------------------------- |
+| `ExternalAccessGranted`    | `ACCESS_EVENTS`      | yes    | `grant_id`, `grant_version`                                      |
+| `ExternalAccessUsed`       | `ACCESS_EVENTS`      | no     | `grant_id`, `date`, and `session_id` when given                  |
+| `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                                       |
+| `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                                             |
+| `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                                  |
+| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`                          |
+| `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`, `result`, `valid_to` |
 
 - `accessIdempotencyKey` and `engineeringIdempotencyKey` make the key.
 - **`ExternalAccessUsed`** without `session_id` is the total of the day; with it, one session's part. Never add the two together.
 - **`product`** takes the codes of the Specification: `FX`, `UD`, `EQ`, `LDC`, `LD`, `OH`, `RS`. Map your own code (`FBX`, `UDF`).
-- **Two messages wait for an answer of the owner (PR-087).** Do not send `ConnectorCertified` with `REVOKED`, nor `ExternalAccessGranted` a second time for a longer grant: each has the key of the first message, so the receiver drops it. A renewed grant with an id of its own is fine.
+- **`grant_version` is 1 in the first message of a grant, and one higher each time you extend it.** The key of `ConnectorCertified` holds the result and its last day, so a revocation and a renewal each arrive. Both keys go beyond the text of version 1.6 of the Specification by the owner's answer (#377); its next version says the same (PR-087).
 - **Operations Hub:** `approvers` becomes `approver_ids`, `risk` becomes `risk_rating`, `review_by` becomes `retrospective_review_due`; leave it out where there is none. `ReleasePublished` has no `release_id` and needs `release_notes_ref`.
 
 **The risk feed through the GRC port.** Three optional methods, each with a receipt:
@@ -4623,7 +4623,7 @@ toPdf(doc, { look, header: { left: org }, footer: { right: "Page {page} of {page
 - **A logo in the head** is at most 30 points high (24 by default), and the text at the left of the header starts after it. A header that no longer fits is refused; shorten it.
 - **`toDocx` now writes `header` and `footer`,** also from a `pageBreak`. If you passed them to it before, they were ignored; they now appear.
 - **Still not in a DOCX:** the logo. **An ODT** shows the cover page and the statuses, and no look, running texts or pages that lie across.
-- **IBM Plex Sans** is not in the package yet (question #383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
+- **IBM Plex Sans** is not in the package yet; it follows in the next release (#383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
 
 ## 7rr. The folders, Excel files and cover page of an archive, and notes in a site's foot (minor of `export`, `ui`; PR-UDF-165, PR-UDF-167; R1-D-692)
 
@@ -4686,7 +4686,7 @@ if (d.maxPartsBytes && target.putParts)
 - **What fails leaves nothing behind.** The lender's policy must allow `s3:AbortMultipartUpload` beside `s3:PutObject` and `s3:GetObject`, and with a lock `s3:PutObjectRetention`. Ask the lender for a rule that removes unfinished uploads after a few days, for the case that our process stops in the middle.
 - **To read back needs the right to read.** A lender that gives only the right to write sees the restore test refused as `auth_failed`.
 - **Credentials that end:** `credentials` may be a function that answers `expiration` too. It is asked again before then, so a role of the lender works when your product asks AWS for it.
-- **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. They wait for the owner (questions #384 and #385).
+- **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. The role and the encryption follow (#385, #384); the other targets when a lender names one.
 - **An adapter of your own** needs no change: both methods are optional.
 
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
