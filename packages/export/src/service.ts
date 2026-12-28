@@ -593,6 +593,8 @@ function assertUsableMap(m: ExportMap, profile: FolderProfile, open: OpenSealed 
     if (!e.attach) continue;
     if (folderOf(profile, name).restricted)
       throw bad(`${name} is in a restricted folder: its files would lie outside it`);
+    if (e.attach.folder === profile.auditTrail)
+      throw bad(`${e.attach.folder} is the audit folder of profile ${profile.id}`);
     if (profile.folders.some((f) => f.name === e.attach?.folder))
       throw bad(`${e.attach.folder} is a data folder of profile ${profile.id}`);
   }

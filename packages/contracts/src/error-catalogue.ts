@@ -23,8 +23,9 @@ export interface ErrorDef {
 }
 
 export const ERROR_CATALOGUE = {
+  // 503, not 500 (PR-UDF-168, R1-D-688): the part is not switched on here; nothing failed.
   "IPB-PORT-001": {
-    status: 500,
+    status: 503,
     title: "Port not configured for this environment",
     helpKey: "hlp.int.port_not_configured",
     source: "IPB-01 §01.6.3",
@@ -356,8 +357,9 @@ export const ERROR_CATALOGUE = {
     title: "Bulk action exceeds threshold without confirmation",
     source: "IPB-07 §07.6.3",
   },
+  // 404, not 500 (PR-UDF-168, R1-D-688): a key asked for that does not exist.
   "IPB-UX-007": {
-    status: 500,
+    status: 404,
     title: "Setting key not registered in settings tree",
     source: "IPB-07 §07.6.3",
   },

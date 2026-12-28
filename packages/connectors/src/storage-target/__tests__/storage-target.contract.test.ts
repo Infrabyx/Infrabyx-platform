@@ -8,10 +8,13 @@
 import {
   CreateBucketCommand,
   GetObjectCommand,
+  ListMultipartUploadsCommand,
   PutBucketVersioningCommand,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readStorageTarget } from "@infrabyx/contracts/ports";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import {
   FakeStorageTarget,
@@ -260,6 +263,65 @@ describe("@IPB-01-15 STORAGE_TARGET hermetic leg (target-sftp, OpenSSH; target-s
       "exists",
     );
     expect((await t.head(path))?.sha256).toBe(sha256Hex(a));
+  });
+
+  it("target-s3: a file from parts is locked until its date, and what fails leaves no parts behind", async () => {
+    const t = s3Target(LOCKED);
+    const b = storageTargetBytes(1_000);
+    const whole = { size: 1_000, sha256: sha256Hex(b) };
+    const path = `daily/${storageTargetName()}`;
+    const o = {
+      writeOnce: false,
+      retainUntil: new Date(Date.now() + 86_400_000),
+      dataClass: "REGULATED" as const,
+    };
+    expect((await t.putParts(path, [b], whole, o)).retainUntil).toBeDefined();
+    await expectStorageTargetRefusal(
+      () => t.putParts(path, [b], whole, o),
+      "IPB-STOR-003",
+      "exists",
+    );
+    const failing = async function* () {
+      yield b;
+      throw new Error("the source broke");
+    };
+    await expectStorageTargetRefusal(
+      () => t.putParts(`daily/${storageTargetName()}`, failing(), whole, o),
+      "IPB-PORT-002",
+      "unavailable",
+    );
+    const ac = new AbortController();
+    const aborting = async function* () {
+      yield b.subarray(0, 500);
+      ac.abort();
+      yield b.subarray(500);
+    };
+    await expectStorageTargetRefusal(
+      () =>
+        t.putParts(`daily/${storageTargetName()}`, aborting(), whole, { ...o, signal: ac.signal }),
+      "IPB-PORT-002",
+      "aborted",
+    );
+    const left = await raw().send(new ListMultipartUploadsCommand({ Bucket: LOCKED }));
+    expect(left.Uploads ?? []).toEqual([]);
+  });
+
+  it("target-s3: an object that was changed at the target is not read back as if it were whole", async () => {
+    const path = `daily/${storageTargetName()}`;
+    const b = storageTargetBytes(400);
+    await raw().send(
+      new PutObjectCommand({
+        Bucket: PLAIN,
+        Key: `archives/${path}`,
+        Body: storageTargetBytes(401).subarray(1),
+        Metadata: { sha256: sha256Hex(b) },
+      }),
+    );
+    await expectStorageTargetRefusal(
+      () => readStorageTarget(s3Target(PLAIN), path),
+      "IPB-STOR-005",
+      "hash_mismatch",
+    );
   });
 
   it("target-s3: off, and unreachable, are refused with fixed labels", async () => {

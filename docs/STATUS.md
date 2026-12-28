@@ -66,6 +66,32 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Eightieth session (28 Dec 2026, owner chat)
+
+**What was done**
+
+- **The waiting texts** (R1-D-689): the Ecosystem Specification as version 1.6 (#878) and the Standard as version 1.1 (#880), each open until the
+  owner's one-off bypass. Fourteen texts differ from the code and are not filed: questions #381 and #382. PR-071, PR-073 and the key
+  of `UsageRecorded` are questions #378 to #380.
+- **PR-LDC-92** (R1-D-687): a proved address, an account found by its address inside one tenant, and the reset of another person's second
+  factor after the product's own approval by two people (guide §7nn).
+- **An old answer decides nothing** (R1-D-695, security fix, before PR-LDC-92 is released): Zitadel's lists are brought up to date before they
+  decide about a password, an account, a role or a session; Keycloak never gets an old "on" written back. The second one was there before:
+  a directory update that changed the roles and switched the person off could leave the account on.
+- **A slow test, not a slow target:** the version PR (#882) failed once in `verify`, because the STORAGE_TARGET contract made its 17 MiB of
+  test data element by element and passed its 10 seconds on a busy runner. The data is now made in a loop; limit and checks are unchanged.
+- **PR-UDF-168, 164, 163 and PR-OH-46** (R1-D-688): 503 and 404 in place of 500; strict shapes for seven events; three messages of the
+  risk feed through the GRC port (guide §7oo). Two keys are longer than the Specification's, so that no message is lost (PR-087, #377).
+- **PR-LDC-91** (R1-D-690): the words and the link of a product on every notice, and `{{recipient_name}}` (guide §7pp).
+- **PR-LDC-90** (R1-D-691): the fill of a header row, the logo on every page, a cover page, the block of a status, pages that lie across and
+  the running texts of a DOCX (guide §7qq). IBM Plex Sans is question #383.
+- **PR-UDF-165 and 167** (R1-D-692): the audit folder, Excel files and cover page of an archive; notes and a plain telephone number in a
+  site's foot (guide §7rr).
+- **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
+  encryption with the lender's key and three more adapters are planned: questions #384 and #385.
+- **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). #377 is built here. The second release has PR-085, PR-086,
+  #386, #383 and #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
+
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
 **Where it stands.** The owner's answers to #368 to #376 are recorded, and everything of the order of 26 December, night, is on `main` and released with run 825. No pull request is open. No erasure and no import store is turned on.

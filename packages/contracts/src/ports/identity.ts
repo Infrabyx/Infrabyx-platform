@@ -74,6 +74,25 @@ export interface ProvisionUserSpec {
    * as the `uid` claim, so the context's principal id joins to `tenancy.user` (PR-EQ-010).
    */
   userId?: string;
+  /**
+   * The product has proved that the person holds this address: they opened a one-time link or typed
+   * a code that was sent to it (LawDocsComply PR-LDC-92). Default false. Never set it from what
+   * somebody typed or from a list. `scimSync` ignores it: a directory's word is no proof.
+   */
+  emailVerified?: boolean;
+}
+
+/** What `findUser` says of an account; no name, no role, no factor. */
+export interface FoundIdentityUser {
+  id: string;
+  /** False when the account is switched off. */
+  enabled: boolean;
+  /**
+   * The provider will ask for a password of the person's own at the next sign-in, because the
+   * present one was set for them. True for an account that was opened and never used, and after a
+   * temporary password for a forgotten one.
+   */
+  passwordPending: boolean;
 }
 
 export interface IdentityProvisioning {
@@ -93,7 +112,7 @@ export interface IdentityUser {
 
 /** SCIM 2.0 operations applied to the IdP (IPB-02-05; PL2-D-27 for Keycloak). */
 export type ScimOp =
-  | { op: "create"; user: ProvisionUserSpec & { externalId: string } }
+  | { op: "create"; user: Omit<ProvisionUserSpec, "emailVerified"> & { externalId: string } }
   | {
       op: "update";
       externalId: string;
@@ -304,6 +323,29 @@ export interface IdentityPort extends Port, IdentityProvisioning {
     user: Pick<VerifiedClaims, "sub" | "tid">,
     roles: readonly string[],
   ): Promise<{ asked: boolean }>;
+  /**
+   * The account with this address in tenant `tenantId`, or `undefined` when nobody has one
+   * (LawDocsComply PR-LDC-92). An address that signs in to another tenant is refused with IPB-IDN-001
+   * and `meta.reason: "tenant_mismatch"`. Both answers tell who has an account: use them only after
+   * the person proved the address, or for an administrator of that tenant, and never pass them on to
+   * a visitor. Optional: absent on an adapter that cannot do it.
+   */
+  findUser?(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined>;
+  /**
+   * Take every second factor and passkey of ANOTHER person away, ask for a new one at their next
+   * sign-in and end their sessions (LawDocsComply PR-LDC-92), for a person who lost their device.
+   * Whoever holds the password sets up the new factor, so the product calls this only as the last
+   * step of its own approval by two people, neither of them the person; it writes the reason in its
+   * audit ledger and tells the person. `roles` are those the product knows and the provider does
+   * not; they decide which kind of factor is asked for. `sub` must be a user of tenant `tid`, or
+   * IPB-IDN-001 with `tenant_mismatch`; `last_factor` where no password and no linked provider would
+   * be left to sign in with (set a temporary password first). Safe to repeat after a failure.
+   * Optional: absent on an adapter that cannot do it (Zitadel today).
+   */
+  resetFactors?(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    o?: { roles?: readonly string[] },
+  ): Promise<{ removed: number; sessionsEnded: number }>;
   linkFederation(userId: string, idp: { alias: string; subject: string }): Promise<void>;
   /** Client-credentials or RFC 8693 token exchange (impersonation `act`). */
   issueToken(

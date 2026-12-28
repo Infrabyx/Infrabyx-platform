@@ -53,22 +53,19 @@ import {
   type PaperLook,
   type ResolvedLook,
 } from "./look.js";
+import {
+  STATUS_LOOKS,
+  coverFirst,
+  coverOf,
+  orientationOf,
+  runningOf,
+  statusOf,
+  type PaperOrientation,
+  type PdfRunningText,
+  type StatusBlock,
+} from "./paper.js";
 import { QR_QUIET, qrModules, qrRuns } from "./qr.js";
 import { bundledFont, type TrueTypeFont } from "./ttf.js";
-
-/**
- * A running header or footer (PR-LDC-72): one line of up to three parts, at the left edge, the
- * centre and the right edge of the text area. `{page}` and `{pages}` stand for the page's number
- * and the document's page count. Each part is text of at most `PDF_RUNNING_MAX` characters with no
- * line break or other control character; an empty part is left out. Parts that would overlap on a
- * page are refused (`block_invalid`).
- */
-export interface PdfRunningText {
-  left?: string;
-  center?: string;
-  right?: string;
-}
-export const PDF_RUNNING_MAX = 200;
 
 /**
  * A QR code (PR-UDF-162). `text`: 1 to 2,331 printable ASCII characters, drawn at error correction
@@ -87,13 +84,11 @@ export interface PdfQrBlock {
 }
 
 /**
- * The block model is the DOCX one, but a `pageBreak` may change the running header or footer: the
- * one it names applies from the page it starts (`{}` removes it; omitted keeps the current one).
- * `toDocx` and `toOdt` take the same document and do not write running texts.
+ * The block model of `toDocx`. A `pageBreak` may change the running header or footer: the one it
+ * names applies from the page it starts (`{}` removes it; omitted keeps the current one). `toOdt`
+ * takes the same document and does not write running texts.
  */
-export type PdfBlock =
-  | Exclude<DocxBlock, { type: "pageBreak" }>
-  | { type: "pageBreak"; header?: PdfRunningText; footer?: PdfRunningText };
+export type PdfBlock = DocxBlock;
 export interface PdfDocument {
   title?: string;
   blocks: readonly PdfBlock[];
@@ -125,7 +120,9 @@ export interface PdfOptions extends Omit<OfficeProperties, "title"> {
   header?: PdfRunningText;
   /** The running footer from the first page (PR-LDC-72); a `pageBreak` may change it. */
   footer?: PdfRunningText;
-  /** Face, size, spacing, one colour and a logo (PR-UDF-156, PR-LD-43). Without it the bytes are as before. */
+  /** How the first page lies (default portrait); a `pageBreak` may change it (PR-LDC-90). */
+  orientation?: PaperOrientation;
+  /** Face, size, spacing, colours and a logo (PR-UDF-156, PR-LD-43, PR-LDC-90). Without it the bytes are as before. */
   look?: PaperLook;
 }
 
@@ -151,7 +148,8 @@ const STYLES = ["Regular", "Bold", "Italic", "BoldItalic"] as const;
 /** Running texts: their size, the gap kept between two parts, and their baselines. */
 const RUNNING_SIZE = 8.5;
 const RUNNING_GAP = 12;
-const HEADER_BASE = PAGE_H - MARGIN / 2;
+/** The space between a page's upper edge and the baseline of its running header. */
+const HEADER_DOWN = MARGIN / 2;
 const FOOTER_BASE = MARGIN / 2 - RUNNING_SIZE * 0.3;
 
 /** Unicode blocks of the Indic scripts, which need shaping (DOCGEN). */
@@ -284,6 +282,11 @@ type Mark = Elem | "pagination" | "layout" | "header" | "footer";
 const isElem = (k: Elem["kids"][number]): k is Elem => "type" in k;
 
 interface Page {
+  /** In points; the sides change places on a page that lies across. */
+  w: number;
+  h: number;
+  /** A cover page has no running texts. */
+  bare?: boolean;
   ops: string[];
   links: Array<{ rect: [number, number, number, number]; href: string }>;
   /** The structure element of each MCID on the page (tagged only). */
@@ -311,6 +314,7 @@ class Layout {
   /** The running texts that a new page takes, and the page drawn on instead of the last one. */
   private running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined };
   private onPage: number | undefined;
+  private across = false;
   /** The size of the running text and of a table's, the space between lines, and the headings' scale. */
   readonly body: number;
   readonly small: number;
@@ -321,7 +325,9 @@ class Layout {
     private readonly tagged = false,
     running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined } = {},
     readonly look: ResolvedLook = { serif: false },
+    orientation: PaperOrientation = "portrait",
   ) {
+    this.across = orientation === "landscape";
     this.running = running;
     this.body = look.textSize ?? BODY;
     this.lead = look.lineSpacing ?? LEAD;
@@ -331,6 +337,10 @@ class Layout {
   }
   private get page(): Page {
     return this.onPage === undefined ? this.pages.at(-1)! : this.pages[this.onPage]!;
+  }
+  /** The width between the margins of the page that is drawn on. */
+  get textWidth(): number {
+    return this.page.w - 2 * MARGIN;
   }
   private op(s: string): void {
     this.bytes += s.length + 1;
@@ -349,7 +359,7 @@ class Layout {
       else {
         const mcid = this.page.mcids.length;
         this.page.mcids.push(m);
-        m.kids.push({ page: this.pages.length - 1, mcid });
+        m.kids.push({ page: this.onPage ?? this.pages.length - 1, mcid });
         this.op(`/${m.type} << /MCID ${mcid} >> BDC`);
       }
       this.page.open = m;
@@ -396,8 +406,22 @@ class Layout {
     if (this.pages.length >= PDF_MAX_PAGES)
       throw new OfficeExportError("too_many_pages", `at most ${PDF_MAX_PAGES} pages`);
     if (this.pages.length) this.close();
-    this.pages.push({ ops: [], links: [], mcids: [], ...this.running });
-    this.y = PAGE_H - MARGIN;
+    this.pages.push({ ...this.size(), ops: [], links: [], mcids: [], ...this.running });
+    this.y = this.page.h - MARGIN;
+  }
+  private size(): { w: number; h: number } {
+    return this.across ? { w: PAGE_H, h: PAGE_W } : { w: PAGE_W, h: PAGE_H };
+  }
+  /** The next page lies so; or this one, if nothing is drawn on it yet. */
+  lay(orientation: PaperOrientation): void {
+    this.across = orientation === "landscape";
+    if (!this.atTop) return;
+    Object.assign(this.page, this.size());
+    this.y = this.page.h - MARGIN;
+  }
+  /** This page takes no running texts. */
+  bare(): void {
+    this.page.bare = true;
   }
   /** New running texts from here on: for this page if nothing is drawn on it yet, else the next. */
   setRunning(header: PdfRunningText | undefined, footer: PdfRunningText | undefined): void {
@@ -408,12 +432,22 @@ class Layout {
   /** Draw each page's running header and footer, now that the page count is known. */
   drawRunning(): void {
     const total = this.pages.length;
+    const logo = this.look.logo?.every ? this.look.logo : undefined;
+    let named = false;
     this.pages.forEach((p, pi) => {
+      if (p.bare) return;
       this.onPage = pi;
+      const wide = p.w - 2 * MARGIN;
+      let past = 0;
+      if (logo) {
+        past = this.headLogo(logo, !named) + RUNNING_GAP;
+        named = true;
+      }
       for (const [which, text, base] of [
-        ["header", p.header, HEADER_BASE],
+        ["header", p.header, p.h - HEADER_DOWN],
         ["footer", p.footer, FOOTER_BASE],
       ] as const) {
+        const from = which === "header" ? past : 0;
         if (!text || (!text.left && !text.center && !text.right)) continue;
         const fill = (s: string | undefined) =>
           s
@@ -431,12 +465,12 @@ class Layout {
         const parts = [fill(text.left), fill(text.center), fill(text.right)];
         const w = parts.map((ps) => ps.reduce((a, q) => a + q.width, 0));
         const [wl, wc, wr] = w as [number, number, number];
-        const side = wc ? (TEXT_W - wc) / 2 - RUNNING_GAP : TEXT_W;
+        const side = wc ? (wide - wc) / 2 - RUNNING_GAP : wide;
         const fits = wc
-          ? wc <= TEXT_W && (!wl || wl <= side) && (!wr || wr <= side)
-          : (wl && wr ? wl + wr + RUNNING_GAP : wl + wr) <= TEXT_W;
+          ? wc <= wide && (!(from + wl) || from + wl <= side) && (!wr || wr <= side)
+          : from + (wl && wr ? wl + wr + RUNNING_GAP : wl + wr) <= wide;
         if (!fits) throw bad(`the running ${which} on page ${pi + 1} does not fit on one line`);
-        const xs = [MARGIN, MARGIN + (TEXT_W - wc) / 2, MARGIN + TEXT_W - wr];
+        const xs = [MARGIN + from, MARGIN + (wide - wc) / 2, MARGIN + wide - wr];
         this.as(which, () =>
           parts.forEach((ps, i) => {
             let cx = xs[i]!;
@@ -451,8 +485,40 @@ class Layout {
     });
     this.onPage = undefined;
   }
+  /**
+   * The logo in the head of the page drawn on, and the line under it; answers its width. A screen
+   * reader hears it once, before the text of the document.
+   */
+  private headLogo(l: NonNullable<ResolvedLook["logo"]>, first: boolean): number {
+    const wide = this.textWidth;
+    const k = Math.min(l.points / l.height, wide / 2 / l.width);
+    const [w, h] = [l.width * k, l.height * k];
+    // Its middle at the middle of the running text.
+    const y = this.page.h - HEADER_DOWN + RUNNING_SIZE * 0.35 - h / 2;
+    let to: Mark = "header";
+    if (first) {
+      const box = [MARGIN, y, MARGIN + w, y + h].map(n).join(" ");
+      to = {
+        type: "Figure",
+        attrs: `/Alt ${textString(l.alt)} /A << /O /Layout /BBox [${box}] /Placement /Block >>`,
+        kids: [],
+      };
+      this.root.kids.unshift(to);
+    }
+    this.mark(to, `q ${n(w)} 0 0 ${n(h)} ${n(MARGIN)} ${n(y)} cm /Logo Do Q`);
+    if (this.look.colour) this.rule(this.page.h - MARGIN + 12);
+    this.close();
+    return w;
+  }
+  /** A line across the text in the look's colour. */
+  private rule(y: number): void {
+    this.mark(
+      "layout",
+      `q ${rgb(this.look.colour!)} RG 1 w ${n(MARGIN)} ${n(y)} m ${n(MARGIN + this.textWidth)} ${n(y)} l S Q`,
+    );
+  }
   get atTop(): boolean {
-    return this.y === PAGE_H - MARGIN;
+    return this.y === this.page.h - MARGIN;
   }
   /** Start a new page unless `h` points still fit. */
   ensure(h: number): void {
@@ -536,10 +602,11 @@ class Layout {
   }
 
   /** The logo at the top of the first page, and a line under it in the look's colour. */
-  drawLogo(): void {
+  drawLogo(cover = false): void {
     const l = this.look.logo;
-    if (!l) return;
-    const k = Math.min(l.points / l.height, TEXT_W / l.width);
+    if (!l || (l.every && !cover)) return;
+    const points = l.every ? 2 * l.points : l.points;
+    const k = Math.min(points / l.height, this.textWidth / l.width);
     const [w, h] = [l.width * k, l.height * k];
     this.y -= h;
     const box = [MARGIN, this.y, MARGIN + w, this.y + h].map(n).join(" ");
@@ -550,12 +617,69 @@ class Layout {
     this.mark(figure, `q ${n(w)} 0 0 ${n(h)} ${n(MARGIN)} ${n(this.y)} cm /Logo Do Q`);
     this.end();
     this.y -= 8;
-    if (this.look.colour)
-      this.mark(
-        "layout",
-        `q ${rgb(this.look.colour)} RG 1 w ${n(MARGIN)} ${n(this.y)} m ${n(MARGIN + TEXT_W)} ${n(this.y)} l S Q`,
-      );
+    if (this.look.colour) this.rule(this.y);
     this.y -= 12;
+  }
+
+  /** The first page by itself. */
+  cover(c: ReturnType<typeof coverOf>): void {
+    this.bare();
+    this.y = Math.min(this.y, this.page.h * 0.62);
+    const part = (text: string, size: number, bold: boolean, coloured: boolean, after: number) => {
+      this.begin("P");
+      this.runs(this.pieces([{ text, bold }], size, coloured), MARGIN, this.textWidth, size);
+      this.end();
+      this.gap(after);
+    };
+    part(c.title, 28 * this.scale, true, true, 8);
+    if (c.subtitle) part(c.subtitle, 14 * this.scale, false, false, 8);
+    if (this.look.colour) this.rule(this.y);
+    this.gap(16);
+    for (const l of c.lines) part(l, 11 * this.scale, false, false, 2);
+    // A long title on a page that lies across can need a second page: it has no running texts too.
+    this.bare();
+    this.newPage();
+  }
+
+  /** A status: a bar with a pattern, a sign, the word and what it is about. */
+  status(s: StatusBlock): void {
+    const { colour, bar, lines: sign } = STATUS_LOOKS[s.tone];
+    const size = this.body;
+    const lead = size * this.lead;
+    const x = MARGIN + 8 + size * 1.5;
+    const text = wrap(
+      this.pieces([{ text: s.word, bold: true }, ...(s.note ? [` ${s.note}`] : [])], size),
+      this.textWidth - (x - MARGIN),
+      size,
+    );
+    const h = text.length * lead + 6;
+    this.ensure(h);
+    const [top, end] = [this.y, this.y - h];
+    const stroke = (dash: string, at: number, wide: number) =>
+      `${dash} 0 d ${n(wide)} w ${n(at)} ${n(end)} m ${n(at)} ${n(top)} l`;
+    const bars = {
+      solid: `${stroke("[]", MARGIN + 1.5, 3)} S`,
+      dashed: `${stroke("[6 3]", MARGIN + 1.5, 3)} S`,
+      double: `${stroke("[]", MARGIN + 0.5, 1)} S ${stroke("[]", MARGIN + 3, 1)} S`,
+      dotted: `${stroke("[1.5 2.5]", MARGIN + 1.5, 3)} S`,
+    }[bar];
+    this.mark("layout", `q ${rgb(colour)} RG ${bars} Q`);
+    const k = (size * 0.8) / 10;
+    const drawn = sign.map(([x1, y1, x2, y2]) => `${x1} ${10 - y1} m ${x2} ${10 - y2} l`).join(" ");
+    this.mark(
+      "layout",
+      `q ${rgb(colour)} RG 1 J 1.5 w ${k.toFixed(4)} 0 0 ${k.toFixed(4)} ${n(MARGIN + 8)} ${n(top - 3 - size * 1.05)} cm ${drawn} S Q`,
+    );
+    this.begin("P");
+    text.forEach((l, i) => {
+      let cx = x;
+      for (const p of l) {
+        this.draw(p, cx, top - 3 - i * lead - size * 1.05, size);
+        cx += p.width;
+      }
+    });
+    this.end();
+    this.y = end;
   }
 
   /** A QR code at the left edge, whole on one page together with its caption. */
@@ -587,14 +711,14 @@ class Layout {
   /** A table cell grid: lines of each cell are laid out by the caller's measure. */
   table(header: readonly string[], rows: ReadonlyArray<readonly string[]>, size: number): void {
     const cols = header.length;
-    const cw = TEXT_W / cols;
+    const cw = this.textWidth / cols;
     const lead = size * this.lead;
     const cellLines = (row: readonly string[], bold: boolean) =>
       row.map((c) => wrap(this.pieces([{ text: c, bold }], size), cw - 2 * CELL_PAD, size));
     const head = cellLines(header, true);
     const heightOf = (cells: Piece[][][]) =>
       Math.max(1, ...cells.map((l) => l.length)) * lead + 2 * CELL_PAD;
-    const usable = PAGE_H - 2 * MARGIN;
+    const usable = this.page.h - 2 * MARGIN;
     // `cell` is TH or TD; omitted for the header repeated on a later page (an artifact).
     const drawRow = (cells: Piece[][][], cell?: "TH" | "TD") => {
       const h = heightOf(cells);
@@ -602,6 +726,11 @@ class Layout {
       if (cell) this.begin("TR");
       cells.forEach((lines, ci) => {
         const x0 = MARGIN + ci * cw;
+        if (cell !== "TD" && this.look.headerFill)
+          this.mark(
+            "layout",
+            `q ${rgb(this.look.headerFill)} rg ${n(x0)} ${n(top - h)} ${n(cw)} ${n(h)} re f Q`,
+          );
         this.mark("layout", `0.5 w ${n(x0)} ${n(top - h)} ${n(cw)} ${n(h)} re S`);
         if (cell) this.begin(cell, cell === "TH" ? "/A << /O /Table /Scope /Column >>" : "");
         this.as(cell ? undefined : "pagination", () =>
@@ -724,7 +853,14 @@ function listItems(
     const label = layout.begin("Lbl");
     layout.end();
     layout.begin("LBody");
-    layout.runs(layout.pieces(runs), x, TEXT_W - INDENT * (level + 1), layout.body, prefix, label);
+    layout.runs(
+      layout.pieces(runs),
+      x,
+      layout.textWidth - INDENT * (level + 1),
+      layout.body,
+      prefix,
+      label,
+    );
     if (nested !== undefined) {
       if (level > 0) throw bad("lists nest one level only");
       if (!Array.isArray(nested)) throw bad("nested items must be an array");
@@ -787,7 +923,12 @@ function block(layout: Layout, b: PdfBlock | PdfQrBlock): void {
       layout.ensure(size * layout.lead * 2);
       if (!layout.atTop) layout.gap(size * 0.5);
       layout.begin(`H${b.level}`);
-      layout.runs(layout.pieces([{ text: b.text, bold: true }], size, true), MARGIN, TEXT_W, size);
+      layout.runs(
+        layout.pieces([{ text: b.text, bold: true }], size, true),
+        MARGIN,
+        layout.textWidth,
+        size,
+      );
       layout.end();
       layout.gap(size * 0.25);
       return;
@@ -795,7 +936,7 @@ function block(layout: Layout, b: PdfBlock | PdfQrBlock): void {
     case "paragraph":
       if (!Array.isArray(b.runs)) throw bad("a paragraph needs runs");
       layout.begin("P");
-      layout.runs(layout.pieces(b.runs), MARGIN, TEXT_W, layout.body);
+      layout.runs(layout.pieces(b.runs), MARGIN, layout.textWidth, layout.body);
       layout.end();
       layout.gap(layout.body * 0.5);
       return;
@@ -825,39 +966,25 @@ function block(layout: Layout, b: PdfBlock | PdfQrBlock): void {
       layout.qr(qrOf(b));
       layout.gap(layout.body * 0.5);
       return;
+    case "status":
+      layout.status(statusOf(b));
+      layout.gap(layout.body * 0.5);
+      return;
+    case "cover":
+      layout.cover(coverOf(b));
+      return;
     case "pageBreak": {
       const header = runningOf(b.header, "a page break's header");
       const footer = runningOf(b.footer, "a page break's footer");
+      const lies = orientationOf(b.orientation);
       if (!layout.atTop) layout.newPage();
+      if (lies) layout.lay(lies);
       layout.setRunning(header, footer);
       return;
     }
     default:
       throw bad(`unknown block type ${JSON.stringify((b as { type?: unknown }).type)}`);
   }
-}
-
-/**
- * A running text, checked: an object of `left`, `center` and `right` texts, each at most
- * `PDF_RUNNING_MAX` characters with no control character; empty parts are dropped.
- */
-export function runningOf(r: unknown, what: string): PdfRunningText | undefined {
-  if (r === undefined) return undefined;
-  if (typeof r !== "object" || r === null || Array.isArray(r))
-    throw bad(`${what} is an object of left, center and right texts`);
-  const out: PdfRunningText = {};
-  for (const [k, v] of Object.entries(r)) {
-    if (k !== "left" && k !== "center" && k !== "right")
-      throw bad(`${what} has only left, center and right`);
-    if (typeof v !== "string") throw bad(`${what}'s ${k} is text`);
-    if ([...v].length > PDF_RUNNING_MAX)
-      throw bad(`${what}'s ${k} is at most ${PDF_RUNNING_MAX} characters`);
-    // eslint-disable-next-line no-control-regex
-    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v))
-      throw bad(`${what}'s ${k} is one line with no control character`);
-    if (v.trim()) out[k] = v.trim();
-  }
-  return out;
 }
 
 /** A Flate-compressed stream object. */
@@ -1048,8 +1175,9 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
       ...(footer ? { footer } : {}),
     },
     resolveLook(o.look),
+    orientationOf(o.orientation),
   );
-  layout.drawLogo();
+  layout.drawLogo(coverFirst(doc.blocks));
   for (const b of doc.blocks) block(layout, b);
   layout.close();
   layout.drawRunning();
@@ -1103,8 +1231,8 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
     const contentsId = pageId + 1;
     const linkIds = p.links.map((_, i) => contentsId + 1 + i);
     add(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(PAGE_W)} ${n(PAGE_H)}] ` +
-        `/Resources << /Font << ${fonts} >>${logoId && pi === 0 ? ` /XObject << /Logo ${logoId} 0 R >>` : ""} >> /Contents ${contentsId} 0 R` +
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(p.w)} ${n(p.h)}] ` +
+        `/Resources << /Font << ${fonts} >>${logoId && (pi === 0 || logo?.every) ? ` /XObject << /Logo ${logoId} 0 R >>` : ""} >> /Contents ${contentsId} 0 R` +
         (linkIds.length ? ` /Annots [${linkIds.map((id) => `${id} 0 R`).join(" ")}]` : "") +
         (pdfa ? ` /StructParents ${pi} /Tabs /S` : "") +
         " >>",

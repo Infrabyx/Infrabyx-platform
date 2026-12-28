@@ -1,5 +1,28 @@
 # @infrabyx/testing
 
+## 1.78.0
+
+### Minor Changes
+
+- 062db17: The GRC adapter, its stand-in, the stub and the contract cases take a KRI breach, a loss event and a risk snapshot, each with its key and a receipt (PR-UDF-163, R1-D-688).
+- c9c43f9: A storage target can read a file back, checked (`openRead`, `readStorageTarget`), and the S3 target takes a file larger than 256 MB in parts (`putParts`, `describe().maxPartsBytes`). Its `credentials` may have an end. `crypto` has `Sha256Stream`. The new port methods are optional (PR-UDF-166, R1-D-693).
+
+### Patch Changes
+
+- 6858655: The STORAGE_TARGET contract makes its 17 MiB of test data many times faster, so the case for a file in parts no longer comes near its time limit on a busy machine. The bytes and the checks are the same.
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/contracts@1.112.0
+  - @infrabyx/fakes@1.31.0
+  - @infrabyx/crypto@1.25.0
+  - @infrabyx/audit@1.17.1
+  - @infrabyx/config@1.52.2
+  - @infrabyx/seed@1.8.3
+  - @infrabyx/tenancy@1.59.1
+
 ## 1.77.2
 
 ### Patch Changes

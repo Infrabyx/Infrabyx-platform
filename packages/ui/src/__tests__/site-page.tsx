@@ -127,6 +127,27 @@ export function SitePage() {
             { label: "Privacy", href: "/privacy" },
             { label: "Terms", href: "/terms" },
           ]}
+          notes={[
+            {
+              heading: "Who lends",
+              text: [
+                "Loans come from ",
+                { label: "Example Finance Limited", href: "/lenders/example-finance" },
+                " and ",
+                { label: "Sample Credit Limited", href: "/lenders/sample-credit" },
+                ". Each has a page with its officers and its rates.",
+              ],
+            },
+            {
+              text: [
+                "Not satisfied with an answer? ",
+                { label: "How to complain", href: "/complain" },
+                ", or go to the ",
+                { label: "Ombudsman", href: "https://example.test/ombudsman", external: true },
+                ".",
+              ],
+            },
+          ]}
           contact={{
             registeredOffice: ["1 Example Road", "New Delhi 110001"],
             phone: "+91 11 0000 0000",

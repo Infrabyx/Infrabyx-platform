@@ -1028,6 +1028,41 @@ describe("ZitadelIdentity brokers (recorded Zitadel v4 management API)", () => {
     });
   });
 
+  it("a link that shows up just after the sign-in is refused at once, not a minute later (R1-D-695)", async () => {
+    const zz = zitadelAdmin();
+    const p = zitadel(zz);
+    await p.upsertIdentityProvider({
+      tenantId: "tnt_b",
+      alias: "beta-saml",
+      protocol: "saml",
+      displayName: "Beta",
+      metadataUrl: METADATA,
+    });
+    const token = (sub: string, age: number) => {
+      const iat = Math.floor(Date.now() / 1000) - age;
+      return signedAccessToken({
+        iss: "https://zitadel.example.test",
+        aud: ["project-1"],
+        sub,
+        "urn:zitadel:iam:user:metadata": { tenant_id: Buffer.from("tnt_a").toString("base64") },
+        iat,
+        exp: iat + 300,
+      });
+    };
+    const reads = () => zz.calls.filter((c) => c.path.includes("/links/")).length;
+    const foreign = [[...zz.idps.keys()][0]!];
+    await p.verifyToken(token("new", 0)); // the list does not have the link yet
+    zz.links.set("new", foreign);
+    await expect(p.verifyToken(token("new", 0))).rejects.toMatchObject({
+      meta: { reason: "idp_tenant" },
+    });
+    expect(reads()).toBe(2);
+    // An older token is answered from the cache, as before.
+    await p.verifyToken(token("old", 60));
+    await p.verifyToken(token("old", 60));
+    expect(reads()).toBe(3);
+  });
+
   it("creates a linking-only generic OIDC IdP on the login policy, routed by organisation metadata", async () => {
     const zz = zitadelAdmin();
     const p = zitadel(zz);

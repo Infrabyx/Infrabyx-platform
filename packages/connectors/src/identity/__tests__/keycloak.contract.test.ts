@@ -273,6 +273,24 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             [c.sub]: "Renamed",
           });
           expect(await kp.displayNamesOf("tnt_b", [c.sub])).toEqual({});
+          // A leaver whose roles change in the same message stays off, under the new name: asking
+          // for a factor must not write an older copy of the account back.
+          expect(
+            await kp.scimSync([
+              {
+                op: "update",
+                externalId: ext,
+                patch: { displayName: "Leaver", roles: ["ORG_ADMIN"], enabled: false },
+              },
+            ]),
+          ).toEqual([{ externalId: ext, ok: true }]);
+          expect(await kp.getUser(c.sub)).toMatchObject({
+            displayName: "Leaver",
+            enabled: false,
+            roles: ["ORG_ADMIN"],
+          });
+          const at = { email: user, tenantId: "tnt_a" };
+          expect(await kp.findUser(at)).toMatchObject({ enabled: false });
           expect(await kp.scimSync([{ op: "deactivate", externalId: ext }])).toEqual([
             { externalId: ext, ok: true },
           ]);
@@ -537,6 +555,117 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
     expect(await p.listFactors(three.claims)).toEqual([]);
     await expect(p.verifyToken(two.t.accessToken)).rejects.toMatchObject({ code: "IPB-IDN-001" });
     await expect(p.verifyToken(three.t.accessToken)).resolves.toBeDefined();
+  });
+
+  it("an invited person's account is found, and a lost second factor is reset (PR-LDC-92)", async () => {
+    const p = adapter();
+    const user = email("invited");
+    const start = pw();
+    const own = pw();
+    const { id } = await p.provisionUser({
+      email: user,
+      displayName: "Invited Person",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: start, temporary: true },
+      mfaRequired: true,
+      emailVerified: true,
+    });
+    const rep = (await adminCall("GET", `/users/${id}`)) as { emailVerified?: boolean };
+    expect(rep.emailVerified).toBe(true);
+    const who = { sub: id, tid: "tnt_a" };
+    const at = { email: user.toUpperCase(), tenantId: "tnt_a" };
+    expect(await p.findUser(at)).toEqual({ id, enabled: true, passwordPending: true });
+    await expect(p.findUser({ ...at, tenantId: "tnt_b" })).rejects.toMatchObject({
+      code: "IPB-IDN-001",
+      meta: { reason: "tenant_mismatch" },
+    });
+    expect(await p.findUser({ ...at, email: `no-${user}` })).toBeUndefined();
+
+    // Every page of the sign-in, so that the enrolment is seen to be asked for again.
+    let password = start;
+    const signIn = async () => {
+      const pages: string[] = [];
+      const r = await new KeycloakLoginDriver(issuer(), API).login((page, html) => {
+        pages.push(page);
+        if (page === "login") return { username: user, password, credentialId: "" };
+        if (page === "update_password") {
+          password = own;
+          return { "password-new": own, "password-confirm": own };
+        }
+        if (page === "configure_totp") {
+          const secret = keycloakTotpSecret(html);
+          return {
+            totp: totp(secret),
+            totpSecret: new TextDecoder().decode(secret),
+            userLabel: "Phone",
+          };
+        }
+        throw new Error(`unexpected page ${page}`);
+      });
+      const t = await p.authenticate({
+        kind: "oidc_code",
+        value: r.code,
+        redirectUri: r.redirectUri,
+        codeVerifier: r.codeVerifier,
+      });
+      return { t, pages, claims: await p.verifyToken(t.accessToken) };
+    };
+    const first = await signIn();
+    expect(first.pages).toEqual(expect.arrayContaining(["update_password", "configure_totp"]));
+    expect(await p.findUser(at)).toMatchObject({ passwordPending: false });
+    const old = await p.listFactors(first.claims);
+    expect(old).toHaveLength(1);
+
+    await expect(p.resetFactors({ sub: id, tid: "tnt_b" })).rejects.toMatchObject({
+      meta: { reason: "tenant_mismatch" },
+    });
+    expect(await p.resetFactors(who)).toEqual({ removed: 1, sessionsEnded: 1 });
+    // The password and its history stay: the start password cannot be chosen again.
+    const kept = (await adminCall("GET", `/users/${id}/credentials`)) as { type: string }[];
+    expect(kept.map((c) => c.type).sort()).toEqual(["password", "password-history"]);
+    await expect(p.verifyToken(first.t.accessToken)).rejects.toMatchObject({ code: "IPB-IDN-001" });
+    expect((await p.getUser(id)).mfaEnrolled).toBe(false);
+
+    // Tokens of the second of the reset are refused too (IPB-02: revocation by issue time).
+    await new Promise((r) => setTimeout(r, 1100));
+    const again = await signIn();
+    expect(again.pages).toEqual(["login", "configure_totp"]);
+    const now = await p.listFactors(again.claims);
+    expect(now).toHaveLength(1);
+    expect(now[0]!.id).not.toBe(old[0]!.id);
+  });
+
+  it("a change writes only what it names: on, open actions and the proved address stay (R1-D-695)", async () => {
+    const p = adapter();
+    const externalId = `ext-${toHex(randomBytes(4))}`;
+    const { id } = await p.provisionUser({
+      email: email("kept"),
+      displayName: "Kept",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: pw(), temporary: true },
+      mfaRequired: false,
+      emailVerified: true,
+      externalId,
+    });
+    const account = () => adminCall("GET", `/users/${id}`);
+    const rename = { op: "update", externalId, patch: { displayName: "Renamed" } } as const;
+    expect(await p.scimSync([rename])).toEqual([{ externalId, ok: true }]);
+    expect(await account()).toMatchObject({
+      enabled: true,
+      emailVerified: true,
+      requiredActions: ["UPDATE_PASSWORD"],
+      attributes: { display_name: ["Renamed"], tenant_id: ["tnt_a"] },
+    });
+    expect(await p.scimSync([{ op: "deactivate", externalId }])).toEqual([
+      { externalId, ok: true },
+    ]);
+    const who = { sub: id, tid: "tnt_a" };
+    expect(await p.requireSecondFactor(who, ["ORG_ADMIN"])).toEqual({ asked: true });
+    const off = (await account()) as { requiredActions: string[] };
+    expect(off).toMatchObject({ enabled: false, emailVerified: true });
+    expect(off.requiredActions.sort()).toEqual(["CONFIGURE_TOTP", "UPDATE_PASSWORD"]);
   });
 
   it("a renewed staff token keeps the time the person signed in (PR-EQ-027 (4))", async () => {

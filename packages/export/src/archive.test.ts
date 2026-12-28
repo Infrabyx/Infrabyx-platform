@@ -1,12 +1,14 @@
 // Archive writer, ZIP and the offline verifier (PL3 plan §7.2, PL3-D-22).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { LocalKms, sha256Hex, verifyDetachedJws } from "@infrabyx/crypto";
 import { buildArchive, safeName, type ArchiveInput } from "./archive.js";
 import { REF_EXPORT_MAP } from "./maps.js";
+import { readXlsx } from "./xlsx-read.js";
+import { defineFolderProfile } from "./profiles.js";
 import { readZip, writeZip } from "./zip.js";
 import { kmsArchiveSigner } from "./service.js";
 
@@ -321,5 +323,122 @@ describe("archive writer (Ecosystem §12.1, archive standard 1.0)", () => {
     const audit = a.files.get("02 Audit Trail/audit-events-2000-01.jsonl")!.toString("utf8");
     expect(audit).not.toMatch(/led_0000/);
     expect(audit).toContain('"entry_hash":"' + "0".repeat(64));
+  });
+});
+
+describe("PR-UDF-165: the audit folder, the Excel files and the cover page of a profile", () => {
+  const profile = defineFolderProfile({
+    id: "own_folders_v1",
+    folders: [{ name: "02 Register (all)" }, { name: "07 People", restricted: "hr" }],
+    datasets: { tenant: "02 Register (all)", membership: "07 People" },
+    auditTrail: "17 Audit trail (log)",
+    excel: true,
+    cover: true,
+  });
+  const restrictedKeys = new Map([["hr" as const, new Uint8Array(32).fill(7)]]);
+  const run = (root: string) => {
+    try {
+      return execFileSync(
+        process.execPath,
+        [join(root, "00 Start Here", "verify", "verify.mjs"), root],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+    } catch (e) {
+      return `FAILED ${String((e as { stderr?: string }).stderr)}`;
+    }
+  };
+
+  it("writes the log to the named folder, and the verifier in the archive reads it there", async () => {
+    const a = await buildArchive(await input({ profile, restrictedKeys }));
+    const paths = [...a.files.keys()];
+    expect(paths).toContain("17 Audit trail (log)/audit-events-2026-09.jsonl");
+    expect(paths.some((p) => p.startsWith("02 Audit Trail/"))).toBe(false);
+    const manifest = a.files.get("00 Start Here/export-manifest.csv")!.toString("utf8");
+    expect(manifest).toMatch(/17 Audit trail \(log\)\/audit-events-2026-09\.jsonl.*,audit_event,/);
+    const root = join(extract(a.zip), a.root);
+    expect(run(root)).toMatch(/3 audit/);
+
+    // A log with a changed entry is found in this folder as in the platform's own.
+    const own = await input({ profile, restrictedKeys });
+    const log = own.datasets.find((d) => d.name === "audit_event")!;
+    log.rows[1]!.action = "tenancy.member.remove";
+    const bad = await buildArchive(own);
+    expect(run(join(extract(bad.zip), bad.root))).toMatch(/FAILED[^]*audit/);
+  });
+
+  it("leaves the verifier as it is without a named folder", async () => {
+    const plain = await buildArchive(await input());
+    const own = await buildArchive(await input({ profile, restrictedKeys }));
+    const at = "00 Start Here/verify/verify.mjs";
+    const source = readFileSync(new URL("../verify/verify.mjs", import.meta.url));
+    expect(plain.files.get(at)!.equals(source)).toBe(true);
+    expect(own.files.get(at)!.equals(source)).toBe(false);
+    expect([...plain.files.keys()].some((p) => /\.(xlsx|pdf)$/.test(p))).toBe(false);
+  });
+
+  it("writes each table as Excel too, that of a restricted folder only inside it", async () => {
+    const i = await input({ profile, restrictedKeys });
+    const tenant = i.datasets.find((d) => d.name === "tenant")!;
+    Object.assign(tenant, {
+      columns: [
+        ...tenant.columns,
+        col("amount", "numeric"),
+        col("reference", "bigint"),
+        col("day", "date"),
+      ],
+    });
+    Object.assign(tenant.rows[0]!, {
+      name: "=1+1",
+      amount: "125000.50",
+      reference: "1234567890123456789",
+      day: "2026-12-28",
+    });
+    const a = await buildArchive(i);
+    const paths = [...a.files.keys()];
+    expect(paths).toContain("02 Register (all)/tenant.xlsx");
+    expect(paths.some((p) => p.includes("membership.xlsx"))).toBe(false);
+    const sheet = readXlsx(a.files.get("02 Register (all)/tenant.xlsx")!);
+    const text = JSON.stringify(sheet);
+    expect(text).toContain("'=1+1");
+    expect(text).toContain("125000.5");
+    // Nineteen digits stay text: as a number Excel would change the last of them.
+    expect(text).toContain("1234567890123456789");
+    expect(a.files.get("02 Register (all)/tenant.csv")!.toString("utf8")).toContain(",=1+1,");
+    const manifest = a.files.get("00 Start Here/export-manifest.csv")!.toString("utf8");
+    expect(manifest).toMatch(
+      /tenant\.xlsx,[0-9a-f]{64},\d+,application\/vnd\.openxml.*,1,,tenant,/,
+    );
+    expect(a.files.get("00 Start Here/README.txt")!.toString("utf8")).toContain("EXCEL FILES");
+  });
+
+  it("says which table Excel cannot hold, and keeps its other files", async () => {
+    const i = await input({ profile, restrictedKeys });
+    i.datasets.find((d) => d.name === "tenant")!.rows[0]!.name = "x".repeat(32_768);
+    const a = await buildArchive(i);
+    expect([...a.files.keys()]).not.toContain("02 Register (all)/tenant.xlsx");
+    expect([...a.files.keys()]).toContain("02 Register (all)/tenant.csv");
+    expect(a.files.get("00 Start Here/README.txt")!.toString("utf8")).toContain(
+      "because Excel cannot hold them: tenant.",
+    );
+  });
+
+  it("writes a cover page, also for an organisation with a name in Hindi", async () => {
+    for (const ownerName of ["Demo Limited", "डेमो लिमिटेड"]) {
+      const a = await buildArchive(await input({ profile, restrictedKeys, ownerName }));
+      const pdf = a.files.get("00 Start Here/cover.pdf")!;
+      expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      expect(run(join(extract(a.zip), a.root))).not.toMatch(/FAILED/);
+    }
+  });
+
+  it("refuses a name for the audit folder that has another use", () => {
+    const folders = [{ name: "01 Data" }];
+    for (const auditTrail of ["01 data", "changes", "00 start here", "../x", "a/b", "x."])
+      expect(() => defineFolderProfile({ id: "own_folders_v1", folders, auditTrail })).toThrow(
+        RangeError,
+      );
+    expect(() =>
+      defineFolderProfile({ id: "own_folders_v1", folders: [{ name: "02 Audit Trail" }] }),
+    ).toThrow(/fixed folder/);
   });
 });

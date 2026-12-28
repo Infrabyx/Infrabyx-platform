@@ -189,6 +189,32 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
     const files = {
       "look-png.pdf": toPdf(STATEMENT, { ...UA, look: { ...look, logo: { bytes: png, alt } } }),
       "look-jpeg.pdf": toPdf(STATEMENT, { ...UA, look: { ...look, logo: { bytes: jpeg, alt } } }),
+      // PR-LDC-90: a cover page, statuses, a page that lies across, the logo in each head.
+      "look-report.pdf": toPdf(
+        {
+          title: "Compliance report",
+          blocks: [
+            { type: "cover", title: "Compliance report", subtitle: "Board", lines: [alt] },
+            { type: "heading", level: 1, text: "Compliance report" },
+            { type: "status", tone: "good", word: "Compliant", note: "41 of 44" },
+            { type: "status", tone: "attention", word: "Due soon" },
+            { type: "status", tone: "problem", word: "Overdue" },
+            { type: "status", tone: "open", word: "Not started" },
+            { type: "pageBreak", orientation: "landscape" },
+            {
+              type: "table",
+              header: ["Item", "Due"],
+              rows: Array.from({ length: 60 }, (_, i) => [`Item ${i + 1}`, "31-12-2026"]),
+            },
+          ],
+        },
+        {
+          ...UA,
+          header: { left: alt, right: "Confidential" },
+          footer: { right: "Page {page} of {pages}" },
+          look: { ...look, headerFill: "#f3dfe2", logo: { bytes: png, alt, on: "every" } },
+        },
+      ),
     };
     expectPass("2b", files);
     expectPass("ua1", files);

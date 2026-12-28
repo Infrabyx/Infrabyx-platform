@@ -31,6 +31,7 @@ import {
   type IdentityProviderSpec,
   type IdentityStaffMember,
   type IdentitySession,
+  type FoundIdentityUser,
   type IdentityUser,
   type MfaFloor,
   type OwnSessionClaims,
@@ -860,6 +861,7 @@ interface KcUser {
   username: string;
   email?: string;
   firstName?: string;
+  emailVerified?: boolean;
   enabled: boolean;
   attributes?: Record<string, string[]>;
   requiredActions?: string[];
@@ -1064,6 +1066,17 @@ export class KeycloakIdentity implements IdentityPort {
     return hit[0]!;
   }
 
+  /**
+   * Writes `change` over the account `u`. Keycloak wants the whole account back, so what we read a
+   * moment ago goes with it, but never on or off, the open actions or the proof of the address:
+   * those are written only when `change` names them. Otherwise an account that was switched off
+   * after our read would be on again.
+   */
+  private async change(u: KcUser, change: Partial<KcUser>): Promise<void> {
+    const { enabled: _on, requiredActions: _open, emailVerified: _proved, ...rest } = u;
+    await this.api("PUT", `/users/${u.id}`, { ...rest, ...change });
+  }
+
   private async setRoles(userId: string, roles: readonly string[]): Promise<void> {
     const want = new Set(roles);
     const { data: current } = await this.api<Array<{ id: string; name: string }>>(
@@ -1119,7 +1132,7 @@ export class KeycloakIdentity implements IdentityPort {
         ? { firstName: keycloakPersonName(spec.displayName) }
         : {}),
       enabled: true,
-      emailVerified: false,
+      emailVerified: spec.emailVerified === true,
       attributes: {
         tenant_id: [spec.tenantId],
         principal_type: ["user"],
@@ -1195,10 +1208,7 @@ export class KeycloakIdentity implements IdentityPort {
     const u = known ?? (await this.api<KcUser>("GET", `/users/${id}`)).data;
     const action = this.mfaAction(roles);
     if (u.requiredActions?.includes(action)) return false;
-    await this.api("PUT", `/users/${id}`, {
-      ...u,
-      requiredActions: [...new Set([...(u.requiredActions ?? []), action])],
-    });
+    await this.change(u, { requiredActions: [...(u.requiredActions ?? []), action] });
     return true;
   }
 
@@ -1209,6 +1219,64 @@ export class KeycloakIdentity implements IdentityPort {
       value: password,
       temporary,
     });
+  }
+
+  /** An account by its address, in one tenant (PR-LDC-92). */
+  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
+    const email = q.email.trim().toLowerCase();
+    // An empty value would match everybody.
+    if (!email) return undefined;
+    const { data } = await this.api<KcUser[]>(
+      "GET",
+      `/users?exact=true&email=${encodeURIComponent(email)}`,
+    );
+    const hit = data.filter((u) => u.email?.toLowerCase() === email);
+    if (hit.length > 1) this.fail(409, "more than one account with the address");
+    const u = hit[0];
+    if (!u) return undefined;
+    this.assertTenant(u, q.tenantId);
+    return {
+      id: u.id,
+      enabled: u.enabled,
+      passwordPending: u.requiredActions?.includes("UPDATE_PASSWORD") ?? false,
+    };
+  }
+
+  /** Every factor of another person, after the product's own approval by two people (PR-LDC-92). */
+  async resetFactors(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    o: { roles?: readonly string[] } = {},
+  ): Promise<{ removed: number; sessionsEnded: number }> {
+    const u = await this.userOfTenant(user);
+    const [creds, idp, { data: linked }] = await Promise.all([
+      this.credentials(u.id),
+      this.getUser(u.id),
+      this.api<unknown[]>("GET", `/users/${u.id}/federated-identity`),
+    ]);
+    if (!creds.some((c) => c.type === "password") && !linked.length)
+      this.refuse("last_factor", "nothing would be left to sign in with");
+    // The new factor is asked for before the old ones go: never a moment with neither.
+    const action = this.mfaAction([...(o.roles ?? []), ...idp.roles]);
+    if (!u.requiredActions?.includes(action))
+      await this.change(u, { requiredActions: [...(u.requiredActions ?? []), action] });
+    // Recovery codes stand in for a factor, so they go too. The password stays, and so does its
+    // history (`password-history`), without which an old password could be chosen again.
+    const factors = creds.filter((c) => isFactor(c) || c.type === "recovery-authn-codes");
+    let sessionsEnded: number;
+    try {
+      for (const c of factors)
+        // 404: it went meanwhile.
+        await this.api(
+          "DELETE",
+          `/users/${u.id}/credentials/${encodeURIComponent(c.id)}`,
+          undefined,
+          [200, 204, 404],
+        );
+    } finally {
+      // Last, so that a sign-in with an old factor meanwhile ends too; also when a removal failed.
+      sessionsEnded = await this.revokeUser(u, "security");
+    }
+    return { removed: factors.length, sessionsEnded };
   }
 
   async getUser(id: string): Promise<IdentityUser> {
@@ -1231,13 +1299,17 @@ export class KeycloakIdentity implements IdentityPort {
   /** The user `sub`, refused unless it belongs to tenant `tid`. */
   private async userOfTenant(claims: Pick<VerifiedClaims, "sub" | "tid">): Promise<KcUser> {
     const { data: u } = await this.api<KcUser>("GET", `/users/${encodeURIComponent(claims.sub)}`);
-    if ((u.attributes?.tenant_id?.[0] ?? "") !== claims.tid)
+    this.assertTenant(u, claims.tid);
+    return u;
+  }
+
+  private assertTenant(u: KcUser, tid: string): void {
+    if (!tid || (u.attributes?.tenant_id?.[0] ?? "") !== tid)
       throw new PortError("IPB-IDN-001", "IDENTITY", {
         adapter: "keycloak",
         detail: "the user is not in the session's tenant",
         meta: { reason: "tenant_mismatch", definite: true },
       });
-    return u;
   }
 
   /** The session's own display name (PR-FBX-989): one read of the user, tenant checked. */
@@ -1679,14 +1751,14 @@ export class KeycloakIdentity implements IdentityPort {
     for (const op of ops) {
       const externalId = op.op === "create" ? op.user.externalId : op.externalId;
       try {
-        if (op.op === "create") await this.provisionUser(op.user);
+        // A directory's word that an address is verified is no proof (PR-LDC-92).
+        if (op.op === "create") await this.provisionUser({ ...op.user, emailVerified: false });
         else {
           const u = await this.userByExternalId(op.externalId);
           if (op.op === "update") {
             const { displayName, enabled, roles } = op.patch;
             if (displayName !== undefined || enabled !== undefined)
-              await this.api("PUT", `/users/${u.id}`, {
-                ...u,
+              await this.change(u, {
                 ...(displayName !== undefined
                   ? {
                       firstName: keycloakPersonName(displayName),
@@ -1697,17 +1769,14 @@ export class KeycloakIdentity implements IdentityPort {
               });
             if (roles) {
               await this.setRoles(u.id, roles);
-              const fresh = await this.getUser(u.id);
-              if (mfaRequiredBy(this.floor, roles) && !fresh.mfaEnrolled) {
-                const actions = new Set([...(u.requiredActions ?? []), this.mfaAction(roles)]);
-                await this.api("PUT", `/users/${u.id}`, { ...u, requiredActions: [...actions] });
-              }
+              // Reads the account again: `u` is from before the change above.
+              if (mfaRequiredBy(this.floor, roles)) await this.askForFactor(u.id, roles);
               // IPB-02-03: a privilege change rotates the session.
               await this.revokeUser(u, "revoke_sessions");
             }
             if (enabled === false) await this.revokeUser(u, "scim_deactivate");
           } else {
-            await this.api("PUT", `/users/${u.id}`, { ...u, enabled: false });
+            await this.change(u, { enabled: false });
             await this.revokeUser(u, "scim_deactivate");
           }
         }

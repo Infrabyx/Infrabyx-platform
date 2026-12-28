@@ -18,6 +18,8 @@
 //     (`basis: "provider"`, S3's bucket location), from the operator's attested allow-list where it
 //     cannot (`basis: "declared"`, SFTP, as FILE_TRANSFER). `ok` is false when it is not `IN` or
 //     cannot be checked; the caller then keeps the target unusable.
+//   * `openRead` gives the bytes back and checks them at their end, and `putParts` writes a file that
+//     is too large for `put`; both are optional (PR-UDF-166, R1-D-693).
 //   * Paths are relative to the target's root, in FILE_TRANSFER's safe segments.
 //   * Refusals carry a fixed label in `meta.reason` and never a host, an address, a bucket, a key or
 //     a provider's message.
@@ -47,6 +49,8 @@ export type StorageTargetWriteOnce = (typeof STORAGE_TARGET_WRITE_ONCE)[number];
 export const STORAGE_TARGET_REFUSALS = {
   adapter_disabled: "IPB-PORT-001",
   adapter_unconfigured: "IPB-PORT-001",
+  /** The adapter has no such optional method. */
+  unsupported: "IPB-PORT-001",
   client_key: "IPB-PORT-001",
   /** The call's class is SECRET or not one the target is registered for. */
   data_class: "IPB-PORT-003",
@@ -92,8 +96,10 @@ export function storageTargetReason(e: unknown): StorageTargetRefusal | null {
   return typeof r === "string" && r in STORAGE_TARGET_REFUSALS ? (r as StorageTargetRefusal) : null;
 }
 
-/** The most one `put` may carry (256 MiB, FILE_TRANSFER's cap); larger archives are split. */
+/** The most one `put` may carry (256 MiB, FILE_TRANSFER's cap); a larger file goes by `putParts`. */
 export const STORAGE_TARGET_MAX_BYTES = 256 * 1024 * 1024;
+/** The most `putParts` may carry (64 GiB). */
+export const STORAGE_TARGET_MAX_PARTS_BYTES = 64 * 1024 * 1024 * 1024;
 export const STORAGE_TARGET_LIST_DEFAULT = 1_000;
 export const STORAGE_TARGET_LIST_MAX = 10_000;
 /** Where `testWrite` puts its canary, under the target's root. */
@@ -117,6 +123,8 @@ export const StorageTargetDescription = z
     /** Whether the target lets the platform remove an object (the canary). */
     canDelete: z.boolean(),
     maxBytes: z.number().int().positive(),
+    /** The most `putParts` takes; absent where the adapter has no `putParts`. */
+    maxPartsBytes: z.number().int().positive().optional(),
   })
   .strict();
 export type StorageTargetDescription = z.infer<typeof StorageTargetDescription>;
@@ -138,6 +146,16 @@ export interface StorageTargetObject {
   /** The lock's end, when the object is locked (ISO 8601). */
   retainUntil?: string;
   modifiedAt?: string;
+}
+
+/** An object opened for reading (PR-UDF-166). */
+export interface StorageTargetRead extends StorageTargetObject {
+  /**
+   * The bytes, once. Nothing is fetched before the first part is asked for. The last step refuses
+   * `hash_mismatch` when they differ from `sha256` or `size`, so a caller that stops early, or acts
+   * on a part, acts on bytes that nobody has checked. `sha256: null`: the target holds no digest.
+   */
+  body: AsyncIterable<Uint8Array>;
 }
 
 export interface StorageTargetCanary {
@@ -185,6 +203,57 @@ export interface StorageTargetPort extends Port {
   /** Objects directly under a directory (`.` is the root), sorted by path, at most `limit`. */
   list(dir: string, o?: StorageTargetListOptions): Promise<StorageTargetObject[]>;
   retentionInfo(path?: string, o?: StorageTargetCallOptions): Promise<StorageTargetRetention>;
+  /**
+   * Open an object to read it back, for example for a restore test; null when there is none
+   * (PR-UDF-166). Optional: an adapter of a product may not have it. `readStorageTarget` collects it.
+   */
+  openRead?(path: string, o?: StorageTargetCallOptions): Promise<StorageTargetRead | null>;
+  /**
+   * Write a file larger than `maxBytes` from its parts, whatever their sizes (PR-UDF-166). The size
+   * and the SHA-256 of the whole are named first and checked against what was sent: until they agree
+   * no object is at the path. The rules of `put` hold. Only where `describe().maxPartsBytes`.
+   */
+  putParts?(
+    path: string,
+    parts: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    whole: { size: number; sha256: string },
+    o: StorageTargetPutOptions,
+  ): Promise<StorageTargetObject>;
+}
+
+/**
+ * Read an object back into memory, checked; null when there is none. Refused `too_large` over
+ * `maxBytes` (default 256 MiB), and `unsupported` when the adapter cannot read back.
+ */
+export async function readStorageTarget(
+  port: StorageTargetPort,
+  path: string,
+  o: StorageTargetCallOptions & { maxBytes?: number } = {},
+): Promise<(StorageTargetObject & { bytes: Uint8Array }) | null> {
+  const adapter = port.descriptor.adapter;
+  if (!port.openRead)
+    throw storageTargetRefusal(adapter, "unsupported", "the adapter cannot read an object back");
+  const { maxBytes = STORAGE_TARGET_MAX_BYTES, ...call } = o;
+  const r = await port.openRead(path, call);
+  if (!r) return null;
+  const tooLarge = () =>
+    storageTargetRefusal(adapter, "too_large", `at most ${maxBytes} bytes`, { maxBytes });
+  if (r.size > maxBytes) throw tooLarge();
+  const { body, ...object } = r;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const p of body) {
+    size += p.byteLength;
+    if (size > maxBytes) throw tooLarge();
+    parts.push(p);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.byteLength;
+  }
+  return { ...object, bytes };
 }
 
 /** The path, or `invalid_path` before anything is sent. */
@@ -238,14 +307,48 @@ export function prepareStorageTargetPut(
   const max = Math.min(d.maxBytes, STORAGE_TARGET_MAX_BYTES);
   if (bytes.byteLength > max)
     throw storageTargetRefusal(adapter, "too_large", `at most ${max} bytes`, { maxBytes: max });
-  if (typeof sha256 !== "string" || !HEX64.test(sha256))
-    throw storageTargetRefusal(adapter, "hash_mismatch", "a lower-case hex SHA-256 is required");
+  assertDigest(adapter, sha256);
   if (digest(bytes) !== sha256)
     throw storageTargetRefusal(
       adapter,
       "hash_mismatch",
       "the bytes do not match the SHA-256 named",
     );
+  assertPutOptions(adapter, d, o);
+  return p;
+}
+
+function assertDigest(adapter: string, sha256: unknown): void {
+  if (typeof sha256 !== "string" || !HEX64.test(sha256))
+    throw storageTargetRefusal(adapter, "hash_mismatch", "a lower-case hex SHA-256 is required");
+}
+
+/** The checks of a `putParts` before anything is sent, as `prepareStorageTargetPut` has them. */
+export function prepareStorageTargetPutParts(
+  adapter: string,
+  d: Pick<StorageTargetDescription, "dataClasses" | "writeOnce" | "retention" | "maxPartsBytes">,
+  path: unknown,
+  whole: { size: number; sha256: string },
+  o: StorageTargetPutOptions | undefined,
+): string {
+  const p = assertStorageTargetPath(adapter, path);
+  assertStorageTargetNotAborted(adapter, o?.signal);
+  if (!Number.isSafeInteger(whole?.size) || whole.size < 1)
+    throw storageTargetRefusal(adapter, "hash_mismatch", "the size of the whole file is required");
+  const max = Math.min(d.maxPartsBytes ?? 0, STORAGE_TARGET_MAX_PARTS_BYTES);
+  if (whole.size > max)
+    throw storageTargetRefusal(adapter, "too_large", `at most ${max} bytes`, { maxBytes: max });
+  assertDigest(adapter, whole.sha256);
+  assertPutOptions(adapter, d, o);
+  return p;
+}
+
+/** The class against the target's, and write-once and retention against what it can honour. */
+function assertPutOptions(
+  adapter: string,
+  d: Pick<StorageTargetDescription, "dataClasses" | "writeOnce" | "retention">,
+  o: StorageTargetPutOptions | undefined,
+): void {
   const cls = o?.dataClass;
   if (!cls || cls === "SECRET" || !d.dataClasses.includes(cls))
     throw storageTargetRefusal(
@@ -271,5 +374,4 @@ export function prepareStorageTargetPut(
         "the target cannot lock an object until a date",
       );
   }
-  return p;
 }

@@ -1,5 +1,22 @@
 # @infrabyx/export
 
+## 1.30.0
+
+### Minor Changes
+
+- c9c43f9: A folder profile may name the folder of the audit trail (`auditTrail`), write each table as an Excel file too (`excel`) and add a cover page as PDF (`cover`). Without them an archive is the same to the byte (PR-UDF-165, R1-D-692).
+- c9c43f9: The rest of a paper's look: `headerFill` for tables, the logo on every page (`logo.on`), the blocks `cover` and `status`, `orientation` for wide tables, and running headers and footers in `toDocx` (PR-LDC-90, R1-D-691).
+
+### Patch Changes
+
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/contracts@1.112.0
+  - @infrabyx/crypto@1.25.0
+  - @infrabyx/tenancy@1.59.1
+
 ## 1.29.0
 
 ### Minor Changes

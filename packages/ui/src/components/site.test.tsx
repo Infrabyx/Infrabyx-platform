@@ -13,6 +13,7 @@ import {
   SettingsCustomise,
   SettingsCustomisePage,
   SettingsHome,
+  SiteFooter,
   SiteHeader,
   SkipLinks,
   TopBarPanel,
@@ -45,11 +46,39 @@ describe("SiteHeader and SiteFooter", () => {
   });
   it("the foot has a line for contact and policies, and the entity, officers and copyright", () => {
     expect(out).toContain("ibx-footer--panel");
-    expect(out.match(/ibx-sitefooter__row/g)).toHaveLength(4);
+    expect(out.match(/ibx-sitefooter__row/g)).toHaveLength(5);
     expect(out).toContain("Registered office");
     expect(out).toContain("CIN U00000DL2026PTC000000");
     expect(out).toContain("Grievance Officer</a>: A. Officer");
     expect(out).toContain("(opens in a new tab)");
+  });
+  it("PR-UDF-167: notes hold links in their text, under the columns and outside the menu", () => {
+    expect(out).toContain(
+      'Loans come from <a href="/lenders/example-finance">Example Finance Limited</a> and ',
+    );
+    expect(out).toMatch(/Ombudsman<span class="ibx-visually-hidden"> \(opens in a new tab\)/);
+    expect(out.indexOf("Who lends")).toBeGreaterThan(out.lastIndexOf("</nav>"));
+  });
+  it("PR-UDF-167: a contact without a telephone, and one with a number that is no link", () => {
+    const foot = (contact: { phone?: string; phoneLink?: boolean }) =>
+      html(
+        <SiteFooter
+          brand={{ name: "Example Co", href: "/" }}
+          rows={[]}
+          contact={{ registeredOffice: ["1 Example Road"], email: "a@example.test", ...contact }}
+          entityLine="Example Co"
+          officers={[]}
+          social={[]}
+          utilities={[]}
+          copyright="©"
+        />,
+      );
+    expect(foot({})).not.toContain("tel:");
+    expect(foot({})).not.toContain("ibx-sitefooter__notes");
+    const plain = foot({ phone: "[number to come]", phoneLink: false });
+    expect(plain).toContain("<span>[number to come]</span>");
+    expect(plain).not.toContain("tel:");
+    expect(foot({ phone: "+91 11 0000 0000" })).toContain('href="tel:+911100000000"');
   });
   it("a header folds its links only when asked", () => {
     expect(html(<PlainSitePage />)).toMatch(/popovertarget="ibx-site-menu"/i);

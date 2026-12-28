@@ -17,6 +17,7 @@ export * from "./settings-notifier.js";
 export * from "./export-notifier.js";
 export * from "./otp-sender.js";
 export * from "./template-lint.js";
+export { type NoticeDescriber, type NoticeWords, noticeVariableFindings } from "./notices.js";
 export * from "./template-store.js";
 export * from "./reply.js";
 export * from "./mailbox.js";
