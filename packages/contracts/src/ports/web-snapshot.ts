@@ -109,7 +109,8 @@ export const WebSnapshotRequest = z
     url: classed(WebSnapshotUrl, "CONFIDENTIAL"),
     /** Where the copy is written: under the calling tenant's own STORAGE prefix. */
     outputPrefix: internal(OutputPrefix),
-    bucketClass: internal(z.enum(WEB_SNAPSHOT_BUCKET_CLASSES).default("CONFIDENTIAL")),
+    /** Default: `REGULATED` with `retainUntil`, because its bucket has a lock; `CONFIDENTIAL` without. */
+    bucketClass: internal(z.enum(WEB_SNAPSHOT_BUCKET_CLASSES).optional()),
     compartment: internal(z.enum(STORAGE_COMPARTMENTS).optional()),
     /**
      * A write-once copy kept until this instant (COMPLIANCE retention, IPB-01-29). The platform
@@ -120,7 +121,11 @@ export const WebSnapshotRequest = z
     reference: internal(z.string().regex(REFERENCE).optional()),
     limits: WebSnapshotLimits.optional(),
   })
-  .strict();
+  .strict()
+  .transform((r) => ({
+    ...r,
+    bucketClass: r.bucketClass ?? (r.retainUntil ? ("REGULATED" as const) : "CONFIDENTIAL"),
+  }));
 export type WebSnapshotRequest = z.input<typeof WebSnapshotRequest>;
 
 export const WEB_SNAPSHOT_STATES = ["RELEASED", "QUARANTINED", "REJECTED"] as const;

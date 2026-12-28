@@ -72,6 +72,8 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   "CoolingOffExitAnswered",
   // PR-053 (owner-approved 29 Nov 2026; R1-D-347 (5), R1-D-350)
   "DisbursementFailed",
+  // v1.6 §6.9 (PR-086, filed on the owner's order of 28 Dec 2026; R1-D-694)
+  "ADRInvitationAnswered",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 

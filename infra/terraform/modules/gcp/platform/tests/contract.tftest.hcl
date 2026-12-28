@@ -317,15 +317,16 @@ run "object_storage_compartment_controls" {
   }
   assert {
     condition     = alltrue([for c in ["AUDIT", "REGULATED", "CONFIDENTIAL"] : google_storage_bucket.this[c].encryption[0].default_kms_key_name == var.multi_region_key_id])
-    error_message = "the locked class buckets keep the platform key"
+    error_message = "the dual-region class buckets keep the platform key"
   }
   assert {
     condition = (
-      google_storage_bucket.this["CONFIDENTIAL.BOARD_CONFIDENTIAL"].retention_policy[0].retention_period == "31536000" &&
+      toset([for s, b in google_storage_bucket.this : s if length(b.retention_policy) > 0]) == toset(["AUDIT", "REGULATED", "REGULATED.SEALED"]) &&
+      google_storage_bucket.this["CONFIDENTIAL"].location == "ASIA" &&
       google_storage_bucket.this["REGULATED.SEALED"].retention_policy[0].retention_period == "315360000" &&
-      alltrue([for s in keys(output.compartments) : google_storage_bucket.this[s].retention_policy[0].is_locked])
+      alltrue([for s in ["AUDIT", "REGULATED", "REGULATED.SEALED"] : google_storage_bucket.this[s].retention_policy[0].is_locked])
     )
-    error_message = "each compartment bucket has its class's locked retention"
+    error_message = "PR-085: AUDIT and REGULATED have a locked retention policy, with their compartments; CONFIDENTIAL has none and stays in two regions"
   }
   assert {
     condition = alltrue([for s in keys(output.compartments) :

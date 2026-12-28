@@ -91,6 +91,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   encryption with the lender's key and three more adapters are planned: questions #384 and #385.
 - **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). #377 is built here. The second release has PR-085, PR-086,
   #386, #383 and #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
+- **PR-085 and PR-086** (R1-D-694): only `AUDIT` and `REGULATED` are locked; the signed answer to an invitation to conciliate (guide §7tt).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

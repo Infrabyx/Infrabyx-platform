@@ -289,9 +289,11 @@ describe("PlatformWebSnapshot (connectors/0006)", () => {
     const until = new Date(Date.now() + 86_400_000 * 30).toISOString();
     const s = await svc.archive(
       A,
-      req("https://rbi.example.in/keep", { retainUntil: until, bucketClass: "REGULATED" }),
+      // No class given: a copy to keep goes to the bucket with a lock (PR-085).
+      req("https://rbi.example.in/keep", { retainUntil: until }),
     );
     expect(s.retainUntil).toBe(until);
+    expect(s.bucketClass).toBe("REGULATED");
     expect(s.bucketClass).toBe("REGULATED");
     expect((await storage.retentionOf!(s.file.storageKey)).mode).toBe("COMPLIANCE");
   });

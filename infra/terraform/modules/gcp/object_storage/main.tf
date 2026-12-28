@@ -1,14 +1,15 @@
 # One bucket per class (IPB-01 §01.4.7). AUDIT, REGULATED and CONFIDENTIAL are dual-region
-# (primary and DR region) with a locked retention policy, the equivalent of Object Lock in
-# compliance mode; GENERAL and PUBLIC_ASSETS are regional without one. Every bucket has uniform
+# (primary and DR region). AUDIT and REGULATED (PR-085) have a locked retention policy, the equivalent of Object Lock in
+# compliance mode; CONFIDENTIAL has none, and GENERAL and PUBLIC_ASSETS are regional without one. Every bucket has uniform
 # access, public access prevention, versioning and the platform key, or a compartment's own key (PR-LDC-60); GCS serves TLS only.
 locals {
-  classes        = ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"]
-  locked_classes = { for c in ["AUDIT", "REGULATED", "CONFIDENTIAL"] : c => var.retention_years[c] }
-  class_names    = { for c in local.classes : c => "${var.name}-${replace(lower(c), "_", "-")}" }
+  classes            = ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"]
+  locked_classes     = { for c in ["AUDIT", "REGULATED"] : c => var.retention_years[c] }
+  replicated_classes = ["AUDIT", "REGULATED", "CONFIDENTIAL"]
+  class_names        = { for c in local.classes : c => "${var.name}-${replace(lower(c), "_", "-")}" }
 
   # PR-LDC-60 (R1-D-158): a compartment location "<CLASS>.<COMPARTMENT>" gets a bucket of its own
-  # with every control of its class (dual-region, locked retention, uniform access, public access
+  # with every control of its class (dual-region, locked retention where the class has it, uniform access, public access
   # prevention, versioning) under its own key in place of the platform key. Off by default.
   cmp_abbrev = { REGULATED = "reg", CONFIDENTIAL = "conf", BOARD_CONFIDENTIAL = "board", SEALED = "sealed" }
   cmp        = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
@@ -21,10 +22,11 @@ locals {
 
   # Every bucket, keyed by its location: the five classes, QUARANTINE, then the compartments. The
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
-  names  = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
-  locked = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
+  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
+  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
+  replicated = concat(local.replicated_classes, keys(local.cmp))
   cmp_key_of = merge(
-    { for c in local.classes : c => contains(keys(local.locked_classes), c) ? var.multi_region_key_id : var.key_id },
+    { for c in local.classes : c => contains(local.replicated_classes, c) ? var.multi_region_key_id : var.key_id },
     { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") },
   )
   key_of = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
@@ -52,7 +54,7 @@ resource "terraform_data" "compartment_keys" {
 resource "google_storage_bucket" "this" {
   for_each                    = local.names
   name                        = each.value
-  location                    = upper(contains(keys(local.locked), each.key) ? var.multi_region : var.region)
+  location                    = upper(contains(local.replicated, each.key) ? var.multi_region : var.region)
   storage_class               = "STANDARD"
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
@@ -64,7 +66,7 @@ resource "google_storage_bucket" "this" {
     default_kms_key_name = local.key_of[each.key]
   }
   dynamic "custom_placement_config" {
-    for_each = contains(keys(local.locked), each.key) ? [1] : []
+    for_each = contains(local.replicated, each.key) ? [1] : []
     content {
       data_locations = [upper(var.region), upper(var.region_dr)]
     }

@@ -45,9 +45,8 @@ variable "admin_cidrs" {
 variable "retention_years" {
   description = "Default immutability (locked) retention per locked class (IPB-01 §01.4.7). REGULATED has no default: the product's statutory rule decides it."
   type = object({
-    AUDIT        = optional(number, 8)
-    REGULATED    = number
-    CONFIDENTIAL = optional(number, 1)
+    AUDIT     = optional(number, 8)
+    REGULATED = number
   })
   validation {
     condition     = var.retention_years.REGULATED >= 1

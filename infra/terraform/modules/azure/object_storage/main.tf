@@ -1,20 +1,20 @@
 # One storage account per bucket class (IPB-01 §01.4.7), each with one private container,
 # `objects`. AUDIT, REGULATED and CONFIDENTIAL are geo-zone-redundant (their copies sit in the
-# paired DR region) with an account-level immutability policy, which once locked is the
+# paired DR region). AUDIT and REGULATED (PR-085) have an account-level immutability policy, which once locked is the
 # equivalent of Object Lock in compliance mode (Azure creates it unlocked; immutability_locked
-# locks it in the next apply); GENERAL and PUBLIC_ASSETS are zone-redundant without one. Every account
+# locks it in the next apply); CONFIDENTIAL has none, and GENERAL and PUBLIC_ASSETS are zone-redundant without one. Every account
 # is private, versioned, HTTPS and TLS 1.2 only, Entra ID only (no shared keys), and encrypted
 # with the platform key, or a compartment's own key (PR-LDC-60).
 locals {
   classes        = ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"]
   abbrev         = { AUDIT = "audit", REGULATED = "reg", CONFIDENTIAL = "conf", GENERAL = "gen", PUBLIC_ASSETS = "pub" }
-  locked_classes = { for c in ["AUDIT", "REGULATED", "CONFIDENTIAL"] : c => var.retention_years[c] }
+  locked_classes = { for c in ["AUDIT", "REGULATED"] : c => var.retention_years[c] }
   # Account names are 3 to 24 lower-case letters and digits.
   compact     = replace(replace(var.name, "infrabyx-", "ibx"), "-", "")
   class_names = { for c in local.classes : c => "${local.compact}${local.abbrev[c]}" }
 
   # PR-LDC-60 (R1-D-158): a compartment location "<CLASS>.<COMPARTMENT>" gets an account of its
-  # own with every control of its class (GZRS, the immutability policy and its lock switch,
+  # own with every control of its class (GZRS, the immutability policy where the class has one,
   # private, versioned, Entra ID only) under its own key in place of the platform key. The name
   # ends in b (BOARD_CONFIDENTIAL) or s (SEALED), for example ibxudfprodconfb. Off by default.
   cmp       = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
@@ -30,7 +30,8 @@ locals {
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing account.
   names      = merge(local.class_names, { QUARANTINE = "${local.compact}quar" }, local.cmp_names)
   slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
-  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
+  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
+  replicated = concat(["AUDIT", "REGULATED", "CONFIDENTIAL"], keys(local.cmp))
   cmp_key_of = merge({ for c in local.classes : c => var.key_id }, { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") })
   key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
 }
@@ -56,7 +57,7 @@ resource "azurerm_storage_account" "this" {
   location                          = var.location
   account_kind                      = "StorageV2"
   account_tier                      = "Standard"
-  account_replication_type          = contains(keys(local.locked), each.key) ? "GZRS" : "ZRS"
+  account_replication_type          = contains(local.replicated, each.key) ? "GZRS" : "ZRS"
   min_tls_version                   = "TLS1_2"
   https_traffic_only_enabled        = true
   allow_nested_items_to_be_public   = false

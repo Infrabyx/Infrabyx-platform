@@ -176,6 +176,12 @@ variable "regulated_retention_years" {
   type        = number
 }
 
+variable "erasure_role_arns" {
+  description = "The roles that may remove a version from a CONFIDENTIAL bucket (PR-085); empty refuses everybody"
+  type        = list(string)
+  default     = []
+}
+
 variable "workloads" {
   description = "Service account => extra IAM policy ARNs (the secrets read policy is always attached)"
   type        = map(list(string))

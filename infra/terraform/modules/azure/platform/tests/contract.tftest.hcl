@@ -321,11 +321,12 @@ run "object_storage_compartment_controls" {
   }
   assert {
     condition = (
-      azurerm_storage_account.this["CONFIDENTIAL.BOARD_CONFIDENTIAL"].immutability_policy[0].period_since_creation_in_days == 365 &&
+      toset([for s, a in azurerm_storage_account.this : s if length(a.immutability_policy) > 0]) == toset(["AUDIT", "REGULATED", "REGULATED.SEALED"]) &&
+      azurerm_storage_account.this["CONFIDENTIAL"].account_replication_type == "GZRS" &&
       azurerm_storage_account.this["REGULATED.SEALED"].immutability_policy[0].period_since_creation_in_days == 3650 &&
-      alltrue([for s in keys(output.compartments) : azurerm_storage_account.this[s].immutability_policy[0].state == "Locked" && !azurerm_storage_account.this[s].immutability_policy[0].allow_protected_append_writes])
+      alltrue([for s in ["AUDIT", "REGULATED", "REGULATED.SEALED"] : azurerm_storage_account.this[s].immutability_policy[0].state == "Locked" && !azurerm_storage_account.this[s].immutability_policy[0].allow_protected_append_writes])
     )
-    error_message = "each compartment account has its class's immutability period, locked with the class accounts"
+    error_message = "PR-085: AUDIT and REGULATED have a locked immutability policy, with their compartments; CONFIDENTIAL has none and keeps its copy in the paired region"
   }
   assert {
     condition = alltrue([for s in keys(output.compartments) :

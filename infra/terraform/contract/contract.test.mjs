@@ -31,7 +31,8 @@ function outputs(file) {
 
 describe("@IPB-01-AT-14 output contract", () => {
   it("lists the bucket classes and the locked ones", () => {
-    expect(contract.locked_classes.every((c) => contract.bucket_classes.includes(c))).toBe(true);
+    // IPB-01 §01.4.7 (PR-085): these two always run with a lock, the others without one.
+    expect(contract.locked_classes).toEqual(["AUDIT", "REGULATED"]);
     expect(contract.bucket_classes).toEqual([
       "AUDIT",
       "REGULATED",
@@ -49,9 +50,6 @@ describe("@IPB-01-AT-14 output contract", () => {
         expect(compartmentAllowed(cls, cmp), `${cls}.${cmp}`).toBe(
           contract.compartment_classes.includes(cls),
         );
-    expect(contract.compartment_classes.every((c) => contract.locked_classes.includes(c))).toBe(
-      true,
-    );
   });
 
   // The modules list the classes as REGULATED, CONFIDENTIAL.

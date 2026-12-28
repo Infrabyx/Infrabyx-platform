@@ -1,6 +1,7 @@
 // PR-UDF-144 (R1-D-602): the §6.9 dispute events and the borrower's views. Every value is synthetic.
 import { describe, expect, it } from "vitest";
 import {
+  ADR_ANSWER_EVENTS,
   ADR_BORROWER_VIEWS,
   ADR_CASE_STATES,
   ADR_EVENTS,
@@ -8,6 +9,7 @@ import {
   ADRReferralCreatedData,
   adrBasisProblem,
   adrIdempotencyKey,
+  adrInvitationAnswerAgain,
   adrReferralBorrowerView,
   adrSubject,
   type AdrEventName,
@@ -165,6 +167,73 @@ describe("@IPB-01 §6.9 dispute events (PR-UDF-144)", () => {
     for (const process of ["ARBITRATION", "MEDIATION", "NEGOTIATION", "LOK_ADALAT"])
       expect(read({ basis: "CONCILIATION_INVITATION", process }), process).toBe(false);
     expect(adrBasisProblem(ADRReferralCreatedData.parse(referral))).toBeNull();
+  });
+
+  it("an invitation may name its last day to answer; nothing else has one (PR-086)", () => {
+    const { clause: _clause, ...bare } = referral;
+    const invitation = {
+      ...bare,
+      basis: "CONCILIATION_INVITATION",
+      process: "CONCILIATION",
+      // Half past midnight on the 13th in India, still the 12th in UTC.
+      referred_at: "2026-12-12T19:00:00Z",
+      answer_by: "2026-12-13",
+    };
+    const full = ADRReferralCreatedData.parse(invitation);
+    expect(adrReferralBorrowerView(full, "pty_01JATEST").answer_by).toBe("2026-12-13");
+    const without = ADRReferralCreatedData.parse({ ...invitation, answer_by: undefined });
+    expect(adrReferralBorrowerView(without, "pty_01JATEST")).not.toHaveProperty("answer_by");
+    for (const [over, words] of [
+      [{ answer_by: "2026-12-12" }, "before the invitation"],
+      [{ answer_by: "13/12/2026" }, "ISO date"],
+    ] as const) {
+      const r = ADRReferralCreatedData.safeParse({ ...invitation, ...over });
+      expect(JSON.stringify(r.error?.issues)).toContain(words);
+    }
+    const clause = ADRReferralCreatedData.safeParse({ ...referral, answer_by: "2027-01-10" });
+    expect(clause.error?.issues.map((i) => i.path)).toEqual([["answer_by"]]);
+  });
+
+  it("the borrower's answer: signed, YES or NO, once per person (PR-086)", () => {
+    const spec = ADR_ANSWER_EVENTS.ADRInvitationAnswered;
+    expect(spec).toMatchObject({
+      type: "in.infrabyx.adr.ADRInvitationAnswered.v1",
+      regulated: true,
+    });
+    const answer = {
+      referral_id: referral.referral_id,
+      party_ref: "pty_01JATEST",
+      answer: "YES" as const,
+      answered_at: T,
+      words_version: "conciliation-invite v3",
+      language: "hi",
+    };
+    expect(spec.schema.safeParse(answer).success).toBe(true);
+    expect(adrSubject(answer)).toBe(referral.referral_id);
+    expect(adrIdempotencyKey("ADRInvitationAnswered", answer)).toBe(
+      "referral_id=adrref_01JATEST|party_ref=pty_01JATEST",
+    );
+    for (const over of [
+      { answer: "SILENT" },
+      { answered_at: undefined },
+      { words_version: "" },
+      { words_version: "https://example.org" },
+      { language: "Hindi" },
+      { note: "call 9876543210" },
+    ])
+      expect(spec.schema.safeParse({ ...answer, ...over }).success, JSON.stringify(over)).toBe(
+        false,
+      );
+    // The same moment written in another offset is the same answer.
+    const again = { ...answer, answered_at: "2026-12-12T04:00:00Z" };
+    expect(adrInvitationAnswerAgain(answer, again)).toBe("same");
+    for (const over of [
+      { answer: "NO" as const },
+      { answered_at: "2026-12-12T09:31:00+05:30" },
+      { words_version: "conciliation-invite v4" },
+      { language: "en" },
+    ])
+      expect(adrInvitationAnswerAgain(answer, { ...answer, ...over })).toBe("different");
   });
 
   it("a blocked referral, personal data and a link in shown text are refused", () => {

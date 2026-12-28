@@ -1,11 +1,13 @@
 locals {
   classes = ["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"]
-  # Only GENERAL and PUBLIC_ASSETS may run without lock (IPB-01 §01.4.7).
-  locked_classes = { for c in ["AUDIT", "REGULATED", "CONFIDENTIAL"] : c => var.retention_years[c] }
-  class_names    = { for c in local.classes : c => "${var.name}-${replace(lower(c), "_", "-")}" }
+  # AUDIT and REGULATED always run with a lock; the others run without one (IPB-01 §01.4.7, PR-085).
+  # CONFIDENTIAL still has its copy in the DR region, and its versions have `versions_policy`.
+  locked_classes     = { for c in ["AUDIT", "REGULATED"] : c => var.retention_years[c] }
+  replicated_classes = ["AUDIT", "REGULATED", "CONFIDENTIAL"]
+  class_names        = { for c in local.classes : c => "${var.name}-${replace(lower(c), "_", "-")}" }
 
   # PR-LDC-60 (R1-D-158): a compartment location "<CLASS>.<COMPARTMENT>" gets a bucket of its own
-  # with every control of its class (lock and retention, DR copy, private, versioned, TLS only)
+  # with every control of its class (a lock where the class has one, DR copy, private, versioned, TLS only)
   # under its own key in place of the platform key. Off by default.
   cmp_abbrev = { REGULATED = "reg", CONFIDENTIAL = "conf", BOARD_CONFIDENTIAL = "board", SEALED = "sealed" }
   cmp        = { for p in var.storage_compartments : "${p.class}.${p.compartment}" => p }
@@ -21,11 +23,12 @@ locals {
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
   names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
   slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
-  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] })
+  locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
+  replicated = toset(concat(local.replicated_classes, keys(local.cmp)))
   cmp_key_of = merge({ for c in local.classes : c => var.kms_key_arn }, { for s in keys(local.cmp) : s => lookup(var.compartment_kms_key_arns, s, "") })
   key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
   dr_key_of = merge(
-    { for c in keys(local.locked_classes) : c => var.dr_kms_key_arn },
+    { for c in local.replicated_classes : c => var.dr_kms_key_arn },
     { for s in keys(local.cmp) : s => lookup(var.compartment_dr_kms_key_arns, s, "") },
   )
 }
@@ -39,7 +42,7 @@ resource "terraform_data" "compartment_keys" {
     precondition {
       condition = (
         length(distinct(values(local.cmp_key_of))) == length(local.cmp_key_of) - length(local.classes) + 1 &&
-        length(distinct(values(local.dr_key_of))) == length(local.dr_key_of) - length(local.locked_classes) + 1
+        length(distinct(values(local.dr_key_of))) == length(local.dr_key_of) - length(local.replicated_classes) + 1
       )
       error_message = "PR-LDC-60: every compartment location has its own primary and DR key, distinct from the platform key and from every other compartment's."
     }
@@ -51,6 +54,11 @@ resource "aws_s3_bucket" "this" {
   bucket              = each.value
   object_lock_enabled = contains(keys(local.locked), each.key)
   tags                = merge(var.tags, local.slot_tags[each.key])
+  # S3 cannot take Object Lock off a bucket. A CONFIDENTIAL bucket made before PR-085 keeps it, with
+  # no default period; without this the plan would replace the bucket.
+  lifecycle {
+    ignore_changes = [object_lock_enabled]
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "this" {
@@ -101,35 +109,67 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
   }
 }
 
+# CONFIDENTIAL has no lock, so removing a version is the right of the erasure role alone (IPB-01
+# §01.4.7, PR-085): the bucket refuses it to everybody else, whatever their own policies allow. An
+# administrator of the account can still change this policy; a lock is stronger.
+locals {
+  unlocked_copies = { for s in local.replicated : s => split(".", s)[0] if !contains(keys(local.locked), s) }
+  versions_policy = { for s, arn in merge(
+    { for s in keys(local.unlocked_copies) : s => aws_s3_bucket.this[s].arn },
+    { for s in keys(local.unlocked_copies) : "${s}-dr" => aws_s3_bucket.dr[s].arn },
+    ) : s => [merge({
+      Sid       = "OnlyErasureRemovesVersions"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["s3:DeleteObjectVersion"]
+      Resource  = ["${arn}/*"]
+    }, length(var.erasure_role_arns) == 0 ? {} : { Condition = { ArnNotEquals = { "aws:PrincipalArn" = var.erasure_role_arns } } })]
+  }
+}
+
 # TLS only, on every bucket.
 resource "aws_s3_bucket_policy" "tls" {
   for_each = local.names
   bucket   = aws_s3_bucket.this[each.key].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Sid       = "DenyInsecureTransport"
       Effect    = "Deny"
       Principal = "*"
       Action    = "s3:*"
       Resource  = [aws_s3_bucket.this[each.key].arn, "${aws_s3_bucket.this[each.key].arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
-    }]
+    }], flatten([for s, p in local.versions_policy : p if s == each.key]))
   })
   depends_on = [aws_s3_bucket_public_access_block.this]
 }
 
-# DR copies of the locked classes and the compartments, with the same lock, in the DR region (IPB-01 §01.4.7).
+# DR copies of AUDIT, REGULATED, CONFIDENTIAL and the compartments, with the lock of their source, in the DR region (IPB-01 §01.4.7).
 resource "aws_s3_bucket" "dr" {
-  for_each            = local.locked
+  for_each            = local.replicated
   provider            = aws.dr
   bucket              = "${local.names[each.key]}-dr"
-  object_lock_enabled = true
+  object_lock_enabled = contains(keys(local.locked), each.key)
   tags                = merge(var.tags, local.slot_tags[each.key], { role = "dr" })
+  lifecycle {
+    ignore_changes = [object_lock_enabled]
+  }
+}
+
+resource "aws_s3_bucket_policy" "dr_versions" {
+  for_each = local.unlocked_copies
+  provider = aws.dr
+  bucket   = aws_s3_bucket.dr[each.key].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = local.versions_policy["${each.key}-dr"]
+  })
+  depends_on = [aws_s3_bucket_public_access_block.dr]
 }
 
 resource "aws_s3_bucket_public_access_block" "dr" {
-  for_each                = local.locked
+  for_each                = local.replicated
   provider                = aws.dr
   bucket                  = aws_s3_bucket.dr[each.key].id
   block_public_acls       = true
@@ -139,7 +179,7 @@ resource "aws_s3_bucket_public_access_block" "dr" {
 }
 
 resource "aws_s3_bucket_versioning" "dr" {
-  for_each = local.locked
+  for_each = local.replicated
   provider = aws.dr
   bucket   = aws_s3_bucket.dr[each.key].id
   versioning_configuration {
@@ -148,7 +188,7 @@ resource "aws_s3_bucket_versioning" "dr" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "dr" {
-  for_each = local.locked
+  for_each = local.replicated
   provider = aws.dr
   bucket   = aws_s3_bucket.dr[each.key].id
   rule {
@@ -190,22 +230,22 @@ resource "aws_iam_role_policy" "replication" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetReplicationConfiguration", "s3:ListBucket"]
-        Resource = [for c in keys(local.locked) : aws_s3_bucket.this[c].arn]
+        Resource = [for c in local.replicated : aws_s3_bucket.this[c].arn]
       },
       {
         Effect   = "Allow"
         Action   = ["s3:GetObjectVersionForReplication", "s3:GetObjectVersionAcl", "s3:GetObjectRetention", "s3:GetObjectLegalHold"]
-        Resource = [for c in keys(local.locked) : "${aws_s3_bucket.this[c].arn}/*"]
+        Resource = [for c in local.replicated : "${aws_s3_bucket.this[c].arn}/*"]
       },
       {
         Effect   = "Allow"
         Action   = ["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ObjectOwnerOverrideToBucketOwner"]
-        Resource = [for c in keys(local.locked) : "${aws_s3_bucket.dr[c].arn}/*"]
+        Resource = [for c in local.replicated : "${aws_s3_bucket.dr[c].arn}/*"]
       },
       {
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
-        Resource = distinct([for s in keys(local.locked) : local.key_of[s]])
+        Resource = distinct([for s in local.replicated : local.key_of[s]])
       },
       {
         Effect   = "Allow"
@@ -217,7 +257,7 @@ resource "aws_iam_role_policy" "replication" {
 }
 
 resource "aws_s3_bucket_replication_configuration" "this" {
-  for_each = local.locked
+  for_each = local.replicated
   bucket   = aws_s3_bucket.this[each.key].id
   role     = aws_iam_role.replication.arn
   rule {
