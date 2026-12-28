@@ -8,9 +8,11 @@
 import {
   STORAGE_TARGET_CANARY_PREFIX,
   STORAGE_TARGET_MAX_BYTES,
+  STORAGE_TARGET_MAX_PARTS_BYTES,
   assertStorageTargetNotAborted,
   assertStorageTargetPath,
   prepareStorageTargetPut,
+  prepareStorageTargetPutParts,
   storageTargetListLimit,
   storageTargetRefusal,
   type AdapterDescriptor,
@@ -22,6 +24,7 @@ import {
   type StorageTargetObject,
   type StorageTargetPort,
   type StorageTargetPutOptions,
+  type StorageTargetRead,
   type StorageTargetResidency,
   type StorageTargetRetention,
   type StorageTargetWriteOnce,
@@ -99,6 +102,7 @@ export class FakeStorageTarget implements StorageTargetPort {
       retention: writeOnce === "LOCK",
       canDelete: true,
       maxBytes: STORAGE_TARGET_MAX_BYTES,
+      maxPartsBytes: STORAGE_TARGET_MAX_PARTS_BYTES,
     };
   }
 
@@ -131,7 +135,61 @@ export class FakeStorageTarget implements StorageTargetPort {
     o: StorageTargetPutOptions,
   ): Promise<StorageTargetObject> {
     const d = await this.describe(o);
-    const p = prepareStorageTargetPut(ADAPTER, d, path, bytes, sha256, o, sha256Hex);
+    return this.keep(
+      prepareStorageTargetPut(ADAPTER, d, path, bytes, sha256, o, sha256Hex),
+      bytes,
+      sha256,
+      o,
+    );
+  }
+
+  async putParts(
+    path: string,
+    parts: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    whole: { size: number; sha256: string },
+    o: StorageTargetPutOptions,
+  ): Promise<StorageTargetObject> {
+    const d = await this.describe(o);
+    const p = prepareStorageTargetPutParts(ADAPTER, d, path, whole, o);
+    const got: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of parts) {
+      assertStorageTargetNotAborted(ADAPTER, o.signal);
+      size += part.byteLength;
+      if (size > whole.size) break;
+      got.push(new Uint8Array(part));
+    }
+    const bytes = new Uint8Array(Buffer.concat(got));
+    if (size !== whole.size || sha256Hex(bytes) !== whole.sha256)
+      throw storageTargetRefusal(
+        ADAPTER,
+        "hash_mismatch",
+        "the parts do not make the file that was named",
+      );
+    return this.keep(p, bytes, whole.sha256, o);
+  }
+
+  async openRead(path: string, o?: StorageTargetCallOptions): Promise<StorageTargetRead | null> {
+    const h = await this.head(path, o);
+    const s = h && this.objects.get(h.path);
+    if (!h || !s) return null;
+    return {
+      ...h,
+      body: (async function* () {
+        const bytes = new Uint8Array(s.bytes);
+        yield bytes;
+        if (sha256Hex(bytes) !== h.sha256)
+          throw storageTargetRefusal(ADAPTER, "hash_mismatch", "the object did not read back");
+      })(),
+    };
+  }
+
+  private keep(
+    p: string,
+    bytes: Uint8Array,
+    sha256: string,
+    o: StorageTargetPutOptions,
+  ): StorageTargetObject {
     const prior = this.objects.get(p);
     if (prior && (o.writeOnce || this.locked(prior)))
       throw storageTargetRefusal(ADAPTER, "exists", "the path exists; nothing was written");

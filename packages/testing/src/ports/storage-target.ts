@@ -8,7 +8,7 @@
 // back a canary; `verifyResidency` answers `ok` in India and not outside; no refusal leaks a host, an
 // address, a bucket or a key.
 import { expect } from "vitest";
-import type { StorageTargetPort } from "@infrabyx/contracts/ports";
+import { readStorageTarget, type StorageTargetPort } from "@infrabyx/contracts/ports";
 import { randomInt, sha256Hex } from "@infrabyx/crypto";
 import type { StorageTargetFixtures } from "@infrabyx/fakes";
 import type { ContractCase } from "../contract.js";
@@ -272,6 +272,88 @@ export function storageTargetContractCases<P extends StorageTargetPort>(
           "aborted",
         );
         expect(await fx.read(p, path)).toBeNull();
+      },
+    },
+    {
+      name: "openRead gives the bytes back, checked at their end; no object is null (PR-UDF-166)",
+      method: "openRead",
+      async run(p) {
+        if (!p.openRead) return;
+        const dir = await fx.writableDir(p);
+        const d = await p.describe();
+        const path = join(dir, storageTargetName());
+        const bytes = storageTargetBytes(300_007);
+        const sha = sha256Hex(bytes);
+        await p.put(path, bytes, sha, { writeOnce: true, dataClass: d.dataClasses[0]! });
+        const got = await readStorageTarget(p, path);
+        expect(got).toMatchObject({ path, size: bytes.byteLength, sha256: sha });
+        expect(sha256Hex(got!.bytes)).toBe(sha);
+        expect(await readStorageTarget(p, join(dir, storageTargetName()))).toBeNull();
+        await expectStorageTargetRefusal(
+          () => readStorageTarget(p, path, { maxBytes: 300_006 }),
+          "IPB-SEC-013",
+          "too_large",
+        );
+        await expectStorageTargetRefusal(() => p.openRead!("../x"), "IPB-SEC-018", "invalid_path");
+        const ac = new AbortController();
+        ac.abort();
+        await expectStorageTargetRefusal(
+          () => p.openRead!(path, { signal: ac.signal }),
+          "IPB-PORT-002",
+          "aborted",
+        );
+      },
+    },
+    {
+      name: "putParts writes a file from parts of any size, and nothing when they are not the file named (PR-UDF-166)",
+      method: "putParts",
+      async run(p) {
+        const d = await p.describe();
+        expect(d.maxPartsBytes !== undefined).toBe(p.putParts !== undefined);
+        if (!p.putParts) return;
+        const dir = await fx.writableDir(p);
+        // More than one part of the provider, cut where no provider would cut.
+        const bytes = storageTargetBytes(17 * 1024 * 1024 + 11);
+        const whole = { size: bytes.byteLength, sha256: sha256Hex(bytes) };
+        async function* cut(b: Uint8Array) {
+          for (let at = 0; at < b.byteLength; at += 3_000_017) yield b.subarray(at, at + 3_000_017);
+        }
+        const o = { writeOnce: true, dataClass: d.dataClasses[0]! };
+        const path = join(dir, storageTargetName());
+        expect(await p.putParts(path, cut(bytes), whole, o)).toMatchObject({ path, ...whole });
+        const got = await fx.read(p, path);
+        expect(got && sha256Hex(got)).toBe(whole.sha256);
+        const small = storageTargetBytes(9);
+        const other = { size: 9, sha256: sha256Hex(small) };
+        await expectStorageTargetRefusal(
+          () => p.putParts!(path, [small], other, o),
+          "IPB-STOR-003",
+          "exists",
+        );
+        const kept = await fx.read(p, path);
+        expect(kept && sha256Hex(kept)).toBe(whole.sha256);
+        const bad = join(dir, storageTargetName());
+        for (const [parts, w] of [
+          [[small], { ...other, sha256: whole.sha256 }],
+          [[small, small], other],
+          [[small.subarray(1)], other],
+        ] as const)
+          await expectStorageTargetRefusal(
+            () => p.putParts!(bad, parts, w, o),
+            "IPB-STOR-005",
+            "hash_mismatch",
+          );
+        await expectStorageTargetRefusal(
+          () => p.putParts!(bad, [small], { ...other, size: d.maxPartsBytes! + 1 }, o),
+          "IPB-SEC-013",
+          "too_large",
+        );
+        await expectStorageTargetRefusal(
+          () => p.putParts!(bad, [small], other, { writeOnce: true, dataClass: "SECRET" }),
+          "IPB-PORT-003",
+          "data_class",
+        );
+        expect(await fx.read(p, bad)).toBeNull();
       },
     },
   ];

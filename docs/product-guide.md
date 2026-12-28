@@ -4662,6 +4662,33 @@ export const COPY_PROFILE = defineFolderProfile({
 
 `Footer` takes the same `contact`. Code that reads `contact.phone` as always given must now check it.
 
+## 7ss. Reading back from a lender's storage, and files over 256 MB (minor of `contracts`, `connectors`, `crypto`, `fakes`, `testing`; PR-UDF-166; R1-D-693)
+
+```ts
+import { readStorageTarget } from "@infrabyx/contracts/ports";
+
+// The restore test: the bytes, or null when there is no such file. Refused `hash_mismatch` when they changed.
+const back = await readStorageTarget(target, "daily/exp_01….zip");
+
+// A large file, without holding it in memory. Name its size and SHA-256 first (`Sha256Stream` of `crypto`).
+const d = await target.describe();
+if (d.maxPartsBytes && target.putParts)
+  await target.putParts(
+    path,
+    createReadStream(file),
+    { size, sha256 },
+    { writeOnce: true, dataClass: "REGULATED" },
+  );
+```
+
+- **`openRead`** gives a stream for a file that is too large for memory. **Trust the bytes only when the stream has ended without an error:** the check is its last step.
+- **S3 takes parts up to 64 GiB; SFTP does not** (`maxPartsBytes` is absent), and reads and writes at most 256 MB. For SFTP split the archive, as today.
+- **What fails leaves nothing behind.** The lender's policy must allow `s3:AbortMultipartUpload` beside `s3:PutObject` and `s3:GetObject`, and with a lock `s3:PutObjectRetention`. Ask the lender for a rule that removes unfinished uploads after a few days, for the case that our process stops in the middle.
+- **To read back needs the right to read.** A lender that gives only the right to write sees the restore test refused as `auth_failed`.
+- **Credentials that end:** `credentials` may be a function that answers `expiration` too. It is asked again before then, so a role of the lender works when your product asks AWS for it.
+- **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. They wait for the owner (questions #384 and #385).
+- **An adapter of your own** needs no change: both methods are optional.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**

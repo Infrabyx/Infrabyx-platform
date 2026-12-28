@@ -4090,3 +4090,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (what the cover page tells):** the name of the organisation, the ids and the folders, which the README has too. No person is named.
 - **R (a table that is missing in Excel):** the README names it, and its CSV and JSONL are complete.
 - **S (a link in the foot of a site):** the notes are texts and links of the product, written as text nodes. No markup of a caller is taken.
+
+### 3.382 Reading back from a tenant's target, and files in parts (PR-UDF-166; R1-D-693)
+
+- **T (a file changed at the target passes a restore test):** the bytes are compared with the size and the SHA-256 of the object at the end of the stream, and `readStorageTarget` gives nothing before that. Who can change the object can change its metadata too, so a restore test compares with the SHA-256 in the product's own ledger, not only with the target's.
+- **T (a file that is not the one that was named):** S3 checks each part, the adapter the whole, and the object appears only after both. A test sends too few bytes, too many and others.
+- **D (a source without an end, or parts that stay):** the adapter stops at the size named, before it sends the part that passes it, and gives the upload up after any failure and after an abort. A process that dies in the middle leaves parts: the guide asks for a rule of the bucket.
+- **E (a locked file is replaced):** the rule of `put` holds, and the lock is looked at after the write.
+- **I (a class that the target is not for):** checked before anything is sent, and SECRET never.
+- **I (a wider right for the platform):** to read back needs `s3:GetObject`. It is the lender's choice; without it only the restore test is refused.

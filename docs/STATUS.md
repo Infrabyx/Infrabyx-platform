@@ -82,6 +82,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   the running texts of a DOCX (guide §7qq). IBM Plex Sans is question #383.
 - **PR-UDF-165 and 167** (R1-D-692): the audit folder, Excel files and cover page of an archive; notes and a plain telephone number in a
   site's foot (guide §7rr).
+- **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
+  encryption with the lender's key and three more adapters are planned: questions #384 and #385.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
