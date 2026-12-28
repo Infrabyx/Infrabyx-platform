@@ -12,6 +12,11 @@ export interface PaperLogo {
   alt: string;
   /** In points: 12 to 96 (default 36). A logo wider than the text is made smaller. */
   height?: number;
+  /**
+   * `first` (default): at the top of the first page. `every`: in the head of each page (PR-LDC-90),
+   * 12 to 30 points high (default 24), and on a cover page above its title.
+   */
+  on?: "first" | "every";
 }
 export interface PaperLook {
   /** `serif` for an agreement or a deed; `sans` is the default. */
@@ -22,7 +27,9 @@ export interface PaperLook {
   lineSpacing?: number;
   /** `#RRGGBB` for the headings and the line under the logo; dark enough to be read on white. */
   colour?: string;
-  /** At the top of the first page. */
+  /** The fill of a table's header row (PR-LDC-90): `#RRGGBB`, light enough for black text. */
+  headerFill?: string;
+  /** At the top of the first page, or in the head of every page. */
   logo?: PaperLogo;
 }
 
@@ -37,19 +44,29 @@ export interface ResolvedLook {
   lineSpacing?: number;
   /** Six hexadecimal digits. */
   colour?: string;
-  logo?: PaperPicture & { alt: string; points: number };
+  /** Six hexadecimal digits. */
+  headerFill?: string;
+  logo?: PaperPicture & { alt: string; points: number; every: boolean };
 }
 
 /** The look, checked. */
 export function resolveLook(look: PaperLook = {}): ResolvedLook {
-  const { face = "sans", textSize, lineSpacing, colour, logo } = look;
+  const { face = "sans", textSize, lineSpacing, colour, headerFill, logo } = look;
   if (face !== "sans" && face !== "serif") throw bad('the face is "sans" or "serif"');
   const within = (v: number | undefined, lo: number, hi: number, what: string) => {
     if (v !== undefined && !(v >= lo && v <= hi)) throw bad(`${what} is ${lo} to ${hi}`);
   };
   within(textSize, 8, 14, "the size of the text in points");
   within(lineSpacing, 1.1, 2, "the space between lines");
-  within(logo?.height, 12, 96, "the height of the logo in points");
+  const every = logo?.on === "every";
+  if (logo && !["first", "every", undefined].includes(logo.on))
+    throw bad('a logo is on the "first" page or on "every" page');
+  within(logo?.height, 12, every ? 30 : 96, "the height of the logo in points");
+  if (headerFill !== undefined) {
+    if (!/^#[0-9a-f]{6}$/i.test(headerFill)) throw bad("a colour is #RRGGBB");
+    if (21 / contrastOnWhite(headerFill) < 7)
+      throw bad("the fill of a header row is too dark for black text (7 to 1, IPB-06)");
+  }
   if (colour !== undefined) {
     if (!/^#[0-9a-f]{6}$/i.test(colour)) throw bad("a colour is #RRGGBB");
     if (contrastOnWhite(colour) < 4.5)
@@ -61,8 +78,16 @@ export function resolveLook(look: PaperLook = {}): ResolvedLook {
     ...(textSize === undefined ? {} : { textSize }),
     ...(lineSpacing === undefined ? {} : { lineSpacing }),
     ...(colour === undefined ? {} : { colour: colour.slice(1).toLowerCase() }),
+    ...(headerFill === undefined ? {} : { headerFill: headerFill.slice(1).toLowerCase() }),
     ...(logo
-      ? { logo: { ...readLogo(logo.bytes), alt: logo.alt.trim(), points: logo.height ?? 36 } }
+      ? {
+          logo: {
+            ...readLogo(logo.bytes),
+            alt: logo.alt.trim(),
+            points: logo.height ?? (every ? 24 : 36),
+            every,
+          },
+        }
       : {}),
   };
 }

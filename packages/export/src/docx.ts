@@ -25,6 +25,18 @@ import {
   type Rel,
 } from "./ooxml.js";
 import { resolveLook, type PaperLook, type ResolvedLook } from "./look.js";
+import {
+  STATUS_LOOKS,
+  coverFirst,
+  coverOf,
+  orientationOf,
+  runningOf,
+  statusOf,
+  type CoverBlock,
+  type PaperOrientation,
+  type PdfRunningText,
+  type StatusBlock,
+} from "./paper.js";
 
 /** One run of text. `href` makes it a hyperlink (https only, no user name or password). */
 export interface DocxTextRun {
@@ -47,7 +59,17 @@ export type DocxBlock =
   | { type: "bulletList"; items: readonly DocxListItem[] }
   | { type: "numberedList"; items: readonly DocxListItem[] }
   | { type: "table"; header: readonly string[]; rows: ReadonlyArray<readonly string[]> }
-  | { type: "pageBreak" };
+  /** The first page by itself, and the block of a status (PR-LDC-90). */
+  | CoverBlock
+  | StatusBlock
+  | {
+      type: "pageBreak";
+      /** The running texts from the page it starts, in a PDF and a DOCX (`{}` removes them). */
+      header?: PdfRunningText;
+      footer?: PdfRunningText;
+      /** How the pages lie from here on, for example across for a wide table (PR-LDC-90). */
+      orientation?: PaperOrientation;
+    };
 
 export interface DocxDocument {
   /** `dc:title` in `docProps/core.xml`. */
@@ -63,6 +85,11 @@ export interface DocxOptions extends Omit<OfficeProperties, "title"> {
    * its place. A logo is refused (`look_invalid`): the document holds no pictures.
    */
   look?: PaperLook;
+  /** The running texts from the first page, as in `PdfOptions` (PR-LDC-90). */
+  header?: PdfRunningText;
+  footer?: PdfRunningText;
+  /** How the first page lies (default portrait); a `pageBreak` may change it (PR-LDC-90). */
+  orientation?: PaperOrientation;
 }
 
 /** Blocks per document, and Word's limit of 63 table columns. */
@@ -80,7 +107,6 @@ const CT_NUMBERING = "application/vnd.openxmlformats-officedocument.wordprocessi
 const PAGE_W = 11906;
 const PAGE_H = 16838;
 const MARGIN = 1440;
-const TEXT_W = PAGE_W - 2 * MARGIN;
 
 const HEADING_SIZES = [32, 26, 24, 22, 22, 22] as const; // half-points
 function stylesXml(look: ResolvedLook): string {
@@ -222,10 +248,131 @@ function textXml(s: string): string {
     .join("");
 }
 
+/** A stretch of pages with the same running texts that lie the same way. */
+interface Section {
+  orientation: PaperOrientation;
+  header?: PdfRunningText | undefined;
+  footer?: PdfRunningText | undefined;
+}
+
+const CT_PART = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+
+/** A running text: its parts at the left edge, a tab in the middle and one at the right edge. */
+function runningXml(kind: "hdr" | "ftr", t: PdfRunningText, width: number): string {
+  const rPr = '<w:rPr><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>';
+  const part = (s = "") =>
+    s
+      .split(/(\{pages?\})/)
+      .filter(Boolean)
+      .map((p) =>
+        p === "{page}" || p === "{pages}"
+          ? `<w:fldSimple w:instr=" ${p === "{page}" ? "PAGE" : "NUMPAGES"} "><w:r>${rPr}<w:t>1</w:t></w:r></w:fldSimple>`
+          : `<w:r>${rPr}${textXml(p)}</w:r>`,
+      )
+      .join("");
+  const tab = `<w:r>${rPr}<w:tab/></w:r>`;
+  return (
+    XML_DECL +
+    `<w:${kind} xmlns:w="${W}"><w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="${width / 2}"/>` +
+    `<w:tab w:val="right" w:pos="${width}"/></w:tabs><w:spacing w:after="0"/></w:pPr>` +
+    `${part(t.left)}${tab}${part(t.center)}${tab}${part(t.right)}</w:p></w:${kind}>`
+  );
+}
+
 class Renderer {
   readonly links = new Map<string, string>(); // normalised URL → relationship id
+  /** The parts of the running texts: their XML → the name of the file, without its ending. */
+  readonly running = new Map<string, string>();
   numberedLists = 0;
-  constructor(private readonly budget: ByteBudget) {}
+  /** Whether anything stands in the section yet, and whether a later one must say its texts. */
+  private empty = true;
+  private said = false;
+  constructor(
+    private readonly budget: ByteBudget,
+    private readonly look: ResolvedLook = { serif: false },
+    private section: Section = { orientation: "portrait" },
+  ) {}
+  private get across(): boolean {
+    return this.section.orientation === "landscape";
+  }
+  /** Between the margins, in twentieths of a point. */
+  private get textWidth(): number {
+    return (this.across ? PAGE_H : PAGE_W) - 2 * MARGIN;
+  }
+  private colour(): string {
+    return this.look.colour ? `<w:color w:val="${this.look.colour.toUpperCase()}"/>` : "";
+  }
+
+  /** The end of a section. Word gives one without running texts those of the section before it. */
+  sectPr(bare = false): string {
+    const refs = (["header", "footer"] as const).map((which) => {
+      const text = bare ? undefined : this.section[which];
+      const shown = Boolean(text && (text.left || text.center || text.right));
+      if (!shown && !this.said) return "";
+      const xml = runningXml(which === "header" ? "hdr" : "ftr", text ?? {}, this.textWidth);
+      let part = this.running.get(xml);
+      if (!part) this.running.set(xml, (part = `${which}${this.running.size + 1}`));
+      return `<w:${which}Reference w:type="default" r:id="${part}"/>`;
+    });
+    if (refs.some(Boolean)) this.said = true;
+    const [w, h] = this.across ? [PAGE_H, PAGE_W] : [PAGE_W, PAGE_H];
+    return (
+      `<w:sectPr>${refs.join("")}<w:pgSz w:w="${w}" w:h="${h}"${this.across ? ' w:orient="landscape"' : ""}/>` +
+      `<w:pgMar w:top="${MARGIN}" w:right="${MARGIN}" w:bottom="${MARGIN}" w:left="${MARGIN}"` +
+      ' w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
+    );
+  }
+  private endSection(bare = false): string {
+    return `<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/>${this.sectPr(bare)}</w:pPr></w:p>`;
+  }
+
+  private pageBreak(b: Extract<DocxBlock, { type: "pageBreak" }>): string {
+    const header = runningOf(b.header, "a page break's header");
+    const footer = runningOf(b.footer, "a page break's footer");
+    const orientation = orientationOf(b.orientation);
+    if (!header && !footer && !orientation)
+      return this.empty ? "" : '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const end = this.empty ? "" : this.endSection();
+    this.section = {
+      orientation: orientation ?? this.section.orientation,
+      header: header ?? this.section.header,
+      footer: footer ?? this.section.footer,
+    };
+    return end;
+  }
+
+  private cover(b: CoverBlock): string {
+    const c = coverOf(b);
+    const p = (text: string, size: number, pPr: string, rPr = "") =>
+      `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>${textXml(text)}</w:r></w:p>`;
+    const rule = this.look.colour
+      ? `<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="8" w:color="${this.look.colour.toUpperCase()}"/></w:pBdr>`
+      : "";
+    const from = Math.round(((this.across ? PAGE_W : PAGE_H) - 2 * MARGIN) * 0.3);
+    return (
+      p(
+        c.title,
+        56,
+        `${c.subtitle ? "" : rule}<w:spacing w:before="${from}" w:after="160"/>`,
+        `<w:b/>${this.colour()}`,
+      ) +
+      (c.subtitle ? p(c.subtitle, 28, `${rule}<w:spacing w:after="320"/>`) : "") +
+      c.lines.map((l) => p(l, 22, '<w:spacing w:after="40"/>')).join("") +
+      this.endSection(true)
+    );
+  }
+
+  private status(b: StatusBlock): string {
+    const s = statusOf(b);
+    const { colour, word, sign } = STATUS_LOOKS[s.tone];
+    const C = colour.toUpperCase();
+    return (
+      `<w:p><w:pPr><w:pBdr><w:left w:val="${word}" w:sz="24" w:space="8" w:color="${C}"/></w:pBdr></w:pPr>` +
+      `<w:r><w:rPr><w:b/><w:color w:val="${C}"/></w:rPr>${textXml(`${sign} `)}</w:r>` +
+      `<w:r><w:rPr><w:b/></w:rPr>${textXml(s.word)}</w:r>` +
+      `${s.note ? `<w:r>${textXml(` ${s.note}`)}</w:r>` : ""}</w:p>`
+    );
+  }
 
   private run(r: DocxRun): string {
     if (typeof r === "string") return `<w:r>${textXml(r)}</w:r>`;
@@ -277,9 +424,12 @@ class Renderer {
       throw bad(`a table has at most ${DOCX_MAX_TABLE_COLUMNS} columns`);
     if (!Array.isArray(rows)) throw bad("table rows must be an array");
     const n = header.length;
-    const w = Math.floor(TEXT_W / n);
+    const w = Math.floor(this.textWidth / n);
+    const fill = this.look.headerFill
+      ? `<w:shd w:val="clear" w:color="auto" w:fill="${this.look.headerFill.toUpperCase()}"/>`
+      : "";
     const tc = (text: unknown, bold: boolean) =>
-      `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr><w:p>` +
+      `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${bold ? fill : ""}</w:tcPr><w:p>` +
       `<w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}${textXml(str(text, "a table cell"))}</w:r>` +
       "</w:p></w:tc>";
     let xml = this.budget.add(
@@ -299,6 +449,14 @@ class Renderer {
 
   block(b: DocxBlock): string {
     if (typeof b !== "object" || b === null) throw bad("a block must be an object");
+    const xml = this.blockXml(b);
+    // A section that starts with a page break starts there: it needs no empty page before it.
+    if (b.type === "cover") this.empty = true;
+    else if (b.type === "pageBreak") this.empty = this.empty || xml.includes("<w:sectPr>");
+    else this.empty = false;
+    return xml;
+  }
+  private blockXml(b: DocxBlock): string {
     switch (b.type) {
       case "heading": {
         if (!Number.isInteger(b.level) || b.level < 1 || b.level > 6)
@@ -316,8 +474,12 @@ class Renderer {
       }
       case "table":
         return this.table(b.header, b.rows);
+      case "cover":
+        return this.cover(b);
+      case "status":
+        return this.status(b);
       case "pageBreak":
-        return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+        return this.pageBreak(b);
       default:
         throw bad(`unknown block type ${JSON.stringify((b as { type?: unknown }).type)}`);
     }
@@ -342,7 +504,12 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
   const created = createdOf(props);
   const max = maxBytesOf(props);
   const budget = new ByteBudget(max);
-  const r = new Renderer(budget);
+  coverFirst(doc.blocks);
+  const r = new Renderer(budget, look, {
+    orientation: orientationOf(o.orientation) ?? "portrait",
+    header: runningOf(o.header, "the header"),
+    footer: runningOf(o.footer, "the footer"),
+  });
   let body = "";
   doc.blocks.forEach((b, i) => {
     // A table counts against the budget row by row as it is built; other blocks when done.
@@ -354,9 +521,12 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
   const document =
     XML_DECL +
     `<w:document xmlns:w="${W}" xmlns:r="${REL_OFFICE}"><w:body>${body}` +
-    `<w:sectPr><w:pgSz w:w="${PAGE_W}" w:h="${PAGE_H}"/>` +
-    `<w:pgMar w:top="${MARGIN}" w:right="${MARGIN}" w:bottom="${MARGIN}" w:left="${MARGIN}"` +
-    ' w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    `${r.sectPr()}</w:body></w:document>`;
+  const running = [...r.running].map(([xml, name]) => ({
+    xml,
+    name,
+    kind: name.startsWith("header") ? "header" : "footer",
+  }));
   const rels: Rel[] = [
     { id: "rId1", type: `${REL_OFFICE}/styles`, target: "styles.xml" },
     { id: "rId2", type: `${REL_OFFICE}/numbering`, target: "numbering.xml" },
@@ -366,6 +536,11 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
       target: href,
       external: true,
     })),
+    ...running.map(({ name, kind }) => ({
+      id: name,
+      type: `${REL_OFFICE}/${kind}`,
+      target: `${name}.xml`,
+    })),
   ];
   const parts = new Map<string, string>([
     [
@@ -374,6 +549,10 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
         ["/word/document.xml", CT_DOCUMENT],
         ["/word/styles.xml", CT_STYLES],
         ["/word/numbering.xml", CT_NUMBERING],
+        ...running.map(({ name, kind }): [string, string] => [
+          `/word/${name}.xml`,
+          `${CT_PART}${kind}+xml`,
+        ]),
         ["/docProps/core.xml", CT_CORE],
       ]),
     ],
@@ -389,6 +568,7 @@ export function toDocx(doc: DocxDocument, o: DocxOptions = {}): Buffer {
     ["word/styles.xml", stylesXml(look)],
     ["word/numbering.xml", numberingXml(r.numberedLists)],
     ["word/_rels/document.xml.rels", relsXml(rels)],
+    ...running.map(({ name, xml }): [string, string] => [`word/${name}.xml`, xml]),
   ]);
   return packParts(parts, created, max);
 }

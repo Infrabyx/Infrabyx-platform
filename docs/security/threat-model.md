@@ -4074,3 +4074,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (what leaves in a mail):** the product answers the words, INTERNAL only, by the rule for every value of a notice. The words of a staff class are checked for personal data. The name of the reader goes to the reader alone and is not stored. **Accepted:** the platform cannot tell a confidential sentence from another one.
 - **I (between tenants):** `describe` reads through the transaction of the notice, so row-level security holds.
 - **D (a notice that cannot be described):** an error fails the transaction that writes it. **Accepted:** silence would send a mail with a gap; the guide says so.
+
+### 3.380 A cover page, statuses and the running texts of a DOCX (PR-LDC-90; R1-D-691)
+
+- **T (a text that becomes markup):** the texts of the new blocks are one line each, refused with a control character, and escaped in HTML, Word and ODF. The numbers of the pages in Word are fields that the platform writes; `{page}` is the only word of a caller that becomes one.
+- **T (a status read wrongly):** the word is the caller's, and the sign, the pattern and the colour follow from `tone`. **Accepted:** the platform cannot tell a word that does not fit its tone.
+- **D (a large document):** the same limits on blocks, pages and bytes hold for the new parts. Equal running texts of a DOCX share one file.
+- **I (a picture in a page):** the logo in the head of the HTML page is a `data:` address, under the same content rule as before. Nothing is loaded from outside.

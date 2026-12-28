@@ -5,7 +5,8 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { OfficeExportError } from "./ooxml.js";
-import { PDF_RUNNING_MAX, toPdf, type PdfDocument, type PdfOptions } from "./pdf.js";
+import { PDF_RUNNING_MAX } from "./paper.js";
+import { toPdf, type PdfDocument, type PdfOptions } from "./pdf.js";
 import { blocksToHtml, pdfNeedsShaping, renderPdf } from "./pdf-route.js";
 import { bundledFont } from "./ttf.js";
 

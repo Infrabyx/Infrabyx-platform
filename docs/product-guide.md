@@ -4588,6 +4588,43 @@ new TenantTemplateStore({
 - SMS and WhatsApp templates take the class's own values only. A staff class takes the names in its text, never in its subject. One-time codes and notices to an address are not described.
 - **LawDocsComply:** your four names stay as they are (`title`, `detail`, `deep_link`, `tenant_name`); the part of `LdcNotifyService` that fills them can move into `describe`.
 
+## 7qq. A cover page, statuses, wide tables and the logo on every page (minor of `export`; PR-LDC-90; R1-D-691)
+
+The look of a paper (§7nc) goes on. The same words in `toPdf`, `toDocx`, `blocksToHtml` and `renderPdf`:
+
+```ts
+const doc = {
+  title: "Compliance report",
+  blocks: [
+    {
+      type: "cover",
+      title: "Compliance report",
+      subtitle: "Board of Directors",
+      lines: [org, period],
+    },
+    { type: "heading", level: 1, text: "Summary" },
+    { type: "status", tone: "problem", word: t("status.overdue"), note: "2 obligations" },
+    { type: "pageBreak", orientation: "landscape" },
+    { type: "table", header, rows }, // ten columns and more
+    { type: "pageBreak", orientation: "portrait" },
+  ],
+};
+const look = {
+  colour: "#0F4C81",
+  headerFill: "#DCE8F2",
+  logo: { bytes: png, alt: org, on: "every" }, // in the head of each page
+};
+toPdf(doc, { look, header: { left: org }, footer: { right: "Page {page} of {pages}" } });
+```
+
+- **The word of a status is yours,** in the reader's language. `tone` is `good`, `attention`, `problem` or `open`, and gives the colour, the sign and the pattern of the bar. Nobody needs the colour to read it.
+- **A cover page is the first block or none.** It has no running texts, and its title is no heading: start the text with a heading of its own.
+- **`headerFill` must be light:** black text on it needs 7 to 1, otherwise `look_invalid`.
+- **A logo in the head** is at most 30 points high (24 by default), and the text at the left of the header starts after it. A header that no longer fits is refused; shorten it.
+- **`toDocx` now writes `header` and `footer`,** also from a `pageBreak`. If you passed them to it before, they were ignored; they now appear.
+- **Still not in a DOCX:** the logo. **An ODT** shows the cover page and the statuses, and no look, running texts or pages that lie across.
+- **IBM Plex Sans** is not in the package yet (question #383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
