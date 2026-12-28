@@ -84,6 +84,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   site's foot (guide §7rr).
 - **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
   encryption with the lender's key and three more adapters are planned: questions #384 and #385.
+- **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). The second release has PR-085, PR-086, #377, #386, #383 and
+  #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
