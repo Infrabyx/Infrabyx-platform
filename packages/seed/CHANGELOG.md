@@ -1,5 +1,19 @@
 # @infrabyx/seed
 
+## 1.8.3
+
+### Patch Changes
+
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/contracts@1.112.0
+  - @infrabyx/crypto@1.25.0
+  - @infrabyx/audit@1.17.1
+  - @infrabyx/config@1.52.2
+  - @infrabyx/tenancy@1.59.1
+
 ## 1.8.2
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @infrabyx/ui
 
+## 1.35.0
+
+### Minor Changes
+
+- c9c43f9: `SiteFooter` takes `notes`, paragraphs with links under the columns; `contact.phone` may be absent, and `contact.phoneLink: false` shows it as plain text (PR-UDF-167, R1-D-692).
+
+### Patch Changes
+
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/contracts@1.112.0
+
 ## 1.34.2
 
 ### Patch Changes
