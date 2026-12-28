@@ -1,5 +1,22 @@
 # @infrabyx/notify
 
+## 1.22.0
+
+### Minor Changes
+
+- c9c43f9: `NotifyService` takes `notices`: the product's words and link for any notice, the platform's own included, for a tenant's own emails and the titles. `emailTemplates.recipientName` turns `{{recipient_name}}` on, read from the new optional `name` of `ContactResolver` (PR-LDC-91, R1-D-690).
+
+### Patch Changes
+
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/contracts@1.112.0
+  - @infrabyx/crypto@1.25.0
+  - @infrabyx/config@1.52.2
+  - @infrabyx/tenancy@1.59.1
+
 ## 1.21.0
 
 ### Minor Changes

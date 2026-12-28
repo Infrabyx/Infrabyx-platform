@@ -9,7 +9,8 @@
 //   and the mTLS binding is the transport's, neither built here ([ASSUMED – owner review] #159);
 // - obligations: `GET /v1/grc/obligations?updated_since=<ts>&cursor=<c>&limit=<n>` (§6.15 names the
 //   path and `updated_since`), answered `{ items: [Obligation], next_cursor? }`;
-// - each POST: the §6.15 event's data as the JSON body to the resource's path (`GRC_POST_METHODS`),
+// - each POST: the §6.15 or §6.22 event's data as the JSON body to the resource's path
+//   (`GRC_POST_METHODS`, `GRC_RISK_POST_METHODS`),
 //   with `idempotency-key` (draft-ietf-httpapi-idempotency-key-header), answered `{ id, received_at }`;
 //   a key reused with another body is `422 { code: "idempotency_key_reused" }`, an incident update
 //   out of order `409 { code: "out_of_order" }`, a request still in flight under the key `409`;
@@ -19,7 +20,6 @@
 // Off behind `int.grc.generic.enabled` (default false) and `unproven`.
 import {
   GRC_OBLIGATIONS_PATH,
-  GRC_POST_METHODS,
   GrcObligation,
   grcRefusal,
   prepareGrcObligationQuery,
@@ -31,6 +31,7 @@ import {
   type GrcPost,
   type GrcPostMethod,
   type GrcReceipt,
+  type GrcRiskPostMethod,
   type PortCall,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
@@ -38,8 +39,11 @@ import type {
   ComplianceIssueRaisedData,
   ControlTestResultPublishedData,
   EvidenceSubmittedData,
+  KriBreachedData,
+  LossEventRecordedData,
   PolicyAttestedData,
   ReturnStatusUpdatedData,
+  RiskSnapshotPublishedData,
   SecurityIncidentNotifiedData,
 } from "@infrabyx/contracts/events";
 import { createEgress, type EgressResponse } from "../core/http.js";
@@ -203,10 +207,14 @@ export class GenericGrc implements GrcPort {
     return mapGrcObligationPage(GenericGrc.json(res));
   }
 
-  private async post(method: GrcPostMethod, raw: unknown, call?: PortCall): Promise<GrcReceipt> {
+  private async post(
+    method: GrcPostMethod | GrcRiskPostMethod,
+    raw: unknown,
+    call?: PortCall,
+  ): Promise<GrcReceipt> {
     const post = prepareGrcPost(ADAPTER, method, raw, call);
     const { base, egress } = await this.target();
-    const res = await egress(`${base}${GRC_POST_METHODS[method].path}`, {
+    const res = await egress(`${base}${post.path}`, {
       method: "POST",
       headers: {
         ...(await this.headers()),
@@ -237,6 +245,15 @@ export class GenericGrc implements GrcPort {
   }
   recordPolicyAttestation(d: PolicyAttestedData, call?: PortCall) {
     return this.post("recordPolicyAttestation", d, call);
+  }
+  publishKriBreach(d: KriBreachedData, call?: PortCall) {
+    return this.post("publishKriBreach", d, call);
+  }
+  recordLossEvent(d: LossEventRecordedData, call?: PortCall) {
+    return this.post("recordLossEvent", d, call);
+  }
+  publishRiskSnapshot(d: RiskSnapshotPublishedData, call?: PortCall) {
+    return this.post("publishRiskSnapshot", d, call);
   }
 
   async health(): Promise<PortHealth> {

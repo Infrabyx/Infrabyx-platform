@@ -17,6 +17,7 @@ import {
   type DocxOptions,
   type DocxRun,
 } from "./docx.js";
+import { STATUS_LOOKS, coverFirst, coverOf, statusOf, type StatusTone } from "./paper.js";
 import { MIME_ODT, ODF_NS, ODF_VERSION, ODF_XML_DECL, metaXml, odfText, packOdf } from "./odf.js";
 import {
   ByteBudget,
@@ -27,7 +28,10 @@ import {
   type OfficeProperties,
 } from "./ooxml.js";
 
-/** Options: `creator`, a fixed `created` time and the `maxBytes` cap (default 64 MiB). */
+/**
+ * Options: `creator`, a fixed `created` time and the `maxBytes` cap (default 64 MiB). An ODT has no
+ * running texts, no look and no pages that lie across: those options are not read.
+ */
 export type OdtOptions = DocxOptions;
 
 const bad = (why: string) => new OfficeExportError("block_invalid", why);
@@ -109,8 +113,22 @@ const PARA_STYLES =
   '<style:style style:name="Tab" style:family="table"><style:table-properties style:width="15.92cm" table:align="left"/></style:style>' +
   '<style:style style:name="TC" style:family="table-cell"><style:table-cell-properties fo:padding="0.097cm" fo:border="0.5pt solid #000000"/></style:style>';
 
+/** The bar of a status, for the tones that the document has (PR-LDC-90). */
+const statusStyles = (tones: Iterable<StatusTone>): string =>
+  [...tones]
+    .sort()
+    .map((t) => {
+      const { bar, colour } = STATUS_LOOKS[t];
+      return (
+        `<style:style style:name="S_${t}" style:family="paragraph" style:parent-style-name="Standard">` +
+        `<style:paragraph-properties fo:border-left="3pt ${bar} #${colour}" fo:padding-left="0.28cm"/></style:style>`
+      );
+    })
+    .join("");
+
 class Renderer {
   readonly links = new Set<string>();
+  readonly tones = new Set<StatusTone>();
   private tables = 0;
   constructor(private readonly budget: ByteBudget) {}
 
@@ -201,6 +219,23 @@ class Renderer {
       }
       case "table":
         return this.table(b.header, b.rows);
+      case "status": {
+        const s = statusOf(b);
+        this.tones.add(s.tone);
+        return (
+          `<text:p text:style-name="S_${s.tone}"><text:span text:style-name="T1">` +
+          `${odfText(`${STATUS_LOOKS[s.tone].sign} ${s.word}`)}</text:span>${s.note ? odfText(` ${s.note}`) : ""}</text:p>`
+        );
+      }
+      case "cover": {
+        const c = coverOf(b);
+        const p = (t: string) => `<text:p text:style-name="Standard">${t}</text:p>`;
+        return (
+          p(`<text:span text:style-name="T1">${odfText(c.title)}</text:span>`) +
+          [...(c.subtitle ? [c.subtitle] : []), ...c.lines].map((l) => p(odfText(l))).join("") +
+          '<text:p text:style-name="PB"/>'
+        );
+      }
       case "pageBreak":
         return '<text:p text:style-name="PB"/>';
       default:
@@ -225,13 +260,14 @@ export function toOdt(doc: DocxDocument, o: OdtOptions = {}): Buffer {
   const created = createdOf(props);
   const max = maxBytesOf(props);
   const budget = new ByteBudget(max);
+  coverFirst(doc.blocks);
   const r = new Renderer(budget);
   let body = "";
   for (const b of doc.blocks) body += b?.type === "table" ? r.block(b) : budget.add(r.block(b));
   const content =
     ODF_XML_DECL +
     `<office:document-content${ODF_NS} office:version="${ODF_VERSION}">` +
-    `<office:automatic-styles>${spanStyles()}${LIST_STYLES}${PARA_STYLES}</office:automatic-styles>` +
+    `<office:automatic-styles>${spanStyles()}${LIST_STYLES}${PARA_STYLES}${statusStyles(r.tones)}</office:automatic-styles>` +
     `<office:body><office:text>${body}</office:text></office:body></office:document-content>`;
   const parts = new Map<string, string>([
     ["content.xml", content],

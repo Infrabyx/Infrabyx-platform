@@ -3,7 +3,14 @@
 export const PACKAGE_NAME = "@infrabyx/crypto" as const;
 export * from "./encoding.js";
 export * from "./jcs.js";
-export { sha256, sha256Hex, hash, canonicalDigest, type HashAlgorithm } from "./hash.js";
+export {
+  sha256,
+  sha256Hex,
+  Sha256Stream,
+  hash,
+  canonicalDigest,
+  type HashAlgorithm,
+} from "./hash.js";
 export { SecretKey } from "./keys.js";
 export {
   hmacSha256,

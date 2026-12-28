@@ -24,14 +24,24 @@ import {
   needsShaping,
   limitQrs,
   qrOf,
-  runningOf,
   toPdf,
   type PdfBlock,
   type PdfOptions,
   type PdfQrBlock,
   type PdfQrDocument,
-  type PdfRunningText,
 } from "./pdf.js";
+import {
+  STATUS_LOOKS,
+  coverFirst,
+  coverOf,
+  orientationOf,
+  runningOf,
+  statusOf,
+  type CoverBlock,
+  type PaperOrientation,
+  type PdfRunningText,
+  type StatusBlock,
+} from "./paper.js";
 
 /** The running texts of the first page, as `toPdf` and `blocksToHtml` take them. */
 export interface PdfRunning {
@@ -87,6 +97,8 @@ export function pdfNeedsShaping(doc: PdfQrDocument, running: PdfRunning = {}): b
     else if (b.type === "bulletList" || b.type === "numberedList") items(b.items);
     else if (b.type === "table") texts.push(...b.header, ...b.rows.flat());
     else if (b.type === "qr") texts.push(b.caption ?? "");
+    else if (b.type === "status") texts.push(b.word, b.note ?? "");
+    else if (b.type === "cover") texts.push(b.title, b.subtitle ?? "", ...(b.lines ?? []));
     else if (b.type === "pageBreak")
       texts.push(...runningTexts(b.header), ...runningTexts(b.footer));
   }
@@ -143,6 +155,34 @@ function qrHtml(b: PdfQrBlock): string {
   );
 }
 
+/** A status: the bar is the border, the sign a drawing that a screen reader leaves out. */
+function statusHtml(b: StatusBlock): string {
+  const s = statusOf(b);
+  const { bar, colour, lines } = STATUS_LOOKS[s.tone];
+  const path = lines.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join("");
+  return (
+    `<p class="status" style="border-left:3pt ${bar} #${colour};padding:3pt 0 3pt 8pt;break-inside:avoid">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0.8em" height="0.8em" viewBox="0 0 10 10" ` +
+    `style="margin-right:0.5em"><path fill="none" stroke="#${colour}" stroke-width="1.5" stroke-linecap="square" d="${path}"/></svg>` +
+    `<b>${esc(s.word)}</b>${s.note ? ` ${esc(s.note)}` : ""}</p>`
+  );
+}
+function coverHtml(b: CoverBlock, logo: string): string {
+  const c = coverOf(b);
+  return (
+    `<section class="cover">${logo}<p class="cover-title">${esc(c.title)}</p>` +
+    (c.subtitle ? `<p class="cover-subtitle">${esc(c.subtitle)}</p>` : "") +
+    `<div class="cover-lines">${c.lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div></section>`
+  );
+}
+
+const coverRules = (lies: PaperOrientation, colour: string | undefined, size: number): string =>
+  `@page cover{size:A4${lies === "landscape" ? " landscape" : ""}}.cover{page:cover;break-after:page}` +
+  `.cover p{margin:0 0 2pt}.cover-title{font-size:${(28 * size) / PAPER_TEXT_SIZE}pt;font-weight:bold;` +
+  `margin:${lies === "landscape" ? 100 : 180}pt 0 8pt!important${colour ? `;color:#${colour}` : ""}}` +
+  `.cover-subtitle{font-size:${(14 * size) / PAPER_TEXT_SIZE}pt}` +
+  `.cover-lines{margin-top:8pt;padding-top:16pt${colour ? `;border-top:1pt solid #${colour}` : ""}}`;
+
 /** A CSS string of `s`, every character other than a letter, a digit or a space escaped. */
 const cssText = (s: string) =>
   `"${[...s].map((c) => (/[A-Za-z0-9 ]/.test(c) ? c : `\\${c.codePointAt(0)!.toString(16)} `)).join("")}"`;
@@ -173,7 +213,14 @@ const FACES = {
 const badLook = (why: string) => new OfficeExportError("look_invalid", why);
 
 /** The page's families, what it embeds, and the rules that its look adds. */
-function lookOf(o: PdfPageLook): { faces: string; rules: string; csp: string; top: string } {
+function lookOf(o: PdfPageLook): {
+  faces: string;
+  rules: string;
+  csp: string;
+  top: string;
+  head?: HeadLogo;
+  colour?: string;
+} {
   const look = resolveLook(o.look);
   const css = o.css ?? "";
   if (css.length > 200_000) throw badLook("the style sheet is at most 200,000 characters");
@@ -198,29 +245,77 @@ function lookOf(o: PdfPageLook): { faces: string; rules: string; csp: string; to
     );
   });
   const families = [...new Set((o.fonts ?? []).map((f) => `'${f.family}',`))].join("");
-  const colour = look.colour ? `h1,h2,h3,h4,h5,h6{color:#${look.colour}}` : "";
+  const colour =
+    (look.colour ? `h1,h2,h3,h4,h5,h6{color:#${look.colour}}` : "") +
+    (look.headerFill
+      ? `th{background:#${look.headerFill};print-color-adjust:exact;-webkit-print-color-adjust:exact}`
+      : "");
+  const picture = look.logo
+    ? `data:${look.logo.mime};base64,${Buffer.from(look.logo.bytes).toString("base64")}`
+    : "";
   return {
     faces: families + FACES[look.serif ? "serif" : "sans"],
     rules: own.join("") + colour + (look.logo ? logoRules(look) : "") + css,
     csp:
       (look.logo || css ? "; img-src data:" : "") + (own.length || css ? "; font-src data:" : ""),
     top: look.logo
-      ? `<header class="logo"><img alt="${esc(look.logo.alt)}" src="data:${look.logo.mime};base64,` +
-        `${Buffer.from(look.logo.bytes).toString("base64")}"></header>\n`
+      ? `<header class="logo"><img alt="${esc(look.logo.alt)}" src="${picture}"></header>\n`
       : "",
+    ...(look.logo?.every
+      ? {
+          head: {
+            picture,
+            points: look.logo.points,
+            wide: (look.logo.points * look.logo.width) / look.logo.height,
+          },
+        }
+      : {}),
+    ...(look.colour ? { colour: look.colour } : {}),
   };
 }
 const logoRules = (look: ResolvedLook) =>
   `.logo{margin:0 0 12pt;padding:0 0 8pt${look.colour ? `;border-bottom:1pt solid #${look.colour}` : ""}}` +
-  `.logo img{display:block;height:${look.logo!.points}pt;max-width:100%;object-fit:contain;object-position:left}`;
+  `.logo img{display:block;height:${look.logo!.points * (look.logo!.every ? 2 : 1)}pt;max-width:100%;object-fit:contain;object-position:left}`;
 
-/** The `@page` rule of a named page with these running texts. */
-function pageRule(name: string, r: PdfRunning, faces: string): string {
+/** The logo in the head of every page: a picture behind the box at the left. */
+interface HeadLogo {
+  picture: string;
+  points: number;
+  wide: number;
+}
+
+/** A stretch of pages with the same running texts that lie the same way. */
+interface PageKind {
+  running: PdfRunning;
+  orientation: PaperOrientation;
+}
+
+/** The `@page` rule of a named page. */
+function pageRule(
+  name: string,
+  { running, orientation }: PageKind,
+  look: { faces: string; head?: HeadLogo; colour?: string },
+): string {
+  const { head } = look;
   const boxes = MARGIN_BOXES.flatMap(([which, part, box]) => {
-    const t = r[which]?.[part];
-    return t ? [`@${box}{content:${cssContent(t)};font-family:${faces};font-size:8.5pt}`] : [];
+    const t = running[which]?.[part];
+    const inHead = head && which === "header";
+    if (!t && !inHead) return [];
+    const picture =
+      inHead && part === "left"
+        ? `;background:url(${head.picture}) left center/auto ${head.points}pt no-repeat;` +
+          `print-color-adjust:exact;padding-left:${Math.ceil(head.wide) + 12}pt`
+        : "";
+    const line =
+      inHead && look.colour
+        ? `;border-bottom:1pt solid #${look.colour};height:42pt;margin:18pt 0 12pt`
+        : "";
+    return [
+      `@${box}{content:${t ? cssContent(t) : '""'};font-family:${look.faces};font-size:8.5pt${picture}${line}}`,
+    ];
   });
-  return `@page ${name}{${boxes.join("")}}`;
+  const size = orientation === "landscape" ? "size:A4 landscape;" : "";
+  return `@page ${name}{${size}${boxes.join("")}}`;
 }
 
 /**
@@ -233,12 +328,13 @@ function pageRule(name: string, r: PdfRunning, faces: string): string {
  */
 export function blocksToHtml(
   doc: PdfQrDocument,
-  o: { lang: string } & PdfRunning & PdfPageLook,
+  o: { lang: string; orientation?: PaperOrientation } & PdfRunning & PdfPageLook,
 ): string {
   if (!PDF_LANG_TAG.test(o.lang))
     throw new OfficeExportError("block_invalid", "lang is a BCP 47 tag");
   limitQrs(doc);
   const page = lookOf(o);
+  const size = o.look?.textSize ?? PAPER_TEXT_SIZE;
   const html = (b: PdfBlock | PdfQrBlock) => {
     switch (b.type) {
       case "heading":
@@ -256,6 +352,10 @@ export function blocksToHtml(
         );
       case "qr":
         return qrHtml(b);
+      case "status":
+        return statusHtml(b);
+      case "cover":
+        return coverHtml(b, page.top);
       case "pageBreak":
         return '<div class="page-break"></div>';
       default:
@@ -268,22 +368,37 @@ export function blocksToHtml(
     ...(runningOf(o.header, "the header") ? { header: runningOf(o.header, "the header")! } : {}),
     ...(runningOf(o.footer, "the footer") ? { footer: runningOf(o.footer, "the footer")! } : {}),
   };
-  const sections: Array<{ running: PdfRunning; parts: string[] }> = [{ running, parts: [] }];
-  let any = running.header !== undefined || running.footer !== undefined;
-  for (const b of doc.blocks) {
-    if (b.type === "pageBreak" && (b.header !== undefined || b.footer !== undefined)) {
+  const covered = coverFirst(doc.blocks);
+  const lies = orientationOf(o.orientation) ?? "portrait";
+  const sections: Array<PageKind & { parts: string[] }> = [
+    { running, orientation: lies, parts: [] },
+  ];
+  let any =
+    running.header !== undefined ||
+    running.footer !== undefined ||
+    covered ||
+    lies === "landscape" ||
+    page.head !== undefined;
+  const cover = covered ? html(doc.blocks[0]!) : "";
+  for (const b of covered ? doc.blocks.slice(1) : doc.blocks) {
+    const turned = b.type === "pageBreak" ? orientationOf(b.orientation) : undefined;
+    if (
+      b.type === "pageBreak" &&
+      (b.header !== undefined || b.footer !== undefined || turned !== undefined)
+    ) {
       const prev = sections.at(-1)!;
       const header = runningOf(b.header, "a page break's header") ?? prev.running.header;
       const footer = runningOf(b.footer, "a page break's footer") ?? prev.running.footer;
       const next = { ...(header ? { header } : {}), ...(footer ? { footer } : {}) };
+      const orientation = turned ?? prev.orientation;
       any = true;
-      if (prev.parts.length) sections.push({ running: next, parts: [] });
-      else prev.running = next;
+      if (prev.parts.length) sections.push({ running: next, orientation, parts: [] });
+      else Object.assign(prev, { running: next, orientation });
       continue;
     }
     sections.at(-1)!.parts.push(html(b));
   }
-  const body = any
+  const texts = any
     ? sections
         .filter((s, i) => i === 0 || s.parts.length)
         .map((s, i) => `<div style="page:r${i}">\n${s.parts.join("\n")}\n</div>`)
@@ -292,10 +407,11 @@ export function blocksToHtml(
   const pages = any
     ? sections
         .filter((s, i) => i === 0 || s.parts.length)
-        .map((s, i) => pageRule(`r${i}`, s.running, page.faces))
-        .join("")
+        .map((s, i) => pageRule(`r${i}`, s, page))
+        .join("") + (covered ? coverRules(lies, page.colour, size) : "")
     : "";
-  const size = o.look?.textSize ?? PAPER_TEXT_SIZE;
+  const body = covered ? `${cover}\n${texts}` : texts;
+  const top = covered || page.head ? "" : page.top;
   const small = Math.round((size / PAPER_TEXT_SIZE) * 900) / 100;
   const title = doc.title !== undefined ? `<title>${esc(doc.title)}</title>` : "";
   return (
@@ -309,7 +425,7 @@ export function blocksToHtml(
     pages +
     page.rules +
     "</style>" +
-    `</head><body>\n${page.top}${body}\n</body></html>`
+    `</head><body>\n${top}${body}\n</body></html>`
   );
 }
 
@@ -355,6 +471,7 @@ export async function renderPdf(
   const html = blocksToHtml(doc, {
     lang: o.lang,
     ...running,
+    ...(o.orientation === undefined ? {} : { orientation: o.orientation }),
     ...(o.look === undefined ? {} : { look: o.look }),
     ...(o.css === undefined ? {} : { css: o.css }),
     ...(o.fonts === undefined ? {} : { fonts: o.fonts }),

@@ -59,6 +59,32 @@ describe("target-s3 without a server", () => {
     expect((await s3().health()).status).toBe("down");
     expect(await s3().verifyResidency()).toMatchObject({ ok: false, reason: "unverifiable" });
   });
+  it("asks again for credentials that end, as a role's do, and once for those that do not (PR-UDF-166)", async () => {
+    let asked = 0;
+    const t = (ends: boolean) =>
+      s3({
+        credentials: async () => {
+          asked += 1;
+          return {
+            accessKeyId: "x",
+            secretAccessKey: "y",
+            sessionToken: "z",
+            ...(ends ? { expiration: new Date(Date.now() + 1_000) } : {}),
+          };
+        },
+      });
+    for (const [ends, times] of [
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      asked = 0;
+      const target = t(ends);
+      await target.health();
+      await target.health();
+      expect(asked).toBeGreaterThanOrEqual(times);
+      if (!ends) expect(asked).toBe(1);
+    }
+  });
   it("refuses a bad path before anything is sent", async () => {
     await expectStorageTargetRefusal(() => s3().head("../x"), "IPB-SEC-018", "invalid_path");
     await expectStorageTargetRefusal(() => s3().list("/abs"), "IPB-SEC-018", "invalid_path");

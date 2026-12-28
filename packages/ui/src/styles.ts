@@ -329,6 +329,9 @@ h1.ibx-state__title { font-size: var(--text-3xl); }
 .ibx-footer--panel { ${PANEL_TONE} background: var(--color-panel); }
 .ibx-sitefooter__brand, .ibx-sitefooter__row { max-width: 72rem; margin: 0 auto; }
 .ibx-footer .ibx-sitefooter__row { margin: var(--space-6) auto 0; padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.ibx-sitefooter__notes section + section { margin-top: var(--space-4); }
+.ibx-sitefooter__notes p { max-width: 75ch; margin: 0; }
+.ibx-sitefooter__notes a { text-decoration: underline; }
 .ibx-sitefooter__contact { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
 .ibx-sitefooter__contact .ibx-footer__address { flex-flow: row wrap; gap: 0 var(--space-4); margin: 0; }
 .ibx-footer__heading { font-size: var(--text-base); }

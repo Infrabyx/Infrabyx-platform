@@ -11,25 +11,36 @@
 //   * Integrity: the SHA-256 named is sent as `x-amz-checksum-sha256`, so S3 refuses the body if it
 //     differs (`hash_mismatch`), and is kept in the object's metadata; `head` answers it and refuses
 //     an object whose checksum as S3 returns it disagrees with the metadata.
+//   * `putParts` is a multipart upload (PR-UDF-166): S3 checks each part's SHA-256, the adapter the
+//     whole's, and the object appears only when both agree.
 //   * The canary is removed after it is read back (`removed: true`).
 //   * Errors carry fixed labels only; never the bucket, a key, an account id or S3's message.
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetBucketLocationCommand,
+  GetObjectCommand,
   GetObjectLockConfigurationCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
+  PutObjectRetentionCommand,
   S3Client,
+  UploadPartCommand,
+  type CompletedPart,
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
 import {
   STORAGE_TARGET_CANARY_PREFIX,
   STORAGE_TARGET_MAX_BYTES,
+  STORAGE_TARGET_MAX_PARTS_BYTES,
   assertStorageTargetNotAborted,
   assertStorageTargetPath,
   prepareStorageTargetPut,
+  prepareStorageTargetPutParts,
   storageTargetListLimit,
   storageTargetReason,
   storageTargetRefusal,
@@ -42,17 +53,30 @@ import {
   type StorageTargetObject,
   type StorageTargetPort,
   type StorageTargetPutOptions,
+  type StorageTargetRead,
   type StorageTargetResidency,
   type StorageTargetRetention,
 } from "@infrabyx/contracts/ports";
 import type { DataClass } from "@infrabyx/contracts/data-class";
-import { fromHex, sha256Hex, toHex, ulid } from "@infrabyx/crypto";
+import { Sha256Stream, fromHex, sha256, sha256Hex, toHex, ulid } from "@infrabyx/crypto";
 
 const ADAPTER = "target-s3";
 /** The regions a tenant's bucket may be in. */
 export const STORAGE_TARGET_S3_REGIONS = ["ap-south-1", "ap-south-2"] as const;
 /** How long the bucket's Object Lock answer is kept before it is asked again. */
 const LOCK_TTL_MS = 300_000;
+const MIB = 1024 * 1024;
+/** The object's metadata name that says it was written by `putParts`. */
+const IN_PARTS = "in-parts";
+/** S3 takes at most 10 000 parts, each of 5 MiB or more but for the last one. */
+const partSize = (size: number): number => Math.max(16 * MIB, Math.ceil(size / 9_000 / MIB) * MIB);
+
+export interface S3TargetCredentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string;
+  expiration?: Date;
+}
 
 export interface S3StorageTargetOptions {
   /** `int.storage_target.s3.enabled`, read on every call; off by default. */
@@ -64,10 +88,11 @@ export interface S3StorageTargetOptions {
   prefix?: string;
   /** The classes the target is registered for (default CONFIDENTIAL and REGULATED). */
   dataClasses?: readonly DataClass[];
-  /** The tenant's access key, read from SECRETS by the caller (a provider is called per request). */
-  credentials:
-    | { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
-    | (() => Promise<{ accessKeyId: string; secretAccessKey: string; sessionToken?: string }>);
+  /**
+   * The tenant's access key, read from SECRETS by the caller, or credentials that end, from a role
+   * of the tenant: with `expiration` a function is asked again before they end, without it once.
+   */
+  credentials: S3TargetCredentials | (() => Promise<S3TargetCredentials>);
   /** Tests only: an S3-compatible endpoint and path-style addressing. */
   endpoint?: string;
   forcePathStyle?: boolean;
@@ -144,6 +169,7 @@ export class S3StorageTarget implements StorageTargetPort {
       retention: lock.enabled,
       canDelete: true,
       maxBytes: STORAGE_TARGET_MAX_BYTES,
+      maxPartsBytes: STORAGE_TARGET_MAX_PARTS_BYTES,
     };
   }
 
@@ -196,11 +222,7 @@ export class S3StorageTarget implements StorageTargetPort {
   ): Promise<StorageTargetObject> {
     const d = await this.describe(o);
     const p = prepareStorageTargetPut(ADAPTER, d, path, bytes, sha256, o, sha256Hex);
-    if (!o.writeOnce) {
-      const prior = await this.head(p, o);
-      if (prior?.retainUntil && Date.parse(prior.retainUntil) > this.now().getTime())
-        throw storageTargetRefusal(ADAPTER, "exists", "the object is locked; nothing was written");
-    }
+    await this.assertFree(p, o);
     try {
       await this.client.send(
         new PutObjectCommand({
@@ -214,17 +236,158 @@ export class S3StorageTarget implements StorageTargetPort {
           ChecksumSHA256: Buffer.from(fromHex(sha256)).toString("base64"),
           Metadata: { sha256, "data-class": o.dataClass },
           ...(o.writeOnce ? { IfNoneMatch: "*" } : {}),
-          ...(o.retainUntil
-            ? { ObjectLockMode: "COMPLIANCE", ObjectLockRetainUntilDate: o.retainUntil }
-            : {}),
+          ...lockOfPut(o),
         }),
         this.abort(o),
       );
     } catch (e) {
       throw this.mapped(e);
     }
+    return this.written(p, sha256, bytes.byteLength, o);
+  }
+
+  /**
+   * An S3 multipart upload: each part with its own SHA-256, which S3 checks. The object appears only
+   * with the last call, after the size and the SHA-256 of the whole agree; before that, and on any
+   * failure, the upload is given up and its parts are removed.
+   */
+  async putParts(
+    path: string,
+    parts: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    whole: { size: number; sha256: string },
+    o: StorageTargetPutOptions,
+  ): Promise<StorageTargetObject> {
+    const d = await this.describe(o);
+    const p = prepareStorageTargetPutParts(ADAPTER, d, path, whole, o);
+    await this.assertFree(p, o);
+    const at = { Bucket: this.o.bucket, Key: this.key(p) };
+    let UploadId: string | undefined;
+    try {
+      ({ UploadId } = await this.client.send(
+        new CreateMultipartUploadCommand({
+          ...at,
+          ContentType: "application/octet-stream",
+          ChecksumAlgorithm: "SHA256",
+          Metadata: { sha256: whole.sha256, "data-class": o.dataClass, [IN_PARTS]: "yes" },
+          ...lockOfPut(o),
+        }),
+        this.abort(o),
+      ));
+      const done: CompletedPart[] = [];
+      const digest = new Sha256Stream();
+      let size = 0;
+      for await (const body of chunks(parts, partSize(whole.size))) {
+        assertStorageTargetNotAborted(ADAPTER, o.signal);
+        size += body.byteLength;
+        // Before it is sent: a source without an end must not fill the lender's bucket.
+        if (size > whole.size) break;
+        digest.update(body);
+        const PartNumber = done.length + 1;
+        const ChecksumSHA256 = Buffer.from(sha256(body)).toString("base64");
+        const r = await this.client.send(
+          new UploadPartCommand({
+            ...at,
+            UploadId,
+            PartNumber,
+            Body: body,
+            ContentLength: body.byteLength,
+            ChecksumAlgorithm: "SHA256",
+            ChecksumSHA256,
+          }),
+          this.abort(o),
+        );
+        done.push({ PartNumber, ETag: r.ETag, ChecksumSHA256 });
+      }
+      if (size !== whole.size || digest.hex() !== whole.sha256)
+        throw storageTargetRefusal(
+          ADAPTER,
+          "hash_mismatch",
+          "the parts do not make the file that was named",
+        );
+      await this.client.send(
+        new CompleteMultipartUploadCommand({
+          ...at,
+          UploadId,
+          MultipartUpload: { Parts: done },
+          ...(o.writeOnce ? { IfNoneMatch: "*" } : {}),
+        }),
+        this.abort(o),
+      );
+    } catch (e) {
+      // Without the caller's signal: the parts must go also after an abort.
+      if (UploadId !== undefined)
+        await this.client
+          .send(new AbortMultipartUploadCommand({ ...at, UploadId }))
+          .catch(() => undefined);
+      throw this.mapped(e);
+    }
+    const h = await this.written(p, whole.sha256, whole.size, o);
+    if (!o.retainUntil || lockedUntil(h, o.retainUntil)) return h;
+    // S3 locks at the start of the upload; a server that forgot to is asked again, and checked.
+    try {
+      await this.client.send(
+        new PutObjectRetentionCommand({
+          ...at,
+          Retention: { Mode: "COMPLIANCE", RetainUntilDate: o.retainUntil },
+          ChecksumAlgorithm: "SHA256",
+        }),
+        this.abort(o),
+      );
+    } catch (e) {
+      throw this.mapped(e);
+    }
+    const locked = await this.head(p, o);
+    if (!locked || !lockedUntil(locked, o.retainUntil))
+      throw storageTargetRefusal(ADAPTER, "retention_unsupported", "the object is not locked", {
+        written: true,
+      });
+    return locked;
+  }
+
+  async openRead(path: string, o?: StorageTargetCallOptions): Promise<StorageTargetRead | null> {
+    const h = await this.head(path, o);
+    if (!h) return null;
+    const at = { Bucket: this.o.bucket, Key: this.key(h.path) };
+    return { ...h, body: this.bodyOf(at, h, o) };
+  }
+
+  private async *bodyOf(
+    at: { Bucket: string; Key: string },
+    h: StorageTargetObject,
+    o?: StorageTargetCallOptions,
+  ): AsyncGenerator<Uint8Array> {
+    const digest = new Sha256Stream();
+    let size = 0;
+    try {
+      const r = await this.client.send(new GetObjectCommand(at), this.abort(o));
+      for await (const part of (r.Body ?? []) as AsyncIterable<Uint8Array>) {
+        size += part.byteLength;
+        digest.update(part);
+        yield part;
+      }
+    } catch (e) {
+      throw this.mapped(e);
+    }
+    if (size !== h.size || (h.sha256 !== null && digest.hex() !== h.sha256))
+      throw storageTargetRefusal(ADAPTER, "hash_mismatch", "the object did not read back");
+  }
+
+  /** A put that is not write-once still never replaces a locked object. */
+  private async assertFree(p: string, o: StorageTargetPutOptions): Promise<void> {
+    if (o.writeOnce) return;
+    const prior = await this.head(p, o);
+    if (prior?.retainUntil && Date.parse(prior.retainUntil) > this.now().getTime())
+      throw storageTargetRefusal(ADAPTER, "exists", "the object is locked; nothing was written");
+  }
+
+  private async written(
+    p: string,
+    sha: string,
+    size: number,
+    o: StorageTargetPutOptions,
+  ): Promise<StorageTargetObject> {
     const h = await this.head(p, o);
-    if (h?.sha256 !== sha256)
+    if (h?.sha256 !== sha || h.size !== size)
       throw storageTargetRefusal(ADAPTER, "hash_mismatch", "the object did not read back", {
         written: true,
       });
@@ -248,10 +411,12 @@ export class S3StorageTarget implements StorageTargetPort {
     const meta = r.Metadata?.["sha256"];
     const sha = typeof meta === "string" && /^[0-9a-f]{64}$/.test(meta) ? meta : null;
     // A whole-object SHA-256 checksum that disagrees with the recorded digest is a possible tamper.
+    // S3's checksum of a file from parts is over the parts' checksums: `openRead` checks such a file.
     if (
       sha &&
       r.ChecksumSHA256 &&
       !r.ChecksumSHA256.includes("-") &&
+      r.Metadata?.[IN_PARTS] === undefined &&
       toHex(Buffer.from(r.ChecksumSHA256, "base64")) !== sha
     )
       throw storageTargetRefusal(ADAPTER, "hash_mismatch", "the object's checksum disagrees");
@@ -383,6 +548,40 @@ export class S3StorageTarget implements StorageTargetPort {
   private now(): Date {
     return this.o.now?.() ?? new Date();
   }
+}
+
+/** S3 keeps whole seconds. */
+const lockedUntil = (h: StorageTargetObject, until: Date): boolean =>
+  h.retainUntil !== undefined && Date.parse(h.retainUntil) > until.getTime() - 1_000;
+
+const lockOfPut = (o: StorageTargetPutOptions) =>
+  o.retainUntil
+    ? { ObjectLockMode: "COMPLIANCE" as const, ObjectLockRetainUntilDate: o.retainUntil }
+    : {};
+
+/** The same bytes in pieces of `size`, the last one smaller; never an empty one. */
+async function* chunks(
+  parts: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  size: number,
+): AsyncGenerator<Uint8Array> {
+  let held = Buffer.allocUnsafe(size);
+  let n = 0;
+  for await (const p of parts) {
+    if (!(p instanceof Uint8Array))
+      throw storageTargetRefusal(ADAPTER, "invalid_path", "a part must be a Uint8Array");
+    for (let at = 0; at < p.byteLength;) {
+      const take = Math.min(size - n, p.byteLength - at);
+      held.set(p.subarray(at, at + take), n);
+      n += take;
+      at += take;
+      if (n === size) {
+        yield held;
+        held = Buffer.allocUnsafe(size);
+        n = 0;
+      }
+    }
+  }
+  if (n) yield held.subarray(0, n);
 }
 
 function assertSafe(path: string): boolean {
