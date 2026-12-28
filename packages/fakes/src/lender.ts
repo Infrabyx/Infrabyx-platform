@@ -1488,6 +1488,24 @@ export class FakeLender {
           notice_ref: this.id("ntc"),
           changed_at: at,
         };
+      case "ChargePosted":
+        // `over: { charge_id, version: 2, status: "REVERSED" }` takes one back.
+        return {
+          charge_id: this.id("chr"),
+          version: 1,
+          status: "POSTED",
+          code: "LEGAL_CHARGE",
+          amount_paise: 50_000,
+          tax_paise: 9_000,
+          charged_on: today,
+          clause_ref: "Clause 9.4 (b)",
+          notice_ref: this.id("ntc"),
+          text: "Fee of the legal notice",
+          in_kfs: true,
+          kfs_charge_ref: "kfc_fake_4",
+          posted_at: at,
+          position,
+        };
       case "CollectionAllocated":
         return {
           allocation_id: this.id("alc"),

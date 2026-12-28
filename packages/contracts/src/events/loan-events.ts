@@ -52,6 +52,7 @@ const IDENTIFIERS: ReadonlySet<string> = new Set([
   "policy_check_id",
   "recording_ref",
   "notice_ref",
+  "charge_id",
   "wording_ref",
   "template_id",
   "document_id",
@@ -165,6 +166,8 @@ export const LoanCharge = z
     text: linkFreeText(300).optional(),
     in_kfs: z.boolean().optional(),
     kfs_charge_ref: ref.optional(),
+    /** The same charge in `ChargePosted`, when the lender sends both: shown once. */
+    charge_id: ref.optional(),
   })
   .loose()
   .refine(
@@ -409,9 +412,9 @@ export type MandateRegisteredData = z.infer<typeof MandateRegisteredData>;
 // ---- §6.6 transfers -----------------------------------------------------------------------------
 
 /**
- * Key (loan_id, transfer_id). `transferee` and `servicer` are references. The event is not a
- * regulated message (§3.6), so a consumer shows `payment_instruction` to a borrower only when the
- * message carried a signature that verified: a changed instruction moves the borrower's money.
+ * Key (loan_id, transfer_id). `transferee` and `servicer` are references. A regulated message since
+ * R1-D-701 (PR-073): a consumer refuses one without a signature that verifies, because a changed
+ * `payment_instruction` moves the borrower's money.
  */
 export const LoanTransferredData = z
   .object({
@@ -435,7 +438,7 @@ export const LoanTransferredData = z
   });
 export type LoanTransferredData = z.infer<typeof LoanTransferredData>;
 
-/** Key (loan_id, change_id). */
+/** Key (loan_id, change_id). A regulated message since R1-D-701 (PR-073). */
 export const ServicerChangedData = z
   .object({
     ...refs,
@@ -448,6 +451,66 @@ export const ServicerChangedData = z
   .loose()
   .superRefine(noPersonalData);
 export type ServicerChangedData = z.infer<typeof ServicerChangedData>;
+
+// ---- PR-073: a charge that the lender posts later ------------------------------------------------
+
+/** Spellings for `code` of a charge, which is open. */
+export const LOAN_CHARGE_CODES = [
+  "BOUNCE_CHARGE",
+  "PENAL_CHARGE",
+  "LEGAL_CHARGE",
+  "VALUATION_CHARGE",
+  "FORECLOSURE_CHARGE",
+  "DUPLICATE_DOCUMENT_CHARGE",
+] as const;
+
+/** Closed: the charge stands as this version states it, or it was taken back in full. */
+export const CHARGE_POSTED_STATUSES = ["POSTED", "REVERSED"] as const;
+
+/**
+ * Key (charge_id, version). The lender put a charge on the borrower's loan account, so that the LSP
+ * can show it with its reason before it is asked for (PR-073; the owner's answer to #379; R1-D-701).
+ * A regulated message, from the lender only.
+ *
+ * It tells of a charge and does nothing more: it is no demand and no permission to collect, and a
+ * consumer starts no payment, mandate or reminder from it. What is payable comes from the lender's
+ * schedule and `position`.
+ *
+ * A change or a reversal is a higher `version` of the same charge, with the amounts that hold from
+ * then on; the highest version counts, whatever the order of arrival. A `REVERSED` one repeats the
+ * amounts that were taken back. `amount_paise` is without the tax. The charge of a returned payment
+ * may stay in `PaymentBounced.charges`; a lender that sends both gives the `charge_id` there too.
+ */
+export const ChargePostedData = z
+  .object({
+    ...refs,
+    charge_id: ref,
+    version: count,
+    status: z.enum(CHARGE_POSTED_STATUSES),
+    code,
+    amount_paise: paisePositive,
+    tax_paise: paise,
+    charged_on: date,
+    /** The clause of the loan agreement or of the KFS that allows it, as the document numbers it. */
+    clause_ref: linkFreeText(120),
+    /** The notice by which the lender told the borrower. */
+    notice_ref: ref,
+    /** The lender's words for the borrower. */
+    text: linkFreeText(300).optional(),
+    in_kfs: z.boolean().optional(),
+    kfs_charge_ref: ref.optional(),
+    reason_code: code.optional(),
+    posted_at: at,
+    position: LoanPosition.optional(),
+  })
+  .loose()
+  .refine((d) => d.status === "POSTED" || d.version > 1, "a reversal is a version after the first")
+  .refine(
+    (d) => d.kfs_charge_ref === undefined || d.in_kfs === true,
+    "a KFS charge reference needs in_kfs true",
+  )
+  .superRefine(noPersonalData);
+export type ChargePostedData = z.infer<typeof ChargePostedData>;
 
 // ---- §6.2 risk signals --------------------------------------------------------------------------
 
@@ -742,6 +805,7 @@ export const LOAN_EVENTS = Object.freeze({
     "loan_id",
     "change_id",
   ]),
+  ChargePosted: spec(IN, "servicing", "ChargePosted", ChargePostedData, ["charge_id", "version"]),
   RiskSignalRaised: spec(OUT, "origination", "RiskSignalRaised", RiskSignalRaisedData, [
     "signal_id",
   ]),
