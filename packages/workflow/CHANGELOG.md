@@ -1,5 +1,21 @@
 # @infrabyx/workflow
 
+## 1.22.1
+
+### Patch Changes
+
+- Updated dependencies [c9c43f9]
+- Updated dependencies [243f4eb]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [c9c43f9]
+- Updated dependencies [062db17]
+- Updated dependencies [c9c43f9]
+  - @infrabyx/export@1.30.0
+  - @infrabyx/contracts@1.112.0
+  - @infrabyx/crypto@1.25.0
+  - @infrabyx/config@1.52.2
+  - @infrabyx/tenancy@1.59.1
+
 ## 1.22.0
 
 ### Minor Changes
