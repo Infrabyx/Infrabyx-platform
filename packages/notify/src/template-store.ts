@@ -27,6 +27,7 @@ import type { Catalogue } from "./catalogue.js";
 import {
   TemplateLintError,
   lintEmailTemplate,
+  emailVariables,
   lintOptionsFor,
   smsLocaleEntry,
   TEMPLATE_LIMITS,
@@ -691,7 +692,7 @@ export class TenantTemplateStore {
           refuse("security classes keep the catalogue email template", "subject");
         const findings = lintEmailTemplate(
           { subject: c.subject, text: c.text, ...(c.html !== undefined ? { html: c.html } : {}) },
-          allowed,
+          emailVariables(cls, this.o.lint),
           lintOptionsFor(cls, this.o.lint),
         );
         if (findings.length) throw new TemplateLintError(findings);

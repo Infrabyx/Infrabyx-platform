@@ -79,7 +79,16 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   decide about a password, an account, a role or a session; Keycloak never gets an old "on" written back. The second one was there before:
   a directory update that changed the roles and switched the person off could leave the account on.
 - **PR-UDF-168, 164, 163 and PR-OH-46** (R1-D-688): 503 and 404 in place of 500; strict shapes for seven events; three messages of the
-  risk feed through the GRC port (guide §7oo). Two keys of the Specification lose a message: PR-087, question #377.
+  risk feed through the GRC port (guide §7oo). Two keys are longer than the Specification's, so that no message is lost (PR-087, #377).
+- **PR-LDC-91** (R1-D-690): the words and the link of a product on every notice, and `{{recipient_name}}` (guide §7pp).
+- **PR-LDC-90** (R1-D-691): the fill of a header row, the logo on every page, a cover page, the block of a status, pages that lie across and
+  the running texts of a DOCX (guide §7qq). IBM Plex Sans is question #383.
+- **PR-UDF-165 and 167** (R1-D-692): the audit folder, Excel files and cover page of an archive; notes and a plain telephone number in a
+  site's foot (guide §7rr).
+- **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
+  encryption with the lender's key and three more adapters are planned: questions #384 and #385.
+- **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). #377 is built here. The second release has PR-085, PR-086,
+  #386, #383 and #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

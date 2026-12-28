@@ -121,9 +121,8 @@ export const CERTIFICATION_RESULTS = ["PASSED", "REVOKED"] as const;
 
 /**
  * A connector passed the certification suite, or lost its certification. Idempotency key
- * (connector_id, version, suite_version), which is §6.16's. It does not hold the result: a
- * revocation has the key of the pass before it, so a consumer that has the pass may drop it. The
- * change of the key waits for the owner (PR-087); until then a revocation is told in another way.
+ * (connector_id, version, suite_version, result, valid_to), so a revocation and a renewed
+ * certification are each a message of their own (PR-087; owner, 28 Dec 2026, #377).
  */
 export const ConnectorCertifiedData = z
   .object({
@@ -158,6 +157,8 @@ export const ENGINEERING_EVENTS = Object.freeze({
     "connector_id",
     "version",
     "suite_version",
+    "result",
+    "valid_to",
   ]),
 } satisfies Record<string, DomainEventSpec>);
 export type EngineeringEventName = keyof typeof ENGINEERING_EVENTS;

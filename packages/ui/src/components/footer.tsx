@@ -19,7 +19,10 @@ export interface FooterProps {
   columns: readonly { heading: string; links: readonly FooterLink[] }[];
   contact: {
     registeredOffice: readonly string[];
-    phone: string;
+    /** Absent where there is none (PR-UDF-167). */
+    phone?: string;
+    /** `false` shows the number as plain text: no `tel:` link that would lead nowhere. */
+    phoneLink?: boolean;
     email: string;
     /** A text channel beside every number (IPB-06-13). */
     textChannel?: FooterLink;
@@ -37,7 +40,7 @@ export interface FooterProps {
   t?: Messages;
 }
 
-function Link({ link, t }: { link: FooterLink; t: Messages }) {
+export function Link({ link, t }: { link: FooterLink; t: Messages }) {
   return link.external ? (
     <a href={link.href} rel="noopener" target="_blank">
       {link.label}
@@ -77,7 +80,11 @@ export function FooterContact({ contact, t }: { contact: FooterProps["contact"];
         {contact.registeredOffice.map((line) => (
           <span key={line}>{line}</span>
         ))}
-        <a href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</a>
+        {!contact.phone ? null : contact.phoneLink === false ? (
+          <span>{contact.phone}</span>
+        ) : (
+          <a href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</a>
+        )}
         <a href={`mailto:${contact.email}`}>{contact.email}</a>
         {contact.textChannel ? <Link link={contact.textChannel} t={t} /> : null}
       </address>

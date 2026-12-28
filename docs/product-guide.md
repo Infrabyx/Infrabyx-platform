@@ -4522,20 +4522,20 @@ No migration, no setting.
 
 **Shapes** (`@infrabyx/contracts/events`), all strict:
 
-| Event                      | Table                | Signed | Key                                             |
-| -------------------------- | -------------------- | ------ | ----------------------------------------------- |
-| `ExternalAccessGranted`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
-| `ExternalAccessUsed`       | `ACCESS_EVENTS`      | no     | `grant_id`, `date`, and `session_id` when given |
-| `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
-| `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                            |
-| `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                 |
-| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`         |
-| `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`      |
+| Event                      | Table                | Signed | Key                                                              |
+| -------------------------- | -------------------- | ------ | ---------------------------------------------------------------- |
+| `ExternalAccessGranted`    | `ACCESS_EVENTS`      | yes    | `grant_id`, `grant_version`                                      |
+| `ExternalAccessUsed`       | `ACCESS_EVENTS`      | no     | `grant_id`, `date`, and `session_id` when given                  |
+| `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                                       |
+| `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                                             |
+| `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                                  |
+| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`                          |
+| `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`, `result`, `valid_to` |
 
 - `accessIdempotencyKey` and `engineeringIdempotencyKey` make the key.
 - **`ExternalAccessUsed`** without `session_id` is the total of the day; with it, one session's part. Never add the two together.
 - **`product`** takes the codes of the Specification: `FX`, `UD`, `EQ`, `LDC`, `LD`, `OH`, `RS`. Map your own code (`FBX`, `UDF`).
-- **Two messages wait for an answer of the owner (PR-087).** Do not send `ConnectorCertified` with `REVOKED`, nor `ExternalAccessGranted` a second time for a longer grant: each has the key of the first message, so the receiver drops it. A renewed grant with an id of its own is fine.
+- **`grant_version` is 1 in the first message of a grant, and one higher each time you extend it.** The key of `ConnectorCertified` holds the result and its last day, so a revocation and a renewal each arrive. Both keys go beyond the text of version 1.6 of the Specification by the owner's answer (#377); its next version says the same (PR-087).
 - **Operations Hub:** `approvers` becomes `approver_ids`, `risk` becomes `risk_rating`, `review_by` becomes `retrospective_review_due`; leave it out where there is none. `ReleasePublished` has no `release_id` and needs `release_notes_ref`.
 
 **The risk feed through the GRC port.** Three optional methods, each with a receipt:
@@ -4550,6 +4550,145 @@ await grc.publishRiskSnapshot?.(snapshot);
 - Personal data in a text is refused before anything is sent. The figures are not read as text.
 - The adapter stays off (`int.grc.generic.enabled`) until a counterparty has confirmed the paths.
 - `contractCases` for GRC run the three where an adapter has them. An adapter has all three or none.
+
+## 7pp. The words of a product on every notice, and the name of the reader (minor of `notify`, `contracts`; PR-LDC-91; R1-D-690)
+
+No migration, no setting. Nothing changes until you give the two options.
+
+```ts
+const words = ["title", "detail", "page_url", "tenant_name"];
+
+new NotifyService({
+  ...options,
+  notices: {
+    variables: words,
+    describe: async (tx, cls, vars, deepLink) => ({
+      vars: { title, detail, page_url, tenant_name }, // INTERNAL only, at most 500 characters each
+      deepLink: "/decisions/apr_…", // your page, in place of /approvals/…; optional
+    }),
+  },
+  emailTemplates: {
+    linkHosts,
+    logo,
+    recipientName: (locale) => (locale === "hi" ? "साथी" : "colleague"),
+  },
+  messages: { "ntf.approval.requested.title": { en: "{title}" } }, // the bell says the same
+});
+new TenantTemplateStore({
+  ...options,
+  lint: { linkHosts, noticeVariables: words, recipientName: true },
+});
+```
+
+- **`describe`** is asked once for each new notice of any class, also those of the platform (`approval.*`, `security.*`, `settings.*`, `inbox.*`, `export.*`), inside its transaction and tenant. A value of the sender with the same name stands.
+  - Answer every name for every class. A mail whose template uses a missing one is not sent, and the person who owns the template is told.
+  - An error rolls the whole transaction back, so an approval would not be requested either. Answer `undefined` for what you do not know.
+  - A name that is not in the list, or a link that is no path of yours, is an error.
+- **`{{page_url}}`** as the address of a button needs `linkHosts`, as before.
+- **`{{recipient_name}}`** is the `name` that your `contacts.resolve` answers, for each reader of the same notice. It is never stored. Without a name, or with one that holds an address, a link or markup, your own word is written.
+- SMS and WhatsApp templates take the class's own values only. A staff class takes the names in its text, never in its subject. One-time codes and notices to an address are not described.
+- **LawDocsComply:** your four names stay as they are (`title`, `detail`, `deep_link`, `tenant_name`); the part of `LdcNotifyService` that fills them can move into `describe`.
+
+## 7qq. A cover page, statuses, wide tables and the logo on every page (minor of `export`; PR-LDC-90; R1-D-691)
+
+The look of a paper (§7nc) goes on. The same words in `toPdf`, `toDocx`, `blocksToHtml` and `renderPdf`:
+
+```ts
+const doc = {
+  title: "Compliance report",
+  blocks: [
+    {
+      type: "cover",
+      title: "Compliance report",
+      subtitle: "Board of Directors",
+      lines: [org, period],
+    },
+    { type: "heading", level: 1, text: "Summary" },
+    { type: "status", tone: "problem", word: t("status.overdue"), note: "2 obligations" },
+    { type: "pageBreak", orientation: "landscape" },
+    { type: "table", header, rows }, // ten columns and more
+    { type: "pageBreak", orientation: "portrait" },
+  ],
+};
+const look = {
+  colour: "#0F4C81",
+  headerFill: "#DCE8F2",
+  logo: { bytes: png, alt: org, on: "every" }, // in the head of each page
+};
+toPdf(doc, { look, header: { left: org }, footer: { right: "Page {page} of {pages}" } });
+```
+
+- **The word of a status is yours,** in the reader's language. `tone` is `good`, `attention`, `problem` or `open`, and gives the colour, the sign and the pattern of the bar. Nobody needs the colour to read it.
+- **A cover page is the first block or none.** It has no running texts, and its title is no heading: start the text with a heading of its own.
+- **`headerFill` must be light:** black text on it needs 7 to 1, otherwise `look_invalid`.
+- **A logo in the head** is at most 30 points high (24 by default), and the text at the left of the header starts after it. A header that no longer fits is refused; shorten it.
+- **`toDocx` now writes `header` and `footer`,** also from a `pageBreak`. If you passed them to it before, they were ignored; they now appear.
+- **Still not in a DOCX:** the logo. **An ODT** shows the cover page and the statuses, and no look, running texts or pages that lie across.
+- **IBM Plex Sans** is not in the package yet; it follows in the next release (#383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
+
+## 7rr. The folders, Excel files and cover page of an archive, and notes in a site's foot (minor of `export`, `ui`; PR-UDF-165, PR-UDF-167; R1-D-692)
+
+```ts
+export const COPY_PROFILE = defineFolderProfile({
+  id: "udofin_re_v2", // a new id: the archive looks different, and its manifest names the profile
+  folders,
+  datasets,
+  auditTrail: "17 Audit trail",
+  excel: true,
+  cover: true,
+});
+```
+
+- **`auditTrail`** moves the log. The verifier inside the archive knows the folder, and checks a chain with older archives too. If your own code reads `02 Audit Trail/`, change it at the same time.
+- **`excel`** adds `<table>.xlsx` beside each CSV and JSONL. The CSV stays the record: in Excel a text that starts with `=`, `+`, `-` or `@` has an apostrophe before it, and a number with more than 15 digits is text. A table that Excel cannot hold (a text of more than 32,767 characters, or too many rows) has no file, and the README says which.
+- **`cover`** adds `00 Start Here/cover.pdf`. A name in Hindi is not on it yet; the page points to the README, which has it.
+- An archive becomes larger with `excel`, about by the size of its zipped CSV files again.
+- **Without these three nothing changes,** and your golden archive stays as it is.
+
+**The foot of a website.**
+
+```tsx
+<SiteFooter
+  notes={[
+    {
+      heading: "Who lends",
+      text: ["Loans come from ", { label: lender.name, href: lender.page }, "."],
+    },
+    { text: ["Not satisfied? ", { label: "How to complain", href: "/complain" }] },
+  ]}
+  contact={{ registeredOffice, email }} // no telephone; or phone with phoneLink: false for plain text
+  {...rest}
+/>
+```
+
+`Footer` takes the same `contact`. Code that reads `contact.phone` as always given must now check it.
+
+## 7ss. Reading back from a lender's storage, and files over 256 MB (minor of `contracts`, `connectors`, `crypto`, `fakes`, `testing`; PR-UDF-166; R1-D-693)
+
+```ts
+import { readStorageTarget } from "@infrabyx/contracts/ports";
+
+// The restore test: the bytes, or null when there is no such file. Refused `hash_mismatch` when they changed.
+const back = await readStorageTarget(target, "daily/exp_01….zip");
+
+// A large file, without holding it in memory. Name its size and SHA-256 first (`Sha256Stream` of `crypto`).
+const d = await target.describe();
+if (d.maxPartsBytes && target.putParts)
+  await target.putParts(
+    path,
+    createReadStream(file),
+    { size, sha256 },
+    { writeOnce: true, dataClass: "REGULATED" },
+  );
+```
+
+- **`openRead`** gives a stream for a file that is too large for memory. **Trust the bytes only when the stream has ended without an error:** the check is its last step.
+- **S3 takes parts up to 64 GiB; SFTP does not** (`maxPartsBytes` is absent), and reads and writes at most 256 MB. For SFTP split the archive, as today.
+- **What fails leaves nothing behind.** The lender's policy must allow `s3:AbortMultipartUpload` beside `s3:PutObject` and `s3:GetObject`, and with a lock `s3:PutObjectRetention`. Ask the lender for a rule that removes unfinished uploads after a few days, for the case that our process stops in the middle.
+- **To read back needs the right to read.** A lender that gives only the right to write sees the restore test refused as `auth_failed`.
+- **Credentials that end:** `credentials` may be a function that answers `expiration` too. It is asked again before then, so a role of the lender works when your product asks AWS for it.
+- **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. The role and the encryption follow (#385, #384); the other targets when a lender names one.
+- **An adapter of your own** needs no change: both methods are optional.
 
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 

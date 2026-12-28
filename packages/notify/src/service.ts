@@ -111,6 +111,12 @@ import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/
 import { keepAttachment } from "./attachment.js";
 import type { Catalogue } from "./catalogue.js";
 import {
+  type NoticeDescriber,
+  classValues,
+  describeNotice,
+  noticeVariableFindings,
+} from "./notices.js";
+import {
   assertPreferences,
   effectiveChannels,
   isCollectionClass,
@@ -119,6 +125,9 @@ import {
 } from "./routing.js";
 import {
   BRAND_LOGO_VARIABLE,
+  RECIPIENT_NAME_VARIABLE,
+  greetingName,
+  templateVariables,
   renderEmailTemplate,
   smsLocaleEntry,
   type EmailLogo,
@@ -246,7 +255,15 @@ export interface NotifyServiceOptions {
     linkHosts?: readonly string[];
     /** The logo for `<img src="{{brand_logo}}">`; null: the image's alt text takes its place. */
     logo?: (ctx: KernelContext) => Promise<EmailLogo | null>;
+    /**
+     * Turns `{{recipient_name}}` on (PR-LDC-91): what to write for a reader whose contact has no
+     * name, or one that is no name, for example "colleague". Give `TenantTemplateStore`
+     * `lint.recipientName: true` with it. The name comes from `contacts` and is never stored.
+     */
+    recipientName?: string | ((locale: string | null) => string);
   };
+  /** The words this product adds to every notice, the platform's own included (PR-LDC-91). */
+  notices?: NoticeDescriber;
   /** Leave due deliveries for `dispatchDue` (a worker) instead of delivering after `send`. */
   deferDelivery?: boolean;
   /** Operational log of the dispatcher's cross-tenant reads (the ledger has them as well). */
@@ -414,6 +431,8 @@ export class NotifyService implements NotifyPort {
     this.unsubscribeReader = reader("SVC_NOTIFY_UNSUBSCRIBE", "svc_notify_unsubscribe");
     this.replyReader = reader("SVC_NOTIFY_REPLY", "svc_notify_reply");
     // A staff class's titles carry only its subject variables (R1-D-222): refused at boot.
+    const names = noticeVariableFindings(o.notices?.variables ?? []);
+    if (names.length) throw new Error(`notices.variables invalid: ${names.join("; ")}`);
     const titles = lintStaffTitles(o.catalogue.all(), o.messages ?? {});
     if (titles.length) throw new Error(`staff notification titles invalid: ${titles.join("; ")}`);
   }
@@ -568,6 +587,8 @@ export class NotifyService implements NotifyPort {
       };
     }
     const id = newId("ntf");
+    const said = await describeNotice(this.o.notices, tx, p.cls, req.vars, req.deepLink);
+    if (isStaffClass(p.cls)) assertStaffVars(p.cls, said.vars, this.o.notices?.variables);
     await tx.query(
       `insert into notify.notification (id, tenant_id, class_id, idempotency_key, deep_link, vars, locale, created_by, reply_thread_ref, attachments)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10::jsonb)`,
@@ -576,8 +597,8 @@ export class NotifyService implements NotifyPort {
         tx.ctx.tenantId,
         p.cls.id,
         req.idempotencyKey,
-        req.deepLink,
-        JSON.stringify(req.vars),
+        said.deepLink,
+        JSON.stringify(said.vars),
         req.locale ?? null,
         tx.ctx.principal.id,
         req.reply?.threadRef ?? null,
@@ -998,10 +1019,12 @@ export class NotifyService implements NotifyPort {
       return this.settle(ctx, d, "killed", { error: "IPB-NTF-004" });
     // Addresses are resolved here and never leave this call.
     let address: string | null = null;
+    let name: string | undefined;
     if (d.channel === "email" || d.channel === "sms" || d.channel === "whatsapp") {
       const c = await this.o.contacts.resolve({ ref: d.recipient_ref }, d.channel);
       if (!c) return this.settle(ctx, d, "failed", { error: "no_address" });
       address = c.address;
+      name = c.name;
       const hash = addressHash(this.o.consentKey, KIND[d.channel], address);
       if (await this.suppressed(ctx, d.channel, hash, cls))
         return this.settle(ctx, d, "suppressed", { error: "suppressed" });
@@ -1010,7 +1033,7 @@ export class NotifyService implements NotifyPort {
     }
     for (let attempt = d.attempt; ; attempt++) {
       try {
-        const sent = await this.callChannel(ctx, d, n, cls, address, attempt);
+        const sent = await this.callChannel(ctx, d, n, cls, address, attempt, name);
         return this.settle(ctx, d, sent.delivered ? "delivered" : "sent", { attempt, ...sent });
       } catch (e) {
         if (!unknownOutcome(e)) {
@@ -1033,6 +1056,7 @@ export class NotifyService implements NotifyPort {
     cls: NotificationClass,
     address: string | null,
     attempt: number,
+    name?: string,
   ): Promise<{
     adapter?: string;
     vendorRef?: string;
@@ -1099,7 +1123,7 @@ export class NotifyService implements NotifyPort {
         };
       }
       case "email": {
-        const { port, message } = await this.emailMessage(ctx, cls, n);
+        const { port, message } = await this.emailMessage(ctx, cls, n, RESOLVE, name);
         // Attachments are read and checked before the reply token or any vendor call (PR-UDF-055).
         const att = n.attachments?.length
           ? await this.attachmentFiles(ctx, port, n.attachments)
@@ -1241,6 +1265,7 @@ export class NotifyService implements NotifyPort {
     cls: NotificationClass,
     n: NotificationRow,
     given: Given = RESOLVE,
+    name?: string,
   ): Promise<{
     port: EmailPort;
     source: TemplateSource;
@@ -1259,9 +1284,11 @@ export class NotifyService implements NotifyPort {
       ? renderEmailTemplate(
           cls,
           own.content,
-          n.vars ?? {},
+          { ...(n.vars ?? {}), ...this.reader(cls, n, name) },
           {
             ...(et?.linkHosts ? { linkHosts: et.linkHosts } : {}),
+            ...(this.o.notices ? { noticeVariables: this.o.notices.variables } : {}),
+            ...(et?.recipientName !== undefined ? { recipientName: true } : {}),
             ...(et?.logo ? { brandLogo: true } : {}),
           },
           wantsLogo && et?.logo ? await et.logo(ctx) : null,
@@ -1283,6 +1310,20 @@ export class NotifyService implements NotifyPort {
         tags: emailTags(cls.id),
         ...(content ? { content } : {}),
       },
+    };
+  }
+
+  /** `recipient_name` for one reader, where the product turned it on and the class has no own. */
+  private reader(
+    cls: NotificationClass,
+    n: NotificationRow,
+    name: string | undefined,
+  ): { [RECIPIENT_NAME_VARIABLE]?: string } {
+    const other = this.o.emailTemplates?.recipientName;
+    if (other === undefined || templateVariables(cls).includes(RECIPIENT_NAME_VARIABLE)) return {};
+    return {
+      [RECIPIENT_NAME_VARIABLE]:
+        greetingName(name) ?? (typeof other === "string" ? other : other(n.locale)),
     };
   }
 
@@ -1312,7 +1353,7 @@ export class NotifyService implements NotifyPort {
       source: own ? "tenant" : "catalogue",
       message: {
         templateId: t.id,
-        vars: smsVars(n.vars ?? {}, t.vars, cls.id),
+        vars: smsVars(classValues(this.o.notices, cls, n.vars ?? {}), t.vars, cls.id),
         senderId: t.sender,
         dltEntityId: t.entity,
       },
@@ -1354,7 +1395,11 @@ export class NotifyService implements NotifyPort {
         components: [
           {
             type: "body",
-            parameters: positional(n.vars ?? {}, t.vars, cls.id).map((v) => ({
+            parameters: positional(
+              classValues(this.o.notices, cls, n.vars ?? {}),
+              t.vars,
+              cls.id,
+            ).map((v) => ({
               type: "text",
               text: String(v),
             })),

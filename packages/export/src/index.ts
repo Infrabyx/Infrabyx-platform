@@ -18,17 +18,23 @@ export * from "./docx.js";
 export {
   PDF_LANG_TAG,
   PDF_MAX_PAGES,
-  PDF_RUNNING_MAX,
   needsShaping,
-  runningOf,
   toPdf,
   type PdfBlock,
   type PdfDocument,
   type PdfOptions,
   type PdfQrBlock,
   type PdfQrDocument,
-  type PdfRunningText,
 } from "./pdf.js";
+export {
+  PDF_RUNNING_MAX,
+  runningOf,
+  type CoverBlock,
+  type PaperOrientation,
+  type PdfRunningText,
+  type StatusBlock,
+  type StatusTone,
+} from "./paper.js";
 export { QR_MAX_CHARS } from "./qr.js";
 export * from "./pdf-mark.js";
 export * from "./pdf-route.js";

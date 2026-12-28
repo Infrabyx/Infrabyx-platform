@@ -4064,7 +4064,40 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 
 - **I (a name in a message):** the seven shapes refuse a field that they do not know. Persons are references, and the scope of a grant is a list of codes. Texts with an Aadhaar number, a PAN, a telephone number or an e-mail address are refused. **Accepted:** a reference that is itself a name without a space (`a_person`) cannot be recognised.
 - **I (the risk feed):** the same check runs before anything is sent through the GRC port. The figures (`value`, `threshold`, amounts) are not read, because an amount of twelve digits looks like an Aadhaar number. **Accepted:** a number that a product puts in such a field on purpose passes, as in the schemas since R1-D-430.
-- **T (a message under another one's key):** the key is the Specification's, and another body under it is refused. **Accepted, not solved:** a revoked certification and an extended grant have the key of the first message; the guide says not to send them until PR-087 is answered.
+- **T (a message under another one's key):** the key is the Specification's, and another body under it is refused. A revoked certification and an extended grant have keys of their own (`result` and `valid_to`; `grant_version`), so neither is dropped as a repetition (#377).
 - **R (who approved, who looked):** a change that is not from the catalogue names its approvers, and decided evidence names its reviewer. The two messages that open and close an access are signed (§3.6).
 - **D (a 503 that is repeated for ever):** `IPB-PORT-001` has no `Retry-After`; the guide tells a client to read the code.
 - **I (a 404 for a setting):** it says that a key does not exist. The keys are in the public package.
+
+### 3.379 The words of a product on a notice, and the name of the reader (PR-LDC-91; R1-D-690)
+
+- **S (a stranger's link in a mail of the organisation):** people choose their own name. A name with an address, a link, markup or more than 80 characters is replaced by the product's word, and what is written is escaped in the HTML part.
+- **S (a button that leads elsewhere):** the link of a notice stays a path of the product, and the address of a button is held against the allowed hosts at each delivery, as before.
+- **I (what leaves in a mail):** the product answers the words, INTERNAL only, by the rule for every value of a notice. The words of a staff class are checked for personal data. The name of the reader goes to the reader alone and is not stored. **Accepted:** the platform cannot tell a confidential sentence from another one.
+- **I (between tenants):** `describe` reads through the transaction of the notice, so row-level security holds.
+- **D (a notice that cannot be described):** an error fails the transaction that writes it. **Accepted:** silence would send a mail with a gap; the guide says so.
+
+### 3.380 A cover page, statuses and the running texts of a DOCX (PR-LDC-90; R1-D-691)
+
+- **T (a text that becomes markup):** the texts of the new blocks are one line each, refused with a control character, and escaped in HTML, Word and ODF. The numbers of the pages in Word are fields that the platform writes; `{page}` is the only word of a caller that becomes one.
+- **T (a status read wrongly):** the word is the caller's, and the sign, the pattern and the colour follow from `tone`. **Accepted:** the platform cannot tell a word that does not fit its tone.
+- **D (a large document):** the same limits on blocks, pages and bytes hold for the new parts. Equal running texts of a DOCX share one file.
+- **I (a picture in a page):** the logo in the head of the HTML page is a `data:` address, under the same content rule as before. Nothing is loaded from outside.
+
+### 3.381 The folders, Excel files and cover page of an archive (PR-UDF-165; R1-D-692)
+
+- **T (a changed log that is not found):** the verifier in the archive is told the name of the audit folder, and a test changes an entry and finds it there. The name has letters, digits and a few signs only, and its dots and brackets are escaped, so that it cannot change the rule it is put into. The verifier is under the signed manifest, as before.
+- **I (a restricted table in clear text):** the Excel file of a table in a restricted folder is only inside the encrypted file; a test looks for it outside.
+- **T (a cell that runs as a formula):** a text in an Excel file is never a formula, by the rule of `toXlsx` since PR-LDC-28. The CSV keeps the exact value, as before, and the README warns.
+- **I (what the cover page tells):** the name of the organisation, the ids and the folders, which the README has too. No person is named.
+- **R (a table that is missing in Excel):** the README names it, and its CSV and JSONL are complete.
+- **S (a link in the foot of a site):** the notes are texts and links of the product, written as text nodes. No markup of a caller is taken.
+
+### 3.382 Reading back from a tenant's target, and files in parts (PR-UDF-166; R1-D-693)
+
+- **T (a file changed at the target passes a restore test):** the bytes are compared with the size and the SHA-256 of the object at the end of the stream, and `readStorageTarget` gives nothing before that. Who can change the object can change its metadata too, so a restore test compares with the SHA-256 in the product's own ledger, not only with the target's.
+- **T (a file that is not the one that was named):** S3 checks each part, the adapter the whole, and the object appears only after both. A test sends too few bytes, too many and others.
+- **D (a source without an end, or parts that stay):** the adapter stops at the size named, before it sends the part that passes it, and gives the upload up after any failure and after an abort. A process that dies in the middle leaves parts: the guide asks for a rule of the bucket.
+- **E (a locked file is replaced):** the rule of `put` holds, and the lock is looked at after the write.
+- **I (a class that the target is not for):** checked before anything is sent, and SECRET never.
+- **I (a wider right for the platform):** to read back needs `s3:GetObject`. It is the lender's choice; without it only the restore test is refused.

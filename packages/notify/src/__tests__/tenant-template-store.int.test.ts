@@ -188,6 +188,27 @@ describe("@R1-M58 tenant templates under maker-checker (PR-LDC-27)", () => {
     ).rows[0];
     expect(req).toEqual({ risk_class: "R3", action: TEMPLATE_CHANGE_ACTION });
   });
+  it("takes the product's words and the reader's name only where the product offers them (PR-LDC-91)", async () => {
+    const words = {
+      class: CLASS,
+      channel: "email" as const,
+      locale: "bn",
+      subject: "{{title}}",
+      text: "Dear {{recipient_name}}, {{title}}",
+    };
+    await expect(store.requestChange(maker("tnt_a"), engine, words)).rejects.toThrow(
+      /unknown variable \{\{title\}\}/,
+    );
+    const open = new TenantTemplateStore({
+      kernel: db.kernel,
+      audit: db.audit,
+      catalogue,
+      registry,
+      lint: { noticeVariables: ["title"], recipientName: true },
+    });
+    const r = await open.requestChange(maker("tnt_a"), engine, words);
+    expect(r.templateId).toBeTruthy();
+  });
   it("the maker cannot approve their own change, and no platform checker can", async () => {
     await expect(engine.decide(maker("tnt_a"), approvalId, "approve")).rejects.toMatchObject({
       code: "IPB-SEC-007",

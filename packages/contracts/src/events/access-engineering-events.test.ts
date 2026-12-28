@@ -23,6 +23,7 @@ const ALL: Record<string, DomainEventSpec> = { ...ACCESS_EVENTS, ...ENGINEERING_
 const good: Record<string, Record<string, unknown>> = {
   ExternalAccessGranted: {
     grant_id: "eag_01JF7Q",
+    grant_version: 1,
     grantee_type: "RE_STATUTORY_AUDITOR",
     basis_code: "CA13_S143_1",
     scope_summary: {
@@ -128,7 +129,7 @@ describe("PR-UDF-164, PR-OH-46: external access (§6.21), engineering and proof 
 
   it("keys each as the Specification says; a session joins only when it is given", () => {
     expect(accessIdempotencyKey("ExternalAccessGranted", good.ExternalAccessGranted!)).toBe(
-      "grant_id=eag_01JF7Q",
+      "grant_id=eag_01JF7Q|grant_version=1",
     );
     const used = good.ExternalAccessUsed!;
     expect(accessIdempotencyKey("ExternalAccessUsed", used)).toBe(
@@ -144,8 +145,21 @@ describe("PR-UDF-164, PR-OH-46: external access (§6.21), engineering and proof 
       "product=UD|version=1.4.0",
       "change_id=chg_1|approval_version=1",
       `control_id=ctl_1|period=2026-Q3|artefact_hash=${H}`,
-      "connector_id=con_1|version=2.1.0|suite_version=14.3-1",
+      "connector_id=con_1|version=2.1.0|suite_version=14.3-1|result=PASSED|valid_to=2027-12-28T00:00:00+05:30",
     ]);
+  });
+
+  it("a longer grant and a certification taken back are messages of their own (#377)", () => {
+    const [grant, passed] = [good.ExternalAccessGranted!, good.ConnectorCertified!];
+    const longer = { ...grant, grant_version: 2, valid_to: "2027-02-28T00:00:00+05:30" };
+    const key = (d: Record<string, unknown>) => accessIdempotencyKey("ExternalAccessGranted", d);
+    expect(key(longer)).not.toBe(key(grant));
+    expect(ok("ExternalAccessGranted", { grant_version: undefined })).toBe(false);
+    expect(ok("ExternalAccessGranted", { grant_version: 0 })).toBe(false);
+    const cert = (d: object) =>
+      engineeringIdempotencyKey("ConnectorCertified", { ...passed, ...d });
+    const renewed = { valid_to: "2028-12-28T00:00:00+05:30" };
+    expect(new Set([cert({}), cert({ result: "REVOKED" }), cert(renewed)]).size).toBe(3);
   });
 
   it("a grant: at most 90 days, a scope of codes, every person once and by reference", () => {

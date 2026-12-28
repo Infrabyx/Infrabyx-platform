@@ -98,12 +98,15 @@ const ScopeSummary = z
   );
 
 /**
- * A regulated message: a grant is provisioned. Idempotency key (grant_id). `user_refs` are
- * pseudonymous references of the named persons, never a name or an e-mail address.
+ * A regulated message: a grant is provisioned or extended. Idempotency key (grant_id,
+ * grant_version). `user_refs` are pseudonymous references of the named persons, never a name or an
+ * e-mail address.
  */
 export const ExternalAccessGrantedData = z
   .object({
     grant_id: ref,
+    /** 1 for the first message of a grant, one higher for each extension (PR-087; #377). */
+    grant_version: z.number().int().min(1).max(1e6),
     grantee_type: z.enum(EXTERNAL_GRANTEE_TYPES),
     basis_code: z.enum(EXTERNAL_ACCESS_BASES),
     scope_summary: ScopeSummary,
@@ -183,7 +186,7 @@ export const ACCESS_EVENTS = Object.freeze({
     "audit",
     "ExternalAccessGranted",
     ExternalAccessGrantedData,
-    ["grant_id"],
+    ["grant_id", "grant_version"],
   ),
   ExternalAccessUsed: domainEventSpec(
     "audit",

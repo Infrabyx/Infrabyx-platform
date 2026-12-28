@@ -39,6 +39,7 @@ import {
   type StorageTargetObject,
   type StorageTargetPort,
   type StorageTargetPutOptions,
+  type StorageTargetRead,
   type StorageTargetRefusal,
   type StorageTargetResidency,
   type StorageTargetRetention,
@@ -202,6 +203,35 @@ export class SftpStorageTarget implements StorageTargetPort {
       if ((m as PortError).meta?.reason === "not_found") return null;
       throw m;
     }
+  }
+
+  /** The SFTP client reads a file whole, so this one is in memory, at most 256 MiB. */
+  async openRead(path: string, o?: StorageTargetCallOptions): Promise<StorageTargetRead | null> {
+    const h = await this.head(path, o);
+    if (!h) return null;
+    const read = async () => {
+      try {
+        return await this.client.get(this.full(h.path), {
+          ...this.inner(o),
+          maxBytes: STORAGE_TARGET_MAX_BYTES,
+        });
+      } catch (e) {
+        throw mapped(e);
+      }
+    };
+    return {
+      ...h,
+      body: (async function* () {
+        const f = await read();
+        if (f.sha256 !== h.sha256)
+          throw storageTargetRefusal(
+            ADAPTER,
+            "hash_mismatch",
+            "the file changed while it was read",
+          );
+        yield f.bytes;
+      })(),
+    };
   }
 
   async list(dir: string, o?: StorageTargetListOptions): Promise<StorageTargetObject[]> {
