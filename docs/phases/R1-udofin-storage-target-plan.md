@@ -1,6 +1,6 @@
 # R1 plan: the rest of a lender's storage target (PR-UDF-166 (2), (3) and (5))
 
-Owner's order of 28 Dec 2026, part B: "A new dependency or a new way to encrypt: a plan first, then my yes on that item only." Decision R1-D-693. Questions #384 and #385. Parts (1), reading back, and (4), a file larger than 256 MB, needed neither and are built. Nothing of this page is built.
+Owner's order of 28 Dec 2026, part B: "A new dependency or a new way to encrypt: a plan first, then my yes on that item only." Decision R1-D-693. Questions #384 and #385. Parts (1), reading back, and (4), a file larger than 256 MB, needed neither and are built. **Part A is built** (owner's yes to #385 (a), R1-D-699). Part B has the owner's yes too (#384) and follows; part C waits for a lender that names one, and SharePoint is refused (#385 (b) to (d)).
 
 ## A. A role of the lender in place of an access key (part 2)
 
@@ -10,7 +10,8 @@ The lender makes a role in its own AWS account. The role trusts one role of the 
 - **Interface:** `S3StorageTargetOptions.role: { arn, externalId, sessionName }` in place of `credentials`. The external id is made by the product with at least 128 random bits, is shown to the lender's administrator, and is not a secret.
 - **Refused:** an ARN that is not a role of a customer's account; both `role` and `credentials`; an endpoint of STS outside `ap-south-1` and `ap-south-2`.
 - **Tests:** the call has the external id; the credentials are asked for again before they end; a refusal says `auth_failed` and names no account.
-- **What is ready:** `credentials` may be a function whose answer has `expiration`. A product that asks STS itself can use a role today.
+- **Added while building:** the test write asks for the role once without the external id and refuses the target if AWS gives it, as AWS advises for a role in somebody else's account.
+- **What was ready before:** `credentials` may be a function whose answer has `expiration`. A product that asks STS itself can use a role today.
 
 ## B. An archive encrypted for the lender's own key (part 3)
 

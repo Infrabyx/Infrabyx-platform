@@ -1,6 +1,7 @@
 // STORAGE_TARGET alternative adapter `target-s3` (Finbyx PR-FBX-904, R1-D-442, ADR-0020; owner answer
 // #258: object storage the alternative). A tenant's own S3 bucket (or a prefix in it), reached with
-// the tenant's credentials from SECRETS, never the platform's STORAGE buckets or roles.
+// the tenant's credentials from SECRETS, or with a role that the tenant gives for this one target
+// (role.ts), never the platform's STORAGE buckets or roles.
 //
 //   * Residency is asked of the provider (`basis: "provider"`): `GetBucketLocation` must answer an
 //     Indian region (`ap-south-1`, `ap-south-2`); the configured region must be one as well.
@@ -58,6 +59,7 @@ import {
   type StorageTargetRetention,
 } from "@infrabyx/contracts/ports";
 import type { DataClass } from "@infrabyx/contracts/data-class";
+import { RoleCredentials, type S3TargetRole } from "./role.js";
 import { Sha256Stream, fromHex, sha256, sha256Hex, toHex, ulid } from "@infrabyx/crypto";
 
 const ADAPTER = "target-s3";
@@ -91,8 +93,11 @@ export interface S3StorageTargetOptions {
   /**
    * The tenant's access key, read from SECRETS by the caller, or credentials that end, from a role
    * of the tenant: with `expiration` a function is asked again before they end, without it once.
+   * Either this or `role`.
    */
-  credentials: S3TargetCredentials | (() => Promise<S3TargetCredentials>);
+  credentials?: S3TargetCredentials | (() => Promise<S3TargetCredentials>);
+  /** A role in the tenant's own account, in place of `credentials` (R1-D-699). */
+  role?: S3TargetRole;
   /** Tests only: an S3-compatible endpoint and path-style addressing. */
   endpoint?: string;
   forcePathStyle?: boolean;
@@ -112,6 +117,7 @@ export class S3StorageTarget implements StorageTargetPort {
   };
   private readonly client: S3Client;
   private readonly prefix: string;
+  private readonly role: RoleCredentials | null;
   private lock: {
     enabled: boolean;
     mode: "NONE" | "GOVERNANCE" | "COMPLIANCE";
@@ -130,9 +136,17 @@ export class S3StorageTarget implements StorageTargetPort {
     const classes = o.dataClasses ?? ["CONFIDENTIAL", "REGULATED"];
     if (classes.length === 0 || classes.includes("SECRET"))
       throw storageTargetRefusal(ADAPTER, "data_class", "a target never receives SECRET data");
+    // Without this the SDK would fall back to the platform's own role.
+    if ((o.credentials === undefined) === (o.role === undefined))
+      throw storageTargetRefusal(
+        ADAPTER,
+        "adapter_unconfigured",
+        "a target has either credentials or a role",
+      );
+    this.role = o.role ? new RoleCredentials(o.role, o.region) : null;
     const cfg: S3ClientConfig = {
       region: o.region,
-      credentials: o.credentials,
+      credentials: this.role?.get ?? o.credentials!,
       ...(o.endpoint ? { endpoint: o.endpoint } : {}),
       forcePathStyle: o.forcePathStyle ?? false,
       requestChecksumCalculation: "WHEN_SUPPORTED",
@@ -194,6 +208,12 @@ export class S3StorageTarget implements StorageTargetPort {
 
   async testWrite(o?: StorageTargetCallOptions): Promise<StorageTargetCanary> {
     const d = await this.describe(o);
+    if (this.role && !(await this.role.asksForExternalId(o?.signal)))
+      throw storageTargetRefusal(
+        ADAPTER,
+        "adapter_unconfigured",
+        "the lender's role does not ask for the external id",
+      );
     const bytes = new TextEncoder().encode(`infrabyx canary ${this.now().toISOString()}\n`);
     const path = `${STORAGE_TARGET_CANARY_PREFIX}${ulid()}.txt`;
     const sha256 = sha256Hex(bytes);

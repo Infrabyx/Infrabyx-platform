@@ -4686,8 +4686,29 @@ if (d.maxPartsBytes && target.putParts)
 - **S3 takes parts up to 64 GiB; SFTP does not** (`maxPartsBytes` is absent), and reads and writes at most 256 MB. For SFTP split the archive, as today.
 - **What fails leaves nothing behind.** The lender's policy must allow `s3:AbortMultipartUpload` beside `s3:PutObject` and `s3:GetObject`, and with a lock `s3:PutObjectRetention`. Ask the lender for a rule that removes unfinished uploads after a few days, for the case that our process stops in the middle.
 - **To read back needs the right to read.** A lender that gives only the right to write sees the restore test refused as `auth_failed`.
-- **Credentials that end:** `credentials` may be a function that answers `expiration` too. It is asked again before then, so a role of the lender works when your product asks AWS for it.
-- **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. The role and the encryption follow (#385, #384); the other targets when a lender names one.
+- **Credentials that end:** `credentials` may be a function that answers `expiration` too. It is asked again before then.
+- **A role of the lender in place of an access key (#385, R1-D-699).** Prefer it: nobody has to send, store or renew a key.
+
+```ts
+import { S3StorageTarget, newStorageTargetExternalId } from "@infrabyx/connectors/storage-target";
+
+const externalId = newStorageTargetExternalId(); // once for each target; keep it with the target
+new S3StorageTarget({
+  enabled,
+  bucket,
+  region: "ap-south-1",
+  role: { arn, externalId, sessionName: "udofin-target-01" }, // in place of `credentials`
+});
+```
+
+1. Your product makes the external id and shows it to the lender's administrator with the ARN of the platform's own role. **The lender never chooses the external id**, and no two targets share one.
+2. The lender makes a role that trusts only the platform's role, with the condition `sts:ExternalId` equal to that value, and with rights on that one bucket. It gives you the role's ARN.
+3. Run `testWrite()` when the target is registered. It also asks for the role **without** the external id, and refuses the target (`adapter_unconfigured`) if AWS gives it: such a role is open to anybody who learns its ARN.
+4. Operations allow the platform's role `sts:AssumeRole` on the lender's role, and the address `sts.ap-south-1.amazonaws.com` where outgoing calls are limited. A private address goes in `stsEndpoint`. STS is asked in India only.
+
+The credentials last one hour and are renewed by themselves. Is the role taken back, the next call says `auth_failed`. `sessionName` stands in the lender's own log: name the product and the target, never a person.
+
+- **Not there yet:** encryption with the lender's own key (#384 follows), and Azure, Google and SharePoint, which come when a lender names one.
 - **An adapter of your own** needs no change: both methods are optional.
 
 ## 7tt. Which files are locked, and the answer to an invitation to conciliate (minor of `contracts`, `connectors`, `fakes`, `testing`; PR-085, PR-086; R1-D-694)
