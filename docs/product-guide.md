@@ -4550,6 +4550,44 @@ await grc.publishRiskSnapshot?.(snapshot);
 - The adapter stays off (`int.grc.generic.enabled`) until a counterparty has confirmed the paths.
 - `contractCases` for GRC run the three where an adapter has them. An adapter has all three or none.
 
+## 7pp. The words of a product on every notice, and the name of the reader (minor of `notify`, `contracts`; PR-LDC-91; R1-D-690)
+
+No migration, no setting. Nothing changes until you give the two options.
+
+```ts
+const words = ["title", "detail", "page_url", "tenant_name"];
+
+new NotifyService({
+  ...options,
+  notices: {
+    variables: words,
+    describe: async (tx, cls, vars, deepLink) => ({
+      vars: { title, detail, page_url, tenant_name }, // INTERNAL only, at most 500 characters each
+      deepLink: "/decisions/apr_…", // your page, in place of /approvals/…; optional
+    }),
+  },
+  emailTemplates: {
+    linkHosts,
+    logo,
+    recipientName: (locale) => (locale === "hi" ? "साथी" : "colleague"),
+  },
+  messages: { "ntf.approval.requested.title": { en: "{title}" } }, // the bell says the same
+});
+new TenantTemplateStore({
+  ...options,
+  lint: { linkHosts, noticeVariables: words, recipientName: true },
+});
+```
+
+- **`describe`** is asked once for each new notice of any class, also those of the platform (`approval.*`, `security.*`, `settings.*`, `inbox.*`, `export.*`), inside its transaction and tenant. A value of the sender with the same name stands.
+  - Answer every name for every class. A mail whose template uses a missing one is not sent, and the person who owns the template is told.
+  - An error rolls the whole transaction back, so an approval would not be requested either. Answer `undefined` for what you do not know.
+  - A name that is not in the list, or a link that is no path of yours, is an error.
+- **`{{page_url}}`** as the address of a button needs `linkHosts`, as before.
+- **`{{recipient_name}}`** is the `name` that your `contacts.resolve` answers, for each reader of the same notice. It is never stored. Without a name, or with one that holds an address, a link or markup, your own word is written.
+- SMS and WhatsApp templates take the class's own values only. A staff class takes the names in its text, never in its subject. One-time codes and notices to an address are not described.
+- **LawDocsComply:** your four names stay as they are (`title`, `detail`, `deep_link`, `tenant_name`); the part of `LdcNotifyService` that fills them can move into `describe`.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**

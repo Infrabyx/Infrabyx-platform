@@ -52,6 +52,10 @@ export interface TemplateLintOptions {
    * it never carries personal data. Omitted for any other class.
    */
   subjectVariables?: readonly string[];
+  /** The names that the product's `notices.describe` answers for every class (PR-LDC-91). */
+  noticeVariables?: readonly string[];
+  /** The product fills `{{recipient_name}}` for each reader (PR-LDC-91). */
+  recipientName?: boolean;
 }
 
 /** The lint options for a class: a staff class adds its subject variables (R1-D-222). */
@@ -76,6 +80,43 @@ export function templateVariables(cls: NotificationClass): readonly string[] {
       ...(cls.templates.whatsapp?.vars ?? []),
     ]),
   ];
+}
+
+/**
+ * The variables a tenant's own email of this class may use: the class's, the names that the product
+ * answers for every class, and `recipient_name` where the product fills it (PR-LDC-91; R1-D-690).
+ * A registered SMS or WhatsApp template takes the class's variables only.
+ */
+export function emailVariables(
+  cls: NotificationClass,
+  opts: Pick<TemplateLintOptions, "noticeVariables" | "recipientName"> = {},
+): readonly string[] {
+  return [
+    ...new Set([
+      ...templateVariables(cls),
+      ...(opts.noticeVariables ?? []),
+      ...(opts.recipientName ? [RECIPIENT_NAME_VARIABLE] : []),
+    ]),
+  ];
+}
+
+/** Longer than any name that is written in a greeting. */
+const NAME_MAX = 80;
+/** Letters of any script, their marks, digits, spaces and what a name is written with. */
+const NAME = /^\p{L}(?:[\p{L}\p{M}\p{N} .,'’()-]|\u200c|\u200d)*$/u;
+/** `example.com`: a mail program would make a link of it. */
+const LOOKS_LIKE_HOST = /\.[a-z]{2,}/;
+
+/**
+ * A person's name as it may stand in an email, or undefined. People often choose their own name, so
+ * one that holds an address, a link or a sentence is not written into a mail of the organisation.
+ */
+export function greetingName(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const name = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!name || name.length > NAME_MAX || !NAME.test(name) || LOOKS_LIKE_HOST.test(name))
+    return undefined;
+  return name;
 }
 
 /** The class's DLT template registered for this locale or its language, if there is one (PR-EQ-040). */
@@ -356,6 +397,8 @@ function checkHref(raw: string, opts: TemplateLintOptions): string | undefined {
 
 /** The reserved name the brand's logo is written with. */
 export const BRAND_LOGO_VARIABLE = "brand_logo";
+/** Filled at delivery from the reader's contact, never from the notification (PR-LDC-91). */
+export const RECIPIENT_NAME_VARIABLE = "recipient_name";
 /** An attribute value that is one placeholder and nothing else. */
 const WHOLE_PLACEHOLDER = /^\{\{\s*([a-z][a-zA-Z0-9_]*)\s*\}\}$/;
 const LINK_MAX = 2_048;
@@ -704,7 +747,7 @@ export function renderEmailTemplate(
   opts: TemplateLintOptions = {},
   logo?: EmailLogo | null,
 ): EmailContent {
-  const findings = lintEmailTemplate(content, templateVariables(cls), lintOptionsFor(cls, opts));
+  const findings = lintEmailTemplate(content, emailVariables(cls, opts), lintOptionsFor(cls, opts));
   if (findings.length)
     throw new PortError("IPB-PORT-001", "EMAIL", {
       adapter: "notify",

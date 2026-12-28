@@ -4066,3 +4066,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (who approved, who looked):** a change that is not from the catalogue names its approvers, and decided evidence names its reviewer. The two messages that open and close an access are signed (§3.6).
 - **D (a 503 that is repeated for ever):** `IPB-PORT-001` has no `Retry-After`; the guide tells a client to read the code.
 - **I (a 404 for a setting):** it says that a key does not exist. The keys are in the public package.
+
+### 3.379 The words of a product on a notice, and the name of the reader (PR-LDC-91; R1-D-690)
+
+- **S (a stranger's link in a mail of the organisation):** people choose their own name. A name with an address, a link, markup or more than 80 characters is replaced by the product's word, and what is written is escaped in the HTML part.
+- **S (a button that leads elsewhere):** the link of a notice stays a path of the product, and the address of a button is held against the allowed hosts at each delivery, as before.
+- **I (what leaves in a mail):** the product answers the words, INTERNAL only, by the rule for every value of a notice. The words of a staff class are checked for personal data. The name of the reader goes to the reader alone and is not stored. **Accepted:** the platform cannot tell a confidential sentence from another one.
+- **I (between tenants):** `describe` reads through the transaction of the notice, so row-level security holds.
+- **D (a notice that cannot be described):** an error fails the transaction that writes it. **Accepted:** silence would send a mail with a gap; the guide says so.

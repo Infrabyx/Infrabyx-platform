@@ -507,7 +507,13 @@ export interface ContactResolver {
   resolve(
     recipient: Recipient,
     channel: Exclude<NotifyChannel, "inapp" | "push">,
-  ): Promise<{ address: string; locale?: string; timezone?: string } | null>;
+  ): Promise<{
+    address: string;
+    locale?: string;
+    timezone?: string;
+    /** What to call the person in a tenant's own email (`{{recipient_name}}`; PR-LDC-91). */
+    name?: string;
+  } | null>;
 }
 
 /**

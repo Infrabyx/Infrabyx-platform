@@ -73,8 +73,13 @@ export function staffVarFindings(
 export function assertStaffVars(
   cls: NotificationClass,
   vars: Readonly<Record<string, string | number | boolean>>,
+  /** The product's words, which every class takes (PR-LDC-91); never in a subject. */
+  words: readonly string[] = [],
 ): void {
-  const findings = staffVarFindings(cls, vars);
+  const findings = staffVarFindings(
+    words.length ? { ...cls, variables: [...(cls.variables ?? []), ...words] } : cls,
+    vars,
+  );
   const first = findings[0];
   if (!first) return;
   throw new IpbError("IPB-NTF-007", {
