@@ -4506,6 +4506,7 @@ await identity.resetFactors?.({ sub, tid }, { roles }); // { removed, sessionsEn
 - **`emailVerified: true`** only after your own proof: a one-time link was opened, or a code was typed. Never from a list, a form or a directory. `scimSync` ignores it.
 - **`findUser`** refuses an address that belongs to another tenant with `IPB-IDN-001` and `meta.reason: "tenant_mismatch"`. Both answers tell who has an account. Ask only after the proof, or for an administrator of that tenant, and give a visitor the same answer in every case.
 - **`passwordPending`** is also true after a temporary password for a forgotten one. It does not prove that an account was never used.
+- **Both providers answer the state of now,** also just after a change. An invitation opened twice within a second still finds the account that the first one made.
 - **`resetFactors`** asks for a new factor, removes every old one and the recovery codes, and ends the sessions. The password and its history stay. Pass the roles that only you know, so that the right kind of factor is asked for.
   - The port cannot see your approval. **Without two people it is a way around the second factor:** whoever has the password then sets up the new one. Write the reason in your ledger, and tell the person.
   - `last_factor`: nothing would be left to sign in with. Set a temporary password first.
