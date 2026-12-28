@@ -6,7 +6,11 @@
 // `{ id, received_at }`, the same answer for the same key and body and `422 { code:
 // "idempotency_key_reused" }` for another body; an incident update at or below the last one taken
 // `409 { code: "out_of_order" }`; `GET /v1/grc/health`. Proves adapter logic only; test data only.
-import { GRC_POST_METHODS, type GrcObligation } from "@infrabyx/contracts/ports";
+import {
+  GRC_POST_METHODS,
+  GRC_RISK_POST_METHODS,
+  type GrcObligation,
+} from "@infrabyx/contracts/ports";
 import { canonicalize, randomBytes, sha256Hex, toHex } from "@infrabyx/crypto";
 import { stubCredential, startStub, type StubRequest, type VendorStub } from "./http.js";
 
@@ -21,7 +25,10 @@ export interface GrcStub extends VendorStub {
 }
 
 const PATHS = new Map<string, string>(
-  Object.values(GRC_POST_METHODS).map((m) => [m.path, m.resource]),
+  [...Object.values(GRC_POST_METHODS), ...Object.values(GRC_RISK_POST_METHODS)].map((m) => [
+    m.path,
+    m.resource,
+  ]),
 );
 
 export async function startGrcStub(): Promise<GrcStub> {

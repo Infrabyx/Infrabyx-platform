@@ -70,8 +70,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 **What was done**
 
+- **The waiting texts** (R1-D-689): the Ecosystem Specification as version 1.6 (#878) and the Standard as version 1.1 (#880), each open until the
+  owner's one-off bypass. Fourteen texts differ from the code and are not filed: questions #381 and #382. PR-071, PR-073 and the key
+  of `UsageRecorded` are questions #378 to #380.
 - **PR-LDC-92** (R1-D-687): a proved address, an account found by its address inside one tenant, and the reset of another person's second
   factor after the product's own approval by two people (guide §7nn).
+- **PR-UDF-168, 164, 163 and PR-OH-46** (R1-D-688): 503 and 404 in place of 500; strict shapes for seven events; three messages of the
+  risk feed through the GRC port (guide §7oo). Two keys of the Specification lose a message: PR-087, question #377.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

@@ -4513,6 +4513,43 @@ await identity.resetFactors?.({ sub, tid }, { roles }); // { removed, sessionsEn
 - **Zitadel** has no `resetFactors`; the call is absent, so refuse with a message of your own.
 - **LawDocsComply:** `sign-in-accounts.ts` can go. Your `holder(email)`, which asks for the tenant of an address, stays yours: the port names no other tenant.
 
+## 7oo. Two answers that are not 500, seven shapes, and the risk feed (minor of `contracts`, `connectors`, `fakes`, `testing`; PR-UDF-168, 164, 163, PR-OH-46; R1-D-688)
+
+No migration, no setting.
+
+**Answers.** `IPB-PORT-001` (a part is not set up in this environment) is now **503**, and `IPB-UX-007` (a setting that does not exist) is **404**. Change a test or a client that expects 500. The 503 has no `Retry-After`, because waiting does not help: a client that repeats every 503 should read the code first.
+
+**Shapes** (`@infrabyx/contracts/events`), all strict:
+
+| Event                      | Table                | Signed | Key                                             |
+| -------------------------- | -------------------- | ------ | ----------------------------------------------- |
+| `ExternalAccessGranted`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
+| `ExternalAccessUsed`       | `ACCESS_EVENTS`      | no     | `grant_id`, `date`, and `session_id` when given |
+| `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                      |
+| `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                            |
+| `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                 |
+| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`         |
+| `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`      |
+
+- `accessIdempotencyKey` and `engineeringIdempotencyKey` make the key.
+- **`ExternalAccessUsed`** without `session_id` is the total of the day; with it, one session's part. Never add the two together.
+- **`product`** takes the codes of the Specification: `FX`, `UD`, `EQ`, `LDC`, `LD`, `OH`, `RS`. Map your own code (`FBX`, `UDF`).
+- **Two messages wait for an answer of the owner (PR-087).** Do not send `ConnectorCertified` with `REVOKED`, nor `ExternalAccessGranted` a second time for a longer grant: each has the key of the first message, so the receiver drops it. A renewed grant with an id of its own is fine.
+- **Operations Hub:** `approvers` becomes `approver_ids`, `risk` becomes `risk_rating`, `review_by` becomes `retrospective_review_due`; leave it out where there is none. `ReleasePublished` has no `release_id` and needs `release_notes_ref`.
+
+**The risk feed through the GRC port.** Three optional methods, each with a receipt:
+
+```ts
+const receipt = await grc.publishKriBreach?.(kri); // undefined: this adapter cannot
+await grc.recordLossEvent?.(loss);
+await grc.publishRiskSnapshot?.(snapshot);
+```
+
+- The key is the event's own; the same message again answers the same receipt, and another body under that key is `IPB-PORT-004`.
+- Personal data in a text is refused before anything is sent. The figures are not read as text.
+- The adapter stays off (`int.grc.generic.enabled`) until a counterparty has confirmed the paths.
+- `contractCases` for GRC run the three where an adapter has them. An adapter has all three or none.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**

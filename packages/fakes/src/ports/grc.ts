@@ -7,7 +7,6 @@
 // obligations in pages by an opaque cursor bound to its query (`invalid_cursor` otherwise).
 import {
   GRC_MAX_PAGE,
-  GRC_POST_METHODS,
   GrcObligation,
   grcRefusal,
   prepareGrcObligationQuery,
@@ -18,6 +17,7 @@ import {
   type GrcPort,
   type GrcPostMethod,
   type GrcReceipt,
+  type GrcRiskPostMethod,
   type PortCall,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
@@ -25,8 +25,11 @@ import type {
   ComplianceIssueRaisedData,
   ControlTestResultPublishedData,
   EvidenceSubmittedData,
+  KriBreachedData,
+  LossEventRecordedData,
   PolicyAttestedData,
   ReturnStatusUpdatedData,
+  RiskSnapshotPublishedData,
   SecurityIncidentNotifiedData,
 } from "@infrabyx/contracts/events";
 import { canonicalize, sha256Hex, ulid } from "@infrabyx/crypto";
@@ -124,7 +127,11 @@ export class FakeGrc implements GrcPort {
     return { items, ...(next ? { nextCursor: next } : {}) };
   }
 
-  private async post(method: GrcPostMethod, raw: unknown, call?: PortCall): Promise<GrcReceipt> {
+  private async post(
+    method: GrcPostMethod | GrcRiskPostMethod,
+    raw: unknown,
+    call?: PortCall,
+  ): Promise<GrcReceipt> {
     const post = prepareGrcPost(ADAPTER, method, raw, call);
     const body = sha256Hex(canonicalize(post.data));
     const keyed = `${post.resource}|${post.idempotencyKey}`;
@@ -153,7 +160,7 @@ export class FakeGrc implements GrcPort {
       this.incidentSeq.set(id, seq);
     }
     const receipt: GrcReceipt = {
-      resource: GRC_POST_METHODS[method].resource,
+      resource: post.resource,
       ref: `fake-grc-${ulid().toLowerCase()}`,
       idempotencyKey: post.idempotencyKey,
       adapter: ADAPTER,
@@ -186,5 +193,14 @@ export class FakeGrc implements GrcPort {
   }
   recordPolicyAttestation(d: PolicyAttestedData, call?: PortCall) {
     return this.post("recordPolicyAttestation", d, call);
+  }
+  publishKriBreach(d: KriBreachedData, call?: PortCall) {
+    return this.post("publishKriBreach", d, call);
+  }
+  recordLossEvent(d: LossEventRecordedData, call?: PortCall) {
+    return this.post("recordLossEvent", d, call);
+  }
+  publishRiskSnapshot(d: RiskSnapshotPublishedData, call?: PortCall) {
+    return this.post("publishRiskSnapshot", d, call);
   }
 }

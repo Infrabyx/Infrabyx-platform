@@ -17,6 +17,13 @@ describe("error catalogue", () => {
     }
   });
 
+  it("answers 503 for a port that is not set up here, and 404 for an unknown setting (PR-UDF-168)", () => {
+    expect(toProblem(new IpbError("IPB-PORT-001")).status).toBe(503);
+    expect(toProblem(new IpbError("IPB-UX-007")).status).toBe(404);
+    // Without a wait in `meta` the 503 promises none: only a change of the environment helps.
+    expect(problemHeaders(toProblem(new IpbError("IPB-PORT-001")))).toEqual({});
+  });
+
   it("applies PL1-D-03 meanings for IPB-ENV-001/002/011", () => {
     expect(ERROR_CATALOGUE["IPB-ENV-001"].title).toMatch(/seed profile refused/i);
     expect(ERROR_CATALOGUE["IPB-ENV-002"].title).toMatch(/disallowed engine or host/i);

@@ -12,23 +12,29 @@ import {
   GRC_EVENTS,
   certInReportBy,
   grcIdempotencyKey,
+  riskIdempotencyKey,
   type ComplianceIssueRaisedData,
   type ControlTestResultPublishedData,
   type EvidenceSubmittedData,
+  type KriBreachedData,
+  type LossEventRecordedData,
   type PolicyAttestedData,
   type ReturnStatusUpdatedData,
+  type RiskSnapshotPublishedData,
   type SecurityIncidentNotifiedData,
 } from "@infrabyx/contracts/events";
 import {
   GRC_POST_METHODS,
+  GRC_RISK_POST_METHODS,
   GrcReceiptSchema,
   portDefaultDataClass,
   type GrcObligation,
   type GrcPort,
   type GrcPostMethod,
   type GrcReceipt,
+  type GrcRiskPostMethod,
 } from "@infrabyx/contracts/ports";
-import { ulid } from "@infrabyx/crypto";
+import { sha256Hex, ulid } from "@infrabyx/crypto";
 import type { GrcFixtures } from "@infrabyx/fakes";
 import type { ContractCase } from "../contract.js";
 export { FakeGrc, grcFakeFixtures, type GrcFixtures } from "@infrabyx/fakes";
@@ -89,6 +95,62 @@ export const grcSamples = {
   }),
 } satisfies Record<GrcPostMethod, () => unknown>;
 
+/** A valid body for each message of the risk feed (PR-UDF-163), with run-unique ids. Test data only. */
+export const grcRiskSamples = {
+  publishKriBreach: (): KriBreachedData => ({
+    legal_entity_id: "le_test",
+    kri_id: `kri_${uniq()}`,
+    metric_id: "kfs_acknowledged_share",
+    metric_version: "3",
+    unit: "RATIO",
+    value: "0.91",
+    threshold_version: "2",
+    threshold: "0.98",
+    rag: "RED",
+    episode_id: `ep_${uniq()}`,
+    update_seq: 1,
+    status: "OPEN",
+    observed_at: T,
+  }),
+  recordLossEvent: (): LossEventRecordedData => ({
+    legal_entity_id: "le_test",
+    loss_event_id: `loss_${uniq()}`,
+    version: 1,
+    kind: "LOSS",
+    taxonomy: {
+      event_type: "EXECUTION_DELIVERY_PROCESS_MANAGEMENT",
+      level2: "TRANSACTION_CAPTURE",
+      level3: "MISSED_DEADLINE",
+    },
+    occurred_on: "2026-11-02",
+    discovered_on: "2026-11-05",
+    accounted_on: "2026-11-30",
+    // Twelve digits with a valid check digit: an amount in paise, never an Aadhaar number.
+    gross_paise: 234_567_890_124,
+    recoveries_paise: 0,
+    net_paise: 234_567_890_124,
+    root_cause: "MANUAL_STEP",
+    controls_failed: ["ctl_kfs_before_execution"],
+    approved_at: T,
+  }),
+  publishRiskSnapshot: (): RiskSnapshotPublishedData => ({
+    producer: "UD",
+    scope: "RE_PACK",
+    legal_entity_id: "le_test",
+    re_ref: "re_test",
+    as_of: "2026-09-30",
+    run_no: 1 + (Number.parseInt(sha256Hex(uniq()).slice(0, 7), 16) % 1_000_000_000),
+    grain: "QUARTERLY",
+    certification: "CERTIFIED",
+    lineage_ref: `lin_${uniq()}`,
+    schema: "risk_snapshot_v1",
+    metrics: [
+      { metric_id: "disbursed", metric_version: "1", unit: "PAISE", value: "234567890124" },
+      { metric_id: "kfs_acknowledged_share", metric_version: "3", unit: "RATIO", value: "0.99" },
+    ],
+  }),
+} satisfies Record<GrcRiskPostMethod, () => unknown>;
+
 /** `n` obligations updated a minute apart from `from`. Test data only. */
 export function grcObligations(n: number, from = "2026-11-01T00:00:00Z"): GrcObligation[] {
   const t0 = Date.parse(from);
@@ -114,7 +176,7 @@ const RECEIPT_KEYS = new Set(["resource", "ref", "idempotencyKey", "adapter", "r
 
 const post = (
   p: GrcPort,
-  m: GrcPostMethod,
+  m: GrcPostMethod | GrcRiskPostMethod,
   d: unknown,
   call?: Parameters<GrcPort["raiseIssue"]>[1],
 ) => (p[m] as (d: unknown, c?: unknown) => Promise<GrcReceipt>).call(p, d, call);
@@ -139,6 +201,7 @@ export function grcContractCases<P extends GrcPort>(fx: GrcFixtures<P>): Array<C
       },
     );
   const methods = Object.keys(GRC_POST_METHODS) as GrcPostMethod[];
+  const riskMethods = Object.keys(GRC_RISK_POST_METHODS) as GrcRiskPostMethod[];
 
   return [
     {
@@ -281,6 +344,35 @@ export function grcContractCases<P extends GrcPort>(fx: GrcFixtures<P>): Array<C
         });
         wellFormed(p, fourth, "notifyIncident");
         expect(fx.accepted(p)).toBe(before + 1);
+      },
+    },
+    {
+      name: "risk feed: each message an adapter has answers one receipt for its key, and refuses personal data",
+      async run(p) {
+        // Optional methods (PR-UDF-163): an adapter has all three or none.
+        const has = riskMethods.filter((m) => typeof p[m] === "function");
+        if (has.length === 0) return;
+        expect(has).toEqual(riskMethods);
+        for (const m of riskMethods) {
+          const d = grcRiskSamples[m]() as unknown as Record<string, unknown>;
+          const before = fx.accepted(p);
+          const r = await post(p, m, d);
+          expect(GrcReceiptSchema.safeParse(r).success, JSON.stringify(r)).toBe(true);
+          expect(r.resource).toBe(GRC_RISK_POST_METHODS[m].resource);
+          expect(r.adapter).toBe(p.descriptor.adapter);
+          expect(r.idempotencyKey).toBe(riskIdempotencyKey(GRC_RISK_POST_METHODS[m].event, d));
+          expect(await post(p, m, structuredClone(d))).toEqual(r);
+          expect(await refusal(post(p, m, { ...d, legal_entity_id: "le_other" }))).toEqual({
+            code: "IPB-PORT-004",
+            reason: "idempotency_conflict",
+          });
+          for (const bad of ["ABCPE1234F", withCheck("23456789012"), "a.person@example.in"])
+            expect(await refusal(post(p, m, { ...d, note: `for ${bad}` })), m).toEqual({
+              code: "IPB-PORT-003",
+              reason: "personal_data",
+            });
+          expect(fx.accepted(p)).toBe(before + 1);
+        }
       },
     },
     {

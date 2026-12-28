@@ -12,6 +12,8 @@ export interface DomainEventSpec {
   schema: z.ZodType;
   /** The fields of the Specification's idempotency key, in its order. */
   idempotency: readonly string[];
+  /** Fields of that key that join it only when the data holds them; absent for most events. */
+  idempotencyWhenGiven?: readonly string[];
   /** A regulated message (§3.6): RFC 9421 in transit and a detached JWS stored with it. */
   regulated: boolean;
 }
@@ -22,6 +24,7 @@ export function domainEventSpec(
   name: string,
   schema: z.ZodType,
   idempotency: readonly string[],
+  idempotencyWhenGiven?: readonly string[],
 ): DomainEventSpec {
   const type = `in.infrabyx.${domain}.${name}.v1`;
   if (!ECOSYSTEM_TYPE_REGEX.test(type)) throw new RangeError(`not an Ecosystem type: ${type}`);
@@ -29,6 +32,9 @@ export function domainEventSpec(
     type,
     schema,
     idempotency: Object.freeze([...idempotency]),
+    ...(idempotencyWhenGiven
+      ? { idempotencyWhenGiven: Object.freeze([...idempotencyWhenGiven]) }
+      : {}),
     regulated: (REGULATED_MESSAGE_EVENTS as readonly string[]).includes(name),
   });
 }
@@ -41,7 +47,8 @@ export function domainIdempotencyKey(
   spec: DomainEventSpec,
   data: Readonly<Record<string, unknown>>,
 ): string {
-  return spec.idempotency
+  const given = (spec.idempotencyWhenGiven ?? []).filter((f) => data[f] !== undefined);
+  return [...spec.idempotency, ...given]
     .map((f) => {
       const v = data[f];
       if (v === undefined || v === null || typeof v === "object")
