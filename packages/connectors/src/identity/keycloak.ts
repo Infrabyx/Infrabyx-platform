@@ -861,6 +861,7 @@ interface KcUser {
   username: string;
   email?: string;
   firstName?: string;
+  emailVerified?: boolean;
   enabled: boolean;
   attributes?: Record<string, string[]>;
   requiredActions?: string[];
@@ -1065,6 +1066,17 @@ export class KeycloakIdentity implements IdentityPort {
     return hit[0]!;
   }
 
+  /**
+   * Writes `change` over the account `u`. Keycloak wants the whole account back, so what we read a
+   * moment ago goes with it, but never on or off, the open actions or the proof of the address:
+   * those are written only when `change` names them. Otherwise an account that was switched off
+   * after our read would be on again.
+   */
+  private async change(u: KcUser, change: Partial<KcUser>): Promise<void> {
+    const { enabled: _on, requiredActions: _open, emailVerified: _proved, ...rest } = u;
+    await this.api("PUT", `/users/${u.id}`, { ...rest, ...change });
+  }
+
   private async setRoles(userId: string, roles: readonly string[]): Promise<void> {
     const want = new Set(roles);
     const { data: current } = await this.api<Array<{ id: string; name: string }>>(
@@ -1196,10 +1208,7 @@ export class KeycloakIdentity implements IdentityPort {
     const u = known ?? (await this.api<KcUser>("GET", `/users/${id}`)).data;
     const action = this.mfaAction(roles);
     if (u.requiredActions?.includes(action)) return false;
-    await this.api("PUT", `/users/${id}`, {
-      ...u,
-      requiredActions: [...new Set([...(u.requiredActions ?? []), action])],
-    });
+    await this.change(u, { requiredActions: [...(u.requiredActions ?? []), action] });
     return true;
   }
 
@@ -1249,10 +1258,7 @@ export class KeycloakIdentity implements IdentityPort {
     // The new factor is asked for before the old ones go: never a moment with neither.
     const action = this.mfaAction([...(o.roles ?? []), ...idp.roles]);
     if (!u.requiredActions?.includes(action))
-      await this.api("PUT", `/users/${u.id}`, {
-        ...u,
-        requiredActions: [...(u.requiredActions ?? []), action],
-      });
+      await this.change(u, { requiredActions: [...(u.requiredActions ?? []), action] });
     // Recovery codes stand in for a factor, so they go too. The password stays, and so does its
     // history (`password-history`), without which an old password could be chosen again.
     const factors = creds.filter((c) => isFactor(c) || c.type === "recovery-authn-codes");
@@ -1752,8 +1758,7 @@ export class KeycloakIdentity implements IdentityPort {
           if (op.op === "update") {
             const { displayName, enabled, roles } = op.patch;
             if (displayName !== undefined || enabled !== undefined)
-              await this.api("PUT", `/users/${u.id}`, {
-                ...u,
+              await this.change(u, {
                 ...(displayName !== undefined
                   ? {
                       firstName: keycloakPersonName(displayName),
@@ -1764,17 +1769,14 @@ export class KeycloakIdentity implements IdentityPort {
               });
             if (roles) {
               await this.setRoles(u.id, roles);
-              const fresh = await this.getUser(u.id);
-              if (mfaRequiredBy(this.floor, roles) && !fresh.mfaEnrolled) {
-                const actions = new Set([...(u.requiredActions ?? []), this.mfaAction(roles)]);
-                await this.api("PUT", `/users/${u.id}`, { ...u, requiredActions: [...actions] });
-              }
+              // Reads the account again: `u` is from before the change above.
+              if (mfaRequiredBy(this.floor, roles)) await this.askForFactor(u.id, roles);
               // IPB-02-03: a privilege change rotates the session.
               await this.revokeUser(u, "revoke_sessions");
             }
             if (enabled === false) await this.revokeUser(u, "scim_deactivate");
           } else {
-            await this.api("PUT", `/users/${u.id}`, { ...u, enabled: false });
+            await this.change(u, { enabled: false });
             await this.revokeUser(u, "scim_deactivate");
           }
         }

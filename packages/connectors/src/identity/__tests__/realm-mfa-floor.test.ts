@@ -197,7 +197,9 @@ function keycloak(
       "PUT",
       /^\/admin\/realms\/prd\/users\/[^/]+$/,
       (r) => {
-        state.get(id(r, /\/users\/([^/]+)$/))!.rep = r.json as never;
+        // Keycloak keeps what the body does not name (seen on 26.8.1, keycloak.contract.test.ts).
+        const u = state.get(id(r, /\/users\/([^/]+)$/))!;
+        u.rep = { ...u.rep, ...(r.json as object) };
         return { status: 204 };
       },
     ],
@@ -262,6 +264,29 @@ describe("KeycloakIdentity provisioning under a product floor (PR-FBX-49)", () =
     ]);
     expect(out).toEqual([{ externalId: "e1", ok: true }]);
     expect(kc.state.get("u-ext")!.rep.requiredActions).toContain("CONFIGURE_TOTP");
+  });
+
+  it("a leaver whose roles change in the same update stays off, under the new name (R1-D-695)", async () => {
+    const kc = keycloak([{ id: "u-ext", roles: ["PRD_VIEWER"] }]);
+    kc.state.get("u-ext")!.rep.attributes = { tenant_id: ["tnt_a"], external_id: ["e1"] };
+    const patch = { displayName: "Leaver", roles: ["PRD_MAKER"], enabled: false };
+    expect(
+      await adapter(kc.rec.fetch).scimSync([{ op: "update", externalId: "e1", patch }]),
+    ).toEqual([{ externalId: "e1", ok: true }]);
+    expect(kc.state.get("u-ext")!.rep).toMatchObject({
+      enabled: false,
+      attributes: { tenant_id: ["tnt_a"], external_id: ["e1"], display_name: ["Leaver"] },
+      requiredActions: ["CONFIGURE_TOTP"],
+    });
+  });
+
+  it("asking for a factor writes neither on or off nor the proof of the address", async () => {
+    const kc = keycloak([{ id: "m", roles: ["PRD_MAKER"] }]);
+    await adapter(kc.rec.fetch).requireMfaEnrolment();
+    const put = kc.rec.calls.find((c) => c.method === "PUT")!.json;
+    expect(put).toMatchObject({ requiredActions: ["CONFIGURE_TOTP"] });
+    expect(put).not.toHaveProperty("enabled");
+    expect(put).not.toHaveProperty("emailVerified");
   });
 });
 

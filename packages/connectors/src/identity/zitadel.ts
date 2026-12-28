@@ -207,6 +207,9 @@ type ZitadelBrokerMeta = z.infer<typeof ZitadelBrokerMeta>;
 export const oidcIssuerOf = (discoveryUrl: string): string =>
   discoveryUrl.replace(/\/\.well-known\/openid-configuration$/, "");
 
+/** How long after a sign-in the links of its account may still be missing from Zitadel's list. */
+const LINKS_SETTLE_MS = 10_000;
+
 interface ZUser {
   userId: string;
   state?: string;
@@ -359,7 +362,19 @@ export class ZitadelIdentity implements IdentityPort {
     }
   }
 
+  /**
+   * Zitadel's lists of users, role grants and sessions read a projection as it is, so just after a
+   * change they can answer the state before it. A read by id brings that projection up to date
+   * first, also for an id that nobody has, which is then a 404 (R1-D-166, R1-D-695). Source:
+   * zitadel v4.19.5, internal/query/{user,user_grant,session}.go, read 28 Dec 2026. Call this before
+   * a list decides about an account, a role or a session.
+   */
+  private async catchUp(noSuchId: string): Promise<void> {
+    await this.tolerate(this.api("GET", noSuchId), [404]);
+  }
+
   private async grants(userId: string): Promise<Array<{ id: string; roleKeys?: string[] }>> {
+    await this.catchUp(`/management/v1/users/${userId}/grants/0`);
     const r = await this.api<{
       result?: Array<{ id: string; projectId: string; roleKeys?: string[] }>;
     }>("POST", "/management/v1/users/grants/_search", { queries: [{ userIdQuery: { userId } }] });
@@ -401,6 +416,7 @@ export class ZitadelIdentity implements IdentityPort {
   }
 
   private async userIdByEmail(email: string): Promise<string> {
+    await this.catchUp("/v2/users/0");
     const r = await this.api<{ result?: ZUser[] }>("POST", "/v2/users", {
       queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }],
     });
@@ -419,6 +435,7 @@ export class ZitadelIdentity implements IdentityPort {
   async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
     const email = q.email.trim().toLowerCase();
     if (!email) return undefined;
+    await this.catchUp("/v2/users/0");
     const r = await this.api<{ result?: ZUser[] }>("POST", "/v2/users", {
       queries: [
         { emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS_IGNORE_CASE" } },
@@ -705,14 +722,16 @@ export class ZitadelIdentity implements IdentityPort {
    * account of the organisation its user signs in to, and its tokens do not name the IdP, so a
    * user's token is refused while the account is linked to a managed broker of another tenant: a
    * tenant's IdP never signs in to another tenant's account. Read only while the organisation has
-   * such brokers; each user's links are cached for a minute.
+   * such brokers; each user's links are cached for a minute. Zitadel offers no read that brings the
+   * links up to date first, so an answer from the first seconds of a token is not kept: the link
+   * may have been made by that very sign-in.
    */
   private async verifyAccess(jwt: string): Promise<VerifiedClaims> {
     const claims = await this.verifier.verify(jwt);
     if (claims.typ !== "user") return claims;
     const foreign = (await this.brokers(false)).filter((b) => b.tenantId !== claims.tid && b.idpId);
     if (!foreign.length) return claims;
-    const linked = await this.linkedIdps(claims.sub);
+    const linked = await this.linkedIdps(claims.sub, claims.iat * 1000);
     if (foreign.some((b) => linked.includes(b.idpId!)))
       throw new PortError("IPB-IDN-001", "IDENTITY", {
         adapter: "zitadel",
@@ -722,9 +741,10 @@ export class ZitadelIdentity implements IdentityPort {
     return claims;
   }
 
-  private async linkedIdps(userId: string): Promise<string[]> {
+  private async linkedIdps(userId: string, issuedAt: number): Promise<string[]> {
     const hit = this.linkCache.get(userId);
-    if (hit && this.now - hit.at < 60_000) return hit.idpIds;
+    if (hit && this.now - hit.at < 60_000 && hit.at - issuedAt >= LINKS_SETTLE_MS)
+      return hit.idpIds;
     const r = await this.api<{ result?: Array<{ idpId?: string }> }>(
       "POST",
       `/v2/users/${encodeURIComponent(userId)}/links/_search`,
@@ -788,6 +808,7 @@ export class ZitadelIdentity implements IdentityPort {
     const tenant = await this.metadata(userId, "tenant_id");
     if (!tenant) this.fail(422, "user without tenant_id");
     await this.o.revocations.revoke(tenant!, "user", userId, new Date(this.now), reason);
+    await this.catchUp("/v2/sessions/0");
     const r = await this.api<{ sessions?: Array<{ id: string }> }>("POST", "/v2/sessions/search", {
       queries: [{ userIdQuery: { id: userId } }],
     });

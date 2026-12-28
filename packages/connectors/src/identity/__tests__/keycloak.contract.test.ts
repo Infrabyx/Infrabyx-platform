@@ -273,6 +273,24 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
             [c.sub]: "Renamed",
           });
           expect(await kp.displayNamesOf("tnt_b", [c.sub])).toEqual({});
+          // A leaver whose roles change in the same message stays off, under the new name: asking
+          // for a factor must not write an older copy of the account back.
+          expect(
+            await kp.scimSync([
+              {
+                op: "update",
+                externalId: ext,
+                patch: { displayName: "Leaver", roles: ["ORG_ADMIN"], enabled: false },
+              },
+            ]),
+          ).toEqual([{ externalId: ext, ok: true }]);
+          expect(await kp.getUser(c.sub)).toMatchObject({
+            displayName: "Leaver",
+            enabled: false,
+            roles: ["ORG_ADMIN"],
+          });
+          const at = { email: user, tenantId: "tnt_a" };
+          expect(await kp.findUser(at)).toMatchObject({ enabled: false });
           expect(await kp.scimSync([{ op: "deactivate", externalId: ext }])).toEqual([
             { externalId: ext, ok: true },
           ]);
@@ -616,6 +634,38 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
     const now = await p.listFactors(again.claims);
     expect(now).toHaveLength(1);
     expect(now[0]!.id).not.toBe(old[0]!.id);
+  });
+
+  it("a change writes only what it names: on, open actions and the proved address stay (R1-D-695)", async () => {
+    const p = adapter();
+    const externalId = `ext-${toHex(randomBytes(4))}`;
+    const { id } = await p.provisionUser({
+      email: email("kept"),
+      displayName: "Kept",
+      tenantId: "tnt_a",
+      roles: ["ORG_MEMBER"],
+      password: { value: pw(), temporary: true },
+      mfaRequired: false,
+      emailVerified: true,
+      externalId,
+    });
+    const account = () => adminCall("GET", `/users/${id}`);
+    const rename = { op: "update", externalId, patch: { displayName: "Renamed" } } as const;
+    expect(await p.scimSync([rename])).toEqual([{ externalId, ok: true }]);
+    expect(await account()).toMatchObject({
+      enabled: true,
+      emailVerified: true,
+      requiredActions: ["UPDATE_PASSWORD"],
+      attributes: { display_name: ["Renamed"], tenant_id: ["tnt_a"] },
+    });
+    expect(await p.scimSync([{ op: "deactivate", externalId }])).toEqual([
+      { externalId, ok: true },
+    ]);
+    const who = { sub: id, tid: "tnt_a" };
+    expect(await p.requireSecondFactor(who, ["ORG_ADMIN"])).toEqual({ asked: true });
+    const off = (await account()) as { requiredActions: string[] };
+    expect(off).toMatchObject({ enabled: false, emailVerified: true });
+    expect(off.requiredActions.sort()).toEqual(["CONFIGURE_TOTP", "UPDATE_PASSWORD"]);
   });
 
   it("a renewed staff token keeps the time the person signed in (PR-EQ-027 (4))", async () => {
