@@ -29,8 +29,12 @@ export const storageTargetName = (ext = "zip"): string => {
 };
 
 /** Bytes of a given length, not all one value. */
-export const storageTargetBytes = (n: number): Uint8Array =>
-  Uint8Array.from({ length: n }, (_, i) => (i * 17 + 3) & 0xff);
+export function storageTargetBytes(n: number): Uint8Array {
+  const b = new Uint8Array(n);
+  // A loop: `Uint8Array.from` keeps a list of every element, seconds for 17 MiB on a busy runner.
+  for (let i = 0; i < n; i++) b[i] = i * 17 + 3;
+  return b;
+}
 
 const LEAKS = [
   /SHA256:/,
