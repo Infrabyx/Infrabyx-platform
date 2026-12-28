@@ -28,6 +28,7 @@ import {
 } from "@infrabyx/crypto";
 import { CODE_TABLES, labelColumn } from "./code-tables.js";
 import { toCsv, toJsonl } from "./csv.js";
+import { auditFolder, coverPdf, datasetXlsx, verifierFor } from "./archive-extras.js";
 import { folderOf, PLATFORM_REFERENCE_V1, type FolderProfile } from "./profiles.js";
 import {
   keyFingerprint,
@@ -51,7 +52,7 @@ export const ARCHIVE_STANDARD_VERSION_1_0 = "1.0";
 export const FOLDER_PROFILE = PLATFORM_REFERENCE_V1.id;
 export const START = "00 Start Here";
 export const DATA = "01 Data";
-export const AUDIT = "02 Audit Trail";
+export { AUDIT } from "./archive-extras.js";
 /** An incremental's windowed rows (PR-FBX-913), one JSONL file per dataset. */
 export const CHANGES = "changes";
 /** An incremental's reversal entries (PR-FBX-913), one JSONL file per dataset. */
@@ -324,6 +325,26 @@ interface ReadmeLayout {
   held: readonly string[];
   /** `dataset.field` of every value the product keeps sealed and this archive holds opened. */
   opened: readonly string[];
+  /** Tables that Excel cannot hold. */
+  noExcel: readonly string[];
+}
+
+/** What the Excel files are, and which tables have none (PR-UDF-165). */
+function excelSection(layout: ReadmeLayout): Array<[string, string[]]> {
+  if (!layout.profile.excel) return [];
+  return [
+    [
+      "Excel files",
+      [
+        "Each table is also an Excel file with the same rows, for reading. The CSV and JSONL files are the record: in Excel a text that starts with =, +, - or @ has an apostrophe before it, a character that Excel cannot hold is left out, and a number may be shown without its last zeros. The changes of an incremental archive and the audit trail have no Excel file.",
+        ...(layout.noExcel.length
+          ? [
+              `Without an Excel file, because Excel cannot hold them: ${layout.noExcel.join(", ")}. Their CSV and JSONL files are complete.`,
+            ]
+          : []),
+      ],
+    ],
+  ];
 }
 
 function filesSection(i: ArchiveInput): Array<[string, string[]]> {
@@ -364,6 +385,7 @@ function readme(
 ): {
   txt: string;
   md: string;
+  guide: Array<{ name: string; holds: string }>;
 } {
   const asOf = i.asOf.toISOString();
   const sections: Array<[string, string[]]> = [
@@ -412,6 +434,7 @@ function readme(
                       : `${f}: the audit trail, one JSONL file per month, hash-chained.`;
       }),
     ],
+    ...excelSection(layout),
     ...filesSection(i),
     ...openedSection(layout.opened),
     [
@@ -480,7 +503,14 @@ function readme(
     "",
     ...sections.flatMap(([h, ps]) => [`## ${h}`, "", ...ps.map((p) => `- ${p}`), ""]),
   ].join("\n");
-  return { txt, md };
+  // The folder guide again, for the cover page: `<folder>: <what it holds>`.
+  const guide = folders.map((name, k) => ({
+    name,
+    holds: (sections.find(([h]) => h === "Folder guide")?.[1][k] ?? "")
+      .slice(name.length + 2)
+      .replace("this README", "the README"),
+  }));
+  return { txt, md, guide };
 }
 
 /** What one dataset adds to an archive (`renderDataset`): its files and its manifest entries. */
@@ -502,6 +532,8 @@ export interface RenderedPart {
   restricted?: RestrictedFolderClass;
   /** The data folder it is written to (PR-FBX-903); absent for the audit trail and windowed parts. */
   folder?: string;
+  /** Excel cannot hold this table, so its file is left out and the README says so (PR-UDF-165). */
+  noExcel?: true;
 }
 
 /** An archive packaged but not yet signed (`packageArchive`). */
@@ -626,6 +658,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
   );
   if (d.name === AUDIT_ENTITY) {
     const ymd = i.asOf.toISOString().slice(0, 10);
+    const audit = auditFolder(i.profile ?? PLATFORM_REFERENCE_V1);
     const byMonth = new Map<string, Array<Record<string, unknown>>>();
     for (const r of labelled) {
       const at = r.occurred_at instanceof Date ? r.occurred_at : new Date(String(r.occurred_at));
@@ -634,7 +667,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     }
     if (!byMonth.size) byMonth.set(ymd.slice(0, 7), []);
     for (const [m, rs] of byMonth) {
-      const path = `${AUDIT}/audit-events-${m}.jsonl`;
+      const path = `${audit}/audit-events-${m}.jsonl`;
       put(
         path,
         toJsonl(
@@ -647,7 +680,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     const last = rows.at(-1);
     totals[d.name] = rows.length;
     totals["audit_event.last_seq"] = last ? Number(last.seq) : 0;
-    if (i.map.entities[AUDIT_ENTITY]) folders.push(AUDIT);
+    if (i.map.entities[AUDIT_ENTITY]) folders.push(audit);
     return { dataset: d.name, files, dict, totals, records, listed: false, folders };
   }
   if (d.windowed) {
@@ -674,6 +707,11 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
   put(`${dir}/${d.name}.jsonl`, toJsonl(cols, labelled));
   records.push([`${dir}/${d.name}.csv`, rows.length]);
   records.push([`${dir}/${d.name}.jsonl`, rows.length]);
+  const excel = i.profile?.excel ? datasetXlsx(d.name, d.columns, cols, labelled, i.asOf) : null;
+  if (excel) {
+    put(`${dir}/${d.name}.xlsx`, excel);
+    records.push([`${dir}/${d.name}.xlsx`, rows.length]);
+  }
   return {
     dataset: d.name,
     files,
@@ -684,12 +722,13 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     folders: [dir],
     folder: dir,
     ...(target.restricted ? { restricted: target.restricted } : {}),
+    ...(i.profile?.excel && !excel ? { noExcel: true as const } : {}),
   };
 }
 
 /** The folder order of an archive: start, the profile's data folders, then the fixed ones. */
 function folderOrder(p: FolderProfile): string[] {
-  return [START, ...p.folders.map((f) => f.name), AUDIT, CHANGES, REVERSALS];
+  return [START, ...p.folders.map((f) => f.name), auditFolder(p), CHANGES, REVERSALS];
 }
 
 /** A restricted folder's sealed inner archive, as the package holds it. */
@@ -869,7 +908,10 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
   const jwkText = jsonText(i.signer.publicJwk);
   const fp = sha256Hex(canonicalize(i.signer.publicJwk));
   put(`${START}/verify/export-signing-key.jwk.json`, jwkText);
-  put(`${START}/verify/verify.mjs`, readFileSync(new URL("verify.mjs", VERIFY_DIR)));
+  put(
+    `${START}/verify/verify.mjs`,
+    verifierFor(readFileSync(new URL("verify.mjs", VERIFY_DIR)), auditFolder(profile)),
+  );
   put(`${START}/verify/LICENSE.txt`, readFileSync(new URL("LICENSE.txt", VERIFY_DIR)));
   put(
     `${START}/verify/README.txt`,
@@ -904,6 +946,10 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
   if (i.attachments?.leftOut.length)
     put(`${START}/files-left-out.csv`, leftOutCsv(i.attachments.leftOut));
   const r = readme(i, root, folders, datasetNames, fp, {
+    noExcel: parts
+      .filter((p) => p.noExcel)
+      .map((p) => p.dataset)
+      .sort(),
     profile,
     byDataFolder,
     restricted: sealedFolders.map((s) => s.entry),
@@ -916,6 +962,21 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
   });
   put(`${START}/README.txt`, r.txt);
   put(`${START}/README.md`, r.md);
+  if (profile.cover)
+    put(
+      `${START}/cover.pdf`,
+      coverPdf({
+        owner: safeName(i.ownerName, 200),
+        product: i.product,
+        scope: SCOPE_LABEL[i.scope.type] ?? i.scope.type,
+        asOf: `${istTime(i.asOf)} IST`,
+        archiveId: i.archiveId,
+        mapVersion: i.map.map_version,
+        folders: r.guide,
+        fingerprint: fp,
+        created: i.asOf,
+      }),
+    );
 
   const byPath = new Map(attached.map((f) => [f.path, f]));
   for (const f of attached) {
@@ -958,9 +1019,8 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
       ],
       entries.map((e) => {
         const ds =
-          /^(?:(?!00 Start Here\/)[^/]+\/([a-z0-9_]+)\.(?:csv|jsonl)$|02 Audit Trail\/)/.exec(
-            e.path,
-          );
+          /^(?!00 Start Here\/)[^/]+\/([a-z0-9_]+)\.(?:csv|jsonl|xlsx)$/.exec(e.path) ??
+          (e.path.startsWith(`${auditFolder(profile)}/`) ? [e.path] : null);
         const sealed = sealedFolders.find((s) => s.entry.file === e.path);
         const file = byPath.get(e.path);
         const isHeld = sealed
@@ -1078,5 +1138,8 @@ function mediaType(p: string): string {
   if (p.endsWith(".json")) return "application/json";
   if (p.endsWith(".md")) return "text/markdown";
   if (p.endsWith(".mjs")) return "text/javascript";
+  if (p.endsWith(".pdf")) return "application/pdf";
+  if (p.endsWith(".xlsx"))
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   return "text/plain";
 }

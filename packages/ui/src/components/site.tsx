@@ -11,6 +11,7 @@ import {
   FooterContact,
   FooterLegal,
   FooterLinks,
+  Link,
   type FooterLink,
   type FooterProps,
 } from "./footer.js";
@@ -147,6 +148,12 @@ function SitePanel({
   );
 }
 
+/** A paragraph under the columns: text with links in it (PR-UDF-167). */
+export interface SiteFooterNote {
+  heading?: string;
+  text: readonly (string | FooterLink)[];
+}
+
 export interface SiteFooterProps extends Omit<FooterProps, "brand" | "columns" | "contact"> {
   /** `logo` (decorative) stands in place of the name, which stays the link's accessible name. */
   brand: FooterProps["brand"] & { logo?: ReactNode };
@@ -154,6 +161,8 @@ export interface SiteFooterProps extends Omit<FooterProps, "brand" | "columns" |
   rows: readonly { columns: FooterProps["columns"] }[];
   /** Links in one line under the rows: the policies. */
   policies?: readonly FooterLink[];
+  /** Under the columns and the policies, for example who lends, or how to complain. */
+  notes?: readonly SiteFooterNote[];
   /** A line under the rows, not a column. */
   contact: FooterProps["contact"];
   /** The colours of the panel (dark where the product's panel is) in place of the page's. */
@@ -198,6 +207,20 @@ export function SiteFooter(p: SiteFooterProps) {
           />
         ) : null}
       </nav>
+      {p.notes?.length ? (
+        <div className="ibx-sitefooter__notes ibx-sitefooter__row">
+          {p.notes.map((n, i) => (
+            <section key={i}>
+              {n.heading ? <h2 className="ibx-footer__heading">{n.heading}</h2> : null}
+              <p>
+                {n.text.map((part, k) =>
+                  typeof part === "string" ? part : <Link key={k} link={part} t={t} />,
+                )}
+              </p>
+            </section>
+          ))}
+        </div>
+      ) : null}
       <div className="ibx-sitefooter__contact ibx-sitefooter__row">
         <FooterContact contact={p.contact} t={t} />
         {p.groupLink ? <FooterLinks links={[p.groupLink]} t={t} /> : null}

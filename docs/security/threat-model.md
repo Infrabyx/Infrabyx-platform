@@ -4081,3 +4081,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a status read wrongly):** the word is the caller's, and the sign, the pattern and the colour follow from `tone`. **Accepted:** the platform cannot tell a word that does not fit its tone.
 - **D (a large document):** the same limits on blocks, pages and bytes hold for the new parts. Equal running texts of a DOCX share one file.
 - **I (a picture in a page):** the logo in the head of the HTML page is a `data:` address, under the same content rule as before. Nothing is loaded from outside.
+
+### 3.381 The folders, Excel files and cover page of an archive (PR-UDF-165; R1-D-692)
+
+- **T (a changed log that is not found):** the verifier in the archive is told the name of the audit folder, and a test changes an entry and finds it there. The name has letters, digits and a few signs only, and its dots and brackets are escaped, so that it cannot change the rule it is put into. The verifier is under the signed manifest, as before.
+- **I (a restricted table in clear text):** the Excel file of a table in a restricted folder is only inside the encrypted file; a test looks for it outside.
+- **T (a cell that runs as a formula):** a text in an Excel file is never a formula, by the rule of `toXlsx` since PR-LDC-28. The CSV keeps the exact value, as before, and the README warns.
+- **I (what the cover page tells):** the name of the organisation, the ids and the folders, which the README has too. No person is named.
+- **R (a table that is missing in Excel):** the README names it, and its CSV and JSONL are complete.
+- **S (a link in the foot of a site):** the notes are texts and links of the product, written as text nodes. No markup of a caller is taken.

@@ -4625,6 +4625,43 @@ toPdf(doc, { look, header: { left: org }, footer: { right: "Page {page} of {page
 - **Still not in a DOCX:** the logo. **An ODT** shows the cover page and the statuses, and no look, running texts or pages that lie across.
 - **IBM Plex Sans** is not in the package yet (question #383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
 
+## 7rr. The folders, Excel files and cover page of an archive, and notes in a site's foot (minor of `export`, `ui`; PR-UDF-165, PR-UDF-167; R1-D-692)
+
+```ts
+export const COPY_PROFILE = defineFolderProfile({
+  id: "udofin_re_v2", // a new id: the archive looks different, and its manifest names the profile
+  folders,
+  datasets,
+  auditTrail: "17 Audit trail",
+  excel: true,
+  cover: true,
+});
+```
+
+- **`auditTrail`** moves the log. The verifier inside the archive knows the folder, and checks a chain with older archives too. If your own code reads `02 Audit Trail/`, change it at the same time.
+- **`excel`** adds `<table>.xlsx` beside each CSV and JSONL. The CSV stays the record: in Excel a text that starts with `=`, `+`, `-` or `@` has an apostrophe before it, and a number with more than 15 digits is text. A table that Excel cannot hold (a text of more than 32,767 characters, or too many rows) has no file, and the README says which.
+- **`cover`** adds `00 Start Here/cover.pdf`. A name in Hindi is not on it yet; the page points to the README, which has it.
+- An archive becomes larger with `excel`, about by the size of its zipped CSV files again.
+- **Without these three nothing changes,** and your golden archive stays as it is.
+
+**The foot of a website.**
+
+```tsx
+<SiteFooter
+  notes={[
+    {
+      heading: "Who lends",
+      text: ["Loans come from ", { label: lender.name, href: lender.page }, "."],
+    },
+    { text: ["Not satisfied? ", { label: "How to complain", href: "/complain" }] },
+  ]}
+  contact={{ registeredOffice, email }} // no telephone; or phone with phoneLink: false for plain text
+  {...rest}
+/>
+```
+
+`Footer` takes the same `contact`. Code that reads `contact.phone` as always given must now check it.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**

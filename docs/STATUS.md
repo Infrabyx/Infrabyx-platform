@@ -80,6 +80,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LDC-91** (R1-D-690): the words and the link of a product on every notice, and `{{recipient_name}}` (guide §7pp).
 - **PR-LDC-90** (R1-D-691): the fill of a header row, the logo on every page, a cover page, the block of a status, pages that lie across and
   the running texts of a DOCX (guide §7qq). IBM Plex Sans is question #383.
+- **PR-UDF-165 and 167** (R1-D-692): the audit folder, Excel files and cover page of an archive; notes and a plain telephone number in a
+  site's foot (guide §7rr).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

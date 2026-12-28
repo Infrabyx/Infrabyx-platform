@@ -6,7 +6,7 @@
 // (`hr`, `legal`, `collections`): its datasets are written to a separate inner archive under
 // AES-256-GCM (see `restricted.ts`), and only when the export asks for that class.
 // Fixed folders stay outside any profile: `00 Start Here`, `02 Audit Trail`, `changes` and
-// `reversals`. A tenant's own folder names wait until a product asks for them.
+// `reversals`. A profile may give the audit trail a folder of its own (`auditTrail`, PR-UDF-165). A tenant's own folder names wait until a product asks for them.
 import { RESTRICTED_FOLDER_CLASSES, type RestrictedFolderClass } from "@infrabyx/contracts/export";
 
 export interface FolderProfileFolder {
@@ -23,6 +23,12 @@ export interface FolderProfile {
   folders: readonly FolderProfileFolder[];
   /** Dataset name to folder name. */
   datasets?: Readonly<Record<string, string>>;
+  /** The folder of the audit trail (PR-UDF-165); default `02 Audit Trail`. */
+  auditTrail?: string;
+  /** Write each table as an Excel file too, beside its CSV and JSONL. */
+  excel?: boolean;
+  /** Write `00 Start Here/cover.pdf`. */
+  cover?: boolean;
 }
 
 export const PLATFORM_REFERENCE_V1: FolderProfile = Object.freeze({
@@ -63,6 +69,15 @@ export function defineFolderProfile(p: FolderProfile): FolderProfile {
     }
   }
   if (!p.folders.some((f) => f.restricted === undefined)) throw bad("no unrestricted folder");
+  if (p.auditTrail !== undefined) {
+    const own = p.auditTrail;
+    if (!FOLDER_NAME.test(own) || own.endsWith(" ") || own.endsWith("."))
+      throw bad(`folder name "${own}" is not a plain name`);
+    // Windows does not tell capital letters from small ones.
+    const taken = [...names, ...FIXED_FOLDERS.filter((f) => f !== "02 Audit Trail")];
+    if (taken.some((n) => n.toLowerCase() === own.toLowerCase()))
+      throw bad(`the audit trail cannot be in ${own}, which has another use`);
+  }
   for (const [d, f] of Object.entries(p.datasets ?? {})) {
     if (!DATASET.test(d)) throw bad(`dataset name ${d}`);
     if (!names.has(f)) throw bad(`dataset ${d} is placed in ${f}, which is not a folder`);
@@ -71,6 +86,9 @@ export function defineFolderProfile(p: FolderProfile): FolderProfile {
     id: p.id,
     folders: Object.freeze(p.folders.map((f) => Object.freeze({ ...f }))),
     ...(p.datasets ? { datasets: Object.freeze({ ...p.datasets }) } : {}),
+    ...(p.auditTrail === undefined ? {} : { auditTrail: p.auditTrail }),
+    ...(p.excel ? { excel: true } : {}),
+    ...(p.cover ? { cover: true } : {}),
   });
 }
 
