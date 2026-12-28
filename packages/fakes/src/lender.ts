@@ -55,6 +55,8 @@
 // `disputeOutbox()`. This fake signs both sides of the case, the lender's and the institution's.
 // R1-D-694 (PR-086): `takeInvitationAnswer` takes the borrower's signed answer to an invitation to
 // conciliate, once per person.
+// R1-D-697 (#386): `takeRequest` takes what a borrower asks through the LSP (`REQUEST_EVENTS`) and
+// `answerRequest` sends the lender's signed answer to it into `requestOutbox()`.
 import {
   ADR_ANSWER_EVENTS,
   ADR_BORROWER_VIEWS,
@@ -79,6 +81,11 @@ import {
   EligibilityCheckRequest,
   LOAN_EVENTS,
   LOAN_EVENTS_SCHEMA_VERSION,
+  REQUEST_EVENTS,
+  REQUEST_EVENTS_SCHEMA_VERSION,
+  requestIdempotencyKey,
+  requestSubject,
+  type RequestEventName,
   ORIGINATION_EVENTS,
   ORIGINATION_SCHEMA_VERSION,
   SERVICING_EVENTS,
@@ -204,6 +211,17 @@ export interface DisputeMessage {
 }
 
 /** Which interest certificate the fake issues: final or provisional, under either Act. */
+/** What the lender answers to a borrower's request, or tells of it (R1-D-697). */
+export type LenderAnswerName = Exclude<
+  RequestEventName,
+  "ServiceRequestRaised" | "MandateRevocationRequested" | "GrievanceBorrowerResponded"
+>;
+export interface RequestMessage {
+  name: LenderAnswerName;
+  event: EcosystemEnvelope;
+  jws: string;
+}
+
 export interface FakeCertificateVariant {
   provisional?: boolean;
   act?: "ITA_1961" | "ITA_2025";
@@ -318,6 +336,8 @@ export class FakeLender {
   /** The referrals sent, as the borrower's product received them. */
   private readonly referrals = new Map<string, Record<string, unknown>>();
   private readonly answers = new Map<string, ADRInvitationAnsweredData>();
+  private readonly requestSent: RequestMessage[] = [];
+  private readonly requestTaken = new Map<string, { body: string; event: EcosystemEnvelope }>();
   private readonly loanTaken = new Map<string, { body: string; event: EcosystemEnvelope }>();
   /** Counters per loan and kind: schedule versions, reminders, payments, certificates. */
   private readonly counts = new Map<string, number>();
@@ -358,6 +378,10 @@ export class FakeLender {
   }
 
   /** Every event on a dispute the lender has sent, oldest first (test hook; not in `outbox`). */
+  requestOutbox(): readonly RequestMessage[] {
+    return this.requestSent;
+  }
+
   disputeOutbox(): readonly DisputeMessage[] {
     return this.disputeSent;
   }
@@ -1114,13 +1138,7 @@ export class FakeLender {
     const e = EcosystemEnvelope.parse(raw);
     if (e.type !== ADR_ANSWER_EVENTS.ADRInvitationAnswered.type)
       throw new LenderRefusal("wrong_type");
-    if (!jws || !this.o.lspKeys) throw new LenderRefusal("signature-invalid");
-    const v = await verifyRegulatedMessage(e as unknown as Record<string, unknown>, jws, {
-      keys: this.o.lspKeys,
-      replay: this.lspReplay,
-      now: this.now(),
-    });
-    if (!v.ok) throw new LenderRefusal("signature-invalid");
+    await this.signedByLsp(e, jws);
     const data = ADRInvitationAnsweredData.parse(e.data);
     if (e.subject !== adrSubject(data)) throw new LenderRefusal("subject_mismatch");
     const referral = this.referrals.get(data.referral_id);
@@ -1257,6 +1275,84 @@ export class FakeLender {
     const before = this.loanTaken.get(key);
     if (before && before.body !== body) throw new LenderRefusal("idempotency_conflict");
     if (!before) this.loanTaken.set(key, { body, event: e });
+  }
+
+  private async signedByLsp(e: EcosystemEnvelope, jws: string | undefined): Promise<void> {
+    if (!jws || !this.o.lspKeys) throw new LenderRefusal("signature-invalid");
+    const v = await verifyRegulatedMessage(e as unknown as Record<string, unknown>, jws, {
+      keys: this.o.lspKeys,
+      replay: this.lspReplay,
+      now: this.now(),
+    });
+    if (!v.ok) throw new LenderRefusal("signature-invalid");
+  }
+
+  /**
+   * Takes what a borrower asks through the LSP: `ServiceRequestRaised`, `MandateRevocationRequested`,
+   * a signed `DataPrincipalRequest` or `GrievanceBorrowerResponded`. Refused as `takeLoanEvent`
+   * refuses, and `signature-invalid` for an unsigned `DataPrincipalRequest`.
+   */
+  async takeRequest(raw: unknown, jws?: string): Promise<void> {
+    const e = EcosystemEnvelope.parse(raw);
+    const name = (Object.keys(REQUEST_EVENTS) as RequestEventName[]).find(
+      (n) => REQUEST_EVENTS[n].type === e.type && REQUEST_EVENTS[n].direction !== "LENDER_TO_LSP",
+    );
+    // An answer has a status; an LSP that sends one here asks nothing.
+    if (!name || e.data.status !== undefined) throw new LenderRefusal("wrong_type");
+    if (REQUEST_EVENTS[name].regulated) await this.signedByLsp(e, jws);
+    REQUEST_EVENTS[name].schema.parse(e.data);
+    if (e.subject !== requestSubject(e.data)) throw new LenderRefusal("subject_mismatch");
+    const loan = e.data.loan_id;
+    if (loan !== undefined && !this.byLoan.has(String(loan)))
+      throw new LenderRefusal("loan_unknown");
+    const key = `${name}|${requestIdempotencyKey(name, e.data)}`;
+    const body = canonicalize(e.data);
+    const before = this.requestTaken.get(key);
+    if (before && before.body !== body) throw new LenderRefusal("idempotency_conflict");
+    if (!before) this.requestTaken.set(key, { body, event: e });
+  }
+
+  /** The requests that the lender has taken, each once (test hook). */
+  requests(): readonly EcosystemEnvelope[] {
+    return [...this.requestTaken.values()].map((x) => x.event);
+  }
+
+  /**
+   * Sends the lender's signed answer to a request it has taken (`request_unknown` otherwise), or
+   * `CustomerDueDiligenceCompleted`, which answers none.
+   */
+  async answerRequest(
+    name: LenderAnswerName,
+    data: Record<string, unknown>,
+  ): Promise<RequestMessage> {
+    REQUEST_EVENTS[name].schema.parse(data);
+    const asked = {
+      ServiceRequestAnswered: "ServiceRequestRaised",
+      MandateRevocationAnswered: "MandateRevocationRequested",
+      DataPrincipalRequest: "DataPrincipalRequest",
+      CustomerDueDiligenceCompleted: undefined,
+    } as const satisfies Record<LenderAnswerName, RequestEventName | undefined>;
+    const request = asked[name];
+    if (request) {
+      const { status: _status, ...of } = data;
+      if (!this.requestTaken.has(`${request}|${requestIdempotencyKey(request, of)}`))
+        throw new LenderRefusal("request_unknown");
+    }
+    const event = this.envelope(
+      REQUEST_EVENTS[name].type,
+      requestSubject(data),
+      REQUEST_EVENTS_SCHEMA_VERSION,
+      data,
+    );
+    const jws = await signRegulatedMessage({
+      event: event as unknown as Record<string, unknown>,
+      kid: this.signer.kid,
+      sign: this.signer.sign,
+      now: this.now(),
+    });
+    const msg = { name, event, jws };
+    this.requestSent.push(msg);
+    return msg;
   }
 
   private count(key: string): number {

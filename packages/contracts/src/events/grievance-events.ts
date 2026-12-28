@@ -23,7 +23,7 @@ const seq = z.number().int().min(1).max(1e9);
 const text = (max: number) => z.string().trim().min(1).max(max);
 
 /** An attachment by reference and SHA-256, never its bytes. */
-const Attachment = z
+export const GrievanceAttachment = z
   .object({
     document_id: ref.optional(),
     uri: z
@@ -45,7 +45,7 @@ export const GrievanceRaisedData = z
     channel: code,
     category: code,
     description: text(8000),
-    attachments: z.array(Attachment).max(20),
+    attachments: z.array(GrievanceAttachment).max(20),
     raised_at: at.optional(),
   })
   .loose();

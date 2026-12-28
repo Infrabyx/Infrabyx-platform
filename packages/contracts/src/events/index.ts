@@ -25,3 +25,4 @@ export * from "./access-events.js";
 export * from "./engineering-events.js";
 export * from "./reporting-events.js";
 export * from "./bureau-events.js";
+export * from "./request-events.js";

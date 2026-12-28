@@ -74,6 +74,11 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   "DisbursementFailed",
   // v1.6 §6.9 (PR-086, filed on the owner's order of 28 Dec 2026; R1-D-694)
   "ADRInvitationAnswered",
+  // v1.6 §6.2, §6.3, §6.4 and §6.14 (PR-068 to PR-070, PR-072; owner, 28 Dec 2026, #386; R1-D-697)
+  "ServiceRequestAnswered",
+  "MandateRevocationAnswered",
+  "CustomerDueDiligenceCompleted",
+  "DataPrincipalRequest",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 

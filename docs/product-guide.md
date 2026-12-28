@@ -4716,6 +4716,33 @@ const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one
 - **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
 - **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
 
+## 7uu. What a borrower asks of the lender, and the answers (minor of `contracts`, `fakes`, `testing`; PR-068, 069, 070, 072, 075; R1-D-697)
+
+By version 1.6 of the Ecosystem Specification. There is no migration, and nothing is sent until your product sends it.
+
+```ts
+import { REQUEST_EVENTS, requestIdempotencyKey, requestSubject } from "@infrabyx/contracts/events";
+```
+
+| Event                           | From → to       | Signed | What it says                                                                             |
+| ------------------------------- | --------------- | ------ | ---------------------------------------------------------------------------------------- |
+| `ServiceRequestRaised`          | LSP → lender    | no     | A statement, a quote, an NOC, a refund, help with repaying                               |
+| `ServiceRequestAnswered`        | lender → LSP    | yes    | The answer in the lender's words, with the ids of its documents                          |
+| `MandateRevocationRequested`    | LSP → lender    | no     | The borrower wants a mandate cancelled                                                   |
+| `MandateRevocationAnswered`     | lender → LSP    | yes    | `CANCEL`, `KEEP` with a reason, or `REPLACE_FIRST`                                       |
+| `CustomerDueDiligenceCompleted` | lender → LSP    | yes    | The check that an OTP e-KYC left open is done                                            |
+| `DataPrincipalRequest`          | any two parties | yes    | A request for a copy, a correction or an erasure; with a `status` it is the answer to it |
+| `GrievanceBorrowerResponded`    | LSP → host      | no     | The borrower writes again, accepts or refuses the answer, or withdraws                   |
+
+- **Refuse an unsigned or wrongly signed message of the four** with `signature-invalid`, and do nothing on it.
+- **Cancel a mandate at the bank only when `mandateRevocationAllows(request, answer)` says yes,** after you have checked the signature. It asks for `CANCEL`, the same mandate and the same moment.
+- **Lift the limits of an OTP e-KYC** (no drawdown, no higher limit after a year) only on a signed `CustomerDueDiligenceCompleted`. It names the customer or the application, never both, and holds no KYC data.
+- **Personal data is refused** in all of them but the complaint. For a change of contact say only which contact; the lender takes the new one by its own way. A service request's `input` has names in snake case and money in paise.
+- **Show the lender's words as the lender's.** They are refused with a link in them.
+- **Send a data request within one working day.** `due` is the last day for the answer, a date in India.
+- **These events are not in `LOAN_EVENTS` or `GRIEVANCE_EVENTS`,** so a `switch` over those stays complete.
+- **Tests:** `lspRequestEvent` of `testing`, and `takeRequest`, `answerRequest` and `requestOutbox` of `FakeLender`.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
