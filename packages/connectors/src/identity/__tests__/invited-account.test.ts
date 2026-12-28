@@ -225,6 +225,7 @@ describe("Zitadel (PR-LDC-92)", () => {
         { status: 200, body: { metadata: { value: b64(tenant) } } },
       ],
       ["POST", "/management/v1/users/grants/_search", { status: 200, body: {} }],
+      ["GET", /\/(users|grants)\/0$/, { status: 404 }], // brings the lists up to date
     ] as Route[]);
     const p = new ZitadelIdentity({
       baseUrl: "https://z.example.test",

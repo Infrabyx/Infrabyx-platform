@@ -75,6 +75,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   of `UsageRecorded` are questions #378 to #380.
 - **PR-LDC-92** (R1-D-687): a proved address, an account found by its address inside one tenant, and the reset of another person's second
   factor after the product's own approval by two people (guide §7nn).
+- **An old answer decides nothing** (R1-D-695, security fix, before PR-LDC-92 is released): Zitadel's lists are brought up to date before they
+  decide about a password, an account, a role or a session; Keycloak never gets an old "on" written back. The second one was there before:
+  a directory update that changed the roles and switched the person off could leave the account on.
 - **PR-UDF-168, 164, 163 and PR-OH-46** (R1-D-688): 503 and 404 in place of 500; strict shapes for seven events; three messages of the
   risk feed through the GRC port (guide §7oo). Two keys are longer than the Specification's, so that no message is lost (PR-087, #377).
 - **PR-LDC-91** (R1-D-690): the words and the link of a product on every notice, and `{{recipient_name}}` (guide §7pp).

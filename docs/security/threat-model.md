@@ -4057,6 +4057,8 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **E (a moment without a factor):** the new factor is asked for before the old ones go. The sessions end last, also when a removal failed, so a sign-in with an old factor meanwhile ends too.
 - **T (an old password chosen again):** the password and its history stay; a live test on Keycloak looks at both.
 - **D (nobody can sign in any more):** refused where neither a password nor a linked provider would be left.
+- **T, E (an old answer decides; R1-D-695):** Zitadel's lists of users, role grants and sessions can lag behind a change. The adapter now brings each list up to date before it decides about a password, an account, a role or a session. For the providers linked to an account Zitadel has no such read, so an answer from the first ten seconds of a token is not kept. **Accepted:** in the moment after the very first sign-in through another tenant's provider, the link may still be missing; the next request refuses the token.
+- **T, E (an old copy written back; R1-D-695):** Keycloak takes a whole account, so a change also sent back "on", the open actions and the proof of the address as they were read before. A directory update that changed the roles and switched the person off could leave the account on. These three are now written only when they are what changes, and a live test looks at the account afterwards.
 
 ### 3.378 External access, engineering and proof, and the risk feed (PR-UDF-168, 164, 163, PR-OH-46; R1-D-688)
 
