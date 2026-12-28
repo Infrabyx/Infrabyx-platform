@@ -4624,7 +4624,7 @@ toPdf(doc, { look, header: { left: org }, footer: { right: "Page {page} of {page
 - **A logo in the head** is at most 30 points high (24 by default), and the text at the left of the header starts after it. A header that no longer fits is refused; shorten it.
 - **`toDocx` now writes `header` and `footer`,** also from a `pageBreak`. If you passed them to it before, they were ignored; they now appear.
 - **Still not in a DOCX:** the logo. **An ODT** shows the cover page and the statuses, and no look, running texts or pages that lie across.
-- **IBM Plex Sans** is not in the package yet; it follows in the next release (#383). In HTML you can bring it yourself with `fonts` and `css` (§7nc).
+- **`look: { face: "plex" }`** sets a PDF in the drawing of IBM Plex Sans, regular, bold and italic, with the rupee sign (#383). In the PDF the font is called "Infrabyx Paper Sans", because IBM's licence keeps the name "Plex" for the unchanged font. Hindi and Punjabi are set in Noto as before. A DOCX only names `IBM Plex Sans`; without that font on the reader's computer Word takes another one.
 
 ## 7rr. The folders, Excel files and cover page of an archive, and notes in a site's foot (minor of `export`, `ui`; PR-UDF-165, PR-UDF-167; R1-D-692)
 

@@ -159,6 +159,12 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
     expectPass("ua1", { "statement-ua.pdf": toPdf(STATEMENT, UA) });
   });
 
+  it("passes both profiles in the drawing of IBM Plex Sans (R1-D-698)", () => {
+    const pdf = toPdf(STATEMENT, { ...UA, look: { face: "plex" } });
+    expectPass("2b", { "plex.pdf": pdf });
+    expectPass("ua1", { "plex.pdf": pdf });
+  });
+
   it("passes both profiles with running headers and footers as pagination artifacts (PR-LDC-72)", () => {
     const running: PdfOptions = {
       ...UA,

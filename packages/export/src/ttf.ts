@@ -1,8 +1,9 @@
 // A minimal TrueType reader for `toPdf` (R1-D-96): the metrics and the character map of the
-// bundled, already-subset Noto Sans fonts (`fonts/FONTS.md`), enough to embed them whole as
+// bundled, already-subset fonts (`fonts/FONTS.md`), enough to embed them whole as
 // CIDFontType2 fonts. It reads `head`, `hhea`, `hmtx`, `cmap` (formats 4 and 12), `OS/2` and
 // `post`; it never parses outlines, and it only ever reads the files shipped with the package.
 import { readFileSync } from "node:fs";
+import type { PaperFace } from "./look.js";
 
 export interface TrueTypeFont {
   /** The PostScript name (name ID 6), for `/BaseFont`. */
@@ -138,20 +139,22 @@ function nameOf(b: Buffer, at: number): string {
   throw new Error("the font has no PostScript name");
 }
 
-/** The four bundled styles, with serifs or without, and the Arrows fallback (`Math`), read once. */
+const FACE_FILES: Record<PaperFace, string> = {
+  sans: "NotoSans",
+  serif: "NotoSerif",
+  // IBM's licence reserves the name "Plex" for the unchanged font (`fonts/FONTS.md`).
+  plex: "InfrabyxPaperSans",
+};
+/** The four bundled styles of a face and the Arrows fallback (`Math`), read once. */
 const cache = new Map<string, TrueTypeFont>();
 export function bundledFont(
   style: "Regular" | "Bold" | "Italic" | "BoldItalic" | "Math",
-  serif = false,
+  face: PaperFace = "sans",
 ): TrueTypeFont {
-  const key = serif ? `Serif-${style}` : style;
+  const key = style === "Math" ? "NotoSansMath-Regular" : `${FACE_FILES[face]}-${style}`;
   let f = cache.get(key);
   if (!f) {
-    const file =
-      style === "Math"
-        ? "NotoSansMath-Regular.subset.ttf"
-        : `Noto${serif ? "Serif" : "Sans"}-${style}.subset.ttf`;
-    f = parseTrueType(readFileSync(new URL(`../fonts/${file}`, import.meta.url)));
+    f = parseTrueType(readFileSync(new URL(`../fonts/${key}.subset.ttf`, import.meta.url)));
     cache.set(key, f);
   }
   return f;

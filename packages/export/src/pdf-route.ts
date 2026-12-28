@@ -19,6 +19,7 @@ import {
   type ResolvedLook,
 } from "./look.js";
 import { OfficeExportError } from "./ooxml.js";
+import { bundledFont } from "./ttf.js";
 import {
   PDF_LANG_TAG,
   needsShaping,
@@ -209,7 +210,18 @@ const MARGIN_BOXES = [
 const FACES = {
   sans: "'Noto Sans Devanagari','Noto Sans Gurmukhi','Noto Sans',sans-serif",
   serif: "'Noto Serif Devanagari','Noto Serif Gurmukhi','Noto Serif',serif",
+  // The page brings it (`plexRules`); the Indic letters come from the converter, as for the others.
+  plex: "'Infrabyx Paper Sans','Noto Sans Devanagari','Noto Sans Gurmukhi','Noto Sans',sans-serif",
 };
+const plexRules = () =>
+  (["Regular", "Bold", "Italic", "BoldItalic"] as const)
+    .map(
+      (s) =>
+        `@font-face{font-family:'Infrabyx Paper Sans';font-weight:${s.startsWith("Bold") ? 700 : 400};` +
+        `font-style:${s.endsWith("Italic") ? "italic" : "normal"};` +
+        `src:url(data:font/ttf;base64,${bundledFont(s, "plex").bytes.toString("base64")})}`,
+    )
+    .join("");
 const badLook = (why: string) => new OfficeExportError("look_invalid", why);
 
 /** The page's families, what it embeds, and the rules that its look adds. */
@@ -229,7 +241,8 @@ function lookOf(o: PdfPageLook): {
     throw badLook("the style sheet has a <, a backslash, an @import, image-set() or src()");
   for (const [, address = ""] of css.matchAll(/url\(\s*['"]?([^)]{0,12})/gi))
     if (!/^data:/i.test(address)) throw badLook("an address in the style sheet is a data: one");
-  const own = (o.fonts ?? []).map((f) => {
+  const own = look.face === "plex" ? [plexRules()] : [];
+  for (const f of o.fonts ?? []) {
     if (!/^[A-Za-z][A-Za-z0-9 -]{0,59}$/.test(f.family)) throw badLook("the name of a typeface");
     if (!Number.isInteger(f.weight ?? 400) || (f.weight ?? 400) < 1 || (f.weight ?? 400) > 1000)
       throw badLook("the weight of a typeface is 1 to 1000");
@@ -238,12 +251,12 @@ function lookOf(o: PdfPageLook): {
       b.toString("hex", 0, 4)
     ];
     if (!kind) throw badLook("a typeface is WOFF2, TrueType or OpenType");
-    return (
+    own.push(
       `@font-face{font-family:'${f.family}';font-weight:${f.weight ?? 400};` +
-      `font-style:${f.style === "italic" ? "italic" : "normal"};` +
-      `src:url(data:font/${kind};base64,${b.toString("base64")})}`
+        `font-style:${f.style === "italic" ? "italic" : "normal"};` +
+        `src:url(data:font/${kind};base64,${b.toString("base64")})}`,
     );
-  });
+  }
   const families = [...new Set((o.fonts ?? []).map((f) => `'${f.family}',`))].join("");
   const colour =
     (look.colour ? `h1,h2,h3,h4,h5,h6{color:#${look.colour}}` : "") +
@@ -254,7 +267,7 @@ function lookOf(o: PdfPageLook): {
     ? `data:${look.logo.mime};base64,${Buffer.from(look.logo.bytes).toString("base64")}`
     : "";
   return {
-    faces: families + FACES[look.serif ? "serif" : "sans"],
+    faces: families + FACES[look.face],
     rules: own.join("") + colour + (look.logo ? logoRules(look) : "") + css,
     csp:
       (look.logo || css ? "; img-src data:" : "") + (own.length || css ? "; font-src data:" : ""),

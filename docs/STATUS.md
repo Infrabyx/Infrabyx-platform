@@ -84,7 +84,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   risk feed through the GRC port (guide §7oo). Two keys are longer than the Specification's, so that no message is lost (PR-087, #377).
 - **PR-LDC-91** (R1-D-690): the words and the link of a product on every notice, and `{{recipient_name}}` (guide §7pp).
 - **PR-LDC-90** (R1-D-691): the fill of a header row, the logo on every page, a cover page, the block of a status, pages that lie across and
-  the running texts of a DOCX (guide §7qq). IBM Plex Sans is question #383.
+  the running texts of a DOCX (guide §7qq). `look.face: "plex"` is the drawing of IBM Plex Sans (#383, R1-D-698).
 - **PR-UDF-165 and 167** (R1-D-692): the audit folder, Excel files and cover page of an archive; notes and a plain telephone number in a
   site's foot (guide §7rr).
 - **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
@@ -95,6 +95,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-085 and PR-086** (R1-D-694): only `AUDIT` and `REGULATED` are locked; the signed answer to an invitation to conciliate (guide §7tt).
 - **What a borrower asks of the lender, and the signed answers** (#386, R1-D-697): service requests, the revocation of a mandate, completed due
   diligence, requests under the data protection law and the reply to a complaint, in `REQUEST_EVENTS` (guide §7uu).
+- **IBM Plex Sans on a paper** (#383, R1-D-698): `look.face: "plex"`, four small files with the licence text, the rupee sign checked (guide §7qq).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
