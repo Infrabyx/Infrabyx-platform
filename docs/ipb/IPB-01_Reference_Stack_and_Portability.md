@@ -47,11 +47,11 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
-| IPB-01-01 | Pin Node.js **24.22.1** in `.nvmrc`, `package.json#engines.node` (`"24.22.1"`, exact, not a range), every Dockerfile `FROM node:24.22.1-bookworm-slim@sha256:<digest>`, the CI matrix (single entry `24.22.1`), and a Renovate rule that pins the `node` datasource to `24.22.1` and opens an upgrade PR only for the `24.x` security line. | PLATFORM | CI job `pin-check` greps all five locations and fails on mismatch. |
+| IPB-01-01 | Pin Node.js **24.22.3** (ADR-0017, 30 Nov 2026; 24.22.1 accepted alongside it until every product has moved) in `.nvmrc`, `package.json#engines.node` (`"24.22.3"`, exact, not a range; `"24.22.1 \|\| 24.22.3"` while both are accepted), every Dockerfile `FROM node:24.22.3-bookworm-slim@sha256:<digest>`, the CI matrix (single entry `24.22.3`; a second entry `24.22.1` while both are accepted), and a Renovate rule that pins the `node` datasource to `24.22.3` and opens an upgrade PR only for the `24.x` security line. *(v1.1, PR-055)* | PLATFORM | CI job `pin-check` greps all five locations and fails on mismatch. |
 | IPB-01-02 | Enable `engine-strict=true` in `.npmrc` so `pnpm install` refuses a non-matching Node. | PLATFORM | `pnpm install` on Node 22 exits non-zero. |
 | IPB-01-03 | Node **26.12.1** is adopted only via a dated ADR (`docs/adr/ADR-nnnn-node-26.md`) using the template in 01.4.1.4, after the dependency verification matrix passes, and not before **Q2 2027**. | PLATFORM | ADR present, approved by `PLT_RELEASE_MANAGER` and `PLT_SECURITY_OFFICER`, before any pin change merges. |
 | IPB-01-04 | Apply Node security releases within the IPB-02 patch SLA (critical 72 h). The October 2026 releases (24.22.1 / 26.12.1) are the floor. | PLATFORM | Renovate PR for `node` security line auto-labelled `security`; merge timestamp vs advisory timestamp within SLA. |
-| IPB-01-05 | Lock framework majors: pnpm 9, Turborepo, TypeScript strict, Next.js 16 (App Router, React 19), NestJS 11, Expo SDK 57 (mobile products), PostgreSQL 16 minimum (18 preferred), Drizzle ORM. Minor/patch upgrades flow through Renovate; a major upgrade requires an ADR. | PLATFORM | `pnpm-lock.yaml` and `package.json` ranges audited by the `deps-policy` CI job. |
+| IPB-01-05 | Lock framework majors: pnpm 10 (ADR-0002) *(v1.1, PR-036)*, Turborepo, TypeScript strict, Next.js 16 (App Router, React 19), NestJS 11, Expo SDK 57 (mobile products), PostgreSQL 16 minimum (18 preferred), Drizzle ORM. Minor/patch upgrades flow through Renovate; a major upgrade requires an ADR. | PLATFORM | `pnpm-lock.yaml` and `package.json` ranges audited by the `deps-policy` CI job. |
 | IPB-01-06 | PostgreSQL 14 or lower is forbidden in any environment after **12 Nov 2026** (PG14 EOL **[VERIFY: postgresql.org/support/versioning]**). | PLATFORM | Terraform variable validation and Compose image tags; `pg-version-check` job. |
 | IPB-01-07 | Prepare for NestJS 12 ESM: no `require()` cycles, `"type": "module"` dry-run passes in CI as a non-blocking job from Q1 2027. | PLATFORM | `esm-dry-run` job output archived per release. |
 
@@ -71,7 +71,7 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-01-14 | Every external service (cloud, SaaS, model provider, payment rail, messaging channel) is accessed only through a port listed in 01.4.4 or added through the port-registration process (01.4.4.0). | PRODUCT | `vendor-import` lint fails on any vendor SDK import outside `packages/connectors/`. |
-| IPB-01-15 | Each port has a reference adapter and at least two alternative adapters. At least one alternative is kept green in CI by the port contract test suite. | PLATFORM | `port-contract` job runs each port's contract tests against reference + ≥1 alternative (Testcontainers or vendor sandbox). |
+| IPB-01-15 | Each port has a reference adapter and at least two alternative adapters. At least one alternative is kept green in CI by the port contract test suite. For OBSERVABILITY the alternatives are OTLP backends behind one OpenTelemetry adapter. *(v1.1, PR-011)* | PLATFORM | `port-contract` job runs each port's contract tests against reference + ≥1 alternative (Testcontainers or vendor sandbox). |
 | IPB-01-16 | Each adapter instance declares `residency` and `max_data_class`. The routing layer refuses a call whose payload data class exceeds the adapter's `max_data_class` and fails closed (no fallback to a lower-residency adapter). | PLATFORM | Unit tests with REGULATED payloads against a GLOBAL adapter return `IPB-PORT-003`. |
 | IPB-01-17 | Each port exposes `health()` returning `{status: 'up'\|'degraded'\|'down', latency_ms, checked_at}`; the API `/health/ready` aggregates them and OBSERVABILITY_PORT records a gauge per adapter. | PLATFORM | Health endpoint contract test. |
 | IPB-01-18 | Failover between primary and secondary adapters follows the circuit-breaker settings in `provider_routing` (01.4.5). Failover never crosses a residency boundary and never crosses a data-class boundary. | PLATFORM | Chaos test: primary adapter forced to fail; secondary serves; REGULATED payload with GLOBAL secondary is rejected. |
@@ -126,11 +126,11 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 
 | Location | Content | Notes |
 |---|---|---|
-| `/.nvmrc` | `24.22.1` | Exact. No `lts/*`, no `v` prefix. |
-| `/package.json` | `"engines": {"node": "24.22.1", "pnpm": "9"}` | Root only; workspaces inherit. |
+| `/.nvmrc` | `24.22.3` | Exact. No `lts/*`, no `v` prefix. *(v1.1, PR-055)* |
+| `/package.json` | `"engines": {"node": "24.22.3", "pnpm": "10"}` | Root only; workspaces inherit. *(v1.1, PR-036, PR-055)* |
 | `/.npmrc` | `engine-strict=true`, `auto-install-peers=true`, `node-linker=isolated` | |
-| `apps/*/Dockerfile` | `FROM node:24.22.1-bookworm-slim@sha256:<digest>` in every stage | Digest obtained from Docker Hub at pin time and recorded in `infra/docker/BASE_IMAGES.md`. Renovate updates tag + digest together. |
-| `.github/workflows/ci.yml` | `strategy.matrix.node: ['24.22.1']` and `actions/setup-node@<sha>` with `node-version-file: .nvmrc` | Matrix has one entry on purpose; a second entry is added only during an ADR-approved upgrade window. |
+| `apps/*/Dockerfile` | `FROM node:24.22.3-bookworm-slim@sha256:<digest>` in every stage | Digest obtained from Docker Hub at pin time and recorded in `infra/docker/BASE_IMAGES.md`. Renovate updates tag + digest together. *(v1.1, PR-055)* |
+| `.github/workflows/ci.yml` | `strategy.matrix.node: ['24.22.3']` and `actions/setup-node@<sha>` with `node-version-file: .nvmrc` | Matrix has one entry on purpose; a second entry is added only during an ADR-approved upgrade window. *(v1.1, PR-055)* |
 | `renovate.json` | Rule set in 01.4.1.2 | |
 | `infra/helm/*/values.yaml` | `image.tag` is the application image tag, never a Node tag | Node version is baked into the image. |
 
@@ -199,13 +199,13 @@ Before any Node major changes, run and archive:
 Date: <YYYY-MM-DD>   Status: Proposed | Accepted | Superseded
 Deciders: PLT_RELEASE_MANAGER, PLT_SECURITY_OFFICER, owner
 ## Context
-Current pin 24.22.1 (EOL April 2028). Target <version> entered LTS on <date> [VERIFY: nodejs.org release schedule].
+Current pin 24.22.3 (EOL April 2028). Target <version> entered LTS on <date> [VERIFY: nodejs.org release schedule].
 ## Verification
 Link to the archived dependency verification matrix (01.4.1.3) run on <date>.
 ## Decision
 Change pin in all five locations in one PR; ring rollout per IPB-09 (internal → canary → 10% → 50% → all).
 ## Rollback
-Revert PR; images for 24.22.1 retained for 90 days.
+Revert PR; images for 24.22.3 retained for 90 days.
 ## Consequences
 Renovate rules updated; BASE_IMAGES.md updated; BOM regenerated.
 ```
@@ -323,7 +323,7 @@ A new port requires: an interface in `packages/contracts/ports/`, a contract tes
 Each entry: interface summary · reference adapter · alternatives · residency/data-class constraints · failover behaviour · health check · config keys. Config keys are under `int.<port>` unless stated.
 
 **IDENTITY**
-- Interface: `authenticate(assertion)`, `getUser(id)`, `provisionUser(spec)`, `linkFederation(userId, idp)`, `issueToken(claims, ttl)`, `verifyToken(jwt)`, `scimSync(ops)`.
+- Interface: `authenticate(assertion)`, `getUser(id)`, `provisionUser(spec)`, `linkFederation(userId, idp)`, `issueToken(claims, ttl)`, `verifyToken(jwt)`, `handleLogoutToken(jwt)` (OIDC back-channel logout), `revokeSessions(userId)`, `scimSync(ops)`. *(v1.1, PR-012)*
 - Reference: Keycloak 26.x (self-hosted in-cluster, OIDC + SAML + passkeys/WebAuthn L3 + MFA + SCIM 2.0).
 - Alternatives: Zitadel (self-hosted); Auth0 / Okta CIC (GLOBAL — INTERNAL data only, non-prod or staff-only); Microsoft Entra External ID (GLOBAL region selectable; **[VERIFY: India data boundary]**).
 - Residency: Identity data is CONFIDENTIAL; production adapter must be `IN`. Keycloak runs in ap-south-1; its database is the platform PostgreSQL.
@@ -343,9 +343,9 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 **STORAGE**
 - Interface: `put(key, body, meta)`, `putWithRetention(key, body, retainUntil, meta)`, `get(key)`, `presign(key, op, ttl)`, `delete(key)` (soft: tombstone + lifecycle), `list(prefix, cursor)`, `assertImmutable(key)`, `replicateTo(target, prefix)`.
 - Reference: Amazon S3 ap-south-1 with Object Lock (compliance mode) and S3 Replication to ap-south-2.
-- Alternatives: Azure Blob Storage (Central India) with immutable blob policies; Google Cloud Storage (asia-south1) with retention lock; MinIO (self-hosted or local) with WORM/object retention.
+- Alternatives: Azure Blob Storage (Central India) with immutable blob policies; Google Cloud Storage (asia-south1) with retention lock; self-hosted candidates SeaweedFS (Apache-2.0, S3 Object Lock including compliance mode) and Ceph RGW (bank on-premise), the production choice still open; MinIO for `local`, `dev` and `test` only. *(v1.1, PR-015)*
 - Residency: `IN` for all production buckets. REGULATED/SECRET buckets require `assertImmutable` support.
-- Failover: Reads fail over to the DR replica bucket after 3 failures; writes queue in QUEUE_PORT for up to 15 minutes, then surface `IPB-STOR-002` to the user with retry. No write failover across clouds (would break Object Lock continuity).
+- Failover: Reads fail over to the DR replica bucket after 3 failures; writes fail fast with `IPB-STOR-002` and the caller retries (outbox or upload session) *(v1.1, PR-014)*. No write failover across clouds (would break Object Lock continuity).
 - Health: `HEAD` on a canary object + lock configuration read.
 - Config: `int.storage.bucket.<class>`, `int.storage.region`, `int.storage.presign_ttl_seconds`, `int.storage.retention.<class>_days`, `int.storage.replication.target`.
 
@@ -404,7 +404,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Config: `int.secrets.provider`, `int.secrets.path_prefix`, `int.secrets.cache_seconds`.
 
 **KMS**
-- Interface: `encrypt(keyId, plaintext, aad)`, `decrypt(keyId, ciphertext, aad)`, `generateDataKey(keyId)`, `sign(keyId, digest, alg)`, `verify(...)`, `createTenantKey(tenantId)`, `scheduleKeyDeletion(keyId, days)`, `listAlgorithms()`.
+- Interface: `encrypt(keyId, plaintext, aad)`, `decrypt(keyId, ciphertext, aad)`, `generateDataKey(keyId)`, `sign(keyId, digest, alg)`, `verify(...)`, `createTenantKey(tenantId)`, `scheduleKeyDeletion(keyId, days)`, `listAlgorithms()`. Optional: `mac(keyId, message)` (HMAC-SHA256 under a key that never leaves the KMS, at most 4 KiB; AWS KMS `GenerateMac` with an `HMAC_256` key, Vault Transit `hmac`) and `createTenantMacKey(tenantId)` (a new MAC key per call, one per feed-key epoch); each fails closed like `sign`. *(v1.1, PR-061)*
 - Reference: AWS KMS (ap-south-1) with one customer-managed key per tenant for REGULATED fields (envelope encryption) and multi-region replica keys to ap-south-2.
 - Alternatives: Azure Key Vault Managed HSM; Google Cloud KMS; Vault Transit engine (self-hosted); PKCS#11 HSM adapter for on-premise bank deployments.
 - Residency: `IN`. Algorithm registry supports crypto-agility (`alg`, `key_id`, `cert_chain_ref` stored with every signature; PQC hybrid behind `crypto.pqc.sign_hybrid`).
@@ -415,26 +415,26 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 **EMAIL**
 - Interface: `send(message{to, template, vars, attachments, tags, idempotencyKey})`, `sendRaw(mime)`, `getStatus(messageId)`, `handleWebhook(payload)`, `verifyDomain(domain)` (for white-label brands), `suppress(address, reason)`.
 - Reference: Amazon SES (ap-south-1) with configuration sets per brand and DKIM/DMARC per `brand_pack.email_domain`.
-- Alternatives: Postmark; Resend; SendGrid; Mailgun; SMTP relay (Postfix) for on-premise; Mailpit for `local`.
-- Residency: Email bodies may contain CONFIDENTIAL data; transactional providers are GLOBAL unless an India region is confirmed. Rule: CONFIDENTIAL content goes as a secure link, never inline, so EMAIL adapters may be `GLOBAL` with `maxDataClass: INTERNAL`.
+- Alternatives: Brevo *(v1.1, PR-007)*; Postmark; Resend; SendGrid; Mailgun; SMTP relay (Postfix) for on-premise; Mailpit for `local`.
+- Residency: Email bodies may contain CONFIDENTIAL data; transactional providers are GLOBAL unless an India region is confirmed. Rule: CONFIDENTIAL content goes as a secure link, never inline, so EMAIL adapters may be `GLOBAL` with `maxDataClass: INTERNAL`. A GLOBAL provider receives the recipient address for delivery only, and only under a DPA (IPB-02 §02.4.3.1; `dpa_ref`, 01.4.5). *(v1.1, PR-013)*
 - Failover: Primary 5xx or reputation block → secondary provider for the same brand domain if DKIM is pre-provisioned there; otherwise queue and alert.
 - Health: Provider API ping + daily seed-list delivery test.
 - Config: `int.email.provider`, `int.email.from.<brand>`, `int.email.reply_to`, `int.email.dkim_selector`, `int.email.bounce_webhook_path`.
 
 **SMS**
 - Interface: `send(to, templateId, vars, {senderId, dltEntityId, idempotencyKey})`, `getStatus(id)`, `registerTemplate(dlt)`, `handleWebhook()`.
-- Reference: Exotel (DLT-compliant, India).
-- Alternatives: Kaleyra; MSG91; Gupshup; Twilio (international numbers only; GLOBAL); AWS SNS (India sender ID via DLT **[VERIFY]**).
-- Residency: SMS contains INTERNAL data (OTP, references), never REGULATED. Indian traffic must use DLT-registered templates and headers.
+- Reference: MSG91 (DLT-compliant, India). *(v1.1, PR-008)*
+- Alternatives: Gupshup SMS; Exotel; Kaleyra; Twilio (international numbers only; GLOBAL); AWS SNS (India sender ID via DLT **[VERIFY]**).
+- Residency: SMS contains INTERNAL data (OTP, references), never REGULATED. Indian traffic must use DLT-registered templates and headers. A GLOBAL provider receives the recipient number for delivery only, and only under a DPA (`dpa_ref`, 01.4.5). *(v1.1, PR-013)*
 - Failover: Provider error or DLR timeout > 60 s → secondary with the same DLT template mapping; OTP channel also offers email/WhatsApp fallback in UI.
 - Health: Balance/credit check + canary to a monitored number daily.
 - Config: `int.sms.provider`, `int.sms.dlt_entity_id`, `int.sms.sender_id.<brand>`, `int.sms.template_map`.
 
 **WHATSAPP**
 - Interface: `sendTemplate(to, templateName, lang, components, idempotencyKey)`, `sendSession(to, message)`, `uploadMedia(file)`, `getTemplateStatus(name)`, `submitTemplate(spec)`, `handleWebhook()`, `getConversationCost(category)`.
-- Reference: Meta WhatsApp Cloud API (direct).
-- Alternatives: Gupshup BSP; Exotel BSP; Infobip BSP; Twilio BSP (GLOBAL).
-- Residency: Message content INTERNAL; media may be CONFIDENTIAL → send as secure link. Meta processes globally; `maxDataClass: INTERNAL`. INR billing required by 31 Dec 2026; per-message pricing by template category since 1 Jul 2025 — the adapter exposes category and cost so OH8 can bill.
+- Reference: Gupshup BSP. *(v1.1, PR-008)*
+- Alternatives: Meta WhatsApp Cloud API (direct); Exotel BSP; Infobip BSP; Twilio BSP (GLOBAL).
+- Residency: Message content INTERNAL; media may be CONFIDENTIAL → send as secure link. Meta processes globally; `maxDataClass: INTERNAL`. A GLOBAL provider receives the recipient number for delivery only, and only under a DPA (`dpa_ref`, 01.4.5) *(v1.1, PR-013)*. INR billing required by 31 Dec 2026; per-message pricing by template category since 1 Jul 2025 — the adapter exposes category and cost so OH8 can bill.
 - Failover: BSP outage → alternative BSP only if the WABA is shared/migratable (usually not); otherwise fall back to SMS/EMAIL channel with notice. Template approval state is cached.
 - Health: Phone-number quality rating and messaging-tier fetch.
 - Config: `int.whatsapp.provider`, `int.whatsapp.waba_id.<brand>`, `int.whatsapp.phone_id.<brand>`, `int.whatsapp.template_namespace`, `int.whatsapp.webhook_verify_token` (secret).
@@ -588,7 +588,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Interface: `createRoom(caseId, participants, policy{recording, lobby, e2ee})`, `joinToken(roomId, userId, role)`, `startRecording(roomId)`, `stopRecording()`, `fetchRecording(roomId)` (pulls into STORAGE), `endRoom()`, `handleWebhook()`.
 - Reference: Self-hosted LiveKit (in-cluster, ap-south-1, TURN in India) for EQ hearings and FBX V-CIP.
 - Alternatives: Jitsi (self-hosted); Daily.co (GLOBAL — INTERNAL meetings only); Zoom Meeting SDK (GLOBAL; INTERNAL only); Microsoft Teams via WORKSPACE port (staff meetings).
-- Residency: Hearing recordings CONFIDENTIAL/REGULATED → `IN` self-hosted only. Recordings move to STORAGE with retention lock and a SHA-256 manifest (tamper-evident).
+- Residency: Hearing recordings CONFIDENTIAL/REGULATED → `IN` self-hosted only. Recordings move to STORAGE with retention lock in the class `REGULATED` and a SHA-256 manifest (tamper-evident). *(v1.1, PR-085)*
 - Failover: Secondary self-hosted region (ap-south-2) room creation; in-progress rooms are not migrated; the hearing runbook reschedules.
 - Health: Room create/destroy canary every 5 min.
 - Config: `int.video_meet.provider`, `int.video_meet.recording.default` (on for hearings), `int.video_meet.turn_servers`.
@@ -641,7 +641,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 **OBSERVABILITY**
 - Interface: `startSpan(name, attrs)`, `recordMetric(name, value, attrs)`, `log(level, msg, ctx)`, `aiTrace(op, attrs)` (OTel GenAI conventions, `gen_ai.provider.name` etc.), `exportConfig()`.
 - Reference: OpenTelemetry SDK → OTel Collector (in-cluster) → Grafana stack: Tempo (traces), Loki (logs), Mimir/Prometheus (metrics), Grafana dashboards; 180-day log retention in India (CERT-In) via Loki on S3 with Object Lock.
-- Alternatives: Datadog (GLOBAL; India site unavailable **[VERIFY: Datadog region list]** → INTERNAL telemetry only, logs must stay in India); Dynatrace; Elastic Observability (self-hosted); AWS CloudWatch/X-Ray (ap-south-1).
+- Alternatives (OTLP backends behind the one OpenTelemetry adapter, not further SDKs *(v1.1, PR-011)*): Datadog (GLOBAL; India site unavailable **[VERIFY: Datadog region list]** → INTERNAL telemetry only, logs must stay in India); Dynatrace; Elastic Observability (self-hosted); AWS CloudWatch/X-Ray (ap-south-1).
 - Residency: Logs are PII-scrubbed (IPB-02) and `IN`. Traces carry hashed IDs only.
 - Failover: Collector buffers to disk (up to 2 GB), drops metrics before logs; audit ledger is never dependent on OBSERVABILITY.
 - Health: Collector pipeline health + self-metrics.
@@ -700,11 +700,11 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Failover: Outbox buffering; leads are never lost (outbox is durable); UI shows "queued".
 - Config: `int.crm.oh3_url`, `int.crm.lead_sources_enabled`.
 
-Catalogue count: 42 primary ports (SPEECH counts once; GEO/MAPS once) plus 22 supplementary and product-specific ports in 01.4.4.3. Products add domain ports (for example FBX `BUREAU`, `AA_FIU`, `ULI_GATEWAY`; EQ `COURT_DATA`; LD `ECOURTS`) through 01.4.4.0.
+Catalogue count: 42 primary ports (SPEECH counts once; GEO/MAPS once) plus 32 supplementary and product-specific ports in 01.4.4.3 *(v1.1, PR-039, PR-046, PR-048, PR-049, PR-059, PR-063, PR-077)*. Products add domain ports (for example FBX `BUREAU`, `AA_FIU`, `ULI_GATEWAY`; EQ `COURT_DATA`; LD `ECOURTS`) through 01.4.4.0.
 
 #### 01.4.4.3 Supplementary ports registered by other IPB files
 
-The following ports are introduced by IPB-03 to IPB-10 and are registered here under 01.4.4.0. Each follows the common conventions in 01.4.4.1. "Internal" means the reference adapter is an in-process module of the same monolith and the alternative is the HTTP client to the Operations Hub (or vice versa), so the capability is portable between "built-in" and "group service" without code change.
+The following ports are introduced by IPB-03 to IPB-10 or by an ADR of the platform and are registered here under 01.4.4.0. Each follows the common conventions in 01.4.4.1. "Internal" means the reference adapter is an in-process module of the same monolith and the alternative is the HTTP client to the Operations Hub (or vice versa), so the capability is portable between "built-in" and "group service" without code change.
 
 | Port | Purpose | Reference adapter | Alternatives | Residency | Owner file |
 |---|---|---|---|---|---|
@@ -731,8 +731,18 @@ The following ports are introduced by IPB-03 to IPB-10 and are registered here u
 | AA_FIU | Account Aggregator FIU consent and data fetch (FBX, UDF via RE) | Sahamati-certified AA client (TSP) | Second TSP; direct AA API | IN | FBX v1.6 |
 | ULI_GATEWAY | RBI Unified Lending Interface data services (FBX) | ULI sandbox client [VERIFY onboarding] | none (flag OFF) | IN | FBX v1.6 |
 | DISBURSEMENT_RAIL | Disbursement and collection rails (FBX, UDF via RE accounts) | Bank API (IMPS/NEFT/UPI) through the RE's sponsor bank | PAYOUTS port adapters (RazorpayX, Cashfree Payouts); NACH/e-mandate processor | IN | FBX v1.6 |
+| CAPTCHA | Server-side validation of the challenge token of a public form; the token and the secret only | Cloudflare Turnstile | hCaptcha; in-memory fake | GLOBAL (max INTERNAL) | ADR-0004; tier 3; `int.captcha.` *(v1.1, PR-039)* |
+| DEVICE_ATTESTATION | Android Play Integrity and iOS App Attest checked on the server, bound to a nonce or the DPoP key | Google Play Integrity and Apple App Attest in one server-side adapter | in-memory fake | GLOBAL | ADR-0004; tier 2; `int.device_attestation.` *(v1.1, PR-039)* |
+| STATEMENT_ANALYSIS | Analyse bank statements held in STORAGE (FI data from AA_FIU or an uploaded statement), references and SHA-256s only | In-platform checksum summary until an analyser is chosen | Vendor-neutral HTTP analyser; fake | IN | ADR-0012 (UDF) *(v1.1, PR-046)* |
+| GRC | A product's link to a GRC system of record on the Ecosystem Spec §9.2 generic connector contract: pull obligations; push control test results, evidence, issues, incidents, return statuses and policy attestations; references, hashes, aggregate counts and masked sample ids only, never personal data | Generic §9.2 REST client to one configured counterparty | fake | IN | ADR-0013 (FBX) *(v1.1, PR-048)* |
+| FILE_TRANSFER | Exchange files with a counterparty over SFTP: list, get with a size cap, put without overwrite; the host key pinned, never trusted on first use; an India-hosted allow-list and public addresses only | SFTP (`ssh2`) | in-memory fake | IN | ADR-0014 *(v1.1, PR-049)* |
+| PLEDGE_DEP | A lender's pledge of demat securities at a depository (request, status, cancellation before acceptance, closure, invocation, the holdings statement), with Ecosystem Spec Part 7.3's states; holdings and account ids, never a PAN or Aadhaar number | CDSL's lender interface | NSDL e-pledge; fake | IN | ADR-0019 (FBX) *(v1.1, PR-059)* |
+| LIEN_RTA | A lender's lien on mutual fund units at the registrar (mark, status, revocation, invocation by redemption, the folio statement) | MF Central | CAMS, KFintech; fake | IN | ADR-0019 (FBX) *(v1.1, PR-059)* |
+| PRICE_FEED | The daily price files collateral is valued with (exchange bhavcopy, AMFI NAV, a bond valuer), each snapshot with the file's SHA-256 and own date | The exchange bhavcopy | AMFI NAV, a bond valuer; fake | IN | ADR-0019 (FBX) *(v1.1, PR-059)* |
+| STORAGE_TARGET | Deliver archives to storage a tenant owns (describe, verify residency, a canary write, put with a SHA-256 and write-once or a COMPLIANCE lock, head, list, retention); residency asked of the provider where it can answer and taken from the attested allow-list where it cannot; never SECRET | SFTP (through FILE_TRANSFER's client) | S3 in an Indian region; fake | IN | ADR-0020; tier 2 *(v1.1, PR-063)* |
+| MAILBOX | Read the messages of a mailbox, without any way to change it | IMAP over TLS | fake (Microsoft Graph not built) | IN | ADR-0021; tier 2 *(v1.1, PR-077)* |
 
-Product-specific ports (BUREAU, AA_FIU, ULI_GATEWAY, DISBURSEMENT_RAIL) are owned by the product that registers them and are listed here only so that names are unique across the group. *(rev. 26 Oct 2026)*
+Product-specific ports (BUREAU, AA_FIU, ULI_GATEWAY, DISBURSEMENT_RAIL, STATEMENT_ANALYSIS, GRC, PLEDGE_DEP, LIEN_RTA, PRICE_FEED *(v1.1, PR-046, PR-048, PR-059)*) are owned by the product that registers them and are listed here only so that names are unique across the group. *(rev. 26 Oct 2026)*
 
 Short code names used in other files (`APP_PORT`, `MSG_SMTP_PORT`, `OBS_METRICS_PORT`) are environment variables for TCP ports, not capability ports, and are catalogued in IPB-11.
 
@@ -759,6 +769,7 @@ defaults:
     CONFIDENTIAL: [IN, IN-ZR]
     REGULATED: [IN-ZR, IN]       # IN-ZR preferred; IN allowed where vendor contract has 24h deletion
     SECRET: [IN]
+  recipient_delivery: {allow_global: true}   # EMAIL, SMS, WHATSAPP: a GLOBAL adapter may receive the recipient, for delivery only
 ports:
   STORAGE:
     primary:
@@ -791,10 +802,13 @@ ports:
     circuit_breaker: {failure_threshold: 3, open_seconds: 60}
   PAYMENTS:
     primary:   {adapter: razorpay, residency: IN, max_data_class: REGULATED, secrets: secrets/prod/payments/razorpay}
-    secondary: {adapter: payu,     residency: IN, max_data_class: REGULATED, secrets: secrets/prod/payments/payu, mode: active_failover}
+    secondary: {adapter: "<configured secondary PA>", residency: IN, max_data_class: REGULATED, secrets: "secrets/prod/payments/<configured secondary PA>", mode: active_failover}
     failover_rule:
       success_rate_below: 0.8
       over_minutes: 10
+  EMAIL:
+    primary:   {adapter: ses,   residency: IN,     max_data_class: INTERNAL, secrets: secrets/prod/email/ses}
+    secondary: {adapter: brevo, residency: GLOBAL, max_data_class: INTERNAL, secrets: secrets/prod/email/brevo, mode: active_failover, dpa_ref: "<vad_ ID of the DPA>"}
 ```
 
 Schema rules enforced at load:
@@ -802,6 +816,8 @@ Schema rules enforced at load:
 - Every port in the manifest `ports` lists of loaded modules must have a `primary`.
 - `secondary.residency` must satisfy `residency_policy` for every data class up to `primary.max_data_class`; otherwise `mode` must be `none` (load error `IPB-PORT-005` if a REGULATED-capable primary has a GLOBAL secondary with failover enabled).
 - `secrets` values must be SECRETS paths (`secrets/<env>/…`), never literals.
+- A product routing file may only tighten `residency_policy`, never loosen it. *(v1.1, PR-013)*
+- A GLOBAL adapter of EMAIL, SMS or WHATSAPP must carry `dpa_ref` (the DPA in the Vendor Assurance Room), and is refused where `recipient_delivery.allow_global` is false. *(v1.1, PR-013)*
 - Changing `prod.routing.yaml` is a change-class **normal** change under IPB-09 with maker-checker; changing a `primary` adapter for STORAGE, KMS, IDENTITY or PAYMENTS is **normal + CAB**.
 
 ### 01.4.6 Database portability rules
@@ -832,7 +848,11 @@ Schema rules enforced at load:
 | Replication | S3 Replication (same-account cross-region) | Object replication (GRS not sufficient for lock continuity → use explicit replication) | Dual-region buckets or Storage Transfer Service | `mc mirror`/site replication |
 | Adapter method support | Full | Full | Full | Full |
 
-Rules: STORAGE adapters normalise all of the above to `putWithRetention` and `assertImmutable`. A bucket class is `AUDIT`, `REGULATED`, `CONFIDENTIAL`, `GENERAL`, `PUBLIC_ASSETS`; only `GENERAL` and `PUBLIC_ASSETS` may run without lock. Retention defaults: `AUDIT` 8 years, `REGULATED` per product retention rule (minimum 8 years for FBX/UDF loan records **[VERIFY: product-specific statutory retention]**), `CONFIDENTIAL` 1 year lock then lifecycle per tenant policy.
+Rules: STORAGE adapters normalise all of the above to `putWithRetention` and `assertImmutable`. A bucket class is `AUDIT`, `REGULATED`, `CONFIDENTIAL`, `GENERAL`, `PUBLIC_ASSETS`. `AUDIT` and `REGULATED` always run with a lock; `CONFIDENTIAL`, `GENERAL` and `PUBLIC_ASSETS` run without one. Retention defaults: `AUDIT` 8 years; `REGULATED` per product retention rule (minimum 8 years for FBX/UDF loan records **[VERIFY: product-specific statutory retention]**).
+
+A file that a law or a regulator requires to be kept is written to `REGULATED`, whatever its data class, and the product names the duty and its period in its retention rule. Every other customer file goes to `CONFIDENTIAL`. It is kept for as long as its purpose lasts, and is then removed by the lifecycle of the tenant's policy or by an approved erasure (IPB-02-24, IPB-02-80).
+
+A `CONFIDENTIAL` bucket keeps versioning on. Removing a version is a right of the erasure role alone: no role of the application, and no person in daily work, holds it. The copy in the second region stays. *(v1.1, PR-085)*
 
 ### 01.4.8 Containers and deploy
 
@@ -840,9 +860,9 @@ Rules: STORAGE adapters normalise all of the above to `putWithRetention` and `as
 
 ```dockerfile
 # syntax=docker/dockerfile:1.7
-FROM node:24.22.1-bookworm-slim@sha256:<digest> AS base
+FROM node:24.22.3-bookworm-slim@sha256:<digest> AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NODE_ENV=production
-RUN corepack enable && corepack prepare pnpm@9 --activate
+RUN corepack enable && corepack prepare pnpm@10 --activate
 
 FROM base AS deps
 WORKDIR /repo
@@ -950,8 +970,8 @@ Full definitions and promotion rules are in IPB-09 §09.4.3. Summary for portabi
 
 | Layer | Component | Version / service | Notes |
 |---|---|---|---|
-| Runtime | Node.js | 24.22.1 (bookworm-slim, digest-pinned) | IPB-D-01 |
-| Package manager | pnpm | 9.x via corepack | |
+| Runtime | Node.js | 24.22.3 (bookworm-slim, digest-pinned) | IPB-D-01 *(v1.1, PR-055)* |
+| Package manager | pnpm | 10.x via corepack | *(v1.1, PR-036)* |
 | Build | Turborepo, TypeScript (strict), Changesets | current minors | |
 | Web | Next.js 16.4.x, React 19.x | `apps/web`, `apps/public`, `apps/console` | Security feed subscribed |
 | API | NestJS 11.1.x, Drizzle ORM, Zod | `apps/api`, `apps/worker` | ESM dry-run from Q1 2027 |
@@ -975,9 +995,10 @@ Full definitions and promotion rules are in IPB-09 §09.4.3. Summary for portabi
 | Observability | OTel Collector → Grafana, Tempo, Loki (S3 lock, 180 d), Mimir | Grafana OnCall for alerts | |
 | Errors | GlitchTip/Sentry self-hosted | | |
 | Email | Amazon SES (ap-south-1), per-brand configuration sets | | |
-| SMS/Voice | Exotel | DLT | |
-| WhatsApp | Meta Cloud API | INR billing by 31 Dec 2026 | |
-| Payments | Razorpay (primary), PayU (secondary) | SAQ A | |
+| SMS | MSG91 | DLT | *(v1.1, PR-008)* |
+| Voice | Exotel | | |
+| WhatsApp | Gupshup BSP | INR billing by 31 Dec 2026 | *(v1.1, PR-008)* |
+| Payments | Razorpay (primary), the configured secondary PA | SAQ A | *(v1.1, PR-009)* |
 | AI | Bedrock (Claude) ap-south-1; Anthropic direct; Vertex AI asia-south1; Sarvam; Bhashini; vLLM on GPU node group | routing YAML | |
 | CI/CD | GitHub Actions (OIDC to AWS), cosign, CycloneDX, Renovate, Semgrep, ZAP, Trivy | | |
 | IaC | Terraform/OpenTofu, remote state S3 + lock | modules aws/azure/gcp | |
@@ -1006,7 +1027,7 @@ Whole-cloud exit (AWS → Azure or GCP): Terraform `envs/<product>/<env>` is re-
 
 | Key | Tier | Type | Default | Who may change | Maker-checker |
 |---|---|---|---|---|---|
-| `ipb.runtime.node_version` | PLATFORM | string | `24.22.1` | PLT_RELEASE_MANAGER (via ADR + PR only) | Yes |
+| `ipb.runtime.node_version` | PLATFORM | string | `24.22.3` *(v1.1, PR-055)* | PLT_RELEASE_MANAGER (via ADR + PR only) | Yes |
 | `ipb.region.primary` | PLATFORM | string | `ap-south-1` | PLT_SUPER_ADMIN (ADR) | Yes |
 | `ipb.region.dr` | PLATFORM | string | `ap-south-2` | PLT_SUPER_ADMIN (ADR) | Yes |
 | `int.routing.file` | PLATFORM | string | `infra/routing/<product>/<env>.routing.yaml` | deploy pipeline | n/a |
@@ -1061,10 +1082,12 @@ All keys are registered in `packages/config/registry.ts` before any code reads t
 | `IPB-PORT-005` | Invalid routing configuration | boot | `hlp.int.routing_invalid` |
 | `IPB-MOD-001` | Module manifest invalid | boot | `hlp.eng.manifest_invalid` |
 | `IPB-MOD-002` | Cross-module repository access detected at runtime | 500 | `hlp.eng.module_boundary` |
+| `IPB-MOD-003` | Mutation committed without an audit ledger entry *(v1.1, PR-005)* | 500 | `hlp.eng.ledger_required` |
 | `IPB-STOR-001` | Object not found | 404 | |
 | `IPB-STOR-002` | Write deferred (storage degraded) | 202 | `hlp.int.storage_deferred` |
 | `IPB-STOR-003` | Immutable object; modification refused | 423 | `hlp.int.immutable` |
 | `IPB-STOR-004` | Adapter cannot honour retention | 500 | |
+| `IPB-STOR-005` | Stored object failed its integrity check; read refused: the bytes do not match the SHA-256 recorded at write, or the checksum the store returns disagrees with them; `meta.reason` `hash_mismatch`; never retried, no bytes returned *(v1.1, PR-050)* | 500 | `hlp.int.storage_integrity` |
 | `IPB-IDN-001` | Token invalid or expired | 401 | |
 | `IPB-IDN-002` | Identity provider unavailable for new sessions | 503 | |
 | `IPB-AUTHZ-001` | Policy decision point unavailable; denied | 503 | |
@@ -1073,8 +1096,16 @@ All keys are registered in `packages/config/registry.ts` before any code reads t
 | `IPB-CACHE-001` | Cache degraded; conservative limits applied | (warning) | |
 | `IPB-ENV-001` | Seed profile refused in production | boot | `hlp.eng.seed_refused` |
 | `IPB-ENV-002` | Disallowed engine/host detected (e.g. Supabase in prod) | boot | |
+| `IPB-ENV-011` | Environment schema validation failed (IPB-11 §11.6; `IPB-ENV-003` to `-010` are listed there) *(v1.1, PR-002)* | exit 78 | |
 | `IPB-DB-001` | Extension not in whitelist | migration | |
 | `IPB-DB-002` | Engine-specific construct outside adapter | migration | |
+| `IPB-DB-003` | No database connection became free in time *(v1.1, PR-076)* | 503 | |
+| `IPB-UX-011` | Principal's role or tier does not permit this action *(v1.1, PR-005)* | 403 | |
+| `IPB-RULE-001` | Rule set invalid: a row is outside the CEL subset or the body fails its schema *(v1.1, PR-017)* | 422 | |
+| `IPB-RULE-002` | Rule set has no effective version *(v1.1, PR-017)* | 404 | |
+| `IPB-RULE-003` | Rule set version is not in the state this action needs *(v1.1, PR-017)* | 409 | |
+
+Error-code areas: `IPB-RULE` covers rule-set validation, evaluation and publish; `IPB-EXP` covers export job and archive runtime errors. *(v1.1, PR-017)*
 
 Products re-export as `<PRODUCT>-PORT-001` etc. without changing numbers.
 
@@ -1100,7 +1131,7 @@ Feature: Node version pin consistency
   Scenario: All five pin locations agree
     Given the repository at HEAD
     When the pin-check job reads .nvmrc, package.json engines, every Dockerfile FROM line, the CI matrix and renovate.json
-    Then every location resolves to "24.22.1"
+    Then every location resolves to "24.22.3"
     And every Dockerfile FROM line includes a sha256 digest
 
 @IPB-01-AT-02
@@ -1150,10 +1181,11 @@ Feature: Failover never crosses residency
 @IPB-01-AT-08
 Feature: Circuit breaker failover
   Scenario: PAYMENTS primary degraded
-    Given Razorpay sandbox returns 5xx for 6 consecutive createOrder calls
+    Given PAYMENTS is routed to Razorpay as primary and to a configured secondary
+    And Razorpay sandbox returns 5xx for 6 consecutive createOrder calls
     When a seventh checkout is requested
-    Then the order is created on PayU sandbox
-    And in.<product>.platform.AdapterFailedOver.v1 is emitted with from_adapter "razorpay" and to_adapter "payu"
+    Then the order is created on the sandbox of the configured secondary
+    And in.<product>.platform.AdapterFailedOver.v1 is emitted with from_adapter "razorpay" and to_adapter the configured secondary
 
 @IPB-01-AT-09
 Feature: Storage Object Lock
@@ -1241,7 +1273,7 @@ Feature: BOM generation
   Scenario: Release produces signed BOM
     Given a release candidate tag
     When bom-generate runs
-    Then docs/bom/<release>.cdx.json exists, is valid CycloneDX, lists node 24.22.1 and the PostgreSQL version, and has a cosign signature verifiable with the platform public key
+    Then docs/bom/<release>.cdx.json exists, is valid CycloneDX, lists node 24.22.3 and the PostgreSQL version, and has a cosign signature verifiable with the keyless identity (the GitHub OIDC issuer and the release workflow)
 
 @IPB-01-AT-19
 Feature: Secrets never from process.env in production
@@ -1272,5 +1304,5 @@ Feature: Provider swap drill
 | IPB-OI-01-08 | PostgreSQL 19 evaluation after GA; stay on 18 until then. **[VERIFY]** | PLT_RELEASE_MANAGER | `eng.db.pg19_eval` |
 | IPB-OI-01-09 | Statutory retention periods per product for REGULATED bucket class defaults (loan records, arbitral records, GRC evidence). **[COUNSEL]** | PLT_DPO | `int.storage.retention_rules_v2` |
 | IPB-OI-01-10 | PQC hybrid signing (ML-DSA) adoption once CCA/eMudhra issue certificates; KMS algorithm registry is ready. **[VERIFY]** | PLT_SECURITY_OFFICER | `crypto.pqc.sign_hybrid` |
-| IPB-OI-01-11 | On-premise/HSM deployment profile for bank clients (CloudNativePG + PKCS#11 + MinIO) as a fourth Terraform target `onprem/`. **[OWNER]** | FBX lead | `infra.target.onprem` |
+| IPB-OI-01-11 | On-premise/HSM deployment profile for bank clients (CloudNativePG + PKCS#11 + a self-hosted STORAGE candidate of 01.4.4.2 *(v1.1, PR-015)*) as a fourth Terraform target `onprem/`. **[OWNER]** | FBX lead | `infra.target.onprem` |
 | IPB-OI-01-12 | NestJS 12 ESM GA date; switch `eng.esm.dry_run_enabled` to blocking once GA is verified. **[VERIFY]** | PLT_RELEASE_MANAGER | `eng.esm.dry_run_enabled` |

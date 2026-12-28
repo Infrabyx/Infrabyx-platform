@@ -17,7 +17,7 @@
 
 ```
 infrabyx-platform/
-├─ CLAUDE.md, README.md, .nvmrc (24.22.1), .npmrc, pnpm-workspace.yaml, turbo.json, .changeset/
+├─ CLAUDE.md, README.md, .nvmrc (24.22.3), .npmrc, pnpm-workspace.yaml, turbo.json, .changeset/
 ├─ docs/
 │  ├─ ipb/                 ← the whole IPB folder (spec of record for this repo)
 │  ├─ ecosystem/           ← Ecosystem Spec v1.2
@@ -29,6 +29,10 @@ infrabyx-platform/
 │  ├─ audit/          hash-chained audit ledger, correction entries, nightly anchor (IPB-02)
 │  ├─ crypto/         the only crypto call-site; crypto-agility (IPB-02, IPB-12)
 │  ├─ rules/          GoRules ZEN + CEL wrapper behind RULES_PORT (IPB-01)
+│  ├─ regcalc/        pure decimal calculations for the regulated lending figures (APR, instalment schedules, default loss guarantee, LTV, early-warning scores, applicability), no I/O, with the owner's worked examples as oracles
+│  ├─ registers/      regulatory registers: a versioned, tenant-scoped row store with RLS, a retention trigger and maker-checker, driven by `contracts` `RegisterDefinition`
+│  ├─ returns-kernel/ pure writers and checkers for regulatory return files (the CIC commercial and consumer files, their fan-out and incremental files), driven by format packs
+│  ├─ returns-packs/  versioned, effective-dated format packs with citations and a SHA-256 manifest
 │  ├─ workflow/       Temporal helpers, maker-checker, approvals (IPB-01, IPB-07)
 │  ├─ notify/         NOTIFY_PORT fan-out: email, SMS, WhatsApp, push, in-app (IPB-01)
 │  ├─ connectors/     all vendor adapters, one sub-folder per port (IPB-01 §01.4.4)
@@ -36,15 +40,16 @@ infrabyx-platform/
 │  ├─ vidhi/          Vidhi kernel: skills, missions, schedules, autonomy, MCP server/client, notebooks (IPB-03)
 │  ├─ cms/            headless CMS module: pages, blocks, blog, vlog, resources, redirects, SEO (IPB-04)
 │  ├─ brand/          brand packs, Brand Studio, host map, display name, contrast guard (IPB-04)
-│  ├─ consent/        cookie CMP + consent ledger + marketing consent (IPB-04, IPB-05)
+│  ├─ consent/        cookie CMP + consent ledger + marketing consent + launch parts of marketing (IPB-04, IPB-05)
 │  ├─ hlp/            "i" glossary registry, help keys, CI lint, tours, tutorials (IPB-07)
 │  ├─ trust/          vendor assurance room mirror, Trust Centre, evidence packs (IPB-08)
 │  ├─ feedback/       feedback widget + idea board client (IPB-04)
 │  ├─ export/         <PRODUCT>-EXPORT-1.0 export map, golden-archive diff gate (IPB-09)
-│  ├─ ui/             shared React components (Next.js), design tokens per product, a11y primitives (IPB-06, IPB-07)
+│  ├─ ui/             shared React components (Next.js), design tokens per product (`@infrabyx/ui/tokens`), i18n formatters (`@infrabyx/ui/i18n`), a11y primitives (IPB-06, IPB-07)
 │  ├─ a11y/           journey registry, axe/Pa11y CI gates, accessibility settings (IPB-06)
 │  ├─ seed/           seed framework, profiles, SEED_CREDENTIALS loader, prod refusal (IPB-11)
-│  └─ testing/        port contract tests, Testcontainers helpers, NN test harness
+│  ├─ testing/        port contract tests, Testcontainers helpers, NN test harness
+│  └─ fakes/          in-memory port fakes and fixtures for fixture environments, without a test runner (IPB-01-15)
 ├─ apps/
 │  └─ reference/      a tiny "hello tenant" NestJS + Next.js app that uses every package — the integration test and the template products copy
 ├─ infra/
@@ -58,7 +63,7 @@ infrabyx-platform/
 
 | Phase | Name | Delivers | Sessions |
 |---|---|---|---|
-| PL0 | Repository and toolchain | Monorepo scaffold, Node 24.22.1, pnpm, Turborepo, Changesets, CI skeleton, `.npmrc` for GitHub Packages, CLAUDE.md, STATUS/DECISIONS | 2–3 |
+| PL0 | Repository and toolchain | Monorepo scaffold, Node 24.22.3 *(v1.1, PR-055)*, pnpm, Turborepo, Changesets, CI skeleton, `.npmrc` for GitHub Packages, CLAUDE.md, STATUS/DECISIONS | 2–3 |
 | PL1 | Core kernel | `contracts`, `config`, `tenancy`, `audit`, `crypto`, `seed`, `testing`; RLS lint; NN tests NN-01/02/45 pattern | 4–6 |
 | PL2 | Ports and reference adapters | `connectors` for Tier-0 ports (IDENTITY Keycloak, AUTHZ Cerbos, STORAGE S3+MinIO, QUEUE Redis/BullMQ, WORKFLOW Temporal, SECRETS AWS SM + Vault, KMS, EMAIL SES+Brevo, SMS, WHATSAPP, PAYMENTS Razorpay + one alternative, FEATURE_FLAG Unleash, OBSERVABILITY OTel); `provider_routing`; contract tests green for reference + one alternative each | 6–8 |
 | PL3 | Rules, workflow, notify, export | `rules`, `workflow` (maker-checker), `notify`, `export` (export map + golden archive gate) | 3–4 |
@@ -89,7 +94,7 @@ Zip the IPB folder (`Infrabyx Platform Baseline Standard v1.0`, including `_rese
 > I have attached `infrabyx-platform-spec.zip`. Unzip it and set up this repository as the shared platform for the Infrabyx products. Change nothing inside the uploaded files.
 > 1. Place the IPB folder at `docs/ipb/` (names unchanged) and the Ecosystem Spec at `docs/ecosystem/infrabyx-integration-spec-v1.2.md`.
 > 2. Read `docs/ipb/00_README.md`, `docs/ipb/IPB-14_Platform_Build_Runbook.md` in full, and the headings and requirement tables of IPB-01, IPB-02, IPB-03, IPB-04, IPB-07, IPB-09, IPB-10, IPB-11.
-> 3. Create `.nvmrc` (`24.22.1`), `pnpm-workspace.yaml`, `turbo.json`, `.changeset/config.json`, `.npmrc` configured for GitHub Packages under the scope `@infrabyx` using `${NODE_AUTH_TOKEN}` (never a literal token), `.gitignore` (node_modules, .env, .env.* except .env.example, *.local, SEED_CREDENTIALS.md, keys, .DS_Store), `.github/workflows/ci.yml` (the IPB-09 required-check list, initially allowed to pass on an empty workspace) and `.github/workflows/release.yml` (Changesets publish using the `NPM_PUBLISH_TOKEN` secret).
+> 3. Create `.nvmrc` (`24.22.3`), `pnpm-workspace.yaml`, `turbo.json`, `.changeset/config.json`, `.npmrc` configured for GitHub Packages under the scope `@infrabyx` using `${NODE_AUTH_TOKEN}` (never a literal token), `.gitignore` (node_modules, .env, .env.* except .env.example, *.local, SEED_CREDENTIALS.md, keys, .DS_Store), `.github/workflows/ci.yml` (the IPB-09 required-check list, initially allowed to pass on an empty workspace) and `.github/workflows/release.yml` (Changesets publish using the `NPM_PUBLISH_TOKEN` secret).
 > 4. Create the empty package folders listed in IPB-14 §14.2, each with `package.json` (name `@infrabyx/<name>`, version `0.0.0`, private: false, publishConfig registry GitHub Packages), `README.md` naming the IPB file that specifies it, `src/index.ts` and a placeholder test.
 > 5. Create `docs/STATUS.md` ("PL0 not started"), `docs/DECISIONS.md` (seeded with IPB-D-01…12), `docs/phases/README.md`, and `README.md` (what this repository is, the package list, how products install packages, how to run a session).
 > 6. Write `CLAUDE.md`: this repository implements the IPB as publishable packages; the spec of record is `docs/ipb/`, never edited; the phase plan is `docs/ipb/IPB-14_Platform_Build_Runbook.md` §14.3; every session starts by reading `CLAUDE.md`, `docs/STATUS.md`, `docs/ipb/00_README.md` and ends by updating `docs/STATUS.md`; every phase begins with a written plan `docs/phases/PLn-plan.md` approved by me before code and stops at the exit gate; small assumptions are logged in `docs/DECISIONS.md` and work continues, but anything on a locked list (payments, cryptography choices, data deletion, production configuration, Vidhi locked actions) stops and asks; every package ships with its IPB acceptance tests; every package change needs a Changeset; nothing is ever published from a branch other than `main`.

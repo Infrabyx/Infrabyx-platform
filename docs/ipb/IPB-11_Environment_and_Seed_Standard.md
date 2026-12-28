@@ -2,7 +2,7 @@
 
 > **Status:** Binding for LD, LDC, EQ, FBX, UDF, OH unless a product records an `IPB-DEV` deviation.
 > **Related:** IPB-01 (reference stack, `SECRETS` port, CI), IPB-02 (tenancy, identity, roles), IPB-03 (`AI_*` variables, model registry seed), IPB-04 (public website, Brand Studio host map), IPB-07 (settings tree — settings are not environment variables), IPB-08 (Trust Centre evidence), IPB-09 (engineering governance: CI, migrations, release), IPB-10 (API and event standard), IPB-12 (`fut.*` flags seeded OFF); Ecosystem Spec v1.2 §2 (identity), §5 (data classes).
-> **Owner decisions applied:** IPB-D-01 (Node 24.22.1), IPB-D-02 (ports, PostgreSQL only, Supabase database-only in non-prod), IPB-D-04 (seed credentials, super admin, production refuses seeds, forced password change + MFA), IPB-D-05 (modular monolith), IPB-D-06 (multi-provider AI), IPB-D-07 (payments neutral).
+> **Owner decisions applied:** IPB-D-01 (Node 24.22.3 *(v1.1, PR-055)*), IPB-D-02 (ports, PostgreSQL only, Supabase database-only in non-prod), IPB-D-04 (seed credentials, super admin, production refuses seeds, forced password change + MFA), IPB-D-05 (modular monolith), IPB-D-06 (multi-provider AI), IPB-D-07 (payments neutral).
 
 ## 11.1 Purpose and scope
 
@@ -74,11 +74,11 @@ Environment variables configure the *process*. Business settings (anything a ten
 | IPB-11-22 | `pnpm seed --profile <dev\|demo\|test\|load>` runs `packages/seed` with per-product seed modules. Refuses when `APP_ENV` ∈ {`prod`, `dr`, `pre-prod`} or when `SEED_ENABLED!=true`. *(rev. 26 Oct 2026)* | M | @IPB-11-AT-02. |
 | IPB-11-23 | Seeds are deterministic: a fixed `SEED_RANDOM_SEED` drives `@faker-js/faker` (locale `en_IN`) so re-runs produce identical IDs and names; ULIDs for seeded rows are derived from a namespace hash, not the clock. | M | Two runs produce byte-identical dumps (excluding timestamps marked volatile). |
 | IPB-11-24 | Seeds are idempotent: every row is upserted on a natural key; re-running changes nothing and reports `0 inserted / N unchanged`. | M | Second run diff is empty. |
-| IPB-11-25 | Synthetic data only: names from faker, PAN/Aadhaar/account numbers from format-valid generators marked with the test prefixes documented in `packages/seed/README` (e.g. PAN `ZZZPZ9999Z`, Aadhaar beginning `9999`, IFSC `TEST0000001`, mobile `+91 99999 0xxxx`); no real person, company, GSTIN or CIN. | M | Seed data passes a "no real identifier" validator (checks Verhoeff on Aadhaar must *fail* for seeded values; PAN fourth letter `Z`). |
+| IPB-11-25 | Synthetic data only: names from faker, PAN/Aadhaar/account numbers from format-valid generators marked with the test prefixes documented in `packages/seed/README` (e.g. PAN `ZZZZP9999Z` *(v1.1, PR-004)*, Aadhaar beginning `9999`, IFSC `TEST0000001`, mobile `+91 99999 0xxxx`); no real person, company, GSTIN or CIN. | M | Seed data passes a "no real identifier" validator (checks Verhoeff on Aadhaar must *fail* for seeded values; PAN fourth letter `Z`). |
 | IPB-11-26 | Seeded tenants in every product: **platform tenant** (`tnt_platform`, Infrabyx itself, holds super admin), **demo tenant** (`tnt_demo`, realistic volume for sales demos, brand pack "Demo Co"), **sandbox tenant** (`tnt_sandbox`, for API partners and automated tests; reset nightly in `demo`/`staging`). | M | Tenants exist after seed; sandbox reset job scheduled. |
 | IPB-11-27 | Personas per product are defined in `packages/seed/personas/<product>.ts` and match `SEED_CREDENTIALS.md` exactly (same emails, roles, tenants). | M | Cross-check test between personas file and the credentials file structure. |
 | IPB-11-28 | Profiles: `dev` (3 tenants, ~50 records per module, all personas); `demo` (3 tenants, ~2,000 records, narrative-consistent data for demos, dated relative to run day); `test` (minimal fixtures for CI, personas only, fast); `load` (sandbox tenant with ~1 M records for performance testing, requires `SEED_LOAD_CONFIRM=yes`). | M | Each profile runs within its time budget (`test` < 30 s, `dev` < 3 min). |
-| IPB-11-29 | Seeds set the settings registry (IPB-07) to documented defaults and register all `fut.*` flags (IPB-12) as OFF; they never set production-only settings. | M | Settings snapshot test. |
+| IPB-11-29 | Seeds set the settings registry (IPB-07) to documented defaults and register the `fut.*` flags (IPB-12) with an explicit OFF override in seeded environments, while the registry default stays as in IPB-12 §12.5 (several are ON, and `fut.ai-provenance-label` is locked ON) *(v1.1, PR-006)*; they never set production-only settings. | M | Settings snapshot test. |
 | IPB-11-30 | Seeds write the IPB-03 model registry with `CANDIDATE` rows (never `APPROVED`) and the prompt registry with the shipped prompt versions. | M | Registry state test. |
 | IPB-11-31 | Every seeded row carries `seed_profile` and `seed_run_id` columns (or a tag in metadata) so a `pnpm seed:purge --profile demo` can remove exactly what a profile created. Purge refuses in prod. | M | Purge leaves non-seed rows intact. |
 
@@ -86,7 +86,7 @@ Environment variables configure the *process*. Business settings (anything a ten
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
-| IPB-11-32 | Super admin `rjnprajapati@gmail.com` exists in every product with role `PLT_SUPER_ADMIN` in the platform tenant (IPB-D-04). In `local`/`dev`/`test`/`demo`/`staging` its password is generated like any other seed credential. In production the account is created by the identity bootstrap (not the seed) with a one-time invitation link, forced password change and mandatory MFA enrolment on first login. | M | @IPB-11-AT-03. |
+| IPB-11-32 | A super admin (address from `AUTH_SUPER_ADMIN_EMAIL`, set in each product's private configuration) *(v1.1, PR-016)* exists in every product with role `PLT_SUPER_ADMIN` in the platform tenant (IPB-D-04). In `local`/`dev`/`test`/`demo`/`staging` its password is generated like any other seed credential. In production the account is created by the identity bootstrap (not the seed) with a one-time invitation link, forced password change and mandatory MFA enrolment on first login. | M | @IPB-11-AT-03. |
 | IPB-11-33 | Test personas per product use the pattern `test.<persona>@<product>.test` where `<product>` ∈ {`lawdocs`, `ldc`, `equator`, `finbyx`, `udofin`, `ophub`}; `.test` is a reserved TLD (RFC 2606) so mail never leaves. | M | Email regex test. |
 | IPB-11-34 | Passwords: ≥ 24 characters from a CSPRNG (`crypto.randomBytes` → base62 plus two symbols from a safe set), unique per app and per persona, never reused across products or environments, never derived from the email. | M | Entropy and uniqueness tests over generated file. |
 | IPB-11-35 | `pnpm seed:credentials` generates `SEED_CREDENTIALS.md` from the template in 11.4.6, writes passwords into the seed vault via `SECRETS`, sets them on the identity provider (Keycloak admin API) for the seeded users, and prints only the file path and a count. It never prints a password to stdout, CI logs or telemetry. | M | CI log scan for any generated password → none. |
@@ -172,7 +172,7 @@ DB_SSL_CA_REF=                                 # secret:// ref to CA bundle when
 DB_POOL_MIN=2                                  # Pool minimum · req:opt · sens:C
 DB_POOL_MAX=20                                 # Pool maximum per instance · req:opt · sens:C
 DB_STATEMENT_TIMEOUT_MS=30000                  # Server-side statement timeout · req:opt · sens:C
-DB_MIGRATIONS_ROLE=app_migrator                # Role used by migration job (expand→migrate→contract) · req:all · sens:C
+DB_MIGRATIONS_ROLE=app_migrate                 # Role used by migration job (expand→migrate→contract) · req:all · sens:C
 DB_MIGRATIONS_PASSWORD=migrator                # Migration role password · req:all · sens:S
 DB_RLS_BYPASS_ROLE=                            # Must be EMPTY in prod; break-glass only via SECRETS · req:opt · sens:S
 DB_READ_REPLICA_URL=                           # Optional read replica URL · req:opt · sens:C
@@ -207,7 +207,7 @@ AUTH_MFA_REQUIRED_ROLES=PLT_SUPER_ADMIN,PLT_SECURITY_OFFICER,ORG_OWNER  # Roles 
 AUTH_PASSKEYS_RP_ID=localhost                  # WebAuthn RP ID · req:all · sens:C
 AUTH_PASSKEYS_ORIGINS=http://localhost:3001    # Allowed origins (related origins list, IPB-12 fut.passkeys-default) · req:all · sens:C
 AUTH_SCIM_BEARER_REF=                          # secret:// SCIM inbound token · req:opt · sens:S
-AUTH_SUPER_ADMIN_EMAIL=rjnprajapati@gmail.com  # Bootstrap super admin (IPB-D-04) · req:all · sens:C
+AUTH_SUPER_ADMIN_EMAIL=super.admin@example.test  # Bootstrap super admin (IPB-D-04); the address is set in private configuration · req:all · sens:C
 AUTH_BREAK_GLASS_ENABLED=false                 # Emergency local login path; must be false in prod · req:opt · sens:C
 
 # ---------- CERBOS / RULES_ ----------
@@ -220,13 +220,13 @@ RULES_GORULES_API_KEY=                         # API key if hosted · req:opt ·
 STORAGE_ADAPTER=s3                             # s3|azure_blob|gcs|minio · req:all · sens:C
 STORAGE_ENDPOINT=http://localhost:9000         # Endpoint (MinIO local; empty for AWS) · req:nonprod · sens:C
 STORAGE_REGION=ap-south-1                      # Bucket region · req:all · sens:C
-STORAGE_BUCKET_DOCS=ldc-docs-local             # Documents bucket (Object Lock in prod) · req:all · sens:C
+STORAGE_BUCKET_DOCS=ldc-docs-local             # Documents bucket (Object Lock in prod where its class is REGULATED) · req:all · sens:C
 STORAGE_BUCKET_PUBLIC=ldc-public-local         # Public assets (CMS media) · req:all · sens:C
 STORAGE_BUCKET_EXPORTS=ldc-exports-local       # Tenant exports · req:all · sens:C
 STORAGE_BUCKET_LOGS=ldc-logs-local             # 180-day CERT-In logs (WORM) · req:all · sens:C
 STORAGE_ACCESS_KEY_ID=minioadmin               # Access key; prod uses IAM role, leave empty · req:nonprod · sens:S
 STORAGE_SECRET_ACCESS_KEY=minioadmin           # Secret key · req:nonprod · sens:S
-STORAGE_OBJECT_LOCK_MODE=GOVERNANCE            # GOVERNANCE|COMPLIANCE for docs bucket · req:prod · sens:C
+STORAGE_OBJECT_LOCK_MODE=COMPLIANCE            # GOVERNANCE|COMPLIANCE for docs bucket · req:prod · sens:C
 STORAGE_PRESIGN_TTL_S=300                      # Presigned URL TTL · req:opt · sens:C
 STORAGE_KMS_KEY_REF=                           # secret:// or ARN of KMS key · req:prod · sens:S
 STORAGE_AV_SCAN_URL=http://localhost:3310      # ClamAV/ICAP scanner for uploads · req:all · sens:C
@@ -331,7 +331,7 @@ OBS_LOG_FORMAT=pretty                          # pretty|json; json in prod · re
 OBS_ERRORS_DSN=                                # Sentry-compatible DSN · req:opt · sens:S
 OBS_METRICS_PORT=9464                          # Prometheus scrape port · req:opt · sens:C
 OBS_LOG_RETENTION_DAYS=180                     # CERT-In 180-day minimum · req:all · sens:C
-OBS_AUDIT_HASH_CHAIN_KEY_REF=                  # secret:// HMAC key for audit ledger chain (IPB-02) · req:all · sens:S
+OBS_AUDIT_HMAC_KEY_REF=                        # secret:// HMAC key for ip_hash, ua_hash and hashed actor IDs; the ledger chain itself is unkeyed SHA-256 (IPB-02) · req:all · sens:S
 
 # ---------- FLAGS_ (FEATURE_FLAG_PORT; OpenFeature) ----------
 FLAGS_ADAPTER=file                             # file|unleash|flagsmith · req:all · sens:C
@@ -434,7 +434,7 @@ The generator fills `<<GENERATED>>` with CSPRNG passwords and never commits the 
 
 | Persona | Role | Email | Password | Tenant | Environments |
 |---|---|---|---|---|---|
-| Super admin | PLT_SUPER_ADMIN | rjnprajapati@gmail.com | <<GENERATED>> | platform | local, dev, test, demo, staging (prod: invitation link, not seeded) |
+| Super admin | PLT_SUPER_ADMIN | <AUTH_SUPER_ADMIN_EMAIL> | <<GENERATED>> | platform | local, dev, test, demo, staging (prod: invitation link, not seeded) |
 | Platform security officer | PLT_SECURITY_OFFICER | test.security@<product>.test | <<GENERATED>> | platform | local, dev, test, demo, staging |
 | Platform release manager | PLT_RELEASE_MANAGER | test.release@<product>.test | <<GENERATED>> | platform | local, dev, test, demo, staging |
 | Platform content editor | PLT_CONTENT_EDITOR | test.content@<product>.test | <<GENERATED>> | platform | local, dev, test, demo, staging |
@@ -511,8 +511,6 @@ Environment variables are not settings. The only settings this file introduces a
 
 | Code | Meaning | Exit / HTTP |
 |---|---|---|
-| `IPB-ENV-001` | Schema validation failed | exit 78 |
-| `IPB-ENV-002` | `SEED_PROFILE`/`SEED_ENABLED` present in prod/dr | exit 78 |
 | `IPB-ENV-003` | Literal secret in staging/demo/prod/dr | exit 78 |
 | `IPB-ENV-004` | Forbidden host (`localhost` etc.) in prod/dr URL | exit 78 |
 | `IPB-ENV-005` | Known development value refused | exit 78 |
@@ -521,6 +519,7 @@ Environment variables are not settings. The only settings this file introduces a
 | `IPB-ENV-008` | AI adapter region not India for India-resident adapter | exit 78 |
 | `IPB-ENV-009` | Secret reference could not be resolved | exit 78 |
 | `IPB-ENV-010` | Host map mismatch for public URLs | exit 78 |
+| `IPB-ENV-011` | Environment schema validation failed. `IPB-ENV-001` and `-002` have the meanings of IPB-01 §01.6.3 *(v1.1, PR-002)* | exit 78 |
 | `IPB-SEED-001` | Seed refused in production | CLI exit 1 |
 | `IPB-SEED-002` | Load profile without `SEED_LOAD_CONFIRM=yes` | CLI exit 1 |
 | `IPB-SEED-003` | Personas file and credentials template mismatch | CLI exit 1 |
@@ -593,7 +592,7 @@ Feature: Seeds refuse production and are idempotent
 Feature: Super admin and seeded users
   Scenario: Super admin exists in every product
     Given the dev profile is seeded for each of LD, LDC, EQ, FBX, UDF, OH
-    Then a user "rjnprajapati@gmail.com" with role PLT_SUPER_ADMIN exists in the platform tenant of each
+    Then a user with the address of AUTH_SUPER_ADMIN_EMAIL and role PLT_SUPER_ADMIN exists in the platform tenant of each
 
   Scenario: First production login forces change and MFA
     Given APP_ENV=prod and the identity bootstrap has invited the super admin
@@ -650,7 +649,7 @@ Feature: India-resident AI adapter regions
 7. Personas file matches the `SEED_CREDENTIALS.md` template rows.
 8. Synthetic-identifier validator wired into the seed pipeline.
 9. Sandbox nightly reset scheduled in demo/staging.
-10. Production identity bootstrap invites `rjnprajapati@gmail.com` with forced change + MFA; no seed runs in prod.
+10. Production identity bootstrap invites the super admin (address from `AUTH_SUPER_ADMIN_EMAIL`) *(v1.1, PR-016)* with forced change + MFA; no seed runs in prod.
 11. Environment ribbon visible in all non-prod UIs.
 12. `config.guard.passed` log line captured as Trust Centre evidence.
 

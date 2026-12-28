@@ -478,6 +478,7 @@ Mind maps are Mermaid `mindmap` blocks rendered client-side (IPB-13); slide outl
 | `ai.obs.run_retention_days` | PLATFORM | int | 180 | PLT_DPO | Yes |
 | `ai.mcp.server_enabled` | TENANT | bool | false | ORG_OWNER | Yes |
 | `ai.a2a.agent_card` | PLATFORM | bool | false | PLT_SUPER_ADMIN | Yes |
+| `trust.privacy.cross_border_ai_allowed` *(v1.1, PR-023)* | TENANT | bool | false | ORG_OWNER | Yes |
 | `ai.image.enabled` | TENANT | bool | true | ORG_ADMIN | No |
 | `ai.image.default_adapter` | PLATFORM | enum | `gemini_imagen` | PLT_CONTENT_EDITOR | No |
 | `ai.speech.default_stt` / `ai.speech.default_tts` | PLATFORM | enum | `bhashini` / `azure_speech_in` | PLT_RELEASE_MANAGER | No |

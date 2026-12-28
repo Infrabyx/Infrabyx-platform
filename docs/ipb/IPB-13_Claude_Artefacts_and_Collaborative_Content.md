@@ -127,7 +127,7 @@ flowchart LR
 | Mermaid block | `packages/cms` block `mermaid` | Block JSON in CMS; SVG fallback as `res_` | Client-side Mermaid with strict sanitiser; server SVG at publish | Drafts diagram from text (L1) |
 | Notebook → PPTX | `packages/vidhi/notebooks` + `packages/export` | `res_` PPTX + outline JSON | Download; preview images | Generates outline (L1); export on user click |
 | Exploratory dashboards | `rpt.dashboards` (reporting module) | Dashboard definition JSON per tenant; data via metric API | Chart library in `packages/ui` with data-table toggle | Proposes definition (L1) |
-| Interactive tutorials | `packages/tut` (Academy) | Artefact bundle as `res_`; scores in `tut.progress` | Sandboxed iframe | Suggests tutorial, summarises progress |
+| Interactive tutorials | `packages/hlp` (Academy) *(v1.1, PR-025)* | Artefact bundle as `res_`; scores in `tut.progress` | Sandboxed iframe | Suggests tutorial, summarises progress |
 | Animated explainers | `packages/hlp` | `res_` video + VTT + poster | `<video>` with captions; reduced-motion fallback | Drafts script (L1) |
 | Diagrams in KB | `packages/cms` | as Mermaid block | as above | L1 draft |
 
@@ -302,4 +302,4 @@ Feature: Design approval cited in PR
 | IPB-OI-13-03 | Exploratory dashboards metric allow-list per product and PII-safe aggregation thresholds (minimum group size). | PLT_DPO | `rpt.dashboards.enabled` |
 | IPB-OI-13-04 | Motion production pipeline (Lottie vs video) and Hindi caption workflow. | PLT_CONTENT_EDITOR | `hlp.motion.enabled` |
 | IPB-OI-13-05 | Whether Academy quizzes may issue certificates (if yes, wording to avoid implying professional competence). **[COUNSEL]** | PLT_LEGAL_REVIEWER | `tut.certificates.enabled` |
-| IPB-OI-13-06 | Design-system token export from Design artefacts into `packages/tokens` (automation feasibility). | Platform architect | `eng.design.token_sync` |
+| IPB-OI-13-06 | Design-system token export from Design artefacts into `@infrabyx/ui/tokens` *(v1.1, PR-025)* (automation feasibility). | Platform architect | `eng.design.token_sync` |

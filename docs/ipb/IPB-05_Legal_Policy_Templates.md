@@ -36,7 +36,7 @@ Drafting conventions used in the templates: plain English, second person ("you")
 |---|---|---|---|
 | IPB-05-01 | Every product publishes instances of templates 1, 2, 5, 6, 7, 8, 9, 10, 11 and 18 before its public site goes live. Templates 3 and 4 are mandatory where the product sells online. Template 12 where UGC is enabled; 13 where Resources are gated; 14 where a marketplace exists; 15, 16, 17 where business customers are onboarded. | M | AT-01 |
 | IPB-05-02 | Placement is binding: footer Legal column (all); checkout and plan-selection screens (3, 4 linked above the CTA; GST display per IPB-04-35); sign-up (1, 2, 6 linked next to the consent control; 18 texts inline); Settings › Privacy & consents › Legal documents in `apps/web` (all, with version history and the user's own acceptance records); resource gate (13); UGC editor (12); DPA request form (15); Trust Centre (11, 15, 16, 17); grievance page (7). | M | AT-02 |
-| IPB-05-03 | The parameter block below is the complete allowed set. All parameters resolve from the brand pack's `legal_entity`, `policy_set` params or registered settings. A template with an unresolved parameter cannot publish (`IPB-POL-001`). | M | AT-03 |
+| IPB-05-03 | The parameter block below is the complete allowed set. All parameters resolve from the brand pack's `legal_entity`, `policy_set` params or registered settings. A template with an unresolved parameter cannot publish (`IPB-POL-001`). The runtime variables of template 18 (`phone`, `nominee_name`, `data_items`, `lender_name`, `org_name`, `policy_name`, `date`, `reconsent`) are a separate allowed set *(v1.1, PR-028)*. | M | AT-03 |
 | IPB-05-04 | Each instance shows: title, `version_label` (semantic: `MAJOR.MINOR`), effective date, "last reviewed" date, a "what changed" summary, and a link to every prior version (immutable). | M | AT-04 |
 | IPB-05-05 | Material changes (MAJOR bump) to templates 1, 2, 3, 6, 12 set `reconsent_required=true`; the app shows a blocking-but-dismissible notice at next login with a diff summary and an explicit "I have read and agree" action for Terms-class documents, and a notice-only acknowledgement for Privacy-class documents (consent is purpose-based, not document-based [INTERP]); refusal of Terms leads to a read-only mode with export, never silent lock-out. | M | AT-05 |
 | IPB-05-06 | Notice period: MAJOR changes to templates 2 and 3 take effect no earlier than 30 days after publication for existing customers (`pol.notice_days`, default 30), with email notice through `NOTIFY_PORT`; MINOR changes (clarifications, contact details) are effective on publication. | M | AT-05 |
@@ -59,6 +59,7 @@ Drafting conventions used in the templates: plain English, second person ("you")
 | `{{registered_office}}` | brand pack | full postal address |
 | `{{corporate_office}}` | offices | optional |
 | `{{selling_entity_name}}`, `{{selling_entity_cin}}`, `{{selling_entity_gstin}}`, `{{selling_entity_address}}` | OH8 selling entity for the product | merchant of record placeholder |
+| `{{selling_entity_short}}` | policy set | short name of the selling entity *(v1.1, PR-028)* |
 | `{{product_name}}` | `brand.app_name` | "Udofin" or white-label name |
 | `{{product_code}}` | product | LD, LDC, EQ, FBX, UDF, OH |
 | `{{domain}}` | brand pack primary host | "lawdocs.in" |
@@ -66,6 +67,7 @@ Drafting conventions used in the templates: plain English, second person ("you")
 | `{{support_email}}`, `{{support_phone}}`, `{{support_hours}}` | footer | |
 | `{{dpo_name}}`, `{{dpo_email}}`, `{{dpo_address}}` | policy set | Data Protection Officer or "person able to answer questions" under DPDP s.8(9) [LAW] |
 | `{{grievance_officer}}`, `{{grievance_email}}`, `{{grievance_phone}}`, `{{grievance_address}}` | policy set | |
+| `{{escalation_officer}}` | policy set | the officer a grievance is escalated to *(v1.1, PR-028)* |
 | `{{nodal_officer}}` | policy set (UDF/FBX) | RBI nodal/principal nodal officer where required [VERIFY] |
 | `{{security_email}}` | policy set | security@ |
 | `{{refund_window_days}}` | plan setting | e.g., 7 |
@@ -514,7 +516,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 >
 > **4. Known limitations.** {{known_issues_table}} — columns: Area · Issue · WCAG criterion · Workaround · Target fix date. Third-party content (payment gateway pages, embedded videos, maps) may not fully conform; we choose vendors that commit to accessibility and provide alternatives.
 >
-> **5. Feedback and requests.** Email {{a11y_email}} or use the "Report a problem" control on any page (works without JavaScript). We acknowledge within 2 working days and aim to fix or provide an alternative within 10 working days. For documents, ask for an accessible format and we will provide one free of charge.
+> **5. Feedback and requests.** Email {{a11y_email}} or use the "Report a problem" control on any page (works without JavaScript). We acknowledge within 24 hours *(v1.1, PR-029)* and aim to fix or provide an alternative within 10 working days. For documents, ask for an accessible format and we will provide one free of charge.
 >
 > **6. Enforcement.** If you are not satisfied, use the Grievance Redressal Policy. You may also approach the Chief Commissioner for Persons with Disabilities or the State Commissioner under the RPwD Act 2016 [LAW].
 >
@@ -687,7 +689,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 
 ### Template 18 — Consent Manager and notice texts
 
-**Purpose.** Short, specific notices and consent strings for forms, sign-up, WhatsApp opt-in, marketing, cookies, and data-principal rights; each is a versioned string in `cms.consent_text` so the consent ledger can record exactly what was shown (DPDP Act s.5 notice content: data and purpose, how to exercise rights, how to complain [LAW]). **Where displayed.** Inline at the point of capture. **Rules.** Unticked boxes; one purpose per control; link to the Privacy Notice section; no bundling with Terms acceptance; plain Hindi versions.
+**Purpose.** Short, specific notices and consent strings for forms, sign-up, WhatsApp opt-in, marketing, cookies, and data-principal rights; each is a versioned string in `consent.text` *(v1.1, PR-026)* so the consent ledger can record exactly what was shown (DPDP Act s.5 notice content: data and purpose, how to exercise rights, how to complain [LAW]). **Where displayed.** Inline at the point of capture. **Rules.** Unticked boxes; one purpose per control; link to the Privacy Notice section; no bundling with Terms acceptance; plain Hindi versions.
 
 | Key | Text (English) | Notes |
 |---|---|---|
@@ -695,7 +697,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 | `consent.signup.privacy_notice` | "I have read the Privacy Notice. My account data will be used to provide {{product_name}}, secure my account and meet legal duties." | Notice acknowledgement; not a consent control |
 | `consent.marketing.email` | "Send me product updates and offers by email. I can unsubscribe any time." | Optional, unticked, separate ledger purpose |
 | `consent.marketing.whatsapp` | "Contact me on WhatsApp at {{phone}} for updates about my enquiry/account. Standard messaging terms of WhatsApp apply. Reply STOP to opt out." | Optional, unticked; template-category mapping (utility vs marketing) recorded; Meta Business policy requires opt-in [VERIFY current policy text] |
-| `consent.contact_form` | "We will use your details to respond to your enquiry. See our Privacy Notice (Contact enquiries)." | Notice; marketing needs separate control |
+| `consent.contact_form` | "{{product_name}} may use these details to reply to me, as the Privacy Notice explains." | Stands beside the box the person ticks; marketing needs separate control. Draft until the DPO and the legal reviewer approve it *(v1.1, PR-083)* |
 | `consent.resource_gate` | "We will email you the download link. Your details are used as described in the Privacy Notice (Resources)." plus optional `consent.marketing.email` | |
 | `consent.careers` | "Your application will be processed by {{entity_name}} HR for recruitment and kept for 12 months if unsuccessful. See Privacy Notice (Job applicants)." | |
 | `consent.cookie.banner` | "We use cookies to run this site and, with your consent, to understand usage and measure campaigns. Choose Accept all, Reject all or Manage. You can change your choice any time." | Equal buttons; region variants GDPR/CCPA |

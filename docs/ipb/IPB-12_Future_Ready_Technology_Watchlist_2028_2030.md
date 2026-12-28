@@ -2,7 +2,7 @@
 
 > **Status:** Binding for LD, LDC, EQ, FBX, UDF, OH unless a product records an `IPB-DEV` deviation.
 > **Related:** IPB-01 (reference stack, ports, release cadence), IPB-02 (security baseline: identity, consent, audit hash chain, data classes), IPB-03 (AI Gateway, MCP, provenance), IPB-07 (settings tree and flags), IPB-08 (Trust Centre, SBOM/AIBOM evidence), IPB-09 (engineering governance, release cadence), IPB-10 (API, webhooks, events), IPB-11 (`fut.*` seeded OFF), IPB-13 (artefacts; ADR format for adoption decisions); Ecosystem Spec v1.2 §2 (identity), §3 (events), §5 (data classes), consent part **[VERIFY: section number]**. Research basis: `/home/claude/work/research/R_FutureTech_2028_2030.md` and `R_Standards_Quick_Reference.md` (both 25 Oct 2026). Every date and figure below is taken from those notes; items they mark **[VERIFY]** keep that mark here.
-> **Owner decisions applied:** IPB-D-01 (Node 24.22.1 now; 26 via ADR not before Q2 2027), IPB-D-02 (ports with two or more adapters), IPB-D-05 (modular monolith), IPB-D-06 (multi-provider AI).
+> **Owner decisions applied:** IPB-D-01 (Node 24.22.3 now *(v1.1, PR-055)*; 26 via ADR not before Q2 2027), IPB-D-02 (ports with two or more adapters), IPB-D-05 (modular monolith), IPB-D-06 (multi-provider AI).
 
 ## 12.1 Purpose and scope
 
@@ -394,7 +394,7 @@ Each item: **What** · **Status/date (source)** · **Why / products** · **Trigg
 **F1. Node.js release cadence (24 LTS → 26 → annual from 27)**
 - What: Node 24 LTS to Apr 2028; Node 26 enters LTS Oct 2026 (EOL Apr 2029) **[VERIFY promotion date]**; from Node 27 one major per year (Current April, LTS October), ~30-month support; Oct 2026 security releases 24.22.1 / 26.12.1 / 22.23.4.
 - Status: Sources: https://nodejs.org/en/about/previous-releases ; https://dev.to/mr_manushukla/one-nodejs-release-a-year-from-2027-what-the-node-27-lts-change-means-for-your-upgrade-cadence-2fo3
-- Why: IPB-D-01 pins 24.22.1; 26 only via ADR not before Q2 2027. All products.
+- Why: IPB-D-01 pins 24.22.3 *(v1.1, PR-055)*; 26 only via ADR not before Q2 2027. All products.
 - Trigger: Node 26 LTS promotion confirmed; dependency verification green.
 - Flag: `fut.node26-runtime` (CI matrix entry, not a runtime flag).
 - Touchpoint: `.nvmrc`, `engines`, Dockerfile base, CI matrix, Renovate pin — all generated from one `runtime.json`.
