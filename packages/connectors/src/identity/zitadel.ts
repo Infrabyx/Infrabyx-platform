@@ -23,6 +23,7 @@ import {
   type IdentityPort,
   type IdentityProviderInfo,
   type IdentityProviderSpec,
+  type FoundIdentityUser,
   type IdentityUser,
   type PortHealth,
   type ProductRoleCatalogue,
@@ -210,7 +211,11 @@ interface ZUser {
   userId: string;
   state?: string;
   username?: string;
-  human?: { profile?: { displayName?: string }; email?: { email?: string } };
+  human?: {
+    profile?: { displayName?: string };
+    email?: { email?: string };
+    passwordChangeRequired?: boolean;
+  };
   machine?: unknown;
 }
 
@@ -380,7 +385,7 @@ export class ZitadelIdentity implements IdentityPort {
       organization: { orgId: this.o.orgId },
       username: spec.email,
       profile: { givenName: spec.displayName, familyName: "-", displayName: spec.displayName },
-      email: { email: spec.email, isVerified: false },
+      email: { email: spec.email, isVerified: spec.emailVerified === true },
       ...(spec.password
         ? { password: { password: spec.password.value, changeRequired: spec.password.temporary } }
         : {}),
@@ -408,6 +413,32 @@ export class ZitadelIdentity implements IdentityPort {
     await this.api("POST", `/v2/users/${id}/password`, {
       newPassword: { password, changeRequired: temporary },
     });
+  }
+
+  /** An account by its address, in one tenant (PR-LDC-92). */
+  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
+    const email = q.email.trim().toLowerCase();
+    if (!email) return undefined;
+    const r = await this.api<{ result?: ZUser[] }>("POST", "/v2/users", {
+      queries: [
+        { emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS_IGNORE_CASE" } },
+      ],
+    });
+    const hit = (r.result ?? []).filter((u) => u.human?.email?.email?.toLowerCase() === email);
+    if (hit.length > 1) this.fail(409, "more than one account with the address");
+    const u = hit[0];
+    if (!u) return undefined;
+    if (!q.tenantId || (await this.metadata(u.userId, "tenant_id")) !== q.tenantId)
+      throw new PortError("IPB-IDN-001", "IDENTITY", {
+        adapter: "zitadel",
+        detail: "the user is not in the tenant",
+        meta: { reason: "tenant_mismatch", definite: true },
+      });
+    return {
+      id: u.userId,
+      enabled: u.state !== "USER_STATE_INACTIVE",
+      passwordPending: u.human?.passwordChangeRequired === true,
+    };
   }
 
   async getUser(id: string): Promise<IdentityUser> {
@@ -714,7 +745,8 @@ export class ZitadelIdentity implements IdentityPort {
     for (const op of ops) {
       const externalId = op.op === "create" ? op.user.externalId : op.externalId;
       try {
-        if (op.op === "create") await this.provisionUser(op.user);
+        // A directory's word that an address is verified is no proof (PR-LDC-92).
+        if (op.op === "create") await this.provisionUser({ ...op.user, emailVerified: false });
         else {
           const id = scimUserId(this.o.orgId, op.externalId);
           await this.api("GET", `/v2/users/${id}`);
