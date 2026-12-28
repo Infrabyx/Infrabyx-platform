@@ -4048,3 +4048,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (many QR codes, or a long list):** one code is at most 177 by 177 modules and a document has at most 100. A list reads 200 duties at a time until its page is full. **Accepted:** for somebody who may see hardly anything in a very large workspace that takes a while; the guide asks for `until` or `ownerId`.
 - **I (`openResetsOf`):** it reads inside one tenant and checks no right of the caller; the product passes only accounts that the caller may see. At most 1,000.
 - **T (the day of a report):** only names of the IANA list are taken as a zone, and the value is a parameter, never part of the SQL text.
+
+### 3.377 The account of an invited person, and a lost second factor (PR-LDC-92; R1-D-687)
+
+- **S (somebody claims an address that is not theirs):** `emailVerified` is false unless the product says that it proved the address. A directory cannot say so: `scimSync` stores false whatever it sends. **Accepted:** the port takes the product's word.
+- **I (who has an account):** `findUser` answers inside one tenant and refuses an address of another one, without its tenant or id. An account without a tenant is refused too. **Accepted:** the refusal says that the address is in use somewhere; the guide asks for the proof of the address first, and for one answer to every visitor.
+- **E (`resetFactors` as a way around the second factor):** whoever holds the password sets up the new factor. The port cannot see an approval, so its description and the guide ask for one by two people, neither of them the person, and for a message to the person. It refuses a person of another tenant. **Accepted:** a product that calls it without an approval weakens its own sign-in; the call is optional and no endpoint of ours offers it.
+- **E (a moment without a factor):** the new factor is asked for before the old ones go. The sessions end last, also when a removal failed, so a sign-in with an old factor meanwhile ends too.
+- **T (an old password chosen again):** the password and its history stay; a live test on Keycloak looks at both.
+- **D (nobody can sign in any more):** refused where neither a password nor a linked provider would be left.

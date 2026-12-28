@@ -342,7 +342,16 @@ describe("@IPB-01-15 IDENTITY hermetic leg: zitadel v4.19.5", () => {
           expect(await p.requireSecondFactor!({ sub: id, tid: "tnt_a" }, ["ORG_ADMIN"])).toEqual({
             asked: false,
           });
+          // The account by its address, in its own tenant only (PR-LDC-92 (2)).
+          const found = { email: user.toUpperCase(), tenantId: "tnt_a" };
+          expect(await p.findUser!(found)).toEqual({ id, enabled: true, passwordPending: true });
+          await expect(p.findUser!({ ...found, tenantId: "tnt_b" })).rejects.toMatchObject({
+            code: "IPB-IDN-001",
+            meta: { reason: "tenant_mismatch" },
+          });
+          expect(await p.findUser!({ ...found, email: `no-${user}` })).toBeUndefined();
           await p.setPassword(user, generateSeedPassword(), false);
+          expect(await p.findUser!(found)).toMatchObject({ passwordPending: false });
         },
       },
       {

@@ -66,6 +66,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 - **Keycloak group walk in `requireMfaEnrolment` (owner answer #138 (4); R1-D-185):** before any tenant grants a product MFA floor role through a Keycloak group, the sweep must also walk the realm's groups (and their sub-groups) and treat their members as holders. Until it is built the platform assigns realm roles directly and guide §7bt tells products not to grant a floor role through a group. Raise it when a product asks for group grants.
 
+## Eightieth session (28 Dec 2026, owner chat)
+
+**What was done**
+
+- **PR-LDC-92** (R1-D-687): a proved address, an account found by its address inside one tenant, and the reset of another person's second
+  factor after the product's own approval by two people (guide §7nn).
+
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
 **Where it stands.** The owner's answers to #368 to #376 are recorded, and everything of the order of 26 December, night, is on `main` and released with run 825. No pull request is open. No erasure and no import store is turned on.

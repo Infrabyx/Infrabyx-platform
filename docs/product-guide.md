@@ -4484,6 +4484,35 @@ await duties.add(ctx, {
 
 **External reads by India's day (PR-LDC-87).** `audit.externalReadSummary(ctx, "2026-12-26", { timeZone: "Asia/Kolkata" })`. Without `timeZone` the day is UTC, as before. `+05:30` and `IST` are refused, because the database reads both as something else.
 
+## 7nn. The account of an invited person, and a lost second factor (minor of `contracts`, `connectors`; PR-LDC-92; R1-D-687)
+
+No migration, no setting. The adapter's service account needs no new right.
+
+```ts
+// The person opened the invitation's one-time link, so the address is proved.
+const known = await identity.findUser?.({ email, tenantId }); // undefined: nobody has it
+if (!known)
+  await identity.provisionUser({
+    ...person,
+    password: { value, temporary: true },
+    emailVerified: true,
+  });
+else if (known.passwordPending) await identity.setPassword(email, value, true); // opened, never used
+
+// The last step of your own approval by two people, neither of them the person.
+await identity.resetFactors?.({ sub, tid }, { roles }); // { removed, sessionsEnded }
+```
+
+- **`emailVerified: true`** only after your own proof: a one-time link was opened, or a code was typed. Never from a list, a form or a directory. `scimSync` ignores it.
+- **`findUser`** refuses an address that belongs to another tenant with `IPB-IDN-001` and `meta.reason: "tenant_mismatch"`. Both answers tell who has an account. Ask only after the proof, or for an administrator of that tenant, and give a visitor the same answer in every case.
+- **`passwordPending`** is also true after a temporary password for a forgotten one. It does not prove that an account was never used.
+- **`resetFactors`** asks for a new factor, removes every old one and the recovery codes, and ends the sessions. The password and its history stay. Pass the roles that only you know, so that the right kind of factor is asked for.
+  - The port cannot see your approval. **Without two people it is a way around the second factor:** whoever has the password then sets up the new one. Write the reason in your ledger, and tell the person.
+  - `last_factor`: nothing would be left to sign in with. Set a temporary password first.
+  - After an error call it again. Factors that are gone already are no error.
+- **Zitadel** has no `resetFactors`; the call is absent, so refuse with a message of your own.
+- **LawDocsComply:** `sign-in-accounts.ts` can go. Your `holder(email)`, which asks for the tenant of an address, stays yours: the port names no other tenant.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
