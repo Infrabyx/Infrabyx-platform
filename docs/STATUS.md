@@ -98,6 +98,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   diligence, requests under the data protection law and the reply to a complaint, in `REQUEST_EVENTS` (guide §7uu).
 - **IBM Plex Sans on a paper** (#383, R1-D-698): `look.face: "plex"`, four small files with the licence text, the rupee sign checked (guide §7qq).
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
+- **Archives that only the lender can open** (#384, R1-D-700): sealed to the lender's certificate, approved by two people, after a test file that the
+  lender opens. A lost key makes the archives unreadable for everybody (guide §7vv).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
 

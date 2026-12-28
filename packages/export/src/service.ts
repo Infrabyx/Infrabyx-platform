@@ -69,6 +69,7 @@ import type {
 import type {
   KmsPort,
   StoragePort,
+  StorageTargetObject,
   StorageTargetPort,
   StorageTargetPurpose,
 } from "@infrabyx/contracts/ports";
@@ -82,11 +83,15 @@ import {
   encodeKmsContext,
   hashedActorId,
   newId,
+  SealCertificateError,
   randomBytes,
+  readSealCertificate,
+  sealForCertificate,
   sha256Hex,
   signDetachedJws,
   spkiToEs256Jwk,
   toBase64Url,
+  toHex,
   type SecretKey,
 } from "@infrabyx/crypto";
 import {
@@ -437,6 +442,18 @@ export interface StorageTargetRecord {
   region: string | null;
   writeOnce: string | null;
   residencyCheckedAt: Date | null;
+  /** The certificate archives are sealed for (R1-D-700); null where they go as they are. */
+  seal: StorageTargetSeal | null;
+}
+export interface StorageTargetSeal {
+  /** SHA-256 of the certificate: the people who approve compare it with what the tenant reads out. */
+  fingerprint: string;
+  /** After it nothing is delivered. Register a target with a new certificate before then. */
+  notAfter: Date;
+  /** The sealed test file, once `activateTarget` has written it. */
+  testPath: string | null;
+  /** When the tenant proved that it can open the test file. */
+  confirmedAt: Date | null;
 }
 
 /** What `registerTarget` takes. */
@@ -448,6 +465,12 @@ export interface StorageTargetInput {
   dataClasses: readonly DataClass[];
   settings?: Record<string, unknown>;
   secretRef?: string | null;
+  /**
+   * The tenant's certificate, PEM (RSA, 3072 bits or more). Each archive is then sealed for it, and
+   * only the tenant's private key opens it: **a lost key makes the delivered archives unreadable for
+   * everybody**. The target becomes ACTIVE after `confirmSealedTarget`.
+   */
+  sealCertificate?: string;
 }
 
 /** One delivery of an archive to a target. */
@@ -461,6 +484,8 @@ export interface ExportDelivery {
   path: string | null;
   sha256: string;
   remoteSha256: string | null;
+  /** SHA-256 of the sealed file as it was sent; null where the archive went as it is. */
+  sealedSha256: string | null;
   errorCode: string | null;
 }
 
@@ -2922,6 +2947,14 @@ export class ExportService {
       region: (r.region as string | null) ?? null,
       writeOnce: (r.write_once as string | null) ?? null,
       residencyCheckedAt: (r.residency_checked_at as Date | null) ?? null,
+      seal: r.seal_fingerprint
+        ? {
+            fingerprint: r.seal_fingerprint as string,
+            notAfter: r.seal_not_after as Date,
+            testPath: (r.seal_test_path as string | null) ?? null,
+            confirmedAt: (r.seal_confirmed_at as Date | null) ?? null,
+          }
+        : null,
     };
   }
 
@@ -2952,6 +2985,8 @@ export class ExportService {
       throw new IpbError(t.purpose === "REGULATORY_SUBMISSION" ? "IPB-EXP-014" : "IPB-EXP-013", {
         meta: { reason: "target_purpose", purpose: t.purpose },
       });
+    if (t.seal && t.seal.notAfter <= new Date())
+      throw new IpbError("IPB-EXP-013", { meta: { reason: "seal_not_valid_now" } });
     return t;
   }
 
@@ -2974,6 +3009,15 @@ export class ExportService {
         detail: "a target receives PUBLIC, INTERNAL, CONFIDENTIAL or REGULATED; never SECRET",
         meta: { reason: "target_data_class" },
       });
+    let seal: { certificate: string; fingerprint: string; notAfter: Date } | null = null;
+    if (input.sealCertificate !== undefined)
+      try {
+        const c = readSealCertificate(input.sealCertificate);
+        seal = { certificate: input.sealCertificate, ...c };
+      } catch (e) {
+        if (!(e instanceof SealCertificateError)) throw e;
+        throw new IpbError("IPB-EXP-013", { meta: { reason: `seal_${e.reason}` } });
+      }
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -2989,14 +3033,17 @@ export class ExportService {
             dataClasses: classes,
             settings: input.settings ?? {},
             secretRef: input.secretRef ?? null,
+            ...(seal ? { sealFingerprint: seal.fingerprint } : {}),
           },
-          summary: `Register the ${input.purpose} storage target ${input.name} (${input.adapter}) for ${classes.join(", ")}`,
+          summary:
+            `Register the ${input.purpose} storage target ${input.name} (${input.adapter}) for ${classes.join(", ")}` +
+            (seal ? `, sealed for the certificate with SHA-256 ${seal.fingerprint}` : ""),
         });
         await tx.query(
           `insert into export.storage_target
              (id, tenant_id, name, adapter, purpose, data_classes, settings, secret_ref,
-              approval_id, created_by)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+              approval_id, created_by, seal_certificate, seal_fingerprint, seal_not_after)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
           [
             id,
             ctx.tenantId,
@@ -3008,6 +3055,9 @@ export class ExportService {
             input.secretRef ?? null,
             approvalId,
             ctx.principal.id,
+            seal?.certificate ?? null,
+            seal?.fingerprint ?? null,
+            seal?.notAfter ?? null,
           ],
         );
         await this.o.audit.record(tx, {
@@ -3019,6 +3069,7 @@ export class ExportService {
             purpose: input.purpose,
             data_classes: classes,
             approval_id: approvalId,
+            ...(seal ? { seal_fingerprint: seal.fingerprint } : {}),
           },
         });
         return { targetId: id, approvalId };
@@ -3065,20 +3116,34 @@ export class ExportService {
   /**
    * Make an approved target ACTIVE: its residency in India and a canary write are verified first
    * (§12.2), then the approval is used and `StorageTargetConnected` published. An ORG_OWNER.
+   *
+   * A target with a certificate stays PENDING: this writes a sealed test file with a code in it
+   * (`seal.testPath`), and `confirmSealedTarget` makes the target ACTIVE. Call it again for a new file.
    */
   async activateTarget(ctx: KernelContext, targetId: string): Promise<StorageTargetRecord> {
     const approvals = this.o.approvals;
     if (!approvals || !this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
-    const t = await this.o.kernel.read(ctx, async (tx) => {
+    const { t, certificate, approvalId } = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<Record<string, unknown>>(
         "select * from export.storage_target where id = $1",
         [targetId],
       );
-      if (!r.rows[0]) throw new NotFoundError("storage target");
-      return ExportService.targetOf(r.rows[0]);
+      const row = r.rows[0];
+      if (!row) throw new NotFoundError("storage target");
+      return {
+        t: ExportService.targetOf(row),
+        certificate: row.seal_certificate as string | null,
+        approvalId: row.approval_id as string,
+      };
     });
     if (t.state !== "PENDING")
       throw new IpbError("IPB-EXP-013", { meta: { reason: "target_not_pending", state: t.state } });
+    // Before anything is written into the tenant's storage.
+    if (t.seal) {
+      const { state } = await approvals.get(ctx, approvalId);
+      if (state !== "approved" && state !== "executed")
+        throw new IpbError("IPB-EXP-013", { meta: { reason: "target_not_approved" } });
+    }
     const port = await this.openTarget(t);
     const description = await port.describe();
     const residency = await port.verifyResidency();
@@ -3088,11 +3153,16 @@ export class ExportService {
         meta: { reason: `residency_${residency.reason ?? "not_in"}` },
       });
     const canary = await port.testWrite();
+    const test = t.seal ? await this.writeSealedTest(port, t, t.seal, certificate as string) : null;
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const r = await tx.query<{ approval_id: string; state: string }>(
-          "select approval_id, state from export.storage_target where id = $1 for update",
+        const r = await tx.query<{
+          approval_id: string;
+          state: string;
+          seal_code_sha256: string | null;
+        }>(
+          "select approval_id, state, seal_code_sha256 from export.storage_target where id = $1 for update",
           [targetId],
         );
         const row = r.rows[0];
@@ -3101,17 +3171,23 @@ export class ExportService {
           throw new IpbError("IPB-EXP-013", {
             meta: { reason: "target_not_pending", state: row.state },
           });
-        const { payload } = await approvals.consumeIn(
-          tx,
-          row.approval_id,
-          EXPORT_TARGET_REGISTER_ACTION,
-        );
-        if (payload.targetId !== targetId) throw new NotFoundError("storage target");
+        // A second test file of a sealed target: its approval was used with the first one.
+        if (row.seal_code_sha256 === null) {
+          const { payload } = await approvals.consumeIn(
+            tx,
+            row.approval_id,
+            EXPORT_TARGET_REGISTER_ACTION,
+          );
+          if (
+            payload.targetId !== targetId ||
+            (payload.sealFingerprint ?? null) !== (t.seal?.fingerprint ?? null)
+          )
+            throw new NotFoundError("storage target");
+        }
         const u = await tx.query<Record<string, unknown>>(
           `update export.storage_target
-              set state = 'ACTIVE', activated_at = now(), provider = $2, region = $3,
-                  residency_basis = $4, residency_checked_at = now(), write_once = $5,
-                  canary_sha256 = $6
+              set provider = $2, region = $3, residency_basis = $4, residency_checked_at = now(),
+                  write_once = $5, canary_sha256 = $6, seal_test_path = $7, seal_code_sha256 = $8
             where id = $1 returning *`,
           [
             targetId,
@@ -3120,44 +3196,139 @@ export class ExportService {
             residency.basis,
             description.writeOnce,
             canary.sha256,
+            test?.path ?? null,
+            test?.codeSha256 ?? null,
           ],
         );
-        const active = ExportService.targetOf(u.rows[0] as Record<string, unknown>);
-        await this.o.audit.record(tx, {
-          action: "export.target.activate",
-          resourceType: "storage_target",
-          resourceId: targetId,
-          before: { state: "PENDING" },
-          after: {
-            state: "ACTIVE",
-            provider: description.provider,
-            region: active.region,
-            residency_basis: residency.basis,
-            write_once: description.writeOnce,
-            canary_sha256: canary.sha256,
-          },
-        });
-        const spec = SPEC_FIELD_CLASSES.filter(
-          (c) => c !== "WELLNESS" && active.dataClasses.includes(tierForSpecClass(c)),
+        if (test) {
+          await this.o.audit.record(tx, {
+            action: "export.target.seal_test",
+            resourceType: "storage_target",
+            resourceId: targetId,
+            after: { path: test.path, seal_fingerprint: t.seal?.fingerprint },
+          });
+          return ExportService.targetOf(u.rows[0] as Record<string, unknown>);
+        }
+        return this.makeActive(tx, targetId);
+      },
+      { action: test ? "export.target.seal_test" : "export.target.activate" },
+    );
+  }
+
+  /** A file that only the certificate's key opens, with a code that nobody but its reader knows. */
+  private async writeSealedTest(
+    port: StorageTargetPort,
+    t: StorageTargetRecord,
+    seal: StorageTargetSeal,
+    certificate: string,
+  ): Promise<{ path: string; codeSha256: string }> {
+    const code = toHex(randomBytes(16));
+    const words =
+      "This file was sealed for your certificate, and you opened it with your private key.\n\n" +
+      `Give this code to the person who registers your storage:\n\n${code.replace(/(.{4})(?=.)/g, "$1-")}\n\n` +
+      "Keep the private key, and a copy of it in another safe place. If it is lost, nobody can open\n" +
+      "the archives in this folder any more: not you, and not us.\n";
+    const sealed = this.sealed(new TextEncoder().encode(words), certificate, seal.fingerprint);
+    const path = `${DELIVERY_PREFIX}/open-this-first-${toHex(randomBytes(6))}.txt.cms`;
+    await port.put(path, sealed, sha256Hex(sealed), {
+      writeOnce: true,
+      dataClass: t.dataClasses[0]!,
+    });
+    return { path, codeSha256: sha256Hex(new TextEncoder().encode(code)) };
+  }
+
+  private sealed(bytes: Uint8Array, certificate: string, fingerprint: string): Uint8Array {
+    try {
+      return sealForCertificate(bytes, certificate, { fingerprint });
+    } catch (e) {
+      if (!(e instanceof SealCertificateError)) throw e;
+      throw new IpbError("IPB-EXP-013", { meta: { reason: `seal_${e.reason}` } });
+    }
+  }
+
+  /**
+   * The last step of a target with a certificate: an ORG_OWNER gives the code from the sealed test
+   * file. Only somebody with the private key can have read it, so the key exists and works before
+   * the first archive is sealed for it. The target becomes ACTIVE.
+   */
+  async confirmSealedTarget(
+    ctx: KernelContext,
+    targetId: string,
+    code: string,
+  ): Promise<StorageTargetRecord> {
+    if (!this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
+    const said = sha256Hex(new TextEncoder().encode(code.toLowerCase().replace(/[^0-9a-f]/g, "")));
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query<{ state: string; seal_code_sha256: string | null }>(
+          "select state, seal_code_sha256 from export.storage_target where id = $1 for update",
+          [targetId],
         );
-        await this.event(
-          tx,
-          "StorageTargetConnected",
-          StorageTargetConnectedData.parse({
-            target_id: targetId,
-            version: active.version,
-            provider: description.provider.toUpperCase().replace(/-/g, "_"),
-            region: active.region ?? "IN",
-            data_classes_allowed: spec.slice(0, 10),
-            key_mode: "PROVIDER_MANAGED",
-            write_once: description.writeOnce !== "NONE",
-            connector_certification_version: this.o.release,
-          }),
+        const row = r.rows[0];
+        if (!row) throw new NotFoundError("storage target");
+        if (row.state !== "PENDING" || row.seal_code_sha256 === null)
+          throw new IpbError("IPB-EXP-013", {
+            meta: { reason: "target_not_pending", state: row.state },
+          });
+        if (said !== row.seal_code_sha256)
+          throw new IpbError("IPB-EXP-013", {
+            detail: "this is not the code in the sealed test file",
+            meta: { reason: "seal_code_wrong" },
+          });
+        await tx.query(
+          `update export.storage_target set seal_confirmed_at = now(), seal_confirmed_by = $2
+            where id = $1`,
+          [targetId, ctx.principal.id],
         );
-        return active;
+        return this.makeActive(tx, targetId);
       },
       { action: "export.target.activate" },
     );
+  }
+
+  /** PENDING to ACTIVE, ledgered and published. Every check was made before. */
+  private async makeActive(tx: Tx, targetId: string): Promise<StorageTargetRecord> {
+    const u = await tx.query<Record<string, unknown>>(
+      `update export.storage_target set state = 'ACTIVE', activated_at = now()
+        where id = $1 and state = 'PENDING' returning *`,
+      [targetId],
+    );
+    const row = u.rows[0] as Record<string, unknown>;
+    const active = ExportService.targetOf(row);
+    await this.o.audit.record(tx, {
+      action: "export.target.activate",
+      resourceType: "storage_target",
+      resourceId: targetId,
+      before: { state: "PENDING" },
+      after: {
+        state: "ACTIVE",
+        provider: active.provider,
+        region: active.region,
+        residency_basis: row.residency_basis,
+        write_once: active.writeOnce,
+        canary_sha256: row.canary_sha256,
+        ...(active.seal ? { seal_fingerprint: active.seal.fingerprint } : {}),
+      },
+    });
+    const spec = SPEC_FIELD_CLASSES.filter(
+      (c) => c !== "WELLNESS" && active.dataClasses.includes(tierForSpecClass(c)),
+    );
+    await this.event(
+      tx,
+      "StorageTargetConnected",
+      StorageTargetConnectedData.parse({
+        target_id: targetId,
+        version: active.version,
+        provider: (active.provider ?? "").toUpperCase().replace(/-/g, "_"),
+        region: active.region ?? "IN",
+        data_classes_allowed: spec.slice(0, 10),
+        key_mode: active.seal ? "CUSTOMER_CERTIFICATE" : "PROVIDER_MANAGED",
+        write_once: active.writeOnce !== "NONE",
+        connector_certification_version: this.o.release,
+      }),
+    );
+    return active;
   }
 
   /** Stop delivering to a target (an ORG_OWNER): DISABLED, never deleted. */
@@ -3210,6 +3381,7 @@ export class ExportService {
       path: (r.path as string | null) ?? null,
       sha256: r.sha256 as string,
       remoteSha256: (r.remote_sha256 as string | null) ?? null,
+      sealedSha256: (r.sealed_sha256 as string | null) ?? null,
       errorCode: (r.error_code as string | null) ?? null,
     };
   }
@@ -3431,9 +3603,14 @@ export class ExportService {
           "select storage_key, data_class from export.archive where id = $1",
           [d.archiveId],
         );
-        await tx.query("update export.delivery set state = 'delivering' where id = $1", [
-          deliveryId,
-        ]);
+        await tx.query(
+          "update export.delivery set state = 'delivering', sealed_fingerprint = $2 where id = $1",
+          [deliveryId, t.seal?.fingerprint ?? null],
+        );
+        const c = await tx.query<{ seal_certificate: string | null }>(
+          "select seal_certificate from export.storage_target where id = $1",
+          [d.targetId],
+        );
         await this.o.audit.record(tx, {
           action: "export.delivery.start",
           resourceType: "delivery",
@@ -3441,12 +3618,17 @@ export class ExportService {
           before: { state: "requested" },
           after: { state: "delivering", target_id: d.targetId },
         });
-        return { d, t, arc: a.rows[0] as { storage_key: string; data_class: DataClass | null } };
+        return {
+          d,
+          t,
+          certificate: c.rows[0]?.seal_certificate ?? null,
+          arc: a.rows[0] as { storage_key: string; data_class: DataClass | null },
+        };
       },
       { action: "export.delivery.start" },
     );
-    const { d, t, arc } = claim;
-    const path = `${DELIVERY_PREFIX}/${d.archiveId}.zip`;
+    const { d, t, arc, certificate } = claim;
+    const path = `${DELIVERY_PREFIX}/${d.archiveId}.zip${t.seal ? ".cms" : ""}`;
     let result: { size: number; sha256: string | null } | null = null;
     let error: string | null = null;
     try {
@@ -3456,23 +3638,30 @@ export class ExportService {
         throw new IpbError("IPB-EXP-013", {
           meta: { reason: `residency_${residency.reason ?? "not_in"}` },
         });
-      const bytes = (await this.o.storage.get(arc.storage_key)).body;
+      let bytes: Uint8Array = (await this.o.storage.get(arc.storage_key)).body;
+      let sent = [d.sha256];
       if (sha256Hex(bytes) !== d.sha256)
         throw new IpbError("IPB-EXP-013", { meta: { reason: "archive_hash_mismatch" } });
+      if (t.seal) {
+        bytes = this.sealed(bytes, certificate as string, t.seal.fingerprint);
+        sent = await this.recordSealed(ctx, d, sha256Hex(bytes));
+      }
+      const same = (h: StorageTargetObject | null): h is StorageTargetObject =>
+        h !== null && h.size === bytes.length && (h.sha256 === null || sent.includes(h.sha256));
       const dataClass = arc.data_class ?? "CONFIDENTIAL";
       try {
-        const o = await port.put(path, bytes, d.sha256, { writeOnce: true, dataClass });
+        const o = await port.put(path, bytes, sent[0]!, { writeOnce: true, dataClass });
         result = { size: o.size, sha256: o.sha256 };
       } catch (e) {
         if (storageTargetReason(e) !== "exists") throw e;
         // Delivered before (a crash after the put): the same bytes count, others never.
         const h = await port.head(path);
-        if (!h || h.size !== bytes.length || (h.sha256 !== null && h.sha256 !== d.sha256)) throw e;
+        // Without a SHA-256 from the provider a sealed file is ours only if one was sent before.
+        if (!same(h) || (t.seal && h.sha256 === null && sent.length < 2)) throw e;
         result = { size: h.size, sha256: h.sha256 };
       }
       const h = await port.head(path);
-      if (!h || h.size !== bytes.length || (h.sha256 !== null && h.sha256 !== d.sha256))
-        throw new IpbError("IPB-EXP-013", { meta: { reason: "delivery_unverified" } });
+      if (!same(h)) throw new IpbError("IPB-EXP-013", { meta: { reason: "delivery_unverified" } });
       result = { size: h.size, sha256: h.sha256 ?? result.sha256 };
     } catch (e) {
       error = storageTargetReason(e) ?? codeOf(e);
@@ -3513,6 +3702,40 @@ export class ExportService {
         }
       },
       { action: result ? "export.delivery.deliver" : "export.delivery.fail" },
+    );
+  }
+
+  /**
+   * Keep the SHA-256 of a sealed file before it is sent, and answer all that were ever sent of this
+   * archive to this target, this one first. Sealing the same archive twice gives different bytes, so
+   * only this record can say that a file already there is ours.
+   */
+  private async recordSealed(
+    ctx: KernelContext,
+    d: ExportDelivery,
+    sha256: string,
+  ): Promise<string[]> {
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query("update export.delivery set sealed_sha256 = $2 where id = $1", [
+          d.id,
+          sha256,
+        ]);
+        await this.o.audit.record(tx, {
+          action: "export.delivery.seal",
+          resourceType: "delivery",
+          resourceId: d.id,
+          after: { archive_id: d.archiveId, target_id: d.targetId, sealed_sha256: sha256 },
+        });
+        const r = await tx.query<{ sealed_sha256: string }>(
+          `select sealed_sha256 from export.delivery
+            where archive_id = $1 and target_id = $2 and sealed_sha256 is not null and id <> $3`,
+          [d.archiveId, d.targetId, d.id],
+        );
+        return [sha256, ...r.rows.map((x) => x.sealed_sha256)];
+      },
+      { action: "export.delivery.seal" },
     );
   }
 
