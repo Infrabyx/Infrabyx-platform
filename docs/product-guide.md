@@ -4956,6 +4956,32 @@ An erasure stops at any open hold of the tenant. If your product can tell that a
 
 **4. For the erasures, `checks.retention`:** `keepingCheck(classes, records)`. You name the records that an erasure touches; it is clear only when the time of each is over.
 
+## 7ov. Rows that an archive must not hold (minor of `contracts` and `export`; PR-LD-61; R1-D-735)
+
+Nothing changes until your map has a rule. No migration, no setting.
+
+A law can ask you to keep a record for a year after its last use, while the workspace may no longer show it (§7om). Such a record must not stand in the archive that the workspace takes with it. Name the rows in the map, with the reason:
+
+```jsonc
+"documents": {
+  "source": "docs.document",
+  // …
+  "leaveOut": [
+    { "column": "store", "values": ["LOCKED"], "reason": "Kept for one more year in a separate store, because a law asks for it." },
+    { "column": "locked_at", "set": true, "reason": "Kept for one more year in a separate store, because a law asks for it." }
+  ]
+}
+```
+
+- `values` leaves out a row whose column holds one of them. `set` leaves out a row that has any value there. A row whose column is empty always stays.
+- **The archive says so.** `00 Start Here/rows-left-out.csv` names the dataset, the number of rows and the reason, and the README points to it. A rule that met no row stands there with 0. The rows themselves are never named.
+- **The reason is read by your customer.** Write it in plain words, and name nobody in it. One line, 10 to 300 characters.
+- The file that such a row points to (`attach`) stays out with it.
+- Another table may still point to a row that is not there. Give that table a rule too, or say it in the reason.
+- The audit trail always goes whole, because it is a chain. A rule over it is refused.
+- Adding, changing or removing a rule is a minor change of the map.
+- A view works as before: a map may read one in place of a table. It leaves rows out without a word, so take a rule where the customer should know.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
