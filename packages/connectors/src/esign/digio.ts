@@ -29,6 +29,7 @@ import type {
   PortHealth,
   SignatureRecord,
   SignedEnvelopeDocument,
+  SignedSoFar,
   Signer,
   SigningMethod,
   StoragePort,
@@ -43,14 +44,16 @@ import {
   loadEnvelope,
   methodRefused,
   NO_MULTI_DOCUMENT,
+  noPartialFile,
   overallState,
   readDocument,
-  signerCertificatesFromPdf,
+  signaturesFromPdf,
+  signedSoFar,
   storeSigned,
   downloadKeyRef,
   unsupported,
   validateEnvelope,
-  withSignerCertificate,
+  withSignature,
 } from "./common.js";
 
 const HOSTS = { sandbox: "ext.digio.in", production: "api.digio.in" } as const;
@@ -239,29 +242,45 @@ export class DigioEsign implements EsignPort {
         meta: { reason: "not_completed" },
       });
     const r = await loadEnvelope(this.o.store, "digio", envelopeId);
+    const pdf = await this.signedFile(r.vendorRef);
+    const stored = await storeSigned(this.o.storage, r.doc, pdf, keyRef);
+    const found = signaturesFromPdf(pdf, r.order, st.signers);
+    return {
+      ...stored,
+      signatures: st.signers.map((s) => withSignature(this.record(r.vendorRef, s), found)),
+    };
+  }
+
+  /** [VERIFY] whether Digio gives the file before everybody has signed (PR-LD-59). */
+  downloadSignedSoFar(envelopeId: string, opts?: EsignDownloadOptions): Promise<SignedSoFar> {
+    return signedSoFar({
+      ...{ adapter: "digio", envelopeId, opts, store: this.o.store, storage: this.o.storage },
+      status: () => this.getStatus(envelopeId),
+      // Digio answers 400 for a document it does not give yet [VERIFY].
+      file: (ref) => this.signedFile(ref, noPartialFile("digio")),
+      record: (ref, s) => this.record(ref, s),
+    });
+  }
+
+  private async signedFile(vendorRef: string, notYet?: PortError): Promise<Uint8Array> {
     const res = await this.egress(
-      `${this.base}/v2/client/document/download?document_id=${encodeURIComponent(r.vendorRef)}`,
+      `${this.base}/v2/client/document/download?document_id=${encodeURIComponent(vendorRef)}`,
       { method: "GET", headers: { authorization: await this.basic(), accept: "application/pdf" } },
     );
+    if (res.status === 400 && notYet) throw notYet;
     if (res.status !== 200) throw vendorError(ESIGN, "digio", res.status, "Digio download");
     if (Buffer.from(res.body.subarray(0, 5)).toString("latin1") !== "%PDF-")
       throw vendorError(ESIGN, "digio", 502, "the signed file is not a PDF");
-    const stored = await storeSigned(this.o.storage, r.doc, res.body, keyRef);
-    const certs = signerCertificatesFromPdf(res.body, r.order, st.signers);
+    return res.body;
+  }
+
+  private record(vendorRef: string, s: EnvelopeStatus["signers"][number]): SignatureRecord {
     return {
-      ...stored,
-      signatures: st.signers.map((s) =>
-        withSignerCertificate(
-          {
-            alg: `esp:digio:${s.method.toLowerCase()}`,
-            keyId: r.vendorRef,
-            certChainRef: `digio:${r.vendorRef}`,
-            signerRef: s.ref,
-            signedAt: s.at ?? "",
-          },
-          certs,
-        ),
-      ),
+      alg: `esp:digio:${s.method.toLowerCase()}`,
+      keyId: vendorRef,
+      certChainRef: `digio:${vendorRef}`,
+      signerRef: s.ref,
+      signedAt: s.at ?? "",
     };
   }
 

@@ -2,7 +2,7 @@
 // sandbox legs wait for the vendors' test accounts (port-contract issues) and stay `unproven`.
 // PR-UDF-070 (R1-D-251): the stubs return real PAdES files signed per signer by a throwaway CA, so
 // the legs check that each record's signer certificate is the one in the signed PDF.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DocumentRef, EsignPort, Signer } from "@infrabyx/contracts/ports";
 import { sha256Hex, signerCertificateSummary, verifyPadesSignatures } from "@infrabyx/crypto";
 import {
@@ -233,6 +233,108 @@ const cases: ContractCase<EsignPort>[] = [
     },
   },
   {
+    name: "@IPB-01-15 PR-LD-59 the first signature is checked before the second person signs, and stays the same file",
+    async run(p) {
+      const people = [signer(1), signer(2)];
+      const { envelopeId } = await p.createEnvelope(await pdf(), people, "sequential", []);
+      const ref = await vendorRef(p, envelopeId);
+      const soFar = () => p.downloadSignedSoFar!(envelopeId);
+      await expect(soFar()).rejects.toMatchObject({
+        code: "IPB-PORT-001",
+        meta: { reason: "not_signed" },
+      });
+      signAt(p, ref, 0);
+      const first = await soFar();
+      expect(first).toMatchObject({ state: "partially_signed", waitingFor: ["usr_signer_2"] });
+      expect(first.signatures.map((x) => [x.signerRef, x.inFile?.number])).toEqual([
+        ["usr_signer_1", 1],
+      ]);
+      const one = await storage.get(first.storageKey);
+      expect(one.meta.bucketClass).toBe("REGULATED");
+      expect(sha256Hex(one.body)).toBe(first.sha256);
+      expect(verifyPadesSignatures(one.body, { trust: esignStubAuthority().trust }).valid).toBe(
+        true,
+      );
+      signAt(p, ref, 1);
+      const both = await soFar();
+      expect(both).toMatchObject({ state: "completed", waitingFor: [] });
+      expect(both.signatures.map((x) => x.signerRef)).toEqual(["usr_signer_1", "usr_signer_2"]);
+      // The finished file still holds the first one: the same bytes, by the position given.
+      const done = await p.downloadSigned(envelopeId);
+      expect(done.signatures.map((x) => x.inFile)).toEqual(both.signatures.map((x) => x.inFile));
+      const at = done.signatures[0]!.inFile!;
+      expect(at).toEqual(first.signatures[0]!.inFile);
+      const whole = (await storage.get(done.storageKey)).body;
+      expect(sha256Hex(whole.subarray(0, at.bytes))).toBe(first.sha256);
+    },
+  },
+  {
+    name: "@IPB-01-15 PR-LD-59 in a parallel envelope each signature is the right person's, whoever signs first",
+    async run(p) {
+      const people = [signer(1), signer(2), signer(3)];
+      const { envelopeId } = await p.createEnvelope(await pdf(), people, "parallel", []);
+      const ref = await vendorRef(p, envelopeId);
+      signAt(p, ref, 2);
+      await tick();
+      signAt(p, ref, 0);
+      const out = await p.downloadSignedSoFar!(envelopeId);
+      const cert = (n: number) => signerCertificateSummary(stubOf(p).signerCertificate(ref, n));
+      expect(
+        out.signatures.map((x) => [x.signerRef, x.inFile?.number, x.signerCertificate]),
+      ).toEqual([
+        ["usr_signer_3", 1, cert(2)],
+        ["usr_signer_1", 2, cert(0)],
+      ]);
+      expect(out.waitingFor).toEqual(["usr_signer_2"]);
+    },
+  },
+  {
+    name: "@IPB-01-15 PR-LD-59 no file so far: none at the ESP, signatures that fit nobody, a closed envelope; nothing is written",
+    async run(p) {
+      const stub = stubOf(p);
+      const people = [signer(1), signer(2)];
+      const { envelopeId } = await p.createEnvelope(await pdf(), people, "parallel", []);
+      const ref = await vendorRef(p, envelopeId);
+      signAt(p, ref, 0);
+      const put = vi.spyOn(storage, "put");
+      const refused = (reason: string) =>
+        expect(p.downloadSignedSoFar!(envelopeId)).rejects.toMatchObject({
+          code: "IPB-PORT-001",
+          meta: { reason },
+        });
+      try {
+        stub.partialFiles = false;
+        await refused("partial_file_unavailable");
+        stub.partialFiles = true;
+        stub.pdfMode = "plain";
+        await refused("signatures_unmatched");
+        stub.pdfMode = "pades";
+        // Somebody signs between the status and the file: one signature more than people signed.
+        const status = await p.getStatus(envelopeId);
+        await tick();
+        signAt(p, ref, 1);
+        const early = vi.spyOn(p, "getStatus").mockResolvedValueOnce(status);
+        await refused("signatures_unmatched");
+        early.mockRestore();
+        await expect(
+          p.downloadSignedSoFar!(envelopeId, { keyRef: "Not A Reference" }),
+        ).rejects.toMatchObject({ code: "IPB-PORT-003", meta: { reason: "key_ref_invalid" } });
+        expect(put).not.toHaveBeenCalled();
+      } finally {
+        put.mockRestore();
+        Object.assign(stub, { partialFiles: true, pdfMode: "pades" });
+      }
+      const b = await p.createEnvelope(await pdf(), people, "parallel", []);
+      const bRef = await vendorRef(p, b.envelopeId);
+      signAt(p, bRef, 0);
+      if (p.descriptor.adapter === "leegality") lg.reject(bRef, 1);
+      else dg.reject(bRef, 1);
+      await expect(p.downloadSignedSoFar!(b.envelopeId)).rejects.toMatchObject({
+        meta: { reason: "envelope_closed" },
+      });
+    },
+  },
+  {
     name: "@IPB-01-15 PR-UDF-070 a signed PDF without a readable signature per signer leaves the certificate unset",
     async run(p) {
       const stub = stubOf(p);
@@ -243,6 +345,7 @@ const cases: ContractCase<EsignPort>[] = [
         const [r] = (await p.downloadSigned(envelopeId)).signatures;
         expect(r?.signerRef).toBe("usr_signer_1");
         expect(r).not.toHaveProperty("signerCertificate");
+        expect(r).not.toHaveProperty("inFile");
       } finally {
         stub.pdfMode = "pades";
       }

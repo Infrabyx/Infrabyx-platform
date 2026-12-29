@@ -32,6 +32,7 @@ import type {
   PortHealth,
   SignatureRecord,
   SignedEnvelopeDocument,
+  SignedSoFar,
   Signer,
   SigningMethod,
   StoragePort,
@@ -46,14 +47,16 @@ import {
   loadEnvelope,
   methodRefused,
   NO_MULTI_DOCUMENT,
+  noPartialFile,
   overallState,
   readDocument,
-  signerCertificatesFromPdf,
+  signaturesFromPdf,
+  signedSoFar,
   storeSigned,
   downloadKeyRef,
   unsupported,
   validateEnvelope,
-  withSignerCertificate,
+  withSignature,
 } from "./common.js";
 
 const HOSTS = { sandbox: "sandbox.leegality.com", production: "app1.leegality.com" } as const;
@@ -238,28 +241,47 @@ export class LeegalityEsign implements EsignPort {
         meta: { reason: "not_completed" },
       });
     const r = await loadEnvelope(this.o.store, "leegality", envelopeId);
-    const d = await this.details("/v3.0/document/details", r.vendorRef);
+    const pdf = await this.signedFile(r.vendorRef);
+    if (!pdf) throw vendorError(ESIGN, "leegality", 502, "details without the signed PDF");
+    const stored = await storeSigned(this.o.storage, r.doc, pdf, keyRef);
+    const found = signaturesFromPdf(pdf, r.order, st.signers);
+    return {
+      ...stored,
+      signatures: st.signers.map((s) => withSignature(this.record(r.vendorRef, s), found)),
+    };
+  }
+
+  /** [VERIFY] whether Leegality gives the file before everybody has signed (PR-LD-59). */
+  downloadSignedSoFar(envelopeId: string, opts?: EsignDownloadOptions): Promise<SignedSoFar> {
+    return signedSoFar({
+      ...{ adapter: "leegality", envelopeId, opts, store: this.o.store, storage: this.o.storage },
+      status: () => this.getStatus(envelopeId),
+      file: async (ref) => {
+        const pdf = await this.signedFile(ref);
+        if (!pdf) throw noPartialFile("leegality");
+        return pdf;
+      },
+      record: (ref, s) => this.record(ref, s),
+    });
+  }
+
+  private async signedFile(vendorRef: string): Promise<Buffer | undefined> {
+    const d = await this.details("/v3.0/document/details", vendorRef);
     const file = (d.files ?? []).find((f) => f.name.toLowerCase().endsWith(".pdf"));
-    if (!file) throw vendorError(ESIGN, "leegality", 502, "details without the signed PDF");
+    if (!file) return undefined;
     const pdf = Buffer.from(file.file, "base64");
     if (pdf.subarray(0, 5).toString("latin1") !== "%PDF-")
       throw vendorError(ESIGN, "leegality", 502, "the signed file is not a PDF");
-    const stored = await storeSigned(this.o.storage, r.doc, pdf, keyRef);
-    const certs = signerCertificatesFromPdf(pdf, r.order, st.signers);
+    return pdf;
+  }
+
+  private record(vendorRef: string, s: EnvelopeStatus["signers"][number]): SignatureRecord {
     return {
-      ...stored,
-      signatures: st.signers.map((s) =>
-        withSignerCertificate(
-          {
-            alg: `esp:leegality:${s.method.toLowerCase()}`,
-            keyId: r.vendorRef,
-            certChainRef: `leegality:${r.vendorRef}:audit-trail`,
-            signerRef: s.ref,
-            signedAt: s.at ?? "",
-          },
-          certs,
-        ),
-      ),
+      alg: `esp:leegality:${s.method.toLowerCase()}`,
+      keyId: vendorRef,
+      certChainRef: `leegality:${vendorRef}:audit-trail`,
+      signerRef: s.ref,
+      signedAt: s.at ?? "",
     };
   }
 

@@ -4815,6 +4815,47 @@ No migration, no setting, no change in your code.
 - **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
 - **Templates and letters are as before.**
 
+## 7oe. On a phone, the open tab no longer covers the one beside it (patch of `ui`; PR-LDC-94; R1-D-715)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `<PageTabs shown={n}>` held the open tab at the edge of the line. On a phone it lay over the tab before it, and axe reported `target-size` for the covered link.
+- **Now** the line opens at the open tab and nothing is held there. When the letters grow or the phone is turned, the tab comes into sight again. A reader who scrolls the line is not pulled back.
+- **Without script** the line opens at the open tab in a browser that knows `scroll-initial-target`. In any other browser it opens at its first tab.
+- **Take away** `--pagetabs-ground`, if you set it: nothing reads it any more.
+
+## 7of. The signed file after each signature, and whose signature is which (minor of `contracts`, `crypto`, `connectors`, `fakes` and `testing`; PR-LD-59; R1-D-716)
+
+No migration, no setting. Nothing changes for a caller that does not use it.
+
+```ts
+// On the ESIGN webhook, or a timer, when the status is `partially_signed`:
+const now = await esign.downloadSignedSoFar!(envelopeId);
+now.waitingFor; // the references of those who have not signed yet
+for (const s of now.signatures) {
+  s.signerRef; // the person
+  s.inFile; // { number: 1, bytes, sha256 }: this person's signature in the file
+}
+```
+
+- **Check the first signature before the second person signs:** read `now.storageKey` from STORAGE, and give the bytes to `verifyPadesSignatures`. Compare `signerCertificate.subjectCommonName` with the person's name yourself; the platform does not. Hold the second person's invitation until your check is done: ask for a `sequential` envelope, and open the next session (`aadhaarEsign`, `dscSign`) only then. The provider may send its own invitation as soon as the first person has signed; its account setting decides that.
+- **Whose signature is it?** `inFile.number` is its place in the file, 1 for the first. `signerCertificate` is the certificate it was made with. Both are given only when every signature in the file can be tied to one person.
+- **Any earlier state, from one file:** the first `inFile.bytes` bytes of the signed file are the file as it stood right after that signature, with `inFile.sha256`. `downloadSigned` gives `inFile` too, so the finished file is enough to show each step again.
+- **It is not the signed document yet.** Until `state` is `completed`, somebody may still decline.
+- **Each call writes a new file to `REGULATED`,** which nobody can delete before its time. Call it once after each signature, not on a timer that repeats.
+- **It refuses, and writes nothing:** `not_signed`, `envelope_closed` (declined, expired or cancelled), `partial_file_unavailable` (the provider gives no file yet), `signatures_unmatched` (somebody signed at this moment: read the status and ask again) and `multi_document`.
+- **Not proven with a provider yet.** Whether Leegality and Digio give a file before everybody has signed is a point for their test accounts. If they do not, you get `partial_file_unavailable`. `nsdl-esign` refuses `unsupported`. In your tests, `new FakeEsign({ storage })` does all of this with real signatures.
+
+## 7oh. A professional in the group directory: two messages (minor of `contracts`; PR-OH-48; R1-D-719)
+
+No migration, no setting. For Operations Hub, which sends them, and for a product that receives them. **They give no product a right in another;** how one product asks another waits for the owner (#391).
+
+- **`ProfessionalEmpanelled`:** an advocate was verified, or the entry changed. Send the whole entry each time, with the next `version`. Every field must be there; a list may be empty and `email` may be null. A field that is not named is refused, and so is a link: an advocate may not advertise.
+- **`ProfessionalSuspended`:** `reason_class` is `SUSPENSION`, `REMOVAL`, `DISCIPLINARY_ORDER` or `CERTIFICATE_LAPSED`. There is no place for words. Keep the reason in Operations Hub.
+- **Who receives:** keep the highest `version` for each `professional_id` and leave an older message alone. After a suspension, give this person no new work from `effective_at` on. Only an entry with a higher `version` than yours opens it again, so Operations Hub sends the entry with the next number, also when nothing else changed.
+- **It is a person's data:** class `CONFIDENTIAL`. Show it in a neutral order, without rating, fee or badge.
+- **Not in it:** "place of practice" (question #392).
+
 ## 7oi. A job for the whole company sees the rows of every branch (minor of `export`, `tenancy`, `workflow`; PR-FBX-117; R1-D-721)
 
 No migration, no setting. **For every product that scopes a table by branch** with `tenancy.branch_allowed`. For the others nothing changes.
@@ -4825,6 +4866,34 @@ No migration, no setting. **For every product that scopes a table by branch** wi
 - **Make the archives again** that you made before, and tell whoever has one.
 - **An export fails** with `IPB-EXP-003`, reason `export_rows_hidden` and the names of the tables, when rows are hidden from it by branch.
 - **Test your own rules:** a policy that hides rows by role, grant or legal entity is not recognised. Put one row of each kind into a test tenant, run `goldenArchive`, and count.
+
+## 7ol. The group's consent key: one place, one loader, and how it is changed (minors of `crypto` and `notify`; PR-OH-49; R1-D-725)
+
+No migration, no new setting. **Check today that you do not make this key at the start of the program.** With another key after each start, NOTIFY finds neither the blocked addresses nor the refusals from before, and writes to people who said no.
+
+**The place** is `secrets/<env>/kms/blind-index/consent` (`consentKeySecretPath(appEnv)`), in the store of every product. The operator makes 32 random bytes once for each environment and puts the same ones into every store.
+
+**The loader:**
+
+```ts
+const keys = isLocal ? localConsentKeys() : await loadConsentKeys(secrets, { appEnv });
+new NotifyService({ ...options, ...keys });
+```
+
+`localConsentKeys()` is the same public key at every start; `loadConsentKeys` refuses it in a store.
+
+**When a product tells you of a refusal,** compare its `principal_hash` with `consentHashes(keys, "email", address)`, which gives the hash of every key in use.
+
+**To change the key,** every product goes one step together, and nobody goes on before all have finished. The versions are those of each product's own store and may differ.
+
+1. Name the old version: `loadConsentKeys(secrets, { appEnv, write: "1" })`. Otherwise the new version starts to write in the product that is started first.
+2. The operator puts the new key into every store.
+3. Read both: `{ appEnv, write: "1", read: ["2"] }`.
+4. Write the new one: `{ appEnv, write: "2", read: ["1"] }`. What the others still write in the old way is found.
+5. Move what was kept: `notify.moveToConsentKey(ctx, addresses)` with the addresses that you hold, at most 1,000 in one call. Run it for each tenant, and once in a platform context, by a person with a platform role, for the hard bounces and complaints that count for everybody. It may run again.
+6. **Keep the old version in `read`** for as long as a refusal must count whose address you no longer hold: a hash cannot be turned back into its address, so nothing else can move it. AWS keeps only the current version and the one before; do not change the key twice before the old one may go.
+
+If the key has become known, do the same without waiting. The old hashes stay readable to whoever has the old key until they are moved; tell the security officer.
 
 ## 7oj. Security headers: one function for a page, one for an API, and a test (minor of `config`; C1; R1-D-723)
 
@@ -6022,7 +6091,7 @@ export const css = themeCss(LOOK); // --color-seal is in it
 
 **Status without colour:** `data-ibx-chips="pattern"` on `<html>` gives each status its own pattern, also in print and in forced colours.
 
-**Tabs:** `<PageTabs shown={6}>` keeps one line; the other pages are under "More", under their sections' names. The open page is always in the line and in sight.
+**Tabs:** `<PageTabs shown={6}>` keeps one line; the other pages are under "More", under their sections' names. The open page is always in the line, and the line opens there.
 
 **Files that can go** (keep fonts, icons, logos and rules for your own parts):
 
