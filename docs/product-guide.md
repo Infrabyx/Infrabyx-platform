@@ -5181,6 +5181,74 @@ Without a day it holds from the approval. A day in the past is refused, and so i
 
 **4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
 
+## 7oq. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
+
+Two programs in `@infrabyx/testing`. No setting, no migration. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+Both read one file of yours, whose default export is the plan, so that addresses come from your own code and never stand on a command line. Exit status: 0 in order, 1 not, 2 nothing proven. `--out report.json` writes the report.
+
+**1. The restore drill,** `infrabyx-restore-drill ./drill.mjs`. It compares every table (rows and content), the sequences, the schema with its rights and row-level security, the chains of the audit ledger, and the files by their bytes. It writes how long each part took. The report holds names of tables, ids, counts and times, and no value of a row.
+
+There are two ways. **Only the second one tests your backup.**
+
+```js
+// (a) Copy a running database into an empty one, and compare. The source is only read.
+export default () => ({
+  copy: {
+    sourceUrl, // a user who sees every row (BYPASSRLS), or you get an error
+    targetUrl, // an EMPTY database elsewhere; one that holds anything is refused
+    files: { source, target, prefixes: ["tenant/"], copy: true }, // two STORAGE adapters
+    smoke: async ({ targetUrl }) => {}, // your own test: a sign-in, one page
+    allowedSeconds: 4 * 3600, // IPB-02 §02.4.9
+  },
+});
+```
+
+(b) Restore your provider's backup into a network of its own, and look at it with `{ check: { targetUrl, begunAt, failedAt, files, smoke, allowedSeconds } }`. `begunAt` is when you began to restore, and `failedAt` the moment of the failure you play: the report then says how much work would be lost. To compare the tables too, write `{ fingerprint: { url, file } }` when the backup is made, and give the content of that file as `expected`.
+
+- `pg_dump` and `pg_restore` must be installed, in the version of the source server or newer. Their output goes from one into the other; nothing stays on the disk.
+- The target server needs the same roles. The drill names those that are missing and creates none.
+- **The copy holds everything that the source holds, so treat it so:** in India, with the same access, and removed by a person when the drill is over. The program removes nothing.
+- Settings that hang on the database itself (`alter database … set`) are not in a dump. The report names them.
+- This is a drill. **After a real restore the erasures must be repeated first** (§7nf).
+
+**2. The crowd test,** `infrabyx-crowd ./crowd.mjs`. Visitors go through your pages at the same time, each with cookies of their own and with pauses.
+
+```js
+export default {
+  baseUrl: "http://localhost:3000",
+  visitors: 200, // up to 2000
+  seconds: 120,
+  journeys: [
+    {
+      name: "reader",
+      share: 9,
+      visit: async (v) => {
+        await v.get("/");
+        await v.think();
+        await v.get("/pricing");
+        await v.think();
+      },
+    },
+    {
+      name: "account",
+      share: 1,
+      visit: async (v) => {
+        await signIn(v);
+        await v.get("/home");
+        await v.think();
+      },
+    },
+  ],
+  limits: { p95Ms: 500, failedShare: 0.01 },
+};
+```
+
+- Only for a system that is yours, at a quiet time, and never the one that customers use. For another machine, name its host once more in `iMayTest`.
+- Give `as` to a step whose path holds an id, or each id becomes a line of its own.
+- Your own limits on requests count these visitors as one address. Raise them on the test system, or you measure the limit.
+- It stops when more than half of the answers are wrong. No pages are drawn, so the time in a browser is longer.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
@@ -9302,3 +9370,54 @@ const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an ea
   with the platform's epochs.
 - **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
   concurrently). No setting or environment variable.
+
+## 7op. The record of an incident (minors of `contracts` and `trust`; common part C4; R1-D-729)
+
+One record for an incident of your own organisation: its clocks, who was told and when, and drafts of the notices. **A person sends; this never does.** Migration `trust/0005`, no setting. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own. (§7na is the other side: a provider that tells its tenants.)
+
+```ts
+import { INCIDENT_CLOCKS, INCIDENT_DRAFTS } from "@infrabyx/contracts/incident";
+import { Incidents } from "@infrabyx/trust";
+
+const incidents = new Incidents({
+  kernel,
+  audit,
+  clocks: [
+    INCIDENT_CLOCKS.certIn,
+    INCIDENT_CLOCKS.board,
+    INCIDENT_CLOCKS.boardReport,
+    INCIDENT_CLOCKS.people,
+  ],
+  roles: ["XX_COMPLIANCE"], // besides ORG_OWNER and ORG_ADMIN
+  calendar: (tenantId) => calendarOf(tenantId), // §7ok; only for clocks in working days
+});
+const { id, number } = await incidents.open(ctx, {
+  noticedAt,
+  severity: "SEV2",
+  class: "DATA_BREACH",
+  title,
+  known,
+});
+```
+
+- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`: **`[VERIFY: counsel]`**. Take those that are yours, let counsel confirm each, and add your own, such as the hours in a contract or the rule of a regulator.
+
+  | Clock         | Counts from         | Ends after     |
+  | ------------- | ------------------- | -------------- |
+  | `certIn`      | noticing it         | 6 hours        |
+  | `board`       | noticing it         | without delay  |
+  | `boardReport` | noticing it         | 72 hours       |
+  | `people`      | noticing it         | without delay  |
+  | `review`      | the fact `resolved` | 5 working days |
+
+  The three about personal data say `inForce: false` until 13 May 2027 and run before that too, as good practice.
+
+- **`noticedAt` is when somebody, or a system of yours, first noticed it,** not when the record was opened. It can only become earlier. No clock ever gets more time, and an incident keeps the clocks that it was opened with.
+- **After you told somebody, write it down:** `told(ctx, id, { clock: "cert_in", to: "CERT-In", at, how: "PORTAL", reference })`. `complete: false` means that there are more to tell, and the clock goes on. `to` is an office or a group, never a person's name.
+- **A clock that does not count** needs two people: `notNeeded` with the reason, then `confirmNotNeeded` by somebody else. Until then it goes on.
+- **`update` with `status: "CLOSED"`** is refused while a clock is open. A closed record is only opened again, never changed.
+- **Nothing is changed or deleted.** A mistake is taken back with `takeBack`, and both entries stay.
+- **Ring the alarm yourself:** run `due(serviceCtx)` in a job of the tenant every few minutes. It names every clock that is over, due now, or ends within an hour. An item in the Work Inbox may be raised in `onEntry`. Do not send a notice from either.
+- **Drafts:** `draft(ctx, id, INCIDENT_DRAFTS.certIn, { organisation, contact })` gives a subject, a text, and `missing`: what a person still has to fill in. Nothing is stored. CERT-In and the Board have forms of their own; the draft is what to put in.
+- **A text holds no name, no Aadhaar number and no PAN.** The two numbers are refused; the name is your people's task. The audit ledger gets ids, codes and times, never a text.
+- There is no screen yet; `list` and `get` give what one needs.

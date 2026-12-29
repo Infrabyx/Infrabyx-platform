@@ -4280,3 +4280,19 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a change that reaches back):** a day in the past and an approval after its day are refused. The database compares the day with its own clock.
 - **I:** the row holds the client's id, under the row-level security of the tenant. An address or a name with a space is refused as an id; the guide asks for ids only.
 - **Accepted:** a read that names no client gets the company's value. That is a product's mistake which the platform cannot see (guide §7on).
+
+### 3.403 The restore drill and the crowd test (C2; R1-D-728)
+
+- **I (a copy of everything, elsewhere):** the drill writes nothing to the disk but a password file of mode 0600 in a folder of its own, removed at the end, also after a failure. Reports hold names of tables, ids, counts and hashes; the tools' lines that may quote a row (`DETAIL`, `CONTEXT`) and the text of a failed test are left out. The guide says where a copy may stand and who removes it.
+- **T (a drill that writes over data):** a target that holds any table or any file under the prefixes is refused. The source is read in one read-only transaction. An address with a second server behind the "?" is refused.
+- **T (a drill that passes though something is lost):** row-level security that hides a row is an error, never a part. Rights, policies, triggers and disabled triggers are compared, not the rows alone.
+- **D (the crowd test is used against somebody else):** only the origin of `baseUrl` is asked, at most 2000 visitors for an hour; a host that is not this machine must be named a second time; the test stops when more than half of the answers are wrong. It is a development package and in no image.
+- **Accepted:** the fingerprint finds loss and mistakes, not a person who changes the copy on purpose; the ledger's chain is what shows that.
+
+### 3.404 The record of an incident (C4; R1-D-729)
+
+- **R (somebody changes afterwards what was known, or when):** two tables that only grow; a change, a removal and a truncation are refused by triggers, also for the owner of the table. The database sets the time of an entry and accepts only the one who acts as its author. Each entry is in the audit ledger too.
+- **T (a clock is stopped or stretched quietly):** the time of noticing only becomes earlier; an incident keeps the clocks that it was opened with; a clock ends when somebody is told, or when two different people say that it does not count, which a trigger checks as well. An incident with an open clock cannot be closed.
+- **I (the record tells too much):** the entries are CONFIDENTIAL and seen by few roles of the same tenant; the ledger, the errors and `onEntry` get ids, codes and times. A text with an Aadhaar number or a PAN is refused.
+- **S (the software reports in somebody's name):** it cannot send. A draft names what is missing and invents nothing.
+- **Accepted:** whom a person told, and when, is what that person writes down. A name in a free text is not found.

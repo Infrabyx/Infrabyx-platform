@@ -21,12 +21,22 @@
       "types": "./dist/aadhaar-scan/index.d.ts",
       "default": "./dist/aadhaar-scan/index.js"
     },
+    "./restore-drill": {
+      "types": "./dist/restore-drill/index.d.ts",
+      "default": "./dist/restore-drill/index.js"
+    },
+    "./crowd": {
+      "types": "./dist/crowd/index.d.ts",
+      "default": "./dist/crowd/index.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
     "infrabyx-migration-lint": "./dist/migration-lint/cli.js",
     "infrabyx-at-report": "./dist/at-report/cli.js",
-    "infrabyx-aadhaar-scan": "./dist/aadhaar-scan/cli.js"
+    "infrabyx-aadhaar-scan": "./dist/aadhaar-scan/cli.js",
+    "infrabyx-restore-drill": "./dist/restore-drill/cli.js",
+    "infrabyx-crowd": "./dist/crowd/cli.js"
   },
   "files": [
     "dist",
