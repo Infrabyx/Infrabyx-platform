@@ -165,10 +165,30 @@
       "needs": "the owner's IDfy sandbox (owner answer #91)",
       "offBy": ["int.kyc.idfy.enabled"]
     },
+    "cashfree-kyc": {
+      "status": "unproven",
+      "needs": "a sandbox account of Cashfree's Verification Suite (R1-D-758)",
+      "offBy": ["int.kyc.cashfree.enabled"]
+    },
     "cibil": {
       "status": "unproven",
       "needs": "the owner's TransUnion CIBIL sandbox (OWNER-QUESTIONS #97)",
       "offBy": ["int.bureau.cibil.enabled"]
+    },
+    "experian": {
+      "status": "unproven",
+      "needs": "the member's dialect, from the document Experian gives its members, and its sandbox (R1-D-759)",
+      "offBy": ["int.bureau.experian.enabled"]
+    },
+    "equifax": {
+      "status": "unproven",
+      "needs": "the member's dialect, from the document Equifax gives its members, and its sandbox (R1-D-759)",
+      "offBy": ["int.bureau.equifax.enabled"]
+    },
+    "crif": {
+      "status": "unproven",
+      "needs": "the member's dialect, from the document CRIF High Mark gives its members, and its sandbox (R1-D-759)",
+      "offBy": ["int.bureau.crif.enabled"]
     },
     "setu-aa": {
       "status": "unproven",
@@ -410,6 +430,10 @@
     "livekit": {
       "port": "VIDEO_MEET",
       "kind": "self-hosted"
+    },
+    "credit-bureaus": {
+      "port": "BUREAU",
+      "kind": "composite"
     },
     "kyc-method-router": {
       "port": "KYC",

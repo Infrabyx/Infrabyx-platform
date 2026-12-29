@@ -270,4 +270,12 @@ describe("connectors.kyc_bank_account_verify (PR-UDF-043, threat model §3.139)"
     expect(findAadhaarLike(rows, { letters: "join" })).toEqual([]);
     expect((await ledger("tnt_b")).length).toBeGreaterThan(2);
   });
+
+  it("tells the router who took a key, for this tenant only (R1-D-760)", async () => {
+    const s = store();
+    await s.reserve(req({ idempotencyKey: "bank-key-by" }));
+    expect(await s.adapterOf("tnt_a", "bank-key-by")).toBe("digio-kyc");
+    expect(await s.adapterOf("tnt_b", "bank-key-by")).toBeUndefined();
+    expect(await s.adapterOf("tnt_a", "bank-key-new")).toBeUndefined();
+  });
 });

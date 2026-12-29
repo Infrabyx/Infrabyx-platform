@@ -170,7 +170,13 @@ class SiteverifyCaptcha implements CaptchaPort {
     } catch {
       status = "down";
     }
-    return { status, latency_ms: 0, checked_at: new Date().toISOString() };
+    // The vendor has no question without a visitor's token: this is our own state.
+    return {
+      status,
+      latency_ms: 0,
+      checked_at: new Date().toISOString(),
+      detail: { probed: false },
+    };
   }
 }
 

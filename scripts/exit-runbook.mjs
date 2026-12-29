@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import { parse as parseYaml } from "yaml";
 
 const ROOT = new URL("..", import.meta.url).pathname;
+const SWAPS = join(ROOT, "docs/exit/swaps.json");
 
 /** Target RTO by tier (IPB-01 §01.4.13). */
 export const TARGET_RTO = {
@@ -34,8 +35,24 @@ function latestDrills(drills) {
   return out;
 }
 
+/** What the swap test measured (`packages/connectors/src/connections/__tests__/swap.test.ts`). */
+function swapSection(record) {
+  const rows = Object.entries(record?.swaps ?? {});
+  if (!rows.length) return [];
+  return [
+    "## Another vendor by the settings alone",
+    "",
+    `Measured ${record.measuredOn} against the stand-ins, not at the vendors: from the change of \`int.connections.<service>\` to the other vendor's first answer. A new call takes the new vendor at once, without new code and without a restart. What takes time in life is outside this number: the contract, the credentials, templates and registrations at the target, its sandbox leg, and the approval by a second person.`,
+    "",
+    "| Service | From | To | Time in the test |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(([s, r]) => `| ${[s, r.from, r.to, `${r.ms} ms`].map(cell).join(" | ")} |`),
+    "",
+  ];
+}
+
 /** The runbook as Markdown. Pure: the inputs and the date decide it. */
-export function renderRunbook({ catalogue, exits, routing, drills, sources, generatedOn }) {
+export function renderRunbook({ catalogue, exits, routing, drills, swaps, sources, generatedOn }) {
   const latest = latestDrills(drills);
   const rows = exits.map((e) => {
     const r = routing?.ports?.[e.port];
@@ -70,6 +87,7 @@ export function renderRunbook({ catalogue, exits, routing, drills, sources, gene
     "",
     "Data volume class: S under 100 GB, M under 1 TB, L over 1 TB. Measured RTO and the last drill come from the drill records; a port without a drill shows its target only.",
     "",
+    ...swapSection(swaps),
     "## Whole-cloud exit",
     "",
     "The OpenTofu stacks of `infra/terraform/envs/<product>/<env>` are re-pointed at the other cloud's modules and their outputs regenerate the routing file; the database moves by logical replication, storage by `replicateTo` with manifest verification, identity by provisioning users at the target, and workflows drain on the source while new executions start on the target. The target for a full-cloud move of a product under 1 TB is five working days, drilled in `staging` every 24 months. Regulated clients receive this runbook with the tenant export (`<PRODUCT>-EXPORT-1.0`).",
@@ -87,7 +105,8 @@ async function loadInputs(o) {
   const { PORT_EXIT } = await import(join(ROOT, "packages/connectors/dist/exit.js"));
   const routing = o.routing ? parseYaml(readFileSync(o.routing, "utf8")) : null;
   const drills = existsSync(o.drills) ? JSON.parse(readFileSync(o.drills, "utf8")).drills : [];
-  return { catalogue: PORT_CATALOGUE, exits: PORT_EXIT, routing, drills };
+  const swaps = existsSync(SWAPS) ? JSON.parse(readFileSync(SWAPS, "utf8")) : undefined;
+  return { catalogue: PORT_CATALOGUE, exits: PORT_EXIT, routing, drills, swaps };
 }
 
 async function main(argv) {

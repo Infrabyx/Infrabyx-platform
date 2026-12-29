@@ -9961,3 +9961,63 @@ The port `FILE_ENCRYPTION`, for a credit bureau that takes files only under its 
 - At most 256 MiB, in a worker and not in an API.
 - `sign: true` signs too, with a key of yours from SECRETS. Only if the bureau asks for it.
 - It does not decrypt. After it is sent, nobody here can open the encrypted file: keep the source for as long as the law asks.
+
+## 7pq. The vendor of a service, chosen in the settings (minors of `connectors`, `config`, `ui`; owner's order of 29 Dec 2026, group C; R1-D-760, R1-D-761)
+
+A workspace chooses its vendors by itself, two people approve, and no code changes. **While nobody has chosen, nothing is different:** `int.<port>.provider` counts where the platform has one (e-mail, SMS, WhatsApp, push, digital signature), and your own order of KYC adapters. No migration. After the update run `infrabyx-migrate --settings`. A product that has a working choice of its own may keep it until after its first go-live.
+
+The services and their vendors are `CONNECTIONS` of `@infrabyx/connectors/connections`. The whole table, with what each vendor really has, is in [connections/README.md](connections/README.md).
+
+**1. Use the choice at each call:**
+
+```ts
+import { chosenPort } from "@infrabyx/connectors/connections";
+
+const sms = chosenPort({ service: "sms", adapters: { msg91, "gupshup-sms": gupshup }, facts });
+await (await sms.now()).send(message, call); // the first vendor in the order that can be used
+sms.at("msg91"); // what a vendor already holds (an envelope, a consent, an order) is asked there
+```
+
+`facts` reads four things for the tenant of the call: the setting `int.connections.<service>`, the platform's own setting (`provider`), the vendor's switch, and the list of adapters that nobody has tried yet (`loadUnprovenAdapters`).
+
+- **A vendor that is off, not built, or not tried (from staging on) is passed over.** If none is left, the call is refused with the reason `no_connection`. It never goes to a vendor outside the order.
+- **A failed call never moves to another vendor by itself.** The thing could then happen twice.
+- **What a vendor began stays there,** also when the choice changes in between: `sms.at("msg91")` is the vendor by its name.
+- **KYC:** `kycMethodRouter({ adapters, order, chosen: kycOrderBySetting(facts), takenBy: kycTakenBy({ scoreChecks, bankChecks }) })`, with the same two stores that your adapters have. A retry with the same key then goes to the vendor that has it, and is not paid twice. For a second step name the vendor of the first one: `router.at(start.adapter).aadhaarOtpVerify(…)`. With a choice, a PAN goes to no second vendor after a failure. Without `chosen` the router works as before.
+- **Credit bureaus:** the request names the bureau. `creditBureaus({ …, allowed: () => connectionOrder("credit_bureau", facts) })` refuses one that the workspace has not chosen.
+
+**2. The page "Connections"** (`@infrabyx/ui`, server components, in English and in draft Hindi):
+
+```tsx
+<ConnectionsPage connections={await connectionLines(facts)} test={post} results={results} changeHref={…} waitingHref={…} />
+<ConnectionChoiceForm connection={line} submit={post} />
+```
+
+- **The test button** posts `adapter`. Your server checks the role and calls `connectionTester({ adapters })`. It asks the vendor, at most once in ten seconds, and shows no text of the vendor. Pass `asked` on to the page: a captcha, stamp paper, and SMTP without `healthProbe` have no question for a test, and the page then says so.
+- **A change:** read the form with `connectionChoiceFrom`, check it with `assertConnectionChoice`, then `SettingsService.set`. The setting itself takes any name; a name that nobody knows chooses nobody, and the call is refused. The setting needs a second person. Only owners and administrators may ask.
+- Names and states are all that the page gets. **Credentials stay in SECRETS;** no page shows or takes them.
+
+**3. Before a vendor takes its first call:** its credentials in SECRETS, its switch on, its test system tried. **None has been tried yet, because no account exists.** So the switches stay off.
+
+**The swap is tested:** for eleven services one test changes only the setting, and the next call goes to the other vendor. The times are in the [exit runbook](exit/EXIT_RUNBOOK.md).
+
+## 7pr. A second check of a PAN, a face and a photo: Cashfree (minors of `connectors`, `contracts`, `config`, `testing`; R1-D-758)
+
+`CashfreeKyc` of `@infrabyx/connectors/kyc`, written from the software that Cashfree publishes. **Off** (`int.kyc.cashfree.enabled`) and never tried against Cashfree's own test system. No migration.
+
+- **A PAN:** its status, and whether the name matches. It does **not** say whether the date of birth matches or whether the PAN is linked to Aadhaar, because Cashfree's published interface does not. The two fields are then missing, not `false`. Where your rule needs them, keep IDfy first.
+- **A face against a photo,** and whether a photo is of a live person. No gestures.
+- Credentials: `secrets/<env>/kyc/cashfree/client_id` and `client_secret`, the lender's own.
+- `KYC_ADAPTER_FUNDING` and `KYC_ADAPTER_RETENTION` say `unknown` for it, until Cashfree has confirmed in writing what it keeps.
+
+## 7ps. Four credit bureaus behind one port (minors of `connectors`, `config`, `testing`, `fakes`; R1-D-759)
+
+`ExperianBureau`, `EquifaxBureau` and `CrifBureau` of `@infrabyx/connectors/bureau`, beside `CibilBureau`. **All off** (`int.bureau.<cic>.enabled`). `CibilBureau` works as before.
+
+**What is there:** the consent and the purpose, an enquiry without a retry, the report scanned and kept in the lender's own storage, a report that comes later, the switch, a stand-in and the tests. **What is not there:** how each bureau is called. The bureaus give that document to their members only, and nothing is guessed. Without it every call is refused with `not_configured`.
+
+- **The lender is the member** and signs in with its own credentials. It asks for the document with the list in [connections/bureaus.md](connections/bureaus.md).
+- One developer writes it as a `BureauDialect`, in the **private** repository of the lender product. Neither the document nor anything copied from it may come into this one.
+- **Ask once.** The adapter does not know your `idempotencyKey`: the same request twice is two enquiries at the bureau. Keep the pull id with your application, and read a late report with `status`. Also after an error: if your table has the pull, the bureau has made its enquiry.
+- `creditBureaus({ adapters, pulls })` is all of them behind one port. A pull goes to the bureau that the request names. **It never moves to another one by itself:** that would be a second enquiry about the person, which needs their consent.
+- **Your table of pulls needs one more column, `bureau`,** before you use a second bureau. The record that you `set` now carries it; a row without it is CIBIL's. If your table has fixed columns, add it with a migration of yours, or a report that comes later is asked for at the wrong bureau.

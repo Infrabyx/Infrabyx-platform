@@ -1,0 +1,133 @@
+// The words of the page "Connections" (group C; R1-D-760), in their own module, as the incidents' are: the
+// base catalogue stays small. A product's catalogue wins, so it may name a service in its own way.
+import type { Messages } from "./messages.js";
+import { ownWords, type Words } from "./own-words.js";
+
+const EN = {
+  "ui.connection.title": "Connections",
+  "ui.connection.description":
+    "The outside services your organisation uses, and which vendor gives each. Passwords and keys are never shown here.",
+  "ui.connection.none": "No services to show",
+  "ui.connection.none_why": "Your product uses no outside service yet.",
+  "ui.connection.no_vendor": "No vendor can be used for this yet",
+  "ui.connection.in_use": "In use",
+  "ui.connection.place": "Choice {n}",
+  "ui.connection.not_chosen": "Not chosen",
+  "ui.connection.by_default": "Nobody has chosen: the usual order counts.",
+  "ui.connection.waits": "A change waits for a second person",
+  "ui.connection.state.ready": "On",
+  "ui.connection.state.off": "Off",
+  "ui.connection.state.not_built": "Not available here",
+  "ui.connection.state.not_tried": "Not tried yet",
+  "ui.connection.tried": "Yes",
+  "ui.connection.test": "Test",
+  "ui.connection.test.up": "Answered, {at}",
+  "ui.connection.test.degraded": "Answered with problems, {at}",
+  "ui.connection.test.down": "No answer, {at}",
+  "ui.connection.test.not_asked": "Not possible: this vendor answers no test, {at}",
+  "ui.connection.test.none": "Not yet",
+  "ui.connection.col.vendor": "Vendor",
+  "ui.connection.col.place": "Order",
+  "ui.connection.col.state": "State",
+  "ui.connection.col.tried": "Tried",
+  "ui.connection.col.test": "Last test",
+  "ui.connection.change": "Change",
+  "ui.connection.review": "Check the change",
+  "ui.connection.form.title": "Choose the vendors: {service}",
+  "ui.connection.form.hint":
+    "New requests go to choice 1. The next choice counts only while choice 1 is off. A second person approves the change before it counts. What a vendor has already begun stays with that vendor.",
+  "ui.connection.form.none": "None",
+  "ui.connection.form.send": "Send for approval",
+  "ui.connection.form.first": "Choose a vendor for choice 1",
+  "ui.connection.form.twice": "Choose each vendor once",
+  "ui.connection.form.unknown": "Choose a vendor from the list",
+  "ui.connection.service.kyc_pan": "PAN check",
+  "ui.connection.service.kyc_face_match": "Face match",
+  "ui.connection.service.kyc_liveness": "Live person check",
+  "ui.connection.service.kyc_aadhaar_offline": "Aadhaar offline file",
+  "ui.connection.service.kyc_digilocker": "DigiLocker",
+  "ui.connection.service.kyc_aadhaar_otp": "Aadhaar OTP",
+  "ui.connection.service.kyc_bank_account": "Bank account check",
+  "ui.connection.service.kyc_ckyc": "Central KYC registry",
+  "ui.connection.service.credit_bureau": "Credit bureau",
+  "ui.connection.service.account_aggregator": "Account aggregator",
+  "ui.connection.service.statement_analysis": "Bank statement analysis",
+  "ui.connection.service.payments": "Payments",
+  "ui.connection.service.esign": "Digital signature",
+  "ui.connection.service.estamp": "Stamp duty",
+  "ui.connection.service.email": "E-mail",
+  "ui.connection.service.sms": "SMS",
+  "ui.connection.service.whatsapp": "WhatsApp",
+  "ui.connection.service.push": "App notifications",
+  "ui.connection.service.captcha": "Protection of public forms",
+} as const;
+
+const HI: Record<keyof typeof EN, string> = {
+  "ui.connection.title": "कनेक्शन",
+  "ui.connection.description":
+    "आपका संगठन कौन-सी बाहरी सेवाएँ उपयोग करता है और हर सेवा कौन-सा विक्रेता देता है। पासवर्ड और कुंजियाँ यहाँ कभी नहीं दिखाई जातीं।",
+  "ui.connection.none": "दिखाने के लिए कोई सेवा नहीं",
+  "ui.connection.none_why": "आपका उत्पाद अभी कोई बाहरी सेवा उपयोग नहीं करता।",
+  "ui.connection.no_vendor": "इसके लिए अभी कोई विक्रेता उपलब्ध नहीं",
+  "ui.connection.in_use": "उपयोग में",
+  "ui.connection.place": "विकल्प {n}",
+  "ui.connection.not_chosen": "नहीं चुना गया",
+  "ui.connection.by_default": "किसी ने नहीं चुना है: सामान्य क्रम लागू है।",
+  "ui.connection.waits": "एक बदलाव दूसरे व्यक्ति की प्रतीक्षा में है",
+  "ui.connection.state.ready": "चालू",
+  "ui.connection.state.off": "बंद",
+  "ui.connection.state.not_built": "यहाँ उपलब्ध नहीं",
+  "ui.connection.state.not_tried": "अभी आज़माया नहीं गया",
+  "ui.connection.tried": "हाँ",
+  "ui.connection.test": "जाँचें",
+  "ui.connection.test.up": "उत्तर मिला, {at}",
+  "ui.connection.test.degraded": "समस्याओं के साथ उत्तर मिला, {at}",
+  "ui.connection.test.down": "कोई उत्तर नहीं, {at}",
+  "ui.connection.test.not_asked": "संभव नहीं: यह विक्रेता किसी जाँच का उत्तर नहीं देता, {at}",
+  "ui.connection.test.none": "अभी नहीं",
+  "ui.connection.col.vendor": "विक्रेता",
+  "ui.connection.col.place": "क्रम",
+  "ui.connection.col.state": "स्थिति",
+  "ui.connection.col.tried": "आज़माया गया",
+  "ui.connection.col.test": "पिछली जाँच",
+  "ui.connection.change": "बदलें",
+  "ui.connection.review": "बदलाव देखें",
+  "ui.connection.form.title": "विक्रेता चुनें: {service}",
+  "ui.connection.form.hint":
+    "नए अनुरोध विकल्प 1 को जाते हैं। अगला विकल्प तभी लागू होता है जब विकल्प 1 बंद हो। लागू होने से पहले दूसरा व्यक्ति बदलाव को मंज़ूरी देता है। जो काम किसी विक्रेता के पास शुरू हो चुका है, वह उसी के पास रहता है।",
+  "ui.connection.form.none": "कोई नहीं",
+  "ui.connection.form.send": "मंज़ूरी के लिए भेजें",
+  "ui.connection.form.first": "विकल्प 1 के लिए विक्रेता चुनें",
+  "ui.connection.form.twice": "हर विक्रेता को एक ही बार चुनें",
+  "ui.connection.form.unknown": "सूची में से विक्रेता चुनें",
+  "ui.connection.service.kyc_pan": "PAN की जाँच",
+  "ui.connection.service.kyc_face_match": "चेहरे का मिलान",
+  "ui.connection.service.kyc_liveness": "जीवित व्यक्ति की जाँच",
+  "ui.connection.service.kyc_aadhaar_offline": "आधार ऑफ़लाइन फ़ाइल",
+  "ui.connection.service.kyc_digilocker": "डिजिलॉकर",
+  "ui.connection.service.kyc_aadhaar_otp": "आधार OTP",
+  "ui.connection.service.kyc_bank_account": "बैंक खाते की जाँच",
+  "ui.connection.service.kyc_ckyc": "केंद्रीय KYC रजिस्ट्री",
+  "ui.connection.service.credit_bureau": "क्रेडिट ब्यूरो",
+  "ui.connection.service.account_aggregator": "अकाउंट एग्रीगेटर",
+  "ui.connection.service.statement_analysis": "बैंक स्टेटमेंट का विश्लेषण",
+  "ui.connection.service.payments": "भुगतान",
+  "ui.connection.service.esign": "डिजिटल हस्ताक्षर",
+  "ui.connection.service.estamp": "स्टाम्प शुल्क",
+  "ui.connection.service.email": "ई-मेल",
+  "ui.connection.service.sms": "SMS",
+  "ui.connection.service.whatsapp": "WhatsApp",
+  "ui.connection.service.push": "ऐप सूचनाएँ",
+  "ui.connection.service.captcha": "सार्वजनिक फ़ॉर्म की सुरक्षा",
+};
+
+export type ConnectionWord = keyof typeof EN;
+/** The Hindi words, drafted by the platform and not yet reviewed (R1-D-490 (b)). */
+export const CONNECTION_DRAFT_WORDS = HI;
+
+export const connectionWords = (t: Messages): Words<ConnectionWord> => ownWords(t, EN, HI);
+/** The name of a service; one the platform has no word for is shown by its key. */
+export const connectionServiceName = (t: Messages, service: string): string => {
+  const key = `ui.connection.service.${service}`;
+  return Object.hasOwn(EN, key) ? connectionWords(t)(key as ConnectionWord) : service;
+};

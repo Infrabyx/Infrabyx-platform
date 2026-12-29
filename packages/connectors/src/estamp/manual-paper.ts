@@ -52,6 +52,11 @@ export class ManualStampPaper extends RecordingEstamp {
     } catch {
       status = "down";
     }
-    return { status, latency_ms: 0, checked_at: new Date().toISOString() };
+    return {
+      status,
+      latency_ms: 0,
+      checked_at: new Date().toISOString(),
+      detail: { probed: false },
+    };
   }
 }

@@ -58,3 +58,10 @@ entries:
     review_by: 2027-11-22
     status: published
     visibility: public
+  - key: hlp.int.connections
+    term: "Choice of a vendor"
+    plain: "New requests go to choice 1. If that vendor is off, they go to the next choice. If it fails, the request ends there. What a vendor has already begun stays with that vendor."
+    effective_date: 2026-12-29
+    review_by: 2027-12-29
+    status: published
+    visibility: public

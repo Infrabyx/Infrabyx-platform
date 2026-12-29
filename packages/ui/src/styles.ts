@@ -420,6 +420,13 @@ button.ibx-block__link { margin: 0; padding: 0; border: 0; background: none; tex
 .ibx-row__facts li + li::before { content: "\00B7"; content: "\00B7" / ""; margin-right: var(--space-2); }
 .ibx-row__aside { flex: none; font-size: var(--text-sm); color: var(--color-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ibx-blocklist { margin: 0 0 var(--space-6); }
+.ibx-connection { margin: 0 0 var(--space-6); }
+.ibx-connection__name { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
+.ibx-connection > .ibx-table-wrap { margin: 0 0 var(--space-3); }
+/* The heading above names the service; the caption is for a screen reader. */
+.ibx-connection caption { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ibx-connection .ibx-table-wrap { position: relative; }
+.ibx-connection__note { margin: 0 0 var(--space-3); }
 .ibx-blocklist__heading { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-lg); }
 .ibx-blocklist__count { font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .ibx-blocklist__count::before { content: "\00B7  "; content: "\00B7  " / ""; }

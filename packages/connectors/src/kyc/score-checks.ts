@@ -178,6 +178,22 @@ export class MemoryKycScoreCheckStore implements KycScoreCheckStore {
     return `${r.tenantId}|${r.adapter}|${r.method}|${kycScoreKeyHash(r.method, r.idempotencyKey)}`;
   }
 
+  /** The adapter that took a check with this key, for the KYC router (R1-D-760). */
+  async adapterOf(
+    tenantId: string,
+    method: KycScoreMethod,
+    key: string,
+  ): Promise<string | undefined> {
+    for (const [k, row] of this.rows)
+      if (
+        k.startsWith(`${tenantId}|`) &&
+        k.endsWith(`|${method}|${kycScoreKeyHash(method, key)}`) &&
+        row.expiresAt > this.now()
+      )
+        return k.split("|")[1];
+    return undefined;
+  }
+
   async reserve(r: KycScoreCheckRequest): Promise<KycScoreCheckReservation> {
     const row = this.rows.get(this.k(r));
     if (row && row.expiresAt > this.now()) {
@@ -241,6 +257,24 @@ export class PgKycScoreCheckStore implements KycScoreCheckStore {
         meta: { reason: "tenant_mismatch" },
       });
     return ctx;
+  }
+
+  /** The adapter that took a check with this key, for the KYC router (R1-D-760). */
+  async adapterOf(
+    tenantId: string,
+    method: KycScoreMethod,
+    key: string,
+  ): Promise<string | undefined> {
+    const ctx = this.ctx(tenantId);
+    const { rows } = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ adapter: string }>(
+        `select adapter from connectors.kyc_score_check
+          where tenant_id = $1 and method = $2 and key_hash = $3 and expires_at > now()
+          order by expires_at limit 1`,
+        [ctx.tenantId, method, kycScoreKeyHash(method, key)],
+      ),
+    );
+    return rows[0]?.adapter;
   }
 
   async reserve(r: KycScoreCheckRequest): Promise<KycScoreCheckReservation> {

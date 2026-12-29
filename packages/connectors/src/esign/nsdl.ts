@@ -334,6 +334,11 @@ export class NsdlEsign implements EsignPort {
 
   /** Down: off, or on but unable to sign until #177 (2) is answered. */
   async health(): Promise<PortHealth> {
-    return { status: "down", latency_ms: 0, checked_at: new Date().toISOString() };
+    return {
+      status: "down",
+      latency_ms: 0,
+      checked_at: new Date().toISOString(),
+      detail: { probed: false },
+    };
   }
 }

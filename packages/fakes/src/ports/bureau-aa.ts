@@ -31,6 +31,7 @@ import {
   type AccountAggregatorPort,
   type AdapterDescriptor,
   type BureauReport,
+  type CreditBureau,
   type CreditBureauPort,
   type FiPayload,
   type ScanRecord,
@@ -54,6 +55,10 @@ export interface CreditBureauFixtures {
   /** A fresh consent receipt id for each pull (`cpr_…`). */
   consentRef: () => string;
   reportPrefix: string;
+  /** The CIC that the adapter serves; CIBIL when absent (R1-D-759). */
+  bureau?: CreditBureau;
+  /** That CIC's event naming a pull; JSON with `pullId` when absent. */
+  event?: (pullId: string) => Uint8Array;
 }
 
 export const CREDIT_BUREAU_FAKE_FIXTURES: CreditBureauFixtures = {

@@ -10,11 +10,12 @@ const SRC = fileURLToPath(new URL(".", import.meta.url));
  * Adapter folders under src/ and their ports (`llm` is LLM; shared folders have no port;
  * `provisioning` consumes an Ecosystem event and is not an IPB-01 port, R1-D-68; `web-snapshot` is
  * a platform service over EGRESS, STORAGE and AV, R1-D-176; `upload` is the IPB-02-44 step after
- * the AV scan, over MEDIA, R1-D-292; `intake` is a service over AV, STORAGE and CRYPTO, R1-D-675).
+ * the AV scan, over MEDIA, R1-D-292; `connections` chooses among adapters, R1-D-760; `intake` is a service over AV, STORAGE and CRYPTO, R1-D-675).
  */
 const NOT_PORTS = new Set([
   "__tests__",
   "ai",
+  "connections",
   "content-coding",
   "core",
   "intake",
@@ -59,9 +60,8 @@ describe("PORT_EXIT (IPB-01 §01.4.13)", () => {
         expect(e.exitTarget, e.port).toBe("none");
         expect(e.pending.length, e.port).toBeGreaterThan(20);
       } else expect(e.exitTarget, e.port).not.toBe("none");
-    // BUREAU and AA_FIU: the second vendor waits for its sandbox (owner answer #97, R1-D-61).
+    // AA_FIU: the second vendor waits for its document and sandbox (owner answer #97, R1-D-61).
     expect(PORT_EXIT.filter((e) => e.pending).map((e) => e.port)).toEqual([
-      "BUREAU",
       "AA_FIU",
       "VIDEO_MEET",
       "DOCGEN",

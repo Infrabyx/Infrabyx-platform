@@ -13,14 +13,21 @@
 // and the first adapter may have scheduled the session. A webhook refused `IPB-API-018`
 // (`verifyWebhook`, `handleWebhook`) is final (PR-UDF-046); a product with two providers sends
 // each provider's webhooks to that provider's adapter, not through the router.
+//
+// With a choice from the settings (R1-D-760) the rule is stricter, because a workspace chose the vendor
+// that gets its customers' data: no call moves on once it may have reached one. A retry goes to the
+// adapter that has the key, and a second step (an OTP, a DigiLocker pull) to the one that began.
 import { PortError, isIpbError } from "@infrabyx/contracts/errors";
 import {
   KYC_MODE_UNSUPPORTED,
   type AdapterDescriptor,
   type KycMethod,
   type KycPort,
+  type PortCall,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
+import type { PgBankAccountVerifyStore } from "./bank-account.js";
+import type { PgKycScoreCheckStore } from "./score-checks.js";
 
 /** The port's method names by `KycMethod` (the `int.kyc.<method>.provider` vocabulary). */
 export const KYC_METHOD_FNS = {
@@ -61,31 +68,83 @@ function passOn(e: unknown, fn: Fn, args: unknown[]): boolean {
   return e.code === "IPB-PORT-001" && typeof reason === "string" && FALL_THROUGH.has(reason);
 }
 
+type KeyedMethod = Extract<KycMethod, "bank_account" | "liveness" | "face_match">;
+
+/** The adapter that took a keyed check before, if one did. */
+export type KycTakenBy = (
+  method: KeyedMethod,
+  tenantId: string,
+  idempotencyKey: string,
+) => Promise<string | undefined>;
+
+/** `takenBy` from the stores that the adapters share: give the router the same ones. */
+export function kycTakenBy(o: {
+  scoreChecks: Pick<PgKycScoreCheckStore, "adapterOf">;
+  bankChecks: Pick<PgBankAccountVerifyStore, "adapterOf">;
+}): KycTakenBy {
+  return (method, tenantId, key) =>
+    method === "bank_account"
+      ? o.bankChecks.adapterOf(tenantId, key)
+      : o.scoreChecks.adapterOf(tenantId, method, key);
+}
+
+/** A second step of something that one adapter began: another one knows nothing of it. */
+const FOLLOWS: ReadonlySet<Fn> = new Set([
+  "aadhaarOtpVerify",
+  "digilockerPull",
+  "digilockerAttributes",
+]);
+
+/** The router, and one adapter by name for what it began: `at(start.adapter)`. */
+export type KycRouter = KycPort & { at(adapter: string): KycPort };
+
+/** True unless the adapter refused before it asked its vendor. */
+const mayHaveArrived = (e: unknown): boolean => {
+  const { code, meta } = e as { code?: string; meta?: { reason?: unknown } };
+  return code === "IPB-PORT-002" && meta?.reason !== KYC_MODE_UNSUPPORTED;
+};
+
 export interface KycMethodRouterOptions {
   /** Adapters by name (their descriptor's `adapter`). */
   adapters: readonly KycPort[];
   /** The order per method, e.g. `{ pan: ["idfy-kyc"], digilocker: ["digio-kyc", "idfy-kyc"] }`. */
   order?: Partial<Record<KycMethod, readonly string[]>>;
+  /**
+   * What the tenant of the call has chosen in the settings (`kycOrderBySetting` of
+   * `@infrabyx/connectors/connections`; R1-D-760). `undefined`: nothing, so `order` counts. What it throws
+   * ends the call. It needs `takenBy`.
+   */
+  chosen?: (method: KycMethod, call?: PortCall) => Promise<readonly string[] | undefined>;
+  /**
+   * Which adapter took a check with this key before (`kycTakenBy`). A choice can change between a call
+   * and its retry, and the retry must get the first answer and not a second, paid one.
+   */
+  takenBy?: KycTakenBy;
   /** The order for every method not listed (default: `adapters` in the order given). */
   defaultOrder?: readonly string[];
 }
 
 /** A `KycPort` that routes each method to the first adapter in its order that can take it. */
-export function kycMethodRouter(o: KycMethodRouterOptions): KycPort {
+export function kycMethodRouter(o: KycMethodRouterOptions): KycRouter {
   const byName = new Map(o.adapters.map((a) => [a.descriptor.adapter, a]));
   const fallback = o.defaultOrder ?? o.adapters.map((a) => a.descriptor.adapter);
-  for (const n of [...fallback, ...Object.values(o.order ?? {}).flat()])
+  const fixed = o.order ?? {};
+  if (o.chosen && !o.takenBy)
+    throw new RangeError("KYC routing by a setting needs takenBy: who took a key before");
+  for (const n of [...fallback, ...Object.values(fixed).flat()])
     if (!byName.has(n)) throw new RangeError(`KYC routing names unknown adapter ${n}`);
   const methodOf = new Map<string, KycMethod>();
   for (const [m, fns] of Object.entries(KYC_METHOD_FNS))
     for (const f of fns) methodOf.set(f, m as KycMethod);
 
-  const candidates = (fn: Fn): KycPort[] => {
-    const names = o.order?.[methodOf.get(fn) as KycMethod] ?? fallback;
+  const candidates = (fn: Fn, read?: readonly string[]): KycPort[] => {
+    const names = read ?? fixed[methodOf.get(fn) as KycMethod] ?? fallback;
     return names
-      .map((n) => byName.get(n) as KycPort)
+      .map((n) => byName.get(n))
       .filter(
-        (a) =>
+        (a): a is KycPort =>
+          // A name read from the settings may be one that this product has not built.
+          a !== undefined &&
           a.descriptor.capabilities?.[fn] !== "unsupported" &&
           // An optional method an adapter outside the platform does not have (startDigilocker, digilockerAttributes,
           // aadhaarOtpRequest, aadhaarOtpVerify, launchVcip, verifyWebhook).
@@ -93,14 +152,50 @@ export function kycMethodRouter(o: KycMethodRouterOptions): KycPort {
       );
   };
 
+  const refused = (detail: string, reason: string) =>
+    new PortError("IPB-PORT-001", "KYC", { detail, meta: { reason, definite: true } });
+  const at = (adapter: string): KycPort => {
+    const a = byName.get(adapter);
+    if (!a) throw refused(`${adapter} is not built here`, "no_connection");
+    return a;
+  };
+
+  /**
+   * The adapter that has this call's key or its first step. The choice may have changed since, or been
+   * made or taken back, so this is asked before the settings are.
+   */
+  const begun = async (
+    fn: Fn,
+    method: KycMethod,
+    args: unknown[],
+  ): Promise<KycPort[] | undefined> => {
+    if (FOLLOWS.has(fn)) {
+      const could = candidates(fn, [...byName.keys()]);
+      if (could.length > 1)
+        throw refused(
+          `${fn} goes to the adapter that began: router.at(start.adapter).${fn}(…)`,
+          "adapter_needed",
+        );
+      return could;
+    }
+    const c = args[1] as PortCall | undefined;
+    if (!KEYED_STAYS.has(fn) || c?.idempotencyKey === undefined) return undefined;
+    if (!c.tenantId) throw refused("a keyed KYC check needs a tenant", "no_tenant");
+    const by = await o.takenBy!(method as KeyedMethod, c.tenantId, c.idempotencyKey);
+    return by ? [at(by)] : undefined;
+  };
+
   const call = async (fn: Fn, args: unknown[]): Promise<unknown> => {
-    const list = candidates(fn);
+    const method = methodOf.get(fn) as KycMethod;
+    const first = o.chosen ? await begun(fn, method, args) : undefined;
+    const read = first ? undefined : await o.chosen?.(method, args[1] as PortCall | undefined);
+    const list = first ?? candidates(fn, read);
     let last: unknown;
     for (const a of list) {
       try {
         return await (a[fn] as (...x: unknown[]) => Promise<unknown>).apply(a, args);
       } catch (e) {
-        if (!passOn(e, fn, args)) throw e;
+        if (!passOn(e, fn, args) || (read && mayHaveArrived(e))) throw e;
         last = e;
       }
     }
@@ -140,5 +235,6 @@ export function kycMethodRouter(o: KycMethodRouterOptions): KycPort {
   } as Record<string, unknown>;
   for (const fn of Object.values(KYC_METHOD_FNS).flat())
     port[fn] = (...args: unknown[]) => call(fn, args);
-  return port as unknown as KycPort;
+  port["at"] = at;
+  return port as unknown as KycRouter;
 }

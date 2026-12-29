@@ -228,6 +228,18 @@ keys:
       source: "IPB-01 §01.5",
     }
   - {
+      key: "int.connections.{service}",
+      tier: TENANT,
+      type: "string[]",
+      default: [],
+      max_items: 8,
+      unique_items: true,
+      change: [ORG_OWNER, ORG_ADMIN],
+      mc: R4,
+      note: "the vendors of one service in the tenant's order (kyc_pan, credit_bureau, ...; @infrabyx/connectors/connections); empty: the platform's order. Names only, never a credential",
+      source: "IPB-01 §01.5; R1-D-760 (the choice of a vendor without new code)",
+    }
+  - {
       key: "int.{port}.primary",
       tier: PLATFORM,
       type: string,
@@ -2366,6 +2378,15 @@ keys:
       mc: R4,
       source: "IPB-01 §01.4.4.2 KYC; R1-D-45 (the IDfy alternative, off until the owner's IDfy sandbox exists)",
     }
+  - {
+      key: int.kyc.cashfree.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.2 KYC; R1-D-758 (Cashfree as a second check of a PAN, a face and a photo; off until its sandbox exists)",
+    }
 
   # ---------------------------------------------------------------- R1: BUREAU and AA_FIU (IPB-01 §01.4.4.3; #97, R1-D-43, R1-D-61)
   - {
@@ -2376,6 +2397,33 @@ keys:
       change: [PLT_SUPER_ADMIN],
       mc: R4,
       source: "IPB-01 §01.4.4.3 BUREAU; R1-D-61 (TransUnion CIBIL, off until the owner's CIBIL sandbox exists)",
+    }
+  - {
+      key: int.bureau.experian.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (Experian: needs the member's own dialect; off until its sandbox exists)",
+    }
+  - {
+      key: int.bureau.equifax.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (Equifax: needs the member's own dialect; off until its sandbox exists)",
+    }
+  - {
+      key: int.bureau.crif.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (CRIF High Mark: needs the member's own dialect; off until its sandbox exists)",
     }
   - {
       key: int.aa_fiu.setu.enabled,
