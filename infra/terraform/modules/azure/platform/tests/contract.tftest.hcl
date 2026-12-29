@@ -587,3 +587,97 @@ run "object_storage_quarantine_lifecycle" {
     error_message = "the 30-day soft delete keeps a deleted version recoverable, so nothing is erased before 30 days after it became previous"
   }
 }
+
+# Question #390 (R1-D-717): files that live for days. Off without a decision; with one, a bucket without a
+# lock and without a copy that deletes everything after 31 days.
+run "object_storage_transient_off" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    resource_group_name = "infrabyx-udf-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-udf-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+  }
+
+  assert {
+    condition = (
+      !contains(keys(azurerm_storage_account.this), "TRANSIENT") && length(azurerm_storage_management_policy.transient) == 0 && output.transient == null
+    )
+    error_message = "no account without a decision"
+  }
+}
+
+run "object_storage_transient_on" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    resource_group_name = "infrabyx-udf-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-udf-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+    transient_decision  = "R1-D-900"
+  }
+
+  assert {
+    condition = (
+      output.transient.bucket == "ibxudfprodtran" &&
+      azurerm_storage_account.this["TRANSIENT"].account_replication_type == "ZRS" &&
+      length(azurerm_storage_account.this["TRANSIENT"].immutability_policy) == 0 &&
+      !azurerm_storage_account.this["TRANSIENT"].shared_access_key_enabled &&
+      length(azurerm_storage_account.this["TRANSIENT"].blob_properties[0].delete_retention_policy) == 0 &&
+      azurerm_storage_account.this["QUARANTINE"].blob_properties[0].delete_retention_policy[0].days == 30
+    )
+    error_message = "no lock, no copy in the other region, and no soft delete there alone"
+  }
+
+  assert {
+    condition = (
+      azurerm_storage_management_policy.transient["TRANSIENT"].storage_account_id == azurerm_storage_account.this["TRANSIENT"].id &&
+      azurerm_storage_management_policy.transient["TRANSIENT"].rule[0].enabled &&
+      azurerm_storage_management_policy.transient["TRANSIENT"].rule[0].actions[0].base_blob[0].delete_after_days_since_creation_greater_than == 31 &&
+      azurerm_storage_management_policy.transient["TRANSIENT"].rule[0].actions[0].version[0].delete_after_days_since_creation == 31
+    )
+    error_message = "everything goes after 31 days"
+  }
+}
+
+run "object_storage_transient_yes_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    azurerm = azurerm
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    resource_group_name = "infrabyx-udf-prod"
+    location            = "centralindia"
+    key_id              = "https://ibx-udf-prod-kv.vault.azure.net/keys/platform"
+    cmk_identity_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+    allowed_subnet_ids  = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/infrabyx-udf-prod/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock"]
+    retention_years     = { REGULATED = 8 }
+    immutability_locked = true
+    transient_decision  = "yes"
+  }
+  expect_failures = [var.transient_decision]
+}

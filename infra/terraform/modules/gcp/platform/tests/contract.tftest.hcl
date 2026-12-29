@@ -543,3 +543,92 @@ run "object_storage_quarantine_lifecycle" {
     error_message = "no other bucket has a lifecycle rule"
   }
 }
+
+# Question #390 (R1-D-717): files that live for days. Off without a decision; with one, a bucket without a
+# lock and without a copy that deletes everything after 31 days.
+run "object_storage_transient_off" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-udf-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-udf-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+  }
+
+  assert {
+    condition = (
+      !contains(keys(google_storage_bucket.this), "TRANSIENT") && output.transient == null
+    )
+    error_message = "no bucket without a decision"
+  }
+}
+
+run "object_storage_transient_on" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-udf-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-udf-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+    transient_decision  = "R1-D-900"
+  }
+
+  assert {
+    condition = (
+      output.transient.bucket == "infrabyx-udf-prod-transient" &&
+      length(google_storage_bucket.this["TRANSIENT"].retention_policy) == 0 &&
+      length(google_storage_bucket.this["TRANSIENT"].custom_placement_config) == 0 &&
+      google_storage_bucket.this["TRANSIENT"].public_access_prevention == "enforced" &&
+      google_storage_bucket.this["TRANSIENT"].versioning[0].enabled &&
+      google_storage_bucket.this["TRANSIENT"].soft_delete_policy[0].retention_duration_seconds == 0
+    )
+    error_message = "private and versioned, with no lock, no copy and no soft delete"
+  }
+
+  assert {
+    condition = (
+      length(google_storage_bucket.this["TRANSIENT"].lifecycle_rule) == 3 &&
+      one(google_storage_bucket.this["TRANSIENT"].lifecycle_rule[0].condition).age == 31 &&
+      one(google_storage_bucket.this["TRANSIENT"].lifecycle_rule[0].condition).with_state == "LIVE" &&
+      one(google_storage_bucket.this["TRANSIENT"].lifecycle_rule[1].condition).days_since_noncurrent_time == 1 &&
+      one(google_storage_bucket.this["TRANSIENT"].lifecycle_rule[2].action).type == "AbortIncompleteMultipartUpload"
+    )
+    error_message = "a file goes after 31 days, an older version and an unfinished upload a day later"
+  }
+}
+
+run "object_storage_transient_yes_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    google = google
+  }
+  variables {
+    name                = "infrabyx-udf-prod"
+    region              = "asia-south1"
+    region_dr           = "asia-south2"
+    key_id              = "projects/infrabyx-mock/locations/asia-south1/keyRings/infrabyx-udf-prod-primary/cryptoKeys/platform"
+    multi_region_key_id = "projects/infrabyx-mock/locations/asia/keyRings/infrabyx-udf-prod-geo/cryptoKeys/platform"
+    retention_years     = { REGULATED = 8 }
+    transient_decision  = "yes"
+  }
+  expect_failures = [var.transient_decision]
+}

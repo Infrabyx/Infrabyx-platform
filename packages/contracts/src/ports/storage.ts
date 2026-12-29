@@ -9,6 +9,7 @@ export const BUCKET_CLASSES = [
   "GENERAL",
   "PUBLIC_ASSETS",
   "QUARANTINE",
+  "TRANSIENT",
 ] as const;
 export type BucketClass = (typeof BUCKET_CLASSES)[number];
 
@@ -56,11 +57,13 @@ export const isValidStorageKeyRef = (ref: string): boolean =>
  * lender's upload is under the lender's key from its first byte: the AV engine's workload, which
  * reads the object through STORAGE to scan it, then needs `kms:Decrypt` on each such key. `AUDIT`
  * (anchors the platform must always read), `PUBLIC_ASSETS` and `GENERAL` stay on platform keys.
+ * In `TRANSIENT` a key of the tenant's own is not only allowed but needed.
  */
 export const NAMED_KEY_CLASSES = [
   "CONFIDENTIAL",
   "REGULATED",
   "QUARANTINE",
+  "TRANSIENT",
 ] as const satisfies readonly BucketClass[];
 /** Object metadata name that records the reference (S3 `x-amz-meta-ipb-key-ref`). */
 export const STORAGE_KEY_REF_META = "ipb-key-ref";
@@ -169,7 +172,7 @@ export type StorageKeyRefStatusesReason =
 
 /** Where `keyRefStatuses` checks a reference: several bucket classes in one call. */
 export interface StorageKeyRefStatusesOptions {
-  /** One to six distinct classes (`BUCKET_CLASSES`); each is answered as `keyRefStatus` would. */
+  /** One or more distinct classes (`BUCKET_CLASSES`); each is answered as `keyRefStatus` would. */
   bucketClasses: readonly BucketClass[];
   /** Applies to every class: each must allow it (`COMPARTMENT_CLASSES`), or the call is refused. */
   compartment?: StorageCompartment;
@@ -223,6 +226,7 @@ export function keyRefStatusClasses(opts: {
 export const NO_CACHE_PRESIGN_CLASSES = [
   "CONFIDENTIAL",
   "REGULATED",
+  "TRANSIENT",
 ] as const satisfies readonly BucketClass[];
 /** The signed overrides: `Expires` is a past HTTP-date (S3 takes a date, never a literal `0`). */
 export const PRESIGN_NO_CACHE = {
@@ -243,6 +247,67 @@ export const PRESIGN_ATTACHMENT_DISPOSITION = "attachment" as const;
 /** Whether a presigned GET of an object in `cls` signs `Content-Disposition: attachment`. */
 export const presignAttachment = (cls: BucketClass): boolean => cls !== "PUBLIC_ASSETS";
 
+/** The longest life of a file in `TRANSIENT`, in days, and the one without a word (R1-D-717). */
+export const TRANSIENT_MAX_DAYS = 30;
+export const TRANSIENT_DEFAULT_DAYS = 7;
+/**
+ * A file that lives for days only (Udofin PR-UDF-169; class `TRANSIENT`, off until the owner's yes for
+ * a product). Never the only copy of anything that has to be kept: the class has no lock and no
+ * replica, and its bucket deletes by itself.
+ */
+export interface TransientLife {
+  /** What it is there for: `^[a-z][a-z0-9_]{0,59}$`. */
+  purpose: string;
+  /** Its last day, `YYYY-MM-DD` in UTC, 1 to 30 days after today. From the next day on nobody reads it. */
+  lastDay: string;
+}
+/** What `S3Storage` and the fake need to take a file into `TRANSIENT`, or to remove one. */
+export interface TransientOptions {
+  /** The owner's decision for this product, such as `R1-D-900`. */
+  decision: string;
+  /**
+   * Whether the file must stay for now: under a legal hold, with no copy in `REGULATED` yet, or not
+   * known. Asked before every removal. When it throws, nothing is removed.
+   */
+  held: (key: string) => Promise<boolean>;
+}
+/** The names of its object metadata (S3 `x-amz-meta-ipb-last-day`). */
+export const TRANSIENT_LAST_DAY_META = "ipb-last-day";
+export const TRANSIENT_PURPOSE_META = "ipb-purpose";
+/** The day `days` after `now`, in UTC. */
+export const transientDay = (now: Date, days: number): string =>
+  new Date(now.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+/** Whether the last day is over. An answer that is no day counts as over. */
+export const transientOver = (lastDay: string | undefined, now: Date): boolean =>
+  !lastDay || !/^\d{4}-\d{2}-\d{2}$/.test(lastDay) || transientDay(now, 0) > lastDay;
+/** How long a link may live: `ttlSeconds`, and never beyond the end of the last day (UTC). */
+export const transientSeconds = (
+  lastDay: string | undefined,
+  ttlSeconds: number,
+  now: Date,
+): number =>
+  transientOver(lastDay, now)
+    ? 0
+    : Math.min(
+        ttlSeconds,
+        Math.floor((Date.parse(`${lastDay}T00:00:00Z`) + 86_400_000 - now.getTime()) / 1000),
+      );
+/** Why a file may not go into `TRANSIENT` in this way, or null. */
+export function transientRefusal(
+  meta: { bucketClass: BucketClass; transient?: TransientLife | undefined },
+  now: Date,
+): "life_missing" | "life_class" | "life_days" | "life_purpose" | null {
+  const t = meta.transient;
+  if (meta.bucketClass !== "TRANSIENT") return t ? "life_class" : null;
+  if (!t) return "life_missing";
+  if (!/^[a-z][a-z0-9_]{0,59}$/.test(t.purpose)) return "life_purpose";
+  return transientOver(t.lastDay, now) ||
+    t.lastDay <= transientDay(now, 0) ||
+    t.lastDay > transientDay(now, TRANSIENT_MAX_DAYS)
+    ? "life_days"
+    : null;
+}
+
 export interface ObjectMeta {
   contentType?: string;
   bucketClass: BucketClass;
@@ -254,6 +319,8 @@ export interface ObjectMeta {
    * returns it; an overwrite must keep it.
    */
   keyRef?: string;
+  /** PR-UDF-169: needed in `TRANSIENT`, refused elsewhere. */
+  transient?: TransientLife;
   sha256?: string;
   tags?: Record<string, string>;
 }
@@ -264,7 +331,8 @@ export interface ObjectMeta {
  * named key reference is carried over, so the copy is encrypted under that reference's key at the
  * clean location, or the write is refused (`key_ref_unknown` where the reference has no key there,
  * `key_ref_class` outside `NAMED_KEY_CLASSES`); it never falls back to the clean class's key. The
- * content type, the SHA-256 and the tags are kept; the compartment is `to`'s.
+ * content type, the SHA-256 and the tags are kept; the compartment is `to`'s. A file from `TRANSIENT`
+ * is promoted the same way, and its last day stays behind.
  */
 export function promotedObjectMeta(
   from: ObjectMeta,
@@ -407,6 +475,13 @@ export interface StoragePort extends Port {
     tenantId: string,
     o?: { cursor?: string; limit?: number },
   ): Promise<{ keys: string[]; cursor?: string }>;
+  /**
+   * Copies a file of `TRANSIENT` that has to stay into `REGULATED`, under a new key and the same named
+   * key of the tenant, locked until `retainUntil` (PR-UDF-169, R1-D-717). It works after the last day too,
+   * proves the copy by its hash and its lock, and gives no content back. Calling it again with the same
+   * `to` ends what an earlier call began.
+   */
+  keepTransient?(key: string, to: string, retainUntil: Date): Promise<{ sha256: string }>;
   list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
   /**
    * Throws IPB-STOR-003-compatible proof failure if the object is not immutable: the current

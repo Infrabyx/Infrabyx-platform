@@ -11,6 +11,7 @@ import type {
   ObjectErasureOptions,
   ObjectMeta,
   ObjectRetention,
+  AdapterDescriptor,
   PortHealth,
   PresignOptions,
   ProvisionUserSpec,
@@ -36,7 +37,12 @@ import {
   isValidStorageKey,
   keyRefStatusClasses,
   presignNoCache,
+  promotedObjectMeta,
   resolveStorageKeyRef,
+  transientOver,
+  transientRefusal,
+  transientSeconds,
+  type TransientOptions,
   storageKeyRefStatusRefusal,
 } from "@infrabyx/contracts/ports";
 import { LocalKms, sha256Hex } from "@infrabyx/crypto";
@@ -159,6 +165,8 @@ export interface MemoryStorageOptions extends MemoryStorageKeyRefs {
   readError?: (key: string) => "integrity" | "unavailable" | undefined;
   /** PR-EQ-060: turns `eraseObject` on, as the `s3` adapter's option of this name does. */
   erasure?: boolean;
+  /** PR-UDF-169: turns the class `TRANSIENT` on, as the `s3` adapter's option of this name does. */
+  transient?: TransientOptions;
   /** PR-EQ-060: how `eraseObject` fails for a key, with the file left as it was. */
   eraseError?: (key: string) => "copy_pending" | "not_erased" | "refused_by_store" | undefined;
 }
@@ -170,12 +178,7 @@ const KEY_REF_CONFIG: ReadonlySet<StorageKeyRefRefusal> = new Set([
 ]);
 
 export class MemoryStorage implements StoragePort {
-  readonly descriptor = {
-    port: "STORAGE",
-    adapter: "memory",
-    residency: "IN",
-    maxDataClass: "REGULATED",
-  } as const;
+  readonly descriptor: AdapterDescriptor;
   readonly objects = new Map<string, Obj>();
   /** Each write makes a new object, so each has a version of its own. */
   private readonly versions = new WeakMap<Obj, string>();
@@ -188,7 +191,16 @@ export class MemoryStorage implements StoragePort {
   constructor(
     private readonly now: () => Date = () => new Date(),
     private readonly named: MemoryStorageOptions = {},
-  ) {}
+  ) {
+    this.descriptor = {
+      port: "STORAGE",
+      adapter: "memory",
+      residency: "IN",
+      maxDataClass: "REGULATED",
+      // PR-UDF-169: as the `s3` adapter without its option.
+      ...(named.transient ? {} : { capabilities: { keepTransient: "unsupported" as const } }),
+    };
+  }
   /**
    * PR-UDF-080: the injected read failure of `key`, thrown as the `s3` adapter throws it. An
    * outage comes before the object is found (a store that is down cannot say it is missing); an
@@ -258,6 +270,60 @@ export class MemoryStorage implements StoragePort {
     if (cur && !cur.deleted && cur.meta.keyRef !== keyRef)
       this.refuseKeyRef("key_ref_changed", "the object exists under another key reference");
   }
+  private transient(): TransientOptions {
+    const t = this.named.transient;
+    if (!t?.decision?.trim())
+      throw new IpbError("IPB-PORT-001", {
+        detail: "the class TRANSIENT is switched off (`transient`)",
+      });
+    return t;
+  }
+  /** PR-UDF-169: a last day where there must be one and nowhere else, and a named key. */
+  private checkLife(key: string, meta: ObjectMeta, keyRef: string | undefined): void {
+    if (meta.bucketClass === "TRANSIENT") this.transient();
+    const reason =
+      transientRefusal(meta, this.now()) ??
+      (meta.bucketClass === "TRANSIENT" && !keyRef ? "key_missing" : null);
+    if (reason)
+      throw new IpbError("IPB-PORT-003", {
+        detail: "this file may not go into TRANSIENT, or not in this way",
+        meta: { reason },
+      });
+    if (meta.bucketClass === "TRANSIENT") {
+      // As the `s3` adapter: it must be possible to copy it to REGULATED, and it is written once.
+      this.keyRefOf(`${/^tenant\/[^/]+/.exec(key)![0]}/transient_held/x`, {
+        bucketClass: "REGULATED",
+        keyRef,
+      });
+      const cur = this.objects.get(key);
+      if (cur && !cur.deleted)
+        throw new IpbError("IPB-STOR-003", {
+          detail: "a file in TRANSIENT is written once",
+          meta: { reason: "life_once" },
+        });
+    }
+  }
+  /** The object, unless its last day is over. */
+  private readable(key: string): Obj {
+    const o = this.objects.get(key);
+    if (
+      !o ||
+      o.deleted ||
+      (o.meta.bucketClass === "TRANSIENT" && transientOver(o.meta.transient?.lastDay, this.now()))
+    )
+      throw new IpbError("IPB-STOR-001", { meta: { key } });
+    return o;
+  }
+  private async refuseHeld(key: string): Promise<void> {
+    if (
+      this.objects.get(key)?.meta.bucketClass === "TRANSIENT" &&
+      (await this.transient().held(key)) !== false
+    )
+      throw new IpbError("IPB-STOR-003", {
+        detail: "the file may not be erased now",
+        meta: { reason: "legal_hold" },
+      });
+  }
   async put(key: string, body: Uint8Array, meta: ObjectMeta): Promise<void> {
     this.check(key);
     const cur = this.objects.get(key);
@@ -265,6 +331,7 @@ export class MemoryStorage implements StoragePort {
       throw new IpbError("IPB-STOR-003", { detail: "object is under retention" });
     this.checkLocation(key, meta);
     const keyRef = this.keyRefOf(key, meta);
+    this.checkLife(key, meta, keyRef);
     this.checkKeyRef(key, keyRef);
     const below = buried(cur);
     this.objects.set(key, {
@@ -283,6 +350,11 @@ export class MemoryStorage implements StoragePort {
     meta: ObjectMeta,
   ): Promise<void> {
     this.check(key);
+    if (meta.bucketClass === "TRANSIENT" || meta.transient)
+      throw new IpbError("IPB-PORT-003", {
+        detail: "a file that lives for days has no lock",
+        meta: { reason: "life_lock" },
+      });
     if (this.objects.has(key))
       throw new IpbError("IPB-STOR-003", { detail: "write-once object exists" });
     this.checkLocation(key, meta);
@@ -295,9 +367,9 @@ export class MemoryStorage implements StoragePort {
     });
   }
   async get(key: string): Promise<StoredObject> {
-    const o = this.objects.get(key);
-    this.checkRead(key, !!o && !o.deleted);
-    if (!o || o.deleted) throw new IpbError("IPB-STOR-001", { meta: { key } });
+    const there = this.objects.get(key);
+    this.checkRead(key, !!there && !there.deleted);
+    const o = this.readable(key);
     return {
       key,
       body: o.body,
@@ -315,6 +387,21 @@ export class MemoryStorage implements StoragePort {
     this.check(key);
     if (!(ttlSeconds > 0 && ttlSeconds <= 300))
       throw new RangeError("presigned URL TTL must be 1–300 s (IPB-02-15)");
+    if (op === "put" && opts.bucketClass === "TRANSIENT")
+      throw new IpbError("IPB-PORT-003", {
+        detail: "a file comes into TRANSIENT through your server, which notes its last day first",
+        meta: { reason: "life_missing" },
+      });
+    if (
+      op === "get" &&
+      (this.objects.get(key)?.meta.bucketClass === "TRANSIENT" || opts.bucketClass === "TRANSIENT")
+    )
+      ttlSeconds = transientSeconds(
+        this.readable(key).meta.transient?.lastDay,
+        ttlSeconds,
+        this.now(),
+      );
+    if (ttlSeconds < 1) throw new IpbError("IPB-STOR-001", { meta: { key } });
     // PR-UDF-058: an upload URL under a named key names its reference, refused as `put` would.
     let keyRef: string | undefined;
     if (op === "put" && opts.bucketClass) {
@@ -337,6 +424,7 @@ export class MemoryStorage implements StoragePort {
     if (!o) throw new IpbError("IPB-STOR-001", { meta: { key } });
     if (o.retainUntil && o.retainUntil > this.now())
       throw new IpbError("IPB-STOR-003", { detail: "object is under retention" });
+    await this.refuseHeld(key);
     o.deleted = true;
   }
   /** As the `s3` adapter without a replica (PR-EQ-060). */
@@ -373,6 +461,7 @@ export class MemoryStorage implements StoragePort {
         detail: "the file may not be erased now",
         meta: { reason: reason ?? fails },
       });
+    await this.refuseHeld(key);
     const held = buried(o) ?? { versions: 0, markers: 0 };
     return {
       ...held,
@@ -397,6 +486,26 @@ export class MemoryStorage implements StoragePort {
       .sort();
     const keys = all.slice(0, o.limit ?? 1000);
     return { keys, ...(all.length > keys.length ? { cursor: keys.at(-1)! } : {}) };
+  }
+  async keepTransient(key: string, to: string, retainUntil: Date): Promise<{ sha256: string }> {
+    this.check(to);
+    this.transient();
+    const o = this.objects.get(key);
+    if (!o || o.deleted || o.meta.bucketClass !== "TRANSIENT")
+      throw new IpbError("IPB-STOR-001", { meta: { key } });
+    if (key.split("/")[1] !== to.split("/")[1])
+      throw new IpbError("IPB-PORT-003", { detail: "a copy stays with its tenant" });
+    if (!this.objects.has(to))
+      await this.putWithRetention(
+        to,
+        o.body,
+        retainUntil,
+        promotedObjectMeta(o.meta, { bucketClass: "REGULATED" }),
+      );
+    if (this.objects.get(to)!.meta.sha256 !== o.meta.sha256)
+      throw new IpbError(STORAGE_INTEGRITY_ERROR, { meta: { reason: STORAGE_HASH_MISMATCH } });
+    await this.assertImmutable(to);
+    return { sha256: o.meta.sha256! };
   }
   async list(prefix: string): Promise<{ keys: string[] }> {
     return {
@@ -498,6 +607,8 @@ export class MemoryStorage implements StoragePort {
         detail: "the tenant id, bucket class or compartment is malformed",
       });
     if (r.refusal) return { status: "refused", reason: r.refusal };
+    if (bucketClass === "TRANSIENT" && !this.named.transient)
+      return { status: "refused", reason: "key_ref_class" };
     if (!(this.named.keyRefs?.(tenantId) ?? []).includes(keyRef))
       return { status: "refused", reason: "key_ref_unknown" };
     return { status: "resolves" };
@@ -522,7 +633,7 @@ export class MemoryStorage implements StoragePort {
   ): Promise<{ copied: number; verified: number }> {
     let copied = 0;
     for (const [k, o] of this.objects) {
-      if (!k.startsWith(prefix) || o.deleted) continue;
+      if (!k.startsWith(prefix) || o.deleted || o.meta.bucketClass === "TRANSIENT") continue;
       this.checkRead(k, true);
       if (o.retainUntil) await target.putWithRetention(k, o.body, o.retainUntil, o.meta);
       else await target.put(k, o.body, o.meta);

@@ -26,14 +26,19 @@ locals {
   # tenant key (`quarantine_key_id`). The name ends in quar, for example ibxfbxprodquar.
   quarantine_key = var.quarantine_key_id != "" ? var.quarantine_key_id : var.key_id
 
+  # PR-UDF-169 (R1-D-717; question #390, IPB-01 §01.4.7): the TRANSIENT account of `contracts`
+  # BUCKET_CLASSES, for regulated files that live for 1 to 30 days. Only with the owner's decision for
+  # the product. No lock and no copy; the STORAGE adapter writes each file under its tenant's own key.
+  transient_names = var.transient_decision == "" ? {} : { TRANSIENT = "${local.compact}tran" }
+
   # Every account, keyed by its location: the five classes, QUARANTINE, then the compartments. The
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing account.
-  names      = merge(local.class_names, { QUARANTINE = "${local.compact}quar" }, local.cmp_names)
+  names      = merge(local.class_names, { QUARANTINE = "${local.compact}quar" }, local.transient_names, local.cmp_names)
   slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
   locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
   replicated = concat(["AUDIT", "REGULATED", "CONFIDENTIAL"], keys(local.cmp))
   cmp_key_of = merge({ for c in local.classes : c => var.key_id }, { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") })
-  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
+  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key }, { for s in keys(local.transient_names) : s => var.key_id })
 }
 
 # A compartment's key is its own: never the platform key, never another compartment's (the
@@ -82,8 +87,12 @@ resource "azurerm_storage_account" "this" {
   }
   blob_properties {
     versioning_enabled = true
-    delete_retention_policy {
-      days = 30
+    # Not for TRANSIENT: a file that was erased there is gone, and cannot be brought back.
+    dynamic "delete_retention_policy" {
+      for_each = each.key == "TRANSIENT" ? [] : [30]
+      content {
+        days = delete_retention_policy.value
+      }
     }
     container_delete_retention_policy {
       days = 30
@@ -139,6 +148,30 @@ resource "azurerm_storage_management_policy" "quarantine" {
     actions {
       version {
         delete_after_days_since_creation = local.quarantine_version_days
+      }
+    }
+  }
+}
+
+# Question #390 (R1-D-714, R1-D-717; the owner's approval of this deletion policy): the last resort when
+# the job that ends a file's life stands still. Azure deletes a file, and any older version, when it is
+# more than 31 days old: after the longest life, but perhaps only hours after it. The rule cannot ask for
+# a legal hold: the job copies a held file to REGULATED long before.
+resource "azurerm_storage_management_policy" "transient" {
+  for_each           = local.transient_names
+  storage_account_id = azurerm_storage_account.this[each.key].id
+  rule {
+    name    = "delete-31d"
+    enabled = true
+    filters {
+      blob_types = ["blockBlob"]
+    }
+    actions {
+      base_blob {
+        delete_after_days_since_creation_greater_than = 31
+      }
+      version {
+        delete_after_days_since_creation = 31
       }
     }
   }

@@ -155,6 +155,14 @@ describe("toPdf PDF/A-2b: byte-identical renders that veraPDF accepts (PR-FBX-52
     });
   });
 
+  it("PR-LD-62: passes both profiles when the code of a title is written in pieces", () => {
+    const pdf = Array.from({ length: 90 }, (_, i) =>
+      toPdf({ ...STATEMENT, title: `File ${10 + i}` }, UA),
+    ).find((b) => /\/Title <FEFF0046 {2}/.test(b.toString("latin1")))!;
+    expectPass("2b", { "pieces.pdf": pdf });
+    expectPass("ua1", { "pieces.pdf": pdf });
+  });
+
   it("passes veraPDF's PDF/UA-1 profile with pdfua (IPB-06-26)", () => {
     expectPass("ua1", { "statement-ua.pdf": toPdf(STATEMENT, UA) });
   });

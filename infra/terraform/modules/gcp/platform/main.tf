@@ -102,7 +102,9 @@ module "object_storage" {
   compartment_key_ids  = module.kms.compartment_key_ids
   # PR-FBX-59 (R1-D-331): QUARANTINE under the platform key unless a named tenant key is given.
   quarantine_key_id = var.quarantine_key_id
-  depends_on        = [module.kms]
+  # PR-UDF-169 (R1-D-717): files that live for days; none without the owner's decision.
+  transient_decision = var.transient_decision
+  depends_on         = [module.kms]
 }
 
 module "dns_cdn_edge" {

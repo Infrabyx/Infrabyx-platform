@@ -1,7 +1,7 @@
 // A file sealed for a certificate (C-34, R1-D-700), opened with the OpenSSL command that the guide
 // gives the lender: the proof that nobody needs a program of the platform.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,20 +14,27 @@ const at = (f: string) => join(dir, f);
 const openssl = (...a: string[]) =>
   execFileSync("openssl", a, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
 const pem = (name: string) => readFileSync(at(`${name}.pem`), "utf8");
-function make(name: string, key: string[], ...more: string[]) {
+function make(name: string, key: string[]) {
   openssl(
     ...["req", "-x509", "-nodes", "-newkey", ...key, "-keyout", `${name}.key`],
-    ...["-out", `${name}.pem`, "-days", "30", "-subj", "/O=Example Lender/CN=archive", ...more],
+    ...["-out", `${name}.pem`, "-days", "30", "-subj", "/O=Example Lender/CN=archive"],
   );
 }
+/** Another certificate for the lender's key: a new RSA key takes a slow machine up to half a minute. */
+const sameKey = (name: string, usage: string) =>
+  openssl(
+    ...["req", "-x509", "-key", "lender.key", "-out", `${name}.pem`, "-days", "30"],
+    ...["-subj", "/O=Example Lender/CN=archive", "-addext", `keyUsage=critical,${usage}`],
+  );
 beforeAll(() => {
   make("lender", ["rsa:3072"]);
   make("other", ["rsa:3072"]);
   make("weak", ["rsa:2048"]);
   make("ec", ["ec", "-pkeyopt", "ec_paramgen_curve:P-256"]);
-  make("signs", ["rsa:3072"], "-addext", "keyUsage=critical,digitalSignature");
-  make("seals", ["rsa:3072"], "-addext", "keyUsage=critical,keyEncipherment");
-}, 60_000);
+  sameKey("signs", "digitalSignature");
+  sameKey("seals", "keyEncipherment");
+  copyFileSync(at("lender.key"), at("seals.key"));
+}, 180_000);
 
 const seal = (bytes: Uint8Array, name = "lender") =>
   sealForCertificate(bytes, pem(name), {
