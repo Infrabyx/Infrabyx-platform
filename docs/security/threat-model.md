@@ -4230,3 +4230,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a change that reaches back):** a day in the past and an approval after its day are refused. The database compares the day with its own clock.
 - **I:** the row holds the client's id, under the row-level security of the tenant. An address or a name with a space is refused as an id; the guide asks for ids only.
 - **Accepted:** a read that names no client gets the company's value. That is a product's mistake which the platform cannot see (guide §7on).
+
+### 3.403 The restore drill and the crowd test (C2; R1-D-728)
+
+- **I (a copy of everything, elsewhere):** the drill writes nothing to the disk but a password file of mode 0600 in a folder of its own, removed at the end, also after a failure. Reports hold names of tables, ids, counts and hashes; the tools' lines that may quote a row (`DETAIL`, `CONTEXT`) and the text of a failed test are left out. The guide says where a copy may stand and who removes it.
+- **T (a drill that writes over data):** a target that holds any table or any file under the prefixes is refused. The source is read in one read-only transaction. An address with a second server behind the "?" is refused.
+- **T (a drill that passes though something is lost):** row-level security that hides a row is an error, never a part. Rights, policies, triggers and disabled triggers are compared, not the rows alone.
+- **D (the crowd test is used against somebody else):** only the origin of `baseUrl` is asked, at most 2000 visitors for an hour; a host that is not this machine must be named a second time; the test stops when more than half of the answers are wrong. It is a development package and in no image.
+- **Accepted:** the fingerprint finds loss and mistakes, not a person who changes the copy on purpose; the ledger's chain is what shows that.

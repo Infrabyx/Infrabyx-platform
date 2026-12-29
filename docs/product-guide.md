@@ -4983,6 +4983,74 @@ Without a day it holds from the approval. A day in the past is refused, and so i
 
 **4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
 
+## 7oo. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
+
+Two programs in `@infrabyx/testing`. No setting, no migration. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+Both read one file of yours, whose default export is the plan, so that addresses come from your own code and never stand on a command line. Exit status: 0 in order, 1 not, 2 nothing proven. `--out report.json` writes the report.
+
+**1. The restore drill,** `infrabyx-restore-drill ./drill.mjs`. It compares every table (rows and content), the sequences, the schema with its rights and row-level security, the chains of the audit ledger, and the files by their bytes. It writes how long each part took. The report holds names of tables, ids, counts and times, and no value of a row.
+
+There are two ways. **Only the second one tests your backup.**
+
+```js
+// (a) Copy a running database into an empty one, and compare. The source is only read.
+export default () => ({
+  copy: {
+    sourceUrl, // a user who sees every row (BYPASSRLS), or you get an error
+    targetUrl, // an EMPTY database elsewhere; one that holds anything is refused
+    files: { source, target, prefixes: ["tenant/"], copy: true }, // two STORAGE adapters
+    smoke: async ({ targetUrl }) => {}, // your own test: a sign-in, one page
+    allowedSeconds: 4 * 3600, // IPB-02 §02.4.9
+  },
+});
+```
+
+(b) Restore your provider's backup into a network of its own, and look at it with `{ check: { targetUrl, begunAt, failedAt, files, smoke, allowedSeconds } }`. `begunAt` is when you began to restore, and `failedAt` the moment of the failure you play: the report then says how much work would be lost. To compare the tables too, write `{ fingerprint: { url, file } }` when the backup is made, and give the content of that file as `expected`.
+
+- `pg_dump` and `pg_restore` must be installed, in the version of the source server or newer. Their output goes from one into the other; nothing stays on the disk.
+- The target server needs the same roles. The drill names those that are missing and creates none.
+- **The copy holds everything that the source holds, so treat it so:** in India, with the same access, and removed by a person when the drill is over. The program removes nothing.
+- Settings that hang on the database itself (`alter database … set`) are not in a dump. The report names them.
+- This is a drill. **After a real restore the erasures must be repeated first** (§7nf).
+
+**2. The crowd test,** `infrabyx-crowd ./crowd.mjs`. Visitors go through your pages at the same time, each with cookies of their own and with pauses.
+
+```js
+export default {
+  baseUrl: "http://localhost:3000",
+  visitors: 200, // up to 2000
+  seconds: 120,
+  journeys: [
+    {
+      name: "reader",
+      share: 9,
+      visit: async (v) => {
+        await v.get("/");
+        await v.think();
+        await v.get("/pricing");
+        await v.think();
+      },
+    },
+    {
+      name: "account",
+      share: 1,
+      visit: async (v) => {
+        await signIn(v);
+        await v.get("/home");
+        await v.think();
+      },
+    },
+  ],
+  limits: { p95Ms: 500, failedShare: 0.01 },
+};
+```
+
+- Only for a system that is yours, at a quiet time, and never the one that customers use. For another machine, name its host once more in `iMayTest`.
+- Give `as` to a step whose path holds an id, or each id becomes a line of its own.
+- Your own limits on requests count these visitors as one address. Raise them on the test system, or you measure the limit.
+- It stops when more than half of the answers are wrong. No pages are drawn, so the time in a browser is longer.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
