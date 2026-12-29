@@ -150,6 +150,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-1001, PR-UDF-1002, PR-FBX-C03** (R1-D-745): 18 message schemas, `RECOVERY_EVENTS` (guide §7pc; threat model 3.413). PR-FBX-C02 and C04 are proposals (PR-095, PR-096; question #399). No migration.
 - **PR-UDF-1003** (R1-D-746): one manifest with parts, each with its own licence (guide §7pd; threat model 3.414). **PR-EQ-1001 to 1003** (R1-D-747, ADR-0022): the currency of an order, and the ports ESCROW and FX with stand-ins; no adapter, no money moves (guide §7pe; threat model 3.415). No migration. With this, group A is built except PR-EQ-065, which waits.
 - **Group B, the requests that were postponed, first half** (R1-D-748 to R1-D-752; guide §7pf to §7pj; threat model 3.416 to 3.420): holds in more clean-ups, an owner of an incident, a job with a time of day, prepared files, the port SECURITY_REFERENCE without an adapter, form rows and a file's fingerprint. Migrations `workflow/0015`, `export/0010`. The second half follows.
+- **The check of a Word template is stricter** (security; R1-D-766; guide §7fi, threat model 3.199). Found by an independent read of group B in a part that is already released. In our tests no content of another file came out.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

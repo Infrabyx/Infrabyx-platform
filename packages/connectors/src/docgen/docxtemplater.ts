@@ -12,8 +12,9 @@
 //     or a link. Line breaks in a value become breaks.
 //   * Template safety, checked by `validateTemplate` and before every render: no macros, ActiveX,
 //     OLE embeddings or altChunk; no external relationship but an https hyperlink; no INCLUDETEXT,
-//     INCLUDEPICTURE, DDE, DDEAUTO, LINK, IMPORT or DATABASE field; a size cap. A template is read
-//     from STORAGE by reference and refused unless its bytes have the referenced SHA-256.
+//     INCLUDEPICTURE, DDE, DDEAUTO, LINK, IMPORT or DATABASE field (`template-safety.ts`; the filled
+//     document is checked again); a size cap. A template is read from STORAGE by reference and
+//     refused unless its bytes have the referenced SHA-256.
 //   * Errors name tags, parts and reasons only, never a data value (data may be personal).
 import { createRequire } from "node:module";
 import { PortError } from "@infrabyx/contracts/errors";
@@ -35,16 +36,16 @@ import {
 } from "@infrabyx/contracts/ports";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { pageCount } from "./gotenberg.js";
+import { templateSafetyProblems, type OoxmlZip } from "./template-safety.js";
+
+export { templateSafetyProblems };
 
 // The libraries are CommonJS; loaded once, here only (vendor code stays in this folder).
 const require = createRequire(import.meta.url);
 const Docxtemplater = require("docxtemplater") as DocxtemplaterCtor;
 const PizZip = require("pizzip") as new (data?: Uint8Array) => Zip;
 
-interface Zip {
-  files: Record<string, { name: string; dir: boolean; asText(): string }>;
-  file(name: string): { asText(): string } | null;
-}
+type Zip = OoxmlZip;
 interface Part {
   type: string;
   value: string;
@@ -55,7 +56,7 @@ interface Part {
 }
 interface Templater {
   render(data: Record<string, unknown>): void;
-  getZip(): { generate(o: { type: "nodebuffer"; compression: "DEFLATE" }): Buffer };
+  getZip(): Zip & { generate(o: { type: "nodebuffer"; compression: "DEFLATE" }): Buffer };
 }
 type DocxtemplaterCtor = new (zip: Zip, o: Record<string, unknown>) => Templater;
 
@@ -88,7 +89,6 @@ class TagInspector {
 const PORT = "DOCGEN";
 const ADAPTER = "docxtemplater";
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const UNSAFE_FIELD = /\b(INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK|IMPORT|DATABASE)\b/i;
 const MAX_PROBLEMS = 50;
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -128,57 +128,6 @@ const refused = (reason: string, detail: string, meta: Record<string, unknown> =
   new PortError("IPB-PORT-001", PORT, { adapter: ADAPTER, detail, meta: { reason, ...meta } });
 
 const cap = (xs: string[]) => (xs.length > MAX_PROBLEMS ? [...xs.slice(0, MAX_PROBLEMS), "…"] : xs);
-
-/** The problems that make a template unsafe to render (see the file header). */
-export function templateSafetyProblems(zip: Zip): string[] {
-  const problems: string[] = [];
-  const names = Object.keys(zip.files).filter((n) => !zip.files[n]!.dir);
-  const ct = zip.file("[Content_Types].xml")?.asText() ?? "";
-  if (/macroEnabled|vbaProject/i.test(ct))
-    problems.push("[Content_Types].xml: macro-enabled content");
-  for (const n of names) {
-    if (/(^|\/)vbaProject\.bin$/i.test(n)) problems.push(`${n}: a macro project`);
-    if (/^word\/activeX\//i.test(n)) problems.push(`${n}: an ActiveX control`);
-    if (/^word\/embeddings\//i.test(n)) problems.push(`${n}: an embedded object`);
-  }
-  for (const n of names.filter((x) => x.endsWith(".rels"))) {
-    for (const m of zip
-      .file(n)!
-      .asText()
-      .matchAll(/<Relationship\b[^>]*>/g)) {
-      const type = /\bType="([^"]*)"/.exec(m[0])?.[1] ?? "";
-      const target = /\bTarget="([^"]*)"/.exec(m[0])?.[1] ?? "";
-      const kind = type.split("/").pop() ?? "";
-      if (/^(aFChunk|oleObject|package|subDocument|attachedTemplate|frame)$/.test(kind))
-        problems.push(`${n}: a ${kind} relationship`);
-      else if (/\bTargetMode="External"/.test(m[0])) {
-        const https = (() => {
-          try {
-            const u = new URL(target.replace(/&amp;/g, "&"));
-            return u.protocol === "https:" && u.username === "" && u.password === "";
-          } catch {
-            return false;
-          }
-        })();
-        if (kind !== "hyperlink" || !https)
-          problems.push(
-            `${n}: an external ${kind || "relationship"} (only https hyperlinks are allowed)`,
-          );
-      }
-    }
-  }
-  for (const n of names.filter((x) => /^word\/[^/]+\.xml$/.test(x))) {
-    const xml = zip.file(n)!.asText();
-    if (/<w:altChunk\b/.test(xml)) problems.push(`${n}: an altChunk import`);
-    const instr = [
-      ...[...xml.matchAll(/<w:instrText\b[^>]*>([^<]*)<\/w:instrText>/g)].map((x) => x[1]),
-      ...[...xml.matchAll(/<w:fldSimple\b[^>]*\bw:instr="([^"]*)"/g)].map((x) => x[1]),
-    ].join(" ");
-    const f = UNSAFE_FIELD.exec(instr);
-    if (f) problems.push(`${n}: a ${f[1]!.toUpperCase()} field`);
-  }
-  return problems;
-}
 
 /** The problems with the template's tags: only fields and loops, named plainly. */
 function tagProblems(tags: readonly Part[], path = ""): string[] {
@@ -371,6 +320,12 @@ export class DocxtemplaterDocgen implements DocgenPort {
     if (missingAtRender.size)
       throw refused("binding_missing", "every field of the template must be bound", {
         fields: cap([...missingAtRender].sort()),
+      });
+    // Once more as it goes out: a loop without rows takes out what stood between two parts of a field.
+    const after = templateSafetyProblems(doc.getZip());
+    if (after.length)
+      throw refused("template_unsafe", "the filled document is not safe to open", {
+        problems: cap(after),
       });
     const docx = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
     const out =
