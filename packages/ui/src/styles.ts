@@ -957,6 +957,18 @@ body:has(.ibx-shell__side--drawer:popover-open) .ibx-tabbar__link:not(.ibx-tabba
 .ibx-field--invalid .ibx-filedrop__zone { border-color: var(--color-danger); }
 .ibx-filedrop__chosen { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .ibx-filedrop__chosen:not(:empty) { margin-block-start: var(--space-2); }
+.ibx-rows { min-width: 0; margin: 0 0 var(--space-4); padding: 0; border: 0; }
+.ibx-rows__legend { padding: 0; font-weight: 600; }
+.ibx-rows__list { display: grid; gap: var(--space-3); margin-block: var(--space-2); }
+.ibx-rows__list:empty { display: none; }
+.ibx-rows__row { min-width: 0; margin: 0; padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }
+.ibx-rows__title { padding: 0 var(--space-1); font-weight: 600; }
+.ibx-rows__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 var(--space-4); align-items: start; }
+.ibx-rows__add { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
+.ibx-fingerprint { min-width: 0; padding: 0; border: 0; }
+.ibx-fingerprint > legend { padding: 0; }
+.ibx-fingerprint > label { display: block; margin-block-start: var(--space-3); }
+.ibx-fingerprint__value { font-family: var(--font-mono); }
 .ibx-filedrop__files { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .ibx-filedrop__files:empty { display: none; }
 .ibx-filedrop__file { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }

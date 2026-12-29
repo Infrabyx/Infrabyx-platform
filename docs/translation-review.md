@@ -206,3 +206,25 @@ Placeholders in braces (`{count}`, `{label}`) are filled in at run time and must
 | `ui.incident.notice.opened`             | Opened for you                                                             | आपके लिए खोला गया                                                           |
 | `ui.incident.notice.known`              | What is known                                                              | क्या पता है                                                                 |
 | `ui.incident.notice.not_known`          | What is not known yet                                                      | अभी क्या पता नहीं है                                                        |
+
+## Rows of fields and a file's fingerprint (R1-D-752; PR-FBX-943, PR-FBX-944)
+
+| Key                          | English                                                                                 | Hindi (draft)                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `ui.rows.add`                | Add {item}                                                                              | {item} जोड़ें                                                                                   |
+| `ui.rows.remove`             | Remove {item} {n}                                                                       | {item} {n} हटाएँ                                                                                |
+| `ui.rows.title`              | {item} {n}                                                                              | {item} {n}                                                                                      |
+| `ui.rows.added`              | {item} {n} added.                                                                       | {item} {n} जोड़ा गया।                                                                           |
+| `ui.rows.removed`            | {item} {n} removed. {count} left.                                                       | {item} {n} हटाया गया। {count} शेष।                                                              |
+| `ui.rows.full`               | You can enter at most {max}.                                                            | आप अधिकतम {max} दर्ज कर सकते हैं।                                                               |
+| `ui.fingerprint.how`         | Choose the file. It stays on your device: only its fingerprint is sent, never the file. | फ़ाइल चुनें। वह आपके डिवाइस पर ही रहती है: केवल उसका फ़िंगरप्रिंट भेजा जाता है, फ़ाइल कभी नहीं। |
+| `ui.fingerprint.value`       | Fingerprint (SHA-256)                                                                   | फ़िंगरप्रिंट (SHA-256)                                                                          |
+| `ui.fingerprint.value_hint`  | Filled in when you choose the file. 64 characters, 0 to 9 and a to f.                   | फ़ाइल चुनने पर अपने आप भरता है। 64 अक्षर, 0 से 9 और a से f।                                     |
+| `ui.fingerprint.working`     | Reading {name}                                                                          | {name} पढ़ी जा रही है                                                                           |
+| `ui.fingerprint.done`        | Fingerprint of {name} filled in.                                                        | {name} का फ़िंगरप्रिंट भर दिया गया।                                                             |
+| `ui.fingerprint.missing`     | Choose the file, or enter its fingerprint                                               | फ़ाइल चुनें या उसका फ़िंगरप्रिंट दर्ज करें                                                      |
+| `ui.fingerprint.wrong`       | Enter the 64 characters of the fingerprint, 0 to 9 and a to f                           | फ़िंगरप्रिंट के 64 अक्षर दर्ज करें, 0 से 9 और a से f                                            |
+| `ui.fingerprint.empty`       | {name} is empty. Choose another file.                                                   | {name} खाली है। दूसरी फ़ाइल चुनें।                                                              |
+| `ui.fingerprint.too_large`   | {name} is larger than {limit} MB. Choose a smaller file.                                | {name} {limit} MB से बड़ी है। छोटी फ़ाइल चुनें।                                                 |
+| `ui.fingerprint.unreadable`  | {name} could not be read. Choose it again.                                              | {name} पढ़ी नहीं जा सकी। उसे फिर से चुनें।                                                      |
+| `ui.fingerprint.unavailable` | This browser cannot make the fingerprint here. Enter it in the field below.             | यह ब्राउज़र यहाँ फ़िंगरप्रिंट नहीं बना सकता। उसे नीचे के फ़ील्ड में दर्ज करें।                  |

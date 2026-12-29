@@ -21,6 +21,20 @@ export {
   customFieldSummary,
   type CustomFieldsProps,
 } from "./custom-fields.js";
+export {
+  FIELD_ROWS_LIMIT,
+  FieldRows,
+  type FieldRowContext,
+  type FieldRowsProps,
+} from "./field-rows.js";
+export { FileFingerprint, type FileFingerprintProps } from "./file-fingerprint.js";
+export {
+  readFieldRows,
+  rowFieldId,
+  rowFieldName,
+  type PostedRow,
+  type ReadRowsOptions,
+} from "./rows-core.js";
 
 const en = messages("en-IN");
 

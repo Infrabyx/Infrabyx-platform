@@ -1171,6 +1171,9 @@ importers:
       '@infrabyx/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@infrabyx/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@internationalized/date':
         specifier: 3.12.4
         version: 3.12.4

@@ -15,6 +15,8 @@
 // as #144). A check left pending by a vendor error is asked again on its retry: nothing moves.
 // `PgKycScoreCheckStore` is the production store (`connectors.kyc_score_check`, migration 0013);
 // `MemoryKycScoreCheckStore` serves tests and a single process.
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { deleteExpired } from "../core/expired.js";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -205,6 +207,8 @@ export class MemoryKycScoreCheckStore implements KycScoreCheckStore {
 }
 
 export interface PgKycScoreCheckStoreOptions {
+  /** Records that a legal hold keeps (`LegalHolds.cleanUpCheck()`): the clean-up leaves them. */
+  legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
   audit: AuditSink;
   /** The kernel context to write a tenant's records in (the adapter's service principal). */
@@ -331,17 +335,19 @@ export class PgKycScoreCheckStore implements KycScoreCheckStore {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const d = await tx.query(
-          `delete from connectors.kyc_score_check where tenant_id = $1 and expires_at <= now()`,
-          [ctx.tenantId],
+        const d = await deleteExpired(
+          tx,
+          ctx.tenantId,
+          "connectors.kyc_score_check",
+          this.o.legalHoldCheck,
         );
         await this.o.audit.record(tx, {
           action: "connectors.kyc_score.purge",
           resourceType: "connectors.kyc_score_check",
           resourceId: ctx.tenantId,
-          after: { deleted: d.rowCount ?? 0 },
+          after: d,
         });
-        return d.rowCount ?? 0;
+        return d.deleted;
       },
       { action: "connectors.kyc_score.purge" },
     );

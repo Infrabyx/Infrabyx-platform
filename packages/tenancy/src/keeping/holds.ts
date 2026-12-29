@@ -214,14 +214,27 @@ export class LegalHolds {
     );
   }
 
-  /** For the option `legalHoldCheck` of the platform's clean-ups. */
-  cleanUpCheck(): LegalHoldCheck {
-    return async (q, tx) => [
-      ...(await this.heldAmong(
-        tx,
-        q.records.map((r) => ({ id: r.id, classes: [q.resourceType], subjectRefs: r.subjectRefs })),
-      )),
-    ];
+  /**
+   * For the option `legalHoldCheck` of the platform's clean-ups. `onHeld` hears what a job left out,
+   * once for each question: a job may ask about the same record again in its next run.
+   */
+  cleanUpCheck(
+    onHeld?: (left: { tenantId: string; resourceType: string; ids: readonly string[] }) => void,
+  ): LegalHoldCheck {
+    return async (q, tx) => {
+      const ids = [
+        ...(await this.heldAmong(
+          tx,
+          q.records.map((r) => ({
+            id: r.id,
+            classes: [q.resourceType],
+            subjectRefs: r.subjectRefs,
+          })),
+        )),
+      ];
+      if (ids.length) onHeld?.({ tenantId: q.tenantId, resourceType: q.resourceType, ids });
+      return ids;
+    };
   }
 
   /**

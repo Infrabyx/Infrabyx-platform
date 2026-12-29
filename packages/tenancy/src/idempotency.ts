@@ -13,6 +13,7 @@
 import { IpbError } from "@infrabyx/contracts/errors";
 import { UUIDV7_REGEX } from "@infrabyx/contracts/events";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { UnheldRecords, type LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import { canonicalize, keptHash, keptHashes, sha256Hex, type ValueHasher } from "@infrabyx/crypto";
 
 /** IPB-10 §10.4: responses are kept 24 hours at least (`int.api.idempotency_ttl_hours`). */
@@ -171,6 +172,11 @@ export class IdempotencyExpiry {
       batch?: number;
       /** Whole days, 0 to 3650. */
       retainDays?: number;
+      /**
+       * Records that a legal hold keeps (PR-FBX-919): the job leaves them. A replay of a kept key is
+       * free for a new request, which replaces the row, so keep the answers in your own tables too.
+       */
+      legalHoldCheck?: LegalHoldCheck;
     },
   ) {
     const d = o.retainDays ?? 0;
@@ -180,17 +186,36 @@ export class IdempotencyExpiry {
 
   async purgeTenant(ctx: KernelContext): Promise<number> {
     const batch = Math.min(this.o.batch ?? 1000, 10_000);
+    const check = this.o.legalHoldCheck;
+    const unheld =
+      check &&
+      new UnheldRecords(check, {
+        tenantId: ctx.tenantId,
+        resourceType: "tenancy.idempotency_key",
+      });
     let total = 0;
     for (;;) {
       const n = await this.o.kernel.mutate(
         ctx,
         async (tx) => {
+          const before = unheld?.held ?? 0;
+          const free = await unheld?.pick(tx, batch, async (exclude, size) =>
+            (
+              await tx.query<{ key: string; principal_id: string | null }>(
+                `select key, principal_id from tenancy.idempotency_key
+                  where expires_at < now() - make_interval(days => $2) and key <> all($3::uuid[])
+                  order by expires_at, key limit $1`,
+                [size, this.o.retainDays ?? 0, exclude],
+              )
+            ).rows.map((x) => ({ id: x.key, subjectRefs: x.principal_id ? [x.principal_id] : [] })),
+          );
           const r = await tx.query<{ key: string }>(
             `delete from tenancy.idempotency_key where key in (
                select key from tenancy.idempotency_key where expires_at < now() - make_interval(days => $2)
+                  and ($3::uuid[] is null or key = any($3::uuid[]))
                 order by expires_at limit $1)
              returning key`,
-            [batch, this.o.retainDays ?? 0],
+            [batch, this.o.retainDays ?? 0, free ?? null],
           );
           await this.o.audit.record(tx, {
             action: "api.idempotency.expire",
@@ -199,6 +224,7 @@ export class IdempotencyExpiry {
             after: {
               deleted: r.rows.length,
               ...(this.o.retainDays ? { retain_days: this.o.retainDays } : {}),
+              ...(unheld ? { held: unheld.held - before } : {}),
             },
           });
           return r.rows.length;

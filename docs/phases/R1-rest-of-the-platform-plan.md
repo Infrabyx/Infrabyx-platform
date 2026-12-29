@@ -20,7 +20,19 @@ This list is the state of the order. Whoever takes the session lock goes on with
 
 ## Group B: requests that were postponed
 
-PR-FBX-940 (Finbyx's Udofin connector needs it), 919 (first check whether C3 covers it), 932, 922, 929, 943, 944, 930, 931, 917, 918; PR-UDF-094, PR-UDF-101; and OpenPGP as answered in #371, with the approved algorithms only. One that a later release covers is closed with the section of the guide. All open.
+| Request               | What is built                                                                            | State                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| PR-FBX-940, PR-FBX-94 | A caller from outside with a token bound to its key or certificate, on the list of links | Built, in the next pull request                                     |
+| PR-FBX-919            | More clean-ups ask for a hold; C3 had covered most                                       | Built (R1-D-748). The erasure of a whole tenant waits for the owner |
+| PR-FBX-922            | The record of an incident (C4) with an owner                                             | Built (R1-D-748)                                                    |
+| PR-FBX-932            | A job with a time of day and a record of each run                                        | Built (R1-D-749)                                                    |
+| PR-FBX-929            | A file that a person uploads: its versions and who uploaded which                        | Built (R1-D-750)                                                    |
+| PR-FBX-930, 931       | The port SECURITY_REFERENCE: codes at the exchanges and corporate actions                | Built, no adapter (R1-D-751)                                        |
+| PR-FBX-943, 944       | Rows of fields that a person adds; a file's fingerprint                                  | Built (R1-D-752)                                                    |
+| PR-FBX-917, 918       | A tenant's own key; long jobs wait for it                                                | Built, in the next pull request                                     |
+| PR-UDF-094            | A letter as an ODT file                                                                  | Built, in the next pull request                                     |
+| PR-UDF-101            | Certificate pins of a phone app                                                          | Built, in the next pull request                                     |
+| PR-FBX-114 (2)        | OpenPGP, as answered in #371                                                             | Built, in the next pull request                                     |
 
 ## Group C: at least two vendors for each service
 

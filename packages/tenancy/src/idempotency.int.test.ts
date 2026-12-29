@@ -173,6 +173,14 @@ describe("@IPB-10-07 inbound idempotency (R1-D-27)", () => {
     expect(await keep(365).purgeTenant(user())).toBe(0);
     expect(await keep(2).purgeTenant(user())).toBe(0);
     for (const bad of [-1, 1.5, 3651, NaN]) expect(() => keep(bad)).toThrow(RangeError);
+    // PR-FBX-919: a key that a legal hold keeps, by its person, stays.
+    const held = new IdempotencyExpiry({
+      kernel,
+      audit,
+      legalHoldCheck: async (q) =>
+        q.records.filter((r) => r.subjectRefs.includes("usr_a")).map((r) => r.id),
+    });
+    expect(await held.purgeTenant(user())).toBe(0);
     expect(await keep(1).purgeTenant(user())).toBe(1);
     expect(await expiry.purgeTenant(user())).toBe(0);
     expect(audit.actions).toContain("api.idempotency.expire");

@@ -11,11 +11,16 @@
 //     the IdP binds natively, by the key in the token's `cnf.jkt`);
 //   * DPoP proofs verified by `verifyDpopProof` (R1-D-18) with a replay store shared by replicas.
 // Codes are delivered by the `CustomerOtpSender` (NOTIFY) and never stored or logged here.
+import {
+  UnheldRecords,
+  type LegalHoldCheck,
+  type LegalHoldResource,
+} from "@infrabyx/contracts/legal-hold";
 import { Redis } from "ioredis";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { ErasureHandler } from "@infrabyx/contracts";
-import type { AuditSink, KernelContext, MutationKernel } from "@infrabyx/contracts/kernel";
+import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
   accountErasure,
   accountHashOf,
@@ -1427,6 +1432,11 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
 }
 
 export interface PgCustomerAuthStoreOptions {
+  /**
+   * Devices, their keys and lost-factor requests that a legal hold keeps (PR-FBX-919): the clean-up
+   * leaves them. The person is the account's id.
+   */
+  legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
   audit: AuditSink;
   /** Service context for a tenant (every read and write runs under that tenant's RLS). */
@@ -2513,6 +2523,23 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
   async purge(tenantId: string, c: CustomerRetentionCutoffs, limit: number) {
     try {
       return await this.mutate(tenantId, "identity.customer.purge", async (tx) => {
+        const check = this.o.legalHoldCheck;
+        // Codes and counters are the state of a lock, and no record: no hold keeps them.
+        const free = async (
+          resourceType: LegalHoldResource,
+          due: (
+            exclude: readonly string[],
+            n: number,
+          ) => Promise<Array<{ id: string; user_id: string }>>,
+        ): Promise<string[] | null> =>
+          check
+            ? new UnheldRecords(check, { tenantId, resourceType }).pick(
+                tx as unknown as Tx,
+                limit,
+                async (exclude, n) =>
+                  (await due(exclude, n)).map((x) => ({ id: x.id, subjectRefs: [x.user_id] })),
+              )
+            : null;
         const challenges = await tx.query<{ id: string }>(
           `delete from connectors.customer_otp_challenge where id in (
              select id from connectors.customer_otp_challenge where expires_at < $1
@@ -2530,27 +2557,67 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
            returning account_hash as id`,
           [iso(c.guardsEndedBefore), c.sendWindowMs / 1000, c.lockoutMs / 1000, limit],
         );
+        const deviceDue =
+          "(last_used_at < $1 or (revoked_reason = 'sign_out' and revoked_at < $3))";
+        const freeDevices = await free(
+          "connectors.customer_device",
+          async (exclude, n) =>
+            (
+              await tx.query<{ id: string; user_id: string }>(
+                `select id, user_id from connectors.customer_device
+                where ${deviceDue} and id <> all($4::text[]) order by last_used_at, id limit $2`,
+                [iso(c.devicesUnusedSince), n, iso(c.keysSignedOutBefore ?? 0), exclude],
+              )
+            ).rows,
+        );
         const devices = await tx.query<{ id: string; user_id: string; jkt: string }>(
           `delete from connectors.customer_device where id in (
              select id from connectors.customer_device
-              where last_used_at < $1 or (revoked_reason = 'sign_out' and revoked_at < $3)
+              where ${deviceDue} and ($4::text[] is null or id = any($4::text[]))
               order by last_used_at, id limit $2)
            returning id, user_id, jkt`,
-          [iso(c.devicesUnusedSince), limit, iso(c.keysSignedOutBefore ?? 0)],
+          [iso(c.devicesUnusedSince), limit, iso(c.keysSignedOutBefore ?? 0), freeDevices],
+        );
+        const freeKeys = await free(
+          "connectors.customer_known_key",
+          async (exclude, n) =>
+            (
+              await tx.query<{ id: string; user_id: string }>(
+                `select user_id || '|' || jkt as id, user_id from connectors.customer_known_key
+                where signed_out_at < $1 and user_id || '|' || jkt <> all($3::text[])
+                order by signed_out_at, user_id, jkt limit $2`,
+                [iso(c.keysSignedOutBefore ?? 0), n, exclude],
+              )
+            ).rows,
         );
         const keys = await tx.query<{ user_id: string; jkt: string }>(
           `delete from connectors.customer_known_key where (user_id, jkt) in (
              select user_id, jkt from connectors.customer_known_key where signed_out_at < $1
+                and ($3::text[] is null or user_id || '|' || jkt = any($3::text[]))
               order by signed_out_at, user_id, jkt limit $2)
            returning user_id, jkt`,
-          [iso(c.keysSignedOutBefore ?? 0), limit],
+          [iso(c.keysSignedOutBefore ?? 0), limit, freeKeys],
+        );
+        const freeResets = await free(
+          "connectors.customer_factor_reset",
+          async (exclude, n) =>
+            (
+              await tx.query<{ id: string; user_id: string }>(
+                `select id, user_id from connectors.customer_factor_reset
+                where coalesce(ended_at, expires_at) < $1 and id <> all($3::text[])
+                order by requested_at, id limit $2`,
+                [iso(c.resetsEndedBefore ?? 0), n, exclude],
+              )
+            ).rows,
         );
         const resets = await tx.query<{ id: string }>(
           `delete from connectors.customer_factor_reset where id in (
              select id from connectors.customer_factor_reset
-              where coalesce(ended_at, expires_at) < $1 order by requested_at, id limit $2)
+              where coalesce(ended_at, expires_at) < $1
+                and ($3::text[] is null or id = any($3::text[]))
+              order by requested_at, id limit $2)
            returning id`,
-          [iso(c.resetsEndedBefore ?? 0), limit],
+          [iso(c.resetsEndedBefore ?? 0), limit, freeResets],
         );
         const all = [
           ...resets.rows.map((x) => ["identity.customer_factor_reset", x.id] as const),

@@ -209,3 +209,17 @@ describe("the drafts", () => {
     expect(named).toEqual(new Set(all.map((c) => c.id).filter((id) => id !== "review")));
   });
 });
+
+describe("who sees to an incident (PR-FBX-922)", () => {
+  it("is a user's id or a role, given at the start or later, and nobody until then", () => {
+    expect(incidentView(record({}, all), at(1)).owner).toBeNull();
+    const opened = record({ owner: "ORG_ADMIN" }, all);
+    expect(incidentView(opened, at(1)).owner).toBe("ORG_ADMIN");
+    const body = IncidentUpdate.parse({ owner: "usr_b" });
+    expect(
+      incidentView(record({ owner: "ORG_ADMIN" }, all, { kind: "update", body }), at(1)).owner,
+    ).toBe("usr_b");
+    for (const owner of ["Some Body", "a@b.example", "", "x"])
+      expect(IncidentUpdate.safeParse({ owner }).success).toBe(false);
+  });
+});

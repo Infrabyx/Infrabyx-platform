@@ -46,3 +46,4 @@ export * from "./crm-marketing.js";
 export * from "./mailbox.js";
 export * from "./escrow.js";
 export * from "./fx.js";
+export * from "./security-reference.js";
