@@ -1,7 +1,7 @@
 // What every erasure shares, on PostgreSQL (docs/phases/R1-deletion-plan.md; R1-D-667; tenancy/0051):
 // @IPB-02-AT-12 @IPB-02-AT-13: two switches, other people, fresh proofs, the waits, the 30 days,
 // cancelling, what stops it, the register outside the database, the report, and a restored database.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Erasure, ErasureKind, ErasureNotice } from "@infrabyx/contracts";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
@@ -424,6 +424,132 @@ describe("@IPB-02-AT-12 people", () => {
     expect(e.state).toBe("approved");
     expect(e.opensAt!.getTime() - e.approvals[1]!.at.getTime()).toBe(168 * 3_600_000);
     expect((await erasures.cancel(at(OFFICER2), it_)).state).toBe("cancelled");
+  });
+
+  describe("the roles that a product named (PR-UDF-170)", () => {
+    const [OFFICE, OFFICE2, LATE] = [
+      person(A, "UDF_DPO"),
+      person(A, "UDF_DPO"),
+      person(A, "UDF_DPO"),
+    ];
+    const names = (asks: boolean, approves: boolean) =>
+      db.admin.query(
+        "select tenancy.erasure_names_role('UDF_DPO', $1, $2, 'the privacy office answers')",
+        [asks, approves],
+      );
+    // The tests after these run the job of the same workspace, so nothing stays open.
+    afterEach(async () => {
+      await names(false, false);
+      await erasures.run(job(A));
+      for (const e of await erasures.list(at(OWNER), A))
+        if (!e.endedAt) await erasures.cancel(at(OWNER), e, claims(OWNER));
+    });
+
+    it("without a name in the database the role can do nothing, and the app cannot name one", async () => {
+      const target = `cust${++n}`;
+      await seed(A, target, 1);
+      const ask = () =>
+        erasures.request(at(OFFICE), claims(OFFICE), {
+          kind: "account",
+          tenantId: A,
+          targets: [target],
+        });
+      expect(await refusal(ask())).toBe("role");
+      const x = await asked();
+      expect(await refusal(erasures.approve(at(OFFICE), claims(OFFICE), x))).toBe("role_since");
+      expect(await refusal(erasures.list(at(OFFICE), A))).toBe("role");
+      for (const sql of [
+        "select tenancy.erasure_names_role('UDF_DPO', true, true, 'the app names a role')",
+        "insert into tenancy.erasure_role values ('UDF_DPO', true, true, 'the app names a role')",
+      ])
+        await expect(
+          kernel.mutate(at(OWNER), (tx) => tx.query(sql), { action: "x.y" }),
+        ).rejects.toThrow(/permission denied/);
+      for (const role of ["ORG_MEMBER", "PLT_DPO", "SVC_JOB", "nobody"])
+        await expect(
+          db.admin.query(
+            "select tenancy.erasure_names_role($1, true, true, 'a role of the platform')",
+            [role],
+          ),
+        ).rejects.toThrow(/check constraint/);
+    });
+
+    it("takes part in the erasure of one account with the same rules, and in no other kind", async () => {
+      await names(true, true);
+      const x = await asked(OFFICE);
+      expect(await refusal(erasures.approve(at(OFFICE), claims(OFFICE), x))).toBe("same_person");
+      expect(
+        await refusal(erasures.approve(at(OFFICE2), claims(OFFICE2, { auth_time: 1000 }), x)),
+      ).not.toBeNull();
+      const e = await erasures.approve(at(OFFICE2), claims(OFFICE2), x);
+      expect(e).toMatchObject({ state: "approved", approvals: [{ by: OFFICE2, role: "UDF_DPO" }] });
+      await erasures.run(job(A));
+      await age(x.id, 72);
+      expect((await erasures.close(at(OFFICE2), claims(OFFICE2), x)).state).toBe("closed");
+      await age(x.id, 28 * 24);
+      await erasures.run(job(A));
+      await age(x.id, 2 * 24);
+      expect((await erasures.start(at(OFFICE2), claims(OFFICE2), x)).state).toBe("running");
+
+      for (const kind of ["account_list", "objects", "workspace"] as const)
+        expect(
+          await refusal(
+            erasures.request(at(OFFICE), claims(OFFICE), {
+              kind,
+              tenantId: A,
+              targets: [kind === "workspace" ? A : `cust${n}`],
+            }),
+          ),
+        ).toBe("role");
+      const list = await asked(ADMIN, "account_list");
+      expect(await refusal(erasures.approve(at(OFFICE), claims(OFFICE), list))).toBe("role_since");
+      const seen = await erasures.list(at(OFFICE), A);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(new Set(seen.map((s) => s.kind))).toEqual(new Set(["account"]));
+      await expect(erasures.get(at(OFFICE), A, list.id)).rejects.toThrow();
+      expect((await erasures.get(at(OWNER), A, list.id)).id).toBe(list.id);
+    });
+
+    it("a role got after the request does not count, and PostgreSQL says the same", async () => {
+      await names(true, true);
+      const x = await asked();
+      await db.admin.query(
+        "update tenancy.membership set roles = array['ORG_MEMBER'] where user_id = $1",
+        [LATE],
+      );
+      await db.admin.query(
+        "update tenancy.membership set roles = array['UDF_DPO'] where user_id = $1",
+        [LATE],
+      );
+      expect(await refusal(erasures.approve(at(LATE), claims(LATE), x))).toBe("role_since");
+      const direct = (who: string, erasure: string, role: string) =>
+        kernel.mutate(
+          at(who),
+          (tx) =>
+            tx.query(
+              `insert into tenancy.erasure_approval (erasure_id, tenant_id, person_id, subject, via, role, proof_at)
+                 values ($1, $2, $3, $4, 'tenant', $5, clock_timestamp())`,
+              [erasure, A, who, `sub-${who}`, role],
+            ),
+          { action: "tenancy.erasure.approve" },
+        );
+      await expect(direct(LATE, x.id, "UDF_DPO")).rejects.toThrow(/held the role before/);
+      await expect(direct(OFFICE, x.id, "ORG_MEMBER")).rejects.toThrow(/by a checker/);
+      const list = await asked(ADMIN, "account_list");
+      await expect(direct(OFFICE, list.id, "UDF_DPO")).rejects.toThrow(/by a checker/);
+    });
+
+    it("can be named for asking alone; without its name an open erasure needs other people", async () => {
+      await names(true, false);
+      const x = await asked(OFFICE);
+      const y = await asked();
+      expect(await refusal(erasures.approve(at(OFFICE2), claims(OFFICE2), y))).toBe("role_since");
+      await erasures.approve(at(CHECK), claims(CHECK), x);
+      await erasures.run(job(A));
+      await age(x.id, 72);
+      await names(false, false);
+      expect(await refusal(erasures.close(at(CHECK), claims(CHECK), x))).toBe("people_changed");
+    });
   });
 
   it("a workspace is asked for by its owner alone, and approved by two", async () => {

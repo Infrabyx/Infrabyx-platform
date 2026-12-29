@@ -99,6 +99,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
+- **PR-UDF-170** (R1-D-711): a product can name roles of its own for the erasure of one account, in a migration (guide §7oc). It turns no erasure on. Migration
+  `tenancy/0056`.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

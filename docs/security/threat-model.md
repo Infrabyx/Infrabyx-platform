@@ -4118,6 +4118,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.393 A product's own roles for the erasure of one account (PR-UDF-170; R1-D-711)
+
+- **E (the app gives itself the right):** the names are in a table that the app can only read. A migration writes it, and a role of the platform is refused.
+- **E (one person alone, or a role taken on for the purpose):** the rules of 3.369 stay: two people, matched by both ids, a role held before the request, a fresh proof. The service and PostgreSQL read one list.
+- **I (a wider view):** such a person sees the erasures of one account and no other kind.
+- **D (an account erased against the customer's wish):** the waits, the messages to the person, the cancellation and the three checks are the same. The switches stay off.
+
 ### 3.389 A second server behind the "?" of a database address (PR-LD-55; R1-D-706)
 
 - **S, I (the app calls another database than the one its setting shows):** `pg` puts `host`, `port` and `user` behind the "?" above the address itself. They are refused at the start from staging up and by `databaseConnection` everywhere, with the names that only libpq obeys and `options`, by which some hosts choose the database. TLS alone did not stop this: the second server can have a valid certificate of its own.
