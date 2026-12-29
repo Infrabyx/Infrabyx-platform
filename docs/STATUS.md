@@ -118,6 +118,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 - **PR-FBX-117** (R1-D-721): an archive, a sweep and a timer see the rows of every branch, and an export fails when rows are hidden from it (guide §7oi; threat model 3.397).
 - **The owner's order of 29 December, common work for all products** (R1-D-722): six parts, C1 to C6, after what is in hand; PR-OH-49 is registered.
+- **Release run 848** (52493500763; version PR [#893](https://github.com/Infrabyx/infrabyx-platform/pull/893), `39cc9a5`): BOM of 979 components signed, 23 packages attested (log entries 4625271611 to 4625284459), checksums equal, 23 of 23. Migrations `tenancy/0056`, `rules/0007` and `export/0009`, no new setting. It carries the security fix PR-LD-55. The first attempt hung for 40 minutes in the consumer smoke test, before anything was published; it was ended and the job ran once more. The notes went to all six products on 29 December, those for Comply and LawDocs from run 832.
 - **PR-LD-64** (R1-D-731): `@temporalio/*` 1.28.0, a security update with rustls 0.23.48 (guide §7or).
 - **PR-OH-49** (R1-D-725): one place and one loader for the group's consent key, and a change of it that forgets no refusal (guide §7ol; threat model 3.400).
 - **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
