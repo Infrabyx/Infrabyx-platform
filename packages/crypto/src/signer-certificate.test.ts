@@ -6,7 +6,9 @@ import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  padesSignatureRevisions,
   padesSignerCertificates,
+  sha256Hex,
   signerCertificateSummary,
   verifyPadesSignatures,
 } from "./index.js";
@@ -129,5 +131,36 @@ describe("padesSignerCertificates (PR-UDF-070)", () => {
     for (let n = 0; n < once.length; n += 997)
       expect(() => padesSignerCertificates(once.subarray(0, n))).not.toThrow();
     expect(() => padesSignerCertificates(once, { maxBytes: 0 })).toThrow(RangeError);
+  });
+});
+
+describe("padesSignatureRevisions (PR-LD-59)", () => {
+  const once = ca.sign(minimalPdf(), { signer: alice });
+  const twice = ca.sign(once, { signer: bob });
+
+  it("gives the file as it stood after each signature, each valid on its own", () => {
+    const found = padesSignatureRevisions(twice);
+    expect(found.map((f) => [f?.certificate.subjectCommonName, f?.bytes, f?.sha256])).toEqual([
+      ["Alice Test", once.length, sha256Hex(once)],
+      ["Bob Test", twice.length, sha256Hex(twice)],
+    ]);
+    const first = twice.subarray(0, found[0]!.bytes);
+    expect(Buffer.compare(first, once)).toBe(0);
+    const v = verifyPadesSignatures(first, { trust: ca.trust, now: new Date("2026-11-15") });
+    expect(v.signatures.map((x) => x.coversWholeDocument)).toEqual([true]);
+    // What was added behind the last signature belongs to none.
+    const added = appendIncrementalUpdate(twice);
+    expect(padesSignatureRevisions(added).map((f) => f?.bytes)).toEqual([
+      once.length,
+      twice.length,
+    ]);
+  });
+
+  it("names no signature that is not bound to its certificate, and never throws for content", () => {
+    const changed = Buffer.from(twice);
+    changed[20] = changed[20]! ^ 1;
+    expect(padesSignatureRevisions(changed)).toEqual([null, null]);
+    expect(padesSignatureRevisions(minimalPdf())).toEqual([]);
+    expect(padesSignatureRevisions(Buffer.from("no PDF"))).toEqual([]);
   });
 });

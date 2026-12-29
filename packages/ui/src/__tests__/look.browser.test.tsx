@@ -3,9 +3,11 @@
 // chips' patterns, and one line of page tabs with the rest under "More".
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import type { ReactNode } from "react";
 import { chromium, type Browser, type Page } from "playwright-core";
-import { renderToStaticMarkup } from "react-dom/server";
+import { build } from "esbuild";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AppShell,
@@ -18,10 +20,12 @@ import {
   WorkspaceSwitcher,
   type NavTree,
 } from "../index.js";
+import { showOpenTab } from "../components/tab-line-core.js";
 import { COMPONENT_CSS } from "../styles.js";
 import { themeCss } from "../tokens/css.js";
 import { THEMES, type ProductLook } from "../tokens/themes.js";
 import { WORKBENCH_CSS } from "../workbench.js";
+import { TAB_LABELS, TabsPage } from "./tabs-page.js";
 
 function findChromium(): string | undefined {
   const env = process.env["IPB_CHROMIUM"];
@@ -108,6 +112,7 @@ const ground = (p: Page, selector: string) =>
     .locator(selector)
     .first()
     .evaluate((e) => getComputedStyle(e).backgroundColor);
+type AxeResult = { violations: { id: string; nodes: { html: string }[] }[] };
 const BLACK = "rgb(12, 12, 12)";
 
 describe.skipIf(!exe && !process.env["CI"])("a product's own look in a browser", () => {
@@ -162,6 +167,7 @@ describe.skipIf(!exe && !process.env["CI"])("a product's own look in a browser",
         await p.setViewportSize({ width: width!, height: 700 });
         await p.setContent(html(screen({ tone: "panel" }), "light", wb));
         await p.addStyleTag({ content: `* { letter-spacing: ${spacing}em !important; }` });
+        await p.locator("#page-tabs .ibx-pagetabs__list").evaluate(showOpenTab);
         const bar = (await p.locator("#page-tabs").boundingBox())!;
         expect(bar.height).toBeLessThan(70);
         const more = (await p.locator("#page-tabs-more-button").boundingBox())!;
@@ -188,6 +194,83 @@ describe.skipIf(!exe && !process.env["CI"])("a product's own look in a browser",
       }
       await p.close();
     });
+
+  it("on a phone the open tab lies over no other tab, wherever it stands (PR-LDC-94)", async () => {
+    const p = await browser.newPage();
+    for (const [width, open] of [320, 360, 390].flatMap((w) => TAB_LABELS.map((_, i) => [w, i]))) {
+      const at = `tab ${open} at ${width} px`;
+      await p.setViewportSize({ width: width!, height: 700 });
+      await p.setContent(html(<TabsPage open={open!} />, "light", true));
+      const list = p.locator("#page-tabs .ibx-pagetabs__list");
+      const inSight = () =>
+        list.evaluate((e) => {
+          const [l, t] = [e, e.querySelector('[aria-current="page"]')!].map((x) =>
+            x!.getBoundingClientRect(),
+          );
+          return t!.left >= l!.left - 1 && t!.right <= l!.right + 1;
+        });
+      // How far the open tab lies over the others.
+      const covered = () =>
+        list.evaluate((e) => {
+          const all = [...e.children].map((x) => ({
+            open: !!x.querySelector("[aria-current]"),
+            r: x.getBoundingClientRect(),
+          }));
+          const t = all.find((x) => x.open)!.r;
+          return Math.max(
+            ...all
+              .filter((x) => !x.open)
+              .map((x) => Math.min(x.r.right, t.right) - Math.max(x.r.left, t.left)),
+          );
+        });
+      // Without script, in a browser that knows `scroll-initial-target`; then by the script alone.
+      expect(await covered(), at).toBeLessThan(1);
+      expect(await inSight(), at).toBe(true);
+      await list.evaluate((e) => (e.scrollLeft = open === 0 ? e.scrollWidth : 0));
+      await list.evaluate(showOpenTab);
+      expect(await inSight(), `${at}, by script`).toBe(true);
+      expect(await covered(), `${at}, by script`).toBeLessThan(1);
+      await p.addScriptTag({ path: AXE });
+      const found = await p.evaluate(async () => {
+        const axe = (globalThis as unknown as { axe: { run(o: object): Promise<AxeResult> } }).axe;
+        const run = await axe.run({ runOnly: ["target-size", "color-contrast"] });
+        return run.violations.map((v) => `${v.id}: ${v.nodes[0]!.html}`);
+      });
+      expect(found, at).toEqual([]);
+      await shot(p, `phone-tab-${width}-${open}`);
+    }
+    await p.close();
+  });
+
+  it("the open tab comes into sight again when its letters grow, and stays where a reader scrolls", async () => {
+    const built = await build({
+      entryPoints: [fileURLToPath(new URL("./tabs-client.tsx", import.meta.url))],
+      ...{ bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic" },
+      define: { "process.env.NODE_ENV": '"production"' },
+      logLevel: "silent",
+    });
+    const p = await browser.newPage({ viewport: { width: 390, height: 700 } });
+    const open = TAB_LABELS.length - 1;
+    const page = html(<div id="root">SCREEN</div>, "light", true);
+    await p.setContent(page.replace("SCREEN", renderToString(<TabsPage open={open} />)));
+    const list = p.locator("#page-tabs .ibx-pagetabs__list");
+    const left = () => list.evaluate((e) => Math.round(e.scrollLeft));
+    const end = () => list.evaluate((e) => Math.round(e.scrollWidth - e.clientWidth));
+    await list.evaluate((e) => (e.scrollLeft = 0));
+    await p.evaluate((n) => ((window as unknown as { open: number }).open = n), open);
+    await p.addScriptTag({ content: built.outputFiles![0]!.text });
+    await p.evaluate(() => (window as unknown as { hydrated: Promise<void> }).hydrated);
+    const before = await end();
+    expect(before).toBeGreaterThan(20);
+    expect(await left()).toBe(before);
+    await p.addStyleTag({ content: "* { letter-spacing: 0.12em !important; }" });
+    await expect.poll(async () => (await left()) - (await end())).toBe(0);
+    expect(await end()).toBeGreaterThan(before);
+    await list.evaluate((e) => (e.scrollLeft = 0));
+    await p.waitForTimeout(100);
+    expect(await left()).toBe(0);
+    await p.close();
+  });
 
   it("each tone has a pattern of its own, on paper and in forced colours too", async () => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 400 } });
