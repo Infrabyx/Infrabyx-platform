@@ -1,5 +1,21 @@
 # @infrabyx/crypto
 
+## 1.27.0
+
+### Minor Changes
+
+- a00a144: ESIGN: `downloadSignedSoFar` gives the file with the signatures it has now, before everybody has signed, and `SignatureRecord.inFile` says which signature in the file is whose, with the file's length and SHA-256 right after it (PR-LD-59; R1-D-716; guide §7of). `padesSignatureRevisions` of `@infrabyx/crypto` reads the same from any signed PDF. Not proven with a provider yet.
+- a00a144: The group's consent key has one place, `secrets/<env>/kms/blind-index/consent`, and one loader: `loadConsentKeys`, `localConsentKeys`, `consentHashes` (PR-OH-49, R1-D-725; guide §7ol).
+
+### Patch Changes
+
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+  - @infrabyx/contracts@1.115.0
+
 ## 1.26.0
 
 ### Minor Changes

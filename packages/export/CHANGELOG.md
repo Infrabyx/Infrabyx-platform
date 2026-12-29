@@ -1,5 +1,20 @@
 # @infrabyx/export
 
+## 1.32.1
+
+### Patch Changes
+
+- 786f7d8: The number and the title of a PDF never read as an Aadhaar number, so `findAadhaarLike` no longer refuses the platform's own file (PR-LD-62, R1-D-733; guide §7ot).
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+  - @infrabyx/contracts@1.115.0
+  - @infrabyx/crypto@1.27.0
+  - @infrabyx/tenancy@1.60.1
+
 ## 1.32.0
 
 ### Minor Changes

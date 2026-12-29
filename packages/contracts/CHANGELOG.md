@@ -1,5 +1,15 @@
 # @infrabyx/contracts
 
+## 1.115.0
+
+### Minor Changes
+
+- a00a144: ESIGN: `downloadSignedSoFar` gives the file with the signatures it has now, before everybody has signed, and `SignatureRecord.inFile` says which signature in the file is whose, with the file's length and SHA-256 right after it (PR-LD-59; R1-D-716; guide §7of). `padesSignatureRevisions` of `@infrabyx/crypto` reads the same from any signed PDF. Not proven with a provider yet.
+- 62cef3b: `@infrabyx/contracts/calendar` (C5, R1-D-724): lists of holidays, `addWorkingDays`, `lastDay` with the rule for the first day and for a closed last day, `countDays`, `daysByMonth`, `monthDates` and `localDay` (guide §7ok).
+- a00a144: The strict shapes of `ProfessionalEmpanelled` and `ProfessionalSuspended` (PR-OH-48, part 1; R1-D-719; guide §7oh): `DIRECTORY_EVENTS`, `directoryIdempotencyKey`. The first holds the nine fields of an advocate that Ecosystem Specification §6.29 names, courts, languages and the neutral flag, and counts up by `version`; the second names one of four classes and no reason in words. Neither gives a product a right in another.
+- f0e17b9: A bucket class `TRANSIENT` for regulated files that are needed for 1 to 30 days, and `TransientFiles` (`@infrabyx/connectors/transient`), which notes why a file may lie there, asks for a legal hold before every removal, copies a held file to `REGULATED` first and ends the life of the others (PR-UDF-169; R1-D-717; guide §7og). Off: it takes no file before the owner's decision for a product. Migration `connectors/0031`.
+- 62cef3b: `TenantProvisionedData` takes an optional `second_admin_email`, with the same checks as `first_admin_email` (R1-D-737; guide §7z).
+
 ## 1.114.0
 
 ### Minor Changes
