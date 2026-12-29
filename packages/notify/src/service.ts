@@ -58,7 +58,6 @@ import {
   emailAttachmentTypeOf,
   type AdapterDescriptor,
   type ChannelMatrix,
-  type ContactResolver,
   type DeliveryReceipt,
   type DeliveryRecord,
   type DeliveryState,
@@ -74,6 +73,7 @@ import {
   type NotificationAttachment,
   type NotificationClass,
   NOTIFY_CHANNELS,
+  type NotifyContacts,
   type NotifyChannel,
   type NotifyPort,
   type PortCall,
@@ -213,7 +213,8 @@ export interface NotifyServiceOptions {
   audit: AuditSink;
   product: string;
   catalogue: Catalogue;
-  contacts: ContactResolver;
+  /** `customerContacts` of `connectors` finds a customer account's address by its id (PR-LD-56). */
+  contacts: NotifyContacts;
   channels: NotifyChannels;
   /** FlagService: `kill.msg.<channel>` (IPB-02-83). */
   flags: { isOn(key: string): Promise<boolean> };
@@ -1021,7 +1022,7 @@ export class NotifyService implements NotifyPort {
     let address: string | null = null;
     let name: string | undefined;
     if (d.channel === "email" || d.channel === "sms" || d.channel === "whatsapp") {
-      const c = await this.o.contacts.resolve({ ref: d.recipient_ref }, d.channel);
+      const c = await this.contact(ctx.tenantId, d.recipient_ref, d.channel);
       if (!c) return this.settle(ctx, d, "failed", { error: "no_address" });
       address = c.address;
       name = c.name;
@@ -1047,6 +1048,11 @@ export class NotifyService implements NotifyPort {
         return this.hold(ctx, d, n, attempt, codeOf(e));
       }
     }
+  }
+
+  private async contact(tenantId: string, ref: string, channel: "email" | "sms" | "whatsapp") {
+    const c = await this.o.contacts.resolve({ ref }, channel, { tenantId });
+    return c && { ...c, address: typeof c.address === "string" ? c.address : c.address.open() };
   }
 
   private async callChannel(
@@ -2102,7 +2108,7 @@ export class NotifyService implements NotifyPort {
     )[0];
     if (!row) throw new NotFoundError("unsubscribe token");
     const ctx = serviceContext(row.tenant_id);
-    const c = await this.o.contacts.resolve({ ref: row.recipient_ref }, row.channel);
+    const c = await this.contact(row.tenant_id, row.recipient_ref, row.channel);
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {

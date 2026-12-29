@@ -1,11 +1,12 @@
 // The customer sign-in contract (R1-D-19), one list of cases run on Keycloak (with the extension)
 // and on Zitadel: a code by SMS or email, a DPoP-bound session on the device key, requests proved
 // by that key only, refresh rotation, sign-out, the resend interval, and one account per tenant.
+import { inspect } from "node:util";
 import { expect } from "vitest";
 import type { CustomerIdentityPort } from "@infrabyx/contracts/ports";
 import { jwkThumbprint, randomInt } from "@infrabyx/crypto";
 import type { ContractCase } from "@infrabyx/testing";
-import { assertCustomerStepUp, customerStepUpChallenge } from "../customer.js";
+import { assertCustomerStepUp, customerContacts, customerStepUpChallenge } from "../customer.js";
 import type { AccountErasureIdp } from "../account-erasure.js";
 import { testDevice, type TestDevice } from "./dpop-device.js";
 
@@ -212,8 +213,21 @@ export function customerCases(ctx: CustomerCaseContext): Array<ContractCase<Cust
         const c = await signIn(p, ctx, { login: a.login });
         const cId = (await call(p, c.device, c.session.accessToken)).sub;
         expect(cId).not.toBe(userId);
+        // NOTIFY finds each account's own address by its id, and nobody sees it (PR-LD-56).
+        const book = customerContacts({ identity: p });
+        const find = (ref: string, channel: "sms" | "email" | "whatsapp" = "sms", tid = "tnt_a") =>
+          book.resolve({ ref }, channel, { tenantId: tid });
+        expect((await find(userId))?.address.open()).toBe(to);
+        const found = await find(cId);
+        expect(found?.address.open()).toBe(a.login);
+        expect(`${inspect(found)}${JSON.stringify(found)}${found!.address}`).not.toContain(a.login);
+        expect(await find(cId, "email")).toBeNull();
+        expect(await find(cId, "whatsapp")).toBeNull();
+        expect(await find(cId, "sms", "tnt_b")).toBeNull();
+        expect(await find("00000000-0000-4000-8000-000000000000")).toBeNull();
         // Retiring it signs that account out and frees the login again.
         await p.retireLogin!({ tenantId: "tnt_a", userId: cId, channel: "sms", login: a.login });
+        expect(await find(cId)).toBeNull();
         await expect(call(p, c.device, c.session.accessToken)).rejects.toMatchObject({
           code: "IPB-IDN-001",
         });

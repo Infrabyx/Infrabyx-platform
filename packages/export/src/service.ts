@@ -279,6 +279,11 @@ export interface OwnExport extends ExportJob {
   /** The finished archive; null while there is none. */
   archive: {
     id: string;
+    /**
+     * The SHA-256 of the whole file as it is downloaded, in lower-case hex, so that a person can
+     * compare it with the file on their own device (PR-LD-57). It stays after the archive is deleted.
+     */
+    sha256: string;
     /** The last moment it can be downloaded. */
     availableUntil: Date;
     /** When the daily sweep deleted it; null while it is stored. */
@@ -2226,12 +2231,13 @@ export class ExportService {
       const r = await tx.query<
         JobRow & {
           a_id: string | null;
+          a_sha256: string;
           a_until: Date;
           a_deleted: Date | null;
           a_live: boolean;
         }
       >(
-        `select j.*, a.id as a_id, x.until as a_until, d.deleted_at as a_deleted,
+        `select j.*, a.id as a_id, a.sha256 as a_sha256, x.until as a_until, d.deleted_at as a_deleted,
                 (d.archive_id is null and x.until > now()) as a_live
            from export.export_job j
            left join export.archive a on a.job_id = j.id
@@ -2251,6 +2257,7 @@ export class ExportService {
         archive: j.a_id
           ? {
               id: j.a_id,
+              sha256: j.a_sha256,
               availableUntil: j.a_until,
               deletedAt: j.a_deleted,
               downloadable:

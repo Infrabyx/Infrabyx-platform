@@ -431,9 +431,9 @@ export class ZitadelIdentity implements IdentityPort {
     });
   }
 
-  /** An account by its address, in one tenant (PR-LDC-92). */
-  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
-    const email = q.email.trim().toLowerCase();
+  /** The one account that has this address; an empty value would match everybody. */
+  private async holderOf(address: string): Promise<ZUser | undefined> {
+    const email = address.trim().toLowerCase();
     if (!email) return undefined;
     await this.catchUp("/v2/users/0");
     const r = await this.api<{ result?: ZUser[] }>("POST", "/v2/users", {
@@ -443,7 +443,12 @@ export class ZitadelIdentity implements IdentityPort {
     });
     const hit = (r.result ?? []).filter((u) => u.human?.email?.email?.toLowerCase() === email);
     if (hit.length > 1) this.fail(409, "more than one account with the address");
-    const u = hit[0];
+    return hit[0];
+  }
+
+  /** An account by its address, in one tenant (PR-LDC-92). */
+  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
+    const u = await this.holderOf(q.email);
     if (!u) return undefined;
     if (!q.tenantId || (await this.metadata(u.userId, "tenant_id")) !== q.tenantId)
       throw new PortError("IPB-IDN-001", "IDENTITY", {
@@ -456,6 +461,14 @@ export class ZitadelIdentity implements IdentityPort {
       enabled: u.state !== "USER_STATE_INACTIVE",
       passwordPending: u.human?.passwordChangeRequired === true,
     };
+  }
+
+  /** Whose organisation an address signs in to, for the server alone (PR-LDC-93 (2)). */
+  async tenantOf(email: string): Promise<{ tenantId: string; id: string } | undefined> {
+    const u = await this.holderOf(email);
+    if (!u || u.state === "USER_STATE_INACTIVE") return undefined;
+    const tenantId = await this.metadata(u.userId, "tenant_id");
+    return tenantId ? { tenantId, id: u.userId } : undefined;
   }
 
   async getUser(id: string): Promise<IdentityUser> {

@@ -9,6 +9,7 @@
 // spent token is refused by Keycloak as reused, and the adapter then revokes its session (R1-D-77).
 // Tenant SSO brokers (OIDC, SAML; linking only) and domain discovery go to the Admin API when the
 // realm grants the admin account `manage-identity-providers` (`identityBrokers`, R1-D-78).
+import { z } from "zod";
 import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import {
   IdpAlias,
@@ -169,6 +170,11 @@ export interface KeycloakRealmSpec {
   audience: string;
   /** Passkeys first (IPB-02-01, `int.identity.passkeys.enabled`). */
   passkeys: boolean;
+  /**
+   * The user name is the address and follows it; `changeEmail` needs it (PR-LDC-93). An account with
+   * another name, made by hand, then signs in with its address only. Default: as the realm has it.
+   */
+  emailAsUsername?: boolean;
   /** WebAuthn relying party id (AUTH_PASSKEYS_RP_ID). */
   rpId?: string;
   /** Product roles to create beside the platform floor (e.g. FBX_CREDIT_HEAD). */
@@ -638,6 +644,9 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     ...eventSettings(spec),
     resetPasswordAllowed: true,
     editUsernameAllowed: false,
+    ...(spec.emailAsUsername !== undefined
+      ? { registrationEmailAsUsername: spec.emailAsUsername }
+      : {}),
     rememberMe: false,
     otpPolicyType: "totp",
     otpPolicyAlgorithm: "HmacSHA1",
@@ -865,6 +874,8 @@ interface KcUser {
   enabled: boolean;
   attributes?: Record<string, string[]>;
   requiredActions?: string[];
+  /** The user store that keeps the account, such as an LDAP directory. */
+  federationLink?: string;
 }
 
 interface KcCredential {
@@ -1221,10 +1232,9 @@ export class KeycloakIdentity implements IdentityPort {
     });
   }
 
-  /** An account by its address, in one tenant (PR-LDC-92). */
-  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
-    const email = q.email.trim().toLowerCase();
-    // An empty value would match everybody.
+  /** The one account that has this address; an empty value would match everybody. */
+  private async holderOf(address: string): Promise<KcUser | undefined> {
+    const email = address.trim().toLowerCase();
     if (!email) return undefined;
     const { data } = await this.api<KcUser[]>(
       "GET",
@@ -1232,7 +1242,12 @@ export class KeycloakIdentity implements IdentityPort {
     );
     const hit = data.filter((u) => u.email?.toLowerCase() === email);
     if (hit.length > 1) this.fail(409, "more than one account with the address");
-    const u = hit[0];
+    return hit[0];
+  }
+
+  /** An account by its address, in one tenant (PR-LDC-92). */
+  async findUser(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined> {
+    const u = await this.holderOf(q.email);
     if (!u) return undefined;
     this.assertTenant(u, q.tenantId);
     return {
@@ -1240,6 +1255,67 @@ export class KeycloakIdentity implements IdentityPort {
       enabled: u.enabled,
       passwordPending: u.requiredActions?.includes("UPDATE_PASSWORD") ?? false,
     };
+  }
+
+  /** Whose organisation an address signs in to, for the server alone (PR-LDC-93 (2)). */
+  async tenantOf(email: string): Promise<{ tenantId: string; id: string } | undefined> {
+    const u = await this.holderOf(email);
+    const tenantId = u?.attributes?.tenant_id?.[0];
+    return u?.enabled && tenantId ? { tenantId, id: u.id } : undefined;
+  }
+
+  /**
+   * A proved new address (PR-LDC-93 (1)). The user name goes with it: the realm signs people in by
+   * either, so an old address left there would still open the account and stay taken.
+   */
+  async changeEmail(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    address: string,
+  ): Promise<{ changed: boolean }> {
+    const email = address.trim().toLowerCase();
+    if (email.length > 254 || !z.email().safeParse(email).success)
+      this.refuse("address_invalid", "not an e-mail address");
+    const u = await this.userOfTenant(user);
+    const { data: linked } = await this.api<unknown[]>("GET", `/users/${u.id}/federated-identity`);
+    if (linked.length || u.federationLink || u.attributes?.external_id?.[0])
+      this.refuse("linked_provider", "a linked provider or a directory keeps this address");
+    const has = (x: KcUser) =>
+      x.email?.toLowerCase() === email && x.username.toLowerCase() === email;
+    if (has(u) && u.emailVerified) return { changed: false };
+    const taken = () => this.refuse("address_in_use", "another account has this address");
+    for (const by of ["email", "username"] as const) {
+      const { data } = await this.api<KcUser[]>(
+        "GET",
+        `/users?exact=true&${by}=${encodeURIComponent(email)}`,
+      );
+      if (data.some((x) => x.id !== u.id && x[by]?.toLowerCase() === email)) taken();
+    }
+    const actions = u.requiredActions?.filter((a) => a !== "VERIFY_EMAIL");
+    try {
+      await this.change(u, {
+        username: email,
+        email,
+        emailVerified: true,
+        ...(actions && actions.length !== u.requiredActions!.length
+          ? { requiredActions: actions }
+          : {}),
+      });
+    } catch (e) {
+      if (!(e instanceof PortError)) throw e;
+      // Taken since we looked.
+      if (e.meta?.status === 409) taken();
+      if (e.message.includes("username: error-user-attribute-read-only"))
+        throw new PortError("IPB-PORT-001", "IDENTITY", {
+          adapter: "keycloak",
+          detail: "the realm keeps user names fixed; apply it with `emailAsUsername: true`",
+          meta: { reason: "adapter_unconfigured", definite: true },
+          cause: e,
+        });
+      throw e;
+    }
+    const { data: now } = await this.api<KcUser>("GET", `/users/${u.id}`);
+    if (!has(now)) this.fail(409, "the account kept its old name");
+    return { changed: true };
   }
 
   /** Every factor of another person, after the product's own approval by two people (PR-LDC-92). */
@@ -1329,7 +1405,10 @@ export class KeycloakIdentity implements IdentityPort {
     return this.userOfTenant(claims);
   }
 
-  private refuse(reason: "not_found" | "last_factor", detail: string): never {
+  private refuse(
+    reason: "not_found" | "last_factor" | "address_invalid" | "address_in_use" | "linked_provider",
+    detail: string,
+  ): never {
     throw new PortError("IPB-IDN-001", "IDENTITY", {
       adapter: "keycloak",
       detail,
