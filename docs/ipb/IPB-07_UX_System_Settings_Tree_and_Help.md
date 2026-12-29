@@ -1,7 +1,7 @@
 # IPB-07 — UX System, Settings Tree and Help  (Infrabyx Platform Baseline Standard v1.0, 25 October 2026)
 
 > **Status:** Binding for LD, LDC, EQ, FBX, UDF, OH unless a product records an `IPB-DEV` deviation.
-> **Related:** IPB-01 (stack; shared packages `packages/ui`, `packages/tokens`, `packages/hlp`, `packages/a11y`, `packages/i18n`, `packages/brand`, `packages/feedback`); IPB-06 (accessibility floor; `Settings › Accessibility` sub-section is defined there and mounted here); IPB-08 (Trust Centre and Vendor Assurance Room; `Settings › Security & trust` is defined there and mounted here); the IPB files covering public website/CMS/Brand Studio, AI and Vidhi, engineering and release, integrations, billing (OH8) — each owns the content of the corresponding Settings node and this file owns the tree, names and order; Ecosystem Spec v1.2 (identity, consent, billing, data-class contracts).
+> **Related:** IPB-01 (stack; shared packages `packages/ui` (with `@infrabyx/ui/tokens` and `@infrabyx/ui/i18n`), `packages/hlp` (with the tutorials) *(v1.1, PR-025)*, `packages/a11y`, `packages/brand`, `packages/feedback`); IPB-06 (accessibility floor; `Settings › Accessibility` sub-section is defined there and mounted here); IPB-08 (Trust Centre and Vendor Assurance Room; `Settings › Security & trust` is defined there and mounted here); the IPB files covering public website/CMS/Brand Studio, AI and Vidhi, engineering and release, integrations, billing (OH8) — each owns the content of the corresponding Settings node and this file owns the tree, names and order; Ecosystem Spec v1.2 (identity, consent, billing, data-class contracts).
 
 ## 07.1 Purpose and scope
 
@@ -22,7 +22,7 @@ Relationship to IPB-06: accessibility is the floor; this file is the shape. Wher
 
 | Term | Meaning |
 |---|---|
-| **Design token** | A named value (`--color-primary`, `--space-4`, `--font-body`) resolved per product and theme from `packages/tokens`. Components consume tokens only. |
+| **Design token** | A named value (`--color-primary`, `--space-4`, `--font-body`) resolved per product and theme from `@infrabyx/ui/tokens`. Components consume tokens only. |
 | **Brand pack** (`brd_`) | The IPB-D-10 object carrying tokens, logo, display name, legal entity and policy set for a product or tenant brand. |
 | **Primary action** | The single most important action on a screen, rendered as the one filled button. |
 | **Progressive disclosure** | Showing the minimum first; advanced options behind "More", tabs or expandable sections. |
@@ -30,7 +30,7 @@ Relationship to IPB-06: accessibility is the floor; this file is the shape. Wher
 | **Next-best-action (NBA)** | The suggested next step on a record or dashboard, computed by deterministic rules (`RULES_PORT`), never by a model, for regulated steps. |
 | **Command palette** | The Cmd/Ctrl+K dialog for search and actions across records, pages, settings and help. |
 | **Click budget** | The maximum number of clicks/taps (excluding typing) from the journey's entry point to completion, measured in CI. |
-| **Density** | `comfortable` (default) or `compact` spacing and row height. |
+| **Density** | `comfortable` (default) or `compact` spacing and row height; `spacious` where a product offers it *(v1.1, PR-074)*. |
 | **Simple mode** | A reduced UI preset for occasional users: fewer nav items, no tables of advanced options, larger type, guided flows. |
 | **Help key** | `hlp.<module>.<term>` — identifier of a glossary entry. |
 | **Glossary entry** | The record behind a help key: term, plain definition, explanation, regulatory reference, links, locales, reviewer of record, effective date. |
@@ -59,7 +59,7 @@ Relationship to IPB-06: accessibility is the floor; this file is the shape. Wher
 | IPB-07-10 | **Optimistic UI with undo**: non-regulated mutations (rename, tag, assign, archive, reorder, mark read) apply instantly with an undo toast (10 s default, `ux.undo.window_s`); on server failure the UI reverts and explains. Regulated or financial mutations are pessimistic with a progress state. | P | Component test; toast timing. |
 | IPB-07-11 | **Empty states that teach**: every list or dashboard empty state shows what the area is for (one sentence from `hlp.`), the primary action to create the first item, a link to the relevant tutorial, and sample data toggle where a demo tenant exists. Never a blank table. | P | Snapshot per list route in empty state. |
 | IPB-07-12 | **Skeletons not spinners**: loading states render layout skeletons sized to the expected content; spinners only for actions on a single control (<1 s expected) and never full-page. | P | Lint bans `<Spinner>` outside button/inline contexts. |
-| IPB-07-13 | **Tables**: dense-but-legible (`compact` row 36 px, `comfortable` 44 px), sticky header, first column pinned, **column chooser** (show/hide/reorder, persisted per user per table), **saved views** (filters + sort + columns, personal and shared, ORG-shareable by `ORG_ADMIN`), inline filters, server-side pagination or virtual scroll, row density toggle, export (CSV/XLSX via `packages/export`) respecting permissions, keyboard navigation (arrows, Enter opens, Space selects). | P | `DataTable` component tests; saved view persistence test. |
+| IPB-07-13 | **Tables**: dense-but-legible (`compact` row 36 px, `comfortable` 44 px, `spacious` 56 px where a product offers it *(v1.1, PR-074)*), sticky header, first column pinned, **column chooser** (show/hide/reorder, persisted per user per table), **saved views** (filters + sort + columns, personal and shared, ORG-shareable by `ORG_ADMIN`), inline filters, server-side pagination or virtual scroll, row density toggle, export (CSV/XLSX via `packages/export`) respecting permissions, keyboard navigation (arrows, Enter opens, Space selects). | P | `DataTable` component tests; saved view persistence test. |
 | IPB-07-14 | **Bulk actions with preview and undo**: selecting rows reveals a bulk bar; every bulk action shows a preview ("Will change 42 records; 3 skipped because…") before apply; non-regulated bulk actions are undoable for `ux.undo.window_s`; regulated bulk actions (bulk approve, bulk disburse, bulk notice) require maker-checker and a typed confirmation above a threshold (`ux.bulk.confirm_threshold`, default 20). | P | SCRIPT bulk flow; threshold test. |
 | IPB-07-15 | **Unified Work Inbox**: one route `/inbox` per product aggregating tasks, approvals (maker-checker items awaiting the user), mentions, Vidhi suggestions (labelled, dismissible), due items and failed jobs; filters by type, product module, due date; keyboard triage (j/k/e/a); every item deep-links to the record with the action pre-focused; "Approvals" tab shows diff of proposed change. Count badge in shell. | P | Inbox aggregates all five sources in test fixture; badge count matches. |
 | IPB-07-16 | **Deterministic next-best-action**: NBA cards on records and dashboards come from rules in `RULES_PORT` (GoRules/CEL) with a visible "Why this?" explaining the rule; for regulated steps NBA is **never** AI-decided — Vidhi may add a separate "Suggestion" card labelled AI with sources, which never pre-fills a regulated action. | P | NBA cards carry `rule_id`; Vidhi cards carry `run_id` and label; no AI card on regulated-step routes triggers an action. |
@@ -68,7 +68,7 @@ Relationship to IPB-06: accessibility is the floor; this file is the shape. Wher
 | IPB-07-19 | **Keyboard-first**: every action reachable by keyboard with the shortcut map of IPB-06-29; list pages support j/k, Enter, `/` to focus search; forms submit on Ctrl+Enter; palette on Ctrl+K; inbox on Ctrl+I. Hints shown in tooltips. | P | IPB-06 keyboard journey test. |
 | IPB-07-20 | **Mobile parity**: every journey marked `mobile: required` in the registry is completable on a 360×640 CSS px viewport and in the Expo app where one exists, with a sticky primary action, one question per screen for regulated steps, bottom nav ≤5; features marked `mobile: view_only` show a clear "Complete on desktop" message with a magic link to continue. | P | SCRIPT at 360 px; registry lint. |
 | IPB-07-21 | **Dark mode** as a full token theme (not inverted); charts and documents previews re-tokenised; `prefers-color-scheme` honoured until the user chooses (`a11y.display.theme`). | P/U | IPB-06 theme tests. |
-| IPB-07-22 | **Density toggle** (`ux.density`): `comfortable` default; `compact` for tables, inbox and lists; density never below WCAG target size (24 px) — compact rows keep 24 px row-level targets and 36 px controls. | U | Token test; target-size rule. |
+| IPB-07-22 | **Density toggle** (`ux.density`): `comfortable` default; `compact` for tables, inbox and lists; density never below WCAG target size (24 px) — compact rows keep 24 px row-level targets and 36 px controls. `spacious` (rows 56 px, controls 52 px, every target at least 44 px, text unchanged), offered only where a product chooses to; `comfortable` stays the default. *(v1.1, PR-074)* | U | Token test; target-size rule. |
 | IPB-07-23 | **Simple mode** (`a11y.ui.simple_mode` / `ux.simple_mode`): ≤4 nav items, guided flows instead of tables, larger type (112.5%), hidden advanced settings, visible step names; offered at onboarding to roles flagged `occasional` (board members, borrowers, parties, witnesses) and switchable any time. | U | Snapshot of simple shell; nav count. |
 | IPB-07-24 | **Dashboard widget catalogue**: widgets registered in `packages/ui/widgets` with id, data contract, roles, evidence class; **mandatory widgets per role** (for example `ORG_CHECKER` always sees "Approvals awaiting me"; `ORG_OWNER` always sees "Compliance calendar"); users may add/remove/reorder optional widgets within their role's catalogue; **every number carries an evidence class** badge and a drill-through to its source (ledger query, formula, connector, AI run); no widget shows a figure without one. | P/U | Widget registry test; evidence-class lint; drill-through present. |
 | IPB-07-25 | **Notification design**: digest-first (default daily digest for non-urgent classes; immediate only for urgent classes defined in the notification catalogue), quiet hours per user (`ntf.quiet_hours`, default 21:00–08:00 local, urgent classes may override only when the catalogue says `bypass_quiet_hours=true` and the tenant allows), channel preferences per class (in-app, email, push, WhatsApp, SMS), one-click unsubscribe for marketing, mandatory classes (security, regulatory deadlines, maker-checker requests) cannot be disabled but can be routed. No notification without a deep link and a help key. | U/ORG | Catalogue test; quiet-hours test. |
@@ -83,7 +83,7 @@ Relationship to IPB-06: accessibility is the floor; this file is the shape. Wher
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-07-31 | Each product ships a default brand pack with the tokens in §07.4.1; the display name, logo and favicon come from Brand Studio; components never reference a product colour directly. | P | Token lint. |
-| IPB-07-32 | **Tenant overrides** (white-label plans; Customisation › Branding): tenants may set `--color-primary`, `--color-accent`, logo, favicon, display name and (on enterprise plans) font from an allow-list of self-hosted fonts. Derived tokens (hover, subtle, on-primary text) are computed, not set. Every override passes the **contrast guard** (text-on-primary ≥4.5:1 via automatic white/black selection; primary-on-surface ≥3:1; focus ring recomputed) or is rejected with `IPB-A11Y-006`. Overrides preview in all four themes before save. | ORG | Brand Studio save test; preview renders four themes. |
+| IPB-07-32 | **Tenant overrides** (white-label plans; Customisation › Branding): tenants may set `--color-primary`, `--color-accent`, logo, favicon, display name and (on enterprise plans) font from an allow-list of self-hosted fonts. Derived tokens (hover, subtle, on-primary text) are computed, not set. Every override passes the **contrast guard** (text on a fill via automatic white/black selection; focus ring recomputed) or is rejected with `IPB-A11Y-006`. **Primary colours** must be at least 3:1 against the surface, and text on them at least 4.5:1. **Accent colours** may be lighter, but only as filled backgrounds (badges, highlights, chart fills, decorative bands) with text on them at least 4.5:1; on a light surface they are never used for text, icons, borders or focus rings. The contrast guard checks each colour against the roles it is used in and suggests the nearest compliant colour where a use fails. *(v1.1, PR-033)* Overrides preview in all four themes before save. | ORG | Brand Studio save test; preview renders four themes. |
 | IPB-07-33 | Infrabyx attribution ("Powered by <product>") remains in the footer and About unless the plan is white-label; the Vidhi kernel name stays in About and audit even when the tenant renames the assistant (IPB-D-03). | PLATFORM | Snapshot. |
 | IPB-07-34 | Tenant terminology override (Customisation › Terminology) maps glossary terms to tenant words (for example "Matter" → "Case") for display only; help keys, audit and exports keep canonical terms with the tenant term in brackets. | ORG | Rendering test; export unchanged. |
 
@@ -138,7 +138,7 @@ All products share semantic token names; only values differ. Fonts are self-host
 |---|---|---|---|---|---|---|
 | LD — LawDocs | `#0B2545` navy | `#E07A1F` saffron | Inter | Source Serif 4 | JetBrains Mono (code/citations) | Authoritative, document-centred, generous reading measure |
 | LDC — LawDocsComply | `#0F4C3A` forest green | `#C9A227` gold | IBM Plex Sans | IBM Plex Sans | IBM Plex Mono | Calm, register-like, status-driven |
-| EQ — Equator Resolution | `#0E6E6E` teal | `#F26B5B` coral | Manrope | Manrope | JetBrains Mono | Neutral, procedural, hearing-first |
+| EQ — Equator Resolution | `#0000FF` blue (dark `#9DAAFF`) | `#FFA500` orange (dark `#FFB733`) *(v1.1, PR-066)* | Manrope | Manrope | JetBrains Mono | Neutral, procedural, hearing-first |
 | FBX — Finbyx | `#1E3A8A` slate blue | `#10B981` emerald | Inter | Inter | JetBrains Mono (all numbers and amounts) | Precise, ledger-like, dense tables |
 | UDF — Udofin | `#4338CA` indigo | `#F59E0B` amber | Plus Jakarta Sans | Plus Jakarta Sans | — | Friendly, large type, one question per screen |
 | OH — Operations Hub | `#1F2937` charcoal | `#2563EB` electric blue | Inter | Inter | JetBrains Mono | Utilitarian, keyboard-heavy, inbox-first |
@@ -162,7 +162,19 @@ Shared semantic tokens (every theme defines all):
 | `--font-body`, `--font-heading`, `--font-mono` | Fonts | self-hosted; dyslexia fonts replace body/heading when `a11y.text.font` set |
 | `--duration-fast/base/slow` | 100/200/300 ms | 0 under reduced motion |
 
-Theme files: `packages/tokens/<product>/{light,dark,hc_light,hc_dark}.json`. Tenant overrides are stored in the brand pack and compiled to a CSS variable layer applied after the product theme.
+Theme files: the `light`, `dark`, `hc_light` and `hc_dark` sets of each product in `@infrabyx/ui/tokens` *(v1.1, PR-025)*. Tenant overrides are stored in the brand pack and compiled to a CSS variable layer applied after the product theme.
+
+The brand pack (Ecosystem Spec §5.4 `tokens`) names the same tokens differently on the wire. The mapping is: *(v1.1, PR-027)*
+
+| Brand-pack field | Token |
+|---|---|
+| `colour.primary` | `--color-primary` |
+| `colour.accent` | `--color-accent` |
+| `colour.surface` | `--color-surface` |
+| `colour.on_surface` | `--color-text` |
+| `font.sans` | `--font-body` |
+| `font.mono` | `--font-mono` |
+| none | `--font-heading`: the pack has no field for the heading font; the product's own value applies |
 
 ### 07.4.2 Standard Settings tree (binding order and names)
 
@@ -324,7 +336,7 @@ Keys owned by this file. Tier `ORG` in this table and in the tree (§07.4) is th
 
 | Key | Tier | Type | Default | Who may change | Maker-checker |
 |---|---|---|---|---|---|
-| `ux.density` | USER | enum `comfortable\|compact` | `comfortable` | user | no |
+| `ux.density` | USER | enum `comfortable\|compact\|spacious` *(v1.1, PR-074)* | `comfortable` | user | no |
 | `ux.simple_mode` | USER | bool | false (true offered to occasional roles) | user | no |
 | `ux.appearance.language` | USER | locale | brand default | user | no |
 | `ux.appearance.date_format` | USER | enum | `DD MMM YYYY` | user | no |
@@ -367,6 +379,7 @@ Keys owned by this file. Tier `ORG` in this table and in the tree (§07.4) is th
 | `tut.social_clips.enabled` | PLATFORM | bool | true | `PLT_CONTENT_EDITOR` | no |
 | `fb.article_feedback.flag_threshold` | PLATFORM | json `{min_votes:50, helpful_pct:60}` | as shown | `PLT_CONTENT_EDITOR` | no |
 | `ipb.settings.tree_version` | PLATFORM | string | `1.0` | pipeline | n/a |
+| `trust.privacy.cross_border_ai_allowed` (owned by IPB-03 §03.5) *(v1.1, PR-023)* | ORG | bool | false | `ORG_OWNER` | yes |
 
 ## 07.6 Events and error codes
 
@@ -413,6 +426,8 @@ Keys owned by this file. Tier `ORG` in this table and in the tree (§07.4) is th
 | `IPB-UX-008` | Settings change violates scope precedence (lower tier loosening a security/privacy floor) | runtime, 422 |
 | `IPB-UX-009` | Dashboard widget without evidence class | CI lint |
 | `IPB-UX-010` | Draft restore conflict (record changed since draft) | runtime, 409 |
+| `IPB-UX-012` | Approval request expired; raise it again *(v1.1, PR-019)* | runtime, 410 |
+| `IPB-UX-016` | A setting could not be read; refused *(v1.1, PR-079)* | runtime, 503 |
 | `IPB-HLP-001` | Missing help key or key not in registry | CI lint |
 | `IPB-HLP-002` | Plain definition exceeds 40 words | CI lint |
 | `IPB-HLP-003` | Entry with LAW citation lacks legal reviewer of record | publish, 422 |
@@ -666,12 +681,33 @@ Feature: Four-part error standard
 
 @IPB-07-AT-24 @brand
 Feature: Tenant branding override within contrast guard
-    Given a white-label tenant sets --color-primary #FFD54F
+  Scenario: A light colour as primary and as accent
+    Given a white-label tenant sets --color-primary #FFD54F on white
     When the tenant previews
-    Then the on-primary text token is computed as a dark colour meeting 4.5:1
+    Then Save is rejected with "IPB-A11Y-006" (1.41:1) and a suggested colour
+    Given the tenant sets --color-accent #FFD54F on white
+    When the tenant previews
+    Then the accent is accepted
+    And the on-accent text token is computed as a dark colour meeting 4.5:1
     And the four theme previews render before Save is enabled
     Given the tenant sets --color-primary #FFFBEA on white
     Then Save is rejected with "IPB-A11Y-006"
+  Scenario Outline: The six product accents are accepted as accents
+    Given --color-accent is <accent> of <product> on white
+    When the contrast guard checks it as a filled background
+    Then it is accepted
+    Examples:
+      | product | accent  |
+      | LD      | #E07A1F |
+      | LDC     | #C9A227 |
+      | EQ      | #FFA500 |
+      | FBX     | #10B981 |
+      | UDF     | #F59E0B |
+      | OH      | #2563EB |
+  Scenario: An accent used as text on a light surface
+    Given a product declares that it uses its accent as text on a light surface
+    When the contrast guard checks it
+    Then it is refused
 
 @IPB-07-AT-25 @dashboard
 Feature: Evidence class on every number

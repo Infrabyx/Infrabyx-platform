@@ -474,7 +474,7 @@ Changesets (with `audience`, `reg`, `export_map`) → `release-notes-draft` job 
 | Releases | Trains calendar; `rel_` records; rings and bake timers; rollback triggers status; release notes status; freeze windows | Advance/halt ring, rollback (`PLT_RELEASE_MANAGER`); approve CAB items |
 | Flags | Registry with taxonomy, owner, expiry, state, debt budget; evaluation counts; per-tenant overrides; graduation PRs | Toggle `mod./exp./ops.` (release manager); `kill.*` (release manager + security officer); set override |
 | Environments | Catalogue with current digest per env, drift, preview list with age/cost, orphan sweep | Destroy preview; trigger `pre-prod` restore |
-| Patches | Vulnerability register with SLA clocks; Renovate PR status; runtime pin status (Node 24.22.1) | Approve exception with expiry (security officer) |
+| Patches | Vulnerability register with SLA clocks; Renovate PR status; runtime pin status (Node 24.22.3 *(v1.1, PR-055)*) | Approve exception with expiry (security officer) |
 | Backups | Last backup per tier; lock status; last restore drill and measured RTO/RPO; DR replication lag | Trigger restore drill (maker-checker) |
 | Migrations | Pending/applied per env; phase (expand/migrate/contract) per change; backfill progress and checkpoints; rehearsal records | Pause/resume backfill; mark contract eligible |
 | Audit evidence | Evidence collectors status; links to Vendor Assurance Room artefacts; CAB decisions; postmortem actions | Export evidence pack (auditor RO can view) |

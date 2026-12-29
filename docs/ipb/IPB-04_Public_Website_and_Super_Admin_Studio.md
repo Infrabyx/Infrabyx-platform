@@ -69,7 +69,7 @@ The CMS is our own code. It is not a third-party SaaS. It follows the Payload-st
 | `legal_page` | `policy_key` (IPB-05 template id), `effective_at`, `version_label`, `supersedes_revision_id`, `reconsent_required`, `summary_of_changes` | `/legal/{slug}` |
 | `changelog_entry` | `release_ref` (`rel_` id), `version`, `released_on`, `audience` (`public`, `tenant`), `items[]` (type, text) | `/changelog` |
 | `pricing_copy` | per-plan copy, bullets, FAQ refs, comparison rows, CTA labels, banners, thresholds (§04.3.3) | `/pricing` |
-| `form` | `fields[]` (typed), `consent_text_ref`, `destination` (`crm_lead`, `hr_application`, `support_ticket`, `dpa_request`, `grievance`, `webhook`), `anti_spam` config, `success_action` | embedded |
+| `form` | `fields[]` (typed), `consent_text_ref`, `destination` (`crm_lead`, `hr_application`, `support_ticket`, `dpa_request`, `grievance`, `webhook`), `anti_spam` config, `success_action`, optional `button_label` *(v1.1, PR-084)* | embedded |
 | `redirect` | `from_path`, `to_path`, `status` (301/302/410), `source` (`manual`, `legacy_import`, `slug_change`) | n/a |
 | `media` | `kind`, `alt_text` (mandatory for images), `focal_point`, `renditions[]`, `sha256`, `licence_note`, `uploaded_by` | `/m/{id}/{rendition}` |
 
@@ -79,8 +79,8 @@ Common field set on every content item: `id` (prefixed ULID), `brand_pack_id`, `
 
 | Block | Props (abridged) | Guard-rails |
 |---|---|---|
-| `hero` | eyebrow, heading (h1 only once per page), sub, primary_cta, secondary_cta, media | one `hero` per page; CTA labels from a vetted list or free text passed through dark-pattern lint |
-| `feature_grid` | items[] (icon, title, text, link), columns 2–4 | icon from the token icon set only |
+| `hero` | eyebrow, heading (h1 only once per page), sub, primary_cta, secondary_cta, media, optional `drawing` *(v1.1, PR-084)* | one `hero` per page; CTA labels from a vetted list or free text passed through dark-pattern lint |
+| `feature_grid` | items[] (icon, title, text, link, optional `drawing` *(v1.1, PR-084)*), columns 2–4 | icon from the token icon set only |
 | `steps` | ordered items, numbering style | renders `<ol>` |
 | `pricing_table` | plan_refs[] from `BILLING_PORT`, copy overlay from `pricing_copy` | prices never typed by hand (§04.3.3) |
 | `faq_accordion` | faq_ids[] or inline | emits FAQPage JSON-LD only if all items `json_ld_eligible` |
@@ -89,6 +89,7 @@ Common field set on every content item: `id` (prefixed ULID), `brand_pack_id`, `
 | `cta` | heading, text, button, variant | copy passes dark-pattern lint (no false urgency, no confirm-shaming) |
 | `rich_text` | Portable-text JSON | sanitised on save and on render (allow-list) |
 | `media` | image or video; click-to-load for third-party video | alt text mandatory; no autoplay with sound; no third-party request before consent |
+| `drawing` | `drawing`, `caption` | a drawing of the product by its name, in place of a picture from the media library *(v1.1, PR-084)* |
 | `mermaid` | source, caption, fallback_text | rendered server-side to SVG at publish; sanitised; `aria-label` and long description required |
 | `embed` | provider from allow-list, url, consent_category | placeholder until consent; URL fetched server-side only through `EGRESS_PORT` allow-list (SSRF guard) |
 | `form` | form_id | anti-spam, consent text mandatory for any personal field |
@@ -159,10 +160,10 @@ Brand Studio edits the `brand_pack` object. The product's default pack carries t
 | IPB-04-21 | Logo upload accepts SVG and PNG. SVG is sanitised server-side with an allow-list (no `<script>`, `<foreignObject>`, event attributes, external `href`, `<use>` to external, `<style>` with `url()`, `<a>`); the sanitised output is re-serialised and stored; the original is discarded. PNG fallbacks 32/64/192/512 are generated from the sanitised SVG. | M | AT-21 |
 | IPB-04-22 | Favicon set generation: `favicon.ico` (16/32), `icon.svg`, `apple-touch-icon.png` (180), `icon-192.png`, `icon-512.png`, `site.webmanifest` with `name` = `brand.app_name`, theme colour from tokens, `maskable` 512. Served per host. | M | AT-22 |
 | IPB-04-23 | OG image: default per brand pack plus per-page override; auto-generated 1200×630 template (title, product mark, brand colours) via `IMAGE_GEN_PORT` or deterministic SVG→PNG; alt text stored. | M | AT-07 |
-| IPB-04-24 | Colour tokens edited with live preview of six reference screens (home, pricing, article, form, console sidebar, email). **Contrast guard** rejects any text/background token pair below 4.5:1 (normal text) or 3:1 (large text, UI components) per WCAG 2.2 SC 1.4.3 and 1.4.11, computed for light and dark schemes; publish is blocked with `IPB-BRD-003`. Tenant overrides on white-label plans are subject to the same guard. | M | AT-23 |
+| IPB-04-24 | Colour tokens edited with live preview of six reference screens (home, pricing, article, form, console sidebar, email). **Contrast guard** rejects any text/background token pair below 4.5:1 (normal text) or 3:1 (large text, UI components) per WCAG 2.2 SC 1.4.3 and 1.4.11, computed for light and dark schemes; a brand colour is checked against the roles it is used in (IPB-07-32), so an accent may be lighter where it is only a filled background with text on it of at least 4.5:1 *(v1.1, PR-033)*; publish is blocked with `IPB-BRD-003`. Tenant overrides on white-label plans are subject to the same guard. | M | AT-23 |
 | IPB-04-25 | Fonts are self-hosted from `STORAGE_PORT` under the brand host (no Google Fonts or other third-party font CDN requests on any route). Allowed formats: WOFF2. Licence note mandatory per font family. `font-display: swap` with size-adjust fallbacks. | M | AT-24, CI |
-| IPB-04-26 | Density (`compact`, `comfortable`, `spacious`) and radius tokens apply to `apps/web`/`apps/console` as well through `packages/tokens`; the public site uses `comfortable` unless the pack overrides. | S | MAN |
-| IPB-04-27 | `brand.app_name` is the application display name in the browser title, manifest, email subject prefix, PDF headers, store listing and the login screen. The kernel brand "Vidhi AI" is displayed as `terminology.vidhi` when set (white-label), otherwise "Vidhi" (IPB-D-03). Terminology overrides are a flat key→string map applied via `packages/i18n` message interpolation; the kernel identifiers never change. | M | AT-25 |
+| IPB-04-26 | Density (`compact`, `comfortable`, `spacious`) and radius tokens apply to `apps/web`/`apps/console` as well through `@infrabyx/ui/tokens` *(v1.1, PR-025)*; the public site uses `comfortable` unless the pack overrides. | S | MAN |
+| IPB-04-27 | `brand.app_name` is the application display name in the browser title, manifest, email subject prefix, PDF headers, store listing and the login screen. The kernel brand "Vidhi AI" is displayed as `terminology.vidhi` when set (white-label), otherwise "Vidhi" (IPB-D-03). Terminology overrides are a flat key→string map applied via `@infrabyx/ui/i18n` *(v1.1, PR-025)* message interpolation; the kernel identifiers never change. | M | AT-25 |
 | IPB-04-28 | Email sender identity per pack: from name, from address, reply-to; the domain must pass SPF, DKIM and DMARC verification through `NOTIFY_PORT` before the pack can publish; unverified identity blocks publish with `IPB-BRD-005`. | M | AT-26 |
 | IPB-04-29 | **Per-host brand map**: the server resolves `brand_pack` from the request `Host` header against the published host list only. Unknown hosts receive the product default pack and a `noindex` response; a host listed in two packs is a save-time error. The `Host` and `X-Forwarded-Host` headers are validated against the allow-list at the edge; spoofed hosts never select a pack. | M | AT-27 |
 | IPB-04-30 | Each brand pack carries its own legal entity, policy set (IPB-05 instance), footer, consent banner config, sitemap, robots and store identity. The policy set must be published before the pack can publish. | M | AT-27 |
@@ -288,7 +289,7 @@ The footer is one `footer` content item per brand pack, rendered on every public
 | IPB-04-73 | Footer links are keyboard reachable in reading order, grouped under `<nav aria-label="Footer">` with headed columns (`<h2>` visually styled); social icons have text labels (visible or `aria-label`); contrast guard applies to footer tokens. | M | AT-74 |
 | IPB-04-74 | The footer entity line and officers line are text nodes (not images), machine-readable, and mirrored into `Organization` JSON-LD. | M | AT-07 |
 
-### 04.3.9 Cookie consent CMP (`packages/consent-ui` + consent ledger)
+### 04.3.9 Cookie consent CMP (`packages/consent` + consent ledger) *(v1.1, PR-025)*
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
@@ -303,7 +304,7 @@ The footer is one `footer` content item per brand pack, rendered on every public
 | IPB-04-83 | Banner meets WCAG 2.2 AA: focus trapped only while modal, Escape closes as Reject, screen-reader announced, no auto-dismiss, text ≥16px, respects `prefers-reduced-motion`. | M | AT-74 |
 | IPB-04-84 | Consent texts (banner, categories, preference centre) are CMS `legal_page`-linked strings with versions; a change to any text of substance bumps `consent_text_version` and re-prompts on next visit (`web.consent.reprompt_on_change` default true). | M | AT-82 |
 
-### 04.3.10 Marketing tooling (`packages/marketing`, `mkt.` keys)
+### 04.3.10 Marketing tooling (launch parts in `packages/consent`, `mkt.` keys) *(v1.1, PR-025)*
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
@@ -358,18 +359,19 @@ Left navigation in `apps/console` › **Studio** (order fixed; items hide by rol
 | IPB-04-101 | Every Studio list supports keyboard navigation, column sort, saved filters, and a "where used" panel for media, sections and forms before deletion; deletion is soft with a 30-day restore window and Object Lock on the revision store. | M | AT-100 |
 | IPB-04-102 | Studio shows the Claims Register inline: when an editor inserts a number or badge, the block editor demands a claims reference and offers to create one (which goes to `PLT_LEGAL_REVIEWER` for evidence class assignment). | M | AT-06 |
 | IPB-04-103 | Studio help keys `hlp.cms.*`, `hlp.brand.*`, `hlp.pricing.*` are registered for every field (IPB-07). | S | CI |
+| IPB-04-104 | Visual block editor for CMS pages in `@infrabyx/ui/studio`: add, remove and reorder blocks, edit each block's fields in a form, and preview the page, with the CMS checks on save as now. The JSON text editor stays as a fallback for platform staff. The visual editor is in place before the first product website goes live; its own accessibility follows IPB-06. *(v1.1, PR-038)* | M | CI |
 
 ## 04.4 Design
 
 ### 04.4.1 Data model (`cms` schema, PostgreSQL, Drizzle, RLS)
 
-The `cms` schema is platform-scoped (no tenant rows) except `cms.user_post_submission` and `cms.comment`, which carry `tenant_id` and `user_id` and are RLS-protected. All tables have `created_at`, `updated_at`, `created_by`, `updated_by`.
+The `cms` schema is platform-scoped (no tenant rows) except `cms.user_post_submission` and `cms.comment`, which carry `tenant_id` and `user_id` and are RLS-protected. All tables have `created_at`, `updated_at`, `created_by`, `updated_by`. The brand, consent-text and feedback tables stand in the schemas of their owning packages (`brand`, `consent`, `feedback`; IPB-01-09) *(v1.1, PR-026)*.
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `cms.brand_pack` | brand packs | `id brd_`, `product`, `status`, `published_revision_id`, JSON body per §04.3.2 |
-| `cms.brand_pack_host` | host → pack map, unique on `host` | `host`, `brand_pack_id`, `is_primary` |
-| `cms.brand_pack_revision` | immutable pack snapshots | `id`, `brand_pack_id`, `body`, `created_by`, `approved_by`, `approved_at` |
+| `brand.pack` | brand packs | `id brd_`, `product`, `status`, `published_revision_id`, JSON body per §04.3.2 |
+| `brand.host` | host → pack map, unique on `host` | `host`, `brand_pack_id`, `is_primary` |
+| `brand.pack_revision` | immutable pack snapshots | `id`, `brand_pack_id`, `body`, `created_by`, `approved_by`, `approved_at` |
 | `cms.content_item` | all content | `id` (typed prefix), `brand_pack_id`, `content_type`, `locale`, `translation_group_id`, `slug`, `title`, `status`, `published_revision_id`, `scheduled_revision_id`, `publish_at`, `unpublish_at`, `legal_review_status`, `owner_user_id`, `last_reviewed_at`, `seo jsonb`, `claims_refs text[]`, `deleted_at`; unique (`brand_pack_id`, `locale`, `content_type`, `slug`) where `deleted_at is null` |
 | `cms.revision` | immutable body snapshots | `id`, `content_item_id`, `seq`, `body jsonb` (blocks or typed fields), `summary_of_changes`, `created_by`, `source` (`editor`, `import`, `rollback_of:<id>`, `machine_translation`) |
 | `cms.block_type` | registered blocks | `name`, `schema jsonb`, `a11y_rules jsonb`, `version` |
@@ -384,15 +386,15 @@ The `cms` schema is platform-scoped (no tenant rows) except `cms.user_post_submi
 | `cms.user_post_submission` | UGC | `tenant_id`, `user_id`, `content_item_id`, `terms_version`, `state`, `moderator_id`, `decision_reason`, RLS by tenant and submitter |
 | `cms.comment` | comments | `content_item_id`, `author_user_id`, `body`, `state`, RLS |
 | `cms.form`, `cms.form_submission` | forms | definition; submission `id`, `destination_ref` (CRM lead id / HR application id / ticket id), `consent_receipt_id`, `state` — no field values retained after hand-off succeeds (`mkt.forms.retain_payload_hours` default 72 for retry only) |
-| `cms.consent_text` | banner/preference texts | `region`, `version`, `body jsonb`, `effective_at` |
+| `consent.text` | banner/preference texts | `region`, `version`, `body jsonb`, `effective_at` |
 | `cms.seo_check_run`, `cms.seo_issue` | health checks | run metadata; issue type, url, severity, owner, state |
 | `cms.policy_set`, `cms.policy_instance` | IPB-05 instances | `policy_key`, `template_version`, `params jsonb`, `rendered_revision_id`, `effective_at`, `reconsent_required`, `supersedes_id` |
 | `cms.ab_experiment`, `cms.ab_assignment` | A/B | hypothesis, variants (revision ids), metric, dates; assignment by consent-id hash |
-| `cms.feedback_item` (mirror) | local mirror of `fbk_` items for status display | `id fbk_`, `type`, `route_pattern`, `status`, `oh_ref` |
+| `feedback.item` (mirror) | local mirror of `fbk_` items for status display | `id fbk_`, `type`, `route_pattern`, `status`, `oh_ref` |
 
 Indexes: GIN on `revision.body` for search in Studio; trigram on `content_item.title`; btree on (`brand_pack_id`, `status`, `publish_at`) for the scheduler; partial unique on `redirect.from_path`.
 
-Storage: media and resource files in `STORAGE_PORT` buckets `public-media` (public read via CDN, immutable keys by `sha256`) and `gated-resources` (signed URLs, 10-minute expiry, Object Lock for published versions). Import uploads land in `quarantine` with 7-day lifecycle.
+Storage: media and resource files in `STORAGE_PORT` buckets `public-media` (public read via CDN, immutable keys by `sha256`) and `gated-resources` (signed URLs, 300-second expiry (IPB-02-15) *(v1.1, PR-035)*, Object Lock for published versions). Import uploads land in `quarantine` with 7-day lifecycle.
 
 ### 04.4.2 Ports consumed
 
@@ -426,11 +428,11 @@ draft ──submit──▶ in_review ──approve(checker≠maker)──▶ ap
   ▲                  │                                      │                                                │
   │                  └──request_changes──▶ draft            └──publish_now (checker)──────────────────────▶ published
   │                                                                                                           │
-  │  in_review ──needs_legal──▶ legal_review ──legal_approve(PLT_LEGAL_REVIEWER)──▶ approved                 │ unpublish / archive
+  │  in_review ──needs_legal──▶ legal_review ──legal_approve(PLT_LEGAL_REVIEWER)──▶ in_review (signed off)   │ unpublish / archive
   └───────────────────────────────── rollback (new revision pointing to older body; maker-checker) ◀──────────┘
 ```
 
-Rules: `needs_legal` is automatic for the item types in IPB-04-06 and for any lint flag; `legal_approve` and `approve` may be the same person only if that person is `PLT_LEGAL_REVIEWER` and a second `PLT_CONTENT_EDITOR`/`PLT_SUPER_ADMIN` has approved; `AGT_*` may move `draft → in_review` only. Published items remain served until a newer revision is published or the item is unpublished (410 or redirect). Scheduled unpublish moves to `archived`.
+Rules: `needs_legal` is automatic for the item types in IPB-04-06 and for any lint flag; `legal_approve` records the legal sign-off and returns the item to `in_review`, and the checker's `approve` then moves it to `approved`; the checker and the legal reviewer are different people, neither the maker *(v1.1, PR-034)*; `AGT_*` may move `draft → in_review` only. Published items remain served until a newer revision is published or the item is unpublished (410 or redirect). Scheduled unpublish moves to `archived`.
 
 Additional transitions and guards *(rev. 26 Oct 2026)* (each is a named transition in `packages/cms/state`; anything not listed is `IPB-CMS-003`):
 
@@ -704,8 +706,10 @@ Build new but minimal: OH's public site is the group corporate site (Infrabyx Gr
   Then the response is IPB-CMS-004
   When user B (PLT_CONTENT_EDITOR) approves without legal review
   Then the response is IPB-CMS-005
-  When PLT_LEGAL_REVIEWER approves and user B approves
-  Then the page may be published
+  When PLT_LEGAL_REVIEWER (neither user A nor user B) gives the legal approval
+  Then the page returns to in_review with the legal sign-off recorded
+  When user B approves
+  Then the page is approved and may be published
 
 @IPB-04-AT-04 Scheduling and sitemap
   Given an approved post scheduled for 09:00 Asia/Kolkata
@@ -915,7 +919,7 @@ Build new but minimal: OH's public site is the group corporate site (Infrabyx Gr
 @IPB-04-AT-61 Gating and download tracking
   Given an email-gated whitepaper
   When downloaded after submitting name, work email and consent
-  Then a CRM lead and a ResourceDownloaded event with hashed lead id exist; the file is served by a signed URL expiring in 10 minutes
+  Then a CRM lead and a ResourceDownloaded event with hashed lead id exist; the file is served by a signed URL expiring within 300 seconds
   Given a plan-gated template requested by a user without entitlement
   Then the response is IPB-CMS-040 with an upgrade link
 

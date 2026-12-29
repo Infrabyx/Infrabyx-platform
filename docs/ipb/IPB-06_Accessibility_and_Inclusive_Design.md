@@ -1,7 +1,7 @@
 # IPB-06 — Accessibility and Inclusive Design  (Infrabyx Platform Baseline Standard v1.0, 25 October 2026)
 
 > **Status:** Binding for LD, LDC, EQ, FBX, UDF, OH unless a product records an `IPB-DEV` deviation.
-> **Related:** IPB-01 (reference stack, shared packages `packages/a11y`, `packages/ui`, `packages/tokens`, `packages/i18n`); IPB-07 (UX system, Settings tree, help system — the Accessibility settings sub-section defined here is mounted at `Settings › Accessibility`); IPB-08 (Trust Centre — the accessibility statement is published there); the IPB file covering the public website, CMS and Brand Studio (alt-text and caption gates in the CMS; contrast guard on brand overrides); Ecosystem Spec v1.2 Part on identity and consent (live-caption consent records); research note `R_Standards_Quick_Reference.md` §D.
+> **Related:** IPB-01 (reference stack, shared packages `packages/a11y`, `packages/ui` with its parts `@infrabyx/ui/tokens` and `@infrabyx/ui/i18n` *(v1.1, PR-025)*); IPB-07 (UX system, Settings tree, help system — the Accessibility settings sub-section defined here is mounted at `Settings › Accessibility`); IPB-08 (Trust Centre — the accessibility statement is published there); the IPB file covering the public website, CMS and Brand Studio (alt-text and caption gates in the CMS; contrast guard on brand overrides); Ecosystem Spec v1.2 Part on identity and consent (live-caption consent records); research note `R_Standards_Quick_Reference.md` §D.
 
 ## 06.1 Purpose and scope
 
@@ -54,12 +54,12 @@ Tier column: **P** = PLATFORM (shared packages, CI, all products), **T** = TENAN
 | IPB-06-02 | Adopt three Level AAA criteria as baseline: **1.4.6 Contrast (Enhanced)** as a user-selectable theme; **2.4.8 Location** (breadcrumb or equivalent on every page below the top level); **3.1.5 Reading Level** via plain-language mode on every public page and every regulated-step screen. | P | Theme toggles to ≥7:1; breadcrumb present; plain-language toggle present and content differs. |
 | IPB-06-03 | Map every WCAG SC to the corresponding IS 17802 Part 1 clause and EN 301 549 clause in `packages/a11y/mapping.json`; the accessibility statement cites all three. **[VERIFY: clause numbers against the purchased IS 17802 text before publication.]** | P | Mapping file has an entry for every SC in §06.3.2; statement renders three columns. |
 | IPB-06-04 | Deployments flagged `gov_facing=true` (court, MII, government department) additionally pass the GIGW 3.0 compliance matrix and keep the STQC audit checklist artefacts in the Vendor Assurance Room (IPB-08). | T | GIGW checklist attached to release; STQC readiness report present. |
-| IPB-06-05 | Appoint a named **Accessibility Lead** per product (role `PLT_ACCESSIBILITY_LEAD`, a specialisation of `PLT_RELEASE_MANAGER`) who signs off the manual checklist each release; the Company Secretary's office is reviewer of record for the statement. | P | Release record carries lead's sign-off; statement carries reviewer. |
+| IPB-06-05 | Appoint a named **Accessibility Lead** per product (role `PLT_ACCESSIBILITY_LEAD`, a specialisation of `PLT_RELEASE_MANAGER`) who signs off the manual checklist each release; `PLT_LEGAL_REVIEWER` is reviewer of record for the statement *(v1.1, PR-029)*. | P | Release record carries lead's sign-off; statement carries reviewer. |
 | IPB-06-06 | Accessibility is a definition-of-done item on every user story that touches UI, content or documents. Pull requests touching `apps/*` or `packages/ui` include the "a11y impact" section of the PR template. | P | CI lint rejects PRs with empty a11y section. |
 
 ### 06.3.2 WCAG 2.2 Level A and AA success criteria — implementation rule and test method
 
-Every row is binding. "Rule" states how Infrabyx products implement the criterion; "Test" states the method and evidence class. Shared implementation lives in `packages/ui` (components), `packages/a11y` (hooks, lint rules, test harness) and `packages/tokens` (contrast-checked colour tokens).
+Every row is binding. "Rule" states how Infrabyx products implement the criterion; "Test" states the method and evidence class. Shared implementation lives in `packages/ui` (components), `packages/a11y` (hooks, lint rules, test harness) and `@infrabyx/ui/tokens` (contrast-checked colour tokens) *(v1.1, PR-025)*.
 
 | SC | Level | Name | Implementation rule | Test method |
 |---|---|---|---|---|
@@ -76,7 +76,7 @@ Every row is binding. "Rule" states how Infrabyx products implement the criterio
 | 1.3.5 | AA | Identify Input Purpose | `autocomplete` tokens on name, email, tel, address, postal code, birthday fields; mobile `textContentType`/`autoComplete`. | AUTO axe `autocomplete-valid`; form lint. |
 | 1.4.1 | A | Use of Color | Status always has icon + text (success, error, warning, info). Links in body text underlined. Charts use pattern or label in addition to hue. | AUTO `link-in-text-block`; MANUAL on charts. |
 | 1.4.2 | A | Audio Control | No autoplay with sound. Media players expose pause/stop/volume. | SCRIPT. |
-| 1.4.3 | AA | Contrast (Minimum) | Text ≥4.5:1, large text ≥3:1 in every theme and every tenant brand override (contrast guard, `IPB-A11Y-006`). | AUTO axe `color-contrast` on every theme; token test in `packages/tokens`. |
+| 1.4.3 | AA | Contrast (Minimum) | Text ≥4.5:1, large text ≥3:1 in every theme and every tenant brand override (contrast guard, `IPB-A11Y-006`). | AUTO axe `color-contrast` on every theme; token test in `@infrabyx/ui/tokens`. |
 | 1.4.4 | AA | Resize Text | Text scales 100–200% with browser zoom and with the in-app `a11y.text.scale` setting without loss of content or function. All sizes in `rem`. | SCRIPT at 200%: no clipped text, no overlap, all controls operable. |
 | 1.4.5 | AA | Images of Text | No text in images except logos; the CMS flags uploads whose OCR shows >20 words. | CMS gate; MANUAL. |
 | 1.4.10 | AA | Reflow | Content reflows at 320 CSS px wide with no two-dimensional scroll; data tables use a responsive pattern (stacked rows or horizontal scroll inside the table with a visible instruction). | SCRIPT viewport 320×256 per route. |
@@ -139,7 +139,7 @@ Note: 4.1.1 Parsing is obsolete in WCAG 2.2 and is treated as always satisfied; 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-06-15 | **Screen-reader support matrix**: NVDA + Firefox and NVDA + Chrome (Windows), JAWS + Chrome (Windows), VoiceOver + Safari (macOS, iOS), TalkBack + Chrome (Android). Each persona journey has a **test script** in `packages/a11y/at-scripts/<product>/<journey>.md` listing: steps, expected announcements, expected focus position, pass/fail. Scripts run on every minor release (MANUAL or AT-USER) and on every major release with at least one AT-USER tester per product. | P | Script exists for every journey in the registry; release record stores results. |
-| IPB-06-16 | **Themes**: light (default), dark, high-contrast light (≥7:1 text, 1.4.6), high-contrast dark. Themes are token sets in `packages/tokens`; no component hard-codes colour. System preference (`prefers-color-scheme`, `prefers-contrast`) is honoured until the user chooses. | U | Token contrast test across four themes; SCRIPT theme switch persists. |
+| IPB-06-16 | **Themes**: light (default), dark, high-contrast light (≥7:1 text, 1.4.6), high-contrast dark. Themes are token sets in `@infrabyx/ui/tokens`; no component hard-codes colour. System preference (`prefers-color-scheme`, `prefers-contrast`) is honoured until the user chooses. | U | Token contrast test across four themes; SCRIPT theme switch persists. |
 | IPB-06-17 | **Text scaling** 100–200% in 10% steps via `a11y.text.scale`, applied as root `font-size`; mobile honours Dynamic Type (iOS) and font scale (Android) up to 200% without truncation of labels or clipped buttons. | U | SCRIPT 200%: every persona journey completes. |
 | IPB-06-18 | **Reflow** at 320 CSS px (1.4.10) for every route, including data-heavy tables (responsive table pattern from `packages/ui/DataTable`: column chooser retains the first column, others stack or scroll within the table). | P | SCRIPT 320 px per route; no page-level horizontal scroll. |
 | IPB-06-19 | **Dyslexia-friendly font option**: `a11y.text.font = default \| lexend \| opendyslexic`, self-hosted (no third-party font CDN on authenticated routes), applied to all UI text; monospace numerals in Finbyx remain. | U | Font switch changes computed `font-family`; fonts served from first-party origin. |
@@ -176,7 +176,7 @@ Note: 4.1.1 Parsing is obsolete in WCAG 2.2 and is treated as always satisfied; 
 |---|---|---|---|
 | IPB-06-41 | **Icon + text** on every borrower-facing action; icons from the product's icon registry with one meaning each; never icon-only buttons on Udofin borrower screens. | P | Lint: `IconButton` without visible label banned in `apps/mobile` borrower routes. |
 | IPB-06-42 | **Voice guidance** on Udofin borrower journeys: each screen has a "Listen" control that reads the screen's purpose, fields and next action in the user's locale (TTS via `SPEECH_PORT`); voice guidance is never the only path (IPB-06-10). | P | Control present on every borrower screen; text twin exists. |
-| IPB-06-43 | **12-locale readiness** via `packages/i18n`: English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia, Punjabi, Assamese **[OWNER: confirm the twelve]**. All strings externalised; no concatenated sentences; ICU MessageFormat plurals and gender; locale fallback chain `<locale> → hi → en`. Udofin ships all twelve at launch for borrower journeys; other products ship en + hi and add locales by plan. | P | Pseudo-locale build passes (no hard-coded strings); length expansion 40% survives layout. |
+| IPB-06-43 | **12-locale readiness** via `@infrabyx/ui/i18n`: English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia, Punjabi, Assamese **[OWNER: confirm the twelve]**. All strings externalised; no concatenated sentences; ICU MessageFormat plurals and gender; locale fallback chain `<locale> → hi → en`. Udofin ships all twelve at launch for borrower journeys; other products ship en + hi and add locales by plan. | P | Pseudo-locale build passes (no hard-coded strings); length expansion 40% survives layout. |
 | IPB-06-44 | **Numerals and formats**: Indian digit grouping (₹12,34,567.00) with `Intl.NumberFormat('en-IN')`; dates `DD MMM YYYY` default, user-selectable (Appearance settings, IPB-07); Devanagari numerals optional per locale (`a11y.locale.native_numerals`); amounts also shown in words on regulated steps (KFS, loan acceptance, payments) in the active locale. | U | Snapshot of formatted values per locale; amount-in-words present on regulated screens. |
 | IPB-06-45 | **Reading-level target** for borrower copy: lower-secondary; copy lint computes a readability score for English and flags above threshold; Hindi and other locales reviewed by a native reviewer of record (`hlp` registry field). | P | Copy lint report attached to release. |
 | IPB-06-46 | **Form simplification**: dropdown-first with sensible defaults, one question per screen on mobile borrower flows, progress indicator with step names, remembered choices (3.3.7). | P | Journey review; SCRIPT redundant-entry test. |
@@ -202,7 +202,7 @@ Note: 4.1.1 Parsing is obsolete in WCAG 2.2 and is treated as always satisfied; 
 | IPB-06-56 | **Assistive-technology test plan**: per release, the AT matrix (IPB-06-15) × persona journeys; minor releases may sample 30% of journeys plus every changed journey; major releases 100% with at least one AT-USER tester. Results stored with evidence class. | P | Test plan and results in release record. |
 | IPB-06-57 | **Accessibility statement auto-generated** from test results per product and per release: standards claimed (WCAG 2.2 AA, IS 17802, EN 301 549; GIGW where `gov_facing`), conformance status per journey, known issues with target dates, AT tested, date, reviewer of record, feedback channel. Published at `/accessibility` on `apps/public` and in the Trust Centre (IPB-08) and registered in the Claims Register. Manual editing of the conformance status is impossible; only the known-issues narrative is editable by `PLT_CONTENT_EDITOR` with `PLT_LEGAL_REVIEWER` check. | P | Statement regenerates on release; status fields read-only in CMS. |
 | IPB-06-58 | **Journey registry** (`packages/a11y/journeys.yaml` per product) is the single list of persona journeys, each with route list, regulated steps, voice/text twins, AT scripts and click budget (IPB-07). Adding a route to the app without a journey or marking it `out_of_journey` fails lint. | P | Lint. |
-| IPB-06-59 | **Design tokens** carry contrast metadata; `packages/tokens` tests every foreground/background pair declared in a theme and every tenant brand override at creation (`IPB-A11Y-006`). | P | Token test; Brand Studio save test. |
+| IPB-06-59 | **Design tokens** carry contrast metadata; `@infrabyx/ui/tokens` tests every foreground/background pair declared in a theme, and the contrast guard checks every tenant brand override at creation against the roles each colour is used in (IPB-07-32; `IPB-A11Y-006`) *(v1.1, PR-025, PR-033)*. | P | Token test; Brand Studio save test. |
 | IPB-06-60 | **Regression**: any accessibility defect reported through the feedback channel becomes an automated test before closure where automatable. | P | Defect record links to test ID. |
 
 ### 06.3.9 Accessibility feedback channel and SLA
@@ -235,9 +235,9 @@ packages/a11y/
   playwright/                    # axe runner, reflow, zoom, focus, live-region helpers
   statement/                     # generator for /accessibility (IPB-06-57)
   hooks/                         # useReducedMotion, useTextScale, useAnnounce, useShortcut
-packages/tokens/                 # four themes with contrast tests
 packages/ui/                     # AppShell, Popover, DataTable, Dialog, Toast, Chart, MediaPlayer, SkipLinks
-packages/i18n/                   # locales, ICU messages, formatters
+  src/tokens/                    # @infrabyx/ui/tokens: four themes with contrast tests
+  src/i18n/                      # @infrabyx/ui/i18n: locales, ICU messages, formatters
 ```
 
 ### 06.4.2 Accessibility settings sub-section (mounted at `Settings › Accessibility`)

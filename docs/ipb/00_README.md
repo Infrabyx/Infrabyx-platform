@@ -1,6 +1,8 @@
-# Infrabyx Platform Baseline Standard (IPB) v1.0
+# Infrabyx Platform Baseline Standard (IPB) v1.1
 
-**Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
+**Version:** v1.1 of 28 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
+
+A reference to "IPB v1.0" in a product pack means the current 1.x version of this standard.
 
 ---
 
@@ -17,7 +19,7 @@ Each product pack now carries one paragraph (its "IPB adoption clause") instead 
 | File | Contents | Words (approx.) |
 |---|---|---|
 | `00_README.md` | This guide, adoption clause, decisions, version table | — |
-| `IPB-01_Reference_Stack_and_Portability.md` | Locked stack (Node 24.22.1, Next.js 16, NestJS 11 modular monolith, PostgreSQL-only, Temporal, Redis, Keycloak, Cerbos, GoRules), monorepo layout, 42 + 13 port catalogue with ≥2 adapters each, `provider_routing`, database and object-storage portability, containers/Helm/Terraform per cloud, Supabase non-prod rules, exit as a design property | 12,800 |
+| `IPB-01_Reference_Stack_and_Portability.md` | Locked stack (Node 24.22.3 *(v1.1, PR-055)*, Next.js 16, NestJS 11 modular monolith, PostgreSQL-only, Temporal, Redis, Keycloak, Cerbos, GoRules), monorepo layout, 42 + 32 port catalogue with ≥2 adapters each, `provider_routing`, database and object-storage portability, containers/Helm/Terraform per cloud, Supabase non-prod rules, exit as a design property | 12,800 |
 | `IPB-02_Security_Baseline_and_Certification_Map.md` | Control library mapped to CERT-In, ISO 27001/27701/42001/22301, SOC 2, PCI DSS v4.0.1 SAQ A, DPDP Act + Rules, RBI outsourcing/IT directions, SEBI CSCRF, OWASP ASVS 5.0 / LLM / Agentic; identity, isolation, data protection, secrets, supply chain, uploads, logging, incident response, backup/DR, vulnerability management, AI security, "cannot be demolished" list, threat model and red-team templates | 11,200 |
 | `IPB-03_AI_Gateway_and_Vidhi_AI_Kernel.md` | Provider-neutral AI gateway (Anthropic, Bedrock India, OpenAI/Azure, Gemini, Grok, Sarvam/Bhashini, self-hosted; image generation; speech), model registry, data-class routing, guardrails, evals, BYOK; the Vidhi AI kernel: skills, missions, scheduled tasks, autonomy L0–L4, locked human-approval list, MCP server/client, calendar/workspace actions, knowledge notebooks, per-product capability floor | 10,100 |
 | `IPB-04_Public_Website_and_Super_Admin_Studio.md` | Headless CMS, Brand Studio (logo, favicon, colours, display name, brand packs for white-label), Pricing Studio, Blog (toggle, bulk import, user posts), Vlog, Resources library, standard pages incl. About/Team/Investors/Careers/Trust Centre, binding footer, cookie CMP, marketing tooling (tag manager, analytics, pixels, UTM, webhooks), feedback widget, Studio information architecture | 15,800 |
@@ -27,7 +29,7 @@ Each product pack now carries one paragraph (its "IPB adoption clause") instead 
 | `IPB-08_Vendor_Assurance_Room_and_Trust_Centre.md` | Compliance Documents menu for the super admin with cadences (monthly to annual), tenant download room under Settings › Security & trust, evidence packs, auditor grants, public Trust Centre, data model and state machine, OH14.6 as system of record | 9,000 |
 | `IPB-09_Engineering_Governance_Release_and_Data_Safety.md` | Branch model incl. Claude Code conventions, required CI checks, per-PR preview environments, environment catalogue, flags and rings, zero-downtime migrations, data-safety gates, change classes, patch SLAs, release notes pipeline, tenant beta programme, Engineering console | 8,400 |
 | `IPB-10_API_Integration_and_Event_Standard.md` | `/v1` REST standard, OpenAPI 3.1 / AsyncAPI 3.0, RFC 9457, idempotency, pagination, auth and scopes, Standard Webhooks, webhook designer, connector marketplace, SDKs, MCP exposure rules, CloudEvents alignment, ten proposed Ecosystem events | 8,100 |
-| `IPB-11_Environment_and_Seed_Standard.md` | `.env` philosophy and the annotated 196-variable `.env.example`, boot validation, production guard-rails, seed profiles, `SEED_CREDENTIALS.md` template (super admin rjnprajapati@gmail.com, test personas), password generation rules | 7,000 |
+| `IPB-11_Environment_and_Seed_Standard.md` | `.env` philosophy and the annotated 196-variable `.env.example`, boot validation, production guard-rails, seed profiles, `SEED_CREDENTIALS.md` template (super admin address from `AUTH_SUPER_ADMIN_EMAIL` *(v1.1, PR-016)*, test personas), password generation rules | 7,000 |
 | `IPB-12_Future_Ready_Technology_Watchlist_2028_2030.md` | 46 watch items (identity and crypto, digital identity, payments and DPI, regulation, AI, platform, courts) with triggers, `fut.*` flags, architecture touchpoints; design-now checklist; yearly review ritual | 7,900 |
 | `IPB-13_Claude_Artefacts_and_Collaborative_Content.md` | Optional uses of Claude Docs, Slides, Design, interactive tools, Mermaid, dashboards and motion in the build process and in-product | 3,900 |
 | `_research/` | R_FutureTech_2028_2030, R_Jupitice_and_ODR_Websites, R_Standards_Quick_Reference (with source URLs) | 9,700 |
@@ -35,7 +37,7 @@ Each product pack now carries one paragraph (its "IPB adoption clause") instead 
 
 ## 3. Adoption clause (paste into every product master prompt, "Stack" or "Standards" section)
 
-> **Infrabyx Platform Baseline Standard (IPB) v1.0 applies.** This product adopts IPB-01 to IPB-13 (`docs/ipb/`) in full. Where this pack and the IPB differ, this pack may only be stricter; any other difference is an `IPB-DEV-nn` entry in the decision log. Runtime is Node.js 24.22.1 (IPB-D-01). All external services sit behind IPB-01 ports with at least two adapters (IPB-D-02). The AI employee is Vidhi AI on the shared kernel (IPB-D-03). The public website, super-admin Studio, blog, resources, cookie consent, footer and standard pages follow IPB-04; policies follow IPB-05; accessibility IPB-06; settings tree and "i" help IPB-07; vendor assurance room IPB-08; engineering governance IPB-09; APIs and events IPB-10; environment and seeds IPB-11 (super admin `rjnprajapati@gmail.com`; seeds never run in production); future-readiness flags IPB-12. Product-specific additions are listed in the product's "IPB adoption notes" section.
+> **Infrabyx Platform Baseline Standard (IPB) v1.0 applies.** This product adopts IPB-01 to IPB-13 (`docs/ipb/`) in full. Where this pack and the IPB differ, this pack may only be stricter; any other difference is an `IPB-DEV-nn` entry in the decision log. Runtime is Node.js 24.22.3 (IPB-D-01). All external services sit behind IPB-01 ports with at least two adapters (IPB-D-02). The AI employee is Vidhi AI on the shared kernel (IPB-D-03). The public website, super-admin Studio, blog, resources, cookie consent, footer and standard pages follow IPB-04; policies follow IPB-05; accessibility IPB-06; settings tree and "i" help IPB-07; vendor assurance room IPB-08; engineering governance IPB-09; APIs and events IPB-10; environment and seeds IPB-11 (super admin address from `AUTH_SUPER_ADMIN_EMAIL`; seeds never run in production); future-readiness flags IPB-12. Product-specific additions are listed in the product's "IPB adoption notes" section.
 
 In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specification as `docs/ecosystem/`. Claude Code reads `docs/ipb/00_README.md` in every session before a phase file.
 
@@ -43,10 +45,10 @@ In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specific
 
 | ID | Decision |
 |---|---|
-| IPB-D-01 | Node.js 24.22.1 pinned in every product; 26.12.1 only through a dated ADR after dependency verification (not before Q2 2027) |
+| IPB-D-01 | Node.js 24.22.3 pinned in every product (ADR-0017, 30 Nov 2026; 24.22.1 accepted alongside it until every product has moved) *(v1.1, PR-055)*; 26.12.1 only through a dated ADR after dependency verification (not before Q2 2027) |
 | IPB-D-02 | Ports + reference stack: PostgreSQL the only database engine; every cloud/vendor capability behind a port with ≥2 adapters; container-ready; reference production AWS Mumbai with DR Hyderabad; Supabase database-only in non-production |
 | IPB-D-03 | One AI employee brand, Vidhi AI, on a shared kernel with product skills and autonomy ceilings; display-name override on white-label plans |
-| IPB-D-04 | Seed credentials: generated 24+ character passwords in `SEED_CREDENTIALS.md` per product; super admin rjnprajapati@gmail.com everywhere; production refuses seeds; first production login forces password change and MFA |
+| IPB-D-04 | Seed credentials: generated 24+ character passwords in `SEED_CREDENTIALS.md` per product; a super admin (address from `AUTH_SUPER_ADMIN_EMAIL`, set in each product's private configuration) exists in every product with role `PLT_SUPER_ADMIN` in the platform tenant *(v1.1, PR-016)*; production refuses seeds; first production login forces password change and MFA |
 | IPB-D-05 | All products are NestJS modular monoliths (module = schema = bounded context) |
 | IPB-D-06 | Multi-provider AI with data-class routing; confidential and regulated classes only to India-resident zero-retention endpoints |
 | IPB-D-07 | Payment-gateway neutral; Razorpay reference; hosted checkout only; OH8 is the billing engine of record |
@@ -89,3 +91,61 @@ In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specific
 | 8 | Which provider adapters to contract first beyond the reference stack (one alternative per Tier-0 port must be live in CI) | IPB-01 §01.3.C |
 | 9 | Confirm the Microsoft 365 plan actually held (carried over from every product pack) | IPB-01 WORKSPACE, OH O12 |
 | 10 | Approve the eighteen policy templates for counsel review, and the entity particulars to fill them | IPB-05 |
+
+## 8. Change log
+
+### v1.1 (28 December 2026)
+
+A minor version, authorised by the owner on 28 December 2026.
+
+| Request | File and section | Change |
+|---|---|---|
+| PR-002 | IPB-01 §01.6.3; IPB-11 §11.6 | `IPB-ENV-011` is the failed environment schema; `IPB-ENV-001` and `-002` keep the meanings of IPB-01 |
+| PR-003 | IPB-02 IPB-02-51, §02.4.7.1; IPB-11 §11.4.3 | `OBS_AUDIT_HMAC_KEY_REF` replaces `OBS_AUDIT_HASH_CHAIN_KEY_REF`; the ledger chain is unkeyed SHA-256 |
+| PR-004 | IPB-11 IPB-11-25, §11.4.3 | Synthetic PAN example, `app_migrate` and Object Lock mode `COMPLIANCE` corrected |
+| PR-005 | IPB-01 §01.6.3 | `IPB-MOD-003` and `IPB-UX-011` registered |
+| PR-006 | IPB-11 IPB-11-29 | Seeds register `fut.*` flags with an explicit OFF override; the registry defaults stay |
+| PR-007 | IPB-01 §01.4.4.2 EMAIL | Brevo added to the alternatives |
+| PR-008 | IPB-01 §01.4.4.2 SMS and WHATSAPP, §01.4.12 | SMS reference MSG91; WHATSAPP reference Gupshup BSP |
+| PR-009 | IPB-01 §01.4.5, §01.4.12, `@IPB-01-AT-08` | PAYMENTS failover names the configured secondary instead of one provider |
+| PR-011 | IPB-01 IPB-01-15, §01.4.4.2 OBSERVABILITY | Alternatives are OTLP backends behind one OpenTelemetry adapter |
+| PR-012 | IPB-01 §01.4.4.2 IDENTITY; IPB-02 IPB-02-05 | `handleLogoutToken` and `revokeSessions` added |
+| PR-013 | IPB-02 IPB-02-25, §02.4.3.1; IPB-01 §01.4.4.2 EMAIL, SMS and WHATSAPP, §01.4.5 | Delivery-only rule for recipients, `recipient_delivery`, `dpa_ref`; product routing may only tighten residency |
+| PR-014 | IPB-01 §01.4.4.2 STORAGE | Writes fail fast with `IPB-STOR-002`; the caller retries |
+| PR-015 | IPB-01 §01.4.4.2 STORAGE, IPB-OI-01-11 | SeaweedFS and Ceph RGW are the self-hosted candidates instead of MinIO |
+| PR-016 | 00_README §2 to §4; IPB-11 IPB-11-32, §11.4.3, §11.4.6, `@IPB-11-AT-03`, §11.9 | The super admin is named by role and `AUTH_SUPER_ADMIN_EMAIL`, not by a personal address |
+| PR-017 | IPB-01 §01.6.3 | Error-code areas `IPB-RULE` and `IPB-EXP`; `IPB-RULE-001` to `-003` |
+| PR-019 | IPB-07 §07.6.3; IPB-02 §02.6.1 | `IPB-UX-012`; events for approval expiry, approval escalation and an unreachable flag provider |
+| PR-023 | IPB-03 §03.5; IPB-07 §07.5 | `trust.privacy.cross_border_ai_allowed` added |
+| PR-025 | IPB-04 §04.3.2, §04.3.9, §04.3.10; IPB-06 header, §06.3, §06.4.1; IPB-07 header, §07.2, §07.4.1; IPB-13 §13.4.4, §13.9; IPB-14 §14.2 | Package names aligned with IPB-14 §14.2 |
+| PR-026 | IPB-04 §04.4.1; IPB-05 template 18 | Brand, consent-text and feedback tables move to the schemas of their packages |
+| PR-027 | IPB-07 §07.4.1 | Mapping of the brand-pack token fields to the semantic tokens |
+| PR-028 | IPB-05 IPB-05-03, §05.3.2 | Two parameters added; the runtime variables of template 18 are a separate set |
+| PR-029 | IPB-05 template 10; IPB-06 IPB-06-05 | Acknowledgement within 24 hours; `PLT_LEGAL_REVIEWER` reviews the statement |
+| PR-033 | IPB-07 IPB-07-32, `@IPB-07-AT-24`; IPB-06 IPB-06-59; IPB-04 IPB-04-24 | Brand colours are checked by role |
+| PR-034 | IPB-04 §04.4.3, `@IPB-04-AT-03` | Legal approval returns to review; the checker's approval follows |
+| PR-035 | IPB-04 §04.4.1, `@IPB-04-AT-61` | Signed URLs of gated resources live 300 seconds |
+| PR-036 | IPB-01 IPB-01-05, §01.4.1.1, §01.4.8.1, §01.4.12 | pnpm 10 |
+| PR-037 | IPB-01 `@IPB-01-AT-18` | The signed BOM is verified with the keyless identity |
+| PR-038 | IPB-04 IPB-04-104 (new) | Visual block editor for CMS pages |
+| PR-039 | IPB-01 §01.4.4.3 | Ports `CAPTCHA` and `DEVICE_ATTESTATION`; the error code of the same request is not filed |
+| PR-045 | IPB-14 §14.2 | Package `fakes` |
+| PR-046 | IPB-01 §01.4.4.3 | Port `STATEMENT_ANALYSIS` |
+| PR-048 | IPB-01 §01.4.4.3 | Port `GRC` |
+| PR-049 | IPB-01 §01.4.4.3 | Port `FILE_TRANSFER` |
+| PR-050 | IPB-01 §01.6.3 | `IPB-STOR-005` registered |
+| PR-051 | IPB-14 §14.2 | Package `regcalc` |
+| PR-052 | IPB-14 §14.2 | Package `registers` |
+| PR-055 | 00_README §2 to §4; IPB-01 IPB-01-01, §01.4.1, §01.4.8.1, §01.4.12, §01.5, `@IPB-01-AT-01`, `@IPB-01-AT-18`; IPB-09 §09.4; IPB-11 header; IPB-12 header, §12.4; IPB-14 §14.2, §14.3, §14.4 | Node.js 24.22.3; 24.22.1 accepted alongside it until every product has moved |
+| PR-058 | IPB-14 §14.2 | Packages `returns-kernel` and `returns-packs` |
+| PR-059 | IPB-01 §01.4.4.3 | Ports `PLEDGE_DEP`, `LIEN_RTA` and `PRICE_FEED` |
+| PR-061 | IPB-01 §01.4.4.2 KMS | Optional `mac` and `createTenantMacKey` |
+| PR-063 | IPB-01 §01.4.4.3 | Port `STORAGE_TARGET` |
+| PR-066 | IPB-07 §07.4.1 | Equator's colours: `#0000FF` and `#FFA500` |
+| PR-074 | IPB-07 §07.2, IPB-07-13, IPB-07-22, §07.5 | Density `spacious`, where a product offers it |
+| PR-076 | IPB-01 §01.6.3 | `IPB-DB-003` registered |
+| PR-077 | IPB-01 §01.4.4.3 | Port `MAILBOX` |
+| PR-079 | IPB-07 §07.6.3 | `IPB-UX-016` registered |
+| PR-083 | IPB-05 template 18 | New text of `consent.contact_form`, a draft until approved |
+| PR-084 | IPB-04 §04.3.1 | Block `drawing`; optional `drawing` on `hero` and `feature_grid`; optional `button_label` on the content type `form` |
+| PR-085 | IPB-01 §01.4.7, §01.4.4.2 VIDEO_MEET; IPB-11 §11.4.3 | Only `AUDIT` and `REGULATED` run with a lock; no fixed lock on `CONFIDENTIAL` |
