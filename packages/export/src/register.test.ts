@@ -104,7 +104,16 @@ function convertOds(bytes: Buffer): Buffer {
   writeFileSync(join(dir, "in.ods"), bytes);
   execFileSync(
     "soffice",
-    ["--headless", "--convert-to", "xlsx", "--outdir", join(dir, "out"), join(dir, "in.ods")],
+    [
+      // A profile of its own: LibreOffice refuses to start beside another run that uses the same one.
+      `-env:UserInstallation=file://${join(dir, "profile")}`,
+      "--headless",
+      "--convert-to",
+      "xlsx",
+      "--outdir",
+      join(dir, "out"),
+      join(dir, "in.ods"),
+    ],
     {
       stdio: "ignore",
       timeout: 180_000,

@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 
+// eslint-disable-next-line ipb/no-process-env -- what the CI job built, no setting of an app
 const images = (process.env.IPB_IMAGES ?? "").split(/\s+/).filter(Boolean);
+// eslint-disable-next-line ipb/no-process-env -- as above
 const agentImage = process.env.IPB_AGENT_IMAGE ?? "";
 const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -54,6 +56,15 @@ function run(image) {
   return id;
 }
 
+/** Run a line of JavaScript inside the container: Node.js is the only program there. */
+const inside = (id, script) => docker("exec", id, "node", "-e", script);
+
+const LEAN = `const fs=require("node:fs");
+const n=(fs.readFileSync("/var/lib/dpkg/status","utf8").match(/^Package: /gm)??[]).length;
+const p=["sh","bash","dash","perl","apt","apt-get","dpkg","npm","corepack"]
+  .filter((x)=>["/bin","/usr/bin","/usr/sbin","/usr/local/bin"].some((d)=>fs.existsSync(d+"/"+x)));
+console.log(n+" packages, "+p.length+" programs")`;
+
 /** GET a path from inside the container (no published port needed). */
 const probe = (id, path) =>
   docker(
@@ -63,6 +74,17 @@ const probe = (id, path) =>
     "-e",
     `fetch("http://127.0.0.1:3000${path}").then(async (r) => console.log(r.status, await r.text()), () => console.log(0))`,
   );
+
+// Every copy of the Temporal client's native part in the image: it loads, its lock file is there for the
+// scanner, and neither its Rust sources nor a build for another system came along (R1-D-731).
+const TEMPORAL = `
+const fs=require("node:fs"),path=require("node:path");const base="/app/node_modules/.pnpm";
+const dirs=(fs.existsSync(base)?fs.readdirSync(base):[]).filter((d)=>d.startsWith("@temporalio+core-bridge@"))
+  .map((d)=>path.join(base,d,"node_modules/@temporalio/core-bridge"));
+for(const d of dirs){require(d);if(!fs.existsSync(path.join(d,"Cargo.lock")))throw new Error("no lock file");
+  if(["sdk-core","src"].some((x)=>fs.existsSync(path.join(d,x))))throw new Error("sources");
+  if(fs.readdirSync(path.join(d,"releases")).some((x)=>!x.endsWith("-unknown-linux-gnu")))throw new Error("other systems");}
+console.log(dirs.length)`;
 
 describe.skipIf(images.length === 0)("@IPB-01-AT-15 container hardening", () => {
   for (const image of images) {
@@ -94,11 +116,14 @@ describe.skipIf(images.length === 0)("@IPB-01-AT-15 container hardening", () => 
         }
         expect(live).toBe('200 {"status":"up"}');
         expect(probe(id, "/health/ready")).toMatch(/^503 .*"status":"down"/);
-        expect(docker("exec", id, "id", "-u")).toBe("10001");
+        expect(inside(id, "console.log(process.getuid())")).toBe("10001");
+        expect(docker("exec", id, "node", "-e", TEMPORAL)).toMatch(/^[01]$/);
         expect(() =>
           docker("exec", id, "node", "-e", "require('node:fs').writeFileSync('/app/x', '')"),
         ).toThrow();
-        expect(() => docker("exec", id, "touch", "/etc/x")).toThrow();
+        expect(() => inside(id, "require('node:fs').writeFileSync('/etc/x', '')")).toThrow();
+        // Node.js and six Debian packages, and no shell or package manager to misuse (PR-LD-63).
+        expect(inside(id, LEAN)).toBe("6 packages, 0 programs");
         // The image's own HEALTHCHECK agrees.
         let health = "";
         for (let i = 0; i < 90 && health !== "healthy"; i++) {
@@ -149,7 +174,8 @@ describe.skipIf(!agentImage)("@IPB-01-AT-15 container hardening: the TallyPrime 
       health = docker("inspect", id, "--format", "{{.State.Health.Status}}");
     }
     expect(health).toBe("healthy");
-    expect(docker("exec", id, "id", "-u")).toBe("10001");
+    expect(inside(id, "console.log(process.getuid())")).toBe("10001");
+    expect(inside(id, LEAN)).toBe("6 packages, 0 programs");
     // No socket in LISTEN (state 0A) in the container's network namespace.
     const listening = docker(
       "exec",

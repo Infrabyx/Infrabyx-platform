@@ -44,7 +44,16 @@ function convert(bytes: Buffer, ext: string, to: string): Buffer {
   writeFileSync(join(dir, `in.${ext}`), bytes);
   execFileSync(
     "soffice",
-    ["--headless", "--convert-to", to, "--outdir", join(dir, "out"), join(dir, `in.${ext}`)],
+    [
+      // A profile of its own: LibreOffice refuses to start beside another run that uses the same one.
+      `-env:UserInstallation=file://${join(dir, "profile")}`,
+      "--headless",
+      "--convert-to",
+      to,
+      "--outdir",
+      join(dir, "out"),
+      join(dir, `in.${ext}`),
+    ],
     {
       stdio: "ignore",
       timeout: 120_000,

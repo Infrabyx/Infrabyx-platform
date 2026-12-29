@@ -67,9 +67,21 @@ describe("@IPB-01-AT-15 JVM mitigation for CVE-2026-114938 (R1-D-192): definitio
       "infra/compose/minio/Dockerfile",
     ];
     for (const f of files) {
-      const stages = [...read(f).matchAll(/^FROM\s+(\S+)/gm)].map((m) => m[1]);
-      // The last stage is what ships; earlier stages only build.
-      expect(NO_JVM_IMAGES, f).toContain(repository(stages.at(-1)));
+      const from = new Map();
+      let last = "";
+      const copied = new Map();
+      for (const [, image, name, source] of read(f).matchAll(
+        /^FROM\s+(\S+)(?:\s+AS\s+(\S+))?|^COPY\s.*--from=(\S+)/gm,
+      )) {
+        if (source) copied.set(last, [...(copied.get(last) ?? []), source]);
+        else from.set((last = name ?? image), image);
+      }
+      // The last stage is what ships. One that begins with nothing ships what it copies, so the
+      // image behind each stage it copies from counts.
+      const base = (x) => (from.has(x) && from.get(x) !== x ? base(from.get(x)) : x);
+      const shipped = base(last) === "scratch" ? (copied.get(last) ?? []).map(base) : [base(last)];
+      expect(shipped.length, `${f}: ships nothing that is known`).toBeGreaterThan(0);
+      for (const image of shipped) expect(NO_JVM_IMAGES, f).toContain(repository(image));
     }
   });
 

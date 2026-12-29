@@ -29,7 +29,8 @@ export function dockerfiles(root, dirs) {
 
 /** The pin problems of one Dockerfile's text. */
 export function fromLineProblems(text, nodePin) {
-  const stages = new Set();
+  // `scratch` is Docker's name for no base at all: there is nothing to pin.
+  const stages = new Set(["scratch"]);
   const problems = [];
   for (const line of text.split("\n")) {
     const m = line.match(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
