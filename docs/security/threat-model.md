@@ -4126,6 +4126,25 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (the identity provider is down):** the delivery is tried again later, as for a resolver of the product.
 - **Accepted:** code in the same process can open the seal; and an adapter for a channel, also one of the product, gets the address, because it sends to it.
 
+### 3.392 The review of one row of a decision table (PR-LD-58; R1-D-710)
+
+- **T (a row is changed after its review):** the review counts for the row's fingerprint only. A changed row does not answer until somebody has read it again.
+- **E (one person releases a row alone):** the release is an R4 approval of `rules.ruleset.publish`, which its maker cannot decide. An agent, a service or a person in another's name enters none. The database starts each review as waiting and lets nothing but its state change.
+- **E (somebody removes `review: true` to pass by):** that is a changed table, published by two people; the summary says how many rows no longer need a review.
+- **T (an ended review comes back):** a review that was entered before a later one, or before a person ended one of the same row, is not released any more. One lock per rule set puts releases and endings in order.
+- **T (a reviewed row takes over the cases of an earlier one, in a `first` table):** its review stays, as the request asks. The summary for the checkers names such rows. Accepted by the owner (#389, 29 Dec 2026).
+- **R (nobody knows who read the law):** the review names the reviewer and the place of the signed answer; the ledger entry of a decision names the review's id.
+- **I (the reviewer's name and enrolment number):** `CONFIDENTIAL`, in a table of its own that only the rule set's own tenant can read. Every tenant reads of the platform's reviews the id, the row, the days and the state.
+- **D (a review ends unseen):** the row becomes undetermined and goes to the human queue, and never to another answer. `missing` shows it before.
+- **D (an app of an older release)** refuses a table with the mark, and every row of it is undetermined there. The guide says to publish the first such table after the deployment.
+
+### 3.393 A product's own roles for the erasure of one account (PR-UDF-170; R1-D-711)
+
+- **E (the app gives itself the right):** the names are in a table that the app can only read. A migration writes it, and a role of the platform is refused.
+- **E (one person alone, or a role taken on for the purpose):** the rules of 3.369 stay: two people, matched by both ids, a role held before the request, a fresh proof. The service and PostgreSQL read one list.
+- **I (a wider view):** such a person sees the erasures of one account and no other kind.
+- **D (an account erased against the customer's wish):** the waits, the messages to the person, the cancellation and the three checks are the same. The switches stay off.
+
 ### 3.389 A second server behind the "?" of a database address (PR-LD-55; R1-D-706)
 
 - **S, I (the app calls another database than the one its setting shows):** `pg` puts `host`, `port` and `user` behind the "?" above the address itself. They are refused at the start from staging up and by `databaseConnection` everywhere, with the names that only libpq obeys and `options`, by which some hosts choose the database. TLS alone did not stop this: the second server can have a valid certificate of its own.
@@ -4150,6 +4169,17 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (what a refusal tells):** a fixed label. The account, the role, the external id and AWS's words are not in the error; a test looks for them.
 - **T (STS outside India, or a false one):** the address is named in every call, in `ap-south-1` or `ap-south-2` and over HTTPS, so that an environment variable cannot change it.
 - **D (the lender takes the role back):** the next call says `auth_failed`, and the health of the target is down.
+
+### 3.386 Archives that only the lender can open (PR-UDF-166 (3), #384; C-34, R1-D-700)
+
+- **I (somebody at the lender's storage reads an archive):** the file is AES-256-GCM under a new key each time, and that key is under the lender's certificate by RSA-OAEP. The platform keeps neither.
+- **S (a false certificate, or none, so that somebody else reads the archives):** the request begins with SEALED and the fingerprint, or with NOT SEALED, and the target's free name stands in quotes after it. A second ORG_OWNER approves the fingerprint, which the guide has them compare with the lender by another way. The certificate cannot change afterwards: a trigger refuses it, and the sealing compares the fingerprint each time.
+- **D (a lost or a false key makes every archive unreadable):** no archive is sealed before the lender has opened a test file and given the code that is only in it. The risk of a key lost later stays with the lender; the guide says so first, in plain words.
+- **T (a changed archive):** the tag of AES-GCM fails and OpenSSL ends with an error. It leaves a false file behind, which the guide tells the lender to delete.
+- **E (an app of an older release sends an archive as it is):** a trigger refuses a delivery to such a target without the certificate's fingerprint, from its request on.
+- **S (the code is guessed):** 128 random bits, kept only as a SHA-256.
+- **R (what was sent):** the SHA-256 of the sealed file is in the ledger before it leaves. A file that is there already counts only if its SHA-256 is one that was sent from here.
+- **I (the size of an archive)** is seen by whoever sees the file. Accepted.
 
 ### 3.387 Signed transfer messages and the lender's charge (PR-073, #379; R1-D-701)
 
