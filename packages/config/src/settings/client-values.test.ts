@@ -1,5 +1,6 @@
 // `clientOverride` (common part C6; R1-D-727): which keys may have it, and the start of a day.
 import { describe, expect, it } from "vitest";
+import { inForceAt } from "./registry.js";
 import { resolve } from "./resolve.js";
 import type { SettingDef, StoredSetting } from "./types.js";
 import { definitionErrors } from "./validate.js";
@@ -53,6 +54,34 @@ describe("a value for one client", () => {
     // The law allows 30 days at most.
     expect(resolve(law, [row("UNIT", 25), row("CLIENT", 45)]).value).toBe(25);
     expect(resolve(law, [row("UNIT", 25), row("CLIENT", 20)]).value).toBe(20);
+  });
+
+  it("keeps to the line of the law that is in force on the day (owner answers #395, #398)", () => {
+    const citation = { instrumentRef: "Example Rules", section: "Rule 1" };
+    const law: SettingDef = {
+      ...def,
+      class: "REGULATORY_FLOOR",
+      tighten: "max",
+      citation,
+      lawLines: [
+        { from: "2026-01-01", value: 30, citation },
+        { from: "2027-04-01", value: 15, citation },
+      ],
+    };
+    expect(definitionErrors(law)).toEqual([]);
+    const client = [
+      { key: def.key, tier: "CLIENT", scopeId: "x", value: 20, version: 1 },
+    ] as StoredSetting[];
+    expect(resolve(inForceAt(law, startOfDay("2027-03-31")), client)).toMatchObject({
+      value: 20,
+      from: "CLIENT",
+    });
+    // From its first day the new line holds, and the value that is now too long is left out.
+    expect(resolve(inForceAt(law, startOfDay("2027-04-01")), client)).toMatchObject({
+      value: 15,
+      from: "default",
+      ignored: [{ tier: "CLIENT", looser: true }],
+    });
   });
 
   it("a day begins at midnight in India, unless another offset is given", () => {
