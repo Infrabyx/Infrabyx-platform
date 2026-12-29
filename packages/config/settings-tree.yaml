@@ -4652,15 +4652,28 @@ keys:
       mc: false,
       source: "IPB-05 §05.5",
     }
+  # Rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended
+  # from 20 Feb 2026 by G.S.R. 120(E) of 10 Feb 2026 (CG-DL-E-10022026-269993), read there on 29 Dec 2026:
+  # 7 days in place of 15, and 36 hours in place of 72 for most requests to remove something.
   - {
       key: pol.grievance.intermediary_resolve_days,
       tier: PLATFORM,
       type: int,
-      default: 15,
+      default: 7,
       locked: true,
       change: [],
       mc: false,
-      source: "IPB-05 §05.5",
+      source: "IPB-05 §05.5; PR-091",
+    }
+  - {
+      key: pol.grievance.intermediary_removal_hours,
+      tier: PLATFORM,
+      type: int,
+      default: 36,
+      locked: true,
+      change: [],
+      mc: false,
+      source: "IPB-05 §05.5; PR-091",
     }
   - {
       key: pol.dpa.exit_assistance_days,

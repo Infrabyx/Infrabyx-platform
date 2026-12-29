@@ -862,6 +862,18 @@ describe("PL5 website keys (PL5 plan §8)", () => {
     ])
       expect(def(k)).toMatchObject({ locked: true, default: true });
   });
+  it("@IPB-05-AT-14 the periods of an intermediary are locked to the rule as amended (PR-LD-60)", () => {
+    for (const [k, value] of [
+      ["ack_hours", 24],
+      ["resolve_days", 7],
+      ["removal_hours", 36],
+    ] as const)
+      expect(def(`pol.grievance.intermediary_${k}`)).toMatchObject({
+        locked: true,
+        default: value,
+      });
+  });
+
   it("never lets a lower tier loosen contrast, the Lighthouse floor or the consent cookie lifetime", () => {
     expect(tightenError(def("brand.contrast.min_text"), 4.5, 4)).toMatch(/raised/);
     expect(tightenError(def("a11y.ci.lighthouse_min"), 95, 90)).toMatch(/raised/);

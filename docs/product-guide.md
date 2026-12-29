@@ -9016,3 +9016,15 @@ const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an ea
   with the platform's epochs.
 - **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
   concurrently). No setting or environment variable.
+
+## 7os. Seven days and 36 hours for complaints about content (minor of `config`; PR-LD-60; R1-D-732)
+
+For every product in which people publish something that others see. No migration.
+
+- `pol.grievance.intermediary_resolve_days` is 7, no longer 15. It is locked, so no tenant can change it.
+- New: `pol.grievance.intermediary_removal_hours`, 36, locked. It is for a complaint that asks to remove something, except on the grounds that the rule leaves out.
+- `pol.grievance.intermediary_ack_hours` stays at 24.
+- **Read both keys and write no number of your own.** Then change what you tell people: your grievance policy and your terms still say 15 days and 72 hours if you took the wording of the Standard (PR-091).
+- **Complaints that are open now:** work out their last day again when you take this release.
+- The source is rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended from 20 February 2026 by G.S.R. 120(E) of 10 February 2026.
+- **The same notification shortens two more periods** that have no key here: 3 hours in place of 36 for an order of a court or a notice of the government (rule 3(1)(d)), and 2 hours in place of 24 for the complaints of rule 3(2)(b). Look at your own process for both `[VERIFY: counsel]` (question #395).

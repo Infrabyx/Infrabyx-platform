@@ -6631,12 +6631,23 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "key": "pol.grievance.intermediary_resolve_days",
     "tier": "PLATFORM",
     "type": "int",
-    "default": 15,
+    "default": 7,
     "locked": true,
     "userOverride": false,
     "change": [],
     "mc": false,
-    "source": "IPB-05 §05.5"
+    "source": "IPB-05 §05.5; PR-091"
+  },
+  {
+    "key": "pol.grievance.intermediary_removal_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 36,
+    "locked": true,
+    "userOverride": false,
+    "change": [],
+    "mc": false,
+    "source": "IPB-05 §05.5; PR-091"
   },
   {
     "key": "pol.dpa.exit_assistance_days",
@@ -8166,6 +8177,7 @@ export type SettingValueMap = {
   "pol.grievance.resolve_days": number;
   "pol.grievance.intermediary_ack_hours": number;
   "pol.grievance.intermediary_resolve_days": number;
+  "pol.grievance.intermediary_removal_hours": number;
   "pol.dpa.exit_assistance_days": number;
   "pol.dpa.subprocessor_notice_days": number;
   "pol.vdp.bounty": "none" | "discretionary" | "programme_url";
