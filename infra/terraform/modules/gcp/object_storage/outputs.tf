@@ -26,3 +26,7 @@ output "quarantine" {
   }
 }
 
+# PR-UDF-169: the TRANSIENT bucket, or null when it is off.
+output "transient" {
+  value = var.transient_decision == "" ? null : { bucket = google_storage_bucket.this["TRANSIENT"].name, key_id = var.key_id }
+}

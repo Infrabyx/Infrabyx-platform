@@ -26,3 +26,7 @@ output "quarantine" {
   }
 }
 
+# PR-UDF-169: the TRANSIENT bucket, or null when it is off.
+output "transient" {
+  value = var.transient_decision == "" ? null : { bucket = aws_s3_bucket.this["TRANSIENT"].bucket, key_id = var.kms_key_arn }
+}

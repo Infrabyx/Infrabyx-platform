@@ -188,6 +188,10 @@
       "types": "./dist/intake/index.d.ts",
       "default": "./dist/intake/index.js"
     },
+    "./transient": {
+      "types": "./dist/transient/index.d.ts",
+      "default": "./dist/transient/index.js"
+    },
     "./web-snapshot": {
       "types": "./dist/web-snapshot/index.d.ts",
       "default": "./dist/web-snapshot/index.js"

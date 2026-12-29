@@ -16,7 +16,8 @@
       "buckets": "map",
       "lock_mode": "string",
       "compartments": "map",
-      "quarantine": "object"
+      "quarantine": "object",
+      "transient": "object"
     },
     "kms": {
       "platform_key_id": "string"
@@ -49,5 +50,7 @@
   "$comment_quarantine": "PR-FBX-59 (R1-D-331): storage.quarantine is the QUARANTINE bucket of @infrabyx/contracts' BUCKET_CLASSES (outside bucket_classes: never locked, never copied to DR), as { bucket, key_id, policies: { api, av_engine } }; each policy is what a product attaches to that workload in the cloud's own terms.",
   "quarantine_class": "QUARANTINE",
   "quarantine_fields": ["bucket", "key_id", "policies"],
-  "quarantine_policies": ["api", "av_engine"]
+  "quarantine_policies": ["api", "av_engine"],
+  "$comment_transient": "PR-UDF-169 (R1-D-717): storage.transient is the TRANSIENT bucket of @infrabyx/contracts' BUCKET_CLASSES (outside bucket_classes: never locked, never copied, emptied by its own rule after 31 days), as { bucket, key_id }, or null while the product has no decision of the owner.",
+  "transient_class": "TRANSIENT"
 }

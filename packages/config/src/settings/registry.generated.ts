@@ -2206,6 +2206,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "product:decision, such as finbyx:R1-D-700; empty: no product takes in a tenant's own files"
   },
   {
+    "key": "connectors.transient.decisions",
+    "tier": "PLATFORM",
+    "type": "string[]",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN",
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "docs/phases/R1-udofin-short-lived-files-plan.md; R1-D-717; IPB-01 01.4.7",
+    "note": "product:decision, such as udofin:R1-D-900; empty: no product keeps files in the bucket class TRANSIENT"
+  },
+  {
     "key": "trust.ai.allowed_providers",
     "tier": "TENANT",
     "type": "string[]",
@@ -7879,6 +7894,7 @@ export type SettingValueMap = {
   "trust.approvals.r5_delay_hours": number;
   "trust.erasure.decisions": string[];
   "connectors.intake.decisions": string[];
+  "connectors.transient.decisions": string[];
   "trust.ai.allowed_providers": string[] | null;
   "trust.ai.residency_floor": "GLOBAL" | "IN" | "IN-ZR" | null;
   "trust.ai.confirmation_scope": "per_action" | "per_batch";
