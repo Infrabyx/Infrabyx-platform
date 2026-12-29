@@ -39,7 +39,6 @@ import { pageCount } from "./gotenberg.js";
 // The libraries are CommonJS; loaded once, here only (vendor code stays in this folder).
 const require = createRequire(import.meta.url);
 const Docxtemplater = require("docxtemplater") as DocxtemplaterCtor;
-const InspectModule = require("docxtemplater/js/inspect-module.js") as new () => Inspector;
 const PizZip = require("pizzip") as new (data?: Uint8Array) => Zip;
 
 interface Zip {
@@ -54,14 +53,37 @@ interface Part {
   raw?: string;
   subparsed?: Part[];
 }
-interface Inspector {
-  getAllStructuredTags(): Part[];
-}
 interface Templater {
   render(data: Record<string, unknown>): void;
   getZip(): { generate(o: { type: "nodebuffer"; compression: "DEFLATE" }): Buffer };
 }
 type DocxtemplaterCtor = new (zip: Zip, o: Record<string, unknown>) => Templater;
+
+/**
+ * A module of the library that keeps the tags of every part it parses. The library's own one
+ * (`js/inspect-module.js`) needs `lodash`, which the library does not list, so a product's image
+ * stopped at its start (Operations Hub PR-OH-47, R1-D-713).
+ */
+class TagInspector {
+  readonly name = "InfrabyxTagInspector";
+  private file = "";
+  private readonly parts = new Map<string, Part[]>();
+
+  /** Called by the library at each step; the text of a part comes before its parsed tags. */
+  set(o: { inspect?: { filePath?: string; postparsed?: Part[] } }): void {
+    if (o.inspect?.filePath) this.file = o.inspect.filePath;
+    if (o.inspect?.postparsed) this.parts.set(this.file, o.inspect.postparsed);
+  }
+
+  tags(): Part[] {
+    // Copies: the library renders from the same objects.
+    const of = (parts: Part[]): Part[] =>
+      parts
+        .filter((p) => p.type === "placeholder")
+        .map((p) => ({ ...p, ...(p.subparsed && { subparsed: of(p.subparsed) }) }));
+    return [...this.parts.values()].flatMap(of);
+  }
+}
 
 const PORT = "DOCGEN";
 const ADAPTER = "docxtemplater";
@@ -286,7 +308,7 @@ export class DocxtemplaterDocgen implements DocgenPort {
       throw refused("template_unsafe", "the template is not safe to render", {
         problems: cap(unsafe),
       });
-    const inspector = new InspectModule();
+    const inspector = new TagInspector();
     let doc: Templater;
     try {
       doc = new Docxtemplater(zip, {
@@ -306,7 +328,7 @@ export class DocxtemplaterDocgen implements DocgenPort {
         problems: cap(syntaxProblems(e)),
       });
     }
-    const tags = inspector.getAllStructuredTags();
+    const tags = inspector.tags();
     const bad = tagProblems(tags);
     if (bad.length)
       throw refused("template_unsafe", "the template uses tags that are not allowed", {

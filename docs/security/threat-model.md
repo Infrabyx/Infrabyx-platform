@@ -1807,7 +1807,7 @@ A product's tagged `.docx` template is filled with its data, often personal.
 - **T (a template swapped in STORAGE):** it is read by reference and refused unless its bytes have the referenced SHA-256.
 - **I (an empty field mistaken for a value):** a missing binding is refused, naming the field; nothing is rendered or stored. Errors carry tag names, never data values.
 - **D:** a 10 MiB template cap; Gotenberg's egress caps the PDF (50 MiB).
-- **Supply chain:** `docxtemplater` 3.71.1 and `pizzip` 3.3.0 (MIT), past the 7-day rule, pinned exactly, imported only in `connectors/src/docgen`.
+- **Supply chain:** `docxtemplater` 3.71.1 and `pizzip` 3.3.0 (MIT), past the 7-day rule, pinned exactly, imported only in `connectors/src/docgen`. The library's own inspector is not loaded, because it asks for `lodash` without listing it (PR-OH-47): a package that nobody lists is in no BOM and no scan. `pnpm listed:check` refuses this for every library.
 
 ### 3.200 Debian 12's fixed packages installed in the runtime images (`infra/docker/debian-fixes.sh`; CVE-2026-124851, CVE-2025-6020, CVE-2026-109518; R1-D-319)
 

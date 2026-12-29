@@ -73,6 +73,7 @@
     "decisions:assemble": "node scripts/decisions.mjs assemble",
     "release": "pnpm build && node scripts/publish-manifests.mjs && changeset publish",
     "ipb:check": "node scripts/ipb-check.mjs",
+    "listed:check": "node scripts/listed-packages.mjs",
     "commitlint": "commitlint",
     "licence:check": "node scripts/licence-check.mjs",
     "bom": "node scripts/bom.mjs",

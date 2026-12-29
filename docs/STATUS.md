@@ -113,6 +113,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-169** (R1-D-712): a plan only (`docs/phases/R1-udofin-short-lived-files-plan.md`). It deletes files and needs an exception to IPB-01-28. The owner answered #390 on 29 Dec: yes, with conditions (R1-D-714). It is built after the release and stays off.
 - **PR-LD-58** (R1-D-710): one row of a decision table can ask for the review of a person who read its law. Two people release it, and a changed row falls
   back to undetermined alone (guide §7ob, question #389). Migration `rules/0007`.
+- **PR-OH-47** (R1-D-713): letters without `lodash`, and a check in `verify` that no library asks for a package it does not list (guide §7od).
+- **The owner's answers of 29 December, 12:40 IST** (R1-D-714): #387 to #390 yes, #390 with five conditions and off; four new requests; the
+  release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

@@ -153,6 +153,8 @@ jobs:
         run: pnpm licence:check
       - name: ipb-check (structural checks)
         run: pnpm ipb:check
+      - name: listed-packages (PR-OH-47; no library asks for a package that it does not list)
+        run: pnpm listed:check
       - name: decisions-check (R1-D-390; no recorded decision lost, edited or moved; rows only from fragments)
         if: github.event_name == 'pull_request'
         env:
