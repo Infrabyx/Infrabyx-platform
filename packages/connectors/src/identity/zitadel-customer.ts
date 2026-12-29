@@ -186,9 +186,11 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
     const u = r.json<{
       user?: {
         username?: string;
+        state?: string;
         human?: { phone?: { phone?: string }; email?: { email?: string } };
       };
     }>().user;
+    if (u?.state === "USER_STATE_INACTIVE") return undefined;
     return (
       [u?.human?.phone?.phone, u?.human?.email?.email].find(
         (l) => l && zitadelCustomerUserId(this.o.orgId, tenantId, l) === u?.username,

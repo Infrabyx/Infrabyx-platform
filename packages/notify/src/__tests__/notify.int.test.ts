@@ -2,7 +2,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
-import type { EmailMessage, EmailPort, SmsPort } from "@infrabyx/contracts/ports";
+import {
+  SealedAddress,
+  type EmailMessage,
+  type EmailPort,
+  type SmsPort,
+} from "@infrabyx/contracts/ports";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import { ExpoPush } from "@infrabyx/connectors/push";
 import { SecretKey, localTenantKeyId } from "@infrabyx/crypto";
@@ -186,8 +191,13 @@ beforeAll(async () => {
       { file: "test.yaml", doc: product },
     ]),
     contacts: {
-      async resolve(r, ch) {
+      async resolve(r, ch, at) {
         if (contactsDown) throw new Error("contacts down");
+        // An account whose address only the platform knows (PR-LD-56).
+        if (r.ref === "usr_sealed")
+          return at?.tenantId === "tnt_a" && ch === "email"
+            ? { address: new SealedAddress("sealed.person@example.test") }
+            : null;
         const c = contacts[r.ref];
         const address = ch === "email" ? c?.email : c?.phone;
         return address ? { address } : null;
@@ -1020,5 +1030,31 @@ describe("a choice that cannot be read opens no channel (R1-D-631)", () => {
     await bad("ntf.org.allow_quiet_hours_bypass", "TENANT", "12");
     expect(await after("unread-bypass-2")).toBeGreaterThan(3_600_000);
     await clear();
+  });
+});
+
+describe("PR-LD-56 an address that the product does not know", () => {
+  it("reaches the channel, and no table of the platform", async () => {
+    const r = await svc.send(admin, req("approval.requested", ["usr_sealed"], "sealed-0001"));
+    expect(await states(r.notificationId)).toMatchObject({ "usr_sealed:email": "sent" });
+    expect(sent.at(-1)).toMatchObject({ to: ["sealed.person@example.test"] });
+    const { rows } = await db.admin.query<{ s: string; t: string }>(
+      "select table_schema as s, table_name as t from information_schema.tables where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema')",
+    );
+    expect(rows.length).toBeGreaterThan(5);
+    for (const { s, t } of rows) {
+      const hit = await db.admin.query(
+        `select 1 from "${s}"."${t}" x where x::text ilike '%sealed.person%' limit 1`,
+      );
+      expect([`${s}.${t}`, hit.rowCount]).toEqual([`${s}.${t}`, 0]);
+    }
+    // In another tenant the same id finds nobody.
+    const other = withTenant("tnt_b", ["ORG_ADMIN"], { principal: { id: "usr_admin_b" } });
+    const o = await svc.send(other, req("approval.requested", ["usr_sealed"], "sealed-0002"));
+    const row = await db.admin.query<{ state: string; error: string }>(
+      "select state, last_error_code as error from notify.delivery where notification_id = $1 and channel = 'email'",
+      [o.notificationId],
+    );
+    expect(row.rows).toEqual([{ state: "failed", error: "no_address" }]);
   });
 });

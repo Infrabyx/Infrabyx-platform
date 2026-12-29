@@ -507,6 +507,8 @@ export interface ContactResolver {
   resolve(
     recipient: Recipient,
     channel: Exclude<NotifyChannel, "inapp" | "push">,
+    /** The tenant of the notification, from the platform's own row (PR-LD-56). */
+    at?: { tenantId: string },
   ): Promise<{
     address: string;
     locale?: string;
@@ -514,6 +516,45 @@ export interface ContactResolver {
     /** What to call the person in a tenant's own email (`{{recipient_name}}`; PR-LDC-91). */
     name?: string;
   } | null>;
+}
+
+/**
+ * An address that the product never sees (LawDocs PR-LD-56): printed, logged or written as JSON it
+ * says "[address]". Only NOTIFY opens it, to hand it to the channel.
+ */
+export class SealedAddress {
+  readonly #address: string;
+  constructor(address: string) {
+    this.#address = address;
+  }
+  open(): string {
+    return this.#address;
+  }
+  toString(): string {
+    return "[address]";
+  }
+  toJSON(): string {
+    return "[address]";
+  }
+}
+
+/** The addresses of people whose address the platform knows and the product does not (PR-LD-56). */
+export interface SealedContactResolver {
+  resolve(
+    recipient: Recipient,
+    channel: Exclude<NotifyChannel, "inapp" | "push">,
+    at?: { tenantId: string },
+  ): Promise<{ address: SealedAddress } | null>;
+}
+
+/** What NOTIFY takes: the product's own lookup, the platform's, or one that asks either by `ref`. */
+export interface NotifyContacts {
+  resolve(...a: Parameters<ContactResolver["resolve"]>): Promise<
+    | (Omit<NonNullable<Awaited<ReturnType<ContactResolver["resolve"]>>>, "address"> & {
+        address: string | SealedAddress;
+      })
+    | null
+  >;
 }
 
 /**

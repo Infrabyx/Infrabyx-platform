@@ -697,8 +697,9 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
   }
 
   protected override async idpAccountLogin(tenantId: string, userId: string) {
-    const u = await this.userById(userId);
-    return u.enabled && u.attributes?.tenant_id?.[0] === tenantId
+    const r = await this.api<KcUser>("GET", `/users/${encodeURIComponent(userId)}`);
+    const u = r.status === 404 ? undefined : r.data;
+    return u?.enabled && u.attributes?.tenant_id?.[0] === tenantId
       ? u.attributes.customer_login?.[0]
       : undefined;
   }

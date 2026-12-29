@@ -4737,6 +4737,32 @@ const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one
 - **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
 - **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
 
+## 7oa. A notice to an account whose person is signed out (minor of `contracts`, `connectors`, `notify`; PR-LD-56; R1-D-708)
+
+No migration, no setting. For a product with customer accounts that keeps no address.
+
+```ts
+const notify = new NotifyService({
+  // …
+  contacts: customerContacts({
+    identity, // your customer adapter: Keycloak, Zitadel or the fake one
+    accountOf: async ({ tenantId, ref }) => ({
+      tenantId: ACCOUNTS_TENANT_ID,
+      userId: subjectOf(ref),
+    }),
+  }),
+});
+```
+
+- **You give ids, NOTIFY finds the address** at the moment of sending, also weeks later and from a worker. It is written to no table and no queue.
+- **`accountOf`** is needed when `ref` is an id of your own, or when your accounts live in another tenant than the notification. Without it `ref` is the account's id (`sub`) in the tenant of the notification. Answer `undefined` for somebody who has left: check there that the person still belongs to that organisation.
+- **Which address:** for an email the login, or the address that the person verified; for an SMS the login. A linked second login is kept as a hash only, so no notice can go there. WhatsApp gets none.
+- **Nobody is written to** when the account is closed, switched off or being erased. The delivery then fails with `no_address`; show the notice in the app as well.
+- **You see `SealedAddress` only.** It prints "[address]". Never call `open()` in your code; let your review look for it.
+- **Your own email adapter gets the address,** as every channel does. If you wrote one, do not log its messages.
+- **Staff and customers in one service:** write a resolver that asks this one or yours, by the form of `ref`; pass all three arguments on.
+- **LawDocs:** `contactOf`, the kept address for people with a passkey and question 45 are no longer needed for notices.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
