@@ -100,6 +100,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-56** (R1-D-708): a notice to a customer account by its id; the product never sees the address (guide §7oa).
 - **PR-LDC-93 and PR-LD-57** (R1-D-707): another address for an account, the tenant of an address, and the checksum in `listOwn` (guide §7zz).
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
+- **Archives that only the lender can open** (#384, R1-D-700): sealed to the lender's certificate, approved by two people, after a test file that the
+  lender opens. A lost key makes the archives unreadable for everybody (guide §7vv).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
 - **Release run 839** (52455041775; version PR [#888](https://github.com/Infrabyx/infrabyx-platform/pull/888), `2925e60`): BOM of 979 components signed, 23 packages attested (log entries 4620224601 to 4620258647), checksums equal, 23 of 23. No migration, no
