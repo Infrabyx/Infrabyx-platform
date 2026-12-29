@@ -119,6 +119,48 @@ describe("databaseConnection", () => {
       }
   });
 
+  // PR-LD-55: the address names one server, and that is the one `pg` calls.
+  it('refuses an address that names another target behind the "?", and shows no address', () => {
+    const go = (DB_URL: string, more: Partial<DatabaseSettings> = {}) =>
+      databaseConnection({ DB_URL, DB_SSL_MODE: "verify-full", ...more });
+    // What the refusal is for: `pg` obeys the second name.
+    const obeyed = new pg.Client({
+      connectionString: "postgres://app@db.internal:5432/x?host=other.internal&port=6&user=root",
+    });
+    expect([obeyed.host, obeyed.port, obeyed.user]).toEqual(["other.internal", 6, "root"]);
+    for (const q of [
+      "host=other.internal",
+      "HOST=other.internal",
+      "h%6Fst=other.internal",
+      "application_name=a&host=%2Ftmp",
+      "host=",
+      "hostaddr=192.0.2.1",
+      "port=6",
+      "user=root",
+      "dbname=y",
+      "database=y",
+      "db=y",
+      "options=endpoint%3Dother",
+      "service=other",
+      "servicefile=/x",
+      "passfile=/x",
+      "target_session_attrs=any",
+      "load_balance_hosts=random",
+    ])
+      for (const more of [{}, { DB_PASSWORD: "pw" }, { DB_SSL_MODE: "disable" as const }]) {
+        const url = `postgres://app@db.internal:5432/x?${q}`;
+        expect(() => go(url, more), q).toThrow(/IPB-ENV-007.*before the "\?"/);
+        expect(() => go(url, more), q).not.toThrow(/\.internal|192\.0/);
+      }
+    // No server at all: `pg` would take one from PGHOST, or from behind the "?".
+    for (const url of ["postgres://app@/x?host=other.internal", "postgres:///x", "/tmp x", "x"])
+      for (const more of [{}, { DB_PASSWORD: "pw" }])
+        expect(() => go(url, more), url).toThrow(/IPB-ENV-007.*names no server/);
+    // What says nothing about the target stays.
+    const kept = "postgres://app@db.internal:5432/x?application_name=a&statement_timeout=5000";
+    expect(go(kept).connectionString).toBe(kept);
+  });
+
   it("puts the password in, as pg reads it", () => {
     const pw = "p@ss:w/rd%41 é#?";
     const c = new pg.Client(

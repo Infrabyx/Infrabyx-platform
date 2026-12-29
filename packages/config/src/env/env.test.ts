@@ -320,6 +320,27 @@ describe("IPB-11-02 schema failures", () => {
     expect(await start(databaseEnv, { ...good, DB_URL: `${DB_URL}?password=x` })).toEqual([
       "IPB-ENV-003 DB_URL",
     ]);
+    // PR-LD-55: another target behind the "?", in every address, and an address that names none.
+    for (const q of ["host=other.example.org", "HOST=x", "hostaddr=192.0.2.1", "port=6", "user=x"])
+      expect(await start(databaseEnv, { ...good, DB_URL: `${DB_URL}?${q}` }), q).toEqual([
+        "IPB-ENV-007 DB_URL",
+      ]);
+    const text = envVar(z.string(), {
+      desc: "x",
+      example: "postgres://app@localhost/x",
+      required: "all",
+      sens: "C",
+      port: "DB",
+    });
+    for (const LDC_REPORTS_URL of [
+      `${DB_URL}?host=other.example.org`,
+      "postgres://app@/ldc?host=other.example.org",
+      "postgres:///ldc",
+    ])
+      expect(
+        await start({ ...databaseEnv, LDC_REPORTS_URL: text }, { ...good, LDC_REPORTS_URL }),
+        LDC_REPORTS_URL,
+      ).toEqual(["IPB-ENV-007 LDC_REPORTS_URL"]);
     // No database, nothing asked; and nothing on a person's own computer.
     expect(await start({ LDC_SITE_URL: url }, { LDC_SITE_URL: "https://example.org" })).toEqual([]);
     expect(
