@@ -4832,7 +4832,7 @@ A security update. No migration, no setting, no change in your code. Take it soo
 
 - `@temporalio/*` goes from 1.25.0 to 1.28.0. Its native part now holds rustls 0.23.48 in place of 0.23.36, which had two medium and two low findings: GHSA-2mjx-qc3c-rqvc, GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv and GHSA-w44r-93j7-qv28.
 - **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
-- The scanners of the platform did not report this, because they cannot see which Rust libraries a native file holds.
+- **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
 
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 

@@ -40,6 +40,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     && pnpm install --prefer-offline --frozen-lockfile --store-dir /pnpm/store \
     && pnpm turbo run build --filter="$PKG..." \
     && pnpm --filter="$PKG" deploy --legacy --prod --prefer-offline --store-dir /pnpm/store /out \
+    && sh infra/docker/temporal-lean.sh /out \
     && rm -rf "apps/$APP/.next/cache" \
     && cp -r "apps/$APP/.next" /out/.next
 
