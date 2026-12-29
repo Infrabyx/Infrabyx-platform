@@ -100,12 +100,19 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-56** (R1-D-708): a notice to a customer account by its id; the product never sees the address (guide §7oa).
 - **PR-LDC-93 and PR-LD-57** (R1-D-707): another address for an account, the tenant of an address, and the checksum in `listOwn` (guide §7zz).
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
+- **Archives that only the lender can open** (#384, R1-D-700): sealed to the lender's certificate, approved by two people, after a test file that the
+  lender opens. A lost key makes the archives unreadable for everybody (guide §7vv).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
 - **Release run 839** (52455041775; version PR [#888](https://github.com/Infrabyx/infrabyx-platform/pull/888), `2925e60`): BOM of 979 components signed, 23 packages attested (log entries 4620224601 to 4620258647), checksums equal, 23 of 23. No migration, no
   setting. The notes for the products answer the new requests of 29 December.
 - **The owner's order of 29 December** (R1-D-709): Keycloak 26.8.4-2 as soon as it is allowed, PR-LD-55, #379 and #384, the other requests, then
   #381 with the next versions of both documents. The products keep their old copies of the specifications.
+- **PR-UDF-170** (R1-D-711): a product can name roles of its own for the erasure of one account, in a migration (guide §7oc). It turns no erasure on. Migration
+  `tenancy/0056`.
+- **PR-UDF-169** (R1-D-712): a plan only (`docs/phases/R1-udofin-short-lived-files-plan.md`). It deletes files and needs an exception to IPB-01-28. The owner answered #390 on 29 Dec: yes, with conditions (R1-D-714). It is built after the release and stays off.
+- **PR-LD-58** (R1-D-710): one row of a decision table can ask for the review of a person who read its law. Two people release it, and a changed row falls
+  back to undetermined alone (guide §7ob, question #389). Migration `rules/0007`.
 - **PR-OH-47** (R1-D-713): letters without `lodash`, and a check in `verify` that no library asks for a package it does not list (guide §7od).
 - **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
 - **PR-LD-59** (R1-D-716): the file as it stands after each signature, and whose signature is which (guide §7of; threat model 3.394). To be proven with the providers' test accounts.

@@ -4,3 +4,4 @@
 // Migration: `rules/0001_init.sql`, applied by `infrabyx-migrate` when this package is installed.
 export const PACKAGE_NAME = "@infrabyx/rules" as const;
 export * from "./service.js";
+export { rowFingerprint } from "./row-reviews.js";
