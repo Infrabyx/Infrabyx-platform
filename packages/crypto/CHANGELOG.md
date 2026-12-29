@@ -1,5 +1,20 @@
 # @infrabyx/crypto
 
+## 1.29.0
+
+### Minor Changes
+
+- 464c90e: A signed request between Infrabyx products by RFC 9421 with Ed25519, the key in the KMS: `signHttpRequest`, `HttpSignatureVerifier`, `kmsHttpSigner`. `ProductWebhookSender` sends one message to another product as a signed Standard Webhook over mutual TLS and says when to try again. `TenantMapEntry` reads an entry of the tenant map (PR-OH-50, PR-FBX-C01, R1-D-744; guide §7pb).
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+  - @infrabyx/contracts@1.117.0
+
 ## 1.28.0
 
 ### Minor Changes

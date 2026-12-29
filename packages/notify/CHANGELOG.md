@@ -1,5 +1,25 @@
 # @infrabyx/notify
 
+## 1.25.0
+
+### Minor Changes
+
+- d9345d5: One message with a secret of the product's own, such as the link of a letter to sign, to an account by its id: `NotifyService.sendSecretTo` keeps neither the secret nor the address. `ContactVerification.startForAccount` and `confirmForAccount` send a code to the same account (PR-LD-65, R1-D-743; guide §7pa).
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+  - @infrabyx/contracts@1.117.0
+  - @infrabyx/tenancy@1.62.0
+  - @infrabyx/crypto@1.29.0
+  - @infrabyx/config@1.56.0
+
 ## 1.24.1
 
 ### Patch Changes

@@ -1,5 +1,26 @@
 # @infrabyx/rules
 
+## 1.12.0
+
+### Minor Changes
+
+- d9345d5: Database functions `rules.rows_reviewed` and `rules.rows_held` say whether named rows of a rule set are reviewed and released until a day, for a product's own triggers; an answer that is held back names every row it found and why it does not count (`Decision.rowsFound`) (PR-LD-66, R1-D-742; guide §7oz). Migration `rules/0008`.
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+  - @infrabyx/contracts@1.117.0
+  - @infrabyx/connectors@1.82.0
+  - @infrabyx/tenancy@1.62.0
+  - @infrabyx/crypto@1.29.0
+  - @infrabyx/config@1.56.0
+
 ## 1.11.2
 
 ### Patch Changes
