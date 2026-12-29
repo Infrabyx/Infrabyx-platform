@@ -128,6 +128,7 @@ export const PORT_DEFAULT_DATA_CLASS: Readonly<Record<string, DataClass>> = Obje
   STATEMENT_ANALYSIS: "REGULATED",
   /** Files to and from a counterparty's SFTP server, bureau files among them (PR-UDF-071, R1-D-254). */
   FILE_TRANSFER: "REGULATED",
+  FILE_ENCRYPTION: "REGULATED",
   SECURITY_REFERENCE: "INTERNAL",
   /** Scans, identity documents among them (PR-LD-09; IPB-01 OCR). */
   OCR: "REGULATED",

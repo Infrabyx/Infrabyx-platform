@@ -4,7 +4,7 @@ import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { MachineCall } from "@infrabyx/contracts/machine";
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import { newId } from "@infrabyx/crypto";
-import { ProductLinks } from "@infrabyx/tenancy";
+import { ProductLinks, type ProductLinksOptions } from "@infrabyx/tenancy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startPostgres, type TestDatabase } from "./postgres.js";
 
@@ -194,5 +194,61 @@ describe("a link", () => {
           sql(at("check"), `update tenancy.product_link set ${change} where id = $1`, [l.id]),
         ),
       ).toBe("42501");
+  });
+});
+
+describe("a link of a caller with a bound token (PR-FBX-940; R1-D-753)", () => {
+  const CURE = "collateral.margin_call:cure";
+  const own = () =>
+    new ProductLinks({
+      ...(links as unknown as { o: ProductLinksOptions }).o,
+      rights: { [CURE]: ["UDOFIN"] } as Record<typeof CURE, readonly string[]>,
+    });
+  const bound = {
+    clientId: "ud-ent-lender",
+    product: "UDOFIN",
+    right: CURE,
+    company: "ent_lender",
+  } as const;
+
+  it("names the product's own right, for the party that may hold it, and answers in one tenant", async () => {
+    const l = own();
+    const asked = await l.ask(at("owner"), claims("owner"), { ...bound, why: "Agreement 12" });
+    await l.approve(at("check"), claims("check"), asked.id);
+    const c = { ...bound, callId: "c".repeat(16), tenantId: A };
+    expect(await l.answer(service(), c, read)).toEqual(["a professional"]);
+    // The token names one tenant: a route that took another one gets nothing.
+    expect(await refusal(l.answer(service(B), c, read))).toBe("no_product_link");
+    for (const bad of [{ product: "FINBYX" }, { right: "directory.professional:read" }])
+      await expect(
+        l.ask(at("owner"), claims("owner"), {
+          ...bound,
+          ...(bad as object),
+          why: "Agreement 12",
+        }),
+      ).rejects.toThrow(RangeError);
+    // The list of the group's products stays as it was.
+    await expect(
+      links.ask(at("owner"), claims("owner"), { ...bound, why: "x x" } as never),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("a right has the form of the Specification, in the code and in the table", async () => {
+    expect(
+      () =>
+        new ProductLinks({
+          ...(links as never as { o: ProductLinksOptions }).o,
+          rights: { all: ["UDOFIN"] },
+        }),
+    ).toThrow(/domain.resource:action/);
+    await expect(
+      sql(
+        at("owner"),
+        `insert into tenancy.product_link
+           (id, tenant_id, client_id, product, machine_right, company, why, days, asked_by)
+         values ($1, $2, 'ud-x', 'UDOFIN', 'everything', 'ent_x', 'why not', 1, $3)`,
+        [newId("plk"), A, ID["owner"]],
+      ),
+    ).rejects.toThrow(/machine_right_check/);
   });
 });

@@ -1459,6 +1459,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "another product may ask this one about a company that a link names (tenancy.product_link); off closes every such answer at once, whatever the links say"
   },
   {
+    "key": "int.tenant_keys.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 KMS; IPB-02 §02.4.3; PR-FBX-917, R1-D-754",
+    "note": "a tenant may choose a key of its own account, or bring its own key material, for its sealed fields (tenancy.tenant_key); off stops new choices, never the use of a key that is chosen"
+  },
+  {
     "key": "int.email.smtp.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -3772,6 +3786,36 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the India-hosted allow-list: [{ host, residency: IN, attestation? }], exact host names or IP literals, no wildcards; residency is the operator's record of the signed attestation of the server's location in India (Ecosystem Spec 12.2); empty refuses every connection (not_allowed)"
   },
   {
+    "key": "int.file_encryption.openpgp.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "ADR-0023 FILE_ENCRYPTION; PR-FBX-114, R1-D-757; owner answer #371",
+    "note": "files encrypted to a counterparty's OpenPGP key (openpgp 6.3.2, installed by the product); off and unproven until the counterparty's test system has opened one"
+  },
+  {
+    "key": "org.file_encryption.recipients",
+    "tier": "TENANT",
+    "type": "json",
+    "default": {},
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER",
+      "ORG_ADMIN"
+    ],
+    "mc": "R4",
+    "stepUp": true,
+    "source": "ADR-0023 FILE_ENCRYPTION; PR-FBX-114, R1-D-757; owner answer #371",
+    "note": "the counterparties a file may be encrypted to: { name: { public_key, fingerprint } }, one OpenPGP public key each and its whole fingerprint, got on another way than the key; whoever changes a key decides who can read the files, so two people"
+  },
+  {
     "key": "int.storage_target.sftp.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -3891,6 +3935,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ],
     "mc": "R4",
     "source": "IPB-01 DOCGEN; OWNER-QUESTIONS #120, R1-D-100 (off until a deployment runs its in-cluster Gotenberg with the Noto fonts)"
+  },
+  {
+    "key": "int.docgen.soffice.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 DOCGEN; PR-UDF-094, R1-D-755 (off until a deployment runs a worker with LibreOffice and without a way to the network)"
   },
   {
     "key": "int.av.clamav.enabled",
@@ -7984,6 +8041,7 @@ export type SettingValueMap = {
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
   "int.machine_links.enabled": boolean;
+  "int.tenant_keys.enabled": boolean;
   "int.email.smtp.enabled": boolean;
   "int.email.mailpit.enabled": boolean;
   "int.email.smtp.host": string;
@@ -8138,6 +8196,8 @@ export type SettingValueMap = {
   "int.price_feed.bond_valuer.host": string;
   "int.file_transfer.sftp.enabled": boolean;
   "int.file_transfer.sftp.allow_hosts": JsonValue;
+  "int.file_encryption.openpgp.enabled": boolean;
+  "org.file_encryption.recipients": JsonValue;
   "int.storage_target.sftp.enabled": boolean;
   "int.storage_target.sftp.allow_hosts": JsonValue;
   "int.storage_target.s3.enabled": boolean;
@@ -8147,6 +8207,7 @@ export type SettingValueMap = {
   "int.secrets.local_file.enabled": boolean;
   "ai.ocr.tesseract.enabled": boolean;
   "int.docgen.gotenberg.enabled": boolean;
+  "int.docgen.soffice.enabled": boolean;
   "int.av.clamav.enabled": boolean;
   "int.egress.governed.enabled": boolean;
   "int.web_snapshot.enabled": boolean;

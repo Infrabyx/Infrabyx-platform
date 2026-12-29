@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditService, verifyAnchorFile, type AnchorFile } from "@infrabyx/audit";
 import type { KmsPort, StoragePort } from "@infrabyx/contracts/ports";
-import { newId, randomBytes, sha256, toHex } from "@infrabyx/crypto";
+import { newId, randomBytes, sha256, toHex, wrapKeyMaterialForTest } from "@infrabyx/crypto";
 import { FieldCrypto, SealedFieldCrypto, fieldCryptoForTenant } from "@infrabyx/tenancy";
 import {
   MemoryStorage,
@@ -330,6 +330,23 @@ describe("@IPB-01-15 KMS hermetic leg: aws-kms on LocalStack 4.12.0", () => {
       code: "IPB-PORT-001",
       meta: { reason: "key_unknown" },
     });
+  });
+
+  it("takes a tenant's own wrapped material, and no other (PR-FBX-917)", async () => {
+    const p = await aws();
+    const t = `tnt_im_${toHex(randomBytes(3))}`;
+    const g = await p.startKeyImport(t);
+    expect(g).toMatchObject({ algorithm: "RSAES_OAEP_SHA_256" });
+    expect(Date.parse(g.until)).toBeGreaterThan(Date.now());
+    // Without its material the key opens nothing.
+    expect((await p.tenantKeyStatus(g.keyId, t)).status).not.toBe("usable");
+    await expect(
+      p.finishKeyImport(g.keyId, { wrapped: randomBytes(512), importToken: g.importToken }),
+    ).rejects.toMatchObject({ code: expect.stringMatching(/^IPB-/) });
+    const wrapped = wrapKeyMaterialForTest(randomBytes(32), g.publicKey);
+    await p.finishKeyImport(g.keyId, { wrapped, importToken: g.importToken });
+    expect((await p.tenantKeyStatus(g.keyId, t)).status).toBe("usable");
+    expect((await p.tenantKeyStatus(NO_AWS_KEY, t)).status).toBe("unknown");
   });
 
   it("a tenant key's replica opens the ciphertext in the recovery region, until it is deleted (PR-FBX-110)", async () => {

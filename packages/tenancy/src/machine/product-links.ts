@@ -2,12 +2,14 @@
 // by the product that is asked. A link names the client, its one right and the company. Two people
 // make it, for at most 90 days; one person ends it at once. Without a link nothing is answered. Each
 // answer and each refusal is in the ledger, and never what was answered. Off until the setting
-// `int.machine_links.enabled` is on.
+// `int.machine_links.enabled` is on. The same list serves callers with a bound token (PR-FBX-940; R1-D-753).
 import type { VerifiedClaims } from "@infrabyx/contracts/ports";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
+  BOUND_RIGHT,
   MACHINE_COMPANY,
   MACHINE_RIGHT_PRODUCTS,
+  type BoundRights,
   type MachineCall,
   type MachineClient,
   type MachineRight,
@@ -35,7 +37,7 @@ export const PRODUCT_LINKS_SETTING = "int.machine_links.enabled";
 
 const DAY = 86_400_000;
 
-export interface ProductLink extends MachineClient {
+export interface ProductLink<R extends string = MachineRight> extends MachineClient<R> {
   id: string;
   company: string;
   why: string;
@@ -47,7 +49,12 @@ export interface ProductLink extends MachineClient {
   until: Date | null;
 }
 
-export interface ProductLinksOptions extends PeopleOptions {
+export interface ProductLinksOptions<R extends string = MachineRight> extends PeopleOptions {
+  /**
+   * The rights that a link may name and who may hold each. Left out: what one product of the group may
+   * ask another. Give your own for callers with a bound token (`BoundGuard`; PR-FBX-940).
+   */
+  rights?: BoundRights<R>;
   kernel: MutationKernel;
   audit: AuditSink;
   /** `SettingsService`. A switch that cannot be read is off. */
@@ -59,7 +66,7 @@ interface Row {
   id: string;
   client_id: string;
   product: string;
-  machine_right: MachineRight;
+  machine_right: string;
   company: string;
   why: string;
   days: number;
@@ -72,8 +79,13 @@ interface Row {
   ended_at: Date | null;
 }
 
-export class ProductLinks {
-  constructor(private readonly o: ProductLinksOptions) {
+export class ProductLinks<R extends string = MachineRight> {
+  private readonly rights: BoundRights;
+
+  constructor(private readonly o: ProductLinksOptions<R>) {
+    this.rights = o.rights ?? MACHINE_RIGHT_PRODUCTS;
+    for (const r of Object.keys(this.rights))
+      if (!BOUND_RIGHT.test(r)) throw new RangeError(`${r}: a right is domain.resource:action`);
     assertNarrower(PRODUCT_LINK_APPROVERS, o);
     if (!narrowed(PRODUCT_LINK_ASKERS, o).length)
       throw new RangeError(`roles: name one of ${PRODUCT_LINK_ASKERS.join(", ")}, who can ask`);
@@ -87,19 +99,19 @@ export class ProductLinks {
   async ask(
     ctx: KernelContext,
     claims: VerifiedClaims,
-    d: MachineClient & {
+    d: MachineClient<R> & {
       company: string;
       /** The agreement or the letter; no person. */
       why: string;
       /** At most 90, which is the default. */
       days?: number;
     },
-  ): Promise<ProductLink> {
+  ): Promise<ProductLink<R>> {
     assertFreshSignIn(ctx, claims, this.now());
     const days = d.days ?? PRODUCT_LINK_MAX_DAYS;
     if (!(Number.isInteger(days) && days >= 1 && days <= PRODUCT_LINK_MAX_DAYS))
       throw new RangeError(`days: 1 to ${PRODUCT_LINK_MAX_DAYS}`);
-    if (!MACHINE_RIGHT_PRODUCTS[d.right]?.includes(d.product))
+    if (!(Object.hasOwn(this.rights, d.right) && this.rights[d.right]!.includes(d.product)))
       throw new RangeError(`${d.product} may not have ${d.right}: the owner decides that`);
     if (!MACHINE_COMPANY.test(d.company)) throw new RangeError("company: an id, never a name");
     const action = "tenancy.product_link.ask";
@@ -134,7 +146,7 @@ export class ProductLinks {
   }
 
   /** The second person. The link runs from now; an earlier one for the same company ends. */
-  async approve(ctx: KernelContext, claims: VerifiedClaims, id: string): Promise<ProductLink> {
+  async approve(ctx: KernelContext, claims: VerifiedClaims, id: string): Promise<ProductLink<R>> {
     assertFreshSignIn(ctx, claims, this.now());
     const action = "tenancy.product_link.approve";
     return this.o.kernel.mutate(
@@ -172,7 +184,7 @@ export class ProductLinks {
   }
 
   /** One person ends a link, or a request, at once. */
-  end(ctx: KernelContext, id: string): Promise<ProductLink> {
+  end(ctx: KernelContext, id: string): Promise<ProductLink<R>> {
     const action = "tenancy.product_link.end";
     return this.o.kernel.mutate(
       ctx,
@@ -194,7 +206,7 @@ export class ProductLinks {
   }
 
   /** The newest first, at most 200. */
-  list(ctx: KernelContext): Promise<ProductLink[]> {
+  list(ctx: KernelContext): Promise<ProductLink<R>[]> {
     return this.o.kernel.read(ctx, async (tx) => {
       await actingPerson(tx, PRODUCT_LINK_APPROVERS, this.o);
       const r = await tx.query<Row>(
@@ -205,11 +217,18 @@ export class ProductLinks {
   }
 
   /**
-   * Answers one call that `MachineGuard.verify` let through. `ctx` is a service of the tenant that
+   * Answers one call that `MachineGuard.verify` or `BoundGuard.verify` let through. `ctx` is a service of the tenant that
    * keeps the links. `read` runs in the same transaction, after the link was found, so an answer
    * without its line in the ledger cannot leave. Give only the fields that the right names.
    */
-  async answer<T>(ctx: KernelContext, call: MachineCall, read: (tx: Tx) => Promise<T>): Promise<T> {
+  async answer<T>(
+    ctx: KernelContext,
+    call: MachineCall<R> & { tenantId?: string },
+    read: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    // A bound token is for one tenant: a route that took another one has a fault, and answers nothing.
+    if (call.tenantId !== undefined && call.tenantId !== ctx.tenantId)
+      throw refused("IPB-SEC-005", "nothing to answer", "no_product_link");
     const on = await readSettingOr(this.o.settings, ctx, PRODUCT_LINKS_SETTING, {
       is: isBool,
       unreadable: false,
@@ -259,13 +278,13 @@ export class ProductLinks {
     return r.rows[0];
   }
 
-  private view(r: Row): ProductLink {
+  private view(r: Row): ProductLink<R> {
     const until = r.until ? new Date(r.until) : null;
     return {
       id: r.id,
       clientId: r.client_id,
       product: r.product,
-      right: r.machine_right,
+      right: r.machine_right as R,
       company: r.company,
       why: r.why,
       days: r.days,

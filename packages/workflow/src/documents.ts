@@ -295,12 +295,14 @@ const EXTENSIONS: Record<RenderFormat, string> = {
   pdfa: "pdf",
   docx: "docx",
   html: "html",
+  odt: "odt",
 };
 const CONTENT_TYPES: Record<RenderFormat, string> = {
   pdf: "application/pdf",
   pdfa: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   html: "text/html; charset=utf-8",
+  odt: "application/vnd.oasis.opendocument.text",
 };
 const ARCHIVE_CLASS: BucketClass = "REGULATED";
 

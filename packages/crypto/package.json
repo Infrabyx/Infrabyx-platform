@@ -39,6 +39,10 @@
     "./fingerprint-browser": {
       "types": "./dist/fingerprint-browser.d.ts",
       "default": "./dist/fingerprint-browser.js"
+    },
+    "./expo-pinning": {
+      "types": "./dist/expo-pinning.d.ts",
+      "default": "./dist/expo-pinning.js"
     }
   },
   "files": [

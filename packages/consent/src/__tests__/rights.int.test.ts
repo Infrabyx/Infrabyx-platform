@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import { LocalKms, newId } from "@infrabyx/crypto";
+import { FieldCrypto } from "@infrabyx/tenancy";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { InboxService, WorkflowTimers } from "@infrabyx/workflow";
 import {
@@ -169,6 +170,36 @@ describe("a person asks, and the desk answers", () => {
       expect(r.body_enc.toString("latin1")).not.toContain("call");
     expect(JSON.stringify([ledger, events, await items(request.id)])).not.toContain("called");
     expect(events[0]).toMatchObject({ data: { request_id: request.id, kind: "grievance" } });
+  });
+
+  it("a tenant's own key seals the words, asked for anew in each transaction (PR-FBX-917)", async () => {
+    let keyId = "local:own:1";
+    let asked = 0;
+    const own = make(
+      {
+        cryptoIn: async (tx) => {
+          asked++;
+          expect(tx.ctx.tenantId).toBe(T);
+          return new FieldCrypto({ kms, keyIdFor: () => keyId, alsoOpens: () => true });
+        },
+      },
+      "OWN",
+    );
+    const p = as(newId("usr"));
+    const { request } = await own.receive(p, { kind: "grievance", text: "The first of two" });
+    keyId = "local:own:2";
+    await own.receive(p, { kind: "grievance", text: "The second of two" });
+    const raw = await db.admin.query<{ body_key_id: string }>(
+      "select body_key_id from consent.rights_entry where request_id = $1 order by seq",
+      [request.id],
+    );
+    expect(raw.rows.map((r) => r.body_key_id)).toEqual(["local:own:1", "local:own:2"]);
+    asked = 0;
+    expect((await own.mineOne(p, request.id)).entries.map((e) => e.text)).toEqual([
+      "The first of two",
+      "The second of two",
+    ]);
+    expect(asked).toBe(1);
   });
 
   it("two sends at once make one request", async () => {

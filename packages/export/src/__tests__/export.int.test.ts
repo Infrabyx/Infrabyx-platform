@@ -4,13 +4,20 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PortError } from "@infrabyx/contracts/errors";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { LocalKms, SecretKey, sha256Hex, verifyDetachedJws } from "@infrabyx/crypto";
 import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
 import { platformSeedModule, runSeed } from "@infrabyx/seed";
 import { MemoryStorage, startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { REF_EXPORT_MAP } from "../maps.js";
-import { ARCHIVE_AVAILABLE_DAYS, ExportService, kmsArchiveSigner } from "../service.js";
+import {
+  ARCHIVE_AVAILABLE_DAYS,
+  EXPORT_KEY_UNAVAILABLE,
+  ExportService,
+  kmsArchiveSigner,
+  type ExportServiceOptions,
+} from "../service.js";
 import { readZip } from "../zip.js";
 
 const kms = new LocalKms();
@@ -364,5 +371,59 @@ describe("export jobs and downloads (PL3 plan §7.3)", () => {
     // A second sweep finds nothing; downloads stay refused.
     expect((await svc.sweep()).deleted).toBe(0);
     expect(await code(svc.download(owner, arc.id))).toBe("IPB-EXP-006");
+  });
+});
+
+describe("a tenant with its own key (PR-FBX-918)", () => {
+  it("a key that is away leaves the job where it is, and the next run goes on", async () => {
+    let there = false;
+    let asked = 0;
+    const gated = new ExportService({
+      ...(svc as unknown as { o: ExportServiceOptions }).o,
+      restrictedKeyId: (t) => `local:tenant:${t}`,
+      keyGate: async (c) => {
+        asked++;
+        expect(c.tenantId).toBe("tnt_demo");
+        if (!there)
+          throw new PortError("IPB-KMS-001", "KMS", { meta: { reason: "key_unavailable" } });
+      },
+    });
+    const who = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTA68", ["ORG_OWNER"]);
+    const { id } = await gated.request(who, { scope: { type: "DATASET", ref: "tenant" } });
+    for (let i = 0; i < 2; i++) {
+      const j = await gated.run("tnt_demo", id);
+      expect(j).toMatchObject({ errorCode: EXPORT_KEY_UNAVAILABLE, archiveId: null });
+      expect(j.state).not.toBe("failed");
+    }
+    const actions = async () =>
+      (
+        await db.admin.query<{ action: string }>(
+          "select action from audit.ledger where resource_id = $1 and action like 'export.job.key%' order by seq",
+          [id],
+        )
+      ).rows.map((r) => r.action);
+    // Once, not at each try.
+    expect(await actions()).toEqual(["export.job.key_unavailable"]);
+    there = true;
+    expect(await gated.run("tnt_demo", id)).toMatchObject({ state: "completed", errorCode: null });
+    expect(await actions()).toEqual(["export.job.key_unavailable", "export.job.key_back"]);
+    // A job that has ended asks for no key.
+    const before = asked;
+    await gated.run("tnt_demo", id);
+    expect(asked).toBe(before);
+  });
+
+  it("another fault of the gate is thrown on, and the job is not marked", async () => {
+    const gated = new ExportService({
+      ...(svc as unknown as { o: ExportServiceOptions }).o,
+      restrictedKeyId: (t) => `local:tenant:${t}`,
+      keyGate: async () => {
+        throw new Error("no such table");
+      },
+    });
+    const who = ctx("usr_01M5XQT0PRXMKBEGFFSHNHTA69", ["ORG_OWNER"]);
+    const { id } = await gated.request(who, { scope: { type: "DATASET", ref: "tenant" } });
+    await expect(gated.run("tnt_demo", id)).rejects.toThrow(/no such table/);
+    expect((await gated.get(who, id)).errorCode).toBeNull();
   });
 });

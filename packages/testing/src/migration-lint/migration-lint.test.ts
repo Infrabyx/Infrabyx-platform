@@ -166,6 +166,9 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     ["0040_approval_required_checkers.sql", 1],
     // PR-OH-22 of 2 Dec (R1-D-582): up to ten levels, so the level and checker counts are wider.
     ["0046_approval_ten_levels.sql", 3],
+    // PR-FBX-940 (R1-D-753): a link's right may be more than reading. The one right that the released
+    // code can write (`directory.professional:read`) passes the new check, so an older app works on.
+    ["0059_links_of_bound_clients.sql", 1],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
   // PR-FBX-15 part (1) (R1-D-525): PRODUCT, BRANCH and ROLE in the tier and scope checks of

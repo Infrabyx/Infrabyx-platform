@@ -22,7 +22,12 @@ import {
 } from "@infrabyx/testing";
 import { REF_EXPORT_MAP } from "../maps.js";
 import { defineFolderProfile } from "../profiles.js";
-import { ExportService, kmsArchiveSigner, type ExportJob } from "../service.js";
+import {
+  ExportService,
+  kmsArchiveSigner,
+  type ExportJob,
+  type ExportServiceOptions,
+} from "../service.js";
 import { readZip } from "../zip.js";
 
 const kms = new LocalKms();
@@ -122,7 +127,10 @@ beforeAll(async () => {
     ecosystemEvent: async () => null,
     profile: PROFILE,
     kms,
-    restrictedKeyId: localTenantKeyId,
+    restrictedKeyId: async (t, c) => {
+      expect(c.tenantId).toBe(t);
+      return localTenantKeyId(t);
+    },
     storageTargets: (t) => {
       let port = targets.get(t.id);
       if (!port) {
@@ -141,6 +149,11 @@ afterAll(async () => {
 });
 
 let restricted: ExportJob;
+
+it("a tenant's own key has to be named, or a restricted folder would lie under ours", () => {
+  const { restrictedKeyId: _, ...o } = (svc as unknown as { o: ExportServiceOptions }).o;
+  expect(() => new ExportService({ ...o, keyGate: async () => {} })).toThrow(/restrictedKeyId/);
+});
 
 describe("restricted folders (PR-FBX-903 decision 2)", () => {
   it("are never exported directly, and only by a holder of the class", async () => {

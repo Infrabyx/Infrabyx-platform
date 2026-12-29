@@ -77,6 +77,7 @@ export {
   devKeyFingerprints,
   matchesDevKey,
 } from "./local-kms.js";
+export { LocalOwnedKms, wrapKeyMaterialForTest } from "./local-kms-owned.js";
 export {
   verifyJws,
   verifyJwt,

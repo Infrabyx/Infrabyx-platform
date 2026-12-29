@@ -200,6 +200,9 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     get: { kind: "read", callArg: 1, noFailover: true },
     put: { kind: "write", callArg: 2, noFailover: true },
   },
+  // Nothing leaves the process (PR-FBX-114, R1-D-757): the file goes from STORAGE to STORAGE. Each call
+  // makes a new file with a new key, so a failed one is asked for again by its caller.
+  FILE_ENCRYPTION: { encryptFile: { kind: "write", callArg: 1, noFailover: true } },
   // At most CONFIDENTIAL and kept in India (PR-FBX-909, R1-D-433): a pledge or a lien lives at the
   // depository or registrar that took it (its request id and state machine are there), so nothing
   // moves to a secondary; a price file may be read from another source.

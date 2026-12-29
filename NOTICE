@@ -23,6 +23,22 @@ with their own build of libvips, as the LGPL allows (see https://sharp.pixelplum
 "Custom libvips"). The licence exception covers this package family only (owner decision,
 OWNER-QUESTIONS #53, docs/DECISIONS.md PL5-D-11).
 
+OpenPGP.js (openpgp)
+--------------------
+@infrabyx/connectors' FILE_ENCRYPTION adapter `openpgp` loads the npm package `openpgp`. It is an
+optional package: only a product that sends files under a counterparty's OpenPGP key installs it.
+
+  Component:  OpenPGP.js (https://openpgpjs.org, https://github.com/openpgpjs/openpgpjs)
+  Package:    openpgp, version 6.3.2 exactly
+  Licence:    GNU Lesser General Public License v3.0 or later (LGPL-3.0+),
+              https://www.gnu.org/licenses/lgpl-3.0.html; its text is in the package (LICENSE)
+  Source:     https://github.com/openpgpjs/openpgpjs/tree/v6.3.2
+
+It is used unmodified, as a package of its own in node_modules, loaded at run time. It is never
+bundled, changed or sent to a browser; a user may replace it with a build of their own of the same
+version. The licence exception covers this package and this version only (owner decision,
+OWNER-QUESTIONS #371, docs/DECISIONS.md R1-D-677).
+
 Lucide (shapes reused in @infrabyx/ui's domain icons)
 -----------------------------------------------------
 Some of the lending domain icons in packages/ui/src/icons/data.ts (R1-D-494) reuse shapes from

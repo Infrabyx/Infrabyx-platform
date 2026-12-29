@@ -11,7 +11,7 @@ import type { PdfTextRequest, PdfTextResult } from "./pdf-text.js";
 const internal = <T extends z.ZodType>(s: T): T => classed(s, "INTERNAL");
 const confidential = <T extends z.ZodType>(s: T): T => classed(s, "CONFIDENTIAL");
 
-export const RENDER_FORMATS = ["pdf", "pdfa", "docx", "html"] as const;
+export const RENDER_FORMATS = ["pdf", "pdfa", "docx", "html", "odt"] as const;
 export type RenderFormat = (typeof RENDER_FORMATS)[number];
 
 export const RenderRequest = z

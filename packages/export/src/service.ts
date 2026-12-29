@@ -382,8 +382,17 @@ export interface ExportServiceOptions {
    * Without it no restricted folder can be asked for.
    */
   kms?: KmsPort;
-  /** The tenant's KMS key id; default the platform's tenant key convention (`tenantFieldKeyId`). */
-  restrictedKeyId?: (tenantId: string) => string;
+  /**
+   * Asked before a job is worked on, for a tenant with its own key: `(ctx) => tenantKeys.gate(ctx)`
+   * (PR-FBX-918). When it throws `IPB-KMS-001` the job stays as it is, with `key_unavailable` as its
+   * error code, and the next run goes on; any other error is thrown on.
+   */
+  keyGate?: (ctx: KernelContext) => Promise<void>;
+  /**
+   * The tenant's KMS key id; default the platform's tenant key convention (`tenantFieldKeyId`). With
+   * `keyGate` and `kms` it has to be named: `(_, ctx) => tenantKeys.keyId(ctx)`.
+   */
+  restrictedKeyId?: (tenantId: string, ctx: KernelContext) => string | Promise<string>;
   /**
    * Opens a registered target through the STORAGE_TARGET port: the product builds the adapter from
    * the target's adapter name and settings, and its credential from SECRETS by `secretRef`.
@@ -685,6 +694,9 @@ function runnableState(j: {
   );
 }
 
+/** The error code of a job that waits for the tenant's own key (PR-FBX-918). It is not a failure. */
+export const EXPORT_KEY_UNAVAILABLE = "key_unavailable";
+
 /** A code of the IPB form, or the generic one. */
 /** The `meta.reason` of a refusal, for the ledger; nothing of another error. */
 function reasonOf(e: unknown): { reason?: string } {
@@ -706,6 +718,10 @@ export class ExportService {
   private readonly sweeper: ServiceReader;
   private readonly own = new Map<string, OwnExportMap>();
   constructor(private readonly o: ExportServiceOptions) {
+    if (o.keyGate && o.kms && !o.restrictedKeyId)
+      throw new RangeError(
+        "a key gate with a KMS needs restrictedKeyId, the tenant's key of today",
+      );
     this.checkMaps();
     if (this.own.size)
       o.approvals?.register(EXPORT_OWN_MAP_ACTION, {
@@ -1476,8 +1492,11 @@ export class ExportService {
     // A job that has ended, waits for its approval or is held by another worker is left as it is,
     // without a transaction to ledger.
     const peek = await this.o.kernel.read(ctx, async (tx) => {
-      const r = await tx.query<JobRow & { approval_state: string | null; held: boolean }>(
+      const r = await tx.query<
+        JobRow & { approval_state: string | null; held: boolean; due: boolean }
+      >(
         `select j.*, a.state as approval_state,
+                j.start_by is not null and j.start_by < now() as due,
                 j.lease_until is not null and j.lease_until >= now() as held
            from export.export_job j
            left join tenancy.approval_request a on a.id = j.approval_id
@@ -1488,6 +1507,9 @@ export class ExportService {
     });
     if (!peek) throw new NotFoundError("export job");
     if (!(peek.state === "approved" || runnableState(peek)) || peek.held)
+      return this.get(ctx, jobId);
+    // A job whose day to start has passed needs no key to end.
+    if (!(peek.state === "approved" && peek.due) && !(await this.keyThere(ctx, peek)))
       return this.get(ctx, jobId);
     const job = await this.o.kernel.mutate(
       ctx,
@@ -1552,6 +1574,39 @@ export class ExportService {
       if (!(e instanceof LeaseLost)) throw e;
     }
     return this.get(ctx, jobId);
+  }
+
+  /** False when the tenant's own key cannot be used now; the job says so until a run goes on. */
+  private async keyThere(ctx: KernelContext, job: JobRow): Promise<boolean> {
+    if (!this.o.keyGate) return true;
+    let there = true;
+    try {
+      await this.o.keyGate(ctx);
+    } catch (e) {
+      if (codeOf(e) !== "IPB-KMS-001") throw e;
+      there = false;
+    }
+    const code = there ? null : EXPORT_KEY_UNAVAILABLE;
+    // Written once, not at each try.
+    if (job.error_code !== code)
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          await tx.query(
+            `update export.export_job set error_code = $2
+              where id = $1 and finished_at is null and (lease_until is null or lease_until < now())`,
+            [job.id, code],
+          );
+          await this.o.audit.record(tx, {
+            action: there ? "export.job.key_back" : "export.job.key_unavailable",
+            resourceType: "export_job",
+            resourceId: job.id,
+            after: { state: job.state, error: code },
+          });
+        },
+        { action: "export.job.key" },
+      );
+    return there;
   }
 
   private async runSteps(ctx: KernelContext, job: JobRow): Promise<void> {
@@ -1935,7 +1990,7 @@ export class ExportService {
         const attachments = await this.attachmentsOf(ctx, job, head, entities);
         // Each restricted class gets a fresh data key, wrapped by the tenant's key; only the wrapped
         // key is staged, the plaintext key seals the folder here and is dropped.
-        const keys = await this.restrictedKeys(ctx.tenantId, job.restricted_classes ?? []);
+        const keys = await this.restrictedKeys(ctx, job.restricted_classes ?? []);
         const pkg = packageArchive(
           {
             ...i,
@@ -2743,8 +2798,8 @@ export class ExportService {
     return d;
   }
 
-  /** The KMS key a tenant's restricted folder keys are wrapped by, and its context. */
-  private restrictedKey(tenantId: string): { kms: KmsPort; keyId: string; aad: Uint8Array } {
+  /** The KMS that wraps a tenant's restricted folder keys, and the context. */
+  private restrictedKey(tenantId: string): { kms: KmsPort; aad: Uint8Array } {
     const kms = this.o.kms;
     if (!kms)
       throw new IpbError("IPB-EXP-001", {
@@ -2753,20 +2808,22 @@ export class ExportService {
       });
     return {
       kms,
-      keyId: this.o.restrictedKeyId?.(tenantId) ?? tenantFieldKeyId(kms, tenantId),
       aad: encodeKmsContext({ tenant_id: tenantId, purpose: "export" }),
     };
   }
 
   /** A fresh data key per restricted class (decision 1); the caller zeroes the plaintexts. */
   private async restrictedKeys(
-    tenantId: string,
+    ctx: KernelContext,
     classes: readonly RestrictedFolderClass[],
   ): Promise<
     Array<{ cls: RestrictedFolderClass; keyId: string; plaintext: Uint8Array; wrapped: Uint8Array }>
   > {
     if (!classes.length) return [];
-    const { kms, keyId, aad } = this.restrictedKey(tenantId);
+    const { tenantId } = ctx;
+    const { kms, aad } = this.restrictedKey(tenantId);
+    const keyId =
+      (await this.o.restrictedKeyId?.(tenantId, ctx)) ?? tenantFieldKeyId(kms, tenantId);
     const out = [];
     for (const cls of classes) {
       const k = await kms.generateDataKey(keyId, aad);

@@ -240,18 +240,22 @@ export type OpenSealed = (v: SealedValue) => Promise<string>;
 
 /**
  * An `openSealed` over the platform's field encryption: `cryptoFor` answers a tenant's own, e.g.
- * `(t) => fieldCryptoForTenant(kms, t)`, since one worker serves many tenants. `table` answers the
+ * `(t) => fieldCryptoForTenant(kms, t)`, or `tenantKeys.crypto` where tenants may have a key of their
+ * own, since one worker serves many tenants. `table` answers the
  * table name a value was sealed under, when that is not `<schema>.<table>`.
  */
 export function fieldOpener(
-  cryptoFor: (tenantId: string) => Pick<FieldCrypto, "decryptFieldText">,
+  cryptoFor: (
+    tenantId: string,
+  ) => Pick<FieldCrypto, "decryptFieldText"> | Promise<Pick<FieldCrypto, "decryptFieldText">>,
   kms: Pick<KmsPort, "descriptor">,
   table: (v: SealedValue) => string = (v) => v.source,
 ): OpenSealed {
   // One tenant's at a time, so that its unwrapped keys are kept for the length of an export only.
   let at: { tenantId: string; crypto: Pick<FieldCrypto, "decryptFieldText"> } | undefined;
   return async (v) => {
-    if (at?.tenantId !== v.tenantId) at = { tenantId: v.tenantId, crypto: cryptoFor(v.tenantId) };
+    if (at?.tenantId !== v.tenantId)
+      at = { tenantId: v.tenantId, crypto: await cryptoFor(v.tenantId) };
     const { crypto } = at;
     if (!(v.value instanceof Uint8Array)) throw new Error("the sealed value is not binary");
     const sealed: SealedField = {

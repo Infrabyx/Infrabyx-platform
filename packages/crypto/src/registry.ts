@@ -1,6 +1,14 @@
 // Algorithm registry and CBOM export (IPB-12 §12.6 item 1; fut.cbom-export OFF by default).
 export type AlgorithmPurpose =
-  "hash" | "mac" | "aead" | "signature" | "kdf" | "rng" | "key-agreement" | "key-transport";
+  | "hash"
+  | "mac"
+  | "aead"
+  | "signature"
+  | "kdf"
+  | "rng"
+  | "key-agreement"
+  | "key-transport"
+  | "file-encryption";
 export type AlgorithmStatus = "approved" | "deprecated" | "planned";
 
 export interface AlgorithmInfo {
@@ -29,6 +37,8 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
       "partner mTLS client-certificate thumbprint x5t#S256 (RFC 8705 §3.1) and fingerprint (PR-UDF-064, R1-D-238)",
       "PAdES/CMS verification digests, ESS certificate hashes and OCSP CertIDs (C-28, R1-D-246); verify only",
       "SSH host-key fingerprints (OpenSSH SHA256:, pinned, no trust on first use) and the curve25519-sha256 exchange hash (RFC 8731), FILE_TRANSFER sftp only (C-29, R1-D-254)",
+      "the fingerprint of a file in the browser, by WebCrypto (`fingerprint-browser`; PR-FBX-944, R1-D-752)",
+      "pins of certification authorities for the phone apps: the SHA-256 of the public key, compared by the operating system (IPB-02-50; PR-UDF-101, R1-D-756)",
     ],
   },
   {
@@ -110,6 +120,7 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
       "regulated Ecosystem messages, detached JWS with kid, iat and jti through KMS sign (C-22 profile, R1-D-08)",
       "DPoP proof verification for customer sessions: ES256 only, jkt binding, iat window, jti replay (C-11, R1-D-18)",
       "DPoP proof signing in a customer's browser (`dpop-browser`): WebCrypto ES256 over a non-extractable P-256 key kept in IndexedDB, rotated on sign-out; the C-11 profile verifyDpopProof checks (PR-FBX-999, owner answer #9117, R1-D-506)",
+      "DPoP proofs of a caller from outside with a bound token: the C-11 profile, made and checked by node:crypto (PR-FBX-940, R1-D-753)",
       "Apple App Attest assertion and credential-certificate verification, with the counter (C-27, R1-D-59); verify only",
       "on-premises agent request proofs: the C-22 profile with typ ipb-agent-request+jws, bound to tenant, agent, seq, method, path and body digest; agent-held P-256 keys (TallyPrime agent, R1-D-178)",
       "document transfer integrity (Ecosystem §3.6): the C-22 profile with typ ipb-document+jws over the JCS descriptor { document_id, version, sha256 } (PR-UDF-053, R1-D-219)",
@@ -253,6 +264,19 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
     oid: "1.2.840.113549.1.1.7",
     usedFor: [
       "the content key of an archive sealed for a lender's certificate (RFC 8017, RFC 4055; C-34, R1-D-700); encrypt only, the platform has no private key",
+      "the import of a tenant's own key material into AWS KMS (RSAES_OAEP_SHA_256; C-41, R1-D-754): the tenant wraps, AWS unwraps, the platform passes the wrapped form on; off, owner question #400",
+    ],
+  },
+  {
+    // C-42 (owner answer #371; PR-FBX-114, R1-D-757): the packet that GnuPG reads. Its integrity check
+    // is SHA-1 inside the encryption, as the format says; it is no signature and no stored proof.
+    id: "openpgp-seipdv1-aes256",
+    purpose: "file-encryption",
+    status: "approved",
+    primitive: "other",
+    parameterSet: "AES-256; Curve25519, NIST P-256/384/521 or RSA 3072+",
+    usedFor: [
+      "a file for one counterparty under its own OpenPGP key (RFC 9580 §5.13.1), by the library openpgp 6.3.2, FILE_ENCRYPTION only (C-42, R1-D-757); encrypt only",
     ],
   },
   {

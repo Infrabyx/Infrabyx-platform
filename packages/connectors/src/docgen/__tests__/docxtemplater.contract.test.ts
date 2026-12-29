@@ -205,6 +205,39 @@ describe("@IPB-01-15 DOCGEN docxtemplater (PD-A02 test copy; item (c))", () => {
     expect((await storage.get(r.file.storageKey)).meta.contentType).toBe("application/pdf");
   });
 
+  it("renders odt only where the converter has LibreOffice (PR-UDF-094)", async () => {
+    const req = {
+      templateId: "pd_a02",
+      data: { depositor: "D", amount: "1", rows: [] },
+      format: "odt",
+      outputPrefix: PREFIX,
+    };
+    const docgen = (odt: boolean) =>
+      new DocxtemplaterDocgen({
+        storage,
+        templates: { list: async () => [...store.values()], get: async (_t, id) => store.get(id) },
+        converter: {
+          convertDocx: async () => new Uint8Array(),
+          ...(odt ? { convertDocxToOdt: async () => new Uint8Array([1, 2, 3]) } : {}),
+        },
+      });
+    await expect(docgen(false).render(req)).rejects.toMatchObject({
+      meta: { reason: "unsupported" },
+    });
+    expect((await docgen(false).listTemplates(TENANT))[0]!.formats).not.toContain("odt");
+    expect((await docgen(true).listTemplates(TENANT))[0]!.formats).toContain("odt");
+    const r = await docgen(true).render(req);
+    expect(r).toMatchObject({
+      format: "odt",
+      pageCount: null,
+      file: { sha256: sha256Hex(new Uint8Array([1, 2, 3])) },
+    });
+    expect(r.file.storageKey).toMatch(/\.odt$/);
+    expect((await storage.get(r.file.storageKey)).meta.contentType).toBe(
+      "application/vnd.oasis.opendocument.text",
+    );
+  });
+
   it("a tag cannot reach a prototype: {constructor} is a missing binding", async () => {
     store.set("proto", {
       templateId: "proto",

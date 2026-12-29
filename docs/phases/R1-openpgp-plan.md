@@ -1,8 +1,6 @@
 # Plan: OpenPGP for outgoing files (PR-FBX-114 (2))
 
-**Status: approved by the owner on 26 December 2026 (OWNER-QUESTIONS #371), to be built after the pilot has started. Nothing is built and nothing is
-installed.** The yes is for `openpgp`, exactly 6.3.2, with an exception for its licence LGPL-3.0, and for the algorithms below. RSA with 2048 bits stays
-refused until the owner says yes for the bureau that needs it.
+**Status: built on 29 December 2026 and off (R1-D-757; guide §7po).** Approved by the owner on 26 December 2026 (OWNER-QUESTIONS #371); the order of 29 December lifted "after the pilot". The yes is for `openpgp`, exactly 6.3.2, with an exception for its licence LGPL-3.0, and for the algorithms below. RSA with 2048 bits stays refused until the owner says yes for the bureau that needs it. It is unproven until a bureau's test system has opened a file.
 
 ## Why
 

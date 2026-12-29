@@ -130,6 +130,10 @@
       "types": "./dist/file-transfer/index.d.ts",
       "default": "./dist/file-transfer/index.js"
     },
+    "./file-encryption": {
+      "types": "./dist/file-encryption/index.d.ts",
+      "default": "./dist/file-encryption/index.js"
+    },
     "./storage-target": {
       "types": "./dist/storage-target/index.d.ts",
       "default": "./dist/storage-target/index.js"
@@ -288,6 +292,7 @@
     "@hyzyla/pdfium": "3.0.1",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/hin": "1.0.0",
+    "openpgp": "6.3.2",
     "sharp": "0.35.5",
     "tesseract.js-core": "6.1.2"
   },
@@ -299,6 +304,9 @@
       "optional": true
     },
     "@tesseract.js-data/hin": {
+      "optional": true
+    },
+    "openpgp": {
       "optional": true
     },
     "sharp": {
@@ -317,6 +325,7 @@
     "@tesseract.js-data/hin": "1.0.0",
     "@types/pg": "8.23.1",
     "@types/ssh2": "1.15.6",
+    "openpgp": "6.3.2",
     "pg": "8.23.1",
     "playwright-core": "1.64.1",
     "sharp": "0.35.5",

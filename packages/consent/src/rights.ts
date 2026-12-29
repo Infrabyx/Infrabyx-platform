@@ -39,6 +39,7 @@ import {
   NotFoundError,
   fieldCryptoForTenant,
   principalUserId,
+  type FieldCrypto,
   type TenantFieldCrypto,
 } from "@infrabyx/tenancy";
 
@@ -193,6 +194,11 @@ export interface RightsRequestsOptions {
   inbox: RightsInbox;
   timers: RightsTimers;
   kms: KmsPort;
+  /**
+   * The field encryption for a transaction, for tenants with a key of their own:
+   * `tenantKeys.cryptoIn` (PR-FBX-917). Without it the platform's key for the tenant is used.
+   */
+  cryptoIn?: (tx: Tx) => Promise<FieldCrypto>;
   /** Two to four letters (`EQR`): the events' product and the timers' prefix. */
   product: string;
   outbox?: OutboxWriter;
@@ -299,7 +305,9 @@ export class RightsRequests {
     return this.o.now?.() ?? new Date();
   }
 
-  private sealed(tenantId: string): TenantFieldCrypto {
+  private async sealed(tx: Tx): Promise<FieldCrypto> {
+    if (this.o.cryptoIn) return this.o.cryptoIn(tx);
+    const { tenantId } = tx.ctx;
     let c = this.crypto.get(tenantId);
     if (!c) {
       c = fieldCryptoForTenant(this.o.kms, tenantId);
@@ -440,12 +448,13 @@ export class RightsRequests {
     from: { ref: string; at: Date } = { ref: tx.ctx.principal.id, at: this.now() },
   ): Promise<void> {
     const id = newId("rre");
-    const s = await this.sealed(tx.ctx.tenantId).encryptField(
-      tx.ctx.tenantId,
-      "CONFIDENTIAL",
-      JSON.stringify(body),
-      { table: ENTRY_TABLE, column: "body_enc", rowId: id },
-    );
+    const s = await (
+      await this.sealed(tx)
+    ).encryptField(tx.ctx.tenantId, "CONFIDENTIAL", JSON.stringify(body), {
+      table: ENTRY_TABLE,
+      column: "body_enc",
+      rowId: id,
+    });
     // The request row is locked or new, so the next number is free.
     const n = await tx.query<{ n: number }>(
       "select coalesce(max(seq), 0)::int + 1 as n from consent.rights_entry where request_id = $1",
@@ -485,7 +494,7 @@ export class RightsRequests {
         where request_id = $1 order by seq`,
       [requestId],
     );
-    const crypto = this.sealed(tx.ctx.tenantId);
+    const crypto = await this.sealed(tx);
     const out: RightsEntry[] = [];
     for (const e of r.rows) {
       const plain = await crypto.decryptFieldText(
