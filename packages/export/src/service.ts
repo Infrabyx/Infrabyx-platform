@@ -182,9 +182,14 @@ export const EXPORT_DIRECT_ROLE = "ORG_OWNER";
 export const EXPORT_REQUEST_ROLE = "ORG_ADMIN";
 /** Approved jobs the sweep re-enqueues are at least this old, so a normal enqueue goes first. */
 const SWEEP_GRACE_MS = 60_000;
-/** The worker identity a job runs as, in the job's own tenant context. */
+/**
+ * The worker identity a job runs as, in the job's own tenant context. An archive is the whole
+ * tenant's, so it sees the rows of every branch (PR-FBX-117, R1-D-721): without that, the database
+ * hides them and says nothing. Who may ask for an archive and who approves it is decided before.
+ */
 export const exportWorkerContext = (tenantId: string): KernelContext => ({
   tenantId,
+  allBranches: true,
   principal: { id: EXPORT_PRINCIPAL_ID, type: "service", roles: ["SVC_EXPORT"] },
 });
 

@@ -72,6 +72,47 @@ async function columnsOf(tx: Tx, source: string): Promise<ColumnInfo[]> {
   }));
 }
 
+/**
+ * The mapped tables whose rows the database may hide by branch from this transaction (PR-FBX-117,
+ * R1-D-721). Such rows are missing without an error, and the count of the reconciliation misses them
+ * too. A table counts when a policy for reading it, or a function that policy calls, asks for the
+ * branch; for a view, the tables under it. Empty when the transaction sees every branch.
+ */
+async function hiddenByBranch(tx: Tx, sources: readonly string[]): Promise<string[]> {
+  const r = await tx.query<{ source: string }>(
+    `with recursive rel as (
+         select s.source, to_regclass(s.source)::oid as id
+           from unnest($1::text[]) as s(source)
+       union
+         select rel.source, d.refobjid
+           from rel
+           join pg_catalog.pg_rewrite w on w.ev_class = rel.id
+           join pg_catalog.pg_depend d
+             on d.classid = 'pg_catalog.pg_rewrite'::regclass and d.objid = w.oid
+            and d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid <> rel.id
+     ), policy as (
+       select rel.source, p.oid, pg_catalog.pg_get_expr(p.polqual, p.polrelid) as qual
+         from rel
+         join pg_catalog.pg_class c on c.oid = rel.id and c.relrowsecurity
+         join pg_catalog.pg_policy p on p.polrelid = rel.id and p.polcmd in ('r', '*')
+     )
+     select distinct policy.source
+       from policy
+      where coalesce(current_setting('app.branch_scope', true), '') <> 'all'
+        and (policy.qual ~ 'branch_allowed|app[.]branch_'
+             or exists (
+               select 1
+                 from pg_catalog.pg_depend d
+                 join pg_catalog.pg_proc f on f.oid = d.refobjid
+                where d.classid = 'pg_catalog.pg_policy'::regclass and d.objid = policy.oid
+                  and d.refclassid = 'pg_catalog.pg_proc'::regclass
+                  and f.prosrc ~ 'branch_allowed|app[.]branch_'))
+      order by 1`,
+    [sources],
+  );
+  return r.rows.map((x) => x.source);
+}
+
 /** Entities an export of `scope` covers (FULL_TENANT: all; DATASET: the listed ones; AUDIT_PACK). */
 export function entitiesFor(map: ExportMap, scope: { type: string; ref: string | null }): string[] {
   const all = Object.keys(map.entities).sort();
@@ -172,6 +213,14 @@ export async function readSnapshot(
       const datasets: DatasetInput[] = [];
       const filters = new Map<string, { sql: string; params: unknown[] }>();
       let auditHeads: Record<string, number> = { ...(o.window?.auditHeads ?? {}) };
+      const hidden = await hiddenByBranch(tx, [
+        ...new Set(entities.flatMap((n) => map.entities[n]?.source ?? [])),
+      ]);
+      if (hidden.length)
+        throw new IpbError("IPB-EXP-003", {
+          detail: "rows of a mapped table are hidden by branch from the export",
+          meta: { reason: "export_rows_hidden", tables: hidden },
+        });
       for (const name of entities) {
         const e = map.entities[name];
         if (!e) throw new Error(`entity ${name} is not in ${map.map_version}`);
