@@ -13,6 +13,7 @@ import { assertNavTree } from "./nav-checks.js";
 import { LinkMenu, type LinkMenuSection } from "./link-menu.js";
 import { ModuleSwitcherMenu, type ModuleSwitcherProps } from "./nav-client.js";
 import { NavLabel, newTabLink } from "./nav-label.js";
+import { TabLine } from "./tab-line.js";
 import {
   currentNavModule,
   isNavGroup,
@@ -202,7 +203,7 @@ export function PageTabs({
         className="ibx-pagetabs ibx-pagetabs--line"
         aria-label={t.t("ui.nav.page_tabs", { module: at.module.label })}
       >
-        <ul className="ibx-pagetabs__list">{items(line)}</ul>
+        <TabLine current={line.find((p) => p.current)?.id}>{items(line)}</TabLine>
         {more.length ? (
           <LinkMenu
             id={`${id}-more`}
