@@ -235,6 +235,12 @@ describe("R1-D-68 the Operations Hub provisioning adapter (PR-LDC-11)", () => {
       [{}, { source: "urn:infrabyx:finbyx:tnt_x" }, "source"],
       [{}, { type: "in.infrabyx.ops.TenantSuspended.v1" }, "type"],
       [{}, { legalbasis: undefined, consentref: "cns_1" }, "legalbasis"],
+      [
+        { first_admin_email: undefined, second_admin_email: "second@acme.example" },
+        { legalbasis: undefined, consentref: "cns_1" },
+        "legalbasis",
+      ],
+      [{ second_admin_email: "not an address" }, {}, "payload"],
     ] as const) {
       const s = await signed(event(data, over));
       expect(await code(adapter.receive(s.e, s.jws))).toBe(`IPB-API-005:${reason}`);
