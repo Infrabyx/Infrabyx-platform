@@ -4158,3 +4158,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (a charge that nobody explains):** the clause and the notice are required, and each version stays.
 - **T (an old version arrives late and brings back a reversed charge):** the highest version counts, whatever the order.
 - **D (one side changes before the other):** an unsigned transfer message is refused until the lender signs. The note asks both products to change on the same day; no real data exists yet.
+
+### 3.394 The signed file before everybody has signed (PR-LD-59; R1-D-716)
+
+- **S (a signature is shown as somebody else's):** the certificate and the place in the file come from signatures bound to the bytes they cover. They are tied to people by the envelope's order or by distinct signing times, and only when there are exactly as many as people who have signed. Else the call refuses and writes nothing.
+- **T (a signature made between the status and the file):** the status is read first, so there is one signature too many and the call refuses.
+- **R (a half-signed file is used as the signed document):** it is a call of its own; the answer carries `state` and those who are still to sign. `downloadSigned` refuses until everybody has signed, as before.
+- **I (one more copy of a regulated file):** it is written as the signed file is: `REGULATED`, under the tenant's key when the product names it, and never logged.
+- **D (a product asks again and again):** each call writes a file that is locked for years. The guide says to call once after each signature.
+- **Accepted:** the names in the certificates are not checked against the signers' names. The product does that with `signerCertificate.subjectCommonName`.

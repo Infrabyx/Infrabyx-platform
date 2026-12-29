@@ -763,6 +763,39 @@ export function esignFakeStorageCases(
     for (const s of signers) p.sign(envelopeId, s.ref);
     return envelopeId;
   };
+  const soFar: ContractCase<FakeEsign> = {
+    name: "@IPB-01-15 PR-LD-59 the file so far holds each signature as it is made, and says whose it is",
+    method: "downloadSignedSoFar",
+    async run(p) {
+      const people = two.map((s) => ({ ...s, ref: `${s.ref}_so_far` }));
+      const doc = await put(minimalPdf());
+      const { envelopeId } = await p.createEnvelope(doc, people, "parallel", []);
+      await p.sendForSignature(envelopeId);
+      await expect(p.downloadSignedSoFar(envelopeId)).rejects.toMatchObject({
+        meta: { reason: "not_signed" },
+      });
+      p.sign(envelopeId, people[1]!.ref);
+      const first = await p.downloadSignedSoFar(envelopeId);
+      expect(first).toMatchObject({ state: "partially_signed", waitingFor: [people[0]!.ref] });
+      const one = (await storage.get(first.storageKey)).body;
+      expect(first.signatures.map((s) => [s.signerRef, s.inFile])).toEqual([
+        [people[1]!.ref, { number: 1, bytes: one.length, sha256: first.sha256 }],
+      ]);
+      p.sign(envelopeId, people[0]!.ref);
+      const done = await p.downloadSigned(envelopeId);
+      const at = done.signatures.find((s) => s.signerRef === people[1]!.ref)!.inFile!;
+      const whole = (await storage.get(done.storageKey)).body;
+      expect(sha256Hex(whole.subarray(0, at.bytes))).toBe(first.sha256);
+      expect((await p.downloadSignedSoFar(envelopeId)).state).toBe("completed");
+      const other = await p.createEnvelope(doc, people, "parallel", []);
+      await p.sendForSignature(other.envelopeId);
+      p.sign(other.envelopeId, people[0]!.ref);
+      p.decline(other.envelopeId, people[1]!.ref);
+      await expect(p.downloadSignedSoFar(other.envelopeId)).rejects.toMatchObject({
+        meta: { reason: "envelope_closed" },
+      });
+    },
+  };
   const keyRef = opts.keyRef;
   const unknownKeyRef = opts.unknownKeyRef ?? "lender:contract_unknown";
   // Own signer references, so the fake's chain keys (envelope and signer) never meet the other
@@ -841,6 +874,7 @@ export function esignFakeStorageCases(
       ]
     : [];
   return [
+    soFar,
     ...named,
     {
       name: "@IPB-01-15 PR-UDF-070 the signed PDF and each signer's chain go to STORAGE (REGULATED, IPB-01-27 keys, SHA-256 of the bytes)",

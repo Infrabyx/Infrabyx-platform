@@ -238,6 +238,7 @@ export {
 } from "./document-jws.js";
 export {
   verifyPadesSignatures,
+  padesSignatureRevisions,
   padesSignerCertificates,
   customTrustStore,
   CCA_INDIA_TRUST,
