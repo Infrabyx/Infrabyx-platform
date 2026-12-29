@@ -31,7 +31,8 @@ let first: DrillReport;
 const copies: string[] = [];
 const files = new MemoryStorage();
 const prefix = "tenant/tnt_a/";
-const keys = Array.from({ length: 5 }, () => `${prefix}letters/${ulid()}.pdf`);
+// Two ids made in the same millisecond may come in either order, and the drill lists by name.
+const keys = Array.from({ length: 5 }, () => `${prefix}letters/${ulid()}.pdf`).sort();
 
 /** The tools of the server's own version, from its image. */
 const tool = (name: string) => [
