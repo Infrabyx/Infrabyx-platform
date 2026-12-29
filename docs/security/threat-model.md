@@ -4467,3 +4467,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (the test button as a hammer):** one call to a vendor in ten seconds; the product checks the role.
 - **R (the same thing done, or paid, twice at two vendors):** a failed call stays with its vendor. The KYC router asks who has a key before it reads the choice, so a retry goes back there although the choice has changed. A second step needs the first vendor's name.
 - **S (a green test of a vendor that nobody asked):** the page says that this vendor answers no test.
+
+### 3.429 A file of entries for TallyPrime (`contracts`, `connectors`; R1-D-764)
+
+- **T (text that breaks out of its field):** every name and narration is escaped, control characters and signs that XML cannot carry are refused, and all other characters are written as numbers. A test reads the file back with the agent's strict reader.
+- **T (books that do not balance, or an entry twice):** each voucher is checked to the paisa, one journal and one id cannot be in the file twice, and each voucher has the agent's own id. TallyPrime's behaviour on a second import comes from its help pages and is still to be tried (#128).
+- **R (who loaded it):** the file has a SHA-256, and `PreparedFiles` records the person. The platform cannot see what TallyPrime did with it.
+- **I (a file with names and amounts on a desk):** it is the product's own export, under its own roles. The function keeps nothing.
+- **E (an agent that writes books):** refused, as for a posting.

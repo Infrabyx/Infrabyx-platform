@@ -4,3 +4,4 @@ export * from "./agents.js";
 export * from "./gateway.js";
 export * from "./sink.js";
 export { assertTenantCaller } from "./shared.js";
+export * from "./file.js";

@@ -3,8 +3,8 @@
 //
 // Request and answer shapes follow Tally's documentation as far as it could be read from the build
 // session (Tally Help "XML Integration", "Case Study I – XML Request and Response Formats", "Import
-// Data – FAQ"; search snippets of help.tallysolutions.com, 18 Nov 2026; the site itself was not
-// reachable): an ENVELOPE with HEADER and BODY; vouchers imported through "Import Data" /
+// Data – FAQ"; first from search snippets, 18 Nov 2026; the voucher itself then compared with the site,
+// 29 Dec 2026): an ENVELOPE with HEADER and BODY; vouchers imported through "Import Data" /
 // "Vouchers" with SVCURRENTCOMPANY; an import answers CREATED, ALTERED, ERRORS and LINEERROR; a
 // collection is exported with its own TDL definition and a FILTER. Every shape here is
 // [VERIFY with a TallyPrime sandbox company, OWNER-QUESTIONS #128], so the reader is tolerant of
@@ -16,16 +16,11 @@
 // found absent, and the vouchers a lookup returns are filtered again here by exact `REMOTEID`, in
 // case TallyPrime ignored the filter.
 import type { JournalEntry, TallyReasonCode } from "@infrabyx/contracts/ports";
-import { isoDate, paiseToRupees, rupeesToPaise, tallyDate } from "./amounts.js";
+import { REMOTE_ID, tallyImportXml, tallyVoucherXml } from "@infrabyx/contracts/tally-voucher";
+import { isoDate, rupeesToPaise, tallyDate } from "./amounts.js";
 import { el, field, findAll, first, parseXml, XmlError, type XmlElement } from "./xml.js";
 
-export const REMOTE_ID = /^ipb:[A-Za-z0-9_.:-]{8,128}:[A-Za-z0-9_./:-]{1,64}$/;
-/** The `REMOTEID` of one voucher of a journal. */
-export const remoteIdOf = (journalId: string, reference: string): string => {
-  const r = `ipb:${journalId}:${reference}`;
-  if (!REMOTE_ID.test(r)) throw new RangeError("not a remote id");
-  return r;
-};
+export { REMOTE_ID, remoteIdOf } from "@infrabyx/contracts/tally-voucher";
 
 export type FetchLike = (
   url: string,
@@ -205,57 +200,9 @@ export class TallyClient {
 
   /** Creates one voucher (never alters or deletes). */
   async create(company: string, remoteId: string, entry: JournalEntry): Promise<ImportAnswer> {
-    const lines = entry.lines.map((l) =>
-      el(
-        "ALLLEDGERENTRIES.LIST",
-        null,
-        el("LEDGERNAME", null, l.ledger),
-        el("ISDEEMEDPOSITIVE", null, l.side === "debit" ? "Yes" : "No"),
-        el("AMOUNT", null, paiseToRupees(l.amountPaise, l.side === "debit")),
-        ...(l.costCentre
-          ? [
-              el(
-                "CATEGORYALLOCATIONS.LIST",
-                null,
-                el("CATEGORY", null, "Primary Cost Category"),
-                el(
-                  "COSTCENTREALLOCATIONS.LIST",
-                  null,
-                  el("NAME", null, l.costCentre),
-                  el("AMOUNT", null, paiseToRupees(l.amountPaise, l.side === "debit")),
-                ),
-              ),
-            ]
-          : []),
-      ),
-    );
-    const voucher = el(
-      "VOUCHER",
-      { REMOTEID: remoteId, VCHTYPE: entry.voucherType, ACTION: "Create" },
-      el("DATE", null, tallyDate(entry.date)),
-      el("VOUCHERTYPENAME", null, entry.voucherType),
-      el("REFERENCE", null, entry.reference),
-      ...(entry.narration ? [el("NARRATION", null, entry.narration)] : []),
-      ...lines,
-    );
     let doc: XmlElement;
     try {
-      doc = await this.request(
-        envelope(
-          { TALLYREQUEST: "Import Data" },
-          el(
-            "IMPORTDATA",
-            null,
-            el(
-              "REQUESTDESC",
-              null,
-              el("REPORTNAME", null, "Vouchers"),
-              el("STATICVARIABLES", null, el("SVCURRENTCOMPANY", null, company)),
-            ),
-            el("REQUESTDATA", null, el("TALLYMESSAGE", null, voucher)),
-          ),
-        ),
-      );
+      doc = await this.request(tallyImportXml(company, [tallyVoucherXml(remoteId, entry)]));
     } catch (e) {
       // Sent, but the answer is lost or unreadable: the read-back decides.
       if (e instanceof TallyUnavailable) return { kind: "lost" };

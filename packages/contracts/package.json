@@ -104,6 +104,14 @@
       "types": "./dist/calendar.d.ts",
       "default": "./dist/calendar.js"
     },
+    "./amount-words": {
+      "types": "./dist/amount-words.d.ts",
+      "default": "./dist/amount-words.js"
+    },
+    "./tally-voucher": {
+      "types": "./dist/tally-voucher.d.ts",
+      "default": "./dist/tally-voucher.js"
+    },
     "./incident": {
       "types": "./dist/incident.d.ts",
       "default": "./dist/incident.js"

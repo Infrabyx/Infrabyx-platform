@@ -48,7 +48,7 @@ This list is the state of the order. Whoever takes the session lock goes on with
 
 ## Group D: later topics
 
-Amounts in Indian words and the Tally file are built. Microsoft 365, the frame of a phone app, and labour rules with payroll get a plan of one page each and no code until a second product needs it. All open.
+Amounts in Indian words and the Tally file are built. Microsoft 365, the frame of a phone app, and labour rules with payroll get a plan of one page each and no code until a second product needs it. **All done** (R1-D-763 to R1-D-765; the plans are in `docs/plans/`).
 
 ## Limits
 
