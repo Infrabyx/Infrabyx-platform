@@ -350,6 +350,8 @@ describe("@IPB-01-15 IDENTITY hermetic leg: zitadel v4.19.5", () => {
             meta: { reason: "tenant_mismatch" },
           });
           expect(await p.findUser!({ ...found, email: `no-${user}` })).toBeUndefined();
+          expect(await p.tenantOf!(found.email)).toEqual({ tenantId: "tnt_a", id });
+          expect(await p.tenantOf!(`no-${user}`)).toBeUndefined();
           await p.setPassword(user, generateSeedPassword(), false);
           expect(await p.findUser!(found)).toMatchObject({ passwordPending: false });
         },

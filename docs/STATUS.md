@@ -96,6 +96,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **What a borrower asks of the lender, and the signed answers** (#386, R1-D-697): service requests, the revocation of a mandate, completed due
   diligence, requests under the data protection law and the reply to a complaint, in `REQUEST_EVENTS` (guide §7uu).
 - **IBM Plex Sans on a paper** (#383, R1-D-698): `look.face: "plex"`, four small files with the licence text, the rupee sign checked (guide §7qq).
+- **PR-LDC-93 and PR-LD-57** (R1-D-707): another address for an account, the tenant of an address, and the checksum in `listOwn` (guide §7zz).
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover

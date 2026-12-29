@@ -4118,6 +4118,15 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.390 The address of an account, and the checksum of an archive (PR-LDC-93, PR-LD-57; R1-D-707)
+
+- **S, E (an account moved to an address of somebody else):** the port cannot see the proof. The product proves the new address with a code or a one-time link first, tells the old one and writes its ledger. Another tenant's account is refused, and so is an account whose address a linked provider, a directory or SCIM keeps.
+- **S (the old address still opens the account):** user name and address change together and are read back. A realm that keeps names fixed refuses, and nothing is changed.
+- **S (two accounts with one address):** address and user name are looked up first, in every tenant, and Keycloak's own refusal of a double one is taken as the same answer.
+- **I (`tenantOf` tells who is a customer of whom):** the answer goes to the server alone. The guide asks for one sentence and one time for every case and for a limit of tries. An account that is switched off gives nothing.
+- **I (the checksum of an archive):** only the person who asked for the archive reads it, and `download` gave it already.
+- **Accepted:** sessions stay open after a change of address; the person proved the address inside one of them.
+
 ### 3.385 A lender's role in place of an access key (PR-UDF-166 (2), #385; R1-D-699)
 
 - **S (another customer has the platform use this lender's bucket):** the role asks for an external id that the platform made for this one target, 256 random bits. `testWrite` asks for the role without it and refuses the target if AWS gives it.

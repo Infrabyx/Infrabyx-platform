@@ -4512,7 +4512,7 @@ await identity.resetFactors?.({ sub, tid }, { roles }); // { removed, sessionsEn
   - `last_factor`: nothing would be left to sign in with. Set a temporary password first.
   - After an error call it again. Factors that are gone already are no error.
 - **Zitadel** has no `resetFactors`; the call is absent, so refuse with a message of your own.
-- **LawDocsComply:** `sign-in-accounts.ts` can go. Your `holder(email)`, which asks for the tenant of an address, stays yours: the port names no other tenant.
+- **LawDocsComply:** `sign-in-accounts.ts` can go. Your `holder(email)`, which asks for the tenant of an address, is `tenantOf` now (§7zz).
 
 ## 7oo. Two answers that are not 500, seven shapes, and the risk feed (minor of `contracts`, `connectors`, `fakes`, `testing`; PR-UDF-168, 164, 163, PR-OH-46; R1-D-688)
 
@@ -4736,6 +4736,27 @@ const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one
 - **A yes agrees to conciliation only.** It is no consent to arbitration, no admission and no settlement.
 - **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
 - **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
+
+## 7zz. The address of an account, and the checksum of an archive (minor of `contracts`, `connectors`, `export`; PR-LDC-93, PR-LD-57; R1-D-707)
+
+No migration, no setting. One choice in your staff realm, if you want `changeEmail`.
+
+**Another address for an account: `identity.changeEmail({ sub, tid }, email)`**
+
+- **First, in your realm:** `emailAsUsername: true` in the spec for `applyRealm`, and apply the realm again. The user name then is the address. An account that somebody made by hand under another name signs in with its address only from then on. Accounts made by `createUser` have the address as their name already.
+- **Prove the new address before you call it,** with a code or a one-time link. The call stores it as verified.
+- **Afterwards** the person signs in with the new address and not with the old one. Password, factors and sessions stay. **Tell the old address,** and write the change in your ledger.
+- **Refused with `IPB-IDN-001` and `meta.reason`:** `tenant_mismatch`, `address_in_use` (in any tenant), `linked_provider` (a linked provider, a directory or SCIM keeps the address; it is changed there) and `address_invalid`. Do not tell the person that somebody else has the address: say that it cannot be used.
+- `IPB-PORT-001` means that the realm was not applied with the choice above. Nothing was changed.
+
+**Whose organisation is an address: `identity.tenantOf(email)`**
+
+- For a forgotten password, where nobody has named an organisation. It gives `{ tenantId, id }`, or nothing when nobody has the address, the account is switched off or it has no tenant.
+- **The answer is for your server alone.** Whoever asks reads the same sentence, after the same time, in every case: do the work after you have answered. Keep your limit of tries.
+
+**Zitadel** has `tenantOf` and no `changeEmail`; the call is absent.
+
+**The checksum of a person's archives:** `listOwn()` gives `archive.sha256`, the checksum of the file as it is downloaded, in lower-case hex. It stays after the archive is deleted, so an old file can still be compared.
 
 ## 7uu. What a borrower asks of the lender, and the answers (minor of `contracts`, `fakes`, `testing`; PR-068, 069, 070, 072, 075; R1-D-697)
 
