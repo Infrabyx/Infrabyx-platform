@@ -1,6 +1,6 @@
 # Four later topics: a proposal for the owner
 
-29 December 2026. Nothing here is built, and nothing is decided. The order asks for one page (R1-D-736).
+29 December 2026. Nothing here is built. **The owner's answer of the same day (#396):** 1a, then 1b, after C1 to C6 and #381. The other three wait for the owner's word after the first go-lives.
 
 | Topic                       | What the products have today                                                                                                                                        | Proposal                                                                              | Size                              |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------- |
