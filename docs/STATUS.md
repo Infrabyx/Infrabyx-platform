@@ -130,7 +130,6 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-62** (R1-D-733): the number and the title of a PDF never read as a number of a person (guide §7ot).
 - **PR-LD-63** (R1-D-734): an image holds Node.js and six Debian packages in place of 88, no shell, and the versions of the lock file; seven waivers go (guide §7ou; threat model 3.405).
 - **PR-UDF-169** (R1-D-717): files that live for 1 to 30 days, built with the owner's five conditions and off (guide §7og; threat model 3.395). Migration `connectors/0031`. Turning it on for a product needs the owner's own yes.
-- **PR-LD-64** (R1-D-731): `@temporalio/*` 1.28.0, a security update with rustls 0.23.48 (guide §7or).
 - **C1, security headers** (R1-D-723; `docs/phases/R1-security-headers-plan.md`; guide §7oj; threat model 3.398): one function for a page, one for an API and a test for every product. The four reference apps use them.
 - **C5, working days** (R1-D-724; `docs/phases/R1-working-days-plan.md`; guide §7ok; threat model 3.399): lists of holidays as two empty settings, "n working days", the last day of a period and day counts, in `@infrabyx/contracts/calendar`.
 
