@@ -1,5 +1,13 @@
 # @infrabyx/contracts
 
+## 1.113.0
+
+### Minor Changes
+
+- 5e8b2ee: Only `AUDIT` and `REGULATED` need a bucket with a lock. `health()` of the S3 adapter no longer asks for one on the other classes, a write with a retention date to a bucket without a lock is refused with `IPB-STOR-004`, and a web snapshot with `retainUntil` goes to `REGULATED` when no class is named (PR-085, R1-D-694).
+- 5e8b2ee: `ADRInvitationAnswered`, the borrower's signed answer to an invitation to conciliate, with `adrInvitationAnswerAgain`, and the optional `answer_by` of a referral. A borrower's product on an older release refuses a referral with `answer_by`, so update it first (PR-086, R1-D-694).
+- f46818f: `REQUEST_EVENTS`: what a borrower asks of the lender through an LSP and the lender's signed answers, by version 1.6 of the Ecosystem Specification (service requests, the revocation of a mandate, completed due diligence, requests under the data protection law, and the borrower's reply to a complaint). `FakeLender` takes and answers them.
+
 ## 1.112.0
 
 ### Minor Changes

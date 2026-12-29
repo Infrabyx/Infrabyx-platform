@@ -1,5 +1,20 @@
 # @infrabyx/export
 
+## 1.31.0
+
+### Minor Changes
+
+- 7a1ec5a: `look: { face: "plex" }` sets a PDF in the drawing of IBM Plex Sans, in regular, bold and italic, with the rupee sign (PR-LDC-90, question #383; R1-D-698). The four files and IBM's licence text are in the package; inside a PDF the font is called "Infrabyx Paper Sans", because the licence keeps the name "Plex" for the unchanged font. In HTML the page brings the font with it. A DOCX only names IBM Plex Sans. Nothing changes for a paper that does not ask for it. New type: `PaperFace`.
+
+### Patch Changes
+
+- Updated dependencies [5e8b2ee]
+- Updated dependencies [5e8b2ee]
+- Updated dependencies [f46818f]
+  - @infrabyx/contracts@1.113.0
+  - @infrabyx/crypto@1.25.1
+  - @infrabyx/tenancy@1.59.2
+
 ## 1.30.0
 
 ### Minor Changes
