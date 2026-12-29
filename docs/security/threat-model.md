@@ -4109,3 +4109,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a lock is taken away from evidence):** `AUDIT` and `REGULATED` keep it. The policy tests of the three clouds name exactly which buckets have one, and `health()` is `down` when one of these two has none.
 - **S and R (an answer that the borrower did not give):** the message is signed, and an unsigned or wrongly signed one is refused. It names the person, the time and the version of the words they saw. Silence is never sent. A second, different answer is refused, so a later message cannot turn a no into a yes.
 - **I (more than the answer travels):** references only; personal data in any field is refused, as in the other dispute events.
+
+### 3.384 What a borrower asks of the lender, and the answers (#386; R1-D-697)
+
+- **S and T (a forged answer):** a false `CANCEL` stops a borrower's payments, and a false "due diligence done" lifts a limit that the KYC Directions set. Both are signed, as are the other answers and the data protection request. `mandateRevocationAllows` binds the answer to the mandate and the moment of the request, so an old `CANCEL` does not serve for a later request.
+- **I (personal data in transit):** requests and answers hold references, and personal data in any field is refused. `CustomerDueDiligenceCompleted` takes no unknown field at all. The complaint is the borrower's own record and holds their words, as before.
+- **T (a payment link in the lender's name):** a link in the lender's words is refused.
+- **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
+- **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).

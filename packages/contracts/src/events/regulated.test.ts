@@ -2,20 +2,28 @@ import { describe, expect, it } from "vitest";
 import { REGULATED_MESSAGE_EVENTS, isRegulatedMessage } from "./regulated.js";
 
 describe("regulated messages (Ecosystem Spec §3.6; G5)", () => {
-  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 names once each", () => {
-    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(61);
-    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(61);
+  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 + 4 names once each", () => {
+    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(65);
+    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(65);
+  });
+  it("R1-D-697 adds the lender's answers and the data protection request (v1.6, #386)", () => {
+    expect(REGULATED_MESSAGE_EVENTS.slice(-4)).toEqual([
+      "ServiceRequestAnswered",
+      "MandateRevocationAnswered",
+      "CustomerDueDiligenceCompleted",
+      "DataPrincipalRequest",
+    ]);
   });
   it("R1-D-694 adds the borrower's answer to an invitation to conciliate (v1.6, PR-086)", () => {
-    expect(REGULATED_MESSAGE_EVENTS.at(-1)).toBe("ADRInvitationAnswered");
+    expect(REGULATED_MESSAGE_EVENTS.at(-5)).toBe("ADRInvitationAnswered");
     expect(isRegulatedMessage("in.infrabyx.adr.ADRInvitationAnswered.v1")).toBe(true);
   });
   it("R1-D-350 adds DisbursementFailed (PR-053, owner-approved 29 Nov 2026)", () => {
-    expect(REGULATED_MESSAGE_EVENTS.at(-2)).toBe("DisbursementFailed");
+    expect(REGULATED_MESSAGE_EVENTS.at(-6)).toBe("DisbursementFailed");
     expect(isRegulatedMessage("in.infrabyx.servicing.DisbursementFailed.v1")).toBe(true);
   });
   it("R1-D-236 adds v1.6's execution pack and cooling-off exit answer (PR-047, owner-approved)", () => {
-    expect(REGULATED_MESSAGE_EVENTS.slice(-4, -2)).toEqual([
+    expect(REGULATED_MESSAGE_EVENTS.slice(-8, -6)).toEqual([
       "ExecutionPackIssued",
       "CoolingOffExitAnswered",
     ]);

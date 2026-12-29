@@ -39,6 +39,10 @@ import {
   adrSubject,
   type AdrAnswerEventName,
   type AdrEventName,
+  REQUEST_EVENTS,
+  REQUEST_EVENTS_SCHEMA_VERSION,
+  requestSubject,
+  type RequestEventName,
   EcosystemEnvelope,
   LOAN_EVENTS,
   LOAN_EVENTS_SCHEMA_VERSION,
@@ -112,6 +116,9 @@ export type LenderUnderTest = Pick<
       | "disputeEvent"
       | "takeInvitationAnswer"
       | "invitationAnswers"
+      | "takeRequest"
+      | "requests"
+      | "answerRequest"
     >
   >;
 
@@ -197,6 +204,16 @@ export function lspDisputeEvent(
   o: { tenantId?: string; at?: Date; seq?: number } = {},
 ): EcosystemEnvelope {
   return lspEnvelope(ADR_ANSWER_EVENTS[name].type, adrSubject(data), ADR_SCHEMA_VERSION, data, o);
+}
+
+/** As `lspEvent`, for what a borrower asks of the lender (`REQUEST_EVENTS`; R1-D-697). */
+export function lspRequestEvent(
+  name: RequestEventName,
+  data: Record<string, unknown>,
+  o: { tenantId?: string; at?: Date; seq?: number } = {},
+): EcosystemEnvelope {
+  const { type } = REQUEST_EVENTS[name];
+  return lspEnvelope(type, requestSubject(data), REQUEST_EVENTS_SCHEMA_VERSION, data, o);
 }
 
 function lspEnvelope(
@@ -1511,6 +1528,118 @@ export function lenderContractCases(
           expect(l.invitationAnswers().map((a) => [a.answer, a.answered_at])).toEqual([
             ["YES", data.answered_at],
             ["YES", afterwards],
+          ]);
+      },
+    },
+    {
+      name: "a borrower's requests are taken once and answered signed; an unsigned data request, a changed one and an unknown loan are refused",
+      async run(l) {
+        if (!l.takeRequest || !l.answerRequest) return;
+        const { applicationId } = await executed(l, "APP-REQ-1");
+        const { loanId } = await l.disburse(applicationId);
+        const at = new Date().toISOString();
+        const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
+        const id = sha256Hex(`req:${loanId}`).slice(0, 12);
+        const refuse = (sent: Promise<unknown>, reason: string) =>
+          expect(sent, reason).rejects.toMatchObject({ reason });
+        const service = {
+          request_id: `srq_${id}`,
+          loan_id: loanId,
+          type: "FORECLOSURE_QUOTE",
+          requested_at: at,
+          input: { on_date: later.slice(0, 10) },
+          respond_by: later,
+        };
+        const revoke = { lsp_mandate_ref: `mnd_${id}`, loan_id: loanId, requested_at: at };
+        const says = {
+          grievance_id: `grv_${id}`,
+          seq: 1,
+          kind: "NOT_SATISFIED",
+          text: "The charge is still on my account.",
+          at,
+        };
+        const answered = {
+          request_id: service.request_id,
+          outcome: "ANSWERED",
+          message: "The quote is in your documents. It is good for seven days.",
+          document_ids: [`doc_${id}`],
+          answered_at: later,
+        };
+        await refuse(l.answerRequest("ServiceRequestAnswered", answered), "request_unknown");
+        for (const [name, data, other] of [
+          ["ServiceRequestRaised", service, { type: "STATEMENT" }],
+          ["MandateRevocationRequested", revoke, { umrn: `UMRN${id.toUpperCase()}` }],
+          ["GrievanceBorrowerResponded", says, { kind: "ACCEPTED" }],
+        ] as const) {
+          for (let i = 0; i < 2; i++) await l.takeRequest(lspRequestEvent(name, data));
+          const changed = lspRequestEvent(name, { ...data, ...other });
+          await refuse(l.takeRequest(changed), "idempotency_conflict");
+        }
+        const elsewhere = { ...service, request_id: "srq_other", loan_id: "loan_unknown_1" };
+        await refuse(
+          l.takeRequest(lspRequestEvent("ServiceRequestRaised", elsewhere)),
+          "loan_unknown",
+        );
+        // An answer is the lender's own to send.
+        await refuse(
+          l.takeRequest(lspRequestEvent("ServiceRequestAnswered", answered)),
+          "wrong_type",
+        );
+
+        await verified(l, await l.answerRequest("ServiceRequestAnswered", answered));
+        await verified(
+          l,
+          await l.answerRequest("MandateRevocationAnswered", {
+            lsp_mandate_ref: revoke.lsp_mandate_ref,
+            requested_at: at,
+            outcome: "CANCEL",
+            answered_at: later,
+          }),
+        );
+        await verified(
+          l,
+          await l.answerRequest("CustomerDueDiligenceCompleted", {
+            application_id: applicationId,
+            kyc_level: "FULL_CDD",
+            method: "V_CIP",
+            completed_at: at,
+          }),
+        );
+
+        const data = {
+          request_id: `dpr_${id}`,
+          type: "ERASURE",
+          party_ref: `pty_${id}`,
+          scope: ["LOAN_RECORDS"],
+          received_at: at,
+          forwarded_at: at,
+          due: later.slice(0, 10),
+        };
+        const event = lspRequestEvent("DataPrincipalRequest", data);
+        await refuse(l.takeRequest(event), "signature-invalid");
+        await refuse(
+          l.takeRequest(event, await lspSigner("fake-lsp-1").sign(event)),
+          "signature-invalid",
+        );
+        if (o.lsp) {
+          await l.takeRequest(event, await o.lsp.sign(event));
+          for (const status of ["ACCEPTED", "REFUSED"])
+            await verified(
+              l,
+              await l.answerRequest("DataPrincipalRequest", {
+                request_id: data.request_id,
+                status,
+                ...(status === "REFUSED" ? { reason: "The law asks us to keep it." } : {}),
+                at: later,
+              }),
+            );
+        }
+        if (l.requests)
+          expect(l.requests().map((e) => e.type.split(".")[3])).toEqual([
+            "ServiceRequestRaised",
+            "MandateRevocationRequested",
+            "GrievanceBorrowerResponded",
+            ...(o.lsp ? ["DataPrincipalRequest"] : []),
           ]);
       },
     },
