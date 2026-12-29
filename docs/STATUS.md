@@ -109,6 +109,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-OH-47** (R1-D-713): letters without `lodash`, and a check in `verify` that no library asks for a package it does not list (guide §7od).
 - **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
 - **PR-LD-59** (R1-D-716): the file as it stands after each signature, and whose signature is which (guide §7of; threat model 3.394). To be proven with the providers' test accounts.
+- **PR-OH-48** (R1-D-718): a plan only (`docs/phases/R1-one-product-asks-another-plan.md`). The sign-in of a machine waits for question #391.
 - **The owner's answers of 29 December, 12:40 IST** (R1-D-714): #387 to #390 yes, #390 with five conditions and off; four new requests; the
   release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 
