@@ -1,5 +1,25 @@
 # @infrabyx/config
 
+## 1.54.0
+
+### Minor Changes
+
+- 62cef3b: Two settings, both empty: `org.calendar.days.{calendar}` for a list of holidays and `org.calendar.entity` for the lists of a company; `calendarFor` reads them (C5, R1-D-724; guide §7ok).
+- f0e17b9: A bucket class `TRANSIENT` for regulated files that are needed for 1 to 30 days, and `TransientFiles` (`@infrabyx/connectors/transient`), which notes why a file may lie there, asks for a legal hold before every removal, copies a held file to `REGULATED` first and ends the life of the others (PR-UDF-169; R1-D-717; guide §7og). Off: it takes no file before the owner's decision for a product. Migration `connectors/0031`.
+- 62cef3b: `@infrabyx/config/security-headers` (C1, R1-D-723): `pageSecurity` gives a page its nonce, content policy and security headers, `apiSecurityHeaders` is the same for an API, and `checkSecurityHeaders` is a test that every product can run against its started app. Nothing changes until you call them (guide §7oj).
+- 786f7d8: `pol.grievance.intermediary_resolve_days` is 7, no longer 15, and `pol.grievance.intermediary_removal_hours` (36) is new; both are locked to the IT Rules, 2021, as amended from 20 Feb 2026 (PR-LD-60, R1-D-732; guide §7os). Two more periods of the same rules have a key that may be shortened and never made longer: `pol.grievance.intermediary_order_hours` (3) and `pol.grievance.intermediary_urgent_removal_hours` (2). A `REGULATORY_FLOOR` number can now carry `lawLines`: each period a law has set, with its first day and source; the registry answers with the line in force (R1-D-737).
+
+### Patch Changes
+
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+  - @infrabyx/contracts@1.115.0
+  - @infrabyx/crypto@1.27.0
+
 ## 1.53.0
 
 ### Minor Changes

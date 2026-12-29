@@ -1,5 +1,17 @@
 # @infrabyx/ui
 
+## 1.35.3
+
+### Patch Changes
+
+- a00a144: `<PageTabs shown={n}>`: on a phone the open tab no longer lies over the tab beside it. The line opens at the open tab, and brings it into sight again when its letters grow (PR-LDC-94; R1-D-715; guide §7oe). Nothing reads `--pagetabs-ground` any more.
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+  - @infrabyx/contracts@1.115.0
+
 ## 1.35.2
 
 ### Patch Changes
