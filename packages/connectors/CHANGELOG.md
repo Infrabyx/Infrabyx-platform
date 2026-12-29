@@ -1,5 +1,30 @@
 # @infrabyx/connectors
 
+## 1.80.0
+
+### Minor Changes
+
+- a00a144: ESIGN: `downloadSignedSoFar` gives the file with the signatures it has now, before everybody has signed, and `SignatureRecord.inFile` says which signature in the file is whose, with the file's length and SHA-256 right after it (PR-LD-59; R1-D-716; guide §7of). `padesSignatureRevisions` of `@infrabyx/crypto` reads the same from any signed PDF. Not proven with a provider yet.
+- f0e17b9: A bucket class `TRANSIENT` for regulated files that are needed for 1 to 30 days, and `TransientFiles` (`@infrabyx/connectors/transient`), which notes why a file may lie there, asks for a legal hold before every removal, copies a held file to `REGULATED` first and ends the life of the others (PR-UDF-169; R1-D-717; guide §7og). Off: it takes no file before the owner's decision for a product. Migration `connectors/0031`.
+- 62cef3b: `TenantProvisionedData` takes an optional `second_admin_email`, with the same checks as `first_admin_email` (R1-D-737; guide §7z).
+
+### Patch Changes
+
+- 46631e1: Security: `@temporalio/*` 1.28.0, whose native part holds rustls 0.23.48 (PR-LD-64, R1-D-731; guide §7or).
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [786f7d8]
+  - @infrabyx/contracts@1.115.0
+  - @infrabyx/crypto@1.27.0
+  - @infrabyx/config@1.54.0
+  - @infrabyx/tenancy@1.60.1
+
 ## 1.79.0
 
 ### Minor Changes
