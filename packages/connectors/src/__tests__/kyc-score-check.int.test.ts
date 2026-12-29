@@ -300,4 +300,13 @@ describe("connectors.kyc_score_check (PR-UDF-044, threat model §3.140)", () => 
     expect(findAadhaarLike(rows, { letters: "join" })).toEqual([]);
     expect((await ledger("tnt_b")).length).toBeGreaterThan(2);
   });
+
+  it("tells the router who took a key, for this tenant and method only (R1-D-760)", async () => {
+    const s = store();
+    await s.reserve(req({ idempotencyKey: "score-key-by" }));
+    expect(await s.adapterOf("tnt_a", "liveness", "score-key-by")).toBe("idfy-kyc");
+    expect(await s.adapterOf("tnt_a", "face_match", "score-key-by")).toBeUndefined();
+    expect(await s.adapterOf("tnt_b", "liveness", "score-key-by")).toBeUndefined();
+    expect(await s.adapterOf("tnt_a", "liveness", "score-key-new")).toBeUndefined();
+  });
 });

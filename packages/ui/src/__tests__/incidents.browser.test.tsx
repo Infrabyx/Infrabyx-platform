@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The operators' screens in a real browser: incidents (PR-FBX-111) and the reset of second factors
-// (R1-D-661): no axe finding and no sideways scrolling, on a
+// The operators' screens in a real browser: incidents (PR-FBX-111), the reset of second factors
+// (R1-D-661) and the page "Connections" (R1-D-760): no axe finding and no sideways scrolling, on a
 // desktop and on a phone.
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,10 +14,13 @@ import type {
 } from "@infrabyx/contracts/provider-incident";
 import type { CustomerFactorDeskRequest } from "@infrabyx/contracts";
 import {
+  ConnectionChoiceForm,
+  ConnectionsPage,
   CustomerFactorResetPage,
   CustomerFactorResetsPage,
   IncidentNoticesPage,
   messages,
+  type ConnectionView,
   ProviderIncidentForm,
   ProviderIncidentNoticeForm,
   ProviderIncidentNoticeReview,
@@ -134,6 +137,42 @@ const resetPage = (request: CustomerFactorDeskRequest, over: object = {}) => (
     {...over}
   />
 );
+const connections: ConnectionView[] = [
+  {
+    service: "credit_bureau",
+    chosen: true,
+    inUse: "cibil",
+    vendors: [
+      { adapter: "cibil", name: "TransUnion CIBIL", state: "ready", tried: true, place: 1 },
+      { adapter: "crif", name: "CRIF High Mark", state: "not_tried", tried: false, place: 2 },
+      { adapter: "equifax", name: "Equifax", state: "off", tried: false, place: null },
+      { adapter: "experian", name: "Experian", state: "not_built", tried: false, place: null },
+    ],
+  },
+  {
+    service: "sms",
+    chosen: false,
+    inUse: "msg91",
+    vendors: [
+      { adapter: "msg91", name: "MSG91", state: "ready", tried: true, place: 1 },
+      { adapter: "gupshup-sms", name: "Gupshup", state: "ready", tried: true, place: 2 },
+    ],
+  },
+  { service: "kyc_ckyc", chosen: false, inUse: null, vendors: [] },
+];
+const connectionsPage = (t?: ReturnType<typeof messages>) => (
+  <ConnectionsPage
+    connections={connections}
+    test={post}
+    results={{
+      cibil: { status: "up", at: "2026-12-29T10:00:00.000Z" },
+      msg91: { status: "down", at: "2026-12-29T10:00:00.000Z" },
+    }}
+    changeHref={(s) => `/change/${s}`}
+    waitingHref={(s) => (s === "sms" ? "/check/1" : undefined)}
+    {...(t ? { t } : {})}
+  />
+);
 const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
   list: {
     el: (
@@ -212,6 +251,18 @@ const PAGES: Record<string, { el: ReactNode; lang?: string }> = {
         noticed: false,
       },
     }),
+  },
+  connections: { el: connectionsPage() },
+  "connections-hi": { el: connectionsPage(messages("hi-IN")), lang: "hi" },
+  "connection-choice": {
+    el: (
+      <ConnectionChoiceForm
+        connection={connections[0]!}
+        submit={post}
+        order={["cibil", "cibil"]}
+        errors={[{ fieldId: "choice2", message: "Choose each vendor once" }]}
+      />
+    ),
   },
   "notices-hi": {
     el: <IncidentNoticesPage notices={[notice]} reportsToRbi t={messages("hi-IN")} />,

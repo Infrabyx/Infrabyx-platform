@@ -335,6 +335,24 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.5"
   },
   {
+    "key": "int.connections.{service}",
+    "tier": "TENANT",
+    "type": "string[]",
+    "default": [],
+    "maxItems": 8,
+    "uniqueItems": true,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER",
+      "ORG_ADMIN"
+    ],
+    "mc": "R4",
+    "pattern": "^int\\.connections\\.([a-z0-9_-]+)$",
+    "source": "IPB-01 §01.5; R1-D-760 (the choice of a vendor without new code)",
+    "note": "the vendors of one service in the tenant's order (kyc_pan, credit_bureau, ...; @infrabyx/connectors/connections); empty: the platform's order. Names only, never a credential"
+  },
+  {
     "key": "int.{port}.primary",
     "tier": "PLATFORM",
     "type": "string",
@@ -3411,6 +3429,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.2 KYC; R1-D-45 (the IDfy alternative, off until the owner's IDfy sandbox exists)"
   },
   {
+    "key": "int.kyc.cashfree.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 KYC; R1-D-758 (Cashfree as a second check of a PAN, a face and a photo; off until its sandbox exists)"
+  },
+  {
     "key": "int.bureau.cibil.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -3422,6 +3453,45 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ],
     "mc": "R4",
     "source": "IPB-01 §01.4.4.3 BUREAU; R1-D-61 (TransUnion CIBIL, off until the owner's CIBIL sandbox exists)"
+  },
+  {
+    "key": "int.bureau.experian.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (Experian: needs the member's own dialect; off until its sandbox exists)"
+  },
+  {
+    "key": "int.bureau.equifax.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (Equifax: needs the member's own dialect; off until its sandbox exists)"
+  },
+  {
+    "key": "int.bureau.crif.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.3 BUREAU; R1-D-759 (CRIF High Mark: needs the member's own dialect; off until its sandbox exists)"
   },
   {
     "key": "int.aa_fiu.setu.enabled",
@@ -8169,7 +8239,11 @@ export type SettingValueMap = {
   "int.esign.nsdl.enabled": boolean;
   "int.kyc.digio.enabled": boolean;
   "int.kyc.idfy.enabled": boolean;
+  "int.kyc.cashfree.enabled": boolean;
   "int.bureau.cibil.enabled": boolean;
+  "int.bureau.experian.enabled": boolean;
+  "int.bureau.equifax.enabled": boolean;
+  "int.bureau.crif.enabled": boolean;
   "int.aa_fiu.setu.enabled": boolean;
   "int.statement_analysis.platform.enabled": boolean;
   "int.statement_analysis.http.enabled": boolean;
@@ -8459,6 +8533,7 @@ export type SettingValueMap = {
   "priv.requests.outer_days": number;
   "org.calendar.entity": JsonValue;
 } & {
+  [k: `int.connections.${string}`]: string[];
   [k: `int.${string}.primary`]: string | null;
   [k: `int.${string}.secondary`]: string | null;
   [k: `int.${string}.failover_mode`]: "read_only_failover" | "active_failover" | "none";

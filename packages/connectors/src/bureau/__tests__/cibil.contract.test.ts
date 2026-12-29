@@ -42,7 +42,7 @@ beforeAll(async () => {
 });
 afterAll(async () => stub?.close());
 
-const make = () => {
+const make = (over: Partial<ConstructorParameters<typeof CibilBureau>[0]> = {}) => {
   const pulls = new Map<string, CibilPullRecord>();
   return new CibilBureau({
     storage,
@@ -54,6 +54,7 @@ const make = () => {
     apiKey: () => stub.apiKey,
     baseUrl: stub.url,
     allowLoopbackHttp: true,
+    ...over,
   });
 };
 
@@ -279,6 +280,32 @@ describe("R1-D-61 the CIBIL adapter", () => {
     // The raw report keeps the CIC's identifiers; the result never carries them.
     expect(new TextDecoder().decode(stored.body)).toContain(stub.subjects.pending.pan);
     expect(JSON.stringify(done)).not.toContain(stub.subjects.pending.pan);
+  });
+
+  it("keeps the record of a pull whose answer it cannot read, so that the report still arrives", async () => {
+    for (const over of [
+      { status: "QUEUED_AT_BUREAU" },
+      { status: "COMPLETED", report: undefined },
+    ]) {
+      const pulls = new Map<string, CibilPullRecord>();
+      let spoil = true;
+      const p = make({
+        pulls: { get: async (k) => pulls.get(k), set: async (k, v) => void pulls.set(k, v) },
+        fetchImpl: async (u, init) => {
+          const r = await fetch(u, init);
+          if (!spoil) return r;
+          const body = (await r.json()) as Record<string, unknown>;
+          return new Response(JSON.stringify({ ...body, ...over }), { status: r.status });
+        },
+      });
+      await expect(
+        p.pull(req(stub.subjects.known.pan, stub.subjects.known.name)),
+      ).rejects.toMatchObject({ code: "IPB-PORT-002" });
+      expect(pulls.size).toBe(1);
+      spoil = false;
+      const [pullId] = [...pulls.keys()];
+      expect(await p.status(pullId!)).toMatchObject({ state: "ready", pullId });
+    }
   });
 
   it("refuses an event naming an unknown pull", async () => {

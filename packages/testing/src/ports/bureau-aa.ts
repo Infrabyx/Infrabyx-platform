@@ -127,7 +127,7 @@ export function creditBureauContractCases(
   fx: CreditBureauFixtures,
 ): Array<ContractCase<CreditBureauPort>> {
   const req = (pan: string, name: string, enquiry: "soft" | "hard" = "soft") => ({
-    bureau: "cibil" as const,
+    bureau: fx.bureau ?? ("cibil" as const),
     enquiry,
     purpose: "new_credit" as const,
     consentRef: fx.consentRef(),
@@ -245,7 +245,8 @@ export function creditBureauContractCases(
       async run(p) {
         const r = await p.pull(req(fx.known.pan, fx.known.name));
         const back = await p.handleWebhook(
-          new TextEncoder().encode(JSON.stringify({ pullId: r.pullId, state: "no_hit" })),
+          fx.event?.(r.pullId) ??
+            new TextEncoder().encode(JSON.stringify({ pullId: r.pullId, state: "no_hit" })),
           {},
         );
         expect(back.pullId).toBe(r.pullId);

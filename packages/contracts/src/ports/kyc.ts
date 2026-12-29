@@ -612,6 +612,11 @@ export const KYC_ADAPTER_RETENTION: Readonly<Record<string, KycAdapterRetention>
     source:
       "[VERIFY] against a written statement from IDfy on its face compare and photo liveness tasks; no such statement is held in the repository",
   },
+  "cashfree-kyc": {
+    template: "unknown",
+    source:
+      "[VERIFY] against a written statement from Cashfree on its face match and face liveness calls; no such statement is held in the repository",
+  },
   "fake-kyc": {
     template: "none",
     source:
@@ -695,6 +700,10 @@ export const KYC_ADAPTER_FUNDING: Readonly<Record<string, KycAdapterFunding>> = 
     pennyDrop: "unknown",
     source:
       "[VERIFY] against IDfy's published bank account verification reference and the RE's agreement with IDfy; the adapter makes pennyless checks only",
+  },
+  "cashfree-kyc": {
+    pennyDrop: "unknown",
+    source: "[VERIFY] the adapter checks no bank account",
   },
   "fake-kyc": {
     pennyDrop: "provider",

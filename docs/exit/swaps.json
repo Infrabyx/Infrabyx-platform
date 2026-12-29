@@ -1,0 +1,61 @@
+{
+  "$comment": "Written by the swap test with INFRABYX_SWAP_RECORD (packages/connectors/src/connections/__tests__/swap.test.ts): stand-ins only, no vendor. A drill at a vendor goes into drills.json.",
+  "measuredOn": "2026-12-29",
+  "swaps": {
+    "kyc_pan": {
+      "from": "idfy-kyc",
+      "to": "cashfree-kyc",
+      "ms": 11
+    },
+    "kyc_face_match": {
+      "from": "idfy-kyc",
+      "to": "cashfree-kyc",
+      "ms": 10
+    },
+    "statement_analysis": {
+      "from": "platform-statement",
+      "to": "http-statement",
+      "ms": 5
+    },
+    "payments": {
+      "from": "razorpay",
+      "to": "cashfree",
+      "ms": 4
+    },
+    "esign": {
+      "from": "leegality",
+      "to": "digio",
+      "ms": 7
+    },
+    "estamp": {
+      "from": "shcil-estamp",
+      "to": "digio-estamp",
+      "ms": 2
+    },
+    "email": {
+      "from": "ses",
+      "to": "brevo",
+      "ms": 9
+    },
+    "sms": {
+      "from": "msg91",
+      "to": "gupshup-sms",
+      "ms": 4
+    },
+    "whatsapp": {
+      "from": "meta-cloud",
+      "to": "gupshup",
+      "ms": 4
+    },
+    "push": {
+      "from": "fcm",
+      "to": "expo",
+      "ms": 3
+    },
+    "captcha": {
+      "from": "turnstile",
+      "to": "hcaptcha",
+      "ms": 2
+    }
+  }
+}

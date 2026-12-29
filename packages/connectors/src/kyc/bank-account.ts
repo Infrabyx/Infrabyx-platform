@@ -177,6 +177,18 @@ export class MemoryBankAccountVerifyStore implements BankAccountVerifyStore {
     return `${r.tenantId}|${r.adapter}|${bankAccountKeyHash(r.idempotencyKey)}`;
   }
 
+  /** The adapter that took a check with this key, for the KYC router (R1-D-760). */
+  async adapterOf(tenantId: string, key: string): Promise<string | undefined> {
+    for (const [k, row] of this.rows)
+      if (
+        k.startsWith(`${tenantId}|`) &&
+        k.endsWith(`|${bankAccountKeyHash(key)}`) &&
+        row.expiresAt > this.now()
+      )
+        return k.split("|")[1];
+    return undefined;
+  }
+
   async reserve(r: BankAccountVerifyRequest): Promise<BankAccountVerifyReservation> {
     const row = this.rows.get(this.k(r));
     if (row && row.expiresAt > this.now()) {
@@ -244,6 +256,20 @@ export class PgBankAccountVerifyStore implements BankAccountVerifyStore {
         meta: { reason: "tenant_mismatch" },
       });
     return ctx;
+  }
+
+  /** The adapter that took a check with this key, for the KYC router (R1-D-760). */
+  async adapterOf(tenantId: string, key: string): Promise<string | undefined> {
+    const ctx = this.ctx(tenantId);
+    const { rows } = await this.o.kernel.read(ctx, (tx) =>
+      tx.query<{ adapter: string }>(
+        `select adapter from connectors.kyc_bank_account_verify
+          where tenant_id = $1 and key_hash = $2 and expires_at > now()
+          order by expires_at limit 1`,
+        [ctx.tenantId, bankAccountKeyHash(key)],
+      ),
+    );
+    return rows[0]?.adapter;
   }
 
   async reserve(r: BankAccountVerifyRequest): Promise<BankAccountVerifyReservation> {

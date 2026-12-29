@@ -4442,3 +4442,28 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (names and sizes tell something):** no file name and no compression in the file; an error carries no text of the library.
 - **T (the library changes):** exactly one version is loaded; another one is refused, and Renovate is held.
 - **D (a large file stops everything):** at most 256 MiB, in pieces, and the guide puts it into a worker.
+
+### 3.426 A second vendor for a PAN, a face and a photo (`connectors`; R1-D-758)
+
+- **I (a second company sees PAN, name and photo):** off, and with a choice in the settings only the chosen vendor gets the call: it goes to no second one after a failure. No Aadhaar number is sent or read. What the vendor keeps is marked unknown until it says so in writing.
+- **S (an answer that says less than another vendor's is read as "no"):** the date of birth and the link to Aadhaar are missing in the answer, not `false`.
+- **I (a vendor's text in our logs):** an answer that is not JSON is refused without a word of it, for every adapter.
+- **D (paid for and refused):** all photos of a check are read and compared before the first is sent.
+- **T (a wrong host or a redirect takes the credentials):** the two hosts are fixed in code, and redirects are not followed.
+
+### 3.427 The frame of the credit bureaus (`connectors`; R1-D-759)
+
+- **I (a confidential document reaches this public repository):** none is needed here. How a bureau is called comes from the lender product's private repository as one object, and the stand-in speaks an invented form.
+- **E (one lender's enquiry under another's membership):** each dialect reads the lender's own credentials at each call. The platform has none.
+- **R (a second enquiry that nobody agreed to):** the adapter never repeats an enquiry, and a pull never moves to another bureau by itself. It does not know the caller's key, so the product asks once and keeps the pull id; the guide says so. A pull is recorded before its answer is judged, so an unreadable answer loses no enquiry.
+- **T (a report asked for at the wrong bureau):** the pull's record names its bureau.
+- **S (a false "your report is ready"):** an event is only a hint. The report is read back from the bureau.
+
+### 3.428 The choice of a vendor in the settings (`connectors`, `config`, `ui`; R1-D-760, R1-D-761)
+
+- **T, E (one person sends people's data to another company):** the form and `assertConnectionChoice` take only vendors that the platform knows, and a name stored by another way chooses nobody. The setting needs an owner or administrator, and a second person approves. A vendor's switch belongs to the platform, so a choice cannot turn one on.
+- **I (credentials on a page):** the page gets names, states and times. No field for a credential exists, and a test never shows a text of the vendor.
+- **D (a choice that leaves nobody):** the call is refused with its reason. There is no quiet way to a vendor that nobody chose.
+- **D (the test button as a hammer):** one call to a vendor in ten seconds; the product checks the role.
+- **R (the same thing done, or paid, twice at two vendors):** a failed call stays with its vendor. The KYC router asks who has a key before it reads the choice, so a retry goes back there although the choice has changed. A second step needs the first vendor's name.
+- **S (a green test of a vendor that nobody asked):** the page says that this vendor answers no test.

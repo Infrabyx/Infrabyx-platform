@@ -131,7 +131,11 @@ export function createEgress(o: EgressOptions) {
         }
         throw last;
       }
-      return wrap(res, body);
+      return wrap(res, body, () =>
+        err("IPB-PORT-002", `${o.adapter} answered with something that is not JSON`, {
+          vendorStatus: res.status,
+        }),
+      );
     }
     throw last;
   };
@@ -161,13 +165,20 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
   return out;
 }
 
-function wrap(res: Response, body: Uint8Array): EgressResponse {
+function wrap(res: Response, body: Uint8Array, notJson: () => PortError): EgressResponse {
   const text = () => new TextDecoder().decode(body);
   return {
     status: res.status,
     headers: res.headers,
     body,
     text,
-    json: <T>() => JSON.parse(text()) as T,
+    // The parser's own error quotes the text, which may name a person: it goes no further.
+    json: <T>() => {
+      try {
+        return JSON.parse(text()) as T;
+      } catch {
+        throw notJson();
+      }
+    },
   };
 }

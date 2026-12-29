@@ -230,7 +230,12 @@ describe("PR-UDF-043: the bank account check's mode, status set and funding stat
         expect(f.source).toContain("[VERIFY]");
       }
     }
-    expect(Object.keys(KYC_ADAPTER_FUNDING).sort()).toEqual(["digio-kyc", "fake-kyc", "idfy-kyc"]);
+    expect(Object.keys(KYC_ADAPTER_FUNDING).sort()).toEqual([
+      "cashfree-kyc",
+      "digio-kyc",
+      "fake-kyc",
+      "idfy-kyc",
+    ]);
     expect(kycAdapterFunding("digio-kyc")).toBe(KYC_ADAPTER_FUNDING["digio-kyc"]);
     expect(kycAdapterFunding("someone-else").pennyDrop).toBe("unknown");
   });
@@ -286,6 +291,7 @@ describe("PR-UDF-044: the liveness mode, the score and the retention statement",
       }
     }
     expect(Object.keys(KYC_ADAPTER_RETENTION).sort()).toEqual([
+      "cashfree-kyc",
       "digio-kyc",
       "fake-kyc",
       "idfy-kyc",

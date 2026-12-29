@@ -24,76 +24,35 @@
 // PR-FBX-57 (R1-D-304): the raw report is quarantined, scanned through FILE_SCAN (`scan`) and
 // promoted to REGULATED only when CLEAN; the ref carries the scan. Without `scan` no report is
 // stored and a completed pull refuses `IPB-SEC-015` (`scan_required`).
-import { PortError } from "@infrabyx/contracts/errors";
 import {
-  BureauPullRequest,
   DPD_BUCKETS,
-  consentEcho,
   type AdapterDescriptor,
-  type ConsentArtefact,
-  type BureauReport,
+  type BureauPullRequest,
   type BureauSummary,
-  type CreditBureauPort,
   type DpdBucket,
-  type EnquiryType,
-  type FileScanPort,
-  type PortCall,
-  type PortHealth,
-  type StoragePort,
   type Tradeline,
 } from "@infrabyx/contracts/ports";
-import { newId } from "@infrabyx/crypto";
-import type { AppEnv } from "@infrabyx/contracts/env";
-import { createEgress } from "../core/http.js";
-import { warnWithoutScanner, writeScanned, type QuarantineRemoval } from "../core/scanned.js";
 import { vendorError } from "../messaging/common.js";
+import {
+  BureauFrame,
+  dpdBucket,
+  enquiryCounts,
+  type BureauDialect,
+  type BureauFrameOptions,
+  type BureauPullRecord,
+} from "./frame.js";
 
 const PORT = "BUREAU";
 const ADAPTER = "cibil";
 const HOST = "api.transunioncibil.com";
-const PAN_LIKE = /[A-Z]{5}[0-9]{4}[A-Z]/;
 
 /** What the adapter keeps per pull so a pending one can be completed (the product's table). */
-export interface CibilPullRecord {
-  requestId: string;
-  reportPrefix: string;
-  consentRef: string;
-  /** The product's own consent artefact, when the request carried one (PR-UDF-049). */
-  consentArtefact?: ConsentArtefact;
-  enquiry: EnquiryType;
-}
+export type CibilPullRecord = BureauPullRecord;
 
-export interface CibilBureauOptions {
-  storage: StoragePort;
-  /**
-   * FILE_SCAN (PR-FBX-57, R1-D-302): every report is scanned before it is `ready`. Optional in 1.x;
-   * without it every completed pull refuses `IPB-SEC-015` (`scan_required`); required in 2.0.0.
-   */
-  scan?: FileScanPort;
-  /**
-   * The unit of work that deletes each promoted file's quarantined copy with its audit entry once
-   * the promoted copy reads back with the scanned SHA-256 (owner answer #216, R1-D-309). Without it
-   * the quarantined copy is kept and the constructor warns outside `local` and `test`.
-   */
-  removal?: QuarantineRemoval;
-  /** `APP_ENV`: outside `local` and `test`, a missing `scan` is warned about at construction. */
-  appEnv?: AppEnv;
-  /** Where that warning goes (default `process.emitWarning`). */
-  warn?: (message: string) => void;
-  /** The product's pull records (a table in its bureau schema); keyed by our pull id. */
-  pulls: {
-    get(pullId: string): Promise<CibilPullRecord | undefined>;
-    set(pullId: string, rec: CibilPullRecord): Promise<void>;
-  };
-  /** `int.bureau.cibil.enabled`, read on every call; off until the owner's sandbox exists. */
-  enabled: () => Promise<boolean> | boolean;
+export interface CibilBureauOptions extends BureauFrameOptions {
   /** `secrets/<env>/bureau/cibil/member_id` and `api_key`. */
   memberId: () => Promise<string> | string;
   apiKey: () => Promise<string> | string;
-  /** Tests only: the CIBIL stub. */
-  baseUrl?: string;
-  allowLoopbackHttp?: boolean;
-  now?: () => Date;
 }
 
 interface CibilAnswer {
@@ -115,14 +74,7 @@ export const CIBIL_PURPOSE: Record<BureauPullRequest["purpose"], string> = {
 };
 
 /** STUB-SHAPED, TO CONFIRM AGAINST THE SANDBOX: a 3-digit days-past-due value to a bucket. */
-export function cibilDpdBucket(days: number): DpdBucket {
-  if (!Number.isFinite(days) || days <= 0) return "0";
-  if (days <= 30) return "1-30";
-  if (days <= 60) return "31-60";
-  if (days <= 90) return "61-90";
-  if (days <= 180) return "91-180";
-  return "180+";
-}
+export const cibilDpdBucket = (days: number): DpdBucket => dpdBucket(days);
 
 const worse = (a: DpdBucket, b: DpdBucket): DpdBucket =>
   DPD_BUCKETS.indexOf(a) >= DPD_BUCKETS.indexOf(b) ? a : b;
@@ -204,17 +156,14 @@ export function mapCibilReport(report: unknown, now: Date): BureauSummary {
       ...(closedOn ? { closedOn } : {}),
     };
   });
-  const day = 86_400_000;
-  const ages = (r.enquiries as Array<Record<string, unknown>>)
+  const asked = (r.enquiries as Array<Record<string, unknown>>)
     .map((e) => isoDate(e.enquiryDate))
-    .filter((d): d is string => d !== undefined)
-    .map((d) => (now.getTime() - Date.parse(`${d}T00:00:00Z`)) / day);
-  const within = (n: number) => ages.filter((a) => a >= -1 && a <= n).length;
+    .filter((d): d is string => d !== undefined);
   return {
     score: Number.isFinite(raw) && raw > 0 ? raw : null,
     scoreVersion: s && typeof s.scoreName === "string" ? s.scoreName : "cibil-unknown",
     tradelines,
-    enquiries: { last30d: within(30), last90d: within(90), last365d: within(365) },
+    enquiries: enquiryCounts(asked, now),
   };
 }
 
@@ -236,195 +185,98 @@ export function cibilEventPullId(body: unknown): string | undefined {
   return typeof id === "string" && /^bpl_[0-9A-HJKMNP-TV-Z]{26}$/.test(id) ? id : undefined;
 }
 
-const refused = (detail: string, reason: string): PortError =>
-  new PortError("IPB-PORT-001", PORT, {
-    adapter: ADAPTER,
-    detail,
-    meta: { reason, definite: true },
-  });
+const STATES: Record<string, "ready" | "pending" | "no_hit"> = {
+  COMPLETED: "ready",
+  PENDING: "pending",
+  NO_HIT: "no_hit",
+};
+const REPORTS = "/consumer/v4/reports";
 
-export class CibilBureau implements CreditBureauPort {
+/** CIBIL's side of the frame: every path, field and code of the notes above, and nothing else. */
+export function cibilDialect(o: Pick<CibilBureauOptions, "memberId" | "apiKey">): BureauDialect {
+  return {
+    bureau: "cibil",
+    host: HOST,
+    headers: async () => ({ "member-id": await o.memberId(), "api-key": await o.apiKey() }),
+    pull(r, pullId) {
+      const s = r.subject;
+      return {
+        method: "POST",
+        path: REPORTS,
+        body: JSON.stringify({
+          memberReference: pullId,
+          enquiryType: r.enquiry === "hard" ? "HARD" : "SOFT",
+          enquiryPurpose: CIBIL_PURPOSE[r.purpose],
+          ...(r.amountPaise !== undefined ? { enquiryAmount: Math.ceil(r.amountPaise / 100) } : {}),
+          consumer: {
+            type: s.kind === "commercial" ? "COMMERCIAL" : "INDIVIDUAL",
+            name: s.name,
+            ...(s.pan ? { pan: s.pan } : {}),
+            ...(s.dob ? { dob: s.dob } : {}),
+            ...(s.mobile ? { mobile: s.mobile } : {}),
+            ...(s.pincode ? { pincode: s.pincode } : {}),
+          },
+        }),
+      };
+    },
+    readBack: (requestId) => ({
+      method: "GET",
+      path: `${REPORTS}/${encodeURIComponent(requestId)}`,
+    }),
+    answer(body) {
+      const a = parse(body) as CibilAnswer | undefined;
+      if (!a?.requestId || typeof a.memberReference !== "string")
+        throw vendorError(PORT, ADAPTER, 502, "CIBIL answer without its request id");
+      const { report } = a;
+      const status = String(a.status);
+      const known = Object.hasOwn(STATES, status) ? STATES[status] : undefined;
+      const state = known === "ready" && report === undefined ? undefined : known;
+      if (!state)
+        return {
+          requestId: a.requestId,
+          pullId: a.memberReference,
+          state: "pending",
+          problem: `CIBIL report status ${/^[A-Z_]{1,40}$/.test(status) ? status : "unreadable"}`,
+          formatVersion: cibilFormatVersion(report),
+        };
+      return {
+        requestId: a.requestId,
+        pullId: a.memberReference,
+        state,
+        formatVersion: cibilFormatVersion(report),
+        ...(state === "ready"
+          ? {
+              report: {
+                bytes: new TextEncoder().encode(JSON.stringify(report)),
+                contentType: "application/json",
+                extension: "json",
+              },
+              summary: (now: Date) => mapCibilReport(report, now),
+            }
+          : {}),
+      };
+    },
+    eventPullId: (body) => cibilEventPullId(parse(body)),
+    probe: { method: "POST", path: REPORTS, body: "{}" },
+  };
+}
+
+function parse(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return undefined;
+  }
+}
+
+export class CibilBureau extends BureauFrame {
   readonly descriptor: AdapterDescriptor = {
     port: PORT,
     adapter: ADAPTER,
     residency: "IN",
     maxDataClass: "REGULATED",
   };
-  private readonly egress;
-  private readonly base: string;
-  private readonly now: () => Date;
-
-  constructor(private readonly o: CibilBureauOptions) {
-    this.base = (o.baseUrl ?? `https://${HOST}`).replace(/\/$/, "");
-    this.now = o.now ?? (() => new Date());
-    warnWithoutScanner({ port: PORT, adapter: ADAPTER, ...o });
-    this.egress = createEgress({
-      port: PORT,
-      adapter: ADAPTER,
-      allow: [HOST],
-      retries: 1,
-      timeoutMs: 20_000,
-      maxBytes: 8 * 1024 * 1024,
-      ...(o.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
-    });
-  }
-
-  private async guard(): Promise<void> {
-    if (!(await this.o.enabled()))
-      throw refused("the CIBIL adapter is off (int.bureau.cibil.enabled)", "adapter_disabled");
-  }
-
-  private async headers(): Promise<Record<string, string>> {
-    return {
-      "member-id": await this.o.memberId(),
-      "api-key": await this.o.apiKey(),
-      accept: "application/json",
-      "content-type": "application/json",
-    };
-  }
-
-  /** Map CIBIL's answer to the port's result, writing a ready report to STORAGE first. */
-  private async result(
-    pullId: string,
-    rec: CibilPullRecord,
-    a: CibilAnswer,
-  ): Promise<BureauReport> {
-    if (a.requestId !== rec.requestId)
-      throw vendorError(PORT, ADAPTER, 502, "CIBIL answered for another request");
-    const base = {
-      vendorRef: rec.requestId,
-      adapter: ADAPTER,
-      formatVersion: cibilFormatVersion(a.report),
-      checkedAt: this.now().toISOString(),
-      bureau: "cibil" as const,
-      enquiry: rec.enquiry,
-      pullId,
-      // The consent as the request named it (PR-UDF-049); never sent to CIBIL.
-      ...consentEcho(rec),
-    };
-    if (a.status === "PENDING") return { ...base, state: "pending" };
-    if (a.status === "NO_HIT") return { ...base, state: "no_hit" };
-    if (a.status !== "COMPLETED" || a.report === undefined)
-      throw vendorError(PORT, ADAPTER, 502, `CIBIL report status ${String(a.status)}`);
-    const summary = mapCibilReport(a.report, this.now());
-    if (PAN_LIKE.test(JSON.stringify(summary)))
-      throw vendorError(PORT, ADAPTER, 502, "the summary carried a PAN-like value");
-    const body = new TextEncoder().encode(JSON.stringify(a.report));
-    // The key is the pull's ULID (IPB-01-27), so a re-read writes the same object; it is written
-    // only once the report scans CLEAN (PR-FBX-57).
-    const report = await writeScanned(
-      {
-        port: PORT,
-        adapter: ADAPTER,
-        storage: this.o.storage,
-        scan: this.o.scan,
-        removal: this.o.removal,
-      },
-      {
-        key: `${rec.reportPrefix}${pullId.slice(4)}.json`,
-        bytes: body,
-        contentType: "application/json",
-        bucketClass: "REGULATED",
-      },
-    );
-    return { ...base, state: "ready", report, summary };
-  }
-
-  async pull(
-    raw: Parameters<CreditBureauPort["pull"]>[0],
-    _call?: PortCall,
-  ): Promise<BureauReport> {
-    const r = BureauPullRequest.parse(raw);
-    if (r.bureau !== "cibil")
-      throw refused(`${ADAPTER} serves CIBIL only, not ${r.bureau}`, "unsupported_bureau");
-    await this.guard();
-    const pullId = newId("bpl");
-    const s = r.subject;
-    const res = await this.egress(`${this.base}/consumer/v4/reports`, {
-      method: "POST",
-      headers: await this.headers(),
-      body: JSON.stringify({
-        memberReference: pullId,
-        enquiryType: r.enquiry === "hard" ? "HARD" : "SOFT",
-        enquiryPurpose: CIBIL_PURPOSE[r.purpose],
-        ...(r.amountPaise !== undefined ? { enquiryAmount: Math.ceil(r.amountPaise / 100) } : {}),
-        consumer: {
-          type: s.kind === "commercial" ? "COMMERCIAL" : "INDIVIDUAL",
-          name: s.name,
-          ...(s.pan ? { pan: s.pan } : {}),
-          ...(s.dob ? { dob: s.dob } : {}),
-          ...(s.mobile ? { mobile: s.mobile } : {}),
-          ...(s.pincode ? { pincode: s.pincode } : {}),
-        },
-      }),
-    });
-    if (res.status === 400 || res.status === 422)
-      throw refused("CIBIL refused the request", "invalid_request");
-    if (res.status !== 200 && res.status !== 202)
-      throw vendorError(PORT, ADAPTER, res.status, "CIBIL report API");
-    const a = res.json<CibilAnswer>();
-    if (!a.requestId || a.memberReference !== pullId)
-      throw vendorError(PORT, ADAPTER, 502, "CIBIL answer without its request id");
-    const rec: CibilPullRecord = {
-      requestId: a.requestId,
-      reportPrefix: r.reportPrefix,
-      ...consentEcho(r),
-      enquiry: r.enquiry,
-    };
-    await this.o.pulls.set(pullId, rec);
-    return this.result(pullId, rec, a);
-  }
-
-  async status(pullId: string, _call?: PortCall): Promise<BureauReport> {
-    await this.guard();
-    const rec = await this.o.pulls.get(pullId);
-    if (!rec) throw refused("no such pull", "unknown_pull");
-    const res = await this.egress(
-      `${this.base}/consumer/v4/reports/${encodeURIComponent(rec.requestId)}`,
-      { headers: await this.headers() },
-    );
-    if (res.status === 404) throw refused("CIBIL does not know the request", "unknown_pull");
-    if (res.status !== 200) throw vendorError(PORT, ADAPTER, res.status, "CIBIL report read-back");
-    return this.result(pullId, rec, res.json<CibilAnswer>());
-  }
-
-  /** The event only names a pull; its state is read back from CIBIL. */
-  async handleWebhook(
-    rawBody: Uint8Array,
-    _headers: Readonly<Record<string, string>> = {},
-  ): Promise<BureauReport> {
-    let body: unknown;
-    try {
-      body = JSON.parse(new TextDecoder().decode(rawBody));
-    } catch {
-      body = undefined;
-    }
-    const pullId = cibilEventPullId(body);
-    if (!pullId) throw refused("the event names no pull", "malformed");
-    return this.status(pullId);
-  }
-
-  async health(): Promise<PortHealth> {
-    const started = performance.now();
-    let status: PortHealth["status"] = "up";
-    try {
-      if (!(await this.o.enabled())) status = "down";
-      else {
-        // An empty pull: 400/422 proves the credentials and the route; 401/403/5xx are down.
-        const res = await this.egress(`${this.base}/consumer/v4/reports`, {
-          method: "POST",
-          headers: await this.headers(),
-          body: "{}",
-        });
-        if (res.status >= 500 || res.status === 401 || res.status === 403) status = "down";
-      }
-    } catch {
-      status = "down";
-    }
-    return {
-      status,
-      latency_ms: Math.round(performance.now() - started),
-      checked_at: this.now().toISOString(),
-    };
+  constructor(o: CibilBureauOptions) {
+    super({ adapter: ADAPTER, name: "CIBIL", bureau: "cibil", dialect: cibilDialect(o) }, o);
   }
 }

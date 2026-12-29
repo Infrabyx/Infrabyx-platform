@@ -458,10 +458,11 @@ export class IdfyKyc implements KycPort {
         let min = 1;
         let ref = "";
         let modelVersion = "";
-        for (const f of r.frames) {
-          const t = await this.task("check_photo_liveness/face", {
-            document1: await this.image(f),
-          });
+        // Every photo is read and compared before the first one is paid for.
+        const images = [];
+        for (const f of r.frames) images.push(await this.image(f));
+        for (const document1 of images) {
+          const t = await this.task("check_photo_liveness/face", { document1 });
           const s = mapIdfyScore(t.result, "liveness_score", this.scale());
           if (s.score <= min) {
             min = s.score;
