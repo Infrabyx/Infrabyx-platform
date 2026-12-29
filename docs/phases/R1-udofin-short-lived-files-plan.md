@@ -1,6 +1,16 @@
 # Plan: a bucket class for regulated files that live for days (PR-UDF-169)
 
-Asked for by the owner on 29 December 2026. **Nothing is built yet.** The class deletes files by itself and needs an exception to IPB-01-28, so it waits for the owner's answer to question #390.
+Asked for by the owner on 29 December 2026. **Approved in question #390 on the same day, built, and off (R1-D-717).** Turning it on for a product needs the owner's separate yes.
+
+## The owner's conditions, and what they changed in this plan
+
+- **(a) Not the only copy.** From 13 May 2027, rule 8(3) of the DPDP Rules, 2025 asks for personal data and its logs for at least one year. A file goes here only when its content is kept elsewhere for as long as the law asks, or when no law asks for it. Each purpose names which of the two is true and why, and each file keeps that reason.
+- **(b) A life for each purpose:** 7 days by default, 1 to 30. It is set with the purpose, not in each `put`.
+- **(c) A legal hold is asked for** before the job or `eraseObject` deletes a file. A held file is copied to `REGULATED` first, also after its last day. No answer means that the file stays.
+- **(d) The ledger** keeps the hash, the purpose and the dates, never the content.
+- **(e) Built and off.** Three switches: the option of the storage adapter, the setting `connectors.transient.decisions`, and `transient_decision` of the storage modules.
+
+**Different from the text below:** there is one migration (`connectors/0031`), because the reason, the people and the copy of a held file have to be noted; the life is given as the last day; a file is written once; and an older version ends with the bucket's rule on AWS and Google Cloud within a day.
 
 ## Why
 

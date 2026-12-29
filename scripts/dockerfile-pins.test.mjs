@@ -50,6 +50,7 @@ describe("@IPB-01-AT-01 Node version pin consistency", () => {
       `FROM node:${PIN}-bookworm-slim@${DIGEST} AS base`,
       "FROM base AS deps",
       "FROM deps",
+      "FROM scratch AS runtime",
     ].join("\n");
     expect(fromLineProblems(text, PIN)).toEqual([]);
   });

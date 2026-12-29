@@ -19,14 +19,19 @@ locals {
   # tenant key (`quarantine_kms_key_arn`).
   quarantine_key = var.quarantine_kms_key_arn != "" ? var.quarantine_kms_key_arn : var.kms_key_arn
 
+  # PR-UDF-169 (R1-D-717; question #390, IPB-01 §01.4.7): the TRANSIENT bucket of `contracts`
+  # BUCKET_CLASSES, for regulated files that live for 1 to 30 days. Only with the owner's decision for
+  # the product. No lock and no copy; the STORAGE adapter writes each file under its tenant's own key.
+  transient_names = var.transient_decision == "" ? {} : { TRANSIENT = "${var.name}-transient" }
+
   # Every bucket, keyed by its location: the five classes, QUARANTINE, then the compartments. The
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
-  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
+  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.transient_names, local.cmp_names)
   slot_tags  = { for s in keys(local.names) : s => merge({ bucket_class = split(".", s)[0] }, length(split(".", s)) > 1 ? { compartment = split(".", s)[1] } : {}) }
   locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
   replicated = toset(concat(local.replicated_classes, keys(local.cmp)))
   cmp_key_of = merge({ for c in local.classes : c => var.kms_key_arn }, { for s in keys(local.cmp) : s => lookup(var.compartment_kms_key_arns, s, "") })
-  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
+  key_of     = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key }, { for s in keys(local.transient_names) : s => var.kms_key_arn })
   dr_key_of = merge(
     { for c in local.replicated_classes : c => var.dr_kms_key_arn },
     { for s in keys(local.cmp) : s => lookup(var.compartment_dr_kms_key_arns, s, "") },
@@ -111,19 +116,33 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
 
 # CONFIDENTIAL has no lock, so removing a version is the right of the erasure role alone (IPB-01
 # §01.4.7, PR-085): the bucket refuses it to everybody else, whatever their own policies allow. An
-# administrator of the account can still change this policy; a lock is stronger.
+# administrator of the account can still change this policy; a lock is stronger. The same is true for
+# TRANSIENT, and there for a soft delete too: the bucket's rule ends an older version a day later.
 locals {
   unlocked_copies = { for s in local.replicated : s => split(".", s)[0] if !contains(keys(local.locked), s) }
   versions_policy = { for s, arn in merge(
     { for s in keys(local.unlocked_copies) : s => aws_s3_bucket.this[s].arn },
     { for s in keys(local.unlocked_copies) : "${s}-dr" => aws_s3_bucket.dr[s].arn },
+    { for s in keys(local.transient_names) : s => aws_s3_bucket.this[s].arn },
     ) : s => [merge({
       Sid       = "OnlyErasureRemovesVersions"
       Effect    = "Deny"
       Principal = "*"
-      Action    = ["s3:DeleteObjectVersion"]
+      Action    = concat(["s3:DeleteObjectVersion"], s == "TRANSIENT" ? ["s3:DeleteObject"] : [])
       Resource  = ["${arn}/*"]
     }, length(var.erasure_role_arns) == 0 ? {} : { Condition = { ArnNotEquals = { "aws:PrincipalArn" = var.erasure_role_arns } } })]
+  }
+}
+
+# Without a role that may delete, no file of TRANSIENT could go before the bucket's rule on day 31.
+resource "terraform_data" "transient_erasure" {
+  for_each = local.transient_names
+  input    = each.key
+  lifecycle {
+    precondition {
+      condition     = length(var.erasure_role_arns) > 0
+      error_message = "PR-UDF-169: transient_decision needs erasure_role_arns, the roles that end the life of a file."
+    }
   }
 }
 
@@ -344,7 +363,7 @@ resource "aws_iam_policy" "quarantine_av" {
 # leftover of a copy already removed after a CLEAN promotion, or an overwritten one) and a
 # noncurrent delete marker expire 30 days after they became noncurrent; a delete marker left with
 # no version behind it is then removed. No rule expires a current object: INFECTED and ERROR
-# copies stay for the AV owner to review. No other bucket has a lifecycle rule. The 30 days are
+# copies stay for the AV owner to review. Only TRANSIENT has a rule besides it. The 30 days are
 # the owner's and fixed here, not a variable: a product changes them only with the owner's word.
 locals {
   quarantine_noncurrent_days = 30
@@ -359,6 +378,38 @@ resource "aws_s3_bucket_lifecycle_configuration" "quarantine" {
     noncurrent_version_expiration {
       noncurrent_days = local.quarantine_noncurrent_days
     }
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+  depends_on = [aws_s3_bucket_versioning.this]
+}
+
+# Question #390 (R1-D-714, R1-D-717; the owner's approval of this deletion policy): the last resort when
+# the job that ends a file's life stands still. S3 deletes a file 31 days after it was written, a day
+# after the longest life, its older versions and the unfinished uploads a day later. The rule cannot ask
+# for a legal hold: the job copies a held file to REGULATED long before. Fixed here, not a variable.
+resource "aws_s3_bucket_lifecycle_configuration" "transient" {
+  for_each = local.transient_names
+  bucket   = aws_s3_bucket.this[each.key].id
+  rule {
+    id     = "expire-31d"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 31
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+  rule {
+    id     = "expire-delete-markers"
+    status = "Enabled"
+    filter {}
     expiration {
       expired_object_delete_marker = true
     }

@@ -30,6 +30,9 @@
 #              COMMERCIAL (default) | FIXED (pipeline or system only) (PR-FBX-15 part (3), R1-D-509)
 #   citation   { instrument_ref, section, url? (https) }: the rule behind the key
 #   floor      REGULATORY_FLOOR only: the loosest value any tier may hold (default: the key's default)
+#   law_lines  REGULATORY_FLOOR numbers only, in place of default, citation and floor: what the law has asked for,
+#              oldest first, each { from (its first day, India), value, instrument_ref, section, url? }. A change of
+#              the law is one more line, never an edit (owner answer #395)
 #   owner      the function that answers for it, e.g. FN:CCO
 #   checker_role  keys under mc only: the role that must check a change (narrows the action's checkers)
 #   checker_levels  keys under mc only, in place of checker_role: [{checker_roles: [ROLE, ...], checkers: 1-3}, ...],
@@ -1534,6 +1537,16 @@ keys:
       mc: R4,
       note: "product:decision, such as finbyx:R1-D-700; empty: no product takes in a tenant's own files",
       source: "docs/phases/R1-staged-import-plan.md; R1-D-675; IPB-02-80",
+    }
+  - {
+      key: connectors.transient.decisions,
+      tier: PLATFORM,
+      type: "string[]",
+      default: [],
+      change: [PLT_SUPER_ADMIN, PLT_SECURITY_OFFICER],
+      mc: R4,
+      note: "product:decision, such as udofin:R1-D-900; empty: no product keeps files in the bucket class TRANSIENT",
+      source: "docs/phases/R1-udofin-short-lived-files-plan.md; R1-D-717; IPB-01 01.4.7",
     }
   - {
       key: trust.ai.allowed_providers,
@@ -4664,15 +4677,72 @@ keys:
       mc: false,
       source: "IPB-05 §05.5",
     }
+  # Rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended
+  # from 20 Feb 2026 by G.S.R. 120(E) of 10 Feb 2026 (CG-DL-E-10022026-269993), read there on 29 Dec 2026:
+  # 7 days in place of 15, and 36 hours in place of 72 for most requests to remove something.
   - {
       key: pol.grievance.intermediary_resolve_days,
       tier: PLATFORM,
       type: int,
-      default: 15,
+      default: 7,
       locked: true,
       change: [],
       mc: false,
-      source: "IPB-05 §05.5",
+      source: "IPB-05 §05.5; PR-091",
+    }
+  - {
+      key: pol.grievance.intermediary_removal_hours,
+      tier: PLATFORM,
+      type: int,
+      default: 36,
+      locked: true,
+      change: [],
+      mc: false,
+      source: "IPB-05 §05.5; PR-091",
+    }
+  # Rules 3(1)(d) and 3(2)(b), shortened by the same notification from 36 and 24 hours. No tenant sets them; the
+  # platform may set a shorter time and never a longer one (owner answer #395).
+  - {
+      key: pol.grievance.intermediary_order_hours,
+      tier: PLATFORM,
+      type: int,
+      min: 1,
+      class: REGULATORY_FLOOR,
+      tighten: "max",
+      law_lines:
+        [
+          {
+            from: "2026-02-20",
+            value: 3,
+            instrument_ref: "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+            section: "Rule 3(1)(d)",
+          },
+        ],
+      change: [PLT_LEGAL_REVIEWER],
+      mc: R2,
+      note: "Hours to act on an order of a court or a notice of the government. [VERIFY: counsel]",
+      source: "Owner answer #395; PR-091",
+    }
+  - {
+      key: pol.grievance.intermediary_urgent_removal_hours,
+      tier: PLATFORM,
+      type: int,
+      min: 1,
+      class: REGULATORY_FLOOR,
+      tighten: "max",
+      law_lines:
+        [
+          {
+            from: "2026-02-20",
+            value: 2,
+            instrument_ref: "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+            section: "Rule 3(2)(b)",
+          },
+        ],
+      change: [PLT_LEGAL_REVIEWER],
+      mc: R2,
+      note: "Hours to act on a complaint about private pictures. [VERIFY: counsel]",
+      source: "Owner answer #395; PR-091",
     }
   - {
       key: pol.dpa.exit_assistance_days,

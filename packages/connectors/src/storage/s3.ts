@@ -26,6 +26,9 @@
 // `storage_key_not_described`. Integrity (PR-UDF-080, R1-D-269): a read whose bytes do not match
 // the SHA-256 recorded at write, or whose checksum as S3 returns it disagrees with them (the SDK's
 // response validation), is `IPB-STOR-005` (`hash_mismatch`), never `IPB-PORT-002`; no bytes leave.
+// Files that live for days (PR-UDF-169, R1-D-717): `TRANSIENT` is off without the `transient` option,
+// takes a file only with its purpose and last day and under a key of the tenant's own, and asks for a
+// legal hold before every removal.
 import {
   CreateBucketCommand,
   GetBucketReplicationCommand,
@@ -56,14 +59,20 @@ import {
   STORAGE_KEY_STATES,
   STORAGE_KEY_NOT_DESCRIBED,
   STORAGE_KEY_UNAVAILABLE,
+  TRANSIENT_LAST_DAY_META,
+  TRANSIENT_PURPOSE_META,
   compartmentAllowed,
   keyRefStatusClasses,
   isValidStorageKey,
   presignNoCache,
   presignAttachment,
+  promotedObjectMeta,
   PRESIGN_ATTACHMENT_DISPOSITION,
   resolveStorageKeyRef,
   storageKeyRefStatusRefusal,
+  transientOver,
+  transientRefusal,
+  transientSeconds,
   type AdapterDescriptor,
   type BucketClass,
   type CompartmentClass,
@@ -82,6 +91,7 @@ import {
   type StorageKeyRefStatusesOptions,
   type StorageKeyState,
   type StoredObject,
+  type TransientOptions,
 } from "@infrabyx/contracts/ports";
 import { sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import { createEgress } from "../core/http.js";
@@ -185,6 +195,12 @@ export interface S3StorageOptions {
    * erased.
    */
   erasure?: { replica: S3Storage | "none" };
+  /**
+   * Turns the class `TRANSIENT` on (PR-UDF-169, R1-D-717): files that live for 1 to 30 days. Leave it
+   * out without the owner's yes for your product. `held` is `transientHeld` of
+   * `@infrabyx/connectors/transient`.
+   */
+  transient?: TransientOptions;
   /** `int.storage.presign_ttl_seconds` (≤ 300). */
   presignTtlSeconds?: number;
   /** Tests and MinIO only: endpoint, static credentials, path-style addressing. */
@@ -303,10 +319,14 @@ export class S3Storage implements StoragePort {
   /** PR-UDF-068: `DescribeKey`, bound to a KMS client on first use. */
   private describeSend?: DescribeKeySend;
 
-  constructor(
-    protected readonly o: S3StorageOptions,
-    adapter: "s3" | "minio" = "s3",
-  ) {
+  protected readonly o: S3StorageOptions;
+
+  constructor(options: S3StorageOptions, adapter: "s3" | "minio" = "s3") {
+    // PR-UDF-169: an app that names a bucket for each of BUCKET_CLASSES names one that nobody made.
+    // Without the option the class is not there: not looked in, not asked for its health.
+    const { TRANSIENT: _off, ...others } = options.buckets;
+    const o: S3StorageOptions = options.transient ? options : { ...options, buckets: others };
+    this.o = o;
     if (adapter === "s3" && !(S3_REGIONS as readonly string[]).includes(o.region))
       throw new PortError("IPB-PORT-003", "STORAGE", {
         adapter,
@@ -335,9 +355,12 @@ export class S3Storage implements StoragePort {
               // PR-UDF-068: no named key can resolve on minio, so its status is never "resolves".
               keyRefStatus: "unsupported" as const,
               keyRefStatuses: "unsupported" as const,
+              keepTransient: "unsupported" as const,
             },
           }
-        : {}),
+        : o.transient && o.buckets.TRANSIENT
+          ? {}
+          : { capabilities: { keepTransient: "unsupported" as const } }),
     };
     const cfg: S3ClientConfig = {
       region: o.region,
@@ -663,13 +686,87 @@ export class S3Storage implements StoragePort {
   }
 
   private metadata(body: Uint8Array, meta: ObjectMeta, keyRef?: string): Record<string, string> {
-    // The reference is the adapter's to record: a caller's tag of that name is dropped.
-    const { [STORAGE_KEY_REF_META]: _spoof, ...tags } = meta.tags ?? {};
+    // The reference and the life are the adapter's to record: a caller's tags of those names are dropped.
+    const {
+      [STORAGE_KEY_REF_META]: _ref,
+      [TRANSIENT_LAST_DAY_META]: _day,
+      [TRANSIENT_PURPOSE_META]: _purpose,
+      ...tags
+    } = meta.tags ?? {};
     return {
       sha256: meta.sha256 ?? sha256Hex(body),
       ...tags,
       ...(keyRef ? { [STORAGE_KEY_REF_META]: keyRef } : {}),
+      ...(meta.transient
+        ? {
+            [TRANSIENT_LAST_DAY_META]: meta.transient.lastDay,
+            [TRANSIENT_PURPOSE_META]: meta.transient.purpose,
+          }
+        : {}),
     };
+  }
+
+  // ---- files that live for days (PR-UDF-169) -------------------------------------------------------
+
+  private transient(): TransientOptions {
+    const t = this.o.transient;
+    if (!t?.decision?.trim() || typeof t.held !== "function")
+      this.refuseConfig(this.adapter, "the class TRANSIENT is switched off (`transient`)");
+    return t;
+  }
+
+  /** A life where there must be one and nowhere else, and a key of the tenant's own. */
+  private checkLife(slot: Slot, key: string, meta: ObjectMeta, keyRef: string | undefined): void {
+    const why = transientRefusal(meta, this.now());
+    if (slot.cls === "TRANSIENT") this.transient();
+    if (why)
+      throw new PortError("IPB-PORT-003", "STORAGE", {
+        adapter: this.adapter,
+        detail:
+          why === "life_class"
+            ? "only a file in TRANSIENT has a last day"
+            : "a file in TRANSIENT needs its purpose and a last day 1 to 30 days from now",
+        meta: { reason: why },
+      });
+    if (
+      slot.cls === "TRANSIENT" &&
+      !keyRef &&
+      !this.o.tenantKmsKeyId?.(tenantOf(key)!, { bucketClass: "TRANSIENT" })
+    )
+      throw new PortError("IPB-PORT-003", "STORAGE", {
+        adapter: this.adapter,
+        detail: "a file in TRANSIENT is under a key of its tenant's own",
+        meta: { reason: "key_missing" },
+      });
+    if (slot.cls === "TRANSIENT") {
+      // A legal hold may come: a file that could not be copied to REGULATED is not taken in at all.
+      const copy = `tenant/${tenantOf(key)}/transient_held/x`;
+      const to: Slot = { cls: "REGULATED" };
+      this.bucket(to);
+      this.sse(to, copy, this.keyRefOf(copy, { bucketClass: "REGULATED", keyRef }));
+    }
+  }
+
+  /** Its last day is over: nobody reads it any more, also when it is still there. */
+  private refuseOver(found: { cls: Slot; head: HeadObjectCommandOutput }, key: string): void {
+    if (
+      found.cls.cls === "TRANSIENT" &&
+      transientOver(found.head.Metadata?.[TRANSIENT_LAST_DAY_META], this.now())
+    )
+      this.notFound(key);
+  }
+
+  private writtenOnce(): never {
+    throw new PortError("IPB-STOR-003", "STORAGE", {
+      adapter: this.adapter,
+      detail: "a file in TRANSIENT is written once",
+      meta: { reason: "life_once" },
+    });
+  }
+
+  /** The bucket's own rule cannot ask whether a file must stay, so every removal here does. */
+  private async refuseHeld(key: string): Promise<void> {
+    if ((await this.transient().held(key)) !== false) this.refuseErasure("legal_hold");
   }
 
   // ---- port --------------------------------------------------------------------------------------
@@ -678,10 +775,13 @@ export class S3Storage implements StoragePort {
     this.checkKey(key);
     const slot = slotOf(meta);
     const keyRef = this.keyRefOf(key, meta);
+    this.checkLife(slot, key, meta, keyRef);
     // Where the object already lives is checked first, so a move out of a compartment (or into
     // one) is always refused as a move, whether or not the target location is configured.
     const found = await this.locate(key, "write");
     if (found) {
+      // The bucket ends an older version within days and asks nobody, so there is never one.
+      if (found.cls.cls === "TRANSIENT") this.writtenOnce();
       this.refuseRetained(found.head, "overwrite");
       if (!sameSlot(found.cls, slot))
         throw new PortError("IPB-PORT-003", "STORAGE", {
@@ -720,6 +820,12 @@ export class S3Storage implements StoragePort {
     this.checkKey(key);
     if (!(retainUntil > this.now())) throw new RangeError("retainUntil must be in the future");
     const slot = slotOf(meta);
+    if (slot.cls === "TRANSIENT" || meta.transient)
+      throw new PortError("IPB-PORT-003", "STORAGE", {
+        adapter: this.adapter,
+        detail: "a file that lives for days has no lock",
+        meta: { reason: "life_lock" },
+      });
     const keyRef = this.keyRefOf(key, meta);
     const Bucket = this.bucket(slot);
     const sse = this.sse(slot, key, keyRef);
@@ -759,21 +865,36 @@ export class S3Storage implements StoragePort {
     this.checkKey(key);
     const found = await this.locate(key);
     if (!found) this.notFound(key);
+    this.refuseOver(found!, key);
+    return this.contentOf(found!, key);
+  }
+
+  private async contentOf(
+    found: { cls: Slot; head: HeadObjectCommandOutput },
+    key: string,
+  ): Promise<StoredObject> {
     try {
       const r = await this.client.send(
-        new GetObjectCommand({ Bucket: this.bucket(found!.cls), Key: key }),
+        new GetObjectCommand({ Bucket: this.bucket(found.cls), Key: key }),
       );
       const body = new Uint8Array(await r.Body!.transformToByteArray());
-      const { sha256, [STORAGE_KEY_REF_META]: keyRef, ...tags } = r.Metadata ?? {};
+      const {
+        sha256,
+        [STORAGE_KEY_REF_META]: keyRef,
+        [TRANSIENT_LAST_DAY_META]: lastDay,
+        [TRANSIENT_PURPOSE_META]: purpose,
+        ...tags
+      } = r.Metadata ?? {};
       if (sha256 && sha256 !== sha256Hex(body)) this.integrity();
       const until = r.ObjectLockRetainUntilDate;
       return {
         key,
         body,
         meta: {
-          bucketClass: found!.cls.cls,
-          ...(found!.cls.compartment ? { compartment: found!.cls.compartment } : {}),
+          bucketClass: found.cls.cls,
+          ...(found.cls.compartment ? { compartment: found.cls.compartment } : {}),
           ...(keyRef ? { keyRef } : {}),
+          ...(lastDay && purpose ? { transient: { purpose, lastDay } } : {}),
           ...(r.ContentType ? { contentType: r.ContentType } : {}),
           sha256: sha256Hex(body),
           ...(Object.keys(tags).length ? { tags } : {}),
@@ -783,9 +904,38 @@ export class S3Storage implements StoragePort {
     } catch (e) {
       if (isNotFound(e)) this.notFound(key);
       if (isChecksumMismatch(e)) this.integrity();
-      this.keyUnavailable(e, found!.head.Metadata?.[STORAGE_KEY_REF_META]);
+      this.keyUnavailable(e, found.head.Metadata?.[STORAGE_KEY_REF_META]);
       this.unavailable("read", e);
     }
+  }
+
+  async keepTransient(key: string, to: string, retainUntil: Date): Promise<{ sha256: string }> {
+    this.checkKey(key);
+    this.checkKey(to);
+    this.transient();
+    if (tenantOf(key) !== tenantOf(to))
+      throw new PortError("IPB-PORT-003", "STORAGE", {
+        adapter: this.adapter,
+        detail: "a copy stays with its tenant",
+      });
+    const found = await this.locate(key);
+    if (found?.cls.cls !== "TRANSIENT") this.notFound(key);
+    const o = await this.contentOf(found!, key);
+    const sha256 = o.meta.sha256!;
+    let copy = await this.locate(to);
+    if (!copy) {
+      await this.putWithRetention(
+        to,
+        o.body,
+        retainUntil,
+        promotedObjectMeta(o.meta, { bucketClass: "REGULATED" }),
+      );
+      copy = await this.locate(to);
+    }
+    // By its attributes, not by reading it: the role may only write under the tenant's key there.
+    if (copy?.cls.cls !== "REGULATED" || copy.head.Metadata?.sha256 !== sha256) this.integrity();
+    await this.assertImmutable(to);
+    return { sha256 };
   }
 
   async presign(
@@ -801,6 +951,12 @@ export class S3Storage implements StoragePort {
     if (op === "put") {
       if (!opts.bucketClass || !opts.contentType)
         throw new RangeError("an upload URL needs its bucket class and content type");
+      if (opts.bucketClass === "TRANSIENT")
+        throw new PortError("IPB-PORT-003", "STORAGE", {
+          adapter: this.adapter,
+          detail: "a file comes into TRANSIENT through your server, which notes its last day first",
+          meta: { reason: "life_missing" },
+        });
       const slot = slotOf({
         bucketClass: opts.bucketClass,
         ...(opts.compartment ? { compartment: opts.compartment } : {}),
@@ -831,6 +987,19 @@ export class S3Storage implements StoragePort {
         { expiresIn: ttlSeconds, signableHeaders: new Set(["content-type"]) },
       );
     }
+    // The caller's word for the place is not enough where a last day counts.
+    const there =
+      this.o.buckets.TRANSIENT && (!opts.bucketClass || opts.bucketClass === "TRANSIENT")
+        ? await this.locate(key)
+        : undefined;
+    if (there) this.refuseOver(there, key);
+    if (opts.bucketClass === "TRANSIENT" && !there) this.notFound(key);
+    // A link ends with the file's last day at the latest.
+    const expiresIn =
+      there?.cls.cls === "TRANSIENT"
+        ? transientSeconds(there.head.Metadata?.[TRANSIENT_LAST_DAY_META], ttlSeconds, this.now())
+        : ttlSeconds;
+    if (expiresIn < 1) this.notFound(key);
     const cls: Slot | undefined = opts.bucketClass
       ? slotOf({
           bucketClass: opts.bucketClass,
@@ -849,7 +1018,7 @@ export class S3Storage implements StoragePort {
           ? { ResponseContentDisposition: PRESIGN_ATTACHMENT_DISPOSITION }
           : {}),
       }),
-      { expiresIn: ttlSeconds },
+      { expiresIn },
     );
   }
 
@@ -859,6 +1028,8 @@ export class S3Storage implements StoragePort {
     const found = await this.locate(key, "write");
     if (!found) this.notFound(key);
     this.refuseRetained(found!.head, "delete");
+    // Its older versions go a day later by the bucket's rule: a soft delete is an end here too.
+    if (found!.cls.cls === "TRANSIENT") await this.refuseHeld(key);
     try {
       await this.client.send(
         new DeleteObjectCommand({ Bucket: this.bucket(found!.cls), Key: key }),
@@ -939,7 +1110,10 @@ export class S3Storage implements StoragePort {
       const why = await lockedBy(h, this.now());
       if (why) this.refuseErasure(why);
     }
-    return { own, copies, uploads: await this.uploads(key, replica), replica };
+    const uploads = await this.uploads(key, replica);
+    // The last question before the removal.
+    if (own.some((h) => h.bucket === this.o.buckets.TRANSIENT)) await this.refuseHeld(key);
+    return { own, copies, uploads, replica };
   }
 
   /** PR-LD-20: every key of a tenant with anything to erase, bucket by bucket, in both regions. */
@@ -1291,6 +1465,8 @@ export class S3Storage implements StoragePort {
       this.o.tenantKeyRefPrefixes?.(tenantId),
     );
     if (!tenantKeys) this.malformedStatus();
+    // Off: as before the class was there.
+    if (slot.cls === "TRANSIENT" && !this.o.transient) return { refusal: "key_ref_class" };
     if (tenantKeys.refusal) return { refusal: tenantKeys.refusal };
     if (this.adapter === "minio")
       throw new PortError("IPB-PORT-001", "STORAGE", {
@@ -1371,6 +1547,8 @@ export class S3Storage implements StoragePort {
     do {
       const page = await this.list(prefix, cursor);
       for (const key of page.keys) {
+        // PR-UDF-169: a file that lives for days has no copy.
+        if (this.o.buckets.TRANSIENT && (await this.locate(key))?.cls.cls === "TRANSIENT") continue;
         const o = await this.get(key);
         const sha = sha256Hex(o.body);
         const meta: ObjectMeta = { ...o.meta, sha256: sha };

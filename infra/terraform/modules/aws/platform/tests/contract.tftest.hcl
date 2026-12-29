@@ -785,3 +785,121 @@ run "object_storage_quarantine_lifecycle" {
     error_message = "the rule does nothing else"
   }
 }
+
+# Question #390 (R1-D-717): files that live for days. Off without a decision; with one, a bucket without a
+# lock and without a copy that deletes everything after 31 days.
+run "object_storage_transient_off" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name            = "infrabyx-udf-prod"
+    kms_key_arn     = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn  = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years = { REGULATED = 8 }
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_s3_bucket.this), "TRANSIENT") && length(aws_s3_bucket_lifecycle_configuration.transient) == 0 && output.transient == null
+    )
+    error_message = "no bucket without a decision"
+  }
+}
+
+run "object_storage_transient_on" {
+  command = apply
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name               = "infrabyx-udf-prod"
+    kms_key_arn        = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn     = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years    = { REGULATED = 8 }
+    transient_decision = "R1-D-900"
+    erasure_role_arns  = ["arn:aws:iam::111122223333:role/infrabyx-udf-prod-erasure"]
+  }
+
+  assert {
+    condition = (
+      output.transient.bucket == "infrabyx-udf-prod-transient" &&
+      !aws_s3_bucket.this["TRANSIENT"].object_lock_enabled &&
+      !contains(keys(aws_s3_bucket_object_lock_configuration.this), "TRANSIENT") &&
+      !contains(keys(aws_s3_bucket.dr), "TRANSIENT") &&
+      !contains(keys(aws_s3_bucket_replication_configuration.this), "TRANSIENT") &&
+      aws_s3_bucket_versioning.this["TRANSIENT"].versioning_configuration[0].status == "Enabled" &&
+      aws_s3_bucket_public_access_block.this["TRANSIENT"].restrict_public_buckets
+    )
+    error_message = "private and versioned, with no lock and no copy"
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].bucket == aws_s3_bucket.this["TRANSIENT"].id &&
+      alltrue([for r in aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].rule : r.status == "Enabled"]) &&
+      aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].rule[0].expiration[0].days == 31 &&
+      aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].rule[0].noncurrent_version_expiration[0].noncurrent_days == 1 &&
+      aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].rule[0].abort_incomplete_multipart_upload[0].days_after_initiation == 1 &&
+      aws_s3_bucket_lifecycle_configuration.transient["TRANSIENT"].rule[1].expiration[0].expired_object_delete_marker
+    )
+    error_message = "a file goes after 31 days, an older version and an unfinished upload a day later"
+  }
+
+  assert {
+    condition = (
+      alltrue([for st in jsondecode(aws_s3_bucket_policy.tls["TRANSIENT"].policy).Statement :
+        toset(st.Action) == toset(["s3:DeleteObject", "s3:DeleteObjectVersion"]) && st.Effect == "Deny" && st.Condition.ArnNotEquals["aws:PrincipalArn"] == var.erasure_role_arns
+      if st.Sid == "OnlyErasureRemovesVersions"]) &&
+      length([for st in jsondecode(aws_s3_bucket_policy.tls["TRANSIENT"].policy).Statement : st if st.Sid == "OnlyErasureRemovesVersions"]) == 1
+    )
+    error_message = "only the erasure role removes a file"
+  }
+}
+
+run "object_storage_transient_yes_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name               = "infrabyx-udf-prod"
+    kms_key_arn        = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn     = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years    = { REGULATED = 8 }
+    transient_decision = "yes"
+  }
+  expect_failures = [var.transient_decision]
+}
+
+run "object_storage_transient_without_an_erasure_role_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name               = "infrabyx-udf-prod"
+    kms_key_arn        = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn     = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years    = { REGULATED = 8 }
+    transient_decision = "R1-D-900"
+  }
+  expect_failures = [terraform_data.transient_erasure]
+}
