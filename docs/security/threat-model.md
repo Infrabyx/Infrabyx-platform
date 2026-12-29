@@ -4227,3 +4227,14 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (why somebody was suspended becomes known):** one of four classes and no words.
 - **T (an old entry opens a suspended person again):** the highest `version` counts, and only a higher one opens the entry.
 - **E:** neither message gives a product a right in another. That waits for question #391.
+
+### 3.395 Files that live for days (PR-UDF-169; R1-D-717; question #390)
+
+- **D (a file that had to stay is deleted):** each purpose names why no copy is missed, and the reason is kept with each file. A legal hold is asked for by the job at every run and by the store again before each removal. An unknown file, a check that throws and an answer that is not `false` all mean that it stays.
+- **D (a way around the question):** a file is written once, because the bucket ends an older version and asks nobody. A file whose copy could not be made in `REGULATED` is not taken in. The job goes on in a workspace that an erasure has closed.
+- **D (the bucket's own rule):** it cannot ask. The job copies a held file to `REGULATED` as soon as it sees the hold, and `failed` names what it could not copy. **Accepted (owner, 29 Dec 2026):** when the job stands still for all the days until day 31, a held file goes with the others; the guide asks for a watch on the job.
+- **T (the copy is not the file):** the store copies it, checks the hash and the lock, and the service compares the hash with the one that was noted before the file was written.
+- **I (a file is read after its life):** the store refuses by the last day kept with the file, whether the job has run or not. A link lives for at most 300 seconds and never beyond the last day. No replica, no soft delete on Google Cloud and Azure.
+- **I (another tenant):** forced RLS on the table, the tenant in every key, and the tenant's own key for every file.
+- **R (nobody can say what was deleted):** a row stays for each file, and each step has a ledger entry with the hash, the purpose and the dates. The database refuses a longer life, another reason and a second life.
+- **E (it is turned on by a product):** three switches, and the platform's setting is changed by two people of the platform. An agent removes nothing.

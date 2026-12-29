@@ -1527,6 +1527,16 @@ keys:
       source: "docs/phases/R1-staged-import-plan.md; R1-D-675; IPB-02-80",
     }
   - {
+      key: connectors.transient.decisions,
+      tier: PLATFORM,
+      type: "string[]",
+      default: [],
+      change: [PLT_SUPER_ADMIN, PLT_SECURITY_OFFICER],
+      mc: R4,
+      note: "product:decision, such as udofin:R1-D-900; empty: no product keeps files in the bucket class TRANSIENT",
+      source: "docs/phases/R1-udofin-short-lived-files-plan.md; R1-D-717; IPB-01 01.4.7",
+    }
+  - {
       key: trust.ai.allowed_providers,
       tier: TENANT,
       type: "string[]",

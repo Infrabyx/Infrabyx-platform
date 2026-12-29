@@ -104,3 +104,13 @@ variable "quarantine_key_id" {
   default     = ""
 }
 
+
+variable "transient_decision" {
+  description = "PR-UDF-169 (R1-D-717): the owner's decision for this product, such as R1-D-900, that turns the TRANSIENT account on. Empty, the default, makes none. Take it away only when the account is empty: the files go with it, or stay without their rule."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.transient_decision == "" || can(regex("^R[0-9]+-D-[0-9]+$", var.transient_decision))
+    error_message = "transient_decision is empty or names one decision of the owner."
+  }
+}
