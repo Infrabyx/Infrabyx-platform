@@ -4118,6 +4118,14 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.391 A notice by the id of an account (PR-LD-56; R1-D-708)
+
+- **I (the address reaches a product that decided to keep none):** no call returns it. It leaves the adapter sealed, prints as "[address]", and NOTIFY opens it at the moment of sending. A test looks for it in every table after a notice.
+- **I (an id of another tenant):** the adapter looks at the tenant of the account; another tenant's id finds nobody. With `accountOf` the product decides who a recipient is, so it must check that the person still belongs to the organisation.
+- **I, R (a notice after the account is closed or being erased):** both are asked at each sending, and the delivery fails with `no_address`.
+- **D (the identity provider is down):** the delivery is tried again later, as for a resolver of the product.
+- **Accepted:** code in the same process can open the seal; and an adapter for a channel, also one of the product, gets the address, because it sends to it.
+
 ### 3.385 A lender's role in place of an access key (PR-UDF-166 (2), #385; R1-D-699)
 
 - **S (another customer has the platform use this lender's bucket):** the role asks for an external id that the platform made for this one target, 256 random bits. `testWrite` asks for the role without it and refuses the target if AWS gives it.
