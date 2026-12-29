@@ -93,3 +93,5 @@ create function tenancy.product_link_rules() returns trigger
 revoke all on function tenancy.product_link_rules() from public;
 create trigger product_link_rules before insert or update on tenancy.product_link
   for each row execute function tenancy.product_link_rules();
+-- An erased workspace has no link. Who asked, approved and ended it is in the audit ledger.
+select tenancy.erasure_covers('erase', array['tenancy.product_link']);
