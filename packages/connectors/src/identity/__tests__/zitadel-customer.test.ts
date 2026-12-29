@@ -316,6 +316,10 @@ describe("PR-LD-48 the person's own login", () => {
     z.live.get(one)!.human = { phone: { phone: "+919812345699" } };
     expect(await read(p, one)).toBeUndefined();
     expect(await read(p, "gone")).toBeUndefined();
+    // Switched off in Zitadel (PR-LD-56).
+    expect(await read(p, two)).toBeDefined();
+    Object.assign(z.live.get(two)!, { state: "USER_STATE_INACTIVE" });
+    expect(await read(p, two)).toBeUndefined();
   });
 });
 

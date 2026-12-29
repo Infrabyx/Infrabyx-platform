@@ -36,6 +36,11 @@ function keycloak(
     roles?: string[];
     enrol?: string;
     removal?: (id: string) => number;
+    account?: object;
+    put?: number;
+    putBody?: object;
+    /** Keycloak answers 204 and keeps the old name. */
+    ignored?: boolean;
   } = {},
 ) {
   const rec = recordedFetch([
@@ -47,8 +52,16 @@ function keycloak(
     ["GET", `${at}/users`, { status: 200, body: o.users ?? [person] }],
     ["POST", `${at}/users`, { status: 201, headers: { location: `https://kc${at}/users/u-9` } }],
     ["GET", /\/users\/[^/]+\/role-mappings\/realm$/, () => ({ status: 200, body: roles })],
-    ["GET", `${at}/users/u-1`, { status: 200, body: person }],
-    ["PUT", `${at}/users/u-1`, { status: 204 }],
+    // The account as the last PUT left it.
+    [
+      "GET",
+      `${at}/users/u-1`,
+      () => {
+        const put = o.ignored ? undefined : rec.calls.findLast((c) => c.method === "PUT")?.json;
+        return { status: 200, body: { ...person, ...o.account, ...(put as object) } };
+      },
+    ],
+    ["PUT", `${at}/users/u-1`, { status: o.put ?? 204, body: o.putBody }],
     [
       "GET",
       `${at}/users/u-1/credentials`,
@@ -162,6 +175,93 @@ describe("Keycloak: findUser (PR-LDC-92 (2))", () => {
   });
 });
 
+describe("Keycloak: tenantOf (PR-LDC-93 (2))", () => {
+  it("answers the tenant and the account, and nothing for an unknown, a switched-off or an ownerless one", async () => {
+    const { p, calls } = keycloak();
+    expect(await p.tenantOf(" Anita@Example.test ")).toEqual({ tenantId: "tnt_a", id: "u-1" });
+    expect(calls.at(-1)!.path).toBe(`${at}/users?exact=true&email=anita%40example.test`);
+    const before = calls.length;
+    expect(await p.tenantOf("  ")).toBeUndefined();
+    expect(calls).toHaveLength(before);
+    for (const users of [
+      [],
+      [{ ...person, email: "other@example.test" }],
+      [{ ...person, enabled: false }],
+      [{ ...person, attributes: {} }],
+    ])
+      expect(await keycloak({ users }).p.tenantOf(person.email)).toBeUndefined();
+  });
+});
+
+describe("Keycloak: changeEmail (PR-LDC-93 (1))", () => {
+  const NEW = "anita.new@example.test";
+
+  it("changes what the person signs in with, as a proved address, and nothing else", async () => {
+    const { p, calls, wrote, signedOut } = keycloak({
+      users: [],
+      account: { requiredActions: ["UPDATE_PASSWORD", "VERIFY_EMAIL"] },
+    });
+    expect(await p.changeEmail(who, ` ${NEW.toUpperCase()} `)).toEqual({ changed: true });
+    expect(wrote()).toEqual(["PUT /u-1"]);
+    const sent = calls.find((c) => c.method === "PUT")!.json as Record<string, unknown>;
+    expect(sent).toEqual({
+      id: "u-1",
+      username: NEW,
+      email: NEW,
+      emailVerified: true,
+      attributes: { tenant_id: ["tnt_a"], note: ["kept"] },
+      requiredActions: ["UPDATE_PASSWORD"], // nothing left to prove
+    });
+    expect(await signedOut()).toBe(false);
+  });
+
+  it("says so when the account has it already, and proves an address that was not", async () => {
+    const same = keycloak({ account: { emailVerified: true } });
+    expect(await same.p.changeEmail(who, person.email.toUpperCase())).toEqual({ changed: false });
+    expect(same.wrote()).toEqual([]);
+    const open = keycloak({ account: { emailVerified: false } });
+    expect(await open.p.changeEmail(who, person.email)).toEqual({ changed: true });
+  });
+
+  it("refuses, and changes nothing: another tenant, a linked provider, a directory, an address in use", async () => {
+    const other = { ...person, id: "u-2", email: NEW, username: NEW };
+    for (const [o, tid, why] of [
+      [{}, "tnt_b", "tenant_mismatch"],
+      [{ users: [], linked: [{ identityProvider: "own" }] }, "tnt_a", "linked_provider"],
+      [{ users: [], account: { federationLink: "ldap" } }, "tnt_a", "linked_provider"],
+      [
+        { users: [], account: { attributes: { tenant_id: ["tnt_a"], external_id: ["e-1"] } } },
+        "tnt_a",
+        "linked_provider",
+      ],
+      [{ users: [other] }, "tnt_a", "address_in_use"],
+      // Somebody signs in with it as a name, without having it as an address.
+      [{ users: [{ ...other, email: "x@example.test" }] }, "tnt_a", "address_in_use"],
+    ] as const) {
+      const k = keycloak(o as Parameters<typeof keycloak>[0]);
+      expect(await refusal(k.p.changeEmail({ sub: "u-1", tid }, NEW)), why).toBe(why);
+      expect(k.wrote()).toEqual([]);
+    }
+    // Taken between our look and the change: the realm refuses the second one.
+    const raced = keycloak({ users: [], put: 409 });
+    expect(await refusal(raced.p.changeEmail(who, NEW))).toBe("address_in_use");
+  });
+
+  it("refuses what is no address, and never says done when the old name still signs in", async () => {
+    const k = keycloak({ users: [] });
+    for (const v of ["", "anita", "a@b", "a b@example.test", "a@example.test\nx"])
+      expect(await refusal(k.p.changeEmail(who, v)), v).toBe("address_invalid");
+    expect(k.calls).toEqual([]);
+    expect(await refusal(keycloak({ users: [], ignored: true }).p.changeEmail(who, NEW))).toBe(
+      "IPB-PORT-002",
+    );
+    // As Keycloak 26.8.1 answers in a realm from before `registrationEmailAsUsername`.
+    const old = { field: "username", errorMessage: "error-user-attribute-read-only", params: [] };
+    const k400 = keycloak({ users: [], put: 400, putBody: old });
+    expect(await refusal(k400.p.changeEmail(who, NEW))).toBe("adapter_unconfigured");
+  });
+});
+
 describe("Keycloak: resetFactors (PR-LDC-92 (3))", () => {
   it("asks for a new factor first, then removes every old one, then ends the sessions", async () => {
     const { p, wrote, calls, signedOut } = keycloak();
@@ -263,5 +363,9 @@ describe("Zitadel (PR-LDC-92)", () => {
       enabled: false,
       passwordPending: false,
     });
+    // PR-LDC-93 (2): the tenant of an address, and nothing for one that signs in nowhere.
+    expect(await p.tenantOf(" ANITA@example.test ")).toEqual({ tenantId: "tnt_a", id: "7" });
+    for (const none of [zitadel([]), zitadel([human(off)]), zitadel([human()], "")])
+      expect(await none.p.tenantOf(q.email)).toBeUndefined();
   });
 });
