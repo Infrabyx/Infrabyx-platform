@@ -4118,6 +4118,14 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.391 A notice by the id of an account (PR-LD-56; R1-D-708)
+
+- **I (the address reaches a product that decided to keep none):** no call returns it. It leaves the adapter sealed, prints as "[address]", and NOTIFY opens it at the moment of sending. A test looks for it in every table after a notice.
+- **I (an id of another tenant):** the adapter looks at the tenant of the account; another tenant's id finds nobody. With `accountOf` the product decides who a recipient is, so it must check that the person still belongs to the organisation.
+- **I, R (a notice after the account is closed or being erased):** both are asked at each sending, and the delivery fails with `no_address`.
+- **D (the identity provider is down):** the delivery is tried again later, as for a resolver of the product.
+- **Accepted:** code in the same process can open the seal; and an adapter for a channel, also one of the product, gets the address, because it sends to it.
+
 ### 3.392 The review of one row of a decision table (PR-LD-58; R1-D-710)
 
 - **T (a row is changed after its review):** the review counts for the row's fingerprint only. A changed row does not answer until somebody has read it again.
@@ -4136,6 +4144,15 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (an address that our check cannot read and `pg` can):** an address without a server, such as `postgres://app@/db?host=…`, is refused and no longer passed over.
 - **I (the refusal in a log):** it names the parameter, never the address.
 - **Accepted:** who can change `DB_URL` can still change the server in it, but in plain sight. An app that opens its database without `databaseConnection` is covered by the guard only (see 3.368). The command-line tools obey the address that the operator types.
+
+### 3.390 The address of an account, and the checksum of an archive (PR-LDC-93, PR-LD-57; R1-D-707)
+
+- **S, E (an account moved to an address of somebody else):** the port cannot see the proof. The product proves the new address with a code or a one-time link first, tells the old one and writes its ledger. Another tenant's account is refused, and so is an account whose address a linked provider, a directory or SCIM keeps.
+- **S (the old address still opens the account):** user name and address change together and are read back. A realm that keeps names fixed refuses, and nothing is changed.
+- **S (two accounts with one address):** address and user name are looked up first, in every tenant, and Keycloak's own refusal of a double one is taken as the same answer.
+- **I (`tenantOf` tells who is a customer of whom):** the answer goes to the server alone. The guide asks for one sentence and one time for every case and for a limit of tries. An account that is switched off gives nothing.
+- **I (the checksum of an archive):** only the person who asked for the archive reads it, and `download` gave it already.
+- **Accepted:** sessions stay open after a change of address; the person proved the address inside one of them.
 
 ### 3.385 A lender's role in place of an access key (PR-UDF-166 (2), #385; R1-D-699)
 

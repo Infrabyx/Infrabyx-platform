@@ -305,6 +305,14 @@ describe("a product's own map (PR-OH-35)", () => {
       filesLeftOut: 5,
       archive: { id: done.archiveId, deletedAt: null, downloadable: true },
     });
+    // What the person has on their device (PR-LD-57).
+    const { rows } = await db.admin.query<{ storage_key: string }>(
+      "select storage_key from export.archive where id = $1",
+      [done.archiveId],
+    );
+    const file = (await mem.get(rows[0]!.storage_key)).body;
+    expect(list[1]!.archive!.sha256).toBe(sha256Hex(file));
+    expect((await svc.download(third, done.archiveId!)).sha256).toBe(sha256Hex(file));
     const days = (list[1]!.archive!.availableUntil.getTime() - Date.now()) / 86_400_000;
     expect(Math.round(days)).toBe(30);
     // Page by page.
