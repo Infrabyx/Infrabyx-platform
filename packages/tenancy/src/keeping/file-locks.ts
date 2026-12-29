@@ -22,7 +22,14 @@ import { newId } from "@infrabyx/crypto";
 import { ConflictError, NotFoundError } from "../errors.js";
 import { roleHeldBefore, samePersonRef } from "../erasure/people.js";
 import { assertFreshSignIn } from "../fresh-proof.js";
-import { actingPerson, refused, type LegalHolds, type PeopleOptions } from "./holds.js";
+import {
+  actingPerson,
+  assertNarrower,
+  narrowed,
+  refused,
+  type LegalHolds,
+  type PeopleOptions,
+} from "./holds.js";
 
 export const FILE_LOCK_ASKERS: readonly string[] = ["ORG_OWNER", "ORG_ADMIN"];
 export const FILE_LOCK_APPROVERS: readonly string[] = ["ORG_OWNER", "ORG_ADMIN", "ORG_CHECKER"];
@@ -137,6 +144,9 @@ export class FileLocks {
   private readonly aheadDays: number;
 
   constructor(private readonly o: FileLockOptions) {
+    assertNarrower(FILE_LOCK_APPROVERS, o);
+    if (!narrowed(FILE_LOCK_ASKERS, o).length)
+      throw new RangeError(`roles: name one of ${FILE_LOCK_ASKERS.join(", ")}, who can ask`);
     this.stepDays = o.stepDays ?? 366;
     this.aheadDays = o.aheadDays ?? 60;
     if (!(Number.isInteger(this.aheadDays) && this.aheadDays >= 7))
@@ -597,9 +607,7 @@ export class FileLocks {
         if (p.after) {
           if (samePersonRef(me, p.after))
             throw refused("IPB-SEC-007", "another person has to agree", "same_person");
-          const allowed = [...roles, ...(this.o.roles ?? [])].filter((r) =>
-            ctx.principal.roles.includes(r),
-          );
+          const allowed = narrowed(roles, this.o).filter((r) => ctx.principal.roles.includes(r));
           if (!roleHeldBefore(me, allowed, new Date(p.after.at)))
             throw refused("IPB-SEC-007", "the role was given after the request", "role_too_new");
         }

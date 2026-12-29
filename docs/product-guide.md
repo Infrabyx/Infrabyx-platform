@@ -5005,7 +5005,7 @@ Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or 
 
 What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
 
-**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person, `askLift` and `lift` need two. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
+**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person: an owner, an administrator or a checker of the workspace. `askLift` and `lift` need two others, and never the one who placed it. In a workspace with fewer people the refusal says so (`too_few_people`), and the hold stays until somebody more has a role. With `roles` you can name fewer of the three, never others; the same goes for `FileLocks`. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
 
 | Where                                                         | What                                                            |
 | ------------------------------------------------------------- | --------------------------------------------------------------- |

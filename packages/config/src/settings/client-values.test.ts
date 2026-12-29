@@ -1,6 +1,7 @@
 // `clientOverride` (common part C6; R1-D-727): which keys may have it, and the start of a day.
 import { describe, expect, it } from "vitest";
-import type { SettingDef } from "./types.js";
+import { resolve } from "./resolve.js";
+import type { SettingDef, StoredSetting } from "./types.js";
 import { definitionErrors } from "./validate.js";
 import { startOfDay } from "./versions.js";
 
@@ -33,6 +34,25 @@ describe("a value for one client", () => {
     expect(wrong({ tier: "PLATFORM" })).toMatch(/TENANT or below/);
     expect(wrong({ clientOverride: "yes" as never })).toMatch(/true or false/);
     expect(wrong({ clientOverride: false, mc: false }, open)).toBe("");
+  });
+
+  it("goes before a unit's value, and a limit of the law before both (owner answer #398)", () => {
+    const row = (tier: StoredSetting["tier"], value: number) =>
+      ({ key: def.key, tier, scopeId: "x", value, version: 1 }) as StoredSetting;
+    const d: SettingDef = { ...def, unitOverride: true };
+    expect(resolve(d, [row("CLIENT", 20), row("UNIT", 10)])).toMatchObject({
+      value: 20,
+      from: "CLIENT",
+    });
+    const law: SettingDef = {
+      ...d,
+      class: "REGULATORY_FLOOR",
+      tighten: "max",
+      citation: { instrumentRef: "Example Rules", section: "Rule 1" },
+    };
+    // The law allows 30 days at most.
+    expect(resolve(law, [row("UNIT", 25), row("CLIENT", 45)]).value).toBe(25);
+    expect(resolve(law, [row("UNIT", 25), row("CLIENT", 20)]).value).toBe(20);
   });
 
   it("a day begins at midnight in India, unless another offset is given", () => {
