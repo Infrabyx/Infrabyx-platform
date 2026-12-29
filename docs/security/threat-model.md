@@ -4126,6 +4126,18 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (the identity provider is down):** the delivery is tried again later, as for a resolver of the product.
 - **Accepted:** code in the same process can open the seal; and an adapter for a channel, also one of the product, gets the address, because it sends to it.
 
+### 3.392 The review of one row of a decision table (PR-LD-58; R1-D-710)
+
+- **T (a row is changed after its review):** the review counts for the row's fingerprint only. A changed row does not answer until somebody has read it again.
+- **E (one person releases a row alone):** the release is an R4 approval of `rules.ruleset.publish`, which its maker cannot decide. An agent, a service or a person in another's name enters none. The database starts each review as waiting and lets nothing but its state change.
+- **E (somebody removes `review: true` to pass by):** that is a changed table, published by two people; the summary says how many rows no longer need a review.
+- **T (an ended review comes back):** a review that was entered before a later one, or before a person ended one of the same row, is not released any more. One lock per rule set puts releases and endings in order.
+- **T (a reviewed row takes over the cases of an earlier one, in a `first` table):** its review stays, as the request asks. The summary for the checkers names such rows. Accepted by the owner (#389, 29 Dec 2026).
+- **R (nobody knows who read the law):** the review names the reviewer and the place of the signed answer; the ledger entry of a decision names the review's id.
+- **I (the reviewer's name and enrolment number):** `CONFIDENTIAL`, in a table of its own that only the rule set's own tenant can read. Every tenant reads of the platform's reviews the id, the row, the days and the state.
+- **D (a review ends unseen):** the row becomes undetermined and goes to the human queue, and never to another answer. `missing` shows it before.
+- **D (an app of an older release)** refuses a table with the mark, and every row of it is undetermined there. The guide says to publish the first such table after the deployment.
+
 ### 3.393 A product's own roles for the erasure of one account (PR-UDF-170; R1-D-711)
 
 - **E (the app gives itself the right):** the names are in a table that the app can only read. A migration writes it, and a role of the platform is refused.

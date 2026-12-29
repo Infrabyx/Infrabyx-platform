@@ -4763,6 +4763,31 @@ const notify = new NotifyService({
 - **Staff and customers in one service:** write a resolver that asks this one or yours, by the form of `ref`; pass all three arguments on.
 - **LawDocs:** `contactOf`, the kept address for people with a passkey and question 45 are no longer needed for notices.
 
+## 7ob. The review of one row of a decision table (minor of `contracts`, `rules`; PR-LD-58; R1-D-710)
+
+Migration `rules/0007`, two new tables. A decision table without `review` is as before.
+
+Mark a row that needs the word of a person who read its law:
+
+```ts
+{ id: "deed", when: `kind == "deed"`, then: { effect: "ELECTRONIC" }, citation: "…", verify: false, review: true }
+```
+
+1. **Publish the table** as before. A row with `review: true` does not answer yet: the decision is `UNDETERMINED` with the reason `row_not_reviewed`, and `ruleIds` names the row. All other rows answer.
+2. **One person enters what the reviewer said:** `enterRowReview(ctx, { ruleSetId, version, rowId, reviewer, qualification, enrolment, reviewedOn, goodUntil, keptAt })`. The version can be a draft, so the review can be ready on the day of the publication.
+3. **Another person releases it** in the approval that you already have for `rules.ruleset.publish`, with the same delay. Show that person the review from `rowReviews`; the approval's own text names nobody.
+4. **`rowReviews(ctx, ruleSetId, version?)`** lists the reviews and, in `missing`, the rows that have none today. Ask for a new review some weeks before `goodUntil`; the new one replaces the old.
+5. **`endRowReview(ctx, id, reason)`** stops a row at once. One person is enough. An older review that still waits cannot bring the row back: its release is refused, and a new one is needed. When a release is refused by the checker or runs out, end that review too.
+
+- **What makes a review fall:** any change of the row (its condition, answer or citation), or of the declaration of an input, parameter or output that it names. Also a change from `first` to `collect`. Its help key and the other rows do not matter.
+- **In a `first` table a row answers what the rows before it leave over.** Its review stays when one of those goes, moves behind it or gets another condition, and then it may answer cases that nobody read for it. The approval of the new version says so and names the row ("may now answer cases that an earlier row took"). Write the whole condition into a reviewed row, and never `true`.
+- **A parameter's value** is not part of what was read, only its declaration. Tell the reviewer the values of the day.
+- **`goodUntil`** is the last day that counts, by the day in India, and at most 366 days after `reviewedOn`. A product can set a shorter time with `rowReviewMaxDays` of `RulesService`, for the reviews that are entered from then on. Today counts, also with `asOf`. `Decision.rowReviews` gives the last day of each review that an answer used.
+- **`review` and `verify`** never stand on one row. Take `verify` away when you ask for the review.
+- **`simulate` and `project`** hold a row back in the same way.
+- **Deploy first, then publish:** an app of an older release does not know `review` and refuses the whole table, so every row of it is `UNDETERMINED` there and raises a task. Publish the first table with one when every instance has this release.
+- The reviewer's name, qualification and enrolment number are `CONFIDENTIAL`. They are in no ledger entry, event or decision, and neither is the reason of an ending. A tenant cannot read who reviewed a row of the platform, in the database either.
+
 ## 7oc. Your own roles for the erasure of one account (minor of `tenancy`; PR-UDF-170; R1-D-711)
 
 Migration `tenancy/0056`. **It turns no erasure on,** and without a line of yours nothing changes. Read §7nf first.

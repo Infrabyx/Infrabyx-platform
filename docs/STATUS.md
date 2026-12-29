@@ -111,6 +111,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-170** (R1-D-711): a product can name roles of its own for the erasure of one account, in a migration (guide §7oc). It turns no erasure on. Migration
   `tenancy/0056`.
 - **PR-UDF-169** (R1-D-712): a plan only (`docs/phases/R1-udofin-short-lived-files-plan.md`). It deletes files and needs an exception to IPB-01-28. The owner answered #390 on 29 Dec: yes, with conditions (R1-D-714). It is built after the release and stays off.
+- **PR-LD-58** (R1-D-710): one row of a decision table can ask for the review of a person who read its law. Two people release it, and a changed row falls
+  back to undetermined alone (guide §7ob, question #389). Migration `rules/0007`.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
