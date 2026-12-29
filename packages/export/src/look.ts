@@ -18,9 +18,14 @@ export interface PaperLogo {
    */
   on?: "first" | "every";
 }
+export const PAPER_FACES = ["sans", "serif", "plex"] as const;
+export type PaperFace = (typeof PAPER_FACES)[number];
 export interface PaperLook {
-  /** `serif` for an agreement or a deed; `sans` is the default. */
-  face?: "sans" | "serif";
+  /**
+   * `serif` for an agreement or a deed; `plex` for the drawing of IBM Plex Sans (R1-D-698); `sans` is
+   * the default.
+   */
+  face?: PaperFace;
   /** The size of the running text in points: 8 to 14 (default 10.5); headings and tables follow it. */
   textSize?: number;
   /** The space from line to line, in parts of the text's size: 1.1 to 2 (default 1.35). */
@@ -38,7 +43,7 @@ export const PAPER_TEXT_SIZE = 10.5;
 export const PAPER_LINE_SPACING = 1.35;
 
 export interface ResolvedLook {
-  serif: boolean;
+  face: PaperFace;
   /** Undefined where the caller chose nothing, so that a paper without a look stays as it was. */
   textSize?: number;
   lineSpacing?: number;
@@ -52,7 +57,7 @@ export interface ResolvedLook {
 /** The look, checked. */
 export function resolveLook(look: PaperLook = {}): ResolvedLook {
   const { face = "sans", textSize, lineSpacing, colour, headerFill, logo } = look;
-  if (face !== "sans" && face !== "serif") throw bad('the face is "sans" or "serif"');
+  if (!PAPER_FACES.includes(face)) throw bad(`the face is one of ${PAPER_FACES.join(", ")}`);
   const within = (v: number | undefined, lo: number, hi: number, what: string) => {
     if (v !== undefined && !(v >= lo && v <= hi)) throw bad(`${what} is ${lo} to ${hi}`);
   };
@@ -74,7 +79,7 @@ export function resolveLook(look: PaperLook = {}): ResolvedLook {
   }
   if (logo && !logo.alt?.trim()) throw bad("a logo needs words for those who do not see it");
   return {
-    serif: face === "serif",
+    face,
     ...(textSize === undefined ? {} : { textSize }),
     ...(lineSpacing === undefined ? {} : { lineSpacing }),
     ...(colour === undefined ? {} : { colour: colour.slice(1).toLowerCase() }),

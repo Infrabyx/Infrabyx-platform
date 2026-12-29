@@ -81,8 +81,8 @@ export interface DocxDocument {
 export interface DocxOptions extends Omit<OfficeProperties, "title"> {
   /**
    * Face, size, spacing and one colour (PR-LD-43); without it the document is as before. The face is
-   * named, not embedded: Cambria with serifs, Calibri without, or what the reader's program puts in
-   * its place. A logo is refused (`look_invalid`): the document holds no pictures.
+   * named, not embedded: Cambria with serifs, Calibri without, IBM Plex Sans for `plex`, or what the
+   * reader's program puts in its place. A logo is refused (`look_invalid`): the document holds no pictures.
    */
   look?: PaperLook;
   /** The running texts from the first page, as in `PdfOptions` (PR-LDC-90). */
@@ -110,7 +110,7 @@ const MARGIN = 1440;
 
 const HEADING_SIZES = [32, 26, 24, 22, 22, 22] as const; // half-points
 function stylesXml(look: ResolvedLook): string {
-  const face = look.serif ? "Cambria" : "Calibri";
+  const face = { sans: "Calibri", serif: "Cambria", plex: "IBM Plex Sans" }[look.face];
   // Half-points; Word's own spacing is 259 parts of 240 to the line.
   const text = Math.round((look.textSize ?? 11) * 2);
   const line = look.lineSpacing ? Math.round((look.lineSpacing / 1.17) * 240) : 259;
@@ -289,7 +289,7 @@ class Renderer {
   private said = false;
   constructor(
     private readonly budget: ByteBudget,
-    private readonly look: ResolvedLook = { serif: false },
+    private readonly look: ResolvedLook = { face: "sans" },
     private section: Section = { orientation: "portrait" },
   ) {}
   private get across(): boolean {

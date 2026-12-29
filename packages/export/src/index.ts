@@ -38,7 +38,7 @@ export {
 export { QR_MAX_CHARS } from "./qr.js";
 export * from "./pdf-mark.js";
 export * from "./pdf-route.js";
-export type { PaperLogo, PaperLook } from "./look.js";
+export type { PaperFace, PaperLogo, PaperLook } from "./look.js";
 export * from "./pdf-id.js";
 export {
   OFFICE_DEFAULT_CREATED,

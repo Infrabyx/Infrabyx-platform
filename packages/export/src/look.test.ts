@@ -7,6 +7,7 @@ import { toDocx } from "./docx.js";
 import { resolveLook, type PaperLook } from "./look.js";
 import { blocksToHtml, renderPdf } from "./pdf-route.js";
 import { toPdf, type PdfDocument } from "./pdf.js";
+import { bundledFont } from "./ttf.js";
 import { readZip } from "./zip.js";
 
 const DOC: PdfDocument = {
@@ -133,6 +134,42 @@ describe("the look of a paper", () => {
     );
     expect(streams(two).split("/Logo Do")).toHaveLength(2);
     expect(two.toString("latin1").split("/XObject <<")).toHaveLength(2);
+  });
+
+  it("the drawing of IBM Plex Sans: every letter of the other faces, the rupee sign, a name of its own (#383)", () => {
+    for (const style of ["Regular", "Bold", "Italic", "BoldItalic"] as const) {
+      const plex = bundledFont(style, "plex");
+      const noto = bundledFont(style);
+      expect([...plex.cmap.keys()].sort()).toEqual([...noto.cmap.keys()].sort());
+      expect(plex.cmap.get(0x20b9), "the rupee sign").toBeGreaterThan(0);
+      expect(plex.advance(plex.cmap.get(0x20b9)!)).toBeGreaterThan(300);
+      // IBM's licence reserves the name for the unchanged font.
+      expect(plex.postScriptName).toBe(`InfrabyxPaperSans-${style}`);
+      expect(plex.bytes.length).toBeLessThan(30_000);
+    }
+    const raw = toPdf(
+      {
+        blocks: [
+          { type: "paragraph", runs: ["Fee ₹ 1,180 → paid", { text: "Total", bold: true }] },
+        ],
+      },
+      { created, look: { face: "plex" } },
+    ).toString("latin1");
+    for (const name of ["InfrabyxPaperSans-Regular", "InfrabyxPaperSans-Bold", "NotoSansMath"])
+      expect(raw).toContain(name);
+    expect(raw).not.toContain("NotoSans-Regular");
+    const html = blocksToHtml(DOC, { lang: "hi", look: { face: "plex" } });
+    expect(html.match(/@font-face\{font-family:'Infrabyx Paper Sans'/g)).toHaveLength(4);
+    expect(html).toContain("font-src data:");
+    expect(html).toContain(
+      "font-family:'Infrabyx Paper Sans','Noto Sans Devanagari','Noto Sans Gurmukhi'",
+    );
+    // Nobody else's paper gets longer.
+    expect(blocksToHtml(DOC, { lang: "en" })).not.toContain("@font-face");
+    const styles = readZip(toDocx(DOC, { created, look: { face: "plex" } })).get(
+      "word/styles.xml",
+    )!;
+    expect(Buffer.from(styles).toString()).toContain('w:ascii="IBM Plex Sans"');
   });
 
   it("toDocx: names the face, and refuses a logo", () => {

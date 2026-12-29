@@ -169,7 +169,8 @@ export interface Style {
   italic: boolean;
   underline: boolean;
   href?: string;
-  serif?: boolean;
+  /** Absent for the default face. */
+  face?: "serif" | "plex";
   /** Set in the look's colour. */
   coloured?: boolean;
 }
@@ -187,21 +188,23 @@ function bad(why: string): OfficeExportError {
 }
 
 function fontOf(s: Style): number {
-  return (s.bold ? 1 : 0) + (s.italic ? 2 : 0) + (s.serif ? FONT_SERIF : 0);
+  return (s.bold ? 1 : 0) + (s.italic ? 2 : 0) + (s.face ? FONT_OTHER[s.face] : 0);
 }
 /** The fallback font's index: Noto Sans Math, the Arrows block only (PR-LDC-36). */
 const FONT_MATH = STYLES.length;
-/** The first of the four styles of Noto Serif (PR-LD-43). */
-const FONT_SERIF = FONT_MATH + 1;
+/** The first of the four styles of the other faces (PR-LD-43; R1-D-698). */
+const FONT_OTHER = { serif: FONT_MATH + 1, plex: FONT_MATH + 1 + STYLES.length } as const;
 const FALLBACK_FIRST = 0x2190;
 const FALLBACK_LAST = 0x21ff;
-/** Font `i`: the four styles, the fallback, then the four styles with serifs. */
+/** Font `i`: the four styles, the fallback, then the four styles of each other face. */
 export const fontAt = (i: number): TrueTypeFont =>
   i === FONT_MATH
     ? bundledFont("Math")
-    : i >= FONT_SERIF
-      ? bundledFont(STYLES[i - FONT_SERIF]!, true)
-      : bundledFont(STYLES[i]!);
+    : i >= FONT_OTHER.plex
+      ? bundledFont(STYLES[i - FONT_OTHER.plex]!, "plex")
+      : i >= FONT_OTHER.serif
+        ? bundledFont(STYLES[i - FONT_OTHER.serif]!, "serif")
+        : bundledFont(STYLES[i]!);
 
 /** Glyph ids for `text` in the style's font, arrows from the fallback; refuses the rest. */
 export function glyphs(
@@ -324,7 +327,7 @@ class Layout {
     private readonly max: number,
     private readonly tagged = false,
     running: { header?: PdfRunningText | undefined; footer?: PdfRunningText | undefined } = {},
-    readonly look: ResolvedLook = { serif: false },
+    readonly look: ResolvedLook = { face: "sans" },
     orientation: PaperOrientation = "portrait",
   ) {
     this.across = orientation === "landscape";
@@ -596,7 +599,7 @@ class Layout {
   /** Runs as pieces in the look's face. */
   pieces(runs: readonly DocxRun[], size = this.body, coloured = false): Piece[] {
     return piecesOf(runs, size, {
-      ...(this.look.serif ? { serif: true } : {}),
+      ...(this.look.face === "sans" ? {} : { face: this.look.face }),
       ...(coloured && this.look.colour ? { coloured: true } : {}),
     });
   }
@@ -772,7 +775,7 @@ class Layout {
 function piecesOf(
   runs: readonly DocxRun[],
   size: number,
-  look: Pick<Style, "serif" | "coloured">,
+  look: Pick<Style, "face" | "coloured">,
 ): Piece[] {
   const out: Piece[] = [];
   for (const r of runs) {
