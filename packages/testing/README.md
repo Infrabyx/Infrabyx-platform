@@ -44,7 +44,7 @@ PL2 additions (plan §3.11, §7):
 
 ## Other tools
 
-- `infrabyx-restore-drill <plan.mjs>` (`@infrabyx/testing/restore-drill`): a database and its files set up elsewhere, or a restored backup, compared with the source: tables, schema and rights, ledger chains, files, times (IPB-02-64; R1-D-728; guide §7oo).
+- `infrabyx-restore-drill <plan.mjs>` (`@infrabyx/testing/restore-drill`): a database and its files set up elsewhere, or a restored backup, compared with the source: tables, schema and rights, ledger chains, files, times (IPB-02-64; R1-D-728; guide §7oq).
 - `infrabyx-crowd <plan.mjs>` (`@infrabyx/testing/crowd`): many visitors at the same time, measured, for a system of your own that customers do not use.
 - `infrabyx-at-report [--root .] [--spec docs/ipb] [--results vitest.json]`: every `@IPB-nn-AT-nn` / `@NN-nn` tag found in tests, its result, and the spec ATs with no test yet (report only).
 - `@infrabyx/testing/eslint`: the IPB ESLint plugin (`ipb/vendor-import`, `ipb/schema-boundary`, `ipb/no-process-env`, `ipb/no-direct-crypto`) for product `eslint.config.mjs` files; rule tests in `eslint/rules.test.mjs`.
