@@ -3,7 +3,8 @@
 // G5, R1-D-08). The names are the Spec's, in its order: v1.0, then v1.1, v1.2 and v1.3, the two
 // of v1.6 the owner approved in PR-047 (20 Nov 2026), signed from the next contracts minor while
 // the owner's process publishes the Specification text (R1-D-236), and `DisbursementFailed`, which
-// the owner approved in PR-053 (29 Nov 2026; R1-D-347 (5)), signed from contracts 1.60.0.
+// the owner approved in PR-053 (29 Nov 2026; R1-D-347 (5)), signed from contracts 1.60.0. The three
+// of PR-073 were approved on 28 Dec 2026 (#379; R1-D-701); they go into the Specification's next text.
 import { ECOSYSTEM_TYPE_REGEX } from "./envelope.js";
 
 export const REGULATED_MESSAGE_EVENTS = Object.freeze([
@@ -79,6 +80,10 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   "MandateRevocationAnswered",
   "CustomerDueDiligenceCompleted",
   "DataPrincipalRequest",
+  // PR-073 (owner-approved 28 Dec 2026, #379; R1-D-701)
+  "LoanTransferred",
+  "ServicerChanged",
+  "ChargePosted",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 
