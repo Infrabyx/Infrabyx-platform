@@ -1,5 +1,25 @@
 # @infrabyx/fakes
 
+## 1.36.0
+
+### Minor Changes
+
+- 464c90e: - One manifest can name parts of a module, each with its own licence: `parts`, `attachableParts` (PR-UDF-1003, R1-D-746; guide §7pd).
+  - An order names its currency, and an adapter says which ones it takes; Razorpay and Cashfree take INR only, as before (PR-EQ-1001, R1-D-747; guide §7pe).
+  - Two new ports without an adapter: ESCROW and FX, with stand-ins and contract cases (PR-EQ-1002, PR-EQ-1003, ADR-0022; guide §7pe).
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+  - @infrabyx/contracts@1.117.0
+  - @infrabyx/crypto@1.29.0
+  - @infrabyx/config@1.56.0
+
 ## 1.35.0
 
 ### Minor Changes

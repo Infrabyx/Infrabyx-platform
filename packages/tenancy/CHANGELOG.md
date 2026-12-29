@@ -1,5 +1,23 @@
 # @infrabyx/tenancy
 
+## 1.62.0
+
+### Minor Changes
+
+- d9345d5: `ApprovalsEngine` takes `decisionCheck`, a product's own check at the moment of a decision (LDC-95, R1-D-740; guide §7ox). It can refuse and never allow more; it reads only.
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+  - @infrabyx/contracts@1.117.0
+  - @infrabyx/crypto@1.29.0
+  - @infrabyx/config@1.56.0
+
 ## 1.61.0
 
 ### Minor Changes

@@ -1,5 +1,21 @@
 # @infrabyx/config
 
+## 1.56.0
+
+### Minor Changes
+
+- d9345d5: A tenant marks a setting "needs two people": `org.settings.two_people.<key>`, set by one person and taken off by two (PR-LD-67, R1-D-741; guide §7oy). Migration `config/0018`; run `infrabyx-migrate --settings` after it. `approvalActions` may stand on any key that is not locked.
+
+### Patch Changes
+
+- Updated dependencies [464c90e]
+- Updated dependencies [464c90e]
+- Updated dependencies [d9345d5]
+- Updated dependencies [d9345d5]
+- Updated dependencies [464c90e]
+  - @infrabyx/contracts@1.117.0
+  - @infrabyx/crypto@1.29.0
+
 ## 1.55.0
 
 ### Minor Changes
