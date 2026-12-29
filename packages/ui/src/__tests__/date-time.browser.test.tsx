@@ -77,6 +77,22 @@ describe.skipIf(!exe)("a date and a time in India time (PR-FBX-1008)", () => {
     await browser?.close();
   }, 60_000);
 
+  it("LDC-96 hides the browser's own field under a strict policy, before any script runs", async () => {
+    const page = await browser.newPage();
+    // The page's own stylesheet comes with the nonce; everything that React Aria writes is refused.
+    await page.setContent(
+      `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="style-src 'nonce-kit'"><title>Times</title><style nonce="kit">${themeCss("OH")}\n${COMPONENT_CSS}</style></head><body>${renderToString(<DateTimePage />)}</body></html>`,
+    );
+    const boxes = await page.locator("[data-react-aria-prevent-focus]").evaluateAll((els) =>
+      els.map((e) => {
+        const { width, height } = e.getBoundingClientRect();
+        return { width, height, clip: getComputedStyle(e).clipPath };
+      }),
+    );
+    expect(boxes).toEqual([1, 2].map(() => ({ width: 1, height: 1, clip: "inset(50%)" })));
+    await page.close();
+  });
+
   it("@IPB-06-AT-03 takes the whole date and time from the keyboard and posts them without a zone", async () => {
     const page = await open();
     // One run of digits for the date, Tab past the calendar button, then the time.

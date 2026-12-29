@@ -8340,8 +8340,11 @@ DensityToggle, your export link</>}`. `DensityToggle` takes the list's URL with 
   locale. To keep only English and Hindi, add React Aria's locale optimisation plugin
   (`@react-aria/optimize-locales-plugin`, `locales: ["en-IN", "hi-IN"]`) to your bundler; check the saving in your
   own build.
-- **CSP:** React Aria writes a few inline `style` attributes; under `style-src-attr 'none'` the stylesheet carries the
-  same rules, so nothing to change in your policy.
+- **CSP:** React Aria writes an inline `style` attribute on a hidden date field and adds one small `<style>` for touch.
+  A strict policy refuses both. The kit's stylesheet carries the same rules, for both date pickers, from the first
+  paint: **load the stylesheet, and open nothing in your policy.** What stays is a report in the browser's console.
+  React Aria reads the page's number from `<meta name="csp-nonce">`; you need no such tag, as the `style-src` of
+  `pageSecurity` has no nonce. A hash with `'unsafe-hashes'` is refused by `checkSecurityHeaders` (LDC-96; R1-D-768).
 - **Banners:** `Banner` (`tone` info, warning, danger or neutral; `title` first; `children`; one `action`; `live`
   `assertive` for break-glass only; `printWatermark` for the sandbox, printed on every page). Use it for page-level
   conditions (sandbox, break-glass, read-only period, an incident); it cannot be dismissed while the condition holds.
