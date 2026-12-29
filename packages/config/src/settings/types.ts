@@ -141,7 +141,7 @@ export interface SettingDef {
    */
   checkerLevels?: readonly SettingCheckerLevel[];
   /**
-   * Keys under maker-checker only (PR-FBX-1011): 1 to 8 further approval actions, such as
+   * Keys that are not locked (PR-FBX-1011; PR-LD-67): 1 to 8 further approval actions, such as
    * `com.policy.loosen`, whose approved request may carry this key's value beside
    * `settings.setting.change`. The product's executor stores it with `applyApproved` or
    * `scheduleApproved`. The request's payload holds `key`, `tier`, `scopeId` and `value` at its top

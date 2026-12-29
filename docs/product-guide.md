@@ -9450,3 +9450,148 @@ const { id, number } = await incidents.open(ctx, {
 - **To change the key:** give both public keys to the other side, sign with the new one, then take the old one out.
 - **For tests:** `FakeMachineIssuer` (`fakes`) stands in for the identity provider, with the same rules; `LocalKms` for the KMS.
 - **The ledger** has each answer and each refusal: client, right, company, never the professionals.
+
+## 7ox. A check of your own when somebody decides (minors of `tenancy`, `workflow`; LDC-95; R1-D-740)
+
+No migration and no setting. Without `decisionCheck` nothing changes.
+
+Use it where a role may decide only some requests of an action, or where a decision needs more than the platform asks, such as a reason of a certain length:
+
+```ts
+createWorkflow({
+  // …
+  decisionCheck: async (tx, request, { decision, reason, level }) => {
+    if (request.action !== "rules.version.publish") return;
+    if (tx.ctx.principal.roles.includes("TEN_LEGAL") && !(await onlyStatesTheLaw(tx, request.id)))
+      return "This role decides only what states the law.";
+  },
+});
+```
+
+- **It can only refuse.** The platform's rules come first: the maker, the roles, the functions, the level, no second decision by one person. Only when they all agree is your check asked, and answering nothing means "go on".
+- **Refuse by returning** a text, which becomes `IPB-UX-011` with the text as its detail, or an error of your own. **Do not throw to refuse.** An error that you throw is a fault: nothing is decided, and a list of requests fails as a whole.
+- **`decision` is null** where nothing is decided yet: in `listCheckable`, in `openForChecker`, and when a delayed request runs. Answer there whether this person may decide the request at all, and leave out what depends on the reason.
+- **It reads only.** It runs in the deciding transaction and sees what that sees; a write fails.
+- **Keep it quick.** A list asks once for each request on it.
+- **An item in the Work Inbox goes to a role,** so a person may still be told of a request that your check then refuses.
+- A delayed request that runs in its approver's name is checked again. When your check refuses, it stops with the reason `approver_role` and waits for a person.
+- If you have a check of your own around `decide` today, you may take it out after your go-live.
+
+## 7oy. A setting that needs two people in one organisation (minor of `config`; PR-LD-67; R1-D-741)
+
+Migration `config/0018`, then `infrabyx-migrate --settings`. Until the rules are loaded again the service holds the mark and the database does not. No mark exists to begin with.
+
+```ts
+const mark = twoPeopleKey("clm.keep.ended_years"); // "org.settings.two_people.clm.keep.ended_years"
+await settings.set(ctx, mark, { tier: "TENANT", scopeId: ctx.tenantId }, true); // one person
+```
+
+From then on `set`, `setIn` and `submit` of that setting answer `pending` with a request, as for a setting that the registry puts under two people. `false` or `null` for the mark is a request as well.
+
+- **Ask first whether there is a second person** who may approve `settings.setting.change`. With one person alone nobody could change the setting any more, or take the mark off.
+- **A mark counts for the setting and for everything below it:** one for `clm.keep.ended_years` counts for `clm.keep.ended_years.nda` too. It must name a setting that people may change, or the beginning of one.
+- **A person's own choice (USER) stays theirs.** A setting that only the system changes is not touched.
+- **It counts at once;** a day cannot be named. A change that one person had planned for later does not begin once the setting is marked: ask for it again.
+- **To take back a planned change that two people approved** takes two people as well.
+- **A request of your own in place of the platform's:** name its action for the setting (`approvalActions: ["org.setting.change"]`, now for any setting that is not locked), put `key`, `tier`, `scopeId` and `value` at the top of the payload, do not seal it, and write in its executor with `scheduleApproved(tx, { key, tier, scopeId, value, reason, effectiveFrom }, requestId)`. The reason and the day then stand on the version. Do not call `submit` there: it would ask for a second request.
+- **LawDocs** may do away with `ld.settings.two_people` after its go-live: set the platform's mark for each entry, then remove the list.
+
+## 7oz. Reviewed rows in your own triggers, and why an answer is held back (minor of `contracts`, `rules`; PR-LD-66; R1-D-742)
+
+Migration `rules/0008`. For the review itself see §7ob.
+
+**In the database.** Your trigger may call these two functions, and never reads the platform's tables:
+
+```sql
+-- true only when every named row counts until that day (null: today)
+if not rules.rows_reviewed('tnt_platform', 'ld.sgn.eligibility', new.rows, new.sign_by) then
+  raise exception 'the law of this paper is not reviewed';
+end if;
+
+-- the rows that do not count, and why
+select row_id, why, good_until from rules.rows_held('tnt_platform', 'ld.sgn.eligibility', new.rows, new.sign_by);
+```
+
+- **The first value is the owner of the rule set:** `tnt_platform` for a table of the platform, else the organisation. A constant in the trigger, or the row's own `tenant_id`; never a value that a person sends.
+- **Name only the rows that ask for a review.** `rows_reviewed` answers no for every other row, for a row that the version in force does not have, and when no row is named.
+- `why` is `not_reviewed`, `waiting` (entered, not released), `changed` (only another wording was reviewed), `expired` (the last day comes before the day you ask for), `ended`, `no_review_asked`, `no_row` or `no_rule_set`.
+- **It asks the version in force now,** like a decision without `asOf`, and no day before today in India.
+- **After the upgrade,** a version that was published before has no fingerprints in the database, so its rows do not count there. The next review or publication of that rule set fills them in. Deploy the application first, then switch on your trigger.
+
+**In an answer.** With the reasons `row_not_reviewed` and `verify_row`, a decision and a result of `project` have `rowsFound`:
+
+```ts
+{ outcome: "UNDETERMINED", reason: "row_not_reviewed", ruleIds: ["note"], outputs: {},
+  rowsFound: [{ rowId: "deed", counts: true, goodUntil: "2027-03-31" },
+              { rowId: "note", counts: false, why: "waiting", goodUntil: "2027-06-30" }] }
+```
+
+So a page can say which paper needs ink, and for what reason. What the row would have answered is not in it: do not look it up in the table and use it all the same.
+
+**LawDocs** can put these in place of `sgn.lines_released` and `sgn.eligibility_row_review` when it takes the platform's review.
+
+## 7pa. A letter with a secret link to an account whose person is signed out (minor of `connectors`, `contracts`, `notify`; PR-LD-65; R1-D-743)
+
+No migration, no setting. For a product with customer accounts that keeps no address (§7oa).
+
+**1. Name the secret in your catalogue.** Such a class goes out only through `sendSecretTo`:
+
+```yaml
+- id: clm.letter.sign
+  category: transactional
+  resend: hold
+  default_channels: [email]
+  help_key: hlp.notify.clm.letter.sign
+  deep_link: /letters
+  variables: [link, title]
+  secret_variables: [link]
+  templates: { email: { key: clm.letter.sign, locales: [en, hi] } }
+```
+
+**2. Make the secret, keep its hash, send the letter:**
+
+```ts
+const r = await notify.sendSecretTo(ctx, {
+  class: "clm.letter.sign",
+  ref: accountId,
+  channel: "email",
+  secrets: { link: `https://…/l/${token}` },
+  vars: { title },
+  idempotencyKey: `letter:${letterId}:1`,
+});
+if (r.state !== "sent" && r.state !== "delivered") {
+  // r.reason: "no_address", "suppressed" or a code. Say on the page that the letter cannot be sent.
+}
+```
+
+- **Nothing of the secret is kept:** the notification holds `[redacted]`. Everything in `vars` is kept, and a value there that contains the secret is refused.
+- **One try, at once.** Quiet hours and digests do not apply. After a failure make a new secret and use a new idempotency key; the same key never sends twice.
+- **Call it after your own transaction,** not in it: it calls the vendor. Keep the hash of the new secret first.
+- **Email, or an SMS where the link fits:** an SMS variable has 30 characters at most. WhatsApp only with a `contacts` of your own.
+- **Your email vendor sees the message,** as with every link. Switch its click counting off for this domain, because it rewrites links.
+- **A link that opens by itself is not enough** for anything that binds the person: ask for the code as well, and keep the link short-lived and for one use.
+
+**3. A code to the same account,** for the page behind the link:
+
+```ts
+const codes = new ContactVerification({
+  store,
+  sender,
+  hasher,
+  accounts: customerContacts({ identity, accountOf }),
+});
+const at = {
+  tenantId,
+  ref: accountId,
+  session: `${letterId}:${browserId}`,
+  channel: "email",
+} as const;
+const c = await codes.startForAccount(at);
+await codes.confirmForAccount({ ...at, challengeId: c.challengeId, code });
+```
+
+- `notifyOtpSender` needs a class for the purpose `letter`: `purposeClasses: { letter: { email: "security.letter_code" } }`. Its text says which letter page asked for the code.
+- `session` ties the code to this letter and this browser: `browserId` is a random value in a cookie of your own.
+- **It proves that the reader has the account's mailbox or phone today.** It is no sign-in, and it goes to the same address as the link: whoever reads that mailbox has both. Where the law asks who signed, use ESIGN or a sign-in.
+- Refused with `no_address`, `code`, `challenge` (used, expired, another browser) or the limits of customer codes. Neither call tells you the address.
+- **LawDocs** can then drop the kept address of people with a passkey, and the sentence that the letter cannot be sent stays for `no_address` alone.

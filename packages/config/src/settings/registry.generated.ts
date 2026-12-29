@@ -7863,6 +7863,26 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "the outer date of such a request; never moves, and can only be shortened"
   },
   {
+    "key": "org.settings.two_people.{setting_key}",
+    "tier": "TENANT",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER",
+      "ORG_ADMIN"
+    ],
+    "mc": false,
+    "mcDeactivate": "R2",
+    "levelsAllowed": [
+      "TENANT"
+    ],
+    "pattern": "^org\\.settings\\.two_people\\.([a-z0-9_-]+(?:\\.[a-z0-9_-]+)*)$",
+    "source": "IPB-07-36, §07.5; LawDocs PR-LD-67, R1-D-741",
+    "note": "one person sets it, two take it off; every change of the named setting, and of those whose key begins with it and a dot, then needs a checker, save a person's own (USER)"
+  },
+  {
     "key": "org.calendar.days.{calendar}",
     "tier": "TENANT",
     "type": "json",
@@ -8408,6 +8428,7 @@ export type SettingValueMap = {
   [k: `vidhi.skill.${string}.autonomy_level`]: "L0" | "L1" | "L2" | "L3" | "L4";
   [k: `vidhi.sched.templates.${string}.enabled`]: boolean;
   [k: `pol.review_cadence_months.${string}`]: number;
+  [k: `org.settings.two_people.${string}`]: boolean;
   [k: `org.calendar.days.${string}`]: JsonValue | null;
 };
 

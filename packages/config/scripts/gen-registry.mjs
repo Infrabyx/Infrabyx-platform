@@ -125,7 +125,12 @@ const pattern = (key) =>
   "^" +
   key
     .split(".")
-    .map((seg) => seg.replace(/\{[a-z_]+\}/g, "([a-z0-9_-]+)"))
+    // `{setting_key}` stands for the key of another setting, dots included.
+    .map((seg) =>
+      seg.replace(/\{[a-z_]+\}/g, (p) =>
+        p === "{setting_key}" ? "([a-z0-9_-]+(?:\\.[a-z0-9_-]+)*)" : "([a-z0-9_-]+)",
+      ),
+    )
     .join("\\.") +
   "$";
 const tsKey = (key) =>

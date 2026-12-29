@@ -319,6 +319,18 @@ export interface RuleSetRef {
   asOf?: Date | string;
 }
 
+/**
+ * A row that was found while the answer is held back (PR-LD-66). `counts` rows are in order; every other
+ * one says why not: `not_verified` (a `verify` row), or the state of its review.
+ */
+export interface FoundRow {
+  rowId: string;
+  counts: boolean;
+  why?: "not_verified" | "not_reviewed" | "waiting" | "changed" | "expired" | "ended";
+  /** The last day of the review that stands, or of the one that no longer does. */
+  goodUntil?: string;
+}
+
 export interface Decision {
   /** `dcs_…` decision-log id. */
   id: string;
@@ -340,6 +352,8 @@ export interface Decision {
   asOf?: string;
   /** The reviews that the matched rows needed and had, with the last day of each (PR-LD-58). */
   rowReviews?: { rowId: string; id: string; goodUntil: string }[];
+  /** With `row_not_reviewed` and `verify_row`: every row that was found, and why it does not count. */
+  rowsFound?: FoundRow[];
 }
 
 /** A review holds for at most this many days after the reviewer read the law (R1-D-710). */

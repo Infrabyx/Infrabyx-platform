@@ -59,6 +59,7 @@ describe("the settings guard's rules (PR-EQ-030)", () => {
       rule,
       default_on: false,
       actions: [] as string[],
+      markable: rule !== "locked",
     });
     expect(await settingGuardStatus(client([]), registry)).toEqual({
       inSync: false,

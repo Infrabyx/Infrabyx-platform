@@ -57,6 +57,7 @@ import type {
   SettingScopeRef,
   StoredSetting,
 } from "./types.js";
+import { assertMark, markable, markedTier, marksOf, TWO_PEOPLE_PREFIX } from "./two-people.js";
 import {
   assertValid,
   citationText,
@@ -254,6 +255,9 @@ async function assertNamedAction(
     meta: { key: def.key, request_id: requestId },
   });
 }
+
+/** The class of a request for this key; `R2` for one that only a tenant's mark puts under two people. */
+const classOf = (def: SettingDef): "R2" | "R4" | "R5" => def.mc || def.mcDeactivate || "R2";
 
 export class SettingsService {
   private readonly o: SettingsServiceOptions;
@@ -729,6 +733,8 @@ export class SettingsService {
     const reason = checkReason(opts.reason, false);
     const chosen =
       opts.effectiveFrom === undefined ? null : instantOf(opts.effectiveFrom, "effectiveFrom");
+    if (chosen && key.startsWith(TWO_PEOPLE_PREFIX))
+      throw new RangeError("a mark counts at once: name no day");
     if (chosen) await this.assertInstant(def, ctx.tenantId, chosen, this.now());
     // A day of another year is most often a slip of the pen, and a client's value is written by hand.
     if (target.tier === "CLIENT" && chosen && chosen.getTime() - this.now().getTime() > YEAR_MS)
@@ -997,7 +1003,11 @@ export class SettingsService {
         this.assertWritable(ctx, def, target, opts.stepUp);
         this.assertNotReached(def, v);
         // A change that needed no checker (a tenant's field without personal data) is taken back alone.
-        if (def.mc && !(isCustomFieldsKey(def.key) && v.approvalRequestId === null)) {
+        // Nor is one that a mark (PR-LD-67) came after.
+        if (
+          (def.mc && !(isCustomFieldsKey(def.key) && v.approvalRequestId === null)) ||
+          (v.approvalRequestId !== null && (await this.isMarked(tx, ctx, def, v.tier)))
+        ) {
           if (!this.o.approvals)
             throw new Error(
               `setting ${def.key} requires maker-checker but no ApprovalGateway is configured`,
@@ -1011,7 +1021,7 @@ export class SettingsService {
           };
           const req = await this.o.approvals.request(tx, {
             action: SETTING_WITHDRAW_ACTION,
-            riskClass: def.mc,
+            riskClass: classOf(def),
             payload: payload as unknown as Record<string, unknown>,
             summary: `Withdraw the ${def.key} change scheduled for ${v.effectiveFrom}`,
             diff: { before: { [def.key]: v.value, effective_from: v.effectiveFrom }, after: {} },
@@ -1147,8 +1157,9 @@ export class SettingsService {
         } else if (v.status === "PENDING_APPROVAL") {
           const g = pending.get(uiGroup) ?? { count: 0, checkers: new Map() };
           g.count++;
-          const riskClass = def?.mc || def?.mcDeactivate;
-          if (riskClass) {
+          // A version that waits has a checker: of its key, or because the tenant marked it.
+          if (def) {
+            const riskClass = classOf(def);
             const checkerRole = def?.checkerRole ?? null;
             const levels = def?.checkerLevels?.length
               ? def.checkerLevels.map((l) => ({
@@ -1514,7 +1525,8 @@ export class SettingsService {
   }
 
   /**
-   * The risk class of a change, or false when it needs no checker. A tenant's own fields need one
+   * The risk class of a change, or false when it needs no checker. Every change of a key that the
+   * tenant marked "needs two people" needs one (PR-LD-67). A tenant's own fields otherwise need one
    * only when a field with personal data is added, changed or taken away (owner, #353).
    */
   private async changeClass(
@@ -1523,8 +1535,9 @@ export class SettingsService {
     def: SettingDef,
     target: SettingScopeRef,
     value: unknown,
-  ): Promise<SettingDef["mc"] | SettingDef["mcDeactivate"] | false> {
-    if (!def.mc) return this.deactivationClass(tx, ctx, def, target, value);
+  ): Promise<ReturnType<typeof classOf> | false> {
+    if (await this.isMarked(tx, ctx, def, target.tier)) return classOf(def);
+    if (!def.mc) return (await this.deactivationClass(tx, ctx, def, target, value)) || false;
     if (!isCustomFieldsKey(def.key)) return def.mc;
     const stored = await this.o.store.read(tx, def.key, [target]);
     return (await this.needsChecker(tx, ctx, def, value, stored, target)) ? def.mc : false;
@@ -1547,6 +1560,20 @@ export class SettingsService {
     return (await this.switchesOff(tx, ctx, def, value, stored, target)) ? def.mcDeactivate : false;
   }
 
+  /** Whether the tenant marked the key, or the beginning of it, "needs two people" (PR-LD-67). */
+  private async isMarked(
+    tx: Tx,
+    ctx: KernelContext,
+    def: SettingDef,
+    tier: SettingScopeRef["tier"],
+  ): Promise<boolean> {
+    if (!markedTier(tier) || !markable(def)) return false;
+    const at: SettingScopeRef[] = [{ tier: "TENANT", scopeId: ctx.tenantId }];
+    for (const mark of marksOf(def.key))
+      if ((await this.o.store.read(tx, mark, at))[0]?.value === true) return true;
+    return false;
+  }
+
   /** Whether a value with no approval may not take effect at `ref`, given what is stored there. */
   private async needsChecker(
     tx: Tx,
@@ -1556,7 +1583,7 @@ export class SettingsService {
     stored: readonly StoredSetting[],
     ref: SettingScopeRef,
   ): Promise<boolean> {
-    if (def.locked) return true;
+    if (def.locked || (await this.isMarked(tx, ctx, def, ref.tier))) return true;
     if (def.mc)
       return (
         !isCustomFieldsKey(def.key) ||
@@ -1826,6 +1853,7 @@ export class SettingsService {
     target: SettingScopeRef,
     value: unknown,
   ): Promise<void> {
+    if (value === true && def.key.startsWith(TWO_PEOPLE_PREFIX)) assertMark(this.registry, def.key);
     this.assertCheckerList(def, target, value);
     await this.assertCustomFields(tx, def, target, value);
   }

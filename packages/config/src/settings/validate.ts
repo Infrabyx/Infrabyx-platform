@@ -258,8 +258,8 @@ const ACTION = /^(?=.{3,120}$)[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 function approvalActionErrors(def: SettingDef): string[] {
   const at = `${def.key}: approvalActions`;
   const actions: unknown = def.approvalActions;
-  if ((!def.mc && !def.mcDeactivate) || def.locked)
-    return [`${at} needs maker-checker (mc) on a key that is not locked`];
+  // A key without maker-checker needs them where a tenant marks it "needs two people" (PR-LD-67).
+  if (def.locked) return [`${at} is for a key that is not locked`];
   if (!Array.isArray(actions) || actions.length < 1 || actions.length > 8)
     return [`${at} has 1 to 8 actions`];
   const out: string[] = [];

@@ -83,6 +83,7 @@ import {
   type RenderedChannels,
   type ReplyAttachment,
   type ResolvedTemplate,
+  type SecretMessageResult,
   type SendResult,
   type SmsDeliveryReport,
   type SmsMessage,
@@ -170,7 +171,9 @@ const KIND: Record<"email" | "sms" | "whatsapp", AddressKind> = {
 /** How long a worker has a delivery to itself; longer than any vendor call with its retry. */
 const CLAIM_MINUTES = 10;
 /** What a one-time code's row holds in place of the code (IPB-02-23). */
-const REDACTED_CODE = "[redacted]";
+const REDACTED = "[redacted]";
+/** The value of a secret variable: printable, on one line. */
+const SECRET_VALUE = /^[\x21-\x7e]{8,2000}$/;
 /** A queued delivery that is due and that no worker has. */
 const DUE =
   "id = $1 and state = 'queued' and send_after <= now() and (claimed_until is null or claimed_until <= now())";
@@ -310,6 +313,11 @@ class ReplyOutcome extends Error {
     super(outcome);
   }
 }
+
+const outcome = (state: DeliveryState, reason?: string | null): SecretMessageResult => ({
+  state,
+  ...(reason ? { reason } : {}),
+});
 
 interface DeliveryRow {
   id: string;
@@ -482,6 +490,12 @@ export class NotifyService implements NotifyPort {
       throw new IpbError("IPB-NTF-007", {
         detail: `${cls.id} is a staff class: send it by role with notifyStaff`,
         meta: { reason: "staff_class", class: cls.id },
+      });
+    // `send` keeps every variable, for the dispatcher; a secret must not lie there (PR-LD-65).
+    if (cls.secret_variables)
+      throw new IpbError("IPB-NTF-003", {
+        detail: `${cls.id} carries a secret: send it with sendSecretTo`,
+        meta: { class: cls.id },
       });
     if (req.attachments) await this.admitAttachments(ctx, cls, req.attachments);
     const at = this.now();
@@ -807,8 +821,62 @@ export class NotifyService implements NotifyPort {
       cls,
       m,
       { code: m.code, expires_minutes: minutes },
-      { code: REDACTED_CODE, expires_minutes: minutes },
+      { code: REDACTED, expires_minutes: minutes },
       { one_time_code: true },
+    ).then((r) => r.state);
+  }
+
+  /**
+   * Send one message with a secret of the product's own, such as the link of a letter to sign, to an
+   * account by its id (LawDocs PR-LD-65). The address comes from `contacts` and reaches neither the
+   * product nor a table; of each secret the stored `vars` hold `[redacted]`. One channel, at once, no
+   * resend: when it was not sent, make a new secret and send again with a new idempotency key.
+   */
+  async sendSecretTo(
+    ctx: KernelContext,
+    m: {
+      /** A class with `secret_variables` and a template for the channel. */
+      class: string;
+      /** The recipient as `contacts` knows them: the account's id, or an id of the product's own. */
+      ref: string;
+      channel: "sms" | "whatsapp" | "email";
+      /** A value for each of the class's secret variables: 8 to 2000 printable characters, no space. */
+      secrets: Record<string, string>;
+      /** The other variables. They are stored. */
+      vars?: Record<string, string | number>;
+      locale?: string;
+      idempotencyKey: string;
+    },
+  ): Promise<SecretMessageResult> {
+    const cls = this.o.catalogue.get(m.class);
+    const names = cls.secret_variables ?? [];
+    const vars = m.vars ?? {};
+    const given = Object.keys(m.secrets);
+    // What is wrong is said without the values.
+    if (
+      !names.length ||
+      given.length !== names.length ||
+      !names.every((v) => Object.hasOwn(m.secrets, v))
+    )
+      throw new IpbError("IPB-NTF-003", {
+        detail: `${cls.id} takes these secrets: ${names.join(", ") || "none"}`,
+        meta: { class: cls.id },
+      });
+    for (const v of names) {
+      const secret = m.secrets[v];
+      if (typeof secret !== "string" || !SECRET_VALUE.test(secret))
+        throw new RangeError(`${v} is 8 to 2000 printable characters without a space`);
+      if (Object.values(vars).some((x) => String(x).includes(secret)))
+        throw new RangeError(`the value of ${v} is also in vars, which are stored`);
+    }
+    const { ref, ...rest } = m;
+    return this.sendToAddress(
+      ctx,
+      cls,
+      { ...rest, recipientRef: ref },
+      { ...vars, ...m.secrets },
+      { ...vars, ...Object.fromEntries(names.map((v) => [v, REDACTED])) },
+      { secret_message: true },
     );
   }
 
@@ -831,7 +899,7 @@ export class NotifyService implements NotifyPort {
     },
   ): Promise<DeliveryState> {
     const cls = this.o.catalogue.get(m.class);
-    return this.sendToAddress(ctx, cls, m, m.vars, m.vars, { security_notice: true });
+    return (await this.sendToAddress(ctx, cls, m, m.vars, m.vars, { security_notice: true })).state;
   }
 
   /** The common part: recorded with `stored`, sent with `live`, the address kept nowhere. */
@@ -841,18 +909,26 @@ export class NotifyService implements NotifyPort {
     m: {
       recipientRef: string;
       channel: "sms" | "whatsapp" | "email";
-      address: string;
+      /** Left out for a message with a secret: `contacts` finds it. */
+      address?: string;
       locale?: string;
       idempotencyKey: string;
     },
     live: Record<string, string | number>,
     stored: Record<string, string | number>,
     ledger: Record<string, boolean>,
-  ): Promise<DeliveryState> {
-    if (cls.category !== "security" || !cls.templates[m.channel])
+  ): Promise<SecretMessageResult> {
+    const secret = cls.secret_variables !== undefined;
+    if (
+      (secret
+        ? m.address !== undefined || cls.never_channels.includes(m.channel)
+        : cls.category !== "security") ||
+      !cls.templates[m.channel]
+    )
       throw new IpbError("IPB-NTF-003", {
-        detail:
-          "one-time codes and security notices go out through a security class with a template for the channel",
+        detail: secret
+          ? "a class with a secret goes out through sendSecretTo, on a channel it has a template for"
+          : "one-time codes and security notices go out through a security class with a template for the channel",
         meta: { class: cls.id, channel: m.channel },
       });
     const res = await this.o.kernel.mutate(
@@ -904,15 +980,26 @@ export class NotifyService implements NotifyPort {
       },
       { action: "notify.notification.create" },
     );
-    if (res.replay) return res.d.state;
+    if (res.replay) return outcome(res.d.state, res.d.last_error_code);
     const d = res.d;
+    const end = async (state: DeliveryState, error?: string) =>
+      outcome(await this.settle(ctx, d, state, error ? { error } : {}), error);
     // A sandbox tenant: recorded, never sent (R1-D-87).
-    if (res.sandbox) return this.settle(ctx, d, "sandboxed", {});
-    if (await this.killed(m.channel))
-      return this.settle(ctx, d, "killed", { error: "IPB-NTF-004" });
-    const hashes = this.hashesOf(KIND[m.channel], m.address);
-    if (await this.suppressed(ctx, m.channel, hashes, cls))
-      return this.settle(ctx, d, "suppressed", { error: "suppressed" });
+    if (res.sandbox) return end("sandboxed");
+    if (await this.killed(m.channel)) return end("killed", "IPB-NTF-004");
+    let to: { address: string; name?: string } | null;
+    try {
+      to =
+        m.address === undefined
+          ? await this.contact(ctx.tenantId, m.recipientRef, m.channel)
+          : { address: m.address };
+    } catch (e) {
+      // Nobody could be asked: settled at once, because the secret exists only in this call.
+      return end("failed", codeOf(e));
+    }
+    if (!to) return end("failed", "no_address");
+    const hashes = this.hashesOf(KIND[m.channel], to.address);
+    if (await this.suppressed(ctx, m.channel, hashes, cls)) return end("suppressed", "suppressed");
     const n: NotificationRow = {
       id: d.notification_id,
       class_id: cls.id,
@@ -921,10 +1008,10 @@ export class NotifyService implements NotifyPort {
       locale: m.locale ?? null,
     };
     try {
-      const sent = await this.callChannel(ctx, d, n, cls, m.address, d.attempt);
-      return await this.settle(ctx, d, sent.delivered ? "delivered" : "sent", sent);
+      const sent = await this.callChannel(ctx, d, n, cls, to.address, d.attempt, to.name);
+      return outcome(await this.settle(ctx, d, sent.delivered ? "delivered" : "sent", sent));
     } catch (e) {
-      return this.settle(ctx, d, "failed", { error: codeOf(e) });
+      return end("failed", codeOf(e));
     }
   }
 
@@ -1015,8 +1102,11 @@ export class NotifyService implements NotifyPort {
     });
     if (!loaded) return null;
     const { d, n, sandbox } = loaded;
-    // The sender stopped before its one-time code went out: the code is gone, so nothing is sent.
-    if (n.vars?.code === REDACTED_CODE)
+    // The sender stopped before its code or secret went out: it is gone, so nothing is sent.
+    const lost = this.o.catalogue.has(n.class_id)
+      ? this.o.catalogue.get(n.class_id).secret_variables
+      : undefined;
+    if (["code", ...(lost ?? [])].some((v) => n.vars?.[v] === REDACTED))
       return this.settle(ctx, d, "failed", { error: "code_lost" });
     // A sandbox tenant: recorded and ledgered, never handed to an adapter (R1-D-87).
     if (sandbox) return this.settle(ctx, d, "sandboxed", {});

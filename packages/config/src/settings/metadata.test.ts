@@ -427,11 +427,12 @@ describe("@IPB-07-AT settings attention (the 05:45 addendum's reads)", () => {
       await expect(s.svc.attention(s.head, { withinDays })).rejects.toThrow(/1 to 90/);
   });
 
-  it("names further approval actions only for a key under maker-checker (PR-FBX-1011)", () => {
+  it("names further approval actions only for a key that is not locked (PR-FBX-1011, PR-LD-67)", () => {
     const with_ = (over: Partial<SettingDef>) =>
       definitionErrors({ ...plainMc, approvalActions: ["com.policy.loosen"], ...over }).join("; ");
     expect(with_({})).toBe("");
-    expect(with_({ mc: false })).toMatch(/needs maker-checker/);
+    // A tenant may mark such a key "needs two people".
+    expect(with_({ mc: false })).toBe("");
     expect(with_({ locked: true })).toMatch(/not locked/);
     expect(with_({ approvalActions: [] })).toMatch(/1 to 8 actions/);
     expect(with_({ approvalActions: ["loosen"] })).toMatch(/action names/);

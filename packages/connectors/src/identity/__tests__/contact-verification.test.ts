@@ -1,6 +1,6 @@
 // Proving a contact point (PR-EQ-012; R1-D-556).
 import { describe, expect, it } from "vitest";
-import type { CustomerOtpMessage } from "@infrabyx/contracts";
+import { SealedAddress, type CustomerOtpMessage } from "@infrabyx/contracts";
 import { ContactVerification } from "../contact-verification.js";
 import { MemoryCustomerAuthStore } from "../customer.js";
 import { hashMode } from "./hash-mode.js";
@@ -141,5 +141,86 @@ describe("ContactVerification", () => {
     expect(all.filter((r) => r === "code")).toHaveLength(1);
     expect(all.filter((r) => r === "backoff")).toHaveLength(4);
     expect(tried).toHaveLength(1);
+  });
+});
+
+describe("a code to an account whose address the product does not know (PR-LD-65)", () => {
+  const letter = {
+    tenantId: "tnt_a",
+    ref: "acc_1",
+    session: "let_1:b1",
+    channel: "email" as const,
+  };
+  function account(address: string | null = "asha@example.test") {
+    const at = { address };
+    const sent: CustomerOtpMessage[] = [];
+    const store = new MemoryCustomerAuthStore();
+    const v = new ContactVerification({
+      store,
+      sender: { send: async (m) => void sent.push(m) },
+      accounts: {
+        resolve: async ({ ref }, channel, t) =>
+          at.address && ref === "acc_1" && channel === "email" && t?.tenantId === "tnt_a"
+            ? { address: new SealedAddress(at.address) }
+            : null,
+      },
+      ...hashMode,
+    });
+    return { v, sent, store, at };
+  }
+
+  it("sends it, takes it once, and never names the address", async () => {
+    const { v, sent } = account();
+    const c = await v.startForAccount({ ...letter, locale: "hi" });
+    expect(sent[0]).toMatchObject({ to: "asha@example.test", purpose: "letter", userId: "acc_1" });
+    expect(sent[0]!.locale).toBe("hi");
+    const done = { ...letter, challengeId: c.challengeId, code: sent[0]!.code };
+    expect(await reason(v.confirmForAccount({ ...done, code: wrong(done.code) }))).toBe("code");
+    expect(await reason(v.confirmForAccount({ ...done, session: "let_2:b1" }))).toBe("challenge");
+    const ok = await v.confirmForAccount(done);
+    expect(ok).toEqual({ channel: "email", verifiedAt: expect.any(String) });
+    expect(JSON.stringify([c, ok])).not.toContain("asha");
+    expect(await reason(v.confirmForAccount(done))).toBe("challenge");
+  });
+
+  it("is no code for a contact point, and the other way round", async () => {
+    const { v, sent } = account();
+    const c = await v.startForAccount(letter);
+    const point = {
+      ...me,
+      principalId: letter.ref,
+      session: letter.session,
+      address: "asha@example.test",
+    };
+    const code = { challengeId: c.challengeId, code: sent[0]!.code };
+    expect(await reason(v.confirm({ ...point, ...code }))).toBe("challenge");
+    const b = account();
+    const d = await b.v.start(point);
+    expect(
+      await reason(
+        b.v.confirmForAccount({ ...letter, challengeId: d.challengeId, code: b.sent[0]!.code }),
+      ),
+    ).toBe("challenge");
+  });
+
+  it("refuses an account without an address, and a code whose address has changed", async () => {
+    const none = account(null);
+    expect(await reason(none.v.startForAccount(letter))).toBe("no_address");
+    const { v, sent, at } = account();
+    const c = await v.startForAccount(letter);
+    const done = { ...letter, challengeId: c.challengeId, code: sent[0]!.code };
+    at.address = "new@example.test";
+    expect(await reason(v.confirmForAccount(done))).toBe("code");
+    at.address = null;
+    expect(await reason(v.confirmForAccount(done))).toBe("challenge");
+    await expect(setup().v.startForAccount(letter)).rejects.toThrow(/accounts/);
+  });
+
+  it("counts for the account and for its address", async () => {
+    const { v } = account();
+    await v.startForAccount(letter);
+    expect(await reason(v.startForAccount({ ...letter, session: "let_2:b2" }))).toBe(
+      "resend_interval",
+    );
   });
 });

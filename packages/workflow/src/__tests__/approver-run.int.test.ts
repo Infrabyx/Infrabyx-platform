@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { IpbError } from "@infrabyx/contracts/errors";
 import { newId } from "@infrabyx/crypto";
-import { ConflictError, type ApprovalsEngine } from "@infrabyx/tenancy";
+import { ConflictError, type ApprovalsEngine, type DecisionCheck } from "@infrabyx/tenancy";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
 import { createWorkflow } from "../setup.js";
 import type { ApprovalWorkflow, InboxService, WorkflowTimers } from "../index.js";
@@ -16,6 +16,8 @@ let timers: WorkflowTimers;
 let workflow: ApprovalWorkflow;
 let active = true;
 let failWith: Error | null = null;
+/** The product's own check (LDC-95), when a test sets one. */
+let own: DecisionCheck | null = null;
 const ran: string[] = [];
 const asked: Array<[string, readonly string[], readonly string[] | undefined]> = [];
 
@@ -106,6 +108,7 @@ beforeAll(async () => {
     audit: db.audit,
     product: "LD",
     approverNow: async (_tx, id) => ({ active, roles: id === CHK ? ["ORG_CHECKER"] : [] }),
+    decisionCheck: async (tx, r, ask) => own?.(tx, r, ask),
     notifier: {
       requested: async (_tx, r, roles, people) => void asked.push([r.id, roles, people]),
       reminder: async () => undefined,
@@ -141,6 +144,7 @@ beforeAll(async () => {
 beforeEach(() => {
   active = true;
   failWith = null;
+  own = null;
   ran.length = 0;
   asked.length = 0;
 });
@@ -217,6 +221,20 @@ describe("a delayed approval in its approver's name, by the timer (PR-OH-24)", (
     const plain = await giveUp("ref.plain");
     await expect(workflow.executeScheduled(chk, plain.sca)).rejects.toThrow(/is failed/);
     await expect(workflow.cancelScheduled(maker, plain.sca)).rejects.toThrow(/is failed/);
+  });
+
+  it("the product's own check is asked again when it runs, by the timer and by a person (LDC-95)", async () => {
+    const w = await waiting();
+    own = async (_tx, r, ask) => (r.id === w.id && ask.decision === null ? "not now" : undefined);
+    await timers.tick();
+    expect(ran).toEqual([]);
+    expect(await sca(w.id)).toMatchObject({ state: "failed", last_error_code: "approver_role" });
+    await expect(workflow.executeScheduled(chk, w.sca)).rejects.toMatchObject({
+      code: "IPB-UX-011",
+      detail: "not now",
+    });
+    own = null;
+    expect((await workflow.executeScheduled(chk, w.sca)).state).toBe("executed");
   });
 
   it("a stopped action can be cancelled", async () => {

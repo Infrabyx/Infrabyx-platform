@@ -78,6 +78,11 @@ export const NotificationClass = z
      */
     variables: z.array(VarName).max(50).optional(),
     /**
+     * The variables whose value is a secret, such as a link that opens a letter (PR-LD-65). The class
+     * then goes out only through `NotifyService.sendSecretTo`, which keeps none of them.
+     */
+    secret_variables: z.array(VarName).min(1).max(5).optional(),
+    /**
      * `staff`: the class goes only to staff by role through `notifyStaff` (PR-UDF-052; R1-D-222),
      * by in-app and email, with declared `variables`. Omitted: any recipient through `send`.
      */
@@ -174,6 +179,17 @@ export const NotificationClass = z
           path: ["default_channels"],
           message: `${ch} is also in never_channels`,
         });
+    if (c.secret_variables) {
+      const bad = (message: string) =>
+        ctx.addIssue({ code: "custom", path: ["secret_variables"], message });
+      if (new Set(c.secret_variables).size !== c.secret_variables.length) bad("names one twice");
+      if (c.category === "marketing" || c.audience === "staff")
+        bad("a class with a secret is neither marketing nor for staff");
+      if (c.templates.inapp || c.templates.push)
+        bad("a class with a secret has no in-app or push template: the text would be kept");
+      for (const v of c.secret_variables)
+        if (c.variables && !c.variables.includes(v)) bad(`${v} is not in variables`);
+    }
     if (c.audience === "staff") {
       if (c.category === "marketing")
         ctx.addIssue({
@@ -520,7 +536,8 @@ export interface ContactResolver {
 
 /**
  * An address that the product never sees (LawDocs PR-LD-56): printed, logged or written as JSON it
- * says "[address]". Only NOTIFY opens it, to hand it to the channel.
+ * says "[address]". Only the platform opens it: NOTIFY, to hand it to the channel, and
+ * `ContactVerification`, to send a code to it (PR-LD-65).
  */
 export class SealedAddress {
   readonly #address: string;
@@ -536,6 +553,13 @@ export class SealedAddress {
   toJSON(): string {
     return "[address]";
   }
+}
+
+/** What became of a message with a secret; `reason` when it was not sent (PR-LD-65). */
+export interface SecretMessageResult {
+  state: DeliveryState;
+  /** `no_address`, `suppressed`, or the code of the error. */
+  reason?: string;
 }
 
 /** The addresses of people whose address the platform knows and the product does not (PR-LD-56). */

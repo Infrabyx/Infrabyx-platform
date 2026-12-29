@@ -5482,6 +5482,18 @@ keys:
       source: "DPDP Rules 2025 r.14(3); PR-EQ-026, R1-D-587",
     }
   - {
+      key: "org.settings.two_people.{setting_key}",
+      tier: TENANT,
+      type: bool,
+      default: false,
+      change: [ORG_OWNER, ORG_ADMIN],
+      mc: false,
+      mc_deactivate: R2,
+      levels_allowed: [TENANT],
+      note: "one person sets it, two take it off; every change of the named setting, and of those whose key begins with it and a dot, then needs a checker, save a person's own (USER)",
+      source: "IPB-07-36, §07.5; LawDocs PR-LD-67, R1-D-741",
+    }
+  - {
       key: "org.calendar.days.{calendar}",
       tier: TENANT,
       type: json,
