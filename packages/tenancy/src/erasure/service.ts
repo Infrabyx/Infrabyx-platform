@@ -52,7 +52,7 @@ import { platformPersonIn } from "../platform-people.js";
 import {
   ERASURE_CHECKER_ROLES,
   callerListed,
-  erasureAskerRoles,
+  erasureRoles,
   listedPeople,
   roleHeldBefore,
   samePersonRef,
@@ -224,20 +224,23 @@ export class Erasures {
   // ---- reading
 
   async get(caller: KernelContext, tenantId: string, id: string): Promise<Erasure> {
-    const ctx = this.reader(caller, tenantId);
+    const ctx = this.inTenant(caller, tenantId);
     return this.kernel.read(ctx, async (tx) => {
+      const accountsOnly = await this.readsAccountsOnly(tx);
       const { row, approvals } = await this.load(tx, id);
+      if (accountsOnly && row.kind !== "account") throw new NotFoundError("the erasure");
       return view(row, approvals);
     });
   }
 
   /** The newest first; at most 200. */
   async list(caller: KernelContext, tenantId: string): Promise<Erasure[]> {
-    const ctx = this.reader(caller, tenantId);
+    const ctx = this.inTenant(caller, tenantId);
     return this.kernel.read(ctx, async (tx) => {
       const rows = (
         await tx.query<Row>(
-          "select * from tenancy.erasure order by requested_at desc, id desc limit 200",
+          "select * from tenancy.erasure where kind = 'account' or not $1 order by requested_at desc, id desc limit 200",
+          [await this.readsAccountsOnly(tx)],
         )
       ).rows;
       const approvals = (
@@ -250,19 +253,26 @@ export class Erasures {
     });
   }
 
-  private reader(caller: KernelContext, tenantId: string): KernelContext {
-    const ctx = this.inTenant(caller, tenantId);
-    const roles = [
-      ...ERASURE_CHECKER_ROLES[viaOf(ctx)],
-      ...(ctx.scope === "platform" ? ["PLT_DPO"] : []),
-    ];
-    if (!roles.some((r) => ctx.principal.roles.includes(r)))
-      throw refuse(
-        "IPB-SEC-005",
-        "erasures are shown to owners, administrators and checkers",
-        "role",
-      );
-    return ctx;
+  /** Refuses who may see none. A role that the product named sees the erasures of one account alone. */
+  private async readsAccountsOnly(tx: Tx): Promise<boolean> {
+    const { ctx } = tx;
+    const via = viaOf(ctx);
+    if (
+      this.held(ctx, [...ERASURE_CHECKER_ROLES[via], ...(via === "platform" ? ["PLT_DPO"] : [])])
+        .length
+    )
+      return false;
+    const named = await erasureRoles(tx, "account", via);
+    if (this.held(ctx, [...named.askers, ...named.approvers]).length) return true;
+    throw refuse(
+      "IPB-SEC-005",
+      "erasures are shown to those who may ask for or approve them",
+      "role",
+    );
+  }
+
+  private roles(ctx: KernelContext, kind: ErasureKind, via: ErasureVia) {
+    return this.kernel.read(ctx, (tx) => erasureRoles(tx, kind, via));
   }
 
   // ---- the steps of people
@@ -296,7 +306,7 @@ export class Erasures {
     await this.notAuthor(me);
     const role = roleHeldBefore(
       me,
-      this.held(ctx, erasureAskerRoles(i.kind, via)),
+      this.held(ctx, (await this.roles(ctx, i.kind, via)).askers),
       new Date(this.now()),
     );
     if (!role) throw refuse("IPB-SEC-005", "you may not ask for this erasure", "role");
@@ -378,7 +388,7 @@ export class Erasures {
         throw refuse("IPB-SEC-007", "each person of an erasure is another one", "same_person");
     const role = roleHeldBefore(
       me,
-      this.held(ctx, ERASURE_CHECKER_ROLES[via]),
+      this.held(ctx, (await this.roles(ctx, before.row.kind, via)).approvers),
       new Date(before.row.requested_at),
     );
     if (!role)
@@ -602,7 +612,8 @@ export class Erasures {
     }
     const row = await this.finish(ctx, "cancel", at.id, "cancelled");
     if (!row) throw new ConflictError("the purge has started, or it has ended already");
-    return this.get(caller, at.tenantId, at.id);
+    // Not `get`: who asked may have lost the role since, and has cancelled all the same.
+    return view(row, before.approvals);
   }
 
   /** End what has not started, and open again what was closed. */
@@ -1224,9 +1235,10 @@ export class Erasures {
     authors: readonly string[],
   ): Promise<number> {
     const people = this.o.people ? await this.o.people(ctx.tenantId) : await listedPeople(tx);
+    const { approvers } = await erasureRoles(tx, r.kind, "tenant");
     const own: ErasurePerson[] = [];
     next: for (const p of people) {
-      if (!roleHeldBefore(p, ERASURE_CHECKER_ROLES.tenant, new Date(r.requested_at))) continue;
+      if (!roleHeldBefore(p, approvers, new Date(r.requested_at))) continue;
       for (const other of [asker, ...own, ...authors.map((id) => ({ id }))])
         if (await this.same(p, other)) continue next;
       own.push(p);
@@ -1258,11 +1270,12 @@ export class Erasures {
     await check(
       { id: row.requested_by, subject: row.requested_subject },
       row.requested_via,
-      erasureAskerRoles(row.kind, row.requested_via),
+      (await this.roles(ctx, row.kind, row.requested_via)).askers,
     );
     if (approvals.length < row.checkers)
       throw refuse("IPB-SEC-005", "not every checker has approved", "approvals");
-    for (const a of approvals) await check(approver(a), a.via, ERASURE_CHECKER_ROLES[a.via]);
+    for (const a of approvals)
+      await check(approver(a), a.via, (await this.roles(ctx, row.kind, a.via)).approvers);
   }
 
   /** Who asked, approved, closed and started, for the register. */

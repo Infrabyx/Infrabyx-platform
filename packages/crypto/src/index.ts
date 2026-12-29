@@ -255,6 +255,15 @@ export {
   type RevocationEvidence,
   type RevocationStatus,
 } from "./pades.js";
+export {
+  CMS_SEAL_MAX_BYTES,
+  SEAL_CERTIFICATE_REFUSALS,
+  SealCertificateError,
+  readSealCertificate,
+  sealForCertificate,
+  type SealCertificate,
+  type SealCertificateRefusal,
+} from "./cms-seal.js";
 export { signerCertificateSummary, type SignerCertificateSummary } from "./signer-certificate.js";
 export { CCA_INDIA_ROOTS, CCA_INDIA_INTERMEDIATES } from "./cca-india-trust.js";
 export { REVOCATION_LIMITS } from "./pades-revocation.js";
