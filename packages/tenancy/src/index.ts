@@ -36,6 +36,7 @@ export * from "./bootstrap.js";
 export * from "./sandbox.js";
 export * from "./feed-pseudonyms.js";
 export * from "./entity-ecosystem-ids.js";
+export * from "./keeping/index.js";
 export * from "./legal-entities.js";
 export * from "./record-number.js";
 export * from "./entitlements.js";

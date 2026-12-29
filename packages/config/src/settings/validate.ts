@@ -272,6 +272,22 @@ function approvalActionErrors(def: SettingDef): string[] {
 }
 const isRole = (r: unknown): boolean => typeof r === "string" && ROLE.test(r);
 
+/** `clientOverride` (common part C6): a range that nobody can pass, and two people. */
+function clientOverrideErrors(def: SettingDef): string[] {
+  const at = `${def.key}: clientOverride`;
+  if (typeof def.clientOverride !== "boolean") return [`${at} is true or false`];
+  if (!def.clientOverride) return [];
+  const out: string[] = [];
+  if (tierRank(def.tier) < tierRank("TENANT")) out.push(`${at} needs a key set at TENANT or below`);
+  if (!def.mc) out.push(`${at} needs maker-checker (mc)`);
+  const number = def.type === "int" || def.type === "decimal";
+  if (
+    number ? def.min === undefined || def.max === undefined : !["enum", "bool"].includes(def.type)
+  )
+    out.push(`${at} needs a range: a number with min and max, an enum or a bool`);
+  return out;
+}
+
 /** `lawLines` (owner answer #395): each line with its first day, value and source, oldest first. */
 function lawLineErrors(def: SettingDef): string[] {
   const at = `${def.key}: lawLines`;
@@ -370,6 +386,7 @@ function metadataErrors(def: SettingDef): string[] {
     else if (v && tierRank(def.tier) < tierRank("TENANT"))
       out.push(`${k}: ${f} needs a key set at TENANT or below`);
   }
+  if (def.clientOverride !== undefined) out.push(...clientOverrideErrors(def));
   if (def.stepUp !== undefined && typeof def.stepUp !== "boolean")
     out.push(`${k}: stepUp is true or false`);
   if (def.required !== undefined && typeof def.required !== "boolean")

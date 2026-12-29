@@ -4256,3 +4256,27 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (a calendar without a working day):** the search ends after a year of closed days; a count is at most 100,000 days.
 - **I:** lists hold no personal data.
 - **Accepted:** whether a list is right is for the people who enter and release it; the platform compares it with nothing.
+
+### 3.401 Keeping periods, legal holds and the lock of files (C3; R1-D-726)
+
+- **T (records are deleted although they must stay):** a hold takes the lock that a batch of an erasure holds, so none runs past it. `keepingOf` never says `ended` while an event is missing or a period is not confirmed. An erasure stops at any open hold.
+- **E (one person lifts a hold, or locks files for years):** two people for the end of a hold and for the start and the end of a lock, matched by user id and by the subject of the sign-in; for a lock with a fresh sign-in, and a role held before the request. Services, agents, break-glass and people from outside take no part. Triggers hold the rule of two people against SQL of the app role.
+- **D (data that nobody can delete):** a lock is off by default, refused while a period is not confirmed, and 366 days long at most. It goes on only while the time runs, an event is missing or a hold stands.
+- **T (a lock ends unnoticed):** the list is written before the file; the job lengthens 60 days ahead and names every file that it could not lengthen.
+- **I:** holds and facts hold ids and days. Addresses and spaces are refused as ids. Row-level security for each tenant.
+- **Accepted:** a hold that a product does not connect stops nothing (guide §7om). A person with database rights above the app role can change the tables; the lock in the store stays.
+
+### 3.406 Rows that an archive leaves out (`contracts`, `export`; PR-LD-61, R1-D-735)
+
+- **An archive that says less than it should:** a rule could hide rows from the person who takes the archive. The archive therefore names every rule with its number and its reason, also a rule that met no row, and the list stands in the signed manifest.
+- **An archive that says too much:** the list gives numbers and the reason, never an id.
+- **A rule that takes out more than it names:** it compares one column with fixed values; an empty column never matches. The values go to the database as parameters, and the name of the column is checked.
+- **The audit trail** cannot have a rule.
+
+### 3.402 A setting's value for one client (C6; R1-D-727)
+
+- **E (one person gives a client better terms):** a key can have it only with maker-checker, and the guard of the database asks for the approved request at this tier too.
+- **T (a value outside what is allowed):** a key needs a range, checked at each write and each read. A regulatory floor holds as before.
+- **T (a change that reaches back):** a day in the past and an approval after its day are refused. The database compares the day with its own clock.
+- **I:** the row holds the client's id, under the row-level security of the tenant. An address or a name with a space is refused as an id; the guide asks for ids only.
+- **Accepted:** a read that names no client gets the company's value. That is a product's mistake which the platform cannot see (guide §7on).

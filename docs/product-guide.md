@@ -5094,6 +5094,93 @@ daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 i
 - **Duties and obligations** (`workflow`) take this calendar as they take `holidayListCalendar`; both stay.
 - **`holidayCalendar` of `regcalc`** stays where it is, with its import. It knows no missing year, so use it for calculations and not for a period of law.
 
+## 7om. How long records are kept, legal holds, and the lock of files (minor of `contracts` and `tenancy`; common part C3; R1-D-726)
+
+Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or off until you use it, and nothing here deletes.** A product that has none of this may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+**1. Your classes of records.** `recordClasses([...])` from `@infrabyx/contracts/keeping`. Each class has its periods; each period has:
+
+- its source and the day somebody read it there, and `confirmed: null` until counsel has confirmed it;
+- the event it counts from (`filing`, `last_entry`, `completion`, `redemption`), on that day or from the end of its financial year;
+- if needed, the day from which the rule applies.
+
+`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [VERIFY: counsel]. Give `last_processing` as a fact.
+
+What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
+
+**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person: an owner, an administrator or a checker of the workspace. `askLift` and `lift` need two others, and never the one who placed it. In a workspace with fewer people the refusal says so (`too_few_people`), and the hold stays until somebody more has a role. With `roles` you can name fewer of the three, never others; the same goes for `FileLocks`. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
+
+| Where                                                         | What                                                            |
+| ------------------------------------------------------------- | --------------------------------------------------------------- |
+| The clean-ups of the platform (their option `legalHoldCheck`) | `holds.cleanUpCheck()`                                          |
+| The erasures, `checks.hold`                                   | `holds.erasureCheck()`                                          |
+| Your own deletions                                            | `holds.heldAmong(tx, records)`, in the transaction that deletes |
+
+An erasure stops at any open hold of the tenant. If your product can tell that a hold is about something else, give `erasureCheck` a function that says so.
+
+**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that counsel has not confirmed is refused.
+
+- Then write the files with `put` into `REGULATED` or `AUDIT`, and take in older ones with `take`. Ask `isOn` first.
+- **Run `extendDue` every day for each tenant** (`TenantSweep`). A lock lasts 366 days at most, and is lengthened 60 days before it ends. Look at `failed` and `notLocked`: a file named there may lose its lock.
+- When an event happened, call `setFacts`. A lock never becomes shorter.
+- `askEnd` and `approveEnd` end the choice. Nothing is lengthened any more, and each lock runs to its day.
+- The lock that the buckets `AUDIT` and `REGULATED` give every file stays as it is, whatever you choose here.
+
+**4. For the erasures, `checks.retention`:** `keepingCheck(classes, records)`. You name the records that an erasure touches; it is clear only when the time of each is over.
+
+## 7ov. Rows that an archive must not hold (minor of `contracts` and `export`; PR-LD-61; R1-D-735)
+
+Nothing changes until your map has a rule. No migration, no setting.
+
+A law can ask you to keep a record for a year after its last use, while the workspace may no longer show it (§7om). Such a record must not stand in the archive that the workspace takes with it. Name the rows in the map, with the reason:
+
+```jsonc
+"documents": {
+  "source": "docs.document",
+  // …
+  "leaveOut": [
+    { "column": "store", "values": ["LOCKED"], "reason": "Kept for one more year in a separate store, because a law asks for it." },
+    { "column": "locked_at", "set": true, "reason": "Kept for one more year in a separate store, because a law asks for it." }
+  ]
+}
+```
+
+- `values` leaves out a row whose column holds one of them. `set` leaves out a row that has any value there. A row whose column is empty always stays.
+- **The archive says so.** `00 Start Here/rows-left-out.csv` names the dataset, the number of rows and the reason, and the README points to it. A rule that met no row stands there with 0. The rows themselves are never named.
+- **The reason is read by your customer.** Write it in plain words, and name nobody in it. One line, 10 to 300 characters.
+- The file that such a row points to (`attach`) stays out with it.
+- Another table may still point to a row that is not there. Give that table a rule too, or say it in the reason.
+- The audit trail always goes whole, because it is a chain. A rule over it is refused.
+- Adding, changing or removing a rule is a minor change of the map.
+- A view works as before: a map may read one in place of a table. It leaves rows out without a word, so take a rule where the customer should know.
+
+## 7on. A value for one client (minor of `config` and `contracts`; common part C6; R1-D-727)
+
+Migration `config/0017`, which only adds. **No setting uses it until you say so.** If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+**1. Allow it for a setting.** Put `client_override: true` (`clientOverride` in a definition) on a key of yours. The registry refuses it unless the key has:
+
+- a range that nobody can pass: a number with `min` and `max`, an enum or a bool;
+- maker-checker (`mc`), so that two people agree to each value.
+
+"Client" is your word: a client, a customer, a lender. Give its id, never a name or an address. For a value of one of your own companies, use the tier `ENTITY`, which you have already.
+
+**2. Set it, from a day on.**
+
+```ts
+const draft = await settings.propose(ctx, key, { tier: "CLIENT", scopeId: clientId }, 20, {
+  effectiveFrom: startOfDay("2027-04-01"), // midnight in India; from `@infrabyx/config/settings`
+  reason: "Agreed with the client",
+});
+await settings.submit(ctx, draft.id); // a second person approves it
+```
+
+Without a day it holds from the approval. A day in the past is refused, and so is an approval after the day. A day is at most 366 days ahead. Run `activateDue`, as for every setting with a first day.
+
+**3. Read it.** `settings.get(ctx, key, { clientId })`. The client's value comes first, then the company's, the tenant's and the default. **A read that names no client never gives a client's value**, so look at each place that reads the key.
+
+**4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

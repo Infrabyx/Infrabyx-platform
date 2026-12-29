@@ -109,6 +109,7 @@ export const SETTING_VERSION_ACTIONS = {
 /** Approval action of withdrawing a SCHEDULED version of a key under maker-checker. */
 export const SETTING_WITHDRAW_ACTION = SETTING_VERSION_ACTIONS.withdraw;
 export const MAX_VERSION_PAGE = 100;
+const YEAR_MS = 366 * 86_400_000;
 /** The most open versions `attention` reads in one call. */
 export const ATTENTION_SCAN_LIMIT = 1000;
 
@@ -382,12 +383,14 @@ export class SettingsService {
     const units = unitChain(scope.unitIds ?? ctx.unitIds);
     const productCode = scopeId(scope.productCode, "product code");
     const branchId = scopeId(scope.branchId ?? ctx.branchId, "branch id");
+    const clientId = scopeId(scope.clientId, "client id");
     return scopeChain({
       tenantId: ctx.tenantId,
       ...(ctx.entityId ? { entityId: ctx.entityId } : {}),
       ...scope,
       ...(productCode ? { productCode } : {}),
       ...(branchId ? { branchId } : {}),
+      ...(clientId ? { clientId } : {}),
       roleIds: roleChain(scope.roleIds),
       unitIds: units,
     });
@@ -727,6 +730,9 @@ export class SettingsService {
     const chosen =
       opts.effectiveFrom === undefined ? null : instantOf(opts.effectiveFrom, "effectiveFrom");
     if (chosen) await this.assertInstant(def, ctx.tenantId, chosen, this.now());
+    // A day of another year is most often a slip of the pen, and a client's value is written by hand.
+    if (target.tier === "CLIENT" && chosen && chosen.getTime() - this.now().getTime() > YEAR_MS)
+      throw new RangeError("a value for a client begins at most 366 days from now");
     return this.recordingRefusal(ctx, async () => {
       if (value !== null) assertWithin(def, target, value);
       return this.o.kernel.mutate(
@@ -1705,12 +1711,13 @@ export class SettingsService {
       case "BRANCH":
       case "ROLE":
       case "UNIT":
+      case "CLIENT":
         if (target.tier === "TENANT" && target.scopeId !== ctx.tenantId)
           throw deny("outside the caller's tenant");
         if (target.tier === "ENTITY" && target.scopeId !== ctx.entityId)
           throw deny("outside the caller's legal entity");
         // A BRANCH value only for a branch the caller works in, as a UNIT value only for the
-        // caller's own units; a PRODUCT or ROLE value for any product or role of the caller's tenant
+        // caller's own units; a PRODUCT, ROLE or CLIENT value for any of the caller's tenant
         // (the row is the tenant's, under its RLS policy), by a role the key lets change it (R1-D-525).
         if (
           target.tier === "BRANCH" &&
@@ -1720,7 +1727,7 @@ export class SettingsService {
           )
         )
           throw deny("outside the caller's branches");
-        if ((target.tier === "PRODUCT" || target.tier === "ROLE") && !isScopeId(target.scopeId))
+        if (["PRODUCT", "ROLE", "CLIENT"].includes(target.tier) && !isScopeId(target.scopeId))
           throw deny(`a ${target.tier} value names its id, 1 to 64 of [A-Za-z0-9_-]`);
         if (target.tier === "UNIT" && !unitChain(ctx.unitIds).includes(target.scopeId ?? ""))
           throw deny("outside the caller's organisation units");
@@ -1750,7 +1757,8 @@ export class SettingsService {
       case "PRODUCT":
       case "BRANCH":
       case "ROLE":
-      case "UNIT": {
+      case "UNIT":
+      case "CLIENT": {
         if (scope.tier === "TENANT" && scope.scopeId !== ctx.tenantId)
           throw deny("outside the caller's tenant");
         if (p.type === "service") return;

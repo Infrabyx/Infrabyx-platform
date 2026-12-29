@@ -54,6 +54,17 @@ function localMidnight(date: string, offsetMin: number): Date {
   return new Date(Date.parse(`${date}T00:00:00.000Z`) - offsetMin * 60_000);
 }
 
+/**
+ * 00:00 of `day` (`YYYY-MM-DD`) in the tenant's zone, for `propose(…, { effectiveFrom })` and `valueAt`:
+ * "from 1 April on" (common part C6). India's offset unless another is given.
+ */
+export function startOfDay(day: string, utcOffsetMinutes = 330): Date {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00.000Z`) : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== day)
+    throw new RangeError("a day is YYYY-MM-DD");
+  return localMidnight(day, utcOffsetMinutes);
+}
+
 /** 00:00 local of the first business date strictly after the local date of `after`. */
 export function nextBusinessDateStart(
   after: Date,

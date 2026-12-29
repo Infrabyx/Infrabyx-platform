@@ -1,8 +1,8 @@
-// Scope precedence PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → USER
+// Scope precedence PLATFORM → PLAN → BRAND → TENANT → ENTITY → PRODUCT → BRANCH → ROLE → UNIT → CLIENT → USER
 // (IPB-07-38, amended for PR-042: UNIT is an organisation unit, department or function, several
 // resolving outermost first, so the innermost wins; and for PR-FBX-15 part (1), owner answer #320:
 // PRODUCT a lender product, BRANCH a branch, ROLE one of the person's roles, several in the order the
-// product gives).
+// product gives; and for common part C6: CLIENT one client, customer or lender of the tenant).
 import { SETTING_TIERS, tierRank, type SettingTier } from "@infrabyx/contracts/tiers";
 import type { ResolutionScope, SettingDef, SettingScopeRef, StoredSetting } from "./types.js";
 import { tierAllowed } from "./tier-rules.js";
@@ -19,6 +19,7 @@ export function scopeChain(scope: ResolutionScope): SettingScopeRef[] {
   if (scope.branchId) refs.push({ tier: "BRANCH", scopeId: scope.branchId });
   for (const r of scope.roleIds ?? []) refs.push({ tier: "ROLE", scopeId: r });
   for (const u of scope.unitIds ?? []) refs.push({ tier: "UNIT", scopeId: u });
+  if (scope.clientId) refs.push({ tier: "CLIENT", scopeId: scope.clientId });
   if (scope.userId) refs.push({ tier: "USER", scopeId: scope.userId });
   return refs;
 }

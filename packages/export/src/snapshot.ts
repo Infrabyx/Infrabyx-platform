@@ -146,6 +146,40 @@ function datasetFilter(
   window: SnapshotWindow | undefined,
   subject: string | undefined,
 ): { sql: string; params: unknown[]; windowed: boolean } {
+  const f = scopeFilter(ctx, name, e, all, cut, window, subject);
+  if (!e.leaveOut) return f;
+  // Rows a rule leaves out. A null is not a value of a rule, so such a row stays.
+  const params = [...f.params];
+  const rules = leaveOutRules(name, e, all, params).map((r) => `not (${r})`);
+  return { ...f, sql: `${f.sql ? `${f.sql} and ` : "where "}${rules.join(" and ")}`, params };
+}
+
+/** The condition of each `leaveOut` rule (PR-LD-61); its values go onto `params`. */
+function leaveOutRules(
+  name: string,
+  e: ExportMap["entities"][string],
+  all: readonly ColumnInfo[],
+  params: unknown[],
+): string[] {
+  return (e.leaveOut ?? []).map((r) => {
+    if (!all.some((c) => c.name === r.column))
+      throw new Error(`export map leaves out by ${name}.${r.column}, which does not exist`);
+    if (r.set) return `t.${q(r.column)} is not null`;
+    params.push(r.values);
+    return `coalesce(t.${q(r.column)}::text = any($${params.length}::text[]), false)`;
+  });
+}
+
+/** The rows of the scope asked for, before any rule leaves one out. */
+function scopeFilter(
+  ctx: KernelContext,
+  name: string,
+  e: ExportMap["entities"][string],
+  all: readonly ColumnInfo[],
+  cut: Date | null,
+  window: SnapshotWindow | undefined,
+  subject: string | undefined,
+): { sql: string; params: unknown[]; windowed: boolean } {
   const params: unknown[] = [];
   const p = (v: unknown) => {
     params.push(v);
@@ -253,6 +287,25 @@ export async function readSnapshot(
         );
         let rows = r.rows;
         let cols = columns;
+        // What the rules left out is counted, never named. A row counts for the first rule it meets.
+        const leftOut: Array<{ rows: number; reason: string }> = [];
+        if (e.leaveOut) {
+          const scope = scopeFilter(ctx, name, e, all, cut, o.window, o.subject);
+          const params = [...scope.params];
+          const rules = leaveOutRules(name, e, all, params);
+          const c = await tx.query<{ rule: number; n: number }>(
+            `select x.rule, count(*)::int as n
+               from (select case ${rules.map((x, i) => `when ${x} then ${i}`).join(" ")} end as rule
+                       from ${q(schema)}.${q(table)} t ${scope.sql}) x
+              where x.rule is not null group by 1`,
+            params,
+          );
+          for (const [i, rule] of e.leaveOut.entries())
+            leftOut.push({
+              rows: c.rows.find((x) => x.rule === i)?.n ?? 0,
+              reason: rule.reason,
+            });
+        }
         if (e.source === AUDIT_SOURCE) {
           // The chain hashes `seq` as a JSON number; keep it one in the archive.
           rows = rows.map((x) => ({ ...x, seq: Number(x.seq) }));
@@ -273,6 +326,7 @@ export async function readSnapshot(
           columns: cols,
           rows,
           ...(sealed.length ? { sealed } : {}),
+          ...(leftOut.length ? { leftOut } : {}),
           ...(e.attach
             ? {
                 files: rows

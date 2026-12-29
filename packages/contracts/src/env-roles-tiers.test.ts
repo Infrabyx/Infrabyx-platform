@@ -79,9 +79,10 @@ describe("tiers and risk classes (IPB-07-38, IPB-02 §02.4.6.1)", () => {
       "BRANCH",
       "ROLE",
       "UNIT",
+      "CLIENT",
       "USER",
     ]);
-    for (const t of ["PRODUCT", "BRANCH", "ROLE"] as const) {
+    for (const t of ["PRODUCT", "BRANCH", "ROLE", "CLIENT"] as const) {
       expect(displayTier(t)).toBe("ORG");
       expect(isTenantScopedTier(t)).toBe(true);
     }

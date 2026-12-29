@@ -5,7 +5,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ExportMap } from "@infrabyx/contracts/export";
+import {
+  ExportMap as ExportMapSchema,
+  requiredMapBump,
+  type ExportMap,
+} from "@infrabyx/contracts/export";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { storageKey, type BucketClass, type ObjectMeta } from "@infrabyx/contracts/ports";
 import { LocalKms, newId, SecretKey, sha256Hex } from "@infrabyx/crypto";
@@ -20,6 +24,7 @@ import {
   type ExportServiceOptions,
   type OwnExportMap,
 } from "../service.js";
+import { readSnapshot } from "../snapshot.js";
 import { readZip } from "../zip.js";
 
 const kms = new LocalKms();
@@ -63,6 +68,7 @@ const paper = {
   attach: { key: "file_key", sha256: "file_sha", name: "title", folder: "03 Documents" },
   ...view,
 };
+const plain = { source: "export_own.paper", id: "id", fields: ["id", "title"], ...view };
 const map = (name: string, entities: ExportMap["entities"]): ExportMap => ({
   map_version: `${name}-EXPORT-1.0`,
   entities,
@@ -72,7 +78,7 @@ const map = (name: string, entities: ExportMap["entities"]): ExportMap => ({
 const MAIN = map("REF", {
   contact,
   paper,
-  plain: { source: "export_own.paper", id: "id", fields: ["id", "title"], ...view },
+  plain,
 });
 const subject = { subject: { column: "company_id" } };
 const CRM: OwnExportMap = {
@@ -291,6 +297,87 @@ describe("a product's own map (PR-OH-35)", () => {
       expect(await code(svc.download(who, job.archiveId!))).toBe("IPB-EXP-005");
     // Nothing staged is left, and the ledger names what was opened.
     expect((await mem.list(`tenant/${T}/export_stage/`)).keys).toEqual([]);
+  });
+
+  it("PR-LD-61: leaves out the rows a rule names, with their number and the reason", async () => {
+    const [locked, moved] = [
+      "Kept for one more year in a separate store, because a law asks for it.",
+      "The file of this record was moved to the locked store.",
+    ];
+    const withRules: OwnExportMap = {
+      ...CRM,
+      map: map("CRM", {
+        paper: {
+          ...paper,
+          ...subject,
+          leaveOut: [
+            { column: "id", values: ["pap_a2", "pap_a3", "pap_b1"], reason: locked },
+            { column: "id", values: ["pap_a3", "pap_none"], reason: moved },
+          ],
+        },
+        // `set`: a row with any value there; here only the rows whose sealed address exists.
+        contact: {
+          source: "export_own.contact",
+          id: "id",
+          fields: ["id", "name"],
+          ...subject,
+          ...view,
+          leaveOut: [{ column: "address_key", set: true, reason: locked }],
+        },
+      }),
+    };
+    await db.admin.query(
+      "insert into export_own.contact (id, tenant_id, company_id, name) values ('con_a9', $1, 'cmp_a', 'Open contact')",
+      [T],
+    );
+    const own = await make({ ownMaps: [withRules] });
+    const job = await approved(own, seller, { map: "CRM", subject: "cmp_a" });
+    await db.admin.query("delete from export_own.contact where id = 'con_a9'");
+    expect(job).toMatchObject({ state: "completed", filesAttached: 1, filesLeftOut: 3 });
+    const a = await read(job);
+    expect(a.out).toMatch(/^OK/);
+    expect(a.rows("01 Data/paper.jsonl").map((x) => x.id)).toEqual([
+      "pap_a1",
+      "pap_a4",
+      "pap_a5",
+      "pap_a6",
+    ]);
+    expect(a.rows("01 Data/contact.jsonl")).toEqual([{ id: "con_a9", name: "Open contact" }]);
+    // A row counts once, for the first rule it meets; another subject's rows are not counted.
+    const csv = a
+      .text("00 Start Here/rows-left-out.csv")
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n");
+    expect(csv).toEqual([
+      "dataset,rows,reason",
+      `contact,1,"${locked}"`,
+      `paper,2,"${locked}"`,
+      `paper,0,${moved}`,
+    ]);
+    expect(a.text("00 Start Here/README.txt")).toContain("3 record(s) are NOT in this archive");
+    expect(a.all).not.toContain("pap_a2");
+  });
+
+  it("PR-LD-61: refuses a rule over the audit trail or a column that is not there", async () => {
+    const rule = { column: "id", values: ["x"], reason: "Kept in a separate store." };
+    const entity = (e: object) => ExportMapSchema.safeParse(map("REF", { x: { ...plain, ...e } }));
+    expect(entity({ leaveOut: [rule] }).success).toBe(true);
+    for (const bad of [
+      { source: "audit.ledger", leaveOut: [rule] },
+      { leaveOut: [{ ...rule, set: true }] },
+      { leaveOut: [{ column: "id", reason: rule.reason }] },
+      { leaveOut: [{ ...rule, reason: "short" }] },
+      { leaveOut: [{ ...rule, reason: "One line\nand a second one." }] },
+      { leaveOut: [] },
+    ])
+      expect(entity(bad).success).toBe(false);
+    const before = map("REF", { x: plain });
+    expect(requiredMapBump(before, map("REF", { x: { ...plain, leaveOut: [rule] } }))).toBe(
+      "minor",
+    );
+    const lost = map("REF", { x: { ...plain, leaveOut: [{ ...rule, column: "nowhere" }] } });
+    await expect(readSnapshot(db.kernel, owner, lost, ["x"])).rejects.toThrow("does not exist");
   });
 
   it("lists a person's own requests with the archive, its last day and what it can still do (PR-LD-49)", async () => {

@@ -98,6 +98,8 @@ export interface DatasetInput {
   }>;
   /** The files the rows keep in STORAGE (the map's `attach`). */
   files?: readonly StoredFile[];
+  /** What the map's `leaveOut` took out: how many rows, and why (PR-LD-61). Absent without a rule. */
+  leftOut?: ReadonlyArray<{ rows: number; reason: string }>;
 }
 
 export interface Relationship {
@@ -321,6 +323,8 @@ interface ReadmeLayout {
   /** Unrestricted data folders and their datasets. */
   byDataFolder: ReadonlyMap<string, string[]>;
   restricted: readonly RestrictedFolderEntry[];
+  /** What the map leaves out of the tables, and why (PR-LD-61). */
+  leftOut: readonly RowsLeftOut[];
   /** Datasets of this archive the product reports under legal hold. */
   held: readonly string[];
   /** `dataset.field` of every value the product keeps sealed and this archive holds opened. */
@@ -358,6 +362,26 @@ function filesSection(i: ArchiveInput): Array<[string, string[]]> {
         a.leftOut.length
           ? `${a.leftOut.length} file(s) are NOT in this archive. \`00 Start Here/files-left-out.csv\` lists each one and why.`
           : "No file was left out.",
+      ],
+    ],
+  ];
+}
+
+/** A rule of the map that leaves rows out, with its count; one that met no row is told too. */
+interface RowsLeftOut {
+  dataset: string;
+  rows: number;
+  reason: string;
+}
+
+function leftOutSection(all: readonly RowsLeftOut[]): Array<[string, string[]]> {
+  if (!all.length) return [];
+  const n = all.reduce((sum, x) => sum + x.rows, 0);
+  return [
+    [
+      "Records that are not in this archive",
+      [
+        `${n} record(s) are NOT in this archive, because the product keeps them apart. \`${START}/rows-left-out.csv\` names the dataset, the number and the reason. Ask the product if you need them.`,
       ],
     ],
   ];
@@ -436,6 +460,7 @@ function readme(
     ],
     ...excelSection(layout),
     ...filesSection(i),
+    ...leftOutSection(layout.leftOut),
     ...openedSection(layout.opened),
     [
       "Opening CSV files",
@@ -534,6 +559,8 @@ export interface RenderedPart {
   folder?: string;
   /** Excel cannot hold this table, so its file is left out and the README says so (PR-UDF-165). */
   noExcel?: true;
+  /** Rows the map's `leaveOut` kept out of it, by rule (PR-LD-61). */
+  leftOut?: ReadonlyArray<{ rows: number; reason: string }>;
 }
 
 /** An archive packaged but not yet signed (`packageArchive`). */
@@ -592,6 +619,7 @@ const jsonText = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
  * data-dictionary rows. `input` must already be normalised (`normalisedInput`) when `normalise` is set.
  */
 export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
+  const left = d.leftOut ? { leftOut: d.leftOut } : {};
   const root = rootName(i);
   const guard = pathGuard(root);
   const files: Array<[string, Buffer]> = [];
@@ -699,7 +727,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
       totals[`${REVERSALS}.${d.name}`] = reversals.length;
       folders.push(REVERSALS);
     }
-    return { dataset: d.name, files, dict, totals, records, listed: false, folders };
+    return { dataset: d.name, files, dict, totals, records, listed: false, folders, ...left };
   }
   totals[d.name] = rows.length;
   const dir = target.name;
@@ -723,6 +751,7 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     folder: dir,
     ...(target.restricted ? { restricted: target.restricted } : {}),
     ...(i.profile?.excel && !excel ? { noExcel: true as const } : {}),
+    ...left,
   };
 }
 
@@ -945,7 +974,13 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
   ];
   if (i.attachments?.leftOut.length)
     put(`${START}/files-left-out.csv`, leftOutCsv(i.attachments.leftOut));
+  const without = parts.flatMap((p) =>
+    (p.leftOut ?? []).map((x) => ({ dataset: p.dataset, rows: x.rows, reason: x.reason })),
+  );
+  if (without.length)
+    put(`${START}/rows-left-out.csv`, toCsv(["dataset", "rows", "reason"], without));
   const r = readme(i, root, folders, datasetNames, fp, {
+    leftOut: without,
     noExcel: parts
       .filter((p) => p.noExcel)
       .map((p) => p.dataset)
