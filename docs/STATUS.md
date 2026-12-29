@@ -124,6 +124,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a machine is a plan only and waits for question #391.
 - **The owner's answers of 29 December, 12:40 IST** (R1-D-714): #387 to #390 yes, #390 with five conditions and off; four new requests; the
   release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
+- **Five requests from LawDocs, 29 December, 15:30 IST** (R1-D-730): PR-LD-60 to PR-LD-64 are registered. They go into the release after run 848, 60 and 64 first. LawDocs has a waiver of its own for CVE-2026-146838 until 29 March 2027; ours still ends on 15 January 2027.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
