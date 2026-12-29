@@ -1,5 +1,16 @@
 # @infrabyx/contracts
 
+## 1.118.0
+
+### Minor Changes
+
+- dadf398: A caller from outside with a token bound to its key or its certificate, off: `applyKeycloakBoundClient`, `BoundGuard`, `BoundAsker`, and `rights` in `ProductLinks`. Migration `tenancy/0059` (PR-FBX-940, PR-FBX-94, R1-D-753; guide §7pk).
+- f52f546: - More clean-ups ask for a legal hold: `IdempotencyExpiry`, the log of outbound calls, statement analysis, four KYC stores and three records of customer sign-ins (`legalHoldCheck`); an incident has an `owner` (PR-FBX-919, PR-FBX-922, R1-D-748; guide §7pf).
+- dadf398: `odt` as a render format, off: `SofficeOdtConverter` runs LibreOffice in a worker of the product (PR-UDF-094, R1-D-755; guide §7pm).
+- dadf398: A new port FILE_ENCRYPTION with the adapter `openpgp`, off: a file that only one counterparty can open. The product installs `openpgp` 6.3.2 itself (PR-FBX-114, R1-D-757, ADR-0023; guide §7po).
+- f52f546: A new port without an adapter: SECURITY_REFERENCE, the codes at the exchanges and corporate actions (PR-FBX-930, PR-FBX-931, R1-D-751, ADR-0023; guide §7pi).
+- dadf398: A tenant's own encryption key for its sealed fields, off: `TenantKeys`, and `tenantKeyStatus`, `startKeyImport` and `finishKeyImport` in the KMS port; `RightsRequests` takes the tenant's key as `cryptoIn`. Migration `tenancy/0060` (PR-FBX-917, R1-D-754; guide §7pl).
+
 ## 1.117.0
 
 ### Minor Changes

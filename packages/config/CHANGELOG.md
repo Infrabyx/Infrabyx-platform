@@ -1,5 +1,26 @@
 # @infrabyx/config
 
+## 1.57.0
+
+### Minor Changes
+
+- dadf398: `odt` as a render format, off: `SofficeOdtConverter` runs LibreOffice in a worker of the product (PR-UDF-094, R1-D-755; guide §7pm).
+- dadf398: A new port FILE_ENCRYPTION with the adapter `openpgp`, off: a file that only one counterparty can open. The product installs `openpgp` 6.3.2 itself (PR-FBX-114, R1-D-757, ADR-0023; guide §7po).
+- dadf398: A tenant's own encryption key for its sealed fields, off: `TenantKeys`, and `tenantKeyStatus`, `startKeyImport` and `finishKeyImport` in the KMS port; `RightsRequests` takes the tenant's key as `cryptoIn`. Migration `tenancy/0060` (PR-FBX-917, R1-D-754; guide §7pl).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/crypto@1.30.0
+
 ## 1.56.0
 
 ### Minor Changes

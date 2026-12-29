@@ -1,5 +1,25 @@
 # @infrabyx/rules
 
+## 1.12.1
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+- Updated dependencies [37ec4c9]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/connectors@1.83.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+
 ## 1.12.0
 
 ### Minor Changes
