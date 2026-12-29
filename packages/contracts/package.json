@@ -108,6 +108,10 @@
       "types": "./dist/incident.d.ts",
       "default": "./dist/incident.js"
     },
+    "./machine": {
+      "types": "./dist/machine.d.ts",
+      "default": "./dist/machine.js"
+    },
     "./keeping": {
       "types": "./dist/keeping.d.ts",
       "default": "./dist/keeping.js"

@@ -43,3 +43,4 @@ export * from "./ports/search.js";
 export * from "./ports/language.js";
 export * from "./ports/crm-marketing.js";
 export * from "./ports/mailbox.js";
+export * from "./ports/machine-issuer.js";

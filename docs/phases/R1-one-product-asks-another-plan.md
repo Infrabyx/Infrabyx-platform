@@ -1,6 +1,6 @@
 # Plan: how one product asks another (PR-OH-48)
 
-Asked for by the owner on 29 December 2026. **Part 1 is built** (R1-D-719): it gives nobody a right. **Part 2 is not:** it gives one product rights in another, so it waits for the answer to question #391.
+Asked for by the owner on 29 December 2026. **Part 1 is built** (R1-D-719): it gives nobody a right. **Part 2 is built too, and off** (owner answer #391 of the same day; R1-D-738; guide §7ow). It differs from point 4 below in one thing: a call is signed with the same assertion as the sign-in, not by RFC 9421, for which the platform has no signer.
 
 ## What the specification says already
 

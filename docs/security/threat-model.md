@@ -4277,3 +4277,14 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (the record tells too much):** the entries are CONFIDENTIAL and seen by few roles of the same tenant; the ledger, the errors and `onEntry` get ids, codes and times. A text with an Aadhaar number or a PAN is refused.
 - **S (the software reports in somebody's name):** it cannot send. A draft names what is missing and invents nothing.
 - **Accepted:** whom a person told, and when, is what that person writes down. A name in a free text is not found.
+
+### 3.407 One product asks another (PR-OH-48 part 2; owner answer #391; R1-D-738)
+
+- **S (somebody poses as a product):** there is no shared secret. The product signs with a KMS key, and the other side holds the public key. An assertion lives 60 seconds and is used once, at the identity provider and with each call.
+- **S (a token is stolen):** it is of no use without a proof signed by the same product for exactly this call: method, path, query, body, company and token.
+- **E (a machine passes as a person, or the other way round):** a machine's token has an audience of its own, which no other route accepts, and `MachineGuard` accepts no other. It has no role and no tenant.
+- **E (a product asks about a company that never agreed):** no link, no answer. Two people make a link, for at most 90 days; a trigger holds this for SQL that goes round the service. Which product may have which right is code, not a setting.
+- **R:** each answer is written to the ledger in the transaction that reads it, and each refusal before the caller gets it.
+- **I (the refusal tells who is a customer):** no link, an ended link and the switch give the same answer.
+- **D:** a product with a valid key can fill the ledger with refusals. One of our own products is behind it, and switching off its client ends it.
+- **Accepted:** the public keys are pinned in the set-up of the product that is asked, so a change of key needs both sides. A deploy job that changes the client deletes and makes it again; for that moment nobody gets a token.
