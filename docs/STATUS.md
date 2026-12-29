@@ -106,6 +106,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   setting. The notes for the products answer the new requests of 29 December.
 - **The owner's order of 29 December** (R1-D-709): Keycloak 26.8.4-2 as soon as it is allowed, PR-LD-55, #379 and #384, the other requests, then
   #381 with the next versions of both documents. The products keep their old copies of the specifications.
+- **PR-OH-47** (R1-D-713): letters without `lodash`, and a check in `verify` that no library asks for a package it does not list (guide §7od).
+- **The owner's answers of 29 December, 12:40 IST** (R1-D-714): #387 to #390 yes, #390 with five conditions and off; four new requests; the
+  release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

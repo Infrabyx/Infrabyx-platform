@@ -8849,3 +8849,11 @@ const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an ea
   with the platform's epochs.
 - **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
   concurrently). No setting or environment variable.
+
+## 7od. A service that writes letters starts without `lodash` (patch of `connectors`; PR-OH-47; R1-D-713)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
+- **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
+- **Templates and letters are as before.**

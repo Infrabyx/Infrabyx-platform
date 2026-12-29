@@ -296,6 +296,13 @@ export function plan(o, ci = readCi()) {
     cmd: "pnpm ipb:check",
   });
   add({
+    id: "listed-packages",
+    name: ciName("listed-packages"),
+    deps: afterBuild,
+    est: 12,
+    cmd: "pnpm listed:check",
+  });
+  add({
     id: "decisions-check",
     name: ciName("decisions-check"),
     est: 5,
