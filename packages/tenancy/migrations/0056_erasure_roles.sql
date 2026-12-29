@@ -7,7 +7,7 @@ set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
 create table tenancy.erasure_role (
-  role     text primary key check (role ~ '^[A-Z]{2,4}_[A-Z][A-Z0-9_]*$' and length(role) <= 128
+  role     text primary key check (role ~ '^[A-Z]{2,4}_[A-Z][A-Z0-9_]*$' and length(role) <= 64
                                    and role !~ '^(ORG|PLT|OPS|SVC|AGT)_'),
   asks     boolean not null,
   approves boolean not null,
@@ -30,6 +30,9 @@ create function tenancy.erasure_names_role(p_role text, p_asks boolean, p_approv
   begin
     if not coalesce(p_asks, false) and not coalesce(p_approves, false) then
       delete from tenancy.erasure_role where role = p_role;
+      if not found then
+        raise exception 'no role % is named', p_role using errcode = 'P0002';
+      end if;
       return;
     end if;
     insert into tenancy.erasure_role as r (role, asks, approves, why)
@@ -59,7 +62,7 @@ create function tenancy.erasure_approvers(p_kind text, p_via text) returns text[
                           else '{}'::text[] end end
   $$;
 revoke all on function tenancy.erasure_askers(text, text), tenancy.erasure_approvers(text, text) from public;
-grant execute on function tenancy.erasure_askers(text, text), tenancy.erasure_approvers(text, text) to app_rw;
+grant execute on function tenancy.erasure_askers(text, text), tenancy.erasure_approvers(text, text) to app_rw, app_ro;
 
 -- The two triggers of tenancy/0052 with these lists in place of their own; nothing else is changed. An
 -- approval also names a role that may approve.

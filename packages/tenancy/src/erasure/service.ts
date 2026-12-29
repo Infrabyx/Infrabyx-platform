@@ -612,7 +612,8 @@ export class Erasures {
     }
     const row = await this.finish(ctx, "cancel", at.id, "cancelled");
     if (!row) throw new ConflictError("the purge has started, or it has ended already");
-    return this.get(caller, at.tenantId, at.id);
+    // Not `get`: who asked may have lost the role since, and has cancelled all the same.
+    return view(row, before.approvals);
   }
 
   /** End what has not started, and open again what was closed. */

@@ -439,7 +439,7 @@ describe("@IPB-02-AT-12 people", () => {
       );
     // The tests after these run the job of the same workspace, so nothing stays open.
     afterEach(async () => {
-      await names(false, false);
+      await db.admin.query("delete from tenancy.erasure_role");
       await erasures.run(job(A));
       for (const e of await erasures.list(at(OWNER), A))
         if (!e.endedAt) await erasures.cancel(at(OWNER), e, claims(OWNER));
@@ -537,6 +537,36 @@ describe("@IPB-02-AT-12 people", () => {
       await expect(direct(OFFICE, x.id, "ORG_MEMBER")).rejects.toThrow(/by a checker/);
       const list = await asked(ADMIN, "account_list");
       await expect(direct(OFFICE, list.id, "UDF_DPO")).rejects.toThrow(/by a checker/);
+    });
+
+    it("a product that reads as `app_ro` goes the same way", async () => {
+      await names(true, true);
+      erasures = build({
+        kernel: new PgKernel({ pool: db.pool, audit: db.audit, readRole: "app_ro" }),
+      });
+      const x = await asked(OFFICE);
+      await erasures.approve(at(OFFICE2), claims(OFFICE2), x);
+      expect((await erasures.list(at(OFFICE), A)).some((e) => e.id === x.id)).toBe(true);
+      expect(await refusal(erasures.list(at(MEMBER), A))).toBe("role");
+      await erasures.run(job(A));
+      await age(x.id, 72);
+      expect((await erasures.close(at(OFFICE2), claims(OFFICE2), x)).state).toBe("closed");
+    });
+
+    it("who asked cancels also after the name is gone, and a wrong name is not taken away", async () => {
+      await names(true, true);
+      const x = await asked(OFFICE);
+      await expect(
+        db.admin.query("select tenancy.erasure_names_role('UDF_DP0', false, false, '')"),
+      ).rejects.toThrow(/no role UDF_DP0/);
+      await names(false, false);
+      expect((await erasures.cancel(at(OFFICE), x)).state).toBe("cancelled");
+      await expect(
+        db.admin.query(
+          "select tenancy.erasure_names_role($1, true, true, 'a name that is too long')",
+          [`UDF_${"A".repeat(61)}`],
+        ),
+      ).rejects.toThrow(/check constraint/);
     });
 
     it("can be named for asking alone; without its name an open erasure needs other people", async () => {

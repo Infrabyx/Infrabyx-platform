@@ -4752,7 +4752,8 @@ select tenancy.erasure_names_role('UDF_DPO', true, true, 'the privacy office ans
 - **The rules are the same:** two different people, each held the role before the request, each signs in again. One person of the privacy office can ask and another approve; an owner or a checker can take either part as before.
 - **What such a person sees:** the erasures of one account, and no other.
 - **Cancelling** stays with who asked, an owner and a security officer.
-- **To take the name away,** write a new migration with `false, false`. An open erasure in which such a person took part then stops with `people_changed`.
+- **A person who has held the role for long** can also approve a request that was open before you named it.
+- **To take the name away,** write a new migration with `false, false`. A name that is not there is an error. An open erasure in which such a person took part then stops with `people_changed`.
 - A role of the platform (`ORG_…`, `PLT_…`, `OPS_…`, `AGT_…`, `SVC_…`) cannot be named. If you keep your people outside `tenancy.membership`, your option `people` has to answer with this role and `rolesSince` too.
 
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
