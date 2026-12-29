@@ -115,6 +115,13 @@ export {
 export { encodeKmsContext, decodeKmsContext, assertKmsContext } from "./kms-context.js";
 export { addressHash, normaliseAddress, type AddressKind } from "./address-hash.js";
 export {
+  consentHashes,
+  consentKeySecretPath,
+  loadConsentKeys,
+  localConsentKeys,
+  type ConsentKeys,
+} from "./consent-key.js";
+export {
   signServiceAccountAssertion,
   GOOGLE_TOKEN_URL,
   FCM_SCOPE,
