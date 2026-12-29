@@ -9,6 +9,10 @@
 // text (`&#4;` before some names) [VERIFY with a TallyPrime sandbox company, #128]; the reader
 // drops C0 controls other than tab, line feed and carriage return instead of refusing the answer.
 
+import { isXmlName, XmlError } from "@infrabyx/contracts/tally-voucher";
+
+export { el, esc, XmlError, type XmlBuilt, type XmlChild } from "@infrabyx/contracts/tally-voucher";
+
 export interface XmlElement {
   name: string;
   attrs: Readonly<Record<string, string>>;
@@ -17,43 +21,9 @@ export interface XmlElement {
   text: string;
 }
 
-export class XmlError extends Error {}
-
 export const XML_LIMITS = { maxChars: 8 * 1024 * 1024, maxDepth: 32, maxElements: 200_000 };
-const NAME = /^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/;
 // eslint-disable-next-line no-control-regex
 const C0 = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-
-/** Escapes text or an attribute value. */
-export function esc(v: string): string {
-  return v
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-export type XmlChild = string | XmlBuilt;
-export interface XmlBuilt {
-  readonly xml: string;
-}
-
-/** `<name a="v">children</name>`; strings are escaped, built elements kept as they are. */
-export function el(
-  name: string,
-  attrs: Readonly<Record<string, string>> | null,
-  ...children: readonly XmlChild[]
-): XmlBuilt {
-  if (!NAME.test(name)) throw new XmlError(`not an element name: ${name}`);
-  let a = "";
-  for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (!NAME.test(k)) throw new XmlError(`not an attribute name: ${k}`);
-    a += ` ${k}="${esc(v)}"`;
-  }
-  const body = children.map((c) => (typeof c === "string" ? esc(c) : c.xml)).join("");
-  return { xml: `<${name}${a}>${body}</${name}>` };
-}
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -150,7 +120,7 @@ export function parseXml(input: string, limits = XML_LIMITS): XmlElement {
     const nameStart = j;
     while (j < n && /[A-Za-z0-9_.:-]/.test(input[j]!)) j++;
     const name = input.slice(nameStart, j);
-    if (!NAME.test(name)) throw new XmlError("malformed start tag");
+    if (!isXmlName(name)) throw new XmlError("malformed start tag");
     const attrs: Record<string, string> = {};
     let selfClosing = false;
     for (;;) {
@@ -167,7 +137,7 @@ export function parseXml(input: string, limits = XML_LIMITS): XmlElement {
       const aStart = j;
       while (j < n && /[A-Za-z0-9_.:-]/.test(input[j]!)) j++;
       const aName = input.slice(aStart, j);
-      if (!NAME.test(aName) || input[j] !== "=") throw new XmlError("malformed attribute");
+      if (!isXmlName(aName) || input[j] !== "=") throw new XmlError("malformed attribute");
       const quote = input[j + 1];
       if (quote !== '"' && quote !== "'") throw new XmlError("attribute values are quoted");
       const vEnd = input.indexOf(quote, j + 2);

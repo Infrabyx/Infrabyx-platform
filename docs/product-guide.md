@@ -10021,3 +10021,36 @@ sms.at("msg91"); // what a vendor already holds (an envelope, a consent, an orde
 - **Ask once.** The adapter does not know your `idempotencyKey`: the same request twice is two enquiries at the bureau. Keep the pull id with your application, and read a late report with `status`. Also after an error: if your table has the pull, the bureau has made its enquiry.
 - `creditBureaus({ adapters, pulls })` is all of them behind one port. A pull goes to the bureau that the request names. **It never moves to another one by itself:** that would be a second enquiry about the person, which needs their consent.
 - **Your table of pulls needs one more column, `bureau`,** before you use a second bureau. The record that you `set` now carries it; a row without it is CIBIL's. If your table has fixed columns, add it with a migration of yours, or a report that comes later is asked for at the wrong bureau.
+
+## 7pt. An amount in Indian words (minor of `contracts`; owner's answer #396; R1-D-763)
+
+```ts
+import { amountInWords, numberInWords } from "@infrabyx/contracts/amount-words";
+
+amountInWords(12_345_678); // paise
+// "Rupees One Lakh Twenty-Three Thousand Four Hundred Fifty-Six and Seventy-Eight Paise Only"
+numberInWords(30); // "Thirty"
+```
+
+Whole paise only, up to the largest exact number; anything else throws. Nothing: "Rupees Zero Only". Below one rupee: "Fifty Paise Only". Below zero: "Minus Rupees …". English only. No setting, no migration.
+
+If a paper of yours has other words today, change it after your first go-live. **A paper that was sent keeps its words:** give the new words to new papers only, because a signed or numbered paper is not made again.
+
+## 7pu. A file of entries for TallyPrime (minors of `contracts`, `connectors`; owner's answer #396; R1-D-764)
+
+For books that no agent (§7ck) reaches. A person imports the file by hand. **It writes a file and posts nothing.** No migration, no setting.
+
+```ts
+import { tallyFile } from "@infrabyx/connectors/accounting";
+
+const file = tallyFile({ company: "Name in TallyPrime", batches }); // the `JournalBatch` of the agent
+// file.body, file.sha256, file.vouchers, file.totalPaise, file.from, file.to, file.ledgers, …
+```
+
+- **All or nothing.** Every voucher must balance to the paisa. One wrong voucher, one journal or one id twice, a sign that XML cannot carry, or an agent as the sender: no file comes out.
+- **Show the person what is in it** before the import: the number of vouchers, the total, the days, and the names in `ledgers`, `costCentres` and `voucherTypes`. The company must have these names already; the file creates none.
+- **In TallyPrime:** Alt+O, Transactions, choose the file, take the backup that it offers.
+- **Loaded twice?** Each voucher carries the same id as the one the agent sends. By Tally's own description a voucher from outside is imported once, however often its file is loaded. This has not been tried with a real company yet, so tell people to load a file once. **Never use the file and the agent for the same books.**
+- **Give it out through `PreparedFiles` (§7ph):** the same bytes again on request, and a record of who imported it and when.
+- A narration of a single line is not written, only that of the voucher, as with the agent. At most 10,000 vouchers and 32 MiB.
+- A file of your own may stay until after your first go-live. **Change over at the start of a month or a year, never in the middle of a book:** your old file gave other ids, so a voucher from both would stand there twice.
