@@ -1,5 +1,29 @@
 # @infrabyx/workflow
 
+## 1.24.0
+
+### Minor Changes
+
+- 62cef3b: Duties and obligations take the calendar of `@infrabyx/contracts/calendar` too, and wait when it lacks a year; `isYearMissing` tells (C5, R1-D-724).
+
+### Patch Changes
+
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [786f7d8]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [786f7d8]
+  - @infrabyx/contracts@1.115.0
+  - @infrabyx/crypto@1.27.0
+  - @infrabyx/config@1.54.0
+  - @infrabyx/export@1.32.1
+  - @infrabyx/tenancy@1.60.1
+
 ## 1.23.0
 
 ### Minor Changes

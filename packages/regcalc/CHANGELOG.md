@@ -1,5 +1,11 @@
 # @infrabyx/regcalc
 
+## 1.11.1
+
+### Patch Changes
+
+- 62cef3b: The working days moved out of the share-loan part into a file of their own; the import stays the same (C5, R1-D-724).
+
 ## 1.11.0
 
 ### Minor Changes
