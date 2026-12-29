@@ -1,5 +1,25 @@
 # @infrabyx/connectors
 
+## 1.84.0
+
+### Minor Changes
+
+- 4c007b3: The vendor of a service chosen in the settings (`int.connections.<service>`, two people), `@infrabyx/connectors/connections`, and the page "Connections" (R1-D-760, R1-D-761; guide §7pq). While nobody has chosen, nothing is different.
+- 4c007b3: `ExperianBureau`, `EquifaxBureau`, `CrifBureau` and `creditBureaus`: the frame of a credit bureau, whose interface the lender brings as a `BureauDialect`. All off. The record of a pull now names its `bureau` (R1-D-759; guide §7ps).
+- 4c007b3: The KYC router takes the workspace's choice (`chosen`, `takenBy`). An answer of a vendor that is not JSON is refused without its text, in every adapter. `CashfreeKyc`: a second check of a PAN, a face and a photo, off (`int.kyc.cashfree.enabled`) and unproven (R1-D-758; guide §7pr).
+- b92377b: `amountInWords` and `numberInWords` (`@infrabyx/contracts/amount-words`), and `tallyFile`, a file of vouchers that a person imports into TallyPrime (R1-D-763, R1-D-764; guide §7pt, §7pu). It posts nothing.
+
+### Patch Changes
+
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [b92377b]
+  - @infrabyx/config@1.58.0
+  - @infrabyx/contracts@1.119.0
+  - @infrabyx/tenancy@1.63.1
+  - @infrabyx/crypto@1.30.1
+
 ## 1.83.0
 
 ### Minor Changes

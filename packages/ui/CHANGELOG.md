@@ -1,5 +1,18 @@
 # @infrabyx/ui
 
+## 1.37.0
+
+### Minor Changes
+
+- 4c007b3: The vendor of a service chosen in the settings (`int.connections.<service>`, two people), `@infrabyx/connectors/connections`, and the page "Connections" (R1-D-760, R1-D-761; guide §7pq). While nobody has chosen, nothing is different.
+
+### Patch Changes
+
+- Updated dependencies [4c007b3]
+- Updated dependencies [b92377b]
+  - @infrabyx/contracts@1.119.0
+  - @infrabyx/crypto@1.30.1
+
 ## 1.36.0
 
 ### Minor Changes

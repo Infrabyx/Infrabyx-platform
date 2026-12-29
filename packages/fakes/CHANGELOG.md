@@ -1,5 +1,21 @@
 # @infrabyx/fakes
 
+## 1.38.0
+
+### Minor Changes
+
+- 4c007b3: `ExperianBureau`, `EquifaxBureau`, `CrifBureau` and `creditBureaus`: the frame of a credit bureau, whose interface the lender brings as a `BureauDialect`. All off. The record of a pull now names its `bureau` (R1-D-759; guide §7ps).
+
+### Patch Changes
+
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [b92377b]
+  - @infrabyx/config@1.58.0
+  - @infrabyx/contracts@1.119.0
+  - @infrabyx/crypto@1.30.1
+
 ## 1.37.0
 
 ### Minor Changes
