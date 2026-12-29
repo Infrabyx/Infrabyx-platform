@@ -32,6 +32,39 @@ type Egress = ReturnType<typeof createEgress>;
 /** A token of a machine lives for at most this long (Ecosystem Spec §3.6). */
 export const MACHINE_TOKEN_MAX_SECONDS = 600;
 
+/** A token by client credentials with an assertion of the caller's own KMS key. */
+export async function clientToken(
+  o: MachineKey & { issuer: string; tokenUrl: string; clientId: string; egress: Egress },
+  headers: Record<string, string> = {},
+): Promise<{ access_token: string; expires_in: number }> {
+  const r = await o.egress(o.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: o.clientId,
+      client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: await signMachineAssertion(o, {
+        clientId: o.clientId,
+        audience: o.issuer,
+      }),
+    }).toString(),
+  });
+  if (r.status !== 200)
+    throw new PortError("IPB-PORT-002", "IDENTITY", {
+      adapter: "machine",
+      detail: `the token endpoint answered ${r.status}`,
+      meta: { reason: r.status === 400 || r.status === 401 ? "refused" : "away" },
+    });
+  const { access_token, expires_in } = r.json<{ access_token?: unknown; expires_in?: unknown }>();
+  if (typeof access_token !== "string" || typeof expires_in !== "number")
+    throw new PortError("IPB-PORT-002", "IDENTITY", {
+      adapter: "machine",
+      detail: "the token endpoint answered without a token",
+    });
+  return { access_token, expires_in };
+}
+
 export interface MachineAskerOptions extends MachineKey {
   /** The issuer of the product that is asked, such as `https://id.example.org/realms/hub`. */
   issuer: string;
@@ -57,32 +90,7 @@ export class MachineAsker {
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.until > this.now()) return this.token.value;
-    const { o } = this;
-    const r = await o.egress(o.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "client_credentials",
-        client_id: o.clientId,
-        client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-        client_assertion: await signMachineAssertion(o, {
-          clientId: o.clientId,
-          audience: o.issuer,
-        }),
-      }).toString(),
-    });
-    if (r.status !== 200)
-      throw new PortError("IPB-PORT-002", "IDENTITY", {
-        adapter: "machine",
-        detail: `the token endpoint answered ${r.status}`,
-        meta: { reason: r.status === 400 || r.status === 401 ? "refused" : "away" },
-      });
-    const t = r.json<{ access_token?: unknown; expires_in?: unknown }>();
-    if (typeof t.access_token !== "string" || typeof t.expires_in !== "number")
-      throw new PortError("IPB-PORT-002", "IDENTITY", {
-        adapter: "machine",
-        detail: "the token endpoint answered without a token",
-      });
+    const t = await clientToken(this.o);
     // Asked again half a minute before it ends.
     this.token = { value: t.access_token, until: this.now() + (t.expires_in - 30) * 1000 };
     return t.access_token;
@@ -202,16 +210,15 @@ export class MachineGuard {
   }
 }
 
-const signIn = (detail: string) =>
-  new IpbError("IPB-IDN-001", { detail, meta: { reason: "machine_sign_in" } });
+export const signIn = (detail: string, reason = "machine_sign_in") =>
+  new IpbError("IPB-IDN-001", { detail, meta: { reason } });
 
-export interface KeycloakMachineClientOptions {
+export interface KeycloakClientTarget {
   baseUrl: string;
   realm: string;
   masterAdmin: { username: string; password: string };
   /** The audience of the API that is asked, as in `KeycloakRealmSpec.audience`. */
   audience: string;
-  client: MachineClient;
   /** Its public keys (`machinePublicJwk`), the new one beside the old one while a key changes. */
   keys: readonly PublicJwk[];
   /** `false` closes it: no new token from then on. */
@@ -219,6 +226,10 @@ export interface KeycloakMachineClientOptions {
   allowLoopbackHttp?: boolean;
   /** Tests only: recorded HTTP fixtures. */
   fetchImpl?: typeof fetch;
+}
+
+export interface KeycloakMachineClientOptions extends KeycloakClientTarget {
+  client: MachineClient;
 }
 
 /**
@@ -230,6 +241,19 @@ export async function applyKeycloakMachineClient(o: KeycloakMachineClientOptions
   const { clientId, product, right } = o.client;
   if (!isMachineRight(right) || !MACHINE_RIGHT_PRODUCTS[right].includes(product))
     throw new RangeError(`${product} may not have ${right}: the owner decides that`);
+  await applyKeycloakClient(o, { clientId, name: `${product} asks`, claims: { right } });
+}
+
+/** One client without a secret: its keys, its claims, and what binds its tokens. */
+export async function applyKeycloakClient(
+  o: KeycloakClientTarget,
+  c: {
+    clientId: string;
+    name: string;
+    claims: Readonly<Record<string, string>>;
+    attributes?: Readonly<Record<string, string>>;
+  },
+): Promise<void> {
   if (!o.keys.length || o.keys.some((k) => k.kty !== "EC" || k.crv !== "P-256" || "d" in k))
     throw new RangeError("keys: EC P-256 public keys");
   const base = o.baseUrl.replace(/\/$/, "");
@@ -268,8 +292,8 @@ export async function applyKeycloakMachineClient(o: KeycloakMachineClientOptions
     config: { "access.token.claim": "true", "id.token.claim": "false", ...config },
   });
   const rep = {
-    clientId,
-    name: `${product} asks`,
+    clientId: c.clientId,
+    name: c.name,
     enabled: o.enabled,
     protocol: "openid-connect",
     publicClient: false,
@@ -291,24 +315,27 @@ export async function applyKeycloakMachineClient(o: KeycloakMachineClientOptions
       "access.token.signed.response.alg": "ES256",
       "access.token.lifespan": "300",
       "client_credentials.use_refresh_token": "false",
+      ...c.attributes,
     },
     protocolMappers: [
       mapper("audience", "oidc-audience-mapper", {
         "included.custom.audience": machineTokenAudience(o.audience),
       }),
-      mapper("right", "oidc-hardcoded-claim-mapper", {
-        "claim.name": "right",
-        "claim.value": right,
-        "jsonType.label": "String",
-      }),
+      ...Object.entries(c.claims).map(([name, value]) =>
+        mapper(name, "oidc-hardcoded-claim-mapper", {
+          "claim.name": name,
+          "claim.value": value,
+          "jsonType.label": "String",
+        }),
+      ),
     ],
   };
   const found = (
-    await answer(`${clients}?clientId=${encodeURIComponent(clientId)}`, { headers }, [200])
+    await answer(`${clients}?clientId=${encodeURIComponent(c.clientId)}`, { headers }, [200])
   ).json<Array<{ id: string; clientId: string; clientAuthenticatorType?: string }>>();
-  const old = found.find((c) => c.clientId === clientId);
+  const old = found.find((x) => x.clientId === c.clientId);
   if (old && old.clientAuthenticatorType !== "client-jwt")
-    throw new RangeError(`${clientId} is a client of another kind: choose another id`);
+    throw new RangeError(`${c.clientId} is a client of another kind: choose another id`);
   if (old)
     // Its mappers are not taken over by a PUT, and a right or an audience may have changed.
     await answer(`${clients}/${old.id}`, { method: "DELETE", headers }, [204]);

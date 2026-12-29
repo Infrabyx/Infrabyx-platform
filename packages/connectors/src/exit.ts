@@ -230,6 +230,16 @@ export const PORT_EXIT: readonly PortExit[] = [
       "None at the platform: SFTP is an open protocol, and each counterparty's server, host keys and accounts are the counterparty's; a key rotation is a SECRETS and pin change",
   },
   {
+    port: "FILE_ENCRYPTION",
+    primary: "openpgp",
+    exitTarget: "fake-file-encryption",
+    dataMove:
+      "Configuration swap: OpenPGP is an open format (RFC 9580). Another library, or GnuPG in the worker, takes the same public keys and fingerprints from org.file_encryption.recipients and the signing key from SECRETS; files already sent stay as they are",
+    volumeClass: "S",
+    lockIn:
+      "None: the counterparty's key is the counterparty's, and the format is read by every OpenPGP program",
+  },
+  {
     port: "PLEDGE_DEP",
     primary: "cdsl-las",
     exitTarget: "fake-pledge-dep",

@@ -17,6 +17,7 @@ import {
   type EnvelopeOptions,
   type SealedField,
 } from "@infrabyx/crypto";
+import { failClosed } from "./kms-closed.js";
 
 export interface FieldLocation {
   table: string;
@@ -28,6 +29,8 @@ export interface FieldCryptoOptions extends EnvelopeOptions {
   kms: KmsPort;
   /** Tenant KMS key id, e.g. localTenantKeyId(tenantId) with LocalKms. */
   keyIdFor: (tenantId: string) => string;
+  /** Earlier keys of the tenant that may still open a value (PR-FBX-917). Default: none. */
+  alsoOpens?: (tenantId: string, keyId: string) => boolean;
 }
 
 export const ENCRYPTED_CLASSES: readonly DataClass[] = ["CONFIDENTIAL", "REGULATED", "SECRET"];
@@ -63,7 +66,7 @@ export class FieldCrypto {
     sealed: SealedField,
     at: FieldLocation,
   ): Promise<Uint8Array> {
-    if (sealed.keyId !== this.o.keyIdFor(tenantId))
+    if (sealed.keyId !== this.o.keyIdFor(tenantId) && !this.o.alsoOpens?.(tenantId, sealed.keyId))
       throw new Error("ciphertext belongs to another tenant key");
     return this.envelope.open(
       sealed,
@@ -88,6 +91,25 @@ export class FieldCrypto {
     if (sealed.keyId !== this.o.keyIdFor(tenantId))
       throw new Error("ciphertext belongs to another tenant key");
     return this.envelope.rewrapToV2(sealed, fieldContext(tenantId));
+  }
+
+  /**
+   * The value under the tenant's key of today: the same one when it is there already. For the rows
+   * that an earlier key sealed (PR-FBX-917).
+   */
+  async moveToCurrentKey(
+    tenantId: string,
+    cls: DataClass,
+    sealed: SealedField,
+    at: FieldLocation,
+  ): Promise<SealedField> {
+    if (sealed.keyId === this.o.keyIdFor(tenantId)) return sealed;
+    const plain = await this.decryptField(tenantId, sealed, at);
+    try {
+      return await this.encryptField(tenantId, cls, plain, at);
+    } finally {
+      plain.fill(0);
+    }
   }
 
   /** Envelope format of a stored field: 1 (pre-PL2-D-50) or 2. */
@@ -246,7 +268,10 @@ export class SealedFieldCrypto extends FieldCrypto {
   ) {
     const keyId = sealedStoreKeyId(kms, tenantId, store);
     super({
-      kms: failClosed(kms),
+      kms: failClosed(kms, {
+        reason: "sealed_key_unavailable",
+        detail: "the sealed store's key did not answer; no other key is tried",
+      }),
       ttlMs: 0,
       maxUses: 1,
       keyIdFor: (t: string) => {
@@ -287,29 +312,4 @@ export class SealedFieldCrypto extends FieldCrypto {
   override async rewrapField(): Promise<SealedField> {
     throw new Error("a sealed store holds format 2 only: there is nothing to upgrade");
   }
-}
-
-/** The KMS as the envelope uses it, with every failure as the refusal IPB-KMS-001. */
-function failClosed(kms: KmsPort): KmsPort {
-  const closed = async <T>(call: () => Promise<T>): Promise<T> => {
-    try {
-      return await call();
-    } catch (e) {
-      if (e instanceof PortError && e.code === "IPB-KMS-001") throw e;
-      throw new PortError("IPB-KMS-001", "KMS", {
-        adapter: kms.descriptor.adapter,
-        detail: "the sealed store's key did not answer; no other key is tried",
-        meta: { reason: "sealed_key_unavailable" },
-      });
-    }
-  };
-  return Object.create(kms, {
-    generateDataKey: {
-      value: (keyId: string, aad?: Uint8Array) => closed(() => kms.generateDataKey(keyId, aad)),
-    },
-    decrypt: {
-      value: (keyId: string, ciphertext: Uint8Array, aad?: Uint8Array) =>
-        closed(() => kms.decrypt(keyId, ciphertext, aad)),
-    },
-  }) as KmsPort;
 }

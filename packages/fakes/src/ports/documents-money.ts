@@ -517,6 +517,8 @@ export interface FakeDocgenRenderers {
   pdf: (doc: FakeDocgenDocument, o: FakeDocgenPdfOptions) => Uint8Array;
   /** Without it, a `docx` render is refused (`IPB-PORT-001`) while files are written. */
   docx?: (doc: FakeDocgenDocument) => Uint8Array;
+  /** `toOdt` (PR-UDF-094); without it an `odt` render is refused while files are written. */
+  odt?: (doc: FakeDocgenDocument) => Uint8Array;
 }
 /** Where `FakeDocgen` writes its files (PR-UDF-077). */
 export interface FakeDocgenFiles {
@@ -533,6 +535,7 @@ const CONTENT_TYPES = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   html: "text/html; charset=utf-8",
+  odt: "application/vnd.oasis.opendocument.text",
 } as const;
 
 /** Text the bundled fonts always show: printable ASCII and the rupee sign; the rest become `?`. */
@@ -672,13 +675,14 @@ export class FakeDocgen implements DocgenPort {
     if (format === "pdf" || format === "pdfa") {
       body = this.pdf(files, doc, format);
       ext = "pdf";
-    } else if (format === "docx") {
-      if (!files.renderers.docx)
+    } else if (format === "docx" || format === "odt") {
+      const renderer = files.renderers[format];
+      if (!renderer)
         throw new PortError("IPB-PORT-001", "DOCGEN", {
-          detail: "format docx needs a docx renderer",
+          detail: `format ${format} needs a renderer of its own`,
         });
-      body = files.renderers.docx(doc);
-      ext = "docx";
+      body = renderer(doc);
+      ext = format;
     } else {
       body = new TextEncoder().encode(documentHtml(doc));
       ext = "html";
@@ -767,7 +771,7 @@ export class FakeDocgen implements DocgenPort {
 }
 
 export const FAKE_TEMPLATES: readonly TemplateInfo[] = [
-  { templateId: "sanction_letter", version: "3", formats: ["pdf", "pdfa", "docx", "html"] },
+  { templateId: "sanction_letter", version: "3", formats: ["pdf", "pdfa", "docx", "html", "odt"] },
   { templateId: "kfs", version: "2", formats: ["pdf", "pdfa"] },
 ];
 

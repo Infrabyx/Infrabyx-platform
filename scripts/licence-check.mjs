@@ -42,6 +42,14 @@ const FAMILY_EXCEPTIONS = [
     reason:
       "OWNER-QUESTIONS #53: unmodified, dynamically loaded libvips through sharp (MEDIA port)",
   },
+  {
+    // OWNER-QUESTIONS #371 (R1-D-677): OpenPGP.js, unmodified, a package of its own that a product
+    // installs beside the FILE_ENCRYPTION adapter. Never bundled, never in a browser. NOTICE names it.
+    name: /^openpgp$/,
+    version: "6.3.2",
+    licence: "LGPL-3.0+",
+    reason: "OWNER-QUESTIONS #371: unmodified openpgp 6.3.2, optional (FILE_ENCRYPTION port)",
+  },
 ];
 
 /** True when an SPDX expression (without WITH clauses) is satisfied by the allow-list. */
@@ -67,7 +75,12 @@ for (const [licence, pkgs] of Object.entries(byLicence)) {
   // pnpm may report SPDX expressions such as "(MIT OR Apache-2.0)".
   if (licenceAllowed(licence)) continue;
   for (const p of pkgs) {
-    const family = FAMILY_EXCEPTIONS.find((f) => f.name.test(p.name) && f.licence === licence);
+    const family = FAMILY_EXCEPTIONS.find(
+      (f) =>
+        f.name.test(p.name) &&
+        f.licence === licence &&
+        (!f.version || p.versions.every((v) => v === f.version)),
+    );
     if (family) {
       console.log(`licence exception: ${p.name}@${p.versions.join(",")} — ${family.reason}`);
       continue;

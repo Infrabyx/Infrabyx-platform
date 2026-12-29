@@ -37,14 +37,14 @@ const decoded = (s: string): string =>
   });
 const local = (name: string): string => name.slice(name.lastIndexOf(":") + 1);
 
-interface Visitor {
+export interface XmlVisitor {
   open(name: string, attrs: ReadonlyArray<readonly [string, string]>): void;
   close(name: string): void;
   text(value: string): void;
 }
 
 /** Reads well-formed XML without a DTD; false when it is anything else. */
-function walk(xml: string, on: Visitor): boolean {
+export function readXml(xml: string, on: XmlVisitor): boolean {
   const stack: string[] = [];
   // The place is kept here, not in the pattern, because a visitor may read another part meanwhile.
   let at = 0;
@@ -126,7 +126,7 @@ function partProblems(name: string, xml: string): string[] {
   let instr = 0;
   let svg = 0;
   let svgStyle = 0;
-  const well = walk(xml, {
+  const well = readXml(xml, {
     open(el, attrs) {
       const get = (n: string) => attrs.find(([k]) => k === n)?.[1] ?? "";
       if (el === "Relationship") {

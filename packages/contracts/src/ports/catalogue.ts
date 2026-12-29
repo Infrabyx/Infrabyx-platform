@@ -321,6 +321,12 @@ export const PORT_CATALOGUE = {
     ownerFile: "ADR-0023 (Finbyx PR-FBX-930 and 931)",
     interfaceDefined: true,
   },
+  FILE_ENCRYPTION: {
+    tier: 2,
+    configPrefix: "int.file_encryption.",
+    ownerFile: "ADR-0023 (Finbyx PR-FBX-114; Ecosystem Spec 12.2)",
+    interfaceDefined: true,
+  },
 } as const satisfies Record<string, PortInfo>;
 
 export type PortName = keyof typeof PORT_CATALOGUE;
@@ -350,7 +356,8 @@ export const PORT_NAMES = Object.keys(PORT_CATALOGUE) as [PortName, ...PortName[
  * PR-FBX-904's STORAGE_TARGET, ADR-0020, a fake, contract cases and the `target-sftp` reference and
  * `target-s3` alternative adapters, off and unproven; R1-D-747: Equator PR-EQ-1002 and 1003's ESCROW
  * and FX, ADR-0022, fakes and contract cases, no adapter until the owner chooses a partner;
- * R1-D-751: Finbyx PR-FBX-930 and 931's SECURITY_REFERENCE, ADR-0023, the same way).
+ * R1-D-751: Finbyx PR-FBX-930 and 931's SECURITY_REFERENCE, ADR-0023, the same way; R1-D-757:
+ * Finbyx PR-FBX-114's FILE_ENCRYPTION, ADR-0023, a fake, contract cases and the `openpgp` adapter, off).
  */
 export const R1_PORTS = [
   "KYC",
@@ -388,4 +395,5 @@ export const R1_PORTS = [
   "ESCROW",
   "FX",
   "SECURITY_REFERENCE",
+  "FILE_ENCRYPTION",
 ] as const satisfies readonly PortName[];

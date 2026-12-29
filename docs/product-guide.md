@@ -9798,6 +9798,7 @@ await files.list(ctx, of);
 - **The platform keeps the SHA-256 of each version, never the bytes.** Your records make the file again. So `render(tx)` must give the same bytes for the same records: no time of day, no random id, always the same order.
 - When the records have changed, `again` and `filed` refuse with `stale`. Build a new version and upload that one.
 - Only a person records an upload, never a job or an agent. Check yourself who may.
+- **Your export map:** the reference map does not name the two tables. If a tenant's archive should hold them, add `export.prepared_file` and `export.prepared_file_filing` to your own map.
 
 ## 7pi. Codes at the exchanges, and corporate actions (minors of `contracts`, `fakes`, `testing`; ADR-0023; PR-FBX-930, PR-FBX-931; R1-D-751)
 
@@ -9838,3 +9839,122 @@ In the action: `readFieldRows(formData, "bands", { fields: ["upto", "rate"], max
 **`FileFingerprint`:** the person chooses a file, and only its SHA-256 is posted. The file never leaves the device. It needs HTTPS and holds the file in memory (50 MB by default); a person may also type the 64 characters. **Check on the server that the value is 64 hexadecimal characters.** It proves which file somebody named, not that they had it.
 
 The Hindi words are drafts (`docs/translation-review.md`).
+
+## 7pk. A caller from outside, with a token bound to its key (minors of `contracts`, `connectors`, `tenancy`, `fakes`; PR-FBX-940, PR-FBX-94; R1-D-753)
+
+For a system of somebody else that calls your API, such as Udofin at a lender's Finbyx. Its token is worth nothing without the key (DPoP) or the certificate that it was given to. Migration `tenancy/0059`. **Off:** nothing is answered while `int.machine_links.enabled` is `false`.
+
+1. **Write your rights in code**, each with who may hold it: `{ "las.eligibility:read": ["UDOFIN"] }`. The form is `domain.resource:action` (Ecosystem Spec §4.5).
+2. **A deploy job registers each caller**, one client for each party, tenant and company: `applyKeycloakBoundClient({ client: { clientId, product, tenantId, company, rights }, keys, audience, binding: "dpop", enabled: true, … })`. It signs in with a key of its own and has no secret, page or role; its token lives five minutes.
+3. **Two people of the tenant make a link**, for at most 90 days: `new ProductLinks({ …, rights })`, as in §7ow.
+4. **In the route:**
+
+   ```ts
+   const call = await guard.verify(
+     { authorization, dpop: req.headers.dpop, method, url: PUBLIC_HOST + req.originalUrl },
+     "las.eligibility:read",
+   );
+   return links.answer(serviceOf(call.tenantId), call, (tx) => quote(tx));
+   ```
+
+   Take the tenant from `call.tenantId`, never from the request. Give `BoundGuard` a replay store that all instances share.
+
+- **`url` is the address as the caller sees it.** Build it from your own public host, never from the `Host` header.
+- **With a certificate** (`binding: "certificate"`): give `certificate` from `readClientCertificate`. The proxy in front of Keycloak hands the certificate over in a header. **It must take that same header out of every request from outside**, or anybody can name any certificate.
+- **The caller's side** for a product of ours is `BoundAsker`: `headers({ method, url })` for each try. Its DPoP key lives in memory only.
+- The two calls about collateral in the Specification (§6.5) have no scope there yet. Choose your own names and tell us; we ask for them in the next version (PR-098).
+
+## 7pl. A tenant's own encryption key (minors of `contracts`, `tenancy`, `connectors`, `export`; PR-FBX-917, PR-FBX-918; R1-D-754)
+
+**Off** (`int.tenant_keys.enabled`), and not proven against AWS itself. Do not switch it on for live use before the owner says so (question #400). Migration `tenancy/0060`.
+
+A tenant chooses a key in its own AWS account, or brings its own key material. From then on its sealed fields are under that key. **With a key in its own account, the tenant can end it: when it takes its grant back, or deletes the key, nobody can open them again, not even we.** Say this to the tenant in plain words before the first of the two people agrees. **With material that it brought it cannot:** that key is in the platform's account, and only the platform can delete it, which is not built.
+
+```ts
+const keys = new TenantKeys({ kernel, audit, kms, settings });
+await keys.ask(ctx, claims, { kind: "OWNED", keyRef: "arn:aws:kms:ap-south-1:…", why });
+await keys.approve(ctx2, claims2, id); // another person, fresh sign-in, within 14 days
+const crypto = await keys.crypto(ctx); // in place of FieldCrypto.forTenant; anew for each piece of work
+```
+
+- **The tenant's grant must name the tenant**: `EncryptionContextSubset: { "tenant_id": "<its id>" }`, for `GenerateDataKey` and `Decrypt`. A key that also works for another tenant is refused, so nobody can register a key that somebody else granted.
+- **Its own material:** `askImport` gives what the tenant needs to wrap its 32 bytes; `bringMaterial` hands the wrapped form on. The platform never sees the material and stores neither. The tenant must keep a copy: a lost one cannot be made again.
+- **When the key cannot be used** every call ends with `IPB-KMS-001` and `key_unavailable` (`isKeyUnavailable`). No other key is tried. A value that was opened before can still open for up to 60 seconds, not longer.
+- **Run `status(serviceCtx)` every few minutes.** A change becomes an event that the tenant sees (`events`). An outage of AWS is no event of the key.
+- **What is under the tenant's key is what you give it to.** Nothing changes by itself. Pass it at each of these places, or that part stays under the platform's key for the tenant:
+  - your own sealed columns, the register store, the rules service, the approvals engine and the push store (`fieldCrypto`): they take it when they are made, so make them for one piece of work with `await keys.crypto(ctx)`;
+  - data requests of people, `RightsRequests`: `cryptoIn: keys.cryptoIn`;
+  - restricted folders of an export: `restrictedKeyId: (_, ctx) => keys.keyId(ctx)`. With a `keyGate` it is needed, and the service does not start without it;
+  - sealed values in an export, `fieldOpener`: a function that answers `keys.crypto(ctx)`;
+  - files: the bucket's own key, see below.
+
+  Not under it, whatever you pass: signatures, the audit chain, blind indexes, and the keys of a sealed store. Tell the tenant which parts of your product are under its key.
+
+- **Long jobs wait and do not fail:** give `ExportService` the option `keyGate: keys.gate`. The job says `key_unavailable` and goes on when the key is back. In your own jobs call `keys.gate(ctx)` before each piece of work.
+- **After a change of the key** the older rows stay under the older one. Move them with `crypto.moveToCurrentKey(…)`, in small batches, and only then may the tenant end the old key.
+- **Files:** a bucket under a tenant's key is named in the settings of STORAGE; it is refused with `storage_key_unavailable` when the key is gone.
+- Vault and OpenBao hold no key of a tenant here; they are refused with `unsupported`. A key outside AWS (HYOK) and the deletion of brought material are not built.
+
+## 7pm. A letter as an ODT file (minors of `contracts`, `connectors`, `workflow`, `fakes`; PR-UDF-094; R1-D-755)
+
+`odt` is a render format beside `docx` and `pdf`. **Off** (`int.docgen.soffice.enabled`) until you run a worker for it. No migration.
+
+Gotenberg gives back PDFs only, so `SofficeOdtConverter` runs LibreOffice itself. **Run it in a worker of its own, never in an API:** an image with `libreoffice-writer-nogui` and the fonts of your letters, a user without rights, **no way to the network**, and a limit of memory. Put it beside Gotenberg's: `converter: { convertDocx: (d, f) => gotenberg.convertDocx(d, f), convertDocxToOdt: soffice.convertDocxToOdt }` in `DocxtemplaterDocgen`.
+
+- It takes only a `.docx` that is safe to open, gives each run an empty folder and environment, and ends it after 60 seconds.
+- It reads the result back. When a character of the letter is missing, its headers, footers and notes included, or a macro or an outside file is in it, the file is refused and never handed over. Page numbers and dates are not compared, because each program works them out again. We converted all 286 filed templates this way, and each one was complete. The look is not compared: open one of each template yourself.
+
+## 7pn. Certificate pins of a phone app (minor of `crypto`; PR-UDF-101; IPB-02-50; R1-D-756)
+
+For an app that is built with Expo. The app then speaks to your servers only when an authority that you named has signed their certificate. No migration, no setting; nothing is installed.
+
+```ts
+// app.config.ts
+import * as plugins from "expo/config-plugins";
+import { certificatePins, withCertificatePins } from "@infrabyx/crypto/expo-pinning";
+
+export default ({ config }) =>
+  withCertificatePins(config, certificatePins({ profile, hosts, pins, expires }), plugins);
+```
+
+- **Pins are of certification authorities, never of your own certificate.** `authorityPin(pem)` makes one. At least two different ones are needed: the authority in use, and one that you could change to on the same day.
+- Every build needs them except `development` and `preview`. `expires` is 90 to 731 days ahead.
+- **A step of your release** asks the real server for its chain and calls `pinsMatchChain(pins, chain)`. Never ship a build for which it says `false`: that app reaches nothing.
+
+**To change a pin, in this order:**
+
+1. Add the pin of the new authority and ship a build through the stores. An update over the air changes only JavaScript and never a pin.
+2. Raise the lowest version that your app accepts, and wait until people have updated.
+3. Only then change the certificate of the server.
+4. Take the old pin out in a later build.
+
+After `expires` Android goes back to its usual check. **iOS knows no such day:** an old iOS build keeps its pins for ever, so step 2 counts. Proven with Expo's own library of SDK 57, not on a phone.
+
+## 7po. A file that only a counterparty can open: OpenPGP (minors of `contracts`, `connectors`, `fakes`, `testing`, `config`; ADR-0023; PR-FBX-114 (2); R1-D-757)
+
+The port `FILE_ENCRYPTION`, for a credit bureau that takes files only under its own OpenPGP key. **Off** (`int.file_encryption.openpgp.enabled`), and unproven until the bureau's test system has opened a file. No migration.
+
+1. **Install the library yourself:** `openpgp` exactly `6.3.2`, in the service that needs it and in no other. Another version is refused. Its licence is LGPL-3.0: leave it unchanged and unbundled, name it in your `NOTICE`, and never send it to a browser.
+2. **The bureau's key** goes into `org.file_encryption.recipients`: `{ "bureau_a": { "public_key": "…", "fingerprint": "…" } }`. Two people change it. **Get the fingerprint on another way than the key**, for example by telephone: whoever swaps the key can read your files.
+3. **Encrypt, then send:**
+
+   ```ts
+   const enc = new OpenPgpFileEncryption({
+     enabled,
+     storage,
+     recipients: (t) => settings.get(serviceOf(t), "org.file_encryption.recipients"),
+   });
+   const e = await enc.encryptFile({
+     file: { storageKey, sha256 },
+     recipient: "bureau_a",
+     outputPrefix,
+   });
+   await audit.record(tx, fileEncryptedEntry(e)); // hashes, sizes and keys, never the content
+   ```
+
+   The file then goes out through `FILE_TRANSFER` or by hand.
+
+- **Accepted keys:** Curve25519, NIST P-256, P-384 and P-521, or RSA with 3072 bits and more. A key that is weaker, has ended, was withdrawn or has another fingerprint is refused, and the refusal says which. **RSA 2048 needs the owner's yes for that bureau.**
+- At most 256 MiB, in a worker and not in an API.
+- `sign: true` signs too, with a key of yours from SECRETS. Only if the bureau asks for it.
+- It does not decrypt. After it is sent, nobody here can open the encrypted file: keep the source for as long as the law asks.

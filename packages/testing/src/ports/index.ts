@@ -47,3 +47,4 @@ export * from "./mailbox.js";
 export * from "./escrow.js";
 export * from "./fx.js";
 export * from "./security-reference.js";
+export * from "./file-encryption.js";

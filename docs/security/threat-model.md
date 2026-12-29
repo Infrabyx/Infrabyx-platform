@@ -4401,3 +4401,44 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 
 - **I (the file leaves the device):** the file field has no name, so it is never posted; only 64 characters are.
 - **S (a person names a file that they never had):** possible, and said in the guide: the value names a file and proves no possession.
+
+### 3.421 A caller from outside with a bound token (`contracts`, `connectors`, `tenancy`; PR-FBX-940, PR-FBX-94, R1-D-753)
+
+- **S (a stolen token):** it works only with the key or the certificate that it is bound to. A bound token that comes as a plain bearer is refused; so is a token that is bound to nothing.
+- **S (a repeated call):** a DPoP proof is for one method and one address and is taken once, in a store that all instances share.
+- **S (anybody names a certificate in a header):** the proxy must take that header out of requests from outside. This is a duty of the deployment and stands in the guide.
+- **E (a caller reaches another tenant or company):** the token names one tenant and one company, and the list of links is asked in that tenant. A route that takes another tenant gets no answer.
+- **E (a right that nobody gave):** rights stand in the product's code with who may hold each; two people make the link, for at most 90 days.
+
+### 3.422 A tenant's own key (`contracts`, `tenancy`, `connectors`, `export`; PR-FBX-917, PR-FBX-918, R1-D-754)
+
+- **E (a tenant registers a key that another one granted: the confused deputy):** a key is taken only when it works for this tenant and refuses the same call for another tenant. When that cannot be seen, it is refused.
+- **D (one person makes a tenant's data unreadable):** two people with a fresh sign-in choose a key. With a key of its own account the tenant itself can always end it; that is the purpose. It cannot end a key made from material that it brought, because that key is in the platform's account.
+- **I (data opens after the grant was taken back):** no value opens more than 60 seconds after the last time that the KMS was asked, and no other key is tried. The bytes of a data key can stay in the memory of the process for longer.
+- **I (the platform sees brought material):** the tenant wraps it for AWS. The wrapped form goes on at once; neither it nor the token is stored or logged.
+- **I (a part of the data stays under our key and nobody says so):** the guide names each place that takes the key. An export that waits for a tenant's key does not start without the key for its restricted folders. Signatures, the audit chain, blind indexes and sealed stores are never under it.
+- **R:** each step is an entry in the ledger and an event that the tenant sees.
+- **Not proven:** against AWS itself, because LocalStack checks no grant. Off until then.
+
+### 3.423 LibreOffice as a process (`connectors`; PR-UDF-094, R1-D-755)
+
+- **E (a letter runs code or reads a file):** templates with macros, outside links or fields that read files are refused before LibreOffice sees them. The worker has no way to the network and an empty environment.
+- **T (a letter loses text):** the result is read back and refused when a character is missing, in the body, the notes, or a header or footer that is shown. The look is not compared.
+- **E (LibreOffice reads the file differently from the check):** it gets a file that is written anew from the parts that were checked. Anything in the result that names an address and is no link is refused.
+- **D (a file that never ends):** a time limit ends the whole group of processes, and sizes are limited.
+
+### 3.424 Certificate pins of a phone app (`crypto`; PR-UDF-101, R1-D-756)
+
+- **S (a certificate from an authority that was tricked):** only the named authorities are accepted.
+- **D (a wrong or lost pin shuts everybody out):** two different pins are needed, a day between 90 and 731 days ahead, and a step of the release compares them with the real server.
+- **T (somebody loosens the network rules of the app):** a build that allows any connection, or that has another such file, stops.
+- **Accepted:** a person with full control of their own phone can still look into the traffic.
+
+### 3.425 A file under a counterparty's OpenPGP key (`contracts`, `connectors`; ADR-0023; PR-FBX-114 (2), R1-D-757)
+
+- **I (somebody swaps the key and reads the files):** a caller names a recipient and never brings a key. Two people change the setting, and the whole fingerprint is compared at each use.
+- **I (weak algorithms by the recipient's wish):** the platform makes the AES-256 key itself, so preferences in the recipient's key change nothing. Weak keys and SHA-1 signatures in them are refused.
+- **T (a changed file):** the format's own integrity check is always on. It uses SHA-1 inside, as RFC 9580 says for the packet that GnuPG reads; a signature by the sender can be added.
+- **I (names and sizes tell something):** no file name and no compression in the file; an error carries no text of the library.
+- **T (the library changes):** exactly one version is loaded; another one is refused, and Renovate is held.
+- **D (a large file stops everything):** at most 256 MiB, in pieces, and the guide puts it into a worker.

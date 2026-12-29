@@ -1015,6 +1015,16 @@ keys:
       source: "Ecosystem Spec §3.6 and §4.2; PR-OH-48, owner answer #391, R1-D-738",
     }
   - {
+      key: int.tenant_keys.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "a tenant may choose a key of its own account, or bring its own key material, for its sealed fields (tenancy.tenant_key); off stops new choices, never the use of a key that is chosen",
+      source: "IPB-01 §01.4.4.2 KMS; IPB-02 §02.4.3; PR-FBX-917, R1-D-754",
+    }
+  - {
       key: int.email.smtp.enabled,
       tier: PLATFORM,
       type: bool,
@@ -2634,6 +2644,29 @@ keys:
       source: "ADR-0014 FILE_TRANSFER; PR-UDF-071, R1-D-254; Ecosystem Spec 3.11 (SFTP from allow-listed Indian addresses)",
     }
 
+  # ---------------------------------------------------------------- R1: FILE_ENCRYPTION (ADR-0023; PR-FBX-114, R1-D-757; Ecosystem Spec 12.2)
+  - {
+      key: int.file_encryption.openpgp.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "files encrypted to a counterparty's OpenPGP key (openpgp 6.3.2, installed by the product); off and unproven until the counterparty's test system has opened one",
+      source: "ADR-0023 FILE_ENCRYPTION; PR-FBX-114, R1-D-757; owner answer #371",
+    }
+  - {
+      key: org.file_encryption.recipients,
+      tier: TENANT,
+      type: json,
+      default: {},
+      change: [ORG_OWNER, ORG_ADMIN],
+      mc: R4,
+      step_up: true,
+      note: "the counterparties a file may be encrypted to: { name: { public_key, fingerprint } }, one OpenPGP public key each and its whole fingerprint, got on another way than the key; whoever changes a key decides who can read the files, so two people",
+      source: "ADR-0023 FILE_ENCRYPTION; PR-FBX-114, R1-D-757; owner answer #371",
+    }
+
   # ---------------------------------------------------------------- R1: STORAGE_TARGET (ADR-0020; PR-FBX-904, R1-D-442; Ecosystem Spec 12.2)
   - {
       key: int.storage_target.sftp.enabled,
@@ -2729,6 +2762,15 @@ keys:
       change: [PLT_SUPER_ADMIN],
       mc: R4,
       source: "IPB-01 DOCGEN; OWNER-QUESTIONS #120, R1-D-100 (off until a deployment runs its in-cluster Gotenberg with the Noto fonts)",
+    }
+  - {
+      key: int.docgen.soffice.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 DOCGEN; PR-UDF-094, R1-D-755 (off until a deployment runs a worker with LibreOffice and without a way to the network)",
     }
 
   # ---------------------------------------------------------------- R1: AV (IPB-01 AV, IPB-02-44; PR-LDC-41, R1-D-117)

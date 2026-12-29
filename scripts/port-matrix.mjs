@@ -39,6 +39,7 @@ export const PORTS = [
   "STATEMENT_ANALYSIS",
   "GRC",
   "FILE_TRANSFER",
+  "FILE_ENCRYPTION",
   "PLEDGE_DEP",
   "LIEN_RTA",
   "PRICE_FEED",
@@ -99,6 +100,7 @@ const EXTRA_PATHS = {
     "packages/fakes/src/ports/file-transfer.ts",
     "packages/contracts/src/ports/file-exchange.ts",
   ],
+  FILE_ENCRYPTION: ["packages/fakes/src/ports/file-encryption.ts"],
   // PR-FBX-909: the three fakes share one file in @infrabyx/fakes (their cases are under the shared
   // packages/testing/src/ports/), and the pledge and lien bodies check the §6.5 securities.
   PLEDGE_DEP: [

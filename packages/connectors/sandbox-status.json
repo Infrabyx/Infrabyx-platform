@@ -355,6 +355,14 @@
       "port": "DOCGEN",
       "kind": "in-process"
     },
+    "soffice": {
+      "port": "DOCGEN",
+      "kind": "self-hosted"
+    },
+    "openpgp": {
+      "port": "FILE_ENCRYPTION",
+      "kind": "in-process"
+    },
     "postgres-fts": {
       "port": "SEARCH",
       "kind": "in-process"

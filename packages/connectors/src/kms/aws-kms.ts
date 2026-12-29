@@ -6,12 +6,16 @@
 // With `replicaRegion`, tenant keys are multi-Region keys with a copy there (PR-FBX-110).
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  KEY_IMPORT_ALG,
   KMS_HTTP_SIGNATURE_ALG,
+  PLATFORM_KMS_TENANT,
   SEALED_STORE_NAME,
   type AdapterDescriptor,
   type DataKey,
   type KmsPort,
   type PortHealth,
+  type TenantKeyImport,
+  type TenantKeyStatus,
 } from "@infrabyx/contracts/ports";
 import { sha256 } from "@infrabyx/crypto";
 import { AwsMultiRegionKeys, isMultiRegionKeyId } from "./aws-multi-region.js";
@@ -290,6 +294,121 @@ export class AwsKms implements KmsPort {
         { TagKey: "ipb:purpose", TagValue: "tenant-regulated" },
       ],
     );
+  }
+
+  /**
+   * A data key made and opened under the key for this tenant, by the two calls that sealing and
+   * opening use, then asked for another tenant, which a grant with the tenant's encryption context
+   * refuses (PR-FBX-917). The key may be in the tenant's own account.
+   */
+  async tenantKeyStatus(keyId: string, tenantId: string): Promise<TenantKeyStatus> {
+    const own = await this.tryDataKey(keyId, tenantId);
+    if (own !== "usable") return { status: own, boundToTenant: null };
+    const other = await this.tryDataKey(keyId, PLATFORM_KMS_TENANT);
+    return {
+      status: "usable",
+      boundToTenant: other === "refused" ? true : other === "usable" ? false : null,
+    };
+  }
+
+  private async tryDataKey(keyId: string, tenantId: string): Promise<TenantKeyStatus["status"]> {
+    const EncryptionContext = { tenant_id: tenantId, purpose: "health" };
+    try {
+      const k = await this.client.send(
+        new this.k.GenerateDataKeyCommand({
+          KeyId: keyId,
+          KeySpec: "AES_256",
+          EncryptionContext,
+        }),
+      );
+      const { Plaintext } = await this.client.send(
+        new this.k.DecryptCommand({
+          KeyId: keyId,
+          CiphertextBlob: k.CiphertextBlob,
+          EncryptionContext,
+        }),
+      );
+      k.Plaintext?.fill(0);
+      Plaintext?.fill(0);
+      return "usable";
+    } catch (e) {
+      const n = this.name(e);
+      if (n === "AccessDeniedException") return "refused";
+      if (n === "NotFoundException" || n === "InvalidArnException") return "unknown";
+      if (n === "DisabledException" || n === "KMSInvalidStateException") return "disabled";
+      return "away";
+    }
+  }
+
+  /** `CreateKey` with `Origin: EXTERNAL` and the parameters for the tenant's material. */
+  async startKeyImport(tenantId: string): Promise<TenantKeyImport> {
+    if (!TENANT.test(tenantId))
+      throw new PortError("IPB-PORT-003", "KMS", {
+        adapter: "aws-kms",
+        detail: "invalid tenant id",
+      });
+    const c = await this.client.send(
+      new this.k.CreateKeyCommand({
+        KeySpec: "SYMMETRIC_DEFAULT",
+        KeyUsage: "ENCRYPT_DECRYPT",
+        Origin: "EXTERNAL",
+        Description: "Tenant key with the tenant's own material (PR-FBX-917)",
+        Tags: [
+          { TagKey: "ipb:tenant_id", TagValue: tenantId },
+          { TagKey: "ipb:purpose", TagValue: "tenant-imported" },
+        ],
+      }),
+    );
+    const keyId = c.KeyMetadata?.Arn as string;
+    const g = await this.client.send(
+      new this.k.GetParametersForImportCommand({
+        KeyId: keyId,
+        WrappingAlgorithm: KEY_IMPORT_ALG,
+        WrappingKeySpec: "RSA_4096",
+      }),
+    );
+    if (!g.PublicKey || !g.ImportToken || !g.ParametersValidTo)
+      throw new PortError("IPB-KMS-001", "KMS", {
+        adapter: "aws-kms",
+        meta: { reason: "unavailable" },
+      });
+    return {
+      keyId,
+      publicKey: g.PublicKey,
+      importToken: g.ImportToken,
+      algorithm: KEY_IMPORT_ALG,
+      until: g.ParametersValidTo.toISOString(),
+    };
+  }
+
+  async finishKeyImport(
+    keyId: string,
+    d: { wrapped: Uint8Array; importToken: Uint8Array },
+  ): Promise<void> {
+    try {
+      await this.client.send(
+        new this.k.ImportKeyMaterialCommand({
+          KeyId: keyId,
+          EncryptedKeyMaterial: d.wrapped,
+          ImportToken: d.importToken,
+          ExpirationModel: "KEY_MATERIAL_DOES_NOT_EXPIRE",
+        }),
+      );
+    } catch (e) {
+      const n = this.name(e);
+      const theirs =
+        /^(InvalidCiphertext|IncorrectKeyMaterial|InvalidImportToken|ExpiredImportToken|KMSInvalidState|Validation)Exception$/;
+      throw theirs.test(n)
+        ? new PortError("IPB-PORT-003", "KMS", {
+            adapter: "aws-kms",
+            detail: "the KMS did not take this key material",
+            meta: { reason: "material_refused" },
+          })
+        : new PortError("IPB-KMS-001", "KMS", {
+            adapter: "aws-kms",
+            meta: { reason: "unavailable" },
+          });
+    }
   }
 
   /** The tenant's own CMK for one sealed store (PR-EQ-027); idempotent through its alias. */

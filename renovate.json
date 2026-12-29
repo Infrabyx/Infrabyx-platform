@@ -64,6 +64,11 @@
       "enabled": false
     },
     {
+      "description": "openpgp stays at the version that was read and approved (OWNER-QUESTIONS #371): 6.3.3 takes in eckey-utils, whose code is read first",
+      "matchPackageNames": ["openpgp"],
+      "allowedVersions": "6.3.2"
+    },
+    {
       "description": "Patch fast-track (IPB-01 §01.4.1.2, IPB-02 patch SLA); automerges only after CI passes (IPB-02-36); excludes the runtime and package manager (owner decision 2026-10-26)",
       "matchUpdateTypes": ["patch"],
       "automerge": true,

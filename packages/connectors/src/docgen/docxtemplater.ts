@@ -36,6 +36,7 @@ import {
 } from "@infrabyx/contracts/ports";
 import { sha256Hex, ulid } from "@infrabyx/crypto";
 import { pageCount } from "./gotenberg.js";
+import { ODT_MIME } from "./odt.js";
 import { templateSafetyProblems, type OoxmlZip } from "./template-safety.js";
 
 export { templateSafetyProblems };
@@ -108,6 +109,8 @@ export interface DocgenTemplateStore {
 /** What converts a filled `.docx` to PDF or PDF/A (`GotenbergDocgen` is one). */
 export interface DocxConverter {
   convertDocx(docx: Uint8Array, format: "pdf" | "pdfa"): Promise<Uint8Array>;
+  /** For `odt` (`SofficeOdtConverter` is one; PR-UDF-094). Without it no ODT renders. */
+  convertDocxToOdt?(docx: Uint8Array): Promise<Uint8Array>;
   renderHtml?: DocgenPort["renderHtml"];
   renderHtmlBytes?: DocgenPort["renderHtmlBytes"];
 }
@@ -300,6 +303,8 @@ export class DocxtemplaterDocgen implements DocgenPort {
       throw refused("unsupported", `${req.format} needs a converter (Gotenberg)`, {
         method: "render",
       });
+    if (req.format === "odt" && !this.o.converter?.convertDocxToOdt)
+      throw refused("unsupported", "odt needs a converter with LibreOffice", { method: "render" });
     const tenantId =
       /^tenant\/([^/]+)\//.exec(`${req.outputPrefix.replace(/\/$/, "")}/`)?.[1] ?? "";
     const t = await this.template(tenantId, req.templateId);
@@ -329,8 +334,12 @@ export class DocxtemplaterDocgen implements DocgenPort {
       });
     const docx = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
     const out =
-      req.format === "docx" ? docx : await this.o.converter!.convertDocx(docx, req.format);
-    const ext = req.format === "docx" ? "docx" : "pdf";
+      req.format === "docx"
+        ? docx
+        : req.format === "odt"
+          ? await this.o.converter!.convertDocxToOdt!(docx)
+          : await this.o.converter!.convertDocx(docx, req.format);
+    const ext = req.format === "docx" || req.format === "odt" ? req.format : "pdf";
     const storageKey = `${req.outputPrefix.replace(/\/$/, "")}/${ulid()}.${ext}`;
     if (!isValidStorageKey(storageKey))
       throw refused(
@@ -339,7 +348,7 @@ export class DocxtemplaterDocgen implements DocgenPort {
       );
     const sha256 = sha256Hex(out);
     await this.o.storage.put(storageKey, out, {
-      contentType: ext === "docx" ? DOCX_MIME : "application/pdf",
+      contentType: ext === "docx" ? DOCX_MIME : ext === "odt" ? ODT_MIME : "application/pdf",
       bucketClass: this.o.bucketClass ?? "CONFIDENTIAL",
       sha256,
     });
@@ -381,7 +390,12 @@ export class DocxtemplaterDocgen implements DocgenPort {
   }
 
   async listTemplates(tenantId: string): Promise<TemplateInfo[]> {
-    const formats: TemplateInfo["formats"] = this.o.converter ? ["docx", "pdf", "pdfa"] : ["docx"];
+    const { converter: c } = this.o;
+    const formats: TemplateInfo["formats"] = [
+      "docx",
+      ...(c ? (["pdf", "pdfa"] as const) : []),
+      ...(c?.convertDocxToOdt ? (["odt"] as const) : []),
+    ];
     return (await this.o.templates.list(tenantId)).map((t) => ({
       templateId: t.templateId,
       version: t.version,

@@ -72,6 +72,37 @@ export type KmsMacRefusal = "key_unknown" | "not_a_mac_key" | "key_version_unkno
 /** A sealed store's name (PR-EQ-027): a lower-case letter, then 1 to 30 of a-z 0-9 _. */
 export const SEALED_STORE_NAME = /^[a-z][a-z0-9_]{1,30}$/;
 
+/** An AWS KMS key in the tenant's own account, in an India region: a reference, never key material. */
+export const TENANT_OWNED_KEY =
+  /^arn:aws:kms:ap-south-[12]:[0-9]{12}:key\/(mrk-[0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** What the KMS says about a key that is a tenant's own (PR-FBX-917). */
+export interface TenantKeyStatus {
+  /**
+   * `usable`: a data key was made under it and opened again. `refused`: the tenant's grant is missing
+   * or was taken back. `disabled`: switched off or about to be deleted. `unknown`: no such key.
+   * `away`: no answer, so nothing is known.
+   */
+  status: "usable" | "refused" | "disabled" | "unknown" | "away";
+  /**
+   * Whether the same call for another tenant was refused, so that the grant is for this tenant alone.
+   * `null` when that could not be seen.
+   */
+  boundToTenant: boolean | null;
+}
+
+/** How a tenant wraps its own key material: RSA OAEP with SHA-256, as AWS KMS documents it. */
+export const KEY_IMPORT_ALG = "RSAES_OAEP_SHA_256";
+/** What the tenant needs to wrap its own 32 bytes. Nothing in it is secret; it holds until `until`. */
+export interface TenantKeyImport {
+  keyId: string;
+  /** SPKI DER of the key under which the tenant wraps its material. */
+  publicKey: Uint8Array;
+  importToken: Uint8Array;
+  algorithm: typeof KEY_IMPORT_ALG;
+  until: string;
+}
+
 export interface KmsPort extends Port {
   encrypt(keyId: string, plaintext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
   decrypt(keyId: string, ciphertext: Uint8Array, aad?: Uint8Array): Promise<Uint8Array>;
@@ -130,6 +161,22 @@ export interface KmsPort extends Port {
    * without it holds no sealed store.
    */
   createSealedStoreKey?(tenantId: string, store: string): Promise<{ keyId: string }>;
+  /**
+   * Whether a tenant's own key can be used now, for this tenant and for it alone (PR-FBX-917). It never
+   * throws for a key that cannot be used. Optional: an adapter without it holds no such key.
+   */
+  tenantKeyStatus?(keyId: string, tenantId: string): Promise<TenantKeyStatus>;
+  /**
+   * A new key of the platform's account without material, for the material that the tenant brings. The
+   * tenant wraps its 32 bytes itself; the platform only ever holds the wrapped form. Each call makes a
+   * key. Optional, with `finishKeyImport`.
+   */
+  startKeyImport?(tenantId: string): Promise<TenantKeyImport>;
+  /** Hands the wrapped material on. Refused (IPB-PORT-003) when the KMS does not take it. */
+  finishKeyImport?(
+    keyId: string,
+    d: { wrapped: Uint8Array; importToken: Uint8Array },
+  ): Promise<void>;
   /** Scheduled, never immediate; ≥ 30 days and maker-checker approved upstream (IPB-02-20). */
   scheduleKeyDeletion(keyId: string, days: number): Promise<{ deletionDate: string }>;
   listAlgorithms(): Promise<string[]>;
