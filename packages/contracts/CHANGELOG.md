@@ -1,5 +1,15 @@
 # @infrabyx/contracts
 
+## 1.116.0
+
+### Minor Changes
+
+- e9049b0: `SETTING_TIERS` has a new tier `CLIENT` between `UNIT` and `USER` (common part C6, R1-D-727; guide §7on).
+- 3eb1631: `@infrabyx/contracts/incident`: the clocks of an incident as data, the record as it stands, and drafts of the notices (common part C4, R1-D-729; guide §7op).
+- e9049b0: `@infrabyx/contracts/keeping`: classes of records, their periods with sources, and the day on which their time ends (common part C3, R1-D-726; guide §7om).
+- e20f497: One product signs in at another and asks about one company (PR-OH-48 part 2, R1-D-738; guide §7ow): `MachineAsker`, `MachineGuard`, `applyKeycloakMachineClient`, `ProductLinks`, `FakeMachineIssuer`. Off (`int.machine_links.enabled`), and for Finbyx and `directory.professional:read` alone. Migration `tenancy/0058`.
+- e9049b0: A table of an export map may name rows that the archive leaves out, with the reason (`leaveOut`; PR-LD-61, R1-D-735; guide §7ov).
+
 ## 1.115.0
 
 ### Minor Changes

@@ -1,5 +1,24 @@
 # @infrabyx/tenancy
 
+## 1.61.0
+
+### Minor Changes
+
+- e9049b0: `LegalHolds`, `FileLocks` and `keepingCheck`: one register of legal holds, and the fixed lock of files as a choice of two people. Off until used; migration `tenancy/0057` (common part C3, R1-D-726; guide §7om).
+- e20f497: One product signs in at another and asks about one company (PR-OH-48 part 2, R1-D-738; guide §7ow): `MachineAsker`, `MachineGuard`, `applyKeycloakMachineClient`, `ProductLinks`, `FakeMachineIssuer`. Off (`int.machine_links.enabled`), and for Finbyx and `directory.professional:read` alone. Migration `tenancy/0058`.
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/config@1.55.0
+  - @infrabyx/contracts@1.116.0
+  - @infrabyx/crypto@1.28.0
+
 ## 1.60.1
 
 ### Patch Changes

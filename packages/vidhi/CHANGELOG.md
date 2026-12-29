@@ -1,5 +1,22 @@
 # @infrabyx/vidhi
 
+## 1.2.12
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/config@1.55.0
+  - @infrabyx/contracts@1.116.0
+  - @infrabyx/tenancy@1.61.0
+  - @infrabyx/crypto@1.28.0
+  - @infrabyx/ai@1.6.5
+
 ## 1.2.11
 
 ### Patch Changes
