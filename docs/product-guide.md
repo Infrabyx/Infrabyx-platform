@@ -4815,6 +4815,17 @@ No migration, no setting, no change in your code.
 - **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
 - **Templates and letters are as before.**
 
+## 7oi. A job for the whole company sees the rows of every branch (minor of `export`, `tenancy`, `workflow`; PR-FBX-117; R1-D-721)
+
+No migration, no setting. **For every product that scopes a table by branch** with `tenancy.branch_allowed`. For the others nothing changes.
+
+- **What was wrong:** the platform's archive, a `TenantSweep` and the timers ran without a branch. The database then hides every row that belongs to one. The archive ended as completed without them, and a sweep or a timer found nothing to do.
+- **Now** all three see every branch of their own tenant. If you worked around it, take that out.
+- **Look at your sweeps first.** One that found nothing until now will find everything that waited: reminders, reports, retries. Decide what it may do with old rows before you install this.
+- **Make the archives again** that you made before, and tell whoever has one.
+- **An export fails** with `IPB-EXP-003`, reason `export_rows_hidden` and the names of the tables, when rows are hidden from it by branch.
+- **Test your own rules:** a policy that hides rows by role, grant or legal entity is not recognised. Put one row of each kind into a test tenant, run `goldenArchive`, and count.
+
 ## 7oe. On a phone, the open tab no longer covers the one beside it (patch of `ui`; PR-LDC-94; R1-D-715)
 
 No migration, no setting, no change in your code.

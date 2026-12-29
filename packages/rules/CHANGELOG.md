@@ -1,5 +1,28 @@
 # @infrabyx/rules
 
+## 1.11.0
+
+### Minor Changes
+
+- 282f5f2: A row of a decision table with `review: true` answers only while a released review stands for exactly that row (PR-LD-58, R1-D-710). `enterRowReview`, `endRowReview` and `rowReviews` of `RulesService`; the release is an R4 approval of `rules.ruleset.publish` by another person. A changed row, or a review past its last day, gives `UNDETERMINED` with the reason `row_not_reviewed`, and every other row answers as before. `rowReviewMaxDays` sets a shorter life than 366 days. Migration `rules/0007`, two new tables. A table without `review` is as it was.
+
+### Patch Changes
+
+- Updated dependencies [5bab80e]
+- Updated dependencies [5bab80e]
+- Updated dependencies [bf37f1e]
+- Updated dependencies [604adab]
+- Updated dependencies [6c79074]
+- Updated dependencies [282f5f2]
+- Updated dependencies [6cae50e]
+- Updated dependencies [34fefd7]
+- Updated dependencies [b5977d6]
+  - @infrabyx/contracts@1.114.0
+  - @infrabyx/connectors@1.79.0
+  - @infrabyx/config@1.53.0
+  - @infrabyx/tenancy@1.60.0
+  - @infrabyx/crypto@1.26.0
+
 ## 1.10.4
 
 ### Patch Changes

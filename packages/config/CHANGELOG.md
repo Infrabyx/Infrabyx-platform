@@ -1,5 +1,21 @@
 # @infrabyx/config
 
+## 1.53.0
+
+### Minor Changes
+
+- 6c79074: A database address names one server, and that is the one `pg` calls (PR-LD-55, security; R1-D-706). `databaseConnection` and the guard `db-tls` refuse `host`, `hostaddr`, `port`, `user`, `db`, `dbname`, `database`, `options`, `service`, `servicefile`, `passfile`, `target_session_attrs` and `load_balance_hosts` behind the "?", in any case of letters, and an address that names no server. New: `targetNamesIn` and `namesServer`.
+
+### Patch Changes
+
+- Updated dependencies [5bab80e]
+- Updated dependencies [5bab80e]
+- Updated dependencies [bf37f1e]
+- Updated dependencies [282f5f2]
+- Updated dependencies [b5977d6]
+  - @infrabyx/contracts@1.114.0
+  - @infrabyx/crypto@1.26.0
+
 ## 1.52.3
 
 ### Patch Changes

@@ -114,6 +114,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-58** (R1-D-710): one row of a decision table can ask for the review of a person who read its law. Two people release it, and a changed row falls
   back to undetermined alone (guide §7ob, question #389). Migration `rules/0007`.
 - **PR-OH-47** (R1-D-713): letters without `lodash`, and a check in `verify` that no library asks for a package it does not list (guide §7od).
+- **The owner's answers of 29 December, 12:40 IST** (R1-D-714): #387 to #390 yes, #390 with five conditions and off; four new requests; the
+  release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
+- **PR-FBX-117** (R1-D-721): an archive, a sweep and a timer see the rows of every branch, and an export fails when rows are hidden from it (guide §7oi; threat model 3.397).
+- **The owner's order of 29 December, common work for all products** (R1-D-722): six parts, C1 to C6, after what is in hand; PR-OH-49 is registered.
 - **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
 - **PR-LD-59** (R1-D-716): the file as it stands after each signature, and whose signature is which (guide §7of; threat model 3.394). To be proven with the providers' test accounts.
 - **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a machine is a plan only and waits for question #391.
