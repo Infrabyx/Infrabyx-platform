@@ -1,5 +1,5 @@
 // Server-side masking (IPB-02 §02.4.3.3), driven by mask.rules.json shared with packages/ui/mask.
-import { createRequire } from "node:module";
+import { MASK_RULES_FILE } from "./mask-rules.js";
 
 export interface MaskRule {
   strategy: "last" | "pan" | "mobile" | "email";
@@ -8,11 +8,7 @@ export interface MaskRule {
   reveal: "never" | "ledgered";
 }
 
-const rulesFile = createRequire(import.meta.url)("../mask.rules.json") as {
-  version: number;
-  rules: Record<string, MaskRule>;
-};
-export const MASK_RULES: Readonly<Record<string, MaskRule>> = Object.freeze(rulesFile.rules);
+export const MASK_RULES: Readonly<Record<string, MaskRule>> = Object.freeze(MASK_RULES_FILE.rules);
 export type MaskField = keyof typeof MASK_RULES;
 
 const X = (n: number) => "X".repeat(Math.max(0, n));
