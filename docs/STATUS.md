@@ -90,6 +90,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
   encryption with the lender's key and three more adapters are planned: questions #384 and #385.
 - **Release run 832** (52378812882; version PR [#882](https://github.com/Infrabyx/infrabyx-platform/pull/882), `a1eb24a`): BOM of 978 components signed, 23 packages attested (log entries 4616206455 to 4616209699), checksums equal, 23 of 23. No migration, no new setting. The note is on EquatorCl #3 (comment 8164019043), OperationsHub #4 (8164019302), UdofinCl #84 (8164019577) and FinbyxCl #375 (8164019869); the texts for LawDocs and LawDocsComply are in the owner's chat.
+- **PR-073** (#379, R1-D-701): `LoanTransferred` and `ServicerChanged` are signed, and `ChargePosted` tells of a charge that the lender posts later. It moves no money, and nothing sends it yet (guide §7ww).
 - **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). #377 is built here. The second release has PR-085, PR-086,
   #386, #383 and #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
 - **PR-085 and PR-086** (R1-D-694): only `AUDIT` and `REGULATED` are locked; the signed answer to an invitation to conciliate (guide §7tt).

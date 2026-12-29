@@ -4143,3 +4143,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (what a refusal tells):** a fixed label. The account, the role, the external id and AWS's words are not in the error; a test looks for them.
 - **T (STS outside India, or a false one):** the address is named in every call, in `ap-south-1` or `ap-south-2` and over HTTPS, so that an environment variable cannot change it.
 - **D (the lender takes the role back):** the next call says `auth_failed`, and the health of the target is down.
+
+### 3.387 Signed transfer messages and the lender's charge (PR-073, #379; R1-D-701)
+
+- **S, T (a false message tells the borrower to pay somebody else):** `LoanTransferred` and `ServicerChanged` are regulated messages now: a JWS of the lender over the whole event. A consumer refuses one without it.
+- **S (a false charge makes the borrower pay):** `ChargePosted` is signed, comes only from the lender, and has no link in any text. It is no demand: the guide forbids to start a payment, a mandate or a reminder from it.
+- **R (a charge that nobody explains):** the clause and the notice are required, and each version stays.
+- **T (an old version arrives late and brings back a reversed charge):** the highest version counts, whatever the order.
+- **D (one side changes before the other):** an unsigned transfer message is refused until the lender signs. The note asks both products to change on the same day; no real data exists yet.
