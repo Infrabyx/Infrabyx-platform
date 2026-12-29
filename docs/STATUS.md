@@ -118,6 +118,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 - **PR-FBX-117** (R1-D-721): an archive, a sweep and a timer see the rows of every branch, and an export fails when rows are hidden from it (guide §7oi; threat model 3.397).
 - **The owner's order of 29 December, common work for all products** (R1-D-722): six parts, C1 to C6, after what is in hand; PR-OH-49 is registered.
+- **PR-OH-49** (R1-D-725): one place and one loader for the group's consent key, and a change of it that forgets no refusal (guide §7ol; threat model 3.400).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

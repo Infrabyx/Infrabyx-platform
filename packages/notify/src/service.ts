@@ -220,6 +220,11 @@ export interface NotifyServiceOptions {
   flags: { isOn(key: string): Promise<boolean> };
   /** The group consent key (C-23), read through SECRETS. */
   consentKey: SecretKey;
+  /**
+   * Keys that are read as well while the group's key is changed (PR-OH-49, guide §7ol): an address
+   * that is blocked or withdrawn under one of them stays so. `loadConsentKeys` gives both.
+   */
+  otherConsentKeys?: readonly SecretKey[];
   settings?: NotifySettings;
   outbox?: OutboxWriter;
   /** Work Inbox for held resends (implemented by `@infrabyx/workflow`). */
@@ -905,8 +910,8 @@ export class NotifyService implements NotifyPort {
     if (res.sandbox) return this.settle(ctx, d, "sandboxed", {});
     if (await this.killed(m.channel))
       return this.settle(ctx, d, "killed", { error: "IPB-NTF-004" });
-    const hash = addressHash(this.o.consentKey, KIND[m.channel], m.address);
-    if (await this.suppressed(ctx, m.channel, hash, cls))
+    const hashes = this.hashesOf(KIND[m.channel], m.address);
+    if (await this.suppressed(ctx, m.channel, hashes, cls))
       return this.settle(ctx, d, "suppressed", { error: "suppressed" });
     const n: NotificationRow = {
       id: d.notification_id,
@@ -1026,10 +1031,10 @@ export class NotifyService implements NotifyPort {
       if (!c) return this.settle(ctx, d, "failed", { error: "no_address" });
       address = c.address;
       name = c.name;
-      const hash = addressHash(this.o.consentKey, KIND[d.channel], address);
-      if (await this.suppressed(ctx, d.channel, hash, cls))
+      const hashes = this.hashesOf(KIND[d.channel], address);
+      if (await this.suppressed(ctx, d.channel, hashes, cls))
         return this.settle(ctx, d, "suppressed", { error: "suppressed" });
-      if (cls.category === "marketing" && !(await this.consented(ctx, hash, cls)))
+      if (cls.category === "marketing" && !(await this.consented(ctx, hashes, cls)))
         return this.settle(ctx, d, "suppressed", { error: "no_consent" });
     }
     for (let attempt = d.attempt; ; attempt++) {
@@ -1870,23 +1875,27 @@ export class NotifyService implements NotifyPort {
         detail: "only hard bounces, complaints and invalid addresses are platform-wide",
       });
     const kind: AddressKind = e.channel === "email" ? "email" : "phone";
-    const hash =
-      e.channel === "push" ? sha256Hex(e.address) : addressHash(this.o.consentKey, kind, e.address);
+    const hashes = e.channel === "push" ? [sha256Hex(e.address)] : this.hashesOf(kind, e.address);
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
         const id = newId("sup");
         const r = await tx.query(
           `insert into notify.suppression (id, tenant_id, channel, address_hash, reason, class_scope, source)
-           values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,
+           select $1, $2, $3, $4, $5, $6, $7
+            where not exists (select 1 from notify.suppression s where s.tenant_id = $2
+              and s.channel = $3 and s.address_hash = any($8::text[]) and s.class_scope = $6
+              and s.lifted_at is null)
+           on conflict do nothing returning id`,
           [
             id,
             e.scope === "platform" ? "tnt_platform" : ctx.tenantId,
             e.channel,
-            hash,
+            hashes[0],
             e.reason,
             e.classScope,
             e.source.slice(0, 80),
+            hashes,
           ],
         );
         await this.o.audit.record(tx, {
@@ -1968,17 +1977,89 @@ export class NotifyService implements NotifyPort {
   private async suppressed(
     ctx: KernelContext,
     channel: NotifyChannel,
-    hash: string,
+    hashes: string[],
     cls: NotificationClass,
   ): Promise<boolean> {
     return this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query(
-        `select 1 from notify.suppression where channel = $1 and address_hash = $2 and lifted_at is null
+        `select 1 from notify.suppression where channel = $1 and address_hash = any($2) and lifted_at is null
            and (class_scope = 'all' or $3) limit 1`,
-        [channel, hash, cls.category === "marketing"],
+        [channel, hashes, cls.category === "marketing"],
       );
       return (r.rowCount ?? 0) > 0;
     });
+  }
+
+  /** Every hash an address may be stored under: the writing key's first, then the other keys'. */
+  private hashesOf(kind: AddressKind, address: string): string[] {
+    return [this.o.consentKey, ...(this.o.otherConsentKeys ?? [])].map((k) =>
+      addressHash(k, kind, address),
+    );
+  }
+
+  /**
+   * After a change of the group's key (PR-OH-49, guide §7ol): give the blocks and the answers of the
+   * addresses you still hold the hash of the writing key. Run it for each tenant with its own
+   * addresses, and once in a platform context with all of them for the blocks that hold everywhere.
+   * It may run again. What belongs to an address that nobody holds any more keeps its old hash, so
+   * the old key stays in `otherConsentKeys` for as long as those refusals must count.
+   */
+  async moveToConsentKey(
+    ctx: KernelContext,
+    addresses: readonly { channel: "email" | "sms" | "whatsapp"; address: string }[],
+  ): Promise<{ blocks: number; answers: number }> {
+    if (addresses.length > 1000) throw new RangeError("at most 1,000 addresses in one call");
+    // The same address on SMS and WhatsApp has one hash: its answers are moved once.
+    const pairs = addresses.flatMap((a) => {
+      const [now, ...old] = this.hashesOf(KIND[a.channel], a.address);
+      return old.map((was) => ({ channel: a.channel, now: now!, was }));
+    });
+    if (pairs.length === 0) return { blocks: 0, answers: 0 };
+    const cols = [pairs.map((p) => p.channel), pairs.map((p) => p.was), pairs.map((p) => p.now)];
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const blocks = await tx.query(
+          `update notify.suppression s set address_hash = m.now
+             from (select distinct on (tenant_id, x.channel, class_scope, x.now) o.id, x.now
+                     from unnest($1::text[], $2::text[], $3::text[]) as x(channel, was, now)
+                     join notify.suppression o on o.channel = x.channel and o.address_hash = x.was
+                    where o.lifted_at is null and o.tenant_id = $4
+                      and not exists (select 1 from notify.suppression n
+                        where n.tenant_id = o.tenant_id and n.channel = o.channel
+                          and n.address_hash = x.now and n.class_scope = o.class_scope
+                          and n.lifted_at is null)
+                    order by tenant_id, x.channel, class_scope, x.now, o.created_at) m
+            where s.id = m.id`,
+          [...cols, ctx.scope === "platform" ? "tnt_platform" : ctx.tenantId],
+        );
+        // The later answer counts, whichever key it was written with; its day stays.
+        const answers = await tx.query(
+          `insert into notify.marketing_consent as c (tenant_id, principal_hash, purpose, brand_pack_id,
+              state, consentref, notice_version, updated_at)
+           select distinct on (o.purpose, o.brand_pack_id, x.now) o.tenant_id, x.now, o.purpose,
+              o.brand_pack_id, o.state, o.consentref, o.notice_version, o.updated_at
+             from unnest($1::text[], $2::text[]) as x(was, now)
+             join notify.marketing_consent o on o.principal_hash = x.was
+            where o.tenant_id = $3
+            order by o.purpose, o.brand_pack_id, x.now, o.updated_at desc
+           on conflict (tenant_id, principal_hash, purpose, brand_pack_id) do update
+             set state = excluded.state, consentref = excluded.consentref,
+                 notice_version = excluded.notice_version, updated_at = excluded.updated_at
+             where excluded.updated_at > c.updated_at`,
+          [cols[1], cols[2], ctx.tenantId],
+        );
+        const n = { blocks: blocks.rowCount ?? 0, answers: answers.rowCount ?? 0 };
+        await this.o.audit.record(tx, {
+          action: "notify.consent_key.move",
+          resourceType: "consent_key",
+          resourceId: this.o.consentKey.id,
+          after: { addresses: addresses.length, ...n },
+        });
+        return n;
+      },
+      { action: "notify.consent_key.move" },
+    );
   }
 
   // -------------------------------------------------------------------------------- consent
@@ -2038,14 +2119,14 @@ export class NotifyService implements NotifyPort {
 
   private async consented(
     ctx: KernelContext,
-    hash: string,
+    hashes: string[],
     cls: NotificationClass,
   ): Promise<boolean> {
     return this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{ state: string }>(
-        `select state from notify.marketing_consent where principal_hash = $1 and purpose = $2
+        `select state from notify.marketing_consent where principal_hash = any($1) and purpose = $2
           order by updated_at desc limit 1`,
-        [hash, cls.marketing_purpose],
+        [hashes, cls.marketing_purpose],
       );
       return r.rows[0]?.state === "GRANTED";
     });
@@ -2472,8 +2553,9 @@ export class NotifyService implements NotifyPort {
     // 3. The sender is the token's recipient, alone in From.
     const from = singleFrom(parsed.email);
     if (!from) return drop("sender", tenantId);
-    const senderHash = addressHash(this.o.consentKey, "email", from);
-    if (senderHash !== token.address_hash) return drop("sender", tenantId, senderHash);
+    const senderHashes = this.hashesOf("email", from);
+    const senderHash = senderHashes[0]!;
+    if (!senderHashes.includes(token.address_hash)) return drop("sender", tenantId, senderHash);
     // 4. The receiving adapter's verdict, never a header of the message.
     if (!senderAuthenticated(m, from)) return drop("auth", tenantId, senderHash);
     // 5. Attachments.

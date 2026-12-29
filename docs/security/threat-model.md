@@ -4195,3 +4195,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (work that is never done):** a sweep's job and a timer's handler see every branch too. Before, they found nothing and reported success, the job of the erasures included.
 - **I (a service sees more than before):** only inside its own tenant, which row-level security still enforces. No person and no agent gets this context; who may ask for an archive is decided before.
 - **Accepted:** a product's policy that hides rows by role, grant or legal entity is not recognised. The guide asks for a test.
+
+### 3.400 The group's consent key has one place, and can be changed (PR-OH-49; R1-D-725)
+
+- **T (a refusal is not found, and a person who said no is written to):** one path and one loader for every product; `localConsentKeys` in place of a key made at the start. While the key changes, NOTIFY looks under every key it is given, for blocks, answers and replies.
+- **I (addresses are found again from their hashes):** at least 32 random bytes, from SECRETS alone; the public local key is refused there. Only the key's path and version stand in the ledger.
+- **E (a product moves the blocks of others):** each tenant moves its own rows; the blocks that count for everybody need a platform context, as lifting them does (row-level security).
+- **R:** each move is in the ledger with its numbers and no address.
+- **Accepted:** all products share one key, so who has it can test an address in all of them. A refusal whose address nobody holds stays under the old key, which must be kept for it.

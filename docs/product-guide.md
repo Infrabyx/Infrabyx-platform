@@ -4826,6 +4826,34 @@ No migration, no setting. **For every product that scopes a table by branch** wi
 - **An export fails** with `IPB-EXP-003`, reason `export_rows_hidden` and the names of the tables, when rows are hidden from it by branch.
 - **Test your own rules:** a policy that hides rows by role, grant or legal entity is not recognised. Put one row of each kind into a test tenant, run `goldenArchive`, and count.
 
+## 7ol. The group's consent key: one place, one loader, and how it is changed (minors of `crypto` and `notify`; PR-OH-49; R1-D-725)
+
+No migration, no new setting. **Check today that you do not make this key at the start of the program.** With another key after each start, NOTIFY finds neither the blocked addresses nor the refusals from before, and writes to people who said no.
+
+**The place** is `secrets/<env>/kms/blind-index/consent` (`consentKeySecretPath(appEnv)`), in the store of every product. The operator makes 32 random bytes once for each environment and puts the same ones into every store.
+
+**The loader:**
+
+```ts
+const keys = isLocal ? localConsentKeys() : await loadConsentKeys(secrets, { appEnv });
+new NotifyService({ ...options, ...keys });
+```
+
+`localConsentKeys()` is the same public key at every start; `loadConsentKeys` refuses it in a store.
+
+**When a product tells you of a refusal,** compare its `principal_hash` with `consentHashes(keys, "email", address)`, which gives the hash of every key in use.
+
+**To change the key,** every product goes one step together, and nobody goes on before all have finished. The versions are those of each product's own store and may differ.
+
+1. Name the old version: `loadConsentKeys(secrets, { appEnv, write: "1" })`. Otherwise the new version starts to write in the product that is started first.
+2. The operator puts the new key into every store.
+3. Read both: `{ appEnv, write: "1", read: ["2"] }`.
+4. Write the new one: `{ appEnv, write: "2", read: ["1"] }`. What the others still write in the old way is found.
+5. Move what was kept: `notify.moveToConsentKey(ctx, addresses)` with the addresses that you hold, at most 1,000 in one call. Run it for each tenant, and once in a platform context, by a person with a platform role, for the hard bounces and complaints that count for everybody. It may run again.
+6. **Keep the old version in `read`** for as long as a refusal must count whose address you no longer hold: a hash cannot be turned back into its address, so nothing else can move it. AWS keeps only the current version and the one before; do not change the key twice before the old one may go.
+
+If the key has become known, do the same without waiting. The old hashes stay readable to whoever has the old key until they are moved; tell the security officer.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
