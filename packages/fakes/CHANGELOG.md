@@ -1,5 +1,28 @@
 # @infrabyx/fakes
 
+## 1.37.0
+
+### Minor Changes
+
+- dadf398: A caller from outside with a token bound to its key or its certificate, off: `applyKeycloakBoundClient`, `BoundGuard`, `BoundAsker`, and `rights` in `ProductLinks`. Migration `tenancy/0059` (PR-FBX-940, PR-FBX-94, R1-D-753; guide §7pk).
+- dadf398: `odt` as a render format, off: `SofficeOdtConverter` runs LibreOffice in a worker of the product (PR-UDF-094, R1-D-755; guide §7pm).
+- dadf398: A new port FILE_ENCRYPTION with the adapter `openpgp`, off: a file that only one counterparty can open. The product installs `openpgp` 6.3.2 itself (PR-FBX-114, R1-D-757, ADR-0023; guide §7po).
+- f52f546: A new port without an adapter: SECURITY_REFERENCE, the codes at the exchanges and corporate actions (PR-FBX-930, PR-FBX-931, R1-D-751, ADR-0023; guide §7pi).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+
 ## 1.36.0
 
 ### Minor Changes

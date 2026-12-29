@@ -1,5 +1,28 @@
 # @infrabyx/tenancy
 
+## 1.63.0
+
+### Minor Changes
+
+- dadf398: A caller from outside with a token bound to its key or its certificate, off: `applyKeycloakBoundClient`, `BoundGuard`, `BoundAsker`, and `rights` in `ProductLinks`. Migration `tenancy/0059` (PR-FBX-940, PR-FBX-94, R1-D-753; guide §7pk).
+- f52f546: - More clean-ups ask for a legal hold: `IdempotencyExpiry`, the log of outbound calls, statement analysis, four KYC stores and three records of customer sign-ins (`legalHoldCheck`); an incident has an `owner` (PR-FBX-919, PR-FBX-922, R1-D-748; guide §7pf).
+- dadf398: A tenant's own encryption key for its sealed fields, off: `TenantKeys`, and `tenantKeyStatus`, `startKeyImport` and `finishKeyImport` in the KMS port; `RightsRequests` takes the tenant's key as `cryptoIn`. Migration `tenancy/0060` (PR-FBX-917, R1-D-754; guide §7pl).
+
+### Patch Changes
+
+- 0f013ab: The masking rules are a module, so an app that bundles `@infrabyx/tenancy` finds them in an image too (PR-LD-72). The kit's stylesheet carries every rule that React Aria writes into the page for the date pickers; a strict policy needs no exception (LDC-96; guide §7ir; R1-D-768).
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+
 ## 1.62.0
 
 ### Minor Changes

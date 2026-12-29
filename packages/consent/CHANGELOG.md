@@ -1,5 +1,28 @@
 # @infrabyx/consent
 
+## 1.13.0
+
+### Minor Changes
+
+- dadf398: A tenant's own encryption key for its sealed fields, off: `TenantKeys`, and `tenantKeyStatus`, `startKeyImport` and `finishKeyImport` in the KMS port; `RightsRequests` takes the tenant's key as `cryptoIn`. Migration `tenancy/0060` (PR-FBX-917, R1-D-754; guide §7pl).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/ui@1.36.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+
 ## 1.12.6
 
 ### Patch Changes

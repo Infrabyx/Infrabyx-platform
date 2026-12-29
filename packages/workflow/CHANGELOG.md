@@ -1,5 +1,31 @@
 # @infrabyx/workflow
 
+## 1.26.0
+
+### Minor Changes
+
+- dadf398: `odt` as a render format, off: `SofficeOdtConverter` runs LibreOffice in a worker of the product (PR-UDF-094, R1-D-755; guide §7pm).
+- f52f546: `ScheduledJobs`: a job with a time of day, its switch and calendar, and a row for each attempt. Migration `workflow/0015` (PR-FBX-932, R1-D-749; guide §7pg).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/export@1.34.0
+  - @infrabyx/config@1.57.0
+
 ## 1.25.0
 
 ### Minor Changes
