@@ -2,9 +2,10 @@
 // PDF/A-2b and tagging (PR-FBX-52, R1-D-248; veraPDF runs in src/__tests__/pdfa.int.test.ts).
 import { inflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
+import { findAadhaarLike, verhoeffValid } from "@infrabyx/contracts/aadhaar";
 import { sha256Hex } from "@infrabyx/crypto";
 import { OfficeExportError } from "./ooxml.js";
-import { toPdf, type PdfDocument } from "./pdf.js";
+import { pdfFileNumber, toPdf, type PdfDocument } from "./pdf.js";
 import { blocksToHtml, pdfNeedsShaping, renderPdf } from "./pdf-route.js";
 import { bundledFont } from "./ttf.js";
 
@@ -480,5 +481,32 @@ describe("toPdf PDF/A-2b, tagged (PR-FBX-52, R1-D-248; IPB-06-26)", () => {
   it("renderPdf passes PDF/A through on the in-process path", async () => {
     const r = await renderPdf(DOC, { ...A, format: "pdfa" });
     expect(r.via === "inline" && r.pdf.equals(pdf)).toBe(true);
+  });
+});
+
+describe("a file's own numbers never read as a person's (PR-LD-62)", () => {
+  // Made here, so that no such number stands in the repository.
+  const like = Array.from({ length: 10 }, (_, i) => `23456789012${i}`).find(verhoeffValid)!;
+  it("in 1500 files with a number in the title, and the same content gives the same file", () => {
+    const make = (i: number) =>
+      toPdf(
+        { title: `File ${i}`, blocks: [{ type: "paragraph", runs: [`Text ${i}`] }] },
+        { pdfa: "2b", created: T },
+      );
+    for (let i = 0; i < 1500; i++)
+      expect(findAadhaarLike(make(i).toString("latin1")), `file ${i}`).toEqual([]);
+    expect(make(7).equals(make(7))).toBe(true);
+  }, 30_000);
+
+  it("keeps a number that reads as nothing, and passes over one that does", () => {
+    const plain = "a".repeat(64);
+    expect(pdfFileNumber(plain)).toBe("a".repeat(32));
+    const digest = `abcdef${like}${"f".repeat(46)}`;
+    expect(pdfFileNumber(digest)).toBe(sha256Hex(digest.slice(0, 32)).slice(0, 32));
+  });
+
+  it("does not hide a number that is in the text of the title", () => {
+    const pdf = toPdf({ title: `Number ${like}`, blocks: [] }, { pdfa: "2b", created: T });
+    expect(findAadhaarLike(pdf.toString("latin1"))).toHaveLength(1);
   });
 });

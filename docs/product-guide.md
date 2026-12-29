@@ -4847,6 +4847,53 @@ for (const s of now.signatures) {
 - **It refuses, and writes nothing:** `not_signed`, `envelope_closed` (declined, expired or cancelled), `partial_file_unavailable` (the provider gives no file yet), `signatures_unmatched` (somebody signed at this moment: read the status and ask again) and `multi_document`.
 - **Not proven with a provider yet.** Whether Leegality and Digio give a file before everybody has signed is a point for their test accounts. If they do not, you get `partial_file_unavailable`. `nsdl-esign` refuses `unsupported`. In your tests, `new FakeEsign({ storage })` does all of this with real signatures.
 
+## 7og. Files that live for days (minor of `contracts`, `connectors`, `fakes` and `config`; PR-UDF-169; R1-D-717)
+
+**Read this first.** From 13 May 2027 rule 8(3) of the DPDP Rules, 2025 asks you to keep personal data and its logs for at least one year from the processing. A file may lie here only when its content is also kept elsewhere for as long as the law asks, or when no law asks for it. Never the only copy of a signed agreement, a KYC record, a notice or evidence: after its last day a file cannot be brought back by anybody.
+
+**It is off.** Turning it on for a product needs the owner's own yes. That yes also says for how many years the copy of a file under a legal hold is locked (`keepYears`), because nobody can shorten that later. Migration `connectors/0031`; setting `connectors.transient.decisions`.
+
+```ts
+import { TransientFiles, transientHeld } from "@infrabyx/connectors/transient";
+
+const storage = new S3Storage({
+  ...options, // with buckets.TRANSIENT, its KMS key, the named keys and `erasure`
+  transient: { decision: "R1-D-…", held: transientHeld({ kernel, legalHolds }) },
+});
+const files = new TransientFiles({
+  kernel,
+  audit,
+  settings,
+  storage,
+  legalHolds,
+  product: "udofin",
+  enabled: "R1-D-…",
+  keepYears: 8,
+  purposes: {
+    to_sign: { basis: "kept_elsewhere", reason: "The signed file is kept in the vault" }, // 7 days
+    to_scan: { days: 1, basis: "no_duty", reason: "A second copy, for the virus scan only" },
+  },
+});
+const f = await files.put(ctx, { purpose: "to_sign", body, keyRef, subjectRefs: [customerId] });
+await files.read(ctx, f.id); // until the end of f.lastDay, in UTC
+await files.erase(ctx, f.id); // when its work is done
+await files.tidy(ctx); // the job: for each tenant, every day or more often
+```
+
+- **The life** is set for each purpose: 1 to 30 days, 7 without a word. After the last day `read`, `storage.get` and a link are refused, also when the job has not run yet.
+- **In a workspace that an erasure closed** `tidy` goes on, and the purge asks for holds as well.
+- **`legalHolds` is needed,** as for every erasure (§7ni). Give `subjectRefs`, the ids of people or cases by which a hold can name the file. A product without holds answers with an empty list. When your check throws, nothing goes.
+- **A held file is copied to `REGULATED` first,** under the same key, and the copy is proved; `f.keptKey` says where it lies. The job makes that copy as soon as it sees the hold, not on the last day. A file given up before it was written has nothing to copy.
+- **Run `tidy` every day and watch it.** `failed` names the files that could not go or could not be copied. Tell somebody at once: 31 days after a file was written the bucket deletes it by itself, and the bucket does not ask for a hold. On Azure and Google Cloud that can be less than an hour after the last day of a file that lives for 30 days, so run the job more than once a day there.
+- **Not inside a mutation of yours** (`kernel.ambient`), and never by an agent. When `put` fails, call it again; the job removes what the first try may have left after a day.
+- **Upload through your server.** A link for an upload into this class is refused, because the last day has to be noted first. A link for reading works, for at most 300 seconds and never beyond the last day.
+- **Each file is written once.** A second `storage.put` under the same key is refused. A file that could not be copied to `REGULATED` under its key is refused too: give the tenant's named key for both classes.
+- **The ledger** has an entry for each step with the file's hash, its purpose and its dates, never its content. `audit.history(ctx, "sha256:…")` finds what happened to a file.
+- **Switching it off later:** take `enabled` away and leave the adapter's option in place until the last file is gone. `tidy`, `erase` and `read` go on; only `put` stops. `TransientFiles` refuses to start on a store without the option, because it would not find the files. Take `transient_decision` away from the modules last, when the bucket is empty: Azure removes the account with its files.
+- **The bucket:** `transient_decision = "R1-D-…"` of the `platform` module makes `<name>-transient` with its rule for day 31, without a lock and without a copy in the other region. `storage.transient` gives its name and key. Give the right to delete there to the erasure role, as for `CONFIDENTIAL` (§7nb). On AWS the plan stops without `erasure_role_arns`.
+- **MinIO refuses this class:** it has no key for each tenant. In your tests, `new MemoryStorage(now, { erasure: true, keyRefs, transient })` does all of this.
+- **Your own list of buckets:** `BUCKET_CLASSES` has one name more. A bucket that you name for it is left alone while the option is absent.
+
 ## 7oh. A professional in the group directory: two messages (minor of `contracts`; PR-OH-48; R1-D-719)
 
 No migration, no setting. For Operations Hub, which sends them, and for a product that receives them. **They give no product a right in another;** how one product asks another waits for the owner (#391).
@@ -4903,6 +4950,53 @@ A security update. No migration, no setting, no change in your code. Take it soo
 - `@temporalio/*` goes from 1.25.0 to 1.28.0. Its native part now holds rustls 0.23.48 in place of 0.23.36, which had two medium and two low findings: GHSA-2mjx-qc3c-rqvc, GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv and GHSA-w44r-93j7-qv28.
 - **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
 - **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
+
+## 7os. Seven days, 36 hours, 3 hours and 2 hours for complaints about content (minor of `config`; PR-LD-60; R1-D-732, R1-D-737)
+
+For every product in which people publish something that others see. No migration.
+
+- `pol.grievance.intermediary_resolve_days` is 7, no longer 15. It is locked, so no tenant can change it.
+- New: `pol.grievance.intermediary_removal_hours`, 36, locked. It is for a complaint that asks to remove something, except on the grounds that the rule leaves out.
+- `pol.grievance.intermediary_ack_hours` stays at 24.
+- **Read both keys and write no number of your own.** Then change what you tell people: your grievance policy and your terms still say 15 days and 72 hours if you took the wording of the Standard (PR-091).
+- **Complaints that are open now:** work out their last day again when you take this release.
+- The source is rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended from 20 February 2026 by G.S.R. 120(E) of 10 February 2026.
+- **The same notification shortens two more periods** (question #395), each with a key:
+
+  | Key                                               | Hours | For                                                                     |
+  | ------------------------------------------------- | ----- | ----------------------------------------------------------------------- |
+  | `pol.grievance.intermediary_order_hours`          | 3     | An order of a court or a notice of the government, rule 3(1)(d); was 36 |
+  | `pol.grievance.intermediary_urgent_removal_hours` | 2     | A complaint about private pictures, rule 3(2)(b); was 24                |
+
+  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[VERIFY: counsel]`.
+
+- **When a law changes, the key gets one more line** with its first day, and you take a release. The registry answers with the line in force on that day in India, so you change no code. For a key of your own use `lawLines` in place of `default`, `citation` and `floor`.
+
+## 7ot. A PDF whose own number read as an Aadhaar number (patch of `export`; PR-LD-62; R1-D-733)
+
+Nothing to change in your code, no migration.
+
+- The number of a PDF comes from its content. In about 1 of 200 files a part of it read as an Aadhaar number or a Virtual ID, and `findAadhaarLike` refused the file. Such a number is now passed over for the next one. The same content still gives the same file.
+- The title had the same fault: a title such as `File 17` stands in the file as a code of digits. Where that code reads as a number of a person, it is now written in short pieces. Every reader shows the same title.
+- **A file that was refused before can now be made.** Files that were not refused keep their bytes. The bytes of the others change, so a checksum that you stored for one of them no longer fits a file that you make again.
+- A real number in the text of a title is found as before.
+
+## 7ou. Images without a shell, with the tested versions (`infra/docker`; PR-LD-63; R1-D-734)
+
+No package, no migration, no setting. Copy these files again: `infra/docker/{node,next}/Dockerfile`, `lean-root.sh`, `temporal-lean.sh`, `trivyignore.yaml` and `image.e2e.test.mjs`, and `scripts/dockerfile-pins.mjs` if you use it. Then build and test every image. A product that already goes live soon may do this after its go-live.
+
+- **What an image holds now:** Node.js, your app and six Debian packages (`base-files`, `gcc-12-base`, `libc6`, `libgcc-s1`, `libstdc++6`, `tzdata`) in place of 88. The last stage starts `FROM scratch`, so what was left out is not in a lower layer either.
+- **Seven waivers go:** the ones for gzip, libacl1, systemd, ncurses, Perl, zlib and dpkg. Delete them from your own list too. The one for glibc (CVE-2026-146838) stays, with its own end. The part of glibc that it is about, `CP1255.so`, is no longer in the image.
+- **The versions are the ones you tested.** `pnpm deploy --legacy` did not read the lock file and looked the versions up anew. `--config.inject-workspace-packages=true` takes them from `pnpm-lock.yaml`. You need to change nothing in `pnpm-workspace.yaml`.
+- **Your app needs a library of the system?** The build stops and names it. Add its Debian package to `KEEP` in `lean-root.sh`, and pin it in `debian-fixes.sh` when it has a fix.
+- **Your app starts a program (`child_process`)?** It is not there. Look for this before you change over: `grep -rn child_process apps packages`.
+
+**Nobody can open a shell in such an image**, not you and not an intruder. `docker exec … sh`, `kubectl exec … -- sh`, a `CMD-SHELL` health check, and a `preStop` with `sleep` no longer work. Use instead:
+
+- One line of Node.js: `kubectl exec <pod> -- node -e "console.log(process.getuid(), process.version)"`. A health check is `["CMD", "node", "/app/healthcheck.mjs"]`.
+- A second container beside the running one, with the tools in it: `kubectl debug -it <pod> --image=<an image with tools, by digest> --target=<container> --profile=restricted`. The files of the app are under `/proc/1/root/app`. The second container has to run as user 10001 too. Locally: `docker run --rm -it --pid=container:<id> --network=container:<id> --user 10001 <image> bash`.
+- A wait before the end: `lifecycle.preStop.sleep.seconds` of Kubernetes (from 1.30), which needs no program.
+- Who may do this in production is an access right of its own. Give `pods/exec` and `pods/ephemeralcontainers` to nobody by default.
 
 ## 7oj. Security headers: one function for a page, one for an API, and a test (minor of `config`; C1; R1-D-723)
 

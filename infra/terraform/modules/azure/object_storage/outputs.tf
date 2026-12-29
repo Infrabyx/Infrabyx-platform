@@ -30,3 +30,7 @@ output "quarantine" {
   }
 }
 
+# PR-UDF-169: the TRANSIENT account, or null when it is off.
+output "transient" {
+  value = var.transient_decision == "" ? null : { bucket = azurerm_storage_account.this["TRANSIENT"].name, key_id = var.key_id }
+}

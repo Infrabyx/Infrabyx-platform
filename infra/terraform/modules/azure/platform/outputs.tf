@@ -28,6 +28,8 @@ output "storage" {
     compartments = module.object_storage.compartments
     # PR-FBX-59: the QUARANTINE account, its key and the API and AV engine roles to assign.
     quarantine = module.object_storage.quarantine
+    # PR-UDF-169: the bucket class TRANSIENT, null when it is off.
+    transient = module.object_storage.transient
   }
 }
 

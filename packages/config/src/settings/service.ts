@@ -276,7 +276,7 @@ export class SettingsService {
 
   /** The definition of `key`; a templated one with the key itself, which is what is stored. */
   private defOf(key: string): SettingDef {
-    const def = this.registry.require(key);
+    const def = this.registry.require(key, this.now());
     return def.pattern === undefined ? def : { ...def, key };
   }
 
@@ -320,7 +320,7 @@ export class SettingsService {
         def: at.def,
       };
     }
-    const def = this.registry.require(key);
+    const def = this.registry.require(key, this.now());
     const refs = this.refsFor(ctx, scope);
     const versions = this.o.store.versions;
     const rows = await this.o.kernel.read(ctx, async (tx) => {
@@ -359,8 +359,8 @@ export class SettingsService {
     scope: ResolutionScope,
     asOf: Date | string,
   ): Promise<SettingValueAt> {
-    const def = this.registry.require(key);
     const at = instantOf(asOf, "asOf");
+    const def = this.registry.require(key, at);
     const refs = this.refsFor(ctx, scope);
     const versions = this.needVersions();
     const held = await this.o.kernel.read(ctx, (tx) => versions.at(tx, key, refs, at));

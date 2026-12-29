@@ -27,6 +27,7 @@
 // pagination artifacts (Header, Footer) when tagged. Without them the output is unchanged.
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
+import { holdsAadhaarLike } from "@infrabyx/contracts/aadhaar";
 import { sha256Hex } from "@infrabyx/crypto";
 import {
   DOCX_MAX_BLOCKS,
@@ -257,9 +258,27 @@ function asciiLit(s: string): string {
   if (!/^[\x20-\x7e]*$/.test(s)) throw bad("a link must be ASCII after URL encoding");
   return `(${s.replace(/[\\()]/g, (c) => `\\${c}`)})`;
 }
-/** A PDF text string in UTF-16BE (document information). */
+/**
+ * A PDF text string in UTF-16BE (document information). The code of `File 1234` ends in sixteen
+ * digits, which may read as a number of a person (PR-LD-62). Then it is written in short pieces: a
+ * reader ignores the spaces (ISO 32000-1, 7.3.4.3).
+ */
 function textString(s: string): string {
-  return `<FEFF${Buffer.from(s, "utf16le").swap16().toString("hex").toUpperCase()}>`;
+  const hex = `FEFF${Buffer.from(s, "utf16le").swap16().toString("hex").toUpperCase()}`;
+  return `<${holdsAadhaarLike(hex) ? hex.match(/.{1,8}/g)!.join("  ") : hex}>`;
+}
+
+const xmpId = (id: string) =>
+  `uuid:${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
+/**
+ * The number of a file, from its content: 32 hexadecimal digits. About one in 200 holds twelve or
+ * sixteen digits that read as an Aadhaar number, and then our own check refuses our own file. Such a
+ * number is passed over for the digest of itself (PR-LD-62), so the same content keeps the same number.
+ */
+export function pdfFileNumber(digest: string): string {
+  let id = digest.slice(0, 32);
+  while (holdsAadhaarLike(`${id} ${xmpId(id)}`)) id = sha256Hex(id).slice(0, 32);
+  return id;
 }
 
 const n = (x: number) => (Math.round(x * 100) / 100).toString();
@@ -1103,7 +1122,7 @@ function pdfaOf(doc: PdfQrDocument, o: PdfOptions): PdfA | undefined {
 /** The XMP metadata packet of a PDF/A file: every entry from the document and `created`. */
 function xmp(doc: PdfQrDocument, o: PdfOptions, a: PdfA, created: Date, id: string): Buffer {
   const date = xmpDate(created);
-  const uuid = `uuid:${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
+  const uuid = xmpId(id);
   const props = [
     "<pdfaid:part>2</pdfaid:part>",
     "<pdfaid:conformance>B</pdfaid:conformance>",
@@ -1334,7 +1353,7 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
   };
   objs.forEach(write);
   // The content digest: every byte before the metadata, which is itself derived from the digest.
-  const bodyHash = sha256Hex(Buffer.concat(parts)).slice(0, 32);
+  const bodyHash = pdfFileNumber(sha256Hex(Buffer.concat(parts)));
   if (pdfa) {
     // Uncompressed, so that any reader finds the packet.
     const meta = xmp(doc, o, pdfa, created, bodyHash);
