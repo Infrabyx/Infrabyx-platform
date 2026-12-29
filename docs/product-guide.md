@@ -4807,45 +4807,6 @@ select tenancy.erasure_names_role('UDF_DPO', true, true, 'the privacy office ans
 - **To take the name away,** write a new migration with `false, false`. A name that is not there is an error. An open erasure in which such a person took part then stops with `people_changed`.
 - A role of the platform (`ORG_…`, `PLT_…`, `OPS_…`, `AGT_…`, `SVC_…`) cannot be named. If you keep your people outside `tenancy.membership`, your option `people` has to answer with this role and `rolesSince` too.
 
-## 7od. A service that writes letters starts without `lodash` (patch of `connectors`; PR-OH-47; R1-D-713)
-
-No migration, no setting, no change in your code.
-
-- **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
-- **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
-- **Templates and letters are as before.**
-
-## 7oe. On a phone, the open tab no longer covers the one beside it (patch of `ui`; PR-LDC-94; R1-D-715)
-
-No migration, no setting, no change in your code.
-
-- **What was wrong:** `<PageTabs shown={n}>` held the open tab at the edge of the line. On a phone it lay over the tab before it, and axe reported `target-size` for the covered link.
-- **Now** the line opens at the open tab and nothing is held there. When the letters grow or the phone is turned, the tab comes into sight again. A reader who scrolls the line is not pulled back.
-- **Without script** the line opens at the open tab in a browser that knows `scroll-initial-target`. In any other browser it opens at its first tab.
-- **Take away** `--pagetabs-ground`, if you set it: nothing reads it any more.
-
-## 7of. The signed file after each signature, and whose signature is which (minor of `contracts`, `crypto`, `connectors`, `fakes` and `testing`; PR-LD-59; R1-D-716)
-
-No migration, no setting. Nothing changes for a caller that does not use it.
-
-```ts
-// On the ESIGN webhook, or a timer, when the status is `partially_signed`:
-const now = await esign.downloadSignedSoFar!(envelopeId);
-now.waitingFor; // the references of those who have not signed yet
-for (const s of now.signatures) {
-  s.signerRef; // the person
-  s.inFile; // { number: 1, bytes, sha256 }: this person's signature in the file
-}
-```
-
-- **Check the first signature before the second person signs:** read `now.storageKey` from STORAGE, and give the bytes to `verifyPadesSignatures`. Compare `signerCertificate.subjectCommonName` with the person's name yourself; the platform does not. Hold the second person's invitation until your check is done: ask for a `sequential` envelope, and open the next session (`aadhaarEsign`, `dscSign`) only then. The provider may send its own invitation as soon as the first person has signed; its account setting decides that.
-- **Whose signature is it?** `inFile.number` is its place in the file, 1 for the first. `signerCertificate` is the certificate it was made with. Both are given only when every signature in the file can be tied to one person.
-- **Any earlier state, from one file:** the first `inFile.bytes` bytes of the signed file are the file as it stood right after that signature, with `inFile.sha256`. `downloadSigned` gives `inFile` too, so the finished file is enough to show each step again.
-- **It is not the signed document yet.** Until `state` is `completed`, somebody may still decline.
-- **Each call writes a new file to `REGULATED`,** which nobody can delete before its time. Call it once after each signature, not on a timer that repeats.
-- **It refuses, and writes nothing:** `not_signed`, `envelope_closed` (declined, expired or cancelled), `partial_file_unavailable` (the provider gives no file yet), `signatures_unmatched` (somebody signed at this moment: read the status and ask again) and `multi_document`.
-- **Not proven with a provider yet.** Whether Leegality and Digio give a file before everybody has signed is a point for their test accounts. If they do not, you get `partial_file_unavailable`. `nsdl-esign` refuses `unsupported`. In your tests, `new FakeEsign({ storage })` does all of this with real signatures.
-
 ## 7og. Files that live for days (minor of `contracts`, `connectors`, `fakes` and `config`; PR-UDF-169; R1-D-717)
 
 **Read this first.** From 13 May 2027 rule 8(3) of the DPDP Rules, 2025 asks you to keep personal data and its logs for at least one year from the processing. A file may lie here only when its content is also kept elsewhere for as long as the law asks, or when no law asks for it. Never the only copy of a signed agreement, a KYC record, a notice or evidence: after its last day a file cannot be brought back by anybody.
