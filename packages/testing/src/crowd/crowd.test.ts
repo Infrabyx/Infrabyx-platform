@@ -99,8 +99,10 @@ describe("the crowd", () => {
       "POST /echo",
       "the slow one",
     ]);
-    const slow = r.steps[0]!;
-    expect(slow.name).toBe("the slow one");
+    // The slowest first, by what was measured: on a busy machine that may be a quick step.
+    const p95 = r.steps.map((s) => s.p95Ms);
+    expect(p95).toEqual([...p95].sort((a, b) => b - a));
+    const slow = r.steps.find((s) => s.name === "the slow one")!;
     expect(slow.p50Ms).toBeGreaterThan(110);
     expect(slow.p95Ms).toBeLessThanOrEqual(slow.maxMs);
     expect(r.requests).toBe(r.steps.reduce((n, s) => n + s.requests, 0));
