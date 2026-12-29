@@ -87,10 +87,19 @@ export class TenantSweep {
     return [...new Set([...rows.map((r) => r.tenant_id), PLATFORM_TENANT_ID])].sort();
   }
 
-  /** The context a job runs in for one tenant: tenant scope, the job's service principal. */
+  /**
+   * The context a job runs in for one tenant: tenant scope, the job's service principal, and the rows
+   * of every branch (PR-FBX-117, R1-D-721). A job for the whole tenant that saw none of them would
+   * find nothing to do and report success.
+   */
   tenantContext(tenantId: string): KernelContext {
     const p = this.o.jobPrincipal ?? TENANT_JOB_PRINCIPAL;
-    return { tenantId, scope: "tenant", principal: { ...p, roles: [...p.roles] } };
+    return {
+      tenantId,
+      scope: "tenant",
+      allBranches: true,
+      principal: { ...p, roles: [...p.roles] },
+    };
   }
 
   /** Run `job` for every tenant in turn; returns one result per tenant, failures included. */
