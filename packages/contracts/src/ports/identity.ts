@@ -332,6 +332,27 @@ export interface IdentityPort extends Port, IdentityProvisioning {
    */
   findUser?(q: { email: string; tenantId: string }): Promise<FoundIdentityUser | undefined>;
   /**
+   * The tenant that this address signs in to, for a request that names none, such as a forgotten
+   * password (LawDocsComply PR-LDC-93 (2)). `undefined` when nobody has the address, the account is
+   * switched off or it has no tenant. **For the server alone:** whoever asked gets the same answer, in
+   * the same time, in every case. Optional: absent on an adapter that cannot do it.
+   */
+  tenantOf?(email: string): Promise<{ tenantId: string; id: string } | undefined>;
+  /**
+   * Another address for an account (LawDocsComply PR-LDC-93 (1)): the person signs in with it from now
+   * on, and with the old one no more. The product calls it only after that person proved the new
+   * address (a code or a one-time link), so it is stored as verified; password, factors and sessions
+   * stay. `sub` must be a user of tenant `tid`. Refused with IPB-IDN-001 and `meta.reason`:
+   * `tenant_mismatch`; `address_in_use` when another account has it, in whatever tenant;
+   * `linked_provider` for an account whose address a linked provider or a directory keeps. `changed` is
+   * false when the account had it already. Tell the old address. Optional: absent on an adapter that
+   * cannot do it (Zitadel today).
+   */
+  changeEmail?(
+    user: Pick<VerifiedClaims, "sub" | "tid">,
+    email: string,
+  ): Promise<{ changed: boolean }>;
+  /**
    * Take every second factor and passkey of ANOTHER person away, ask for a new one at their next
    * sign-in and end their sessions (LawDocsComply PR-LDC-92), for a person who lost their device.
    * Whoever holds the password sets up the new factor, so the product calls this only as the last

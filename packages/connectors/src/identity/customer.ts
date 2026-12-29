@@ -34,6 +34,7 @@ import {
   type CustomerStepUpPolicyInput,
   isPlatformRole,
   isTenantRole,
+  SealedAddress,
   type AdapterDescriptor,
   type CustomerChallenge,
   type CustomerStepUp,
@@ -51,6 +52,7 @@ import {
   type CustomerSession,
   type DpopTarget,
   type PortHealth,
+  type SealedContactResolver,
   type VerifiedClaims,
   type VerifiedCustomerClaims,
   type VerifiedCustomerEmail,
@@ -2823,6 +2825,46 @@ type FactorReq<K extends keyof CustomerIdentityPort> = Parameters<
   Extract<NonNullable<CustomerIdentityPort[K]>, (...a: never[]) => unknown>
 >[0];
 
+/** Kept here and not on the adapter, so that a product finds no method that gives an address back. */
+const addressBooks = new WeakMap<
+  object,
+  (tenantId: string, userId: string, channel: CustomerOtpChannel) => Promise<string | undefined>
+>();
+
+/**
+ * The `contacts` of a `NotifyService` for customer accounts (LawDocs PR-LD-56; guide §7oa): a
+ * notice weeks later, from a worker, to somebody who is signed out. NOTIFY asks with the id in the
+ * notification; the address goes to the channel and is never given to the product.
+ */
+export function customerContacts(o: {
+  /** One of the platform's customer adapters. */
+  identity: CustomerIdentityPort;
+  /**
+   * The account behind a recipient, when `ref` is an id of the product's own or the accounts live in
+   * another tenant than the notification. Without it, `ref` is the account's id (`sub`) in the
+   * tenant of the notification. `undefined`: nobody, and the delivery fails with `no_address`.
+   */
+  accountOf?: (at: {
+    tenantId: string;
+    ref: string;
+  }) => Promise<{ tenantId: string; userId: string } | undefined>;
+}): SealedContactResolver {
+  const book = addressBooks.get(o.identity);
+  if (!book) throw new TypeError("customerContacts needs a customer adapter of the platform");
+  return {
+    async resolve({ ref }, channel, at) {
+      if (!at) throw new TypeError("customerContacts needs the tenant of the notification");
+      // A phone that takes an SMS is not known to take WhatsApp.
+      if (channel === "whatsapp") return null;
+      const a = o.accountOf
+        ? await o.accountOf({ tenantId: at.tenantId, ref })
+        : { tenantId: at.tenantId, userId: ref };
+      const address = a && (await book(a.tenantId, a.userId, channel));
+      return address ? { address: new SealedAddress(address) } : null;
+    },
+  };
+}
+
 export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   abstract readonly descriptor: AdapterDescriptor;
   abstract readonly signInProofTarget: DpopTarget;
@@ -2837,6 +2879,23 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     for (const r of base.customerRoles ?? [])
       if (isPlatformRole(r) || isTenantRole(r) || !/^[A-Z]{2,4}_[A-Z][A-Z0-9_]*$/.test(r))
         throw new RangeError(`customer accounts get product roles only, not ${r}`);
+    addressBooks.set(this, (t, u, c) => this.addressOf(t, u, c));
+  }
+
+  /**
+   * Where to write to an account on one channel, for NOTIFY alone (PR-LD-56): its login, or the
+   * email it verified. Nothing for an account that is closed, switched off or another tenant's.
+   */
+  private async addressOf(
+    tenantId: string,
+    userId: string,
+    channel: CustomerOtpChannel,
+  ): Promise<string | undefined> {
+    const login = await this.idpAccountLogin(tenantId, userId);
+    if (login === undefined || (await this.erasedIds(tenantId, [userId])).size) return undefined;
+    if (login !== null && (login.includes("@") ? "email" : "sms") === channel) return login;
+    if (channel !== "email") return undefined;
+    return (await this.base.store.verifiedEmail?.(tenantId, userId))?.email;
   }
 
   protected get now(): number {

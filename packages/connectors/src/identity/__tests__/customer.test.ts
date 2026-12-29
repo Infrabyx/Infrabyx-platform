@@ -24,6 +24,7 @@ import {
   CUSTOMER_IDENTITY_DEFAULTS,
   CUSTOMER_EMAIL_CAPTURE_SETTING,
   CUSTOMER_IDENTITY_SETTINGS,
+  customerContacts,
   CustomerIdentityBase,
   customerIdentitySettings,
   readCustomerEmailCapture,
@@ -988,6 +989,34 @@ describe("PR-UDF-055 the verified email of a customer on a fake IdP (@IPB-02-01,
     expect(
       await off.p.eraseVerifiedEmail({ tenantId: "tnt_a", userId, requestRef: "er-2" }),
     ).toEqual({ erased: true });
+  });
+
+  it("PR-LD-56: an email reaches the verified address, by an id of the product's own, and never an erased account", async () => {
+    const { p, mail, store } = await signedIn();
+    const asked: unknown[] = [];
+    const book = customerContacts({
+      identity: p,
+      accountOf: async (at) => {
+        asked.push(at);
+        return at.ref === "usr_1" ? { tenantId: "tnt_a", userId } : undefined;
+      },
+    });
+    const find = (ref: string, channel: "sms" | "email" = "email") =>
+      book.resolve({ ref }, channel, { tenantId: "tnt_company" });
+    expect(await find("usr_1")).toBeNull();
+    await verify(p, mail, "asha@mail.example");
+    expect((await find("usr_1"))?.address.open()).toBe("asha@mail.example");
+    // This adapter cannot say what the login is, so nothing is guessed.
+    expect(await find("usr_1", "sms")).toBeNull();
+    expect(await find("usr_2")).toBeNull();
+    expect(asked[0]).toEqual({ tenantId: "tnt_company", ref: "usr_1" });
+    // While an erasure runs nobody is written to, although the account is still there.
+    const erased = Object.assign(store, { erasedAccounts: async () => [userId] });
+    expect(await erased.erasedAccounts()).toEqual([userId]);
+    expect(await find("usr_1")).toBeNull();
+    // Without the tenant of the notification, or for a port that is not ours, it refuses.
+    await expect(book.resolve({ ref: "usr_1" }, "email")).rejects.toThrow(TypeError);
+    expect(() => customerContacts({ identity: { ...p } as never })).toThrow(TypeError);
   });
 
   it("R1-D-235: retireLogin deletes the address with the account; a store that cannot delete refuses first", async () => {

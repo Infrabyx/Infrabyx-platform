@@ -91,6 +91,7 @@ beforeAll(async () => {
     passkeys: true,
     identityBrokers: true,
     signInEventDays: 30,
+    emailAsUsername: true,
   };
   secrets = await KeycloakIdentity.applyRealm({
     baseUrl: base,
@@ -634,6 +635,52 @@ describe("@IPB-01-15 IDENTITY hermetic leg: keycloak 26.8.1", () => {
     const now = await p.listFactors(again.claims);
     expect(now).toHaveLength(1);
     expect(now[0]!.id).not.toBe(old[0]!.id);
+  });
+
+  it("a proved new address signs in, the old one no more, and a taken one is refused (PR-LDC-93)", async () => {
+    const p = adapter();
+    const [was, next, other] = [email("before"), email("after"), email("holder")];
+    const password = pw();
+    const person = {
+      displayName: "New Address",
+      roles: ["ORG_MEMBER"],
+      password: { value: password, temporary: false },
+      mfaRequired: false,
+    };
+    const { id } = await p.provisionUser({ ...person, email: was, tenantId: "tnt_a" });
+    const holder = await p.provisionUser({ ...person, email: other, tenantId: "tnt_b" });
+    const who = { sub: id, tid: "tnt_a" };
+    expect(await p.tenantOf(other.toUpperCase())).toEqual({ tenantId: "tnt_b", id: holder.id });
+    const session = await p.verifyToken(await loginWith(p, was, password));
+
+    await expect(p.changeEmail({ ...who, tid: "tnt_b" }, next)).rejects.toMatchObject({
+      meta: { reason: "tenant_mismatch" },
+    });
+    await expect(p.changeEmail(who, other)).rejects.toMatchObject({
+      meta: { reason: "address_in_use" },
+    });
+    expect(await p.tenantOf(was)).toEqual({ tenantId: "tnt_a", id });
+
+    expect(await p.changeEmail(who, next.toUpperCase())).toEqual({ changed: true });
+    expect(await p.changeEmail(who, next)).toEqual({ changed: false });
+    expect(await adminCall("GET", `/users/${id}`)).toMatchObject({
+      username: next,
+      email: next,
+      emailVerified: true,
+      enabled: true,
+      attributes: { tenant_id: ["tnt_a"], display_name: ["New Address"] },
+    });
+    // The same person with the same password; the session goes on; the old address is free again.
+    const again = await p.verifyToken(await loginWith(p, next, password));
+    expect([again.sub, again.tid]).toEqual([session.sub, "tnt_a"]);
+    expect((await p.listSessions(again)).some((s) => s.id === session.sid)).toBe(true);
+    await expect(loginWith(p, was, password)).rejects.toThrow();
+    expect(await p.tenantOf(was)).toBeUndefined();
+    const taken = await p.provisionUser({ ...person, email: was, tenantId: "tnt_b" });
+    await expect(p.changeEmail(who, was)).rejects.toMatchObject({
+      meta: { reason: "address_in_use" },
+    });
+    expect(await p.tenantOf(was)).toEqual({ tenantId: "tnt_b", id: taken.id });
   });
 
   it("a change writes only what it names: on, open actions and the proved address stay (R1-D-695)", async () => {
