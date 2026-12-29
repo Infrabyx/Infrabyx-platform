@@ -1,6 +1,6 @@
 # R1 plan: restore drill and crowd test (C2)
 
-**29 Dec 2026.** The owner's order of common parts, C2 (R1-D-722). Decision R1-D-728, guide §7oo, threat model 3.403. A minor of `testing`; no new package, no dependency, no migration, no setting.
+**29 Dec 2026.** The owner's order of common parts, C2 (R1-D-722). Decision R1-D-728, guide §7oq, threat model 3.403. A minor of `testing`; no new package, no dependency, no migration, no setting.
 
 ## What is asked
 

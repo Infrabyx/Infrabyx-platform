@@ -4983,7 +4983,7 @@ Without a day it holds from the approval. A day in the past is refused, and so i
 
 **4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
 
-## 7oo. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
+## 7oq. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
 
 Two programs in `@infrabyx/testing`. No setting, no migration. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
 

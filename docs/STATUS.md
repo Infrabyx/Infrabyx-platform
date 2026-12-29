@@ -122,7 +122,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **C5, working days** (R1-D-724; `docs/phases/R1-working-days-plan.md`; guide §7ok; threat model 3.399): lists of holidays as two empty settings, "n working days", the last day of a period and day counts, in `@infrabyx/contracts/calendar`.
 - **C3** (R1-D-726): classes of records with their periods, one register of legal holds, and the lock of files as a choice of two people (guide §7om; threat model 3.401). Migration `tenancy/0057`. Off, and it deletes nothing.
 - **C6** (R1-D-727): a setting with its own value for one client, from a day on, inside its range, with two people (guide §7on; threat model 3.402). Migration `config/0017`. No setting uses it yet.
-- **C2** (R1-D-728): `infrabyx-restore-drill` and `infrabyx-crowd` in `testing` (guide §7oo; threat model 3.403). No migration, no setting.
+- **C2** (R1-D-728): `infrabyx-restore-drill` and `infrabyx-crowd` in `testing` (guide §7oq; threat model 3.403). No migration, no setting.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
