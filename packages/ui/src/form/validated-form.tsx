@@ -71,8 +71,16 @@ export function ValidatedFormView({
     if (!form) return;
     form.setAttribute(CHECKS_ATTR, "");
     const fixed = (e: Event) => {
-      const id = e.target instanceof Element ? e.target.getAttribute(WIDGET_ATTR) : null;
-      if (id) setSummary((s) => (s.some((x) => x.fieldId === id) ? without(s, id) : s));
+      const from = e.target;
+      if (!(from instanceof Element)) return;
+      const id = from.getAttribute(WIDGET_ATTR);
+      if (id) return setSummary((s) => (s.some((x) => x.fieldId === id) ? without(s, id) : s));
+      // A row that is being taken away (`FieldRows`): its fields' errors go with it. They are named
+      // now, while the row is still on the page.
+      const gone = new Set(Array.from(from.querySelectorAll("[id]"), (x) => x.id));
+      setSummary((s) =>
+        s.some((x) => gone.has(x.fieldId)) ? s.filter((x) => !gone.has(x.fieldId)) : s,
+      );
     };
     form.addEventListener(FIXED_EVENT, fixed);
     return () => form.removeEventListener(FIXED_EVENT, fixed);

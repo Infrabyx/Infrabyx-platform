@@ -3,6 +3,8 @@
 // the same request finds the stored result, or, while pending, looks the operation up at the vendor
 // before calling again. Money operations are never re-sent while pending unless the vendor
 // authoritatively reports the operation absent; otherwise they stay pending for a human (P-07).
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { deleteExpired } from "./expired.js";
 import type { DataClass } from "@infrabyx/contracts/data-class";
 import { IpbError, PortError, isIpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
@@ -240,6 +242,8 @@ export class PgIdempotencyStore implements IdempotencyStore {
       ttlHours?: number;
       /** Stores the request's hash under the tenant's key as well (R1-D-656). */
       hasher?: ValueHasher;
+      /** Records that a legal hold keeps (`LegalHolds.cleanUpCheck()`): the clean-up leaves them. */
+      legalHoldCheck?: LegalHoldCheck;
     },
   ) {}
 
@@ -360,18 +364,20 @@ export class PgIdempotencyStore implements IdempotencyStore {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const r = await tx.query(
-          `delete from connectors.idempotency_record
-           where tenant_id = $1 and expires_at < now() and not (money and status = 'pending')`,
-          [ctx.tenantId],
+        const r = await deleteExpired(
+          tx,
+          ctx.tenantId,
+          "connectors.idempotency_record",
+          this.o.legalHoldCheck,
+          "not (money and status = 'pending')",
         );
         await this.o.audit.record(tx, {
           action: "connectors.idempotency.purge",
           resourceType: "connectors.idempotency_record",
           resourceId: ctx.tenantId,
-          after: { deleted: r.rowCount ?? 0 },
+          after: r,
         });
-        return r.rowCount ?? 0;
+        return r.deleted;
       },
       { action: "connectors.idempotency.purge" },
     );

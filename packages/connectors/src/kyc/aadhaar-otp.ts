@@ -12,6 +12,8 @@
 // hours (IPB-10-07's window, as #144). `PgAadhaarOtpVerifyStore` is the production store
 // (`connectors.kyc_aadhaar_otp_verify`, migration 0011); `MemoryAadhaarOtpVerifyStore` serves tests
 // and a single process.
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { deleteExpired } from "../core/expired.js";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { holdsAadhaarLike } from "@infrabyx/contracts/aadhaar";
@@ -205,6 +207,8 @@ export class MemoryAadhaarOtpVerifyStore implements AadhaarOtpVerifyStore {
 }
 
 export interface PgAadhaarOtpVerifyStoreOptions {
+  /** Records that a legal hold keeps (`LegalHolds.cleanUpCheck()`): the clean-up leaves them. */
+  legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
   audit: AuditSink;
   /** The kernel context to write a tenant's records in (the adapter's service principal). */
@@ -396,17 +400,19 @@ export class PgAadhaarOtpVerifyStore implements AadhaarOtpVerifyStore {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const d = await tx.query(
-          `delete from connectors.kyc_aadhaar_otp_verify where tenant_id = $1 and expires_at <= now()`,
-          [ctx.tenantId],
+        const d = await deleteExpired(
+          tx,
+          ctx.tenantId,
+          "connectors.kyc_aadhaar_otp_verify",
+          this.o.legalHoldCheck,
         );
         await this.o.audit.record(tx, {
           action: "connectors.kyc_aadhaar_otp.purge",
           resourceType: "connectors.kyc_aadhaar_otp_verify",
           resourceId: ctx.tenantId,
-          after: { deleted: d.rowCount ?? 0 },
+          after: d,
         });
-        return d.rowCount ?? 0;
+        return d.deleted;
       },
       { action: "connectors.kyc_aadhaar_otp.purge" },
     );

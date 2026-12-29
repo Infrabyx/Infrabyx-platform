@@ -9742,3 +9742,98 @@ await escrow.dailyList("2026-12-30"); // opening + in - released - returned = cl
 **A daily rate** (`FxPort`, `FakeFx`): `referenceRate({ currency: "USD", day })` answers the last published rate with its own day `on`, the source, the time and the hash. `inr` is a decimal text for `per` units. You keep the whole answer with the amount that you worked out, and you decide how it rounds. A rate older than ten days is not given.
 
 **Equator** replaces its two small ports with these. Tell us when you have chosen a partner or a source: an adapter needs the owner's word.
+
+## 7pf. A legal hold reaches more clean-ups, and an incident has an owner (minors of `contracts`, `tenancy`, `connectors`; PR-FBX-919, PR-FBX-922; R1-D-748)
+
+No migration, no setting. **Without `legalHoldCheck` a clean-up works as before.**
+
+**1. Give each of these the option `legalHoldCheck: holds.cleanUpCheck(onHeld)`** (§7om): `IdempotencyExpiry`, the connectors' log of outbound calls, `statement-analysis`, the stores of the four KYC checks, and the sign-in records of customer accounts (devices, known keys, resets). `onHeld` hears what a run left out, for your own log.
+
+These rows name no person, only hashes. So a hold reaches them in three ways only: a hold on everything, on the class (the table's name, `LEGAL_HOLD_RESOURCES`), or on one row by its id. A hold on a person does not reach them.
+
+**2. Not held, because nothing in them is a record:** codes and challenges of a sign-in, counters of a rate limit, and the copies in the search indexes. The record that a copy was made from is held.
+
+**3. Deletions of your own** ask `holds.heldAmong(tx, records)` in the transaction that deletes. Nothing in the platform can do that for you.
+
+**4. The erasure of a whole tenant** (part 2 of PR-FBX-919) is not built. It waits for the owner.
+
+**5. An incident has an `owner`** (§7op), a user's id or a role, never a name. For a feed that broke, PR-FBX-922, open an incident of the class `SERVICE_DISRUPTION`; `onEntry` can publish your own event. `INCIDENT_CLOCKS.certIn` counts for every class: name the `classes` of your clocks, so that a late file does not start the six hours.
+
+## 7pg. A job with a time of day and a record of each run (minor of `workflow`; PR-FBX-932; R1-D-749)
+
+Migration `workflow/0015`, no setting. If you have a scheduler of your own, keep it until after your first go-live.
+
+```ts
+const jobs = new ScheduledJobs({ kernel, audit, sweep }); // sweep: TenantSweep, with the principal of your jobs
+jobs.register({
+  key: "finbyx.las.margin_check",
+  at: "18:30", // India; `timeZone` for another one
+  on: (ctx) => settings.get(ctx, "org.las.margin_check"), // false, true, or the ids of the companies it is on for
+  runsOn: async (ctx, day) => isWorkingDay(await calendarOf(ctx), day), // §7ok; default: every day
+  run: async (ctx, of) => ({ checked: await check(ctx, of.day) }), // counts only, never names
+});
+setInterval(() => void jobs.tick(), 60_000); // in each worker; several at once are safe
+```
+
+- **A job may run twice**, after a failure or when a worker stopped. It must do no harm then: use `of.day` as the key of what you write.
+- `of.day` is the day the run is for, also when it is caught up later. Up to seven missed days are caught up (`catchUpDays`, default 1), but only where the job has run before.
+- It is tried three times on a day, 15 minutes apart. `tick` answers `failures`; ring your alarm when `last` is true.
+- `leaseMinutes` (60) must be longer than the job takes, or a second worker takes it for lost.
+- `runs(ctx, { job, state })` gives the record for a screen. An error is a code, never a text of the failure.
+
+## 7ph. A file that you build and a person uploads (minor of `export`; PR-FBX-929; R1-D-750)
+
+Migration `export/0010`, no setting. For a return that a person uploads to somebody else's portal. **Nothing here uploads.**
+
+```ts
+const files = new PreparedFiles({ kernel, audit });
+const of = { series: "las.annex3", ref: "2027-Q1" };
+const { file, body, isNew } = await files.build(ctx, { ...of, fileName: "annex3.csv" }, render);
+await files.again(ctx, file.id, render); // the same bytes, or PreparedFileError "stale"
+await files.filed(ctx, file.id, { portal: "NSE", reference, filedOn }, render); // the person who uploaded it
+await files.list(ctx, of);
+```
+
+- **The platform keeps the SHA-256 of each version, never the bytes.** Your records make the file again. So `render(tx)` must give the same bytes for the same records: no time of day, no random id, always the same order.
+- When the records have changed, `again` and `filed` refuse with `stale`. Build a new version and upload that one.
+- Only a person records an upload, never a job or an agent. Check yourself who may.
+
+## 7pi. Codes at the exchanges, and corporate actions (minors of `contracts`, `fakes`, `testing`; ADR-0023; PR-FBX-930, PR-FBX-931; R1-D-751)
+
+A port without an adapter: `SecurityReferencePort`, `FakeSecurityReference` and contract cases. Which source you may use is a contract of yours; tell us when you have one. No migration, no setting.
+
+- `listings({ exchange: "BSE", asOf })` gives the exchange's newest file on or before the day, with its own day `fileAsOf` and the SHA-256 of the source's bytes. A list that is too old for you is your own check.
+- `corporateActions({ isins, from, to })` goes by record date. An action that was called off comes as `CANCELLED`, never as a gap.
+- `afterCorporateAction(units, action)` says what the balance should become, to four places. `exact: false` means that something was cut off. **It explains a difference and books nothing:** the balance is what the depository says. `underPledge: null` means that the source does not say.
+
+## 7pj. Rows that a person adds, and a file's fingerprint (minors of `ui`, `crypto`; PR-FBX-943, PR-FBX-944; R1-D-752)
+
+No migration, no setting. Two parts for a form of `@infrabyx/ui/form`.
+
+**`FieldRows`:** rows of fields with "Add" and "Remove".
+
+```tsx
+<FieldRows
+  id="bands"
+  legend="Loan-to-value bands"
+  item={{ word: "band", title: "Band" }}
+  values={bands}
+  min={1}
+  max={8}
+  row={({ id, name, value }) => (
+    <Field
+      id={id("upto")}
+      name={name("upto")}
+      label="Up to"
+      defaultValue={value?.upto}
+      helpKey="…"
+    />
+  )}
+/>
+```
+
+In the action: `readFieldRows(formData, "bands", { fields: ["upto", "rate"], max: 8 })`. It leaves empty rows out and gives them in the order of the page. **It checks no value; that is your schema.** `slot` in its answer is the number that you need to put an error at the right field. The server renders every row that may appear (at most 50), so keep the fields small. Without script the empty rows are not there: set `blank` to as many as people need.
+
+**`FileFingerprint`:** the person chooses a file, and only its SHA-256 is posted. The file never leaves the device. It needs HTTPS and holds the file in memory (50 MB by default); a person may also type the 64 characters. **Check on the server that the value is 64 hexadecimal characters.** It proves which file somebody named, not that they had it.
+
+The Hindi words are drafts (`docs/translation-review.md`).

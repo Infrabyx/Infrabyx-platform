@@ -8,6 +8,8 @@
 // new key is needed. A record lives 24 hours (IPB-10-07's window, as #144). `PgStatementAnalysisStore`
 // is the production store (`connectors.statement_analysis`, migration 0014);
 // `MemoryStatementAnalysisStore` serves tests and a single process.
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { deleteExpired } from "../core/expired.js";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -177,6 +179,8 @@ export class MemoryStatementAnalysisStore implements StatementAnalysisStore {
 }
 
 export interface PgStatementAnalysisStoreOptions {
+  /** Records that a legal hold keeps (`LegalHolds.cleanUpCheck()`): the clean-up leaves them. */
+  legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
   audit: AuditSink;
   /** The kernel context to write a tenant's records in (the adapter's service principal). */
@@ -328,17 +332,19 @@ export class PgStatementAnalysisStore implements StatementAnalysisStore {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const d = await tx.query(
-          `delete from connectors.statement_analysis where tenant_id = $1 and expires_at <= now()`,
-          [ctx.tenantId],
+        const d = await deleteExpired(
+          tx,
+          ctx.tenantId,
+          "connectors.statement_analysis",
+          this.o.legalHoldCheck,
         );
         await this.o.audit.record(tx, {
           action: "connectors.statement_analysis.purge",
           resourceType: "connectors.statement_analysis",
           resourceId: ctx.tenantId,
-          after: { deleted: d.rowCount ?? 0 },
+          after: d,
         });
-        return d.rowCount ?? 0;
+        return d.deleted;
       },
       { action: "connectors.statement_analysis.purge" },
     );

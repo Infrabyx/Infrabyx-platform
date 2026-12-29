@@ -130,10 +130,15 @@ beforeEach(() => {
 afterAll(() => db?.end());
 
 describe("a legal hold", () => {
+  let left: string[] = [];
   const ask = (ctx: KernelContext, records: { id: string; subjectRefs: string[] }[]) =>
-    db.kernel.read(ctx, (tx) =>
-      holds.cleanUpCheck()({ tenantId: ctx.tenantId, resourceType: "feedback.item", records }, tx),
-    );
+    db.kernel.read(ctx, (tx) => {
+      left = [];
+      return holds.cleanUpCheck((x) => left.push(...x.ids))(
+        { tenantId: ctx.tenantId, resourceType: "feedback.item", records },
+        tx,
+      );
+    });
   const erasure = {
     id: "ers_x",
     tenantId: A,
@@ -157,6 +162,7 @@ describe("a legal hold", () => {
     for (const [scope, held] of cases) {
       const h = await holds.place(at("usr_owner"), scope, "Letter of the court of 1 Dec");
       expect(await ask(job(), records)).toEqual(held);
+      expect(left).toEqual(held); // what the job left out, for its report (PR-FBX-919)
       // Another tenant knows nothing of it.
       expect(await ask(job(B), records)).toEqual([]);
       expect(await refusal(holds.lift(at("usr_admin"), h.id))).toBe("not_asked");

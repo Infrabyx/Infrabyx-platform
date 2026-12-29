@@ -35,6 +35,10 @@
     "./dpop-browser": {
       "types": "./dist/dpop-browser.d.ts",
       "default": "./dist/dpop-browser.js"
+    },
+    "./fingerprint-browser": {
+      "types": "./dist/fingerprint-browser.d.ts",
+      "default": "./dist/fingerprint-browser.js"
     }
   },
   "files": [

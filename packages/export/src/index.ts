@@ -57,3 +57,4 @@ export * from "./profiles.js";
 export * from "./restricted.js";
 export * from "./attachments.js";
 export * from "./bundle.js";
+export * from "./prepared-file.js";

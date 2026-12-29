@@ -3,9 +3,15 @@
 // one (the server wrapper must send the client part plain data, never the function). The client
 // views (`BulkActionBarView`, `VirtualTableView`) are given their strings as plain data, as a
 // product's server component may render them. Synthetic and generic data.
-import { Button } from "@infrabyx/ui";
+import { Button, Field } from "@infrabyx/ui";
 import { BusinessDatePicker, BusinessDateTimePicker } from "@infrabyx/ui/date-picker";
-import { AmountField, CustomFields, ValidatedForm } from "@infrabyx/ui/form";
+import {
+  AmountField,
+  CustomFields,
+  FieldRows,
+  FileFingerprint,
+  ValidatedForm,
+} from "@infrabyx/ui/form";
 import { messages } from "@infrabyx/ui/i18n";
 import { StageBoard, StageBoardView } from "@infrabyx/ui/board";
 import { BulkActionBar, BulkActionBarView } from "@infrabyx/ui/table";
@@ -48,6 +54,25 @@ export default function Page() {
           validation={{ valueMissing: "Enter the amount." }}
           t={t}
         />
+        <FieldRows
+          id="bands"
+          legend="Bands"
+          item={{ word: "band", title: "Band" }}
+          values={[{ share: "80" }]}
+          min={1}
+          max={3}
+          row={(r) => (
+            <Field
+              id={r.id("share")}
+              name={r.name("share")}
+              label="Share in percent"
+              helpKey="hlp.share"
+              defaultValue={r.value?.share}
+            />
+          )}
+          t={t}
+        />
+        <FileFingerprint id="report" label="Inspection report" helpKey="hlp.report" t={t} />
         <BusinessDatePicker
           id="value-date"
           label="Value date"

@@ -7,6 +7,8 @@
 // [ASSUMED – owner review] OWNER-QUESTIONS #144); after that the key is forgotten and the session
 // stays used. `PgDigilockerPullStore` is the production store (`connectors.kyc_digilocker_pull`,
 // migration 0010); `MemoryDigilockerPullStore` serves tests and a single process.
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
+import { deleteExpired } from "../core/expired.js";
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type {
@@ -183,6 +185,8 @@ export class MemoryDigilockerPullStore implements DigilockerPullStore {
 }
 
 export interface PgDigilockerPullStoreOptions {
+  /** Records that a legal hold keeps (`LegalHolds.cleanUpCheck()`): the clean-up leaves them. */
+  legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
   audit: AuditSink;
   /** The kernel context to write a tenant's records in (the adapter's service principal). */
@@ -370,17 +374,19 @@ export class PgDigilockerPullStore implements DigilockerPullStore {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const d = await tx.query(
-          `delete from connectors.kyc_digilocker_pull where tenant_id = $1 and expires_at <= now()`,
-          [ctx.tenantId],
+        const d = await deleteExpired(
+          tx,
+          ctx.tenantId,
+          "connectors.kyc_digilocker_pull",
+          this.o.legalHoldCheck,
         );
         await this.o.audit.record(tx, {
           action: "connectors.kyc_digilocker.purge",
           resourceType: "connectors.kyc_digilocker_pull",
           resourceId: ctx.tenantId,
-          after: { deleted: d.rowCount ?? 0 },
+          after: d,
         });
-        return d.rowCount ?? 0;
+        return d.deleted;
       },
       { action: "connectors.kyc_digilocker.purge" },
     );

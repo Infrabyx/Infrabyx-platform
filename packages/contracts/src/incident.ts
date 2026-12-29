@@ -151,6 +151,11 @@ const State = {
   known: words(3, 4000),
   notKnown: words(3, 4000).optional(),
   done: words(3, 4000).optional(),
+  /** Who sees to it: a user's id or a role such as `ORG_ADMIN`, never somebody's name (PR-FBX-922). */
+  owner: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_:.-]{1,127}$/, "a user's id or a role")
+    .optional(),
 };
 
 export const IncidentInput = z.strictObject({
@@ -171,6 +176,7 @@ export const IncidentUpdate = z
     known: State.known.optional(),
     notKnown: State.notKnown,
     done: State.done,
+    owner: State.owner,
     status: z.enum(SECURITY_INCIDENT_STATUSES).optional(),
     /** Only an earlier time: a clock never gets more time. */
     noticedAt: At.optional(),
@@ -258,6 +264,8 @@ export interface IncidentView {
   known: string;
   notKnown: string | null;
   done: string | null;
+  /** Who sees to it: a user's id or a role; null while nobody does. */
+  owner: string | null;
   facts: Record<string, string>;
   /** In the order in which they are due; those that are done come last. */
   clocks: IncidentClockView[];
@@ -404,6 +412,7 @@ export function incidentView(
     known: v.known,
     notKnown: v.notKnown ?? null,
     done: v.done ?? null,
+    owner: v.owner ?? null,
     facts,
     clocks: views,
     told,

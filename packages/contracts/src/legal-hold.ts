@@ -18,6 +18,16 @@ export const LEGAL_HOLD_RESOURCES = [
   "export.archive",
   "connectors.intake_batch",
   "connectors.transient_file",
+  "connectors.idempotency_record",
+  "connectors.statement_analysis",
+  "connectors.kyc_aadhaar_otp_verify",
+  "connectors.kyc_digilocker_pull",
+  "connectors.kyc_bank_account_verify",
+  "connectors.kyc_score_check",
+  "connectors.customer_device",
+  "connectors.customer_known_key",
+  "connectors.customer_factor_reset",
+  "tenancy.idempotency_key",
 ] as const;
 export type LegalHoldResource = (typeof LEGAL_HOLD_RESOURCES)[number];
 

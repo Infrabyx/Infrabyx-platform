@@ -4372,3 +4372,31 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (the same money is paid twice):** the number of an instruction makes it happen once; a lost answer is looked up under the same number.
 - **E (an agent or one person alone moves money):** an agent is refused, and an approved request is needed. No adapter exists; the first one must also check the approval itself.
 - **R (nobody can prove the rate):** a rate carries its day, its source, its time and the hash of the source's bytes.
+
+### 3.416 A hold that more clean-ups obey, and the owner of an incident (`contracts`, `tenancy`, `connectors`; PR-FBX-919, PR-FBX-922, R1-D-748)
+
+- **T/R (a job deletes evidence under a hold):** each clean-up asks in its own transaction, before it deletes. When the question fails, nothing is deleted.
+- **I (a hold makes hashed rows readable):** the rows name no person; a hold names the class or the row.
+- **Accepted:** codes, counters and index copies are not held, because they are no records.
+
+### 3.417 Jobs with a time of day (`workflow`; PR-FBX-932, R1-D-749)
+
+- **D/T (two workers run the same job):** a run is claimed by a unique key; a second claim gets nothing. A lost run may be repeated, and the guide says that a job must stand that.
+- **I (a customer's data in the record of a run):** only counts and an error code are stored.
+- **E (a job runs after it was switched off):** the switch is read before each run, for each tenant and company.
+
+### 3.418 A file that a person uploads (`export`; PR-FBX-929, R1-D-750)
+
+- **R (nobody can say what was filed):** the SHA-256 of each version, and who recorded which upload, are kept and never changed.
+- **T (an old file is filed after the records changed):** the file is made again in the same transaction and compared; a different one is refused.
+- **S (a job or an agent records an upload):** only a person can.
+
+### 3.419 Reference data about securities (`contracts`, `fakes`; ADR-0023; PR-FBX-930, PR-FBX-931, R1-D-751)
+
+- **T (a wrong corporate action moves a pledged balance):** the port reads only, and its arithmetic explains a balance and books none.
+- **I (the source learns who holds what):** no call names a client, an account or a holding. The list of ISINs asked for can still tell a source which securities a lender takes.
+
+### 3.420 A file's fingerprint in the browser (`crypto`, `ui`; PR-FBX-944, R1-D-752)
+
+- **I (the file leaves the device):** the file field has no name, so it is never posted; only 64 characters are.
+- **S (a person names a file that they never had):** possible, and said in the guide: the value names a file and proves no possession.
