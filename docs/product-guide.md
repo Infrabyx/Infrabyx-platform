@@ -4895,6 +4895,14 @@ new NotifyService({ ...options, ...keys });
 
 If the key has become known, do the same without waiting. The old hashes stay readable to whoever has the old key until they are moved; tell the security officer.
 
+## 7or. Temporal 1.28.0 (patch of `connectors`; PR-LD-64; R1-D-731)
+
+A security update. No migration, no setting, no change in your code. Take it soon if you use the Temporal adapter of WORKFLOW.
+
+- `@temporalio/*` goes from 1.25.0 to 1.28.0. Its native part now holds rustls 0.23.48 in place of 0.23.36, which had two medium and two low findings: GHSA-2mjx-qc3c-rqvc, GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv and GHSA-w44r-93j7-qv28.
+- **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
+- **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
