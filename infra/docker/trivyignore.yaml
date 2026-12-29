@@ -3,32 +3,9 @@
 # waiver fails the `containers` job again, and a waiver is removed as soon as a fixed package or a
 # new base digest is available (Renovate updates the Node base by digest).
 #
-# All of these are in the Debian 12 packages of the pinned base node:24.22.3-bookworm-slim, with no
-# fixed package in Debian 12 when waived (Trivy status affected, fix_deferred or will_not_fix). The
-# app runs as UID 10001 with every capability dropped, no-new-privileges and a read-only root, and
-# never runs the affected tools itself.
+# The app images hold six Debian 12 packages and Node.js (infra/docker/lean-root.sh, R1-D-734). The app
+# runs as UID 10001 with every capability dropped, no-new-privileges and a read-only root.
 vulnerabilities:
-  - id: CVE-2026-41992
-    statement: gzip (fix deferred in Debian 12); the app never runs gzip on input. Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2026-54369
-    statement: libacl1 (fix deferred in Debian 12); the app sets no ACLs and the root is read-only. Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2026-16742
-    statement: libsystemd0 and libudev1 (fix deferred in Debian 12); no systemd or udev runs in the container. Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2025-69720
-    statement: ncurses (libtinfo6, ncurses-base; no Debian 12 fix); the app has no terminal UI. Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2026-9538
-    statement: perl-base Archive::Tar (fix deferred in Debian 12); the app runs no Perl and unpacks no tar files. Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2023-45853
-    statement: zlib minizip zipOpenNewFileInZip4_6 (Debian will not fix; minizip is not built into zlib1g's library API that Node uses). Waived 2026-10-27
-    expired_at: 2027-01-25
-  - id: CVE-2026-91094
-    statement: dpkg 1.21.23 symlink traversal when unpacking quilt-format source packages (Trivy status fix_deferred; no newer dpkg in bookworm-security, -updates or -proposed-updates on 16 Dec 2026). The container never runs dpkg or dpkg-source, installs nothing at runtime, unpacks no source packages, and runs as UID 10001 with a read-only root and no capabilities. Waived 2026-12-16 under the standing 30-day rule (R1-D-477); removed the day Debian publishes a fix (pinned in debian-fixes.sh)
-    expired_at: 2027-01-15
   - id: CVE-2026-146838
     statement: glibc MB_CUR_MAX wrongly 1 for the CP1255 charset only (libc6, libc-bin 2.36-9+deb12u15; Trivy status affected, no fixed version; no newer libc6 in bookworm-security or -proposed-updates on 19 Dec 2026). No Infrabyx image sets a CP1255 locale; the images run with the C/POSIX default as UID 10001 with a read-only root and no capabilities. Owner-approved waiver, 19 Dec 2026 (R1-D-502); expires on the earlier of Debian's fixed package (pinned in debian-fixes.sh and this entry removed by the weekly Debian check) or 15 Jan 2027; never renewed without the owner's yes
     expired_at: 2027-01-15

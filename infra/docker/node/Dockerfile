@@ -39,24 +39,31 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     && PKG="$(node -p "require('./apps/$APP/package.json').name")" \
     && pnpm install --prefer-offline --frozen-lockfile --store-dir /pnpm/store \
     && pnpm turbo run build --filter="$PKG..." \
-    && pnpm --filter="$PKG" deploy --legacy --prod --prefer-offline --store-dir /pnpm/store /out
+    # The versions come from the lock file; `--legacy` looked them up anew (PR-LD-63).
+    && pnpm --filter="$PKG" --config.inject-workspace-packages=true deploy --prod --prefer-offline --store-dir /pnpm/store /out \
+    && sh infra/docker/temporal-lean.sh /out
 
-# The runtime starts again from the pinned Node image: no corepack shims, and the package managers
-# the image bundles (npm, npx, corepack, yarn) are removed, since the app never installs anything.
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
-ENV NODE_ENV=production \
-    PORT=3000 \
-    APP_PORT=3000
+# The pinned Node image again, only to take Node.js and its few Debian packages from it.
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS root
 # Debian 12's fixed packages first, pinned exactly (infra/docker/debian-fixes.sh, R1-D-319), while
-# apt is still there; then the package managers go.
+# apt is still there; then infra/docker/lean-root.sh gathers what the runtime needs in /lean (R1-D-734).
 RUN --mount=type=bind,source=infra/docker/debian-fixes.sh,target=/tmp/debian-fixes.sh \
+    --mount=type=bind,source=infra/docker/lean-root.sh,target=/tmp/lean-root.sh \
+    --mount=type=bind,from=build,source=/out,target=/app \
     --mount=type=secret,id=ca,required=false \
     sh /tmp/debian-fixes.sh \
-    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
-      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn \
-      /usr/local/bin/yarnpkg /opt/yarn-* \
     && groupadd --gid 10001 app \
-    && useradd --uid 10001 --gid app --no-create-home --home-dir /app --shell /usr/sbin/nologin app
+    && useradd --uid 10001 --gid app --no-create-home --home-dir /app --shell /usr/sbin/nologin app \
+    && sh /tmp/lean-root.sh /lean /app
+
+# The runtime starts from nothing: no shell, no package manager, no Perl. To look into a running
+# container, see the guide, §7ou.
+FROM scratch AS runtime
+ENV PATH=/usr/local/bin:/usr/bin \
+    NODE_ENV=production \
+    PORT=3000 \
+    APP_PORT=3000
+COPY --from=root /lean /
 WORKDIR /app
 # The code stays owned by root: the app user can read it, never change it.
 COPY --from=build /out /app
