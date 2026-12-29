@@ -4188,3 +4188,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (a charge that nobody explains):** the clause and the notice are required, and each version stays.
 - **T (an old version arrives late and brings back a reversed charge):** the highest version counts, whatever the order.
 - **D (one side changes before the other):** an unsigned transfer message is refused until the lender signs. The note asks both products to change on the same day; no real data exists yet.
+
+### 3.397 The rows of every branch for a whole tenant's job (PR-FBX-117; R1-D-721)
+
+- **T, R (an archive that is not complete and says that it is):** the export's context sees every branch, and the job fails with the table's name when the database would hide rows from it by branch.
+- **D (work that is never done):** a sweep's job and a timer's handler see every branch too. Before, they found nothing and reported success, the job of the erasures included.
+- **I (a service sees more than before):** only inside its own tenant, which row-level security still enforces. No person and no agent gets this context; who may ask for an archive is decided before.
+- **Accepted:** a product's policy that hides rows by role, grant or legal entity is not recognised. The guide asks for a test.

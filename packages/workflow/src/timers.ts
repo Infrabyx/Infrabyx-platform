@@ -48,10 +48,14 @@ function assertKindAndRef(kind: string, ref: string): void {
 /** Attempts before a failing timer is given up and reported (`job_failed`). */
 export const MAX_TIMER_ATTEMPTS = 5;
 
-/** The service identity timers fire as, in the timer's own tenant context. */
+/**
+ * The service identity timers fire as, in the timer's own tenant context. It sees the rows of every
+ * branch (R1-D-721): a handler that cannot see its record would take the timer for a stale one.
+ */
 export const TIMER_PRINCIPAL_ID = "svc_workflow_timers";
 export const timerContext = (tenantId: string): KernelContext => ({
   tenantId,
+  allBranches: true,
   principal: { id: TIMER_PRINCIPAL_ID, type: "service", roles: ["SVC_WORKFLOW"] },
 });
 /** The poller's identity: the cross-tenant service reader SVC_SCHEDULER (OWNER-QUESTIONS #22). */
