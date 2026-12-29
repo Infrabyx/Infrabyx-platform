@@ -70,13 +70,11 @@ export {
   rag,
   type Rag,
 } from "./limits.js";
+export { addWorkingDays, holidayCalendar, networkDays, type BusinessCalendar } from "./calendar.js";
 export {
   dlgMonitor,
   goldLtv,
   microfinance,
-  addWorkingDays,
-  holidayCalendar,
-  networkDays,
   shareLtv,
   summarise,
   type DlgPortfolio,
@@ -86,7 +84,6 @@ export {
   type Household,
   type LimitsSummaryLine,
   type MicrofinanceResult,
-  type BusinessCalendar,
   type ShareLoan,
   type ShareLtvOptions,
   type ShareLtvResult,

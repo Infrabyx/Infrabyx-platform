@@ -304,6 +304,7 @@ For the shared shell parts of PR-FBX-09 (R1-D-32), use the platform's components
 ## 7z. Tenants from the Operations Hub (PR-LDC-11; R1-D-68)
 
 - **`OperationsHubProvisioning` (`@infrabyx/connectors/provisioning`; `connectors`, `contracts` minors).** It consumes the signed `TenantProvisioned` (Ecosystem Spec §6.29) and creates the tenant through `TenantBootstrap.provision` (§7y), once per `provisioning_request_id`. Give it your module's Ecosystem inbox (a migration with `select tenancy.create_ecosystem_inbox('<schema>')`), a `TenantBootstrap`, a platform context with a PLT_* service principal, your product code, this deployment's environment (`SANDBOX`, `UAT` or `PRODUCTION`), the Hub's pinned signing keys (`RegulatedKeyRing`) and a durable `ReplayStore`, a `proofs.save(eventId, jws)` that keeps the JWS beside the event, and `onProvisioned(tx, tenant)` for your own first rows (it runs in the tenant's creation transaction, so it commits or rolls back with the tenant).
+- **A second administrator (minor of `contracts` and `connectors`; R1-D-737).** `TenantProvisioned` may carry `second_admin_email`, checked as `first_admin_email`: an address, and only with `legalbasis = CONTRACT_PERFORMANCE_VENDOR`. Send an invitation to each in `onProvisioned`. The platform does not compare the two, so check that they are two people if your product needs two for PRODUCTION. The Hub need not send it.
 - **Receiving.** Call `receive(event, jws)` from your webhook route and answer 2xx only when it returns. It refuses (`IPB-API-005` with `meta.reason`, or `IPB-API-018` for the JWS) an event not from the Hub, of another type, product or environment, with a JWS that does not verify or was replayed, a PRODUCTION request without the MSA, DPA and OUT clause-matrix refs (`regulatory-guard`), and a first-admin email without `legalbasis = CONTRACT_PERFORMANCE_VENDOR`. A second event for the same request is acknowledged as `business_duplicate` and never processed.
 - **Processing.** Run `drain()` from your worker (as for any inbox). The tenant id is the request's `provisional_tenant_id` when the Hub sends it (PR-040, v1.3), else one derived from the request id, the same on every retry. A failing `onProvisioned` rolls the tenant back and the inbox retries it. Report `READY` to the Hub by `PUT /v1/provisioning-requests/{id}` yourself. LawDocsComply replaces its inbox `TenantProvisioned` consumer and `TrialService.provisionIn` with this.
 
@@ -4996,6 +4997,102 @@ No package, no migration, no setting. Copy these files again: `infra/docker/{nod
 - A second container beside the running one, with the tools in it: `kubectl debug -it <pod> --image=<an image with tools, by digest> --target=<container> --profile=restricted`. The files of the app are under `/proc/1/root/app`. The second container has to run as user 10001 too. Locally: `docker run --rm -it --pid=container:<id> --network=container:<id> --user 10001 <image> bash`.
 - A wait before the end: `lifecycle.preStop.sleep.seconds` of Kubernetes (from 1.30), which needs no program.
 - Who may do this in production is an access right of its own. Give `pods/exec` and `pods/ephemeralcontainers` to nobody by default.
+
+## 7oj. Security headers: one function for a page, one for an API, and a test (minor of `config`; C1; R1-D-723)
+
+No migration, no setting. Off until you call it. **Nobody has to swap working code before its first go-live.** A product that sets no such headers may take this at once; the others swap in a pull request of their own after their go-live, and delete their copies then.
+
+**In the proxy of a Next.js app:**
+
+```ts
+import { pageSecurity } from "@infrabyx/config/security-headers";
+
+export function proxy(request: NextRequest) {
+  const page = pageSecurity({ kind: "app", hsts: "host" });
+  return page.apply(
+    NextResponse.next({ request: { headers: page.requestHeaders(request.headers) } }),
+  );
+}
+```
+
+**In the API**, as the first `app.use`: `app.use(apiSecurityHeaders({ hsts: "host" }))`. A refusal before the routes then carries the headers too.
+
+- **`kind`:** `app` for signed-in pages, which are never indexed and never kept; `public` for a site. Before production give a site `index: false`.
+- **`hsts` must be chosen.** `preload` covers every name below the domain and is slow to undo: only for a domain that is yours as a whole. On a lender's or a client's domain always `host`.
+- **Open only what a page uses,** by full origin: `allow: { frames, connections, images, forms, styles, fonts, media }`, `frameAncestors`, `devices: ["camera"]`, `worker: true`. Do it for the one page that needs it, for example the payment page, and not for all. `*`, `http:` and `'unsafe-inline'` are refused.
+- **A script of somebody else** needs the page's nonce; there is no list for scripts. Render it with `nonce={(await headers()).get("x-nonce")}`.
+- **`popups: true`** where the page opens a window to pay or to sign in and waits for its answer. **`shared: true`** for a picture that letters or other sites show. Without them the browser now cuts that link, because `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` are new here.
+- **A page of a file for the eye** (a PDF in the browser) sets its own policy after the API's.
+- **Run the test** against your started app, with a redirect and a missing page among the paths:
+
+```ts
+expect(
+  await checkSecurityHeaders({
+    get: (path) => fetch(`${BASE}${path}`, { redirect: "manual" }),
+    pages: ["/sign-in", "/", "/no-such-page"],
+    api: ["/v1/health"],
+    hsts: "host",
+  }),
+).toEqual([]);
+```
+
+It also finds a script without the nonce, a nonce that is used twice, and HSTS that reaches beyond a customer's host.
+
+## 7ok. Working days: lists of holidays, "n working days" and the last day (minors of `contracts`, `config`, `workflow`; C5; R1-D-724)
+
+No migration. Two new settings, both empty. **Nobody has to swap working code before its first go-live.** A product that counts no working days yet may take this at once; the others swap in a pull request of their own after their go-live, and delete their own list, their "add n working days" and their day counts then.
+
+**The lists are yours.** The platform ships none and reads no gazette. One person enters a list, another releases it:
+
+```ts
+await settings.set(
+  ctx,
+  "org.calendar.days.mh",
+  { tier: "TENANT", scopeId: tenantId },
+  {
+    name: "Maharashtra, public holidays",
+    weeklyOff: "SUN_AND_2ND_4TH_SAT",
+    years: [2027],
+    holidays: [{ date: "2027-01-26", name: "Republic Day" }],
+    source: "the notification, with its number",
+    sourceDate: "2026-12-10",
+    confirmed: false,
+  },
+);
+// Which lists count for this company, for each use:
+await settings.set(
+  ctx,
+  "org.calendar.entity",
+  { tier: "ENTITY", scopeId: entityId },
+  {
+    office: ["mh"],
+    bank: ["mh", "bank-mh"],
+  },
+);
+```
+
+**Then ask:**
+
+```ts
+const days = await calendarFor(settings, ctx, { entityId, use: "office" });
+addWorkingDays("2027-01-22", 2, days); // 27 Jan: the 26th is a holiday
+lastDay(
+  "2027-01-15",
+  { count: 1, unit: "months" },
+  { firstDay: "excluded", ifClosed: "next", calendar: days },
+);
+countDays("2027-01-30", "2027-03-02", { ends: "last" }); // 31
+daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 in February, 2 in March
+```
+
+- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is a question for counsel for each period: `[VERIFY: counsel]`. Keep the rule with its source as data.
+- **A year that is missing is refused** (`calendar_year_missing`, 422) and never read as a year without holidays. Enter the next year's list before its first period ends in it. A list says in `years` which years it is complete for.
+- **`unconfirmed`** names the lists that nobody has confirmed. Say so beside the day.
+- **Store the day you worked out.** A list that changes later changes no day that you have stored; with `asOf` you can work it out again as it stood.
+- **`monthDates`** keeps the day of the month: 31 Jan, 28 Feb, 31 Mar.
+- **`localDay(new Date())`** is the day in India.
+- **Duties and obligations** (`workflow`) take this calendar as they take `holidayListCalendar`; both stay.
+- **`holidayCalendar` of `regcalc`** stays where it is, with its import. It knows no missing year, so use it for calculations and not for a period of law.
 
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 

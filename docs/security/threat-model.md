@@ -4238,3 +4238,21 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (another tenant):** forced RLS on the table, the tenant in every key, and the tenant's own key for every file.
 - **R (nobody can say what was deleted):** a row stays for each file, and each step has a ledger entry with the hash, the purpose and the dates. The database refuses a longer life, another reason and a second life.
 - **E (it is turned on by a product):** three switches, and the platform's setting is changed by two people of the platform. An agent removes nothing.
+
+### 3.398 One place for the security headers (C1; R1-D-723)
+
+- **T, I (an injected script runs):** a new nonce for each request with `'strict-dynamic'`, no list for scripts, and no way to pass `*`, `http:` or `'unsafe-inline'` to the function. The nonce of a visitor's own request header is overwritten.
+- **T (a policy is widened through a value):** each origin must be a full one; a space, a semicolon, a quote or a path is refused, so a value cannot add a directive.
+- **S (the page is shown inside another one):** `frame-ancestors 'none'` and `X-Frame-Options: DENY`, unless the product names who may.
+- **D (HSTS on a customer's domain shuts out the customer's other names):** the choice has no default, and the check reports `includeSubDomains` where `host` was meant.
+- **I (a signed-in page stays in a cache or a search engine):** `no-store` and `noindex` for `kind: "app"` and for an API.
+- **Accepted:** styles and pictures may come from origins that a product names. The browser's reports go only where the product says; the platform has no receiver.
+
+### 3.399 Working days and lists of holidays (C5; R1-D-724)
+
+- **T (a wrong holiday moves a legal day):** a list has its source and its date, a second person releases it (R2), and the ledger and the history of the setting keep every version. A list that nobody has confirmed is named as such.
+- **T (a missing year reads as a year without holidays):** refused, in the functions, in the reader of the settings and in `workflow`.
+- **R (why did the day move):** `lastDay` gives the counted day and the moved one; `asOf` reads the lists of a day in the past.
+- **D (a calendar without a working day):** the search ends after a year of closed days; a count is at most 100,000 days.
+- **I:** lists hold no personal data.
+- **Accepted:** whether a list is right is for the people who enter and release it; the platform compares it with nothing.

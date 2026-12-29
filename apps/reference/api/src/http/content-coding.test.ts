@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import express from "express";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { checkSecurityHeaders } from "@infrabyx/config/security-headers";
 import { refuseZstdBodies } from "@infrabyx/connectors/content-coding";
 import { createApp } from "../app.js";
 import type { Services } from "../services.js";
@@ -48,6 +49,19 @@ describe("createApp", () => {
   });
   afterAll(async () => {
     await app.close();
+  });
+
+  it("@IPB-10-11 an answer, an unknown route and this refusal carry the security headers", async () => {
+    const plain = (path: string) => fetch(`${base}${path}`, { redirect: "manual" });
+    const zstd = (path: string) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { ...json, "content-encoding": "zstd" },
+        body: new Uint8Array(zstdCompressSync(JSON_BODY)),
+      });
+    const api = ["/health/live", "/nothing"];
+    expect(await checkSecurityHeaders({ get: plain, api, hsts: "host" })).toEqual([]);
+    expect(await checkSecurityHeaders({ get: zstd, api: ["/hello"], hsts: "host" })).toEqual([]);
   });
 
   it("refuses a zstd JSON body with 415 IPB-SEC-010 and never builds a zstd decoder", async () => {
