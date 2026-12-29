@@ -15,6 +15,7 @@ import {
   type PinnedCertificate,
 } from "./cca-india-trust.js";
 import { readTlv } from "./der.js";
+import { sha256Hex } from "./hash.js";
 import { OID, parseSignedData, parseTstInfo, type ParsedSignerInfo } from "./pades-cms.js";
 import { findSignatures, pdfDate, type FoundSignature } from "./pades-pdf.js";
 import {
@@ -612,6 +613,44 @@ export function padesSignerCertificates(
   pdf: Uint8Array,
   o: { maxBytes?: number } = {},
 ): Array<SignerCertificateSummary | null> {
+  return boundSignatures(pdf, o).map((s) => s?.certificate ?? null);
+}
+
+/** One signature of a PDF and the file as it stood right after it (`padesSignatureRevisions`). */
+export interface PadesSignatureRevision {
+  certificate: SignerCertificateSummary;
+  /** The first `bytes` bytes of the file are the file as it stood right after this signature. */
+  bytes: number;
+  /** SHA-256 of those bytes, lower-case hex. */
+  sha256: string;
+}
+
+/**
+ * PR-LD-59 (R1-D-716): for each signature in `pdf`, in file order, its certificate and the file as it
+ * stood right after it. An entry is `null` where `padesSignerCertificates` gives `null`, and all are
+ * when a later signature does not cover more of the file than the one before it. As there, no word on
+ * trust: give `pdf.subarray(0, bytes)` to `verifyPadesSignatures` for that.
+ */
+export function padesSignatureRevisions(
+  pdf: Uint8Array,
+  o: { maxBytes?: number } = {},
+): Array<PadesSignatureRevision | null> {
+  const found = boundSignatures(pdf, o);
+  let before = 0;
+  const grows = found.every((s) => {
+    const ok = !s || s.bytes > before;
+    if (s) before = s.bytes;
+    return ok;
+  });
+  return found.map((s) =>
+    s && grows ? { ...s, sha256: sha256Hex(pdf.subarray(0, s.bytes)) } : null,
+  );
+}
+
+function boundSignatures(
+  pdf: Uint8Array,
+  o: { maxBytes?: number },
+): Array<{ certificate: SignerCertificateSummary; bytes: number } | null> {
   const max = o.maxBytes ?? PADES_LIMITS.defaultMaxBytes;
   if (!Number.isSafeInteger(max) || max < 1 || max > PADES_LIMITS.maxBytes)
     throw new RangeError("maxBytes out of range");
@@ -647,7 +686,7 @@ export function padesSignerCertificates(
       const cert = signerCert(sd.signer, sd.certificates);
       if (!cert) return null;
       checkSigner(sd.signer, cert, OID.DATA);
-      return summaryOf(cert);
+      return { certificate: summaryOf(cert), bytes: c + d };
     } catch {
       return null;
     }

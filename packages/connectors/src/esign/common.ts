@@ -23,11 +23,12 @@ import {
   type EsignEnvelopeRecord,
   type EsignEnvelopeStore,
   type SignatureRecord,
+  type SignedSoFar,
   type SignerCertificateSummary,
   type SigningMethod,
   type StoragePort,
 } from "@infrabyx/contracts/ports";
-import { newId, PADES_LIMITS, padesSignerCertificates, sha256Hex } from "@infrabyx/crypto";
+import { newId, PADES_LIMITS, padesSignatureRevisions, sha256Hex } from "@infrabyx/crypto";
 import type { z } from "zod";
 
 export const ESIGN = "ESIGN";
@@ -40,7 +41,7 @@ export const NO_MULTI_DOCUMENT = {
 
 /**
  * PR-UDF-070: each signer's certificate summary, from the signatures embedded in the signed PDF
- * (`padesSignerCertificates`: only signatures bound to their certificate count). The k-th
+ * (`padesSignatureRevisions`: only signatures bound to their certificate count). The k-th
  * signature in file order (each ESP signature is an incremental update) is the k-th signer to
  * sign: envelope order for a sequential envelope, the ESP's signing times for a parallel one.
  * Filled only when that mapping is certain: one bound signature per signer, and for a parallel
@@ -53,9 +54,26 @@ export function signerCertificatesFromPdf(
   order: "sequential" | "parallel",
   signers: readonly { ref: string; at?: string }[],
 ): Map<string, SignerCertificateSummary> {
-  const out = new Map<string, SignerCertificateSummary>();
-  const certs = padesSignerCertificates(pdf, { maxBytes: PADES_LIMITS.maxBytes });
-  if (!signers.length || certs.length !== signers.length || certs.some((c) => !c)) return out;
+  return new Map(
+    [...signaturesFromPdf(pdf, order, signers)].map(([ref, s]) => [ref, s.signerCertificate]),
+  );
+}
+
+/** What the signed PDF says of one signer: the certificate, and which signature is theirs. */
+export type SignatureInPdf = Required<Pick<SignatureRecord, "signerCertificate" | "inFile">>;
+
+/**
+ * `signerCertificatesFromPdf` with the place of each signature in the file (PR-LD-59), by signer, in
+ * the order of the signatures. `signers` are those who have signed.
+ */
+export function signaturesFromPdf(
+  pdf: Uint8Array,
+  order: "sequential" | "parallel",
+  signers: readonly { ref: string; at?: string }[],
+): Map<string, SignatureInPdf> {
+  const out = new Map<string, SignatureInPdf>();
+  const found = padesSignatureRevisions(pdf, { maxBytes: PADES_LIMITS.maxBytes });
+  if (!signers.length || found.length !== signers.length || found.some((c) => !c)) return out;
   let bySigning = [...signers];
   if (order === "parallel" && signers.length > 1) {
     const t = signers.map((s) => (s.at ? Date.parse(s.at) : Number.NaN));
@@ -65,9 +83,18 @@ export function signerCertificatesFromPdf(
       .sort((a, b) => a.t - b.t)
       .map((x) => x.s);
   }
-  bySigning.forEach((s, i) => out.set(s.ref, certs[i] as SignerCertificateSummary));
+  bySigning.forEach((s, i) => {
+    const { certificate, bytes, sha256 } = found[i]!;
+    out.set(s.ref, { signerCertificate: certificate, inFile: { number: i + 1, bytes, sha256 } });
+  });
   return out;
 }
+
+/** The record with what the PDF says of its signer, when a signature was tied to that signer. */
+export const withSignature = (
+  r: SignatureRecord,
+  found: ReadonlyMap<string, SignatureInPdf>,
+): SignatureRecord => ({ ...r, ...found.get(r.signerRef) });
 
 /** The record with its signer certificate, when one was tied to its signer. */
 export function withSignerCertificate(
@@ -76,6 +103,59 @@ export function withSignerCertificate(
 ): SignatureRecord {
   const c = certs.get(r.signerRef);
   return c ? { ...r, signerCertificate: c } : r;
+}
+
+const refusedSoFar = (adapter: string, reason: string, detail: string): PortError =>
+  new PortError("IPB-PORT-001", ESIGN, { adapter, detail, meta: { reason } });
+
+/** The ESP gives no file before everybody has signed. */
+export const noPartialFile = (adapter: string): PortError =>
+  refusedSoFar(
+    adapter,
+    "partial_file_unavailable",
+    `${adapter} gave no file for this envelope yet`,
+  );
+
+/**
+ * PR-LD-59: `downloadSignedSoFar` of a vendor adapter. `st` is read before the file, so a signature
+ * made in between shows as one too many and is refused, never given to the wrong person.
+ */
+export async function signedSoFar(a: {
+  adapter: string;
+  envelopeId: string;
+  opts: EsignDownloadOptions | undefined;
+  store: EsignEnvelopeStore;
+  storage: StoragePort;
+  status(): Promise<EnvelopeStatus>;
+  file(vendorRef: string): Promise<Uint8Array>;
+  record(vendorRef: string, s: EnvelopeStatus["signers"][number]): SignatureRecord;
+}): Promise<SignedSoFar> {
+  const keyRef = downloadKeyRef(a.adapter, a.opts);
+  const st = await a.status();
+  const signed = st.signers.filter((s) => s.state === "signed");
+  if (st.state !== "partially_signed" && st.state !== "completed")
+    throw ["draft", "sent"].includes(st.state)
+      ? refusedSoFar(a.adapter, "not_signed", `nobody has signed envelope ${a.envelopeId} yet`)
+      : refusedSoFar(a.adapter, "envelope_closed", `envelope ${a.envelopeId} is ${st.state}`);
+  const r = await loadEnvelope(a.store, a.adapter, a.envelopeId);
+  const pdf = await a.file(r.vendorRef);
+  const found = signaturesFromPdf(pdf, r.order, signed);
+  if (found.size !== signed.length)
+    throw refusedSoFar(
+      a.adapter,
+      "signatures_unmatched",
+      "the signatures in the file cannot be tied to those who have signed; read the status again",
+    );
+  const stored = await storeSigned(a.storage, r.doc, pdf, keyRef);
+  const by = new Map(signed.map((s) => [s.ref, s]));
+  return {
+    ...stored,
+    state: st.state,
+    signatures: [...found.keys()].map((ref) =>
+      withSignature(a.record(r.vendorRef, by.get(ref)!), found),
+    ),
+    waitingFor: st.signers.filter((s) => s.state !== "signed").map((s) => s.ref),
+  };
 }
 
 export function unsupported(adapter: string, method: string, reason = "unsupported"): PortError {

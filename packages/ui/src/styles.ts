@@ -140,8 +140,9 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
 .ibx-pagetabs--line { display: flex; align-items: flex-end; }
 .ibx-pagetabs--line .ibx-pagetabs__list { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .ibx-pagetabs--line .ibx-pagetabs__link { white-space: nowrap; }
-/* The open page's tab stays in sight however far the line scrolls, without script. */
-.ibx-pagetabs--line .ibx-pagetabs__item:has(> [aria-current="page"]) { position: sticky; inset-inline: 0; z-index: 1; flex: none; max-width: 100%; background: var(--pagetabs-ground, var(--color-bg)); }
+/* The line opens at the open page's tab, by this rule where a browser knows it and by TabLine. The tab
+   is not held there: a held tab lay over its neighbours, whose targets became too small (PR-LDC-94). */
+.ibx-pagetabs--line .ibx-pagetabs__item:has(> [aria-current="page"]) { flex: none; max-width: 100%; scroll-initial-target: nearest; }
 .ibx-pagetabs--line .ibx-pagetabs__link[aria-current="page"] { white-space: normal; }
 .ibx-switcher--tabs { flex: none; }
 .ibx-switcher--tabs .ibx-switcher__button { min-height: 2.75rem; padding: 0 var(--space-2); border-color: transparent; background: transparent; color: var(--color-text); font-weight: 400; }

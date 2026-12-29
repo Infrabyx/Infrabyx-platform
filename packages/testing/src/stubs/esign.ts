@@ -28,22 +28,25 @@ export const esignStubAuthority = (): PadesTestAuthority =>
 interface Signing {
   certs: Map<number, TestSigner>;
   order: number[];
-  pdf?: Buffer;
+  /** The file with the first `signatures` of `order`: each new one is added behind it, as an ESP does. */
+  pdf: Buffer;
+  signatures: number;
 }
-const newSigning = (): Signing => ({ certs: new Map(), order: [] });
+const newSigning = (): Signing => ({
+  certs: new Map(),
+  order: [],
+  pdf: minimalPdf(),
+  signatures: 0,
+});
 function signedAt(s: Signing, index: number, name: string): void {
   s.certs.set(index, esignStubAuthority().newSigner({ kind: "ec256", subject: name.slice(0, 64) }));
   s.order.push(index);
-  delete s.pdf;
 }
 function signedPdf(s: Signing, id: string, mode: "pades" | "plain"): Buffer {
   if (mode === "plain") return PLAIN_PDF(id);
-  if (!s.pdf) {
-    let pdf = minimalPdf();
-    for (const n of s.order)
-      pdf = esignStubAuthority().sign(pdf, { signer: s.certs.get(n)!, contentsBytes: 4096 });
-    s.pdf = pdf;
-  }
+  for (const n of s.order.slice(s.signatures))
+    s.pdf = esignStubAuthority().sign(s.pdf, { signer: s.certs.get(n)!, contentsBytes: 4096 });
+  s.signatures = s.order.length;
   return s.pdf;
 }
 function certOf(s: Signing | undefined, n: number): Buffer {
@@ -64,6 +67,8 @@ export interface EsignStubSigning {
   pdfMode: "pades" | "plain";
   /** The DER certificate the stub signed signer `n` of `documentId` with. */
   signerCertificate(documentId: string, n: number): Buffer;
+  /** PR-LD-59: whether the file is given once somebody, and not yet everybody, has signed (default true). */
+  partialFiles: boolean;
 }
 
 interface LgInvitation {
@@ -179,7 +184,8 @@ export async function startLeegalityStub(): Promise<LeegalityStub> {
               expired: i.expired,
               ...(i.signedAt ? { signedAt: i.signedAt } : {}),
             })),
-            ...(r.path === "/v3.0/document/details" && completed
+            ...(r.path === "/v3.0/document/details" &&
+            (completed || (s.partialFiles && all.some((i) => i.signed)))
               ? {
                   files: [
                     {
@@ -217,6 +223,7 @@ export async function startLeegalityStub(): Promise<LeegalityStub> {
     privateSalt: stubCredential(),
     documents,
     pdfMode: "pades" as "pades" | "plain",
+    partialFiles: true,
     signerCertificate: (id: string, n: number) => certOf(documents.get(id)?.signing, n),
     sign: (id: string, n: number) => {
       const i = inv(id, n);
@@ -321,7 +328,8 @@ export async function startDigioStub(): Promise<DigioStub> {
       const id = r.query.get("document_id") ?? "";
       const d = documents.get(id);
       if (!d) return { status: 404, body: { code: "NOT_FOUND" } };
-      if (!d.parties.every((p) => p.status === "signed"))
+      const signed = d.parties.filter((p) => p.status === "signed").length;
+      if (!signed || (signed < d.parties.length && !s.partialFiles))
         return { status: 400, body: { code: "DOCUMENT_NOT_SIGNED" } };
       return {
         status: 200,
@@ -351,6 +359,7 @@ export async function startDigioStub(): Promise<DigioStub> {
     clientSecret: stubCredential(),
     documents,
     pdfMode: "pades" as "pades" | "plain",
+    partialFiles: true,
     signerCertificate: (id: string, n: number) => certOf(documents.get(id)?.signing, n),
     sign: (id: string, n: number) => {
       const p = party(id, n);

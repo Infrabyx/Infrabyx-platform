@@ -4196,6 +4196,30 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (a service sees more than before):** only inside its own tenant, which row-level security still enforces. No person and no agent gets this context; who may ask for an archive is decided before.
 - **Accepted:** a product's policy that hides rows by role, grant or legal entity is not recognised. The guide asks for a test.
 
+### 3.400 The group's consent key has one place, and can be changed (PR-OH-49; R1-D-725)
+
+- **T (a refusal is not found, and a person who said no is written to):** one path and one loader for every product; `localConsentKeys` in place of a key made at the start. While the key changes, NOTIFY looks under every key it is given, for blocks, answers and replies.
+- **I (addresses are found again from their hashes):** at least 32 random bytes, from SECRETS alone; the public local key is refused there. Only the key's path and version stand in the ledger.
+- **E (a product moves the blocks of others):** each tenant moves its own rows; the blocks that count for everybody need a platform context, as lifting them does (row-level security).
+- **R:** each move is in the ledger with its numbers and no address.
+- **Accepted:** all products share one key, so who has it can test an address in all of them. A refusal whose address nobody holds stays under the old key, which must be kept for it.
+
+### 3.394 The signed file before everybody has signed (PR-LD-59; R1-D-716)
+
+- **S (a signature is shown as somebody else's):** the certificate and the place in the file come from signatures bound to the bytes they cover. They are tied to people by the envelope's order or by distinct signing times, and only when there are exactly as many as people who have signed. Else the call refuses and writes nothing.
+- **T (a signature made between the status and the file):** the status is read first, so there is one signature too many and the call refuses.
+- **R (a half-signed file is used as the signed document):** it is a call of its own; the answer carries `state` and those who are still to sign. `downloadSigned` refuses until everybody has signed, as before.
+- **I (one more copy of a regulated file):** it is written as the signed file is: `REGULATED`, under the tenant's key when the product names it, and never logged.
+- **D (a product asks again and again):** each call writes a file that is locked for years. The guide says to call once after each signature.
+- **Accepted:** the names in the certificates are not checked against the signers' names. The product does that with `signerCertificate.subjectCommonName`.
+
+### 3.396 The two messages of the directory of professionals (PR-OH-48, part 1; R1-D-719)
+
+- **I (a professional's address and telephone number reach a product that has no use for them):** the class is `CONFIDENTIAL`, and §6.29 names the receivers. The shape has no field for an Aadhaar number or a PAN and refuses them inside a text.
+- **I (why somebody was suspended becomes known):** one of four classes and no words.
+- **T (an old entry opens a suspended person again):** the highest `version` counts, and only a higher one opens the entry.
+- **E:** neither message gives a product a right in another. That waits for question #391.
+
 ### 3.398 One place for the security headers (C1; R1-D-723)
 
 - **T, I (an injected script runs):** a new nonce for each request with `'strict-dynamic'`, no list for scripts, and no way to pass `*`, `http:` or `'unsafe-inline'` to the function. The nonce of a visitor's own request header is overwritten.
@@ -4222,6 +4246,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a lock ends unnoticed):** the list is written before the file; the job lengthens 60 days ahead and names every file that it could not lengthen.
 - **I:** holds and facts hold ids and days. Addresses and spaces are refused as ids. Row-level security for each tenant.
 - **Accepted:** a hold that a product does not connect stops nothing (guide §7om). A person with database rights above the app role can change the tables; the lock in the store stays.
+
+### 3.406 Rows that an archive leaves out (`contracts`, `export`; PR-LD-61, R1-D-735)
+
+- **An archive that says less than it should:** a rule could hide rows from the person who takes the archive. The archive therefore names every rule with its number and its reason, also a rule that met no row, and the list stands in the signed manifest.
+- **An archive that says too much:** the list gives numbers and the reason, never an id.
+- **A rule that takes out more than it names:** it compares one column with fixed values; an empty column never matches. The values go to the database as parameters, and the name of the column is checked.
+- **The audit trail** cannot have a rule.
 
 ### 3.402 A setting's value for one client (C6; R1-D-727)
 
