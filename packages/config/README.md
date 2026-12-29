@@ -74,6 +74,11 @@ export const env = await loadAndValidate(envSchema, {
 - `SavedViews` (Finbyx PR-FBX-09; IPB-07-13; R1-D-32) keeps each table's filters, sort and columns per person (`personal`) or shared with a `team` (the product passes the caller's verified `teamIds`), tenant `roles` or the whole `tenant`. `list`, `get`, `defaultView` (the person's default, else the tenant default), `save`, `update` (with the version read), `remove`; `layout` and `setLayout` hold the column chooser's state.
 - Sharing follows `ux.tables.saved_views_shared`; roles and tenant views and the tenant default need ORG_ADMIN or ORG_OWNER; only the owner edits (an ORG_ADMIN or ORG_OWNER also a roles or tenant view). Filter values and names that search refuses (`searchRefusal`) are refused with `IPB-UX-003`. Every change is ledgered.
 
+## Security headers (`@infrabyx/config/security-headers`)
+
+- `pageSecurity({ kind, hsts, … })` gives one request of a page its nonce, policy and headers (IPB-02-41, IPB-02-47); `apiSecurityHeaders({ hsts })` is the middleware of an API (IPB-10-11). No framework is needed, no setting and no migration. `hsts` has no default: `preload` for our own domains, `host` for a customer's, `off` for a local start.
+- `checkSecurityHeaders({ get, pages, api, hsts })` reads the answers of a started app and names every fault.
+
 ## Migrations
 
 `migrations/0001_init.sql` creates schema `config`: `setting_value`, `flag_value`, `flag_snapshot`, `outbox`, `inbox`, all with RLS enabled and forced. `0002_saved_views.sql` adds `saved_view` and `table_layout`, with RLS forced and personal rows on `app.actor_id`. `0009_product_branch_role_tiers.sql` (expand-only) admits the PRODUCT, BRANCH and ROLE tiers in the value, change and version tables, each with its tenant. Applied by `infrabyx-migrate` from `@infrabyx/tenancy` after the tenancy and audit migrations.

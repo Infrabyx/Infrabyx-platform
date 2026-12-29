@@ -4826,6 +4826,46 @@ No migration, no setting. **For every product that scopes a table by branch** wi
 - **An export fails** with `IPB-EXP-003`, reason `export_rows_hidden` and the names of the tables, when rows are hidden from it by branch.
 - **Test your own rules:** a policy that hides rows by role, grant or legal entity is not recognised. Put one row of each kind into a test tenant, run `goldenArchive`, and count.
 
+## 7oj. Security headers: one function for a page, one for an API, and a test (minor of `config`; C1; R1-D-723)
+
+No migration, no setting. Off until you call it. **Nobody has to swap working code before its first go-live.** A product that sets no such headers may take this at once; the others swap in a pull request of their own after their go-live, and delete their copies then.
+
+**In the proxy of a Next.js app:**
+
+```ts
+import { pageSecurity } from "@infrabyx/config/security-headers";
+
+export function proxy(request: NextRequest) {
+  const page = pageSecurity({ kind: "app", hsts: "host" });
+  return page.apply(
+    NextResponse.next({ request: { headers: page.requestHeaders(request.headers) } }),
+  );
+}
+```
+
+**In the API**, as the first `app.use`: `app.use(apiSecurityHeaders({ hsts: "host" }))`. A refusal before the routes then carries the headers too.
+
+- **`kind`:** `app` for signed-in pages, which are never indexed and never kept; `public` for a site. Before production give a site `index: false`.
+- **`hsts` must be chosen.** `preload` covers every name below the domain and is slow to undo: only for a domain that is yours as a whole. On a lender's or a client's domain always `host`.
+- **Open only what a page uses,** by full origin: `allow: { frames, connections, images, forms, styles, fonts, media }`, `frameAncestors`, `devices: ["camera"]`, `worker: true`. Do it for the one page that needs it, for example the payment page, and not for all. `*`, `http:` and `'unsafe-inline'` are refused.
+- **A script of somebody else** needs the page's nonce; there is no list for scripts. Render it with `nonce={(await headers()).get("x-nonce")}`.
+- **`popups: true`** where the page opens a window to pay or to sign in and waits for its answer. **`shared: true`** for a picture that letters or other sites show. Without them the browser now cuts that link, because `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` are new here.
+- **A page of a file for the eye** (a PDF in the browser) sets its own policy after the API's.
+- **Run the test** against your started app, with a redirect and a missing page among the paths:
+
+```ts
+expect(
+  await checkSecurityHeaders({
+    get: (path) => fetch(`${BASE}${path}`, { redirect: "manual" }),
+    pages: ["/sign-in", "/", "/no-such-page"],
+    api: ["/v1/health"],
+    hsts: "host",
+  }),
+).toEqual([]);
+```
+
+It also finds a script without the nonce, a nonce that is used twice, and HSTS that reaches beyond a customer's host.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

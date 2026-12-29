@@ -6,7 +6,7 @@
 import "reflect-metadata";
 import { Module, type DynamicModule, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import type { NextFunction, Request, Response } from "express";
+import { apiSecurityHeaders } from "@infrabyx/config/security-headers";
 import { refuseZstdBodies } from "@infrabyx/connectors/content-coding";
 import type { Services } from "./services.js";
 import { AuthController } from "./http/auth.controller.js";
@@ -33,26 +33,17 @@ export class AppModule {
   }
 }
 
-/** Response headers of every route (IPB-02 §02.4.4 for an API: no framing, no sniffing, no caching). */
-export function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
-  res.setHeader("x-content-type-options", "nosniff");
-  res.setHeader("x-frame-options", "DENY");
-  res.setHeader("referrer-policy", "no-referrer");
-  res.setHeader("cache-control", "no-store");
-  res.setHeader("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-  next();
-}
-
 export async function createApp(services: Services): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule.forServices(services), {
     logger: ["error", "warn"],
     bodyParser: true,
   });
-  // First: `app.use` registers at once, and Nest adds its body parsers later, at `init`, so this
-  // runs before body-parser could decode the body (`app.test.ts` proves the order).
+  // The headers come first of all, so that a refusal carries them too (IPB-10-11).
+  app.use(apiSecurityHeaders({ hsts: "host" }));
+  // Then, before any parser: `app.use` registers at once, and Nest adds its body parsers later, at
+  // `init`, so this runs before body-parser could decode the body (`app.test.ts` proves the order).
   app.use(refuseZstdBodies);
   app.useGlobalFilters(new ProblemFilter());
-  app.use(securityHeaders);
   const http = app.getHttpAdapter().getInstance() as { disable?: (s: string) => void };
   http.disable?.("x-powered-by");
   app.enableShutdownHooks();

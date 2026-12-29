@@ -6,7 +6,7 @@
 //   status (Next's `notFound()` boundary would need JavaScript to show its content, IPB-04-12);
 // - `/sitemap-{type}.xml` from the sitemap index is served by `/api/sitemap/{type}`.
 import { NextResponse, type NextRequest } from "next/server";
-import { randomBytes, toBase64Url } from "@infrabyx/crypto";
+import { pageSecurity } from "@infrabyx/config/security-headers";
 import { keyOf } from "./render/legal.tsx";
 import { getSite, packFor } from "./server/site.ts";
 
@@ -19,14 +19,6 @@ export const config = {
 const SITE_ROUTES =
   /^\/(?:_next\/|api\/|assets\/|\.well-known\/|feedback(?:\/|$)|(?:accessibility|grievance|sitemap|glossary|security|cookie-settings|__gallery|__not-found|legal|legal\/index\.json|sitemap\.xml|robots\.txt|llms\.txt|icon\.svg|site\.webmanifest|consent\.js|feedback\.js)$)/;
 const LEGAL = /^\/legal\/([a-z0-9-]{1,60})(?:\/v\/(\d+\.\d+))?$/;
-
-function securityHeaders(res: NextResponse, csp: string): NextResponse {
-  res.headers.set("Content-Security-Policy", csp);
-  res.headers.set("X-Content-Type-Options", "nosniff");
-  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  return res;
-}
 
 /** What a path resolves to before rendering: render it, redirect, or rewrite to the 404/410 page. */
 async function route(
@@ -58,34 +50,17 @@ export async function proxy(request: NextRequest) {
   const sm = /^\/sitemap-([a-z_]{1,40})\.xml$/.exec(request.nextUrl.pathname);
   if (sm) return NextResponse.rewrite(new URL(`/api/sitemap/${sm[1]}`, request.url));
 
-  const nonce = toBase64Url(randomBytes(16));
-  const csp = [
-    "default-src 'self'",
-    `script-src 'nonce-${nonce}' 'strict-dynamic'`,
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "frame-ancestors 'none'",
-    "form-action 'self'",
-  ].join("; ");
-  const headers = new Headers(request.headers);
-  headers.set("x-nonce", nonce);
-  headers.set("x-path", request.nextUrl.pathname);
-  headers.set("Content-Security-Policy", csp);
+  // A lender's site stands on the lender's own domain, whose other names are not ours: `host`.
+  const page = pageSecurity({ kind: "public", hsts: "host" });
+  const headers = page.requestHeaders(request.headers, { "x-path": request.nextUrl.pathname });
 
   const r = await route(request);
   if (r.kind === "redirect")
-    return securityHeaders(NextResponse.redirect(new URL(r.to, request.url), r.status), csp);
+    return page.apply(NextResponse.redirect(new URL(r.to, request.url), r.status));
   if (r.kind === "missing") {
     const to = new URL("/__not-found", request.url);
     if (r.status === 410) to.searchParams.set("gone", "1");
-    return securityHeaders(
-      NextResponse.rewrite(to, { request: { headers }, status: r.status }),
-      csp,
-    );
+    return page.apply(NextResponse.rewrite(to, { request: { headers }, status: r.status }));
   }
-  return securityHeaders(NextResponse.next({ request: { headers } }), csp);
+  return page.apply(NextResponse.next({ request: { headers } }));
 }

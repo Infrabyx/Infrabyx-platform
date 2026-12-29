@@ -4195,3 +4195,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (work that is never done):** a sweep's job and a timer's handler see every branch too. Before, they found nothing and reported success, the job of the erasures included.
 - **I (a service sees more than before):** only inside its own tenant, which row-level security still enforces. No person and no agent gets this context; who may ask for an archive is decided before.
 - **Accepted:** a product's policy that hides rows by role, grant or legal entity is not recognised. The guide asks for a test.
+
+### 3.398 One place for the security headers (C1; R1-D-723)
+
+- **T, I (an injected script runs):** a new nonce for each request with `'strict-dynamic'`, no list for scripts, and no way to pass `*`, `http:` or `'unsafe-inline'` to the function. The nonce of a visitor's own request header is overwritten.
+- **T (a policy is widened through a value):** each origin must be a full one; a space, a semicolon, a quote or a path is refused, so a value cannot add a directive.
+- **S (the page is shown inside another one):** `frame-ancestors 'none'` and `X-Frame-Options: DENY`, unless the product names who may.
+- **D (HSTS on a customer's domain shuts out the customer's other names):** the choice has no default, and the check reports `includeSubDomains` where `host` was meant.
+- **I (a signed-in page stays in a cache or a search engine):** `no-store` and `noindex` for `kind: "app"` and for an API.
+- **Accepted:** styles and pictures may come from origins that a product names. The browser's reports go only where the product says; the platform has no receiver.

@@ -7,6 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import { checkSecurityHeaders } from "@infrabyx/config/security-headers";
 import {
   axeScan,
   formatFindings,
@@ -200,6 +201,17 @@ describe.skipIf(!exe)(`Studio console gate at ${BASE}`, () => {
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(r.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(r.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("@IPB-02-47 a page, a redirect, a refused and a missing section pass the header check", async () => {
+    const check = (cookie: string, pages: string[]) =>
+      checkSecurityHeaders({
+        get: (path) => fetch(`${BASE}${path}`, { redirect: "manual", headers: { cookie } }),
+        pages,
+        hsts: "host",
+      });
+    expect(await check("", ["/sign-in", "/studio/approvals"])).toEqual([]);
+    expect(await check(`${COOKIE}=admin`, ["/studio/approvals", "/studio/nothing"])).toEqual([]);
   });
 
   it("@IPB-04-AT-03 a page goes from draft to published through the forms, with a second person approving", async () => {

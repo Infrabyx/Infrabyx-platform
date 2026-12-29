@@ -5,6 +5,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import { checkSecurityHeaders } from "@infrabyx/config/security-headers";
 import {
   axeScan,
   formatFindings,
@@ -187,5 +188,16 @@ describe.skipIf(!exe)(`group site gate at ${BASE}`, () => {
     expect(csp).not.toContain("unsafe-inline");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  });
+
+  it("@IPB-02-47 every page, a missing one among them, passes the header check that products run", async () => {
+    expect(
+      await checkSecurityHeaders({
+        get: (path) => fetch(`${BASE}${path}`, { redirect: "manual" }),
+        pages: ["/", "/accessibility", "/legal", "/no-such-page"],
+        kind: "public",
+        hsts: "host",
+      }),
+    ).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { checkSecurityHeaders } from "@infrabyx/config/security-headers";
 import { sha256, toHex } from "@infrabyx/crypto";
 import {
   axeScan,
@@ -243,5 +244,15 @@ describe.skipIf(!exe)("the gate journey (PL6 plan §8.2)", () => {
       /script-src 'nonce-[^']+' 'strict-dynamic'/,
     );
     expect(r.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  });
+
+  it("@IPB-02-47 pages pass the header check that products run", async () => {
+    expect(
+      await checkSecurityHeaders({
+        get: (path) => fetch(`${BASE}${path}`, { redirect: "manual" }),
+        pages: ["/", "/no-such-page"],
+        hsts: "host",
+      }),
+    ).toEqual([]);
   });
 });

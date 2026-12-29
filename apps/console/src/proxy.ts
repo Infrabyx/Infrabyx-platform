@@ -4,7 +4,7 @@
 //   AUTHZ port does not open for the person → 403. Both are server-rendered pages with that
 //   status (no JavaScript needed). Routes and actions check again; the services check every move.
 import { NextResponse, type NextRequest } from "next/server";
-import { randomBytes, toBase64Url } from "@infrabyx/crypto";
+import { pageSecurity } from "@infrabyx/config/security-headers";
 import { isSection } from "./server/screens.tsx";
 import { mayOpen, SESSION_COOKIE, sessionFrom } from "./server/session.ts";
 
@@ -24,23 +24,8 @@ export const config = {
 };
 
 export async function proxy(request: NextRequest) {
-  const nonce = toBase64Url(randomBytes(16));
-  const csp = [
-    "default-src 'self'",
-    `script-src 'nonce-${nonce}' 'strict-dynamic'`,
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "frame-ancestors 'none'",
-    "form-action 'self'",
-  ].join("; ");
-  const headers = new Headers(request.headers);
-  headers.set("x-nonce", nonce);
-  headers.set("x-path", request.nextUrl.pathname);
-  headers.set("Content-Security-Policy", csp);
+  const page = pageSecurity({ kind: "app", hsts: "host" });
+  const headers = page.requestHeaders(request.headers, { "x-path": request.nextUrl.pathname });
   const g = await gate(request);
   const res =
     g === "sign-in"
@@ -51,11 +36,5 @@ export async function proxy(request: NextRequest) {
             request: { headers },
             status: g,
           });
-  res.headers.set("Content-Security-Policy", csp);
-  res.headers.set("X-Content-Type-Options", "nosniff");
-  res.headers.set("Referrer-Policy", "same-origin");
-  res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  res.headers.set("X-Robots-Tag", "noindex, nofollow");
-  res.headers.set("Cache-Control", "no-store");
-  return res;
+  return page.apply(res);
 }
