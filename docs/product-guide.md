@@ -5767,7 +5767,7 @@ export const css = themeCss(LOOK); // --color-seal is in it
 
 **Status without colour:** `data-ibx-chips="pattern"` on `<html>` gives each status its own pattern, also in print and in forced colours.
 
-**Tabs:** `<PageTabs shown={6}>` keeps one line; the other pages are under "More", under their sections' names. The open page is always in the line and in sight.
+**Tabs:** `<PageTabs shown={6}>` keeps one line; the other pages are under "More", under their sections' names. The open page is always in the line, and the line opens there.
 
 **Files that can go** (keep fonts, icons, logos and rules for your own parts):
 
@@ -8857,3 +8857,12 @@ No migration, no setting, no change in your code.
 - **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
 - **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
 - **Templates and letters are as before.**
+
+## 7oe. On a phone, the open tab no longer covers the one beside it (patch of `ui`; PR-LDC-94; R1-D-715)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `<PageTabs shown={n}>` held the open tab at the edge of the line. On a phone it lay over the tab before it, and axe reported `target-size` for the covered link.
+- **Now** the line opens at the open tab and nothing is held there. When the letters grow or the phone is turned, the tab comes into sight again. A reader who scrolls the line is not pulled back.
+- **Without script** the line opens at the open tab in a browser that knows `scroll-initial-target`. In any other browser it opens at its first tab.
+- **Take away** `--pagetabs-ground`, if you set it: nothing reads it any more.
