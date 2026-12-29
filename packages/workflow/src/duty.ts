@@ -24,6 +24,7 @@ import { checkEvidence } from "./obligation.js";
 import {
   Recurrence,
   RecurrenceError,
+  isYearMissing,
   endOfLocalDay,
   localDateOf,
   moveToBusinessDay,
@@ -760,8 +761,7 @@ export class RecordDuties {
     try {
       return { on: moveToBusinessDay(falls, d.on_holiday, calendar), awaits: false };
     } catch (e) {
-      if (e instanceof RecurrenceError && e.reason === "calendar_year_missing")
-        return { on: falls, awaits: true };
+      if (isYearMissing(e)) return { on: falls, awaits: true };
       throw e;
     }
   }

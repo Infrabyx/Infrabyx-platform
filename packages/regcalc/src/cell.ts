@@ -18,7 +18,7 @@
 // into a tree; nothing is passed to `eval`; any other name or function is refused at parse time.
 import { D, type Dec } from "./decimal.js";
 import { RegcalcError } from "./errors.js";
-import { addWorkingDays, networkDays, type BusinessCalendar } from "./lending.js";
+import { addWorkingDays, networkDays, type BusinessCalendar } from "./calendar.js";
 
 /** A date in a cell: whole days since 1970-01-01 (UTC). */
 export class CellDate {

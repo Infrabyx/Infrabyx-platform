@@ -4866,6 +4866,62 @@ expect(
 
 It also finds a script without the nonce, a nonce that is used twice, and HSTS that reaches beyond a customer's host.
 
+## 7ok. Working days: lists of holidays, "n working days" and the last day (minors of `contracts`, `config`, `workflow`; C5; R1-D-724)
+
+No migration. Two new settings, both empty. **Nobody has to swap working code before its first go-live.** A product that counts no working days yet may take this at once; the others swap in a pull request of their own after their go-live, and delete their own list, their "add n working days" and their day counts then.
+
+**The lists are yours.** The platform ships none and reads no gazette. One person enters a list, another releases it:
+
+```ts
+await settings.set(
+  ctx,
+  "org.calendar.days.mh",
+  { tier: "TENANT", scopeId: tenantId },
+  {
+    name: "Maharashtra, public holidays",
+    weeklyOff: "SUN_AND_2ND_4TH_SAT",
+    years: [2027],
+    holidays: [{ date: "2027-01-26", name: "Republic Day" }],
+    source: "the notification, with its number",
+    sourceDate: "2026-12-10",
+    confirmed: false,
+  },
+);
+// Which lists count for this company, for each use:
+await settings.set(
+  ctx,
+  "org.calendar.entity",
+  { tier: "ENTITY", scopeId: entityId },
+  {
+    office: ["mh"],
+    bank: ["mh", "bank-mh"],
+  },
+);
+```
+
+**Then ask:**
+
+```ts
+const days = await calendarFor(settings, ctx, { entityId, use: "office" });
+addWorkingDays("2027-01-22", 2, days); // 27 Jan: the 26th is a holiday
+lastDay(
+  "2027-01-15",
+  { count: 1, unit: "months" },
+  { firstDay: "excluded", ifClosed: "next", calendar: days },
+);
+countDays("2027-01-30", "2027-03-02", { ends: "last" }); // 31
+daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 in February, 2 in March
+```
+
+- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is a question for counsel for each period: `[VERIFY: counsel]`. Keep the rule with its source as data.
+- **A year that is missing is refused** (`calendar_year_missing`, 422) and never read as a year without holidays. Enter the next year's list before its first period ends in it. A list says in `years` which years it is complete for.
+- **`unconfirmed`** names the lists that nobody has confirmed. Say so beside the day.
+- **Store the day you worked out.** A list that changes later changes no day that you have stored; with `asOf` you can work it out again as it stood.
+- **`monthDates`** keeps the day of the month: 31 Jan, 28 Feb, 31 Mar.
+- **`localDay(new Date())`** is the day in India.
+- **Duties and obligations** (`workflow`) take this calendar as they take `holidayListCalendar`; both stay.
+- **`holidayCalendar` of `regcalc`** stays where it is, with its import. It knows no missing year, so use it for calculations and not for a period of law.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

@@ -9,6 +9,7 @@ import {
   type SettingTier,
 } from "@infrabyx/contracts/tiers";
 import { customFieldErrors } from "@infrabyx/contracts/custom-fields";
+import { calendarSettingError } from "./calendar.js";
 import { tierAllowed } from "./tier-rules.js";
 import type { SettingDef } from "./types.js";
 
@@ -177,6 +178,8 @@ export function assertValid(def: SettingDef, v: unknown): void {
   if (b) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${b}`, meta: { key: def.key } });
   const [c] = v !== null && isCustomFieldsKey(def.key) ? customFieldErrors(v) : [];
   if (c) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${c}`, meta: { key: def.key } });
+  const d = v === null ? null : calendarSettingError(def.key, v);
+  if (d) throw new IpbError("IPB-UX-008", { detail: `${def.key}: ${d}`, meta: { key: def.key } });
 }
 
 /** `cst.custom_fields.<record_type>`: the fields a tenant adds (IPB-07-40, PR-LD-07). */

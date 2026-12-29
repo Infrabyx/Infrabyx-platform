@@ -13,6 +13,7 @@
 // because each State notifies its own every year.
 // Dates are local to the tenant's UTC offset (India's +05:30 by default, which has no daylight
 // saving); a date-only due falls at the end of that local day.
+import { CalendarError } from "@infrabyx/contracts/calendar";
 import { z } from "zod";
 
 export const SPAN_UNITS = ["hours", "days", "weeks", "months", "years", "business_days"] as const;
@@ -153,6 +154,11 @@ export class RecurrenceError extends Error {
     this.name = "RecurrenceError";
   }
 }
+
+/** A year the calendar lacks: from `holidayListCalendar`, or from `workingCalendar` of contracts (C5). */
+export const isYearMissing = (e: unknown): boolean =>
+  (e instanceof RecurrenceError || e instanceof CalendarError) &&
+  e.reason === "calendar_year_missing";
 
 const DAY = 86_400_000;
 interface Ymd {
@@ -299,7 +305,7 @@ function isOver(
     try {
       if (o.calendar!.isBusinessDay(iso(fromDays(n)))) need--;
     } catch (e) {
-      if (!(e instanceof RecurrenceError && e.reason === "calendar_year_missing")) throw e;
+      if (!isYearMissing(e)) throw e;
       return false; // every day before it lies in an older year
     }
   return need === 0;

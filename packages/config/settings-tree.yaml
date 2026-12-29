@@ -5399,3 +5399,23 @@ keys:
       note: "the outer date of such a request; never moves, and can only be shortened",
       source: "DPDP Rules 2025 r.14(3); PR-EQ-026, R1-D-587",
     }
+  - {
+      key: "org.calendar.days.{calendar}",
+      tier: TENANT,
+      type: json,
+      default: null,
+      change: [ORG_ADMIN],
+      mc: R2,
+      note: "one list of holidays, of a State, a bank or an exchange; no list ships",
+      source: "IPB-07 §07.5; owner order of 29 Dec 2026 C5, R1-D-724",
+    }
+  - {
+      key: org.calendar.entity,
+      tier: ENTITY,
+      type: json,
+      default: {},
+      change: [ORG_ADMIN],
+      mc: R2,
+      note: "which lists count for a company, for each use",
+      source: "IPB-07 §07.5; owner order of 29 Dec 2026 C5, R1-D-724",
+    }

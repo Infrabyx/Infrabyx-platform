@@ -9,3 +9,4 @@ export * from "./store.js";
 export * from "./service.js";
 export * from "./guard.js";
 export * from "./authors.js";
+export * from "./calendar.js";

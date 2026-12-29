@@ -1,5 +1,6 @@
 // The obligation vocabulary's due dates (item (e), plan §6d; LDC-71; R1-D-333). Instants are
 // shown as local dates at +05:30 (India), the default.
+import { workingCalendar } from "@infrabyx/contracts/calendar";
 import { describe, expect, it } from "vitest";
 import {
   Recurrence,
@@ -8,6 +9,7 @@ import {
   eventDue,
   frequencyKey,
   holidayListCalendar,
+  isYearMissing,
   localDateOf,
   moveToBusinessDay,
   nextDue,
@@ -211,6 +213,32 @@ describe("the holidays of a State (PR-LD-54)", () => {
         ),
       ),
     ).toBe("2027-01-27");
+  });
+
+  it("takes the calendar of contracts too, and knows its missing year (C5)", () => {
+    const c = workingCalendar({
+      name: "Example State",
+      weeklyOff: list.weeklyOff,
+      years: list.years,
+      holidays: list.holidays.map((date) => ({ date, name: "Republic Day" })),
+      source: "an example, no notification",
+      sourceDate: "2026-12-29",
+      confirmed: false,
+    });
+    for (let n = 0; n < 365; n++) {
+      const d = new Date(Date.UTC(2027, 0, 1 + n)).toISOString().slice(0, 10);
+      expect(c.isBusinessDay(d), d).toBe(mh.isBusinessDay(d));
+    }
+    const missing = (x: BusinessCalendar) => {
+      try {
+        moveToBusinessDay("2028-01-01", "next", x);
+      } catch (e) {
+        return isYearMissing(e);
+      }
+      return null;
+    };
+    expect([missing(c), missing(mh)]).toEqual([true, true]);
+    expect(isYearMissing(new RecurrenceError("recurrence_invalid"))).toBe(false);
   });
 
   it("asks the list only for days that can still be due", () => {

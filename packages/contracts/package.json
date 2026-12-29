@@ -100,6 +100,10 @@
       "types": "./dist/aadhaar.d.ts",
       "default": "./dist/aadhaar.js"
     },
+    "./calendar": {
+      "types": "./dist/calendar.d.ts",
+      "default": "./dist/calendar.js"
+    },
     "./custom-fields": {
       "types": "./dist/custom-fields.d.ts",
       "default": "./dist/custom-fields.js"

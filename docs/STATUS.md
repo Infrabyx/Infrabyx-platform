@@ -119,6 +119,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-FBX-117** (R1-D-721): an archive, a sweep and a timer see the rows of every branch, and an export fails when rows are hidden from it (guide §7oi; threat model 3.397).
 - **The owner's order of 29 December, common work for all products** (R1-D-722): six parts, C1 to C6, after what is in hand; PR-OH-49 is registered.
 - **C1, security headers** (R1-D-723; `docs/phases/R1-security-headers-plan.md`; guide §7oj; threat model 3.398): one function for a page, one for an API and a test for every product. The four reference apps use them.
+- **C5, working days** (R1-D-724; `docs/phases/R1-working-days-plan.md`; guide §7ok; threat model 3.399): lists of holidays as two empty settings, "n working days", the last day of a period and day counts, in `@infrabyx/contracts/calendar`.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

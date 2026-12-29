@@ -23,6 +23,7 @@ import {
   EVENT_KEY,
   Recurrence,
   RecurrenceError,
+  isYearMissing,
   eventDue,
   frequencyKey,
   localDateOf,
@@ -621,7 +622,7 @@ export class ObligationLibrary {
           "business_calendar_required",
           "business days need a business calendar",
         );
-      if (e instanceof RecurrenceError && e.reason === "calendar_year_missing")
+      if (isYearMissing(e))
         throw new ObligationError(
           "business_calendar_required",
           "the calendar has no holidays for the year of the due day",
@@ -639,7 +640,7 @@ export class ObligationLibrary {
       try {
         return nextDue(o.recurrence, after, this.due);
       } catch (e) {
-        if (e instanceof RecurrenceError && e.reason === "calendar_year_missing") return null;
+        if (isYearMissing(e)) return null;
         throw e;
       }
     });

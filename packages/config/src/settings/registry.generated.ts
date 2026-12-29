@@ -7759,6 +7759,35 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "mc": "R2",
     "source": "DPDP Rules 2025 r.14(3); PR-EQ-026, R1-D-587",
     "note": "the outer date of such a request; never moves, and can only be shortened"
+  },
+  {
+    "key": "org.calendar.days.{calendar}",
+    "tier": "TENANT",
+    "type": "json",
+    "default": null,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R2",
+    "pattern": "^org\\.calendar\\.days\\.([a-z0-9_-]+)$",
+    "source": "IPB-07 §07.5; owner order of 29 Dec 2026 C5, R1-D-724",
+    "note": "one list of holidays, of a State, a bank or an exchange; no list ships"
+  },
+  {
+    "key": "org.calendar.entity",
+    "tier": "ENTITY",
+    "type": "json",
+    "default": {},
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_ADMIN"
+    ],
+    "mc": "R2",
+    "source": "IPB-07 §07.5; owner order of 29 Dec 2026 C5, R1-D-724",
+    "note": "which lists count for a company, for each use"
   }
 ];
 
@@ -8240,6 +8269,7 @@ export type SettingValueMap = {
   "eco.v12.emit_enabled": boolean;
   "priv.requests.answer_days": number;
   "priv.requests.outer_days": number;
+  "org.calendar.entity": JsonValue;
 } & {
   [k: `int.${string}.primary`]: string | null;
   [k: `int.${string}.secondary`]: string | null;
@@ -8271,6 +8301,7 @@ export type SettingValueMap = {
   [k: `vidhi.skill.${string}.autonomy_level`]: "L0" | "L1" | "L2" | "L3" | "L4";
   [k: `vidhi.sched.templates.${string}.enabled`]: boolean;
   [k: `pol.review_cadence_months.${string}`]: number;
+  [k: `org.calendar.days.${string}`]: JsonValue | null;
 };
 
 /** Every key code may read. An unregistered key fails typecheck (IPB-01 §01.5, @IPB-07-AT-05). */
