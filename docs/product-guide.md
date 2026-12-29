@@ -2514,6 +2514,7 @@ const r = await docgen.render({
   - `template_unsafe`, `template_invalid`, `template_changed`;
   - `unsupported`: `html`, or `pdf` without a converter.
 - **What is refused in a template:** macros, ActiveX, embedded objects, imported chunks, external links other than https hyperlinks, and INCLUDETEXT, INCLUDEPICTURE, DDE, LINK, IMPORT and DATABASE fields.
+  - **Stricter since R1-D-766 (security):** the check reads the whole file with a strict XML reader, so the way a thing is written makes no difference. It also refuses the fields INCLUDE and RD, a field whose name comes from another field, a picture or drawing with an address, and a part that is not plain XML in UTF-8. The filled document is checked again. Files that Word saves pass. **Run `validateTemplate` over your stored templates once after the update:** one that is refused now has to be saved again without the part that is named.
 - **Tests:** run `docgenTemplateContractCases` over your adapter with your own tagged template and the six hostile kinds (`DOCGEN_HOSTILE_TEMPLATES`).
 
 ## 7fj. Debian 12's fixed packages in your runtime images (CVE-2026-124851, CVE-2025-6020, CVE-2026-109518; R1-D-319)
