@@ -20,16 +20,21 @@ locals {
   # policy: its copies are deleted once promoted. Under the platform key, or a named tenant key.
   quarantine_key = var.quarantine_key_id != "" ? var.quarantine_key_id : var.key_id
 
+  # PR-UDF-169 (R1-D-717; question #390, IPB-01 §01.4.7): the TRANSIENT bucket of `contracts`
+  # BUCKET_CLASSES, for regulated files that live for 1 to 30 days. Only with the owner's decision for
+  # the product. No lock and no copy; the STORAGE adapter writes each file under its tenant's own key.
+  transient_names = var.transient_decision == "" ? {} : { TRANSIENT = "${var.name}-transient" }
+
   # Every bucket, keyed by its location: the five classes, QUARANTINE, then the compartments. The
   # class keys are unchanged, so adding QUARANTINE or compartments never moves an existing bucket.
-  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.cmp_names)
+  names      = merge(local.class_names, { QUARANTINE = "${var.name}-quarantine" }, local.transient_names, local.cmp_names)
   locked     = merge(local.locked_classes, { for s, p in local.cmp : s => var.retention_years[p.class] if contains(keys(local.locked_classes), p.class) })
   replicated = concat(local.replicated_classes, keys(local.cmp))
   cmp_key_of = merge(
     { for c in local.classes : c => contains(local.replicated_classes, c) ? var.multi_region_key_id : var.key_id },
     { for s in keys(local.cmp) : s => lookup(var.compartment_key_ids, s, "") },
   )
-  key_of = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key })
+  key_of = merge(local.cmp_key_of, { QUARANTINE = local.quarantine_key }, { for s in keys(local.transient_names) : s => var.key_id })
   # Owner answer #229 (R1-D-338): the days after which a noncurrent QUARANTINE version is deleted.
   quarantine_noncurrent_days = 30
   slot_labels = { for s in keys(local.names) : s => merge(
@@ -88,6 +93,53 @@ resource "google_storage_bucket" "this" {
         days_since_noncurrent_time = lifecycle_rule.value
         send_age_if_zero           = false
       }
+    }
+  }
+  # Question #390 (R1-D-714, R1-D-717; the owner's approval of this deletion policy): the last resort
+  # when the job that ends a file's life stands still. A file goes 31 times 24 hours after it was
+  # written: after the longest life, but perhaps only minutes after it. An older version and an
+  # unfinished upload go after a day. The rule cannot ask for a legal hold: the job copies a held file to REGULATED long before. Google's own
+  # soft delete, seven days by default, is off here: an erased file is gone.
+  dynamic "lifecycle_rule" {
+    for_each = each.key == "TRANSIENT" ? [31] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        age        = lifecycle_rule.value
+        with_state = "LIVE"
+      }
+    }
+  }
+  dynamic "lifecycle_rule" {
+    for_each = each.key == "TRANSIENT" ? [1] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        with_state                 = "ARCHIVED"
+        days_since_noncurrent_time = lifecycle_rule.value
+        send_age_if_zero           = false
+      }
+    }
+  }
+  dynamic "lifecycle_rule" {
+    for_each = each.key == "TRANSIENT" ? [1] : []
+    content {
+      action {
+        type = "AbortIncompleteMultipartUpload"
+      }
+      condition {
+        age = lifecycle_rule.value
+      }
+    }
+  }
+  dynamic "soft_delete_policy" {
+    for_each = each.key == "TRANSIENT" ? [0] : []
+    content {
+      retention_duration_seconds = soft_delete_policy.value
     }
   }
   dynamic "retention_policy" {

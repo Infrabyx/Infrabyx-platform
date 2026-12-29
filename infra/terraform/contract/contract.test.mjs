@@ -79,6 +79,19 @@ describe("@IPB-01-AT-14 output contract", () => {
         expect(q, `${cloud} quarantine.${key}`).toMatch(new RegExp(`^\\s+${key}\\s+=`, "m"));
     });
 
+    it(`${cloud}: the TRANSIENT bucket is off by default and named by a decision (PR-UDF-169)`, () => {
+      expect(BUCKET_CLASSES).toContain(contract.transient_class);
+      expect(contract.bucket_classes).not.toContain(contract.transient_class);
+      for (const mod of ["platform", "object_storage"]) {
+        const vars = readFileSync(join(dir, mod, "variables.tf"), "utf8");
+        const block = vars.slice(vars.indexOf('variable "transient_decision"'));
+        expect(block, `${cloud}/${mod}`).toMatch(/^\s+default\s+= ""$/m);
+      }
+      expect(outputs(join(dir, "object_storage", "outputs.tf"))["transient"]).toContain(
+        'var.transient_decision == "" ? null',
+      );
+    });
+
     const file = join(ROOT, "modules", cloud, "platform", "outputs.tf");
     it.skipIf(!existsSync(file))(`${cloud}: the platform module returns every contract key`, () => {
       const got = outputs(file);

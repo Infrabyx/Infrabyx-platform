@@ -92,6 +92,23 @@ for (const k of doc.keys) {
     errors.push(`${k.key}: bad class ${k.class}`);
   if (k.citation !== undefined && !(k.citation.instrument_ref && k.citation.section))
     errors.push(`${k.key}: citation has instrument_ref and section`);
+  if (
+    k.law_lines !== undefined &&
+    (k.default !== undefined ||
+      k.citation !== undefined ||
+      !Array.isArray(k.law_lines) ||
+      !k.law_lines.length ||
+      !k.law_lines.every((l) => l.from && l.value !== undefined && l.instrument_ref && l.section))
+  )
+    errors.push(
+      `${k.key}: law_lines take the place of default and citation; each has from, value, instrument_ref and section`,
+    );
+  // The committed file holds the first line; the registry hands out the one in force.
+  else if (k.law_lines) {
+    const [l] = k.law_lines;
+    k.default = l.value;
+    k.citation = { instrument_ref: l.instrument_ref, section: l.section, url: l.url };
+  }
   if (k.tighten && !["min", "max", "superset", "subset", true, false].includes(k.tighten))
     errors.push(`${k.key}: bad tighten ${k.tighten}`);
 }
@@ -153,6 +170,20 @@ const defs = doc.keys.map((k) => {
         }
       : {}),
     ...(k.floor !== undefined ? { floor: k.floor } : {}),
+    // Owner answer #395; the registry checks them when it is built.
+    ...(k.law_lines
+      ? {
+          lawLines: k.law_lines.map((l) => ({
+            from: l.from,
+            value: l.value,
+            citation: {
+              instrumentRef: l.instrument_ref,
+              section: l.section,
+              ...(l.url !== undefined ? { url: l.url } : {}),
+            },
+          })),
+        }
+      : {}),
     ...(k.owner !== undefined ? { owner: k.owner } : {}),
     ...(k.checker_role !== undefined ? { checkerRole: k.checker_role } : {}),
     ...(k.checker_levels !== undefined

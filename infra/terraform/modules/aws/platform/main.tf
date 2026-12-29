@@ -130,6 +130,8 @@ module "object_storage" {
   erasure_role_arns = var.erasure_role_arns
   # PR-FBX-59 (R1-D-331): QUARANTINE under the platform key unless a named tenant key is given.
   quarantine_kms_key_arn = var.quarantine_kms_key_arn
+  # PR-UDF-169 (R1-D-717): files that live for days; none without the owner's decision.
+  transient_decision = var.transient_decision
 }
 
 module "dns_cdn_edge" {

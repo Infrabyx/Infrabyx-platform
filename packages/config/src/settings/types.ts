@@ -32,6 +32,14 @@ export interface SettingCheckerLevel {
   checkers?: number;
 }
 
+/** One line of `lawLines`: from this day on the law asks for this value. */
+export interface SettingLawLine {
+  /** `YYYY-MM-DD`, in India. */
+  from: string;
+  value: number;
+  citation: SettingCitation;
+}
+
 export interface SettingDef {
   key: string;
   tier: SettingTier;
@@ -112,6 +120,12 @@ export interface SettingDef {
    * registered `default` unless set. Moving it is a registry change, never a settings write.
    */
   floor?: unknown;
+  /**
+   * `REGULATORY_FLOOR` numbers only: the periods a law has set, oldest first, each with its first day
+   * (India) and its source (owner answer #395). The registry hands out the line in force as `default`
+   * and `citation`; before the first day of all, the first line. A change of the law is one more line.
+   */
+  lawLines?: readonly SettingLawLine[];
   /** The function that answers for the key, such as `FN:CCO` (shown, and told of changes). */
   owner?: string;
   /**

@@ -4,6 +4,15 @@ import { SETTING_DEFS, type SettingKey } from "./registry.generated.js";
 import type { SettingDef } from "./types.js";
 import { definitionErrors } from "./validate.js";
 
+/** The definition as the law stands at `at`: the last of its `lawLines` that has begun (#395). */
+export function inForceAt(def: SettingDef, at: Date): SettingDef {
+  if (!def.lawLines?.length) return def;
+  // India has one offset and no summer time.
+  const day = new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const line = def.lawLines.findLast((l) => l.from <= day) ?? def.lawLines[0]!;
+  return { ...def, default: line.value, citation: line.citation };
+}
+
 export class SettingsRegistry {
   private readonly exact = new Map<string, SettingDef>();
   private readonly patterns: Array<{ re: RegExp; def: SettingDef }> = [];
@@ -21,14 +30,15 @@ export class SettingsRegistry {
     }
   }
 
-  /** The definition for a key, or undefined when unregistered. */
-  find(key: string): SettingDef | undefined {
-    return this.exact.get(key) ?? this.patterns.find((p) => p.re.test(key))?.def;
+  /** The definition for a key as it stands today (or at `at`), or undefined when unregistered. */
+  find(key: string, at: Date = new Date()): SettingDef | undefined {
+    const def = this.exact.get(key) ?? this.patterns.find((p) => p.re.test(key))?.def;
+    return def && inForceAt(def, at);
   }
 
   /** Throws IPB-UX-007 for an unregistered key (IPB-07-36; @IPB-07-AT-05). */
-  require(key: string): SettingDef {
-    const d = this.find(key);
+  require(key: string, at?: Date): SettingDef {
+    const d = this.find(key, at);
     if (!d)
       throw new IpbError("IPB-UX-007", {
         detail: `setting "${key}" is not registered in settings-tree.yaml`,
@@ -42,7 +52,10 @@ export class SettingsRegistry {
   }
 
   all(): SettingDef[] {
-    return [...this.exact.values(), ...this.patterns.map((p) => p.def)];
+    const now = new Date();
+    return [...this.exact.values(), ...this.patterns.map((p) => p.def)].map((d) =>
+      inForceAt(d, now),
+    );
   }
 }
 

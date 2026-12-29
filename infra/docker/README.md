@@ -8,6 +8,7 @@ The container images of the platform's deployables (IPB-01-31, §01.4.8.1; PL6 p
 | `node/Dockerfile`    | The image of every other Node deployable (`apps/reference/api`, `apps/reference/worker`): the same stages, `ENTRYPOINT node --enable-source-maps dist/main.js` |
 | `debian-fixes.sh`    | Debian 12 security fixes the pinned base lacks, installed pinned exactly in every runtime stage before its package managers go (R1-D-319; guide §7fj)          |
 | `temporal-lean.sh`   | Takes the Rust sources and the builds for other systems of `@temporalio/core-bridge` out of an image, after `pnpm deploy` (R1-D-731; guide §7or)               |
+| `lean-root.sh`       | The root of a runtime image: Node.js and six Debian packages, copied to an empty image; stops when a native part needs more (R1-D-734; guide §7ou)             |
 | `healthcheck.mjs`    | The image `HEALTHCHECK`: the app's own `/health/live` on its port                                                                                              |
 | `image.e2e.test.mjs` | `@IPB-01-AT-15` on built images (`IPB_IMAGES="<image> …" pnpm images:test`)                                                                                    |
 | `trivyignore.yaml`   | Trivy waivers, each with a statement, a reason and an expiry                                                                                                   |
@@ -25,6 +26,8 @@ docker run --read-only --tmpfs /tmp --tmpfs /app/.next/cache:uid=10001 --cap-dro
 ```
 
 The runtime runs as UID 10001 with the code owned by root (readable, never writable), on a read-only root filesystem. The only writable paths, `/tmp` and (Next.js only) `.next/cache`, are empty volumes in Compose and the Helm chart. Environment variables are the app's `.env.example` keys; in staging and above secrets come through the SECRETS port, never the environment (IPB-02-28).
+
+There is no shell in these images. How to look into a running container: guide §7ou.
 
 ## Probes
 

@@ -862,6 +862,82 @@ describe("PL5 website keys (PL5 plan §8)", () => {
     ])
       expect(def(k)).toMatchObject({ locked: true, default: true });
   });
+  it("@IPB-05-AT-14 the periods of an intermediary are locked to the rule as amended (PR-LD-60)", () => {
+    for (const [k, value] of [
+      ["ack_hours", 24],
+      ["resolve_days", 7],
+      ["removal_hours", 36],
+    ] as const)
+      expect(def(`pol.grievance.intermediary_${k}`)).toMatchObject({
+        locked: true,
+        default: value,
+      });
+  });
+
+  it("@IPB-05-AT-14 an order and a private picture: 3 and 2 hours, shorter but never longer (#395)", async () => {
+    const { svc } = setup();
+    const ctx = ctxFor(["ORG_OWNER"]);
+    for (const [k, hours, section] of [
+      ["order", 3, "Rule 3(1)(d)"],
+      ["urgent_removal", 2, "Rule 3(2)(b)"],
+    ] as const) {
+      const key = `pol.grievance.intermediary_${k}_hours` as const;
+      const d = def(key);
+      expect(d).toMatchObject({ class: "REGULATORY_FLOOR", tier: "PLATFORM", default: hours });
+      expect(d.citation?.section).toBe(section);
+      expect(d.lawLines?.map((l) => [l.from, l.value])).toEqual([["2026-02-20", hours]]);
+      expect(await svc.get(ctx, key)).toBe(hours);
+      const at = (value: number) =>
+        resolve(d, [{ key, tier: "PLATFORM", scopeId: null, value, version: 1 }]).value;
+      expect([at(1), at(hours + 1)]).toEqual([1, hours]);
+    }
+  });
+
+  it("a change of the law is one more line, in force from its first day in India", async () => {
+    const line = (from: string, value: number) => ({
+      from,
+      value,
+      citation: { instrumentRef: "Example Rules", section: `Rule 1 from ${from}` },
+    });
+    const key = "x.law.reply_hours";
+    const d = {
+      key,
+      tier: "TENANT",
+      type: "int",
+      default: 36,
+      locked: false,
+      class: "REGULATORY_FLOOR",
+      tighten: "max",
+      citation: line("", 36).citation,
+      lawLines: [line("2026-01-01", 36), line("2026-06-01", 3)],
+      userOverride: false,
+      change: ["ORG_OWNER"],
+      mc: false,
+      source: "test",
+    } satisfies SettingDef;
+    const registry = new SettingsRegistry([d]);
+    const at = (t: string) => registry.require(key, new Date(t));
+    expect(at("2020-01-01T00:00:00Z").default).toBe(36);
+    expect(at("2026-05-31T18:29:59Z").default).toBe(36);
+    expect(at("2026-05-31T18:30:00Z")).toMatchObject({
+      default: 3,
+      citation: { section: "Rule 1 from 2026-06-01" },
+    });
+    // What was stored under the earlier line does not carry on past it.
+    const stored = [{ key, tier: "TENANT", scopeId: "t", value: 24, version: 1 }] as const;
+    expect(resolve(at("2026-05-01T00:00:00Z"), stored).value).toBe(24);
+    expect(resolve(at("2026-06-02T00:00:00Z"), stored).value).toBe(3);
+
+    const bad = (over: Partial<SettingDef>) => () => new SettingsRegistry([{ ...d, ...over }]);
+    expect(bad({ lawLines: [] })).toThrow(/1 to 50/);
+    expect(bad({ lawLines: [line("2026-06-01", 3), line("2026-01-01", 36)] })).toThrow(/begins/);
+    expect(bad({ lawLines: [line("2026-02-30", 36)] })).toThrow(/YYYY-MM-DD/);
+    expect(bad({ lawLines: [line("2026-01-01", 36.5)] })).toThrow(/value/);
+    expect(bad({ floor: 36 })).toThrow(/place of floor/);
+    expect(bad({ default: 48 })).toThrow(/default/);
+    expect(bad({ class: "COMMERCIAL" })).toThrow(/REGULATORY_FLOOR numbers/);
+  });
+
   it("never lets a lower tier loosen contrast, the Lighthouse floor or the consent cookie lifetime", () => {
     expect(tightenError(def("brand.contrast.min_text"), 4.5, 4)).toMatch(/raised/);
     expect(tightenError(def("a11y.ci.lighthouse_min"), 95, 90)).toMatch(/raised/);

@@ -8,8 +8,13 @@ import {
 } from "./storage.js";
 
 describe("PR-UDF-066: named keys in QUARANTINE", () => {
-  it("allows QUARANTINE, CONFIDENTIAL and REGULATED only", () => {
-    expect([...NAMED_KEY_CLASSES].sort()).toEqual(["CONFIDENTIAL", "QUARANTINE", "REGULATED"]);
+  it("allows QUARANTINE, CONFIDENTIAL, REGULATED and TRANSIENT (PR-UDF-169) only", () => {
+    expect([...NAMED_KEY_CLASSES].sort()).toEqual([
+      "CONFIDENTIAL",
+      "QUARANTINE",
+      "REGULATED",
+      "TRANSIENT",
+    ]);
     expect(storageKeyRefStatusRefusal("tnt_a", "lender:a", "QUARANTINE")).toEqual({});
     for (const cls of ["AUDIT", "GENERAL", "PUBLIC_ASSETS"] as const)
       expect(storageKeyRefStatusRefusal("tnt_a", "lender:a", cls)).toEqual({
