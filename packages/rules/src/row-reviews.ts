@@ -11,20 +11,47 @@ import {
 } from "@infrabyx/contracts/ports";
 import { canonicalDigest } from "@infrabyx/crypto";
 
+/** A condition with the declaration of everything it names. */
+function condition(body: RuleSetBody, when: string) {
+  const words = new Set(when.match(/[A-Za-z_][A-Za-z0-9_]*/g));
+  return {
+    when,
+    inputs: body.inputs.filter((i) => words.has(i.name)),
+    parameters: (body.parameters ?? []).filter((p) => words.has(p.name)),
+  };
+}
+
 /**
- * What a reviewer reads: the row, and the declaration of every input, parameter and output it names.
- * Its help key is not law, and neither are the other rows, so a change of those keeps the review.
+ * The row's own law: the row, the declaration of every input, parameter and output it names, and how
+ * the table answers. Its help key is not law.
  */
 export function rowFingerprint(body: RuleSetBody, rowId: string): string {
   const row = body.rows.find((r) => r.id === rowId);
   if (!row) throw new IpbError("IPB-RULE-001", { detail: `there is no row ${rowId}` });
   const { help_key: _, ...law } = row;
-  const words = new Set(row.when.match(/[A-Za-z_][A-Za-z0-9_]*/g));
   return canonicalDigest({
     row: law,
-    inputs: body.inputs.filter((i) => words.has(i.name)),
-    parameters: (body.parameters ?? []).filter((p) => words.has(p.name)),
+    hit: body.hit_policy,
+    ...condition(body, row.when),
     outputs: body.outputs.filter((o) => Object.hasOwn(row.then, o.name)),
+  });
+}
+
+/**
+ * Reviewed rows of a `first` table that keep their review from `was` to `is`, but may answer cases that
+ * a row before them took in `was`, because that row is gone, stands later or has another condition.
+ * The review of a row does not fall with another row, so the people who publish the table are told.
+ */
+export function widenedRows(was: RuleSetBody, is: RuleSetBody): string[] {
+  if (is.hit_policy !== "first" || was.hit_policy !== "first") return [];
+  const conditions = (b: RuleSetBody) => b.rows.map((r) => canonicalDigest(condition(b, r.when)));
+  const [then, now] = [conditions(was), conditions(is)];
+  const old = new Map(was.rows.map((r, i) => [r.id, i]));
+  return is.rows.flatMap((r, i) => {
+    const o = r.review ? old.get(r.id) : undefined;
+    if (o === undefined || rowFingerprint(was, r.id) !== rowFingerprint(is, r.id)) return [];
+    const before = new Set(now.slice(0, i));
+    return then.slice(0, o).every((c) => before.has(c)) ? [] : [r.id];
   });
 }
 
@@ -80,6 +107,7 @@ export function reviewFacts(m: RowReviewInput, today: string) {
 
 export interface ReviewRow {
   id: string;
+  rule_set_id: string;
   row_id: string;
   fingerprint: string;
   state: RowReview["state"];
@@ -91,12 +119,15 @@ export interface ReviewRow {
   kept_at: string;
   approval_id: string;
   entered_by: string;
+  entered_at: Date;
   released_at: Date | null;
   ended_by: string | null;
+  replaced_by: string | null;
   end_reason: string | null;
 }
-export const REVIEW_COLUMNS = `id, row_id, fingerprint, state, reviewer, qualification, enrolment,
-  reviewed_on::text, good_until::text, kept_at, approval_id, entered_by, released_at, ended_by, end_reason`;
+export const REVIEW_SELECT = `select v.id, v.rule_set_id, v.row_id, v.fingerprint, v.state, v.reviewed_on::text, v.good_until::text, v.approval_id, v.entered_by, v.entered_at, v.released_at,
+    v.ended_by, v.replaced_by, p.reviewer, p.qualification, p.enrolment, p.kept_at, p.end_reason
+  from rules.row_review v join rules.row_reviewer p on p.review_id = v.id`;
 
 export const reviewOf = (r: ReviewRow, same: boolean): RowReview => ({
   id: r.id,
@@ -114,6 +145,7 @@ export const reviewOf = (r: ReviewRow, same: boolean): RowReview => ({
   enteredBy: r.entered_by,
   releasedAt: r.released_at?.toISOString() ?? null,
   endedBy: r.ended_by,
+  replacedBy: r.replaced_by,
   endReason: r.end_reason,
 });
 
@@ -134,16 +166,20 @@ export async function standingReviews(
   zone: string,
 ): Promise<Map<string, { id: string; goodUntil: string }>> {
   if (!rowIds.length) return new Map();
-  const r = await tx.query<{ id: string; row_id: string; fingerprint: string; until: string }>(
+  const r = await tx.query<{
+    id: string;
+    row_id: string;
+    fingerprint: string;
+    until: string;
+  }>(
     `select id, row_id, fingerprint, good_until::text as until from rules.row_review
       where rule_set_id = $1 and row_id = any($2::text[]) and state = 'released'
         and good_until >= (now() at time zone $3)::date`,
     [ruleSetId, rowIds, zone],
   );
-  const prints = new Map(rowIds.map((id) => [id, rowFingerprint(body, id)]));
   return new Map(
     r.rows
-      .filter((x) => prints.get(x.row_id) === x.fingerprint)
+      .filter((x) => rowFingerprint(body, x.row_id) === x.fingerprint)
       .map((x) => [x.row_id, { id: x.id, goodUntil: x.until }]),
   );
 }

@@ -375,6 +375,8 @@ export interface RowReview extends Omit<RowReviewInput, "version" | "ruleSetId">
   enteredBy: string;
   releasedAt: string | null;
   endedBy: string | null;
+  /** The review that took its place; null when a person ended it, with `endReason`. */
+  replacedBy: string | null;
   endReason: string | null;
 }
 

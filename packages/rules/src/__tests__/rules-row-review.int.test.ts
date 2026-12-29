@@ -187,7 +187,83 @@ describe("the review of one row (PR-LD-58)", () => {
     // A review that was taken back before its release cannot be released.
     const third = await svc.enterRowReview(maker, said(id, v));
     await svc.endRowReview(maker, third.id, "a wrong date");
-    expect(await code(run(checker, third.approvalId))).toBe("IPB-RULE-003");
+    expect((await approvals.get(maker, third.approvalId)).state).toBe("cancelled");
+    expect(
+      (await svc.rowReviews(maker, id)).reviews.map((r) => [r.replacedBy, r.endReason]),
+    ).toEqual([
+      [null, "a wrong date"],
+      [null, "the law has changed"],
+      [second, null],
+    ]);
+  });
+
+  it("an older review never comes back after a newer one or after an ending", async () => {
+    const id = await create("ld.sgn.older");
+    const v = await put(id, body());
+    const old = await svc.enterRowReview(maker, said(id, v));
+    const older = await svc.enterRowReview(maker, { ...said(id, v), goodUntil: dayIn(5) });
+    const now = await release({ ...said(id, v), goodUntil: dayIn(60) });
+    expect(await code(run(checker, older.approvalId))).toBe("IPB-RULE-003");
+    expect((await ask(id, "deed")).rowReviews).toMatchObject([{ id: now, goodUntil: dayIn(60) }]);
+    await svc.endRowReview(maker, now, "Asha Example has changed her opinion");
+    expect(await code(run(checker, old.approvalId))).toBe("IPB-RULE-003");
+    expect((await ask(id, "deed")).reason).toBe("row_not_reviewed");
+    // Entered after the ending, it is a new word.
+    await release(said(id, v));
+    expect((await ask(id, "deed")).outcome).toBe("MATCHED");
+  });
+
+  it("two reviews of one row released at once: one after the other, and one stands", async () => {
+    const id = await create("ld.sgn.race");
+    const v = await put(id, body());
+    const ids = [
+      await svc.enterRowReview(maker, said(id, v)),
+      await svc.enterRowReview(maker, said(id, v)),
+    ];
+    for (const r of ids) await approvals.decide(checker, r.approvalId, "approve");
+    await db.admin.query(
+      "update tenancy.approval_request set delay_until = now() - interval '1 minute' where id = any($1)",
+      [ids.map((r) => r.approvalId)],
+    );
+    const codes = await Promise.all(ids.map((r) => code(approvals.execute(checker, r.approvalId))));
+    expect([null, "IPB-RULE-003"]).toContain(codes[0]);
+    expect(codes[1]).toBeNull();
+    const { reviews } = await svc.rowReviews(maker, id);
+    expect(reviews.filter((r) => r.state === "released").map((r) => r.id)).toEqual([ids[1]!.id]);
+  });
+
+  it("who releases the table is told when a reviewed row takes over cases of an earlier one", async () => {
+    const id = await create("ld.sgn.before");
+    const rest = (f: (b: RuleSetBody) => void = () => undefined) => {
+      const b = body();
+      b.rows = [
+        b.rows[0]!,
+        { id: "rest", when: "true", then: { effect: "ELECTRONIC" }, verify: false, review: true },
+      ];
+      f(b);
+      return b;
+    };
+    const v = await put(id, rest());
+    await release(said(id, v, "rest"));
+    const told = async (f: (b: RuleSetBody) => void) => {
+      const { version } = await svc.saveDraft(maker, id, rest(f));
+      const { approvalId } = await svc.publish(maker, id, version);
+      const { summary } = await approvals.get(maker, approvalId);
+      await approvals.cancel(maker, approvalId);
+      await svc.reopen(maker, id, version);
+      return summary;
+    };
+    const line = /may now answer cases that an earlier row took: rest$/;
+    const more = { id: "more", when: `kind == "gift"`, then: { effect: "PAPER" }, verify: false };
+    expect(await told((b) => b.rows.unshift(more))).not.toMatch(line);
+    expect(await told((b) => (b.rows[0]!.then = { effect: "NONE" }))).not.toMatch(line);
+    expect(await told((b) => b.rows.shift())).toMatch(line);
+    expect(await told((b) => b.rows.reverse())).toMatch(line);
+    expect(await told((b) => (b.rows[0]!.when = `kind == "wills"`))).toMatch(line);
+    // A row that is written anew without the word is counted, whatever its id.
+    expect(await told((b) => (b.rows[1] = { ...more, id: "rest2" }))).toMatch(
+      /0 of 2 rows need a review, before 1 of 2/,
+    );
   });
 
   it("simulate, project and collect hold a row back as well", async () => {
@@ -251,12 +327,27 @@ describe("the review of one row (PR-LD-58)", () => {
     expect((await ask(ruleSetId, "deed")).outcome).toBe("MATCHED");
     expect(await code(svc.rowReviews(maker, ruleSetId))).toBeTruthy();
     expect(await code(svc.endRowReview(maker, r.id, "not mine to end"))).toBeTruthy();
+    const seen = await db.kernel.read(maker, async (tx) => [
+      (await tx.query("select id from rules.row_review where id = $1", [r.id])).rows.length,
+      (await tx.query("select reviewer from rules.row_reviewer where review_id = $1", [r.id])).rows
+        .length,
+    ]);
+    expect(seen).toEqual([1, 0]);
   });
 
   it("the database keeps what a review says, and the ledger names no reviewer", async () => {
     const id = await create("ld.sgn.db");
     const v = await put(id, body());
     const r = await release(said(id, v));
+    await expect(
+      db.kernel.mutate(
+        maker,
+        (tx) => tx.query("update rules.row_reviewer set reviewer = 'Somebody Else'"),
+        {
+          action: "x.y",
+        },
+      ),
+    ).rejects.toThrow(/permission denied/);
     for (const set of [
       "good_until = good_until + 1",
       "fingerprint = repeat('0', 64)",
@@ -266,6 +357,7 @@ describe("the review of one row (PR-LD-58)", () => {
       await expect(
         db.admin.query(`update rules.row_review set ${set} where id = $1`, [r]),
       ).rejects.toThrow();
+    await svc.endRowReview(maker, r, "Asha Example has withdrawn it");
     const ledger = await db.admin.query(
       "select count(*)::int as n from audit.ledger where row_to_json(ledger)::text like '%Asha%'",
     );
@@ -288,5 +380,6 @@ describe("the review of one row (PR-LD-58)", () => {
     expect(change((x) => (x.rows[1]!.citation = "Test Act 2013, s. 4"))).toBe(false);
     expect(change((x) => (x.rows[1]!.then = { effect: "PAPER" }))).toBe(false);
     expect(change((x) => (x.inputs[1]!.type = "number"))).toBe(false);
+    expect(change((x) => (x.hit_policy = "collect"))).toBe(false);
   });
 });

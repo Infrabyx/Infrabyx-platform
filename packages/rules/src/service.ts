@@ -61,6 +61,7 @@ import { internalEvent } from "@infrabyx/config/events";
 import { canonicalDigest, FIELD_ALG, newId, sha256Hex, type SecretKey } from "@infrabyx/crypto";
 import {
   APPROVAL_ESCALATION_HOURS,
+  ConflictError,
   DEFAULT_PLATFORM_CHECKERS,
   DEFAULT_TENANT_CHECKERS,
   NotFoundError,
@@ -80,12 +81,13 @@ import {
   dayNow,
   line,
   personOnly,
-  REVIEW_COLUMNS,
+  REVIEW_SELECT,
   reviewedRows,
   reviewFacts,
   reviewOf,
   rowFingerprint,
   standingReviews,
+  widenedRows,
   type ReviewRow,
 } from "./row-reviews.js";
 
@@ -769,24 +771,25 @@ export class RulesService implements RulesPort {
           summary: `Release the review of row ${input.rowId} of ${set.key} (read in v${v.version}), good until ${f.goodUntil}`,
         });
         await tx.query(
-          `insert into rules.row_review (id, tenant_id, rule_set_id, row_id, fingerprint, reviewer,
-             qualification, enrolment, reviewed_on, good_until, kept_at, approval_id, entered_by)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, $12, $13)`,
+          `insert into rules.row_review (id, tenant_id, rule_set_id, row_id, fingerprint, reviewed_on,
+             good_until, approval_id, entered_by, entered_at)
+           values ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9, clock_timestamp())`,
           [
             id,
             ctx.tenantId,
             set.id,
             input.rowId,
             fingerprint,
-            f.reviewer,
-            f.qualification,
-            f.enrolment,
             f.reviewedOn,
             f.goodUntil,
-            f.keptAt,
             approvalId,
             ctx.principal.id,
           ],
+        );
+        await tx.query(
+          `insert into rules.row_reviewer (review_id, tenant_id, reviewer, qualification, enrolment, kept_at)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [id, ctx.tenantId, f.reviewer, f.qualification, f.enrolment, f.keptAt],
         );
         await this.o.audit.record(tx, {
           action: "rules.row_review.enter",
@@ -826,12 +829,25 @@ export class RulesService implements RulesPort {
       });
     if (r.good_until < (await dayNow(tx, SCHEDULE_ZONE)))
       throw new IpbError("IPB-RULE-003", { detail: "the last day of the row review has passed" });
+    // An older review never takes the place of a newer one, nor of an ending that came after it: the
+    // person who ended the review of this row knew something that the older one does not say.
+    const newer = await tx.query(
+      `select 1 from rules.row_review where rule_set_id = $1 and row_id = $2 and fingerprint = $3
+          and id <> $4 and released_at is not null
+          and (entered_at > $5 or (state = 'ended' and replaced_by is null and ended_at > $5)) limit 1`,
+      [r.rule_set_id, r.row_id, r.fingerprint, id, r.entered_at],
+    );
+    if (newer.rows.length)
+      throw new IpbError("IPB-RULE-003", {
+        detail: "a later review of this row was released or ended since; enter a new one",
+        meta: { row_review_id: id },
+      });
     const before = await tx.query<{ id: string }>(
       `update rules.row_review
-          set state = 'ended', ended_by = $4, ended_at = now(), end_reason = 'replaced by a new review'
+          set state = 'ended', ended_by = $4, ended_at = clock_timestamp(), replaced_by = $5
         where rule_set_id = $1 and row_id = $2 and fingerprint = $3 and state = 'released'
         returning id`,
-      [r.rule_set_id, r.row_id, r.fingerprint, tx.ctx.principal.id],
+      [r.rule_set_id, r.row_id, r.fingerprint, tx.ctx.principal.id, id],
     );
     await tx.query(
       `update rules.row_review set state = 'released', released_at = now() where id = $1`,
@@ -857,17 +873,30 @@ export class RulesService implements RulesPort {
         if (r.state === "ended")
           throw new IpbError("IPB-RULE-003", { detail: "the row review has ended" });
         await tx.query(
-          `update rules.row_review set state = 'ended', ended_by = $2, ended_at = now(), end_reason = $3
+          `update rules.row_review set state = 'ended', ended_by = $2, ended_at = clock_timestamp()
             where id = $1`,
-          [id, ctx.principal.id, why],
+          [id, ctx.principal.id],
         );
+        await tx.query("update rules.row_reviewer set end_reason = $2 where review_id = $1", [
+          id,
+          why,
+        ]);
+        // The reason is a person's own words, so it stays out of the ledger.
         await this.o.audit.record(tx, {
           action: "rules.row_review.end",
           resourceType: "row_review",
           resourceId: id,
           before: { state: r.state },
-          after: { state: "ended", reason: why },
+          after: { state: "ended" },
         });
+        // Nobody should still be asked to release it. Who may not withdraw the request leaves it: it
+        // releases nothing any more.
+        if (r.state === "waiting")
+          await this.o.approvals
+            .cancelIn(tx, r.approval_id, "the review of the row was ended")
+            .catch((e: unknown) => {
+              if (!(e instanceof IpbError) && !(e instanceof ConflictError)) throw e;
+            });
       },
       { action: "rules.row_review.end" },
     );
@@ -895,8 +924,7 @@ export class RulesService implements RulesPort {
         ? await standingReviews(tx, ruleSetId, v.body, need, SCHEDULE_ZONE)
         : new Map<string, unknown>();
       const r = await tx.query<ReviewRow>(
-        `select ${REVIEW_COLUMNS} from rules.row_review where rule_set_id = $1
-          order by entered_at desc, id desc`,
+        `${REVIEW_SELECT} where v.rule_set_id = $1 order by v.entered_at desc, v.id desc`,
         [ruleSetId],
       );
       return {
@@ -906,13 +934,18 @@ export class RulesService implements RulesPort {
     });
   }
 
-  private async loadReview(tx: Tx, id: string): Promise<ReviewRow & { rule_set_id: string }> {
-    const r = await tx.query<ReviewRow & { rule_set_id: string }>(
-      `select rule_set_id, ${REVIEW_COLUMNS} from rules.row_review where id = $1 for update`,
-      [id],
+  /** Under one lock per rule set: two reviews of one row are released or ended one after the other. */
+  private async loadReview(tx: Tx, id: string): Promise<ReviewRow> {
+    const of = await tx.query<{ rule_set_id: string }>(
+      "select rule_set_id from rules.row_review where id = $1 and tenant_id = $2",
+      [id, tx.ctx.tenantId],
     );
-    if (!r.rows[0]) throw new NotFoundError("row review");
-    return r.rows[0];
+    if (!of.rows[0]) throw new NotFoundError("row review");
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `rules.row_review:${of.rows[0].rule_set_id}`,
+    ]);
+    const r = await tx.query<ReviewRow>(`${REVIEW_SELECT} where v.id = $1`, [id]);
+    return r.rows[0]!;
   }
 
   // Parameter schedules (PR-LDC-57, R1-D-146, R1-D-175): platform-owned, versioned and cited
@@ -2398,10 +2431,20 @@ function publishSummary(key: string, v: VersionRow, current: VersionRow | null):
   const removed = [...before.keys()].filter((k) => !after.has(k)).length;
   const changed = [...after].filter(([k, d]) => before.has(k) && before.get(k) !== d).length;
   const free = v.body.rows.filter((r) => !r.review).map((r) => r.id);
-  const freed = reviewedRows(current.body).filter((id) => free.includes(id)).length;
+  const [was, is] = [reviewedRows(current.body), reviewedRows(v.body).length];
+  const wider = widenedRows(current.body, v.body);
+  const some =
+    wider.length > 5
+      ? `${wider.slice(0, 5).join(", ")} and ${wider.length - 5} more`
+      : wider.join(", ");
+  const freed = was.filter((id) => free.includes(id)).length;
   return (
     `Publish ${key} v${v.version} replacing v${current.version} (+${added} −${removed} ~${changed} rows)` +
-    (freed ? `; ${freed} rows no longer need a review` : "")
+    (was.length || is
+      ? `; ${is} of ${v.body.rows.length} rows need a review, before ${was.length} of ${current.body.rows.length}`
+      : "") +
+    (freed ? `; ${freed} rows no longer need a review` : "") +
+    (wider.length ? `; may now answer cases that an earlier row took: ${some}` : "")
   );
 }
 

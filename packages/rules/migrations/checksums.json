@@ -5,5 +5,5 @@
   "0004_rule_set_purpose.sql": "979ffa30e732d2bb2ee64edcf92fd4ac3c267dd5f0c16d3d0cf20dfa8a7b02f4",
   "0005_parameter_schedule.sql": "00795200103bd2f665adacb056d52db235370e7efe233b23286bd23a89648260",
   "0006_workspace_erasure.sql": "870676deab76bd5cccd9003c0386250ad1326ae27dcec7eb088eead2d4ea479f",
-  "0007_row_review.sql": "1aae5414e27f10d564018e99cbe798dc08fd1d96d6d8c810c84b79b4138be97f"
+  "0007_row_review.sql": "79e457cb666b0a751dd1092f0326c37f06c2fcead4843ccfe8db561c27fef598"
 }
