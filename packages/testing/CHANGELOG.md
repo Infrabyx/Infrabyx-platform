@@ -1,5 +1,26 @@
 # @infrabyx/testing
 
+## 1.85.0
+
+### Minor Changes
+
+- 4c007b3: `ExperianBureau`, `EquifaxBureau`, `CrifBureau` and `creditBureaus`: the frame of a credit bureau, whose interface the lender brings as a `BureauDialect`. All off. The record of a pull now names its `bureau` (R1-D-759; guide §7ps).
+- 4c007b3: The KYC router takes the workspace's choice (`chosen`, `takenBy`). An answer of a vendor that is not JSON is refused without its text, in every adapter. `CashfreeKyc`: a second check of a PAN, a face and a photo, off (`int.kyc.cashfree.enabled`) and unproven (R1-D-758; guide §7pr).
+
+### Patch Changes
+
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [4c007b3]
+- Updated dependencies [b92377b]
+  - @infrabyx/config@1.58.0
+  - @infrabyx/fakes@1.38.0
+  - @infrabyx/contracts@1.119.0
+  - @infrabyx/audit@1.17.8
+  - @infrabyx/seed@1.8.10
+  - @infrabyx/tenancy@1.63.1
+  - @infrabyx/crypto@1.30.1
+
 ## 1.84.0
 
 ### Minor Changes

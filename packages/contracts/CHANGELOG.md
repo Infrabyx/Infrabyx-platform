@@ -1,5 +1,12 @@
 # @infrabyx/contracts
 
+## 1.119.0
+
+### Minor Changes
+
+- 4c007b3: The KYC router takes the workspace's choice (`chosen`, `takenBy`). An answer of a vendor that is not JSON is refused without its text, in every adapter. `CashfreeKyc`: a second check of a PAN, a face and a photo, off (`int.kyc.cashfree.enabled`) and unproven (R1-D-758; guide §7pr).
+- b92377b: `amountInWords` and `numberInWords` (`@infrabyx/contracts/amount-words`), and `tallyFile`, a file of vouchers that a person imports into TallyPrime (R1-D-763, R1-D-764; guide §7pt, §7pu). It posts nothing.
+
 ## 1.118.0
 
 ### Minor Changes
