@@ -101,6 +101,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
+- **Release run 839** (52455041775; version PR [#888](https://github.com/Infrabyx/infrabyx-platform/pull/888), `2925e60`): BOM of 979 components signed, 23 packages attested (log entries 4620224601 to 4620258647), checksums equal, 23 of 23. No migration, no
+  setting. The notes for the products answer the new requests of 29 December.
+- **The owner's order of 29 December** (R1-D-709): Keycloak 26.8.4-2 as soon as it is allowed, PR-LD-55, #379 and #384, the other requests, then
+  #381 with the next versions of both documents. The products keep their old copies of the specifications.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
