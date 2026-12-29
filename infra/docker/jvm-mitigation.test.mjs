@@ -125,7 +125,7 @@ describe("@IPB-01-AT-15 JVM mitigation for CVE-2026-114938 (R1-D-192): definitio
     ).toBe(false);
     // The mitigation stays (defence in depth, the owner's order of 19 Nov) on the fixed base.
     expect(read(KC, "Dockerfile")).toContain(
-      "keycloak/keycloak:26.8.2-5@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406",
+      "keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165",
     );
   });
 });
