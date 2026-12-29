@@ -20,8 +20,9 @@ The lender gives a certificate. The archive becomes one file `<archive>.zip.cms`
 - **Form:** CMS `AuthEnvelopedData` (RFC 5083, RFC 5084): the file under a new AES-256-GCM key, and that key under the certificate by RSA-OAEP with SHA-256 (RFC 8017), 3072 bits or more. **The lender opens it with OpenSSL 3 and needs no program of the platform:** `openssl cms -decrypt -binary -inform DER -in a.zip.cms -inkey lender.key -out a.zip`. This was tried with OpenSSL 3.0.
 - **No new dependency:** `node:crypto` has both ciphers; the envelope is written in `@infrabyx/crypto`, which reads ASN.1 today and gets a small writer for it.
 - **Why not OpenPGP:** it waits for the pilot, by the owner's order. CMS uses the certificate that a bank's IT has already.
-- **Why it needs care:** a lost key makes every delivered archive unreadable, for the lender and for us. So the certificate is registered with the approval of two people, its fingerprint is confirmed by the lender by another way, the canary is encrypted too and the lender confirms that it opens, and the platform keeps its own copy of the archive as today.
+- **Why it needs care:** a lost key makes every delivered archive unreadable, for the lender and for us. So the certificate is registered with the approval of two people, its fingerprint is confirmed by the lender by another way, a sealed test file is written and the lender confirms that it opens, and the platform keeps its own copy of the archive as today.
 - **Changed while building:** the lender proves that the test file opens with a code that is only in that file, not with a word of "yes". The platform's own copy ends after its days as today, so it is no way back after a lost key.
+- **The canary stays as it is:** it holds only a time. The file `<archive>.<first 16 digits of the fingerprint>.zip.cms` names its certificate.
 - **The restore test** (part 1) can then only compare the SHA-256 of the encrypted file, because we cannot open it.
 
 ## C. Azure Blob, Google Cloud Storage and SharePoint (part 5)

@@ -55,7 +55,8 @@ language plpgsql as $$
 declare
   wanted text;
 begin
-  if new.state in ('delivering', 'delivered') then
+  -- From the request on, so that an app of an older release leaves no request that nobody can finish.
+  if new.state in ('requested', 'delivering', 'delivered') then
     select t.seal_fingerprint into wanted from export.storage_target t where t.id = new.target_id;
     if new.sealed_fingerprint is distinct from wanted then
       raise exception 'this storage target takes only files sealed for its certificate'

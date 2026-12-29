@@ -676,6 +676,12 @@ function runnableState(j: {
 }
 
 /** A code of the IPB form, or the generic one. */
+/** The `meta.reason` of a refusal, for the ledger; nothing of another error. */
+function reasonOf(e: unknown): { reason?: string } {
+  const reason = e instanceof IpbError ? e.meta?.reason : undefined;
+  return typeof reason === "string" ? { reason } : {};
+}
+
 function codeOf(e: unknown): string {
   const code = (e as { code?: unknown }).code;
   return typeof code === "string" && /^[A-Z]{2,5}-[A-Z]{2,6}-\d{3}$/.test(code)
@@ -3035,9 +3041,13 @@ export class ExportService {
             secretRef: input.secretRef ?? null,
             ...(seal ? { sealFingerprint: seal.fingerprint } : {}),
           },
+          // How the files arrive stands first, and the name in quotes: a name is free text, and could
+          // say "sealed" of a target that is not.
           summary:
-            `Register the ${input.purpose} storage target ${input.name} (${input.adapter}) for ${classes.join(", ")}` +
-            (seal ? `, sealed for the certificate with SHA-256 ${seal.fingerprint}` : ""),
+            (seal
+              ? `SEALED for the certificate with SHA-256 ${seal.fingerprint}.`
+              : "NOT SEALED: whoever reads this storage reads the files.") +
+            ` Register the ${input.purpose} storage target ${JSON.stringify(input.name)} (${input.adapter}) for ${classes.join(", ")}`,
         });
         await tx.query(
           `insert into export.storage_target
@@ -3257,7 +3267,14 @@ export class ExportService {
     code: string,
   ): Promise<StorageTargetRecord> {
     if (!this.isUser(ctx, EXPORT_DIRECT_ROLE)) throw new IpbError("IPB-EXP-005");
-    const said = sha256Hex(new TextEncoder().encode(code.toLowerCase().replace(/[^0-9a-f]/g, "")));
+    const said = sha256Hex(
+      new TextEncoder().encode(
+        code
+          .toLowerCase()
+          .replace(/^\s*code\s*:/, "")
+          .replace(/[^0-9a-f]/g, ""),
+      ),
+    );
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -3323,7 +3340,7 @@ export class ExportService {
         provider: (active.provider ?? "").toUpperCase().replace(/-/g, "_"),
         region: active.region ?? "IN",
         data_classes_allowed: spec.slice(0, 10),
-        key_mode: active.seal ? "CUSTOMER_CERTIFICATE" : "PROVIDER_MANAGED",
+        key_mode: active.seal ? "CLIENT_SIDE" : "PROVIDER_MANAGED",
         write_once: active.writeOnce !== "NONE",
         connector_certification_version: this.o.release,
       }),
@@ -3411,7 +3428,7 @@ export class ExportService {
             action: "export.delivery.fail",
             resourceType: "archive",
             resourceId: archiveId,
-            after: { target_id: job.target_id, error_code: codeOf(e) },
+            after: { target_id: job.target_id, error_code: codeOf(e), ...reasonOf(e) },
           }),
         { action: "export.delivery.fail" },
       );
@@ -3451,9 +3468,20 @@ export class ExportService {
     const id = newId("edl");
     await tx.query(
       `insert into export.delivery
-         (id, tenant_id, archive_id, target_id, purpose, state, approval_id, requested_by, sha256)
-       values ($1, $2, $3, $4, $5, 'requested', $6, $7, $8)`,
-      [id, tx.ctx.tenantId, archiveId, t.id, t.purpose, approvalId, requestedBy, arc.sha256],
+         (id, tenant_id, archive_id, target_id, purpose, state, approval_id, requested_by, sha256,
+          sealed_fingerprint)
+       values ($1, $2, $3, $4, $5, 'requested', $6, $7, $8, $9)`,
+      [
+        id,
+        tx.ctx.tenantId,
+        archiveId,
+        t.id,
+        t.purpose,
+        approvalId,
+        requestedBy,
+        arc.sha256,
+        t.seal?.fingerprint ?? null,
+      ],
     );
     await this.o.audit.record(tx, {
       action: "export.delivery.request",
@@ -3603,10 +3631,9 @@ export class ExportService {
           "select storage_key, data_class from export.archive where id = $1",
           [d.archiveId],
         );
-        await tx.query(
-          "update export.delivery set state = 'delivering', sealed_fingerprint = $2 where id = $1",
-          [deliveryId, t.seal?.fingerprint ?? null],
-        );
+        await tx.query("update export.delivery set state = 'delivering' where id = $1", [
+          deliveryId,
+        ]);
         const c = await tx.query<{ seal_certificate: string | null }>(
           "select seal_certificate from export.storage_target where id = $1",
           [d.targetId],
@@ -3628,8 +3655,13 @@ export class ExportService {
       { action: "export.delivery.start" },
     );
     const { d, t, arc, certificate } = claim;
-    const path = `${DELIVERY_PREFIX}/${d.archiveId}.zip${t.seal ? ".cms" : ""}`;
+    // The certificate is in a sealed file's name: after a lost key the archive can be sent again, for
+    // a new certificate, to the same storage, where the old file may be locked.
+    const path = `${DELIVERY_PREFIX}/${d.archiveId}${
+      t.seal ? `.${t.seal.fingerprint.slice(0, 16)}.zip.cms` : ".zip"
+    }`;
     let result: { size: number; sha256: string | null } | null = null;
+    let sealed: string | null = null;
     let error: string | null = null;
     try {
       const port = await this.openTarget(t);
@@ -3645,6 +3677,7 @@ export class ExportService {
       if (t.seal) {
         bytes = this.sealed(bytes, certificate as string, t.seal.fingerprint);
         sent = await this.recordSealed(ctx, d, sha256Hex(bytes));
+        sealed = sent[0]!;
       }
       const same = (h: StorageTargetObject | null): h is StorageTargetObject =>
         h !== null && h.size === bytes.length && (h.sha256 === null || sent.includes(h.sha256));
@@ -3656,8 +3689,9 @@ export class ExportService {
         if (storageTargetReason(e) !== "exists") throw e;
         // Delivered before (a crash after the put): the same bytes count, others never.
         const h = await port.head(path);
-        // Without a SHA-256 from the provider a sealed file is ours only if one was sent before.
-        if (!same(h) || (t.seal && h.sha256 === null && sent.length < 2)) throw e;
+        // A sealed file is ours only by its SHA-256: each sealing gives other bytes of one size.
+        if (!same(h) || (t.seal && h.sha256 === null)) throw e;
+        if (t.seal) sealed = h.sha256;
         result = { size: h.size, sha256: h.sha256 };
       }
       const h = await port.head(path);
@@ -3672,9 +3706,9 @@ export class ExportService {
         if (result) {
           await tx.query(
             `update export.delivery set state = 'delivered', delivered_at = now(), path = $2,
-                    remote_size = $3, remote_sha256 = $4
+                    remote_size = $3, remote_sha256 = $4, sealed_sha256 = $5
               where id = $1`,
-            [deliveryId, path, result.size, result.sha256],
+            [deliveryId, path, result.size, result.sha256, sealed],
           );
           await this.o.audit.record(tx, {
             action: "export.delivery.deliver",

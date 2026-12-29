@@ -47,16 +47,19 @@ export interface SealCertificate {
 
 // ---- a small DER writer: definite lengths, as the reader wants them
 
-function tlv(tag: number, ...parts: Uint8Array[]): Buffer {
-  const size = parts.reduce((n, p) => n + p.byteLength, 0);
+const sizeOf = (parts: readonly Uint8Array[]) => parts.reduce((n, p) => n + p.byteLength, 0);
+/** The tag and the length of a value of `size` bytes. */
+function head(tag: number, size: number): Buffer {
   const length: number[] = [];
   if (size < 0x80) length.push(size);
   else {
     for (let n = size; n > 0; n = Math.floor(n / 256)) length.unshift(n % 256);
     length.unshift(0x80 | length.length);
   }
-  return Buffer.concat([Buffer.from([tag, ...length]), ...parts]);
+  return Buffer.from([tag, ...length]);
 }
+const tlv = (tag: number, ...parts: Uint8Array[]): Buffer =>
+  Buffer.concat([head(tag, sizeOf(parts)), ...parts]);
 const sequence = (...parts: Uint8Array[]) => tlv(TAG.SEQUENCE, ...parts);
 const small = (n: number) => tlv(TAG.INTEGER, Buffer.from([n]));
 function oid(dotted: string): Buffer {
@@ -87,6 +90,7 @@ const DATA = oid("1.2.840.113549.1.7.1");
 const AES_256_GCM = oid("2.16.840.1.101.3.4.1.46");
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
+const CHUNK_BYTES = 4 * 1024 * 1024;
 
 function derOf(cert: string | Uint8Array): Uint8Array {
   if (typeof cert !== "string") return cert;
@@ -138,7 +142,6 @@ export function sealForCertificate(
   try {
     const nonce = randomBytes(NONCE_BYTES);
     const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: TAG_BYTES });
-    const body = [cipher.update(bytes), cipher.final()];
     const sealedKey = publicEncrypt(
       { key: c.x509.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
       key,
@@ -149,22 +152,36 @@ export function sealForCertificate(
       OAEP_SHA256,
       tlv(TAG.OCTET_STRING, sealedKey),
     );
-    return sequence(
+    // GCM keeps the length, so every length is known before: the file is written once, in its place,
+    // and never copied as a whole.
+    const size = bytes.byteLength;
+    const content = [
+      DATA,
+      sequence(AES_256_GCM, sequence(tlv(TAG.OCTET_STRING, nonce), small(TAG_BYTES))),
+      head(PRIMITIVE_0, size),
+    ];
+    const receivers = [small(0), tlv(TAG.SET, receiver)];
+    const macSize = 2 + TAG_BYTES;
+    const contentHead = head(TAG.SEQUENCE, sizeOf(content) + size);
+    const inner = sizeOf([...receivers, contentHead, ...content]) + size + macSize;
+    const innerHead = head(TAG.SEQUENCE, inner);
+    const outerHead = head(CONSTRUCTED_0, innerHead.byteLength + inner);
+    const before = Buffer.concat([
+      head(TAG.SEQUENCE, sizeOf([AUTH_ENVELOPED_DATA, outerHead, innerHead]) + inner),
       AUTH_ENVELOPED_DATA,
-      tlv(
-        CONSTRUCTED_0,
-        sequence(
-          small(0),
-          tlv(TAG.SET, receiver),
-          sequence(
-            DATA,
-            sequence(AES_256_GCM, sequence(tlv(TAG.OCTET_STRING, nonce), small(TAG_BYTES))),
-            tlv(PRIMITIVE_0, ...body),
-          ),
-          tlv(TAG.OCTET_STRING, cipher.getAuthTag()),
-        ),
-      ),
-    );
+      outerHead,
+      innerHead,
+      ...receivers,
+      contentHead,
+      ...content,
+    ]);
+    const out = Buffer.alloc(before.byteLength + size + macSize);
+    let at = before.copy(out);
+    for (let i = 0; i < size; i += CHUNK_BYTES)
+      at += cipher.update(bytes.subarray(i, i + CHUNK_BYTES)).copy(out, at);
+    at += cipher.final().copy(out, at);
+    tlv(TAG.OCTET_STRING, cipher.getAuthTag()).copy(out, at);
+    return out;
   } finally {
     key.fill(0);
   }

@@ -4137,12 +4137,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 ### 3.386 Archives that only the lender can open (PR-UDF-166 (3), #384; C-34, R1-D-700)
 
 - **I (somebody at the lender's storage reads an archive):** the file is AES-256-GCM under a new key each time, and that key is under the lender's certificate by RSA-OAEP. The platform keeps neither.
-- **S (a false certificate, so that somebody else reads the archives):** a second ORG_OWNER approves the fingerprint, which the guide has them compare with the lender by another way. The certificate cannot change afterwards: a trigger refuses it, and the sealing compares the fingerprint each time.
+- **S (a false certificate, or none, so that somebody else reads the archives):** the request begins with SEALED and the fingerprint, or with NOT SEALED, and the target's free name stands in quotes after it. A second ORG_OWNER approves the fingerprint, which the guide has them compare with the lender by another way. The certificate cannot change afterwards: a trigger refuses it, and the sealing compares the fingerprint each time.
 - **D (a lost or a false key makes every archive unreadable):** no archive is sealed before the lender has opened a test file and given the code that is only in it. The risk of a key lost later stays with the lender; the guide says so first, in plain words.
 - **T (a changed archive):** the tag of AES-GCM fails and OpenSSL ends with an error. It leaves a false file behind, which the guide tells the lender to delete.
-- **E (an app of an older release sends an archive as it is):** a trigger refuses a delivery to such a target without the certificate's fingerprint.
+- **E (an app of an older release sends an archive as it is):** a trigger refuses a delivery to such a target without the certificate's fingerprint, from its request on.
 - **S (the code is guessed):** 128 random bits, kept only as a SHA-256.
-- **R (what was sent):** the SHA-256 of the sealed file is in the ledger before it leaves. A file that is there already counts only if it was sent from here.
+- **R (what was sent):** the SHA-256 of the sealed file is in the ledger before it leaves. A file that is there already counts only if its SHA-256 is one that was sent from here.
 - **I (the size of an archive)** is seen by whoever sees the file. Accepted.
 
 ### 3.387 Signed transfer messages and the lender's charge (PR-073, #379; R1-D-701)

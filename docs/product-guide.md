@@ -4790,11 +4790,11 @@ The way of a certificate:
    ```
 
 2. **An ORG_OWNER registers the target** with `registerTarget({ …, sealCertificate: pem })`.
-3. **A second ORG_OWNER approves** with `decideTarget`. The request shows the fingerprint of the certificate. **Compare it with the one that the lender reads out by telephone or in person**, not with one from the same mail. The lender sees it with `openssl x509 -in lender.pem -noout -fingerprint -sha256`.
+3. **A second ORG_OWNER approves** with `decideTarget`. The request begins with `SEALED for the certificate with SHA-256 …`, or with `NOT SEALED` when the certificate was forgotten: then reject it. Never trust the target's name, which is free text. **Compare it with the one that the lender reads out by telephone or in person**, not with one from the same mail. The lender sees it with `openssl x509 -in lender.pem -noout -fingerprint -sha256`.
 4. **`activateTarget`** writes a sealed test file into the lender's storage (`seal.testPath`). The target stays `PENDING`.
 5. **The lender opens the test file** and gives you the code in it. `confirmSealedTarget(ctx, targetId, code)` makes the target `ACTIVE`. Without the right code no archive goes there. Is the file lost, call `activateTarget` again: only the newest code counts.
 
-From then on each archive arrives as one file, `<archive>.zip.cms`. The lender opens it with OpenSSL 3 and needs no program of ours:
+From then on each archive arrives as one file, `<archive>.<first 16 digits of the fingerprint>.zip.cms`. The lender opens it with OpenSSL 3 and needs no program of ours:
 
 ```bash
 openssl cms -decrypt -binary -inform DER -in archive.zip.cms -inkey lender.key -out archive.zip
@@ -4802,13 +4802,13 @@ openssl cms -decrypt -binary -inform DER -in archive.zip.cms -inkey lender.key -
 
 **If this command says "Error decrypting", delete the file that it wrote.** OpenSSL writes the file first and checks it last, so a file that somebody changed leaves a complete but false one behind. Tell the lender this.
 
-- **A new certificate is a new target,** with its own two people and its own test file. Nobody can change the certificate of a target; the database refuses it. Disable the old target afterwards. The old archives still need the old key.
+- **A new certificate is a new target,** with its own two people and its own test file. Nobody can change the certificate of a target; the database refuses it. Disable the old target afterwards. The old archives still need the old key. While we still hold our own copy of an archive, `deliverArchive` sends it again to the new target, also in the same storage.
 - **Watch `seal.notAfter`** and ask for a new certificate some weeks before. After that day nothing is delivered (`seal_not_valid_now`).
 - **A restore test** can only compare the SHA-256 (`sealedSha256` of the delivery) with the file at the target. We cannot open it. Ask the lender to open one archive a year.
 - **Your own copy** in the platform's storage stays as before and ends after its days. Do not promise the lender that it replaces a lost key.
 - **At most 256 MB** for one archive, as before.
 - **The reasons of a refusal** (`IPB-EXP-013`, `meta.reason`): `seal_not_a_certificate`, `seal_not_valid_now`, `seal_key_unsuitable`, `seal_usage_forbids`, `seal_code_wrong`, `target_not_approved`.
-- `StorageTargetConnected` says `key_mode: "CUSTOMER_CERTIFICATE"` for such a target.
+- `StorageTargetConnected` says `key_mode: "CLIENT_SIDE"` for such a target.
 
 ## 7ww. Signed transfer messages, and a charge that the lender posts later (PR-073, #379; R1-D-701)
 
