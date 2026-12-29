@@ -5,7 +5,7 @@
 // delivery to a tenant archive and, only through a person's approved request, to a regulatory
 // submission target; and the tenant's archive retention.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -338,6 +338,230 @@ describe("storage targets and deliveries (decisions 5 and 6)", () => {
     expect(targets.get(regulatory)!.puts.map((p) => p.path)).toContain(
       `infrabyx-exports/${plain.archiveId}.zip`,
     );
+  });
+});
+
+describe("a target whose files only the tenant can open (#384, R1-D-700)", () => {
+  const key = (name: string) => join(tmp, `${name}.key`);
+  const pem = (name: string) => readFileSync(join(tmp, `${name}.pem`), "utf8");
+  const make = (name: string, bits: number) =>
+    execFileSync(
+      "openssl",
+      [
+        ...["req", "-x509", "-nodes", "-newkey", `rsa:${bits}`, "-days", "30"],
+        ...["-keyout", key(name), "-out", join(tmp, `${name}.pem`), "-subj", "/CN=archive"],
+      ],
+      { stdio: "ignore" },
+    );
+  /** What the lender does, with the command of the guide. */
+  const open = (sealed: Uint8Array, name = "lender") => {
+    const [from, to] = [join(tmp, "a.cms"), join(tmp, "a.out")];
+    writeFileSync(from, sealed);
+    execFileSync(
+      "openssl",
+      [
+        ...["cms", "-decrypt", "-binary", "-inform", "DER", "-in", from],
+        ...["-inkey", key(name), "-out", to],
+      ],
+      { stdio: "ignore" },
+    );
+    return readFileSync(to);
+  };
+  async function at(port: FakeStorageTarget, path: string): Promise<Uint8Array> {
+    const parts: Uint8Array[] = [];
+    for await (const p of (await port.openRead(path))!.body) parts.push(p);
+    return Buffer.concat(parts);
+  }
+  const codeIn = (file: Buffer) => /[0-9a-f]{4}(?:-[0-9a-f]{4}){7}/.exec(file.toString())![0];
+  const input = (name: string, cert?: string) => ({
+    name,
+    adapter: "target-s3",
+    purpose: "TENANT_ARCHIVE" as const,
+    dataClasses: ["INTERNAL", "CONFIDENTIAL", "REGULATED"] as const,
+    ...(cert && { sealCertificate: cert }),
+  });
+  let sealed = "";
+  let port: FakeStorageTarget;
+  let print = "";
+  const sealedPath = (archiveId: string) =>
+    `infrabyx-exports/${archiveId}.${print.slice(0, 16)}.zip.cms`;
+
+  beforeAll(() => {
+    make("lender", 3072);
+    make("weak", 2048);
+    make("next", 3072);
+  }, 60_000);
+
+  it("the second person approves the certificate's fingerprint; a weak one is refused", async () => {
+    expect(await code(svc.registerTarget(plainOwner, input("weak", pem("weak"))))).toBe(
+      "IPB-EXP-013",
+    );
+    port = nextTarget = new FakeStorageTarget();
+    const r = await svc.registerTarget(plainOwner, input("sealed", pem("lender")));
+    sealed = r.targetId;
+    const t = (await svc.listTargets(plainOwner)).find((x) => x.id === sealed)!;
+    const said = execFileSync("openssl", [
+      ...["x509", "-in", join(tmp, "lender.pem"), "-noout", "-fingerprint", "-sha256"],
+    ]);
+    const fingerprint = said.toString().split("=")[1]!.trim().replaceAll(":", "").toLowerCase();
+    expect(t.seal).toMatchObject({ fingerprint, testPath: null, confirmedAt: null });
+    print = fingerprint;
+    const a = await db.admin.query<{ summary: string }>(
+      "select summary from tenancy.approval_request where id = $1",
+      [r.approvalId],
+    );
+    expect(a.rows[0]!.summary).toMatch(new RegExp(`^SEALED for .* ${fingerprint}\\. Register`));
+    // A name cannot say that a target is sealed when it is not.
+    const plain = await svc.registerTarget(plainOwner, input(`sealed, SHA-256 ${fingerprint}`));
+    const b = await db.admin.query<{ summary: string }>(
+      "select summary from tenancy.approval_request where id = $1",
+      [plain.approvalId],
+    );
+    expect(b.rows[0]!.summary).toMatch(/^NOT SEALED: .* target "sealed, SHA-256 [0-9a-f]{64}" \(/);
+    await svc.decideTarget(owner2, plain.approvalId, "reject", "no certificate");
+    // Nothing is written into the tenant's storage before the second person's yes.
+    expect(await code(svc.activateTarget(plainOwner, sealed))).toBe("IPB-EXP-013");
+    expect(port.puts).toEqual([]);
+    await svc.decideTarget(owner2, r.approvalId, "approve");
+  });
+
+  it("is ACTIVE only after the lender opened the test file and gave the code in it", async () => {
+    const first = await svc.activateTarget(plainOwner, sealed);
+    expect(first.state).toBe("PENDING");
+    const old = codeIn(open(await at(port, first.seal!.testPath!)));
+    // A second file, for example because the first one was lost: only its code counts.
+    const again = await svc.activateTarget(plainOwner, sealed);
+    const file = open(await at(port, again.seal!.testPath!));
+    expect(file.toString()).toContain("nobody can open");
+    for (const wrong of ["", "0000", old])
+      expect(await code(svc.confirmSealedTarget(plainOwner, sealed, wrong)), wrong).toBe(
+        "IPB-EXP-013",
+      );
+    // Not by a job of the platform or an agent, and the database refuses the shortcut.
+    expect(await code(svc.confirmSealedTarget(agent, sealed, codeIn(file)))).toBe("IPB-EXP-005");
+    await expect(
+      db.admin.query("update export.storage_target set state = 'ACTIVE' where id = $1", [sealed]),
+    ).rejects.toThrow(/has not been opened/);
+    const t = await svc.confirmSealedTarget(
+      plainOwner,
+      sealed,
+      ` Code: ${codeIn(file).toUpperCase()}\n`,
+    );
+    expect(t).toMatchObject({ state: "ACTIVE", region: "ap-south-1" });
+    expect(t.seal!.confirmedAt).toBeInstanceOf(Date);
+    expect(await code(svc.confirmSealedTarget(plainOwner, sealed, codeIn(file)))).toBe(
+      "IPB-EXP-013",
+    );
+    await expect(
+      db.admin.query(
+        "update export.storage_target set seal_fingerprint = repeat('a', 64) where id = $1",
+        [sealed],
+      ),
+    ).rejects.toThrow(/fixed at registration/);
+  });
+
+  it("an archive arrives as one file that only the lender opens, to the same archive", async () => {
+    const asked = await svc.request(plainOwner, {
+      scope: { type: "DATASET", ref: "tenant" },
+      destination: { targetId: sealed },
+    });
+    const job = await svc.run("tnt_demo", asked.id);
+    const path = sealedPath(job.archiveId!);
+    expect(port.puts.at(-1)).toMatchObject({ path, writeOnce: true });
+    expect(port.puts.map((p) => p.path)).not.toContain(`infrabyx-exports/${job.archiveId}.zip`);
+    const bytes = await at(port, path);
+    const d = await db.admin.query(
+      `select state, sha256 = remote_sha256 as plain, sealed_sha256 = remote_sha256 as sealed
+         from export.delivery where archive_id = $1`,
+      [job.archiveId],
+    );
+    expect(d.rows).toEqual([{ state: "delivered", plain: false, sealed: true }]);
+    expect(open(bytes).equals((await archiveOf(job)).body)).toBe(true);
+    // An app of the last release knows nothing of the certificate: its delivery stops in the database.
+    await expect(
+      db.admin.query(
+        `insert into export.delivery (id, tenant_id, archive_id, target_id, purpose, state, requested_by, sha256)
+         select 'edl_01M5XQT0PRXMKBEGFFSHNHTC09', tenant_id, archive_id, target_id, purpose, 'requested',
+                requested_by, sha256 from export.delivery where archive_id = $1`,
+        [job.archiveId],
+      ),
+    ).rejects.toThrow(/only files sealed/);
+  });
+
+  it("a file that is there already counts only if it was sent from here", async () => {
+    const asked = await svc.request(plainOwner, { scope: { type: "DATASET", ref: "tenant" } });
+    const job = await svc.run("tnt_demo", asked.id);
+    const path = sealedPath(job.archiveId!);
+    const other = new TextEncoder().encode("somebody else's file");
+    await port.put(path, other, sha256Hex(other), { writeOnce: true, dataClass: "INTERNAL" });
+    const d = await svc.deliverArchive(plainOwner, job.archiveId!, sealed);
+    expect(d).toMatchObject({ state: "failed", errorCode: "exists" });
+    expect(d.sealedSha256).toMatch(/^[0-9a-f]{64}$/);
+    // Nor on a second try at a provider that tells only the size, although one was sent before.
+    const [put, head] = [port.put.bind(port), port.head.bind(port)];
+    let tried = 0;
+    port.put = (p, b, ...more) => {
+      tried = b.byteLength;
+      return put(p, b, ...more);
+    };
+    port.head = async (p) => ({ ...(await head(p))!, size: tried, sha256: null });
+    expect(await svc.deliverArchive(plainOwner, job.archiveId!, sealed)).toMatchObject({
+      state: "failed",
+      errorCode: "exists",
+    });
+    expect(tried).toBeGreaterThan(0);
+    port.put = put;
+    port.head = head;
+    // The answer of a good delivery was lost: the file there is ours, although a new one would differ.
+    const again = await svc.request(plainOwner, {
+      scope: { type: "DATASET", ref: "tenant" },
+      destination: { targetId: sealed },
+    });
+    const { archiveId } = await svc.run("tnt_demo", again.id);
+    await db.admin.query("update export.delivery set state = 'failed' where archive_id = $1", [
+      archiveId,
+    ]);
+    const puts = port.puts.length;
+    const r = await svc.deliverArchive(plainOwner, archiveId!, sealed);
+    expect(r.state).toBe("delivered");
+    // What the record names is the file that is there.
+    expect(r.sealedSha256).toBe(r.remoteSha256);
+    expect(port.puts).toHaveLength(puts);
+  });
+
+  it("after a lost key an archive is sent again, for a new certificate, to the same storage", async () => {
+    const asked = await svc.request(plainOwner, {
+      scope: { type: "DATASET", ref: "tenant" },
+      destination: { targetId: sealed },
+    });
+    const job = await svc.run("tnt_demo", asked.id);
+    const lost = await at(port, sealedPath(job.archiveId!));
+    nextTarget = port;
+    const r = await svc.registerTarget(plainOwner, input("next", pem("next")));
+    await svc.decideTarget(owner2, r.approvalId, "approve");
+    const t = await svc.activateTarget(plainOwner, r.targetId);
+    const code = codeIn(open(await at(port, t.seal!.testPath!), "next"));
+    await svc.confirmSealedTarget(plainOwner, r.targetId, code);
+    const d = await svc.deliverArchive(plainOwner, job.archiveId!, r.targetId);
+    expect(d.state).toBe("delivered");
+    const path = `infrabyx-exports/${job.archiveId}.${t.seal!.fingerprint.slice(0, 16)}.zip.cms`;
+    expect(open(await at(port, path), "next").equals((await archiveOf(job)).body)).toBe(true);
+    expect(await at(port, sealedPath(job.archiveId!))).toEqual(lost);
+  });
+
+  it("nothing is delivered after the certificate's last day", async () => {
+    await db.admin.query(
+      "update export.storage_target set seal_not_after = now() - interval '1 day' where id = $1",
+      [sealed],
+    );
+    expect(
+      await code(
+        svc.request(plainOwner, {
+          scope: { type: "DATASET", ref: "tenant" },
+          destination: { targetId: sealed },
+        }),
+      ),
+    ).toBe("IPB-EXP-013");
   });
 });
 

@@ -1,6 +1,6 @@
 # R1 plan: the rest of a lender's storage target (PR-UDF-166 (2), (3) and (5))
 
-Owner's order of 28 Dec 2026, part B: "A new dependency or a new way to encrypt: a plan first, then my yes on that item only." Decision R1-D-693. Questions #384 and #385. Parts (1), reading back, and (4), a file larger than 256 MB, needed neither and are built. **Part A is built** (owner's yes to #385 (a), R1-D-699). Part B has the owner's yes too (#384) and follows; part C waits for a lender that names one, and SharePoint is refused (#385 (b) to (d)).
+Owner's order of 28 Dec 2026, part B: "A new dependency or a new way to encrypt: a plan first, then my yes on that item only." Decision R1-D-693. Questions #384 and #385. Parts (1), reading back, and (4), a file larger than 256 MB, needed neither and are built. **Part A is built** (owner's yes to #385 (a), R1-D-699). **Part B is built** (owner's yes to #384, R1-D-700; guide §7vv); part C waits for a lender that names one, and SharePoint is refused (#385 (b) to (d)).
 
 ## A. A role of the lender in place of an access key (part 2)
 
@@ -20,7 +20,9 @@ The lender gives a certificate. The archive becomes one file `<archive>.zip.cms`
 - **Form:** CMS `AuthEnvelopedData` (RFC 5083, RFC 5084): the file under a new AES-256-GCM key, and that key under the certificate by RSA-OAEP with SHA-256 (RFC 8017), 3072 bits or more. **The lender opens it with OpenSSL 3 and needs no program of the platform:** `openssl cms -decrypt -binary -inform DER -in a.zip.cms -inkey lender.key -out a.zip`. This was tried with OpenSSL 3.0.
 - **No new dependency:** `node:crypto` has both ciphers; the envelope is written in `@infrabyx/crypto`, which reads ASN.1 today and gets a small writer for it.
 - **Why not OpenPGP:** it waits for the pilot, by the owner's order. CMS uses the certificate that a bank's IT has already.
-- **Why it needs care:** a lost key makes every delivered archive unreadable, for the lender and for us. So the certificate is registered with the approval of two people, its fingerprint is confirmed by the lender by another way, the canary is encrypted too and the lender confirms that it opens, and the platform keeps its own copy of the archive as today.
+- **Why it needs care:** a lost key makes every delivered archive unreadable, for the lender and for us. So the certificate is registered with the approval of two people, its fingerprint is confirmed by the lender by another way, a sealed test file is written and the lender confirms that it opens, and the platform keeps its own copy of the archive as today.
+- **Changed while building:** the lender proves that the test file opens with a code that is only in that file, not with a word of "yes". The platform's own copy ends after its days as today, so it is no way back after a lost key.
+- **The canary stays as it is:** it holds only a time. The file `<archive>.<first 16 digits of the fingerprint>.zip.cms` names its certificate.
 - **The restore test** (part 1) can then only compare the SHA-256 of the encrypted file, because we cannot open it.
 
 ## C. Azure Blob, Google Cloud Storage and SharePoint (part 5)

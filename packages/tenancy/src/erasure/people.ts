@@ -20,9 +20,23 @@ export const ERASURE_CHECKER_ROLES: Readonly<Record<ErasureVia, readonly string[
   tenant: ["ORG_OWNER", "ORG_ADMIN", "ORG_CHECKER"],
   platform: ["PLT_SUPER_ADMIN", "PLT_SECURITY_OFFICER"],
 };
-export function erasureAskerRoles(kind: ErasureKind, via: ErasureVia): readonly string[] {
-  if (via === "platform") return kind === "workspace" ? [] : ["PLT_SUPER_ADMIN", "PLT_DPO"];
-  return kind === "workspace" ? ["ORG_OWNER"] : ["ORG_OWNER", "ORG_ADMIN"];
+
+/** Who may ask for an erasure of one kind, and who may approve it: PostgreSQL's lists (tenancy/0056). */
+export interface ErasureRoles {
+  askers: readonly string[];
+  approvers: readonly string[];
+}
+export async function erasureRoles(
+  tx: Tx,
+  kind: ErasureKind,
+  via: ErasureVia,
+): Promise<ErasureRoles> {
+  return (
+    await tx.query<{ askers: string[]; approvers: string[] }>(
+      "select tenancy.erasure_askers($1, $2) as askers, tenancy.erasure_approvers($1, $2) as approvers",
+      [kind, via],
+    )
+  ).rows[0]!;
 }
 
 export const viaOf = (ctx: KernelContext): ErasureVia =>

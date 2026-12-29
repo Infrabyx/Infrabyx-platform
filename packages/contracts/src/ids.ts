@@ -36,6 +36,7 @@ export const ID_PREFIXES = {
   rvk: "revoked session or user (IDENTITY, IPB-02-05)",
   rls: "rule set (RULES, PL3)",
   dcs: "rule decision (RULES decision log)",
+  rrv: "review of one row of a rule set (rules/0007; R1-D-710)",
   sca: "scheduled action (workflow timers, IPB-02-80)",
   ibx: "Work Inbox item (IPB-07 §07.4.9)",
   ntf: "notification (NOTIFY)",
