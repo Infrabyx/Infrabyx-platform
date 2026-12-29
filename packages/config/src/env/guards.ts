@@ -11,7 +11,7 @@ import {
 import type { IpbErrorCode } from "@infrabyx/contracts/errors";
 import { isSecretRef } from "@infrabyx/contracts/ports";
 import { matchesDevKey } from "@infrabyx/crypto";
-import { tlsNamesIn } from "./database.js";
+import { namesServer, targetNamesIn, tlsNamesIn } from "./database.js";
 import type { EnvVarInfo } from "./schema.js";
 
 export interface GuardFailure {
@@ -238,12 +238,18 @@ export const GUARDS: readonly Guard[] = [
         f.push({ name: "DB_SSL_MODE", code: "IPB-ENV-007", reason: "must be verify-full" });
       for (const { name } of addresses) {
         const db = val(i, name);
-        if (!db || !URL.canParse(db)) continue;
+        if (!db) continue;
+        if (!namesServer(db)) {
+          f.push({ name, code: "IPB-ENV-007", reason: "names no server" });
+          continue;
+        }
         const u = new URL(db);
         if (u.password !== "" || u.searchParams.has("password"))
           f.push({ name, code: "IPB-ENV-003", reason: "password in URL; use DB_PASSWORD" });
         if (tlsNamesIn(db).length)
           f.push({ name, code: "IPB-ENV-007", reason: "TLS in URL; use DB_SSL_MODE" });
+        if (targetNamesIn(db).length)
+          f.push({ name, code: "IPB-ENV-007", reason: 'another target behind the "?"' });
       }
       return f;
     },

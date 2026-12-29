@@ -4118,6 +4118,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.389 A second server behind the "?" of a database address (PR-LD-55; R1-D-706)
+
+- **S, I (the app calls another database than the one its setting shows):** `pg` puts `host`, `port` and `user` behind the "?" above the address itself. They are refused at the start from staging up and by `databaseConnection` everywhere, with the names that only libpq obeys and `options`, by which some hosts choose the database. TLS alone did not stop this: the second server can have a valid certificate of its own.
+- **T (an address that our check cannot read and `pg` can):** an address without a server, such as `postgres://app@/db?host=…`, is refused and no longer passed over.
+- **I (the refusal in a log):** it names the parameter, never the address.
+- **Accepted:** who can change `DB_URL` can still change the server in it, but in plain sight. An app that opens its database without `databaseConnection` is covered by the guard only (see 3.368). The command-line tools obey the address that the operator types.
+
 ### 3.390 The address of an account, and the checksum of an archive (PR-LDC-93, PR-LD-57; R1-D-707)
 
 - **S, E (an account moved to an address of somebody else):** the port cannot see the proof. The product proves the new address with a code or a one-time link first, tells the old one and writes its ledger. Another tenant's account is refused, and so is an account whose address a linked provider, a directory or SCIM keeps.
