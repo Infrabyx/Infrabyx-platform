@@ -4807,6 +4807,102 @@ select tenancy.erasure_names_role('UDF_DPO', true, true, 'the privacy office ans
 - **To take the name away,** write a new migration with `false, false`. A name that is not there is an error. An open erasure in which such a person took part then stops with `people_changed`.
 - A role of the platform (`ORG_…`, `PLT_…`, `OPS_…`, `AGT_…`, `SVC_…`) cannot be named. If you keep your people outside `tenancy.membership`, your option `people` has to answer with this role and `rolesSince` too.
 
+## 7od. A service that writes letters starts without `lodash` (patch of `connectors`; PR-OH-47; R1-D-713)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
+- **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
+- **Templates and letters are as before.**
+
+## 7oe. On a phone, the open tab no longer covers the one beside it (patch of `ui`; PR-LDC-94; R1-D-715)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `<PageTabs shown={n}>` held the open tab at the edge of the line. On a phone it lay over the tab before it, and axe reported `target-size` for the covered link.
+- **Now** the line opens at the open tab and nothing is held there. When the letters grow or the phone is turned, the tab comes into sight again. A reader who scrolls the line is not pulled back.
+- **Without script** the line opens at the open tab in a browser that knows `scroll-initial-target`. In any other browser it opens at its first tab.
+- **Take away** `--pagetabs-ground`, if you set it: nothing reads it any more.
+
+## 7of. The signed file after each signature, and whose signature is which (minor of `contracts`, `crypto`, `connectors`, `fakes` and `testing`; PR-LD-59; R1-D-716)
+
+No migration, no setting. Nothing changes for a caller that does not use it.
+
+```ts
+// On the ESIGN webhook, or a timer, when the status is `partially_signed`:
+const now = await esign.downloadSignedSoFar!(envelopeId);
+now.waitingFor; // the references of those who have not signed yet
+for (const s of now.signatures) {
+  s.signerRef; // the person
+  s.inFile; // { number: 1, bytes, sha256 }: this person's signature in the file
+}
+```
+
+- **Check the first signature before the second person signs:** read `now.storageKey` from STORAGE, and give the bytes to `verifyPadesSignatures`. Compare `signerCertificate.subjectCommonName` with the person's name yourself; the platform does not. Hold the second person's invitation until your check is done: ask for a `sequential` envelope, and open the next session (`aadhaarEsign`, `dscSign`) only then. The provider may send its own invitation as soon as the first person has signed; its account setting decides that.
+- **Whose signature is it?** `inFile.number` is its place in the file, 1 for the first. `signerCertificate` is the certificate it was made with. Both are given only when every signature in the file can be tied to one person.
+- **Any earlier state, from one file:** the first `inFile.bytes` bytes of the signed file are the file as it stood right after that signature, with `inFile.sha256`. `downloadSigned` gives `inFile` too, so the finished file is enough to show each step again.
+- **It is not the signed document yet.** Until `state` is `completed`, somebody may still decline.
+- **Each call writes a new file to `REGULATED`,** which nobody can delete before its time. Call it once after each signature, not on a timer that repeats.
+- **It refuses, and writes nothing:** `not_signed`, `envelope_closed` (declined, expired or cancelled), `partial_file_unavailable` (the provider gives no file yet), `signatures_unmatched` (somebody signed at this moment: read the status and ask again) and `multi_document`.
+- **Not proven with a provider yet.** Whether Leegality and Digio give a file before everybody has signed is a point for their test accounts. If they do not, you get `partial_file_unavailable`. `nsdl-esign` refuses `unsupported`. In your tests, `new FakeEsign({ storage })` does all of this with real signatures.
+
+## 7og. Files that live for days (minor of `contracts`, `connectors`, `fakes` and `config`; PR-UDF-169; R1-D-717)
+
+**Read this first.** From 13 May 2027 rule 8(3) of the DPDP Rules, 2025 asks you to keep personal data and its logs for at least one year from the processing. A file may lie here only when its content is also kept elsewhere for as long as the law asks, or when no law asks for it. Never the only copy of a signed agreement, a KYC record, a notice or evidence: after its last day a file cannot be brought back by anybody.
+
+**It is off.** Turning it on for a product needs the owner's own yes. That yes also says for how many years the copy of a file under a legal hold is locked (`keepYears`), because nobody can shorten that later. Migration `connectors/0031`; setting `connectors.transient.decisions`.
+
+```ts
+import { TransientFiles, transientHeld } from "@infrabyx/connectors/transient";
+
+const storage = new S3Storage({
+  ...options, // with buckets.TRANSIENT, its KMS key, the named keys and `erasure`
+  transient: { decision: "R1-D-…", held: transientHeld({ kernel, legalHolds }) },
+});
+const files = new TransientFiles({
+  kernel,
+  audit,
+  settings,
+  storage,
+  legalHolds,
+  product: "udofin",
+  enabled: "R1-D-…",
+  keepYears: 8,
+  purposes: {
+    to_sign: { basis: "kept_elsewhere", reason: "The signed file is kept in the vault" }, // 7 days
+    to_scan: { days: 1, basis: "no_duty", reason: "A second copy, for the virus scan only" },
+  },
+});
+const f = await files.put(ctx, { purpose: "to_sign", body, keyRef, subjectRefs: [customerId] });
+await files.read(ctx, f.id); // until the end of f.lastDay, in UTC
+await files.erase(ctx, f.id); // when its work is done
+await files.tidy(ctx); // the job: for each tenant, every day or more often
+```
+
+- **The life** is set for each purpose: 1 to 30 days, 7 without a word. After the last day `read`, `storage.get` and a link are refused, also when the job has not run yet.
+- **In a workspace that an erasure closed** `tidy` goes on, and the purge asks for holds as well.
+- **`legalHolds` is needed,** as for every erasure (§7ni). Give `subjectRefs`, the ids of people or cases by which a hold can name the file. A product without holds answers with an empty list. When your check throws, nothing goes.
+- **A held file is copied to `REGULATED` first,** under the same key, and the copy is proved; `f.keptKey` says where it lies. The job makes that copy as soon as it sees the hold, not on the last day. A file given up before it was written has nothing to copy.
+- **Run `tidy` every day and watch it.** `failed` names the files that could not go or could not be copied. Tell somebody at once: 31 days after a file was written the bucket deletes it by itself, and the bucket does not ask for a hold. On Azure and Google Cloud that can be less than an hour after the last day of a file that lives for 30 days, so run the job more than once a day there.
+- **Not inside a mutation of yours** (`kernel.ambient`), and never by an agent. When `put` fails, call it again; the job removes what the first try may have left after a day.
+- **Upload through your server.** A link for an upload into this class is refused, because the last day has to be noted first. A link for reading works, for at most 300 seconds and never beyond the last day.
+- **Each file is written once.** A second `storage.put` under the same key is refused. A file that could not be copied to `REGULATED` under its key is refused too: give the tenant's named key for both classes.
+- **The ledger** has an entry for each step with the file's hash, its purpose and its dates, never its content. `audit.history(ctx, "sha256:…")` finds what happened to a file.
+- **Switching it off later:** take `enabled` away and leave the adapter's option in place until the last file is gone. `tidy`, `erase` and `read` go on; only `put` stops. `TransientFiles` refuses to start on a store without the option, because it would not find the files. Take `transient_decision` away from the modules last, when the bucket is empty: Azure removes the account with its files.
+- **The bucket:** `transient_decision = "R1-D-…"` of the `platform` module makes `<name>-transient` with its rule for day 31, without a lock and without a copy in the other region. `storage.transient` gives its name and key. Give the right to delete there to the erasure role, as for `CONFIDENTIAL` (§7nb). On AWS the plan stops without `erasure_role_arns`.
+- **MinIO refuses this class:** it has no key for each tenant. In your tests, `new MemoryStorage(now, { erasure: true, keyRefs, transient })` does all of this.
+- **Your own list of buckets:** `BUCKET_CLASSES` has one name more. A bucket that you name for it is left alone while the option is absent.
+
+## 7oh. A professional in the group directory: two messages (minor of `contracts`; PR-OH-48; R1-D-719)
+
+No migration, no setting. For Operations Hub, which sends them, and for a product that receives them. **They give no product a right in another;** how one product asks another waits for the owner (#391).
+
+- **`ProfessionalEmpanelled`:** an advocate was verified, or the entry changed. Send the whole entry each time, with the next `version`. Every field must be there; a list may be empty and `email` may be null. A field that is not named is refused, and so is a link: an advocate may not advertise.
+- **`ProfessionalSuspended`:** `reason_class` is `SUSPENSION`, `REMOVAL`, `DISCIPLINARY_ORDER` or `CERTIFICATE_LAPSED`. There is no place for words. Keep the reason in Operations Hub.
+- **Who receives:** keep the highest `version` for each `professional_id` and leave an older message alone. After a suspension, give this person no new work from `effective_at` on. Only an entry with a higher `version` than yours opens it again, so Operations Hub sends the entry with the next number, also when nothing else changed.
+- **It is a person's data:** class `CONFIDENTIAL`. Show it in a neutral order, without rating, fee or badge.
+- **Not in it:** "place of practice" (question #392).
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
@@ -8967,50 +9063,3 @@ for (const s of now.signatures) {
 - **Each call writes a new file to `REGULATED`,** which nobody can delete before its time. Call it once after each signature, not on a timer that repeats.
 - **It refuses, and writes nothing:** `not_signed`, `envelope_closed` (declined, expired or cancelled), `partial_file_unavailable` (the provider gives no file yet), `signatures_unmatched` (somebody signed at this moment: read the status and ask again) and `multi_document`.
 - **Not proven with a provider yet.** Whether Leegality and Digio give a file before everybody has signed is a point for their test accounts. If they do not, you get `partial_file_unavailable`. `nsdl-esign` refuses `unsupported`. In your tests, `new FakeEsign({ storage })` does all of this with real signatures.
-
-## 7og. Files that live for days (minor of `contracts`, `connectors`, `fakes` and `config`; PR-UDF-169; R1-D-717)
-
-**Read this first.** From 13 May 2027 rule 8(3) of the DPDP Rules, 2025 asks you to keep personal data and its logs for at least one year from the processing. A file may lie here only when its content is also kept elsewhere for as long as the law asks, or when no law asks for it. Never the only copy of a signed agreement, a KYC record, a notice or evidence: after its last day a file cannot be brought back by anybody.
-
-**It is off.** Turning it on for a product needs the owner's own yes. That yes also says for how many years the copy of a file under a legal hold is locked (`keepYears`), because nobody can shorten that later. Migration `connectors/0031`; setting `connectors.transient.decisions`.
-
-```ts
-import { TransientFiles, transientHeld } from "@infrabyx/connectors/transient";
-
-const storage = new S3Storage({
-  ...options, // with buckets.TRANSIENT, its KMS key, the named keys and `erasure`
-  transient: { decision: "R1-D-…", held: transientHeld({ kernel, legalHolds }) },
-});
-const files = new TransientFiles({
-  kernel,
-  audit,
-  settings,
-  storage,
-  legalHolds,
-  product: "udofin",
-  enabled: "R1-D-…",
-  keepYears: 8,
-  purposes: {
-    to_sign: { basis: "kept_elsewhere", reason: "The signed file is kept in the vault" }, // 7 days
-    to_scan: { days: 1, basis: "no_duty", reason: "A second copy, for the virus scan only" },
-  },
-});
-const f = await files.put(ctx, { purpose: "to_sign", body, keyRef, subjectRefs: [customerId] });
-await files.read(ctx, f.id); // until the end of f.lastDay, in UTC
-await files.erase(ctx, f.id); // when its work is done
-await files.tidy(ctx); // the job: for each tenant, every day or more often
-```
-
-- **The life** is set for each purpose: 1 to 30 days, 7 without a word. After the last day `read`, `storage.get` and a link are refused, also when the job has not run yet.
-- **In a workspace that an erasure closed** `tidy` goes on, and the purge asks for holds as well.
-- **`legalHolds` is needed,** as for every erasure (§7ni). Give `subjectRefs`, the ids of people or cases by which a hold can name the file. A product without holds answers with an empty list. When your check throws, nothing goes.
-- **A held file is copied to `REGULATED` first,** under the same key, and the copy is proved; `f.keptKey` says where it lies. The job makes that copy as soon as it sees the hold, not on the last day. A file given up before it was written has nothing to copy.
-- **Run `tidy` every day and watch it.** `failed` names the files that could not go or could not be copied. Tell somebody at once: 31 days after a file was written the bucket deletes it by itself, and the bucket does not ask for a hold. On Azure and Google Cloud that can be less than an hour after the last day of a file that lives for 30 days, so run the job more than once a day there.
-- **Not inside a mutation of yours** (`kernel.ambient`), and never by an agent. When `put` fails, call it again; the job removes what the first try may have left after a day.
-- **Upload through your server.** A link for an upload into this class is refused, because the last day has to be noted first. A link for reading works, for at most 300 seconds and never beyond the last day.
-- **Each file is written once.** A second `storage.put` under the same key is refused. A file that could not be copied to `REGULATED` under its key is refused too: give the tenant's named key for both classes.
-- **The ledger** has an entry for each step with the file's hash, its purpose and its dates, never its content. `audit.history(ctx, "sha256:…")` finds what happened to a file.
-- **Switching it off later:** take `enabled` away and leave the adapter's option in place until the last file is gone. `tidy`, `erase` and `read` go on; only `put` stops. `TransientFiles` refuses to start on a store without the option, because it would not find the files. Take `transient_decision` away from the modules last, when the bucket is empty: Azure removes the account with its files.
-- **The bucket:** `transient_decision = "R1-D-…"` of the `platform` module makes `<name>-transient` with its rule for day 31, without a lock and without a copy in the other region. `storage.transient` gives its name and key. Give the right to delete there to the erasure role, as for `CONFIDENTIAL` (§7nb). On AWS the plan stops without `erasure_role_arns`.
-- **MinIO refuses this class:** it has no key for each tenant. In your tests, `new MemoryStorage(now, { erasure: true, keyRefs, transient })` does all of this.
-- **Your own list of buckets:** `BUCKET_CLASSES` has one name more. A bucket that you name for it is left alone while the option is absent.

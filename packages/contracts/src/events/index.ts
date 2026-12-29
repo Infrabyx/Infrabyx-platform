@@ -23,6 +23,7 @@ export * from "./adr-events.js";
 export * from "./billing-events.js";
 export * from "./access-events.js";
 export * from "./engineering-events.js";
+export * from "./directory-events.js";
 export * from "./reporting-events.js";
 export * from "./bureau-events.js";
 export * from "./request-events.js";

@@ -4198,6 +4198,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (a product asks again and again):** each call writes a file that is locked for years. The guide says to call once after each signature.
 - **Accepted:** the names in the certificates are not checked against the signers' names. The product does that with `signerCertificate.subjectCommonName`.
 
+### 3.396 The two messages of the directory of professionals (PR-OH-48, part 1; R1-D-719)
+
+- **I (a professional's address and telephone number reach a product that has no use for them):** the class is `CONFIDENTIAL`, and §6.29 names the receivers. The shape has no field for an Aadhaar number or a PAN and refuses them inside a text.
+- **I (why somebody was suspended becomes known):** one of four classes and no words.
+- **T (an old entry opens a suspended person again):** the highest `version` counts, and only a higher one opens the entry.
+- **E:** neither message gives a product a right in another. That waits for question #391.
+
 ### 3.395 Files that live for days (PR-UDF-169; R1-D-717; question #390)
 
 - **D (a file that had to stay is deleted):** each purpose names why no copy is missed, and the reason is kept with each file. A legal hold is asked for by the job at every run and by the store again before each removal. An unknown file, a check that throws and an answer that is not `false` all mean that it stays.
