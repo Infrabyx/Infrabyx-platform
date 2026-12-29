@@ -3,6 +3,7 @@
 // identity loads them after the migrations (`infrabyx-migrate --settings`); the application role can
 // only read them. A product compares them with its registry in a start-up or health check.
 import type { SettingsRegistry } from "./registry.js";
+import { markable } from "./two-people.js";
 import type { SettingDef } from "./types.js";
 import { isCustomFieldsKey } from "./validate.js";
 
@@ -18,6 +19,8 @@ export interface SettingRule {
   defaultOn: boolean | null;
   /** Further approval actions whose approved request may carry the value, sorted (config/0015). */
   actions: readonly string[];
+  /** A tenant's mark "needs two people" counts for it (config/0018). */
+  markable: boolean;
 }
 
 /** What the guard needs of a database client: `pg`'s `Client`, `PoolClient` or the kernel's `Tx`. */
@@ -69,6 +72,7 @@ export function settingRules(registry: SettingsRegistry): SettingRule[] {
         rule: kindOf(d),
         defaultOn: d.type === "bool" ? d.default === true : null,
         actions: [...(d.approvalActions ?? [])].sort(),
+        markable: markable(d),
       });
   });
   return [...rules.values()];
@@ -91,6 +95,7 @@ export async function syncSettingGuard(
     rules.map((r) => r.defaultOn),
     // Lists of different lengths do not fit one array: each goes as its JSON.
     rules.map((r) => JSON.stringify(r.actions)),
+    rules.map((r) => r.markable),
   ];
   await client.query("begin");
   try {
@@ -98,18 +103,20 @@ export async function syncSettingGuard(
     await client.query("lock table config.setting_rule in share row exclusive mode");
     await client.query("delete from config.setting_rule where key <> all($1::text[])", [cols[0]]);
     await client.query(
-      `insert into config.setting_rule (key, is_pattern, position, rule, default_on, actions)
+      `insert into config.setting_rule (key, is_pattern, position, rule, default_on, actions, markable)
        select u.key, u.is_pattern, u.position, u.rule, u.default_on,
-              array(select jsonb_array_elements_text(u.actions::jsonb))
-         from unnest($1::text[], $2::boolean[], $3::integer[], $4::text[], $5::boolean[], $6::text[])
-              as u (key, is_pattern, position, rule, default_on, actions)
+              array(select jsonb_array_elements_text(u.actions::jsonb)), u.markable
+         from unnest($1::text[], $2::boolean[], $3::integer[], $4::text[], $5::boolean[], $6::text[],
+                     $7::boolean[])
+              as u (key, is_pattern, position, rule, default_on, actions, markable)
        on conflict (key) do update
          set is_pattern = excluded.is_pattern, position = excluded.position, rule = excluded.rule,
-             default_on = excluded.default_on, actions = excluded.actions, synced_at = now()
+             default_on = excluded.default_on, actions = excluded.actions,
+             markable = excluded.markable, synced_at = now()
        where (setting_rule.is_pattern, setting_rule.position, setting_rule.rule, setting_rule.default_on,
-              setting_rule.actions)
+              setting_rule.actions, setting_rule.markable)
              is distinct from (excluded.is_pattern, excluded.position, excluded.rule, excluded.default_on,
-              excluded.actions)`,
+              excluded.actions, excluded.markable)`,
       cols,
     );
     // Also proves that PostgreSQL reads every pattern: a bad one fails here, not in a later write.
@@ -128,7 +135,7 @@ export async function settingGuardStatus(
   registry: SettingsRegistry,
 ): Promise<SettingGuardStatus> {
   const stored = (await client.query(
-    "select key, is_pattern, position, rule, default_on, actions from config.setting_rule",
+    "select key, is_pattern, position, rule, default_on, actions, markable from config.setting_rule",
   )) as {
     rows: Array<{
       key: string;
@@ -137,10 +144,11 @@ export async function settingGuardStatus(
       rule: string;
       default_on: boolean | null;
       actions: string[];
+      markable: boolean;
     }>;
   };
-  const line = (isPattern: boolean, rule: string, on: boolean | null, actions: readonly string[]) =>
-    `${isPattern}|${rule}|${on}|${[...actions].sort().join(",")}`;
+  const line = (r: Omit<SettingRule, "key" | "position">) =>
+    `${r.isPattern}|${r.rule}|${r.defaultOn}|${[...r.actions].sort().join(",")}|${r.markable}`;
   const have = new Map(stored.rows.map((r) => [r.key, r]));
   const want = settingRules(registry);
   const differing = want
@@ -148,8 +156,13 @@ export async function settingGuardStatus(
       const h = have.get(w.key);
       return (
         !h ||
-        line(h.is_pattern, h.rule, h.default_on, h.actions) !==
-          line(w.isPattern, w.rule, w.defaultOn, w.actions) ||
+        line({
+          isPattern: h.is_pattern,
+          rule: h.rule as SettingRuleKind,
+          defaultOn: h.default_on,
+          actions: h.actions,
+          markable: h.markable,
+        }) !== line(w) ||
         (w.isPattern && h.position !== w.position)
       );
     })

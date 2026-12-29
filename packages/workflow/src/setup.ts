@@ -46,6 +46,8 @@ export interface CreateWorkflowOptions {
    * PR-OH-24; R1-D-583): from the source the product signs people in with.
    */
   approverNow?: NonNullable<ApprovalsEngineOptions["approverNow"]>;
+  /** The product's own check at the moment of a decision (LDC-95): it can refuse, never allow more. */
+  decisionCheck?: NonNullable<ApprovalsEngineOptions["decisionCheck"]>;
 }
 
 export function createWorkflow(o: CreateWorkflowOptions): {
@@ -94,6 +96,7 @@ export function createWorkflow(o: CreateWorkflowOptions): {
     ...(o.fieldCrypto ? { fieldCrypto: o.fieldCrypto } : {}),
     ...(policy ? { tenantPolicy: policy.tenantPolicy } : {}),
     ...(o.approverNow ? { approverNow: o.approverNow } : {}),
+    ...(o.decisionCheck ? { decisionCheck: o.decisionCheck } : {}),
     observers: [wf],
   });
   wf.attach(approvals);

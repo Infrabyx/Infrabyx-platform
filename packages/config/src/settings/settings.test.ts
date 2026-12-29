@@ -822,6 +822,8 @@ describe("kill switches: activate at once, deactivate through a checker (IPB-03-
       "ai.kill.all",
       "ai.kill.feature.{key}",
       "ai.kill.tenant",
+      // PR-LD-67: one person marks a setting "needs two people", and two take the mark off.
+      "org.settings.two_people.{setting_key}",
       "trust.trust_centre.enabled",
     ]);
   });

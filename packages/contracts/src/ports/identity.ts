@@ -408,10 +408,10 @@ export function customerLogin(channel: CustomerOtpChannel, login: string): strin
 }
 
 /**
- * What a code is for, when it is not for signing in: proving a contact point, or adding a second
- * login to an account or removing one. The message must say so, so that nobody reads it out as something else.
+ * What a code is for, when it is not for signing in: proving a contact point, adding a second login to
+ * an account or removing one, or opening a letter that was sent to the account (PR-LD-65). The message must say so, so that nobody reads it out as something else.
  */
-export type CustomerOtpPurpose = "contact" | "login_link" | "login_unlink";
+export type CustomerOtpPurpose = "contact" | "login_link" | "login_unlink" | "letter";
 
 /** One code to deliver. `to` is the login being proven; it is never stored by the sender. */
 export interface CustomerOtpMessage {

@@ -156,29 +156,52 @@ export async function dayNow(tx: Tx, zone: string): Promise<string> {
   return r.rows[0]!.day;
 }
 
-/** The released reviews that count today for these rows, by row id. Names nobody. */
-export async function standingReviews(
+/** The fingerprint of each row of a body that asks for a review; kept with the version (rules/0008). */
+export const rowPrints = (body: RuleSetBody): Record<string, string> =>
+  Object.fromEntries(reviewedRows(body).map((id) => [id, rowFingerprint(body, id)]));
+
+export type RowReviewState =
+  "reviewed" | "not_reviewed" | "waiting" | "changed" | "expired" | "ended";
+
+/** Whether each of these rows has a review that counts today, and if not, why. Names nobody. */
+export async function reviewStates(
   tx: Tx,
   ruleSetId: string,
   body: RuleSetBody,
   rowIds: readonly string[],
   zone: string,
-): Promise<Map<string, { id: string; goodUntil: string }>> {
+): Promise<Map<string, { state: RowReviewState; id: string | null; goodUntil: string | null }>> {
   if (!rowIds.length) return new Map();
   const r = await tx.query<{
-    id: string;
     row_id: string;
-    fingerprint: string;
-    until: string;
+    state: RowReviewState;
+    review_id: string | null;
+    until: string | null;
   }>(
-    `select id, row_id, fingerprint, good_until::text as until from rules.row_review
-      where rule_set_id = $1 and row_id = any($2::text[]) and state = 'released'
-        and good_until >= (now() at time zone $3)::date`,
-    [ruleSetId, rowIds, zone],
+    `select row_id, state, review_id, good_until::text as until
+       from rules.row_review_states($1, $2::jsonb, (now() at time zone $3)::date)`,
+    [
+      ruleSetId,
+      JSON.stringify(Object.fromEntries(rowIds.map((id) => [id, rowFingerprint(body, id)]))),
+      zone,
+    ],
   );
   return new Map(
-    r.rows
-      .filter((x) => rowFingerprint(body, x.row_id) === x.fingerprint)
-      .map((x) => [x.row_id, { id: x.id, goodUntil: x.until }]),
+    r.rows.map((x) => [x.row_id, { state: x.state, id: x.review_id, goodUntil: x.until }]),
   );
+}
+
+/** Give the versions of an older release the fingerprints that `rules.rows_held` compares (rules/0008). */
+export async function fillRowPrints(tx: Tx, ruleSetId: string): Promise<void> {
+  const r = await tx.query<{ version: number; body: RuleSetBody }>(
+    `select version, body from rules.rule_set_version
+      where rule_set_id = $1 and row_prints is null for update`,
+    [ruleSetId],
+  );
+  for (const v of r.rows)
+    await tx.query(
+      `update rules.rule_set_version set row_prints = $3::jsonb
+        where rule_set_id = $1 and version = $2`,
+      [ruleSetId, v.version, JSON.stringify(rowPrints(v.body))],
+    );
 }

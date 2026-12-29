@@ -4307,3 +4307,36 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (the refusal tells who is a customer):** no link, an ended link and the switch give the same answer.
 - **D:** a product with a valid key can fill the ledger with refusals. One of our own products is behind it, and switching off its client ends it.
 - **Accepted:** the public keys are pinned in the set-up of the product that is asked, so a change of key needs both sides. A deploy job that changes the client deletes and makes it again; for that moment nobody gets a token.
+
+### 3.408 A product's own check of a decision (`tenancy`, `workflow`; LDC-95, R1-D-740)
+
+- **E (the check lets somebody decide who may not):** it is asked last, and its answers are "refuse" or "go on". What is neither refuses.
+- **T (the check changes what is decided):** it runs in a read-only part of the transaction that is always undone; a write fails and nothing is decided.
+- **D (a fault in the check):** nothing is decided, and a list fails with an error instead of leaving requests out in silence. A delayed run is tried again.
+- **I:** the refusal's text goes to the person who tried to decide. The guide's example names no value of the request.
+- **Accepted:** a role that is told of a request in the Work Inbox may learn only when deciding that the product refuses.
+
+### 3.409 A setting that needs two people in one organisation (`config`; PR-LD-67, R1-D-741)
+
+- **E (one person changes what the organisation put under two):** every way to write a value asks for the mark, planned changes included, and the database refuses a value without an approved request of exactly this key, scope and value (`config/0018`).
+- **E (one person takes the mark off):** switching it off or removing it needs a second person, in the service and in the database.
+- **T (an old approval takes off a newer mark):** each mark is a setting of its own.
+- **D (an organisation of one person locks itself out):** accepted; the guide tells products to ask first.
+- **Accepted:** after the migration and before the rules are loaded again, only the service holds the mark.
+
+### 3.410 Reviewed rows, asked by a product's trigger (`rules`; PR-LD-66, R1-D-742)
+
+- **S (a tenant's own table answers for the platform's law):** the caller names the owner of the rule set; the function never looks for one.
+- **T (a version says it is the wording that was reviewed):** the fingerprints of its rows are written with the body and cannot change once it has left the draft. The application computes them, as it already does those of the reviews.
+- **I (reviewers become known):** the functions answer a state and a day. They run as the caller, so another tenant's rule set does not exist for them.
+- **E (an unknown state counts as a yes):** no rule set, no row, no fingerprint and no row named all answer no.
+- **I (an answer that is held back gives its content away):** `rowsFound` names rows and reasons, never what a row would have answered.
+
+### 3.411 A letter with a secret link, and its code, by account id (`notify`, `connectors`; PR-LD-65, R1-D-743)
+
+- **I (the secret lies in the database):** the stored variables hold `[redacted]`; a class with a secret cannot go out by the calls that keep them, and a second variable that contains the secret is refused. A test reads every table of `notify`, `audit` and `tenancy`.
+- **I (the product or its log learns the address):** NOTIFY and the code sender open it themselves; answers and errors name neither it nor the secret.
+- **S (the code of one letter opens another, or a sign-in):** a code counts for one account, one letter and browser, one purpose and once; a changed address ends it.
+- **T (a header is smuggled in through the secret):** printable characters without a space only.
+- **D (somebody makes the platform write to an account again and again):** the code has the limits of customer codes, for the account and its address; the letter itself is the product's to limit.
+- **Accepted:** link and code go to one mailbox. The vendor of the email sees the link.

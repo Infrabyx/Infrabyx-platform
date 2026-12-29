@@ -24,6 +24,7 @@ import type {
   DecisionOutcome,
   ExplainOptions,
   Explanation,
+  FoundRow,
   ParameterScheduleBody as ParameterScheduleBodyType,
   ParameterScheduleSummary,
   PortHealth,
@@ -87,7 +88,9 @@ import {
   reviewFacts,
   reviewOf,
   rowFingerprint,
-  standingReviews,
+  rowPrints,
+  fillRowPrints,
+  reviewStates,
   widenedRows,
   type ReviewRow,
 } from "./row-reviews.js";
@@ -358,6 +361,8 @@ export interface Projection {
   outcome: DecisionOutcome;
   outputs: Record<string, unknown>;
   reason: string;
+  /** With `row_not_reviewed` and `verify_row`: the rows that were found, and why (PR-LD-66). */
+  rowsFound?: FoundRow[];
 }
 
 interface Evaluated {
@@ -367,6 +372,8 @@ interface Evaluated {
   reason: string;
   /** The reviews that the matched rows needed and had (PR-LD-58). */
   rowReviews?: { rowId: string; id: string; goodUntil: string }[];
+  /** Every row that was found, when the answer is held back (PR-LD-66). */
+  rowsFound?: FoundRow[];
 }
 
 export class RulesService implements RulesPort {
@@ -544,9 +551,10 @@ export class RulesService implements RulesPort {
         if (cur) {
           version = cur.version;
           await tx.query(
-            `update rules.rule_set_version set body = $3::jsonb, digest = $4
+            `update rules.rule_set_version set body = $3::jsonb, digest = $4,
+                    row_prints = $5::jsonb
               where rule_set_id = $1 and version = $2`,
-            [ruleSetId, version, JSON.stringify(body), digest],
+            [ruleSetId, version, JSON.stringify(body), digest, JSON.stringify(rowPrints(body))],
           );
         } else {
           const max = await tx.query<{ v: number | null }>(
@@ -556,9 +564,17 @@ export class RulesService implements RulesPort {
           version = (max.rows[0]?.v ?? 0) + 1;
           await tx.query(
             `insert into rules.rule_set_version
-               (rule_set_id, version, tenant_id, state, body, digest, created_by)
-             values ($1, $2, $3, 'draft', $4::jsonb, $5, $6)`,
-            [ruleSetId, version, ctx.tenantId, JSON.stringify(body), digest, ctx.principal.id],
+               (rule_set_id, version, tenant_id, state, body, digest, created_by, row_prints)
+             values ($1, $2, $3, 'draft', $4::jsonb, $5, $6, $7::jsonb)`,
+            [
+              ruleSetId,
+              version,
+              ctx.tenantId,
+              JSON.stringify(body),
+              digest,
+              ctx.principal.id,
+              JSON.stringify(rowPrints(body)),
+            ],
           );
         }
         await this.o.audit.record(tx, {
@@ -714,6 +730,7 @@ export class RulesService implements RulesPort {
       [ruleSetId, version, cut],
     );
     const effectiveFrom = (pub.rows[0]?.effective_from as Date).toISOString();
+    await fillRowPrints(tx, ruleSetId);
     // Compile the new version for this tenant now, outside any evaluation's budget (PR-LDC-25,
     // R1-D-88); a failure is dropped from the cache and retried by the first evaluation.
     const ctx = tx.ctx;
@@ -774,6 +791,7 @@ export class RulesService implements RulesPort {
           });
         const f = reviewFacts(input, await dayNow(tx, SCHEDULE_ZONE), this.reviewDays);
         const fingerprint = rowFingerprint(v.body, input.rowId);
+        await fillRowPrints(tx, set.id);
         const id = newId("rrv");
         const { id: approvalId } = await this.o.approvals.request(tx, {
           action: PUBLISH_ACTION,
@@ -932,15 +950,15 @@ export class RulesService implements RulesPort {
       const need = v ? reviewedRows(v.body) : [];
       const prints = new Map(need.map((id) => [id, rowFingerprint(v!.body, id)]));
       const has = v
-        ? await standingReviews(tx, ruleSetId, v.body, need, SCHEDULE_ZONE)
-        : new Map<string, unknown>();
+        ? await reviewStates(tx, ruleSetId, v.body, need, SCHEDULE_ZONE)
+        : new Map<string, { state: string }>();
       const r = await tx.query<ReviewRow>(
         `${REVIEW_SELECT} where v.rule_set_id = $1 order by v.entered_at desc, v.id desc`,
         [ruleSetId],
       );
       return {
         reviews: r.rows.map((x) => reviewOf(x, prints.get(x.row_id) === x.fingerprint)),
-        missing: need.filter((id) => !has.has(id)),
+        missing: need.filter((id) => has.get(id)?.state !== "reviewed"),
       };
     });
   }
@@ -1443,6 +1461,7 @@ export class RulesService implements RulesPort {
             reason: result.reason,
             rule_ids: result.ruleIds,
             ...(result.rowReviews ? { row_reviews: result.rowReviews.map((r) => r.id) } : {}),
+            ...(result.rowsFound ? { rows_found: result.rowsFound } : {}),
             ...(params.notInForce || params.invalid
               ? { parameter: params.notInForce ?? params.invalid }
               : {}),
@@ -1460,6 +1479,7 @@ export class RulesService implements RulesPort {
           ...(Object.keys(params.trace).length ? { parameters: params.values } : {}),
           ...(asOf ? { asOf: asOf.toISOString() } : {}),
           ...(result.rowReviews ? { rowReviews: result.rowReviews } : {}),
+          ...(result.rowsFound ? { rowsFound: result.rowsFound } : {}),
         };
       },
       { action: "rules.decision.record" },
@@ -1506,6 +1526,7 @@ export class RulesService implements RulesPort {
       outcome: r.outcome,
       outputs: r.outputs,
       reason: r.reason,
+      ...(r.rowsFound ? { rowsFound: r.rowsFound } : {}),
     }));
     return { ruleSetId: ref.ruleSetId, version: v.version, results };
   }
@@ -2188,7 +2209,17 @@ export class RulesService implements RulesPort {
         Object.keys(row.then).some((k) => statutory.has(k)),
     );
     if (verifyHit)
-      return { outcome: "UNDETERMINED", outputs: {}, ruleIds: r.ruleIds, reason: "verify_row" };
+      return {
+        ...undetermined("verify_row"),
+        ruleIds: r.ruleIds,
+        rowsFound: v.body.rows
+          .filter((row) => r.ruleIds.includes(row.id))
+          .map((row) =>
+            row.verify
+              ? { rowId: row.id, counts: false, why: "not_verified" }
+              : { rowId: row.id, counts: true },
+          ),
+      };
     return r;
   }
 
@@ -2202,22 +2233,39 @@ export class RulesService implements RulesPort {
     results: readonly Evaluated[],
   ): Promise<Evaluated[]> {
     const need = new Set(reviewedRows(v.body));
-    const hit = new Set(
-      results.flatMap((r) =>
-        r.outcome === "MATCHED" ? r.ruleIds.filter((id) => need.has(id)) : [],
-      ),
-    );
+    // Those of an answer that `verify` holds back as well: it names why each row does not count.
+    const asked = (r: Evaluated) =>
+      r.outcome === "MATCHED" || r.rowsFound ? r.ruleIds.filter((id) => need.has(id)) : [];
+    const hit = new Set(results.flatMap(asked));
     if (!hit.size) return [...results];
     const has = await this.o.kernel.read(ctx, (tx) =>
-      standingReviews(tx, v.rule_set_id, v.body, [...hit], SCHEDULE_ZONE),
+      reviewStates(tx, v.rule_set_id, v.body, [...hit], SCHEDULE_ZONE),
     );
+    const found = (r: Evaluated): FoundRow[] =>
+      r.ruleIds.map((rowId) => {
+        const known = r.rowsFound?.find((f) => f.rowId === rowId);
+        if (known?.why || !need.has(rowId)) return known ?? { rowId, counts: true };
+        const { state = "not_reviewed", goodUntil = null } = has.get(rowId) ?? {};
+        return {
+          rowId,
+          ...(state === "reviewed" ? { counts: true } : { counts: false, why: state }),
+          ...(goodUntil === null ? {} : { goodUntil }),
+        };
+      });
     return results.map((r) => {
-      const rows = r.outcome === "MATCHED" ? r.ruleIds.filter((id) => need.has(id)) : [];
+      const rows = asked(r);
       if (!rows.length) return r;
-      const without = rows.filter((id) => !has.has(id));
-      return without.length
-        ? { ...undetermined("row_not_reviewed"), ruleIds: without }
-        : { ...r, rowReviews: rows.map((rowId) => ({ rowId, ...has.get(rowId)! })) };
+      if (r.rowsFound) return { ...r, rowsFound: found(r) };
+      const without = rows.filter((id) => has.get(id)?.state !== "reviewed");
+      if (without.length)
+        return { ...undetermined("row_not_reviewed"), ruleIds: without, rowsFound: found(r) };
+      return {
+        ...r,
+        rowReviews: rows.map((rowId) => {
+          const x = has.get(rowId)!;
+          return { rowId, id: x.id!, goodUntil: x.goodUntil! };
+        }),
+      };
     });
   }
 

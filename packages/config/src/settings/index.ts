@@ -8,6 +8,7 @@ export * from "./resolve.js";
 export * from "./store.js";
 export * from "./service.js";
 export * from "./guard.js";
+export * from "./two-people.js";
 export * from "./authors.js";
 export * from "./calendar.js";
 export { startOfDay } from "./versions.js";

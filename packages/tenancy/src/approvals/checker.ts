@@ -12,7 +12,7 @@ export type ApprovalStopReason =
   | "approver_unknown"
   /** Disabled, deleted, or no longer a member of the tenant. */
   | "approver_inactive"
-  /** No longer holds what the last level asks for. */
+  /** No longer holds what the last level asks for, or the product's own check refuses (LDC-95). */
   | "approver_role"
   | "approver_is_maker";
 

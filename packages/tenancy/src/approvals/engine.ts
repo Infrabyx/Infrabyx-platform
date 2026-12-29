@@ -325,6 +325,34 @@ export interface ApprovalObserver {
   onCheckerListRefused?(tx: Tx, p: CheckerListProblem): Promise<void | false>;
 }
 
+/** What the product's own check is asked about (LDC-95). */
+export interface DecisionAsk {
+  /**
+   * What the person decides; null where nothing is decided yet and the answer is for the request as
+   * a whole: a list, opening the request's values, or running a delayed one.
+   */
+  decision: "approve" | "reject" | null;
+  /** The person's reason, as `decide` got it. */
+  reason: string | null;
+  /** The level now deciding (1-based), or null for a single-level request. */
+  level: number | null;
+}
+
+/**
+ * A product's own check of who may decide this one request (LDC-95; R1-D-740). `tx.ctx` is the
+ * person. A text refuses (`IPB-UX-011`, the text as its detail), an error it returns is thrown as it
+ * is, and nothing lets the platform's own rules go on. An error it throws is a fault: nothing is
+ * decided, and a list fails.
+ */
+export type DecisionCheck = (
+  tx: Tx,
+  request: ApprovalRecord,
+  ask: DecisionAsk,
+) => Promise<string | Error | void>;
+
+/** Ends the unit of a product's check, so that nothing of it stays. */
+class CheckDone extends Error {}
+
 /** Expiry periods (PL3-D-07): platform policy in code, never a tenant setting. */
 export const APPROVAL_EXPIRY_HOURS = { default: 7 * 24, short: 72 } as const;
 export const APPROVAL_REMINDER_HOURS = 24;
@@ -361,6 +389,13 @@ export interface ApprovalsEngineOptions {
   /** The tenant's `mc.*` keys for an action (PL3-D-08); omitted means the platform policy only. */
   tenantPolicy?: (ctx: KernelContext, action: string) => Promise<TenantApprovalPolicy>;
   observers?: readonly ApprovalObserver[];
+  /**
+   * The product's own check at the moment of a decision, for every action (LDC-95). It is asked last,
+   * after every rule of the platform has let the person decide, in the deciding transaction, and reads
+   * only: a write fails. So it can refuse and never allow more. `listCheckable`, `openForChecker` and
+   * a person's run of a delayed request ask it too.
+   */
+  decisionCheck?: DecisionCheck;
   /**
    * A person's status and roles **now**, from the source the product signs people in with (PR-OH-24):
    * the platform does not keep `tenancy.membership.roles` in step with it. `memberStatus` fits only a
@@ -769,6 +804,7 @@ export class ApprovalsEngine implements ApprovalGateway {
         for (const x of r.rows) {
           const level = levelProgress(x.levels, byLevel.get(x.id) ?? new Map()).current;
           if (await this.checkerRefusal(who, x, level)) continue;
+          if (await this.listedOut(tx, x.id, level)) continue;
           found.push({
             id: x.id,
             action: x.action,
@@ -838,6 +874,11 @@ export class ApprovalsEngine implements ApprovalGateway {
           [id, mine],
         );
         if (decided.rows.length) throw new ConflictError("this checker has already decided");
+        await this.assertProductAllows(tx, row, {
+          decision: null,
+          reason: null,
+          level: record.currentLevel,
+        });
         const payload = await this.payloadOf(tx, row);
         await this.o.audit.record(tx, {
           action: APPROVAL_OPEN_ACTION,
@@ -919,6 +960,7 @@ export class ApprovalsEngine implements ApprovalGateway {
           ],
         );
         if (dup.rows.length) throw new ConflictError("this checker has already decided");
+        await this.assertProductAllows(tx, row, { decision, reason: reason ?? null, level });
         await tx.query(
           `insert into tenancy.approval_decision (request_id, tenant_id, maker_id, checker_id, decision, reason, level)
            values ($1, $2, $3, $4, $5, $6, $7)`,
@@ -1120,6 +1162,9 @@ export class ApprovalsEngine implements ApprovalGateway {
           const row = await mine(tx);
           const c = await check(tx, row, true);
           if (typeof c === "string") throw new ApproverCheckFailed(c);
+          const level = row.approved_level ?? null;
+          if (await this.productRefusal(tx, row, { decision: null, reason: null, level }))
+            throw new ApproverCheckFailed("approver_role");
           return toRecord(
             await this.runExecutor(tx, row, {
               trigger: { ...trigger },
@@ -1172,6 +1217,7 @@ export class ApprovalsEngine implements ApprovalGateway {
     const level = row.approved_level ?? (row.levels?.length || null);
     const refusal = await this.checkerRefusal(who, row, level);
     if (refusal) throw refusal;
+    await this.assertProductAllows(tx, row, { decision: null, reason: null, level });
   }
 
   /** Whether the approver still may: the person and what they hold now, or why not. */
@@ -1781,6 +1827,53 @@ export class ApprovalsEngine implements ApprovalGateway {
         meta: { request_id: row.id, level },
       });
     return null;
+  }
+
+  /**
+   * What the product's own check answers (LDC-95), or null when it lets the person decide. In a
+   * mutation it runs in a unit that is read-only and always undone, so it leaves nothing behind.
+   */
+  private async productRefusal(
+    tx: Tx,
+    row: Row,
+    ask: DecisionAsk,
+    joined = true,
+  ): Promise<Error | null> {
+    const check = this.o.decisionCheck;
+    if (!check) return null;
+    const request = await this.record(tx, row);
+    let answer: string | Error | void = undefined;
+    if (joined) {
+      if (!tx.unit) throw new KernelGuardError("a product's own check needs a kernel with units");
+      const done = await tx.unit(async (u) => {
+        await u.query("set local transaction_read_only = on");
+        answer = await check(u, request, ask);
+        throw new CheckDone();
+      });
+      if (!done.ok && !(done.error instanceof CheckDone)) throw done.error;
+    } else answer = await check(tx, request, ask);
+    // Whatever is not an answer of the contract refuses.
+    const a = answer as unknown;
+    if (a === undefined) return null;
+    if (a instanceof Error) return a;
+    return new IpbError("IPB-UX-011", {
+      detail:
+        typeof a === "string" && a.trim() ? a : "the product's own rule refuses this decision",
+      meta: { request_id: row.id },
+    });
+  }
+
+  private async assertProductAllows(tx: Tx, row: Row, ask: DecisionAsk): Promise<void> {
+    const refusal = await this.productRefusal(tx, row, ask);
+    if (refusal) throw refusal;
+  }
+
+  /** In a list, whose transaction only reads: whether the product's own check leaves it out. */
+  private async listedOut(tx: Tx, id: string, level: number | null): Promise<boolean> {
+    if (!this.o.decisionCheck) return false;
+    const row = await this.load(tx, id, false);
+    const ask = { decision: null, reason: null, level };
+    return (await this.productRefusal(tx, row, ask, false)) !== null;
   }
 
   /** The action's checker rule: one of its roles after the tenant's narrowing, and its functions. */

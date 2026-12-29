@@ -137,9 +137,13 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **C3** (R1-D-726): classes of records with their periods, one register of legal holds, and the lock of files as a choice of two people (guide §7om; threat model 3.401). Migration `tenancy/0057`. Off, and it deletes nothing.
 - **PR-LD-61** (R1-D-735): a table of an export map names the rows that the archive leaves out, and the archive says how many and why (guide §7ov; threat model 3.406).
 - **C6** (R1-D-727): a setting with its own value for one client, from a day on, inside its range, with two people (guide §7on; threat model 3.402). Migration `config/0017`. No setting uses it yet.
-- **Merged after run 854:** [#906](https://github.com/Infrabyx/infrabyx-platform/pull/906) (C3, PR-LD-61, C6; `e9049b0`) and [#907](https://github.com/Infrabyx/infrabyx-platform/pull/907) (C2, C4 and the page on later topics; `3eb1631`).
+- **Merged after run 854:** [#906](https://github.com/Infrabyx/infrabyx-platform/pull/906) (C3, PR-LD-61, C6; `e9049b0`) and [#907](https://github.com/Infrabyx/infrabyx-platform/pull/907) (C2, C4 and the page on later topics; `3eb1631`), [#909](https://github.com/Infrabyx/infrabyx-platform/pull/909) (PR-OH-48 part 2, the sign-in of one product at another, off; `e20f497`).
 - **C2** (R1-D-728): `infrabyx-restore-drill` and `infrabyx-crowd` in `testing` (guide §7oq; threat model 3.403). No migration, no setting.
 - **C4** (R1-D-729): `Incidents` in `trust`, the record of an incident with its clocks and who was told (guide §7op; threat model 3.404; question #394). Migration `trust/0005`. It sends nothing and has no screen.
+- **LDC-95** (R1-D-740): a product's own check when somebody decides, `decisionCheck` in `createWorkflow`; it can only refuse (guide §7ox; threat model 3.408). No migration, no setting.
+- **PR-LD-67** (R1-D-741): an organisation marks a setting "needs two people", set by one person and taken off by two (guide §7oy; threat model 3.409). Migration `config/0018`, then `infrabyx-migrate --settings`.
+- **PR-LD-66** (R1-D-742): `rules.rows_reviewed` and `rules.rows_held` for a product's own triggers, and `rowsFound` in an answer that is held back (guide §7oz; threat model 3.410). Migration `rules/0008`.
+- **PR-LD-65** (R1-D-743): `NotifyService.sendSecretTo` and `ContactVerification.startForAccount`, a letter with a secret link and a code to an account by its id (guide §7pa; threat model 3.411). No migration.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

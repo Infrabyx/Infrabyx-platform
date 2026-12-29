@@ -376,6 +376,152 @@ describe("the review of one row (PR-LD-58)", () => {
     expect(ledger.rows[0].n).toBe(0);
   });
 
+  // PR-LD-66 (R1-D-742), rules/0008.
+  const held = (
+    key: string,
+    rows: unknown,
+    day: string | null = null,
+    owner = "tnt_a",
+    c: KernelContext = maker,
+  ) =>
+    db.kernel.read(c, async (tx) => {
+      const p = [owner, key, rows, day];
+      const h = await tx.query<{ row_id: string; why: string }>(
+        "select row_id, why from rules.rows_held($1, $2, $3::text[], $4::date) order by row_id",
+        p,
+      );
+      const all = await tx.query<{ ok: boolean }>(
+        "select rules.rows_reviewed($1, $2, $3::text[], $4::date) as ok",
+        p,
+      );
+      const said = Object.fromEntries(h.rows.map((r) => [r.row_id, r.why]));
+      expect(all.rows[0]!.ok).toBe(Array.isArray(rows) && rows.length > 0 && !h.rows.length);
+      return said;
+    });
+
+  it("the database says which rows count until a day, and why another one does not", async () => {
+    const key = "ld.sgn.held";
+    const id = await create(key);
+    expect(await held(key, ["deed"])).toEqual({ deed: "no_rule_set" });
+    const v = await put(id, body());
+    expect(await held(key, ["deed", "deed", "paper", "gone"])).toEqual({
+      deed: "not_reviewed",
+      paper: "no_review_asked",
+      gone: "no_row",
+    });
+    const r = await svc.enterRowReview(maker, said(id, v));
+    expect(await held(key, ["deed"])).toEqual({ deed: "waiting" });
+    await run(checker, r.approvalId);
+    expect(await held(key, ["deed"])).toEqual({});
+    expect(await held(key, ["deed", "note"])).toEqual({ note: "not_reviewed" });
+    expect(await held(key, ["deed"], dayIn(30))).toEqual({});
+    expect(await held(key, ["deed"], dayIn(31))).toEqual({ deed: "expired" });
+    // A day that has passed asks for today.
+    expect(await held(key, ["deed"], "2020-01-01")).toEqual({});
+    expect(await held(key, [])).toEqual({});
+    expect(await held(key, null)).toEqual({});
+    // A draft changes nothing; its publication does, on its day.
+    const next = await svc.saveDraft(maker, id, body(11));
+    expect(await held(key, ["deed"])).toEqual({});
+    await run(checker, (await svc.publish(maker, id, next.version)).approvalId);
+    expect(await held(key, ["deed"])).toEqual({ deed: "changed" });
+    const again = await release(said(id, next.version));
+    expect(await held(key, ["deed"])).toEqual({});
+    await svc.endRowReview(maker, again, "the law was changed");
+    expect(await held(key, ["deed"])).toEqual({ deed: "ended" });
+  });
+
+  it("another tenant's rule set is not there, and the platform's is asked by its name", async () => {
+    const key = "ld.sgn.owner";
+    const id = await create(key);
+    await release(said(id, await put(id, body())));
+    expect(await held(key, ["deed"], null, "tnt_a", other)).toEqual({ deed: "no_rule_set" });
+    // The tenant's own table does not stand in for the platform's.
+    expect(await held(key, ["deed"], null, "tnt_platform")).toEqual({ deed: "no_rule_set" });
+    const { ruleSetId } = await svc.createRuleSet(staff, { key, ownerModule: "sgn" });
+    const { version } = await svc.saveDraft(staff, ruleSetId, body());
+    await run(officer, (await svc.publish(staff, ruleSetId, version)).approvalId);
+    expect(await held(key, ["deed"], null, "tnt_platform")).toEqual({ deed: "not_reviewed" });
+    const r = await svc.enterRowReview(staff, said(ruleSetId, version));
+    await run(officer, r.approvalId);
+    expect(await held(key, ["deed"], null, "tnt_platform", other)).toEqual({});
+    await create("ld.sgn.projected", "projection");
+    expect(await held("ld.sgn.projected", ["deed"])).toEqual({ deed: "no_rule_set" });
+  });
+
+  it("an answer that is held back names every row that was found, and why", async () => {
+    const id = await create("ld.sgn.found");
+    const table = body();
+    table.hit_policy = "collect";
+    for (const r of table.rows) r.when = r.id === "paper" ? "true" : `kind != "will"`;
+    const v = await put(id, table);
+    await release(said(id, v));
+    expect(await ask(id, "deed")).toMatchObject({
+      reason: "row_not_reviewed",
+      outputs: {},
+      ruleIds: ["note"],
+      rowsFound: [
+        { rowId: "paper", counts: true },
+        { rowId: "deed", counts: true, goodUntil: dayIn(30) },
+        { rowId: "note", counts: false, why: "not_reviewed" },
+      ],
+    });
+    // One that answers says nothing of the kind.
+    expect(await ask(id, "will")).not.toHaveProperty("rowsFound");
+    const waits = await svc.enterRowReview(maker, said(id, v, "note"));
+    const why = async () => (await ask(id, "deed")).rowsFound?.at(-1);
+    expect(await why()).toEqual({
+      rowId: "note",
+      counts: false,
+      why: "waiting",
+      goodUntil: dayIn(30),
+    });
+    await run(checker, waits.approvalId);
+    await svc.endRowReview(maker, waits.id, "a new judgment");
+    expect(await why()).toMatchObject({ why: "ended" });
+    // An unverified row says so as well.
+    table.rows[2] = { ...table.rows[2]!, verify: true };
+    delete table.rows[2].review;
+    await put(id, table);
+    expect(await ask(id, "deed")).toMatchObject({
+      reason: "verify_row",
+      rowsFound: [
+        { rowId: "paper", counts: true },
+        { rowId: "deed", counts: true, goodUntil: dayIn(30) },
+        { rowId: "note", counts: false, why: "not_verified" },
+      ],
+    });
+    // A row without its review is not said to count there either.
+    table.rows[1]!.citation = "Test Act 2013, s. 9";
+    await put(id, table);
+    expect((await ask(id, "deed")).rowsFound?.[1]).toEqual({
+      rowId: "deed",
+      counts: false,
+      why: "changed",
+    });
+  });
+
+  it("fills in what an older release did not write, and keeps it with the body", async () => {
+    const key = "ld.sgn.prints";
+    const id = await create(key);
+    const v = await put(id, body());
+    await db.admin.query("alter table rules.rule_set_version disable trigger user");
+    await db.admin.query(
+      "update rules.rule_set_version set row_prints = null where rule_set_id = $1",
+      [id],
+    );
+    await db.admin.query("alter table rules.rule_set_version enable trigger user");
+    expect(await held(key, ["deed"])).toEqual({ deed: "not_reviewed" });
+    await release(said(id, v));
+    expect(await held(key, ["deed"])).toEqual({});
+    await expect(
+      db.admin.query(
+        "update rules.rule_set_version set row_prints = '{}'::jsonb where rule_set_id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/stay with its body/);
+  });
+
   it("a fingerprint follows the row's law and the inputs it names, and nothing else", () => {
     const b = body();
     const print = rowFingerprint(b, "deed");

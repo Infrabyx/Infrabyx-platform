@@ -106,7 +106,14 @@ describe("the crowd", () => {
     expect(slow.p50Ms).toBeGreaterThan(110);
     expect(slow.p95Ms).toBeLessThanOrEqual(slow.maxMs);
     expect(r.requests).toBe(r.steps.reduce((n, s) => n + s.requests, 0));
-    expect(r.rounds).toBeGreaterThan(8);
+    // How many rounds a second holds is the machine's affair; each round began with one of these two.
+    const begun = r.steps.filter((s) => s.name === "GET /sign-in" || s.name === "POST /echo");
+    expect(r.rounds).toBeGreaterThan(0);
+    expect(r.rounds).toBeLessThanOrEqual(begun.reduce((n, s) => n + s.requests, 0));
+  });
+
+  it("begins again when a round is over", async () => {
+    expect((await run({ visitors: 1 })).rounds).toBeGreaterThan(1);
   });
 
   it("says what is outside the limits", async () => {
