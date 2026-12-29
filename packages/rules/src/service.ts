@@ -35,6 +35,8 @@ import type {
   RevealEntitlement,
   RevealRefusal,
   RevealRequest,
+  RowReview,
+  RowReviewInput,
   RulesPort,
   ScheduleCitationTrace,
   SimulatedAnswer,
@@ -74,6 +76,18 @@ import {
   type InProcessRuleEngine,
   type RuleEngineName,
 } from "@infrabyx/connectors/rules";
+import {
+  dayNow,
+  line,
+  personOnly,
+  REVIEW_COLUMNS,
+  reviewedRows,
+  reviewFacts,
+  reviewOf,
+  rowFingerprint,
+  standingReviews,
+  type ReviewRow,
+} from "./row-reviews.js";
 
 export const PUBLISH_ACTION = "rules.ruleset.publish";
 /** Ledger action of an entitled reveal of a CONFIDENTIAL input (PR-LDC-59, R1-D-173). */
@@ -346,6 +360,8 @@ interface Evaluated {
   outputs: Record<string, unknown>;
   ruleIds: string[];
   reason: string;
+  /** The reviews that the matched rows needed and had (PR-LD-58). */
+  rowReviews?: { rowId: string; id: string; goodUntil: string }[];
 }
 
 export class RulesService implements RulesPort {
@@ -420,7 +436,11 @@ export class RulesService implements RulesPort {
           ? this.executePublish(tx, payload, request.id)
           : payload.kind === "schedule"
             ? this.executeSchedulePublish(tx, payload, request.id)
-            : Promise.reject(new IpbError("IPB-RULE-003", { detail: "unknown publication kind" })),
+            : payload.kind === "row_review"
+              ? this.executeRowReview(tx, payload, request.id)
+              : Promise.reject(
+                  new IpbError("IPB-RULE-003", { detail: "unknown publication kind" }),
+                ),
     });
   }
 
@@ -718,6 +738,181 @@ export class RulesService implements RulesPort {
       });
       await this.o.outbox.publish(tx, "rules", { envelope });
     }
+  }
+
+  // The review of one row (PR-LD-58, R1-D-710): entered by one person, released by another through
+  // `rules.ruleset.publish` (the same checkers and delay as a publication), ended by one person.
+
+  /** Enter what a reviewer said about one row, and ask for its release. It releases nothing. */
+  async enterRowReview(
+    ctx: KernelContext,
+    input: RowReviewInput,
+  ): Promise<{ id: string; approvalId: string }> {
+    personOnly(ctx);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const set = await this.loadSet(tx, input.ruleSetId);
+        if (set.tenant_id !== ctx.tenantId) throw new NotFoundError("rule set");
+        const v = await this.loadVersion(tx, set.id, input.version, false);
+        if (!reviewedRows(v.body).includes(input.rowId))
+          throw new IpbError("IPB-RULE-001", {
+            detail: `version ${v.version} has no row ${input.rowId} that takes a review`,
+          });
+        const f = reviewFacts(input, await dayNow(tx, SCHEDULE_ZONE));
+        const fingerprint = rowFingerprint(v.body, input.rowId);
+        const id = newId("rrv");
+        const { id: approvalId } = await this.o.approvals.request(tx, {
+          action: PUBLISH_ACTION,
+          riskClass: "R4",
+          payload: { kind: "row_review", reviewId: id, fingerprint },
+          summary: `Release the review of row ${input.rowId} of ${set.key} (read in v${v.version}), good until ${f.goodUntil}`,
+        });
+        await tx.query(
+          `insert into rules.row_review (id, tenant_id, rule_set_id, row_id, fingerprint, reviewer,
+             qualification, enrolment, reviewed_on, good_until, kept_at, approval_id, entered_by)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, $12, $13)`,
+          [
+            id,
+            ctx.tenantId,
+            set.id,
+            input.rowId,
+            fingerprint,
+            f.reviewer,
+            f.qualification,
+            f.enrolment,
+            f.reviewedOn,
+            f.goodUntil,
+            f.keptAt,
+            approvalId,
+            ctx.principal.id,
+          ],
+        );
+        await this.o.audit.record(tx, {
+          action: "rules.row_review.enter",
+          resourceType: "row_review",
+          resourceId: id,
+          after: {
+            rule_set_id: set.id,
+            row_id: input.rowId,
+            fingerprint,
+            reviewed_on: f.reviewedOn,
+            good_until: f.goodUntil,
+            approval_id: approvalId,
+          },
+        });
+        return { id, approvalId };
+      },
+      { action: "rules.row_review.enter" },
+    );
+  }
+
+  /** The approved request's executor: the review counts from now, and ends the one before it. */
+  private async executeRowReview(
+    tx: Tx,
+    payload: Record<string, unknown>,
+    approvalId: string,
+  ): Promise<void> {
+    const id = String(payload.reviewId);
+    const r = await this.loadReview(tx, id);
+    if (
+      r.state !== "waiting" ||
+      r.approval_id !== approvalId ||
+      r.fingerprint !== payload.fingerprint
+    )
+      throw new IpbError("IPB-RULE-003", {
+        detail: "the row review no longer matches the approved request",
+        meta: { row_review_id: id },
+      });
+    if (r.good_until < (await dayNow(tx, SCHEDULE_ZONE)))
+      throw new IpbError("IPB-RULE-003", { detail: "the last day of the row review has passed" });
+    const before = await tx.query<{ id: string }>(
+      `update rules.row_review
+          set state = 'ended', ended_by = $4, ended_at = now(), end_reason = 'replaced by a new review'
+        where rule_set_id = $1 and row_id = $2 and fingerprint = $3 and state = 'released'
+        returning id`,
+      [r.rule_set_id, r.row_id, r.fingerprint, tx.ctx.principal.id],
+    );
+    await tx.query(
+      `update rules.row_review set state = 'released', released_at = now() where id = $1`,
+      [id],
+    );
+    await this.o.audit.record(tx, {
+      action: "rules.row_review.release",
+      resourceType: "row_review",
+      resourceId: id,
+      before: { state: "waiting", replaced: before.rows[0]?.id ?? null },
+      after: { state: "released", good_until: r.good_until, approval_id: approvalId },
+    });
+  }
+
+  /** End a review, waiting or released. One person is enough: a row without one does not answer. */
+  async endRowReview(ctx: KernelContext, id: string, reason: string): Promise<void> {
+    personOnly(ctx);
+    const why = line("reason", reason, 500);
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await this.loadReview(tx, id);
+        if (r.state === "ended")
+          throw new IpbError("IPB-RULE-003", { detail: "the row review has ended" });
+        await tx.query(
+          `update rules.row_review set state = 'ended', ended_by = $2, ended_at = now(), end_reason = $3
+            where id = $1`,
+          [id, ctx.principal.id, why],
+        );
+        await this.o.audit.record(tx, {
+          action: "rules.row_review.end",
+          resourceType: "row_review",
+          resourceId: id,
+          before: { state: r.state },
+          after: { state: "ended", reason: why },
+        });
+      },
+      { action: "rules.row_review.end" },
+    );
+  }
+
+  /**
+   * The reviews of a rule set of the caller's tenant, the newest first, and the rows of `version` (the
+   * one in force when left out) that have none today: those answer `row_not_reviewed`.
+   */
+  async rowReviews(
+    ctx: KernelContext,
+    ruleSetId: string,
+    version?: number,
+  ): Promise<{ reviews: RowReview[]; missing: string[] }> {
+    return this.o.kernel.read(ctx, async (tx) => {
+      const set = await this.loadSet(tx, ruleSetId);
+      if (set.tenant_id !== ctx.tenantId) throw new NotFoundError("rule set");
+      const v =
+        version === undefined
+          ? await this.publishedRow(tx, ruleSetId)
+          : await this.loadVersion(tx, ruleSetId, version, false);
+      const need = v ? reviewedRows(v.body) : [];
+      const prints = new Map(need.map((id) => [id, rowFingerprint(v!.body, id)]));
+      const has = v
+        ? await standingReviews(tx, ruleSetId, v.body, need, SCHEDULE_ZONE)
+        : new Map<string, unknown>();
+      const r = await tx.query<ReviewRow>(
+        `select ${REVIEW_COLUMNS} from rules.row_review where rule_set_id = $1
+          order by entered_at desc, id desc`,
+        [ruleSetId],
+      );
+      return {
+        reviews: r.rows.map((x) => reviewOf(x, prints.get(x.row_id) === x.fingerprint)),
+        missing: need.filter((id) => !has.has(id)),
+      };
+    });
+  }
+
+  private async loadReview(tx: Tx, id: string): Promise<ReviewRow & { rule_set_id: string }> {
+    const r = await tx.query<ReviewRow & { rule_set_id: string }>(
+      `select rule_set_id, ${REVIEW_COLUMNS} from rules.row_review where id = $1 for update`,
+      [id],
+    );
+    if (!r.rows[0]) throw new NotFoundError("row review");
+    return r.rows[0];
   }
 
   // Parameter schedules (PR-LDC-57, R1-D-146, R1-D-175): platform-owned, versioned and cited
@@ -1125,7 +1320,9 @@ export class RulesService implements RulesPort {
       return { set, v };
     });
     const params = await this.resolveParameters(ctx, v.body, asOf);
-    const result = parameterRefusal(params) ?? (await this.run(v, input, params.values));
+    const [result] = (await this.withReviews(ctx, v, [
+      parameterRefusal(params) ?? (await this.run(v, input, params.values)),
+    ])) as [Evaluated];
     const id = newId("dcs");
     const inputs = result.reason === "input_invalid" ? null : splitInputs(v.body, input);
     return this.o.kernel.mutate(
@@ -1201,6 +1398,7 @@ export class RulesService implements RulesPort {
             outcome: result.outcome,
             reason: result.reason,
             rule_ids: result.ruleIds,
+            ...(result.rowReviews ? { row_reviews: result.rowReviews.map((r) => r.id) } : {}),
             ...(params.notInForce || params.invalid
               ? { parameter: params.notInForce ?? params.invalid }
               : {}),
@@ -1217,6 +1415,7 @@ export class RulesService implements RulesPort {
           reason: result.reason,
           ...(Object.keys(params.trace).length ? { parameters: params.values } : {}),
           ...(asOf ? { asOf: asOf.toISOString() } : {}),
+          ...(result.rowReviews ? { rowReviews: result.rowReviews } : {}),
         };
       },
       { action: "rules.decision.record" },
@@ -1256,11 +1455,14 @@ export class RulesService implements RulesPort {
       return v;
     });
     const params = await this.resolveParameters(ctx, v.body, asOf);
-    const results: Projection[] = [];
-    for (const input of inputs) {
-      const r = parameterRefusal(params) ?? (await this.run(v, input, params.values));
-      results.push({ outcome: r.outcome, outputs: r.outputs, reason: r.reason });
-    }
+    const found: Evaluated[] = [];
+    for (const input of inputs)
+      found.push(parameterRefusal(params) ?? (await this.run(v, input, params.values)));
+    const results: Projection[] = (await this.withReviews(ctx, v, found)).map((r) => ({
+      outcome: r.outcome,
+      outputs: r.outputs,
+      reason: r.reason,
+    }));
     return { ruleSetId: ref.ruleSetId, version: v.version, results };
   }
 
@@ -1334,8 +1536,16 @@ export class RulesService implements RulesPort {
     const pb = base ? await this.resolveParameters(ctx, base.body, null) : null;
     const changed: SimulationReport["changed"] = [];
     const answers: SimulatedAnswer[] = [];
-    for (const [index, input] of inputs.entries()) {
-      const after = parameterRefusal(pv) ?? (await this.run(v, input, pv.values));
+    // A row without its review does not answer in a simulation either (PR-LD-58).
+    const all = async (x: VersionRow, p: ResolvedParameters) => {
+      const out: Evaluated[] = [];
+      for (const input of inputs)
+        out.push(parameterRefusal(p) ?? (await this.run(x, input, p.values)));
+      return this.withReviews(ctx, x, out);
+    };
+    const afters = await all(v, pv);
+    const befores = base && pb ? await all(base, pb) : null;
+    for (const [index, after] of afters.entries()) {
       if (opts.answers)
         answers.push({
           outcome: after.outcome,
@@ -1343,8 +1553,7 @@ export class RulesService implements RulesPort {
           ruleIds: after.ruleIds,
           reason: after.reason,
         });
-      const before =
-        base && pb ? (parameterRefusal(pb) ?? (await this.run(base, input, pb.values))) : null;
+      const before = befores?.[index] ?? null;
       if (before && sameResult(before, after)) continue;
       changed.push({
         index,
@@ -1939,6 +2148,35 @@ export class RulesService implements RulesPort {
     return r;
   }
 
+  /**
+   * A matched row that asks for a review answers only while a released one stands for it, as it is
+   * written, until its last day (PR-LD-58, R1-D-710). The day is always today's, with `asOf` too.
+   */
+  private async withReviews(
+    ctx: KernelContext,
+    v: VersionRow,
+    results: readonly Evaluated[],
+  ): Promise<Evaluated[]> {
+    const need = new Set(reviewedRows(v.body));
+    const hit = new Set(
+      results.flatMap((r) =>
+        r.outcome === "MATCHED" ? r.ruleIds.filter((id) => need.has(id)) : [],
+      ),
+    );
+    if (!hit.size) return [...results];
+    const has = await this.o.kernel.read(ctx, (tx) =>
+      standingReviews(tx, v.rule_set_id, v.body, [...hit], SCHEDULE_ZONE),
+    );
+    return results.map((r) => {
+      const rows = r.outcome === "MATCHED" ? r.ruleIds.filter((id) => need.has(id)) : [];
+      if (!rows.length) return r;
+      const without = rows.filter((id) => !has.has(id));
+      return without.length
+        ? { ...undetermined("row_not_reviewed"), ruleIds: without }
+        : { ...r, rowReviews: rows.map((rowId) => ({ rowId, ...has.get(rowId)! })) };
+    });
+  }
+
   /** One compiled table per version and parameter values (R1-D-88), least recently built out. */
   private compiledFor(
     v: VersionRow,
@@ -1979,6 +2217,12 @@ export class RulesService implements RulesPort {
         throw err;
       }
     }
+    for (const r of body.rows)
+      if (r.review !== undefined && (r.review !== true || r.verify))
+        throw new IpbError("IPB-RULE-001", {
+          detail: `row ${r.id}: review is true or left out, and never together with verify`,
+          meta: { row: r.id },
+        });
   }
 
   private async loadSet(tx: Tx, id: string): Promise<RuleSetRow> {
@@ -2153,7 +2397,12 @@ function publishSummary(key: string, v: VersionRow, current: VersionRow | null):
   const added = [...after.keys()].filter((k) => !before.has(k)).length;
   const removed = [...before.keys()].filter((k) => !after.has(k)).length;
   const changed = [...after].filter(([k, d]) => before.has(k) && before.get(k) !== d).length;
-  return `Publish ${key} v${v.version} replacing v${current.version} (+${added} −${removed} ~${changed} rows)`;
+  const free = v.body.rows.filter((r) => !r.review).map((r) => r.id);
+  const freed = reviewedRows(current.body).filter((id) => free.includes(id)).length;
+  return (
+    `Publish ${key} v${v.version} replacing v${current.version} (+${added} −${removed} ~${changed} rows)` +
+    (freed ? `; ${freed} rows no longer need a review` : "")
+  );
 }
 
 interface DecisionRow {

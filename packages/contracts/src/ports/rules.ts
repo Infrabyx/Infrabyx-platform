@@ -39,6 +39,11 @@ export const RuleRow = z
     citation: z.string().optional(),
     /** `[VERIFY]` row: cannot drive a statutory output (evaluates to UNDETERMINED). */
     verify: z.boolean().default(false),
+    /**
+     * The row answers only while a released review of it stands (PR-LD-58, R1-D-710); without one the
+     * decision is UNDETERMINED, `row_not_reviewed`. Not together with `verify`.
+     */
+    review: z.literal(true).optional(),
   })
   .strict();
 export type RuleRow = z.infer<typeof RuleRow>;
@@ -178,6 +183,12 @@ export const RuleSetBody = z
       if (ids.has(r.id))
         ctx.addIssue({ code: "custom", path: ["rows", i, "id"], message: "duplicate row id" });
       ids.add(r.id);
+      if (r.review && r.verify)
+        ctx.addIssue({
+          code: "custom",
+          path: ["rows", i, "review"],
+          message: "a row marked verify never answers, so it takes no review",
+        });
       for (const k of Object.keys(r.then))
         if (!outs.has(k))
           ctx.addIssue({ code: "custom", path: ["rows", i, "then", k], message: "unknown output" });
@@ -319,13 +330,52 @@ export interface Decision {
   version: number;
   /**
    * Machine reason, e.g. `matched`, `no_row`, `engine_error`, `timeout`, `cel_limit`, `verify_row`,
-   * `parameter_invalid`, `parameter_not_in_force` (a dated parameter has no entry in force).
+   * `parameter_invalid`, `parameter_not_in_force` (a dated parameter has no entry in force),
+   * `row_not_reviewed` (`ruleIds` names the rows; PR-LD-58).
    */
   reason: string;
   /** The parameter values the decision used (R1-D-88). */
   parameters?: Record<string, unknown>;
   /** The instant whose version was evaluated, when `asOf` was given (ISO 8601). */
   asOf?: string;
+  /** The reviews that the matched rows needed and had, with the last day of each (PR-LD-58). */
+  rowReviews?: { rowId: string; id: string; goodUntil: string }[];
+}
+
+/** A review holds for at most this many days after the reviewer read the law (R1-D-710). */
+export const ROW_REVIEW_MAX_DAYS = 366;
+
+/** What a reviewer said about one row, entered by one person and released by another (PR-LD-58). */
+export interface RowReviewInput {
+  ruleSetId: string;
+  /** The version whose row was read: a draft, a waiting one or the one in force. */
+  version: number;
+  rowId: string;
+  /** Who read the row's law. */
+  reviewer: string;
+  qualification: string;
+  enrolment: string;
+  /** YYYY-MM-DD. */
+  reviewedOn: string;
+  /** The last day on which the review counts, YYYY-MM-DD; at most `ROW_REVIEW_MAX_DAYS` later. */
+  goodUntil: string;
+  /** Where the signed answer is kept. */
+  keptAt: string;
+}
+
+export interface RowReview extends Omit<RowReviewInput, "version" | "ruleSetId"> {
+  id: string;
+  state: "waiting" | "released" | "ended";
+  /** What was read: a row that is written differently has another one. */
+  fingerprint: string;
+  /** The row of the version that was asked about is still written as the reviewer read it. */
+  same: boolean;
+  /** The approval of its release: who decided stands there. */
+  approvalId: string;
+  enteredBy: string;
+  releasedAt: string | null;
+  endedBy: string | null;
+  endReason: string | null;
 }
 
 export interface CelResult {

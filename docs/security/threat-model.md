@@ -4118,6 +4118,16 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
 
+### 3.392 The review of one row of a decision table (PR-LD-58; R1-D-710)
+
+- **T (a row is changed after its review):** the review counts for the row's fingerprint only. A changed row does not answer until somebody has read it again.
+- **E (one person releases a row alone):** the release is an R4 approval of `rules.ruleset.publish`, which its maker cannot decide. An agent, a service or a person in another's name enters none. The database starts each review as waiting and lets nothing but its state change.
+- **E (somebody removes `review: true` to pass by):** that is a changed table, published by two people; the summary says how many rows no longer need a review.
+- **R (nobody knows who read the law):** the review names the reviewer and the place of the signed answer; the ledger entry of a decision names the review's id.
+- **I (the reviewer's name and enrolment number):** `CONFIDENTIAL`, shown to the rule set's own tenant by the service. Every tenant's app can read the platform's rows of this table, as it reads the platform's rule sets; the service gives a tenant only the id and the last day. Accepted: these are the names that an advocate signs with.
+- **D (a review ends unseen):** the row becomes undetermined and goes to the human queue, and never to another answer. `missing` shows it before.
+- **An app of an older release** does not know the mark and answers from the row. The guide says to publish the first such table after the deployment.
+
 ### 3.389 A second server behind the "?" of a database address (PR-LD-55; R1-D-706)
 
 - **S, I (the app calls another database than the one its setting shows):** `pg` puts `host`, `port` and `user` behind the "?" above the address itself. They are refused at the start from staging up and by `databaseConnection` everywhere, with the names that only libpq obeys and `options`, by which some hosts choose the database. TLS alone did not stop this: the second server can have a valid certificate of its own.

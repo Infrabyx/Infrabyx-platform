@@ -4737,6 +4737,29 @@ const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one
 - **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
 - **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
 
+## 7ob. The review of one row of a decision table (minor of `contracts`, `rules`; PR-LD-58; R1-D-710)
+
+Migration `rules/0007`, one new table. A table without `review` is as before.
+
+Mark a row that needs the word of a person who read its law:
+
+```ts
+{ id: "deed", when: `kind == "deed"`, then: { effect: "ELECTRONIC" }, citation: "…", verify: false, review: true }
+```
+
+1. **Publish the table** as before. A row with `review: true` does not answer yet: the decision is `UNDETERMINED` with the reason `row_not_reviewed`, and `ruleIds` names the row. All other rows answer.
+2. **One person enters what the reviewer said:** `enterRowReview(ctx, { ruleSetId, version, rowId, reviewer, qualification, enrolment, reviewedOn, goodUntil, keptAt })`. The version can be a draft, so the review can be ready on the day of the publication.
+3. **Another person releases it** in the approval that you already have for `rules.ruleset.publish`, with the same delay. Show that person the review from `rowReviews`; the approval's own text names nobody.
+4. **`rowReviews(ctx, ruleSetId, version?)`** lists the reviews and, in `missing`, the rows that have none today. Ask for a new review some weeks before `goodUntil`; the new one replaces the old.
+5. **`endRowReview(ctx, id, reason)`** stops a row at once. One person is enough.
+
+- **What makes a review fall:** any change of the row (its condition, answer or citation), or of the declaration of an input, parameter or output that it names. Its help key and the other rows do not matter.
+- **`goodUntil`** is the last day that counts, by the day in India, and at most 366 days after `reviewedOn`. Today counts, also with `asOf`. `Decision.rowReviews` gives the last day of each review that an answer used.
+- **`review` and `verify`** never stand on one row. Take `verify` away when you ask for the review.
+- **`simulate` and `project`** hold a row back in the same way.
+- **Deploy first, then publish:** an app of an older release does not know `review` and would answer from such a row. Publish the first table with one when every instance has this release.
+- The reviewer's name, qualification and enrolment number are `CONFIDENTIAL`. They are in no ledger entry, event or decision. A tenant does not see who reviewed a row of the platform.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

@@ -99,6 +99,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **A lender's role in place of an access key** (#385 (a), R1-D-699): short credentials for one hour from AWS in India (guide §7ss).
 - **PR-LD-55** (R1-D-706, security): a database address names one server; `host` and every other name behind the "?" that leads elsewhere is
   refused (guide §7yy).
+- **PR-LD-58** (R1-D-710): one row of a decision table can ask for the review of a person who read its law. Two people release it, and a changed row falls
+  back to undetermined alone (guide §7ob, question #389). Migration `rules/0007`.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
