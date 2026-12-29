@@ -46,6 +46,7 @@ import {
   type PortHealth,
   type SignatureRecord,
   type SignedEnvelopeDocument,
+  type SignedSoFar,
   type Signer,
   type SignerCertificateSummary,
   type StoragePort,
@@ -297,6 +298,47 @@ export class FakeEsign implements EsignPort {
     return { documents: await this.download(this.get(id), keyRef) };
   }
 
+  /**
+   * PR-LD-59: the file with the signatures it has now, written once for each number of signatures
+   * (`<key>.signed-<n>.pdf`, unwritten, without `storage`). Not among `signedObjects()`.
+   */
+  async downloadSignedSoFar(id: string, opts?: EsignDownloadOptions): Promise<SignedSoFar> {
+    const keyRef = keyRefOf(opts);
+    const e = this.get(id);
+    const [d] = e.docs as [FakeDoc];
+    if (e.docs.length > 1) throw refuse("multi_document", "an envelope of several documents");
+    this.fail();
+    if (e.state !== "partially_signed" && e.state !== "completed")
+      throw ["draft", "sent"].includes(e.state)
+        ? refuse("not_signed", "nobody has signed yet")
+        : refuse("envelope_closed", `the envelope is ${e.state}`);
+    const n = d.signedBy.length;
+    let key = `${d.doc.storageKey}.signed-${n}.pdf`;
+    let sha256 = sha256Hex(`${d.doc.sha256}|${d.signedBy.join("|")}`);
+    if (this.storage && d.bytes) {
+      key = storageKey(
+        this.tenantOf(d),
+        "esign",
+        ulidOf(e.envelopeId, d.doc.documentId, `signed-${n}`),
+        "pdf",
+      );
+      sha256 = sha256Hex(d.bytes);
+      await this.storage.put(key, d.bytes, {
+        bucketClass: "REGULATED",
+        contentType: "application/pdf",
+        sha256,
+        ...(keyRef !== undefined ? { keyRef } : {}),
+      });
+    }
+    return {
+      state: e.state,
+      storageKey: key,
+      sha256,
+      signatures: d.records.map((r) => ({ ...r })),
+      waitingFor: e.signers.filter((x) => !d.signedBy.includes(x.ref)).map((x) => x.ref),
+    };
+  }
+
   async aadhaarEsign(session: {
     envelopeId: string;
     signerRef: string;
@@ -467,6 +509,15 @@ export class FakeEsign implements EsignPort {
         .toUpperCase()}`,
       signerIp: ip,
       signerCertificate: summary,
+      ...(d.bytes
+        ? {
+            inFile: {
+              number: d.signedBy.length,
+              bytes: d.bytes.length,
+              sha256: sha256Hex(d.bytes),
+            },
+          }
+        : {}),
     });
     if (e.docs.every((x) => x.signedBy.includes(signerRef))) {
       s.state = "signed";
@@ -487,11 +538,7 @@ export class FakeEsign implements EsignPort {
     e: FakeEnvelope,
     keyRef: string | undefined,
   ): Promise<SignedEnvelopeDocument[]> {
-    if (this.failure) {
-      const f = this.failure;
-      this.failure = undefined;
-      throw f;
-    }
+    this.fail();
     if (e.state !== "completed")
       throw new PortError("IPB-PORT-001", "ESIGN", {
         detail: "envelope not completed",
@@ -526,6 +573,12 @@ export class FakeEsign implements EsignPort {
       });
     }
     return out;
+  }
+
+  private fail(): void {
+    const f = this.failure;
+    this.failure = undefined;
+    if (f) throw f;
   }
 
   private async write(

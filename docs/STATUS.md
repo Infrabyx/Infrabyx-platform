@@ -118,6 +118,11 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   release goes out before the rest. Comply and LawDocs take it from run 832 in one step.
 - **PR-FBX-117** (R1-D-721): an archive, a sweep and a timer see the rows of every branch, and an export fails when rows are hidden from it (guide §7oi; threat model 3.397).
 - **The owner's order of 29 December, common work for all products** (R1-D-722): six parts, C1 to C6, after what is in hand; PR-OH-49 is registered.
+- **PR-OH-49** (R1-D-725): one place and one loader for the group's consent key, and a change of it that forgets no refusal (guide §7ol; threat model 3.400).
+- **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
+- **PR-LD-59** (R1-D-716): the file as it stands after each signature, and whose signature is which (guide §7of; threat model 3.394). To be proven with the providers' test accounts.
+- **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a machine is a plan only and waits for question #391.
+- **Five requests from LawDocs, 29 December, 15:30 IST** (R1-D-730): PR-LD-60 to PR-LD-64 are registered. They go into the release after run 848, 60 and 64 first. LawDocs has a waiver of its own for CVE-2026-146838 until 29 March 2027; ours still ends on 15 January 2027.
 - **PR-LD-64** (R1-D-731): `@temporalio/*` 1.28.0, a security update with rustls 0.23.48 (guide §7or).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover

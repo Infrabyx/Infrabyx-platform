@@ -4195,3 +4195,27 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (work that is never done):** a sweep's job and a timer's handler see every branch too. Before, they found nothing and reported success, the job of the erasures included.
 - **I (a service sees more than before):** only inside its own tenant, which row-level security still enforces. No person and no agent gets this context; who may ask for an archive is decided before.
 - **Accepted:** a product's policy that hides rows by role, grant or legal entity is not recognised. The guide asks for a test.
+
+### 3.400 The group's consent key has one place, and can be changed (PR-OH-49; R1-D-725)
+
+- **T (a refusal is not found, and a person who said no is written to):** one path and one loader for every product; `localConsentKeys` in place of a key made at the start. While the key changes, NOTIFY looks under every key it is given, for blocks, answers and replies.
+- **I (addresses are found again from their hashes):** at least 32 random bytes, from SECRETS alone; the public local key is refused there. Only the key's path and version stand in the ledger.
+- **E (a product moves the blocks of others):** each tenant moves its own rows; the blocks that count for everybody need a platform context, as lifting them does (row-level security).
+- **R:** each move is in the ledger with its numbers and no address.
+- **Accepted:** all products share one key, so who has it can test an address in all of them. A refusal whose address nobody holds stays under the old key, which must be kept for it.
+
+### 3.394 The signed file before everybody has signed (PR-LD-59; R1-D-716)
+
+- **S (a signature is shown as somebody else's):** the certificate and the place in the file come from signatures bound to the bytes they cover. They are tied to people by the envelope's order or by distinct signing times, and only when there are exactly as many as people who have signed. Else the call refuses and writes nothing.
+- **T (a signature made between the status and the file):** the status is read first, so there is one signature too many and the call refuses.
+- **R (a half-signed file is used as the signed document):** it is a call of its own; the answer carries `state` and those who are still to sign. `downloadSigned` refuses until everybody has signed, as before.
+- **I (one more copy of a regulated file):** it is written as the signed file is: `REGULATED`, under the tenant's key when the product names it, and never logged.
+- **D (a product asks again and again):** each call writes a file that is locked for years. The guide says to call once after each signature.
+- **Accepted:** the names in the certificates are not checked against the signers' names. The product does that with `signerCertificate.subjectCommonName`.
+
+### 3.396 The two messages of the directory of professionals (PR-OH-48, part 1; R1-D-719)
+
+- **I (a professional's address and telephone number reach a product that has no use for them):** the class is `CONFIDENTIAL`, and §6.29 names the receivers. The shape has no field for an Aadhaar number or a PAN and refuses them inside a text.
+- **I (why somebody was suspended becomes known):** one of four classes and no words.
+- **T (an old entry opens a suspended person again):** the highest `version` counts, and only a higher one opens the entry.
+- **E:** neither message gives a product a right in another. That waits for question #391.

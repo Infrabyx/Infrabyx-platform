@@ -44,6 +44,7 @@ import type {
   PortHealth,
   SignatureRecord,
   SignedEnvelopeDocument,
+  SignedSoFar,
   Signer,
   SigningMethod,
   StoragePort,
@@ -180,6 +181,7 @@ export class NsdlEsign implements EsignPort {
       aadhaarEsign: "unsupported",
       dscSign: "unsupported",
       downloadSigned: "unsupported",
+      downloadSignedSoFar: "unsupported",
       verifySignature: "unsupported",
       handleWebhook: "unsupported",
       cancel: "unsupported",
@@ -306,6 +308,10 @@ export class NsdlEsign implements EsignPort {
     signatures: SignatureRecord[];
   }> {
     throw unsupported(ADAPTER, "downloadSigned (embedding the ESP's signature waits for #177)");
+  }
+
+  async downloadSignedSoFar(): Promise<SignedSoFar> {
+    throw unsupported(ADAPTER, "downloadSignedSoFar (as downloadSigned, waits for #177)");
   }
 
   async verifySignature(): Promise<{ valid: boolean; signatures: SignatureRecord[] }> {

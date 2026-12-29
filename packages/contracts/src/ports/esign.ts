@@ -180,6 +180,19 @@ export interface SignerCertificateSummary {
   subjectCommonName?: string;
 }
 
+/**
+ * Which signature of the signed PDF is this signer's (PR-LD-59, R1-D-716). A PDF signature covers the
+ * file as it stood when it was made, and every later one is added behind it. So the first `bytes`
+ * bytes of the signed file are the file as it stood right after this signature.
+ */
+export interface SignaturePosition {
+  /** 1 for the first signature in the file. */
+  number: number;
+  bytes: number;
+  /** SHA-256 of those first `bytes` bytes, lower-case hex. */
+  sha256: string;
+}
+
 /** Signature record kept with the signed document (crypto-agility, IPB-01 ESIGN). */
 export interface SignatureRecord {
   alg: string;
@@ -197,6 +210,25 @@ export interface SignatureRecord {
    * to this signer.
    */
   signerCertificate?: SignerCertificateSummary;
+  /**
+   * PR-LD-59: this signer's signature in the signed PDF. Absent, never guessed, when the adapter
+   * cannot tie each signature in the file to one signer.
+   */
+  inFile?: SignaturePosition;
+}
+
+/**
+ * The file of an envelope as it stands now (`downloadSignedSoFar`, PR-LD-59). It is not the signed
+ * document until `state` is `completed`: somebody may still decline.
+ */
+export interface SignedSoFar {
+  state: "partially_signed" | "completed";
+  storageKey: string;
+  sha256: string;
+  /** Those who have signed, each with `inFile`, in signing order. */
+  signatures: SignatureRecord[];
+  /** The references of the signers who have not signed yet, in the envelope's order. */
+  waitingFor: string[];
 }
 
 /** One signed document of an envelope: the file written to STORAGE and its signature records. */
@@ -263,6 +295,16 @@ export interface EsignPort extends Port {
     envelopeId: string,
     opts?: EsignDownloadOptions,
   ): Promise<{ storageKey: string; sha256: string; signatures: SignatureRecord[] }>;
+  /**
+   * PR-LD-59: the file with the signatures it has now, before everybody has signed, so that each can
+   * be checked before the next person signs. Written to STORAGE as `downloadSigned` writes its file,
+   * a new object on each call: call it once after each signature. Refused `IPB-PORT-001`:
+   * `not_signed` (nobody has signed), `envelope_closed` (declined, expired, cancelled or failed),
+   * `multi_document`, `partial_file_unavailable` (the ESP gives no file yet) and
+   * `signatures_unmatched` (the signatures in the file cannot be tied to those who have signed; read
+   * the status again and retry). Then nothing is written. Optional, as `createMultiDocumentEnvelope`.
+   */
+  downloadSignedSoFar?(envelopeId: string, opts?: EsignDownloadOptions): Promise<SignedSoFar>;
   /**
    * The ESP's hosted signing page for one signer. PR-UDF-086: `returnUrl` (`returnUrlProblem`;
    * refused `IPB-PORT-001` `return_url_invalid` otherwise) is where that page sends the signer
