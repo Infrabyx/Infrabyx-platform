@@ -1,5 +1,27 @@
 # @infrabyx/export
 
+## 1.34.0
+
+### Minor Changes
+
+- dadf398: `ExportService` takes a `keyGate`: an export waits for a tenant's own key and does not fail. `restrictedKeyId` and `fieldOpener` may answer later, and get what a tenant's own key needs (PR-FBX-918, R1-D-754; guide §7pl).
+- f52f546: `PreparedFiles`: the versions of a file that a person uploads to somebody else's portal, and who recorded which upload. Migration `export/0010` (PR-FBX-929, R1-D-750; guide §7ph).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/crypto@1.30.0
+
 ## 1.33.1
 
 ### Patch Changes

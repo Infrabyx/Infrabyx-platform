@@ -1,5 +1,23 @@
 # @infrabyx/crypto
 
+## 1.30.0
+
+### Minor Changes
+
+- f52f546: `FieldRows`, rows of fields that a person adds and removes, with `readFieldRows`; `FileFingerprint`, a file's SHA-256 in place of the file, with `@infrabyx/crypto/fingerprint-browser` (PR-FBX-943, PR-FBX-944, R1-D-752; guide §7pj).
+- dadf398: `@infrabyx/crypto/expo-pinning`: certificate pins for a phone app that is built with Expo (PR-UDF-101, R1-D-756; guide §7pn).
+- dadf398: A tenant's own encryption key for its sealed fields, off: `TenantKeys`, and `tenantKeyStatus`, `startKeyImport` and `finishKeyImport` in the KMS port; `RightsRequests` takes the tenant's key as `cryptoIn`. Migration `tenancy/0060` (PR-FBX-917, R1-D-754; guide §7pl).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+  - @infrabyx/contracts@1.118.0
+
 ## 1.29.0
 
 ### Minor Changes

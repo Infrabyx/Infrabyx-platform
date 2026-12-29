@@ -1,5 +1,31 @@
 # @infrabyx/testing
 
+## 1.84.0
+
+### Minor Changes
+
+- dadf398: A new port FILE_ENCRYPTION with the adapter `openpgp`, off: a file that only one counterparty can open. The product installs `openpgp` 6.3.2 itself (PR-FBX-114, R1-D-757, ADR-0023; guide §7po).
+- f52f546: A new port without an adapter: SECURITY_REFERENCE, the codes at the exchanges and corporate actions (PR-FBX-930, PR-FBX-931, R1-D-751, ADR-0023; guide §7pi).
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/fakes@1.37.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+  - @infrabyx/audit@1.17.7
+  - @infrabyx/seed@1.8.9
+
 ## 1.83.0
 
 ### Minor Changes

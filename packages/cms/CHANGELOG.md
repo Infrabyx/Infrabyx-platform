@@ -1,5 +1,25 @@
 # @infrabyx/cms
 
+## 1.10.7
+
+### Patch Changes
+
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [dadf398]
+- Updated dependencies [f52f546]
+- Updated dependencies [dadf398]
+- Updated dependencies [0f013ab]
+  - @infrabyx/contracts@1.118.0
+  - @infrabyx/tenancy@1.63.0
+  - @infrabyx/ui@1.36.0
+  - @infrabyx/crypto@1.30.0
+  - @infrabyx/config@1.57.0
+  - @infrabyx/brand@1.6.9
+
 ## 1.10.6
 
 ### Patch Changes
