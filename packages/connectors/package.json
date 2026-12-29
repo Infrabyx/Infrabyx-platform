@@ -241,6 +241,7 @@
     "@aws-sdk/client-s3": "3.1152.0",
     "@aws-sdk/client-secrets-manager": "3.1152.0",
     "@aws-sdk/client-sesv2": "3.1152.0",
+    "@aws-sdk/client-sts": "3.1152.0",
     "@aws-sdk/s3-request-presigner": "3.1152.0",
     "@cerbos/http": "0.30.3",
     "@gorules/zen-engine": "2.1.7",

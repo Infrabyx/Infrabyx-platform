@@ -5,3 +5,4 @@
 // CI-green alternative.
 export * from "./sftp.js";
 export * from "./s3.js";
+export { newStorageTargetExternalId, type S3TargetRole } from "./role.js";

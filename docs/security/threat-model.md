@@ -4117,3 +4117,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a payment link in the lender's name):** a link in the lender's words is refused.
 - **R (what was asked, and when):** the same request again changes nothing; another content under the same key is refused.
 - **What is left to the products:** who may raise a request, its proof of identity and its time limits. **Accepted:** a request from the LSP to the lender without a signature is as safe as the signed HTTP request around it (§3.6 names the messages that need more).
+
+### 3.385 A lender's role in place of an access key (PR-UDF-166 (2), #385; R1-D-699)
+
+- **S (another customer has the platform use this lender's bucket):** the role asks for an external id that the platform made for this one target, 256 random bits. `testWrite` asks for the role without it and refuses the target if AWS gives it.
+- **E (a target without credentials uses the platform's own role):** a target with neither `credentials` nor `role`, or with both, is refused when it is made.
+- **I (the credentials of the role):** they live in the memory of the process and end after one hour. Nothing is stored, and there is no key of the lender to lose.
+- **I (what a refusal tells):** a fixed label. The account, the role, the external id and AWS's words are not in the error; a test looks for them.
+- **T (STS outside India, or a false one):** the address is named in every call, in `ap-south-1` or `ap-south-2` and over HTTPS, so that an environment variable cannot change it.
+- **D (the lender takes the role back):** the next call says `auth_failed`, and the health of the target is down.
