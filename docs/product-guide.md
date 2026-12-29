@@ -9028,3 +9028,12 @@ For every product in which people publish something that others see. No migratio
 - **Complaints that are open now:** work out their last day again when you take this release.
 - The source is rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended from 20 February 2026 by G.S.R. 120(E) of 10 February 2026.
 - **The same notification shortens two more periods** that have no key here: 3 hours in place of 36 for an order of a court or a notice of the government (rule 3(1)(d)), and 2 hours in place of 24 for the complaints of rule 3(2)(b). Look at your own process for both `[VERIFY: counsel]` (question #395).
+
+## 7ot. A PDF whose own number read as an Aadhaar number (patch of `export`; PR-LD-62; R1-D-733)
+
+Nothing to change in your code, no migration.
+
+- The number of a PDF comes from its content. In about 1 of 200 files a part of it read as an Aadhaar number or a Virtual ID, and `findAadhaarLike` refused the file. Such a number is now passed over for the next one. The same content still gives the same file.
+- The title had the same fault: a title such as `File 17` stands in the file as a code of digits. Where that code reads as a number of a person, it is now written in short pieces. Every reader shows the same title.
+- **A file that was refused before can now be made.** Files that were not refused keep their bytes. The bytes of the others change, so a checksum that you stored for one of them no longer fits a file that you make again.
+- A real number in the text of a title is found as before.
