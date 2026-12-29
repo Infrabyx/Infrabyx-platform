@@ -21,6 +21,7 @@ const PEOPLE: Record<string, [string, string]> = {
   usr_owner: [A, "ORG_OWNER"],
   usr_admin: [A, "ORG_ADMIN"],
   usr_check: [A, "ORG_CHECKER"],
+  usr_third: [A, "ORG_ADMIN"],
   usr_maker: [A, "ORG_MAKER"],
   usr_other: [B, "ORG_OWNER"],
 };
@@ -161,6 +162,7 @@ describe("a legal hold", () => {
       expect(await refusal(holds.lift(at("usr_admin"), h.id))).toBe("not_asked");
       await holds.askLift(at("usr_admin"), h.id, "The case is over");
       expect(await refusal(holds.lift(at("usr_admin"), h.id))).toBe("same_person");
+      expect(await refusal(holds.lift(at("usr_owner"), h.id))).toBe("placed_it");
       expect(await ask(job(), records)).toEqual(held);
       expect((await holds.lift(at("usr_check"), h.id)).lifted?.by).toBe(ID.usr_check);
       expect(await ask(job(), records)).toEqual([]);
@@ -176,7 +178,7 @@ describe("a legal hold", () => {
     expect(await check()).toBe("stop");
     expect(await check(holds.erasureCheck(async (_tx, x) => x.id !== h.id))).toBe("clear");
     await holds.askLift(at("usr_admin"), h.id, "It is over");
-    await holds.lift(at("usr_owner"), h.id);
+    await holds.lift(at("usr_check"), h.id);
   });
 
   it("is placed by a person with the role, and nobody changes or lifts it with SQL", async () => {
@@ -205,7 +207,54 @@ describe("a legal hold", () => {
       ).toMatch(/42501|23514/);
     expect(await refusal(sql(at("usr_owner"), "delete from tenancy.legal_hold"))).toBe("42501");
     await holds.askLift(at("usr_admin"), h.id, "It is over");
-    await holds.lift(at("usr_owner"), h.id);
+    await holds.lift(at("usr_check"), h.id);
+  });
+});
+
+describe("who lifts a hold, and who may be named (owner answer #397)", () => {
+  const some = (...ids: string[]) =>
+    new LegalHolds({
+      kernel: db.kernel,
+      audit: db.audit,
+      people: async () =>
+        ids.map((id) => ({
+          id: ID[id]!,
+          subject: `sub-${id}`,
+          roles: [PEOPLE[id]![1]],
+          rolesSince: {},
+        })),
+    });
+
+  it("is two people who did not place it; a workspace with too few is told so", async () => {
+    const h = await holds.place(at("usr_owner"), { holds: "class", ref: "x.two" }, "A case");
+    expect(await refusal(holds.askLift(at("usr_owner"), h.id, "Over"))).toBe("placed_it");
+    const few = some("usr_owner", "usr_admin");
+    expect(await refusal(few.askLift(at("usr_admin"), h.id, "It is over"))).toBe("too_few_people");
+    expect(await refusal(few.askLift(at("usr_owner"), h.id, "It is over"))).toBe("too_few_people");
+    // PostgreSQL refuses the one who placed it as well.
+    const set = `lift_asked_by = '${ID.usr_owner}', lift_asked_at = now(), lift_why = 'over'`;
+    expect(
+      await refusal(
+        sql(at("usr_owner"), `update tenancy.legal_hold set ${set} where id = $1`, [h.id]),
+      ),
+    ).toBe("23514");
+    await holds.askLift(at("usr_admin"), h.id, "It is over");
+    // Somebody asked and has left since: one more person is enough.
+    await some("usr_owner", "usr_check").lift(at("usr_check"), h.id);
+    expect(await holds.list(at("usr_owner"))).toEqual([]);
+  });
+
+  it("a product names fewer of the roles, never others", async () => {
+    const deps = { kernel: db.kernel, audit: db.audit };
+    const owners = new LegalHolds({ ...deps, roles: ["ORG_OWNER"] });
+    expect(await refusal(owners.place(at("usr_admin"), { holds: "all" }, "A case"))).toBe("role");
+    expect(() => new LegalHolds({ ...deps, roles: ["ORG_MAKER"] })).toThrow(/only roles among/);
+    expect(() => new LegalHolds({ ...deps, roles: [] })).toThrow(/name one/);
+    expect(() => make({ roles: ["ORG_OWNER", "ORG_MAKER"] })).toThrow(/only roles among/);
+    expect(() => make({ roles: ["ORG_CHECKER"] })).toThrow(/who can ask/);
+    const l = make({ roles: ["ORG_OWNER", "ORG_CHECKER"] });
+    const d = { recordClass: "example.letter", why: "The board decided it" };
+    expect(await refusal(l.askStart(at("usr_admin"), claims("usr_admin"), d))).toBe("role");
   });
 });
 

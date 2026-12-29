@@ -1,5 +1,5 @@
 // One register of legal holds (docs/phases/R1-keeping-periods-plan.md; R1-D-726; IPB-08-37). One person
-// places a hold, because it can only keep more; two lift it. It answers the clean-ups of the platform
+// places a hold, because it can only keep more; two others lift it (owner answer #397). It answers the clean-ups of the platform
 // (`LegalHoldCheck`) and the erasures (`ErasureChecks.hold`), and it takes the lock that a batch of
 // theirs holds, so that no deletion runs past a hold that was placed a moment before.
 import type { ErasureCheck, ErasureWork, LegalHoldCheck } from "@infrabyx/contracts";
@@ -15,7 +15,7 @@ import {
 } from "../erasure/people.js";
 import { lockErasures } from "../erasure/service.js";
 
-/** Who may place a hold and take part in lifting one, besides the roles that a product names. */
+/** Who may place a hold and take part in lifting one. A product may name fewer, never others (#397). */
 export const HOLD_ROLES: readonly string[] = ["ORG_OWNER", "ORG_ADMIN", "ORG_CHECKER"];
 
 /** `class`: a class of records, or a table that a clean-up names, such as `feedback.item`. */
@@ -42,7 +42,7 @@ export interface HoldQuestion {
 }
 
 export interface PeopleOptions {
-  /** Roles of the product that count as well. */
+  /** Only these of the roles, such as `["ORG_OWNER"]`. A role that is not among them is refused (#397). */
   roles?: readonly string[];
   /** The active people of a tenant, for a product that keeps them outside `tenancy.membership`. */
   people?(tenantId: string): Promise<ErasurePerson[]>;
@@ -54,6 +54,7 @@ interface Row {
   ref: string | null;
   why: string;
   placed_by: string;
+  placed_subject: string | null;
   placed_at: Date;
   lift_asked_by: string | null;
   lift_subject: string | null;
@@ -88,18 +89,43 @@ export async function actingPerson(
   allowed: readonly string[],
   o: PeopleOptions,
 ): Promise<ErasurePerson> {
+  return (await acting(tx, allowed, o)).me;
+}
+
+/** What is left of `allowed` after a product has narrowed it. */
+export const narrowed = (allowed: readonly string[], o: PeopleOptions): readonly string[] =>
+  o.roles ? allowed.filter((r) => o.roles!.includes(r)) : allowed;
+
+/** A product narrows the list and never widens it (owner answer #397). */
+export function assertNarrower(allowed: readonly string[], o: PeopleOptions): void {
+  if (!o.roles) return;
+  const other = o.roles.filter((r) => !allowed.includes(r));
+  if (other.length)
+    throw new RangeError(`${other.join(", ")}: name only roles among ${allowed.join(", ")}`);
+  if (!narrowed(allowed, o).length) throw new RangeError(`name one of ${allowed.join(", ")}`);
+}
+
+/** The person who acts, and everybody on the list with one of the roles. */
+async function acting(
+  tx: Tx,
+  allowed: readonly string[],
+  o: PeopleOptions,
+): Promise<{ me: ErasurePerson; able: ErasurePerson[] }> {
   const { ctx } = tx;
   if (ctx.scope === "platform")
     throw refused("IPB-SEC-005", "people of the tenant decide this", "not_in_tenant");
-  const me = callerListed(ctx, await (o.people?.(ctx.tenantId) ?? listedPeople(tx)));
-  const roles = [...allowed, ...(o.roles ?? [])];
+  const people = await (o.people?.(ctx.tenantId) ?? listedPeople(tx));
+  const me = callerListed(ctx, people);
+  const roles = narrowed(allowed, o);
   if (!roles.some((r) => ctx.principal.roles.includes(r) && me.roles.includes(r)))
     throw refused("IPB-SEC-005", `needs one of ${roles.join(", ")}`, "role");
-  return me;
+  return { me, able: people.filter((p) => roles.some((r) => p.roles.includes(r))) };
 }
 
 export class LegalHolds {
-  constructor(private readonly o: { kernel: MutationKernel; audit: AuditSink } & PeopleOptions) {}
+  constructor(private readonly o: { kernel: MutationKernel; audit: AuditSink } & PeopleOptions) {
+    assertNarrower(HOLD_ROLES, o);
+  }
 
   /** It holds from the end of this call on. `why` names the case or the letter, and no person. */
   place(ctx: KernelContext, scope: HoldScope, why: string): Promise<LegalHold> {
@@ -107,11 +133,11 @@ export class LegalHolds {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        await actingPerson(tx, HOLD_ROLES, this.o);
+        const me = await actingPerson(tx, HOLD_ROLES, this.o);
         const row = (
           await tx.query<Row>(
-            `insert into tenancy.legal_hold (id, tenant_id, holds, ref, why, placed_by)
-             values ($1, $2, $3, $4, $5, $6) returning *`,
+            `insert into tenancy.legal_hold (id, tenant_id, holds, ref, why, placed_by, placed_subject)
+             values ($1, $2, $3, $4, $5, $6, $7) returning *`,
             [
               newId("hld"),
               ctx.tenantId,
@@ -119,6 +145,7 @@ export class LegalHolds {
               scope.holds === "all" ? null : scope.ref,
               why.trim(),
               ctx.principal.id,
+              me.subject,
             ],
           )
         ).rows[0]!;
@@ -129,7 +156,10 @@ export class LegalHolds {
     );
   }
 
-  /** Ask for the end of a hold. It holds until another person agrees. */
+  /**
+   * Ask for the end of a hold. It holds until another person agrees. Whoever placed it takes no part, so
+   * the workspace needs two others with a role; the refusal says so (`too_few_people`, #397).
+   */
   askLift(ctx: KernelContext, id: string, why: string): Promise<LegalHold> {
     return this.step(ctx, id, "tenancy.legal_hold.lift_ask", async (tx, _row, me) => [
       `update tenancy.legal_hold set lift_asked_by = $2, lift_subject = $3, lift_asked_at = now(), lift_why = $4
@@ -227,7 +257,7 @@ export class LegalHolds {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const me = await actingPerson(tx, HOLD_ROLES, this.o);
+        const { me, able } = await acting(tx, HOLD_ROLES, this.o);
         await lockErasures(tx);
         const row = (
           await tx.query<Row>(
@@ -236,6 +266,16 @@ export class LegalHolds {
           )
         ).rows[0];
         if (!row) throw new NotFoundError("the hold");
+        const placer = { id: row.placed_by, subject: row.placed_subject };
+        // Once somebody has asked, one more person is enough.
+        if (!row.lift_asked_by && able.filter((p) => !samePersonRef(p, placer)).length < 2)
+          throw refused(
+            "IPB-SEC-007",
+            `lifting a hold needs two people who did not place it, each with one of ${narrowed(HOLD_ROLES, this.o).join(", ")}; this workspace has too few`,
+            "too_few_people",
+          );
+        if (samePersonRef(me, placer))
+          throw refused("IPB-SEC-007", "whoever placed a hold does not lift it", "placed_it");
         const after = (await tx.query<Row>(...(await sql(tx, row, me)))).rows[0]!;
         await this.ledger(tx, action, after);
         return view(after);

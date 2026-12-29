@@ -1,7 +1,7 @@
 -- @infrabyx/tenancy 0057: legal holds and the fixed lock of files (docs/phases/R1-keeping-periods-plan.md;
 -- owner's order of 29 Dec 2026, part C3; R1-D-726; IPB-02-24, -80, -81). Expand-only. Nothing is on, and
 -- nothing here deletes.
---   * `tenancy.legal_hold`: what must stay, who said so, and which two people lifted it.
+--   * `tenancy.legal_hold`: what must stay, who said so, and which two others lifted it.
 --   * `tenancy.file_lock_choice`: for one class of records in one tenant, that its files are locked. One
 --     person asks and another approves, for the start and for the end.
 --   * `tenancy.file_lock`: the locked files, with the day until which each is kept. A lock never becomes
@@ -17,6 +17,7 @@ create table tenancy.legal_hold (
   ref             text        check (ref is null or (length(ref) between 1 and 1024 and ref !~ '[[:space:][:cntrl:]@]')),
   why             text        not null check (length(why) between 3 and 1000),
   placed_by       text        not null check (length(placed_by) between 1 and 255),
+  placed_subject  text        check (length(placed_subject) between 1 and 255),
   placed_at       timestamptz not null default clock_timestamp(),
   lift_asked_by   text        check (length(lift_asked_by) between 1 and 255),
   lift_subject    text        check (length(lift_subject) between 1 and 255),
@@ -27,7 +28,8 @@ create table tenancy.legal_hold (
   check ((holds = 'all') = (ref is null)),
   check ((lift_asked_by is null) = (lift_asked_at is null) and (lift_asked_by is null) = (lift_why is null)),
   check ((lifted_by is null) = (lifted_at is null) and (lifted_at is null or lift_asked_at is not null)),
-  check (lifted_by <> lift_asked_by)
+  check (lifted_by <> lift_asked_by and lifted_by <> placed_by),
+  check (lift_asked_by <> placed_by)
 );
 comment on column tenancy.legal_hold.id is 'dataclass:INTERNAL';
 comment on column tenancy.legal_hold.tenant_id is 'dataclass:INTERNAL';
@@ -35,6 +37,7 @@ comment on column tenancy.legal_hold.holds is 'dataclass:INTERNAL';
 comment on column tenancy.legal_hold.ref is 'dataclass:CONFIDENTIAL';
 comment on column tenancy.legal_hold.why is 'dataclass:CONFIDENTIAL';
 comment on column tenancy.legal_hold.placed_by is 'dataclass:INTERNAL';
+comment on column tenancy.legal_hold.placed_subject is 'dataclass:INTERNAL';
 comment on column tenancy.legal_hold.placed_at is 'dataclass:INTERNAL';
 comment on column tenancy.legal_hold.lift_asked_by is 'dataclass:INTERNAL';
 comment on column tenancy.legal_hold.lift_subject is 'dataclass:INTERNAL';
@@ -67,8 +70,8 @@ create function tenancy.legal_hold_rules() returns trigger
       new.placed_at := clock_timestamp();
       return new;
     end if;
-    if (new.id, new.tenant_id, new.holds, new.ref, new.why, new.placed_by, new.placed_at)
-       is distinct from (old.id, old.tenant_id, old.holds, old.ref, old.why, old.placed_by, old.placed_at)
+    if (new.id, new.tenant_id, new.holds, new.ref, new.why, new.placed_by, new.placed_subject, new.placed_at)
+       is distinct from (old.id, old.tenant_id, old.holds, old.ref, old.why, old.placed_by, old.placed_subject, old.placed_at)
        or old.lifted_at is not null then
       raise exception 'a hold never changes' using errcode = '42501';
     end if;

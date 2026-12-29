@@ -304,6 +304,7 @@ For the shared shell parts of PR-FBX-09 (R1-D-32), use the platform's components
 ## 7z. Tenants from the Operations Hub (PR-LDC-11; R1-D-68)
 
 - **`OperationsHubProvisioning` (`@infrabyx/connectors/provisioning`; `connectors`, `contracts` minors).** It consumes the signed `TenantProvisioned` (Ecosystem Spec §6.29) and creates the tenant through `TenantBootstrap.provision` (§7y), once per `provisioning_request_id`. Give it your module's Ecosystem inbox (a migration with `select tenancy.create_ecosystem_inbox('<schema>')`), a `TenantBootstrap`, a platform context with a PLT_* service principal, your product code, this deployment's environment (`SANDBOX`, `UAT` or `PRODUCTION`), the Hub's pinned signing keys (`RegulatedKeyRing`) and a durable `ReplayStore`, a `proofs.save(eventId, jws)` that keeps the JWS beside the event, and `onProvisioned(tx, tenant)` for your own first rows (it runs in the tenant's creation transaction, so it commits or rolls back with the tenant).
+- **A second administrator (minor of `contracts` and `connectors`; R1-D-737).** `TenantProvisioned` may carry `second_admin_email`, checked as `first_admin_email`: an address, and only with `legalbasis = CONTRACT_PERFORMANCE_VENDOR`. Send an invitation to each in `onProvisioned`. The platform does not compare the two, so check that they are two people if your product needs two for PRODUCTION. The Hub need not send it.
 - **Receiving.** Call `receive(event, jws)` from your webhook route and answer 2xx only when it returns. It refuses (`IPB-API-005` with `meta.reason`, or `IPB-API-018` for the JWS) an event not from the Hub, of another type, product or environment, with a JWS that does not verify or was replayed, a PRODUCTION request without the MSA, DPA and OUT clause-matrix refs (`regulatory-guard`), and a first-admin email without `legalbasis = CONTRACT_PERFORMANCE_VENDOR`. A second event for the same request is acknowledged as `business_duplicate` and never processed.
 - **Processing.** Run `drain()` from your worker (as for any inbox). The tenant id is the request's `provisional_tenant_id` when the Hub sends it (PR-040, v1.3), else one derived from the request id, the same on every retry. A failing `onProvisioned` rolls the tenant back and the inbox retries it. Report `READY` to the Hub by `PUT /v1/provisioning-requests/{id}` yourself. LawDocsComply replaces its inbox `TenantProvisioned` consumer and `TrialService.provisionIn` with this.
 
@@ -4895,6 +4896,14 @@ new NotifyService({ ...options, ...keys });
 
 If the key has become known, do the same without waiting. The old hashes stay readable to whoever has the old key until they are moved; tell the security officer.
 
+## 7or. Temporal 1.28.0 (patch of `connectors`; PR-LD-64; R1-D-731)
+
+A security update. No migration, no setting, no change in your code. Take it soon if you use the Temporal adapter of WORKFLOW.
+
+- `@temporalio/*` goes from 1.25.0 to 1.28.0. Its native part now holds rustls 0.23.48 in place of 0.23.36, which had two medium and two low findings: GHSA-2mjx-qc3c-rqvc, GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv and GHSA-w44r-93j7-qv28.
+- **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
+- **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
+
 ## 7oj. Security headers: one function for a page, one for an API, and a test (minor of `config`; C1; R1-D-723)
 
 No migration, no setting. Off until you call it. **Nobody has to swap working code before its first go-live.** A product that sets no such headers may take this at once; the others swap in a pull request of their own after their go-live, and delete their copies then.
@@ -5005,7 +5014,7 @@ Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or 
 
 What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
 
-**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person, `askLift` and `lift` need two. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
+**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person: an owner, an administrator or a checker of the workspace. `askLift` and `lift` need two others, and never the one who placed it. In a workspace with fewer people the refusal says so (`too_few_people`), and the hold stays until somebody more has a role. With `roles` you can name fewer of the three, never others; the same goes for `FileLocks`. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
 
 | Where                                                         | What                                                            |
 | ------------------------------------------------------------- | --------------------------------------------------------------- |

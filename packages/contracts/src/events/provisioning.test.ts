@@ -5,8 +5,28 @@ import {
   ProvisioningFailedData,
   ProvisioningRequestedData,
   RETRYABLE_PROVISIONING_FAILURES,
+  TenantProvisionedData,
   TenantSelfServeCreatedData,
 } from "./provisioning.js";
+
+describe("TenantProvisioned", () => {
+  it("may name a second administrator, checked as the first one (R1-D-737)", () => {
+    const base = {
+      provisioning_request_id: "req_1",
+      org_id: "org_acme",
+      product: "FINBYX",
+      environment: "PRODUCTION",
+      first_admin_email: "admin@acme.example",
+    };
+    const two = { ...base, second_admin_email: "second@acme.example" };
+    expect(TenantProvisionedData.parse(two)).toEqual(two);
+    expect(TenantProvisionedData.safeParse(base).success).toBe(true);
+    for (const bad of ["second", "", null, `${"a".repeat(250)}@acme.example`])
+      expect(TenantProvisionedData.safeParse({ ...base, second_admin_email: bad }).success).toBe(
+        false,
+      );
+  });
+});
 
 describe("TenantSelfServeCreated (Spec v1.2 §6.29; PR-LD-16)", () => {
   const event = {

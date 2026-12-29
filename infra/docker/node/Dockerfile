@@ -39,7 +39,8 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     && PKG="$(node -p "require('./apps/$APP/package.json').name")" \
     && pnpm install --prefer-offline --frozen-lockfile --store-dir /pnpm/store \
     && pnpm turbo run build --filter="$PKG..." \
-    && pnpm --filter="$PKG" deploy --legacy --prod --prefer-offline --store-dir /pnpm/store /out
+    && pnpm --filter="$PKG" deploy --legacy --prod --prefer-offline --store-dir /pnpm/store /out \
+    && sh infra/docker/temporal-lean.sh /out
 
 # The runtime starts again from the pinned Node image: no corepack shims, and the package managers
 # the image bundles (npm, npx, corepack, yarn) are removed, since the app never installs anything.

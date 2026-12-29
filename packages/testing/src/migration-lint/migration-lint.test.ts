@@ -177,6 +177,8 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     ["0013_table_layout_spacious.sql", 1],
     // PR-LD-07 (R1-D-619): one more kind of rule for the settings guard.
     ["0014_setting_guard_custom_fields.sql", 1],
+    // Common part C6 (R1-D-727): the CLIENT tier in the same six checks as 0009.
+    ["0017_client_tier.sql", 6],
   ],
   // PR-LDC-30 (R1-D-125, R1-D-133): not a widened check but the same kind of reviewed drop: the
   // concurrent GIN build drops only an invalid index a failed earlier run of this file left, then

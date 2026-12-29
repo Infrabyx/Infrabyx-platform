@@ -380,8 +380,11 @@ export class OperationsHubProvisioning {
         "regulatory-guard",
         "a PRODUCTION request needs the MSA, DPA and OUT clause-matrix refs",
       );
-    if (data.first_admin_email && e.legalbasis !== "CONTRACT_PERFORMANCE_VENDOR")
-      throw refused("legalbasis", "the first-admin email needs CONTRACT_PERFORMANCE_VENDOR");
+    if (
+      (data.first_admin_email || data.second_admin_email) &&
+      e.legalbasis !== "CONTRACT_PERFORMANCE_VENDOR"
+    )
+      throw refused("legalbasis", "an administrator's email needs CONTRACT_PERFORMANCE_VENDOR");
     return data.provisioning_request_id;
   }
 

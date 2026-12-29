@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 
+// eslint-disable-next-line ipb/no-process-env -- what the CI job built, no setting of an app
 const images = (process.env.IPB_IMAGES ?? "").split(/\s+/).filter(Boolean);
+// eslint-disable-next-line ipb/no-process-env -- as above
 const agentImage = process.env.IPB_AGENT_IMAGE ?? "";
 const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -64,6 +66,17 @@ const probe = (id, path) =>
     `fetch("http://127.0.0.1:3000${path}").then(async (r) => console.log(r.status, await r.text()), () => console.log(0))`,
   );
 
+// Every copy of the Temporal client's native part in the image: it loads, its lock file is there for the
+// scanner, and neither its Rust sources nor a build for another system came along (R1-D-731).
+const TEMPORAL = `
+const fs=require("node:fs"),path=require("node:path");const base="/app/node_modules/.pnpm";
+const dirs=(fs.existsSync(base)?fs.readdirSync(base):[]).filter((d)=>d.startsWith("@temporalio+core-bridge@"))
+  .map((d)=>path.join(base,d,"node_modules/@temporalio/core-bridge"));
+for(const d of dirs){require(d);if(!fs.existsSync(path.join(d,"Cargo.lock")))throw new Error("no lock file");
+  if(["sdk-core","src"].some((x)=>fs.existsSync(path.join(d,x))))throw new Error("sources");
+  if(fs.readdirSync(path.join(d,"releases")).some((x)=>!x.endsWith("-unknown-linux-gnu")))throw new Error("other systems");}
+console.log(dirs.length)`;
+
 describe.skipIf(images.length === 0)("@IPB-01-AT-15 container hardening", () => {
   for (const image of images) {
     describe(image, () => {
@@ -95,6 +108,7 @@ describe.skipIf(images.length === 0)("@IPB-01-AT-15 container hardening", () => 
         expect(live).toBe('200 {"status":"up"}');
         expect(probe(id, "/health/ready")).toMatch(/^503 .*"status":"down"/);
         expect(docker("exec", id, "id", "-u")).toBe("10001");
+        expect(docker("exec", id, "node", "-e", TEMPORAL)).toMatch(/^[01]$/);
         expect(() =>
           docker("exec", id, "node", "-e", "require('node:fs').writeFileSync('/app/x', '')"),
         ).toThrow();
