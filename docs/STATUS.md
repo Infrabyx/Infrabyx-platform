@@ -127,6 +127,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Five requests from LawDocs, 29 December, 15:30 IST** (R1-D-730): PR-LD-60 to PR-LD-64 are registered. They go into the release after run 848, 60 and 64 first. LawDocs has a waiver of its own for CVE-2026-146838 until 29 March 2027; ours still ends on 15 January 2027.
 - **PR-LD-60** (R1-D-732): an intermediary answers a complaint within 7 days and most requests to remove something within 36 hours, both locked. An order of a court has 3 hours and a private picture 2, which a product may shorten (guide §7os; PR-091; #395).
 - **The owner's answers of 29 December, 16:55 IST** (R1-D-737): #391, #392 and #394 to #398, and an optional second administrator in `TenantProvisioned`. The exception for #381 needs a new yes on the day.
+- **The owner's order of 29 December, 19:30 IST: the rest of the platform** (R1-D-739): four groups, one release each, after what is open. The list with its state is `docs/phases/R1-rest-of-the-platform-plan.md`.
 - **PR-LD-62** (R1-D-733): the number and the title of a PDF never read as a number of a person (guide §7ot).
 - **PR-LD-63** (R1-D-734): an image holds Node.js and six Debian packages in place of 88, no shell, and the versions of the lock file; seven waivers go (guide §7ou; threat model 3.405).
 - **PR-UDF-169** (R1-D-717): files that live for 1 to 30 days, built with the owner's five conditions and off (guide §7og; threat model 3.395). Migration `connectors/0031`. Turning it on for a product needs the owner's own yes.
