@@ -102,6 +102,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   refused (guide §7yy).
 - **PR-UDF-170** (R1-D-711): a product can name roles of its own for the erasure of one account, in a migration (guide §7oc). It turns no erasure on. Migration
   `tenancy/0056`.
+- **PR-UDF-169** (R1-D-712): a plan only (`docs/phases/R1-udofin-short-lived-files-plan.md`). It deletes files and needs an exception to IPB-01-28: question #390.
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 
