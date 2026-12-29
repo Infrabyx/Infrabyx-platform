@@ -1,5 +1,14 @@
 # @infrabyx/contracts
 
+## 1.114.0
+
+### Minor Changes
+
+- 5bab80e: A notice to a customer account whose person is signed out, by the account's id (PR-LD-56; R1-D-708). `customerContacts({ identity, accountOf? })` is the `contacts` of a `NotifyService`: the login of the account, or the email it verified, goes to the channel and is never given to the product. Nothing for an account that is closed, switched off, being erased or another tenant's. New: `SealedAddress`, `SealedContactResolver`, `NotifyContacts`; `ContactResolver.resolve` also gets the tenant of the notification. `accountLogin` answers nothing, and no error, for an account that Keycloak no longer has.
+- 5bab80e: Two optional calls about the address of an account (PR-LDC-93; R1-D-707). `IdentityPort.changeEmail(user, email)` moves an account to an address that the person proved; refused for another tenant, an address in use and an account that a linked provider or a directory keeps. It needs `emailAsUsername: true` in the realm. `IdentityPort.tenantOf(email)` names the tenant of an address, for the server alone. Keycloak has both, Zitadel `tenantOf`.
+- bf37f1e: `LoanTransferred` and `ServicerChanged` are signed messages, and the new `ChargePosted` tells the LSP of a charge that the lender posts later (PR-073, question #379; R1-D-701; guide §7ww). **Finbyx and Udofin change on the same day:** `isRegulatedMessage` now answers true for the two transfer messages, so an unsigned one is refused. `ChargePosted` is signed, has the key (`charge_id`, `version`), and moves no money; nothing sends it until a lender uses it. `LoanCharge` has an optional `charge_id`. The mock lender sends the new message when a test asks, and the lender's contract cases check it.
+- 282f5f2: A row of a decision table with `review: true` answers only while a released review stands for exactly that row (PR-LD-58, R1-D-710). `enterRowReview`, `endRowReview` and `rowReviews` of `RulesService`; the release is an R4 approval of `rules.ruleset.publish` by another person. A changed row, or a review past its last day, gives `UNDETERMINED` with the reason `row_not_reviewed`, and every other row answers as before. `rowReviewMaxDays` sets a shorter life than 366 days. Migration `rules/0007`, two new tables. A table without `review` is as it was.
+
 ## 1.113.0
 
 ### Minor Changes

@@ -1,5 +1,28 @@
 # @infrabyx/connectors
 
+## 1.79.0
+
+### Minor Changes
+
+- 5bab80e: A notice to a customer account whose person is signed out, by the account's id (PR-LD-56; R1-D-708). `customerContacts({ identity, accountOf? })` is the `contacts` of a `NotifyService`: the login of the account, or the email it verified, goes to the channel and is never given to the product. Nothing for an account that is closed, switched off, being erased or another tenant's. New: `SealedAddress`, `SealedContactResolver`, `NotifyContacts`; `ContactResolver.resolve` also gets the tenant of the notification. `accountLogin` answers nothing, and no error, for an account that Keycloak no longer has.
+- 5bab80e: Two optional calls about the address of an account (PR-LDC-93; R1-D-707). `IdentityPort.changeEmail(user, email)` moves an account to an address that the person proved; refused for another tenant, an address in use and an account that a linked provider or a directory keeps. It needs `emailAsUsername: true` in the realm. `IdentityPort.tenantOf(email)` names the tenant of an address, for the server alone. Keycloak has both, Zitadel `tenantOf`.
+
+### Patch Changes
+
+- 604adab: `@infrabyx/connectors/docgen` no longer needs `lodash` (PR-OH-47, R1-D-713). A part of `docxtemplater` 3.71.1 asked for it without listing it, so a service whose image holds only listed packages stopped at its start with "Cannot find module 'lodash'". The adapter now reads the tags of a letter itself; nothing changes in what it accepts or renders. If you added `lodash` for this, you can take it out.
+- Updated dependencies [5bab80e]
+- Updated dependencies [5bab80e]
+- Updated dependencies [bf37f1e]
+- Updated dependencies [6c79074]
+- Updated dependencies [282f5f2]
+- Updated dependencies [6cae50e]
+- Updated dependencies [34fefd7]
+- Updated dependencies [b5977d6]
+  - @infrabyx/contracts@1.114.0
+  - @infrabyx/config@1.53.0
+  - @infrabyx/tenancy@1.60.0
+  - @infrabyx/crypto@1.26.0
+
 ## 1.78.0
 
 ### Minor Changes
