@@ -4826,6 +4826,14 @@ No migration, no setting. **For every product that scopes a table by branch** wi
 - **An export fails** with `IPB-EXP-003`, reason `export_rows_hidden` and the names of the tables, when rows are hidden from it by branch.
 - **Test your own rules:** a policy that hides rows by role, grant or legal entity is not recognised. Put one row of each kind into a test tenant, run `goldenArchive`, and count.
 
+## 7or. Temporal 1.28.0 (patch of `connectors`; PR-LD-64; R1-D-731)
+
+A security update. No migration, no setting, no change in your code. Take it soon if you use the Temporal adapter of WORKFLOW.
+
+- `@temporalio/*` goes from 1.25.0 to 1.28.0. Its native part now holds rustls 0.23.48 in place of 0.23.36, which had two medium and two low findings: GHSA-2mjx-qc3c-rqvc, GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv and GHSA-w44r-93j7-qv28.
+- **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
+- The scanners of the platform did not report this, because they cannot see which Rust libraries a native file holds.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
