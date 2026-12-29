@@ -5,6 +5,7 @@ import {
   AttachableModule,
   EntitlementChangeInput,
   MODULE_STATES,
+  attachableParts,
   canMoveModule,
   entitlementStatusOn,
 } from "./module-lifecycle.js";
@@ -87,6 +88,113 @@ describe("module lifecycle (Spec §11.1)", () => {
     };
     expect(AttachableModule.parse(m).migrations).toEqual([]);
     expect(AttachableModule.safeParse({ ...m, id: "R1" }).success).toBe(false);
+  });
+
+  describe("a module in parts (PR-UDF-1003)", () => {
+    const part = (id: string, more: object = {}) => ({
+      id,
+      licenceSku: `RECOVERY_${id.toUpperCase()}`,
+      capabilities: [`mod.udofin-recovery.${id}`],
+      eventsProduced: [],
+      eventsConsumed: [],
+      apis: [`/${id}`],
+      permissions: [],
+      uiSlots: [],
+      ...more,
+    });
+    const whole = {
+      id: "recovery.udofin",
+      version: "1.2.0",
+      product: "UDOFIN",
+      requires: { modules: [], core: ["loans"] },
+      capabilities: [
+        "mod.udofin-recovery.overdue",
+        "mod.udofin-recovery.notices",
+        "mod.udofin-recovery.reports",
+      ],
+      eventsProduced: ["PTPCaptured"],
+      eventsConsumed: ["LegalNoticeIssued"],
+      apis: ["/overdue", "/notices", "/reports"],
+      permissions: [],
+      dataCategories: ["CONFIDENTIAL"],
+      regulatoryRefs: [],
+      retentionClass: "RECOVERY_CASE_FILE",
+      licenceSku: "RECOVERY_CORE",
+      uiSlots: [],
+      migrations: ["0001_recovery.sql"],
+      parts: [
+        part("overdue", { eventsProduced: ["PTPCaptured"] }),
+        part("notices", { eventsConsumed: ["LegalNoticeIssued"], requires: ["overdue"] }),
+      ],
+    } as const;
+    const why = (over: object) => {
+      const r = AttachableModule.safeParse({ ...whole, ...over });
+      return r.success ? "taken" : r.error.issues.map((i) => i.message).join("; ");
+    };
+
+    it("gives each part an id, a licence and a manifest of its own", () => {
+      const all = attachableParts(AttachableModule.parse(whole));
+      expect(all.map((m) => [m.id, m.licenceSku, m.capabilities, m.requires.modules])).toEqual([
+        ["recovery.udofin", "RECOVERY_CORE", ["mod.udofin-recovery.reports"], []],
+        ["recovery.udofin_overdue", "RECOVERY_OVERDUE", ["mod.udofin-recovery.overdue"], []],
+        [
+          "recovery.udofin_notices",
+          "RECOVERY_NOTICES",
+          ["mod.udofin-recovery.notices"],
+          ["recovery.udofin_overdue"],
+        ],
+      ]);
+      expect(all.map((m) => m.apis)).toEqual([["/reports"], ["/overdue"], ["/notices"]]);
+      for (const m of all) {
+        expect(AttachableModule.parse(m)).toEqual(m);
+        expect(m).toMatchObject({ migrations: ["0001_recovery.sql"], version: "1.2.0" });
+        expect(
+          ModuleAttachedData.safeParse({
+            module_id: m.id,
+            version: m.version,
+            capabilities: m.capabilities,
+            sku: m.licenceSku,
+            entitlement_id: "lic_1",
+            entitlement_version: 1,
+            approvers: ["usr_1"],
+          }).success,
+        ).toBe(true);
+      }
+    });
+
+    it("leaves no entry for the module when the parts hold everything, and one without parts", () => {
+      const { parts, ...rest } = AttachableModule.parse(whole);
+      const only = AttachableModule.parse({
+        ...rest,
+        capabilities: rest.capabilities.slice(0, 2),
+        parts,
+      });
+      expect(attachableParts(only).map((m) => m.id)).toEqual([
+        "recovery.udofin_overdue",
+        "recovery.udofin_notices",
+      ]);
+      expect(attachableParts(rest)).toEqual([rest]);
+    });
+
+    it("refuses parts that do not fit the module or each other", () => {
+      expect(why({ parts: [part("overdue"), part("overdue")] })).toMatch(/twice/);
+      expect(why({ parts: [part("other")] })).toMatch(/has no mod.udofin-recovery.other/);
+      const both = part("notices", { capabilities: ["mod.udofin-recovery.overdue"] });
+      expect(why({ parts: [part("overdue"), both] })).toMatch(/in two parts/);
+      const sku = { licenceSku: "RECOVERY_OVERDUE" };
+      expect(why({ parts: [part("overdue"), part("notices", sku)] })).toMatch(/two parts have/);
+      expect(why({ parts: [part("overdue", { licenceSku: "RECOVERY_CORE" })] })).toMatch(
+        /licence of the module/,
+      );
+      expect(why({ parts: [part("overdue", { requires: ["reports"] })] })).toMatch(/no part/);
+      const ring = [
+        part("overdue", { requires: ["notices"] }),
+        part("notices", { requires: ["overdue"] }),
+      ];
+      expect(why({ parts: ring })).toMatch(/needs itself/);
+      for (const key of ["mod.", "mod.udofin--x", "mod.-x", "mod.x-", "MOD.x"])
+        expect(AttachableModule.safeParse({ ...whole, capabilities: [key] }).success).toBe(false);
+    });
   });
 });
 

@@ -30,6 +30,17 @@ describe("PR-UDF-120: the payments fake", () => {
     );
   });
 
+  it("takes an order in a foreign currency, and its webhook says which (PR-EQ-1001)", async () => {
+    const p = new FakePayments();
+    const usd = await p.createOrder({ ...spec, currency: "USD" }, "k-usd");
+    expect(usd).toMatchObject({ currency: "USD", amountMinor: 50_000 });
+    await expect(p.createOrder(spec, "k-usd")).rejects.toMatchObject({ code: "IPB-PORT-004" });
+    const paid = p.pay(usd.orderId);
+    expect(await p.verifyWebhook(paid.body, paid.headers)).toEqual([
+      expect.objectContaining({ currency: "USD", amountMinor: 50_000 }),
+    ]);
+  });
+
   it("allows a checkout page only on a published host", async () => {
     const p = new FakePayments();
     const o = await p.createOrder(spec, "k");

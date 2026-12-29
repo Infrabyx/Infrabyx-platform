@@ -6,18 +6,28 @@
 // `/hmac/<name>/sha2-256` for tenant feed pseudonyms (PR-FBX-90).
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  KMS_HTTP_SIGNATURE_ALG,
   SEALED_STORE_NAME,
   type AdapterDescriptor,
   type DataKey,
   type KmsPort,
   type PortHealth,
 } from "@infrabyx/contracts/ports";
-import { randomBytes, toBase64Url, toHex, verifyRecord } from "@infrabyx/crypto";
+import {
+  derToJose,
+  ed25519Spki,
+  randomBytes,
+  toBase64Url,
+  toHex,
+  verifyHttpSignatureBytes,
+  verifyRecord,
+} from "@infrabyx/crypto";
 import { createEgress, type EgressResponse } from "../core/http.js";
 import { vaultKubernetesLogin, type VaultAuth } from "../secrets/vault-login.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
+  SIGN_ALG,
   checkMacLength,
   checkSignAlg,
   checkSignLength,
@@ -44,6 +54,14 @@ export interface VaultTransitOptions {
 const TENANT = /^[A-Za-z0-9_]{1,64}$/;
 /** A key name, or a version-pinned signing key id `<name>:v<n>` (R1-D-426 (b)). */
 const KEY_REF = /^([A-Za-z0-9_-]{1,128})(?::v([1-9][0-9]{0,8}))?$/;
+/** The Transit key type of each algorithm the platform signs with. */
+const KEY_TYPE: Readonly<Record<string, string>> = {
+  [SIGN_ALG]: "ecdsa-p256",
+  [KMS_HTTP_SIGNATURE_ALG]: "ed25519",
+};
+/** Transit gives a P-256 public key in PEM and an Ed25519 one as the base64 of its 32 bytes. */
+const spkiOf = (publicKey: string): Uint8Array =>
+  publicKey.startsWith("-----BEGIN") ? pemToDer(publicKey) : ed25519Spki(unb64(publicKey));
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 const unb64 = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
 
@@ -181,7 +199,8 @@ export class VaultTransit implements KmsPort {
    */
   async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
     checkSignAlg("vault-transit", alg);
-    checkSignLength("vault-transit", message);
+    checkSignLength("vault-transit", message, alg);
+    const http = alg === KMS_HTTP_SIGNATURE_ALG;
     const ref = this.signingRef(keyId);
     // Diagnose only on the error path, so the refusal says which key problem it is. Transit answers
     // 400 for an unknown or symmetric key and 500 for a version above the newest (the egress client
@@ -189,15 +208,18 @@ export class VaultTransit implements KmsPort {
     const diagnose = async (): Promise<void> => {
       const key = await this.readKey(ref.name);
       if (!key) throw signingKeyRefused("vault-transit", "key_unknown");
-      if (key.type !== "ecdsa-p256") throw signingKeyRefused("vault-transit", "not_a_signing_key");
+      if (key.type !== KEY_TYPE[alg]) throw signingKeyRefused("vault-transit", "not_a_signing_key");
       if (ref.version !== undefined && !key.versions.some((v) => v.version === ref.version))
         throw signingKeyRefused("vault-transit", "key_version_unknown");
     };
     let r: { status: number; data: { signature: string } };
     try {
-      r = await this.call<{ signature: string }>("POST", `sign/${this.key(ref.name)}/sha2-256`, {
+      // Transit signs with whatever type the key has, so an Ed25519 answer needs an Ed25519 key.
+      if (http) await diagnose();
+      const path = `sign/${this.key(ref.name)}${http ? "" : "/sha2-256"}`;
+      r = await this.call<{ signature: string }>("POST", path, {
         input: b64(message),
-        marshaling_algorithm: "asn1",
+        ...(http ? {} : { marshaling_algorithm: "asn1" }),
         ...(ref.version === undefined ? {} : { key_version: ref.version }),
       });
     } catch (e) {
@@ -214,18 +236,27 @@ export class VaultTransit implements KmsPort {
         adapter: "vault-transit",
         meta: { reason: "unavailable" },
       });
-    return unb64(sig[1]);
+    const bytes = unb64(sig[1]);
+    if (!http) {
+      try {
+        derToJose(bytes);
+      } catch {
+        // Transit signs with whatever type the key has: this one is not a P-256 key.
+        throw signingKeyRefused("vault-transit", "not_a_signing_key");
+      }
+    }
+    return bytes;
   }
 
   /**
-   * `<name>:v<n>` for the newest version of an `ecdsa-p256` key (R1-D-426 (b)); an id already
+   * `<name>:v<n>` for the newest version of a signing key of `alg` (R1-D-426 (b)); an id already
    * pinned is answered unchanged once its version is found.
    */
-  async pinSigningKey(keyId: string): Promise<string> {
+  async pinSigningKey(keyId: string, alg: string = SIGN_ALG): Promise<string> {
     const { name, version } = this.signingRef(keyId);
     const key = await this.readKey(name);
     if (!key) throw signingKeyRefused("vault-transit", "key_unknown");
-    if (key.type !== "ecdsa-p256" || key.versions.length === 0)
+    if (key.type !== KEY_TYPE[alg] || key.versions.length === 0)
       throw signingKeyRefused("vault-transit", "not_a_signing_key");
     if (version === undefined) return `${name}:v${key.latest}`;
     if (!key.versions.some((v) => v.version === version))
@@ -256,7 +287,7 @@ export class VaultTransit implements KmsPort {
           typeof e[1].public_key === "string" &&
           e[1].public_key.length > 0,
       )
-      .map(([v, k]) => ({ version: Number(v), spki: pemToDer(k.public_key) }))
+      .map(([v, k]) => ({ version: Number(v), spki: spkiOf(k.public_key) }))
       .sort((a, b) => b.version - a.version);
     return { type: r.data.type ?? "", latest: r.data.latest_version, versions };
   }
@@ -282,7 +313,12 @@ export class VaultTransit implements KmsPort {
     signature: Uint8Array,
     alg: string,
   ): Promise<boolean> {
-    if (alg !== "ecdsa-p256-sha256") return false;
+    if (alg === KMS_HTTP_SIGNATURE_ALG) {
+      for (const k of await this.publicKeys(keyId))
+        if (verifyHttpSignatureBytes(message, signature, k.spki)) return true;
+      return false;
+    }
+    if (alg !== SIGN_ALG) return false;
     const record = {
       alg,
       digest_alg: "sha-256" as const,

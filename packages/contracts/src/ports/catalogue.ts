@@ -303,6 +303,18 @@ export const PORT_CATALOGUE = {
     ownerFile: "ADR-0020 (Finbyx PR-FBX-904; Ecosystem Spec 12.2)",
     interfaceDefined: true,
   },
+  ESCROW: {
+    tier: 2,
+    configPrefix: "int.escrow.",
+    ownerFile: "ADR-0022 (Equator PR-EQ-1002)",
+    interfaceDefined: true,
+  },
+  FX: {
+    tier: 3,
+    configPrefix: "int.fx.",
+    ownerFile: "ADR-0022 (Equator PR-EQ-1003)",
+    interfaceDefined: true,
+  },
 } as const satisfies Record<string, PortInfo>;
 
 export type PortName = keyof typeof PORT_CATALOGUE;
@@ -330,7 +342,8 @@ export const PORT_NAMES = Object.keys(PORT_CATALOGUE) as [PortName, ...PortName[
  * Finbyx PR-FBX-909's PLEDGE_DEP, LIEN_RTA and PRICE_FEED, ADR-0019, fakes, contract cases and
  * stub-shaped adapters, off and unproven until the owner names a provider; R1-D-442: Finbyx
  * PR-FBX-904's STORAGE_TARGET, ADR-0020, a fake, contract cases and the `target-sftp` reference and
- * `target-s3` alternative adapters, off and unproven).
+ * `target-s3` alternative adapters, off and unproven; R1-D-747: Equator PR-EQ-1002 and 1003's ESCROW
+ * and FX, ADR-0022, fakes and contract cases, no adapter until the owner chooses a partner).
  */
 export const R1_PORTS = [
   "KYC",
@@ -365,4 +378,6 @@ export const R1_PORTS = [
   "TRANSLATE",
   "CRM_MARKETING",
   "MAILBOX",
+  "ESCROW",
+  "FX",
 ] as const satisfies readonly PortName[];

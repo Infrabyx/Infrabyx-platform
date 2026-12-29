@@ -74,7 +74,7 @@ export type StandardWebhookResult =
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
-function headerOf(h: WebhookHeaderBag, name: string): string | null | "repeated" {
+export function headerOf(h: WebhookHeaderBag, name: string): string | null | "repeated" {
   if (typeof (h as { get?: unknown }).get === "function") {
     const v = (h as { get(n: string): string | null }).get(name);
     // Fetch `Headers` joins repeated values with ", "; no Standard Webhooks id or timestamp holds one.

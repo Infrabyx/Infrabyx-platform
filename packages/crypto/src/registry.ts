@@ -266,6 +266,19 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
     ],
   },
   {
+    // C-40 (owner, 29 Dec 2026; PR-OH-50, R1-D-744): Ed25519 for requests between our products only,
+    // as Ecosystem Spec §3.6 asks. The generic `ed25519` entry below stays planned.
+    id: "http-signature-ed25519",
+    purpose: "signature",
+    status: "approved",
+    primitive: "signature",
+    parameterSet: "Ed25519",
+    oid: "1.3.101.112",
+    usedFor: [
+      "RFC 9421 signature of an HTTP request or webhook between Infrabyx products (C-40, R1-D-744); signed in the KMS, verified by node:crypto; never a stored proof",
+    ],
+  },
+  {
     id: "ed25519",
     purpose: "signature",
     status: "planned",

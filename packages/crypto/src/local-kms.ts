@@ -15,6 +15,8 @@ import {
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   KMS_MAC_MAX_BYTES,
+  KMS_HTTP_SIGNATURE_ALG,
+  KMS_HTTP_SIGNATURE_MAX_BYTES,
   KMS_SIGN_MAX_BYTES,
   SEALED_STORE_NAME,
   type DataKey,
@@ -74,7 +76,23 @@ function signingKey(keyId: string): { priv: KeyObject; spki: Uint8Array } {
   throw new Error("could not derive a P-256 key");
 }
 
+/** The PKCS #8 (RFC 8410) prefix before an Ed25519 private key's 32 bytes. */
+const ED25519_PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
+function ed25519Key(keyId: string): { priv: KeyObject; spki: Uint8Array } {
+  const priv = createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8, derive(keyId)]),
+    format: "der",
+    type: "pkcs8",
+  });
+  return {
+    priv,
+    spki: new Uint8Array(createPublicKey(priv).export({ format: "der", type: "spki" })),
+  };
+}
+
 const isSigningKey = (keyId: string): boolean => keyId.startsWith("local:sign:");
+/** A local key for RFC 9421 signatures between products (PR-OH-50): `local:sign-ed25519:<name>`. */
+const isHttpSigningKey = (keyId: string): boolean => keyId.startsWith("local:sign-ed25519:");
 /** A local MAC key (PR-FBX-90): `local:mac:<anything>`, derived like the others. */
 const isMacKey = (keyId: string): boolean => keyId.startsWith("local:mac:");
 const TENANT = /^[A-Za-z0-9_]{1,64}$/;
@@ -129,7 +147,8 @@ export class LocalKms implements KmsPort {
   }
 
   private symmetric(keyId: string): Uint8Array {
-    if (isSigningKey(keyId)) throw new Error(`${keyId} is a signing key`);
+    if (isSigningKey(keyId) || isHttpSigningKey(keyId))
+      throw new Error(`${keyId} is a signing key`);
     if (this.deletions.has(keyId)) throw new Error(`${keyId} is scheduled for deletion`);
     return derive(keyId);
   }
@@ -149,19 +168,17 @@ export class LocalKms implements KmsPort {
   }
 
   async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
-    if (alg !== "ecdsa-p256-sha256") throw new Error(`LocalKms does not support ${alg}`);
-    if (message.byteLength > KMS_SIGN_MAX_BYTES)
+    const http = alg === KMS_HTTP_SIGNATURE_ALG;
+    if (alg !== "ecdsa-p256-sha256" && !http) throw new Error(`LocalKms does not support ${alg}`);
+    const max = http ? KMS_HTTP_SIGNATURE_MAX_BYTES : KMS_SIGN_MAX_BYTES;
+    if (message.byteLength > max)
       throw new PortError("IPB-PORT-003", "KMS", {
         adapter: "local",
-        detail: `a message to sign is at most ${KMS_SIGN_MAX_BYTES} bytes`,
+        detail: `a message to sign is at most ${max} bytes`,
         meta: { reason: "message_too_large" },
       });
-    if (!isSigningKey(keyId))
-      throw new PortError("IPB-PORT-001", "KMS", {
-        adapter: "local",
-        detail: `${keyId} is not a signing key`,
-        meta: { reason: "not_a_signing_key" },
-      });
+    await this.pinSigningKey(keyId, alg);
+    if (http) return new Uint8Array(nodeSign(null, message, ed25519Key(keyId).priv));
     return new Uint8Array(
       nodeSign("sha256", message, { key: signingKey(keyId).priv, dsaEncoding: "der" }),
     );
@@ -173,6 +190,8 @@ export class LocalKms implements KmsPort {
     signature: Uint8Array,
     alg: string,
   ): Promise<boolean> {
+    if (alg === KMS_HTTP_SIGNATURE_ALG && isHttpSigningKey(keyId))
+      return nodeVerify(null, message, createPublicKey(ed25519Key(keyId).priv), signature);
     if (alg !== "ecdsa-p256-sha256") return false;
     const pub = createPublicKey({
       key: Buffer.from(signingKey(keyId).spki),
@@ -183,6 +202,7 @@ export class LocalKms implements KmsPort {
   }
 
   async getPublicKey(keyId: string): Promise<Uint8Array> {
+    if (isHttpSigningKey(keyId)) return ed25519Key(keyId).spki;
     if (!isSigningKey(keyId))
       throw new PortError("IPB-PORT-001", "KMS", {
         adapter: "local",
@@ -193,8 +213,8 @@ export class LocalKms implements KmsPort {
   }
 
   /** Local signing keys are fixed, so the key id is already pinned (R1-D-426 (b)). */
-  async pinSigningKey(keyId: string): Promise<string> {
-    if (!isSigningKey(keyId))
+  async pinSigningKey(keyId: string, alg = "ecdsa-p256-sha256"): Promise<string> {
+    if (!(alg === KMS_HTTP_SIGNATURE_ALG ? isHttpSigningKey(keyId) : isSigningKey(keyId)))
       throw new PortError("IPB-PORT-001", "KMS", {
         adapter: "local",
         detail: `${keyId} is not a signing key`,
@@ -261,6 +281,6 @@ export class LocalKms implements KmsPort {
   }
 
   async listAlgorithms(): Promise<string[]> {
-    return ["aes-256-gcm", "ecdsa-p256-sha256", "hmac-sha-256"];
+    return ["aes-256-gcm", "ecdsa-p256-sha256", "hmac-sha-256", KMS_HTTP_SIGNATURE_ALG];
   }
 }

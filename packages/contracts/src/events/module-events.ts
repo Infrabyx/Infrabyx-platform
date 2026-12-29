@@ -6,7 +6,7 @@
 // in snake case, checked against the registry schemas when they are published ([VERIFY]); unknown
 // fields pass through.
 import { z } from "zod";
-import { LicenceSku } from "../module-lifecycle.js";
+import { CapabilityKey, LicenceSku } from "../module-lifecycle.js";
 
 export const MODULE_ATTACHED_TYPE = "in.infrabyx.platform.ModuleAttached.v1";
 export const MODULE_DETACHED_TYPE = "in.infrabyx.platform.ModuleDetached.v1";
@@ -23,7 +23,7 @@ export const ModuleAttachedData = z
   .object({
     module_id: moduleId,
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
-    capabilities: z.array(z.string().regex(/^mod\.[a-z0-9_.]+$/)).min(1),
+    capabilities: z.array(CapabilityKey).min(1),
     sku: LicenceSku,
     ...entitlement,
     /** Who approved the attachment (ids, never names). */
