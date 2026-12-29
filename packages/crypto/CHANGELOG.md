@@ -1,5 +1,19 @@
 # @infrabyx/crypto
 
+## 1.26.0
+
+### Minor Changes
+
+- b5977d6: An archive can be delivered so that only the lender opens it (PR-UDF-166 (3), question #384; R1-D-700; guide §7vv). `registerTarget` takes `sealCertificate`; a second ORG_OWNER approves its fingerprint; `activateTarget` writes a sealed test file; and `confirmSealedTarget` takes the code from it and makes the target ACTIVE. Archives then arrive as `<archive>.<16 characters of the fingerprint>.zip.cms`, which OpenSSL 3 opens; after a lost key they can be sent again for a new certificate. **A lost private key makes the delivered archives unreadable for everybody.** New in `crypto`: `readSealCertificate`, `sealForCertificate`. New fields: `StorageTargetRecord.seal`, `ExportDelivery.sealedSha256`. Migration `export/0009` (expand-only). Nothing changes for a target without a certificate.
+
+### Patch Changes
+
+- Updated dependencies [5bab80e]
+- Updated dependencies [5bab80e]
+- Updated dependencies [bf37f1e]
+- Updated dependencies [282f5f2]
+  - @infrabyx/contracts@1.114.0
+
 ## 1.25.1
 
 ### Patch Changes
