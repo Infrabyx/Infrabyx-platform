@@ -425,13 +425,24 @@ run "object_storage_compartment_controls" {
   }
   assert {
     condition = (
-      aws_s3_bucket.this["CONFIDENTIAL.BOARD_CONFIDENTIAL"].object_lock_enabled && aws_s3_bucket.this["REGULATED.SEALED"].object_lock_enabled &&
-      aws_s3_bucket_object_lock_configuration.this["CONFIDENTIAL.BOARD_CONFIDENTIAL"].rule[0].default_retention[0].mode == "COMPLIANCE" &&
-      aws_s3_bucket_object_lock_configuration.this["CONFIDENTIAL.BOARD_CONFIDENTIAL"].rule[0].default_retention[0].years == 1 &&
+      toset([for s, b in aws_s3_bucket.this : s if b.object_lock_enabled]) == toset(["AUDIT", "REGULATED", "REGULATED.SEALED"]) &&
+      toset(keys(aws_s3_bucket_object_lock_configuration.this)) == toset(["AUDIT", "REGULATED", "REGULATED.SEALED"]) &&
+      toset(keys(aws_s3_bucket_object_lock_configuration.dr)) == toset(["AUDIT", "REGULATED", "REGULATED.SEALED"]) &&
       aws_s3_bucket_object_lock_configuration.this["REGULATED.SEALED"].rule[0].default_retention[0].mode == "COMPLIANCE" &&
       aws_s3_bucket_object_lock_configuration.this["REGULATED.SEALED"].rule[0].default_retention[0].years == 10
     )
-    error_message = "each compartment bucket has Object Lock in compliance mode with its class's retention"
+    error_message = "PR-085: AUDIT and REGULATED have Object Lock in compliance mode, with their compartments, and nothing else has"
+  }
+  assert {
+    condition = toset(keys(aws_s3_bucket.dr)) == toset(["AUDIT", "REGULATED", "CONFIDENTIAL", "CONFIDENTIAL.BOARD_CONFIDENTIAL", "REGULATED.SEALED"]) && alltrue([
+      for s, st in merge(
+        { for s in keys(aws_s3_bucket.this) : s => [for x in jsondecode(aws_s3_bucket_policy.tls[s].policy).Statement : x if x.Sid == "OnlyErasureRemovesVersions"] },
+        { for s in keys(aws_s3_bucket_policy.dr_versions) : "${s} in DR" => jsondecode(aws_s3_bucket_policy.dr_versions[s].policy).Statement },
+        ) : startswith(s, "CONFIDENTIAL") ? (
+        length(st) == 1 && st[0].Effect == "Deny" && st[0].Principal == "*" && st[0].Action == ["s3:DeleteObjectVersion"] && !can(st[0].Condition)
+      ) : length(st) == 0
+    ])
+    error_message = "PR-085: CONFIDENTIAL keeps its DR copy, and nobody removes a version there or in the DR copy while no erasure role is named"
   }
   assert {
     condition = alltrue([for s in keys(output.compartments) :
@@ -446,8 +457,8 @@ run "object_storage_compartment_controls" {
   }
   assert {
     condition = alltrue([for s, c in output.compartments :
-      aws_s3_bucket.dr[s].bucket == "${c.bucket}-dr" && aws_s3_bucket.dr[s].object_lock_enabled &&
-      aws_s3_bucket_object_lock_configuration.dr[s].rule[0].default_retention[0].years == aws_s3_bucket_object_lock_configuration.this[s].rule[0].default_retention[0].years &&
+      aws_s3_bucket.dr[s].bucket == "${c.bucket}-dr" && aws_s3_bucket.dr[s].object_lock_enabled == startswith(s, "REGULATED") &&
+      (!startswith(s, "REGULATED") || aws_s3_bucket_object_lock_configuration.dr[s].rule[0].default_retention[0].years == 10) &&
       aws_s3_bucket_public_access_block.dr[s].restrict_public_buckets &&
       alltrue([for r in aws_s3_bucket_server_side_encryption_configuration.dr[s].rule : r.apply_server_side_encryption_by_default[0].kms_master_key_id == var.compartment_dr_kms_key_arns[s]]) &&
       aws_s3_bucket_replication_configuration.this[s].rule[0].destination[0].encryption_configuration[0].replica_kms_key_id == var.compartment_dr_kms_key_arns[s]
@@ -465,6 +476,51 @@ run "object_storage_compartment_controls" {
     condition     = toset(keys(output.buckets)) == toset(["AUDIT", "REGULATED", "CONFIDENTIAL", "GENERAL", "PUBLIC_ASSETS"])
     error_message = "buckets still maps the five classes only"
   }
+}
+
+run "object_storage_erasure_role" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name              = "infrabyx-ldc-prod"
+    kms_key_arn       = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn    = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years   = { REGULATED = 10 }
+    erasure_role_arns = ["arn:aws:iam::111122223333:role/infrabyx-ldc-prod-erasure"]
+  }
+
+  assert {
+    condition = alltrue([for st in concat(
+      [for x in jsondecode(aws_s3_bucket_policy.tls["CONFIDENTIAL"].policy).Statement : x if x.Sid == "OnlyErasureRemovesVersions"],
+      jsondecode(aws_s3_bucket_policy.dr_versions["CONFIDENTIAL"].policy).Statement,
+    ) : st.Condition.ArnNotEquals["aws:PrincipalArn"] == ["arn:aws:iam::111122223333:role/infrabyx-ldc-prod-erasure"]])
+    error_message = "PR-085: only the named erasure role removes a version of a CONFIDENTIAL file, in both regions"
+  }
+}
+
+run "object_storage_erasure_role_wildcard_refused" {
+  command = plan
+  module {
+    source = "../object_storage"
+  }
+  providers = {
+    aws    = aws
+    aws.dr = aws.dr
+  }
+  variables {
+    name              = "infrabyx-ldc-prod"
+    kms_key_arn       = "arn:aws:kms:ap-south-1:111122223333:key/mrk-00000000000000000000000000000000"
+    dr_kms_key_arn    = "arn:aws:kms:ap-south-2:111122223333:key/mrk-00000000000000000000000000000000"
+    retention_years   = { REGULATED = 10 }
+    erasure_role_arns = ["arn:aws:iam::111122223333:role/*"]
+  }
+  expect_failures = [var.erasure_role_arns]
 }
 
 run "object_storage_compartment_on_the_platform_key_refused" {

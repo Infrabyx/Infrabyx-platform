@@ -4690,6 +4690,32 @@ if (d.maxPartsBytes && target.putParts)
 - **Not there yet:** the role with an external id inside the platform, encryption with the lender's own key, and Azure, Google and SharePoint. The role and the encryption follow (#385, #384); the other targets when a lender names one.
 - **An adapter of your own** needs no change: both methods are optional.
 
+## 7tt. Which files are locked, and the answer to an invitation to conciliate (minor of `contracts`, `connectors`, `fakes`, `testing`; PR-085, PR-086; R1-D-694)
+
+**`AUDIT` and `REGULATED` are always locked; `CONFIDENTIAL` is not any more** (IPB-01 §01.4.7, v1.1).
+
+- **Write a file to `REGULATED` when a law or a regulator requires you to keep it,** whatever its data class, and name the duty and its period in your retention rule. Every other file of a customer goes to `CONFIDENTIAL`. There it can be deleted when its purpose ends.
+- **Check every `putWithRetention`.** For a class without a lock it is refused with `IPB-STOR-004` and `reason: "retention_unsupported"`. Nothing is written. Use `REGULATED`.
+- **`health()` asks for a lock on `AUDIT` and `REGULATED` only.** The others need versions, as before.
+- **A web snapshot with `retainUntil`** goes to `REGULATED` when you name no class. Give your storage that bucket.
+- **OpenTofu:** update the modules on your owner's word. `retention_years` has no `CONFIDENTIAL`; take it out. On AWS name the role that erases in `erasure_role_arns`; without it nobody can remove a version. Read "A `CONFIDENTIAL` bucket made before PR-085" in `infra/terraform/README.md` first.
+
+**The borrower's answer to an invitation to conciliate** (Ecosystem Specification v1.6, §6.9).
+
+```ts
+import { ADR_ANSWER_EVENTS, adrInvitationAnswerAgain } from "@infrabyx/contracts/events";
+
+const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one per referral and person
+```
+
+- **A lender may name the last day to answer:** `answer_by` in `ADRReferralCreated`, with the basis `CONCILIATION_INVITATION` only. Without it, show the period that the law gives.
+- **Update the reader first.** The borrower's view is strict, so a product on an older `contracts` refuses a referral that carries `answer_by`. A lender fills it only after the borrower's product has this release.
+- **The borrower's product sends the answer, signed.** Never send one for a person who gave none: silence is not a yes. Send an answer that comes after `answer_by` too, with its own time.
+- **The lender takes it once.** `adrInvitationAnswerAgain(first, next)` says `same` for a repetition, which changes nothing, or `different`, which you refuse with `state-transition-invalid` (409).
+- **A yes agrees to conciliation only.** It is no consent to arbitration, no admission and no settlement.
+- **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
+- **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
@@ -4726,7 +4752,7 @@ Minor of `connectors`, `contracts` and `fakes`; migration `connectors/0028`. Rea
 - **`objects: objectErasure(storage, { own })`** in the `handlers` of `Erasures`, from `@infrabyx/connectors/storage`. `targets` are up to 500 storage keys of one tenant. The storage needs its option `erasure` (guide §7nb).
 - **`own` is a handler for what your product keeps about the files:** rows, texts taken from them, search entries, previews. Its `close` stops every way to show, send or download them. The files go first and your rows last.
 - **The request is refused** when a file is missing, locked, on hold, in the audit bucket or of another tenant. It says how many and why.
-- **A compliance lock is for REGULATED and audit data only.** Do NOT put ordinary customer files in such a bucket: they can never be erased before the lock's date. Our CONFIDENTIAL buckets lock for one year (#372).
+- **A compliance lock is for REGULATED and audit data only.** Do NOT put ordinary customer files in such a bucket: they can never be erased before the lock's date. Our CONFIDENTIAL buckets have no lock since R1-D-694 (guide §7tt).
 - **The closing notes which versions the store holds,** and no other version is ever removed. An upload in parts that is still open always goes. The start is refused while a file is locked, on hold, or has newer content. Try the role that erases once on a test file: a missing right to remove a version is found only when the first file goes.
 - **A file that is locked after the start** stays, the others go, and the erasure is held until it can go too. The error says how many files wait and why (`legal_hold`, `retention`, `newer`, `refused_by_store`, `copy_pending`). `newer` does not end by itself: a person looks at the new content, keeps it under another key if it is needed, and removes it with the store's own tools.
 - **Do not take a bucket out of the storage's settings while an erasure is open.** It stops, because the file could still be there.
@@ -5085,7 +5111,7 @@ const { versions, markers, replica } = await storage.eraseObject(key);
 - **`IPB-PORT-002`**: call it again later; `copy_pending` means that the copy to the other region is not finished. The answer counts only what that call removed.
 - **`IPB-PORT-001`**: a bucket is copied to one that `erasure` does not name, or has no versioning.
 - **It asks nobody.** Your legal holds, the approval and the waiting time of IPB-02-80 come first, and the ledger entry is yours.
-- **A file in CONFIDENTIAL is locked for one year from its writing** by the buckets of our OpenTofu modules (IPB-01 §01.4.7), REGULATED and AUDIT for longer. A person's request to delete such a file can be carried out only after that. GENERAL has no lock. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
+- **REGULATED and AUDIT are locked** by the buckets of our OpenTofu modules (IPB-01 §01.4.7); CONFIDENTIAL and GENERAL are not (guide §7tt). A file in a CONFIDENTIAL bucket made by an earlier release is locked for one year from its writing, and a request to delete it can be carried out only after that. **Do not put ordinary customer files in a bucket with a compliance lock:** they can never be erased before its date.
 - The role needs, in both regions: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`, `s3:ListBucketMultipartUploads`, `s3:AbortMultipartUpload`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetObjectLegalHold`, `s3:GetBucketObjectLockConfiguration`, `s3:GetBucketVersioning`, `s3:GetReplicationConfiguration`. Give them to the job that erases, not to your API. On the AUDIT bucket it needs `s3:ListBucketVersions` alone; never give it `s3:DeleteObjectVersion` there.
 
 **The owner's answers on sign-in (minor of `connectors`; migration `connectors/0025`; R1-D-659).**

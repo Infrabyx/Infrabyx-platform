@@ -13,6 +13,7 @@
 // writing after the dispute began. An invitation to conciliate (s.62) needs neither, and serves for
 // conciliation only.
 import { z } from "zod";
+import { indiaDate } from "../ports/pledge-dep.js";
 import { domainEventSpec, domainIdempotencyKey, type DomainEventSpec } from "./domain-events.js";
 import { riskPersonalDataProblems } from "./risk-events.js";
 
@@ -83,6 +84,11 @@ const basisFields = {
     .strict()
     .optional(),
   referred_at: at,
+  /**
+   * With `CONCILIATION_INVITATION` only: the last day to answer that the lender's invitation names,
+   * a date in India (v1.6, PR-086). Without it, show the period that the law gives.
+   */
+  answer_by: date.optional(),
 };
 type BasisView = z.infer<z.ZodObject<typeof basisFields>>;
 
@@ -115,6 +121,14 @@ export function adrBasisProblem(
 const basisHolds = (r: BasisView, ctx: z.RefinementCtx) => {
   const message = adrBasisProblem(r);
   if (message) ctx.addIssue({ code: "custom", path: ["basis"], message });
+  if (r.answer_by === undefined) return;
+  const wrong =
+    r.basis !== "CONCILIATION_INVITATION"
+      ? "only an invitation to conciliate has a last day to answer"
+      : r.answer_by < indiaDate(new Date(r.referred_at))
+        ? "the last day to answer is before the invitation"
+        : null;
+  if (wrong) ctx.addIssue({ code: "custom", path: ["answer_by"], message: wrong });
 };
 
 /** Idempotency key `referral_id`. A regulated message; only the lender refers a loan dispute. */
@@ -210,8 +224,52 @@ export function adrReferralBorrowerView(
       : {}),
     ...(data.consent ? { consent: data.consent } : {}),
     referred_at: data.referred_at,
+    ...(data.answer_by ? { answer_by: data.answer_by } : {}),
     udofin_presentation_permitted: data.udofin_presentation_permitted,
   });
+}
+
+// ---- The borrower's answer to an invitation ------------------------------------------------------
+
+export const ADR_INVITATION_ANSWERS = ["YES", "NO"] as const;
+export type AdrInvitationAnswer = (typeof ADR_INVITATION_ANSWERS)[number];
+/**
+ * `ADRInvitationAnswered` (UD → RS, signed; v1.6, PR-086): what the borrower answered in Udofin, and
+ * when. Idempotency key (referral_id, party_ref): a person answers once, and `adrInvitationAnswerAgain`
+ * tells a repetition from a second answer. Silence is never sent, and never a yes. A yes agrees to
+ * conciliation only: it is no consent to arbitration, no admission and no settlement.
+ */
+export const ADRInvitationAnsweredData = z
+  .object({
+    referral_id: ref,
+    /** The person who answered, as the referral names them. */
+    party_ref: ref,
+    answer: z.enum(ADR_INVITATION_ANSWERS),
+    /** The moment of the answer, also when it is after `answer_by`; the lender decides what that means. */
+    answered_at: at,
+    /** The version of the words the borrower saw. */
+    words_version: shown(80),
+    language: z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, "a language tag"),
+  })
+  .loose()
+  .superRefine(noPersonalData);
+export type ADRInvitationAnsweredData = z.infer<typeof ADRInvitationAnsweredData>;
+
+/**
+ * A further answer under the same key: `same` is a repetition and changes nothing; `different` is
+ * refused with `state-transition-invalid` (409), and the borrower turns to the lender or the
+ * institution.
+ */
+export function adrInvitationAnswerAgain(
+  first: ADRInvitationAnsweredData,
+  next: ADRInvitationAnsweredData,
+): "same" | "different" {
+  return first.answer === next.answer &&
+    first.words_version === next.words_version &&
+    first.language === next.language &&
+    Date.parse(first.answered_at) === Date.parse(next.answered_at)
+    ? "same"
+    : "different";
 }
 
 // ---- Consent, neutral, hearing -------------------------------------------------------------------
@@ -500,6 +558,20 @@ export const ADR_EVENTS = Object.freeze({
 export type AdrEventName = keyof typeof ADR_EVENTS;
 
 /**
+ * What a borrower's product sends to the lender about a referral (v1.6). A list of its own: the
+ * seven above are what it receives, so code that handles each of them stays complete.
+ */
+export const ADR_ANSWER_EVENTS = Object.freeze({
+  ADRInvitationAnswered: domainEventSpec(
+    "adr",
+    "ADRInvitationAnswered",
+    ADRInvitationAnsweredData,
+    ["referral_id", "party_ref"],
+  ),
+} satisfies Record<string, DomainEventSpec>);
+export type AdrAnswerEventName = keyof typeof ADR_ANSWER_EVENTS;
+
+/**
  * What a borrower's product reads for each event: its own strict view where the lender's or the
  * institution's form says more, the event's schema otherwise.
  */
@@ -514,8 +586,11 @@ export const ADR_BORROWER_VIEWS: Readonly<Record<AdrEventName, z.ZodType>> = Obj
 });
 
 /** The idempotency key of one event's data, as `field=value` pairs joined by `|`. */
-export function adrIdempotencyKey(name: AdrEventName, data: Record<string, unknown>): string {
-  return domainIdempotencyKey(ADR_EVENTS[name], data);
+export function adrIdempotencyKey(
+  name: AdrEventName | AdrAnswerEventName,
+  data: Record<string, unknown>,
+): string {
+  return domainIdempotencyKey({ ...ADR_EVENTS, ...ADR_ANSWER_EVENTS }[name], data);
 }
 /** The envelope's `subject`: the case, or the referral before there is one. */
 export function adrSubject(data: Readonly<Record<string, unknown>>): string {

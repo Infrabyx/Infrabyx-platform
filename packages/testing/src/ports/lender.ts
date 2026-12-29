@@ -30,10 +30,14 @@ import {
   LoanDisbursedData,
   SanctionLetterIssuedData,
   OriginationOffer,
+  ADR_ANSWER_EVENTS,
   ADR_BORROWER_VIEWS,
   ADR_EVENTS,
+  ADR_SCHEMA_VERSION,
   ADRReferralBorrowerView,
   adrIdempotencyKey,
+  adrSubject,
+  type AdrAnswerEventName,
   type AdrEventName,
   EcosystemEnvelope,
   LOAN_EVENTS,
@@ -106,6 +110,8 @@ export type LenderUnderTest = Pick<
       | "takeLoanEvent"
       | "referDispute"
       | "disputeEvent"
+      | "takeInvitationAnswer"
+      | "invitationAnswers"
     >
   >;
 
@@ -182,6 +188,15 @@ export function lspLoanEvent(
 ): EcosystemEnvelope {
   const { type } = LOAN_EVENTS[name];
   return lspEnvelope(type, loanEventSubject(data), LOAN_EVENTS_SCHEMA_VERSION, data, o);
+}
+
+/** As `lspEvent`, for what the borrower's product answers about a referral (`ADR_ANSWER_EVENTS`; R1-D-694). */
+export function lspDisputeEvent(
+  name: AdrAnswerEventName,
+  data: Record<string, unknown>,
+  o: { tenantId?: string; at?: Date; seq?: number } = {},
+): EcosystemEnvelope {
+  return lspEnvelope(ADR_ANSWER_EVENTS[name].type, adrSubject(data), ADR_SCHEMA_VERSION, data, o);
 }
 
 function lspEnvelope(
@@ -1433,6 +1448,70 @@ export function lenderContractCases(
         await expect(l.disputeEvent("ADRCaseStatusChanged", "adrref_x")).rejects.toMatchObject({
           reason: "referral_unknown",
         });
+      },
+    },
+    {
+      name: "the borrower's answer to an invitation is taken signed and once; a second, different answer is refused",
+      async run(l) {
+        if (!l.referDispute || !l.takeInvitationAnswer) return;
+        const { applicationId } = await executed(l, "APP-ADR-3");
+        const { loanId } = await l.disburse(applicationId);
+        const answerBy = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+        const invited = async (over: Record<string, unknown> = {}) =>
+          (
+            await l.referDispute!(loanId, {
+              basis: "CONCILIATION_INVITATION",
+              answer_by: answerBy,
+              ...over,
+            })
+          ).event.data;
+        const view = ADRReferralBorrowerView.parse(await invited());
+        expect(view.answer_by).toBe(answerBy);
+        // A last day before the invitation, and one without an invitation, are never sent.
+        await expect(invited({ answer_by: "2020-01-01" })).rejects.toThrow();
+        await expect(l.referDispute(loanId, { answer_by: answerBy })).rejects.toThrow();
+        const data = {
+          referral_id: view.referral_id,
+          party_ref: view.party_ref,
+          answer: "YES",
+          answered_at: new Date().toISOString(),
+          words_version: "conciliation-invite v3",
+          language: "hi-IN",
+        };
+        const refuse = (e: EcosystemEnvelope, jws: string | undefined, reason: string) =>
+          expect(l.takeInvitationAnswer!(e, jws), reason).rejects.toMatchObject({ reason });
+        const event = lspDisputeEvent("ADRInvitationAnswered", data);
+        await refuse(event, undefined, "signature-invalid");
+        await refuse(event, await lspSigner("fake-lsp-1").sign(event), "signature-invalid");
+        if (!o.lsp) return;
+        const send = async (over: Record<string, unknown> = {}) => {
+          const e = lspDisputeEvent("ADRInvitationAnswered", { ...data, ...over });
+          return [e, await o.lsp!.sign(e)] as const;
+        };
+        for (let i = 0; i < 2; i++) await l.takeInvitationAnswer(...(await send()));
+        await refuse(...(await send({ answer: "NO" })), "state-transition-invalid");
+        await refuse(...(await send({ party_ref: "pty_somebody_else" })), "referral_unknown");
+        await refuse(...(await send({ referral_id: "adrref_unknown" })), "referral_unknown");
+        const other = (await l.referDispute(loanId)).event.data;
+        await refuse(
+          ...(await send({ referral_id: other.referral_id, party_ref: other.party_ref })),
+          "not_an_invitation",
+        );
+        // An answer after the last day is still taken, with its own time.
+        const late = await invited();
+        const afterwards = new Date(Date.now() + 40 * 86_400_000).toISOString();
+        await l.takeInvitationAnswer(
+          ...(await send({
+            referral_id: late.referral_id,
+            party_ref: late.party_ref,
+            answered_at: afterwards,
+          })),
+        );
+        if (l.invitationAnswers)
+          expect(l.invitationAnswers().map((a) => [a.answer, a.answered_at])).toEqual([
+            ["YES", data.answered_at],
+            ["YES", afterwards],
+          ]);
       },
     },
     {

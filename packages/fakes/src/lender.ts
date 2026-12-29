@@ -53,10 +53,16 @@
 // R1-D-602 (PR-UDF-144): `referDispute` refers a dispute on a disbursed loan and `disputeEvent` sends
 // what follows, each in the borrower's view (`ADR_BORROWER_VIEWS`) as an LSP receives it, into
 // `disputeOutbox()`. This fake signs both sides of the case, the lender's and the institution's.
+// R1-D-694 (PR-086): `takeInvitationAnswer` takes the borrower's signed answer to an invitation to
+// conciliate, once per person.
 import {
+  ADR_ANSWER_EVENTS,
   ADR_BORROWER_VIEWS,
   ADR_EVENTS,
   ADR_SCHEMA_VERSION,
+  ADRInvitationAnsweredData,
+  adrIdempotencyKey,
+  adrInvitationAnswerAgain,
   adrSubject,
   CERTIFICATE_PARTICULARS,
   DOCUMENT_EVENTS,
@@ -309,6 +315,9 @@ export class FakeLender {
   private readonly disputeSent: DisputeMessage[] = [];
   /** Dispute case ids by referral. */
   private readonly cases = new Map<string, string>();
+  /** The referrals sent, as the borrower's product received them. */
+  private readonly referrals = new Map<string, Record<string, unknown>>();
+  private readonly answers = new Map<string, ADRInvitationAnsweredData>();
   private readonly loanTaken = new Map<string, { body: string; event: EcosystemEnvelope }>();
   /** Counters per loan and kind: schedule versions, reminders, payments, certificates. */
   private readonly counts = new Map<string, number>();
@@ -1092,7 +1101,41 @@ export class FakeLender {
       ...over,
     });
     this.cases.set(String(msg.event.data.referral_id), this.id("adr"));
+    this.referrals.set(String(msg.event.data.referral_id), msg.event.data);
     return msg;
+  }
+
+  /**
+   * Takes the borrower's `ADRInvitationAnswered` (§6.9), signed by the LSP. A repetition changes
+   * nothing. Refused: `signature-invalid`; `referral_unknown`, also for another person than the
+   * referral names; `not_an_invitation`; and `state-transition-invalid` for a second, different answer.
+   */
+  async takeInvitationAnswer(raw: unknown, jws?: string): Promise<void> {
+    const e = EcosystemEnvelope.parse(raw);
+    if (e.type !== ADR_ANSWER_EVENTS.ADRInvitationAnswered.type)
+      throw new LenderRefusal("wrong_type");
+    if (!jws || !this.o.lspKeys) throw new LenderRefusal("signature-invalid");
+    const v = await verifyRegulatedMessage(e as unknown as Record<string, unknown>, jws, {
+      keys: this.o.lspKeys,
+      replay: this.lspReplay,
+      now: this.now(),
+    });
+    if (!v.ok) throw new LenderRefusal("signature-invalid");
+    const data = ADRInvitationAnsweredData.parse(e.data);
+    if (e.subject !== adrSubject(data)) throw new LenderRefusal("subject_mismatch");
+    const referral = this.referrals.get(data.referral_id);
+    if (referral?.party_ref !== data.party_ref) throw new LenderRefusal("referral_unknown");
+    if (referral.basis !== "CONCILIATION_INVITATION") throw new LenderRefusal("not_an_invitation");
+    const key = adrIdempotencyKey("ADRInvitationAnswered", data);
+    const first = this.answers.get(key);
+    if (!first) this.answers.set(key, data);
+    else if (adrInvitationAnswerAgain(first, data) === "different")
+      throw new LenderRefusal("state-transition-invalid");
+  }
+
+  /** The answers to its invitations that the lender has taken, each once (test hook). */
+  invitationAnswers(): readonly ADRInvitationAnsweredData[] {
+    return [...this.answers.values()];
   }
 
   /** Sends one event of a referred dispute; `referral_unknown` when it was never referred. */

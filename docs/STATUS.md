@@ -70,8 +70,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 **What was done**
 
-- **The waiting texts** (R1-D-689): the Ecosystem Specification as version 1.6 (#878) and the Standard as version 1.1 (#880), each open until the
-  owner's one-off bypass. Fourteen texts differ from the code and are not filed: questions #381 and #382. PR-071, PR-073 and the key
+- **The waiting texts** (R1-D-689, R1-D-705): the Ecosystem Specification as version 1.6 (#878, `eb1a12d`) and the Standard as version 1.1 (#880,
+  `5facb5b`), merged on 29 December with the owner's one-off exception. The products replace their copies only on the owner's word. Fourteen texts differ from the code and are not filed: questions #381 and #382. PR-071, PR-073 and the key
   of `UsageRecorded` are questions #378 to #380.
 - **PR-LDC-92** (R1-D-687): a proved address, an account found by its address inside one tenant, and the reset of another person's second
   factor after the product's own approval by two people (guide §7nn).
@@ -89,8 +89,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
   site's foot (guide §7rr).
 - **PR-UDF-166** (R1-D-693), parts 1 and 4: reading back from a lender's storage, and files over 256 MB in parts (guide §7ss). The role, the
   encryption with the lender's key and three more adapters are planned: questions #384 and #385.
+- **Release run 832** (52378812882; version PR [#882](https://github.com/Infrabyx/infrabyx-platform/pull/882), `a1eb24a`): BOM of 978 components signed, 23 packages attested (log entries 4616206455 to 4616209699), checksums equal, 23 of 23. No migration, no new setting. The note is on EquatorCl #3 (comment 8164019043), OperationsHub #4 (8164019302), UdofinCl #84 (8164019577) and FinbyxCl #375 (8164019869); the texts for LawDocs and LawDocsComply are in the owner's chat.
 - **The owner's answers to #377 to #386, and to #168,** are recorded (R1-D-696). #377 is built here. The second release has PR-085, PR-086,
   #386, #383 and #385 (a); then #379, #381 and #384. Changes of texts go into the next version of each document, not into #878 and #880.
+- **PR-085 and PR-086** (R1-D-694): only `AUDIT` and `REGULATED` are locked; the signed answer to an invitation to conciliate (guide §7tt).
 
 ## Seventy-ninth session (26 Dec 2026, night, owner chat) — handover
 

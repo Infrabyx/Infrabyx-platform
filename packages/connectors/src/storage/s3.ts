@@ -35,6 +35,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  PutBucketVersioningCommand,
   PutObjectCommand,
   PutObjectRetentionCommand,
   DeleteObjectCommand,
@@ -245,6 +246,11 @@ interface Slot {
   cls: BucketClass;
   compartment?: StorageCompartment;
 }
+/** The classes whose buckets always run with a lock, compartments included (IPB-01 §01.4.7, PR-085). */
+const locks = (s: Slot) => s.cls === "AUDIT" || s.cls === "REGULATED";
+/** S3's answer to a retention date for a bucket that has no Object Lock. */
+const isWithoutLock = (e: unknown) =>
+  (e as S3Error).name === "InvalidRequest" && /object ?lock/i.test((e as S3Error).message);
 const slotName = (s: Slot) => (s.compartment ? `${s.cls}.${s.compartment}` : s.cls);
 const sameSlot = (a: Slot, b: Slot) => a.cls === b.cls && a.compartment === b.compartment;
 const slotOf = (m: { bucketClass: BucketClass; compartment?: StorageCompartment }): Slot =>
@@ -738,6 +744,12 @@ export class S3Storage implements StoragePort {
     } catch (e) {
       if (statusOf(e) === 412)
         throw new IpbError("IPB-STOR-003", { detail: "write-once object exists" });
+      if (isWithoutLock(e))
+        throw new PortError("IPB-STOR-004", "STORAGE", {
+          adapter: this.adapter,
+          detail: `the bucket of ${slotName(slot)} has no lock; a file that must be kept goes to REGULATED`,
+          meta: { reason: "retention_unsupported", bucket_class: slotName(slot) },
+        });
       this.keyUnavailable(e, keyRef);
       this.unavailable("write", e);
     }
@@ -1374,8 +1386,8 @@ export class S3Storage implements StoragePort {
   }
 
   /**
-   * Every bucket exists, is versioned and has Object Lock enabled; `down` otherwise. The
-   * replication target (`int.storage.replication.target`) is reported, not created (PL6).
+   * Every bucket exists and is versioned, and those of AUDIT and REGULATED have Object Lock
+   * enabled (PR-085; another bucket may have it from before); `down` otherwise. The replication target (`int.storage.replication.target`) is reported, not created (PL6).
    */
   async health(): Promise<PortHealth> {
     const t0 = Date.now();
@@ -1386,9 +1398,14 @@ export class S3Storage implements StoragePort {
         await this.client.send(new HeadBucketCommand({ Bucket }));
         const [v, lock] = await Promise.all([
           this.client.send(new GetBucketVersioningCommand({ Bucket })),
-          this.client.send(new GetObjectLockConfigurationCommand({ Bucket })),
+          locks(c)
+            ? this.client.send(new GetObjectLockConfigurationCommand({ Bucket }))
+            : undefined,
         ]);
-        if (v.Status !== "Enabled" || lock.ObjectLockConfiguration?.ObjectLockEnabled !== "Enabled")
+        if (
+          v.Status !== "Enabled" ||
+          (lock && lock.ObjectLockConfiguration?.ObjectLockEnabled !== "Enabled")
+        )
           status = "down";
       }
     } catch {
@@ -1437,8 +1454,8 @@ export class MinioStorage extends S3Storage {
   }
 
   /**
-   * Local stacks only (`pnpm dev:up`): create every class bucket that is missing, with Object Lock
-   * (versioning follows) as `health` requires. Deployed buckets come from the OpenTofu modules.
+   * Local stacks only (`pnpm dev:up`): create every class bucket that is missing, versioned,
+   * and with Object Lock where `health` requires it. Deployed buckets come from the OpenTofu modules.
    */
   async ensureBuckets(): Promise<{ created: string[] }> {
     const created: string[] = [];
@@ -1450,7 +1467,12 @@ export class MinioStorage extends S3Storage {
       } catch (e) {
         if (!isNotFound(e)) throw e;
       }
-      await this.client.send(new CreateBucketCommand({ Bucket, ObjectLockEnabledForBucket: true }));
+      await this.client.send(
+        new CreateBucketCommand({ Bucket, ObjectLockEnabledForBucket: locks(c) }),
+      );
+      await this.client.send(
+        new PutBucketVersioningCommand({ Bucket, VersioningConfiguration: { Status: "Enabled" } }),
+      );
       created.push(Bucket);
     }
     return { created };

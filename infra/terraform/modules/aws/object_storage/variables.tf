@@ -26,13 +26,22 @@ variable "dr_kms_key_arn" {
 variable "retention_years" {
   description = "Default Object Lock (compliance) retention per locked class (IPB-01 §01.4.7). REGULATED has no default: the product's statutory rule decides it."
   type = object({
-    AUDIT        = optional(number, 8)
-    REGULATED    = number
-    CONFIDENTIAL = optional(number, 1)
+    AUDIT     = optional(number, 8)
+    REGULATED = number
   })
   validation {
     condition     = var.retention_years.REGULATED >= 1
     error_message = "REGULATED retention is at least 1 year; set the product's statutory period."
+  }
+}
+
+variable "erasure_role_arns" {
+  description = "The roles that may remove a version from a CONFIDENTIAL bucket (PR-085). Empty, the default, refuses everybody. A name here is a decision of the owner for that product."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for a in var.erasure_role_arns : can(regex("^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", a))])
+    error_message = "erasure_role_arns names single IAM roles, without a wildcard."
   }
 }
 

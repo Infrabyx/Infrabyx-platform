@@ -86,9 +86,9 @@ The adapters:
 
 ## STORAGE (`@infrabyx/connectors/storage`)
 
-`s3` (reference, Amazon S3 in ap-south-1/2) and `minio` (alternative, same code with path-style addressing) are `IN` / `SECRET`. One bucket per bucket class, each versioned with Object Lock:
+`s3` (reference, Amazon S3 in ap-south-1/2) and `minio` (alternative, same code with path-style addressing) are `IN` / `SECRET`. One bucket per bucket class, each versioned; `AUDIT` and `REGULATED` with Object Lock (R1-D-694):
 
-- `putWithRetention` writes once in COMPLIANCE mode; `put` and `delete` are refused with `IPB-STOR-003` while a retention date is in the future (S3 itself would accept a new version or a delete marker);
+- `putWithRetention` writes once in COMPLIANCE mode, and is refused with `IPB-STOR-004` for a bucket without Object Lock; `put` and `delete` are refused with `IPB-STOR-003` while a retention date is in the future (S3 itself would accept a new version or a delete marker);
 - `delete` is soft (a delete marker over the versioned object);
 - SSE-KMS with the class key, or the tenant's own CMK (C-15, C-17), with S3 Bucket Keys; MinIO uses bucket SSE-S3;
 - presigned URLs are SigV4, 1–300 s, bound to the method and, for uploads, to the content type (`presign(key, "put", ttl, { bucketClass, contentType })`);

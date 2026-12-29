@@ -544,6 +544,51 @@ describe("@IPB-01-15 STORAGE hermetic leg: s3 on moto 5.2.4", () => {
     });
     expect((await down.health()).status).toBe("down");
   });
+
+  it("only AUDIT and REGULATED need a lock: health is up without one elsewhere, and a file to keep goes to REGULATED (PR-085)", async () => {
+    const set = async (name: string, locked: readonly BucketClass[]) => {
+      const names = buckets(name);
+      for (const c of CLASSES) {
+        await raw().send(
+          new CreateBucketCommand({
+            Bucket: names[c],
+            ObjectLockEnabledForBucket: locked.includes(c),
+            CreateBucketConfiguration: { LocationConstraint: REGION },
+          }),
+        );
+        await raw().send(
+          new PutBucketVersioningCommand({
+            Bucket: names[c],
+            VersioningConfiguration: { Status: "Enabled" },
+          }),
+        );
+      }
+      return new S3Storage({
+        region: REGION,
+        buckets: names,
+        kmsKeyIds: Object.fromEntries(CLASSES.map((c) => [c, kmsKey])),
+        endpoint,
+        credentials: CREDS,
+        forcePathStyle: true,
+        currentTenant: () => tenant,
+      });
+    };
+    const p = await set("p85", ["AUDIT", "REGULATED"]);
+    expect((await p.health()).status).toBe("up");
+    const until = new Date(Date.now() + 86_400_000);
+    const lost = key();
+    await expect(
+      p.putWithRetention(lost, enc("x"), until, { bucketClass: "CONFIDENTIAL" }),
+    ).rejects.toMatchObject({
+      code: "IPB-STOR-004",
+      meta: { reason: "retention_unsupported", bucket_class: "CONFIDENTIAL" },
+    });
+    await expect(p.get(lost)).rejects.toMatchObject({ code: "IPB-STOR-001" });
+    const kept = key();
+    await p.putWithRetention(kept, enc("x"), until, { bucketClass: "REGULATED" });
+    await p.assertImmutable(kept);
+    expect((await (await set("p85b", ["AUDIT"])).health()).status).toBe("down");
+  });
 });
 
 describe("@IPB-01-15 STORAGE hermetic leg: minio adapter on the S3 API (moto 5.2.4)", () => {
