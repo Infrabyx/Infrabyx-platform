@@ -11,7 +11,11 @@ import {
   withTenant,
   type TestDatabase,
 } from "@infrabyx/testing";
-import { TransientFiles, transientHeld, type TransientFilesOptions } from "../transient/index.js";
+import {
+  TransientFiles,
+  transientHeld,
+  type TransientFilesOptions,
+} from "../storage/transient/index.js";
 
 let db: TestDatabase;
 const [A, B] = [newId("tnt"), newId("tnt")];

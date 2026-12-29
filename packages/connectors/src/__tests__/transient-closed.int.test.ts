@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { MemoryStorage, withTenant } from "@infrabyx/testing";
 import { workspaceErasure } from "../storage/workspace-erasure.js";
-import { TransientFiles, transientHeld } from "../transient/index.js";
+import { TransientFiles, transientHeld } from "../storage/transient/index.js";
 import { erasureBench } from "./erasures.js";
 
 const NONE = { none: "this product has nothing of the kind" };
