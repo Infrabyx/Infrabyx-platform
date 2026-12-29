@@ -144,7 +144,7 @@ describe("PR-UDF-164, PR-OH-46: external access (§6.21), engineering and proof 
     expect(keys).toEqual([
       "product=UD|version=1.4.0",
       "change_id=chg_1|approval_version=1",
-      `control_id=ctl_1|period=2026-Q3|artefact_hash=${H}`,
+      `control_id=ctl_1|period=2026-Q3|artefact_hash=${H}|status=COLLECTED`,
       "connector_id=con_1|version=2.1.0|suite_version=14.3-1|result=PASSED|valid_to=2027-12-28T00:00:00+05:30",
     ]);
   });

@@ -1,7 +1,12 @@
 // PR-OH-42 (R1-D-644): the billing events of §6.27. Invented references and registrations only.
 import { describe, expect, it } from "vitest";
 import { ECOSYSTEM_TYPE_REGEX } from "./envelope.js";
-import { BILLING_EVENTS, billingIdempotencyKey, type BillingEventName } from "./index.js";
+import {
+  BILLING_EVENTS,
+  DUNNING_OVER,
+  billingIdempotencyKey,
+  type BillingEventName,
+} from "./index.js";
 
 const H = "a".repeat(64);
 const usage = {
@@ -91,6 +96,14 @@ describe("PR-OH-42: billing events (§6.27)", () => {
       "razorpay_payment_id=pay_STUB0000000001",
       "ref=sub_STUB0000000001|attempt=1",
     ]);
+    // The end of a reminder is no repeat of the message before it (#388).
+    expect(
+      billingIdempotencyKey("SubscriptionPaymentFailed", "t1", {
+        ref: "sub_STUB0000000001",
+        attempt: 1,
+        dunning_stage: DUNNING_OVER,
+      }),
+    ).toBe("ref=sub_STUB0000000001|attempt=1|dunning_stage=NONE");
     expect(() => billingIdempotencyKey("UsageRecorded", "", usage)).toThrow(/tenantid/);
   });
 
@@ -100,8 +113,11 @@ describe("PR-OH-42: billing events (§6.27)", () => {
       for (const field of ["loan_id", "borrower_ref", "member_id", "user_id", "email", "x"])
         expect(ok(n, { [field]: "ref_1" }), `${n} ${field}`).toBe(false);
     }
-    // PR-078: the Specification has no values for it yet.
-    expect(ok("SubscriptionPaymentFailed", { dunning_stage: "NONE" })).toBe(false);
+    // PR-078: an open code, and `NONE` for "over".
+    for (const s of [DUNNING_OVER, "FIRST_REMINDER"])
+      expect(ok("SubscriptionPaymentFailed", { dunning_stage: s }), s).toBe(true);
+    for (const s of ["", "first reminder", 2, null])
+      expect(ok("SubscriptionPaymentFailed", { dunning_stage: s }), String(s)).toBe(false);
     expect(
       ok("UsageRecorded", {
         meter: "PLAN_REVENUE_BASIC",
