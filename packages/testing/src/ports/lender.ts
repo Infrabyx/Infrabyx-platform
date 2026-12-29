@@ -258,6 +258,7 @@ const LENDER_LOAN_EVENTS = [
   "PaymentBounced",
   "LoanTransferred",
   "ServicerChanged",
+  "ChargePosted",
   "CollectionAllocated",
   "RecoveryAgentNoticeSent",
   "CollectionDeallocated",
