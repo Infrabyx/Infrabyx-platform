@@ -4922,6 +4922,40 @@ daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 i
 - **Duties and obligations** (`workflow`) take this calendar as they take `holidayListCalendar`; both stay.
 - **`holidayCalendar` of `regcalc`** stays where it is, with its import. It knows no missing year, so use it for calculations and not for a period of law.
 
+## 7om. How long records are kept, legal holds, and the lock of files (minor of `contracts` and `tenancy`; common part C3; R1-D-726)
+
+Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or off until you use it, and nothing here deletes.** A product that has none of this may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+**1. Your classes of records.** `recordClasses([...])` from `@infrabyx/contracts/keeping`. Each class has its periods; each period has:
+
+- its source and the day somebody read it there, and `confirmed: null` until counsel has confirmed it;
+- the event it counts from (`filing`, `last_entry`, `completion`, `redemption`), on that day or from the end of its financial year;
+- if needed, the day from which the rule applies.
+
+`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [VERIFY: counsel]. Give `last_processing` as a fact.
+
+What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
+
+**2. Legal holds.** `new LegalHolds({ kernel, audit })`. `place` needs one person, `askLift` and `lift` need two. A hold is on everything, a class, a record or a person, by id. Connect it, or it stops nothing:
+
+| Where                                                         | What                                                            |
+| ------------------------------------------------------------- | --------------------------------------------------------------- |
+| The clean-ups of the platform (their option `legalHoldCheck`) | `holds.cleanUpCheck()`                                          |
+| The erasures, `checks.hold`                                   | `holds.erasureCheck()`                                          |
+| Your own deletions                                            | `holds.heldAmong(tx, records)`, in the transaction that deletes |
+
+An erasure stops at any open hold of the tenant. If your product can tell that a hold is about something else, give `erasureCheck` a function that says so.
+
+**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that counsel has not confirmed is refused.
+
+- Then write the files with `put` into `REGULATED` or `AUDIT`, and take in older ones with `take`. Ask `isOn` first.
+- **Run `extendDue` every day for each tenant** (`TenantSweep`). A lock lasts 366 days at most, and is lengthened 60 days before it ends. Look at `failed` and `notLocked`: a file named there may lose its lock.
+- When an event happened, call `setFacts`. A lock never becomes shorter.
+- `askEnd` and `approveEnd` end the choice. Nothing is lengthened any more, and each lock runs to its day.
+- The lock that the buckets `AUDIT` and `REGULATED` give every file stays as it is, whatever you choose here.
+
+**4. For the erasures, `checks.retention`:** `keepingCheck(classes, records)`. You name the records that an erasure touches; it is clear only when the time of each is over.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

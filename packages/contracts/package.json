@@ -104,6 +104,10 @@
       "types": "./dist/calendar.d.ts",
       "default": "./dist/calendar.js"
     },
+    "./keeping": {
+      "types": "./dist/keeping.d.ts",
+      "default": "./dist/keeping.js"
+    },
     "./custom-fields": {
       "types": "./dist/custom-fields.d.ts",
       "default": "./dist/custom-fields.js"

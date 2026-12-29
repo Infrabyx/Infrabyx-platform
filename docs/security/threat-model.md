@@ -4213,3 +4213,12 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (a calendar without a working day):** the search ends after a year of closed days; a count is at most 100,000 days.
 - **I:** lists hold no personal data.
 - **Accepted:** whether a list is right is for the people who enter and release it; the platform compares it with nothing.
+
+### 3.401 Keeping periods, legal holds and the lock of files (C3; R1-D-726)
+
+- **T (records are deleted although they must stay):** a hold takes the lock that a batch of an erasure holds, so none runs past it. `keepingOf` never says `ended` while an event is missing or a period is not confirmed. An erasure stops at any open hold.
+- **E (one person lifts a hold, or locks files for years):** two people for the end of a hold and for the start and the end of a lock, matched by user id and by the subject of the sign-in; for a lock with a fresh sign-in, and a role held before the request. Services, agents, break-glass and people from outside take no part. Triggers hold the rule of two people against SQL of the app role.
+- **D (data that nobody can delete):** a lock is off by default, refused while a period is not confirmed, and 366 days long at most. It goes on only while the time runs, an event is missing or a hold stands.
+- **T (a lock ends unnoticed):** the list is written before the file; the job lengthens 60 days ahead and names every file that it could not lengthen.
+- **I:** holds and facts hold ids and days. Addresses and spaces are refused as ids. Row-level security for each tenant.
+- **Accepted:** a hold that a product does not connect stops nothing (guide §7om). A person with database rights above the app role can change the tables; the lock in the store stays.
