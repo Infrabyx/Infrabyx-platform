@@ -4763,6 +4763,25 @@ const notify = new NotifyService({
 - **Staff and customers in one service:** write a resolver that asks this one or yours, by the form of `ref`; pass all three arguments on.
 - **LawDocs:** `contactOf`, the kept address for people with a passkey and question 45 are no longer needed for notices.
 
+## 7oc. Your own roles for the erasure of one account (minor of `tenancy`; PR-UDF-170; R1-D-711)
+
+Migration `tenancy/0056`. **It turns no erasure on,** and without a line of yours nothing changes. Read §7nf first.
+
+Name the role in a migration of your product. The app itself cannot:
+
+```sql
+-- role, may ask, may approve, why
+select tenancy.erasure_names_role('UDF_DPO', true, true, 'the privacy office answers such requests');
+```
+
+- **Only the kind `account`.** A list of accounts, files and a workspace stay with the owner, the administrator and the checker.
+- **The rules are the same:** two different people, each held the role before the request, each signs in again. One person of the privacy office can ask and another approve; an owner or a checker can take either part as before.
+- **What such a person sees:** the erasures of one account, and no other.
+- **Cancelling** stays with who asked, an owner and a security officer.
+- **A person who has held the role for long** can also approve a request that was open before you named it.
+- **To take the name away,** write a new migration with `false, false`. A name that is not there is an error. An open erasure in which such a person took part then stops with `people_changed`.
+- A role of the platform (`ORG_…`, `PLT_…`, `OPS_…`, `AGT_…`, `SVC_…`) cannot be named. If you keep your people outside `tenancy.membership`, your option `people` has to answer with this role and `rolesSince` too.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
