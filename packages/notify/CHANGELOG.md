@@ -1,5 +1,27 @@
 # @infrabyx/notify
 
+## 1.24.0
+
+### Minor Changes
+
+- a00a144: `otherConsentKeys` and `moveToConsentKey`: the group's consent key can be changed without losing a block or a refusal that was kept under the old one (PR-OH-49, R1-D-725; guide §7ol).
+
+### Patch Changes
+
+- Updated dependencies [a00a144]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [a00a144]
+- Updated dependencies [a00a144]
+- Updated dependencies [f0e17b9]
+- Updated dependencies [62cef3b]
+- Updated dependencies [62cef3b]
+- Updated dependencies [786f7d8]
+  - @infrabyx/contracts@1.115.0
+  - @infrabyx/crypto@1.27.0
+  - @infrabyx/config@1.54.0
+  - @infrabyx/tenancy@1.60.1
+
 ## 1.23.0
 
 ### Minor Changes
