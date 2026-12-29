@@ -1,6 +1,7 @@
 // The database settings of an app, and the one way from them to a connection (IPB-11-19; PR-LD-51,
 // R1-D-668). What `pg` reads from the address wins over its own options, so an address that says
-// anything about TLS is refused; everything else about TLS is in DB_SSL_MODE.
+// anything about TLS is refused; everything else about TLS is in DB_SSL_MODE. The server, the port,
+// the user and the database are what stands before the "?", and nowhere else (PR-LD-55, R1-D-706).
 import { IpbError } from "@infrabyx/contracts/errors";
 import { z } from "zod";
 import { envUrl, envVar } from "./schema.js";
@@ -51,11 +52,31 @@ export interface DatabaseConnection {
   ssl: false | { rejectUnauthorized: true; ca?: string };
 }
 
-/** The names in an address that change how `pg` uses TLS, whatever its options say. */
-export const tlsNamesIn = (url: string): string[] =>
+const namesIn = (url: string, names: RegExp): string[] =>
   URL.canParse(url)
-    ? [...new URL(url).searchParams.keys()].filter((k) => /^(?:ssl|uselibpqcompat)/i.test(k))
+    ? [...new Set(new URL(url).searchParams.keys())].filter((k) => names.test(k))
     : [];
+
+/** The names in an address that change how `pg` uses TLS, whatever its options say. */
+export const tlsNamesIn = (url: string): string[] => namesIn(url, /^(?:ssl|uselibpqcompat)/i);
+
+/**
+ * The names in an address that lead to another server, user or database than the one a person reads
+ * in it: those `pg` obeys, those only libpq does, and `options`, by which some hosts choose the
+ * database.
+ */
+export const targetNamesIn = (url: string): string[] =>
+  namesIn(
+    url,
+    /^(?:host|hostaddr|port|user|db|dbname|database|options|service|servicefile|passfile|target_session_attrs|load_balance_hosts)$/i,
+  );
+
+/**
+ * False for an address that names no server. `pg` takes one from PGHOST then or, where `URL` cannot
+ * read the address (`postgres://app@/db?host=…`), from behind the "?".
+ */
+export const namesServer = (url: string): boolean =>
+  URL.canParse(url) && new URL(url).hostname !== "";
 
 /**
  * The options for `new pg.Pool({ ...databaseConnection(env), max: 10 })`. The server's certificate is
@@ -68,6 +89,13 @@ export function databaseConnection(s: DatabaseSettings): DatabaseConnection {
     throw new IpbError("IPB-ENV-007", {
       detail: `DB_URL says ${named.join(", ")}; take it out and set DB_SSL_MODE`,
     });
+  const target = targetNamesIn(s.DB_URL);
+  if (target.length)
+    throw new IpbError("IPB-ENV-007", {
+      detail: `DB_URL says ${target.join(", ")}; the server, port, user and database stand before the "?"`,
+    });
+  if (!namesServer(s.DB_URL))
+    throw new IpbError("IPB-ENV-007", { detail: "DB_URL names no server" });
   let connectionString = s.DB_URL;
   if (s.DB_PASSWORD) {
     // An address with an empty password would win over a separate `password` (PR-FBX-07).

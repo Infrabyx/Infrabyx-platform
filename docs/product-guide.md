@@ -4737,6 +4737,17 @@ const { type, schema } = ADR_ANSWER_EVENTS.ADRInvitationAnswered; // signed; one
 - **Tests:** `FakeLender.takeInvitationAnswer(event, jws)` and `lspDisputeEvent` of `testing`. The event is not in `ADR_EVENTS`, which lists what a borrower's product receives, so a `switch` over those seven stays complete.
 - **For your lawyer:** whether a yes in the portal is an acceptance in writing, and whether the Mediation Act 2023 has replaced this part of the 1996 Act.
 
+## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
+
+**Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
+
+- **Refused with `IPB-ENV-007`:** `host`, `hostaddr`, `port`, `user`, `db`, `dbname`, `database`, `options`, `service`, `servicefile`, `passfile`, `target_session_attrs` and `load_balance_hosts`, in any case of letters. `databaseConnection(env)` refuses them everywhere. From staging up the app does not start, for `DB_URL` and for any other variable that holds a PostgreSQL address.
+- **An address without a server is refused too:** `postgres:///ld`, `postgres://app@/ld`. On your own computer write `localhost`.
+- **Before you take the release,** look at the address of each environment. Put server, port, user and database before the "?". `application_name` and `statement_timeout` stay where they are.
+- **If your host chooses the database by `options`,** tell us its name; we then add a setting for it.
+- **If you built a refusal of your own,** you can take it out.
+- **`infrabyx-migrate`** takes the address you give it, as before. Read it before you run it.
+
 ## 7uu. What a borrower asks of the lender, and the answers (minor of `contracts`, `fakes`, `testing`; PR-068, 069, 070, 072, 075; R1-D-697)
 
 By version 1.6 of the Ecosystem Specification. There is no migration, and nothing is sent until your product sends it.
