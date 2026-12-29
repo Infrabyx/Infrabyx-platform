@@ -1,5 +1,22 @@
 # @infrabyx/connectors
 
+## 1.78.0
+
+### Minor Changes
+
+- 5e8b2ee: Only `AUDIT` and `REGULATED` need a bucket with a lock. `health()` of the S3 adapter no longer asks for one on the other classes, a write with a retention date to a bucket without a lock is refused with `IPB-STOR-004`, and a web snapshot with `retainUntil` goes to `REGULATED` when no class is named (PR-085, R1-D-694).
+- 1af0cef: A lender's S3 bucket can be reached with a role of the lender in place of an access key (PR-UDF-166 (2), question #385 (a); R1-D-699): `S3StorageTargetOptions.role: { arn, externalId, sessionName }`, with `newStorageTargetExternalId()` for the external id. `credentials` is optional now, and a target has exactly one of the two. `testWrite` refuses a role that opens without the external id. New dependency: `@aws-sdk/client-sts` 3.1152.0. The adapter stays off and unproven until a lender's account is used.
+
+### Patch Changes
+
+- Updated dependencies [5e8b2ee]
+- Updated dependencies [5e8b2ee]
+- Updated dependencies [f46818f]
+  - @infrabyx/contracts@1.113.0
+  - @infrabyx/config@1.52.3
+  - @infrabyx/crypto@1.25.1
+  - @infrabyx/tenancy@1.59.2
+
 ## 1.77.0
 
 ### Minor Changes
