@@ -47,6 +47,8 @@ export const TenantProvisionedData = z
     out_clause_matrix_ref: z.string().min(1).max(200).optional(),
     /** Business contact data under `legalbasis = CONTRACT_PERFORMANCE_VENDOR`; never a password. */
     first_admin_email: z.email().max(254).optional(),
+    /** A second administrator, as the first (R1-D-737): a product that needs two people for PRODUCTION. */
+    second_admin_email: z.email().max(254).optional(),
     /** Spec v1.3 (PR-040): the provisional tenant id, when the request came from the product. */
     provisional_tenant_id: z
       .string()
