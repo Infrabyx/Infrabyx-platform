@@ -33,6 +33,8 @@ const status = JSON.parse(readFileSync(STATUS_PATH, "utf8")) as SandboxStatus;
 const NOT_ADAPTERS = new Map([
   // The customer sign-in DPoP replay store's error label (identity/customer.ts), not a port adapter.
   ["redis-replay", "replay store"],
+  // The error label of one product asking another (identity/machine.ts), not a port adapter.
+  ["machine", "client of another product"],
 ]);
 
 function sourceFiles(dir: string): string[] {

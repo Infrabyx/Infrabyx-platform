@@ -1005,6 +1005,16 @@ keys:
       source: "IPB-01 §01.4.4.2 EMAIL",
     }
   - {
+      key: int.machine_links.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      note: "another product may ask this one about a company that a link names (tenancy.product_link); off closes every such answer at once, whatever the links say",
+      source: "Ecosystem Spec §3.6 and §4.2; PR-OH-48, owner answer #391, R1-D-738",
+    }
+  - {
       key: int.email.smtp.enabled,
       tier: PLATFORM,
       type: bool,

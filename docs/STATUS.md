@@ -123,7 +123,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-OH-49** (R1-D-725): one place and one loader for the group's consent key, and a change of it that forgets no refusal (guide §7ol; threat model 3.400).
 - **PR-LDC-94** (R1-D-715): the line of page tabs opens at the open tab and no longer holds it over its neighbour (guide §7oe).
 - **PR-LD-59** (R1-D-716): the file as it stands after each signature, and whose signature is which (guide §7of; threat model 3.394). To be proven with the providers' test accounts.
-- **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a machine is a plan only and waits for question #391.
+- **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a product at another is built and off (#391, R1-D-738; guide §7ow; threat model 3.407; migration `tenancy/0058`): Finbyx first, nobody else.
 - **Five requests from LawDocs, 29 December, 15:30 IST** (R1-D-730): PR-LD-60 to PR-LD-64 are registered. They go into the release after run 848, 60 and 64 first. LawDocs has a waiver of its own for CVE-2026-146838 until 29 March 2027; ours still ends on 15 January 2027.
 - **PR-LD-60** (R1-D-732): an intermediary answers a complaint within 7 days and most requests to remove something within 36 hours, both locked. An order of a court has 3 hours and a private picture 2, which a product may shorten (guide §7os; PR-091; #395).
 - **The owner's answers of 29 December, 16:55 IST** (R1-D-737): #391, #392 and #394 to #398, and an optional second administrator in `TenantProvisioned`. The exception for #381 needs a new yes on the day.
@@ -137,7 +137,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **C3** (R1-D-726): classes of records with their periods, one register of legal holds, and the lock of files as a choice of two people (guide §7om; threat model 3.401). Migration `tenancy/0057`. Off, and it deletes nothing.
 - **PR-LD-61** (R1-D-735): a table of an export map names the rows that the archive leaves out, and the archive says how many and why (guide §7ov; threat model 3.406).
 - **C6** (R1-D-727): a setting with its own value for one client, from a day on, inside its range, with two people (guide §7on; threat model 3.402). Migration `config/0017`. No setting uses it yet.
-- **Merged after run 854:** [#906](https://github.com/Infrabyx/infrabyx-platform/pull/906) (C3, PR-LD-61, C6; `e9049b0`).
+- **Merged after run 854:** [#906](https://github.com/Infrabyx/infrabyx-platform/pull/906) (C3, PR-LD-61, C6; `e9049b0`) and [#907](https://github.com/Infrabyx/infrabyx-platform/pull/907) (C2, C4 and the page on later topics; `3eb1631`).
 - **C2** (R1-D-728): `infrabyx-restore-drill` and `infrabyx-crowd` in `testing` (guide §7oq; threat model 3.403). No migration, no setting.
 - **C4** (R1-D-729): `Incidents` in `trust`, the record of an incident with its clocks and who was told (guide §7op; threat model 3.404; question #394). Migration `trust/0005`. It sends nothing and has no screen.
 

@@ -9421,3 +9421,32 @@ const { id, number } = await incidents.open(ctx, {
 - **Drafts:** `draft(ctx, id, INCIDENT_DRAFTS.certIn, { organisation, contact })` gives a subject, a text, and `missing`: what a person still has to fill in. Nothing is stored. CERT-In and the Board have forms of their own; the draft is what to put in.
 - **A text holds no name, no Aadhaar number and no PAN.** The two numbers are refused; the name is your people's task. The audit ledger gets ids, codes and times, never a text.
 - There is no screen yet; `list` and `get` give what one needs.
+
+## 7ow. One product asks another (minors of `contracts`, `crypto`, `connectors`, `tenancy`, `fakes`, `config`; PR-OH-48 part 2; R1-D-738)
+
+**Off, and for one case only:** Finbyx reads the professionals of the group directory (`directory.professional:read`). Another product or another right waits for the owner. Do not switch it on for live use before the owner says so. Migration `tenancy/0058`.
+
+**The product that is asked** (Operations Hub):
+
+1. Ask the other product for its public key (`machinePublicJwk`). A deploy job runs `applyKeycloakMachineClient({ client, keys, audience, enabled: true, … })`: a client without a secret, a page or a role.
+2. Two people make a link for each company: `ProductLinks.ask`, then `approve` by somebody else, each with a fresh sign-in. It ends after at most 90 days, or at once with `end` by one person. For a longer time do both again before the end. Show the people of the tenant what is open with `list`.
+3. In the route, and in no other:
+
+   ```ts
+   const call = await guard.verify(
+     { authorization, call: req.headers[MACHINE_CALL_HEADER], method, path: req.originalUrl, body },
+     "directory.professional:read",
+   );
+   return links.answer(serviceCtx, call, (tx) => readProfessionals(tx));
+   ```
+
+   `path` has the query, and `body` the bytes as they came. Give `MachineGuard` a replay store that all instances share (`RedisReplayStore`).
+
+4. `int.machine_links.enabled` is `false`. It closes every answer at once, whatever the links say.
+
+**The product that asks** (Finbyx): a KMS key of its own for this, never the one that signs its events. `MachineAsker.headers({ company, method, path, body })` gives the two headers of one call; make them anew for each try. `company` is an id, never a name.
+
+- **What comes back when it is refused:** `IPB-IDN-001` for the sign-in; `IPB-SEC-005` (404) when there is no link, an ended one, or the switch is off. The answer is the same for all three, on purpose.
+- **To change the key:** give both public keys to the other side, sign with the new one, then take the old one out.
+- **For tests:** `FakeMachineIssuer` (`fakes`) stands in for the identity provider, with the same rules; `LocalKms` for the KMS.
+- **The ledger** has each answer and each refusal: client, right, company, never the professionals.

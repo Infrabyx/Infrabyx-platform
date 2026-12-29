@@ -1445,6 +1445,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.2 EMAIL"
   },
   {
+    "key": "int.machine_links.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "Ecosystem Spec §3.6 and §4.2; PR-OH-48, owner answer #391, R1-D-738",
+    "note": "another product may ask this one about a company that a link names (tenancy.product_link); off closes every such answer at once, whatever the links say"
+  },
+  {
     "key": "int.email.smtp.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -7949,6 +7963,7 @@ export type SettingValueMap = {
   "int.workflow.task_queue_prefix": string | null;
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
+  "int.machine_links.enabled": boolean;
   "int.email.smtp.enabled": boolean;
   "int.email.mailpit.enabled": boolean;
   "int.email.smtp.host": string;

@@ -103,6 +103,7 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
     parameterSet: "P-256",
     oid: "1.2.840.10045.4.3.2",
     usedFor: [
+      "the assertion of a product that asks another, at the token endpoint and with each call: KMS sign, 60 seconds, used once (owner answer #391, R1-D-738)",
       "audit anchor signatures (C-03)",
       "JWT ES256 verification (C-11)",
       "export manifest and ExportCompleted detached JWS through KMS sign (C-22)",

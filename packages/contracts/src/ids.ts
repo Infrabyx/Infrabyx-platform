@@ -107,6 +107,7 @@ export const ID_PREFIXES = {
   vadr: "vendor assurance request",
   nda: "NDA acceptance",
   hld: "legal hold (common part C3; tenancy/0057; R1-D-726)",
+  plk: "link that lets another product ask about one company (tenancy/0058; R1-D-738)",
   flc: "chosen lock for the files of a class (tenancy/0057; R1-D-726)",
   inc: "incident of an organisation (common part C4; trust/0005; R1-D-729)",
   ien: "entry in the record of an incident (trust/0005; R1-D-729)",

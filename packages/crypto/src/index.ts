@@ -162,6 +162,16 @@ export {
   type SigningKeyProblem,
 } from "./kms-signing.js";
 export {
+  machinePublicJwk,
+  MACHINE_ASSERTION_SECONDS,
+  MACHINE_CALL_TYP,
+  signMachineAssertion,
+  signMachineCall,
+  verifyMachineCall,
+  type MachineCallClaims,
+  type MachineKey,
+} from "./machine-assertion.js";
+export {
   verifyDpopProof,
   jwkThumbprint,
   accessTokenHash,
