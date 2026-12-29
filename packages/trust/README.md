@@ -37,6 +37,8 @@ const txt = securityTxt({ contacts, canonical, policy }); // /.well-known/securi
 
 `ProviderIncidents` (migration `trust/0003`; PR-FBX-111) records an incident at the provider, keeps its two-hour clock and sends each affected tenant a notice that two people agree to: product guide §7na.
 
+`Incidents` (migration `trust/0005`; common part C4) is the record of an incident of the organisation itself: its clocks, who was told and when, and drafts. It sends nothing: product guide §7op.
+
 ## Rules
 
 - **Operations Hub is the system of record.** Only the mirror consumer (`svc_trust_mirror`) can write `trust.mirror_*`, and PostgreSQL enforces it. Nothing here creates or edits a `vad_`.

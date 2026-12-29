@@ -4983,7 +4983,7 @@ Without a day it holds from the approval. A day in the past is refused, and so i
 
 **4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
 
-## 7oo. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
+## 7oq. A restore drill, and a crowd test (minor of `testing`; common part C2; R1-D-728)
 
 Two programs in `@infrabyx/testing`. No setting, no migration. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
 
@@ -9172,3 +9172,54 @@ const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an ea
   with the platform's epochs.
 - **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
   concurrently). No setting or environment variable.
+
+## 7op. The record of an incident (minors of `contracts` and `trust`; common part C4; R1-D-729)
+
+One record for an incident of your own organisation: its clocks, who was told and when, and drafts of the notices. **A person sends; this never does.** Migration `trust/0005`, no setting. If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own. (§7na is the other side: a provider that tells its tenants.)
+
+```ts
+import { INCIDENT_CLOCKS, INCIDENT_DRAFTS } from "@infrabyx/contracts/incident";
+import { Incidents } from "@infrabyx/trust";
+
+const incidents = new Incidents({
+  kernel,
+  audit,
+  clocks: [
+    INCIDENT_CLOCKS.certIn,
+    INCIDENT_CLOCKS.board,
+    INCIDENT_CLOCKS.boardReport,
+    INCIDENT_CLOCKS.people,
+  ],
+  roles: ["XX_COMPLIANCE"], // besides ORG_OWNER and ORG_ADMIN
+  calendar: (tenantId) => calendarOf(tenantId), // §7ok; only for clocks in working days
+});
+const { id, number } = await incidents.open(ctx, {
+  noticedAt,
+  severity: "SEV2",
+  class: "DATA_BREACH",
+  title,
+  known,
+});
+```
+
+- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`: **`[VERIFY: counsel]`**. Take those that are yours, let counsel confirm each, and add your own, such as the hours in a contract or the rule of a regulator.
+
+  | Clock         | Counts from         | Ends after     |
+  | ------------- | ------------------- | -------------- |
+  | `certIn`      | noticing it         | 6 hours        |
+  | `board`       | noticing it         | without delay  |
+  | `boardReport` | noticing it         | 72 hours       |
+  | `people`      | noticing it         | without delay  |
+  | `review`      | the fact `resolved` | 5 working days |
+
+  The three about personal data say `inForce: false` until 13 May 2027 and run before that too, as good practice.
+
+- **`noticedAt` is when somebody, or a system of yours, first noticed it,** not when the record was opened. It can only become earlier. No clock ever gets more time, and an incident keeps the clocks that it was opened with.
+- **After you told somebody, write it down:** `told(ctx, id, { clock: "cert_in", to: "CERT-In", at, how: "PORTAL", reference })`. `complete: false` means that there are more to tell, and the clock goes on. `to` is an office or a group, never a person's name.
+- **A clock that does not count** needs two people: `notNeeded` with the reason, then `confirmNotNeeded` by somebody else. Until then it goes on.
+- **`update` with `status: "CLOSED"`** is refused while a clock is open. A closed record is only opened again, never changed.
+- **Nothing is changed or deleted.** A mistake is taken back with `takeBack`, and both entries stay.
+- **Ring the alarm yourself:** run `due(serviceCtx)` in a job of the tenant every few minutes. It names every clock that is over, due now, or ends within an hour. An item in the Work Inbox may be raised in `onEntry`. Do not send a notice from either.
+- **Drafts:** `draft(ctx, id, INCIDENT_DRAFTS.certIn, { organisation, contact })` gives a subject, a text, and `missing`: what a person still has to fill in. Nothing is stored. CERT-In and the Board have forms of their own; the draft is what to put in.
+- **A text holds no name, no Aadhaar number and no PAN.** The two numbers are refused; the name is your people's task. The audit ledger gets ids, codes and times, never a text.
+- There is no screen yet; `list` and `get` give what one needs.

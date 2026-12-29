@@ -6,13 +6,13 @@
 //     never does.
 import { z } from "zod";
 import {
-  grcPersonalDataProblems,
   SECURITY_INCIDENT_CLASSES,
   SECURITY_INCIDENT_STATUSES,
   SecurityIncidentNotifiedData,
 } from "./events/grc-events.js";
 import { PROVIDER_INCIDENT_SEVERITIES } from "./events/spec-events.js";
 import { idSchema, isTenantId } from "./ids.js";
+import { words } from "./incident-text.js";
 
 // For a screen: the values an operator chooses from.
 export { PROVIDER_INCIDENT_SEVERITIES, SECURITY_INCIDENT_CLASSES, SECURITY_INCIDENT_STATUSES };
@@ -32,19 +32,6 @@ export const incidentNoticeDueAt = (detectedAt: string | Date): string =>
 export const incidentReportDueAt = (detectedAt: string | Date): string =>
   after(detectedAt, INCIDENT_REPORT_WINDOW_MS);
 
-// eslint-disable-next-line no-control-regex -- refuses control characters, except a tab and line ends
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-/** Text for people outside the provider: no control characters, no Aadhaar number, no PAN. */
-const words = (min: number, max: number) =>
-  z
-    .string()
-    .trim()
-    .min(min)
-    .max(max)
-    .superRefine((v, ctx) => {
-      if (CONTROL.test(v)) ctx.addIssue({ code: "custom", message: "a control character" });
-      for (const message of grcPersonalDataProblems(v)) ctx.addIssue({ code: "custom", message });
-    });
 const tenantId = z.string().refine((v) => isTenantId(v) && v !== "tnt_platform", "a tenant's id");
 const tenantIds = z
   .array(tenantId)

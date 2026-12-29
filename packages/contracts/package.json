@@ -104,6 +104,10 @@
       "types": "./dist/calendar.d.ts",
       "default": "./dist/calendar.js"
     },
+    "./incident": {
+      "types": "./dist/incident.d.ts",
+      "default": "./dist/incident.js"
+    },
     "./keeping": {
       "types": "./dist/keeping.d.ts",
       "default": "./dist/keeping.js"
