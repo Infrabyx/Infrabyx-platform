@@ -4,6 +4,7 @@
 "@infrabyx/connectors": minor
 "@infrabyx/tenancy": minor
 "@infrabyx/fakes": minor
+"@infrabyx/testing": minor
 "@infrabyx/config": minor
 ---
 

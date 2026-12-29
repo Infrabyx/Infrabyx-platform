@@ -7,7 +7,7 @@ import {
   signMachineCall,
   type PublicJwk,
 } from "@infrabyx/crypto";
-import { FakeMachineIssuer } from "@infrabyx/fakes";
+import { FakeMachineIssuer } from "@infrabyx/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEgress } from "../../core/http.js";
 import { MachineAsker, MachineGuard, type MachineRequest } from "../machine.js";

@@ -307,7 +307,6 @@
   "devDependencies": {
     "@hyzyla/pdfium": "3.0.1",
     "@infrabyx/audit": "workspace:*",
-    "@infrabyx/fakes": "workspace:*",
     "@infrabyx/tally-agent": "workspace:*",
     "@infrabyx/testing": "workspace:*",
     "@tesseract.js-data/eng": "1.0.0",

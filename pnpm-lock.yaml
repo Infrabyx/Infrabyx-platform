@@ -710,9 +710,6 @@ importers:
       '@infrabyx/audit':
         specifier: workspace:*
         version: link:../audit
-      '@infrabyx/fakes':
-        specifier: workspace:*
-        version: link:../fakes
       '@infrabyx/tally-agent':
         specifier: workspace:*
         version: link:../../apps/tally-agent

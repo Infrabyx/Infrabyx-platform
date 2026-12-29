@@ -33,3 +33,4 @@ export {
   type DpopProofInput,
   type DpopTestDevice,
 } from "@infrabyx/crypto/dpop-test";
+export { FakeMachineIssuer } from "@infrabyx/fakes";
