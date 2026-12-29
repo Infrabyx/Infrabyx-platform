@@ -4247,6 +4247,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I:** holds and facts hold ids and days. Addresses and spaces are refused as ids. Row-level security for each tenant.
 - **Accepted:** a hold that a product does not connect stops nothing (guide §7om). A person with database rights above the app role can change the tables; the lock in the store stays.
 
+### 3.406 Rows that an archive leaves out (`contracts`, `export`; PR-LD-61, R1-D-735)
+
+- **An archive that says less than it should:** a rule could hide rows from the person who takes the archive. The archive therefore names every rule with its number and its reason, also a rule that met no row, and the list stands in the signed manifest.
+- **An archive that says too much:** the list gives numbers and the reason, never an id.
+- **A rule that takes out more than it names:** it compares one column with fixed values; an empty column never matches. The values go to the database as parameters, and the name of the column is checked.
+- **The audit trail** cannot have a rule.
+
 ### 3.402 A setting's value for one client (C6; R1-D-727)
 
 - **E (one person gives a client better terms):** a key can have it only with maker-checker, and the guard of the database asks for the approved request at this tier too.

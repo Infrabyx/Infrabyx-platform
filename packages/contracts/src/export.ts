@@ -74,6 +74,32 @@ export const ExportMapEntity = z
       })
       .strict()
       .optional(),
+    /**
+     * Rows the archive does not carry (PR-LD-61, R1-D-735): those whose column holds one of `values`,
+     * or, with `set`, any value at all. For what a product keeps apart because a law asks for it.
+     * The archive says for each rule how many rows it left out, and why: `reason`, in words that the
+     * reader of the archive understands. The audit trail always goes whole.
+     */
+    leaveOut: z
+      .array(
+        z
+          .object({
+            column: COLUMN,
+            values: z.array(z.string().min(1).max(120)).min(1).max(50).optional(),
+            set: z.literal(true).optional(),
+            reason: z
+              .string()
+              .trim()
+              .min(10)
+              .max(300)
+              .regex(/^[^\p{Cc}\p{Cf}]*$/u, "one line of plain text"),
+          })
+          .strict()
+          .refine((r) => (r.values === undefined) !== (r.set === undefined), "values or set"),
+      )
+      .min(1)
+      .max(10)
+      .optional(),
     /** The column naming the one subject a product's own map is asked for (PR-OH-35; R1-D-605). */
     subject: z.object({ column: COLUMN }).strict().optional(),
   })
@@ -89,6 +115,10 @@ export const ExportMapEntity = z
     },
     { message: "an opened field has the name of another field", path: ["opens"] },
   )
+  .refine((e) => !e.leaveOut || e.source !== "audit.ledger", {
+    message: "the audit trail is a chain: no row of it can be left out",
+    path: ["leaveOut"],
+  })
   .refine((e) => !(e.opens || e.attach) || e.fields.includes(e.id), {
     message: "opens and attach need the id among the fields",
     path: ["fields"],
@@ -152,6 +182,7 @@ export function requiredMapBump(before: ExportMap, after: ExportMap): "none" | "
     if (a.subject?.column !== b.subject?.column) return "major";
     if (a.attach && a.attach.folder !== b.attach?.folder) return "major";
     if (JSON.stringify(a.attach) !== JSON.stringify(b.attach)) bump = "minor";
+    if (JSON.stringify(a.leaveOut) !== JSON.stringify(b.leaveOut)) bump = "minor";
     // The cut and reversal columns change what an as-of or incremental archive holds (PR-FBX-913).
     if (a.asOf?.column !== b.asOf?.column || a.reversalOf?.column !== b.reversalOf?.column)
       bump = "minor";
