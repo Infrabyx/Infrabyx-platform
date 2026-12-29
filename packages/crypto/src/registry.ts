@@ -1,6 +1,6 @@
 // Algorithm registry and CBOM export (IPB-12 §12.6 item 1; fut.cbom-export OFF by default).
 export type AlgorithmPurpose =
-  "hash" | "mac" | "aead" | "signature" | "kdf" | "rng" | "key-agreement";
+  "hash" | "mac" | "aead" | "signature" | "kdf" | "rng" | "key-agreement" | "key-transport";
 export type AlgorithmStatus = "approved" | "deprecated" | "planned";
 
 export interface AlgorithmInfo {
@@ -91,6 +91,7 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
     usedFor: [
       "field envelope encryption (C-04)",
       "LocalKms data-key wrap",
+      "CMS AuthEnvelopedData content (RFC 5084) of an archive sealed for a lender's certificate (C-34, R1-D-700); encrypt only",
       "SSH transport cipher aes256-gcm@openssh.com (RFC 5647), inside the SSH library, FILE_TRANSFER sftp only (C-29, R1-D-254)",
     ],
   },
@@ -240,6 +241,17 @@ export const ALGORITHMS: readonly AlgorithmInfo[] = Object.freeze([
     oid: "1.3.101.110",
     usedFor: [
       "SSH key exchange curve25519-sha256 (RFC 8731), inside the SSH library, FILE_TRANSFER sftp only (C-29, R1-D-254)",
+    ],
+  },
+  {
+    id: "rsa-oaep-sha256",
+    purpose: "key-transport",
+    status: "approved",
+    primitive: "pke",
+    parameterSet: "3072+",
+    oid: "1.2.840.113549.1.1.7",
+    usedFor: [
+      "the content key of an archive sealed for a lender's certificate (RFC 8017, RFC 4055; C-34, R1-D-700); encrypt only, the platform has no private key",
     ],
   },
   {

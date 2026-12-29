@@ -4708,7 +4708,7 @@ new S3StorageTarget({
 
 The credentials last one hour and are renewed by themselves. Is the role taken back, the next call says `auth_failed`. `sessionName` stands in the lender's own log: name the product and the target, never a person.
 
-- **Not there yet:** encryption with the lender's own key (#384 follows), and Azure, Google and SharePoint, which come when a lender names one.
+- **Not there yet:** Azure and Google, which come when a lender names one. Encryption with the lender's own key is in §7vv.
 - **An adapter of your own** needs no change: both methods are optional.
 
 ## 7tt. Which files are locked, and the answer to an invitation to conciliate (minor of `contracts`, `connectors`, `fakes`, `testing`; PR-085, PR-086; R1-D-694)
@@ -4840,6 +4840,41 @@ import { REQUEST_EVENTS, requestIdempotencyKey, requestSubject } from "@infrabyx
 - **Send a data request within one working day.** `due` is the last day for the answer, a date in India.
 - **These events are not in `LOAN_EVENTS` or `GRIEVANCE_EVENTS`,** so a `switch` over those stays complete.
 - **Tests:** `lspRequestEvent` of `testing`, and `takeRequest`, `answerRequest` and `requestOutbox` of `FakeLender`.
+
+## 7vv. Archives that only the lender can open (#384; R1-D-700)
+
+Minor of `crypto` and `export`; migration `export/0009`. Nothing changes for a target without a certificate.
+
+> **A lost key makes the delivered archives unreadable for everybody.** Only the lender's private key opens them. If the lender loses that key, the lender cannot open them, we cannot open them, and nobody can repair it. Say this to the lender before it gives you a certificate, in these words, and show it on the page where the certificate is entered. The lender must keep the key, and a copy of it in another safe place, for as long as it keeps the archives.
+
+The way of a certificate:
+
+1. **The lender makes a key and a certificate** (RSA, 3072 bits or more) and sends you only the certificate:
+
+   ```bash
+   openssl req -x509 -newkey rsa:4096 -keyout lender.key -out lender.pem -days 1095 -subj "/CN=Archive key"
+   ```
+
+2. **An ORG_OWNER registers the target** with `registerTarget({ …, sealCertificate: pem })`.
+3. **A second ORG_OWNER approves** with `decideTarget`. The request begins with `SEALED for the certificate with SHA-256 …`, or with `NOT SEALED` when the certificate was forgotten: then reject it. Never trust the target's name, which is free text. **Compare it with the one that the lender reads out by telephone or in person**, not with one from the same mail. The lender sees it with `openssl x509 -in lender.pem -noout -fingerprint -sha256`.
+4. **`activateTarget`** writes a sealed test file into the lender's storage (`seal.testPath`). The target stays `PENDING`.
+5. **The lender opens the test file** and gives you the code in it. `confirmSealedTarget(ctx, targetId, code)` makes the target `ACTIVE`. Without the right code no archive goes there. Is the file lost, call `activateTarget` again: only the newest code counts.
+
+From then on each archive arrives as one file, `<archive>.<first 16 digits of the fingerprint>.zip.cms`. The lender opens it with OpenSSL 3 and needs no program of ours:
+
+```bash
+openssl cms -decrypt -binary -inform DER -in archive.zip.cms -inkey lender.key -out archive.zip
+```
+
+**If this command says "Error decrypting", delete the file that it wrote.** OpenSSL writes the file first and checks it last, so a file that somebody changed leaves a complete but false one behind. Tell the lender this.
+
+- **A new certificate is a new target,** with its own two people and its own test file. Nobody can change the certificate of a target; the database refuses it. Disable the old target afterwards. The old archives still need the old key. While we still hold our own copy of an archive, `deliverArchive` sends it again to the new target, also in the same storage.
+- **Watch `seal.notAfter`** and ask for a new certificate some weeks before. After that day nothing is delivered (`seal_not_valid_now`).
+- **A restore test** can only compare the SHA-256 (`sealedSha256` of the delivery) with the file at the target. We cannot open it. Ask the lender to open one archive a year.
+- **Your own copy** in the platform's storage stays as before and ends after its days. Do not promise the lender that it replaces a lost key.
+- **At most 256 MB** for one archive, as before.
+- **The reasons of a refusal** (`IPB-EXP-013`, `meta.reason`): `seal_not_a_certificate`, `seal_not_valid_now`, `seal_key_unsuitable`, `seal_usage_forbids`, `seal_code_wrong`, `target_not_approved`.
+- `StorageTargetConnected` says `key_mode: "CLIENT_SIDE"` for such a target.
 
 ## 7ww. Signed transfer messages, and a charge that the lender posts later (PR-073, #379; R1-D-701)
 
