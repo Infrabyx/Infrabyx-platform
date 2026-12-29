@@ -2069,6 +2069,14 @@ and a trigger on `config.setting_value`. No new port, host or dependency.
   registry says; `settingGuardStatus` shows it. Stored values are not checked again. For a setting where only switching
   off needs a checker, the stored value can be removed without one, as in the service (OWNER-QUESTIONS #338 (3)).
 
+### 3.405 Images without a shell or a package manager (`infra/docker`; PR-LD-63, R1-D-734)
+
+- **What changes:** an image holds Node.js, the app and six Debian packages. A person who can run code in a container finds no shell, no Perl, no `apt` and no `tar` to go on with.
+- **What stays:** Node.js itself can do much of the same. The rest of the hardening is therefore unchanged: UID 10001, no capabilities, `no-new-privileges`, a read-only root, code that belongs to root.
+- **A finding nobody sees:** a package copied without its entry would be unknown to the scanner. `lean-root.sh` writes the entries, and the hardening test counts them.
+- **Versions nobody tested:** `pnpm deploy --legacy` looked them up while the image was built. They now come from the lock file.
+- **Looking inside:** an extra container beside the app (`kubectl debug`) has the tools that the image lacks. The right to start one is given to nobody by default (guide §7ou).
+
 ### 3.288 util-linux in the Debian 12 base (images only; PR-OH-26, R1-D-549)
 
 `infra/docker/debian-fixes.sh` pins Debian's fixed util-linux packages (CVE-2026-53613), and six waivers go. No new port,
