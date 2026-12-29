@@ -10,7 +10,7 @@ import {
 } from "@infrabyx/contracts/tiers";
 import { customFieldErrors } from "@infrabyx/contracts/custom-fields";
 import { tierAllowed } from "./tier-rules.js";
-import type { SettingDef } from "./types.js";
+import type { SettingDef, SettingLawLine } from "./types.js";
 
 const CIDR =
   /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\/(?:3[0-2]|[12]?\d)|[0-9a-fA-F:]+\/(?:12[0-8]|1[01]\d|[1-9]?\d))$/;
@@ -269,6 +269,30 @@ function approvalActionErrors(def: SettingDef): string[] {
 }
 const isRole = (r: unknown): boolean => typeof r === "string" && ROLE.test(r);
 
+/** `lawLines` (owner answer #395): each line with its first day, value and source, oldest first. */
+function lawLineErrors(def: SettingDef): string[] {
+  const at = `${def.key}: lawLines`;
+  const lines = def.lawLines;
+  if (!Array.isArray(lines) || lines.length < 1 || lines.length > 50)
+    return [`${at} has 1 to 50 lines`];
+  const out: string[] = [];
+  if (def.class !== "REGULATORY_FLOOR" || (def.type !== "int" && def.type !== "decimal"))
+    out.push(`${at} is for REGULATORY_FLOOR numbers only`);
+  if (def.floor !== undefined) out.push(`${at} takes the place of floor`);
+  if (def.default !== undefined && !lines.some((l) => l?.value === def.default))
+    out.push(`${at}: the default is the value of a line`);
+  lines.forEach((l: SettingLawLine, i) => {
+    if (typeof l?.from !== "string" || !isDate(l.from))
+      out.push(`${at}[${i}].from is a day, YYYY-MM-DD`);
+    else if (i > 0 && !(lines[i - 1]!.from < l.from))
+      out.push(`${at}[${i}] begins after the line before it`);
+    const e = typeError(def, l?.value) ?? boundsError(def, l?.value);
+    if (e) out.push(`${at}[${i}].value ${e}`);
+    if (!SettingCitation.safeParse(l?.citation).success) out.push(`${at}[${i}] cites its rule`);
+  });
+  return out;
+}
+
 function metadataErrors(def: SettingDef): string[] {
   const out: string[] = [];
   const k = def.key;
@@ -289,6 +313,7 @@ function metadataErrors(def: SettingDef): string[] {
         out.push(`${k}: the default is looser than the floor`);
     }
   } else if (def.floor !== undefined) out.push(`${k}: floor is for REGULATORY_FLOOR keys only`);
+  if (def.lawLines !== undefined) out.push(...lawLineErrors(def));
   if (def.class === "FIXED" && !def.change.every((c) => c === "pipeline" || c === "system"))
     out.push(`${k}: a FIXED key is changed only by the pipeline or system`);
   if (def.changeAt !== undefined) out.push(...changeAtErrors(def));

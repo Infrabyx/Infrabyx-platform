@@ -4903,7 +4903,7 @@ A security update. No migration, no setting, no change in your code. Take it soo
 - **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
 - **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
 
-## 7os. Seven days and 36 hours for complaints about content (minor of `config`; PR-LD-60; R1-D-732)
+## 7os. Seven days, 36 hours, 3 hours and 2 hours for complaints about content (minor of `config`; PR-LD-60; R1-D-732, R1-D-737)
 
 For every product in which people publish something that others see. No migration.
 
@@ -4913,7 +4913,16 @@ For every product in which people publish something that others see. No migratio
 - **Read both keys and write no number of your own.** Then change what you tell people: your grievance policy and your terms still say 15 days and 72 hours if you took the wording of the Standard (PR-091).
 - **Complaints that are open now:** work out their last day again when you take this release.
 - The source is rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended from 20 February 2026 by G.S.R. 120(E) of 10 February 2026.
-- **The same notification shortens two more periods** that have no key here: 3 hours in place of 36 for an order of a court or a notice of the government (rule 3(1)(d)), and 2 hours in place of 24 for the complaints of rule 3(2)(b). Look at your own process for both `[VERIFY: counsel]` (question #395).
+- **The same notification shortens two more periods** (question #395), each with a key:
+
+  | Key                                               | Hours | For                                                                     |
+  | ------------------------------------------------- | ----- | ----------------------------------------------------------------------- |
+  | `pol.grievance.intermediary_order_hours`          | 3     | An order of a court or a notice of the government, rule 3(1)(d); was 36 |
+  | `pol.grievance.intermediary_urgent_removal_hours` | 2     | A complaint about private pictures, rule 3(2)(b); was 24                |
+
+  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[VERIFY: counsel]`.
+
+- **When a law changes, the key gets one more line** with its first day, and you take a release. The registry answers with the line in force on that day in India, so you change no code. For a key of your own use `lawLines` in place of `default`, `citation` and `floor`.
 
 ## 7ot. A PDF whose own number read as an Aadhaar number (patch of `export`; PR-LD-62; R1-D-733)
 

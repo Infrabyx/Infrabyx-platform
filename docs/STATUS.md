@@ -126,7 +126,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-OH-48** (R1-D-718, R1-D-719): the two message shapes are built (guide §7oh, question #392). The sign-in of a machine is a plan only and waits for question #391.
 - **Five requests from LawDocs, 29 December, 15:30 IST** (R1-D-730): PR-LD-60 to PR-LD-64 are registered. They go into the release after run 848, 60 and 64 first. LawDocs has a waiver of its own for CVE-2026-146838 until 29 March 2027; ours still ends on 15 January 2027.
 - **PR-LD-64** (R1-D-731): `@temporalio/*` 1.28.0, a security update with rustls 0.23.48 (guide §7or).
-- **PR-LD-60** (R1-D-732): an intermediary answers a complaint within 7 days and most requests to remove something within 36 hours, both locked (guide §7os; PR-091; question #395).
+- **PR-LD-60** (R1-D-732): an intermediary answers a complaint within 7 days and most requests to remove something within 36 hours, both locked. An order of a court has 3 hours and a private picture 2, which a product may shorten (guide §7os; PR-091; #395).
+- **The owner's answers of 29 December, 16:55 IST** (R1-D-737): #391, #392 and #394 to #398, and an optional second administrator in `TenantProvisioned`. The exception for #381 needs a new yes on the day.
 - **PR-LD-62** (R1-D-733): the number and the title of a PDF never read as a number of a person (guide §7ot).
 - **PR-LD-63** (R1-D-734): an image holds Node.js and six Debian packages in place of 88, no shell, and the versions of the lock file; seven waivers go (guide §7ou; threat model 3.405).
 
