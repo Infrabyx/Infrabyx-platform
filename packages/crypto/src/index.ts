@@ -101,6 +101,7 @@ export {
   verifyWebhookSecret,
   verifyLeegalityMac,
   verifyStandardWebhook,
+  signStandardWebhook,
   signStandardWebhookForTest,
   STANDARD_WEBHOOK_TOLERANCE_SECONDS,
   STANDARD_WEBHOOK_MAX_SIGNATURES,
@@ -112,6 +113,29 @@ export {
   type StandardWebhookHeaders,
   type StandardWebhookFailure,
 } from "./webhook-sig.js";
+export {
+  HTTP_SIGNATURE_COMPONENTS,
+  HTTP_SIGNATURE_MAX_AGE_SECONDS,
+  HTTP_SIGNATURE_MAX_SKEW_SECONDS,
+  HttpSignatureKeyRing,
+  HttpSignatureVerifier,
+  assertHttpSigningKey,
+  ed25519Spki,
+  kmsHttpSigner,
+  kmsHttpVerifyKey,
+  signHttpRequest,
+  spkiToEd25519Jwk,
+  verifyHttpSignatureBytes,
+  type Ed25519PublicJwk,
+  type HttpSignatureFailure,
+  type HttpSignatureHeaders,
+  type HttpSignatureResult,
+  type HttpSignatureSigner,
+  type HttpSignatureVerifierOptions,
+  type HttpSignatureVerifyKey,
+  type HttpToSign,
+  type HttpToVerify,
+} from "./http-signature.js";
 export { encodeKmsContext, decodeKmsContext, assertKmsContext } from "./kms-context.js";
 export { addressHash, normaliseAddress, type AddressKind } from "./address-hash.js";
 export {

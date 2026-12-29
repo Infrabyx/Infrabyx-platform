@@ -9595,3 +9595,150 @@ await codes.confirmForAccount({ ...at, challengeId: c.challengeId, code });
 - **It proves that the reader has the account's mailbox or phone today.** It is no sign-in, and it goes to the same address as the link: whoever reads that mailbox has both. Where the law asks who signed, use ESIGN or a sign-in.
 - Refused with `no_address`, `code`, `challenge` (used, expired, another browser) or the limits of customer codes. Neither call tells you the address.
 - **LawDocs** can then drop the kept address of people with a passkey, and the sentence that the letter cannot be sent stays for `no_address` alone.
+
+## 7pb. A signed request to another of our products, and messages to it (minor of `connectors`, `contracts`, `crypto`, `testing`; PR-OH-50, PR-FBX-C01; R1-D-744)
+
+No migration, no setting. Nothing is signed or sent until you call it. The Ecosystem Specification asks for this on every call, webhook and regulated message between Infrabyx products (§3.6).
+
+**1. One key for each product and environment,** in your KMS: `ECC_NIST_EDWARDS25519` with `SIGN_VERIFY` (AWS), or `ed25519` (Vault or OpenBao Transit). For development: `local:sign-ed25519:<name>`. It signs requests and nothing else. Check it at the start:
+
+```ts
+const { kid } = await assertHttpSigningKey(kms, keyId);
+const key = spkiToEd25519Jwk(await kms.getPublicKey(kid), kid); // give this to the other product
+```
+
+**2. Sign a call.** Sign the bytes that you send, and sign again for every retry, because a signature lives five minutes:
+
+```ts
+const signer = await kmsHttpSigner(kms, keyId);
+const headers = { "content-type": "application/json", "idempotency-key": key };
+const signed = await signHttpRequest({ method: "POST", url, headers, body }, signer);
+await client.request({ method: "POST", url, body, headers: signed, idempotencyKey: key, … });
+```
+
+**3. Check a call,** before any parsing:
+
+```ts
+const verifier = new HttpSignatureVerifier({
+  origin: "https://api.example.in", // your public address: a setting, never the Host header
+  keys: new HttpSignatureKeyRing([{ kid, product: "FINBYX", key }]),
+  replay: redisReplayStore, // one for all your instances
+});
+const r = await verifier.verify({ method, path: req.originalUrl, headers: req.headers, body: raw });
+if (!r.ok) return problem(401, "signature-invalid"); // log r.reason, and nothing of the request
+```
+
+- **It says who called, not what they may do.** Ask the link and the token for that.
+- **A POST or PATCH needs an `idempotency-key`,** and a body needs a `content-type`; both are covered. Your proxy must change neither these headers nor the path.
+- **The replay store must be the same for all instances.** With `MemoryReplayStore` on two instances one request counts twice.
+- **To change a key:** give the other product the new one, sign with it, then let the other side end the old one with `notAfter`.
+
+**4. Send a message.** `ProductWebhookSender` makes one attempt, with the `whsec_` secret and the signature, over the mutual-TLS client of that product (§7eb):
+
+```ts
+const sender = new ProductWebhookSender({ client, signer, environment: "live" });
+const r = await sender.deliver({ url, secrets: [current] }, event, { jws });
+if (r.outcome === "retry") {
+  const at = nextAttemptAt({ attempt, now, retryAfterSeconds: r.retryAfterSeconds });
+  // null: 72 hours are over. Move it to the dead letters and tell both sides.
+}
+```
+
+- **Keep the outbox yourself:** write the event in the transaction of your change, and call `deliver` from a job after it. Keep the attempt number and the time of the next one with the row.
+- **`gone`** (410): the other side closed the address. Stop, and tell somebody. **`refused`**: nothing was sent and a retry will not help. `not_allowed`, for example, is a host that your client does not name.
+- **A regulated message** needs its detached JWS, made anew for each attempt; without it the sender refuses.
+- **The receiver** checks both: `StandardWebhookReceiver` (§7dr) and `HttpSignatureVerifier` with `require: ["webhook-id", "webhook-timestamp"]`.
+
+**5. The tenant map:** `TenantMapEntry` in `@infrabyx/contracts/events` reads the tenant, the organisation, the environment, the status and the brand. Which words `status` takes and what the dates are called is not in the Specification yet (PR-092): treat a status that you do not know as not active, and build nothing on the other fields.
+
+**Finbyx** can send its messages with this; **Operations Hub** can replace its own signer and checker, and its own shape of the map, after its go-live. Not tried against AWS KMS itself: run `assertHttpSigningKey` against your real key first.
+
+## 7pc. Promise, settlement, notice, sale and court messages, and a withdrawn consent (minor of `contracts`; PR-UDF-1001, PR-UDF-1002, PR-FBX-C02 to C04; R1-D-745)
+
+No migration, no setting.
+
+```ts
+import { RECOVERY_EVENTS, recoveryIdempotencyKey } from "@infrabyx/contracts/events";
+
+const spec = RECOVERY_EVENTS.SettlementOfferIssued; // type, schema, idempotency, regulated
+const data = spec.schema.parse(event.data);
+const key = recoveryIdempotencyKey("SettlementOfferIssued", event.data);
+```
+
+- **The 18 messages:** `PTPCaptured`; `SettlementApproved`, `-OfferIssued`, `-OfferAccepted`, `-Breached`; `LegalNoticeIssued`, `NoticeServiceUpdated`; `AssetRepossessed`, `AuctionScheduled`, `AuctionConcluded`, `RecoveryReceiptPosted`, `SurplusRefunded`; `LitigationCaseOpened`, `-Updated`, `-Closed`, `HearingScheduled`, `OrderRecorded`; `ConsentWithdrawn`. Amounts are integer paise.
+- **`SettlementRequested` is a call, not an event:** check the body of `POST /v1/recovery-cases/{id}/settlement-requests` with `SettlementRequestedData`.
+- **Signed:** `SettlementApproved`, `SettlementOfferIssued`, `LegalNoticeIssued`, `RecoveryReceiptPosted`, `OrderRecorded` (`spec.regulated`).
+- **Open parts:** `proposal`, `terms`, `breach_details`, `inventory` and `substitution` take what you agree with your counterpart. Their names are proposed, not fixed (PR-094).
+- **These are the lender's full messages. Never send them to the borrower's product.** That product gets a short form of its own, which the Specification names and does not describe. The proposal is in `docs/phases/R1-next-messages-proposal.md`.
+- **A withdrawn consent:** whoever took the consent sends `ConsentWithdrawn` to everybody who received data under it. The receiver stops the processing, except what a law makes it keep. It is not a request to erase.
+
+**Finbyx** can take the withdrawn consent with this schema, and keeps its own layout 0.1 of the daily file until PR-095 is filed; the proposal says that the file is signed. For a receipt taken back and a loan opened again send nothing yet (PR-096). **Udofin** keeps its own strict shapes for what a lender sends it until the short form is filed (PR-094). For what it sends: the day of a promise is `promised_date`, and the proof of an acceptance is `evidence_sha256`.
+
+## 7pd. A module that is attached in parts (minor of `contracts`; PR-UDF-1003; R1-D-746)
+
+No migration, no setting. A manifest without `parts` works as before.
+
+```ts
+import { AttachableModule, attachableParts } from "@infrabyx/contracts/module-lifecycle";
+
+const manifest = AttachableModule.parse({
+  id: "recovery.udofin",
+  licenceSku: "RECOVERY_CORE",
+  capabilities: ["mod.udofin-recovery.overdue", "mod.udofin-recovery.notices"],
+  parts: [
+    {
+      id: "overdue",
+      licenceSku: "RECOVERY_OVERDUE",
+      capabilities: ["mod.udofin-recovery.overdue"] /* … */,
+    },
+    { id: "notices", licenceSku: "RECOVERY_NOTICES", requires: ["overdue"] /* … */ },
+  ],
+  // …
+});
+for (const m of attachableParts(manifest)) register(m); // recovery.udofin_overdue, recovery.udofin_notices
+```
+
+- Each answer is a full manifest with its own id, licence and state. Give it the lifecycle, the licence check and `ModuleAttached` that a whole module has.
+- **What is in no part** stays with the module itself, under its own id and licence. If every capability is in a part, there is no such entry.
+- **A capability key may hold a hyphen** between two words. The key of a feature flag may not: use an underscore there.
+- **Udofin** can replace its five manifests by one. **Keep the module ids that a tenant already has:** a new id is a new module for the Hub.
+
+## 7pe. The currency of an order, a port for escrow, and a daily rate (minors of `contracts`, `connectors`, `fakes`, `testing`; ADR-0022; PR-EQ-1001 to 1003; R1-D-747)
+
+No migration, no setting. No live adapter, and no money moves.
+
+**An order names its currency.** `createOrder({ amountMinor, currency: "USD", … })`, with the amount in the smallest unit (`CURRENCY_DECIMALS`: yen have no decimals). An adapter lists what it takes in `descriptor.currencies` (`currenciesOf(descriptor)`); without a list it takes INR only. **Razorpay and Cashfree take INR only today**; another currency is refused with `currency_not_taken` before any call. When a webhook event has `currency`, its amount is in that currency; without it, in INR. A payment page stays in INR.
+
+If your code writes `Order["currency"]` into a type that allows only `"INR"`, TypeScript now says so: keep the check for INR there.
+
+**Escrow** (`EscrowPort`, `FakeEscrow`):
+
+```ts
+const account = await escrow.openAccount({
+  accountRef,
+  depositor,
+  beneficiary,
+  currency: "INR",
+  targetMinor,
+});
+account.payIn; // where the depositor pays; null while the partner checks the two sides
+await escrow.instruct({
+  accountId,
+  number: 1,
+  kind: "RELEASE",
+  amountMinor,
+  basisSha256,
+  authorisation,
+});
+await escrow.findInstruction(accountId, 1); // also when the answer was lost
+await escrow.dailyList("2026-12-30"); // opening + in - released - returned = closing
+```
+
+- You count the instructions of an account yourself: 1, 2, 3 … **Store the number before the call.** When the answer is lost, ask for the same number. Never take a new number for the same money.
+- `accepted` is not `paid`. `failed` means that the money is back in the account.
+- A credit with `fromDepositor: false` came from another name: a person looks at it.
+- Two people approve a release in your product first; `basisSha256` is the hash of the signed settlement with its evidence.
+
+**A daily rate** (`FxPort`, `FakeFx`): `referenceRate({ currency: "USD", day })` answers the last published rate with its own day `on`, the source, the time and the hash. `inr` is a decimal text for `per` units. You keep the whole answer with the amount that you worked out, and you decide how it rounds. A rate older than ten days is not given.
+
+**Equator** replaces its two small ports with these. Tell us when you have chosen a partner or a source: an adapter needs the owner's word.

@@ -3,6 +3,7 @@
 // No refund approval is checked here; the reference adapters prove that. Never above `test`.
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  CURRENCY_CODES,
   ORDER_EXPIRED,
   OrderSpec,
   PaymentPageSpec,
@@ -30,6 +31,7 @@ export class FakePayments implements PaymentsPort {
     residency: "IN",
     maxDataClass: "REGULATED",
     checkoutHosts: [FAKE_CHECKOUT_HOST],
+    currencies: CURRENCY_CODES,
   };
   readonly orders = new Map<string, Order>();
   private readonly payments = new Map<
@@ -76,7 +78,11 @@ export class FakePayments implements PaymentsPort {
     const orderId = this.id(idempotencyKey);
     const seen = this.orders.get(orderId);
     if (seen) {
-      if (seen.amountMinor !== s.amountMinor || seen.expiresAt !== s.expiresAt)
+      if (
+        seen.amountMinor !== s.amountMinor ||
+        seen.currency !== s.currency ||
+        seen.expiresAt !== s.expiresAt
+      )
         throw new PortError("IPB-PORT-004", "PAYMENTS", { adapter: "fake-payments" });
       return { ...seen };
     }
@@ -85,7 +91,7 @@ export class FakePayments implements PaymentsPort {
       orderId,
       adapter: "fake-payments",
       amountMinor: s.amountMinor,
-      currency: "INR",
+      currency: s.currency,
       status: "created",
       reference: orderId,
       ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}),
@@ -129,7 +135,8 @@ export class FakePayments implements PaymentsPort {
       orderId,
       paymentId,
       amountMinor: order.amountMinor,
-      method: "upi",
+      ...(order.currency === "INR" ? {} : { currency: order.currency }),
+      method: order.currency === "INR" ? "upi" : "card",
       at: new Date(this.now()).toISOString(),
     };
     const body = new TextEncoder().encode(JSON.stringify(event));

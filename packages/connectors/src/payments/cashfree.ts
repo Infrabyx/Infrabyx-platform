@@ -21,6 +21,7 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   OrderSpec,
   RefundSpec,
+  assertCurrencyTaken,
   assertNotExpired,
   decimalToMinor,
   minorToDecimal,
@@ -238,6 +239,7 @@ export class CashfreePayments implements PaymentsPort {
   async createOrder(spec: OrderSpec, idempotencyKey: string, _call?: PortCall): Promise<Order> {
     await assertNotKilled(this.descriptor, this.o.killed, "createOrder");
     const s = OrderSpec.parse(spec);
+    assertCurrencyTaken(this.descriptor, s.currency);
     assertNotExpired("cashfree", s.expiresAt, (this.o.now ?? Date.now)());
     const made = (o: Order): Order => ({
       ...o,

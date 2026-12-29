@@ -3,6 +3,13 @@ import type { Port } from "./common.js";
 
 /** Algorithm identifiers from the @infrabyx/crypto registry (PL1-C-01). */
 export type KmsSignAlgorithm = "ecdsa-p256-sha256" | (string & {});
+/**
+ * Ed25519 for one use: the RFC 9421 signature of a request between Infrabyx products (Ecosystem
+ * Spec §3.6; PR-OH-50, R1-D-744). `KmsPort.sign` answers the 64 raw bytes of RFC 8032, not DER.
+ */
+export const KMS_HTTP_SIGNATURE_ALG = "http-signature-ed25519";
+/** The longest message `sign` takes under it: AWS KMS signs Ed25519 over the raw message only. */
+export const KMS_HTTP_SIGNATURE_MAX_BYTES = 4096;
 export type KmsWrapAlgorithm = "aes-256-gcm" | (string & {});
 
 /**
@@ -76,7 +83,8 @@ export interface KmsPort extends Port {
   generateDataKey(keyId: string, aad?: Uint8Array): Promise<DataKey>;
   /**
    * Sign a message of any length up to `KMS_SIGN_MAX_BYTES` (the adapter or the KMS hashes it;
-   * PL1-D-09); returns a DER-encoded signature. A longer message is refused with IPB-PORT-003
+   * PL1-D-09); returns a DER-encoded signature (`KMS_HTTP_SIGNATURE_ALG`: 64 raw bytes, and at most
+   * `KMS_HTTP_SIGNATURE_MAX_BYTES`). A longer message is refused with IPB-PORT-003
    * (`meta.reason` `message_too_large`). Fails closed: a key that is unknown, symmetric, disabled
    * or not there in the pinned version throws a `PortError`, never an empty result.
    */
@@ -86,9 +94,10 @@ export interface KmsPort extends Port {
    * `sign`, `verify` and `getPublicKey`. Use it as the JWS `kid` so a verifier resolves the exact
    * key after a rotation (OWNER-KMS-SIGN-01, R1-D-426 (b)): AWS KMS answers the key ARN, Vault
    * Transit `<name>:v<n>` for the newest version. Refuses a key that is not an ECDSA P-256 signing
-   * key (IPB-PORT-001, `not_a_signing_key`). Optional: without it, the key id is the pinned id.
+   * key (IPB-PORT-001, `not_a_signing_key`), or, with `alg` `KMS_HTTP_SIGNATURE_ALG`, not an
+   * Ed25519 one. Optional: without it, the key id is the pinned id.
    */
-  pinSigningKey?(keyId: string): Promise<string>;
+  pinSigningKey?(keyId: string, alg?: KmsSignAlgorithm): Promise<string>;
   verify(
     keyId: string,
     message: Uint8Array,

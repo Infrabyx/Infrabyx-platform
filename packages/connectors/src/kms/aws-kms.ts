@@ -6,6 +6,7 @@
 // With `replicaRegion`, tenant keys are multi-Region keys with a copy there (PR-FBX-110).
 import { PortError } from "@infrabyx/contracts/errors";
 import {
+  KMS_HTTP_SIGNATURE_ALG,
   SEALED_STORE_NAME,
   type AdapterDescriptor,
   type DataKey,
@@ -17,6 +18,7 @@ import { AwsMultiRegionKeys, isMultiRegionKeyId } from "./aws-multi-region.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
+  SIGN_ALG,
   requireDataKeyContext,
   checkDeletionDays,
   checkMacLength,
@@ -50,6 +52,12 @@ export interface AwsKmsOptions {
 
 const REGIONS = new Set(["ap-south-1", "ap-south-2"]);
 const TENANT = /^[A-Za-z0-9_]{1,64}$/;
+
+/** The KMS key spec of each algorithm the platform signs with. */
+const KEY_SPEC: Readonly<Record<string, string>> = {
+  [SIGN_ALG]: "ECC_NIST_P256",
+  [KMS_HTTP_SIGNATURE_ALG]: "ECC_NIST_EDWARDS25519",
+};
 
 export class AwsKms implements KmsPort {
   readonly descriptor: AdapterDescriptor = {
@@ -172,19 +180,27 @@ export class AwsKms implements KmsPort {
     });
   }
 
-  /** The digest is computed here and signed with MessageType DIGEST (C-14, PL1-D-09). */
-  async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
-    checkSignAlg("aws-kms", alg);
-    checkSignLength("aws-kms", message);
-    let r: { Signature?: Uint8Array | undefined };
-    try {
-      r = await this.client.send(
-        new this.k.SignCommand({
-          KeyId: keyId,
+  /**
+   * ES256: the digest is computed here and signed with MessageType DIGEST (C-14, PL1-D-09). Ed25519
+   * for RFC 9421 (C-40) signs the raw message, as RFC 8032 has no digest form.
+   */
+  private signInput(message: Uint8Array, alg: string) {
+    return alg === KMS_HTTP_SIGNATURE_ALG
+      ? ({ Message: message, MessageType: "RAW", SigningAlgorithm: "ED25519_SHA_512" } as const)
+      : ({
           Message: sha256(message),
           MessageType: "DIGEST",
           SigningAlgorithm: "ECDSA_SHA_256",
-        }),
+        } as const);
+  }
+
+  async sign(keyId: string, message: Uint8Array, alg: string): Promise<Uint8Array> {
+    checkSignAlg("aws-kms", alg);
+    checkSignLength("aws-kms", message, alg);
+    let r: { Signature?: Uint8Array | undefined };
+    try {
+      r = await this.client.send(
+        new this.k.SignCommand({ KeyId: keyId, ...this.signInput(message, alg) }),
       );
     } catch (e) {
       throw this.signingRefused(e);
@@ -199,9 +215,9 @@ export class AwsKms implements KmsPort {
 
   /**
    * The key ARN: AWS KMS asymmetric keys never rotate in place, so the ARN always names one public
-   * key (R1-D-426 (b)). Refuses a key that is not an enabled ECC_NIST_P256 SIGN_VERIFY key.
+   * key (R1-D-426 (b)). Refuses a key that is not an enabled SIGN_VERIFY key of the algorithm.
    */
-  async pinSigningKey(keyId: string): Promise<string> {
+  async pinSigningKey(keyId: string, alg: string = SIGN_ALG): Promise<string> {
     let m: {
       Arn?: string | undefined;
       KeyUsage?: string | undefined;
@@ -214,7 +230,7 @@ export class AwsKms implements KmsPort {
     } catch (e) {
       throw this.signingRefused(e);
     }
-    if (m.KeyUsage !== "SIGN_VERIFY" || m.KeySpec !== "ECC_NIST_P256")
+    if (m.KeyUsage !== "SIGN_VERIFY" || m.KeySpec !== KEY_SPEC[alg])
       throw signingKeyRefused("aws-kms", "not_a_signing_key");
     if (m.KeyState !== "Enabled")
       throw new PortError("IPB-KMS-001", "KMS", {
@@ -231,15 +247,13 @@ export class AwsKms implements KmsPort {
     signature: Uint8Array,
     alg: string,
   ): Promise<boolean> {
-    if (alg !== "ecdsa-p256-sha256") return false;
+    if (!(alg in KEY_SPEC)) return false;
     try {
       const r = await this.client.send(
         new this.k.VerifyCommand({
           KeyId: keyId,
-          Message: sha256(message),
-          MessageType: "DIGEST",
           Signature: signature,
-          SigningAlgorithm: "ECDSA_SHA_256",
+          ...this.signInput(message, alg),
         }),
       );
       return r.SignatureValid === true;

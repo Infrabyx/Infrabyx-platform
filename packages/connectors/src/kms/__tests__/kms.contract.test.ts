@@ -27,9 +27,10 @@ const creds = { accessKeyId: "test", secretAccessKey: "test" };
 let ls: StartedService;
 let bao: StartedService;
 let db: TestDatabase;
-const keys: Record<"aws" | "vault", { symmetric: string; signing: string }> = {
+// LocalStack 4.12.0 makes no Ed25519 key, so `aws-kms` runs that case in `aws-http-signing.test.ts`.
+const keys: Record<"aws" | "vault", { symmetric: string; signing: string; http?: string }> = {
   aws: { symmetric: "", signing: "" },
-  vault: { symmetric: "platform", signing: "anchor-signing" },
+  vault: { symmetric: "platform", signing: "anchor-signing", http: "product-requests" },
 };
 
 /** LocalStack's account; a key id in it that does not exist. */
@@ -80,6 +81,7 @@ beforeAll(async () => {
   await vaultApi("POST", "/v1/sys/mounts/transit", { type: "transit" });
   await vaultApi("POST", "/v1/transit/keys/platform", { type: "aes256-gcm96" });
   await vaultApi("POST", "/v1/transit/keys/anchor-signing", { type: "ecdsa-p256" });
+  await vaultApi("POST", "/v1/transit/keys/product-requests", { type: "ed25519" });
   await db.admin.query(
     "insert into tenancy.tenant (id, product, name) values ('tnt_k', 'LD', 'K'), ('tnt_ka', 'LD', 'KA'), ('tnt_kv', 'LD', 'KV')",
   );
@@ -166,7 +168,7 @@ const cases = (k: () => { symmetric: string; signing: string }, anchorTenant: st
     },
   },
   {
-    name: "only ecdsa-p256-sha256 signs; listAlgorithms names the approved set",
+    name: "an unapproved algorithm never signs; listAlgorithms names the approved set",
     async run(p: KmsPort) {
       await expect(
         p.sign(k().signing, new Uint8Array([1]), "rsa-pss-sha256"),
@@ -177,6 +179,7 @@ const cases = (k: () => { symmetric: string; signing: string }, anchorTenant: st
         "aes-256-gcm",
         "ecdsa-p256-sha256",
         "hmac-sha-256",
+        "http-signature-ed25519",
       ]);
       expect(
         await p.verify(

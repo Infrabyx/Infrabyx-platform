@@ -24,6 +24,7 @@ import {
   OrderSpec,
   RefundSpec,
   assertCheckoutUrl,
+  assertCurrencyTaken,
   assertNotExpired,
   PaymentPageSpec,
   SettlementLine,
@@ -282,6 +283,7 @@ export class RazorpayPayments implements PaymentsPort {
   async createOrder(spec: OrderSpec, idempotencyKey: string, _call?: PortCall): Promise<Order> {
     await assertNotKilled(this.descriptor, this.o.killed, "createOrder");
     const s = OrderSpec.parse(spec);
+    assertCurrencyTaken(this.descriptor, s.currency);
     assertNotExpired("razorpay", s.expiresAt, this.now());
     const receipt = reference("ipb_", idempotencyKey);
     const o = await this.json<RzpOrder>("POST", "/orders", "createOrder", {

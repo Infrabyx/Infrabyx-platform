@@ -176,9 +176,13 @@ const cases = (h: () => Harness): Array<ContractCase<PaymentsPort>> => [
         expect(raw).toContain('"order_amount":123.45');
       }
       await expect(p.createOrder({ ...spec(), amountMinor: 1.5 }, key("bad"))).rejects.toThrow();
-      await expect(
-        p.createOrder({ ...spec(), currency: "USD" as "INR" }, key("bad")),
-      ).rejects.toThrow();
+      // Neither adapter names a currency, so each takes INR only (PR-EQ-1001).
+      await expect(p.createOrder({ ...spec(), currency: "USD" }, key("bad"))).rejects.toMatchObject(
+        {
+          code: "IPB-PORT-001",
+          meta: { reason: "currency_not_taken", definite: true },
+        },
+      );
     },
   },
   {

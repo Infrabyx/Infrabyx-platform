@@ -11,6 +11,7 @@ import type {
   Port,
   PortCall,
 } from "./common.js";
+import { CURRENCY_CODES, type CurrencyCode } from "./currency.js";
 import { MoneyAuthorisation } from "./money.js";
 import { classed } from "./payload-class.js";
 
@@ -24,12 +25,14 @@ export const AmountMinor = z
   .positive()
   .refine(Number.isSafeInteger, "amount must be a safe integer");
 
-/** INR only in PL2 (P-04). */
+/** A payment page is in INR (P-04). An order names its currency (`CURRENCY_CODES`). */
 export const Currency = z.literal("INR");
 
 export const OrderSpec = z.object({
+  /** In the smallest unit of `currency`: paise, cents; whole yen (`CURRENCY_DECIMALS`). */
   amountMinor: regulated(AmountMinor),
-  currency: regulated(Currency),
+  /** One that the adapter takes (`descriptor.currencies`, else INR only); another is refused. */
+  currency: regulated(z.enum(CURRENCY_CODES)),
   /** Our customer reference (an ID, never a name or contact detail). */
   customerRef: regulated(z.string().min(1)),
   notes: internal(z.record(z.string(), z.string()).optional()),
@@ -106,7 +109,7 @@ export interface Order {
   /** Adapter that owns the order; in-flight orders complete on it (P-08). */
   adapter: string;
   amountMinor: number;
-  currency: "INR";
+  currency: CurrencyCode;
   status: PaymentStatus;
   /** Our reference sent to the PA (Razorpay `receipt`); a reference, not a uniqueness guarantee (PL2-D-08). */
   reference: string;
@@ -192,6 +195,8 @@ export interface PaymentEvent {
   /** For `payment_page.updated`. */
   pageId?: string;
   amountMinor?: number;
+  /** The currency of `amountMinor`, when it is not INR (PR-EQ-1001). Absent: INR. */
+  currency?: CurrencyCode;
   /** Method category only (P-10): never card, VPA or account values. */
   method?: "card" | "upi" | "netbanking" | "wallet" | "emi" | "other";
   at: string;

@@ -4,6 +4,8 @@
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   KMS_MAC_MAX_BYTES,
+  KMS_HTTP_SIGNATURE_ALG,
+  KMS_HTTP_SIGNATURE_MAX_BYTES,
   KMS_SIGN_MAX_BYTES,
   type KmsMacRefusal,
   PLATFORM_KMS_TENANT,
@@ -54,10 +56,15 @@ export function toEncryptionContext(aad?: Uint8Array): Record<string, string> | 
 }
 
 export const SIGN_ALG = "ecdsa-p256-sha256";
-export const KMS_ALGORITHMS = ["aes-256-gcm", SIGN_ALG, "hmac-sha-256"] as const;
+export const KMS_ALGORITHMS = [
+  "aes-256-gcm",
+  SIGN_ALG,
+  "hmac-sha-256",
+  KMS_HTTP_SIGNATURE_ALG,
+] as const;
 
 export function checkSignAlg(adapter: string, alg: string): void {
-  if (alg !== SIGN_ALG)
+  if (alg !== SIGN_ALG && alg !== KMS_HTTP_SIGNATURE_ALG)
     throw new PortError("IPB-PORT-001", "KMS", {
       adapter,
       detail: `signing algorithm ${alg} is not approved (C-14)`,
@@ -66,11 +73,12 @@ export function checkSignAlg(adapter: string, alg: string): void {
 }
 
 /** `sign` refuses a message over `KMS_SIGN_MAX_BYTES` instead of truncating it (R1-D-426 (a)). */
-export function checkSignLength(adapter: string, message: Uint8Array): void {
-  if (message.byteLength > KMS_SIGN_MAX_BYTES)
+export function checkSignLength(adapter: string, message: Uint8Array, alg = SIGN_ALG): void {
+  const max = alg === KMS_HTTP_SIGNATURE_ALG ? KMS_HTTP_SIGNATURE_MAX_BYTES : KMS_SIGN_MAX_BYTES;
+  if (message.byteLength > max)
     throw new PortError("IPB-PORT-003", "KMS", {
       adapter,
-      detail: `a message to sign is at most ${KMS_SIGN_MAX_BYTES} bytes`,
+      detail: `a message to sign is at most ${max} bytes`,
       meta: { reason: "message_too_large" },
     });
 }

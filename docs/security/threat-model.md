@@ -4340,3 +4340,35 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a header is smuggled in through the secret):** printable characters without a space only.
 - **D (somebody makes the platform write to an account again and again):** the code has the limits of customer codes, for the account and its address; the letter itself is the product's to limit.
 - **Accepted:** link and code go to one mailbox. The vendor of the email sees the link.
+
+### 3.412 A signed request between products, and the sender of messages (`crypto`, `connectors`; PR-OH-50, PR-FBX-C01, R1-D-744)
+
+- **S (somebody calls as another product):** Ed25519 over the method, the whole address, the digest of the body, the content type and the idempotency key. The keys are pinned for each product; no key is read from a request. The private key never leaves the KMS.
+- **T (two readers understand one signature in two ways):** a closed profile. A second signature, a repeated header, an unknown parameter or a component with a parameter is refused; the address of the receiver is a setting and never comes from a header.
+- **S (a request is sent again):** `created` counts for five minutes, and a request that changes something is taken once. The replay store must be shared by all instances. A read may be repeated within the five minutes.
+- **E (a signature is taken for a permission):** the answer names the product and nothing else. What it may do comes from the link and the token (3.407).
+- **E (one key for two uses):** a key of the audit chain cannot sign a request, nor the reverse; the adapters refuse it by the type of the key.
+- **I (the sender is led to an inner address):** it uses the mutual-TLS client: named hosts, public addresses only, no redirect. Its answers name no address, header or event.
+- **R (a regulated message goes out unsigned):** it is refused without its own detached JWS.
+- **D (a receiver is down):** one attempt of ten seconds, waits that grow with a spread, an end after 72 hours, and a closed address (410) is reported at once.
+- **Accepted:** an Ed25519 key in AWS KMS has not been tried against AWS.
+
+### 3.413 Messages about a recovery, a court case and a withdrawn consent (`contracts`; PR-UDF-1001, PR-UDF-1002, PR-FBX-C03, R1-D-745)
+
+- **I (the borrower's product learns the lender's side):** the full messages hold the sacrifice, the approver and the strategy. The short form for that product is a separate subject and is not built yet (PR-094); the guide says that the full message never goes there.
+- **I (personal data in a message):** people are references; every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number.
+- **T (a payment link in the lender's words):** instructions, reasons and consequences with a link are refused.
+- **S (a notice counts as served because an app showed it):** an event of the borrower's product with a day of service is refused.
+- **R (a settlement, notice, receipt or order is denied later):** these are signed messages (§3.6); the sender refuses them without their JWS (3.412).
+
+### 3.414 A module in parts (`contracts`; PR-UDF-1003, R1-D-746)
+
+- **E (a tenant uses a part it has no licence for):** each part has its own licence and its own manifest; no capability is in two parts, and no two parts share a licence. The guard still checks the licence on every write.
+
+### 3.415 The currency of an order, and the ESCROW and FX ports (`contracts`, `connectors`, `fakes`; ADR-0022; PR-EQ-1001 to 1003, R1-D-747)
+
+- **T (100 dollars are booked as 100 rupees):** an event names its currency when it is not INR, and an adapter refuses a currency it does not take before any call. Razorpay and Cashfree take INR only.
+- **T/E (escrow money goes to a third person):** an instruction names no receiver, only RELEASE or RETURN. The two sides are fixed when the account is opened.
+- **T (the same money is paid twice):** the number of an instruction makes it happen once; a lost answer is looked up under the same number.
+- **E (an agent or one person alone moves money):** an agent is refused, and an approved request is needed. No adapter exists; the first one must also check the approval itself.
+- **R (nobody can prove the rate):** a rate carries its day, its source, its time and the hash of the source's bytes.

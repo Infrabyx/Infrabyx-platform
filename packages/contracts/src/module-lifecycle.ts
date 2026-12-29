@@ -54,35 +54,137 @@ export type ModuleGuardCode = (typeof MODULE_GUARD_CODES)[number];
 /** A licence SKU, e.g. `RECOVERY_CORE`. */
 export const LicenceSku = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/, "an upper-case SKU");
 
+/** A capability key, `mod.<module>.<capability>`; a hyphen may join two words (PR-UDF-1003). */
+export const CapabilityKey = z
+  .string()
+  .regex(/^mod\.[a-z0-9_]+(?:[.-][a-z0-9_]+)*$/, "a capability key, mod.<module>.<capability>");
+
+const moduleId = z.string().regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/);
+const eventNames = z.array(z.string().regex(/^[A-Z][A-Za-z0-9]+$/));
+const apiPaths = z.array(z.string().regex(/^\/[a-z0-9/{}_-]+$/));
+const permissionKeys = z.array(z.string().regex(/^[a-z][a-z0-9_]*\.[a-z_]+\.[a-z_]+$/));
+const uiSlots = z.array(z.string().regex(/^[a-z][a-z0-9_.]+$/));
+/** What a manifest lists and a part of it names for itself. */
+const PART_LISTS = [
+  "capabilities",
+  "eventsProduced",
+  "eventsConsumed",
+  "apis",
+  "permissions",
+  "uiSlots",
+] as const;
+
+/** One part of a module that a tenant may attach alone, with its own licence (PR-UDF-1003). */
+export const ModulePart = z
+  .object({
+    /** Joined to the module's id: `recovery.udofin` with the part `notices` is `recovery.udofin_notices`. */
+    id: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    licenceSku: LicenceSku,
+    /** Other parts of this module that must be attached first. */
+    requires: z.array(z.string()).max(20).default([]),
+    capabilities: z.array(CapabilityKey).min(1),
+    eventsProduced: eventNames,
+    eventsConsumed: eventNames,
+    apis: apiPaths,
+    permissions: permissionKeys,
+    uiSlots,
+  })
+  .strict();
+export type ModulePart = z.infer<typeof ModulePart>;
+
 /** The registry entry of an attachable module (`module.yaml`, Spec §11.1), in camel case. */
 export const AttachableModule = z
   .object({
     /** `namespace.module`, e.g. `recovery.r1`. */
-    id: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/),
+    id: moduleId,
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
     product: z.enum(["FINBYX", "UDOFIN", "EQUATOR", "LAWDOCSCOMPLY", "LAWDOCS", "OPERATIONS_HUB"]),
     /** Other attachable modules (their ids) and the product's core modules it needs live. */
     requires: z
       .object({
-        modules: z.array(z.string().regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/)).max(20),
+        modules: z.array(moduleId).max(20),
         core: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).max(20),
       })
       .strict(),
-    capabilities: z.array(z.string().regex(/^mod\.[a-z0-9_.]+$/)).min(1),
-    eventsProduced: z.array(z.string().regex(/^[A-Z][A-Za-z0-9]+$/)),
-    eventsConsumed: z.array(z.string().regex(/^[A-Z][A-Za-z0-9]+$/)),
-    apis: z.array(z.string().regex(/^\/[a-z0-9/{}_-]+$/)),
-    permissions: z.array(z.string().regex(/^[a-z][a-z0-9_]*\.[a-z_]+\.[a-z_]+$/)),
+    capabilities: z.array(CapabilityKey).min(1),
+    eventsProduced: eventNames,
+    eventsConsumed: eventNames,
+    apis: apiPaths,
+    permissions: permissionKeys,
     dataCategories: z.array(z.string().regex(/^[A-Z][A-Z_]+$/)).min(1),
     regulatoryRefs: z.array(z.string().min(3).max(200)),
     /** The retention class its records follow (detaching never deletes regulated records). */
     retentionClass: z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/),
     licenceSku: LicenceSku,
-    uiSlots: z.array(z.string().regex(/^[a-z][a-z0-9_.]+$/)),
+    uiSlots,
     migrations: z.array(z.string().regex(/^\d{4}_[a-z0-9_]+\.sql$/)).default([]),
+    /** Parts that a tenant attaches one by one (`attachableParts`); absent: the module is one piece. */
+    parts: z.array(ModulePart).min(1).max(50).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((m, ctx) => {
+    const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["parts"], message });
+    const ids = new Map((m.parts ?? []).map((p) => [p.id, p]));
+    if (ids.size !== (m.parts?.length ?? 0)) bad("a part is there twice");
+    const taken = new Set<string>();
+    const skus = new Set<string>();
+    for (const p of ids.values()) {
+      for (const list of PART_LISTS)
+        for (const x of p[list])
+          if (!(m[list] as string[]).includes(x)) bad(`${p.id}: the module has no ${x} in ${list}`);
+      for (const c of p.capabilities) {
+        if (taken.has(c)) bad(`${c} is in two parts`);
+        taken.add(c);
+      }
+      if (skus.has(p.licenceSku)) bad(`two parts have the licence ${p.licenceSku}`);
+      skus.add(p.licenceSku);
+      // Following `requires` from a part must never come back to it.
+      const seen = new Set<string>();
+      const todo = [...p.requires];
+      for (let r = todo.pop(); r !== undefined; r = todo.pop()) {
+        if (r === p.id) bad(`${p.id} needs itself`);
+        if (!ids.has(r)) bad(`${p.id} needs ${r}, which is no part`);
+        if (!seen.has(r)) todo.push(...(ids.get(r)?.requires ?? []));
+        seen.add(r);
+      }
+    }
+    if (m.capabilities.some((c) => !taken.has(c)) && skus.has(m.licenceSku))
+      bad(`a part has the licence of the module, ${m.licenceSku}`);
+  });
 export type AttachableModule = z.infer<typeof AttachableModule>;
+
+/**
+ * What a tenant can attach, each as a manifest of its own with its own id, licence and state: every
+ * part, and first the rest of the module when some capability is in no part. A part gets an id of its
+ * own because `ModuleAttached` counts once for each module id and version. A manifest without parts
+ * is its own only entry. The records and migrations are the module's: every entry names them.
+ */
+export function attachableParts(module: AttachableModule): AttachableModule[] {
+  const { parts, ...whole } = AttachableModule.parse(module);
+  if (!parts) return [whole];
+  const inParts = (list: (typeof PART_LISTS)[number]) =>
+    new Set<string>(parts.flatMap((p) => p[list]));
+  const lists = <T>(of: (list: (typeof PART_LISTS)[number]) => T) =>
+    Object.fromEntries(PART_LISTS.map((l) => [l, of(l)])) as Record<(typeof PART_LISTS)[number], T>;
+  const rest = {
+    ...whole,
+    ...lists((l) => (whole[l] as string[]).filter((x) => !inParts(l).has(x))),
+  };
+  const partId = (id: string) => `${whole.id}_${id}`;
+  return [
+    ...(rest.capabilities.length > 0 ? [rest] : []),
+    ...parts.map((p) => ({
+      ...whole,
+      ...lists((l) => [...p[l]]),
+      id: partId(p.id),
+      licenceSku: p.licenceSku,
+      requires: {
+        core: whole.requires.core,
+        modules: [...whole.requires.modules, ...p.requires.map(partId)],
+      },
+    })),
+  ];
+}
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "an ISO date");
 

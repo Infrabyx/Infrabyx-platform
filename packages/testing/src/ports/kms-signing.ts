@@ -11,6 +11,8 @@
 //      not once the checker is changed;
 //   5. after a rotation, a ring holding both pinned ids verifies both messages and a ring holding
 //      only the new one refuses the old (`kid`);
+//   7. a request between products (RFC 9421, `kmsHttpSigner`) verifies with the public key alone,
+//      and neither key signs for the other's use;
 //   6. fail closed: a symmetric or unknown key never signs, and `assertSigningKey` refuses it.
 import { expect } from "vitest";
 import {
@@ -19,15 +21,25 @@ import {
   LIMIT_BREACHED_TYPE,
   LimitBreachedData,
 } from "@infrabyx/contracts/events";
-import { KMS_SIGN_MAX_BYTES, type KmsPort } from "@infrabyx/contracts/ports";
 import {
+  KMS_HTTP_SIGNATURE_ALG,
+  KMS_SIGN_MAX_BYTES,
+  type KmsPort,
+} from "@infrabyx/contracts/ports";
+import {
+  HttpSignatureKeyRing,
+  HttpSignatureVerifier,
   MemoryReplayStore,
   RegulatedKeyRing,
+  assertHttpSigningKey,
   assertSigningKey,
   canonicalize,
+  kmsHttpSigner,
+  kmsHttpVerifyKey,
   kmsRegulatedSigner,
   kmsVerifyKey,
   localRegulatedSigner,
+  signHttpRequest,
   signRecord,
   signRegulatedMessage,
   ulid,
@@ -44,6 +56,8 @@ export interface KmsSigningCaseKeys {
   symmetric: string;
   /** Key ids that do not exist (an unknown name, an unknown pinned version); each must never sign. */
   unknown?: readonly string[];
+  /** An Ed25519 key for signed requests between products (PR-OH-50); omit to skip its case. */
+  http?: string;
   /**
    * Case 5: `key()` makes a fresh signing key; `rotate(keyId)` rotates it and answers the key id
    * to sign with next (Vault: the same name; AWS: a new key). Omit to skip the case.
@@ -268,6 +282,45 @@ export function kmsSigningContractCases(k: () => KmsSigningCaseKeys): Array<Cont
             replay: new MemoryReplayStore(),
           }),
         ).toEqual({ ok: false, reason: "kid" });
+      },
+    },
+    {
+      name: "C-40: a request signed through KMS (Ed25519) verifies with the public key alone",
+      async run(p) {
+        const http = k().http;
+        if (!http) return;
+        const { kid } = await assertHttpSigningKey(p, http);
+        const signer = await kmsHttpSigner(p, http);
+        expect(signer.kid).toBe(kid);
+        const body = new TextEncoder().encode('{"tenantid":"tnt_a"}');
+        const headers = { "content-type": "application/json", "idempotency-key": "key-00000001" };
+        const url = "https://api.hub.example.in/v1/tenants?state=ACTIVE";
+        const add = await signHttpRequest({ method: "POST", url, headers, body }, signer);
+        const verifier = new HttpSignatureVerifier({
+          origin: "https://api.hub.example.in",
+          keys: new HttpSignatureKeyRing([await kmsHttpVerifyKey(p, kid, "FINBYX")]),
+          replay: new MemoryReplayStore(),
+        });
+        const request = {
+          method: "POST",
+          path: "/v1/tenants?state=ACTIVE",
+          headers: { ...headers, ...add },
+          body,
+        };
+        expect(await verifier.verify({ ...request, path: "/v1/tenants" })).toEqual({
+          ok: false,
+          reason: "signature",
+        });
+        expect(await verifier.verify(request)).toMatchObject({ ok: true, kid, product: "FINBYX" });
+        const base = new TextEncoder().encode("one key, one use");
+        const sig = await p.sign(kid, base, KMS_HTTP_SIGNATURE_ALG);
+        expect(await p.verify(kid, base, sig, KMS_HTTP_SIGNATURE_ALG)).toBe(true);
+        expect(await p.verify(kid, body, sig, KMS_HTTP_SIGNATURE_ALG)).toBe(false);
+        await failsClosed(() => p.sign(kid, base, "ecdsa-p256-sha256"));
+        await failsClosed(() => p.sign(k().signing, base, KMS_HTTP_SIGNATURE_ALG));
+        await failsClosed(() => p.sign(kid, new Uint8Array(4097), KMS_HTTP_SIGNATURE_ALG));
+        for (const id of [k().signing, k().symmetric, ...(k().unknown ?? [])])
+          await expect(assertHttpSigningKey(p, id)).rejects.toMatchObject({ code: "IPB-KMS-001" });
       },
     },
     {

@@ -93,11 +93,11 @@ describe("PAYMENTS amounts (P-04): integer arithmetic only", () => {
     expect(() => minorToDecimal(1.5)).toThrow();
   });
 
-  it("OrderSpec rejects floats, zero and non-INR currencies", () => {
+  it("OrderSpec rejects floats, zero and an unknown currency (which ones an adapter takes: PR-EQ-1001)", () => {
     const base = { customerRef: "cus_1", currency: "INR" as const };
     expect(OrderSpec.safeParse({ ...base, amountMinor: 10.5 }).success).toBe(false);
     expect(OrderSpec.safeParse({ ...base, amountMinor: 0 }).success).toBe(false);
-    expect(OrderSpec.safeParse({ ...base, amountMinor: 100, currency: "USD" }).success).toBe(false);
+    expect(OrderSpec.safeParse({ ...base, amountMinor: 100, currency: "XXX" }).success).toBe(false);
     expect(OrderSpec.safeParse({ ...base, amountMinor: 100 }).success).toBe(true);
   });
 });

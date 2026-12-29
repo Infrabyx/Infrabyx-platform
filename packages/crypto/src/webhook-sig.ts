@@ -258,7 +258,7 @@ function standardWebhookKey(secret: string): Buffer {
  * (two during rotation), compared in constant time with each `v1` entry of the header, and the
  * timestamp inside ±`toleranceSeconds` (default 300) of now. Only `v1` is read: `v1a` (Ed25519) is
  * not an approved algorithm, so a header with no `v1` entry fails. Returns null when valid, else
- * the failure. Verification only: nothing here signs an outbound delivery.
+ * the failure. `signStandardWebhook` signs an outgoing delivery.
  */
 export function verifyStandardWebhook(
   secrets: readonly string[],
@@ -289,7 +289,30 @@ export function verifyStandardWebhook(
   return ok ? null : "signature";
 }
 
-/** Tests and the hermetic leg only: the `webhook-signature` a Standard Webhooks sender would send. */
+/**
+ * The three Standard Webhooks headers of one outgoing delivery (IPB-10-21; PR-FBX-C01, R1-D-744):
+ * signed with one secret, or two during a rotation (the current one first).
+ */
+export function signStandardWebhook(
+  secrets: readonly string[],
+  id: string,
+  rawBody: Uint8Array,
+  now: Date = new Date(),
+): { "webhook-id": string; "webhook-timestamp": string; "webhook-signature": string } {
+  if (secrets.length < 1 || secrets.length > 2)
+    throw new RangeError("one Standard Webhooks secret, or two during a rotation");
+  if (!/^[\x21-\x7e]{1,256}$/.test(id)) throw new RangeError("a webhook-id is visible ASCII");
+  const t = String(Math.floor(now.getTime() / 1000));
+  return {
+    "webhook-id": id,
+    "webhook-timestamp": t,
+    "webhook-signature": secrets
+      .map((s) => signStandardWebhookForTest(s, id, t, rawBody))
+      .join(" "),
+  };
+}
+
+/** The `webhook-signature` of one secret, with a time stamp of the caller's: for tests. */
 export function signStandardWebhookForTest(
   secret: string,
   id: string,

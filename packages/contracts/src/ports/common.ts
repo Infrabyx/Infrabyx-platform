@@ -1,6 +1,7 @@
 // Common port conventions (IPB-01 §01.4.4.1).
 import { z } from "zod";
 import { DataClass, Residency } from "../data-class.js";
+import type { CurrencyCode } from "./currency.js";
 
 /**
  * Operational facts an adapter adds to its health answer (for example the AV adapter's
@@ -43,6 +44,8 @@ export interface AdapterDescriptor {
    * A checkout URL on any other host, or from an adapter that publishes none, is refused.
    */
   checkoutHosts?: readonly string[];
+  /** PAYMENTS and ESCROW: the currencies it takes (PR-EQ-1001). Absent: INR only. */
+  currencies?: readonly CurrencyCode[];
 }
 
 export interface Port {
@@ -127,6 +130,10 @@ export const PORT_DEFAULT_DATA_CLASS: Readonly<Record<string, DataClass>> = Obje
   FILE_TRANSFER: "REGULATED",
   /** Scans, identity documents among them (PR-LD-09; IPB-01 OCR). */
   OCR: "REGULATED",
+  /** Money of two sides and where it goes (PR-EQ-1002, R1-D-747). */
+  ESCROW: "REGULATED",
+  /** Published reference rates; no personal data (PR-EQ-1003, R1-D-747). */
+  FX: "INTERNAL",
 });
 
 /** Port default data class; CONFIDENTIAL for every port not listed (plan §3.1). */

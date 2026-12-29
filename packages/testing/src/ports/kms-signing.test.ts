@@ -10,5 +10,6 @@ defineContractSuite(
   kmsSigningContractCases(() => ({
     signing: "local:sign:regulated-contract",
     symmetric: "local:platform",
+    http: "local:sign-ed25519:contract",
   })),
 );
