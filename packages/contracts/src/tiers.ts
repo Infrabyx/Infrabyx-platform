@@ -1,6 +1,7 @@
 // Settings tiers (IPB-07-38, amended by the owner for PR-042 on 4 Nov 2026: UNIT, an organisation
 // unit, department or function, between ENTITY and USER; and for PR-FBX-15 part (1), owner answer #320
-// of 22 Dec 2026: PRODUCT, BRANCH and ROLE between ENTITY and UNIT) and action risk classes (IPB-02
+// of 22 Dec 2026: PRODUCT, BRANCH and ROLE between ENTITY and UNIT; and for common part C6, the owner's
+// order of 29 Dec 2026: CLIENT, one client, customer or lender of the tenant, between UNIT and USER) and action risk classes (IPB-02
 // §02.4.6.1).
 import { z } from "zod";
 
@@ -15,6 +16,7 @@ export const SETTING_TIERS = [
   "BRANCH",
   "ROLE",
   "UNIT",
+  "CLIENT",
   "USER",
 ] as const;
 export const SettingTier = z.enum(SETTING_TIERS);
@@ -25,7 +27,7 @@ export const tierRank = (t: SettingTier): number => SETTING_TIERS.indexOf(t);
 /**
  * Tiers whose values belong to one tenant (stored with its `tenant_id`, under its RLS policy): TENANT,
  * ENTITY, PRODUCT (a lender's product code), BRANCH (a branch of the entity), ROLE (one of a person's
- * roles), UNIT and USER.
+ * roles), UNIT, CLIENT (one client, customer or lender of the tenant) and USER.
  */
 export const TENANT_SCOPED_TIERS = [
   "TENANT",
@@ -34,6 +36,7 @@ export const TENANT_SCOPED_TIERS = [
   "BRANCH",
   "ROLE",
   "UNIT",
+  "CLIENT",
   "USER",
 ] as const satisfies readonly SettingTier[];
 export const isTenantScopedTier = (t: SettingTier): boolean =>

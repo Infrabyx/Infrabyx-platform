@@ -10,3 +10,4 @@ export * from "./service.js";
 export * from "./guard.js";
 export * from "./authors.js";
 export * from "./calendar.js";
+export { startOfDay } from "./versions.js";

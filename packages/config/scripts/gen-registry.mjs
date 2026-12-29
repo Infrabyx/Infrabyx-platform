@@ -133,6 +133,7 @@ const defs = doc.keys.map((k) => {
     // PR-FBX-15 part (1), owner answer #320 (R1-D-525).
     ...(k.product_override ? { productOverride: true } : {}),
     ...(k.branch_override ? { branchOverride: true } : {}),
+    ...(k.client_override ? { clientOverride: true } : {}),
     ...(k.role_override ? { roleOverride: true } : {}),
     change: k.change ?? [],
     ...(k.change_at ? { changeAt: k.change_at } : {}),

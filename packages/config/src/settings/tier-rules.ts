@@ -4,18 +4,22 @@ import type { SettingDef } from "./types.js";
 
 /** The tiers a key opts into, and the flag that says it does. */
 const OPT_IN: Partial<
-  Record<SettingTier, "productOverride" | "branchOverride" | "roleOverride" | "unitOverride">
+  Record<
+    SettingTier,
+    "productOverride" | "branchOverride" | "roleOverride" | "unitOverride" | "clientOverride"
+  >
 > = {
   PRODUCT: "productOverride",
   BRANCH: "branchOverride",
   ROLE: "roleOverride",
   UNIT: "unitOverride",
+  CLIENT: "clientOverride",
 };
 
 /** Whether a value may be stored for `def` at `tier`. */
 export function tierAllowed(def: SettingDef, tier: SettingTier): boolean {
   if (def.levelsAllowed && !def.levelsAllowed.includes(tier)) return false;
-  // PRODUCT, BRANCH, ROLE and UNIT only for a key that declares it, and only below the tenant (a
+  // PRODUCT, BRANCH, ROLE, UNIT and CLIENT only for a key that declares it, and only below the tenant (a
   // TENANT, ENTITY or USER key).
   const optIn = OPT_IN[tier];
   if (optIn) return def[optIn] === true && tierRank(def.tier) >= tierRank("TENANT");

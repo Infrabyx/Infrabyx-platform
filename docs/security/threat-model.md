@@ -4222,3 +4222,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a lock ends unnoticed):** the list is written before the file; the job lengthens 60 days ahead and names every file that it could not lengthen.
 - **I:** holds and facts hold ids and days. Addresses and spaces are refused as ids. Row-level security for each tenant.
 - **Accepted:** a hold that a product does not connect stops nothing (guide §7om). A person with database rights above the app role can change the tables; the lock in the store stays.
+
+### 3.402 A setting's value for one client (C6; R1-D-727)
+
+- **E (one person gives a client better terms):** a key can have it only with maker-checker, and the guard of the database asks for the approved request at this tier too.
+- **T (a value outside what is allowed):** a key needs a range, checked at each write and each read. A regulatory floor holds as before.
+- **T (a change that reaches back):** a day in the past and an approval after its day are refused. The database compares the day with its own clock.
+- **I:** the row holds the client's id, under the row-level security of the tenant. An address or a name with a space is refused as an id; the guide asks for ids only.
+- **Accepted:** a read that names no client gets the company's value. That is a product's mistake which the platform cannot see (guide §7on).

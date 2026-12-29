@@ -4956,6 +4956,33 @@ An erasure stops at any open hold of the tenant. If your product can tell that a
 
 **4. For the erasures, `checks.retention`:** `keepingCheck(classes, records)`. You name the records that an erasure touches; it is clear only when the time of each is over.
 
+## 7on. A value for one client (minor of `config` and `contracts`; common part C6; R1-D-727)
+
+Migration `config/0017`, which only adds. **No setting uses it until you say so.** If you have none of this, you may take it at once. If you have your own, keep it until after your first go-live, and change over in a pull request of its own.
+
+**1. Allow it for a setting.** Put `client_override: true` (`clientOverride` in a definition) on a key of yours. The registry refuses it unless the key has:
+
+- a range that nobody can pass: a number with `min` and `max`, an enum or a bool;
+- maker-checker (`mc`), so that two people agree to each value.
+
+"Client" is your word: a client, a customer, a lender. Give its id, never a name or an address. For a value of one of your own companies, use the tier `ENTITY`, which you have already.
+
+**2. Set it, from a day on.**
+
+```ts
+const draft = await settings.propose(ctx, key, { tier: "CLIENT", scopeId: clientId }, 20, {
+  effectiveFrom: startOfDay("2027-04-01"), // midnight in India; from `@infrabyx/config/settings`
+  reason: "Agreed with the client",
+});
+await settings.submit(ctx, draft.id); // a second person approves it
+```
+
+Without a day it holds from the approval. A day in the past is refused, and so is an approval after the day. A day is at most 366 days ahead. Run `activateDue`, as for every setting with a first day.
+
+**3. Read it.** `settings.get(ctx, key, { clientId })`. The client's value comes first, then the company's, the tenant's and the default. **A read that names no client never gives a client's value**, so look at each place that reads the key.
+
+**4. A case keeps the value it began with.** Keep the value on the case's row when the case begins. To prove it later, `settings.valueAt(ctx, key, { clientId }, beganAt)` gives the value of that moment with its version and its approval. Do not use it instead of the row: a default that changes with a release of yours is not in the history.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.

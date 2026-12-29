@@ -64,6 +64,13 @@ export interface SettingDef {
   productOverride?: boolean;
   branchOverride?: boolean;
   roleOverride?: boolean;
+  /**
+   * The key may have a value of its own for one client, customer or lender of the tenant (CLIENT, between UNIT and
+   * USER; common part C6). Declared per key (`client_override` in settings-tree.yaml); off by default. Only for a key
+   * with a range that no tier can pass (a number with `min` and `max`, an enum or a bool) and with maker-checker
+   * (`mc`), so that two people agree to each value.
+   */
+  clientOverride?: boolean;
   /** Roles that may change; "self" = the owning user; "pipeline"/"system" = no human writes. */
   change: readonly string[];
   /**
@@ -169,6 +176,8 @@ export interface ResolutionScope {
   roleIds?: readonly string[];
   /** Organisation units, outermost first; an inner unit overrides an outer one. */
   unitIds?: readonly string[];
+  /** The client, customer or lender the read is for, by id; CLIENT values apply only when given. */
+  clientId?: string;
   userId?: string;
 }
 
