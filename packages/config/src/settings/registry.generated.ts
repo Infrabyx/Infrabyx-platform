@@ -6631,12 +6631,85 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "key": "pol.grievance.intermediary_resolve_days",
     "tier": "PLATFORM",
     "type": "int",
-    "default": 15,
+    "default": 7,
     "locked": true,
     "userOverride": false,
     "change": [],
     "mc": false,
-    "source": "IPB-05 §05.5"
+    "source": "IPB-05 §05.5; PR-091"
+  },
+  {
+    "key": "pol.grievance.intermediary_removal_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 36,
+    "locked": true,
+    "userOverride": false,
+    "change": [],
+    "mc": false,
+    "source": "IPB-05 §05.5; PR-091"
+  },
+  {
+    "key": "pol.grievance.intermediary_order_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 3,
+    "min": 1,
+    "locked": false,
+    "tighten": "max",
+    "userOverride": false,
+    "change": [
+      "PLT_LEGAL_REVIEWER"
+    ],
+    "mc": "R2",
+    "class": "REGULATORY_FLOOR",
+    "citation": {
+      "instrumentRef": "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+      "section": "Rule 3(1)(d)"
+    },
+    "lawLines": [
+      {
+        "from": "2026-02-20",
+        "value": 3,
+        "citation": {
+          "instrumentRef": "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+          "section": "Rule 3(1)(d)"
+        }
+      }
+    ],
+    "source": "Owner answer #395; PR-091",
+    "note": "Hours to act on an order of a court or a notice of the government. [VERIFY: counsel]"
+  },
+  {
+    "key": "pol.grievance.intermediary_urgent_removal_hours",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 2,
+    "min": 1,
+    "locked": false,
+    "tighten": "max",
+    "userOverride": false,
+    "change": [
+      "PLT_LEGAL_REVIEWER"
+    ],
+    "mc": "R2",
+    "class": "REGULATORY_FLOOR",
+    "citation": {
+      "instrumentRef": "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+      "section": "Rule 3(2)(b)"
+    },
+    "lawLines": [
+      {
+        "from": "2026-02-20",
+        "value": 2,
+        "citation": {
+          "instrumentRef": "IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended by G.S.R. 120(E) of 10 Feb 2026",
+          "section": "Rule 3(2)(b)"
+        }
+      }
+    ],
+    "source": "Owner answer #395; PR-091",
+    "note": "Hours to act on a complaint about private pictures. [VERIFY: counsel]"
   },
   {
     "key": "pol.dpa.exit_assistance_days",
@@ -8166,6 +8239,9 @@ export type SettingValueMap = {
   "pol.grievance.resolve_days": number;
   "pol.grievance.intermediary_ack_hours": number;
   "pol.grievance.intermediary_resolve_days": number;
+  "pol.grievance.intermediary_removal_hours": number;
+  "pol.grievance.intermediary_order_hours": number;
+  "pol.grievance.intermediary_urgent_removal_hours": number;
   "pol.dpa.exit_assistance_days": number;
   "pol.dpa.subprocessor_notice_days": number;
   "pol.vdp.bounty": "none" | "discretionary" | "programme_url";

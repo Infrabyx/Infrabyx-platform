@@ -56,6 +56,15 @@ function run(image) {
   return id;
 }
 
+/** Run a line of JavaScript inside the container: Node.js is the only program there. */
+const inside = (id, script) => docker("exec", id, "node", "-e", script);
+
+const LEAN = `const fs=require("node:fs");
+const n=(fs.readFileSync("/var/lib/dpkg/status","utf8").match(/^Package: /gm)??[]).length;
+const p=["sh","bash","dash","perl","apt","apt-get","dpkg","npm","corepack"]
+  .filter((x)=>["/bin","/usr/bin","/usr/sbin","/usr/local/bin"].some((d)=>fs.existsSync(d+"/"+x)));
+console.log(n+" packages, "+p.length+" programs")`;
+
 /** GET a path from inside the container (no published port needed). */
 const probe = (id, path) =>
   docker(
@@ -107,12 +116,14 @@ describe.skipIf(images.length === 0)("@IPB-01-AT-15 container hardening", () => 
         }
         expect(live).toBe('200 {"status":"up"}');
         expect(probe(id, "/health/ready")).toMatch(/^503 .*"status":"down"/);
-        expect(docker("exec", id, "id", "-u")).toBe("10001");
+        expect(inside(id, "console.log(process.getuid())")).toBe("10001");
         expect(docker("exec", id, "node", "-e", TEMPORAL)).toMatch(/^[01]$/);
         expect(() =>
           docker("exec", id, "node", "-e", "require('node:fs').writeFileSync('/app/x', '')"),
         ).toThrow();
-        expect(() => docker("exec", id, "touch", "/etc/x")).toThrow();
+        expect(() => inside(id, "require('node:fs').writeFileSync('/etc/x', '')")).toThrow();
+        // Node.js and six Debian packages, and no shell or package manager to misuse (PR-LD-63).
+        expect(inside(id, LEAN)).toBe("6 packages, 0 programs");
         // The image's own HEALTHCHECK agrees.
         let health = "";
         for (let i = 0; i < 90 && health !== "healthy"; i++) {
@@ -163,7 +174,8 @@ describe.skipIf(!agentImage)("@IPB-01-AT-15 container hardening: the TallyPrime 
       health = docker("inspect", id, "--format", "{{.State.Health.Status}}");
     }
     expect(health).toBe("healthy");
-    expect(docker("exec", id, "id", "-u")).toBe("10001");
+    expect(inside(id, "console.log(process.getuid())")).toBe("10001");
+    expect(inside(id, LEAN)).toBe("6 packages, 0 programs");
     // No socket in LISTEN (state 0A) in the container's network namespace.
     const listening = docker(
       "exec",

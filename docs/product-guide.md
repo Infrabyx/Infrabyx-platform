@@ -4903,6 +4903,53 @@ A security update. No migration, no setting, no change in your code. Take it soo
 - **If you list a `@temporalio/*` package yourself,** raise it to 1.28.0 at the same time. Two versions in one process do not work together.
 - **Your image scan will stop on `aws-smithy-json` (CVE-2026-18140, HIGH) unless you change the image.** It stands in the lock file of Rust sources that come with the package, `core-bridge/sdk-core`, and is not in the program that runs. Copy `infra/docker/temporal-lean.sh` and call it after `pnpm deploy`, as the three Dockerfiles of the platform do. It takes the sources and the builds for other systems out (about 100 MB) and keeps the lock file of the program for the scanner. No waiver is needed.
 
+## 7os. Seven days, 36 hours, 3 hours and 2 hours for complaints about content (minor of `config`; PR-LD-60; R1-D-732, R1-D-737)
+
+For every product in which people publish something that others see. No migration.
+
+- `pol.grievance.intermediary_resolve_days` is 7, no longer 15. It is locked, so no tenant can change it.
+- New: `pol.grievance.intermediary_removal_hours`, 36, locked. It is for a complaint that asks to remove something, except on the grounds that the rule leaves out.
+- `pol.grievance.intermediary_ack_hours` stays at 24.
+- **Read both keys and write no number of your own.** Then change what you tell people: your grievance policy and your terms still say 15 days and 72 hours if you took the wording of the Standard (PR-091).
+- **Complaints that are open now:** work out their last day again when you take this release.
+- The source is rule 3(2)(a)(i) of the IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, as amended from 20 February 2026 by G.S.R. 120(E) of 10 February 2026.
+- **The same notification shortens two more periods** (question #395), each with a key:
+
+  | Key                                               | Hours | For                                                                     |
+  | ------------------------------------------------- | ----- | ----------------------------------------------------------------------- |
+  | `pol.grievance.intermediary_order_hours`          | 3     | An order of a court or a notice of the government, rule 3(1)(d); was 36 |
+  | `pol.grievance.intermediary_urgent_removal_hours` | 2     | A complaint about private pictures, rule 3(2)(b); was 24                |
+
+  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[VERIFY: counsel]`.
+
+- **When a law changes, the key gets one more line** with its first day, and you take a release. The registry answers with the line in force on that day in India, so you change no code. For a key of your own use `lawLines` in place of `default`, `citation` and `floor`.
+
+## 7ot. A PDF whose own number read as an Aadhaar number (patch of `export`; PR-LD-62; R1-D-733)
+
+Nothing to change in your code, no migration.
+
+- The number of a PDF comes from its content. In about 1 of 200 files a part of it read as an Aadhaar number or a Virtual ID, and `findAadhaarLike` refused the file. Such a number is now passed over for the next one. The same content still gives the same file.
+- The title had the same fault: a title such as `File 17` stands in the file as a code of digits. Where that code reads as a number of a person, it is now written in short pieces. Every reader shows the same title.
+- **A file that was refused before can now be made.** Files that were not refused keep their bytes. The bytes of the others change, so a checksum that you stored for one of them no longer fits a file that you make again.
+- A real number in the text of a title is found as before.
+
+## 7ou. Images without a shell, with the tested versions (`infra/docker`; PR-LD-63; R1-D-734)
+
+No package, no migration, no setting. Copy these files again: `infra/docker/{node,next}/Dockerfile`, `lean-root.sh`, `temporal-lean.sh`, `trivyignore.yaml` and `image.e2e.test.mjs`, and `scripts/dockerfile-pins.mjs` if you use it. Then build and test every image. A product that already goes live soon may do this after its go-live.
+
+- **What an image holds now:** Node.js, your app and six Debian packages (`base-files`, `gcc-12-base`, `libc6`, `libgcc-s1`, `libstdc++6`, `tzdata`) in place of 88. The last stage starts `FROM scratch`, so what was left out is not in a lower layer either.
+- **Seven waivers go:** the ones for gzip, libacl1, systemd, ncurses, Perl, zlib and dpkg. Delete them from your own list too. The one for glibc (CVE-2026-146838) stays, with its own end. The part of glibc that it is about, `CP1255.so`, is no longer in the image.
+- **The versions are the ones you tested.** `pnpm deploy --legacy` did not read the lock file and looked the versions up anew. `--config.inject-workspace-packages=true` takes them from `pnpm-lock.yaml`. You need to change nothing in `pnpm-workspace.yaml`.
+- **Your app needs a library of the system?** The build stops and names it. Add its Debian package to `KEEP` in `lean-root.sh`, and pin it in `debian-fixes.sh` when it has a fix.
+- **Your app starts a program (`child_process`)?** It is not there. Look for this before you change over: `grep -rn child_process apps packages`.
+
+**Nobody can open a shell in such an image**, not you and not an intruder. `docker exec … sh`, `kubectl exec … -- sh`, a `CMD-SHELL` health check, and a `preStop` with `sleep` no longer work. Use instead:
+
+- One line of Node.js: `kubectl exec <pod> -- node -e "console.log(process.getuid(), process.version)"`. A health check is `["CMD", "node", "/app/healthcheck.mjs"]`.
+- A second container beside the running one, with the tools in it: `kubectl debug -it <pod> --image=<an image with tools, by digest> --target=<container> --profile=restricted`. The files of the app are under `/proc/1/root/app`. The second container has to run as user 10001 too. Locally: `docker run --rm -it --pid=container:<id> --network=container:<id> --user 10001 <image> bash`.
+- A wait before the end: `lifecycle.preStop.sleep.seconds` of Kubernetes (from 1.30), which needs no program.
+- Who may do this in production is an access right of its own. Give `pods/exec` and `pods/ephemeralcontainers` to nobody by default.
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
