@@ -4822,6 +4822,25 @@ import { REQUEST_EVENTS, requestIdempotencyKey, requestSubject } from "@infrabyx
 - **These events are not in `LOAN_EVENTS` or `GRIEVANCE_EVENTS`,** so a `switch` over those stays complete.
 - **Tests:** `lspRequestEvent` of `testing`, and `takeRequest`, `answerRequest` and `requestOutbox` of `FakeLender`.
 
+## 7ww. Signed transfer messages, and a charge that the lender posts later (PR-073, #379; R1-D-701)
+
+Minor of `contracts` and `fakes`; `testing` has the contract case. No migration, no setting. Finbyx sends these messages, Udofin receives them.
+
+**Change on the same day in Finbyx and Udofin:** `LoanTransferred` and `ServicerChanged` are now in `REGULATED_MESSAGE_EVENTS`.
+
+1. **Finbyx signs them** with `signRegulatedMessage`, as it does `LoanDisbursed`, and sends the signature in `X-Infrabyx-JWS`.
+2. **Udofin refuses one without a signature that verifies** (`isRegulatedMessage(type)` now answers true). They tell a borrower whom to pay from now on, and a false one would send the money elsewhere. If Udofin keeps an own list of signed messages, add the three names there.
+
+**New: `ChargePosted`,** for a charge outside a returned payment, such as the fee for a legal notice. It is signed too.
+
+3. **It tells of a charge and does nothing more.** It moves no money and is no permission to collect. Udofin starts no payment, mandate or reminder from it. What is payable comes from the schedule and from `position`.
+4. **It is off until a lender uses it:** nothing in the platform sends it. Finbyx builds its sending behind a switch for each lender, with the default "off".
+5. **The fields:** `charge_id`, `version`, `status`, `code`, `amount_paise` (without tax), `tax_paise`, `charged_on`, `clause_ref` (the clause that allows it), `notice_ref` (how the lender told the borrower) and `posted_at` are required. Optional: `text` for the borrower, `in_kfs`, `kfs_charge_ref`, `reason_code`, `position`.
+6. **A change or a reversal is a higher `version`** of the same `charge_id`; the key is both together. A reversal has `status: "REVERSED"` and repeats the amounts that it takes back. Keep every version, show the highest one, and do not depend on the order in which they arrive.
+7. **Show it with its reason** before the borrower is asked for the money: the text, the clause, the date and the notice. If `in_kfs` is not `true`, say that the Key Facts Statement did not name it.
+8. **The charge of a returned payment** stays in `PaymentBounced.charges`. A lender that sends both puts the same `charge_id` there, and Udofin shows the charge once.
+9. **Test** with `FakeLender.loanEvent("ChargePosted", loanId)`, and with `{ charge_id, version: 2, status: "REVERSED" }` to take it back.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
@@ -6609,8 +6628,7 @@ No migration, no setting. Udofin receives most of these; Finbyx sends them.
 2. **Money is integer paise.** Udofin's interim events use decimal strings: convert them when you change over.
 3. **Show the lender's figures as they come.** Do not add them up. `position` has its own `as_of`: show that time beside it.
    `settles[].settled` is the lender's statement that an instalment is paid.
-4. **A payment instruction moves money.** `LoanTransferred` need not be signed. Show its `payment_instruction` to a
-   borrower only when the message has a signature that verified; otherwise ask the lender.
+4. **A payment instruction moves money,** so `LoanTransferred` and `ServicerChanged` are signed messages (R1-D-701). See §7ww.
 5. **The interest certificate** is signed. It names the document and lists in `contains` what the certificate states. Read
    the amounts from the document, after checking its hash. A higher `version` replaces the earlier one.
 6. **Open codes.** `closure_type`, `reason_code`, `asset_class`, `rail` and others accept any upper-case code. The exported

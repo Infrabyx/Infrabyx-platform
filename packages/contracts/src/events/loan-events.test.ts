@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   COLLECTION_CONTACT_PURPOSES,
   LOAN_EVENTS,
+  LoanCharge,
   LoanPayable,
   RE_CUSTOMER_DOCUMENT_TYPES,
   RE_SERVICING_DOCUMENT_TYPES,
@@ -175,6 +176,40 @@ const CASES: Record<
     { ...loan, change_id: "chg_1", servicer: "re_3", effective_date: day },
     [{ servicer: "New Servicer Ltd" }],
   ],
+  ChargePosted: [
+    "servicing",
+    "charge_id=chr_1|version=1",
+    {
+      ...loan,
+      charge_id: "chr_1",
+      version: 1,
+      status: "POSTED",
+      code: "LEGAL_CHARGE",
+      amount_paise: 50_000,
+      tax_paise: 9_000,
+      charged_on: day,
+      clause_ref: "Clause 9.4 (b)",
+      notice_ref: "ntc_1",
+      text: "Fee of the notice of 1 December.",
+      in_kfs: true,
+      kfs_charge_ref: "kfc_4",
+      posted_at: at,
+    },
+    [
+      { status: "REVERSED" },
+      { status: "WAIVED" },
+      { version: 0 },
+      { amount_paise: 0 },
+      { amount_paise: 500.5 },
+      { tax_paise: undefined },
+      { clause_ref: undefined },
+      { clause_ref: "https://pay.example.in/now" },
+      { notice_ref: undefined },
+      { in_kfs: false },
+      { text: "Call 9876543210 to pay" },
+      { text: "Pay at upi://pay?pa=x" },
+    ],
+  ],
   RiskSignalRaised: [
     "origination",
     "signal_id=sig_1",
@@ -330,9 +365,25 @@ describe("the lender's events on a booked loan (R1-D-558)", () => {
       ).toBe(true);
   });
 
-  it("only the interest certificate is a regulated message (§3.6)", () => {
+  it("a reversal is a higher version of the same charge, with a key of its own (PR-073)", () => {
+    const [, first, posted] = CASES.ChargePosted;
+    const back = { ...posted, version: 2, status: "REVERSED", reason_code: "WAIVER" };
+    expect(LOAN_EVENTS.ChargePosted.schema.safeParse(back).success).toBe(true);
+    expect(loanEventIdempotencyKey("ChargePosted", back)).toBe("charge_id=chr_1|version=2");
+    expect(loanEventIdempotencyKey("ChargePosted", posted)).toBe(first);
+    expect(
+      LoanCharge.safeParse({ code: "BOUNCE_CHARGE", amount_paise: 1, charge_id: "chr_1" }).success,
+    ).toBe(true);
+  });
+
+  it("the certificate, the two transfers and a charge are regulated messages (§3.6, PR-073)", () => {
     const signed = Object.entries(LOAN_EVENTS).filter(([, s]) => s.regulated);
-    expect(signed.map(([n]) => n)).toEqual(["InterestCertificateIssued"]);
+    expect(signed.map(([n]) => n).sort()).toEqual([
+      "ChargePosted",
+      "InterestCertificateIssued",
+      "LoanTransferred",
+      "ServicerChanged",
+    ]);
   });
 
   it("an LSP sends three of them, the lender the rest", () => {
