@@ -4197,3 +4197,10 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (one more copy of a regulated file):** it is written as the signed file is: `REGULATED`, under the tenant's key when the product names it, and never logged.
 - **D (a product asks again and again):** each call writes a file that is locked for years. The guide says to call once after each signature.
 - **Accepted:** the names in the certificates are not checked against the signers' names. The product does that with `signerCertificate.subjectCommonName`.
+
+### 3.396 The two messages of the directory of professionals (PR-OH-48, part 1; R1-D-719)
+
+- **I (a professional's address and telephone number reach a product that has no use for them):** the class is `CONFIDENTIAL`, and §6.29 names the receivers. The shape has no field for an Aadhaar number or a PAN and refuses them inside a text.
+- **I (why somebody was suspended becomes known):** one of four classes and no words.
+- **T (an old entry opens a suspended person again):** the highest `version` counts, and only a higher one opens the entry.
+- **E:** neither message gives a product a right in another. That waits for question #391.

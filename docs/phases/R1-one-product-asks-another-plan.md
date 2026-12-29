@@ -1,12 +1,12 @@
 # Plan: how one product asks another (PR-OH-48)
 
-Asked for by the owner on 29 December 2026. **Nothing is built yet.** Part 2 gives one product rights in another, so it waits for the answer to question #391. Part 1 gives nobody a right.
+Asked for by the owner on 29 December 2026. **Part 1 is built** (R1-D-719): it gives nobody a right. **Part 2 is not:** it gives one product rights in another, so it waits for the answer to question #391.
 
 ## What the specification says already
 
 - §3.6: machines sign in with OAuth client credentials, by a certificate or by a signed assertion (`private_key_jwt`, RFC 7523). A token lives for at most 10 minutes and is meant for one receiver.
 - §4.2: one client for each product, counterparty, environment and purpose, with an owner, scopes, a link that authorises it and an end. When the link ends, the client is off.
-- §4.5: the right `directory.professional:read` exists. It is given to Finbyx RS and Udolex. LawDocs gets the two messages by an amendment, but not this right.
+- §4.5: the right `directory.professional:read` exists. It is given to Finbyx RS and Udolex, and since version 1.2 to LawDocs on the same terms. The rows of the two calls in §6.29 still name Finbyx RS, Udolex and the group's own tools only.
 
 Today `issueToken` works for a product's own client with a shared secret, and a token says nothing about a purpose or a company. That is not enough to ask another product.
 
@@ -19,6 +19,7 @@ Today `issueToken` works for a product's own client with a shared secret, and a 
 | `ProfessionalEmpanelled` | `professional_id`, `version` (counts up from 1); the fields of BCI Rule 36: name, address, telephone, e-mail, enrolment number, State Bar Council, date of enrolment, qualifications, practice areas; `courts`, `languages`, `equator_neutral` | (`professional_id`, `version`)        |
 | `ProfessionalSuspended`  | `professional_id`, `suspension_seq` (counts up from 1), `reason_class`, `effective_at`                                                                                                                                                         | (`professional_id`, `suspension_seq`) |
 
+- Operations Hub counts ten fields of an advocate. The tenth, "place of practice", is not in §6.29, and its place in the Schedule to Rule 36 is not verified. It is left out until the owner answers question #392; a field can be added later without harm, but not taken away.
 - `reason_class` is one of `SUSPENSION`, `REMOVAL`, `DISCIPLINARY_ORDER`, `CERTIFICATE_LAPSED`, the four of §6.29. There is no field for a reason in words, a score or a fee.
 - The first message holds personal data of a professional. It gets the class `CONFIDENTIAL` and goes only to the consumers that §6.29 names.
 - A receiver takes the highest number and leaves an older message alone. After a suspension, only a new `ProfessionalEmpanelled` with a higher version opens the entry again.
@@ -38,7 +39,7 @@ Today `issueToken` works for a product's own client with a shared secret, and a 
 
 1. The signed assertion as the way to sign in: a new use of ES256, which is approved for other uses.
 2. The link for each company, made by two people, for at most 90 days.
-3. Which products get `directory.professional:read`. If LawDocs is one of them, §4.5 needs its name (a request for the next version of the specification).
+3. Which products get `directory.professional:read` now. The specification allows Finbyx, Udolex and LawDocs (§4.5).
 
 ## Size
 
