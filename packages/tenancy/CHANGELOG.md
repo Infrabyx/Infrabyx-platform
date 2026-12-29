@@ -1,5 +1,24 @@
 # @infrabyx/tenancy
 
+## 1.60.0
+
+### Minor Changes
+
+- 6cae50e: A product can name roles of its own that may ask for and approve the erasure of one account (PR-UDF-170, R1-D-711): `tenancy.erasure_names_role(role, asks, approves, why)` in a migration of the product. Two different people, a role held before the request and a fresh sign-in stay. Lists of accounts, files and workspaces know no such role. Nothing changes for a product that names none, and no erasure is turned on. Migration `tenancy/0056`.
+- 34fefd7: A job of the platform for a whole tenant sees the rows of every branch (PR-FBX-117, R1-D-721). `exportWorkerContext`, `TenantSweep.tenantContext` and `timerContext` had no branch, so the database hid every row of a table that is scoped by branch: an archive ended without those rows, a sweep found nothing, and a timer's handler took its record for gone, all without an error. An export that a mapped table is hidden from by branch now fails with `IPB-EXP-003` and the reason `export_rows_hidden`. **Before you install it:** a sweep that found nothing until now will find its backlog; look at what it does first. An archive made before is not complete and must be made again.
+
+### Patch Changes
+
+- Updated dependencies [5bab80e]
+- Updated dependencies [5bab80e]
+- Updated dependencies [bf37f1e]
+- Updated dependencies [6c79074]
+- Updated dependencies [282f5f2]
+- Updated dependencies [b5977d6]
+  - @infrabyx/contracts@1.114.0
+  - @infrabyx/config@1.53.0
+  - @infrabyx/crypto@1.26.0
+
 ## 1.59.2
 
 ### Patch Changes
