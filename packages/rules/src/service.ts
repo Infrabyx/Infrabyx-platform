@@ -51,6 +51,7 @@ import {
   REVEAL_PURPOSE_CODES,
   REVEAL_PURPOSE_MAX,
   REVEAL_PURPOSE_MIN,
+  ROW_REVIEW_MAX_DAYS,
   RuleSetKey,
   ruleParameterValueError,
 } from "@infrabyx/contracts/ports";
@@ -158,6 +159,8 @@ export interface RulesServiceOptions {
   celMaxCost?: number;
   /** `rules.eval.timeout_ms` (default 50). */
   evalTimeoutMs?: number;
+  /** The longest life of one row review, in days (PR-LD-58): shorter than `ROW_REVIEW_MAX_DAYS`, never longer. */
+  rowReviewMaxDays?: number;
   /** Override the engine adapters (tests). Drafts compile on every validator. */
   engines?: { primary: InProcessRuleEngine; validators?: readonly RuleEngine[] };
   outbox?: OutboxWriter;
@@ -371,6 +374,7 @@ export class RulesService implements RulesPort {
   private readonly primary: InProcessRuleEngine;
   private readonly validators: readonly RuleEngine[];
   private readonly timeoutMs: number;
+  private readonly reviewDays: number;
   private readonly celMaxCost: number;
   private readonly cache = new Map<string, Promise<CompiledRuleSet>>();
   /** Grants this instance issued, keyed by the grant object itself (R1-D-173). */
@@ -385,6 +389,13 @@ export class RulesService implements RulesPort {
     this.o = opts;
     this.celMaxCost = opts.celMaxCost ?? 10_000;
     this.timeoutMs = opts.evalTimeoutMs ?? 50;
+    this.reviewDays = opts.rowReviewMaxDays ?? ROW_REVIEW_MAX_DAYS;
+    if (
+      !Number.isInteger(this.reviewDays) ||
+      this.reviewDays < 1 ||
+      this.reviewDays > ROW_REVIEW_MAX_DAYS
+    )
+      throw new RangeError(`rowReviewMaxDays is a whole number from 1 to ${ROW_REVIEW_MAX_DAYS}`);
     const limits = { maxAstNodes: this.celMaxCost };
     this.primary = opts.engines?.primary ?? ruleEngine(opts.engine ?? "zen", { limits });
     this.validators =
@@ -761,7 +772,7 @@ export class RulesService implements RulesPort {
           throw new IpbError("IPB-RULE-001", {
             detail: `version ${v.version} has no row ${input.rowId} that takes a review`,
           });
-        const f = reviewFacts(input, await dayNow(tx, SCHEDULE_ZONE));
+        const f = reviewFacts(input, await dayNow(tx, SCHEDULE_ZONE), this.reviewDays);
         const fingerprint = rowFingerprint(v.body, input.rowId);
         const id = newId("rrv");
         const { id: approvalId } = await this.o.approvals.request(tx, {

@@ -87,14 +87,13 @@ function day(name: string, v: unknown): string {
 }
 
 /** The words and days of a review, checked; `today` is the platform's day. */
-export function reviewFacts(m: RowReviewInput, today: string) {
+export function reviewFacts(m: RowReviewInput, today: string, maxDays = ROW_REVIEW_MAX_DAYS) {
   const reviewedOn = day("reviewedOn", m.reviewedOn);
   const goodUntil = day("goodUntil", m.goodUntil);
   const days = (Date.parse(goodUntil) - Date.parse(reviewedOn)) / 86_400_000;
   if (reviewedOn > today) bad("reviewedOn is not in the future");
   if (goodUntil < today) bad("goodUntil has passed");
-  if (days < 0 || days > ROW_REVIEW_MAX_DAYS)
-    bad(`goodUntil is at most ${ROW_REVIEW_MAX_DAYS} days after reviewedOn`);
+  if (days < 0 || days > maxDays) bad(`goodUntil is at most ${maxDays} days after reviewedOn`);
   return {
     reviewer: line("reviewer", m.reviewer, 200),
     qualification: line("qualification", m.qualification, 200),

@@ -309,6 +309,18 @@ describe("the review of one row (PR-LD-58)", () => {
       { enrolment: "x".repeat(61) },
     ])
       expect(await code(svc.enterRowReview(maker, { ...m, ...wrong }))).toBe("IPB-RULE-001");
+    // A product can ask for a shorter life, and never for a longer one.
+    const o = {
+      kernel: db.kernel,
+      audit: db.audit,
+      approvals: new ApprovalsEngine({ kernel: db.kernel, audit: db.audit, product: "LD" }),
+      product: "LD",
+    };
+    const short = new RulesService({ ...o, rowReviewMaxDays: 30 });
+    expect(await code(short.enterRowReview(maker, m))).toBe("IPB-RULE-001");
+    expect(await code(short.enterRowReview(maker, { ...m, goodUntil: dayIn(29) }))).toBeNull();
+    for (const rowReviewMaxDays of [0, 367, 1.5])
+      expect(() => new RulesService({ ...o, rowReviewMaxDays })).toThrow(RangeError);
     expect(await code(svc.enterRowReview(other, m))).toBeTruthy();
     expect(await code(svc.rowReviews(other, id))).toBeTruthy();
     const both = body();
