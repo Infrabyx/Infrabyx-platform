@@ -1,5 +1,29 @@
 # @infrabyx/testing
 
+## 1.82.0
+
+### Minor Changes
+
+- e20f497: One product signs in at another and asks about one company (PR-OH-48 part 2, R1-D-738; guide §7ow): `MachineAsker`, `MachineGuard`, `applyKeycloakMachineClient`, `ProductLinks`, `FakeMachineIssuer`. Off (`int.machine_links.enabled`), and for Finbyx and `directory.professional:read` alone. Migration `tenancy/0058`.
+- 3eb1631: `infrabyx-restore-drill` (`@infrabyx/testing/restore-drill`): copy a database and files elsewhere, or look at a restored backup, and compare tables, schema, ledger and files with the time taken. `infrabyx-crowd` (`@infrabyx/testing/crowd`): many visitors at once, measured (common part C2, R1-D-728; guide §7oq).
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/config@1.55.0
+  - @infrabyx/contracts@1.116.0
+  - @infrabyx/tenancy@1.61.0
+  - @infrabyx/crypto@1.28.0
+  - @infrabyx/fakes@1.35.0
+  - @infrabyx/audit@1.17.5
+  - @infrabyx/seed@1.8.7
+
 ## 1.81.0
 
 ### Minor Changes

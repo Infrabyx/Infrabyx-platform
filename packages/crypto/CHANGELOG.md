@@ -1,5 +1,20 @@
 # @infrabyx/crypto
 
+## 1.28.0
+
+### Minor Changes
+
+- e20f497: One product signs in at another and asks about one company (PR-OH-48 part 2, R1-D-738; guide §7ow): `MachineAsker`, `MachineGuard`, `applyKeycloakMachineClient`, `ProductLinks`, `FakeMachineIssuer`. Off (`int.machine_links.enabled`), and for Finbyx and `directory.professional:read` alone. Migration `tenancy/0058`.
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/contracts@1.116.0
+
 ## 1.27.0
 
 ### Minor Changes

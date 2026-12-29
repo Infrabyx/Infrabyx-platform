@@ -1,5 +1,23 @@
 # @infrabyx/export
 
+## 1.33.0
+
+### Minor Changes
+
+- e9049b0: An archive leaves out the rows that its map names, and says how many and why in `rows-left-out.csv` (PR-LD-61, R1-D-735; guide §7ov).
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/contracts@1.116.0
+  - @infrabyx/tenancy@1.61.0
+  - @infrabyx/crypto@1.28.0
+
 ## 1.32.1
 
 ### Patch Changes

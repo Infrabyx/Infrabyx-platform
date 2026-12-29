@@ -1,5 +1,26 @@
 # @infrabyx/trust
 
+## 1.6.0
+
+### Minor Changes
+
+- 3eb1631: `Incidents`: one record of an incident of your own organisation, with its clocks and who was told (common part C4, R1-D-729; guide §7op). Migration `trust/0005`. It sends nothing.
+
+### Patch Changes
+
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [3eb1631]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e9049b0]
+- Updated dependencies [e20f497]
+- Updated dependencies [e9049b0]
+  - @infrabyx/config@1.55.0
+  - @infrabyx/contracts@1.116.0
+  - @infrabyx/tenancy@1.61.0
+  - @infrabyx/crypto@1.28.0
+  - @infrabyx/ai@1.6.5
+
 ## 1.5.4
 
 ### Patch Changes
