@@ -4807,6 +4807,14 @@ select tenancy.erasure_names_role('UDF_DPO', true, true, 'the privacy office ans
 - **To take the name away,** write a new migration with `false, false`. A name that is not there is an error. An open erasure in which such a person took part then stops with `people_changed`.
 - A role of the platform (`ORG_…`, `PLT_…`, `OPS_…`, `AGT_…`, `SVC_…`) cannot be named. If you keep your people outside `tenancy.membership`, your option `people` has to answer with this role and `rolesSince` too.
 
+## 7od. A service that writes letters starts without `lodash` (patch of `connectors`; PR-OH-47; R1-D-713)
+
+No migration, no setting, no change in your code.
+
+- **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
+- **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
+- **Templates and letters are as before.**
+
 ## 7yy. A database address names one server (minor of `config`; PR-LD-55, security; R1-D-706)
 
 **Every product with a database:** what stands behind the "?" of `DB_URL` can no longer choose the server. `pg` obeyed `?host=other.example.org`, while a reader of the setting saw the first server.
@@ -8928,11 +8936,3 @@ const old = await feed.pseudonymOf(ctx, loan.id, { epoch: 1 }); // resolve an ea
   with the platform's epochs.
 - **Adopt:** migrations `tenancy` 0037 and 0038 and `workflow` 0009 (0009 runs outside a transaction and builds an index
   concurrently). No setting or environment variable.
-
-## 7od. A service that writes letters starts without `lodash` (patch of `connectors`; PR-OH-47; R1-D-713)
-
-No migration, no setting, no change in your code.
-
-- **What was wrong:** `@infrabyx/connectors/docgen` loaded a part of `docxtemplater` that needs `lodash`, and nobody listed it. An image that holds only listed packages stopped at its start: "Cannot find module 'lodash'".
-- **Now** the adapter reads the tags of a letter itself. If you added `lodash` for this, take it out.
-- **Templates and letters are as before.**
