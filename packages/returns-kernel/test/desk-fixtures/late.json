@@ -1,0 +1,2244 @@
+[
+ {
+  "asOn": null,
+  "columns": [
+   "Client",
+   "Type",
+   "Return or cycle",
+   "Period or month",
+   "Reference date",
+   "Due date",
+   "Filed or last submission date",
+   "Position",
+   "Days late (to the as-on date where not filed)",
+   "Remarks"
+  ],
+  "rows": [
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "November",
+    "2026-11-09",
+    "2026-11-13",
+    "2026-11-12",
+    "No file for: Equifax",
+    "17",
+    "Not yet submitted to one credit information company"
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "September",
+    "2026-09-16",
+    "2026-09-20",
+    "2026-09-22",
+    "Filed late",
+    "2",
+    ""
+   ],
+   [
+    "Worked Example",
+    "Intimation or statement (RET-M03)",
+    "Statement on change of directors with the certificate of the Managing Director / CEO on fi",
+    "Quarter 2",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-20",
+    "Filed late",
+    "5",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS13",
+    "Quarter 1",
+    "2026-06-30",
+    "2026-07-21",
+    "2026-07-25",
+    "Filed late",
+    "4",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 20",
+    "2026-08-14",
+    "2026-08-19",
+    "2026-08-21",
+    "Filed late",
+    "2",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "September",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-18",
+    "Filed late",
+    "3",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "October",
+    "2026-10-31",
+    "2026-11-15",
+    "",
+    "Not filed (no proof in folder)",
+    "15",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 33",
+    "2026-11-13",
+    "2026-11-18",
+    "",
+    "Not filed (no proof in folder)",
+    "12",
+    ""
+   ]
+  ],
+  "books": [
+   {
+    "kind": "ret",
+    "asOf": "2026-11-30",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "October",
+      "ref": "2026-10-31",
+      "due": "2026-11-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "September",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-18",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 20",
+      "ref": "2026-08-14",
+      "due": "2026-08-19",
+      "filed": "2026-08-21",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 33",
+      "ref": "2026-11-13",
+      "due": "2026-11-18",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS13",
+      "item": "DNBS13 – Overseas Investment Details",
+      "period": "Quarter 1",
+      "ref": "2026-06-30",
+      "due": "2026-07-21",
+      "filed": "2026-07-25",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     }
+    ]
+   },
+   {
+    "kind": "pravaah",
+    "asOf": "2026-11-30",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "DIRQ",
+      "item": "Statement on change of directors with the certificate of the Managing Director / CEO on fit and proper criteria",
+      "period": "Quarter 2",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-20",
+      "status": "Filed late",
+      "remarks": ""
+     }
+    ]
+   },
+   {
+    "kind": "cic",
+    "asOf": "2026-11-30",
+    "lines": [
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "September W2",
+      "ref": "2026-09-16",
+      "due": "2026-09-20",
+      "filed": "2026-09-22",
+      "status": "Filed late",
+      "remarks": "",
+      "subs": [
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-22"
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "November W1",
+      "ref": "2026-11-09",
+      "due": "2026-11-13",
+      "filed": "2026-11-12",
+      "status": "OVERDUE",
+      "remarks": "Not yet submitted to one credit information company",
+      "subs": [
+       "2026-11-12",
+       "2026-11-12",
+       null,
+       "2026-11-12"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "asOn": "2026-08-31",
+  "columns": [
+   "Client",
+   "Type",
+   "Return or cycle",
+   "Period or month",
+   "Reference date",
+   "Due date",
+   "Filed or last submission date",
+   "Position",
+   "Days late (to the as-on date where not filed)",
+   "Remarks"
+  ],
+  "rows": [
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "September",
+    "2026-09-16",
+    "2026-09-20",
+    "2026-09-22",
+    "Filed late",
+    "2",
+    ""
+   ],
+   [
+    "Worked Example",
+    "Intimation or statement (RET-M03)",
+    "Statement on change of directors with the certificate of the Managing Director / CEO on fi",
+    "Quarter 2",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-20",
+    "Filed late",
+    "5",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS13",
+    "Quarter 1",
+    "2026-06-30",
+    "2026-07-21",
+    "2026-07-25",
+    "Filed late",
+    "4",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 20",
+    "2026-08-14",
+    "2026-08-19",
+    "2026-08-21",
+    "Filed late",
+    "2",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "September",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-18",
+    "Filed late",
+    "3",
+    "Filed after the due date – reason recorded"
+   ]
+  ],
+  "books": [
+   {
+    "kind": "ret",
+    "asOf": "2026-08-31",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "September",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-18",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 20",
+      "ref": "2026-08-14",
+      "due": "2026-08-19",
+      "filed": "2026-08-21",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS13",
+      "item": "DNBS13 – Overseas Investment Details",
+      "period": "Quarter 1",
+      "ref": "2026-06-30",
+      "due": "2026-07-21",
+      "filed": "2026-07-25",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     }
+    ]
+   },
+   {
+    "kind": "pravaah",
+    "asOf": "2026-08-31",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "DIRQ",
+      "item": "Statement on change of directors with the certificate of the Managing Director / CEO on fit and proper criteria",
+      "period": "Quarter 2",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-20",
+      "status": "Filed late",
+      "remarks": ""
+     }
+    ]
+   },
+   {
+    "kind": "cic",
+    "asOf": "2026-08-31",
+    "lines": [
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "September W2",
+      "ref": "2026-09-16",
+      "due": "2026-09-20",
+      "filed": "2026-09-22",
+      "status": "Filed late",
+      "remarks": "",
+      "subs": [
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-22"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "asOn": "2027-03-31",
+  "columns": [
+   "Client",
+   "Type",
+   "Return or cycle",
+   "Period or month",
+   "Reference date",
+   "Due date",
+   "Filed or last submission date",
+   "Position",
+   "Days late (to the as-on date where not filed)",
+   "Remarks"
+  ],
+  "rows": [
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "November",
+    "2026-11-09",
+    "2026-11-13",
+    "2026-11-12",
+    "No file for: Equifax",
+    "138",
+    "Not yet submitted to one credit information company"
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "ME",
+    "November",
+    "2026-11-30",
+    "2026-12-05",
+    "",
+    "No file in folder",
+    "116",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "December",
+    "2026-12-09",
+    "2026-12-13",
+    "",
+    "No file in folder",
+    "108",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W2",
+    "December",
+    "2026-12-16",
+    "2026-12-20",
+    "",
+    "No file in folder",
+    "101",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W3",
+    "December",
+    "2026-12-23",
+    "2026-12-27",
+    "",
+    "No file in folder",
+    "94",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "ME",
+    "December",
+    "2026-12-31",
+    "2027-01-05",
+    "",
+    "No file in folder",
+    "85",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "January",
+    "2027-01-09",
+    "2027-01-13",
+    "",
+    "No file in folder",
+    "77",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W2",
+    "January",
+    "2027-01-16",
+    "2027-01-20",
+    "",
+    "No file in folder",
+    "70",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W3",
+    "January",
+    "2027-01-23",
+    "2027-01-27",
+    "",
+    "No file in folder",
+    "63",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "ME",
+    "January",
+    "2027-01-31",
+    "2027-02-05",
+    "",
+    "No file in folder",
+    "54",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "February",
+    "2027-02-09",
+    "2027-02-13",
+    "",
+    "No file in folder",
+    "46",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W2",
+    "February",
+    "2027-02-16",
+    "2027-02-20",
+    "",
+    "No file in folder",
+    "39",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W3",
+    "February",
+    "2027-02-23",
+    "2027-02-27",
+    "",
+    "No file in folder",
+    "32",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "ME",
+    "February",
+    "2027-02-28",
+    "2027-03-05",
+    "",
+    "No file in folder",
+    "26",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W1",
+    "March",
+    "2027-03-09",
+    "2027-03-13",
+    "",
+    "No file in folder",
+    "18",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W2",
+    "March",
+    "2027-03-16",
+    "2027-03-20",
+    "",
+    "No file in folder",
+    "11",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Commercial",
+    "W3",
+    "March",
+    "2027-03-23",
+    "2027-03-27",
+    "",
+    "No file in folder",
+    "4",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "September",
+    "2026-09-16",
+    "2026-09-20",
+    "2026-09-22",
+    "Filed late",
+    "2",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "ME",
+    "November",
+    "2026-11-30",
+    "2026-12-05",
+    "",
+    "No file in folder",
+    "116",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W1",
+    "December",
+    "2026-12-09",
+    "2026-12-13",
+    "",
+    "No file in folder",
+    "108",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "December",
+    "2026-12-16",
+    "2026-12-20",
+    "",
+    "No file in folder",
+    "101",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W3",
+    "December",
+    "2026-12-23",
+    "2026-12-27",
+    "",
+    "No file in folder",
+    "94",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "ME",
+    "December",
+    "2026-12-31",
+    "2027-01-05",
+    "",
+    "No file in folder",
+    "85",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W1",
+    "January",
+    "2027-01-09",
+    "2027-01-13",
+    "",
+    "No file in folder",
+    "77",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "January",
+    "2027-01-16",
+    "2027-01-20",
+    "",
+    "No file in folder",
+    "70",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W3",
+    "January",
+    "2027-01-23",
+    "2027-01-27",
+    "",
+    "No file in folder",
+    "63",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "ME",
+    "January",
+    "2027-01-31",
+    "2027-02-05",
+    "",
+    "No file in folder",
+    "54",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W1",
+    "February",
+    "2027-02-09",
+    "2027-02-13",
+    "",
+    "No file in folder",
+    "46",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "February",
+    "2027-02-16",
+    "2027-02-20",
+    "",
+    "No file in folder",
+    "39",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W3",
+    "February",
+    "2027-02-23",
+    "2027-02-27",
+    "",
+    "No file in folder",
+    "32",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "ME",
+    "February",
+    "2027-02-28",
+    "2027-03-05",
+    "",
+    "No file in folder",
+    "26",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W1",
+    "March",
+    "2027-03-09",
+    "2027-03-13",
+    "",
+    "No file in folder",
+    "18",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W2",
+    "March",
+    "2027-03-16",
+    "2027-03-20",
+    "",
+    "No file in folder",
+    "11",
+    ""
+   ],
+   [
+    "Worked Example",
+    "CIC Consumer",
+    "W3",
+    "March",
+    "2027-03-23",
+    "2027-03-27",
+    "",
+    "No file in folder",
+    "4",
+    ""
+   ],
+   [
+    "Worked Example",
+    "Intimation or statement (RET-M03)",
+    "Statement on change of directors with the certificate of the Managing Director / CEO on fi",
+    "Quarter 2",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-20",
+    "Filed late",
+    "5",
+    ""
+   ],
+   [
+    "Worked Example",
+    "Intimation or statement (RET-M03)",
+    "Statement on change of directors with the certificate of the Managing Director / CEO on fi",
+    "Quarter 3",
+    "2026-12-31",
+    "2027-01-15",
+    "",
+    "Not in folder - confirm with client",
+    "",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS13",
+    "Quarter 1",
+    "2026-06-30",
+    "2026-07-21",
+    "2026-07-25",
+    "Filed late",
+    "4",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 20",
+    "2026-08-14",
+    "2026-08-19",
+    "2026-08-21",
+    "Filed late",
+    "2",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "September",
+    "2026-09-30",
+    "2026-10-15",
+    "2026-10-18",
+    "Filed late",
+    "3",
+    "Filed after the due date – reason recorded"
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "October",
+    "2026-10-31",
+    "2026-11-15",
+    "",
+    "Not filed (no proof in folder)",
+    "136",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 33",
+    "2026-11-13",
+    "2026-11-18",
+    "",
+    "Not filed (no proof in folder)",
+    "133",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 35",
+    "2026-11-27",
+    "2026-12-02",
+    "",
+    "Not filed (no proof in folder)",
+    "119",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "November",
+    "2026-11-30",
+    "2026-12-15",
+    "",
+    "Not filed (no proof in folder)",
+    "106",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "November",
+    "2026-11-30",
+    "2026-12-15",
+    "",
+    "Not filed (no proof in folder)",
+    "106",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 36",
+    "2026-12-04",
+    "2026-12-09",
+    "",
+    "Not filed (no proof in folder)",
+    "112",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 37",
+    "2026-12-11",
+    "2026-12-16",
+    "",
+    "Not filed (no proof in folder)",
+    "105",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 38",
+    "2026-12-18",
+    "2026-12-23",
+    "",
+    "Not filed (no proof in folder)",
+    "98",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 39",
+    "2026-12-24",
+    "2026-12-30",
+    "",
+    "Not filed (no proof in folder)",
+    "91",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS02",
+    "Quarter 3",
+    "2026-12-31",
+    "2027-01-21",
+    "",
+    "Not filed (no proof in folder)",
+    "69",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04A",
+    "Quarter 3",
+    "2026-12-31",
+    "2027-01-21",
+    "",
+    "Not filed (no proof in folder)",
+    "69",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "December",
+    "2026-12-31",
+    "2027-01-15",
+    "",
+    "Not filed (no proof in folder)",
+    "75",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "December",
+    "2026-12-31",
+    "2027-01-15",
+    "",
+    "Not filed (no proof in folder)",
+    "75",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS13",
+    "Quarter 3",
+    "2026-12-31",
+    "2027-01-21",
+    "",
+    "Not filed (no proof in folder)",
+    "69",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "Fraud Monitoring Return 4 (FMR4 / RBR)",
+    "Quarter 3",
+    "2026-12-31",
+    "2027-01-15",
+    "",
+    "Not filed (no proof in folder)",
+    "75",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 40",
+    "2027-01-01",
+    "2027-01-06",
+    "",
+    "Not filed (no proof in folder)",
+    "84",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 41",
+    "2027-01-08",
+    "2027-01-13",
+    "",
+    "Not filed (no proof in folder)",
+    "77",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 42",
+    "2027-01-15",
+    "2027-01-20",
+    "",
+    "Not filed (no proof in folder)",
+    "70",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 43",
+    "2027-01-22",
+    "2027-01-27",
+    "",
+    "Not filed (no proof in folder)",
+    "63",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 44",
+    "2027-01-29",
+    "2027-02-03",
+    "",
+    "Not filed (no proof in folder)",
+    "56",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "January",
+    "2027-01-31",
+    "2027-02-15",
+    "",
+    "Not filed (no proof in folder)",
+    "44",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "January",
+    "2027-01-31",
+    "2027-02-15",
+    "",
+    "Not filed (no proof in folder)",
+    "44",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 45",
+    "2027-02-05",
+    "2027-02-10",
+    "",
+    "Not filed (no proof in folder)",
+    "49",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 46",
+    "2027-02-12",
+    "2027-02-17",
+    "",
+    "Not filed (no proof in folder)",
+    "42",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 47",
+    "2027-02-19",
+    "2027-02-24",
+    "",
+    "Not filed (no proof in folder)",
+    "35",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 48",
+    "2027-02-26",
+    "2027-03-03",
+    "",
+    "Not filed (no proof in folder)",
+    "28",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS04B",
+    "February",
+    "2027-02-28",
+    "2027-03-15",
+    "",
+    "Not filed (no proof in folder)",
+    "16",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "CRILC Main",
+    "February",
+    "2027-02-28",
+    "2027-03-15",
+    "",
+    "Not filed (no proof in folder)",
+    "16",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 49",
+    "2027-03-05",
+    "2027-03-10",
+    "",
+    "Not filed (no proof in folder)",
+    "21",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 50",
+    "2027-03-12",
+    "2027-03-17",
+    "",
+    "Not filed (no proof in folder)",
+    "14",
+    ""
+   ],
+   [
+    "Worked Example",
+    "RBI return (CIMS)",
+    "DNBS09",
+    "Week 51",
+    "2027-03-19",
+    "2027-03-24",
+    "",
+    "Not filed (no proof in folder)",
+    "7",
+    ""
+   ]
+  ],
+  "books": [
+   {
+    "kind": "ret",
+    "asOf": "2027-03-31",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "DNBS02",
+      "item": "DNBS02 – Important Financial Parameters",
+      "period": "Quarter 3",
+      "ref": "2026-12-31",
+      "due": "2027-01-21",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04A",
+      "item": "DNBS04A – Short Term Dynamic Liquidity (STDL)",
+      "period": "Quarter 3",
+      "ref": "2026-12-31",
+      "due": "2027-01-21",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "October",
+      "ref": "2026-10-31",
+      "due": "2026-11-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "November",
+      "ref": "2026-11-30",
+      "due": "2026-12-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "December",
+      "ref": "2026-12-31",
+      "due": "2027-01-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "January",
+      "ref": "2027-01-31",
+      "due": "2027-02-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS04B",
+      "item": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+      "period": "February",
+      "ref": "2027-02-28",
+      "due": "2027-03-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "September",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-18",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "November",
+      "ref": "2026-11-30",
+      "due": "2026-12-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "December",
+      "ref": "2026-12-31",
+      "due": "2027-01-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "January",
+      "ref": "2027-01-31",
+      "due": "2027-02-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "CRILC",
+      "item": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+      "period": "February",
+      "ref": "2027-02-28",
+      "due": "2027-03-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 20",
+      "ref": "2026-08-14",
+      "due": "2026-08-19",
+      "filed": "2026-08-21",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 33",
+      "ref": "2026-11-13",
+      "due": "2026-11-18",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 35",
+      "ref": "2026-11-27",
+      "due": "2026-12-02",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 36",
+      "ref": "2026-12-04",
+      "due": "2026-12-09",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 37",
+      "ref": "2026-12-11",
+      "due": "2026-12-16",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 38",
+      "ref": "2026-12-18",
+      "due": "2026-12-23",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 39",
+      "ref": "2026-12-24",
+      "due": "2026-12-30",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 40",
+      "ref": "2027-01-01",
+      "due": "2027-01-06",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 41",
+      "ref": "2027-01-08",
+      "due": "2027-01-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 42",
+      "ref": "2027-01-15",
+      "due": "2027-01-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 43",
+      "ref": "2027-01-22",
+      "due": "2027-01-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 44",
+      "ref": "2027-01-29",
+      "due": "2027-02-03",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 45",
+      "ref": "2027-02-05",
+      "due": "2027-02-10",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 46",
+      "ref": "2027-02-12",
+      "due": "2027-02-17",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 47",
+      "ref": "2027-02-19",
+      "due": "2027-02-24",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 48",
+      "ref": "2027-02-26",
+      "due": "2027-03-03",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 49",
+      "ref": "2027-03-05",
+      "due": "2027-03-10",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 50",
+      "ref": "2027-03-12",
+      "due": "2027-03-17",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS09",
+      "item": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+      "period": "Week 51",
+      "ref": "2027-03-19",
+      "due": "2027-03-24",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS13",
+      "item": "DNBS13 – Overseas Investment Details",
+      "period": "Quarter 1",
+      "ref": "2026-06-30",
+      "due": "2026-07-21",
+      "filed": "2026-07-25",
+      "status": "Filed late",
+      "remarks": "Filed after the due date – reason recorded"
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DNBS13",
+      "item": "DNBS13 – Overseas Investment Details",
+      "period": "Quarter 3",
+      "ref": "2026-12-31",
+      "due": "2027-01-21",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "FMR4",
+      "item": "Fraud Monitoring Return 4 (FMR4 / RBR)",
+      "period": "Quarter 3",
+      "ref": "2026-12-31",
+      "due": "2027-01-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     }
+    ]
+   },
+   {
+    "kind": "pravaah",
+    "asOf": "2027-03-31",
+    "lines": [
+     {
+      "sheet": "Calendar",
+      "code": "DIRQ",
+      "item": "Statement on change of directors with the certificate of the Managing Director / CEO on fit and proper criteria",
+      "period": "Quarter 2",
+      "ref": "2026-09-30",
+      "due": "2026-10-15",
+      "filed": "2026-10-20",
+      "status": "Filed late",
+      "remarks": ""
+     },
+     {
+      "sheet": "Calendar",
+      "code": "DIRQ",
+      "item": "Statement on change of directors with the certificate of the Managing Director / CEO on fit and proper criteria",
+      "period": "Quarter 3",
+      "ref": "2026-12-31",
+      "due": "2027-01-15",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": ""
+     }
+    ]
+   },
+   {
+    "kind": "cic",
+    "asOf": "2027-03-31",
+    "lines": [
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "September W2",
+      "ref": "2026-09-16",
+      "due": "2026-09-20",
+      "filed": "2026-09-22",
+      "status": "Filed late",
+      "remarks": "",
+      "subs": [
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-19",
+       "2026-09-22"
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "November ME",
+      "ref": "2026-11-30",
+      "due": "2026-12-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "December W1",
+      "ref": "2026-12-09",
+      "due": "2026-12-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "December W2",
+      "ref": "2026-12-16",
+      "due": "2026-12-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "December W3",
+      "ref": "2026-12-23",
+      "due": "2026-12-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "December ME",
+      "ref": "2026-12-31",
+      "due": "2027-01-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "January W1",
+      "ref": "2027-01-09",
+      "due": "2027-01-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "January W2",
+      "ref": "2027-01-16",
+      "due": "2027-01-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "January W3",
+      "ref": "2027-01-23",
+      "due": "2027-01-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "January ME",
+      "ref": "2027-01-31",
+      "due": "2027-02-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "February W1",
+      "ref": "2027-02-09",
+      "due": "2027-02-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "February W2",
+      "ref": "2027-02-16",
+      "due": "2027-02-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "February W3",
+      "ref": "2027-02-23",
+      "due": "2027-02-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "February ME",
+      "ref": "2027-02-28",
+      "due": "2027-03-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "March W1",
+      "ref": "2027-03-09",
+      "due": "2027-03-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "March W2",
+      "ref": "2027-03-16",
+      "due": "2027-03-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBC",
+      "item": "Consumer",
+      "period": "March W3",
+      "ref": "2027-03-23",
+      "due": "2027-03-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "November W1",
+      "ref": "2026-11-09",
+      "due": "2026-11-13",
+      "filed": "2026-11-12",
+      "status": "OVERDUE",
+      "remarks": "Not yet submitted to one credit information company",
+      "subs": [
+       "2026-11-12",
+       "2026-11-12",
+       null,
+       "2026-11-12"
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "November ME",
+      "ref": "2026-11-30",
+      "due": "2026-12-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "December W1",
+      "ref": "2026-12-09",
+      "due": "2026-12-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "December W2",
+      "ref": "2026-12-16",
+      "due": "2026-12-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "December W3",
+      "ref": "2026-12-23",
+      "due": "2026-12-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "December ME",
+      "ref": "2026-12-31",
+      "due": "2027-01-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "January W1",
+      "ref": "2027-01-09",
+      "due": "2027-01-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "January W2",
+      "ref": "2027-01-16",
+      "due": "2027-01-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "January W3",
+      "ref": "2027-01-23",
+      "due": "2027-01-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "January ME",
+      "ref": "2027-01-31",
+      "due": "2027-02-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "February W1",
+      "ref": "2027-02-09",
+      "due": "2027-02-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "February W2",
+      "ref": "2027-02-16",
+      "due": "2027-02-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "February W3",
+      "ref": "2027-02-23",
+      "due": "2027-02-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "February ME",
+      "ref": "2027-02-28",
+      "due": "2027-03-05",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "March W1",
+      "ref": "2027-03-09",
+      "due": "2027-03-13",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "March W2",
+      "ref": "2027-03-16",
+      "due": "2027-03-20",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "sheet": "Submissions",
+      "code": "SUBM",
+      "item": "Commercial",
+      "period": "March W3",
+      "ref": "2027-03-23",
+      "due": "2027-03-27",
+      "filed": null,
+      "status": "OVERDUE",
+      "remarks": "",
+      "subs": [
+       null,
+       null,
+       null,
+       null
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

@@ -75,3 +75,15 @@ Slice 1's exit is met (R1-D-406): the package publishes 1.0.0 with `@infrabyx/re
 `scripts/cic-fixtures.py` from a copy of the tools with the one-line half-up change; its README
 gives both files' SHA-256 and every output the change alters. The tools themselves are not in
 this repository.
+
+## The returns desk (`src/desk`, PR-OH-53 with PR-LDC-64, R1-D-788)
+
+The calculation of returns, moved here from ComplyCl so that no product writes it again: which return applies, due dates and statuses
+(`returnApplicability`, `returnLines`, `creditCycleDates`, `returnEventState`), the late report (`lateReportRows`), the import of source data
+into segments (`importSourceData` and its answers), the DNBS-02 working (`dnbs02Working`), a NIL DNBS-13, DNBS-08 or DNBS-09 from the
+last filed file (`nilRollForward`) and the pre-check of the consumer form (`consumerPrecheck`). How to use them: product guide §7qm.
+
+- **Every part is `unproven`** (`RETURNS_DESK_PROOF`). Each one equals the owner's tool on invented companies
+  (`test/desk-fixtures/README.md`), except the NIL DNBS-08 and DNBS-09, for which there is no golden file.
+- **The rules are desk packs** of `@infrabyx/returns-packs`, read with `loadDeskPacks` and chosen with `selectDeskPack`.
+- **Not here:** signing in to a portal, filing, and RBI's encrypted iFile step.

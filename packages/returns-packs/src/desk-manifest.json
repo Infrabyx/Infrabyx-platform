@@ -1,0 +1,17 @@
+{
+  "packs": [
+    {
+      "file": "packs/nbfc-returns-rules-1.json",
+      "id": "nbfc-returns-rules-1",
+      "packVersion": "1.0.0",
+      "sha256": "6d93b0731d8af08e5097b4564ae06027c2342036af81f0e7a01b8c9cfc308c5b"
+    },
+    {
+      "file": "packs/dnbs02-working-1.json",
+      "id": "dnbs02-working-1",
+      "packVersion": "1.0.0",
+      "sha256": "c8f02f0063c923101df28e950bc0395b8832b08c195f6b63bd60bf2fc386b31f"
+    }
+  ],
+  "schema": "infrabyx.returns-packs.desk-manifest/1"
+}

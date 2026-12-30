@@ -10394,3 +10394,39 @@ const r = await gateway.batchResults(ctx, batchId); // "open", "ended", "failed"
 - **The platform keeps no answer.** Ask again and the answers come again, for as long as the provider keeps them (29 days at Anthropic); after that the state is `"gone"`, and what was never collected counts as it was estimated. The cost is counted once.
 - Each item has its own `answer`; beside the three above there are `"failed"` and, with a schema, `"invalid"`.
 - `"failed"` for the whole batch: submit it again. A batch whose submission broke off is given up after an hour. It is possible that the provider got it all the same and bills it.
+
+## 7qm. The calculation of returns, once for the group (minors of `returns-kernel`, `returns-packs`; PR-OH-53 with PR-LDC-64; R1-D-788)
+
+No migration, no setting, no new dependency. Every part is **`unproven`**: compare it with the owner's tool before you file with it (`RETURNS_DESK_PROOF` says what each part was compared with).
+
+```ts
+import { canonicalDigest } from "@infrabyx/crypto";
+import { loadDeskPacks, returnLines, selectDeskPack } from "@infrabyx/returns-kernel";
+
+const packs = loadDeskPacks(canonicalDigest); // checks the SHA-256 of each pack
+const rules = selectDeskPack(packs, "rules", "2026-12-31");
+const lines = returnLines(rules, "ret", profile, { calendar, submissions });
+```
+
+| You want                                      | Function                                                    | Note                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Which return applies                          | `returnApplicability`                                       | names the questions that nobody answered; a person's decision wins                               |
+| Due date and status of each line              | `returnLines`, `broughtForwardStatus`                       | four books: `ret`, `daksh`, `pravaah`, `cic`                                                     |
+| Days of credit reporting                      | `creditCycleDates`, `nextCreditDue`                         | the change on 1 July 2026 is in the pack                                                         |
+| An event                                      | `returnEventState`                                          | working days need your list of holidays                                                          |
+| The late and unfiled report                   | `lateReportRows`, `lateReport`, `LATE_REPORT_COLUMNS`       |                                                                                                  |
+| Source data into segments                     | `importSourceData`, `applyImportAnswers`, `openImportLines` | you give the mapping; no file while `openImportLines` is not empty                               |
+| A filled segment workbook, the balances sheet | `readCommercialWorkbook`, `balancesSheet`                   | you read and write the Excel file; numbers as `Decimal`                                          |
+| DNBS-02                                       | `dnbs02Working`, `dnbs02Cells`                              | you give the limit of leverage; without one there is a ratio and no verdict                      |
+| A NIL return from the last filed file         | `nilRollForward` (`DNBS-13`, `DNBS-08`, `DNBS-09`)          | refuses a file that is not NIL, a wrong or earlier date, and a stray sign in a signatory's field |
+| The consumer form before the bureau's utility | `consumerPrecheck`                                          | by row and account                                                                               |
+
+- **Dates are texts (`2026-12-31`), and every function takes its day from you.** Amounts are texts or `Decimal`; a JavaScript number is refused.
+- **An unknown word is refused, not read as "no":** give a layer and a category by its code (`BL`, `ICC`; the pack holds the words).
+- **Findings hold no value.** Show the person the cell from your own file.
+- **NIL DNBS-08 and DNBS-09 were never compared with a filed file.** Check their first files by hand, their names too. A NIL file only on the client's written word.
+- **An answer does what the import does:** days give the class and its day, an overdue amount its bucket, a State goes to the related party too. `applyImportAnswers(pack, source, answers)` takes the whole result of `importSourceData`.
+- **`carried` of a NIL return** lists the fields that were not changed. Show them to the person who signs.
+- **Lines of DAKSH are not in the late report,** as in the owner's tool; `returnLines` has their status.
+- **ComplyCl:** your golden files are here byte for byte (`packages/returns-kernel/test/desk-fixtures`). Before you take your own copy out, run yours against the package: it refuses or names some inputs that yours lets pass (list: `test/desk-fixtures/README.md`). Look for the same cases in yours, above all ledgers that end with the number of another loan.
+- **Operations Hub:** the calls above fit one port for each part. Change a part over when tool and package agree.

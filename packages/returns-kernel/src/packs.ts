@@ -313,7 +313,7 @@ export type CanonicalDigest = (value: unknown) => string;
 // SHA-256 of "{}", the canonical JSON of the empty object: a self-test of the digest given.
 const EMPTY_OBJECT_SHA256 = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
-function selfTest(digest: CanonicalDigest): void {
+export function selfTest(digest: CanonicalDigest): void {
   let got: unknown;
   try {
     got = digest({});
@@ -328,7 +328,7 @@ function selfTest(digest: CanonicalDigest): void {
     );
 }
 
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const v of Object.values(value)) deepFreeze(v);
     Object.freeze(value);

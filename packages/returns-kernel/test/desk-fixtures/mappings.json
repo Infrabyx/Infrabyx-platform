@@ -1,0 +1,136 @@
+{
+  "balances": {
+    "layout": "balance summary",
+    "about": "The balances sheet, filled by the lender: A account number, B borrower, C balance, D days past due, E amount overdue, F date closed, G remarks. Every other field comes from the last file.",
+    "source": {
+      "sheet": "Balances",
+      "header_row": 4,
+      "name_col": 1,
+      "balance_col": 3,
+      "dpd_col": 4,
+      "overdue_col": 5,
+      "closed_col": 6,
+      "remark_col": 7,
+      "skip": "^\\s*Total",
+      "buckets": true
+    },
+    "update": {
+      "rolling": [
+        "CR.15",
+        "CR.26"
+      ],
+      "balance_rounding": "truncate",
+      "blank_balance": "missing"
+    },
+    "account": {
+      "match": "account number in column A"
+    }
+  },
+  "tally": {
+    "layout": "balance summary",
+    "about": "A ledger summary of the loan group, exported for the week or month to the reference date. Column A: a ledger name that ends with the loan's account number; column B: the closing balance; column D: a remark such as '3 days DPD'. Every other field comes from the last file.",
+    "source": {
+      "sheet": "",
+      "header_row": 11,
+      "name_col": 1,
+      "balance_col": 2,
+      "remark_col": 4,
+      "skip": "^\\s*Grand Total"
+    },
+    "update": {
+      "rolling": [
+        "CR.15",
+        "CR.26"
+      ],
+      "balance_rounding": "truncate",
+      "note": "CR.10 current balance from the closing balance (paise dropped, as in the files filed). CR.14 asset classification 1nnn from the DPD remark (catalogue: days past due); no remark = 0001 standard. CR.16 overdue amount is not in the summary: reported for entry whenever days past due are shown."
+    },
+    "account": {
+      "match": "loan account number at the end of the ledger name; if absent, the ledger name against BS.03 of the previous cycle (reported)"
+    }
+  },
+  "loans": {
+    "layout": "keyed rows",
+    "about": "A loan sheet: one row for each loan with borrower, director, loan and balance columns, and no account number. A loan is matched to the last file on the borrower's PAN and the day of the loan.",
+    "source": {
+      "header_find": "A/C NO"
+    },
+    "columns": {
+      "name": "NAME OF BORROW",
+      "address": "ADDRESS OF BORROW",
+      "cin": "CIN NO.",
+      "pan": "PAN. NO.",
+      "pin": "PIN CODE",
+      "state": "STATE",
+      "director": "DIRECTOR/PROP/PARTNER NAME",
+      "director_pan": "DIRECTOR/PROP/PARTNER/ PAN NO.",
+      "dob": [
+        "DIRECTOR/PROP/PARTNER/ D.O.B.",
+        "DIRECTOR/ PROP/PARTNER D.O.B."
+      ],
+      "sanctioned": "LOAN SACTIONED",
+      "loan_date": "LOAN GIVEN DATE",
+      "loan_end": "DUE DATE",
+      "closed_date": "REPAYMENT MADE DATE",
+      "balance": "CLOSING BALANCE",
+      "constitution": "Borrowers Legal Constitution",
+      "category": "Business Category",
+      "industry": "Business/ Industry Type",
+      "status": "LOAN STATUS",
+      "asset": "ASSET CLASIFICATION"
+    },
+    "status": {
+      "closed": [
+        "CLOSED"
+      ]
+    },
+    "asset": {
+      "map": {
+        "STANDARD": "0001"
+      }
+    },
+    "check_static": {
+      "name": [
+        "BS",
+        3
+      ],
+      "cin": [
+        "BS",
+        8
+      ],
+      "constitution": [
+        "BS",
+        12
+      ],
+      "category": [
+        "BS",
+        13
+      ],
+      "industry": [
+        "BS",
+        14
+      ],
+      "sanctioned": [
+        "CR",
+        4
+      ],
+      "loan_end": [
+        "CR",
+        12
+      ],
+      "pin": [
+        "AS",
+        9
+      ],
+      "director_pan": [
+        "RS",
+        13
+      ],
+      "dob": [
+        "RS",
+        12
+      ]
+    },
+    "states": {}
+  }
+}
