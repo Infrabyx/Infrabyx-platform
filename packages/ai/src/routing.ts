@@ -4,10 +4,11 @@
 // widens eligibility: no candidate means `IPB-AI-021` (fail closed). Failover stays in the band.
 import { isRecord, readSetting } from "@infrabyx/contracts/setting-read";
 import { IpbError } from "@infrabyx/contracts/errors";
+import type { DataClass } from "@infrabyx/contracts/data-class";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import type { AiAdapterDescriptor, ModelCapability, RoutingBand } from "@infrabyx/contracts";
 import { keySegment, type KillSwitches, type SettingsReader } from "./kill.js";
-import { eligibility, type DefaultRef, type ModelRecord } from "./registry.js";
+import { CLASS_RANK, eligibility, type DefaultRef, type ModelRecord } from "./registry.js";
 
 /** Any AI adapter: what routing needs to know about it. */
 export interface RoutableAdapter {
@@ -79,6 +80,8 @@ export class Breaker {
 export interface RouteInput {
   featureKey: string;
   band: RoutingBand;
+  /** An adapter that may not carry this class is never used, whatever its model record says. */
+  dataClass?: DataClass;
   capabilities: readonly ModelCapability[];
   /** The primary capability whose DEFAULT row orders the fallback list. */
   primary: ModelCapability;
@@ -155,6 +158,8 @@ export class Router<A extends RoutableAdapter> {
       if (!a) return "adapter not configured";
       const blocked = adapterBlock(a, m);
       if (blocked) return blocked;
+      if (i.dataClass && CLASS_RANK[i.dataClass] > CLASS_RANK[a.descriptor.maxDataClass])
+        return `adapter carries ${a.descriptor.maxDataClass} at most`;
       const missing = i.capabilities.filter((c) => !a.capabilities().includes(c));
       if (missing.length) return `adapter lacks ${missing.join(", ")}`;
       if (await this.o.kill.adapterKilled(ctx, m.adapterKey)) return "adapter kill switch on";

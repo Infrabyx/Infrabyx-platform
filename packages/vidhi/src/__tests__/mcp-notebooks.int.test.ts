@@ -69,6 +69,7 @@ const rpc = (method: string, params?: Record<string, unknown>, id: number = 1) =
 const result = (r: JsonRpcResponse | null) => r!.result as Record<string, unknown>;
 
 // The stub model: cites every data block it was given.
+let answer = "complete";
 const seen: { blocks: readonly DataBlock[]; dataClass: DataClass; vars: unknown }[] = [];
 const gateway = {
   chat: async (_ctx: KernelContext, req: Record<string, unknown>) => {
@@ -83,6 +84,7 @@ const gateway = {
       modelId: "bedrock_claude_in/stub",
       text: `Q: What is the rule?\nA: ${blocks.map((b) => `[source:${b.sourceId}]`).join(" ")}`,
       blocked: false,
+      answer,
     } as never;
   },
 };
@@ -543,6 +545,19 @@ describe("knowledge notebooks (IPB-03-79 to 03-82)", () => {
     // A member who cannot read the record does not get it as a source.
     await notebooks.shareInternal(caller, notebookId, { roles: ["ORG_MEMBER"] });
     expect(await code(notebooks.generate(member, notebookId, { kind: "qa" }))).toBe("invalid");
+    // An answer that is not whole is never kept as an output.
+    const kept = () =>
+      db.admin
+        .query<{ n: number }>("select count(*)::int as n from vidhi.notebook_output")
+        .then((r) => r.rows[0]!.n);
+    const before = await kept();
+    try {
+      for (answer of ["refused", "cut_off"])
+        expect(await code(notebooks.generate(caller, notebookId, { kind: "faq" }))).toBe("invalid");
+    } finally {
+      answer = "complete";
+    }
+    expect(await kept()).toBe(before);
     const m = await notebooks.generate(member, notebookId, { kind: "qa", question: "How much?" });
     expect(m.provenance.excluded).toEqual([rec.sourceId]);
   });

@@ -14,9 +14,12 @@ import type {
 } from "@infrabyx/contracts/kernel";
 import {
   AI_EVENTS,
+  bedrockProcessingRegions,
   ModelStateChangedData,
   type AiResidency,
+  type EffortLevel,
   type ModelCapability,
+  type RefusableParameter,
   type RetentionPolicy,
   type RoutingBand,
 } from "@infrabyx/contracts";
@@ -60,9 +63,49 @@ export interface ModelRecord {
   state: ModelState;
   sunsetAt: Date | null;
   notes: string | null;
+  /** The day (`YYYY-MM-DD`) on which the prices were read, and where. */
+  priceAsOf?: string | null;
+  priceSourceUrl?: string | null;
+  priceCacheReadPerMtok?: number | null;
+  priceCacheWritePerMtok?: number | null;
+  /** What a batch multiplies every price by (0.5 is half the price). */
+  priceBatchFactor?: number | null;
+  /** Above this many input tokens every price of the request is multiplied by `priceLongFactor`. */
+  priceLongAboveTokens?: number | null;
+  priceLongFactor?: number | null;
+  /** Why this model takes no batch, where it does not. */
+  batchNote?: string | null;
+  /** Request fields the model answers with an error; the gateway leaves them out and says so. */
+  refusedParameters?: RefusableParameter[];
+  /** The effort levels it takes; none: `effort` is never sent. */
+  effortLevels?: EffortLevel[];
+  /** Every region that may answer a request; none: not stated. */
+  processingRegions?: string[];
 }
 
-export interface CandidateInput {
+/** The prices of a model with the day and the page they were read from (PR-OH-52). */
+export interface PriceInput {
+  inPerMtok: number;
+  outPerMtok: number;
+  currency: string;
+  /** `YYYY-MM-DD`; not in the future. */
+  asOf: string;
+  sourceUrl: string;
+  cacheReadPerMtok?: number;
+  cacheWritePerMtok?: number;
+  batchFactor?: number;
+  longAboveTokens?: number;
+  longFactor?: number;
+}
+
+/** What a model takes and refuses, from the provider's page. */
+export interface TraitsInput {
+  refusedParameters?: RefusableParameter[];
+  effortLevels?: EffortLevel[];
+  batchNote?: string;
+}
+
+export interface CandidateInput extends TraitsInput {
   adapterKey: string;
   providerModelName: string;
   capabilities: ModelCapability[];
@@ -97,8 +140,26 @@ interface Row {
   state: ModelState;
   sunset_at: Date | null;
   notes: string | null;
+  price_as_of: Date | string | null;
+  price_source_url: string | null;
+  price_cache_read_per_mtok: string | null;
+  price_cache_write_per_mtok: string | null;
+  price_batch_factor: string | null;
+  price_long_above_tokens: number | null;
+  price_long_factor: string | null;
+  batch_note: string | null;
+  refused_parameters: RefusableParameter[];
+  effort_levels: EffortLevel[];
+  processing_regions: string[];
 }
 
+/** A `date` column: the driver gives it as local midnight. */
+const day = (v: Date | string | null): string | null =>
+  v instanceof Date
+    ? [v.getFullYear(), v.getMonth() + 1, v.getDate()]
+        .map((n) => String(n).padStart(2, "0"))
+        .join("-")
+    : v;
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 const toRecord = (r: Row): ModelRecord => ({
   modelId: r.model_id,
@@ -120,7 +181,43 @@ const toRecord = (r: Row): ModelRecord => ({
   state: r.state,
   sunsetAt: r.sunset_at,
   notes: r.notes,
+  priceAsOf: day(r.price_as_of),
+  priceSourceUrl: r.price_source_url,
+  priceCacheReadPerMtok: num(r.price_cache_read_per_mtok),
+  priceCacheWritePerMtok: num(r.price_cache_write_per_mtok),
+  priceBatchFactor: num(r.price_batch_factor),
+  priceLongAboveTokens: r.price_long_above_tokens,
+  priceLongFactor: num(r.price_long_factor),
+  batchNote: r.batch_note,
+  refusedParameters: r.refused_parameters,
+  effortLevels: r.effort_levels,
+  processingRegions: r.processing_regions,
 });
+
+/**
+ * What a record of one of the two ways to Claude must say (PR-OH-52). Returns the regions that may
+ * answer; refuses an id that may leave India, a residency that the adapter cannot have, and a
+ * retention of zero that nobody has proved.
+ */
+function claudeRegions(i: CandidateInput): string[] {
+  if (i.adapterKey === "bedrock_claude_in") {
+    const regions = bedrockProcessingRegions(i.providerModelName);
+    if (!regions)
+      throw new IpbError("IPB-AI-013", {
+        detail: `${i.providerModelName} may be answered outside India; only a model id or an "in." profile is accepted`,
+      });
+    return [...regions];
+  }
+  if (i.adapterKey === "anthropic_direct") {
+    if (i.residency !== "US" && i.residency !== "GLOBAL")
+      throw new IpbError("IPB-AI-013", { detail: "anthropic_direct is answered in US or GLOBAL" });
+    if (i.retentionPolicy === "ZERO" && !i.retentionEvidenceUrl)
+      throw new IpbError("IPB-AI-013", {
+        detail: "zero retention needs its proof (retentionEvidenceUrl); else say ABUSE_30D",
+      });
+  }
+  return [];
+}
 
 /** Transitions taken without an approval (IPB-03 §03.4.4 state diagram). */
 const DIRECT: Readonly<Record<ModelState, readonly ModelState[]>> = {
@@ -206,6 +303,7 @@ export class ModelRegistry {
   /** Add a model as CANDIDATE (IPB-03-17: residency and retention set, `[VERIFY]` in notes). */
   async addCandidate(ctx: KernelContext, input: CandidateInput): Promise<ModelRecord> {
     const modelId = `${input.adapterKey}/${input.providerModelName}`;
+    const regions = claudeRegions(input);
     const rec = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -213,8 +311,9 @@ export class ModelRegistry {
           `insert into ai.model
              (model_id, adapter_key, provider_model_name, capabilities, context_tokens,
               max_output_tokens, embedding_dims, residency, retention_policy,
-              retention_evidence_url, training_opt_out, training_evidence_url, notes)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+              retention_evidence_url, training_opt_out, training_evidence_url, notes,
+              refused_parameters, effort_levels, batch_note, processing_regions)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
            on conflict (model_id) do nothing returning *`,
           [
             modelId,
@@ -230,6 +329,10 @@ export class ModelRegistry {
             input.trainingOptOut ?? false,
             input.trainingEvidenceUrl ?? null,
             input.notes ?? null,
+            input.refusedParameters ?? [],
+            input.effortLevels ?? [],
+            input.batchNote ?? null,
+            regions,
           ],
         );
         const row = r.rows[0] ?? (await this.loadRow(tx, modelId));
@@ -311,6 +414,105 @@ export class ModelRegistry {
         return toRecord(r.rows[0] as Row);
       },
       { action: "ai.model.evidence" },
+    );
+    this.invalidate();
+    return rec;
+  }
+
+  /**
+   * The prices of a model, in any state but BLOCKED: a provider changes them after a promotion too.
+   * The whole price record is replaced, so nothing of an older day stays beside the new one.
+   */
+  async recordPrice(ctx: KernelContext, modelId: string, p: PriceInput): Promise<ModelRecord> {
+    const today = this.now().toISOString().slice(0, 10);
+    const bad = !/^\d{4}-\d{2}-\d{2}$/.test(p.asOf)
+      ? "asOf is a day (YYYY-MM-DD)"
+      : p.asOf > today
+        ? "asOf is in the future"
+        : !/^https:\/\//.test(p.sourceUrl)
+          ? "sourceUrl is the page the prices were read from"
+          : (p.longAboveTokens === undefined) !== (p.longFactor === undefined)
+            ? "longAboveTokens and longFactor go together"
+            : null;
+    if (bad) throw new IpbError("IPB-AI-013", { detail: bad });
+    return this.change(ctx, modelId, "ai.model.price", p.asOf, async (tx) => {
+      const r = await tx.query<Row>(
+        `update ai.model set
+           price_in_per_mtok = $2, price_out_per_mtok = $3, currency = $4, price_as_of = $5,
+           price_source_url = $6, price_cache_read_per_mtok = $7, price_cache_write_per_mtok = $8,
+           price_batch_factor = $9, price_long_above_tokens = $10, price_long_factor = $11,
+           updated_at = now()
+         where model_id = $1 returning *`,
+        [
+          modelId,
+          p.inPerMtok,
+          p.outPerMtok,
+          p.currency,
+          p.asOf,
+          p.sourceUrl,
+          p.cacheReadPerMtok ?? null,
+          p.cacheWritePerMtok ?? null,
+          p.batchFactor ?? null,
+          p.longAboveTokens ?? null,
+          p.longFactor ?? null,
+        ],
+      );
+      return r.rows[0] as Row;
+    });
+  }
+
+  /** What a model takes and refuses, in any state but BLOCKED; a field left out stays as it is. */
+  async recordTraits(ctx: KernelContext, modelId: string, t: TraitsInput): Promise<ModelRecord> {
+    return this.change(ctx, modelId, "ai.model.traits", null, async (tx) => {
+      const r = await tx.query<Row>(
+        `update ai.model set
+           refused_parameters = coalesce($2, refused_parameters),
+           effort_levels = coalesce($3, effort_levels),
+           batch_note = coalesce($4, batch_note),
+           updated_at = now()
+         where model_id = $1 returning *`,
+        [modelId, t.refusedParameters ?? null, t.effortLevels ?? null, t.batchNote ?? null],
+      );
+      return r.rows[0] as Row;
+    });
+  }
+
+  private async change(
+    ctx: KernelContext,
+    modelId: string,
+    action: string,
+    priceAsOf: string | null,
+    write: (tx: Tx) => Promise<Row>,
+  ): Promise<ModelRecord> {
+    const rec = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const m = await this.load(tx, modelId);
+        if (m.state === "BLOCKED")
+          throw new IpbError("IPB-AI-013", { detail: `${modelId} is BLOCKED` });
+        const row = await write(tx);
+        await this.o.audit.record(tx, {
+          action,
+          resourceType: "ai_model",
+          resourceId: modelId,
+          after: {
+            state: row.state,
+            ...(priceAsOf
+              ? {
+                  price_as_of: priceAsOf,
+                  price_in: row.price_in_per_mtok,
+                  price_out: row.price_out_per_mtok,
+                  currency: row.currency,
+                }
+              : {
+                  refused_parameters: row.refused_parameters,
+                  effort_levels: row.effort_levels,
+                }),
+          },
+        });
+        return toRecord(row);
+      },
+      { action },
     );
     this.invalidate();
     return rec;

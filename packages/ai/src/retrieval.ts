@@ -88,6 +88,8 @@ export interface SearchRequest {
   /** The most the calling feature may receive; chunks above it are never returned. */
   maxDataClass: DataClass;
   featureKey: string;
+  /** Who asks, for the monthly limit of a caller (`LlmRequest.callerKey`). */
+  callerKey?: string;
   k?: number;
 }
 
@@ -245,12 +247,13 @@ export class RetrievalService {
     indexId: string,
     chunks: readonly ChunkInput[],
     featureKey = "ai.retrieval.index",
+    callerKey?: string,
   ): Promise<string[]> {
     return this.ingest(
       ctx,
       indexId,
       chunks.map(({ acl, ...c }) => ({ ...c, aclHash: sha256Hex(acl) })),
-      featureKey,
+      { featureKey, ...(callerKey === undefined ? {} : { callerKey }) },
     );
   }
 
@@ -258,7 +261,7 @@ export class RetrievalService {
     ctx: KernelContext,
     indexId: string,
     chunks: readonly (Omit<ChunkInput, "acl"> & { aclHash: string })[],
-    featureKey: string,
+    who: { featureKey: string; callerKey?: string },
     /** Re-embedding copies: the time their source was read; erasures since then drop them. */
     copiedAt?: Date,
   ): Promise<string[]> {
@@ -270,7 +273,7 @@ export class RetrievalService {
         if ((c.dataClass as string) === "SECRET")
           throw new IpbError("IPB-AI-012", { detail: "SECRET text is never indexed" });
       const e = await this.o.embeddings.embed(ctx, {
-        featureKey,
+        ...who,
         dataClass: maxClass(...batch.map((c) => c.dataClass)),
         texts: batch.map((c) => c.text),
         modelPin: idx.embeddingModel,
@@ -356,6 +359,7 @@ export class RetrievalService {
     const idx = await this.activeIndex(ctx, req.index);
     const q = await this.o.embeddings.embed(ctx, {
       featureKey: req.featureKey,
+      ...(req.callerKey === undefined ? {} : { callerKey: req.callerKey }),
       dataClass: req.queryClass,
       texts: [req.query],
       modelPin: idx.embeddingModel,
@@ -552,7 +556,13 @@ export class RetrievalService {
       })),
     );
     // The ACL hash is carried over as is: the descriptor itself was never stored.
-    const copied = await this.ingest(ctx, target.id, inputs, "ai.retrieval.reembed", readAt);
+    const copied = await this.ingest(
+      ctx,
+      target.id,
+      inputs,
+      { featureKey: "ai.retrieval.reembed" },
+      readAt,
+    );
     return {
       indexId: target.id,
       copied: copied.length,

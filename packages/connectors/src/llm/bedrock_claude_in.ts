@@ -4,10 +4,15 @@
 // - Residency is checked at construction: the client region must be the configured `ap-south-1`
 //   and a custom endpoint must be the Bedrock runtime host of that region (IPB-03-23); a mismatch
 //   leaves `observedRegion` different, and the gateway never selects the adapter.
-// - Cross-region inference profiles (`apac.`, `global.`, `us.`, `eu.` model ids) may process
-//   outside India and are refused before any call [VERIFY: profile naming].
-// - Credentials come from the default AWS chain (an IAM role); nothing is read from environment
-//   variables here. Bodies are never logged (IPB-03-10).
+// - An India profile (`in.anthropic.claude-…`) is answered in ap-south-1 or ap-south-2 and nowhere
+//   else; it is accepted once Bedrock's own answer names those regions only. Every other profile and
+//   every ARN may process outside India and is refused before any call (PR-OH-52; R1-D-787).
+// - Nothing is sent unless the account's data retention is `none` in both regions of India
+//   (`bedrock-india.ts`): call `start()` at boot, which throws, and the calls check it again.
+// - Credentials come from the default AWS chain (an IAM role) or, on a server outside AWS, from the
+//   SECRETS port. Nothing is read from environment variables here. Bodies are never logged (IPB-03-10).
+// - Many requests at once: not through this adapter. Bedrock's batches go through files in a bucket,
+//   which would keep prompts at rest, and some models have none; the model record says so.
 // - Streaming is emulated over Converse in PL4 (PL4-D-04), so HTTP/1.1 is enough.
 // Vendor facts are [VERIFY] until the sandbox leg runs with the owner's approval (PL4 plan §10).
 import {
@@ -20,20 +25,23 @@ import {
   type Message,
 } from "@aws-sdk/client-bedrock-runtime";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import type {
-  AiAdapterDescriptor,
-  EmbeddingPort,
-  EmbeddingPortRequest,
-  LlmChunk,
-  LlmPort,
-  LlmPortRequest,
-  LlmPortResult,
-  LlmUsage,
-  ModelCapability,
-  PortHealth,
-  StopReason,
-  ToolCall,
+import {
+  BEDROCK_INDIA_REGIONS,
+  bedrockProcessingRegions,
+  type AiAdapterDescriptor,
+  type EmbeddingPort,
+  type EmbeddingPortRequest,
+  type LlmChunk,
+  type LlmPort,
+  type LlmPortRequest,
+  type LlmPortResult,
+  type LlmUsage,
+  type ModelCapability,
+  type PortHealth,
+  type StopReason,
+  type ToolCall,
 } from "@infrabyx/contracts";
+import { BedrockIndia, bedrockSecretAuth, type BedrockSecret } from "./bedrock-india.js";
 import {
   aiDescriptor,
   emulatedStream,
@@ -45,7 +53,6 @@ import {
 
 export const BEDROCK_ADAPTER_KEY = "bedrock_claude_in";
 export const BEDROCK_REGION = "ap-south-1";
-const CROSS_REGION_PROFILE = /^(apac|global|us|eu|ca|jp|au)\./;
 
 export interface BedrockOptions {
   /** Default ap-south-1; anything else is reported as configured and checked against the endpoint. */
@@ -55,6 +62,14 @@ export interface BedrockOptions {
   allowLoopbackHttp?: boolean;
   /** Tests only: static stub credentials; production uses the default chain (IAM role). */
   credentials?: BedrockRuntimeClientConfig["credentials"];
+  /**
+   * A server outside AWS has no role: the key at this path of the SECRETS port is used instead. It
+   * is read again for every call, so a rotated key is taken up without a restart. Its value is a
+   * Bedrock API key, or `{"accessKeyId", "secretAccessKey", "sessionToken"?}`.
+   */
+  secret?: BedrockSecret;
+  /** Seconds that a proven data retention and a proven profile stand (default 900). */
+  recheckSeconds?: number;
   /** A prepared client (tests, or a product's own configuration). */
   client?: BedrockRuntimeClient;
 }
@@ -78,6 +93,9 @@ function client(o: BedrockOptions, region: string): BedrockRuntimeClient {
     new BedrockRuntimeClient({
       region,
       ...(o.endpoint ? { endpoint: o.endpoint } : {}),
+      // Without a key of ours the server's role signs, never a key from the environment: the account
+      // that is checked is then the one that is used.
+      ...(o.secret ? bedrockSecretAuth(o.secret) : { authSchemePreference: ["sigv4"] }),
       ...(o.credentials ? { credentials: o.credentials } : {}),
       maxAttempts: 1, // the gateway fails over; the SDK must not retry on its own
       // HTTP/1.1: Converse and InvokeModel need no HTTP/2, which the client would otherwise pick
@@ -87,6 +105,8 @@ function client(o: BedrockOptions, region: string): BedrockRuntimeClient {
   );
 }
 
+const MARK = { type: "default" as const };
+
 const STOP: Record<string, StopReason> = {
   end_turn: "end",
   tool_use: "tool_use",
@@ -94,16 +114,22 @@ const STOP: Record<string, StopReason> = {
   model_context_window_exceeded: "max_tokens",
   stop_sequence: "stop_sequence",
   content_filtered: "refused",
+  refusal: "refused",
   guardrail_intervened: "refused",
+  // A tool call or an answer that the model did not write whole.
+  malformed_tool_use: "other",
+  malformed_model_output: "other",
 };
 
 export class BedrockClaudeLlm implements LlmPort {
   readonly descriptor: AiAdapterDescriptor;
   private readonly c: BedrockRuntimeClient;
+  private readonly india: BedrockIndia;
 
   constructor(o: BedrockOptions = {}) {
     const region = o.region ?? BEDROCK_REGION;
     this.c = client(o, region);
+    this.india = new BedrockIndia(this.c, o);
     this.descriptor = aiDescriptor({
       port: "LLM",
       adapterKey: BEDROCK_ADAPTER_KEY,
@@ -112,6 +138,7 @@ export class BedrockClaudeLlm implements LlmPort {
       observedRegion: bedrockObservedRegion(region, o.endpoint, o.allowLoopbackHttp === true),
       maxDataClass: "REGULATED",
       capabilities: { stream: "emulated", batch: "unsupported" },
+      processingRegions: BEDROCK_INDIA_REGIONS,
     });
   }
 
@@ -119,8 +146,18 @@ export class BedrockClaudeLlm implements LlmPort {
     return ["chat", "tools", "structured", "stream"];
   }
 
+  /** At boot: throws unless the account keeps nothing in either region of India. */
+  start(): Promise<void> {
+    return this.india.assertNothingKept();
+  }
+
   async health(): Promise<PortHealth> {
-    const ok = this.descriptor.region === this.descriptor.observedRegion;
+    const ok =
+      this.descriptor.region === this.descriptor.observedRegion &&
+      (await this.start().then(
+        () => true,
+        () => false,
+      ));
     return { status: ok ? "up" : "down", latency_ms: 0, checked_at: new Date().toISOString() };
   }
 
@@ -129,11 +166,6 @@ export class BedrockClaudeLlm implements LlmPort {
   }
 
   async chat(req: LlmPortRequest): Promise<LlmPortResult> {
-    if (CROSS_REGION_PROFILE.test(req.model))
-      throw refuse(
-        BEDROCK_ADAPTER_KEY,
-        "cross-region inference profiles may process outside India",
-      );
     const messages: Message[] = req.messages.map((m) => ({
       role: m.role,
       content: [{ text: m.content }],
@@ -141,7 +173,9 @@ export class BedrockClaudeLlm implements LlmPort {
     const input: ConverseCommandInput = {
       modelId: req.model,
       messages,
-      ...(req.system ? { system: [{ text: req.system }] } : {}),
+      ...(req.system
+        ? { system: [{ text: req.system }, ...(req.cache ? [{ cachePoint: MARK }] : [])] }
+        : {}),
       inferenceConfig: {
         maxTokens: req.maxOutputTokens,
         ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
@@ -150,35 +184,48 @@ export class BedrockClaudeLlm implements LlmPort {
       ...(req.tools?.length && req.toolChoice !== "none"
         ? {
             toolConfig: {
-              tools: req.tools.map((t) => ({
-                toolSpec: {
-                  name: t.name,
-                  description: t.description,
-                  inputSchema: { json: t.parameters as never },
-                },
-              })),
+              tools: [
+                ...req.tools.map((t) => ({
+                  toolSpec: {
+                    name: t.name,
+                    description: t.description,
+                    inputSchema: { json: t.parameters as never },
+                  },
+                })),
+                // The mark after the system prompt covers the tools too.
+                ...(req.cache && !req.system ? [{ cachePoint: MARK }] : []),
+              ],
               ...(typeof req.toolChoice === "object"
                 ? { toolChoice: { tool: { name: req.toolChoice.name } } }
                 : {}),
             },
           }
         : {}),
-      ...(req.schema
+      ...(req.schema || req.effort
         ? {
             outputConfig: {
-              textFormat: {
-                type: "json_schema",
-                structure: { jsonSchema: { schema: JSON.stringify(req.schema), name: "output" } },
-              },
+              ...(req.effort ? { effort: req.effort } : {}),
+              ...(req.schema
+                ? {
+                    textFormat: {
+                      type: "json_schema" as const,
+                      structure: {
+                        jsonSchema: { schema: JSON.stringify(req.schema), name: "output" },
+                      },
+                    },
+                  }
+                : {}),
             },
           }
         : {}),
     };
     let out;
     try {
-      out = await this.c.send(new ConverseCommand(input), {
-        abortSignal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
-      });
+      out = await this.india.inIndia(req.model, () =>
+        this.c.send(new ConverseCommand(input), {
+          abortSignal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
+        }),
+      );
     } catch (e) {
       throw toProviderError(e, BEDROCK_ADAPTER_KEY);
     }
@@ -198,16 +245,22 @@ export class BedrockClaudeLlm implements LlmPort {
           ]
         : [],
     );
+    // Bedrock counts what was read from and written to the cache beside `inputTokens`.
+    const cachedTokens = out.usage?.cacheReadInputTokens ?? 0;
+    const cacheWriteTokens = out.usage?.cacheWriteInputTokens ?? 0;
     const usage: LlmUsage = {
-      inputTokens: out.usage?.inputTokens ?? 0,
+      inputTokens: (out.usage?.inputTokens ?? 0) + cachedTokens + cacheWriteTokens,
       outputTokens: out.usage?.outputTokens ?? 0,
-      cachedTokens: out.usage?.cacheReadInputTokens ?? 0,
+      cachedTokens,
+      cacheWriteTokens,
     };
+    const stopReason = STOP[out.stopReason ?? ""] ?? "other";
     return {
       text,
       toolCalls,
       usage,
-      stopReason: STOP[out.stopReason ?? ""] ?? "other",
+      stopReason,
+      ...(stopReason === "refused" ? { refusal: { category: out.stopReason ?? null } } : {}),
       providerRequestId: out.$metadata.requestId ?? null,
       responseModel: req.model,
     };
@@ -226,10 +279,12 @@ export class BedrockClaudeLlm implements LlmPort {
 export class BedrockEmbedding implements EmbeddingPort {
   readonly descriptor: AiAdapterDescriptor;
   private readonly c: BedrockRuntimeClient;
+  private readonly india: BedrockIndia;
 
   constructor(o: BedrockOptions = {}) {
     const region = o.region ?? BEDROCK_REGION;
     this.c = client(o, region);
+    this.india = new BedrockIndia(this.c, o);
     this.descriptor = aiDescriptor({
       port: "EMBEDDING",
       adapterKey: BEDROCK_ADAPTER_KEY,
@@ -244,32 +299,41 @@ export class BedrockEmbedding implements EmbeddingPort {
     return ["embed"];
   }
 
+  /** At boot: throws unless the account keeps nothing in either region of India. */
+  start(): Promise<void> {
+    return this.india.assertNothingKept();
+  }
+
   async health(): Promise<PortHealth> {
-    const ok = this.descriptor.region === this.descriptor.observedRegion;
+    const ok =
+      this.descriptor.region === this.descriptor.observedRegion &&
+      (await this.start().then(
+        () => true,
+        () => false,
+      ));
     return { status: ok ? "up" : "down", latency_ms: 0, checked_at: new Date().toISOString() };
   }
 
   async embed(req: EmbeddingPortRequest): Promise<{ vectors: number[][]; usage: LlmUsage }> {
-    if (CROSS_REGION_PROFILE.test(req.model))
-      throw refuse(
-        BEDROCK_ADAPTER_KEY,
-        "cross-region inference profiles may process outside India",
-      );
+    if (bedrockProcessingRegions(req.model)?.length !== 1)
+      throw refuse(BEDROCK_ADAPTER_KEY, "an embeddings model is asked for in ap-south-1 alone");
     const vectors: number[][] = [];
     let tokens = 0;
     for (const text of req.texts) {
       let out;
       try {
-        out = await this.c.send(
-          new InvokeModelCommand({
-            modelId: req.model,
-            contentType: "application/json",
-            accept: "application/json",
-            body: new TextEncoder().encode(
-              JSON.stringify({ inputText: text, dimensions: req.dims, normalize: true }),
-            ),
-          }),
-          { abortSignal: AbortSignal.timeout(req.timeoutMs) },
+        out = await this.india.inIndia(req.model, () =>
+          this.c.send(
+            new InvokeModelCommand({
+              modelId: req.model,
+              contentType: "application/json",
+              accept: "application/json",
+              body: new TextEncoder().encode(
+                JSON.stringify({ inputText: text, dimensions: req.dims, normalize: true }),
+              ),
+            }),
+            { abortSignal: AbortSignal.timeout(req.timeoutMs) },
+          ),
         );
       } catch (e) {
         throw toProviderError(e, BEDROCK_ADAPTER_KEY);

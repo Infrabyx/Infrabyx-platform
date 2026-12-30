@@ -17,6 +17,8 @@ import {
   type RerankPort,
   type SpeechPort,
   type Transcript,
+  type LlmBatchItemResult,
+  type LlmBatchPort,
   type LlmChunk,
   type LlmPort,
   type LlmPortRequest,
@@ -70,12 +72,44 @@ export type FakeLlmReply =
 /** Scripted LLM adapter: replies are taken in order, the last one repeats. */
 export class FakeLlm implements LlmPort {
   readonly descriptor: AiAdapterDescriptor;
+  /** With the `batch` capability: answers from the script; `endBatches` lets them end. */
+  readonly batch?: LlmBatchPort;
+  private ended = false;
   readonly calls: LlmPortRequest[] = [];
   private replies: FakeLlmReply[];
 
   constructor(private readonly o: FakeAiOptions & { replies?: FakeLlmReply[] }) {
     this.descriptor = descriptor("LLM", o);
     this.replies = o.replies ?? [{ text: "ok" }];
+    if (!o.capabilities?.includes("batch")) return;
+    const batches = new Map<string, readonly { id: string; request: LlmPortRequest }[]>();
+    this.batch = {
+      keptDays: 29,
+      submit: async (items) => {
+        const batchId = `fake_batch_${batches.size + 1}`;
+        batches.set(batchId, items);
+        return { batchId };
+      },
+      status: async () => ({ ended: this.ended }),
+      results: async (id) => {
+        const out: LlmBatchItemResult[] = [];
+        for (const i of batches.get(id) ?? [])
+          out.push(
+            await this.chat(i.request).then(
+              (result) => ({ id: i.id, result }),
+              () => ({ id: i.id, error: "errored" as const }),
+            ),
+          );
+        return out.reverse();
+      },
+      cancel: async () => undefined,
+    };
+  }
+
+  /** From now on every batch has ended (`false`: is still open). */
+  endBatches(ended = true): this {
+    this.ended = ended;
+    return this;
   }
 
   capabilities(): readonly ModelCapability[] {
@@ -113,6 +147,7 @@ export class FakeLlm implements LlmPort {
       usage,
       stopReason: r.stopReason ?? ((r.toolCalls ?? []).length ? "tool_use" : "end"),
       providerRequestId: r.providerRequestId ?? `fake-${this.calls.length}`,
+      ...(r.refusal ? { refusal: r.refusal } : {}),
       responseModel: r.responseModel ?? req.model,
     };
   }
@@ -125,6 +160,7 @@ export class FakeLlm implements LlmPort {
       type: "end",
       usage: r.usage,
       stopReason: r.stopReason,
+      ...(r.refusal ? { refusal: r.refusal } : {}),
       providerRequestId: r.providerRequestId,
       responseModel: r.responseModel,
     };

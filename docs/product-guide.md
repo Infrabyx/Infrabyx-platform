@@ -6342,7 +6342,7 @@ service left a stored value out. Only "nobody set it" and an unregistered key gi
 | `vidhi` feedback            | `vidhi.feedback.enabled`                                                                                           | on                                                             | refused                                                                                                        |
 | `vidhi` name                | `vidhi.brand.display_name`                                                                                         | default                                                        | default, logged (looks only)                                                                                   |
 | `ai` limits                 | `ai.limits.user_runs_per_hour`, `.max_input_tokens`, `ai.guard.input_threshold.*`                                  | default                                                        | run refused                                                                                                    |
-| `ai` cost                   | the four `ai.cost.*` caps                                                                                          | **no cap**                                                     | run refused                                                                                                    |
+| `ai` cost                   | the six `ai.cost.*` caps                                                                                           | **no cap**                                                     | run refused                                                                                                    |
 | `ai` output                 | `ai.guard.output_policy.*`                                                                                         | redact                                                         | refuse                                                                                                         |
 | `ai` routing                | `ai.routing.policy.*`                                                                                              | default order of models                                        | run refused                                                                                                    |
 | `ai` pictures               | `ai.image.enabled`                                                                                                 | on                                                             | off                                                                                                            |
@@ -10298,3 +10298,99 @@ identity.accountErasure({
 - **Nothing to change in your code.** Install the patch.
 - **Look through your old checks:** where the name you asked with has no Latin letter and the answer was `match`, or where it was `match` and the name at the bank has none, check again before money goes to that account.
 - **The same name in two scripts is a `mismatch`,** as before: a person looks.
+
+## 7ql. Two ways to Claude, and a limit for each caller (minors of `contracts`, `connectors`, `ai`, `config`, `fakes`, `testing`; patch of `vidhi`; PR-OH-52; R1-D-787)
+
+Migration `ai/0008`; then `infrabyx-migrate --settings` for three settings. Both adapters are unproven, so staging and above still refuse them.
+
+|                         | `anthropic_direct`                                                              | `bedrock_claude_in`                                                   |
+| ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Answered in             | the USA (`residency: "US"`) or anywhere (`"GLOBAL"`)                            | `ap-south-1`; a profile with `in.` also in `ap-south-2`, nowhere else |
+| Data                    | PUBLIC and INTERNAL only, and only where the tenant allows AI across the border | up to REGULATED                                                       |
+| What the provider keeps | 30 days, or zero with a link to the proof                                       | nothing: checked with AWS in both regions                             |
+| Many requests at once   | yes, half the price at Anthropic                                                | no; write why in `batchNote`                                          |
+| Switch                  | `int.llm.anthropic_direct.enabled`, **off**                                     | the model record                                                      |
+
+```ts
+const direct = new AnthropicDirectLlm({
+  enabled: () => settings.get(ctx, "int.llm.anthropic_direct.enabled"),
+  residency: "US",
+  secrets, // the SECRETS port; `clear()` too, where your adapter has it
+  keyPath: `secrets/${env}/ai/anthropic/api_key`,
+});
+const india = new BedrockClaudeLlm({
+  // Only outside AWS. On AWS leave it out: the role of the server is used.
+  secret: { secrets, path: `secrets/${env}/ai/bedrock/key` },
+});
+await india.start(); // at boot: it throws unless both regions keep nothing
+```
+
+- **The Bedrock key** is an API key of Bedrock, or JSON with `accessKeyId`, `secretAccessKey` and, if there is one, `sessionToken`. Both adapters read their key for every call, so a new key needs no restart.
+- **Changed for a product that uses Bedrock already:**
+  - The role needs `bedrock:GetAccountDataRetention` and `bedrock:GetInferenceProfile` in both regions, beside `bedrock:InvokeModel` (and `bedrock:CallWithBearerToken` for an API key).
+  - Set the account's data retention to `none` in `ap-south-1` **and** `ap-south-2`. With any other answer, or none, nothing is sent. A change is noticed within 15 minutes.
+  - A model id must begin with its maker (`anthropic.…`) or with `in.anthropic.claude-`. An ARN, a bare name and every other prefix are refused. Change such names in your tests and seeds too.
+  - A model that has to keep data for 30 days cannot be used this way.
+
+**The model record** (`ModelRegistry`)
+
+```ts
+await registry.recordPrice(staff, modelId, {
+  inPerMtok,
+  outPerMtok,
+  currency: "USD",
+  asOf: "2026-12-30",
+  sourceUrl, // the day and the page you read them on
+  cacheReadPerMtok,
+  cacheWritePerMtok,
+  batchFactor: 0.5,
+  longAboveTokens,
+  longFactor, // only where long requests cost more
+});
+await registry.recordTraits(staff, modelId, {
+  refusedParameters: ["temperature", "tool_choice"],
+  effortLevels: ["low", "medium", "high"],
+  batchNote: "the India profile takes no batch",
+});
+```
+
+- **The platform ships no price.** Read them at the provider: Anthropic's pricing page, and Bedrock's for the India profiles, which differ. Without a price only the limits in tokens work.
+- **`capabilities`:** name `batch` only where the model takes it. Name `structured` only if every object in your schemas has `additionalProperties: false`; else leave it out, and the gateway checks the answer as before.
+
+**In a request**
+
+- **`effort`** goes only to a model whose record names the level. **`cache: true`** marks the fixed instructions, and goes only where both cache prices are recorded. `temperature`, `stop` and a forced tool are left out where the model refuses them. `result.notSent` names what was left out. The gateway has never had `top_p` or `top_k`.
+- **Read `result.answer` before the text:** `"complete"`, `"refused"` (with `refusal.category`, if the provider gives one) or `"cut_off"` (also when the adapter does not know why the answer ended). Only a complete answer has tool calls. `structured` throws `IPB-AI-041` with `meta.answer` and pays for no second turn.
+- **`result.costMicros`** is the cost in millionths of the currency's unit. `cost.minorUnits` is rounded, and is often 0 for a cheap call.
+- **A model that is off or has no key** is passed over, and the next one of the route serves. `candidatesConsidered` says why.
+- **`gateway.estimateCost(ctx, request)`** tells the cost before the call, with the day of the price, and for a batch the lower price or the reason why there is none. The output is counted at the most that the request allows.
+
+**A limit for each caller**
+
+- Give `callerKey` with every request, also to `EmbeddingGateway.embed`, `ImageService.generate`, `RetrievalService.search` and `addChunks`: the key of a position, such as `credit_reader`. **Never a person's name.**
+- `ai.cost.caller_monthly_cap.{caller}` is in minor units, `ai.cost.caller_monthly_token_cap.{caller}` in tokens. The owner of the organisation sets them. Empty means no limit of its own; those of the feature and the tenant stay.
+- **Work that waits:** `gateway.room(ctx, { featureKey, callerKey })` says `free`, or `waitUntil`: the first day of the next month (UTC). A call that is stopped has the same moment in `meta.wait_until` of `IPB-AI-022`. `waitUntil: null` means that waiting does not help, because the work is larger than the whole limit.
+- `usageSummary(…, { callerKey })` gives the use of one caller.
+
+**Batches**
+
+```ts
+const { batchId } = await gateway.batch(ctx, {
+  featureKey,
+  callerKey,
+  dataClass: "INTERNAL",
+  promptRef,
+  items: [
+    { key: "case-1", variables },
+    { key: "case-2", variables },
+  ],
+});
+// With a `schema` in the batch, give the same one here: `batchResults(ctx, batchId, { schema })`.
+const r = await gateway.batchResults(ctx, batchId); // "open", "ended", "failed" or "gone"
+```
+
+- Up to 1,000 requests to one model, answered within a day. **PUBLIC and INTERNAL data only, and nothing with personal data in it:** one such item, and the whole batch is refused.
+- All of them must fit under the limits together. Their estimate counts until you collect the answers, so do collect them.
+- **The platform keeps no answer.** Ask again and the answers come again, for as long as the provider keeps them (29 days at Anthropic); after that the state is `"gone"`, and what was never collected counts as it was estimated. The cost is counted once.
+- Each item has its own `answer`; beside the three above there are `"failed"` and, with a schema, `"invalid"`.
+- `"failed"` for the whole batch: submit it again. A batch whose submission broke off is given up after an hour. It is possible that the provider got it all the same and bills it.

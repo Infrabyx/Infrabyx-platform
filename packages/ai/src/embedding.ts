@@ -27,7 +27,7 @@ import {
 import { internalEvent } from "@infrabyx/config/events";
 import { newId } from "@infrabyx/crypto";
 import { KillSwitches, type SettingsReader } from "./kill.js";
-import { assertUnderCaps, capUse, costOf } from "./meter.js";
+import { assertCaller, assertUnderCaps, capUse, costMicros, costOf } from "./meter.js";
 import { aiTrace } from "./obs.js";
 import { CLASS_RANK, maxClass, type ModelRegistry } from "./registry.js";
 import { Breaker, Router } from "./routing.js";
@@ -36,6 +36,8 @@ import { Scrubber } from "./scrub.js";
 
 export interface EmbedRequest {
   featureKey: string;
+  /** Who asks, for the monthly cap of a caller (`LlmRequest.callerKey`). */
+  callerKey?: string;
   dataClass: DataClass;
   texts: readonly string[];
   /** The index's model; omitted, the band's DEFAULT `embed` model is used. */
@@ -93,6 +95,7 @@ export class EmbeddingGateway {
   }
 
   async embed(ctx: KernelContext, req: EmbedRequest): Promise<EmbedResult> {
+    assertCaller(req.callerKey);
     const started = this.now().getTime();
     const runId = newId("run");
     const run = {
@@ -105,6 +108,7 @@ export class EmbeddingGateway {
       candidates: [] as { model_id: string; reason: string }[],
       usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 } as LlmUsage,
       cost: null as { minorUnits: number; currency: string } | null,
+      micros: null as number | null,
       flags: [] as string[],
       failedClosed: false,
     };
@@ -137,7 +141,7 @@ export class EmbeddingGateway {
       dataClass === "PUBLIC" ? [...req.texts] : req.texts.map((t) => scrubber.session().scrub(t));
     // The caps read also gives the tenant's sandbox flag, as the kernel read it (R1-D-87).
     const { caps, sandbox } = await this.o.kernel.read(ctx, async (tx) => ({
-      caps: await capUse(tx, this.o.settings, ctx, req.featureKey),
+      caps: await capUse(tx, this.o.settings, ctx, req.featureKey, req.callerKey),
       sandbox: isSandboxed(tx.ctx),
     }));
     try {
@@ -158,6 +162,7 @@ export class EmbeddingGateway {
       plan = await this.router.plan(ctx, await this.o.registry.routingSnapshot(ctx), {
         featureKey: req.featureKey,
         band: bandOf(dataClass),
+        dataClass,
         capabilities: ["embed"],
         primary: "embed",
         ...(req.modelPin ? { modelPin: req.modelPin } : {}),
@@ -174,8 +179,9 @@ export class EmbeddingGateway {
         run.candidates.push({ model_id: c.model.modelId, reason: "other dimensions" });
         continue;
       }
+      let r: Awaited<ReturnType<EmbeddingPort["embed"]>>;
       try {
-        const r = await aiTrace(
+        r = await aiTrace(
           "embeddings",
           {
             provider: c.adapter.descriptor.adapterKey,
@@ -195,21 +201,11 @@ export class EmbeddingGateway {
               timeoutMs: req.timeoutMs ?? 30_000,
             }),
         );
-        if (r.vectors.length !== scrubbed.length || r.vectors.some((v) => v.length !== req.dims))
-          return fail(
-            new IpbError("IPB-AI-011", { detail: `expected ${req.dims}-dimension vectors` }),
-            "failed",
-          );
-        this.breaker.success(c.model.modelId);
-        run.outcome = "ok";
-        run.modelId = c.model.modelId;
-        run.adapterKey = c.model.adapterKey;
-        run.usage = r.usage;
-        run.cost = costOf(c.model, r.usage);
-        await this.record(ctx, req, runId, run, started);
-        return { runId, modelId: c.model.modelId, vectors: r.vectors, dataClass, scrubbed };
       } catch (e) {
-        if ((e as { code?: string }).code === "IPB-AI-011") throw e;
+        if (e instanceof AiProviderError && e.nothingSent) {
+          run.candidates.push({ model_id: c.model.modelId, reason: `not available: ${e.message}` });
+          continue;
+        }
         await this.breaker.failure(c.model.modelId);
         const status = e instanceof AiProviderError ? e.status : null;
         run.candidates.push({ model_id: c.model.modelId, reason: `failed ${status ?? "error"}` });
@@ -226,6 +222,20 @@ export class EmbeddingGateway {
           }),
         );
       }
+      if (r.vectors.length !== scrubbed.length || r.vectors.some((v) => v.length !== req.dims))
+        return fail(
+          new IpbError("IPB-AI-011", { detail: `expected ${req.dims}-dimension vectors` }),
+          "failed",
+        );
+      this.breaker.success(c.model.modelId);
+      run.outcome = "ok";
+      run.modelId = c.model.modelId;
+      run.adapterKey = c.model.adapterKey;
+      run.usage = r.usage;
+      run.cost = costOf(c.model, r.usage);
+      run.micros = costMicros(c.model, r.usage);
+      await this.record(ctx, req, runId, run, started);
+      return { runId, modelId: c.model.modelId, vectors: r.vectors, dataClass, scrubbed };
     }
     const code = lastStatus === 429 ? "IPB-AI-023" : "IPB-AI-021";
     run.failedClosed = code === "IPB-AI-021";
@@ -251,6 +261,7 @@ export class EmbeddingGateway {
       candidates: { model_id: string; reason: string }[];
       usage: LlmUsage;
       cost: { minorUnits: number; currency: string } | null;
+      micros: number | null;
       flags: string[];
       failedClosed: boolean;
     },
@@ -265,9 +276,9 @@ export class EmbeddingGateway {
              (id, tenant_id, feature_key, principal_id, principal_type, operation, data_class,
               band, model_id, adapter_key, outcome, error_code, route_reason, candidates,
               tokens_in, tokens_out, cached_tokens, cost_minor_units, currency, guard_flags,
-              duration_ms)
+              duration_ms, caller_key, cost_micros)
            values ($1, $2, $3, $4, $5, 'embed', $6, $7, $8, $9, $10, $11, $12, $13, $14, 0, 0,
-                   $15, $16, $17, $18)`,
+                   $15, $16, $17, $18, $19, $20)`,
           [
             runId,
             ctx.tenantId,
@@ -287,6 +298,8 @@ export class EmbeddingGateway {
             run.cost?.currency ?? null,
             run.flags,
             durationMs,
+            req.callerKey ?? null,
+            run.micros,
           ],
         );
         await this.o.audit.record(tx, {
