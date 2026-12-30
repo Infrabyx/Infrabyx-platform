@@ -2393,6 +2393,8 @@ Schemas, a fake and contract cases; no new port, store or transport.
 
 ### 3.276 Keycloak base: CVE-2026-149235 in NSS (waived by the owner on the narrower condition; R1-D-531, R1-D-532)
 
+**Ended on 30 Dec 2026 (R1-D-767):** Keycloak 26.8.4-2 carries the fixed `nspr` and `nss` packages. The waiver, the proof script and its CI step are gone. What follows is the record.
+
 - **The finding:** CVE-2026-149235 (HIGH) in UBI 9 `nspr` 4.39.0-5.el9_6 and `nss`, `nss-softokn`,
   `nss-softokn-freebl`, `nss-sysinit`, `nss-util` 3.124.0-5.el9_6 of `infrabyx/keycloak-customer` (Keycloak
   26.8.2-5). Trivy reports it "affected", with no fixed package.
@@ -2435,6 +2437,8 @@ Schemas, a fake and contract cases; no new port, store or transport.
   it, at start-up, on no input from a request.
 
 ### 3.270 Keycloak base: two FTS5 `sqlite-libs` findings (waived by the owner to 15 Jan 2027; R1-D-517)
+
+**Ended on 30 Dec 2026 (R1-D-767):** both are fixed in Keycloak 26.8.4-2, and the waivers are gone.
 
 - **T and D (a crafted SQLite database with an FTS5 index):** CVE-2026-154739 and CVE-2026-154740 are heap
   overflows in UBI 9 `sqlite-libs` of the Keycloak 26.8.2-3 base and of `infrabyx/keycloak-customer`, with no

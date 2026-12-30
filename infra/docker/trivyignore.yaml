@@ -9,44 +9,16 @@ vulnerabilities:
   - id: CVE-2026-146838
     statement: glibc MB_CUR_MAX wrongly 1 for the CP1255 charset only (libc6, libc-bin 2.36-9+deb12u15; Trivy status affected, no fixed version; no newer libc6 in bookworm-security or -proposed-updates on 19 Dec 2026). No Infrabyx image sets a CP1255 locale; the images run with the C/POSIX default as UID 10001 with a read-only root and no capabilities. Owner-approved waiver, 19 Dec 2026 (R1-D-502); expires on the earlier of Debian's fixed package (pinned in debian-fixes.sh and this entry removed by the weekly Debian check) or 15 Jan 2027; never renewed without the owner's yes
     expired_at: 2027-01-15
-  # The upstream Keycloak base of infra/keycloak/customer-otp (UBI 9 and its jars; 26.8.2-5 from 21 Dec
-  # 2026, R1-D-519, which keeps CVE-2026-91403 and CVE-2026-102554), not the
-  # extension. The 26.8.1-2 rebuild pinned on 7 Nov (R1-D-110) cleared CVE-2026-91415 but not these
-  # four: UBI 9 will not fix CVE-2026-91403 (an accepted risk, owner-approved 7 Nov 2026, in the
-  # threat model), sqlite-libs has no fixed build and Guava 33.7.2 needs a later Keycloak release.
-  # The owner's second extension, to 20 Dec with a re-scan on 15 Dec (OWNER-QUESTIONS #124,
-  # R1-D-109); a fixed Keycloak image is pinned once it is 7 days old (PL2-D-32). The 12 Nov move to
-  # 26.8.2-0 (R1-D-134) changed none of them: 26.8.2-0, -1 and -2 carry the same six findings, and
-  # the 1 Dec move to 26.8.2-3 (R1-D-375) leaves these four (the OpenJDK fix does not touch them).
+  # The upstream Keycloak base of infra/keycloak/customer-otp (UBI 9 and its jars; 26.8.4-2 from 30 Dec
+  # 2026, R1-D-767), not the extension. UBI 9 will not fix CVE-2026-91403 (an accepted risk,
+  # owner-approved 7 Nov 2026, in the threat model).
   - id: CVE-2026-91403
-    statement: OpenJDK eMudhra distrust in the Keycloak 26.8.2-3 base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan; moved to 15 Jan 2027 with the five other Keycloak waivers by the owner (#253 option (a), R1-D-402), never past it without the owner's yes
+    statement: OpenJDK eMudhra distrust in the Keycloak base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan; moved to 15 Jan 2027 with the five other Keycloak waivers by the owner (#253 option (a), R1-D-402), never past it without the owner's yes
     expired_at: 2027-01-15
-  - id: CVE-2026-102554
-    statement: Guava 33.6.0 deserialisation DoS in the Keycloak 26.8.2-3 jars (fixed in 33.7.2, not yet in a Keycloak release); Keycloak deserialises no Guava data from requests. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); dropped once a Keycloak image carries Guava 33.7.2; moved to 15 Jan 2027 with the products' waivers by the owner (#252, R1-D-399), never past it without the owner's yes
-    expired_at: 2027-01-15
-  # Two more SQLite FTS5 findings in UBI 9 sqlite-libs (3.34.1-11.el9_8 of the Keycloak
-  # 26.8.2-3 base, 3.34.1-12.el9_9 of 26.8.2-5), first reported by the scanner on 21 Dec 2026 (#704's `containers` run, not caused
-  # by the PR); no fixed build, and the newest Keycloak 26.8.2-5 (sqlite-libs 3.34.1-12.el9_9) carries
-  # both. Waived by the owner to 15 Jan 2027 with the other Keycloak waivers (#319, R1-D-517); removed
-  # the day a fixed Keycloak image is 7 days old (PL2-D-32), never past 15 Jan without the owner's yes.
-  - id: CVE-2026-154739
-    statement: SQLite FTS5 heap overflow in UBI 9 sqlite-libs of the Keycloak base (3.34.1-11.el9_8 in 26.8.2-3, 3.34.1-12.el9_9 in 26.8.2-5; no fixed build); Keycloak opens no SQLite database and builds no FTS5 index. Waived 2026-12-21 by the owner to 15 Jan 2027 (#319, R1-D-517), never past it without the owner's yes
-    expired_at: 2027-01-15
-  - id: CVE-2026-154740
-    statement: SQLite FTS5 heap overflow in UBI 9 sqlite-libs of the Keycloak base (3.34.1-11.el9_8 in 26.8.2-3, 3.34.1-12.el9_9 in 26.8.2-5; no fixed build); Keycloak opens no SQLite database and builds no FTS5 index. Waived 2026-12-21 by the owner to 15 Jan 2027 (#319, R1-D-517), never past it without the owner's yes
-    expired_at: 2027-01-15
-  # NSS in the Keycloak base (UBI 9 nspr 4.39.0-5.el9_6; nss, nss-softokn, nss-softokn-freebl,
-  # nss-sysinit, nss-util 3.124.0-5.el9_6; no fixed build). Red Hat's OpenJDK maps libnss3, libnspr4
-  # and libnssutil3 only through libsystemconf, for its FIPS-mode query at start-up; libsoftokn3 and
-  # libfreebl3 are not loaded, SunPKCS11 has no NSS configuration, FIPS mode is off, and TLS and
-  # crypto use the JDK's own providers (threat model §3.276). Waived by the owner on that narrower
-  # condition (#328 (a), R1-D-532): it holds only while infra/docker/keycloak-nss-proof.sh passes in
-  # the `containers` job before the scan, and no Java runtime setting is changed for it. It ends the
-  # day an image with a fixed nss has been out 7 days, or on 15 Jan 2027 if that is earlier; never
-  # renewed without the owner's yes.
-  - id: CVE-2026-149235
-    statement: NSS race and use-after-free in UBI 9 nspr and nss, nss-softokn, nss-softokn-freebl, nss-sysinit, nss-util of the Keycloak base (no fixed build); the JVM maps libnss3 only for Red Hat's FIPS-mode query, no libsoftokn3 or libfreebl3, no PKCS#11 provider configured, FIPS off, proved in CI by keycloak-nss-proof.sh. Waived 2026-12-22 by the owner (#328 (a), R1-D-532) to the earlier of 7 days after a fixed nss image or 15 Jan 2027, never renewed without the owner's yes
-    expired_at: 2027-01-15
+  # Removed on 30 Dec 2026 with the move to Keycloak 26.8.4-2 (index sha256:d6fa62cd..., pushed 23 Dec;
+  # R1-D-767): CVE-2026-102554 (Guava), CVE-2026-154739 and -154740 (sqlite-libs) and CVE-2026-149235
+  # (NSS), all fixed in it; the NSS proof before the scan went with its waiver (Trivy 0.76.0, database
+  # of 30 Dec 2026).
   # Removed on 21 Dec 2026 with the move to Keycloak 26.8.2-5 (index sha256:8671e6d0..., pushed 14 Dec;
   # R1-D-519): CVE-2026-136270 (glibc) and the four older sqlite-libs findings (CVE-2026-119373,
   # -119374, -119379, -119586) are fixed in its UBI 9 base (Trivy 0.76.0, database of 21 Dec 2026).

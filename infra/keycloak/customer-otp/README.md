@@ -26,7 +26,7 @@ The image also carries the bundled breached-password list (PR-LDC-04, R1-D-83) a
 
 The image also carries the theme `infrabyx` for Keycloak's own pages (PR-EQ-031, R1-D-567). `theme/` is the platform's and maps Keycloak's styles to the tokens of `@infrabyx/ui`; `brand/` is yours to replace before the build: `brand.css` (the output of `themeCss`), `logo.svg`, `favicon.svg`, `fonts/`, and `messages/login/` and `messages/account/` with `messages_<language>.properties` files. A realm uses it when its `KeycloakRealmSpec` has `pages`. A realm with `hardwarePasskeys` needs the key makers' attestation roots in `KC_TRUSTSTORE_PATHS`. A product that keeps red out of error text sets `--kc-error-text: var(--color-text)` at the end of `brand.css` (PR-EQ-052; the build takes only the tokens `text` and `danger`). Product guide §7ky and §7lp.
 
-Build: `docker build -t <you>/keycloak-customer:26.8.2-5 infra/keycloak/customer-otp`. The extension compiles against the jars of the pinned Keycloak image itself, so nothing is downloaded and the SPI cannot drift; rebuild whenever the pin moves. Keycloak warns at start that the authenticator SPI is internal; the IDENTITY contract leg proves the step on every pin.
+Build: `docker build -t <you>/keycloak-customer:26.8.4-2 infra/keycloak/customer-otp`. The extension compiles against the jars of the pinned Keycloak image itself, so nothing is downloaded and the SPI cannot drift; rebuild whenever the pin moves. Keycloak warns at start that the authenticator SPI is internal; the IDENTITY contract leg proves the step on every pin.
 
 ## JVM mitigation for CVE-2026-114938 (until a fixed Keycloak image is pinned)
 
