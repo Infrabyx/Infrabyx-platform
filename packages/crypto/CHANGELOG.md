@@ -1,5 +1,20 @@
 # @infrabyx/crypto
 
+## 1.32.0
+
+### Minor Changes
+
+- 1ab1591: **`contracts`:** the port `VOICE_AGENT` for a call that an AI holds (PR-EQ-1008; ADR-0025), with `FakeVoiceAgent` and `voiceAgentContractCases` and no provider; `latestFxRates` and `fxUnitRate` for the FX port (PR-EQ-1006); `borrowerStep` on `PledgeRecord` and `LienRecord` while the borrower's code is awaited (PR-UDF-1005 (2)). **`connectors`:** `@infrabyx/connectors/dispatch` with `ByHandDispatch`: a person prints and posts a letter and writes down its number, the news and the scans (PR-EQ-1010). **`config`:** `int.dispatch.by_hand.enabled`, off. **`crypto`:** `DocumentAddresses` gives a short-lived address for a text or PDF that is no stored object, for one client (PR-FBX-2002). R1-D-794; guide §7qr.
+
+### Patch Changes
+
+- Updated dependencies [c2a132f]
+- Updated dependencies [67e0c35]
+- Updated dependencies [5f40da2]
+- Updated dependencies [f8f79a2]
+- Updated dependencies [1ab1591]
+  - @infrabyx/contracts@1.124.0
+
 ## 1.31.2
 
 ### Patch Changes
