@@ -263,12 +263,12 @@ export interface CalendarPeriod {
 export interface LastDayRule {
   /**
    * Whether the day the period starts on counts. A text that says "from" a day usually leaves it
-   * out (General Clauses Act 1897, s. 9 [VERIFY: counsel]); a contract can say otherwise.
+   * out (General Clauses Act 1897, s. 9 [OWNER-DECIDED 30 Dec 2026, on research]); a contract can say otherwise.
    */
   firstDay: "excluded" | "included";
   /**
    * What a closed last day does: it stays (the default), or goes to the next or the previous
-   * working day (for an act in a court or an office: s. 10 of the same Act [VERIFY: counsel]).
+   * working day (for an act in a court or an office: s. 10 of the same Act [OWNER-DECIDED 30 Dec 2026, on research]).
    */
   ifClosed?: "stay" | "next" | "previous";
   /** Needed for `working_days`, `next` and `previous`. */

@@ -304,7 +304,7 @@ describe("thickness (45(ii)) and the floors (47, 51)", () => {
     });
   });
 
-  it("para 47's senior floor applies to STC as well (owner decision 3) [VERIFY: CA]", () => {
+  it("para 47's senior floor applies to STC as well (owner decision 3) [OWNER-DECIDED 30 Dec 2026, on research]", () => {
     // STC A+ at one year, a thick non-senior tranche: 35 % × (1 − 0.5) = 17.5 %, above para 51's
     // 15 % non-senior floor but below the STC senior weight of 20 %: raised to 20 %. Without the
     // senior floor (paras 49 to 51 do not repeat it) the weight would be 17.5 %.

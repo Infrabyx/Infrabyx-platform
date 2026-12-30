@@ -4859,7 +4859,7 @@ keys:
         ],
       change: [PLT_LEGAL_REVIEWER],
       mc: R2,
-      note: "Hours to act on an order of a court or a notice of the government. [VERIFY: counsel]",
+      note: "Hours to act on an order of a court or a notice of the government. [OWNER-DECIDED 30 Dec 2026, on research]",
       source: "Owner answer #395; PR-091",
     }
   - {
@@ -4880,7 +4880,7 @@ keys:
         ],
       change: [PLT_LEGAL_REVIEWER],
       mc: R2,
-      note: "Hours to act on a complaint about private pictures. [VERIFY: counsel]",
+      note: "Hours to act on a complaint about private pictures. [OWNER-DECIDED 30 Dec 2026, on research]",
       source: "Owner answer #395; PR-091",
     }
   - {

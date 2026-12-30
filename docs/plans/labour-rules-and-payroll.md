@@ -11,7 +11,7 @@ It would be a rule pack like the others: `rules` and `regcalc` exist, and so do 
 ## What stays fixed
 
 1. **Each row has its source, its first day and its State.** A change of the law is a new row; no old row is edited, because an old month is calculated with the old rule.
-2. **A row nobody has read is not used.** It stays `[VERIFY: counsel]`, and the answer is then "not known", never a guess and never zero.
+2. **A row nobody has read is not used.** The answer is then "not known", never a guess and never zero.
 3. **One pure function for each rule:** wages and days in, an amount in paise out, with the row that it used. Rounding is part of the row, because each law rounds in its own way.
 4. **No name, no PAN, no account in it.** The product gives figures and gets figures.
 5. **It pays nobody and files nothing.** Payouts wait for their own plan (`docs/connections/bank-payouts-plan.md`).
@@ -34,4 +34,4 @@ Size: step 2 is one pull request, step 3 one for each group of States.
 - Which States come first.
 - A new text for §12.3, which puts the table into `infrabyx-contracts`; it would live here beside the other rule packs.
 - The key that signs the set (§12.3 asks for one of its own). It is a choice about cryptography. Recommended: the way the other rule packs are signed.
-- `[VERIFY: counsel]` §12.3 says that the four labour codes are in force since 21 November 2025 and that most State rules are still missing. Which State rules are there on the day of step 1, and which old ones still count?
+- `[OWNER-DECIDED 30 Dec 2026, on research]` §12.3 says that the four labour codes are in force since 21 November 2025 and that most State rules are still missing. On the day of step 1 each State's rules are read in its gazette; where none is found, the row is "not known".

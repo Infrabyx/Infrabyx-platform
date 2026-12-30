@@ -35,4 +35,4 @@ Pay money out of a lender's or a company's own account to a person or a supplier
 - (c) The hard ceilings, before step 5.
 - (d) Accounts and contracts with the vendors, which cost money: not needed for steps 1 to 4.
 
-A lawyer should confirm before step 6 that the flow keeps to the rules on digital lending (money goes straight between the lender's and the borrower's accounts) and who carries the tax on payments to suppliers `[VERIFY: counsel]`.
+Money goes straight between the lender's and the borrower's accounts, as the rules on digital lending ask, and the lender as payer carries the tax duty on payments to suppliers, until an official text says otherwise `[OWNER-DECIDED 30 Dec 2026, on research]`.
