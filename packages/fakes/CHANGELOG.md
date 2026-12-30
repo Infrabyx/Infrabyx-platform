@@ -1,5 +1,21 @@
 # @infrabyx/fakes
 
+## 1.39.0
+
+### Minor Changes
+
+- db381ac: The way to another of our products in both directions, off until it is built (PR-LD-68; R1-D-771; guide §7px): `HttpProductChannel` and `ProductChannelReceiver` in `connectors/egress`, `PartnerMtlsClient.get`, `ProductChannelStandIn` in `fakes` and `testing`, and `OutboxRelay({ growingPauses: true })` with pauses for 72 hours (migration `tenancy/0061`). `LEGAL_EVENTS` holds the shapes of `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`.
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/config@1.58.2
+
 ## 1.38.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @infrabyx/contracts
 
+## 1.121.0
+
+### Minor Changes
+
+- db381ac: An archive of any size in numbered ZIP files under one signed manifest, off without `attachmentParts`; `checkFiles` says before the start whether everything fits (PR-LD-70). `toPdf` takes `refuseNumber`, a check of your own for the number of the file (PR-LD-71). Migration `export/0011`. R1-D-773; guide §7pz.
+- db381ac: A licence that comes from the Operations Hub, its limits as numbers, and one trial for each workspace, off until it is built (PR-LD-69; R1-D-772; guide §7py): `HubLicences`, `signEntitlement`, `verifyEntitlementJws`, `METERS`. Migration `tenancy/0062`.
+- db381ac: The way to another of our products in both directions, off until it is built (PR-LD-68; R1-D-771; guide §7px): `HttpProductChannel` and `ProductChannelReceiver` in `connectors/egress`, `PartnerMtlsClient.get`, `ProductChannelStandIn` in `fakes` and `testing`, and `OutboxRelay({ growingPauses: true })` with pauses for 72 hours (migration `tenancy/0061`). `LEGAL_EVENTS` holds the shapes of `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`.
+- db381ac: An account that stays closed for up to eight years and never opens by the passing of time, off without `staysClosed` (PR-UDF-172; R1-D-774; guide §7qa). It turns no deletion on. Migration `tenancy/0063`.
+
 ## 1.120.0
 
 ### Minor Changes

@@ -1,5 +1,19 @@
 # @infrabyx/crypto
 
+## 1.31.0
+
+### Minor Changes
+
+- db381ac: A licence that comes from the Operations Hub, its limits as numbers, and one trial for each workspace, off until it is built (PR-LD-69; R1-D-772; guide §7py): `HubLicences`, `signEntitlement`, `verifyEntitlementJws`, `METERS`. Migration `tenancy/0062`.
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+
 ## 1.30.2
 
 ### Patch Changes
