@@ -27,6 +27,13 @@ export const ERASURE_RULES: Readonly<Record<ErasureKind, ErasureKindRule>> = {
 export const ERASURE_CLOSED_DAYS = 30;
 /** An approval lapses this long after it could first be used, for the closing and for the purge. */
 export const ERASURE_LAPSE_DAYS = 14;
+/** The first day of a purge that a product gives is at most eight years after the closing (PR-UDF-172). */
+export const ERASURE_CLOSED_MAX_DAYS = 2922;
+/**
+ * An account that stays closed: how long before its day the checks are asked and, when needed, a new
+ * approval; and by how much an open check moves the day.
+ */
+export const ERASURE_MOVE_DAYS = 7;
 /** A message to the people concerned is sent at least this long before the closing and the purge. */
 export const ERASURE_NOTICE_HOURS = 48;
 export const ERASURE_MAX_TARGETS = 500;
@@ -66,6 +73,7 @@ export interface ErasurePlace {
 
 export type ErasureEndState = "done" | "incomplete" | "cancelled" | "lapsed";
 export type ErasureState =
+  /** Waits for its approvals. With `closedAt`: closed, and its approval has grown old (`staysClosed`). */
   | "requested"
   /** Approved; the wait runs, or a checker may close the data. */
   | "approved"
@@ -88,7 +96,9 @@ export interface Erasure {
   state: ErasureState;
   requestedBy: string;
   requestedAt: Date;
+  /** How many have to approve in this round. */
   checkers: number;
+  /** Of this round alone. */
   approvals: Array<{ by: string; via: "tenant" | "platform"; role: string; at: Date }>;
   /** When a checker may close the data; null until every checker has approved. */
   opensAt: Date | null;
@@ -103,6 +113,12 @@ export interface Erasure {
   report: SignedErasureReport | null;
   /** Repeated from the register after a restore. */
   repeated: boolean;
+  /** Once closed, only a cancellation by two people opens it again (PR-UDF-172). */
+  staysClosed: boolean;
+  /** 1, and one more each time that an approval grew old while the account stayed closed. */
+  round: number;
+  /** The first of the two people who open such an account again; it counts for 14 days. */
+  cancelAsked: { by: string; at: Date } | null;
 }
 
 export interface ErasureReport {
@@ -166,7 +182,15 @@ export interface ErasureRegisterEntry {
 }
 
 export type ErasureNoticeKind =
-  "requested" | "closing" | "closed" | "purging" | "done" | "cancelled" | "lapsed";
+  | "requested"
+  | "closing"
+  | "closed"
+  | "purging"
+  | "done"
+  | "cancelled"
+  | "lapsed"
+  /** For the checkers: an account stays closed, and its approval has grown old. */
+  | "approve_again";
 export interface ErasureNotice {
   notice: ErasureNoticeKind;
   erasureId: string;

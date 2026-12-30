@@ -1,7 +1,7 @@
 // Transactional outbox and inbox (IPB-01 §01.4.3.3). Events are written to `<schema>.outbox` in
 // the caller's transaction; the dispatcher in the product worker delivers them at least once.
 import { IpbError } from "@infrabyx/contracts/errors";
-import { eventJobName, parseEnvelope } from "@infrabyx/contracts/events";
+import { eventJobName, nextAttemptAt, parseEnvelope } from "@infrabyx/contracts/events";
 import {
   BUSINESS_ID_PATTERN,
   type AuditSink,
@@ -64,6 +64,11 @@ export class PgInbox {
 // `<schema>.outbox.park` ledger entry; a parked row stays undispatched in its outbox and the relay
 // skips it until an operator requeues it (`OutboxParking.requeue`, a ledgered tenant mutation),
 // which gives it a fresh attempt budget.
+//
+// With `growingPauses` (LawDocs PR-LD-68 (3); R1-D-771) a failed row waits before the next attempt,
+// by the schedule of Ecosystem Spec §3.4: seconds at first, then hours, and parked after 72 hours.
+// The time of the next attempt is kept in `tenancy.outbox_waiting` (tenancy/0061). Without it every
+// pass tries every row, as before.
 
 /** One outbox row as the relay delivers it. */
 export interface RelayedEvent {
@@ -83,6 +88,8 @@ export type OutboxParkReason = (typeof OUTBOX_PARK_REASONS)[number];
 
 /** Failed delivery attempts before a row is parked, unless `maxAttempts` says otherwise. */
 export const DEFAULT_OUTBOX_MAX_ATTEMPTS = 5;
+/** Where a row waits for its next attempt, with `growingPauses` (tenancy/0061). */
+export const OUTBOX_WAITING_TABLE = "tenancy.outbox_waiting";
 /** The table parked rows are recorded in (tenancy/0027). */
 export const OUTBOX_PARKED_TABLE = "tenancy.outbox_parked";
 
@@ -109,6 +116,8 @@ export interface OutboxDeliveryFailure {
   reason: OutboxParkReason;
   /** Whether this attempt parked the row. */
   parked: boolean;
+  /** With `growingPauses`: when the row is tried again; absent once it is parked. */
+  nextAttemptAt?: Date;
   /** The error `deliver` threw (for the operational log; it is never written to the database). */
   error: unknown;
 }
@@ -149,6 +158,13 @@ export interface OutboxRelayOptions {
   batch?: number;
   /** Failed attempts before a row is parked: 1 to 100 (default 5, `DEFAULT_OUTBOX_MAX_ATTEMPTS`). */
   maxAttempts?: number;
+  /**
+   * Wait longer after each failed attempt, for 72 hours in all, before a row is parked (Ecosystem
+   * Spec §3.4). For a relay that sends to another product; a job queue of your own seldom needs it.
+   * `maxAttempts` is then not used, and a row that the queue refuses (`queue_refused`) is parked at
+   * once. An error of `deliver` with `meta.retryAfterSeconds` makes the pause at least that long.
+   */
+  growingPauses?: boolean;
   /** Operational log of each failed attempt, after its batch committed. */
   onFailure?: (failure: OutboxDeliveryFailure) => void;
 }
@@ -163,6 +179,17 @@ const requeuedBase = (schemaParam: string) =>
   `coalesce((select max(p.attempts) from ${OUTBOX_PARKED_TABLE} p
               where p.schema_name = ${schemaParam} and p.event_id = o.id), 0)::int`;
 
+const waiting = (schemaParam: string) =>
+  `exists (select 1 from ${OUTBOX_WAITING_TABLE} w
+            where w.tenant_id = o.tenant_id and w.schema_name = ${schemaParam} and w.event_id = o.id
+              and w.next_attempt_at > now())`;
+
+/** How long the other side asked to wait, where the error says so. */
+function retryAfterOf(error: unknown): number | undefined {
+  const s = (error as { meta?: { retryAfterSeconds?: unknown } } | null)?.meta?.retryAfterSeconds;
+  return typeof s === "number" && s > 0 && s <= 3600 ? s : undefined;
+}
+
 export class OutboxRelay {
   private readonly principalId: string;
   private readonly maxAttempts: number;
@@ -172,6 +199,28 @@ export class OutboxRelay {
     this.maxAttempts = o.maxAttempts ?? DEFAULT_OUTBOX_MAX_ATTEMPTS;
     if (!Number.isInteger(this.maxAttempts) || this.maxAttempts < 1 || this.maxAttempts > 100)
       throw new RangeError("maxAttempts is an integer from 1 to 100");
+    if (o.growingPauses && o.maxAttempts !== undefined)
+      throw new RangeError("maxAttempts has no effect with growingPauses: give one of the two");
+  }
+
+  /** The rows to leave out of a pass: parked, or waiting for their time. */
+  private skipped(schemaParam: string): string {
+    return this.o.growingPauses
+      ? `(${openPark(schemaParam)} or ${waiting(schemaParam)})`
+      : openPark(schemaParam);
+  }
+
+  /** What follows a failed attempt: a pause, or the park. */
+  private after(error: unknown, tries: number): { parked: boolean; nextAttemptAt?: Date } {
+    if (!this.o.growingPauses) return { parked: tries >= this.maxAttempts };
+    if (outboxFailureReason(error) === "queue_refused") return { parked: true };
+    const s = retryAfterOf(error);
+    const at = nextAttemptAt({
+      attempt: tries,
+      now: new Date(),
+      ...(s !== undefined ? { retryAfterSeconds: s } : {}),
+    });
+    return at ? { parked: false, nextAttemptAt: at } : { parked: true };
   }
 
   /** The schemas whose outbox is registered for the relay (read from the database grants: the
@@ -210,7 +259,7 @@ export class OutboxRelay {
     const rows = await reader.read<{ tenant_id: string; n: number }>(
       table,
       `select o.tenant_id, count(*)::int as n from ${table} o
-        where o.dispatched_at is null and not ${openPark("$1")} group by o.tenant_id`,
+        where o.dispatched_at is null and not ${this.skipped("$1")} group by o.tenant_id`,
       [schema],
     );
     return new Map(rows.map((r) => [r.tenant_id, r.n]));
@@ -236,7 +285,7 @@ export class OutboxRelay {
           await tx.query<RelayedEvent & { attempts: number; base: number }>(
             `select o.id, o.tenant_id, o.type, o.envelope, o.attempts, ${requeuedBase("$2")} as base
                from ${table} o
-              where o.dispatched_at is null and not ${openPark("$2")}
+              where o.dispatched_at is null and not ${this.skipped("$2")}
               order by o.created_at, o.id limit $1 for update of o skip locked`,
             [this.o.batch ?? 100, schema],
           )
@@ -256,7 +305,7 @@ export class OutboxRelay {
               type: event.type,
               attempts: tries,
               reason: outboxFailureReason(error),
-              parked: tries - base >= this.maxAttempts,
+              ...this.after(error, tries - base),
               error,
             });
           }
@@ -270,6 +319,7 @@ export class OutboxRelay {
           await tx.query(`update ${table} set attempts = attempts + 1 where id = any($1)`, [
             failures.map((f) => f.eventId),
           ]);
+        if (this.o.growingPauses) await this.keepTimes(tx, schema, delivered, failures);
         const parked = failures.filter((f) => f.parked);
         for (const f of parked) {
           await tx.query(
@@ -300,6 +350,30 @@ export class OutboxRelay {
     );
     for (const f of failures) this.o.onFailure?.(f);
     return n;
+  }
+
+  /** Write when each failed row is tried again, and forget the rows that wait no longer. */
+  private async keepTimes(
+    tx: Tx,
+    schema: string,
+    delivered: readonly string[],
+    failures: readonly OutboxDeliveryFailure[],
+  ): Promise<void> {
+    const over = [...delivered, ...failures.filter((f) => f.parked).map((f) => f.eventId)];
+    if (over.length)
+      await tx.query(
+        `delete from ${OUTBOX_WAITING_TABLE} where schema_name = $1 and event_id = any($2)`,
+        [schema, over],
+      );
+    for (const f of failures)
+      if (f.nextAttemptAt)
+        await tx.query(
+          `insert into ${OUTBOX_WAITING_TABLE} (tenant_id, schema_name, event_id, next_attempt_at)
+           values ($1, $2, $3, $4)
+           on conflict (tenant_id, schema_name, event_id)
+           do update set next_attempt_at = excluded.next_attempt_at`,
+          [tx.ctx.tenantId, schema, f.eventId, f.nextAttemptAt],
+        );
   }
 
   /** One pass over every registered outbox; returns the rows dispatched. */

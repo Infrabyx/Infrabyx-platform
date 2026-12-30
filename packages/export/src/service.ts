@@ -124,12 +124,20 @@ import {
 import { keyFingerprint, restrictedRole } from "./restricted.js";
 import {
   collectAttachments,
+  ATTACHMENTS_DEFAULT_MAX_BYTES,
+  ATTACHMENTS_LIMIT_BYTES,
+  ATTACHMENTS_MAX_FILES,
   openDataset,
+  PARTS_DEFAULT_BYTES,
+  PARTS_MAX_FILES,
   readAttachments,
+  type ArchivePart,
   type Attachments,
+  type PartCheckpoint,
+  type PartOptions,
   type OpenSealed,
 } from "./attachments.js";
-import { entitiesFor, readSnapshot } from "./snapshot.js";
+import { countFiles, entitiesFor, readSnapshot } from "./snapshot.js";
 
 export const EXPORT_PRINCIPAL_ID = "svc_export";
 export const EXPORT_SWEEP_PRINCIPAL_ID = "svc_export_sweep";
@@ -282,6 +290,23 @@ export interface ExportJob {
   /** Files carried beside the tables, and files left out (listed in the archive with the reason). */
   filesAttached: number | null;
   filesLeftOut: number | null;
+  /** Further ZIP files of the archive (PR-LD-70), each downloaded on its own; 0 when there are none. */
+  parts: number;
+}
+
+/** What is known before an export starts about the files it would carry (PR-LD-70). */
+export interface ExportFilesCheck {
+  files: number;
+  /** Null when the map names no column with a file's size, or a row has none. */
+  bytes: number | null;
+  /**
+   * False: some files will be left out, and the archive will name them. Null: the sizes are not known,
+   * so nobody can say before the start.
+   */
+  fits: boolean | null;
+  /** What one archive carries: null where parts are switched on. */
+  maxFiles: number | null;
+  maxBytes: number | null;
 }
 
 /** One of a person's own requests, for a page that lists them (LawDocs PR-LD-49). */
@@ -431,6 +456,14 @@ export interface ExportServiceOptions {
   openSealed?: OpenSealed;
   /** Bytes of files one archive carries (PR-LD-25): default 256 MiB, at most 1 GiB. */
   attachmentsMaxBytes?: number;
+  /**
+   * An archive of any size (PR-LD-70): files that the archive itself cannot hold go into further,
+   * numbered ZIP files with files of at most `bytes` together (default 256 MiB, at most 1 GiB; a
+   * larger file has a part of its own), named with their SHA-256 in its signed manifest. Off without
+   * it. A job that is delivered to a storage target is made without parts, and an archive with parts
+   * is not delivered to one.
+   */
+  attachmentParts?: { bytes?: number };
   /** Maps of the product's own, each with its askers and approvers (PR-OH-35). */
   ownMaps?: readonly OwnExportMap[];
   /** Milliseconds to wait for `legalHolds` (default 60,000). */
@@ -536,6 +569,7 @@ interface JobRow {
   subject_ref: string | null;
   files_attached: number | null;
   files_left_out: number | null;
+  parts: number | null;
 }
 
 /**
@@ -571,6 +605,7 @@ const toJob = (r: JobRow): ExportJob => ({
   subjectRef: r.subject_ref ?? null,
   filesAttached: r.files_attached ?? null,
   filesLeftOut: r.files_left_out ?? null,
+  parts: r.parts ?? 0,
 });
 
 /** States of a job that has not ended: they count against `api.export`. */
@@ -722,6 +757,12 @@ export class ExportService {
       throw new RangeError(
         "a key gate with a KMS needs restrictedKeyId, the tenant's key of today",
       );
+    const partBytes = o.attachmentParts?.bytes;
+    if (
+      partBytes !== undefined &&
+      !(Number.isInteger(partBytes) && partBytes > 0 && partBytes <= ATTACHMENTS_LIMIT_BYTES)
+    )
+      throw new RangeError(`attachmentParts.bytes must be 1 to ${ATTACHMENTS_LIMIT_BYTES}`);
     this.checkMaps();
     if (this.own.size)
       o.approvals?.register(EXPORT_OWN_MAP_ACTION, {
@@ -1803,6 +1844,7 @@ export class ExportService {
 
   /** Delete a job's staged outputs (best effort; the archive itself is what is kept). */
   private async dropStage(ctx: KernelContext, jobId: string): Promise<number> {
+    await this.dropParts(ctx, jobId);
     const keys = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{ stage_key: string }>(
         "select stage_key from export.job_part where job_id = $1 and stage_key is not null",
@@ -1829,6 +1871,165 @@ export class ExportService {
       { action: "export.job.stage_drop" },
     );
     return keys.length;
+  }
+
+  /**
+   * After a job ended: the lists it went on from, and, when it made no archive, the parts it had
+   * stored. A file that cannot be deleted now stays on record for the next sweep.
+   */
+  private async dropParts(ctx: KernelContext, jobId: string): Promise<void> {
+    const left = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{
+        number: number;
+        storage_key: string;
+        stage_key: string | null;
+        lost: boolean;
+      }>(
+        `select p.number, p.storage_key, p.stage_key, j.archive_id is null as lost
+           from export.archive_part p join export.export_job j on j.id = p.job_id
+          where p.job_id = $1 and j.finished_at is not null
+            and (p.stage_key is not null or (j.archive_id is null and p.dropped_at is null))
+          order by p.number`,
+        [jobId],
+      );
+      return r.rows;
+    });
+    if (!left.length) return;
+    const done: number[] = [];
+    for (const p of left) {
+      try {
+        if (p.stage_key) await this.o.storage.delete(p.stage_key);
+        if (p.lost) await this.o.storage.delete(p.storage_key);
+        done.push(p.number);
+      } catch {
+        // The next sweep tries it again.
+      }
+    }
+    if (!done.length) return;
+    const lost = left[0]?.lost === true;
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          `update export.archive_part
+              set stage_key = null, dropped_at = case when $3 then coalesce(dropped_at, now()) else dropped_at end
+            where job_id = $1 and number = any($2::int[])`,
+          [jobId, done, lost],
+        );
+        await this.o.audit.record(tx, {
+          action: "export.job.part_drop",
+          resourceType: "export_job",
+          resourceId: jobId,
+          after: { parts: done.length, files_deleted: lost },
+        });
+      },
+      { action: "export.job.part_drop" },
+    );
+  }
+
+  /** How a job's files go into parts, going on behind the parts that an earlier run stored. */
+  private async partOptions(
+    ctx: KernelContext,
+    job: JobRow,
+    asOf: Date,
+  ): Promise<PartOptions | undefined> {
+    if (job.target_id) return undefined;
+    const kept = await this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<{ stage_key: string | null; stored: boolean }>(
+        `select stage_key, stored_at is not null as stored from export.archive_part
+          where job_id = $1 order by number`,
+        [job.id],
+      );
+      return r.rows;
+    });
+    // Switched off after a part was stored: the job still ends as it began.
+    if (!this.o.attachmentParts && !kept.length) return undefined;
+    const done: PartCheckpoint[] = [];
+    for (const p of kept) {
+      if (!p.stored) break;
+      done.push(await this.stageOf<PartCheckpoint>(p.stage_key));
+    }
+    return {
+      bytes: this.o.attachmentParts?.bytes ?? PARTS_DEFAULT_BYTES,
+      entryTime: asOf,
+      done,
+      store: (zip, c) => this.storePart(ctx, job, zip, c),
+    };
+  }
+
+  /** Its row first, then the file, then the row says that it is complete. */
+  private async storePart(
+    ctx: KernelContext,
+    job: JobRow,
+    zip: Buffer,
+    c: PartCheckpoint,
+  ): Promise<void> {
+    const { part } = c;
+    const key = storageKey(ctx.tenantId, "export", newId("arp").slice(4), "zip");
+    const stage = storageKey(ctx.tenantId, "export_stage", newId("stg").slice(4), "json");
+    const audit = (tx: Tx, action: string) =>
+      this.o.audit.record(tx, {
+        action,
+        resourceType: "export_job",
+        resourceId: job.id,
+        after: { part: part.number, sha256: part.sha256, bytes: part.bytes, files: part.files },
+      });
+    const before = await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await this.fence(tx, job);
+        // A run that stopped in the middle of this part left its row, and perhaps its files.
+        const old = await tx.query<{ storage_key: string; stage_key: string | null }>(
+          `select storage_key, stage_key from export.archive_part
+            where job_id = $1 and number = $2 for update`,
+          [job.id, part.number],
+        );
+        await tx.query(
+          `insert into export.archive_part
+             (job_id, tenant_id, number, storage_key, stage_key, sha256, bytes, files)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)
+           on conflict (job_id, number) do update
+             set storage_key = excluded.storage_key, stage_key = excluded.stage_key,
+                 sha256 = excluded.sha256, bytes = excluded.bytes, files = excluded.files`,
+          [job.id, ctx.tenantId, part.number, key, stage, part.sha256, part.bytes, part.files],
+        );
+        await audit(tx, "export.job.part_begin");
+        return old.rows[0];
+      },
+      { action: "export.job.part_begin" },
+    );
+    for (const k of [before?.storage_key, before?.stage_key])
+      if (k) await this.o.storage.delete(k).catch(() => undefined);
+    await this.o.storage.put(key, zip, {
+      bucketClass: "CONFIDENTIAL",
+      contentType: "application/zip",
+      sha256: part.sha256,
+    });
+    const list = stageEncode(c);
+    await this.o.storage.put(stage, list, {
+      bucketClass: "CONFIDENTIAL",
+      contentType: "application/json",
+      sha256: sha256Hex(list),
+    });
+    await this.o.kernel
+      .mutate(
+        ctx,
+        async (tx) => {
+          await this.fence(tx, job);
+          await tx.query(
+            "update export.archive_part set stored_at = now() where job_id = $1 and number = $2 and storage_key = $3",
+            [job.id, part.number, key],
+          );
+          await audit(tx, "export.job.part_store");
+        },
+        { action: "export.job.part_store" },
+      )
+      .catch(async (e: unknown) => {
+        // Another worker has the job, and its row names a file of its own: nobody would know this one.
+        if (e instanceof LeaseLost)
+          for (const k of [key, stage]) await this.o.storage.delete(k).catch(() => undefined);
+        throw e;
+      });
   }
 
   private async packagedUnasked(ctx: KernelContext, jobId: string): Promise<boolean> {
@@ -1894,12 +2095,14 @@ export class ExportService {
         files: d.files ?? [],
       });
     }
+    const inParts = await this.partOptions(ctx, job, new Date(head.asOf));
     return collectAttachments({
       storage: this.o.storage,
       tenantId: ctx.tenantId,
       root: rootName(this.archiveInput(ctx, job, head, [])),
       sets,
       ...(this.o.attachmentsMaxBytes ? { maxBytes: this.o.attachmentsMaxBytes } : {}),
+      ...(inParts ? { parts: inParts } : {}),
       tick: this.leaseTick(ctx, job),
     });
   }
@@ -2042,7 +2245,7 @@ export class ExportService {
         head,
         zipArchive(i, rendered, pkg, jws, attached),
         pkg.wrapped ?? [],
-        attached?.size ? highestClass([dataClass, "REGULATED"]) : dataClass,
+        pkg.attachments?.files.length ? highestClass([dataClass, "REGULATED"]) : dataClass,
         pkg.attachments,
       );
       await this.dropStage(ctx, job.id);
@@ -2178,12 +2381,15 @@ export class ExportService {
         const exists = await tx.query("select 1 from export.archive where id = $1", [archiveId]);
         if (exists.rows.length) throw new LeaseLost();
         const standard = built.manifest.archive_standard_version;
+        const further = attachments?.parts ?? [];
+        const add = (of: (p: ArchivePart) => number) => further.reduce((n, p) => n + of(p), 0);
         const completed = ExportCompletedData.parse({
           archive_id: archiveId,
           archive_standard_version: standard,
           folder_profile: built.manifest.folder_profile,
-          file_count: built.files.size,
-          bytes: built.zip.length,
+          // The whole archive, with its parts.
+          file_count: built.files.size + add((p) => p.files),
+          bytes: built.zip.length + add((p) => p.bytes),
           manifest_hash: built.manifestHash,
           destination_type: job.target_id ? "storage_target" : "download",
           predecessor_archive_id: head.predecessorArchiveId,
@@ -2252,7 +2458,7 @@ export class ExportService {
         const done = await tx.query(
           `update export.export_job set state = 'completed', finished_at = now(), archive_id = $2,
                   bytes = $3, file_count = $4, manifest_hash = $5, lease_until = null,
-                  files_attached = $7, files_left_out = $8
+                  files_attached = $7, files_left_out = $8, parts = $9
             where id = $1 and state = 'deliver' and lease_token = $6`,
           [
             job.id,
@@ -2263,6 +2469,7 @@ export class ExportService {
             job.lease_token,
             attachments?.files.length ?? null,
             attachments?.leftOut.length ?? null,
+            further.length || null,
           ],
         );
         if (!done.rowCount) throw new LeaseLost();
@@ -2282,6 +2489,7 @@ export class ExportService {
             ...(attachments
               ? { attached: attachments.files.length, left_out: attachments.leftOut.length }
               : {}),
+            ...(further.length ? { parts: further.map((p) => p.sha256) } : {}),
             opened: this.jobEntities(job).flatMap((e) =>
               (this.under(job).map.entities[e]?.opens ?? []).map((x) => `${e}.${x.column}`),
             ),
@@ -2409,6 +2617,95 @@ export class ExportService {
     return a;
   }
 
+  /** One stored part of a job's archive. Who may have the archive is decided before. */
+  private async partFile(
+    tx: Tx,
+    jobId: string,
+    number: number,
+  ): Promise<{ storage_key: string; sha256: string }> {
+    const r = await tx.query<{ storage_key: string; sha256: string }>(
+      `select storage_key, sha256 from export.archive_part
+        where job_id = $1 and number = $2 and stored_at is not null and dropped_at is null`,
+      [jobId, Number.isSafeInteger(number) && Math.abs(number) < 1e9 ? number : 0],
+    );
+    if (!r.rows[0]) throw new NotFoundError("archive part");
+    return r.rows[0];
+  }
+
+  /**
+   * The further ZIP files of an archive, in order (PR-LD-70); none for an archive that fits into one.
+   * For whoever may download it. The archive itself is not among them.
+   */
+  async listParts(
+    ctx: KernelContext,
+    archiveId: string,
+  ): Promise<Array<{ number: number; bytes: number; sha256: string; files: number }>> {
+    return this.o.kernel.read(ctx, async (tx) => {
+      const a = await this.downloadable(tx, ctx, archiveId);
+      const r = await tx.query<{ number: number; bytes: string; sha256: string; files: number }>(
+        `select number, bytes, sha256, files from export.archive_part
+          where job_id = $1 and stored_at is not null and dropped_at is null order by number`,
+        [a.job_id],
+      );
+      return r.rows.map((p) => ({ ...p, bytes: Number(p.bytes) }));
+    });
+  }
+
+  /**
+   * Before an export is asked for: whether the files of its records all fit (PR-LD-70). For whoever
+   * may ask for that export. It counts now; the archive is made later, so it is a forecast. For an
+   * incremental it counts the files of all records, which is at most too many.
+   */
+  async checkFiles(
+    ctx: KernelContext,
+    req: ExportRequest | OwnExportRequest,
+  ): Promise<ExportFilesCheck> {
+    const worker = exportWorkerContext(ctx.tenantId);
+    let map = this.o.map;
+    let entities: string[];
+    let targetId: string | null = null;
+    const o: { subject?: string; asOf?: Date } = {};
+    if ("map" in req) {
+      const m = this.own.get(req.map);
+      if (!m) throw new IpbError("IPB-EXP-002", { meta: { reason: "export_own_map_unknown" } });
+      if (!this.holds(ctx, m.askRoles)) throw new IpbError("IPB-EXP-005");
+      map = m.map;
+      entities = Object.keys(map.entities).sort();
+      if ((req.subject !== undefined) !== Object.values(map.entities).some((e) => e.subject))
+        throw new IpbError("IPB-EXP-002", { meta: { reason: "export_own_map_subject" } });
+      if (req.subject !== undefined) o.subject = req.subject;
+    } else {
+      if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
+        throw new IpbError("IPB-EXP-005");
+      entities = entitiesFor(map, this.scopeOf(req));
+      targetId = this.extrasOf(req).targetId;
+      if (req.asOf && req.asOf.getTime() < this.now().getTime()) o.asOf = req.asOf;
+    }
+    const n = await countFiles(this.o.kernel, worker, map, entities, o);
+    const parts = this.o.attachmentParts !== undefined && targetId === null;
+    const maxFiles = parts ? PARTS_MAX_FILES : ATTACHMENTS_MAX_FILES;
+    const maxBytes = Math.min(
+      this.o.attachmentsMaxBytes ?? ATTACHMENTS_DEFAULT_MAX_BYTES,
+      ATTACHMENTS_LIMIT_BYTES,
+    );
+    const size = parts ? n.largest : n.bytes;
+    const fits =
+      n.files > maxFiles
+        ? false
+        : n.files === 0
+          ? true
+          : size === null
+            ? null
+            : size <= (parts ? ATTACHMENTS_LIMIT_BYTES : maxBytes);
+    return {
+      files: n.files,
+      bytes: n.bytes,
+      fits,
+      maxFiles: parts ? null : maxFiles,
+      maxBytes: parts ? null : maxBytes,
+    };
+  }
+
   /** The requester's first download confirms the job (decision 3). */
   private async confirmIfRequester(tx: Tx, jobId: string, requesterId: string): Promise<void> {
     if (tx.ctx.principal.id !== requesterId) return;
@@ -2431,8 +2728,13 @@ export class ExportService {
    * (`export.archive.download`, resource `<archive id>:<sha256>`). ORG_OWNER downloads any archive
    * of the tenant; an ORG_ADMIN only the archive of a job they asked for and an owner approved.
    * After 30 days the archive is gone (IPB-EXP-006). The requester's first download confirms it.
+   * With `part`, one of its further ZIP files (PR-LD-70), under the same rules.
    */
-  async download(ctx: KernelContext, archiveId: string): Promise<{ url: string; sha256: string }> {
+  async download(
+    ctx: KernelContext,
+    archiveId: string,
+    o: { part?: number } = {},
+  ): Promise<{ url: string; sha256: string }> {
     if (
       !this.isUser(ctx, EXPORT_DIRECT_ROLE) &&
       !this.isUser(ctx, EXPORT_REQUEST_ROLE) &&
@@ -2443,13 +2745,15 @@ export class ExportService {
       ctx,
       async (tx) => {
         const a = await this.downloadable(tx, ctx, archiveId);
+        const file = o.part === undefined ? a : await this.partFile(tx, a.job_id, o.part);
         await this.o.audit.record(tx, {
           action: "export.archive.download",
           resourceType: "archive",
-          resourceId: `${archiveId}:${a.sha256}`,
+          resourceId: `${archiveId}:${file.sha256}`,
+          ...(o.part === undefined ? {} : { after: { part: o.part } }),
         });
         await this.confirmIfRequester(tx, a.job_id, a.requester_id);
-        return a;
+        return file;
       },
       { action: "export.archive.download" },
     );
@@ -2459,11 +2763,13 @@ export class ExportService {
 
   /**
    * A single-use download link (decision 5): a 256-bit token, answered once and stored only as its
-   * SHA-256, valid 7 days and never past the archive's own expiry. Same roles as `download`.
+   * SHA-256, valid 7 days and never past the archive's own expiry. Same roles as `download`. With
+   * `part` it is for one of the archive's further ZIP files (PR-LD-70).
    */
   async createLink(
     ctx: KernelContext,
     archiveId: string,
+    o: { part?: number } = {},
   ): Promise<{ linkId: string; token: string; expiresAt: string }> {
     if (
       !this.isUser(ctx, EXPORT_DIRECT_ROLE) &&
@@ -2475,14 +2781,15 @@ export class ExportService {
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        await this.downloadable(tx, ctx, archiveId);
+        const a = await this.downloadable(tx, ctx, archiveId);
+        if (o.part !== undefined) await this.partFile(tx, a.job_id, o.part);
         const id = newId("dll");
         const r = await tx.query<{ expires_at: Date }>(
           `insert into export.download_link
-             (id, tenant_id, archive_id, token_sha256, created_by, expires_at)
+             (id, tenant_id, archive_id, token_sha256, created_by, expires_at, part)
            select $1, $2, $3, $4, $5,
                   least(now() + make_interval(days => $6),
-                        coalesce(a.expires_at, a.created_at + make_interval(days => $7)))
+                        coalesce(a.expires_at, a.created_at + make_interval(days => $7))), $8
              from export.archive a where a.id = $3
            returning expires_at`,
           [
@@ -2493,6 +2800,7 @@ export class ExportService {
             ctx.principal.id,
             DOWNLOAD_LINK_DAYS,
             ARCHIVE_AVAILABLE_DAYS,
+            o.part ?? null,
           ],
         );
         const expiresAt = (r.rows[0] as { expires_at: Date }).expires_at.toISOString();
@@ -2500,7 +2808,11 @@ export class ExportService {
           action: "export.link.create",
           resourceType: "download_link",
           resourceId: id,
-          after: { archive_id: archiveId, expires_at: expiresAt },
+          after: {
+            archive_id: archiveId,
+            expires_at: expiresAt,
+            ...(o.part === undefined ? {} : { part: o.part }),
+          },
         });
         return { linkId: id, token, expiresAt };
       },
@@ -2521,10 +2833,11 @@ export class ExportService {
         const r = await tx.query<{
           id: string;
           archive_id: string;
+          part: number | null;
           used: boolean;
           expired: boolean;
         }>(
-          `select id, archive_id, used_at is not null as used, expires_at <= now() as expired
+          `select id, archive_id, part, used_at is not null as used, expires_at <= now() as expired
              from export.download_link where token_sha256 = $1 for update`,
           [sha256Hex(token)],
         );
@@ -2550,6 +2863,7 @@ export class ExportService {
         const arc = a.rows[0];
         if (!arc || arc.gone)
           throw new IpbError("IPB-EXP-006", { meta: { archive_id: l.archive_id } });
+        const file = l.part === null ? arc : await this.partFile(tx, arc.job_id, l.part);
         await tx.query(
           "update export.download_link set used_at = now(), used_by = $2 where id = $1",
           [l.id, ctx.principal.id],
@@ -2563,11 +2877,11 @@ export class ExportService {
         await this.o.audit.record(tx, {
           action: "export.archive.download",
           resourceType: "archive",
-          resourceId: `${l.archive_id}:${arc.sha256}`,
-          after: { link_id: l.id },
+          resourceId: `${l.archive_id}:${file.sha256}`,
+          after: { link_id: l.id, ...(l.part === null ? {} : { part: l.part }) },
         });
         await this.confirmIfRequester(tx, arc.job_id, arc.requester_id);
-        return arc;
+        return file;
       },
       { action: "export.link.redeem" },
     );
@@ -2654,7 +2968,19 @@ export class ExportService {
         order by created_at desc limit $1`,
       [limit],
     );
-    for (const j of ended) await this.dropStage(exportWorkerContext(j.tenant_id), j.id);
+    // And the parts of an archive that could not be deleted then, however long ago that was.
+    const left = await this.sweeper.read<{ id: string; tenant_id: string }>(
+      "export.archive_part",
+      `select p.job_id as id, p.tenant_id, min(p.created_at) as at
+         from export.archive_part p join export.export_job j on j.id = p.job_id
+        where p.dropped_at is null
+          and (j.state in ('failed', 'expired')
+               or (j.state in ('completed', 'confirmed') and p.stage_key is not null))
+        group by 1, 2 order by 3 limit $1`,
+      [limit],
+    );
+    const jobs = new Map([...ended, ...left].map((j) => [j.id, j.tenant_id]));
+    for (const [id, tenantId] of jobs) await this.dropStage(exportWorkerContext(tenantId), id);
     return { enqueued, deleted, expired, settled };
   }
 
@@ -2738,8 +3064,13 @@ export class ExportService {
   ): Promise<"deleted" | "held" | "gone"> {
     const ctx = exportWorkerContext(tenantId);
     const a = await this.o.kernel.read(ctx, async (tx) => {
-      const r = await tx.query<{ storage_key: string; sha256: string; expires_at: Date }>(
-        `select storage_key, sha256,
+      const r = await tx.query<{
+        storage_key: string;
+        sha256: string;
+        job_id: string;
+        expires_at: Date;
+      }>(
+        `select storage_key, sha256, job_id,
                 coalesce(expires_at, created_at + make_interval(days => $2)) as expires_at
            from export.archive a
           where id = $1 and coalesce(expires_at, created_at + make_interval(days => $2)) <= now()
@@ -2767,12 +3098,22 @@ export class ExportService {
              values ($1, $2, 'expired')`,
             [archiveId, tenantId],
           );
+          const parts = await tx.query<{ storage_key: string }>(
+            `update export.archive_part set dropped_at = now()
+              where job_id = $1 and dropped_at is null returning storage_key`,
+            [a.job_id],
+          );
+          for (const p of parts.rows) await this.o.storage.delete(p.storage_key);
           await this.o.storage.delete(a.storage_key);
           await this.o.audit.record(tx, {
             action: "export.archive.delete",
             resourceType: "archive",
             resourceId: `${archiveId}:${a.sha256}`,
-            after: { reason: "expired", expired_at: a.expires_at.toISOString() },
+            after: {
+              reason: "expired",
+              expired_at: a.expires_at.toISOString(),
+              ...(parts.rows.length ? { parts: parts.rows.length } : {}),
+            },
           });
         },
         { action: "export.archive.delete" },
@@ -3511,8 +3852,14 @@ export class ExportService {
     requestedBy: string,
     approvalId: string | null,
   ): Promise<string> {
-    const a = await tx.query<{ sha256: string; data_class: DataClass | null; gone: boolean }>(
+    const a = await tx.query<{
+      sha256: string;
+      data_class: DataClass | null;
+      parts: boolean;
+      gone: boolean;
+    }>(
       `select sha256, data_class,
+              exists (select 1 from export.archive_part p where p.job_id = a.job_id) as parts,
               exists (select 1 from export.archive_deletion d where d.archive_id = a.id)
               or coalesce(a.expires_at, a.created_at + make_interval(days => $2)) <= now() as gone
          from export.archive a where id = $1`,
@@ -3521,6 +3868,12 @@ export class ExportService {
     const arc = a.rows[0];
     if (!arc) throw new NotFoundError("archive");
     if (arc.gone) throw new IpbError("IPB-EXP-006", { meta: { archive_id: archiveId } });
+    // Its files would be missing there, and nobody would be told.
+    if (arc.parts)
+      throw new IpbError("IPB-EXP-013", {
+        detail: "an archive with parts is downloaded, not delivered to a storage target",
+        meta: { reason: "archive_in_parts" },
+      });
     const cls: DataClass = arc.data_class ?? "CONFIDENTIAL";
     if (!t.dataClasses.includes(cls))
       throw new IpbError("IPB-EXP-013", {

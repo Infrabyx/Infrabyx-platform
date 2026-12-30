@@ -41,6 +41,7 @@ export * from "./ports/telephony.js";
 export * from "./ports/video-meet.js";
 export * from "./ports/web-snapshot.js";
 export * from "./lender.js";
+export * from "./product-channel.js";
 export * from "./ports/search.js";
 export * from "./ports/security-reference.js";
 export * from "./ports/file-encryption.js";

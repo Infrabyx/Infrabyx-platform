@@ -10,11 +10,16 @@
 //             Then batches, each with the checks again and under the lock that placing a hold takes
 //             too. It ends with a signed report, as done or as incomplete.
 //   cancel    until the start, by who asked, any owner or a security officer, alone.
+// With the option `staysClosed` (PR-UDF-172) a closed account never opens again by the passing of time:
+// the product gives the first day of the purge, an open check moves it to a later one, an approval that
+// has grown old is asked for again, and two people cancel. The rules are in tenancy/0063 too.
 // What is refused is in the ledger too. Off unless the platform setting and the product's own option both name the same decision.
 import {
   ERASURE_CLOSED_DAYS,
+  ERASURE_CLOSED_MAX_DAYS,
   ERASURE_KINDS,
   ERASURE_LAPSE_DAYS,
+  ERASURE_MOVE_DAYS,
   ERASURE_NOTICE_HOURS,
   ERASURE_RULES,
   ErasureRequestInput,
@@ -92,6 +97,18 @@ export interface ErasureOptions {
   people?(tenantId: string): Promise<ErasurePerson[]>;
   /** Whether two accounts belong to one human being, as far as the product knows. */
   samePerson?(a: PersonRef, b: PersonRef): Promise<boolean>;
+  /**
+   * For one account that stays closed for a long time (PR-UDF-172). Left out: the purge can start 30
+   * days after the closing, and an approval that lapses opens the account again.
+   */
+  staysClosed?: {
+    /**
+     * The first day on which this account may be erased, up to eight years after its closing. Null:
+     * 30 days after it. Asked at the closing, again as the day comes near, and at the start: a later
+     * day counts, an earlier one does not.
+     */
+    firstDay(tx: Tx, w: ErasureWork): Promise<Date | null>;
+  };
   now?: () => number;
 }
 
@@ -127,17 +144,61 @@ interface Row {
   end_state: ErasureEndState | null;
   report: SignedErasureReport | null;
   repeated: boolean;
+  stays_closed: boolean;
+  round: number;
+  round_at: Date | null;
+  renewed_at: Date | null;
+  cancel_at: Date | null;
+  cancel_by: string | null;
+  cancel_subject: string | null;
 }
 interface Approval {
   erasure_id: string;
+  tenant_id: string;
   person_id: string;
   subject: string | null;
   via: ErasureVia;
   role: string;
-  role_since: Date | null;
-  proof_at: Date;
+  role_since: Date | string | null;
+  proof_at: Date | string;
   approved_at: Date;
+  round: number;
 }
+
+const APPROVAL =
+  "erasure_id, tenant_id, person_id, subject, via, role, role_since, proof_at, approved_at";
+/** Of every round; the later ones have a table of their own. */
+const APPROVALS = `(select ${APPROVAL}, 1 as round from tenancy.erasure_approval
+  union all select ${APPROVAL}, round from tenancy.erasure_round_approval) a`;
+/** Writes an approval of this round. PostgreSQL's own rules set the time, except in a repetition. */
+const addApproval = (
+  tx: Tx,
+  a: Omit<Approval, "approved_at"> & { approved_at?: Date | string },
+) => {
+  const values = [
+    a.erasure_id,
+    a.tenant_id,
+    a.person_id,
+    a.subject,
+    a.via,
+    a.role,
+    a.role_since,
+    a.proof_at,
+    a.approved_at ?? new Date(),
+  ];
+  const again = a.approved_at ? " on conflict do nothing" : "";
+  return a.round === 1
+    ? tx.query(
+        `insert into tenancy.erasure_approval (${APPROVAL})
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)${again}`,
+        values,
+      )
+    : tx.query(
+        `insert into tenancy.erasure_round_approval (${APPROVAL}, round)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)${again}`,
+        [...values, a.round],
+      );
+};
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -159,6 +220,22 @@ export async function lockErasures(tx: Tx): Promise<void> {
   await tx.query("select tenancy.erasure_lock()");
 }
 
+/** Closed, and its approval has grown old. */
+const waitsAgain = (r: Row) => r.round > 1 && r.renewed_at === null;
+/** One person more in a later round: nobody asks for it again, and who asked may have left. */
+const needed = (r: Row) => r.checkers + (r.round > 1 ? 1 : 0);
+/** Since before this moment a checker holds the role. */
+const roundAt = (r: Row) => new Date(r.round_at ?? r.requested_at);
+/** Until when a closed erasure may start by what was approved. */
+const goodUntil = (r: Row) =>
+  !r.stays_closed
+    ? +r.purge_at! + ERASURE_LAPSE_DAYS * DAY
+    : r.round === 1
+      ? +r.closed_at! + (ERASURE_CLOSED_DAYS + ERASURE_LAPSE_DAYS) * DAY
+      : +(r.renewed_at ?? r.round_at!) + ERASURE_LAPSE_DAYS * DAY;
+/** The first moment of the purge: its day, and the end of the wait of a later round. */
+const purgeFrom = (r: Row) => new Date(Math.max(+r.purge_at!, +(r.renewed_at ?? 0)));
+
 const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
   id: r.id,
   tenantId: r.tenant_id,
@@ -173,15 +250,17 @@ const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
         ? "held"
         : "running"
       : r.closed_at
-        ? "closed"
+        ? waitsAgain(r)
+          ? "requested"
+          : "closed"
         : r.opens_at
           ? "approved"
           : "requested"),
   requestedBy: r.requested_by,
   requestedAt: new Date(r.requested_at),
-  checkers: r.checkers,
+  checkers: needed(r),
   approvals: approvals
-    .filter((a) => a.erasure_id === r.id)
+    .filter((a) => a.erasure_id === r.id && a.round === r.round)
     .map((a) => ({ by: a.person_id, via: a.via, role: a.role, at: new Date(a.approved_at) })),
   opensAt: date(r.opens_at),
   closedAt: date(r.closed_at),
@@ -192,6 +271,9 @@ const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
   plan: r.plan,
   report: r.report,
   repeated: r.repeated,
+  staysClosed: r.stays_closed,
+  round: r.round,
+  cancelAsked: r.cancel_at ? { by: r.cancel_by!, at: new Date(r.cancel_at) } : null,
 });
 
 export class Erasures {
@@ -214,6 +296,8 @@ export class Erasures {
       throw new RangeError("the wait is 72 to 8,760 hours");
     for (const k of ["hold", "openRequest", "retention"] as const)
       if (typeof o.checks?.[k] !== "function") throw new TypeError(`the check ${k} is missing`);
+    if (o.staysClosed && typeof o.staysClosed.firstDay !== "function")
+      throw new TypeError("staysClosed: the product gives the first day");
     if (typeof o.notify !== "function") throw new TypeError("the people concerned have to be told");
   }
 
@@ -245,7 +329,7 @@ export class Erasures {
       ).rows;
       const approvals = (
         await tx.query<Approval>(
-          "select * from tenancy.erasure_approval where erasure_id = any($1::text[]) order by approved_at",
+          `select * from ${APPROVALS} where erasure_id = any($1::text[]) order by approved_at`,
           [rows.map((r) => r.id)],
         )
       ).rows;
@@ -329,8 +413,8 @@ export class Erasures {
           await tx.query<Row>(
             `insert into tenancy.erasure
                (id, tenant_id, kind, product, decision, targets, requested_by, requested_subject,
-                requested_via, checkers, wait_hours, backup_days, plan)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb) returning *`,
+                requested_via, checkers, wait_hours, backup_days, plan, stays_closed)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14) returning *`,
             [
               id,
               i.tenantId,
@@ -345,6 +429,7 @@ export class Erasures {
               wait,
               this.o.backupDays,
               JSON.stringify(plan),
+              i.kind === "account" && !!this.o.staysClosed,
             ],
           )
         ).rows[0]!;
@@ -383,13 +468,15 @@ export class Erasures {
     const me = await this.listed(ctx);
     const authors = await this.notAuthor(me);
     const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
-    for (const other of [asker, ...before.approvals.map(approver)])
+    // In a later round who asked may be one of those who approve, of whom there is one more.
+    const others = before.approvals.map(approver);
+    for (const other of before.row.round > 1 ? others : [asker, ...others])
       if (await this.same(me, other))
         throw refuse("IPB-SEC-007", "each person of an erasure is another one", "same_person");
     const role = roleHeldBefore(
       me,
       this.held(ctx, (await this.roles(ctx, before.row.kind, via)).approvers),
-      new Date(before.row.requested_at),
+      roundAt(before.row),
     );
     if (!role)
       throw refuse(
@@ -402,9 +489,9 @@ export class Erasures {
       async (tx) => {
         await lockErasures(tx);
         const { row, approvals } = await this.load(tx, at.id, true);
-        if (row.ended_at || row.opens_at)
+        if (row.ended_at || row.started_at || (row.round > 1 ? row.renewed_at : row.opens_at))
           throw new ConflictError("it no longer waits for an approval");
-        if (+row.requested_at + ERASURE_LAPSE_DAYS * DAY <= this.now())
+        if (+roundAt(row) + ERASURE_LAPSE_DAYS * DAY <= this.now())
           throw new ConflictError("the request has lapsed");
         await this.clear(tx, row.kind, this.work(row));
         if (via === "platform") {
@@ -416,26 +503,24 @@ export class Erasures {
               "own_checkers_first",
             );
         }
-        await tx.query(
-          `insert into tenancy.erasure_approval
-             (erasure_id, tenant_id, person_id, subject, via, role, role_since, proof_at)
-           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            row.id,
-            row.tenant_id,
-            ctx.principal.id,
-            ctx.principal.subject ?? me.subject,
-            via,
-            role.role,
-            role.since,
-            proofAt,
-          ],
-        );
-        const full = approvals.length + 1 >= row.checkers;
+        await addApproval(tx, {
+          erasure_id: row.id,
+          tenant_id: row.tenant_id,
+          person_id: ctx.principal.id,
+          subject: ctx.principal.subject ?? me.subject,
+          via,
+          role: role.role,
+          role_since: role.since,
+          proof_at: proofAt,
+          round: row.round,
+        });
+        const full = approvals.length + 1 >= needed(row);
         if (full)
           await tx.query(
-            `update tenancy.erasure e set opens_at = (select max(a.approved_at) from tenancy.erasure_approval a
-                 where a.erasure_id = e.id) + make_interval(hours => e.wait_hours) where e.id = $1`,
+            `update tenancy.erasure e set ${row.round > 1 ? "renewed_at" : "opens_at"} =
+                 (select max(a.approved_at) from ${APPROVALS}
+                   where a.erasure_id = e.id and a.round = e.round) + make_interval(hours => e.wait_hours)
+               where e.id = $1`,
             [row.id],
           );
         await this.ledger(tx, "approve", row, { via, role: role.role, complete: full });
@@ -474,12 +559,15 @@ export class Erasures {
         await lockErasures(tx);
         const now = await this.load(tx, at.id, true);
         await this.clear(tx, now.row.kind, this.work(now.row));
+        const day = now.row.stays_closed
+          ? await this.firstDay(tx, now.row, new Date(this.now()))
+          : null;
         const done = await this.step(
           tx,
           `update tenancy.erasure set closed_at = clock_timestamp(), closed_by = $2,
-                  purge_at = clock_timestamp() + make_interval(days => $3)
+                  purge_at = greatest(clock_timestamp() + make_interval(days => $3), $4::timestamptz)
             where id = $1 and closed_at is null and ended_at is null returning *`,
-          [at.id, ctx.principal.id, ERASURE_CLOSED_DAYS],
+          [at.id, ctx.principal.id, ERASURE_CLOSED_DAYS, day],
         );
         await this.handler(done.kind).close(tx, this.work(done));
         await this.ledger(tx, "close", done, { purge_at: new Date(done.purge_at!).toISOString() });
@@ -513,7 +601,9 @@ export class Erasures {
     const r = before.row;
     if (!r.closed_at || !r.purge_at || r.started_at)
       throw new ConflictError("the purge cannot be started now");
-    this.open(r.purge_at);
+    this.open(purgeFrom(r), goodUntil(r));
+    if (this.cancelAsked(r))
+      throw new ConflictError("somebody asked for the account to be opened again");
     this.told(r.told_purge_at);
     await this.kernel.mutate(
       ctx,
@@ -521,6 +611,15 @@ export class Erasures {
         await lockErasures(tx);
         const now = await this.load(tx, at.id, true);
         await this.clear(tx, now.row.kind, this.work(now.row));
+        if (now.row.stays_closed) {
+          const day = await this.firstDay(tx, now.row, new Date(now.row.closed_at!));
+          if (day && +day > this.now())
+            throw refuse(
+              "IPB-SEC-022",
+              `this account may be erased from ${day.toISOString()} on`,
+              "retention",
+            );
+        }
         await this.handler(now.row.kind).ready?.(tx, this.work(now.row));
         const row = await this.step(
           tx,
@@ -576,7 +675,11 @@ export class Erasures {
     );
   }
 
-  /** Until the start: who asked, any owner or a security officer, alone, also when it is switched off. */
+  /**
+   * Until the start: who asked, any owner or a security officer, alone, also when it is switched off.
+   * An account that stays closed is opened again by two people: one of these asks, and within 14 days
+   * another one, or somebody who may approve, does the same. The first call changes `cancelAsked` alone.
+   */
   cancel(
     caller: KernelContext,
     at: { tenantId: string; id: string },
@@ -600,9 +703,15 @@ export class Erasures {
     if ((await this.o.register.restoring()) || (await this.o.register.state()) === "ahead")
       throw refuse("IPB-SEC-005", "the database was restored; the erasures go first", "restored");
     const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
+    const via = viaOf(ctx);
+    const alone =
+      samePersonRef(p, asker) ||
+      p.roles.includes(via === "platform" ? "PLT_SECURITY_OFFICER" : "ORG_OWNER");
+    const two = before.row.stays_closed && before.row.closed_at !== null;
+    const first = two ? this.cancelAsked(before.row) : null;
     if (
-      !samePersonRef(p, asker) &&
-      !p.roles.includes(viaOf(ctx) === "platform" ? "PLT_SECURITY_OFFICER" : "ORG_OWNER")
+      !alone &&
+      !(first && this.held(ctx, (await this.roles(ctx, before.row.kind, via)).approvers).length)
     )
       throw refuse("IPB-SEC-005", "who asked, an owner or a security officer cancels", "role");
     // Opening closed data again asks for a fresh proof.
@@ -610,10 +719,37 @@ export class Erasures {
       if (!claims) throw refuse("IPB-SEC-005", "sign in again to open the data", "fresh_sign_in");
       this.proof(caller, claims);
     }
+    if (two && !first) return view(await this.askCancel(ctx, at.id), before.approvals);
+    if (first && (await this.same({ id: p.id, subject: p.subject ?? null }, first)))
+      throw refuse("IPB-SEC-007", "another person opens the account again", "same_person");
     const row = await this.finish(ctx, "cancel", at.id, "cancelled");
     if (!row) throw new ConflictError("the purge has started, or it has ended already");
     // Not `get`: who asked may have lost the role since, and has cancelled all the same.
     return view(row, before.approvals);
+  }
+
+  /** The first of two who open an account again, while it still counts. */
+  private cancelAsked(r: Row): PersonRef | null {
+    return r.cancel_at && +r.cancel_at + ERASURE_LAPSE_DAYS * DAY > this.now()
+      ? { id: r.cancel_by!, subject: r.cancel_subject }
+      : null;
+  }
+  private askCancel(ctx: KernelContext, id: string): Promise<Row> {
+    return this.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const row = await this.step(
+          tx,
+          `update tenancy.erasure set cancel_at = clock_timestamp(), cancel_by = $2, cancel_subject = $3
+            where id = $1 and started_at is null and ended_at is null returning *`,
+          [id, ctx.principal.id, ctx.principal.subject ?? null],
+        );
+        await this.ledger(tx, "cancel.ask", row, {});
+        return row;
+      },
+      { action: "tenancy.erasure.cancel.ask" },
+    );
   }
 
   /** End what has not started, and open again what was closed. */
@@ -696,6 +832,7 @@ export class Erasures {
 
   private async wait(ctx: KernelContext, r: Row, quiet: () => Promise<boolean>): Promise<string> {
     if (!(await quiet())) return "waiting";
+    if (r.stays_closed && r.closed_at) return this.waitClosed(ctx, r);
     const now = this.now();
     const from = r.purge_at ?? r.opens_at ?? r.requested_at;
     if (now >= +from + ERASURE_LAPSE_DAYS * DAY)
@@ -706,6 +843,102 @@ export class Erasures {
     if (!r.closed_at && !r.told_close_at && soon(r.opens_at)) await this.tell(ctx, r, "closing");
     if (r.closed_at && !r.told_purge_at && soon(r.purge_at)) await this.tell(ctx, r, "purging");
     return "waiting";
+  }
+
+  /**
+   * An account that stays closed. From a week before its day on: an open check or a later day of the
+   * product moves it; an approval that has grown old is asked for again; and the people concerned are
+   * told. It never opens the account.
+   */
+  private async waitClosed(ctx: KernelContext, r: Row): Promise<string> {
+    const now = this.now();
+    if (now < +r.purge_at! - ERASURE_MOVE_DAYS * DAY) return "waiting";
+    // Switched off: it stays as it is. A later decision of the owner counts from the next round on.
+    const decision = await this.on(r.kind).catch(() => null);
+    if (decision === null) return "waiting";
+    const later = await this.kernel.read(ctx, async (tx) => {
+      const day = await this.firstDay(tx, r, new Date(r.closed_at!));
+      if (day && +day > +r.purge_at!) return { to: day, why: "first_day" };
+      const why = await this.obstacle(tx, r.kind, this.work(r));
+      return why && { to: new Date(Math.max(+r.purge_at!, now) + ERASURE_MOVE_DAYS * DAY), why };
+    });
+    if (later) {
+      await this.move(ctx, r.id, later.to, later.why);
+      return "waiting";
+    }
+    if (now >= goodUntil(r)) {
+      await this.again(ctx, r.id, decision);
+      return "waiting";
+    }
+    // Nobody is told of a day on which the approval will have grown old.
+    const from = purgeFrom(r);
+    const due = +from - (ERASURE_NOTICE_HOURS + 24) * HOUR;
+    if (!waitsAgain(r) && !r.told_purge_at && now >= due && +from < goodUntil(r))
+      await this.tell(ctx, r, "purging");
+    return "waiting";
+  }
+
+  /** The day moves to a later one, and the people concerned are told again. */
+  private async move(ctx: KernelContext, id: string, to: Date, why: string): Promise<void> {
+    await this.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row } = await this.load(tx, id, true);
+        const open = !row.started_at && !row.ended_at && +to > +row.purge_at!;
+        if (open)
+          await tx.query(
+            "update tenancy.erasure set purge_at = $2, told_purge_at = null where id = $1",
+            [id, to],
+          );
+        await this.ledger(tx, open ? `move.${why}` : "move.refused", row, {
+          purge_at: to.toISOString(),
+        });
+      },
+      { action: "tenancy.erasure.move" },
+    );
+  }
+
+  /** A new round: what would be erased is counted again, and others approve anew. */
+  private async again(ctx: KernelContext, id: string, decision: string): Promise<void> {
+    const row = await this.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await lockErasures(tx);
+        const { row: old } = await this.load(tx, id, true);
+        if (old.started_at || old.ended_at || this.now() < goodUntil(old)) {
+          await this.ledger(tx, "again.refused", old, {});
+          return null;
+        }
+        const plan = checkPlaces(await this.handler(old.kind).plan(tx, this.work(old)));
+        const next = await this.step(
+          tx,
+          `update tenancy.erasure set round = round + 1, round_at = clock_timestamp(), renewed_at = null,
+                  told_purge_at = null, decision = $2, backup_days = $3, plan = $4::jsonb
+            where id = $1 returning *`,
+          [id, decision, this.o.backupDays, JSON.stringify(plan)],
+        );
+        await this.ledger(tx, "again", next, {
+          round: next.round,
+          decision,
+          places: plan.map(({ place, does, count }) => ({ place, does, count })),
+        });
+        return next;
+      },
+      { action: "tenancy.erasure.again" },
+    );
+    if (row) await this.say(row, "approve_again");
+  }
+
+  /** The product's first day for an account that stays closed. `closed`: when it was, or is now. */
+  private async firstDay(tx: Tx, r: Row, closed: Date): Promise<Date | null> {
+    if (!this.o.staysClosed)
+      throw new TypeError("an account stays closed here, and nobody gives its first day");
+    const day = await this.o.staysClosed.firstDay(tx, this.work(r));
+    if (day === null) return null;
+    if (!(day instanceof Date) || !(+day <= +closed + ERASURE_CLOSED_MAX_DAYS * DAY))
+      throw new RangeError("the first day is a date, at most eight years after the closing");
+    return day;
   }
 
   private quiet(): Promise<boolean> {
@@ -978,6 +1211,10 @@ export class Erasures {
       wait_hours: number;
       backup_days: number;
       plan: ErasurePlace[];
+      stays_closed?: boolean;
+      round?: number;
+      round_at?: string | null;
+      renewed_at?: string | null;
     };
     if (e.product !== this.o.product) throw new NotFoundError(`the product ${e.product} here`);
     const kind = e.kind!;
@@ -1014,24 +1251,30 @@ export class Erasures {
           ev.started.by,
           e.no,
           e.cutoff,
+          ev.stays_closed ?? false,
+          ev.round ?? 1,
+          ev.round_at ?? null,
+          ev.renewed_at ?? null,
         ];
         if (had)
           await tx.query(
             `update tenancy.erasure set opens_at = $2, told_request_at = $3, told_close_at = $4,
                  told_purge_at = $5, closed_at = $6, closed_by = $7, purge_at = $8, started_by = $9,
                  register_no = $10, cutoff = $11, started_at = clock_timestamp(), repeated = true,
-                 ended_at = null, ended_by = null, end_state = null where id = $1`,
-            values,
+                 ended_at = null, ended_by = null, end_state = null, stays_closed = $12, round = $13,
+                 round_at = $14, renewed_at = $15, decision = $16, backup_days = $17, plan = $18::jsonb
+               where id = $1`,
+            [...values, e.decision, ev.backup_days, JSON.stringify(ev.plan)],
           );
         else
           await tx.query(
             `insert into tenancy.erasure
                (id, opens_at, told_request_at, told_close_at, told_purge_at, closed_at, closed_by, purge_at,
-                started_by, register_no, cutoff, started_at, repeated, tenant_id, kind, product, decision,
+                started_by, register_no, cutoff, stays_closed, round, round_at, renewed_at, started_at, repeated, tenant_id, kind, product, decision,
                 targets, requested_by, requested_subject, requested_via, requested_at, checkers, wait_hours,
                 backup_days, plan)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, clock_timestamp(), true, $12, $13, $14, $15,
-                $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb)`,
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, clock_timestamp(), true,
+                $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::jsonb)`,
             [
               ...values,
               e.tenant_id,
@@ -1050,12 +1293,18 @@ export class Erasures {
             ],
           );
         for (const a of ev.approved)
-          await tx.query(
-            `insert into tenancy.erasure_approval
-               (erasure_id, tenant_id, person_id, subject, via, role, role_since, proof_at, approved_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
-            [id, e.tenant_id, a.by, a.subject, a.via, a.role, a.role_since, a.proof_at, a.at],
-          );
+          await addApproval(tx, {
+            erasure_id: id,
+            tenant_id: e.tenant_id!,
+            person_id: a.by,
+            subject: a.subject,
+            via: a.via,
+            role: a.role,
+            role_since: a.role_since,
+            proof_at: a.proof_at,
+            approved_at: a.at,
+            round: ev.round ?? 1,
+          });
         await handler.close(tx, {
           id,
           tenantId: e.tenant_id!,
@@ -1238,12 +1487,16 @@ export class Erasures {
     const { approvers } = await erasureRoles(tx, r.kind, "tenant");
     const own: ErasurePerson[] = [];
     next: for (const p of people) {
-      if (!roleHeldBefore(p, approvers, new Date(r.requested_at))) continue;
-      for (const other of [asker, ...own, ...authors.map((id) => ({ id }))])
+      if (!roleHeldBefore(p, approvers, roundAt(r))) continue;
+      for (const other of [
+        ...(r.round > 1 ? [] : [asker]),
+        ...own,
+        ...authors.map((id) => ({ id })),
+      ])
         if (await this.same(p, other)) continue next;
       own.push(p);
     }
-    return Math.max(0, r.checkers - own.length);
+    return Math.max(0, needed(r) - own.length);
   }
 
   /** Whoever asked and approved is still active and still holds the role. */
@@ -1252,7 +1505,7 @@ export class Erasures {
     e: { row: Row; approvals: Approval[] },
   ): Promise<void> {
     const { row, approvals } = e;
-    const at = new Date(row.requested_at);
+    const at = roundAt(row);
     const lists: Partial<Record<ErasureVia, ErasurePerson[]>> = {};
     const authors = await this.o.switch.authors();
     const check = async (ref: PersonRef, via: ErasureVia, roles: readonly string[]) => {
@@ -1267,12 +1520,14 @@ export class Erasures {
           "people_changed",
         );
     };
-    await check(
-      { id: row.requested_by, subject: row.requested_subject },
-      row.requested_via,
-      (await this.roles(ctx, row.kind, row.requested_via)).askers,
-    );
-    if (approvals.length < row.checkers)
+    // In a later round one person more has approved in place of the one who asked.
+    if (row.round === 1)
+      await check(
+        { id: row.requested_by, subject: row.requested_subject },
+        row.requested_via,
+        (await this.roles(ctx, row.kind, row.requested_via)).askers,
+      );
+    if (approvals.length < needed(row))
       throw refuse("IPB-SEC-005", "not every checker has approved", "approvals");
     for (const a of approvals)
       await check(approver(a), a.via, (await this.roles(ctx, row.kind, a.via)).approvers);
@@ -1280,7 +1535,7 @@ export class Erasures {
 
   /** Who asked, approved, closed and started, for the register. */
   private evidence(row: Row, approvals: readonly Approval[]): Record<string, unknown> {
-    const time = (d: Date | null) => (d === null ? null : new Date(d).toISOString());
+    const time = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
     return {
       asked: {
         by: row.requested_by,
@@ -1308,6 +1563,14 @@ export class Erasures {
       wait_hours: row.wait_hours,
       backup_days: row.backup_days,
       plan: row.plan,
+      ...(row.stays_closed
+        ? {
+            stays_closed: true,
+            round: row.round,
+            round_at: time(row.round_at),
+            renewed_at: time(row.renewed_at),
+          }
+        : {}),
     };
   }
 
@@ -1316,11 +1579,10 @@ export class Erasures {
       throw refuse("IPB-SEC-005", "one of those who approved does this", "not_a_checker");
   }
 
-  private open(from: Date): void {
+  private open(from: Date, until = +from + ERASURE_LAPSE_DAYS * DAY): void {
     if (this.now() < +from)
       throw refuse("IPB-SEC-008", `the wait ends at ${new Date(from).toISOString()}`, "wait");
-    if (this.now() >= +from + ERASURE_LAPSE_DAYS * DAY)
-      throw new ConflictError("the approval has lapsed; ask again");
+    if (this.now() >= until) throw new ConflictError("the approval has lapsed; ask again");
   }
 
   private told(at: Date | null): void {
@@ -1346,8 +1608,8 @@ export class Erasures {
     if (!row) throw new NotFoundError("the erasure");
     const approvals = (
       await tx.query<Approval>(
-        "select * from tenancy.erasure_approval where erasure_id = $1 order by approved_at, person_id",
-        [id],
+        `select * from ${APPROVALS} where erasure_id = $1 and round = $2 order by approved_at, person_id`,
+        [id, row.round],
       )
     ).rows;
     return { row, approvals };
@@ -1385,7 +1647,8 @@ export class Erasures {
       kind: r.kind,
       targets: r.targets,
       closesAt: closes,
-      purgesAt: date(r.purge_at) ?? (closes && new Date(+closes + ERASURE_CLOSED_DAYS * DAY)),
+      purgesAt:
+        (r.purge_at && purgeFrom(r)) ?? (closes && new Date(+closes + ERASURE_CLOSED_DAYS * DAY)),
     };
   }
 

@@ -7,26 +7,18 @@
 // §10.4.5.3. The outbox, the row of each delivery, the dead letters and the alert are the product's,
 // in its own transaction. Nothing here logs, and no answer names the address, a header or the event.
 import { isIpbError } from "@infrabyx/contracts/errors";
-import { REGULATED_JWS_HEADER, isRegulatedMessage } from "@infrabyx/contracts/events";
+import {
+  REGULATED_JWS_HEADER,
+  isRegulatedMessage,
+  type ProductWebhookOutcome,
+} from "@infrabyx/contracts/events";
 import { signHttpRequest, signStandardWebhook, type HttpSignatureSigner } from "@infrabyx/crypto";
 import type { PartnerMtlsClient } from "./partner-mtls.js";
 
-/**
- * When each attempt falls, in seconds after the first: IPB-10 §10.4.5.3 up to eight hours, then every
- * eight hours up to the 72 of Ecosystem Spec §3.4. (The Standard's "attempt 24" would be five days.)
- */
-export const WEBHOOK_ATTEMPT_OFFSETS: readonly number[] = Object.freeze([
-  0,
-  5,
-  30,
-  120,
-  600,
-  1800,
-  3600,
-  7200,
-  14_400,
-  ...Array.from({ length: 9 }, (_, i) => (i + 1) * 28_800),
-]);
+// The schedule is shared with the relay of the outbox, so it lives in the contracts (PR-LD-68).
+export { WEBHOOK_ATTEMPT_OFFSETS, nextAttemptAt } from "@infrabyx/contracts/events";
+export type { ProductWebhookOutcome } from "@infrabyx/contracts/events";
+
 const MAX_RETRY_AFTER_SECONDS = 3600;
 const TIMEOUT_MS = 10_000;
 
@@ -36,16 +28,6 @@ export interface ProductWebhookEndpoint {
   /** `whsec_…` from SECRETS: the current one first, and the one before during a change. */
   secrets: readonly string[];
 }
-
-export type ProductWebhookOutcome =
-  /** 2xx: the other side has written it down. */
-  | { outcome: "delivered"; status: number }
-  /** Try again at `nextAttemptAt`. */
-  | { outcome: "retry"; reason: string; status?: number; retryAfterSeconds?: number }
-  /** 410: the other side has closed this address. Send nothing more there and tell somebody. */
-  | { outcome: "gone"; status: 410 }
-  /** Nothing was sent, and trying again will not help: the call or the set-up is wrong. */
-  | { outcome: "refused"; reason: string };
 
 export interface ProductWebhookSenderOptions {
   /** The mutual-TLS client of this one product, built with its hosts. */
@@ -57,7 +39,7 @@ export interface ProductWebhookSenderOptions {
 }
 
 /** A failure that a second try may mend; every other refusal of the client is final. */
-const TRANSIENT = new Set([
+export const TRANSIENT = new Set([
   "dns",
   "timeout",
   "aborted",
@@ -167,25 +149,4 @@ export class ProductWebhookSender {
         : { outcome: "refused", reason };
     }
   }
-}
-
-/**
- * When to try again after attempt number `attempt` (the first is 1), with 20 per cent either way so
- * that many deliveries do not come at one moment. Null after the last one, three days on: the
- * delivery belongs to the dead letters, and somebody on both sides is told.
- */
-export function nextAttemptAt(o: {
-  attempt: number;
-  now: Date;
-  retryAfterSeconds?: number;
-  /** 0 up to 1; default `Math.random`. */
-  random?: () => number;
-}): Date | null {
-  if (!Number.isInteger(o.attempt) || o.attempt < 1)
-    throw new RangeError("the first attempt is number 1");
-  const next = WEBHOOK_ATTEMPT_OFFSETS[o.attempt];
-  if (next === undefined) return null;
-  const wait = next - (WEBHOOK_ATTEMPT_OFFSETS[o.attempt - 1] as number);
-  const spread = wait * (0.8 + 0.4 * (o.random ?? Math.random)());
-  return new Date(o.now.getTime() + Math.max(spread, o.retryAfterSeconds ?? 0) * 1000);
 }

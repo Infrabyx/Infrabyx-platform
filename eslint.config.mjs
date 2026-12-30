@@ -61,4 +61,10 @@ export default tseslint.config(
     ],
     rules: { "ipb/no-process-env": "off" },
   },
+  {
+    // The checkers that travel inside an archive run on the recipient's computer with Node.js alone:
+    // there is no @infrabyx/crypto there. They hash and verify; they sign and encrypt nothing.
+    files: ["packages/export/verify/*.mjs"],
+    rules: { "ipb/no-direct-crypto": "off" },
+  },
 );

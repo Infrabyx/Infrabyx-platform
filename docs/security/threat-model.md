@@ -4476,6 +4476,43 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I (a file with names and amounts on a desk):** it is the product's own export, under its own roles. The function keeps nothing.
 - **E (an agent that writes books):** refused, as for a posting.
 
+### 3.430 The channel to another of our products (`connectors`, `contracts`, `fakes`, `tenancy`; PR-LD-68; R1-D-771)
+
+- **S (somebody else in the name of a product):** a message needs a registered client certificate, the `whsec_` signature and an RFC 9421 signature with a key of that very product, and its `source` and environment must fit. One of them alone is not enough. A regulated message without its JWS is refused, and the inbox checks that JWS against the pinned key.
+- **T, R (an old request again):** the signatures live five minutes and count once, in a store that all instances share. **Accepted:** with a store in memory and two instances one request counts twice; the guide says so, and the inbox still knows the message.
+- **I (messages of another organisation through the question for missed ones):** the receiver says who asks, not what they may have. The product answers only for the tenants that a link in force names. **Accepted:** a product that forgets this gives too much; the guide has it in bold.
+- **I (a regulated message without its proof):** it is never in a page. It goes again by itself, with its signature.
+- **E (a page as a way in):** what comes back is checked in size and shape, each message must come from that product and be of a type that was asked for, and redirects are not followed.
+- **D (a counterpart that is away, or answers "later" for ever):** pauses grow for 72 hours, then the row is parked and somebody looks. A wish for a longer pause counts up to one hour. One message that fails does not hold up the messages of other tenants.
+- **I (people in the four new messages):** references only. Texts and unknown fields are searched for an Aadhaar number, a PAN, an address and a telephone number. The completed signing request takes no unknown field.
+
+### 3.431 A licence from the Operations Hub, and a trial (`tenancy`, `contracts`, `crypto`; PR-LD-69; R1-D-772)
+
+- **S, E (a licence that the Hub never gave):** two signatures are checked, the message's and the licence's own, against pinned keys. The licence's names the tenant and every field, so a licence of one workspace does not fit another, and a limit cannot be changed. The table is written only by the action that handles a message of the inbox.
+- **T (an old licence comes back):** the highest version counts. The same version with other content is refused.
+- **E (one person licenses a workspace):** the Hub is the only way without a second approval. The platform's own licences still need two people, and they cannot say anything about a SKU that the Hub has decided.
+- **E (a trial without end):** one row for each workspace, ever, with an end of at most 90 days, in PostgreSQL. Two people at the same moment start one. Staff of the platform and support access cannot start one.
+- **D (a workspace loses its work with its licence):** an ended licence refuses new writes, never a read or an export. **Accepted:** it ends on its day even when the Hub is away (#406).
+- **R:** each version is kept with its signature, and each start and each notice is in the ledger.
+
+### 3.432 An archive in parts, the answer before the start, and a PDF's number (`export`; PR-LD-70, PR-LD-71; R1-D-773)
+
+- **T, R (a part is changed, or missing, and nobody sees it):** the signed manifest names each part with its size and SHA-256, and the checker finds a part by its content under any name. **Accepted:** `verify.mjs` alone does not look at the parts; the archive's own README names the second command.
+- **I (a part for somebody who may not have the archive):** a part has the same rules as its archive, for the download, the link and the list. It is deleted with it.
+- **D (a job that eats the memory or the disk):** a part has at most 1 GiB, one after another, and the number of files has a ceiling. After a stop the job goes on behind the last stored part.
+- **I (numbers about files before an approval):** `checkFiles` gives a count and a sum, to those who may ask for that export, and no name.
+- **E (a product's check allows an Aadhaar-like number):** `refuseNumber` can only refuse more. After 1,000 refusals the PDF fails, so it cannot run for ever.
+
+### 3.433 An account that stays closed for years, switched off (`tenancy`; PR-UDF-172; R1-D-774)
+
+- **D, T (the account opens again because time passed):** with this option nothing opens a closed account but two people with fresh proofs. PostgreSQL checks the roles and that they are two accounts; the service also checks the proofs and that both are not one person.
+- **E (an approval of last year erases today):** an approval grows old. Then the plan is counted again and one person more than the first time approves, after which the 72 hours run anew. The role must have been held before the round began. Earlier people may be among them, so a small workspace is not locked out. **Accepted:** the same people may approve again; each gives a fresh proof.
+- **T (the product gives a day that is too early):** the day is asked again as it comes near and at the start, and never lies before the 30 days. **Accepted:** if the product itself says too early each time, only its three checks stop the purge.
+- **D (a check that is never clear keeps the data for ever):** the day moves by a week each time, in the ledger, and the people are told. **Accepted:** a person must look; nothing is erased against a check.
+- **R (who opened it):** the first of the two people, the second one and the time are in the ledger, and an asked cancellation is forgotten after 14 days.
+- **D (a restore brings an old state back):** a repetition after a restore keeps the round and its approvals (3.369).
+- **E (the rule for a cancellation let one case pass):** the PostgreSQL rule now also refuses where the asker's subject is not known. The service refused it already.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

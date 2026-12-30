@@ -103,13 +103,17 @@ const age = (id: string, hours: number) =>
       "told_purge_at",
       "closed_at",
       "purge_at",
+      "round_at",
+      "renewed_at",
+      "cancel_at",
     ]
       .map((c) => `${c} = ${c} - make_interval(hours => ${hours})`)
       .join(", ")} where id = '${id}';
     alter table tenancy.erasure enable trigger erasure_rules;
     alter table tenancy.erasure_approval disable trigger erasure_approval_rules;
     update tenancy.erasure_approval set approved_at = approved_at - make_interval(hours => ${hours}) where erasure_id = '${id}';
-    alter table tenancy.erasure_approval enable trigger erasure_approval_rules;`);
+    alter table tenancy.erasure_approval enable trigger erasure_approval_rules;
+    update tenancy.erasure_round_approval set approved_at = approved_at - make_interval(hours => ${hours}) where erasure_id = '${id}';`);
 const files = async (tenant: string) =>
   (
     await db.admin.query<{ id: string }>(
@@ -903,6 +907,275 @@ describe("the purge", () => {
   });
 });
 
+describe("an account that stays closed (PR-UDF-172)", () => {
+  const DAY = 86_400_000;
+  let day: Date | null;
+  const stays = (over: Partial<ErasureOptions> = {}) =>
+    build({ staysClosed: { firstDay: async () => day }, ...over });
+  const now = (x: { id: string }) => erasures.get(at(OWNER), A, x.id);
+  const shut = async (owner: string) =>
+    (
+      await db.admin.query<{ closed: boolean }>(
+        "select distinct closed from docs.file where owner = $1",
+        [owner],
+      )
+    ).rows.map((r) => r.closed);
+  const days = (e: Erasure) => Math.round((+e.purgeAt! - Date.now()) / DAY);
+  const approve = (id: string, x: { id: string; tenantId: string }) =>
+    erasures.approve(at(id), claims(id), x);
+  beforeEach(() => {
+    day = null;
+    erasures = stays();
+  });
+  const cancelAll = async () => {
+    erasures = stays();
+    for (const e of (await erasures.list(at(OWNER), A)).filter(
+      (o) => o.staysClosed && !o.endedAt,
+    )) {
+      await age(e.id, 15 * 24);
+      const first = await erasures.cancel(at(OWNER), e, claims(OWNER));
+      if (first.state !== "cancelled") await erasures.cancel(at(CHECK2), e, claims(CHECK2));
+    }
+  };
+  afterAll(cancelAll);
+
+  it("the product gives the first day, 30 days to eight years after the closing", async () => {
+    const x = await approved();
+    await erasures.run(job(A));
+    await age(x.id, 72);
+    const close = () => erasures.close(at(CHECK), claims(CHECK), x);
+    for (const bad of [new Date(Number.NaN), new Date(Date.now() + 2930 * DAY)]) {
+      day = bad;
+      expect(await refusal(close())).toMatch(/eight years/);
+    }
+    day = new Date(Date.now() + 2900 * DAY);
+    const e = await close();
+    expect([e.state, e.staysClosed, e.round, days(e)]).toEqual(["closed", true, 1, 2900]);
+    // An earlier day, or none, never makes it shorter than 30 days; and nobody starts before it.
+    expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toBe("wait");
+    day = new Date(Date.now() + DAY);
+    expect(days(await now(await closed()))).toBe(30);
+    // Years go by, and it neither opens again nor asks for anything before its day comes near.
+    day = null;
+    await age(x.id, 2000 * 24);
+    told = [];
+    await erasures.run(job(A));
+    expect(told.filter((t) => t.erasureId === x.id)).toEqual([]);
+    expect([(await now(x)).state, await shut(x.target)]).toEqual(["closed", [true]]);
+  });
+
+  it("an open check or a later day of the product moves the day, and people are told again", async () => {
+    const x = await closed();
+    await age(x.id, 24 * 24);
+    answers.hold = "stop";
+    await erasures.run(job(A));
+    expect(days(await now(x))).toBe(13);
+    answers = { hold: "clear", openRequest: "clear", retention: "no idea" };
+    await age(x.id, 7 * 24);
+    await erasures.run(job(A));
+    expect(days(await now(x))).toBe(13);
+    answers.retention = "clear";
+    day = new Date(Date.now() + 100 * DAY);
+    await age(x.id, 7 * 24);
+    await erasures.run(job(A));
+    expect(days(await now(x))).toBe(100);
+    expect((await ledger(x.id)).filter((a) => a.startsWith("move"))).toEqual([
+      "move.hold",
+      "move.unknown",
+      "move.first_day",
+    ]);
+    // Told, and then a hold: the day moves, and the message is sent once more for the new one.
+    day = null;
+    await age(x.id, 95 * 24);
+    const y = await closed();
+    await age(y.id, 28 * 24);
+    await erasures.run(job(A));
+    expect(told.at(-1)).toMatchObject({ notice: "purging", erasureId: y.id });
+    answers.hold = "stop";
+    await erasures.run(job(A));
+    answers.hold = "clear";
+    await age(y.id, 7 * 24);
+    told = [];
+    await erasures.run(job(A));
+    expect(told.map((t) => t.notice)).toContain("purging");
+    expect(await shut(y.target)).toEqual([true]);
+  });
+
+  it("nobody is told of a day on which the approval will have grown old", async () => {
+    day = new Date(Date.now() + 46 * DAY);
+    const x = await closed();
+    day = null;
+    await age(x.id, 43 * 24);
+    told = [];
+    await erasures.run(job(A));
+    expect(told.filter((t) => t.erasureId === x.id)).toEqual([]);
+    await age(x.id, 2 * 24);
+    await erasures.run(job(A));
+    expect(told.filter((t) => t.erasureId === x.id).map((t) => t.notice)).toEqual([
+      "approve_again",
+    ]);
+  });
+
+  it("an approval that grew old is asked for again, of one person more, and never opens it", async () => {
+    day = new Date(Date.now() + 400 * DAY);
+    const x = await closed();
+    day = null;
+    await age(x.id, 392 * 24);
+    await erasures.run(job(A));
+    expect((await now(x)).state).toBe("closed");
+    await age(x.id, 2 * 24);
+    // The decision and the backups of that day count, and what would be erased is counted again.
+    await db.admin.query(
+      "insert into docs.file (tenant_id, id, owner, closed) values ($1, $2, $3, true)",
+      [A, `${x.target}-4`, x.target],
+    );
+    decisions = ["docs:account:R1-D-950"];
+    erasures = stays({ enabled: { account: "R1-D-950" }, backupDays: 20 });
+    told = [];
+    await erasures.run(job(A));
+    let e = await now(x);
+    expect(e).toMatchObject({ state: "requested", round: 2, checkers: 2, decision: "R1-D-950" });
+    expect(e.approvals).toEqual([]);
+    expect(e.plan.map((p) => p.count)).toEqual([4, null]);
+    expect(e.closedAt).not.toBeNull();
+    expect(told.map((t) => [t.notice, t.erasureId])).toContainEqual(["approve_again", x.id]);
+    expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toBe("approvals");
+    // Nobody twice in one round. Who asked, and who approved before, may be among them.
+    await approve(CHECK, x);
+    expect(await refusal(approve(CHECK, x))).toBe("same_person");
+    expect(await refusal(approve(MEMBER, x))).toBe("role_since");
+    e = await approve(ADMIN, x);
+    expect([e.state, e.approvals.map((a) => a.by).sort()]).toEqual([
+      "closed",
+      [ADMIN, CHECK].sort(),
+    ]);
+    expect(await refusal(approve(OWNER, x))).toMatch(/no longer waits/);
+    // It grows old again: another round, still closed.
+    await age(x.id, 18 * 24);
+    await erasures.run(job(A));
+    await erasures.run(job(A));
+    e = await now(x);
+    expect([e.state, e.round, await shut(x.target)]).toEqual(["requested", 3, [true]]);
+    // One nobody answers begins anew after 14 days, so that whoever came since may approve.
+    await approve(CHECK, x);
+    await age(x.id, 15 * 24);
+    await erasures.run(job(A));
+    e = await now(x);
+    expect([e.round, e.approvals]).toEqual([4, []]);
+    // Two people, the wait, the message, and then one of them starts it.
+    await approve(CHECK2, x);
+    await approve(OWNER, x);
+    await erasures.run(job(A));
+    expect(await refusal(erasures.start(at(OWNER), claims(OWNER), x))).toBe("wait");
+    await age(x.id, 72);
+    expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toBe("not_a_checker");
+    day = new Date(Date.now() + 5 * DAY);
+    expect(await refusal(erasures.start(at(OWNER), claims(OWNER), x))).toBe("retention");
+    day = null;
+    await erasures.start(at(OWNER), claims(OWNER), x);
+    await erasures.run(job(A));
+    e = await now(x);
+    expect(e.state).toBe("done");
+    expect(e.report!.report.decision).toBe("R1-D-950");
+    expect((await ledger(x.id)).filter((a) => a === "again")).toHaveLength(3);
+    expect(await ledger(x.id)).not.toContain("lapse");
+  });
+
+  it("two people open it again, each with a fresh proof; switched off it stays as it is", async () => {
+    const x = await closed();
+    const cancel = (id: string, c?: VerifiedClaims) => erasures.cancel(at(id), x, c ?? claims(id));
+    expect(await refusal(cancel(CHECK2))).toBe("role");
+    expect(await refusal(erasures.cancel(at(OWNER), x))).toBe("fresh_sign_in");
+    let e = await cancel(OWNER);
+    expect([e.state, e.cancelAsked?.by]).toEqual(["closed", OWNER]);
+    expect(await refusal(cancel(OWNER))).toBe("same_person");
+    expect(await shut(x.target)).toEqual([true]);
+    // While somebody asks for that, the purge does not start.
+    await age(x.id, 28 * 24);
+    expect((await now(x)).cancelAsked).not.toBeNull();
+    e = await cancel(ADMIN);
+    expect([e.state, e.cancelAsked?.by]).toEqual(["closed", ADMIN]);
+    await erasures.run(job(A));
+    await age(x.id, 2 * 24);
+    expect(await refusal(erasures.start(at(CHECK), claims(CHECK), x))).toMatch(/opened again/);
+    // Switched off, the job leaves it closed, however long that lasts.
+    decisions = [];
+    await age(x.id, 60 * 24);
+    await erasures.run(job(A));
+    expect([(await now(x)).round, await shut(x.target)]).toEqual([1, [true]]);
+    await cancel(OWNER);
+    e = await cancel(CHECK2);
+    expect([e.state, await shut(x.target)]).toEqual(["cancelled", [false]]);
+    // Before the closing one person is enough, and what nobody closed lapses as before.
+    decisions = KINDS.map((k) => `docs:${k}:${DECISION}`);
+    expect((await erasures.cancel(at(OWNER), await approved())).state).toBe("cancelled");
+    const y = await approved();
+    await age(y.id, 18 * 24);
+    await erasures.run(job(A));
+    expect((await now(y)).state).toBe("lapsed");
+  });
+
+  it("without the option nothing is different, and other kinds have no such account", async () => {
+    const o = await stays().request(at(ADMIN), claims(ADMIN), {
+      kind: "objects",
+      tenantId: A,
+      targets: ["cust-o"],
+    });
+    expect(o.staysClosed).toBe(false);
+    await cancelAll();
+    await erasures.cancel(at(OWNER), { tenantId: A, id: o.id });
+    erasures = build();
+    const x = await closed();
+    expect((await now(x)).staysClosed).toBe(false);
+    await age(x.id, 45 * 24);
+    await erasures.run(job(A));
+    expect([(await now(x)).state, await shut(x.target)]).toEqual(["lapsed", [false]]);
+    expect(() => build({ staysClosed: {} as never })).toThrow(/first day/);
+  });
+
+  it("PostgreSQL holds the same rules", async () => {
+    day = new Date(Date.now() + 60 * DAY);
+    const x = await closed();
+    const sql = (who: string, action: string, set: string) =>
+      kernel
+        .mutate(
+          at(who),
+          async (tx) => {
+            await tx.query(`update tenancy.erasure set ${set} where id = $1`, [x.id]);
+            await db.audit.record(tx, {
+              action,
+              resourceType: "tenancy.erasure",
+              resourceId: x.id,
+              after: {},
+            });
+          },
+          { action },
+        )
+        .then(
+          () => null,
+          (e: Error) => e.message,
+        );
+    const E = "tenancy.erasure.";
+    expect(await sql(OWNER, `${E}move`, "purge_at = purge_at - interval '1 day'")).toMatch(/later/);
+    expect(await sql(OWNER, `${E}move`, "purge_at = purge_at + interval '9 years'")).toMatch(
+      /later/,
+    );
+    expect(await sql(OWNER, `${E}again`, "round = 2, round_at = now()")).toMatch(/grown old/);
+    expect(
+      await sql(OWNER, `${E}move`, "stays_closed = false, purge_at = purge_at + interval '1 day'"),
+    ).toMatch(/nothing else/);
+    const end = (s: string) => `ended_at = now(), ended_by = '${OWNER}', end_state = '${s}'`;
+    expect(await sql(OWNER, `${E}cancel`, end("cancelled"))).toMatch(/two people/);
+    await sql(OWNER, `${E}cancel.ask`, `cancel_at = now(), cancel_by = '${OWNER}'`);
+    expect(await sql(OWNER, `${E}cancel`, end("cancelled"))).toMatch(/two people/);
+    await age(x.id, 90 * 24);
+    expect(await sql(OWNER, `${E}lapse`, end("lapsed"))).toMatch(/lapses/);
+    expect(
+      await sql(CHECK, `${E}start`, `started_at = now(), started_by = '${CHECK}', cutoff = now()`),
+    ).toMatch(/starts the purge/);
+  });
+});
+
 describe("PostgreSQL's own rules, for SQL that goes round the service", () => {
   const raw = (ctx: KernelContext, action: string, sql: string, values: unknown[] = []) =>
     refusal(
@@ -1089,6 +1362,7 @@ describe("a restored database", () => {
   const tables = [
     "tenancy.erasure",
     "tenancy.erasure_approval",
+    "tenancy.erasure_round_approval",
     "tenancy.erasure_step",
     "tenancy.erasure_register",
     "tenancy.erasure_restore",
@@ -1278,6 +1552,31 @@ describe("a restored database", () => {
     erasures = build();
     await erasures.run(job(A));
     expect(await left(bad)).toEqual([]);
+  });
+
+  it("one that stayed closed comes back with the round in which it was approved (PR-UDF-172)", async () => {
+    const option = { staysClosed: { firstDay: async () => null } };
+    erasures = build(option);
+    const x = await closed();
+    await backup();
+    await age(x.id, 45 * 24);
+    await erasures.run(job(A));
+    for (const id of [ADMIN, CHECK2]) await erasures.approve(at(id), claims(id), x);
+    await erasures.run(job(A));
+    await age(x.id, 72);
+    await erasures.start(at(ADMIN), claims(ADMIN), x);
+    await erasures.run(job(A));
+    await restored();
+    expect((await erasures.get(at(OWNER), A, x.id)).round).toBe(1);
+    // The job repeats it even where the product has taken the option away since.
+    erasures = build();
+    expect((await repeat()).failed).toEqual([]);
+    const e = await erasures.get(at(OWNER), A, x.id);
+    expect(e).toMatchObject({ state: "running", round: 2, checkers: 2, staysClosed: true });
+    expect(e.approvals.map((a) => a.by).sort()).toEqual([ADMIN, CHECK2].sort());
+    await erasures.run(job(A));
+    expect((await erasures.get(at(OWNER), A, x.id)).state).toBe("done");
+    expect(await gate().settle(job)).toBe(true);
   });
 
   it("PostgreSQL repeats only what the register holds, to the letter, and only after a restore", async () => {
