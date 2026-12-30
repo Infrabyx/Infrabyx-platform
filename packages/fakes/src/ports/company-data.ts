@@ -333,8 +333,9 @@ const notFound = (companyId: string) =>
 
 const words = (s: string) =>
   s
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N} ]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
 
@@ -342,7 +343,7 @@ const words = (s: string) =>
 function fakeNameMatch(asked: string, held: string): NameMatch {
   const a = words(asked);
   const h = new Set(words(held));
-  if (a.length === h.size && a.every((w) => h.has(w))) return "match";
+  if (a.length > 0 && a.length === h.size && a.every((w) => h.has(w))) return "match";
   return a.some((w) => h.has(w)) ? "partial" : "mismatch";
 }
 
