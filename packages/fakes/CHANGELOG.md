@@ -1,5 +1,19 @@
 # @infrabyx/fakes
 
+## 1.41.0
+
+### Minor Changes
+
+- a7119b7: An open payment order can be closed (`cancelOrder`; Cashfree, off; Razorpay has no such call). An erasure can leave the sign-in alone when another account uses it (`signInInUse`). A product's own people may change licences (`productPeople`), and a withdrawal counts from its day. The host of the message schemas is `registry.infrabyx.com` (`SCHEMA_REGISTRY`). Migration `tenancy/0064`. R1-D-778 to R1-D-781; guide §7qd to §7qf.
+
+### Patch Changes
+
+- 91f05bf: Security: two different names without Latin letters no longer count as a match in the check of a bank account or a PAN. R1-D-786; guide §7qk.
+- Updated dependencies [a7119b7]
+  - @infrabyx/contracts@1.123.0
+  - @infrabyx/config@1.59.1
+  - @infrabyx/crypto@1.31.2
+
 ## 1.40.0
 
 ### Minor Changes
