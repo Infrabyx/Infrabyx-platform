@@ -52,6 +52,13 @@ export function neutralise(text: string, allowedHosts: readonly string[] = []): 
   return { text: out, changed };
 }
 
+/**
+ * Whether a text holds words that give the AI orders, or our own markers. A link is no order. For a
+ * product that refuses such a paper whole instead of using the rest of it (PR-OH-51).
+ */
+export const hasOrders = (text: string): boolean =>
+  [/<<<DATA|DATA>>>/, ...INSTRUCTION_LIKE].some((re) => text.search(re) >= 0);
+
 /** Wrap blocks for the user turn; returns the text and whether any block needed neutralising. */
 export function wrapDataBlocks(
   blocks: readonly DataBlock[],

@@ -4612,6 +4612,19 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 
 - **T (CSS in a token):** the typefaces of a language go through the same check as every other value, and the tag of the language has a strict form.
 
+### 3.448 The last question, the review of a text, and sources out of a notebook (`notify`, `vidhi`; PR-EQ-1011, PR-OH-51; R1-D-793)
+
+- **T (a message goes out though the product's rule changed):** the product is asked last of all, after the switches, the block list and the consent. Only a plain `true` lets it go; an error sends nothing.
+- **D (the question holds up everything):** a delivery that could not be asked about waits five minutes behind the others. A security message is not asked about, so a product cannot keep one back.
+- **I (a name in the reason):** the product's code is kept only in the form of a code; anything else reads `refused_by_product`.
+- **E (a named channel goes around a choice):** it only narrows. The organisation's routing, the person's choice, the channels a class never uses, and quiet hours apply as before.
+- **S (a review that nobody gave):** it needs a role of the organisation, never comes from the maker or from the platform, holds the digest of the text, and is never changed. The approval by another person stays.
+- **T (an SMS or WhatsApp text that is no longer registered):** the registered texts are read at every delivery; one that was withdrawn fails closed.
+- **I (a source that is not for this person):** its text reaches neither the AI nor an output for others; an output made from it is refused. A notebook of another organisation shows no source at all.
+- **T (a source is taken out while the AI writes):** the output is marked old when it is stored, under a lock on the sources.
+- **T (orders in a paper):** they are taken out, or the paper is refused whole. The patterns are English and no guarantee; the text stays a data block without tools in both cases. Accepted, as before.
+- **Accepted:** the sealed text of a source that is out stays until the workspace is erased (question #418).
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

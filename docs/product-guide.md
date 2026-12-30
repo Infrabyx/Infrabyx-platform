@@ -10520,3 +10520,59 @@ const look = {
 ```
 
 Take your own rules out when you use these: the language stacks after `themeCss`, the pill and the logo.
+
+## 7qs. A last question before a message leaves, and sources taken out of a notebook (minors of `contracts`, `notify`, `vidhi`, `ai`; PR-EQ-1011, PR-OH-51; R1-D-793)
+
+Migrations `notify/0015` and `vidhi/0007`. No setting. Nothing changes until you use it, with one exception: see "The people of one source" below.
+
+**Equator, may this still go?**
+
+```ts
+new NotifyService({
+  // …
+  mayDeliver: async (ctx, d) => (await caseIsOpen(ctx, d.vars.id)) || { refused: "case_closed" },
+});
+```
+
+- It is asked once for each delivery, last of all, for a digest as well (`digest.daily`). It is not asked for a class of the category `security`, nor for `sendSecretTo` and codes.
+- Answer `true`, or a code of small letters (`case_closed`). The code stands in `lastErrorCode` of the delivery, which is `suppressed`. Put no name in it.
+- Where it throws, nothing is sent and the delivery is asked about again five minutes later.
+
+**One channel:** `notify.send(ctx, { …, channel: "sms" })`. The class needs a template for the channel; it need not be a default one. Nobody left to send to: `IPB-NTF-003` with `reason: "channel"`.
+
+**A legal review by language:**
+
+```ts
+const review = { roles: ["ORG_LEGAL"], needed: (_ctx, t) => t.locale !== "en" };
+const texts = new TemplateRegistrations({ kernel, audit, review });
+const store = new TenantTemplateStore({
+  kernel,
+  audit,
+  catalogue,
+  registry: texts.registry,
+  review,
+});
+await store.review(ctx, templateId, { outcome: "clear" });
+```
+
+- The approval of `notify.template.change` fails with a conflict until the text is cleared. It stays an approval by another person.
+- `texts` keeps the SMS and WhatsApp texts: `draft`, `review`, `submitted`, `registeredAs` (with the ids that came back), `refused`, `withdraw`, `list`. Your own `TemplateRegistry` is not needed any more.
+- **WhatsApp choices of an organisation** failed with a database error before `notify/0015`. Apply the migration before you offer them.
+
+**Operations Hub, notebooks:**
+
+```ts
+const notebooks = new Notebooks({
+  // …
+  orders: "refuse", // a paper with orders to the AI is not added
+  access: async (ctx, n, what) => (what === "add" ? worksOn(ctx, n.notebookId) : undefined),
+});
+await notebooks.setSourceState(ctx, notebookId, sourceId, "aside"); // "in" puts it back, "out" is for good
+await notebooks.setPeople(ctx, notebookId, { readers: { users }, writers: { roles } });
+```
+
+- `listSources` gives every source with its state, without text. `stale` of an output is true while a source it used is not in.
+- `access` answers `true`, `false` or `undefined` (the owner, the named people and the roles decide). `false` refuses an administrator too. An error refuses.
+- A source is changed by whoever added it, by the owner of the notebook or by an administrator. Nothing is deleted.
+- **The people of one source:** `addSource(…, { acl })` was stored and never used. Now a source with a list is only for those people, the person who added it, the owner and administrators; an output made from it is refused to the others. If you never gave `acl`, nothing changes.
+- `hasOrders(text)` of `@infrabyx/ai` tells whether a text holds such words. It knows English patterns only, as before: it is a help and no guarantee.
