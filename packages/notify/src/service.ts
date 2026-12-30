@@ -221,7 +221,10 @@ export interface NotifyServiceOptions {
   channels: NotifyChannels;
   /** FlagService: `kill.msg.<channel>` (IPB-02-83). */
   flags: { isOn(key: string): Promise<boolean> };
-  /** The group consent key (C-23), read through SECRETS. */
+  /**
+   * The group consent key (C-23), read through SECRETS: one for each environment, the same in every
+   * product. With another key a withdrawal that comes from another product finds nobody (guide §7pw).
+   */
   consentKey: SecretKey;
   /**
    * Keys that are read as well while the group's key is changed (PR-OH-49, guide §7ol): an address
@@ -2296,9 +2299,9 @@ export class NotifyService implements NotifyPort {
             brandPackId: row.brand_pack_id,
           });
           await this.o.onConsentChanged?.(tx, {
-            consent_id: `unsub-${h.slice(0, 24)}`,
-            // The Ecosystem form, computed only here at the event boundary and never stored (PR-018).
-            principal_hash: sha256Hex(`${KIND[row.channel]}:${c.address.trim().toLowerCase()}`),
+            consent_id: newId("cns"),
+            // With the group consent key (PR-018, R1-D-702): every product has the same one.
+            principal_hash: keyed,
             purpose: row.purpose,
             state: "WITHDRAWN",
             channel:
@@ -2307,7 +2310,7 @@ export class NotifyService implements NotifyPort {
                 : row.channel === "sms"
                   ? "SMS_STOP"
                   : "WHATSAPP_STOP",
-            brand_pack_id: row.brand_pack_id || "default",
+            brand_pack_id: row.brand_pack_id || null,
             notice_version: "unsubscribe",
             occurred_at: new Date().toISOString(),
           });

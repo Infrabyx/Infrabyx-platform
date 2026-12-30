@@ -42,6 +42,8 @@ describe("a database whose owner is no superuser (R1-D-671)", () => {
       "breakglass_touch",
       "elevation_scope",
       "entitlement_lapses_due",
+      "entitlement_lapses_open",
+      "licence_notices_due",
     ]);
     const c = await db.admin.query(
       `select has_schema_privilege($1, 'tenancy', 'create') as may, rolcanlogin, rolsuper, rolbypassrls

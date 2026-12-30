@@ -94,8 +94,8 @@ Out of scope: our own vendor management (how Infrabyx assesses *its* suppliers) 
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
-| IPB-08-27 | OH publishes changes as Ecosystem events (§08.6.2); each product's `trust` module consumes them into a read-only mirror (`vad_mirror_*`) holding metadata, gating, publication targets and a reference to the file object (shared `STORAGE_PORT` bucket with Object Lock; products never copy files). | PLATFORM | Event replay rebuilds mirror identically. |
-| IPB-08-28 | **Product-side fallback when OH is offline**: the tenant view and Trust Centre serve from the mirror; downloads still succeed via the storage port with watermarking performed by the product's `DOCGEN_PORT` adapter; acknowledgements are written locally and queued for OH with idempotency keys; requests and grant creation are accepted locally in `PENDING_SYNC` and reconciled when OH returns; the UI shows "Last synchronised <time>" when the mirror is older than `trust.mirror.stale_minutes` (default 60). | PLATFORM | Chaos test: OH down → downloads, acks, requests still work; reconciliation on recovery. |
+| IPB-08-27 | OH publishes changes as Ecosystem events (§08.6.2); each product's `trust` module consumes them into a read-only mirror (`vad_mirror_*`) holding metadata, gating, publication targets and a reference to the file object, which the `TRUST` port resolves *(v1.2, PR-031)* (products never copy files). | PLATFORM | Event replay rebuilds mirror identically. |
+| IPB-08-28 | **Product-side fallback when OH is offline**: the tenant view and Trust Centre serve from the mirror; lists, acknowledgements and requests keep working; a download does not *(v1.2, PR-031)*, because the file comes from OH through the `TRUST` port; it is refused with `IPB-TRUST-012`; acknowledgements are written locally and queued for OH with idempotency keys; requests and grant creation are accepted locally, marked as not yet synchronised, and reconciled when OH returns; the UI shows "Last synchronised <time>" when the mirror is older than `trust.mirror.stale_minutes` (default 60). | PLATFORM | Chaos test: OH down → lists, acks and requests still work, a download is refused with a clear answer; reconciliation on recovery. |
 | IPB-08-29 | Mirror consistency check daily: product recomputes a hash of its mirror and compares with OH's publication digest; mismatches raise `IPB-TRUST-009` to the OH controls dashboard. | PLATFORM | Digest test. |
 
 ### 08.3.5 Reporting
@@ -112,13 +112,27 @@ Out of scope: our own vendor management (how Infrabyx assesses *its* suppliers) 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-08-34 | **Row-level security**: tenant-side tables (`vad_mirror_publication`, `vada_acknowledgement`, `vadg_grant`, `vadr_request`) carry `tenant_id` with RLS deny-by-default; a tenant can never see another tenant's publications, acknowledgements, grants or requests; `per_tenant` documents are resolvable only through the tenant's own publication row. | PLATFORM | Adversarial test @IPB-08-AT-10. |
-| IPB-08-35 | Download URLs are single-use, short-lived (≤5 minutes), bound to the acknowledgement id and the requesting session; the storage port never exposes a direct object URL. | PLATFORM | Replay of URL fails. |
+| IPB-08-35 | The URL of a public file comes from OH and lives at most 15 minutes *(v1.2, PR-031)*. Download URLs of a watermarked copy are single-use, short-lived (≤5 minutes), bound to the acknowledgement id and the requesting session; the storage port never exposes a direct object URL. | PLATFORM | Replay of URL fails. |
 | IPB-08-36 | Grantee sessions are isolated (separate identity realm, no tenant role), rate-limited, and bound to the grant scope at the policy layer (Cerbos) and at RLS. | PLATFORM | Grantee cannot list beyond scope. |
 | IPB-08-37 | **Retention**: assurance document versions and acknowledgements are retained for 10 years from supersession/expiry (`trust.retention.years`, floor 8 — **[INTERP]** aligned to the eight-year record-keeping norms clients cite under Companies Act 2013 s.128(5) and RBI directions **[VERIFY]**); Object Lock compliance mode for files; grants retained with acknowledgements; requests 5 years. Legal hold overrides deletion. | PLATFORM | Retention policy applied on bucket; deletion blocked. |
 | IPB-08-38 | Personal data in acknowledgements (user email, IP class) is minimised, purpose-tagged `vendor_due_diligence_evidence`, and exportable to the data principal under DPDP access requests. | PLATFORM | DSAR export includes acknowledgements. |
 | IPB-08-39 | All actions write the hash-chained audit ledger in the same transaction (publish, gating change, download, grant create/revoke, request, pack export, claim register changes). | PLATFORM | Ledger entries per action. |
 
 ## 08.4 Design
+
+**Names on the wire** *(v1.2, PR-031)*. Ecosystem Specification §6.34 prevails for every message and mirror; the names of §08.4.1 to §08.4.3 are not sent in a message; the Operations Hub maps them when it publishes.
+
+| Here | On the wire (§6.34) |
+|---|---|
+| Gating `public`, `login`, `nda` | `visibility` `PUBLIC`, `TENANT`, `GATED_NDA`; `AUDITOR` for a grant |
+| Gating `per_tenant` | None yet. `publication_targets` names products, not tenants, and `TENANT` shows a document to every tenant of the product. Until §6.34 can name a tenant, such a document stays with the Operations Hub, and IPB-08-32, IPB-08-34 and the tests with `per_tenant` documents are met there, not in a product |
+| Cadence `monthly` … `annual`, `ad_hoc` | `MONTHLY`, `QUARTERLY`, `HALF_YEARLY`, `ANNUAL`, `EVENT` |
+| Type key (`cert_iso27001`, …) | `category` (`vad_category`); the type key stays product-internal |
+| Acknowledgement `view` and `download`; `pack` | `VIEWED`; `PACK_EXPORTED`. An explicit acknowledgement is `ACKNOWLEDGED`, and the acceptance of the NDA is `NDA_ACCEPTED` |
+| Staleness: label after `trust.mirror.stale_minutes` (60) | the state `STALE` with a banner after 7 days without contact; both apply |
+| Withdrawal | the mirror is hidden within 60 seconds; the archival copy of a tenant that acknowledged it stays with OH and is downloaded there |
+| Grant `pending_mc`, `active`, `revoked`, `expired` | `CREATED`, `APPROVED`, `REVOKED`, `EXPIRED` |
+| Claim `active`, `flagged`, `retired` | `ALLOWED`, `BLOCKED`, `RETIRED` |
 
 ### 08.4.1 Document types catalogue (seed)
 
@@ -258,7 +272,7 @@ Super-admin screens (OH): Catalogue; Documents (list, detail, new version wizard
 
 ### 08.4.6 Operations Hub → product mirroring
 
-OH emits Ecosystem events (§08.6.2) on publish, supersession, expiry, withdrawal, gating change and publication target change. Each product's `trust` module subscribes, validates the CloudEvents envelope and signature, and upserts `vad_mirror_*`. Files live once in the shared assurance bucket (`STORAGE_PORT`, Object Lock); products receive the object key and generate watermarked copies on demand through their own `DOCGEN_PORT` adapter. Acknowledgements, grants and requests originate in products and flow to OH as events with idempotency keys; OH is the SoR for those too, but products keep their rows for RLS-scoped tenant display. Daily digest reconciliation (IPB-08-29). When OH is unreachable, products operate from the mirror with the fallback of IPB-08-28; nothing a tenant does is lost, and nothing a tenant sees is stale without a label.
+OH emits Ecosystem events (§08.6.2) on publish, supersession, expiry, withdrawal, gating change and publication target change. Each product's `trust` module subscribes, validates the CloudEvents envelope and signature, and upserts `vad_mirror_*`. Files live once at OH in the assurance bucket (`STORAGE_PORT`, Object Lock); a product fetches a file through the `TRUST` port (a signed URL of at most 15 minutes) and checks its digest *(v1.2, PR-031)*. A login- or NDA-gated file is served only watermarked, by the product's own `DOCGEN_PORT` adapter. The watermark is not built yet; until it is, every such download is refused (`IPB-TRUST-012`). Acknowledgements, grants and requests originate in products and flow to OH as events with idempotency keys; OH is the SoR for those too, but products keep their rows for RLS-scoped tenant display. Daily digest reconciliation (IPB-08-29). When OH is unreachable, products operate from the mirror with the fallback of IPB-08-28; nothing a tenant does is lost, and nothing a tenant sees is stale without a label.
 
 ### 08.4.7 Roles and permissions
 
@@ -542,11 +556,11 @@ Feature: Questionnaire responder with human approval per item
 Feature: Product fallback when Operations Hub is offline
   Scenario: OH unreachable
     Given the Finbyx mirror was synchronised 20 minutes ago and OH is unreachable
-    When a tenant lists, downloads and requests a document
-    Then the list is served from the mirror, the download is watermarked locally and acknowledged with state PENDING_SYNC, and the request is accepted with state PENDING_SYNC
+    When a tenant lists, acknowledges, downloads and requests a document
+    Then the list is served from the mirror, the acknowledgement is written and marked as not yet synchronised, the download is refused with a clear answer, and the request is accepted and marked as not yet synchronised
     And the UI shows "Last synchronised 20 minutes ago"
     When OH returns
-    Then the acknowledgement and request are delivered exactly once (idempotency key) and states become synced
+    Then the acknowledgement and request are delivered exactly once (idempotency key) and are marked as synchronised
   Scenario: Digest mismatch
     Given a mirror row differs from OH's publication digest
     When the daily check runs

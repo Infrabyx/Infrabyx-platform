@@ -60,9 +60,7 @@ describe("PORT_EXIT (IPB-01 §01.4.13)", () => {
         expect(e.exitTarget, e.port).toBe("none");
         expect(e.pending.length, e.port).toBeGreaterThan(20);
       } else expect(e.exitTarget, e.port).not.toBe("none");
-    // AA_FIU: the second vendor waits for its document and sandbox (owner answer #97, R1-D-61).
     expect(PORT_EXIT.filter((e) => e.pending).map((e) => e.port)).toEqual([
-      "AA_FIU",
       "VIDEO_MEET",
       "DOCGEN",
       // MAILBOX: Microsoft Graph needs an account (R1-D-621).

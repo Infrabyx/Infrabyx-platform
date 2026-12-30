@@ -39,6 +39,7 @@ import {
 import {
   attachmentMediaType,
   leftOutCsv,
+  partsCsv,
   type Attachments,
   type StoredFile,
 } from "./attachments.js";
@@ -354,11 +355,19 @@ function excelSection(layout: ReadmeLayout): Array<[string, string[]]> {
 function filesSection(i: ArchiveInput): Array<[string, string[]]> {
   const a = i.attachments;
   if (!a) return [];
+  const parts = a.parts ?? [];
+  const inParts = parts.reduce((n, p) => n + p.files, 0);
   return [
     [
       "Files",
       [
-        `${a.files.length} file(s) are carried beside the tables, each in a folder with its record's id. \`export-manifest.csv\` names the dataset and record of each.`,
+        `${a.files.length - inParts} file(s) are carried beside the tables, each in a folder with its record's id. \`export-manifest.csv\` names the dataset and record of each.`,
+        ...(parts.length
+          ? [
+              `This archive has ${parts.length} more ZIP file(s), with ${inParts} further file(s): ${parts[0]?.file}${parts.length > 1 ? ` to ${parts.at(-1)?.file}` : ""}. Download them all. \`${START}/files-in-parts.csv\` says which file is in which part, and the signed manifest holds the SHA-256 of each part.`,
+              `To check this archive and its parts, put the ZIP files of the parts into one folder and run \`node "${START}/verify/verify-parts.mjs" <that folder>\`.`,
+            ]
+          : []),
         a.leftOut.length
           ? `${a.leftOut.length} file(s) are NOT in this archive. \`00 Start Here/files-left-out.csv\` lists each one and why.`
           : "No file was left out.",
@@ -967,13 +976,24 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
       "",
     ].join("\r\n"),
   );
-  const attached = i.attachments?.files ?? [];
+  const attached = (i.attachments?.files ?? []).filter((f) => !f.part);
+  const further = i.attachments?.parts ?? [];
   const folders = [
     ...folderOrder(profile).filter((f) => used.has(f)),
     ...[...new Set(attached.map((f) => f.folder))].sort(),
   ];
   if (i.attachments?.leftOut.length)
     put(`${START}/files-left-out.csv`, leftOutCsv(i.attachments.leftOut));
+  if (further.length) {
+    put(
+      `${START}/files-in-parts.csv`,
+      partsCsv(
+        (i.attachments?.files ?? []).filter((f) => f.part),
+        (d) => (i.legalHold === undefined ? "" : heldHere.has(d) ? "Y" : "N"),
+      ),
+    );
+    put(`${START}/verify/verify-parts.mjs`, readFileSync(new URL("verify-parts.mjs", VERIFY_DIR)));
+  }
   const without = parts.flatMap((p) =>
     (p.leftOut ?? []).map((x) => ({ dataset: p.dataset, rows: x.rows, reason: x.reason })),
   );
@@ -1110,6 +1130,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
       : {}),
     files: entries,
     ...(sealedFolders.length ? { restricted_folders: sealedFolders.map((s) => s.entry) } : {}),
+    ...(further.length ? { parts: further } : {}),
     pack_sha256: pack,
     signature: { file: "manifest.json.jws", alg: "ES256", kid: i.signer.kid },
   });

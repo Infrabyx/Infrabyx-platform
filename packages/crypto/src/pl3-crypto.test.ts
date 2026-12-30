@@ -26,6 +26,15 @@ describe("C-23 address hash (PL3-D-05)", () => {
     const other = new SecretKey("consent:other", "hmac-sha-256", new Uint8Array(32).fill(8));
     expect(addressHash(other, "email", "asha.k@example.test")).not.toBe(h);
   });
+  it("gives the values that guide §7pw has every product compare (R1-D-702)", () => {
+    const k = new SecretKey("consent:guide", "hmac-sha-256", new Uint8Array(32).fill(1));
+    expect(addressHash(k, "email", " Key-Check@Example.test")).toBe(
+      "ffdc5455552098fdc7e8f3fa1082748178bda059ffb8b735495589ef78109e70",
+    );
+    expect(addressHash(k, "phone", "+91 98123 45678")).toBe(
+      "1d871c9b267147dff606c902fafab01d9fa73d85d1bc3cf7fd883d69e480da1a",
+    );
+  });
   it("refuses values that are not addresses", () => {
     expect(() => normaliseAddress("email", "nobody")).toThrow();
     expect(() => normaliseAddress("phone", "9812345678")).toThrow();

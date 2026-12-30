@@ -1,5 +1,42 @@
 # @infrabyx/workflow
 
+## 1.26.4
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/config@1.59.0
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/export@1.35.1
+  - @infrabyx/tenancy@1.64.1
+
+## 1.26.3
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/export@1.35.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/tenancy@1.64.0
+  - @infrabyx/config@1.58.2
+
+## 1.26.2
+
+### Patch Changes
+
+- Updated dependencies [f361519]
+- Updated dependencies [f361519]
+  - @infrabyx/contracts@1.120.0
+  - @infrabyx/config@1.58.1
+  - @infrabyx/crypto@1.30.2
+  - @infrabyx/export@1.34.2
+  - @infrabyx/tenancy@1.63.2
+
 ## 1.26.1
 
 ### Patch Changes

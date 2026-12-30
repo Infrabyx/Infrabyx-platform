@@ -16,6 +16,8 @@ import {
   BANK_ACCOUNT_MODES,
   BankAccountCheck,
   CkycDownload,
+  CkycDownloadFinish,
+  CkycDownloadStart,
   CkycSearch,
   DIGILOCKER_RETURN_URL_REFUSED,
   DigilockerAttributes,
@@ -44,6 +46,7 @@ import {
   type AmlResult,
   type BankAccountMode,
   type BankAccountResult,
+  type CkycConsentMode,
   type DigilockerAttribute,
   type DigilockerAttributeSet,
   type DigilockerDocument,
@@ -89,6 +92,8 @@ export interface KycFixtures {
    */
   digilockerReturnUrl?: string;
   ckyc: { idNumber: string; ckycNumber: string; authFactor: string };
+  /** For an adapter with `ckycDownloadStart` (R1-D-776): the code that the customer gets, and another. */
+  ckycConsent?: { otp: string; wrongOtp: string };
   bank: { ifsc: string; accountNumber: string; name: string };
   aml: { listedName: string; cleanName: string };
   frames: KycFileRef[];
@@ -331,6 +336,7 @@ export const KYC_FAKE_FIXTURES: KycFixtures = {
   digilockerConsent: () => `dl-consent-${++consent}`,
   digilockerReturnUrl: DIGILOCKER_CONTRACT_RETURN_URL,
   ckyc: { idNumber: "AAAPZ1234C", ckycNumber: "10000000000001", authFactor: "1990-01-01" },
+  ckycConsent: { otp: "246810", wrongOtp: "135790" },
   // Twelve digits with a leading 0: never Aadhaar-like, so the no-Aadhaar sweep stays meaningful.
   bank: { ifsc: "HDFC0000001", accountNumber: "000123456789", name: "Asha Rao" },
   aml: { listedName: "Listed Person", cleanName: "Asha Rao" },
@@ -538,6 +544,7 @@ export class FakeKyc implements KycPort {
     | Promise<Readonly<Record<string, RegulatedKeyRing>>>;
   private readonly handoffReplay: ReplayStore;
   private readonly launchHosts: readonly string[];
+  private readonly ckycDownloads = new Map<string, { ckycNumber: string; mode: CkycConsentMode }>();
   private readonly otpTxns = new Map<string, { expiresAt: number; used: boolean; last4: string }>();
   private readonly otpVerifies = new Map<
     string,
@@ -860,7 +867,13 @@ export class FakeKyc implements KycPort {
   async ckycSearch(raw: Parameters<KycPort["ckycSearch"]>[0]) {
     const r = CkycSearch.parse(raw);
     return r.idNumber === this.fx.ckyc.idNumber
-      ? { ...this.ev(), found: true, ckycNumber: this.fx.ckyc.ckycNumber, name: this.fx.pan.name }
+      ? {
+          ...this.ev(),
+          found: true,
+          ckycNumber: this.fx.ckyc.ckycNumber,
+          referenceId: this.fx.ckyc.ckycNumber,
+          name: this.fx.pan.name,
+        }
       : { ...this.ev(), found: false };
   }
 
@@ -872,17 +885,63 @@ export class FakeKyc implements KycPort {
         detail: "the registry refused the download",
         meta: { reason: "auth_factor", definite: true },
       });
+    return this.ckycRecord(r.ckycNumber);
+  }
+
+  /** `otp` when no way is asked, as for a record with a mobile number. */
+  async ckycDownloadStart(raw: Parameters<NonNullable<KycPort["ckycDownloadStart"]>>[0]) {
+    const r = CkycDownloadStart.parse(raw);
+    const known = (r.factors ?? []).every((f) => "dob" in f && f.dob === this.fx.ckyc.authFactor);
+    if (r.ckycRef !== this.fx.ckyc.ckycNumber || !known)
+      throw new PortError("IPB-PORT-001", "KYC", {
+        adapter: "fake-kyc",
+        detail: "the registry did not begin the download",
+        meta: { reason: "registry_refused", definite: true },
+      });
+    const mode = r.mode ?? "otp";
+    const downloadRef = `fake-ckyc-${++this.n}`;
+    this.ckycDownloads.set(downloadRef, { ckycNumber: r.ckycRef, mode });
     return {
       ...this.ev(),
-      ckycNumber: r.ckycNumber,
+      downloadRef,
+      mode,
+      consentHeld: false,
+      ...(mode === "otp" ? { sentTo: { mobile: "XXXXXX3210" } } : {}),
+    };
+  }
+
+  async ckycDownloadFinish(raw: Parameters<NonNullable<KycPort["ckycDownloadFinish"]>>[0]) {
+    const r = CkycDownloadFinish.parse(raw);
+    const d = this.ckycDownloads.get(r.downloadRef);
+    const given =
+      d &&
+      {
+        otp: r.otp !== undefined && r.otp === this.fx.ckycConsent?.otp,
+        physical: r.signedForm !== undefined,
+        face: r.photo !== undefined,
+      }[d.mode];
+    if (!d || !given)
+      throw new PortError("IPB-PORT-001", "KYC", {
+        adapter: "fake-kyc",
+        detail: "the registry gave no record for this proof",
+        meta: { reason: d ? "consent_refused" : "unknown_download", definite: true },
+      });
+    this.ckycDownloads.delete(r.downloadRef);
+    return this.ckycRecord(d.ckycNumber);
+  }
+
+  private ckycRecord(ckycNumber: string) {
+    return {
+      ...this.ev(),
+      ckycNumber,
       record: {
-        storageKey: `tenant/tnt_kyc/kyc/ckyc/${r.ckycNumber}.xml`,
-        sha256: sha256Hex(`ckyc:${r.ckycNumber}`),
+        storageKey: `tenant/tnt_kyc/kyc/ckyc/${ckycNumber}.xml`,
+        sha256: sha256Hex(`ckyc:${ckycNumber}`),
       },
       images: [
         {
-          storageKey: `tenant/tnt_kyc/kyc/ckyc/${r.ckycNumber}.photo.jpg`,
-          sha256: sha256Hex(`ckyc:${r.ckycNumber}:photo`),
+          storageKey: `tenant/tnt_kyc/kyc/ckyc/${ckycNumber}.photo.jpg`,
+          sha256: sha256Hex(`ckyc:${ckycNumber}:photo`),
         },
       ],
     };

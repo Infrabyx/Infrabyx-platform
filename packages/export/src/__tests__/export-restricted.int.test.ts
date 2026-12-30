@@ -317,6 +317,18 @@ describe("storage targets and deliveries (decisions 5 and 6)", () => {
     );
   });
 
+  it("an archive with parts is not delivered: its files would be missing there (PR-LD-70)", async () => {
+    await db.admin.query(
+      `insert into export.archive_part (job_id, tenant_id, number, storage_key, sha256, bytes, files)
+       values ($1, 'tnt_demo', 1, 'k', repeat('a', 64), 1, 1)`,
+      [plain.id],
+    );
+    await expect(
+      svc.deliverArchive(plainOwner, plain.archiveId!, archiveTarget),
+    ).rejects.toMatchObject({ code: "IPB-EXP-013", meta: { reason: "archive_in_parts" } });
+    await db.admin.query("delete from export.archive_part where job_id = $1", [plain.id]);
+  });
+
   it("to a regulatory target only a person's request, approved by another, then sent by them", async () => {
     nextTarget = new FakeStorageTarget();
     const r = await svc.registerTarget(plainOwner, {

@@ -310,27 +310,14 @@ export const ERROR_CATALOGUE = {
     title: "Erasure refused: statutory retention applies",
     source: "IPB-02 §02.6.3",
   },
-  // The AI area is owned by IPB-03 §03.6.3 (IPB-01 §01.6.3 note on IPB-AI-021). IPB-AI-001 takes
-  // the IPB-03 meaning; IPB-02's 002–005 stay registered, and the gateway emits the IPB-03 codes
-  // for the same failures (040, VID-011, 041, 022). Reconciliation asked in PR-024 (PL4-D-02).
+  // The AI area is owned by IPB-03 §03.6.3. IPB-AI-002 to -005 were IPB-02's and are retired (PR-024;
+  // R1-D-703): the same failures are 040, VID-011, 041 and 022. Never give these numbers a new meaning.
   "IPB-AI-001": {
     status: 503,
     title: "AI features paused: gateway disabled for the tenant or a kill switch is on",
     helpKey: "hlp.ai.paused",
     source: "IPB-03 §03.6.3 (PR-024)",
   },
-  "IPB-AI-002": { status: 403, title: "Tool not in skill allow-list", source: "IPB-02 §02.6.3" },
-  "IPB-AI-003": {
-    status: 202,
-    title: "Human confirmation required for this action",
-    source: "IPB-02 §02.6.3",
-  },
-  "IPB-AI-004": {
-    status: 422,
-    title: "Output failed validation or filter",
-    source: "IPB-02 §02.6.3",
-  },
-  "IPB-AI-005": { status: 429, title: "Run stopped: step or cost limit", source: "IPB-02 §02.6.3" },
   "IPB-UX-001": { status: "ci", title: "Journey exceeded click budget", source: "IPB-07 §07.6.3" },
   "IPB-UX-002": {
     status: "ci",

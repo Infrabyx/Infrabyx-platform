@@ -1,5 +1,45 @@
 # @infrabyx/feedback
 
+## 1.4.11
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/config@1.59.0
+  - @infrabyx/ai@1.6.11
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/tenancy@1.64.1
+  - @infrabyx/ui@1.37.3
+
+## 1.4.10
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/tenancy@1.64.0
+  - @infrabyx/ai@1.6.10
+  - @infrabyx/config@1.58.2
+  - @infrabyx/ui@1.37.2
+
+## 1.4.9
+
+### Patch Changes
+
+- Updated dependencies [f361519]
+- Updated dependencies [f361519]
+  - @infrabyx/contracts@1.120.0
+  - @infrabyx/ai@1.6.9
+  - @infrabyx/config@1.58.1
+  - @infrabyx/crypto@1.30.2
+  - @infrabyx/tenancy@1.63.2
+  - @infrabyx/ui@1.37.1
+
 ## 1.4.8
 
 ### Patch Changes

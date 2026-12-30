@@ -1,5 +1,40 @@
 # @infrabyx/export
 
+## 1.35.1
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/tenancy@1.64.1
+
+## 1.35.0
+
+### Minor Changes
+
+- db381ac: An archive of any size in numbered ZIP files under one signed manifest, off without `attachmentParts`; `checkFiles` says before the start whether everything fits (PR-LD-70). `toPdf` takes `refuseNumber`, a check of your own for the number of the file (PR-LD-71). Migration `export/0011`. R1-D-773; guide §7pz.
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/tenancy@1.64.0
+
+## 1.34.2
+
+### Patch Changes
+
+- Updated dependencies [f361519]
+- Updated dependencies [f361519]
+  - @infrabyx/contracts@1.120.0
+  - @infrabyx/crypto@1.30.2
+  - @infrabyx/tenancy@1.63.2
+
 ## 1.34.1
 
 ### Patch Changes

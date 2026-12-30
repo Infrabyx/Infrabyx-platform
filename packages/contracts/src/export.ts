@@ -67,6 +67,8 @@ export const ExportMapEntity = z
         key: COLUMN,
         sha256: COLUMN.optional(),
         name: COLUMN.optional(),
+        /** Its size in bytes, only to say before an export starts whether everything fits (PR-LD-70). */
+        bytes: COLUMN.optional(),
         folder: z
           .string()
           .regex(/^\d{2} [A-Za-z0-9](?:[A-Za-z0-9 ()&,_-]{0,38}[A-Za-z0-9)])?$/)
@@ -300,6 +302,25 @@ export const ArchiveManifestV1 = z
      * so an archive without one is unchanged. Additive in both standards.
      */
     restricted_folders: z.array(RestrictedFolderEntry).min(1).max(8).optional(),
+    /**
+     * Further ZIP files of this archive, numbered from 1 (PR-LD-70); absent when there are none.
+     * They hold files only, listed in `00 Start Here/files-in-parts.csv`. Additive in both standards.
+     */
+    parts: z
+      .array(
+        z
+          .object({
+            number: z.number().int().positive(),
+            file: z.string().min(1).max(240),
+            bytes: z.number().int().positive(),
+            sha256: SHA256_HEX,
+            files: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .refine((p) => p.every((x, i) => x.number === i + 1), "the parts are numbered 1, 2, 3 …")
+      .optional(),
     /** SHA-256 over the sorted `path ‖ 0x20 ‖ sha256 ‖ 0x0A` lines. */
     pack_sha256: SHA256_HEX,
     /** Detached JWS beside the manifest (C-22, PL3-D-06). */

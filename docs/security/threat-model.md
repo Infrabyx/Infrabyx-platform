@@ -4479,3 +4479,70 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (who loaded it):** the file has a SHA-256, and `PreparedFiles` records the person. The platform cannot see what TallyPrime did with it.
 - **I (a file with names and amounts on a desk):** it is the product's own export, under its own roles. The function keeps nothing.
 - **E (an agent that writes books):** refused, as for a posting.
+
+### 3.430 The channel to another of our products (`connectors`, `contracts`, `fakes`, `tenancy`; PR-LD-68; R1-D-771)
+
+- **S (somebody else in the name of a product):** a message needs a registered client certificate, the `whsec_` signature and an RFC 9421 signature with a key of that very product, and its `source` and environment must fit. One of them alone is not enough. A regulated message without its JWS is refused, and the inbox checks that JWS against the pinned key.
+- **T, R (an old request again):** the signatures live five minutes and count once, in a store that all instances share. **Accepted:** with a store in memory and two instances one request counts twice; the guide says so, and the inbox still knows the message.
+- **I (messages of another organisation through the question for missed ones):** the receiver says who asks, not what they may have. The product answers only for the tenants that a link in force names. **Accepted:** a product that forgets this gives too much; the guide has it in bold.
+- **I (a regulated message without its proof):** it is never in a page. It goes again by itself, with its signature.
+- **E (a page as a way in):** what comes back is checked in size and shape, each message must come from that product and be of a type that was asked for, and redirects are not followed.
+- **D (a counterpart that is away, or answers "later" for ever):** pauses grow for 72 hours, then the row is parked and somebody looks. A wish for a longer pause counts up to one hour. One message that fails does not hold up the messages of other tenants.
+- **I (people in the four new messages):** references only. Texts and unknown fields are searched for an Aadhaar number, a PAN, an address and a telephone number. The completed signing request takes no unknown field.
+
+### 3.431 A licence from the Operations Hub, and a trial (`tenancy`, `contracts`, `crypto`; PR-LD-69; R1-D-772)
+
+- **S, E (a licence that the Hub never gave):** two signatures are checked, the message's and the licence's own, against pinned keys. The licence's names the tenant and every field, so a licence of one workspace does not fit another, and a limit cannot be changed. The table is written only by the action that handles a message of the inbox.
+- **T (an old licence comes back):** the highest version counts. The same version with other content is refused.
+- **E (one person licenses a workspace):** the Hub is the only way without a second approval. The platform's own licences still need two people, and they cannot say anything about a SKU that the Hub has decided.
+- **E (a trial without end):** one row for each workspace, ever, with an end of at most 90 days, in PostgreSQL. Two people at the same moment start one. Staff of the platform and support access cannot start one.
+- **D (a workspace loses its work with its licence):** an ended licence refuses new writes, never a read or an export. **Accepted:** it ends on its day even when the Hub is away (#406).
+- **R:** each version is kept with its signature, and each start and each notice is in the ledger.
+
+### 3.432 An archive in parts, the answer before the start, and a PDF's number (`export`; PR-LD-70, PR-LD-71; R1-D-773)
+
+- **T, R (a part is changed, or missing, and nobody sees it):** the signed manifest names each part with its size and SHA-256, and the checker finds a part by its content under any name. **Accepted:** `verify.mjs` alone does not look at the parts; the archive's own README names the second command.
+- **I (a part for somebody who may not have the archive):** a part has the same rules as its archive, for the download, the link and the list. It is deleted with it.
+- **D (a job that eats the memory or the disk):** a part has at most 1 GiB, one after another, and the number of files has a ceiling. After a stop the job goes on behind the last stored part.
+- **I (numbers about files before an approval):** `checkFiles` gives a count and a sum, to those who may ask for that export, and no name.
+- **E (a product's check allows an Aadhaar-like number):** `refuseNumber` can only refuse more. After 1,000 refusals the PDF fails, so it cannot run for ever.
+
+### 3.433 An account that stays closed for years, switched off (`tenancy`; PR-UDF-172; R1-D-774)
+
+- **D, T (the account opens again because time passed):** with this option nothing opens a closed account but two people with fresh proofs. PostgreSQL checks the roles and that they are two accounts; the service also checks the proofs and that both are not one person.
+- **E (an approval of last year erases today):** an approval grows old. Then the plan is counted again and one person more than the first time approves, after which the 72 hours run anew. The role must have been held before the round began. Earlier people may be among them, so a small workspace is not locked out. **Accepted:** the same people may approve again; each gives a fresh proof.
+- **T (the product gives a day that is too early):** the day is asked again as it comes near and at the start, and never lies before the 30 days. **Accepted:** if the product itself says too early each time, only its three checks stop the purge.
+- **D (a check that is never clear keeps the data for ever):** the day moves by a week each time, in the ledger, and the people are told. **Accepted:** a person must look; nothing is erased against a check.
+- **R (who opened it):** the first of the two people, the second one and the time are in the ledger, and an asked cancellation is forgotten after 14 days.
+- **D (a restore brings an old state back):** a repetition after a restore keeps the round and its approvals (3.369).
+- **E (the rule for a cancellation let one case pass):** the PostgreSQL rule now also refuses where the asker's subject is not known. The service refused it already.
+
+### 3.434 CKYC through the lender's own server, switched off (`connectors`, `contracts`; R1-D-776)
+
+- **I (a workspace sends its secret, or our server's calls, to a host of its choice):** the address belongs to the tenant, so the product fixes the list of hosts in code. HTTPS only, no redirect, no name or password in the address, checked before the secret is read into a call.
+- **I (a whole Aadhaar number comes back):** the reading of the pictures is never asked and its field is dropped. Every other text and number of the record is masked before it is stored. **Accepted:** a picture of a card can still show the number; the guide gives that step to the product.
+- **I (personal data in a log):** no error carries the vendor's text, the number or the name. The way back to a begun download holds two random ids and not the CKYC number. A telephone number that comes back unmasked is not given out.
+- **E (a download without the customer's consent):** the registry decides. Another way than the one asked is refused, and a held consent is said as such. The product's own receipt is a field that must be there. **After the first consent the registry gives the record again without asking:** then only the product's own check stands before a download, and the guide says so.
+- **S (the record of another person):** several records are listed and none is chosen.
+- **R (a refusal is read as "this person has no record"):** it is an error, because the vendor does not publish how "nobody" looks.
+- **T (a file with malware from outside):** nothing is stored as clean without a scan; the kind of a picture is read from its bytes.
+- **D (paid twice, or two codes):** no call is repeated by itself.
+
+### 3.435 A second provider for account aggregators, switched off (`connectors`, `contracts`; R1-D-777)
+
+- **R (we say "revoked" and the consent is open):** Cashfree has no call for it. Nothing more is fetched here, the state stays the reported one, and `stillOpenAtAa` says it. **Accepted:** until the customer ends it, the aggregator would still answer the lender's own requests made elsewhere.
+- **E (data for another purpose than the customer sees):** the request has no field for it, so only purposes that the product has listed as confirmed are taken.
+- **I (more than was agreed):** only deposit accounts are stored; an account of another kind in the answer is left out.
+- **R (data that is missing reads as "no account"):** an account without its data keeps the answer at PENDING, never COMPLETED. The open request is written down before it is sent, so a crash or a scanner that is down costs the customer no new consent.
+- **R (a wrong key reads as "no such consent"):** Cashfree answers both with 400; its error code tells them apart.
+- **T (a reader takes one form for another and gets a wrong income):** `schemaVersion` names the provider's form and is no version of ReBIT.
+- **S (a forged notice, or a consent page of somebody else):** a notice only names a consent, which is read back. The page's host must be on the product's list.
+- **I (who sees it):** Cashfree sees the mobile number and the account data. It is off, and what it keeps is a question to it.
+
+### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
+
+- **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
+- **I (one product loses the key):** then its holder can try numbers again, for every product. The key is in SECRETS only. A new key means new hashes in every product on one day.
+- **The same for `contact_hash` of `LeadCaptured` and `candidate_hash` of `CareerApplicationReceived`** (#393, R1-D-720). A lead with another key or the old hash is refused by the receiver, because the hash does not fit the fields that it fetches. Nobody is written to by mistake.
+- **R, D (a withdrawal is lost because one product has another key or the old hash):** nothing fails there, so the guide has every product compare a value before the change. The person's opt-out in the product where it was given always holds.
+- **T (a message of the old form):** it has 64 hex characters too and cannot be told apart. It finds nobody; it never opts out a wrong person.

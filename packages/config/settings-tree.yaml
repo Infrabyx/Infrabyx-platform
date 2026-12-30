@@ -2387,6 +2387,15 @@ keys:
       mc: R4,
       source: "IPB-01 §01.4.4.2 KYC; R1-D-758 (Cashfree as a second check of a PAN, a face and a photo; off until its sandbox exists)",
     }
+  - {
+      key: int.kyc.digio_ckyc.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.2 KYC; R1-D-776 (search and download at the CKYC registry under its version 2.0 through Digio's service on the lender's own server; off until a test entity has tried it)",
+    }
 
   # ---------------------------------------------------------------- R1: BUREAU and AA_FIU (IPB-01 §01.4.4.3; #97, R1-D-43, R1-D-61)
   - {
@@ -2433,6 +2442,15 @@ keys:
       change: [PLT_SUPER_ADMIN],
       mc: R4,
       source: "IPB-01 §01.4.4.3 AA_FIU; R1-D-61 (Setu FIU, off until the owner's Setu sandbox exists)",
+    }
+  - {
+      key: int.aa_fiu.cashfree.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.3 AA_FIU; R1-D-777 (Cashfree, the second provider: deposit accounts, once for each consent; off until its sandbox exists)",
     }
 
   # ---------------------------------------------------------------- R1: STATEMENT_ANALYSIS (ADR-0012; PR-UDF-048, R1-D-202, #152)

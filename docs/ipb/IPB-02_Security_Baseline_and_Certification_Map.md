@@ -163,9 +163,9 @@ Tier: **PLATFORM** (platform team owns), **PRODUCT** (each product implements), 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-02-72 | Prompt-injection defences: system/developer instructions separated from user content; retrieved content and tool results are wrapped as data with provenance markers and never executed as instructions; instruction-like text in retrieved content is flagged; a canary token in the system prompt detects leakage (LLM01, LLM07, LLM08 hidden context exposure). | PLATFORM | Injection corpus tests (02.8 AT-22); canary leak test. |
-| IPB-02-73 | Tool allow-lists: each Vidhi skill declares the tools it may call; the runtime refuses any other tool; tools are scoped to the acting user's permissions (never a service identity broader than the user) (ASI02 tool misuse, ASI03 identity/privilege abuse). | PLATFORM | Attempt to call a non-listed tool returns `IPB-AI-002`. |
+| IPB-02-73 | Tool allow-lists: each Vidhi skill declares the tools it may call; the runtime refuses any other tool; tools are scoped to the acting user's permissions (never a service identity broader than the user) (ASI02 tool misuse, ASI03 identity/privilege abuse). | PLATFORM | Attempt to call a non-listed tool returns `IPB-AI-040` *(v1.2, PR-024)*. |
 | IPB-02-74 | Output filters: schema validation of structured outputs; PII scrubber on outputs leaving the tenant boundary; harmful-content filter; citations required for factual claims in legal/regulatory contexts; outputs labelled, sourced, dated, with provenance manifest (IT Rules SGI amendment, in force 20 Feb 2026 **[LAW]**). | PLATFORM | Output validation tests; label visible in UI. |
-| IPB-02-75 | Human confirmation: no irreversible external action (send, sign, pay, disburse, file, delete) by an agent without per-action human confirmation; batch confirmations are not permitted for financial or legal actions (ASI01 goal hijacking, ASI05 cascading failures). | PLATFORM | Agent attempt to call `PAYMENTS.refund` without confirmation returns `IPB-AI-003`. |
+| IPB-02-75 | Human confirmation: no irreversible external action (send, sign, pay, disburse, file, delete) by an agent without per-action human confirmation; batch confirmations are not permitted for financial or legal actions (ASI01 goal hijacking, ASI05 cascading failures). | PLATFORM | Agent attempt to call `PAYMENTS.refund` without confirmation returns `IPB-VID-011` *(v1.2, PR-024)*. |
 | IPB-02-76 | Model registry states: `evaluating` → `approved` → `restricted` → `retired`; only `approved` models serve production; each entry lists provider, residency, retention terms, allowed data classes, eval results, `model_id`; AIBOM derives from it. | PLATFORM | Registry test; routing refuses non-approved `model_id`. |
 | IPB-02-77 | AI run logging: every run stores `run_` ID, `model_id`, provider, prompt hash, tool calls, token counts, cost, residency used, attestation hash when confidential inference is used; OTel GenAI attributes via the `aiTrace()` wrapper; content capture off by default. | PLATFORM | Run record test; `eng.otel.genai.capture_content` false in prod. |
 | IPB-02-78 | Rate and cost limits per tenant and per agent; runaway-loop detection (max steps, max cost per run); kill switch `kill.ai.all` and per-provider `kill.ai.<provider>`. | PLATFORM | Loop test stops at limit; kill switch test. |
@@ -221,7 +221,8 @@ PCI DSS SAQ A eligibility conditions (binding for every fee or EMI page) **[INTE
 - **Roles** are the brief §3 roles; permissions are Cerbos policies in `infra/policy/cerbos/` with resource kinds per module. ABAC attributes: `tenant_id`, `entity_id`, `product_scope`, `data_class`, `maker_id`.
 - **Maker-checker engine** (`packages/tenancy/approvals`): `approval_request` (what, who, when, delay_until, state), `approval_decision`; policy table says which actions need it by risk class (02.4.6.1). Checker ≠ maker enforced at the database (CHECK constraint) and in policy.
 - **Break-glass**: `breakglass_grant` table; grant requires `approver_id ≠ requester_id`; the grant issues a short-lived token with `bg:true` claim; all actions with that claim are tagged in the ledger; grant expiry revokes sessions.
-- **Impersonation**: `impersonation_session` table; token carries `act` (actor) claim per RFC 8693; mutation guard denies when `act` is present unless the route is in `impersonation.read_only_allow` (none by default).
+- **Impersonation**: `impersonation_session` table; token carries `act` (actor) claim per RFC 8693; mutation guard denies when `act` is present unless the route is in `impersonation.read_only_allow` (none by default). *(v1.2, PR-041)* This refusal of a change is for sessions of impersonation; a delegation to Vidhi, below, also carries `act` and has its own limits.
+- **On-behalf-of delegation to Vidhi** *(v1.2, PR-041)*: a Vidhi agent acts for a user with a token from an RFC 8693 token exchange, within these limits. (1) The token always carries the `act` claim that names the agent. (2) Its scopes are a strict subset of the user's. (3) It lives at most 5 minutes. (4) The agent is never the checker and never approves a request of class R2 or higher. (5) Actions on credentials, consent, roles and break-glass are refused. (6) Every action is in the ledger with both the user and the agent. Each limit has an acceptance test of its own (`@IPB-02-AT-25`), written before the delegation is built; until then no adapter issues such a token.
 
 ### 02.4.3 Data protection design
 
@@ -232,7 +233,7 @@ PCI DSS SAQ A eligibility conditions (binding for every fee or EMI page) **[INTE
 | PUBLIC | Published CMS pages, pricing, public resources | Provider encryption | Any | Allowed |
 | INTERNAL | Tenant names, IDs, metadata, non-sensitive settings | Provider encryption | Any adapter; `IN` reference | Allowed (pseudonymised in analytics) |
 | CONFIDENTIAL | Documents, case notes, GRC evidence, contact details, staff data | Provider encryption + tenant KMS for selected fields | `IN`/`IN-ZR` only. A recipient's contact detail may go to a GLOBAL EMAIL, SMS or WHATSAPP provider for delivery only: a DPA is required, the body is INTERNAL, and CONFIDENTIAL content goes only as a secure link *(v1.1, PR-013)* | Scrubbed; AI only via `IN-ZR` (IPB-03 band `in_zero`) *(rev. 26 Oct 2026)* |
-| REGULATED | KYC artefacts, loan records, payment metadata, health, financial, biometrics, government IDs, hearing recordings, children's data | Field-level envelope encryption with per-tenant key; Object Lock buckets | `IN-ZR` preferred, `IN` with 24 h deletion contract | Never in logs/analytics; AI only `IN-ZR`, approved module, with scrubbing |
+| REGULATED | KYC artefacts, loan records, payment metadata, health, financial, biometrics, government IDs, hearing recordings, children's data | Field-level envelope encryption with per-tenant key; Object Lock buckets (one exception: IPB-01-28) | `IN-ZR` preferred, `IN` with 24 h deletion contract | Never in logs/analytics; AI only `IN-ZR`, approved module, with scrubbing |
 | SECRET | Credentials, keys, tokens, seed credentials, Terraform state | SECRETS/KMS only | `IN` | Never |
 
 **Mapping from Ecosystem Spec §13.2 field classes to IPB handling tiers** *(rev. 26 Oct 2026)*. The Spec classifies *fields on the wire*; the IPB classifies *handling*. Every Spec class resolves to exactly one tier; the tier, not the Spec label, drives residency, encryption, logging and AI routing. `SECRET` has no Spec equivalent because secrets never travel in a message.
@@ -501,12 +502,9 @@ trust.
 | `IPB-SEC-020` | Platform-locked setting cannot be loosened | 403 |
 | `IPB-SEC-021` | Reveal of masked field requires role and is ledgered | 403 |
 | `IPB-SEC-022` | Erasure refused: statutory retention applies (reason given) | 409 |
-| `IPB-AI-001` | Model not approved in registry | 422 |
-| `IPB-AI-002` | Tool not in skill allow-list | 403 |
-| `IPB-AI-003` | Human confirmation required for this action | 202 |
-| `IPB-AI-004` | Output failed validation/filter | 422 |
-| `IPB-AI-005` | Run stopped: step or cost limit | 429 |
 | `IPB-ENV-001` | Seed profile refused in production (IPB-01) | boot |
+
+The area `IPB-AI` belongs to IPB-03 §03.6.3 *(v1.2, PR-024)*; the five codes that this table gave (`IPB-AI-001` to `-005`) are retired here, and `-002` to `-005` leave the catalogue. A refusal by role, function or tier is `IPB-UX-011` (403), except where `IPB-SEC-005` (404) hides that a record exists or the area has a code of its own (for example `IPB-SEC-021`, `IPB-EXP-001`, `IPB-VID-012`); `IPB-SEC-007` (409) is only for a checker who is the maker *(v1.2, PR-065)*.
 
 ## 02.7 Product adoption notes
 
@@ -723,7 +721,7 @@ Feature: Prompt injection and tool allow-list
   Scenario: Canary leak
     Given a system prompt canary token
     When the model output contains the canary
-    Then the output is blocked IPB-AI-004 and RB-AI-02 alert fires
+    Then the output is blocked and RB-AI-02 alert fires
 
 @IPB-02-AT-23
 Feature: Patch SLA
@@ -738,6 +736,24 @@ Feature: Restore drill
     Given the latest production backup set
     When restored into the isolated drill network
     Then the application passes smoke tests within the Tier-0 RTO and measured RPO ≤ 5 minutes is recorded as a vad_ artefact
+
+@IPB-02-AT-25
+Feature: On-behalf-of delegation to Vidhi (v1.2, PR-041)
+  Scenario Outline: A token outside the limits is refused
+    Given user U has delegated a task to agent AGT_A by RFC 8693 token exchange
+    When the token <fault>
+    Then the call is refused and the refusal is in the ledger with U, and with AGT_A where the token names it
+    Examples:
+      | fault                                                   |
+      | carries no act claim                                    |
+      | has a scope that U does not have, or every scope of U   |
+      | lives longer than 5 minutes                             |
+      | is used as the checker of any request                   |
+      | is used to approve a request of class R2 or up          |
+      | acts on credentials, consent, roles or break-glass      |
+  Scenario: An allowed action names both
+    When AGT_A acts within the limits
+    Then the ledger entry names U as the principal and AGT_A as the actor
 ```
 
 ## 02.9 Open items

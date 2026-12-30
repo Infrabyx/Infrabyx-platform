@@ -5,6 +5,7 @@ import { ID_PREFIXES, idSchema } from "./ids.js";
 import {
   BRAND_EVENTS,
   EcoFeedbackSubmitted,
+  EcoLeadCaptured,
   EcoMarketingConsentUpdated,
   EcoVendorAssuranceDocumentPublished,
 } from "./events/pl5-events.js";
@@ -122,6 +123,23 @@ describe("PL5 error areas and ids", () => {
 });
 
 describe("PL5 events", () => {
+  it("a lead names the person by the keyed hash alone (#393, R1-D-720)", () => {
+    const lead = {
+      lead_id: "lead_01JB000000000000000000000A",
+      product: "LD",
+      brand_pack_id: null,
+      source: "PRICING",
+      contact_hash: "d".repeat(64),
+      fields_ref: "https://api.example.test/v1/leads/lead_01JB000000000000000000000A/fields",
+      page_url: "https://www.example.test/pricing",
+      captured_at: "2026-12-29T10:00:00+05:30",
+      notice_version: "2026-10",
+    };
+    expect(EcoLeadCaptured.safeParse(lead).success).toBe(true);
+    for (const contact_hash of [`sha256:${"d".repeat(64)}`, "D".repeat(64), "a@example.test"])
+      expect(EcoLeadCaptured.safeParse({ ...lead, contact_hash }).success).toBe(false);
+  });
+
   it("puts brand-pack events in the tenancy namespace (IPB-04 §04.6.1)", () => {
     expect(BRAND_EVENTS.BrandPackPublished.module).toBe("tenancy");
   });
@@ -130,7 +148,7 @@ describe("PL5 events", () => {
     expect(
       EcoMarketingConsentUpdated.safeParse({
         consent_id: "cns_01JB000000000000000000000A",
-        principal_hash: "h".repeat(32),
+        principal_hash: "d".repeat(64),
         purpose: "MARKETING_EMAIL",
         state: "WITHDRAWN",
         channel: "WEB_CMP",

@@ -531,6 +531,7 @@ For the shared shell parts of PR-FBX-09 (R1-D-32), use the platform's components
 ## 7bi. Module lifecycle and tenant entitlements (PR-FBX-43; #123; R1-D-107)
 
 - **`contracts`, `tenancy` minors.** Describe each attachable module with `AttachableModule` (Spec §11.1: `requires`, `retentionClass`, `licenceSku`, …) and move it along `MODULE_EDGES` (`canMoveModule`); emit `ModuleAttached` on ENABLED and `ModuleDetached` on entering READ_ONLY with the schemas in `@infrabyx/contracts/events`, and `LegalHoldChanged` for holds. Licences: `new TenantEntitlements({ kernel, audit, approvals, appEnv, onNotice })`; `request` (PLT_SUPER_ADMIN or PLT_FINANCE), `decide` (a different PLT_SUPER_ADMIN or PLT_SECURITY_OFFICER), `apply` once approved (after the 60-minute delay in production). In every write your module guards, call `assertWritableIn(tx, sku)` (or require `tenancy.entitlement_status('<SKU>') = 'ACTIVE'` in the table's write policy); never refuse reads. Show `forTenant(ctx)` on the tenant's admin page, send the notice from `onNotice`, and run `recordLapses` daily from your platform service. Map PLT_FINANCE in your identity provider.
+- **A licence that the Operations Hub sends, its limits and a trial:** §7py.
 - **Remove** the product-local entitlement table and service and the licence half of your module guard; keep your own module state machine on the platform's states.
 
 ## 7bj. Platform outboxes are relayed (PR-LDC-35; R1-D-112)
@@ -4180,6 +4181,7 @@ new ExportService({ ...options, openSealed: fieldOpener((t) => fieldCryptoForTen
 
 - **Attach only files that your upload check has passed.** A file in quarantine or in a compartment is left out.
 - The archive holds at most 20,000 files and 256 MiB (`attachmentsMaxBytes`, at most 1 GiB). They are held in memory while the archive is written.
+- **More than that?** Numbered further ZIP files, and an answer before the start: §7pz.
 - Files left out (missing, changed, not this workspace's, in quarantine, in a compartment, or over the limit) are listed in `00 Start Here/files-left-out.csv` and counted in the README and on the job (`filesLeftOut`). Show that number to the person.
 - When STORAGE does not answer, the step is tried again; nothing is left out for that.
 
@@ -4531,7 +4533,7 @@ No migration, no setting.
 | `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                                       |
 | `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                                             |
 | `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                                  |
-| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`                          |
+| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`, `status`                |
 | `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`, `result`, `valid_to` |
 
 - `accessIdempotencyKey` and `engineeringIdempotencyKey` make the key.
@@ -5363,6 +5365,25 @@ Minor of `contracts` and `fakes`; `testing` has the contract case. No migration,
 8. **The charge of a returned payment** stays in `PaymentBounced.charges`. A lender that sends both puts the same `charge_id` there, and Udofin shows the charge once.
 9. **Test** with `FakeLender.loanEvent("ChargePosted", loanId)`, and with `{ charge_id, version: 2, status: "REVERSED" }` to take it back.
 
+## 7pw. The consent hash with the group key, and `dunning_stage` (PR-018, PR-078, #381, #393; R1-D-702, R1-D-720)
+
+Minor of `contracts` and `notify`. No migration, no new setting.
+
+**`MarketingConsentUpdated` and `LeadCaptured` name a person by a hash with a key. Every product changes on the same day.** Until now this was a plain SHA-256, and anybody could find a telephone number from it by trying all numbers.
+
+1. **The key.** All products use the same group consent key in one environment, the one that you already give to NOTIFY as `consentKey`. Its place, its loader and how it is changed are in §7ol. It never goes into an environment variable, a ticket or a mail.
+2. **Never make this key at the start of the program.** With a random key after each start, NOTIFY finds neither the opt-outs nor the blocked addresses from before, and writes to people who said no. Check this in your code now.
+3. **Who sends** the message takes the `principal_hash` that NOTIFY gives to `onConsentChanged`, or makes it with `addressHash(consentKey, "email" | "phone", address)` from `@infrabyx/crypto`.
+4. **Who receives** it compares the hash with `consentHashes(keys, "email" | "phone", address)` of the addresses it holds (§7ol), so that a message is understood while the key is being changed too. Delete the old comparison with a plain SHA-256; do not keep both. A receiver with the old way does not fail. It finds nobody, and the withdrawal is lost without a message.
+5. **Compare the keys before you change.** In each product, print the first 8 characters of `addressHash(consentKey, "email", "key-check@example.test")`. They must be the same everywhere in one environment. To check your own code, the key of 32 bytes `0x01` gives:
+   - e-mail `key-check@example.test`: `ffdc5455552098fdc7e8f3fa1082748178bda059ffb8b735495589ef78109e70`
+   - telephone `+919812345678`: `1d871c9b267147dff606c902fafab01d9fa73d85d1bc3cf7fd883d69e480da1a`
+6. **A hash that you stored in the old form** cannot be changed into the new one. Make it again from the address. No product has real data yet, so empty test tables instead.
+7. **A lead has the same hash.** `contact_hash` of `LeadCaptured` is `addressHash(consentKey, "email" | "phone", address)` of the address that the person gave: 64 lower-case hex characters, without `sha256:` before them. The receiver fetches the fields and compares the hash with `consentHashes` of the e-mail address and of the telephone number. Whoever still compares with a plain SHA-256 refuses every new lead. **A job application has it too:** `candidate_hash` of `CareerApplicationReceived` is made and compared in the same way. The platform has no schema for that message yet.
+8. **Two corrections** in what NOTIFY gives to `onConsentChanged`: `consent_id` is a `cns_` id, and `brand_pack_id` is null where there is no brand. Before, the message did not pass its own schema `EcoMarketingConsentUpdated`, which now also asks for 64 lower-case hex characters in `principal_hash`.
+
+**`SubscriptionPaymentFailed` may carry `dunning_stage`,** an open code. Show a stage that you do not know as "open". `NONE` (`DUNNING_OVER`) says that no reminder is open any more: end your notice on it. The stage is part of the message's key where it is given, so such a message is no repeat of the one before it. The same holds for `status` in the key of `ControlEvidenceCollected`: `ACCEPTED` after `COLLECTED` counts. The Operations Hub sends it, and each product may be stricter only after all have this release, because an older `contracts` refuses the field.
+
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 
 Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `infrabyx-migrate --settings` for the new setting. **There is nothing to do now.** The parts that erase an account, files or a workspace follow, each in its own release, and stay off too. **Do not turn an erasure on before the owner's yes for your product and that kind.**
@@ -5371,6 +5392,7 @@ Minor of `contracts`, `config` and `tenancy`; migration `tenancy/0052`; run `inf
 - **Two switches:** the platform setting `trust.erasure.decisions` (`product:kind:decision`) and `enabled` in your code name the same decision of the owner. Who changed the setting takes no part.
 - **`Erasures`** has `request`, `approve`, `close`, `start` and `cancel` for people, each with a fresh proof, and `run` for your daily job. `cancel` needs the proof only once the data is closed. What is refused is in the ledger too. Call each of them outside of any mutation of your own. An agent, a service, support access and break glass can do none of the steps of people.
 - **You give three checks:** `hold`, `openRequest` and `retention`. Anything but `clear` stops everything. **Where you place a legal hold, take `lockErasures(tx)` first in the same transaction,** or a batch can pass it.
+- **An account that must stay closed for a year or longer:** §7qa.
 - **You give `notify`:** it tells the owners and the people concerned at the request, two days before the closing and two days before the purge. Without the message nothing goes on.
 - **Keep the mark of a closing by the id of the erasure.** Two erasures can close the same data, and the end of one must not open the other's.
 - **When a workspace is closed, its owners, the one who asked and the checkers still need a way in,** to cancel or to start. Your `close` must leave them that one page.
@@ -9648,7 +9670,7 @@ if (r.outcome === "retry") {
 }
 ```
 
-- **Keep the outbox yourself:** write the event in the transaction of your change, and call `deliver` from a job after it. Keep the attempt number and the time of the next one with the row.
+- **Keep the outbox yourself:** write the event in the transaction of your change, and call `deliver` from a job after it. Keep the attempt number and the time of the next one with the row. `HttpProductChannel` and `OutboxRelay` with `growingPauses` do all of it (§7px).
 - **`gone`** (410): the other side closed the address. Stop, and tell somebody. **`refused`**: nothing was sent and a retry will not help. `not_allowed`, for example, is a host that your client does not name.
 - **A regulated message** needs its detached JWS, made anew for each attempt; without it the sender refuses.
 - **The receiver** checks both: `StandardWebhookReceiver` (§7dr) and `HttpSignatureVerifier` with `require: ["webhook-id", "webhook-timestamp"]`.
@@ -9999,7 +10021,7 @@ sms.at("msg91"); // what a vendor already holds (an envelope, a consent, an orde
 
 **3. Before a vendor takes its first call:** its credentials in SECRETS, its switch on, its test system tried. **None has been tried yet, because no account exists.** So the switches stay off.
 
-**The swap is tested:** for eleven services one test changes only the setting, and the next call goes to the other vendor. The times are in the [exit runbook](exit/EXIT_RUNBOOK.md).
+**The swap is tested:** for twelve services one test changes only the setting, and the next call goes to the other vendor. The times are in the [exit runbook](exit/EXIT_RUNBOOK.md).
 
 ## 7pr. A second check of a PAN, a face and a photo: Cashfree (minors of `connectors`, `contracts`, `config`, `testing`; R1-D-758)
 
@@ -10061,3 +10083,144 @@ const file = tallyFile({ company: "Name in TallyPrime", batches }); // the `Jour
 - **Fixed:** CVE-2026-149235 (NSS), CVE-2026-154739 and CVE-2026-154740 (`sqlite-libs`), CVE-2026-102554 (Guava). **Still waived:** CVE-2026-91403, the accepted risk, to 15 Jan 2027.
 - **Adopt:** rebuild your Keycloak image from `infra/keycloak/customer-otp` as it is in this release, or move your own pin to the digest above. Copy `infra/docker/trivyignore.yaml` into your image scan. If you copied `infra/docker/keycloak-nss-proof.sh` and its CI step, delete both with the waiver.
 - **Keycloak moves from 26.8.2 to 26.8.4.** It may update its own database at the first start, and going back to an older Keycloak on that database is not supported. Take a backup of it first. No setting, migration or environment variable of the platform.
+
+## 7px. The way to another of our products (minors of `contracts`, `connectors`, `fakes`, `tenancy`; PR-LD-68; R1-D-771)
+
+Off: nothing is sent or answered until you build it. Migration `tenancy/0061`. No setting. §7pb has the signature and the keys, §7eb the mutual-TLS client; this puts them together, in both directions.
+
+**1. Send.** One `HttpProductChannel` for each other product:
+
+```ts
+const hub = new HttpProductChannel({
+  product: "OPERATIONS_HUB", source: "urn:infrabyx:oh:", environment: "live",
+  client, signer, // PartnerMtlsClient (§7eb), kmsHttpSigner (§7pb)
+  inboxUrl, eventsUrl, // settings of yours
+  secrets: () => currentSecrets(), // whsec_…, the new one first
+  signRegulated: (event) => signRegulatedMessage(…), // without it a regulated message is refused
+});
+const relay = new OutboxRelay({ …, growingPauses: true,
+  deliver: async (_schema, event) => throwUnlessDelivered(await hub.send(event)) });
+```
+
+- **`growingPauses`** waits longer after each failed attempt: seconds, then hours, for 72 hours in all. Then the row is parked, and `requeue` starts it afresh. With a 429 or 503 the other side's `Retry-After` counts, up to one hour. It takes the place of `maxAttempts`; giving both is an error. Your other relays stay as they are.
+- What this side refuses itself, and a 410 from the other, parks the row at once. Every other answer is tried again for the 72 hours, also a 401 or 422: the other side may mend it. Look at the parked rows every day and tell the other side.
+
+**2. Ask for what you missed,** after a break or when a number in `seq` is missing:
+
+```ts
+let q = { after: lastAfter, types: ["in.infrabyx.gtm.LeadCaptured.v1"] };
+const r = await hub.missed(q); // { outcome: "page", events, after, more } or retry, refused
+```
+
+Give each message to your inbox; it knows the ones that it has. Keep `after` and ask from there the next time. **A regulated message is never in the page.** The other side sends it again by itself, with its signature.
+
+**3. Take in.** `ProductChannelReceiver` checks the certificate, the `whsec_` secret, the signature, the sender and the shape, in this order:
+
+```ts
+const r = await receiver.receive({ method, path, headers, body, certificate });
+if (!r.ok) return problem(r.status, r.code); // log r.reason, and nothing of the request
+await inbox.receive(ctx, r.event, { jws: r.jws }); // checks the JWS; answer 2xx only after this
+```
+
+- `asked()` checks a question for missed messages. Read your log, **only for the tenants that a link in force names**, and answer with `missedEventsPage(rows, limit)`. Put what it returns in `redeliver` back into your outbox.
+- `origin` is your public address from a setting, never the `Host` header. `replay` must be one store for all instances.
+- **It says who called, not what they may have.** The link (§4.1 of the Specification) and your own rules decide that.
+
+**4. Tests:** `ProductChannelStandIn` of `@infrabyx/fakes` is the other product in memory. Tell it what to answer with `answers`, and put missed messages into `log`.
+
+**5. Four messages have a shape now:** `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`, in `LEGAL_EVENTS` with `legalIdempotencyKey`. All four are signed. People are references, and a text with an Aadhaar number, a PAN, an address or a telephone number is refused. The Specification names their fields only in words, so the names are proposed (PR-103, question #407). `SigningRequestCompleted` takes no other field; the other three do.
+
+**The host of the schemas:** `registry.infrabyx.example` stays a placeholder until the owner has chosen a name (question #403). Read it from a setting, so that you change one line then.
+
+**Take it** if you have no connection of your own yet. Whoever has one changes over after the first go-live. Not tried between two products in two networks yet.
+
+## 7py. A licence from the Operations Hub, its limits, and a trial (minors of `tenancy`, `contracts`, `crypto`; PR-LD-69; R1-D-772)
+
+Off until you build `HubLicences`. Migration `tenancy/0062`: three empty tables; nothing changes before the first licence.
+
+```ts
+const licences = new HubLicences({
+  kernel,
+  audit,
+  hubKeys, // the pinned keys of the Hub
+  trial: { sku: "YOUR_SKU", days: 14, limits: { AI_CREDITS: 100 } }, // left out: no trial
+  onNotice: (tx, notice) => tellTheWorkspace(tx, notice),
+});
+```
+
+- **Take a licence** in the handler of `EcosystemInbox.drain`: `await licences.apply(tx, event)`. There is no second approval, because the Hub is the source. In its place stands the Hub's signature, which is checked and kept with every version. The highest version counts, also when an older one arrives later. A wrong one is refused, and the inbox keeps the message.
+- **`TenantEntitlements` (§7bi) knows these licences by itself.** Once the Hub has spoken about a SKU, only the Hub decides about it. Your own licences go on for all others.
+- **A limit:** `limitIn(tx, "AI_CREDITS")` gives one number. `0`: no active licence, or only one that has ended named this meter, so an end never lifts a ceiling. `null`: no ceiling, because no licence names it. Of several active licences the highest counts; they are not added up. **A module:** `moduleIn(tx, "legal.matters")`. Both are in SQL too, for your policies: `tenancy.entitlement_limit`, `tenancy.entitlement_module`.
+- **A trial:** `startTrial(ctx)`, one for each workspace, ever, at most 90 days, started by its owner or administrator (`trialRoles`). Not for a workspace with a licence for that SKU.
+- **Notices:** run `tellDue` each day from your scheduled service. It tells of an end once before it comes and once when it has come. Show `forTenant(ctx)` on the plan page.
+- **A licence that has ended refuses new writes, never a read or an export.** It ends on its own day, also when the Hub does not answer. The Specification recommends 30 more days for that case; this is not built (question #406).
+- **Names:** `METERS` holds the meters that the Specification names. The names of plans are in no document, so `isPlanCode` checks only their form (question #404).
+- **The Operations Hub signs each licence** with `signEntitlement` of `@infrabyx/crypto`, for one tenant and exactly these fields. The Specification says only "JWS by the pinned Hub key"; the exact form is proposed (PR-102, question #406).
+
+## 7pz. An archive in numbered parts, and a check of a PDF's number (minors of `export`, `contracts`; PR-LD-70, PR-LD-71; R1-D-773)
+
+**An archive of any size.** Off until you give `attachmentParts` to `ExportService`. Migration `export/0011`.
+
+```ts
+new ExportService({ ...options, attachmentParts: { bytes: 256 * 1024 * 1024 } });
+```
+
+- What the archive itself cannot hold goes into further ZIP files, `… - part 001.zip` and so on, with files of at most `bytes` together (default 256 MiB, at most 1 GiB; a larger file has a part of its own). The archive stays as it is: tables, trail, list and signature. Its signed manifest names each part with its size and SHA-256, and `00 Start Here/files-in-parts.csv` says which file is in which part.
+- **Your page must offer all of them.** `job.parts` says how many; `listParts(ctx, archiveId)` gives them, `download(ctx, id, { part: 1 })` or `createLink` one of them. Say to the person that the files belong together.
+- **The check:** all parts in one folder, then `node "00 Start Here/verify/verify-parts.mjs" <folder>`. The names of the files do not matter. A missing or changed part is found. `verify.mjs` alone checks only the archive itself.
+- One single file over 1 GiB is still left out and listed (`too_large`), and so is everything over 500,000 files.
+- **To a storage target:** such a job makes no parts, and an archive with parts is not delivered (`IPB-EXP-013`, `archive_in_parts`).
+- An archive that expires takes its parts with it. The parts of a job that failed are deleted too; if that fails, `sweep` tries again.
+
+**An answer before the start,** with or without parts: `checkFiles(ctx, request)` gives `{ files, bytes, fits, maxFiles, maxBytes }`. `false`: some files will be left out. `null`: nobody can say, because your map names no column with the size. Add it: `attach: { key, bytes: "file_size" }`. It is a forecast; the archive is made later.
+
+**A PDF whose number your own check does not like:** `toPdf(doc, { refuseNumber: (text) => yourCheck(text) })`. It is asked for both forms of the number, `/ID [<…> <…>]` and `uuid:…`. Say `true`, and the next number is tried. After 1,000 of them `toPdf` throws (`number_refused`), so a check that always says yes is found. Your way around it (a space after the maker's name) can go. Without the option the bytes are as before.
+
+## 7qa. An account that stays closed for a long time (minors of `tenancy`, `contracts`; PR-UDF-172; R1-D-774). Off: do not turn it on before the owner's yes
+
+For an account whose data must stay for a year or longer after its closing. Read §7nf and §7nh first. Migration `tenancy/0063`. **It deletes nothing and turns nothing on.**
+
+```ts
+new Erasures({ …, staysClosed: { firstDay: async (tx, work) => dayFor(tx, work.targets[0]) } });
+```
+
+- **You give the first day** on which this account may be erased: at least 30 days and at most eight years after the closing. `null` means 30 days. It is asked at the closing, again from a week before the day, and at the start. A later day counts, an earlier one does not.
+- **An open check moves the day.** If a hold, an open request or a keeping period stands in the way, the day moves by a week, with an entry in the ledger, and the people are told again.
+- **It never opens by itself.** When the approval has grown old, the request waits for a new one. The plan is counted again, and **one person more** than the first time approves, in this and every later round. Who asked or approved earlier may be one of them, with a fresh proof. Then the wait of 72 hours starts anew.
+- **Only two people open it again,** each with a fresh proof, by `cancel`: one asks, another agrees within 14 days. Until then nothing starts. Before the closing one person is enough, as always.
+- **It holds for new requests only,** and only for one account (`kind: "account"`). A request keeps what it was made with. Do not take the option away while such an account waits: the job then reports an error for it.
+- If nothing is left to erase when a new round begins, the job says so each time ("no such account"). A person looks at it then.
+
+## 7qb. CKYC: search and download (minors of `contracts`, `connectors`, `config`, `fakes`, `testing`; owner's order of 29 Dec 2026, group C; R1-D-776)
+
+`DigioCkyc` of `@infrabyx/connectors/kyc`, for the registry's version 2.0. **Off** (`int.kyc.digio_ckyc.enabled`) and never tried. No migration; run `infrabyx-migrate --settings` after the update. What the lender needs first, and what to ask Digio: [connections/ckyc.md](connections/ckyc.md).
+
+```ts
+const found = await kyc.ckycSearch({ idType: "PAN", idNumber }, call);
+// found.matches: more than one record. Show them; a person chooses.
+const start = await kyc.ckycDownloadStart!({ ckycRef: found.referenceId!, consentRef }, call);
+// start.mode "otp": the customer got a code. start.consentHeld: finish without a proof.
+const record = await kyc.ckycDownloadFinish!({ downloadRef: start.downloadRef, otp }, call);
+```
+
+- **The customer agrees once for each lender and record,** with a code, a signed form or a live photo. After that `consentHeld` is true and the registry gives the record without asking anybody. **So you check your own reason and consent before every later download;** nobody else does. For the form and the photo give what the customer told you (`factors`: the date of birth, or the year of birth with the PIN code). Your own staff check the signed form. A new `ckycDownloadStart` sends a new code.
+- **`mode` absent, and `consentHeld` false:** nothing was begun, for example because the record has no mobile number and no e-mail address. No code comes. Begin again with `physical` or `face`, and their factors.
+- **"Not found" is not known yet.** Digio does not say how such an answer looks, so a refused search is an error. Do not read it as "this person has no record".
+- **Keep `downloadRef` for as long as the download takes,** encrypted like other data of the customer. Never write it or `sentTo` to a log.
+- **Files:** the record as JSON and each picture that came, in the tenant's store, REGULATED, after a scan. Without your FILE_SCAN nothing is kept. An Aadhaar number in the record is masked before it is stored. **A picture of an Aadhaar card may still show the number:** mask it or delete it before anybody sees it, as your rule for such pictures says.
+- **Wiring:** `connection(tenantId)` gives the address of the lender's own server and its credentials from SECRETS. `hosts` is the list of hosts that you allow; write it in your code, not in a setting of the tenant.
+- An own adapter with `ckycDownload` works as before. Two of them in one router: call the second step at `router.at(start.adapter)`.
+
+## 7qc. A second provider for account aggregators: Cashfree (minors of `contracts`, `connectors`, `config`, `fakes`, `testing`; R1-D-777)
+
+`CashfreeAccountAggregator` of `@infrabyx/connectors/aa-fiu`, beside `SetuAccountAggregator`. **Off** (`int.aa_fiu.cashfree.enabled`) and never tried. No migration. The two compared, and what to ask Cashfree: [connections/account-aggregators.md](connections/account-aggregators.md).
+
+- **It can do less than Setu:** deposit accounts only, one fetch for each consent, and the customer's handle must begin with the mobile number. Everything else is refused before a call, with a reason.
+- **`purposeCodes`:** list only the purposes that Cashfree has confirmed in writing for the lender's account. Its request has no field for the purpose, so nobody would notice a wrong one.
+- **Look at `stillOpenAtAa` after `revoke`.** With Cashfree nothing more is fetched, but the consent stays open at the account aggregator. Tell the customer that it must be ended there. Do not show "revoked" before the state is `REVOKED`.
+- **Look at `schemaVersion` before you read a payload.** `cashfree-2023-12-18` is Cashfree's own form, not ReBIT's. A reader for ReBIT's form must refuse it.
+- **A consent stays with its provider.** Keep the adapter's name with it, and ask `chosenPort(…).at(name)`.
+- `returnUrl` and `approvalHosts` are yours to give: where the customer comes back to, and the hosts of the consent page. `consents` is your table, as for Setu; its record here has the fields `ended` and `open`.
+- **`PENDING`: call `fetch` again later, with the same range.** The adapter then reads the request that is open and makes no second one, because the consent is for one fetch. One call at a time for each consent. If it stays `PENDING` for a day, take it as not delivered; how long Cashfree keeps a request is a question to it.
+- `consents.patch` writes only the fields that it is given (`insert … on conflict do update`), so that an end and a fetch at the same time do not overwrite each other.
+- With Setu nothing changes.

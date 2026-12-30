@@ -125,6 +125,12 @@ export interface PdfOptions extends Omit<OfficeProperties, "title"> {
   orientation?: PaperOrientation;
   /** Face, size, spacing, colours and a logo (PR-UDF-156, PR-LD-43, PR-LDC-90). Without it the bytes are as before. */
   look?: PaperLook;
+  /**
+   * Your own check of the file's number, for a product that reads numbers more strictly than
+   * `findAadhaarLike` (PR-LD-71). It is asked for the number as it stands in the file, once in each
+   * form: `/ID [<…> <…>]` and `uuid:…`. Answer `true` to have it passed over for the next one.
+   */
+  refuseNumber?: (text: string) => boolean;
 }
 
 /** A BCP 47 language tag, as /Lang and `lang` take it. */
@@ -268,17 +274,31 @@ function textString(s: string): string {
   return `<${holdsAadhaarLike(hex) ? hex.match(/.{1,8}/g)!.join("  ") : hex}>`;
 }
 
+/** A check that refuses more numbers than this in a row refuses everything. */
+const NUMBER_TRIES = 1000;
+const trailerId = (id: string) => `/ID [<${id}> <${id}>]`;
 const xmpId = (id: string) =>
   `uuid:${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
 /**
  * The number of a file, from its content: 32 hexadecimal digits. About one in 200 holds twelve or
  * sixteen digits that read as an Aadhaar number, and then our own check refuses our own file. Such a
  * number is passed over for the digest of itself (PR-LD-62), so the same content keeps the same number.
+ * `refuse` is a product's own check, asked for both forms as they stand in the file (PR-LD-71).
  */
-export function pdfFileNumber(digest: string): string {
+export function pdfFileNumber(digest: string, refuse?: (text: string) => boolean): string {
   let id = digest.slice(0, 32);
-  while (holdsAadhaarLike(`${id} ${xmpId(id)}`)) id = sha256Hex(id).slice(0, 32);
-  return id;
+  for (let i = 0; i < NUMBER_TRIES; i++) {
+    if (
+      !holdsAadhaarLike(`${id} ${xmpId(id)}`) &&
+      !(refuse && [trailerId(id), xmpId(id)].some((form) => refuse(form)))
+    )
+      return id;
+    id = sha256Hex(id).slice(0, 32);
+  }
+  throw new OfficeExportError(
+    "number_refused",
+    `refuseNumber refused ${NUMBER_TRIES} numbers in a row`,
+  );
 }
 
 const n = (x: number) => (Math.round(x * 100) / 100).toString();
@@ -1184,6 +1204,8 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
   if (doc.title !== undefined && typeof doc.title !== "string") throw bad("the title must be text");
   if (o.creator !== undefined && typeof o.creator !== "string")
     throw bad("the creator must be text");
+  if (o.refuseNumber !== undefined && typeof o.refuseNumber !== "function")
+    throw bad("refuseNumber is a function");
   const created = createdOf(o);
   const max = maxBytesOf(o);
   const pdfa = pdfaOf(doc, o);
@@ -1353,7 +1375,7 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
   };
   objs.forEach(write);
   // The content digest: every byte before the metadata, which is itself derived from the digest.
-  const bodyHash = pdfFileNumber(sha256Hex(Buffer.concat(parts)));
+  const bodyHash = pdfFileNumber(sha256Hex(Buffer.concat(parts)), o.refuseNumber);
   if (pdfa) {
     // Uncompressed, so that any reader finds the packet.
     const meta = xmp(doc, o, pdfa, created, bodyHash);
@@ -1368,7 +1390,7 @@ export function toPdf(doc: PdfQrDocument, o: PdfOptions = {}): Buffer {
     `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` +
     offsets.map((x) => `${String(x).padStart(10, "0")} 00000 n \n`).join("") +
     `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info ${infoId} 0 R ` +
-    `/ID [<${bodyHash}> <${bodyHash}>] >>\nstartxref\n${offset}\n%%EOF\n`;
+    `${trailerId(bodyHash)} >>\nstartxref\n${offset}\n%%EOF\n`;
   parts.push(Buffer.from(xref, "latin1"));
   const out = Buffer.concat(parts);
   if (out.length > max)

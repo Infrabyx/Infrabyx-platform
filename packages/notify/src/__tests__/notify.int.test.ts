@@ -1,6 +1,7 @@
 // @infrabyx/notify on PostgreSQL 18 with every platform migration applied (PL3 plan §6, §12).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PortError } from "@infrabyx/contracts/errors";
+import { EcoMarketingConsentUpdated } from "@infrabyx/contracts/events";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import {
   SealedAddress,
@@ -10,7 +11,7 @@ import {
 } from "@infrabyx/contracts/ports";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import { ExpoPush } from "@infrabyx/connectors/push";
-import { SecretKey, localTenantKeyId } from "@infrabyx/crypto";
+import { SecretKey, addressHash, localTenantKeyId } from "@infrabyx/crypto";
 import { FieldCrypto, PgOutbox } from "@infrabyx/tenancy";
 import {
   fakeKms,
@@ -39,6 +40,7 @@ let pushStore: PgPushTokenStore;
 const killed = new Set<string>();
 const sent: Array<{ to: string[]; template: string; key?: string }> = [];
 let emailMode: "ok" | "unknown" | "unknown_once" = "ok";
+const CONSENT_KEY = new SecretKey("consent:test", "hmac-sha-256", new Uint8Array(32).fill(3));
 const consentEvents: Array<Record<string, unknown>> = [];
 let now = new Date("2026-10-26T16:45:00Z"); // 22:15 IST
 
@@ -216,7 +218,7 @@ beforeAll(async () => {
       },
     },
     flags: { isOn: async (k: string) => killed.has(k) },
-    consentKey: new SecretKey("consent:test", "hmac-sha-256", new Uint8Array(32).fill(3)),
+    consentKey: CONSENT_KEY,
     settings,
     humanQueue: {
       raise: async (tx, item) => ({
@@ -544,7 +546,11 @@ describe("@PL3-NTF-CONSENT marketing consent (Ecosystem §6.39)", () => {
       state: "WITHDRAWN",
       channel: "EMAIL_LINK",
       purpose: "MARKETING_EMAIL",
+      // Every product with the group consent key makes the same hash of the address (PR-018).
+      principal_hash: addressHash(CONSENT_KEY, "email", "marketing.m@example.test"),
+      brand_pack_id: null,
     });
+    expect(EcoMarketingConsentUpdated.safeParse(consentEvents.at(-1)).error).toBeUndefined();
     await expect(svc.unsubscribe(token)).rejects.toThrow(/not found/);
     expect(
       JSON.stringify((await db.admin.query("select * from notify.unsubscribe_token")).rows),

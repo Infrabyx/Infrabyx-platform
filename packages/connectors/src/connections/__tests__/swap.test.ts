@@ -7,6 +7,7 @@ import { performance } from "node:perf_hooks";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type {
+  AccountAggregatorPort,
   CaptchaPort,
   EmailPort,
   EsignPort,
@@ -19,14 +20,16 @@ import type {
   StatementAnalysisPort,
   WhatsappPort,
 } from "@infrabyx/contracts/ports";
-import { generateWebhookSecret, sha256Hex, ulid } from "@infrabyx/crypto";
+import { generateWebhookSecret, newId, sha256Hex, ulid } from "@infrabyx/crypto";
 import {
   contractStatement,
+  FakeFileScan,
   MemoryEsignEnvelopeStore,
   MemoryPushTokenStore,
   MemoryStorage,
   startBrevoStub,
   startCaptchaStub,
+  startCashfreeAaStub,
   startCashfreeKycStub,
   startCashfreeStub,
   startDigioEstampStub,
@@ -41,9 +44,12 @@ import {
   startMsg91Stub,
   startRazorpayStub,
   startSesStub,
+  startSetuAaStub,
   startShcilEstampStub,
   startStatementAnalysisStub,
 } from "@infrabyx/testing";
+import { CashfreeAccountAggregator } from "../../aa-fiu/cashfree.js";
+import { SetuAccountAggregator } from "../../aa-fiu/setu.js";
 import { HCaptchaCaptcha, TurnstileCaptcha } from "../../captcha/siteverify.js";
 import { BrevoEmail } from "../../email/brevo.js";
 import { SesEmail } from "../../email/ses.js";
@@ -80,6 +86,7 @@ const agreement = () => file(Buffer.from(`%PDF-1.7\n${ulid()}\n%%EOF\n`), "appli
 const start = async () => ({
   brevo: await startBrevoStub(),
   captcha: await startCaptchaStub(),
+  cfAa: await startCashfreeAaStub(),
   cfKyc: await startCashfreeKycStub(),
   cf: await startCashfreeStub(),
   digioStamp: await startDigioEstampStub(),
@@ -94,6 +101,7 @@ const start = async () => ({
   msg91: await startMsg91Stub(),
   razorpay: await startRazorpayStub(),
   ses: await startSesStub(),
+  setu: await startSetuAaStub(),
   shcil: await startShcilEstampStub(),
   statement: await startStatementAnalysisStub(),
 });
@@ -141,6 +149,73 @@ const SWAPS: Record<string, Swap> = {
       ];
       const r = await p.faceMatch({ a, b });
       return { passed: r.passed, scored: typeof r.score };
+    },
+  }),
+  account_aggregator: swap<AccountAggregatorPort>({
+    adapters: () => {
+      const store = () => {
+        const m = new Map<string, never>();
+        return {
+          get: async (k: string) => m.get(k),
+          set: async (k: string, v: unknown) => void m.set(k, v as never),
+          patch: async (k: string, v: object) =>
+            void m.set(k, { ...((m.get(k) ?? {}) as object), ...v } as never),
+        };
+      };
+      const both = { storage, scan: new FakeFileScan(storage), appEnv: "test", ...loop } as const;
+      return {
+        "setu-aa": new SetuAccountAggregator({
+          ...both,
+          consents: store(),
+          enabled: () => true,
+          clientId: () => s.setu.clientId,
+          clientSecret: () => s.setu.clientSecret,
+          productInstanceId: () => s.setu.productInstanceId,
+          pollDelayMs: 0,
+          baseUrl: s.setu.url,
+        }),
+        "cashfree-aa": new CashfreeAccountAggregator({
+          ...both,
+          consents: store(),
+          enabled: () => true,
+          clientId: () => s.cfAa.clientId,
+          clientSecret: () => s.cfAa.clientSecret,
+          returnUrl: "https://app.example.test/consent",
+          purposeCodes: ["101"],
+          approvalHosts: [s.cfAa.approvalHost],
+          pollDelayMs: 0,
+          baseUrl: s.cfAa.url,
+        }),
+      };
+    },
+    use: async (p) => {
+      const now = Date.now();
+      const day = (n: number) => new Date(now + n * 86_400_000).toISOString();
+      const c = await p.requestConsent({
+        // A handle that begins with the mobile number works at both.
+        customerHandle: s.cfAa.customerHandle,
+        subjectRef: "cus:swap",
+        consentRef: newId("cpr"),
+        purposeCode: "101",
+        fiTypes: ["DEPOSIT"],
+        fetchType: "ONETIME",
+        dataRange: { from: day(-180), to: day(0) },
+        dataLife: { unit: "MONTH", value: 3 },
+        consentStart: day(0),
+        consentExpiry: day(30),
+      });
+      (p.descriptor.adapter === "setu-aa" ? s.setu : s.cfAa).approve(c.consentId);
+      const r = await p.fetch({
+        consentId: c.consentId,
+        range: c.dataRange,
+        dataPrefix: `tenant/${TENANT}/aa/`,
+      });
+      return {
+        asked: c.state,
+        link: typeof c.approvalUrl,
+        state: r.state,
+        payloads: r.payloads.map((x) => [x.fiType, x.scan?.verdict]),
+      };
     },
   }),
   statement_analysis: swap<StatementAnalysisPort>({

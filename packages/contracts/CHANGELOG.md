@@ -1,5 +1,27 @@
 # @infrabyx/contracts
 
+## 1.122.0
+
+### Minor Changes
+
+- f440c6b: CKYC search and download under the registry's version 2.0 through Digio (`digio-ckyc`; `ckycDownloadStart`, `ckycDownloadFinish`), and Cashfree as a second provider for account aggregators (`cashfree-aa`). Both off and never tried. Two new settings, no migration. R1-D-776, R1-D-777; guide §7qb, §7qc.
+
+## 1.121.0
+
+### Minor Changes
+
+- db381ac: An archive of any size in numbered ZIP files under one signed manifest, off without `attachmentParts`; `checkFiles` says before the start whether everything fits (PR-LD-70). `toPdf` takes `refuseNumber`, a check of your own for the number of the file (PR-LD-71). Migration `export/0011`. R1-D-773; guide §7pz.
+- db381ac: A licence that comes from the Operations Hub, its limits as numbers, and one trial for each workspace, off until it is built (PR-LD-69; R1-D-772; guide §7py): `HubLicences`, `signEntitlement`, `verifyEntitlementJws`, `METERS`. Migration `tenancy/0062`.
+- db381ac: The way to another of our products in both directions, off until it is built (PR-LD-68; R1-D-771; guide §7px): `HttpProductChannel` and `ProductChannelReceiver` in `connectors/egress`, `PartnerMtlsClient.get`, `ProductChannelStandIn` in `fakes` and `testing`, and `OutboxRelay({ growingPauses: true })` with pauses for 72 hours (migration `tenancy/0061`). `LEGAL_EVENTS` holds the shapes of `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`.
+- db381ac: An account that stays closed for up to eight years and never opens by the passing of time, off without `staysClosed` (PR-UDF-172; R1-D-774; guide §7qa). It turns no deletion on. Migration `tenancy/0063`.
+
+## 1.120.0
+
+### Minor Changes
+
+- f361519: **Every product changes on the same day:** `principal_hash` of `MarketingConsentUpdated` is now the hash with the group consent key, `addressHash` of `@infrabyx/crypto`, in place of a plain SHA-256 (PR-018, question #381; R1-D-702; guide §7pw). A receiver that still compares with the plain hash finds nobody and loses the withdrawal. `EcoMarketingConsentUpdated` asks for 64 lower-case hex characters. `contact_hash` of `LeadCaptured` is the same keyed hash (question #393; R1-D-720), and `EcoLeadCaptured` refuses the old form with `sha256:` before it. What NOTIFY gives to `onConsentChanged` now passes that schema: `consent_id` is a `cns_` id, and `brand_pack_id` is null where there is none. `SubscriptionPaymentFailed` may carry `dunning_stage`, an open code; `NONE` (`DUNNING_OVER`) says that no reminder is open (PR-078). Two keys are longer, as the owner answered #388 (R1-D-704): `status` in the key of `ControlEvidenceCollected`, and `dunning_stage`, where it is given, in the key of `SubscriptionPaymentFailed`.
+- f361519: The error catalogue no longer holds `IPB-AI-002` to `IPB-AI-005`, which no package raised. The codes of IPB-03 stay: `IPB-AI-040`, `IPB-VID-011`, `IPB-AI-041` and `IPB-AI-022` (PR-024, R1-D-703).
+
 ## 1.119.0
 
 ### Minor Changes

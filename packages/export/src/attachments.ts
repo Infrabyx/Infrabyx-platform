@@ -8,11 +8,15 @@ import { FIELD_ALG, sha256Hex, type SealedField } from "@infrabyx/crypto";
 import { tenantFieldKeyId, type FieldCrypto } from "@infrabyx/tenancy";
 import type { ColumnInfo, DatasetInput } from "./archive.js";
 import { toCsv } from "./csv.js";
+import { writeZip } from "./zip.js";
 
 /** Files one archive carries at most, and their size together (the archive is built in memory). */
 export const ATTACHMENTS_MAX_FILES = 20_000;
 export const ATTACHMENTS_DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
 export const ATTACHMENTS_LIMIT_BYTES = 1024 * 1024 * 1024;
+/** Files that an archive in parts carries at most: its list is one signed text (PR-LD-70). */
+export const PARTS_MAX_FILES = 500_000;
+export const PARTS_DEFAULT_BYTES = 256 * 1024 * 1024;
 
 /** A row's file, as the snapshot read it. */
 export interface StoredFile {
@@ -29,6 +33,7 @@ export const LEFT_OUT_REASONS = {
   quarantined: "the file is in quarantine",
   compartment: "the file is kept in a separately keyed compartment",
   too_many: "the archive already carries as many files, or as many bytes, as it may",
+  too_large: "the file alone is larger than one part of the archive may be",
 } as const;
 export type LeftOutReason = keyof typeof LEFT_OUT_REASONS;
 
@@ -41,6 +46,8 @@ export interface Attachment {
   key: string;
   bytes: number;
   sha256: string;
+  /** The numbered part it is in (PR-LD-70); absent for a file in the archive itself. */
+  part?: number;
 }
 export interface LeftOut {
   dataset: string;
@@ -51,7 +58,57 @@ export interface LeftOut {
 export interface Attachments {
   files: readonly Attachment[];
   leftOut: readonly LeftOut[];
+  /** The archive's further ZIP files, each with files only (PR-LD-70). */
+  parts?: readonly ArchivePart[];
 }
+
+/** One further ZIP file of an archive, as its signed manifest names it. */
+export interface ArchivePart {
+  number: number;
+  file: string;
+  bytes: number;
+  sha256: string;
+  files: number;
+}
+/** What was decided until a part was full, so that a run that stopped goes on behind it. */
+export interface PartCheckpoint {
+  part: ArchivePart;
+  /** The set and the row to go on with. */
+  set: number;
+  row: number;
+  files: readonly Attachment[];
+  leftOut: readonly LeftOut[];
+}
+export interface PartOptions {
+  /** Bytes of files in one part; a single larger file gets a part of its own. */
+  bytes: number;
+  entryTime: Date;
+  /** The parts that an earlier run stored, in order. */
+  done?: readonly PartCheckpoint[];
+  store: (zip: Buffer, c: PartCheckpoint) => Promise<void>;
+}
+
+/** The name of a part's ZIP file and of the folder in it. */
+export const partName = (root: string, n: number): string =>
+  `${root} - part ${String(n).padStart(3, "0")}`;
+
+export const partsCsv = (
+  files: readonly Attachment[],
+  hold: (dataset: string) => string,
+): string | Buffer =>
+  toCsv(
+    ["part", "path", "sha256", "bytes", "media_type", "dataset", "record_id", "legal_hold"],
+    files.map((f) => ({
+      part: f.part ?? 0,
+      path: f.path,
+      sha256: f.sha256,
+      bytes: f.bytes,
+      media_type: attachmentMediaType(f.path),
+      dataset: f.dataset,
+      record_id: f.recordId,
+      legal_hold: hold(f.dataset),
+    })),
+  );
 
 export const leftOutCsv = (rows: readonly LeftOut[]): string | Buffer =>
   toCsv(
@@ -122,6 +179,8 @@ export interface CollectOptions {
   root: string;
   sets: ReadonlyArray<{ dataset: string; folder: string; files: readonly StoredFile[] }>;
   maxBytes?: number;
+  /** Carry what the archive itself cannot hold in further ZIP files (PR-LD-70). */
+  parts?: PartOptions;
   /** Called between files, so that a long run keeps its lease. */
   tick?: () => Promise<void>;
 }
@@ -133,11 +192,54 @@ export async function collectAttachments(o: CollectOptions): Promise<Attachments
   const used = new Set<string>();
   const maxBytes = Math.min(o.maxBytes ?? ATTACHMENTS_DEFAULT_MAX_BYTES, ATTACHMENTS_LIMIT_BYTES);
   let bytes = 0;
-  for (const set of o.sets) {
+  const parts: ArchivePart[] = [];
+  const from = o.parts?.done?.at(-1) ?? { set: 0, row: 0 };
+  for (const c of o.parts?.done ?? []) {
+    parts.push(c.part);
+    files.push(...c.files);
+    leftOut.push(...c.leftOut);
+  }
+  for (const f of files) {
+    used.add(f.path.toLowerCase());
+    if (!f.part) bytes += f.bytes;
+  }
+  // One part is held in memory at a time. Once one is begun, the archive itself takes no more files.
+  let open = new Map<string, Uint8Array>();
+  let openBytes = 0;
+  let kept = [files.length, leftOut.length] as [number, number];
+  const store = async (set: number, row: number) => {
+    const p = o.parts as PartOptions;
+    const name = partName(o.root, parts.length + 1);
+    const zip = writeZip(new Map([...open].map(([at, b]) => [`${name}/${at}`, b])), {
+      entryTime: p.entryTime,
+      store: true,
+    });
+    const part: ArchivePart = {
+      number: parts.length + 1,
+      file: `${name}.zip`,
+      bytes: zip.length,
+      sha256: sha256Hex(zip),
+      files: open.size,
+    };
+    await p.store(zip, {
+      part,
+      set,
+      row,
+      files: files.slice(kept[0]),
+      leftOut: leftOut.slice(kept[1]),
+    });
+    parts.push(part);
+    open = new Map();
+    openBytes = 0;
+    kept = [files.length, leftOut.length];
+  };
+  for (const [s, set] of o.sets.entries()) {
+    if (s < from.set) continue;
     const rows = [...set.files].sort((a, b) =>
       a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0,
     );
-    for (const f of rows) {
+    for (const [r, f] of rows.entries()) {
+      if (s === from.set && r < from.row) continue;
       await o.tick?.();
       const out = (reason: LeftOutReason) =>
         leftOut.push({ dataset: set.dataset, recordId: f.recordId, name: f.name, reason });
@@ -153,7 +255,11 @@ export async function collectAttachments(o: CollectOptions): Promise<Attachments
         out("not_ours");
         continue;
       }
-      if (files.length >= ATTACHMENTS_MAX_FILES || bytes >= maxBytes) {
+      if (
+        o.parts
+          ? files.length >= PARTS_MAX_FILES
+          : files.length >= ATTACHMENTS_MAX_FILES || bytes >= maxBytes
+      ) {
         out("too_many");
         continue;
       }
@@ -182,13 +288,25 @@ export async function collectAttachments(o: CollectOptions): Promise<Attachments
         out("changed");
         continue;
       }
-      if (bytes + got.body.byteLength > maxBytes) {
-        out("too_many");
+      const size = got.body.byteLength;
+      const here =
+        !parts.length &&
+        !open.size &&
+        files.length < ATTACHMENTS_MAX_FILES &&
+        bytes + size <= maxBytes;
+      if (!here && (!o.parts || size > ATTACHMENTS_LIMIT_BYTES)) {
+        out(o.parts ? "too_large" : "too_many");
         continue;
       }
-      bytes += got.body.byteLength;
+      if (here) bytes += size;
+      else if (
+        open.size &&
+        (open.size >= ATTACHMENTS_MAX_FILES || openBytes + size > (o.parts as PartOptions).bytes)
+      )
+        await store(s, r);
       const id = segment(f.recordId, 40);
-      const room = 240 - `${o.root}/${set.folder}/${id}/`.length - 4;
+      const room =
+        240 - `${o.parts ? partName(o.root, 1) : o.root}/${set.folder}/${id}/`.length - 4;
       const base = segment(f.name ?? f.key.slice(f.key.lastIndexOf("/") + 1), Math.min(80, room));
       let path = `${set.folder}/${id}/${base}`;
       for (let n = 2; used.has(path.toLowerCase()); n++) path = `${set.folder}/${id}/${n} ${base}`;
@@ -199,12 +317,18 @@ export async function collectAttachments(o: CollectOptions): Promise<Attachments
         folder: set.folder,
         path,
         key: f.key,
-        bytes: got.body.byteLength,
+        bytes: size,
         sha256,
+        ...(here ? {} : { part: parts.length + 1 }),
       });
+      if (!here) {
+        open.set(path, got.body);
+        openBytes += size;
+      }
     }
   }
-  return { files, leftOut };
+  if (open.size) await store(o.sets.length, 0);
+  return { files, leftOut, ...(parts.length ? { parts } : {}) };
 }
 
 /** Read the packaged files again for the ZIP; each must still be what the signed manifest says. */
@@ -215,6 +339,7 @@ export async function readAttachments(
 ): Promise<Map<string, Buffer>> {
   const out = new Map<string, Buffer>();
   for (const f of a.files) {
+    if (f.part) continue;
     await tick?.();
     const b = Buffer.from((await storage.get(f.key)).body);
     if (sha256Hex(b) !== f.sha256) throw new Error("a file changed while the archive was made");

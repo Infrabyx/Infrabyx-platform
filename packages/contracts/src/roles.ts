@@ -63,7 +63,7 @@ export const SERVICE_READER_ROLES = {
   /** Finds approved export jobs to run and expired archives to delete (OWNER-QUESTIONS #24). */
   SVC_EXPORT_SWEEP: {
     dbRole: "svc_export_sweep",
-    tables: ["export.export_job", "export.archive"],
+    tables: ["export.export_job", "export.archive", "export.archive_part"],
   },
   /** Finds tenants with AI runs past the retention floor (OWNER-QUESTIONS #30). */
   SVC_AI_RUN_SWEEP: { dbRole: "svc_ai_run_sweep", tables: ["ai.run"] },

@@ -23,6 +23,8 @@ export interface ZipOptions {
    * OpenDocument package's `mimetype` (ODF 1.3 Part 2 §3.3). Without it the output is unchanged.
    */
   firstStored?: string;
+  /** Store every entry as it is: for files that are compressed already, such as PDF and pictures. */
+  store?: boolean;
 }
 
 export function writeZip(files: ReadonlyMap<string, Uint8Array>, o: ZipOptions = {}): Buffer {
@@ -38,8 +40,8 @@ export function writeZip(files: ReadonlyMap<string, Uint8Array>, o: ZipOptions =
   for (const p of paths) {
     const data = Buffer.from(files.get(p) as Uint8Array);
     const name = Buffer.from(p, "utf8");
-    const deflated = deflateRawSync(data, { level: 9 });
-    const stored = p === first || deflated.length >= data.length;
+    const deflated = p === first || o.store ? null : deflateRawSync(data, { level: 9 });
+    const stored = deflated === null || deflated.length >= data.length;
     const body = stored ? data : deflated;
     const crc = crc32(data);
     if (data.length > MAX || offset > MAX)

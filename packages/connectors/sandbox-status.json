@@ -170,6 +170,11 @@
       "needs": "a sandbox account of Cashfree's Verification Suite (R1-D-758)",
       "offBy": ["int.kyc.cashfree.enabled"]
     },
+    "digio-ckyc": {
+      "status": "unproven",
+      "needs": "Digio's CKYC service with a test entity at the registry (R1-D-776)",
+      "offBy": ["int.kyc.digio_ckyc.enabled"]
+    },
     "cibil": {
       "status": "unproven",
       "needs": "the owner's TransUnion CIBIL sandbox (OWNER-QUESTIONS #97)",
@@ -194,6 +199,11 @@
       "status": "unproven",
       "needs": "the owner's Setu FIU sandbox (OWNER-QUESTIONS #97)",
       "offBy": ["int.aa_fiu.setu.enabled"]
+    },
+    "cashfree-aa": {
+      "status": "unproven",
+      "needs": "a sandbox account of Cashfree's account aggregator service (R1-D-777)",
+      "offBy": ["int.aa_fiu.cashfree.enabled"]
     },
     "http-statement": {
       "status": "unproven",

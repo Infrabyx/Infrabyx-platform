@@ -1,5 +1,42 @@
 # @infrabyx/rules
 
+## 1.12.5
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/connectors@1.86.0
+  - @infrabyx/config@1.59.0
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/tenancy@1.64.1
+
+## 1.12.4
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/tenancy@1.64.0
+  - @infrabyx/connectors@1.85.0
+  - @infrabyx/config@1.58.2
+
+## 1.12.3
+
+### Patch Changes
+
+- Updated dependencies [f361519]
+- Updated dependencies [f361519]
+  - @infrabyx/contracts@1.120.0
+  - @infrabyx/config@1.58.1
+  - @infrabyx/connectors@1.84.1
+  - @infrabyx/crypto@1.30.2
+  - @infrabyx/tenancy@1.63.2
+
 ## 1.12.2
 
 ### Patch Changes

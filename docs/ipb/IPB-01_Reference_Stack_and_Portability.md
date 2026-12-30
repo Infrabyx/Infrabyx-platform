@@ -94,7 +94,7 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-01-27 | All blobs go through STORAGE_PORT. Keys use `tenant/<tenant_id>/<module>/<ulid>` and never encode the provider. | PRODUCT | `vendor-import` lint; key-format unit test. |
-| IPB-01-28 | Buckets holding REGULATED or audit data run with Object Lock (or the equivalent in 01.4.7) in **compliance** mode with a retention period set from the retention policy, never governance mode. | PLATFORM | Terraform policy test (OPA) asserts lock configuration. |
+| IPB-01-28 | Buckets holding REGULATED or audit data run with Object Lock (or the equivalent in 01.4.7) in **compliance** mode with a retention period set from the retention policy, never governance mode. One exception: a bucket of the class `TRANSIENT` holds regulated files in process for at most 30 days, under the tenant's own key and without a lock (§01.4.7) *(v1.2, PR-089)*. | PLATFORM | Terraform policy test (OPA) asserts lock configuration. |
 | IPB-01-29 | Each STORAGE_PORT adapter implements `putWithRetention(key, body, retainUntil)` and `assertImmutable(key)`; adapters for providers that cannot honour retention throw `IPB-STOR-004` and are not selectable for REGULATED buckets. | PLATFORM | Contract test per adapter. |
 | IPB-01-30 | Cross-provider object replication (for DR or exit) uses the port's `replicateTo(targetAdapter)` with manifest + checksum verification; `rclone` or vendor transfer services are implementation details inside the adapter. | PLATFORM | Exit drill evidence. |
 
@@ -344,7 +344,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Interface: `put(key, body, meta)`, `putWithRetention(key, body, retainUntil, meta)`, `get(key)`, `presign(key, op, ttl)`, `delete(key)` (soft: tombstone + lifecycle), `list(prefix, cursor)`, `assertImmutable(key)`, `replicateTo(target, prefix)`.
 - Reference: Amazon S3 ap-south-1 with Object Lock (compliance mode) and S3 Replication to ap-south-2.
 - Alternatives: Azure Blob Storage (Central India) with immutable blob policies; Google Cloud Storage (asia-south1) with retention lock; self-hosted candidates SeaweedFS (Apache-2.0, S3 Object Lock including compliance mode) and Ceph RGW (bank on-premise), the production choice still open; MinIO for `local`, `dev` and `test` only. *(v1.1, PR-015)*
-- Residency: `IN` for all production buckets. REGULATED/SECRET buckets require `assertImmutable` support.
+- Residency: `IN` for all production buckets. REGULATED/SECRET buckets require `assertImmutable` support (not the class `TRANSIENT`, §01.4.7).
 - Failover: Reads fail over to the DR replica bucket after 3 failures; writes fail fast with `IPB-STOR-002` and the caller retries (outbox or upload session) *(v1.1, PR-014)*. No write failover across clouds (would break Object Lock continuity).
 - Health: `HEAD` on a canary object + lock configuration read.
 - Config: `int.storage.bucket.<class>`, `int.storage.region`, `int.storage.presign_ttl_seconds`, `int.storage.retention.<class>_days`, `int.storage.replication.target`.
@@ -477,7 +477,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Config: `int.payouts.provider`, `int.payouts.account_ref`, `int.payouts.max_auto_amount`, `int.payouts.dual_approval_above`.
 
 **ESIGN**
-- Interface: `createEnvelope(doc, signers[], order, fields)`, `sendForSignature(envelopeId)`, `getStatus(envelopeId)`, `downloadSigned(envelopeId)`, `aadhaarEsign(session)`, `dscSign(session)`, `verifySignature(pdf)`, `handleWebhook()`.
+- Interface: `createEnvelope(doc, signers[], order, fields)`, `sendForSignature(envelopeId)`, `getStatus(envelopeId)`, `downloadSigned(envelopeId)`, `aadhaarEsign(session)`, `dscSign(session)`, `verifySignature(pdf)`, `handleWebhook()`. *(v1.2, PR-020)* The check of a signed PDF (PAdES: the bytes covered, the certificate chain and the signing time) is `verifyPadesSignatures` in `packages/crypto`; until an ESIGN adapter is wired to it, its `verifySignature` answers `IPB-PORT-001` with `reason: unsupported`.
 - Reference: LawDocs eSign (in-house, lawdocs.in) — Aadhaar eSign via a licensed ESP, DSC and electronic signature (IT Act s.3A/Second Schedule).
 - Alternatives: Leegality; Digio; eMudhra emSigner; DocuSign (GLOBAL; electronic signature only, no Aadhaar).
 - Residency: Signed documents REGULATED/CONFIDENTIAL; `IN`. Signature records store `alg`, `key_id`, `cert_chain_ref` (crypto-agility).
@@ -848,9 +848,11 @@ Schema rules enforced at load:
 | Replication | S3 Replication (same-account cross-region) | Object replication (GRS not sufficient for lock continuity → use explicit replication) | Dual-region buckets or Storage Transfer Service | `mc mirror`/site replication |
 | Adapter method support | Full | Full | Full | Full |
 
-Rules: STORAGE adapters normalise all of the above to `putWithRetention` and `assertImmutable`. A bucket class is `AUDIT`, `REGULATED`, `CONFIDENTIAL`, `GENERAL`, `PUBLIC_ASSETS`. `AUDIT` and `REGULATED` always run with a lock; `CONFIDENTIAL`, `GENERAL` and `PUBLIC_ASSETS` run without one. Retention defaults: `AUDIT` 8 years; `REGULATED` per product retention rule (minimum 8 years for FBX/UDF loan records **[VERIFY: product-specific statutory retention]**).
+Rules: STORAGE adapters normalise all of the above to `putWithRetention` and `assertImmutable`. A bucket class is `AUDIT`, `REGULATED`, `CONFIDENTIAL`, `GENERAL`, `PUBLIC_ASSETS` or `TRANSIENT`. `AUDIT` and `REGULATED` always run with a lock; `CONFIDENTIAL`, `GENERAL` and `PUBLIC_ASSETS` run without one. `TRANSIENT` runs without a lock and only for the files named below. Retention defaults: `AUDIT` 8 years; `REGULATED` per product retention rule (minimum 8 years for FBX/UDF loan records **[VERIFY: product-specific statutory retention]**).
 
-A file that a law or a regulator requires to be kept is written to `REGULATED`, whatever its data class, and the product names the duty and its period in its retention rule. Every other customer file goes to `CONFIDENTIAL`. It is kept for as long as its purpose lasts, and is then removed by the lifecycle of the tenant's policy or by an approved erasure (IPB-02-24, IPB-02-80).
+A file that a law or a regulator requires to be kept is written to `REGULATED`, whatever its data class, and the product names the duty and its period in its retention rule. Every other customer file goes to `CONFIDENTIAL`, except a file in process under the rule for `TRANSIENT` below. It is kept for as long as its purpose lasts, and is then removed by the lifecycle of the tenant's policy or by an approved erasure (IPB-02-24, IPB-02-80).
+
+A file goes to `TRANSIENT` only when its content is also kept elsewhere for as long as the law asks, or when no law asks for it to be kept. From 13 May 2027, rule 8(3) of the DPDP Rules, 2025 asks for personal data and the logs of its processing to be kept for at least one year from the processing. The product's reason is kept with each file. The product sets the life for each purpose, 1 to 30 days and 7 by default. Before the platform deletes a file, it checks for a legal hold; a held file is first copied to `REGULATED`. The bucket's own rule deletes what is left on day 31. It cannot ask, so the check comes before the last day. The ledger keeps the file's hash, purpose and dates, never its content. The class is off: a product uses it only after the owner's separate decision for that product. *(v1.2, PR-089)*
 
 A `CONFIDENTIAL` bucket keeps versioning on. Removing a version is a right of the erasure role alone: no role of the application, and no person in daily work, holds it. The copy in the second region stays. *(v1.1, PR-085)*
 
@@ -987,7 +989,7 @@ Full definitions and promotion rules are in IPB-09 §09.4.3. Summary for portabi
 | Flags | Unleash (Helm) + OpenFeature SDK | | |
 | Secrets | AWS Secrets Manager + Secrets Store CSI driver; IRSA | no env-var secrets | |
 | KMS | AWS KMS multi-region keys; one CMK per tenant for REGULATED fields | | |
-| Storage | Amazon S3 Object Lock (compliance) + Replication to ap-south-2 | bucket classes AUDIT/REGULATED/CONFIDENTIAL/GENERAL/PUBLIC_ASSETS | |
+| Storage | Amazon S3 Object Lock (compliance) + Replication to ap-south-2 | bucket classes AUDIT/REGULATED/CONFIDENTIAL/GENERAL/PUBLIC_ASSETS/TRANSIENT (off by default) | |
 | Docgen/PDF | Gotenberg (Helm), docxtemplater, pdf-lib, pdfcpu | in-cluster | |
 | Video | LiveKit (Helm) + coturn | EQ, V-CIP | |
 | Kubernetes | Amazon EKS (current supported minor), Karpenter, KEDA, Kyverno, cert-manager, external-dns | | |
@@ -1075,7 +1077,7 @@ All keys are registered in `packages/config/registry.ts` before any code reads t
 
 | Code | Meaning | HTTP | help_key |
 |---|---|---|---|
-| `IPB-PORT-001` | Port not configured for this environment | 500 | `hlp.int.port_not_configured` |
+| `IPB-PORT-001` | Port not configured for this environment, or an operation that this adapter does not support (`reason: unsupported`) *(v1.2, PR-010, PR-087)* | 503 *(v1.2, PR-087)* | `hlp.int.port_not_configured` |
 | `IPB-PORT-002` | Adapter unavailable, circuit open | 503 | `hlp.int.adapter_unavailable` |
 | `IPB-PORT-003` | Residency/data-class violation; call refused | 422 | `hlp.int.residency_blocked` |
 | `IPB-PORT-004` | Idempotency key reused with different payload | 409 | `hlp.int.idempotency_conflict` |

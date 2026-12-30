@@ -1,6 +1,6 @@
 # Messages and a file for the next version of the Ecosystem Specification (proposal, 29 December 2026)
 
-The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it (question #399).
+The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: question #407.
 
 ## PR-094: parts of the recovery messages that have no names yet (§6.7, §6.8, §6.10)
 
@@ -55,3 +55,67 @@ Both tell of something that the lender has done. They move no money.
 ## Not needed: a message for a withdrawn consent
 
 Finbyx asked for one (PR-FBX-C03). The Specification has it: `ConsentWithdrawn` (§6.14), from whoever took the consent to everybody who received data under it. Its schema was missing and is built (R1-D-745).
+
+---
+
+_Added on 30 December 2026 (R1-D-775). The owner's order of that day: where a request needs new words in the Specification, write a proposal and do not change the documents. Law is named for a lawyer to confirm._
+
+## PR-099: the lender's notice before it sells pledged security (§6.5)
+
+| Message                             | Producer → consumer | Trigger                                                               | Fields                                                                                                                                                                                                                                                                                          | Key                  |
+| ----------------------------------- | ------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `CollateralSaleNoticeGiven`, signed | FX → UD             | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); the amount due on the day of the notice; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
+
+- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [VERIFY: counsel, also what is reasonable]. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
+- **Signed (§3.6),** because it tells a person that their property will be sold. An unsigned one is never shown.
+- `sale_not_before` is later than `notice_given_on`. The lender decides how much later; the consumer computes no period and shows the lender's day.
+- `notice_ref` is the same as in the `CollateralInvoked` that follows. After `WITHDRAWN` the consumer takes the notice off the page. A new notice has a new reference.
+- The message is no proof that the borrower was served. That is `NoticeServiceUpdated` (§6.8).
+
+## PR-100: who pays the conciliator (`ADRReferralCreated`, §6.9)
+
+Two optional fields, only with the basis `CONCILIATION_INVITATION`, beside `answer_by`:
+
+| Field                  | Meaning                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `cost_borne_by`        | `LENDER` (the lender pays all) or `HALF_EACH`                                                            |
+| `borrower_share_paise` | The most that the borrower would pay. Needed with `HALF_EACH`, more than zero; not allowed with `LENDER` |
+
+- Only the lender fills them, as its invitation says. The borrower's view of the referral carries both.
+- Without them the consumer names no cost and says that the lender's invitation has it.
+- The amount is an upper limit: a later bill may be lower and never higher without a new invitation. No message here asks for a payment.
+- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [VERIFY: counsel, also what the Mediation Act, 2023 changed].
+
+## PR-101: data to a lender's recovery system, and its answer (§6.8)
+
+For a lender whose recovery system is not of this ecosystem and takes a file or one address, not every message of §6.
+
+| Message                    | Producer → consumer      | Trigger                                                                | Fields                                                                                                                                                                   | Key               |
+| -------------------------- | ------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `RecoveryFeedItemSent`     | UD → the lender's system | Something happened at the LSP that the lender's recovery needs to know | `item_id`, `loan_id`, `kind`, `kind_version`, `occurred_at`, `basis` (`CONSENT`, `CONTRACT`, `LAW`) with `basis_ref`, `payload` (closed for each kind and version)       | item_id           |
+| `RecoveryFeedItemAnswered` | the lender's system → UD | The system has the item, has taken it over, or refuses it              | `item_id`, `status` (`RECEIVED`, `TAKEN_OVER`, `REFUSED`), `reason_code` (needed with `REFUSED`), `answered_at`, `lender_case_ref` (optional, a reference, never a name) | (item_id, status) |
+
+- **`kind`** is an open code. The first ones, each with the fields of the message of §6 that it comes from and nothing more: `PROMISE` (`PTPCaptured`), `SETTLEMENT_REQUEST` (`SettlementRequested`), `SETTLEMENT_ACCEPTED` (`SettlementOfferAccepted`), `NOTICE` (`NoticeServiceUpdated`), `COMPLAINT` (`GrievanceRaised`), `BORROWER_REQUEST` (`ServiceRequestRaised`), `CONSENT_WITHDRAWN` (`ConsentWithdrawn`). A signal of fraud needs a decision of its own and is not in the list.
+- **Never in it:** the borrower's own words, a document, a place, a device, or another person. References, codes, dates and amounts only.
+- **`REFUSED` codes, open:** `UNKNOWN_LOAN`, `NOT_ALLOWED`, `WRONG_FORM`, `TOO_OLD`. After `REFUSED` nothing is sent again by itself; a person looks at it. `TAKEN_OVER` and `REFUSED` are final.
+- **It gives the lender no new right.** Each item names why it may go. An item without a reason is not sent. A lender on Finbyx gets the messages of §6 themselves and never both.
+- **As a file** (§3.11) it is the same item on each line, and the answer comes back as a file in the same way.
+- Not signed as a regulated message: it repeats what another message says and decides nothing.
+
+## PR-102: what the Operations Hub signs in a licence (`EntitlementChanged`, §6.27)
+
+Add to the row: "`entitlement_jws` is a compact JWS (RFC 7515) with its payload. The protected header holds `alg` (`ES256`), `kid` and `typ` (`ipb-entitlement+jws`) only. The payload is the JCS form (RFC 8785) of `{ contract_ref, end, entitlement_id, limits, modules, sku, start, tenantid, version }` with the values of the message. A consumer pins the Hub's keys, compares the payload with the message byte by byte, checks the signature, and keeps it with the version, so that the licence can be proved later without the message. The message itself is signed as every regulated message is (§3.6)."
+
+Built this way (R1-D-772), off. `modules` keep their order. `end` is `null` for a licence without an end.
+
+## PR-103: the fields of four signed messages (§6.31, §6.32)
+
+| Message                   | Fields                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AgreementExecuted`       | `agreement_id`, `version`, `business_ref`, `type`, `parties[]` {`party_ref`, `role`}, `executed_at`, `document_id`, `document_sha256`, `stamp_refs[]` (empty where no duty is due), `dispute_clause` {`institution`, `seat`, `rules_ref`} or `null`                                         |
+| `CourtOrderRecorded`      | `court_case_id`, `order_id`, `order_type` (the code table of entity 25), `directions[]` {`text`, `due_date`}, `document_id`, `document_sha256`                                                                                                                                              |
+| `SigningRequestCompleted` | `signing_request_id`, `version`, `document_id`, `signed_sha256`, `esp_transaction_ids[]`, `certificate_summary` {`issuer`, `serial_hash`, `valid_to`}, `signers[]` {`signer_ref`, `signing_method`, `signed_at`}, `evidence_pack_ref`, `link_ref`. **Closed:** every other field is refused |
+| `StampInstrumentVerified` | `stamp_id`, `version`, `state` (ISO 3166-2), `article`, `duty_paise`, `certificate_no`, `stamp_verification_method`, `document_sha256`                                                                                                                                                      |
+
+- `party_ref` and `signer_ref` are references, never names. `serial_hash` is the hash of the certificate's serial number, never the number.
+- Built this way (R1-D-771). No product sends them yet, so a name can still change.

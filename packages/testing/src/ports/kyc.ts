@@ -687,6 +687,38 @@ export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> 
       },
     },
     {
+      name: "a CKYC download under version 2.0: begin, then the customer's code; a wrong code is refused (R1-D-776)",
+      method: "ckycDownloadStart",
+      async run(p) {
+        if (!p.ckycDownloadStart || !p.ckycDownloadFinish) return;
+        expect(fx.ckycConsent, "KycFixtures.ckycConsent for ckycDownloadStart").toBeDefined();
+        const { otp, wrongOtp } = fx.ckycConsent!;
+        const s = await p.ckycSearch({ idType: "PAN", idNumber: fx.ckyc.idNumber });
+        expect(s.found).toBe(true);
+        const ckycRef = s.referenceId ?? s.ckycNumber!;
+        const begin = () => p.ckycDownloadStart!({ ckycRef, consentRef: "consent-ckyc-3" });
+        const refused = (r: string, code: string) =>
+          expect(p.ckycDownloadFinish!({ downloadRef: r, otp: code })).rejects.toMatchObject({
+            code: "IPB-PORT-001",
+            meta: { definite: true },
+          });
+        const a = await begin();
+        expect(a).toMatchObject({ mode: "otp", consentHeld: false });
+        expect(a.downloadRef).not.toContain(ckycRef);
+        expect(a.sentTo?.mobile ?? "").not.toMatch(/[0-9]{10}/);
+        await refused(a.downloadRef, wrongOtp);
+        const b = await begin();
+        const rec = await p.ckycDownloadFinish({ downloadRef: b.downloadRef, otp });
+        expect(rec.record.sha256).toMatch(/^[0-9a-f]{64}$/);
+        noAadhaar([a, b, rec]);
+        await refused("not-begun-here", otp);
+        // A form or a photo needs what the customer told the lender; a code does not take it.
+        await expect(
+          p.ckycDownloadStart({ ckycRef, consentRef: "consent-ckyc-4", mode: "physical" }),
+        ).rejects.toThrow();
+      },
+    },
+    {
       name: "liveness and face match return a score, a pass against the threshold, and the model version",
       method: "faceMatch",
       invoke: (p) => p.faceMatch({ a: fx.faces.a, b: fx.faces.same }),

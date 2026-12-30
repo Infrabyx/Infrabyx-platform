@@ -279,6 +279,13 @@ export {
   type DocumentJwsVerifyOptions,
 } from "./document-jws.js";
 export {
+  ENTITLEMENT_JWS_TYP,
+  signEntitlement,
+  verifyEntitlementJws,
+  type EntitlementClaims,
+  type EntitlementJwsResult,
+} from "./entitlement-jws.js";
+export {
   verifyPadesSignatures,
   padesSignatureRevisions,
   padesSignerCertificates,

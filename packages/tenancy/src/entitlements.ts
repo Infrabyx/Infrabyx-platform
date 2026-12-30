@@ -327,7 +327,7 @@ export class TenantEntitlements {
       async (tx) =>
         (
           await tx.query<{ tenant_id: string; entitlement_id: string }>(
-            "select tenant_id, entitlement_id from tenancy.entitlement_lapses_due()",
+            "select tenant_id, entitlement_id from tenancy.entitlement_lapses_open()",
           )
         ).rows,
     );

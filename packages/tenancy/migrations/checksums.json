@@ -57,5 +57,8 @@
   "0057_keeping_periods.sql": "af3f8e5159709a5f1ffbe6ea0736c22331208decdcece2132e19bd21c8772028",
   "0058_product_links.sql": "8330afc8c6af615528de9a40b15f8ca610dd3ccdd71b2fb2090160529f6dcb88",
   "0059_links_of_bound_clients.sql": "37f5a5699d19f747aef77e9084549be2268d14f00f334161486bad6df7e17a98",
-  "0060_tenant_sealing.sql": "f30ed215d0581ea08a40734ac7fbf097f49489657f64bd8bde5c1e65b1cfa3d3"
+  "0060_tenant_sealing.sql": "f30ed215d0581ea08a40734ac7fbf097f49489657f64bd8bde5c1e65b1cfa3d3",
+  "0061_outbox_waiting.sql": "4006dcb840d814908abd4a09c1456cdbe221bced00e26eea4d561accc2d80605",
+  "0062_hub_licence.sql": "6385bf5d34e9a3aca0a5f8ab7ed0fdac89830097731455952aa550b735dc6346",
+  "0063_erasure_stays_closed.sql": "5a958ee2d81da415cdf45b215b77946a748641143a7707f2a6f81e690e32ccfd"
 }

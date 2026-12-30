@@ -193,7 +193,7 @@ export type AaFetchRequest = z.input<typeof AaFetchRequest>;
 export interface AaEvidence {
   vendorRef: string;
   adapter: string;
-  /** The ReBIT API version the AA spoke. */
+  /** The ReBIT API version the AA spoke, or the provider's own. */
   apiVersion: string;
   checkedAt: string;
 }
@@ -208,6 +208,11 @@ export interface AaConsent extends AaEvidence {
   consentExpiry: string;
   /** FI types the customer revoked one by one, while the rest stays ACTIVE. */
   revokedFiTypes: FiType[];
+  /**
+   * After `revoke` through a provider that has no call for it (R1-D-777): nothing more is fetched here,
+   * `state` stays what the AA reports, and the customer ends the consent at the AA. Tell the customer so.
+   */
+  stillOpenAtAa?: true;
   /** The FIU the AA reports on the consent (PR-UDF-050); absent when the AA reports none. */
   fiuId?: string;
   /**
@@ -243,7 +248,10 @@ export interface FiPayload {
   maskedAccount: string;
   storageKey: string;
   sha256: string;
-  /** The ReBIT FI schema version of this payload, e.g. `1.1.3`. */
+  /**
+   * The ReBIT FI schema version of this payload, e.g. `1.1.3`. A provider that sends its own layout has
+   * its name here (`cashfree-2023-12-18`; R1-D-777): a reader of ReBIT's schema must refuse it.
+   */
   schemaVersion: string;
   /**
    * The AV scan that released the payload (PR-FBX-57, R1-D-304): check it with
@@ -280,7 +288,10 @@ export interface AccountAggregatorPort extends Port {
    */
   requestConsent(req: AaConsentRequest, call?: PortCall): Promise<AaConsent>;
   consentStatus(consentId: string, call?: PortCall): Promise<AaConsent>;
-  /** Revoke in full, or for the listed FI types only. */
+  /**
+   * Revoke in full, or for the listed FI types only. The state is then REVOKED, or `stillOpenAtAa` says
+   * that only this side has ended.
+   */
   revoke(consentId: string, fiTypes?: readonly FiType[], call?: PortCall): Promise<AaConsent>;
   /** Only under an ACTIVE, unexpired consent, within its FI types and data range. */
   fetch(req: AaFetchRequest, call?: PortCall): Promise<AaFetchResult>;

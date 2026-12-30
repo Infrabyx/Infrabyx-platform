@@ -2,7 +2,7 @@
 // and hands it back on an operator's requeue (Finbyx PR-FBX-53; R1-D-266; tenancy/0027).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { IpbError } from "@infrabyx/contracts/errors";
-import { eventJobName } from "@infrabyx/contracts/events";
+import { eventJobName, WEBHOOK_ATTEMPT_OFFSETS } from "@infrabyx/contracts/events";
 import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import { assertQueueJob, assertQueueName, type QueueJob } from "@infrabyx/contracts/ports";
 import { PgKernel } from "./kernel.js";
@@ -333,5 +333,127 @@ describe("outbox relay: a poison row is parked, the rest are published (R1-D-266
       await asUser("update tenancy.outbox_parked set requeued_at = now(), requeued_by = 'usr_x'"),
     ).toBe(0);
     expect((await parks())[0]).toMatchObject({ event_id: "evt_p2", requeued_by: "usr_admin" });
+  });
+});
+
+describe("outbox relay: growing pauses for 72 hours (PR-LD-68; Ecosystem Spec §3.4)", () => {
+  const failures: OutboxDeliveryFailure[] = [];
+  let answer: () => Promise<void>;
+  let relay: OutboxRelay;
+  const waits = async () =>
+    (
+      await db.admin.query<{ tenant_id: string; event_id: string }>(
+        "select tenant_id, event_id from tenancy.outbox_waiting order by event_id",
+      )
+    ).rows;
+  /** The pause is over. */
+  const later = () =>
+    db.admin.query("update tenancy.outbox_waiting set next_attempt_at = now() - interval '1 s'");
+  const fail = (code: string, meta?: Record<string, unknown>) => async () => {
+    throw Object.assign(new Error("no"), { code, ...(meta ? { meta } : {}) });
+  };
+  beforeAll(() => {
+    relay = new OutboxRelay({
+      kernel,
+      audit,
+      schemas: ["relay_p"],
+      growingPauses: true,
+      onFailure: (f) => void failures.push(f),
+      deliver: () => answer(),
+    });
+  });
+
+  it("a failed row waits for its time, and is then delivered", async () => {
+    answer = fail("IPB-PORT-002");
+    await insert("tnt_a", "evt_w1");
+    expect(await relay.once()).toBe(0);
+    expect(failures).toHaveLength(1);
+    const pause = failures[0]!.nextAttemptAt!.getTime() - Date.now();
+    expect(pause).toBeGreaterThan(2_000);
+    expect(pause).toBeLessThan(6_100);
+    expect(await waits()).toEqual([{ tenant_id: "tnt_a", event_id: "evt_w1" }]);
+    // Not tried again before its time, and no tenant is even visited.
+    expect(await relay.pending("relay_p")).toEqual(new Map());
+    await relay.drain("tnt_a", "relay_p");
+    expect(failures).toHaveLength(1);
+    // Another row does not wait with it.
+    answer = async () => {};
+    await insert("tnt_a", "evt_w2");
+    expect(await relay.once()).toBe(1);
+    expect((await row("evt_w1"))!.dispatched).toBe(false);
+    await later();
+    expect(await relay.once()).toBe(1);
+    expect(await row("evt_w1")).toEqual({ attempts: 2, dispatched: true });
+    expect(await waits()).toEqual([]);
+  });
+
+  it("the pause is at least what the other side asked for", async () => {
+    failures.length = 0;
+    answer = fail("IPB-PORT-002", { retryAfterSeconds: 900 });
+    await insert("tnt_b", "evt_w3");
+    await relay.once();
+    expect(failures[0]!.nextAttemptAt!.getTime() - Date.now()).toBeGreaterThan(890_000);
+    answer = async () => {};
+    await later();
+    await relay.once();
+  });
+
+  it("parks after the last attempt, and at once where a retry cannot help", async () => {
+    failures.length = 0;
+    answer = fail("IPB-PORT-002");
+    await insert("tnt_a", "evt_w4");
+    for (let i = 0; i < WEBHOOK_ATTEMPT_OFFSETS.length; i++) {
+      await relay.once();
+      await later();
+    }
+    expect(failures).toHaveLength(18);
+    expect(failures.filter((f) => f.parked).map((f) => f.attempts)).toEqual([18]);
+    expect(failures.at(-1)).not.toHaveProperty("nextAttemptAt");
+    await relay.once();
+    expect(failures).toHaveLength(18);
+    expect(await waits()).toEqual([]);
+    // A requeue starts the 72 hours again, with the shortest pause.
+    await new OutboxParking({ kernel, audit }).requeue(
+      user("usr_o", ["ORG_OWNER"]),
+      "relay_p",
+      "evt_w4",
+    );
+    await relay.once();
+    const again = failures.at(-1)!;
+    expect([again.attempts, again.parked]).toEqual([19, false]);
+    expect(again.nextAttemptAt!.getTime() - Date.now()).toBeLessThan(6_100);
+
+    failures.length = 0;
+    answer = fail("IPB-PORT-003");
+    await insert("tnt_b", "evt_w5");
+    await relay.once();
+    expect(failures.map((f) => [f.eventId, f.parked, f.reason])).toEqual([
+      ["evt_w5", true, "queue_refused"],
+    ]);
+    answer = async () => {};
+    await later();
+    expect(await relay.once()).toBe(1);
+  });
+
+  it("one tenant never sees another's waiting rows, and only the relay writes them", async () => {
+    answer = fail("IPB-PORT-002");
+    await insert("tnt_a", "evt_w6");
+    await relay.once();
+    const seen = (tenantId: string) =>
+      kernel.read(
+        user("usr_r", ["ORG_OWNER"], tenantId),
+        async (tx) => (await tx.query("select event_id from tenancy.outbox_waiting")).rowCount,
+      );
+    expect(await seen("tnt_a")).toBe(1);
+    expect(await seen("tnt_b")).toBe(0);
+    await expect(
+      kernel.mutate(user("usr_r", ["ORG_OWNER"]), (tx) =>
+        tx.query("delete from tenancy.outbox_waiting"),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    expect(
+      () =>
+        new OutboxRelay({ kernel, audit, growingPauses: true, maxAttempts: 5, deliver: answer }),
+    ).toThrow(/growingPauses/);
   });
 });

@@ -103,6 +103,11 @@ describe("PL4 contracts (PL4 plan §11)", () => {
     expect(ERROR_CATALOGUE["IPB-AI-001"].status).toBe(503);
   });
 
+  it("no longer holds IPB-02's four retired AI codes (PR-024, R1-D-703)", () => {
+    for (const c of ["IPB-AI-002", "IPB-AI-003", "IPB-AI-004", "IPB-AI-005"])
+      expect(ERROR_CATALOGUE).not.toHaveProperty(c);
+  });
+
   it("marks the five AI port interfaces as defined", () => {
     for (const p of ["LLM", "EMBEDDING", "IMAGE_GEN", "SPEECH", "RERANK"] as const)
       expect(PORT_CATALOGUE[p].interfaceDefined).toBe(true);

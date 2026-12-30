@@ -1,5 +1,56 @@
 # @infrabyx/testing
 
+## 1.87.0
+
+### Minor Changes
+
+- f440c6b: CKYC search and download under the registry's version 2.0 through Digio (`digio-ckyc`; `ckycDownloadStart`, `ckycDownloadFinish`), and Cashfree as a second provider for account aggregators (`cashfree-aa`). Both off and never tried. Two new settings, no migration. R1-D-776, R1-D-777; guide §7qb, §7qc.
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/config@1.59.0
+  - @infrabyx/fakes@1.40.0
+  - @infrabyx/audit@1.17.11
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/seed@1.8.13
+  - @infrabyx/tenancy@1.64.1
+
+## 1.86.0
+
+### Minor Changes
+
+- db381ac: The way to another of our products in both directions, off until it is built (PR-LD-68; R1-D-771; guide §7px): `HttpProductChannel` and `ProductChannelReceiver` in `connectors/egress`, `PartnerMtlsClient.get`, `ProductChannelStandIn` in `fakes` and `testing`, and `OutboxRelay({ growingPauses: true })` with pauses for 72 hours (migration `tenancy/0061`). `LEGAL_EVENTS` holds the shapes of `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`.
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+  - @infrabyx/tenancy@1.64.0
+  - @infrabyx/fakes@1.39.0
+  - @infrabyx/audit@1.17.10
+  - @infrabyx/config@1.58.2
+  - @infrabyx/seed@1.8.12
+
+## 1.85.1
+
+### Patch Changes
+
+- Updated dependencies [f361519]
+- Updated dependencies [f361519]
+  - @infrabyx/contracts@1.120.0
+  - @infrabyx/audit@1.17.9
+  - @infrabyx/config@1.58.1
+  - @infrabyx/crypto@1.30.2
+  - @infrabyx/fakes@1.38.1
+  - @infrabyx/seed@1.8.11
+  - @infrabyx/tenancy@1.63.2
+
 ## 1.85.0
 
 ### Minor Changes
