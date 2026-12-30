@@ -36,6 +36,14 @@ import {
   type TemplateLintOptions,
 } from "./template-lint.js";
 import { TemplateUnavailable } from "./template-unavailable.js";
+import {
+  assertReviewed,
+  recordReview,
+  reviewsOf,
+  type TemplateReview,
+  type TemplateReviewInput,
+  type TemplateReviewPolicy,
+} from "./template-review.js";
 
 export const TEMPLATE_CHANGE_ACTION = "notify.template.change";
 /**
@@ -246,6 +254,15 @@ const fieldsOf = (r: Row): Fields => ({
   vars: r.vars,
 });
 
+const reviewSubject = (r: Row) => ({
+  id: r.id,
+  class: r.class_id,
+  channel: r.channel,
+  locale: r.locale,
+  digest: r.content_digest,
+  maker: r.proposed_by,
+});
+
 const LOCALE = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
 /** The locales tried for a delivery: its own, its language, then the class's first locale. */
@@ -283,6 +300,11 @@ export interface TenantTemplateStoreOptions {
    * the catalogue; omitted: the catalogue.
    */
   fallback?: TemplateResolver;
+  /**
+   * A step of legal review before the approval (PR-EQ-1011): off unless given. Where it is needed, a
+   * version is activated only once somebody other than its maker has cleared exactly this text.
+   */
+  review?: TemplateReviewPolicy;
 }
 
 /** Engine slice used to register the executor (the tenancy `ApprovalsEngine`). */
@@ -581,6 +603,8 @@ export class TenantTemplateStore {
     // The catalogue or the registry may have changed since the request.
     const cls = this.o.catalogue.get(r.class_id);
     await this.validate(tx.ctx, cls, changeOf(r));
+    // A return to the catalogue's own words is not a new text.
+    if (r.kind === "override") await assertReviewed(tx, this.o.review, reviewSubject(r));
     if (active)
       await tx.query(
         "update notify.tenant_template set state = 'superseded', superseded_at = now() where id = $1",
@@ -606,6 +630,33 @@ export class TenantTemplateStore {
         approval_id: approvalId,
       },
     });
+  }
+
+  /**
+   * Record the legal review of a proposed version, by a role of `review.roles` and never by its maker
+   * (PR-EQ-1011). The last review of a version counts.
+   */
+  async review(ctx: KernelContext, templateId: string, r: TemplateReviewInput): Promise<void> {
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const row = (
+          await tx.query<Row>(
+            `select * from notify.tenant_template where id = $1 and tenant_id = $2 and state = 'proposed'
+              for update`,
+            [templateId, ctx.tenantId],
+          )
+        ).rows[0];
+        if (!row) throw new NotFoundError("proposed notification template");
+        await recordReview(tx, this.o.audit, this.o.review, reviewSubject(row), r);
+      },
+      { action: "notify.template.review" },
+    );
+  }
+
+  /** The reviews of one version, newest first. */
+  reviews(ctx: KernelContext, templateId: string): Promise<TemplateReview[]> {
+    return this.o.kernel.read(ctx, (tx) => reviewsOf(tx, templateId));
   }
 
   /** One version, proposed or not (the checker reads what they approve here). */

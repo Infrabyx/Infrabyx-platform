@@ -120,6 +120,7 @@ import {
 import {
   assertPreferences,
   effectiveChannels,
+  namedChannel,
   isCollectionClass,
   strictChannels,
   timing,
@@ -276,6 +277,13 @@ export interface NotifyServiceOptions {
   };
   /** The words this product adds to every notice, the platform's own included (PR-LDC-91). */
   notices?: NoticeDescriber;
+  /**
+   * The last question before a delivery leaves (PR-EQ-1011): may this still go? A rule of the product
+   * can change between `send` and `dispatchDue`. `true` lets it go; a refusal settles it as `suppressed`
+   * with the product's code. An error sends nothing: the delivery waits and is asked about again. Not
+   * asked for a security message, nor for a code or a secret, which goes out at once or not at all.
+   */
+  mayDeliver?: (ctx: KernelContext, d: DeliveryQuestion) => Promise<true | DeliveryRefusal>;
   /** Leave due deliveries for `dispatchDue` (a worker) instead of delivering after `send`. */
   deferDelivery?: boolean;
   /** Operational log of the dispatcher's cross-tenant reads (the ledger has them as well). */
@@ -297,6 +305,25 @@ export interface NotifyServiceOptions {
   attachments?: { storage: StoragePort };
   now?: () => Date;
 }
+
+/** What `mayDeliver` is asked about; no address, only the reference. */
+export interface DeliveryQuestion {
+  deliveryId: string;
+  notificationId: string;
+  class: string;
+  channel: NotifyChannel;
+  recipientRef: string;
+  vars: Readonly<Record<string, string | number | boolean>>;
+  deepLink: string;
+  locale: string | null;
+}
+/** Why a delivery may not go any more: a short code of the product, such as `case_closed`. */
+export interface DeliveryRefusal {
+  refused: string;
+}
+const REFUSAL_CODE = /^[a-z][a-z0-9_.-]{0,59}$/;
+/** How long a delivery waits when the product's question could not be answered. */
+const ASK_AGAIN_MINUTES = 5;
 
 /** At most this many accepted replies per reply address (design §2). */
 export const REPLY_TOKEN_MAX_USES = 50;
@@ -520,13 +547,14 @@ export class NotifyService implements NotifyPort {
       const quiet = await own("ntf.quiet_hours", isText);
       const unread = [org, prefs, quiet].includes(UNREADABLE);
       strict ||= unread;
+      const routing = (org ?? {}) as Record<string, unknown>;
+      const choice = (prefs ?? {}) as ChannelMatrix;
+      const one = req.channel;
       const channels = unread
-        ? strictChannels(cls)
-        : effectiveChannels(
-            cls,
-            (org ?? {}) as Record<string, unknown>,
-            (prefs ?? {}) as ChannelMatrix,
-          );
+        ? strictChannels(cls).filter((c) => !one || c === one)
+        : one
+          ? namedChannel(cls, one, routing, choice)
+          : effectiveChannels(cls, routing, choice);
       const tz = await this.o.timezone?.(ctx, ref);
       const window = isCollectionClass(cls)
         ? await this.o.contactWindow?.(ctx, cls, ref)
@@ -553,7 +581,15 @@ export class NotifyService implements NotifyPort {
     }
     if (plan.length === 0)
       // Nobody chose this: the sender may try again.
-      throw new IpbError(strict ? "IPB-UX-016" : "IPB-NTF-003", { meta: { class: cls.id } });
+      throw new IpbError(strict ? "IPB-UX-016" : "IPB-NTF-003", {
+        ...(req.channel && !strict
+          ? { detail: `${cls.id} cannot go to anybody here by ${req.channel}` }
+          : {}),
+        meta: {
+          class: cls.id,
+          ...(req.channel ? { reason: "channel", channel: req.channel } : {}),
+        },
+      });
     if (plan.some((p) => p.channel === "sms" && p.state !== "killed"))
       await this.refuseOverlongSms(ctx, cls, req);
     return { req, cls, plan };
@@ -1083,6 +1119,28 @@ export class NotifyService implements NotifyPort {
     );
   }
 
+  /** The product could not be asked: the delivery stays queued, and the ones behind it go first. */
+  private async askAgain(ctx: KernelContext, d: DeliveryRow): Promise<void> {
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          `update notify.delivery set claimed_until = null, updated_at = now(),
+                  send_after = now() + make_interval(mins => $2)
+            where id = $1 and state = 'queued'`,
+          [d.id, ASK_AGAIN_MINUTES],
+        );
+        await this.o.audit.record(tx, {
+          action: "notify.delivery.ask_again",
+          resourceType: "delivery",
+          resourceId: d.id,
+          after: { minutes: ASK_AGAIN_MINUTES },
+        });
+      },
+      { action: "notify.delivery.ask_again" },
+    );
+  }
+
   private async deliverClaimed(
     ctx: KernelContext,
     deliveryId: string,
@@ -1129,6 +1187,31 @@ export class NotifyService implements NotifyPort {
         return this.settle(ctx, d, "suppressed", { error: "suppressed" });
       if (cls.category === "marketing" && !(await this.consented(ctx, hashes, cls)))
         return this.settle(ctx, d, "suppressed", { error: "no_consent" });
+    }
+    if (this.o.mayDeliver && cls.category !== "security") {
+      let said: true | DeliveryRefusal;
+      try {
+        said = await this.o.mayDeliver(ctx, {
+          deliveryId: d.id,
+          notificationId: n.id,
+          class: cls.id,
+          channel: d.channel,
+          recipientRef: d.recipient_ref,
+          vars: n.vars,
+          deepLink: n.deep_link,
+          locale: n.locale,
+        });
+      } catch {
+        await this.askAgain(ctx, d);
+        return null;
+      }
+      // Anything but a plain `true` is a no.
+      if (said !== true) {
+        const code: unknown = (said as DeliveryRefusal | undefined)?.refused;
+        return this.settle(ctx, d, "suppressed", {
+          error: typeof code === "string" && REFUSAL_CODE.test(code) ? code : "refused_by_product",
+        });
+      }
     }
     for (let attempt = d.attempt; ; attempt++) {
       try {

@@ -289,6 +289,12 @@ export const NotificationRequest = z
      * carry the deep link as before.
      */
     attachments: z.array(NotificationAttachment).min(1).max(10).optional(),
+    /**
+     * Send on this channel alone (PR-EQ-1011). It only narrows: the class must have a template for the
+     * channel, and the organisation's routing, the person's own choice and quiet hours still apply.
+     * Where nobody is left to send to, the request is refused (`IPB-NTF-003`, `reason: "channel"`).
+     */
+    channel: NotifyChannelSchema.optional(),
   })
   .strict();
 export type NotificationRequest = z.infer<typeof NotificationRequest>;
