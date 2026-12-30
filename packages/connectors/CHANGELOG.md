@@ -1,5 +1,19 @@
 # @infrabyx/connectors
 
+## 1.86.0
+
+### Minor Changes
+
+- f440c6b: CKYC search and download under the registry's version 2.0 through Digio (`digio-ckyc`; `ckycDownloadStart`, `ckycDownloadFinish`), and Cashfree as a second provider for account aggregators (`cashfree-aa`). Both off and never tried. Two new settings, no migration. R1-D-776, R1-D-777; guide §7qb, §7qc.
+
+### Patch Changes
+
+- Updated dependencies [f440c6b]
+  - @infrabyx/contracts@1.122.0
+  - @infrabyx/config@1.59.0
+  - @infrabyx/crypto@1.31.1
+  - @infrabyx/tenancy@1.64.1
+
 ## 1.85.0
 
 ### Minor Changes
