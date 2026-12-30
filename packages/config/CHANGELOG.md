@@ -1,5 +1,16 @@
 # @infrabyx/config
 
+## 1.58.2
+
+### Patch Changes
+
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+- Updated dependencies [db381ac]
+  - @infrabyx/contracts@1.121.0
+  - @infrabyx/crypto@1.31.0
+
 ## 1.58.1
 
 ### Patch Changes
