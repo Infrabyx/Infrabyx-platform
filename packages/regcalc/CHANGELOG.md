@@ -1,5 +1,11 @@
 # @infrabyx/regcalc
 
+## 1.11.2
+
+### Patch Changes
+
+- 5f40da2: Points that waited for counsel or a chartered accountant are decided by the owner and marked `[OWNER-DECIDED 30 Dec 2026, on research]`. Comments, notes and source texts only; no behaviour changes and nothing is switched on. R1-D-792.
+
 ## 1.11.1
 
 ### Patch Changes

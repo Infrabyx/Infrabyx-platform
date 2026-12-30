@@ -1,5 +1,25 @@
 # @infrabyx/notify
 
+## 1.27.0
+
+### Minor Changes
+
+- c2a132f: **`notify` (PR-EQ-1011):** `mayDeliver` asks the product just before a delivery leaves; `NotificationRequest.channel` sends on one named channel; `TenantTemplateStore` takes a legal review by language (`review`), and `TemplateRegistrations` keeps the SMS and WhatsApp texts with their state. Migration `notify/0015` also repairs the WhatsApp choices of an organisation, which the database refused with an error since `notify/0004`.
+
+  **`vidhi` (PR-OH-51):** `Notebooks.setSourceState` puts a source aside or takes it out, and what used it is old; `setPeople`, `writers` and `access` say who reads and who adds; `orders: "refuse"` refuses a paper with orders to the AI (`hasOrders` in `ai`). The people given for a single source (`addSource`, `acl`) now count; before, the list was stored and never used. Migration `vidhi/0007`. R1-D-793; guide §7qs.
+
+### Patch Changes
+
+- Updated dependencies [c2a132f]
+- Updated dependencies [67e0c35]
+- Updated dependencies [5f40da2]
+- Updated dependencies [f8f79a2]
+- Updated dependencies [1ab1591]
+  - @infrabyx/contracts@1.124.0
+  - @infrabyx/tenancy@1.66.0
+  - @infrabyx/config@1.60.0
+  - @infrabyx/crypto@1.32.0
+
 ## 1.26.3
 
 ### Patch Changes
