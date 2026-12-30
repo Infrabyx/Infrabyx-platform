@@ -510,3 +510,54 @@ describe("a file's own numbers never read as a person's (PR-LD-62)", () => {
     expect(findAadhaarLike(pdf.toString("latin1"))).toHaveLength(1);
   });
 });
+
+describe("a product's own check of the file's number (PR-LD-71)", () => {
+  const doc: PdfDocument = { title: "Receipt", blocks: [] };
+  const idOf = (pdf: Buffer) => /\/ID \[<([0-9a-f]{32})> <\1>\]/.exec(pdf.toString("latin1"))![1]!;
+
+  it("is asked for both forms as they stand in the file, and a refused number is passed over", () => {
+    const first = toPdf(doc, { pdfa: "2b", created: T });
+    const seen: string[] = [];
+    const next = toPdf(doc, {
+      pdfa: "2b",
+      created: T,
+      refuseNumber: (text) => {
+        seen.push(text);
+        return text.includes(idOf(first));
+      },
+    });
+    expect(idOf(next)).toBe(sha256Hex(idOf(first)).slice(0, 32));
+    // The first number is refused in its first form; the second is asked for in both.
+    expect(seen).toHaveLength(3);
+    for (const form of seen.slice(1)) expect(next.toString("latin1")).toContain(form);
+    expect(seen[2]).toMatch(/^uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  });
+
+  it("is asked for the second form when the first is allowed", () => {
+    const first = toPdf(doc, { pdfa: "2b", created: T });
+    const next = toPdf(doc, {
+      pdfa: "2b",
+      created: T,
+      refuseNumber: (text) => text.startsWith(`uuid:${idOf(first).slice(0, 8)}`),
+    });
+    expect(idOf(next)).not.toBe(idOf(first));
+  });
+
+  it("changes no byte where it refuses nothing, and gives the same file twice", () => {
+    const plain = toPdf(doc, { created: T });
+    expect(toPdf(doc, { created: T, refuseNumber: () => false }).equals(plain)).toBe(true);
+    const odd = (text: string) => /[13579](?=>)/.test(text);
+    expect(
+      toPdf(doc, { created: T, refuseNumber: odd }).equals(
+        toPdf(doc, { created: T, refuseNumber: odd }),
+      ),
+    ).toBe(true);
+  });
+
+  it("stops with a reason when the check refuses every number, or is no function", () => {
+    expect(() => toPdf(doc, { refuseNumber: () => true })).toThrow(
+      expect.objectContaining({ reason: "number_refused" }),
+    );
+    expect(() => toPdf(doc, { refuseNumber: "yes" as never })).toThrow(/refuseNumber/);
+  });
+});

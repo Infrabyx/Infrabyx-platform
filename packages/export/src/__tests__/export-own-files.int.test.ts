@@ -1,6 +1,6 @@
 // PR-LD-25, PR-LD-27 and PR-OH-35 (R1-D-605) on PostgreSQL: a map that opens sealed values, a map that
 // carries the files its records keep in STORAGE, and a product's own map for one subject's records.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -156,7 +156,14 @@ async function read(job: ExportJob) {
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { files, out, text, rows, all: [...zip.values()].map((b) => b.toString("latin1")).join() };
+  return {
+    root,
+    files,
+    out,
+    text,
+    rows,
+    all: [...zip.values()].map((b) => b.toString("latin1")).join(),
+  };
 }
 const approved = async (
   s: ExportService,
@@ -576,5 +583,333 @@ describe("sealed values and files in the customer's archive (PR-LD-25, PR-LD-27)
     expect(await code(s.run(T, jobId))).toBe("storage unavailable");
     down = false;
     expect(await s.run(T, jobId)).toMatchObject({ filesAttached: 1, filesLeftOut: 0 });
+  });
+});
+
+describe("an archive in numbered parts (PR-LD-70)", () => {
+  const S = "tnt_01M5XQT0PRXMKBEGFFSHNHTA03";
+  const mine = ctx(user(20), ["ORG_OWNER"], S);
+  const second = ctx(user(21), ["ORG_OWNER"], S);
+  const text = (n: number) => `letter ${n} `.padEnd(10, "x");
+  const full = async (s: ExportService) => {
+    const { approvalId, jobId } = await s.submit(mine, { scope: { type: "FULL_TENANT" } });
+    await s.decide(second, approvalId, "approve", mfa());
+    return jobId;
+  };
+  const sized = map("REF", {
+    paper: { ...paper, attach: { ...paper.attach, bytes: "file_bytes" } },
+  });
+  const keysOf = async (jobId: string) =>
+    (
+      await db.admin.query<{ storage_key: string; dropped_at: Date | null }>(
+        "select storage_key, dropped_at from export.archive_part where job_id = $1 order by number",
+        [jobId],
+      )
+    ).rows;
+  const there = async (key: string) => (await mem.list(key)).keys.includes(key);
+
+  beforeAll(async () => {
+    await db.admin.query("alter table export_own.paper add column file_bytes bigint");
+    await db.admin.query("insert into tenancy.tenant (id, product, name) values ($1, 'LD', $1)", [
+      S,
+    ]);
+    await kms.createTenantKey(S);
+    for (let n = 1; n <= 7; n++)
+      await addPaper(`pap_p${n}`, S, "cmp_s", `Letter ${n}.pdf`, await put(S, text(n)));
+    await db.admin.query("update export_own.paper set file_bytes = 10 where tenant_id = $1", [S]);
+  });
+
+  it("says before the start whether everything fits", async () => {
+    const all = { scope: { type: "FULL_TENANT" } } as const;
+    const small = await make({ attachmentsMaxBytes: 25, map: sized });
+    expect(await small.checkFiles(mine, all)).toEqual({
+      files: 7,
+      bytes: 70,
+      fits: false,
+      maxFiles: 20_000,
+      maxBytes: 25,
+    });
+    expect((await (await make({ map: sized })).checkFiles(mine, all)).fits).toBe(true);
+    // Without a column for the size, or with a row that has none, it does not guess.
+    expect(await (await make({ map: map("REF", { paper }) })).checkFiles(mine, all)).toMatchObject({
+      files: 7,
+      bytes: null,
+      fits: null,
+    });
+    const parts = { attachmentsMaxBytes: 25, map: sized, attachmentParts: { bytes: 25 } };
+    expect(await (await make(parts)).checkFiles(mine, all)).toEqual({
+      files: 7,
+      bytes: 70,
+      fits: true,
+      maxFiles: null,
+      maxBytes: null,
+    });
+    // A copy to a storage target is made without parts.
+    expect(
+      (await (await make(parts)).checkFiles(mine, { ...all, destination: { targetId: "stg_x" } }))
+        .fits,
+    ).toBe(false);
+    // Only whoever may ask for that export, and only that subject's files.
+    expect(await code(svc.checkFiles(seller, all))).toBe("IPB-EXP-005");
+    expect(await code(svc.checkFiles(owner, { map: "CRM", subject: "cmp_a" }))).toBe("IPB-EXP-005");
+    expect(await code(svc.checkFiles(seller, { map: "CRM" }))).toBe("IPB-EXP-002");
+    expect((await svc.checkFiles(seller, { map: "CRM", subject: "cmp_b" })).files).toBe(1);
+    expect(await code(make({ attachmentParts: { bytes: 0 } }))).toMatch(/attachmentParts/);
+  });
+
+  it("carries every file, goes on behind a stored part, and deletes the parts with the archive", async () => {
+    let failAt = 0;
+    let read6 = 0;
+    const keys = (
+      await db.admin.query<{ id: string; file_key: string }>(
+        "select id, file_key from export_own.paper where tenant_id = $1",
+        [S],
+      )
+    ).rows;
+    const of = (id: string) => keys.find((k) => k.id === id)!.file_key;
+    const flaky = new Proxy(mem, {
+      get(target, prop, receiver) {
+        if (prop === "get")
+          return async (key: string) => {
+            if (key === of("pap_p3")) read6++;
+            if (failAt && key === of(`pap_p${failAt}`)) throw new Error("storage unavailable");
+            return target.get(key);
+          };
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const events: Array<Record<string, unknown>> = [];
+    const s = await make({
+      storage: flaky,
+      map: map("REF", { paper }),
+      attachmentsMaxBytes: 25,
+      attachmentParts: { bytes: 25 },
+      ecosystemEvent: async (_tx, _name, data) => {
+        events.push(data);
+        return null;
+      },
+    });
+    const jobId = await full(s);
+    // Two files go into the archive, two into part 1; the run stops at the sixth.
+    failAt = 6;
+    expect(await code(s.run(S, jobId))).toBe("storage unavailable");
+    expect(await keysOf(jobId)).toHaveLength(1);
+    const reads = read6;
+    failAt = 0;
+    const job = await s.run(S, jobId);
+    expect(read6).toBe(reads);
+    expect(job).toMatchObject({ state: "completed", filesAttached: 7, filesLeftOut: 0, parts: 3 });
+
+    const parts = await s.listParts(mine, job.archiveId!);
+    expect(parts.map((p) => [p.number, p.files])).toEqual([
+      [1, 2],
+      [2, 2],
+      [3, 1],
+    ]);
+    const main = await read(job);
+    expect(main.out).toMatch(/^OK/);
+    const manifest = JSON.parse(main.text("00 Start Here/manifest.json")) as {
+      parts: Array<{ file: string; sha256: string; bytes: number }>;
+    };
+    expect(manifest.parts.map((p) => p.sha256)).toEqual(parts.map((p) => p.sha256));
+    expect(events.at(-1)).toMatchObject({
+      file_count: main.files.size + 5,
+      bytes: job.bytes! + parts.reduce((n, p) => n + p.bytes, 0),
+    });
+    expect(main.text("00 Start Here/README.txt")).toContain("3 more ZIP file(s)");
+    const list = main.text("00 Start Here/files-in-parts.csv");
+    expect(list).toMatch(/1,03 Documents\/pap_p3\/Letter 3\.pdf,[0-9a-f]{64},10,application\/pdf/);
+
+    // Each part by its own link or download; together they hold every file once.
+    const stored = await keysOf(jobId);
+    const names = [...main.files.keys()].filter((p) => p.startsWith("03 "));
+    const dir = mkdtempSync(join(tmp, "parts-"));
+    for (const [i, p] of stored.entries()) {
+      const body = (await mem.get(p.storage_key)).body;
+      expect(sha256Hex(body)).toBe(parts[i]!.sha256);
+      writeFileSync(join(dir, `any name ${i}.zip`), body);
+      for (const [at, b] of readZip(body)) {
+        expect(at.startsWith(manifest.parts[i]!.file.replace(/\.zip$/, "/"))).toBe(true);
+        names.push(at.slice(at.indexOf("/") + 1));
+        expect(b.toString()).toMatch(/^letter \d x+$/);
+      }
+    }
+    expect(names.sort()).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((n) => `03 Documents/pap_p${n}/Letter ${n}.pdf`),
+    );
+    expect((await s.download(mine, job.archiveId!, { part: 2 })).sha256).toBe(parts[1]!.sha256);
+    const link = await s.createLink(mine, job.archiveId!, { part: 3 });
+    expect((await s.redeem(mine, link.token)).sha256).toBe(parts[2]!.sha256);
+    expect((await s.download(mine, job.archiveId!)).sha256).not.toBe(parts[0]!.sha256);
+    for (const part of [0, 4, 1.5]) {
+      expect(await code(s.download(mine, job.archiveId!, { part }))).toMatch(
+        /archive part not found/,
+      );
+      expect(await code(s.createLink(mine, job.archiveId!, { part }))).toMatch(
+        /archive part not found/,
+      );
+    }
+    expect(await code(s.listParts(owner, job.archiveId!))).toMatch(/not found/);
+    expect(await code(s.download(seller, job.archiveId!, { part: 1 }))).not.toBeNull();
+
+    // The verifier in the archive finds a part under any name, and names one that is not there.
+    const verify = () => {
+      const r = spawnSync(
+        process.execPath,
+        [join(main.root, "00 Start Here", "verify", "verify-parts.mjs"), dir],
+        { encoding: "utf8" },
+      );
+      return [r.status, r.stdout + r.stderr] as const;
+    };
+    expect(verify()).toEqual([0, expect.stringContaining("OK: 3 part(s) with 5 file(s)")]);
+    writeFileSync(join(dir, "any name 1.zip"), "changed");
+    expect(verify()).toEqual([1, expect.stringContaining("FAIL part 2 is missing")]);
+
+    // Nothing that was staged is left, and the sweep takes the parts with the archive.
+    expect((await mem.list(`tenant/${S}/export_stage/`)).keys).toEqual([]);
+    await db.admin.query(
+      "update export.archive set created_at = now() - interval '31 days', expires_at = now() - interval '1 day' where id = $1",
+      [job.archiveId],
+    );
+    await s.sweep();
+    for (const p of await keysOf(jobId)) {
+      expect(p.dropped_at).toBeInstanceOf(Date);
+      expect(await there(p.storage_key)).toBe(false);
+    }
+  });
+
+  it("deletes the parts of a job that made no archive", async () => {
+    const last = (
+      await db.admin.query<{ file_key: string }>(
+        "select file_key from export_own.paper where id = 'pap_p7'",
+      )
+    ).rows[0]!.file_key;
+    const broken = new Proxy(mem, {
+      get(target, prop, receiver) {
+        if (prop === "get")
+          return async (key: string) => {
+            if (key === last) throw new Error("storage unavailable");
+            return target.get(key);
+          };
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const s = await make({
+      storage: broken,
+      map: map("REF", { paper }),
+      attachmentsMaxBytes: 15,
+      attachmentParts: { bytes: 25 },
+    });
+    const jobId = await full(s);
+    for (let i = 0; i < 3; i++) await code(s.run(S, jobId));
+    expect((await s.get(mine, jobId)).state).toBe("failed");
+    const parts = await keysOf(jobId);
+    expect(parts).toHaveLength(2);
+    for (const p of parts) {
+      expect(p.dropped_at).toBeInstanceOf(Date);
+      expect(await there(p.storage_key)).toBe(false);
+    }
+    expect((await mem.list(`tenant/${S}/export_stage/`)).keys).toEqual([]);
+  });
+
+  it("a part that could not be deleted then goes with a later sweep, however late", async () => {
+    const file = (
+      await db.admin.query<{ file_key: string }>(
+        "select file_key from export_own.paper where id = 'pap_p7'",
+      )
+    ).rows[0]!.file_key;
+    let away = true;
+    const flaky = new Proxy(mem, {
+      get(target, prop, receiver) {
+        if (prop === "get")
+          return async (key: string) => {
+            if (key === file) throw new Error("storage unavailable");
+            return target.get(key);
+          };
+        if (prop === "delete")
+          return async (key: string) => {
+            if (away) throw new Error("storage unavailable");
+            return target.delete(key);
+          };
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const s = await make({
+      storage: flaky,
+      map: map("REF", { paper }),
+      attachmentsMaxBytes: 15,
+      attachmentParts: { bytes: 25 },
+    });
+    const jobId = await full(s);
+    for (let i = 0; i < 3; i++) await code(s.run(S, jobId));
+    expect((await s.get(mine, jobId)).state).toBe("failed");
+    expect((await keysOf(jobId)).map((p) => p.dropped_at)).toEqual([null, null]);
+    // Asked for long ago: it waited for its approval.
+    await db.admin.query(
+      "update export.export_job set created_at = now() - interval '9 days' where id = $1",
+      [jobId],
+    );
+    away = false;
+    await s.sweep();
+    for (const p of await keysOf(jobId)) {
+      expect(p.dropped_at).toBeInstanceOf(Date);
+      expect(await there(p.storage_key)).toBe(false);
+    }
+  });
+
+  it("ends a job as it began when the option is taken away, and leaves no file of a lost lease", async () => {
+    const o = { map: map("REF", { paper }), attachmentsMaxBytes: 25 };
+    let stop: (key: string) => Promise<void> = async () => undefined;
+    const watched = new Proxy(mem, {
+      get(target, prop, receiver) {
+        if (prop === "put")
+          return async (...a: Parameters<typeof mem.put>) => {
+            const r = await target.put(...a);
+            if (a[0].includes("/export/") && a[2]?.contentType === "application/zip")
+              await stop(a[0]);
+            return r;
+          };
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const s = await make({ ...o, storage: watched, attachmentParts: { bytes: 25 } });
+    const jobId = await full(s);
+    let n = 0;
+    let lost = "";
+    // At the second part another worker takes the job over.
+    stop = async (key) => {
+      if (++n !== 2) return;
+      lost = key;
+      await db.admin.query(
+        "update export.export_job set lease_until = now() + interval '1 hour', lease_token = 'other' where id = $1",
+        [jobId],
+      );
+    };
+    await code(s.run(S, jobId));
+    expect(lost).not.toBe("");
+    expect(await there(lost)).toBe(false);
+    await db.admin.query(
+      "update export.export_job set lease_until = null, lease_token = null where id = $1",
+      [jobId],
+    );
+    const job = await (await make(o)).run(S, jobId);
+    // Without the option the size of a part is the usual one: all the rest goes into the second.
+    expect(job).toMatchObject({ state: "completed", filesAttached: 7, filesLeftOut: 0, parts: 2 });
+  });
+
+  it("makes the archive as before when everything fits, and without the option", async () => {
+    const s = await make({ map: map("REF", { paper }), attachmentParts: {} });
+    const job = await s.run(S, await full(s));
+    expect(job).toMatchObject({ filesAttached: 7, filesLeftOut: 0, parts: 0 });
+    const a = await read(job);
+    expect([...a.files.keys()].some((p) => /parts/.test(p))).toBe(false);
+    expect(a.text("00 Start Here/manifest.json")).not.toContain('"parts"');
+    expect(await s.listParts(mine, job.archiveId!)).toEqual([]);
+    const off = await make({ map: map("REF", { paper }), attachmentsMaxBytes: 25 });
+    expect(await off.run(S, await full(off))).toMatchObject({ filesAttached: 2, filesLeftOut: 5 });
   });
 });

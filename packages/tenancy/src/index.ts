@@ -41,4 +41,5 @@ export * from "./machine/product-links.js";
 export * from "./legal-entities.js";
 export * from "./record-number.js";
 export * from "./entitlements.js";
+export * from "./licences.js";
 export { joinsAmbient } from "./ambient.js";

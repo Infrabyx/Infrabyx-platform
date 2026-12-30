@@ -51,6 +51,13 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // and the lapse sweep's list, which returns nothing outside a platform context.
   "tenancy.entitlement_status",
   "tenancy.entitlement_lapses_due",
+  // Licences of the Operations Hub and the trial (tenancy/0062, R1-D-772): the ceiling of a meter and
+  // whether a module is licensed, for the transaction's own tenant; and the sweep's list, which
+  // returns nothing outside a platform context.
+  "tenancy.entitlement_limit",
+  "tenancy.entitlement_module",
+  "tenancy.entitlement_lapses_open",
+  "tenancy.licence_notices_due",
   // An inbox's JWS readers (tenancy/0028, R1-D-280): whether the transaction's roles may read it,
   // and one event's JWS of the transaction's own tenant to a reader role, 42501 to anyone else.
   "tenancy.eco_inbox_jws_readable",

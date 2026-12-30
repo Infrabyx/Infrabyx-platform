@@ -227,6 +227,47 @@ function scopeFilter(
   return { sql: parts.length ? `where ${parts.join(" and ")}` : "", params, windowed };
 }
 
+/** How many files the rows of these entities name, and their size where the map names its column. */
+export async function countFiles(
+  kernel: MutationKernel,
+  ctx: KernelContext,
+  map: ExportMap,
+  entities: readonly string[],
+  o: { subject?: string; asOf?: Date } = {},
+): Promise<{ files: number; bytes: number | null; largest: number | null }> {
+  return kernel.read(ctx, async (tx) => {
+    let files = 0;
+    let bytes: number | null = 0;
+    let largest: number | null = 0;
+    for (const name of entities) {
+      const e = map.entities[name];
+      if (!e?.attach) continue;
+      const all = await columnsOf(tx, e.source);
+      const size = e.attach.bytes;
+      for (const c of [e.attach.key, ...(size ? [size] : [])])
+        if (!all.some((x) => x.name === c))
+          throw new Error(`export map attach column ${name}.${c} does not exist in the database`);
+      const where = datasetFilter(ctx, name, e, all, o.asOf ?? null, undefined, o.subject);
+      const [schema, table] = e.source.split(".") as [string, string];
+      const n = size ? `t.${q(size)}` : "null::bigint";
+      const r = await tx.query<{ files: number; known: number; bytes: string; largest: string }>(
+        `select count(*)::int as files, count(${n})::int as known,
+                coalesce(sum(${n}), 0)::text as bytes, coalesce(max(${n}), 0)::text as largest
+           from ${q(schema)}.${q(table)} t
+          ${where.sql ? `${where.sql} and` : "where"} coalesce(t.${q(e.attach.key)}::text, '') <> ''`,
+        where.params,
+      );
+      const x = r.rows[0]!;
+      files += x.files;
+      // A size that one row lacks makes the sum too small, so none is told.
+      const known = x.known === x.files;
+      bytes = bytes === null || !known ? null : bytes + Number(x.bytes);
+      largest = largest === null || !known ? null : Math.max(largest, Number(x.largest));
+    }
+    return { files, bytes, largest };
+  });
+}
+
 export async function readSnapshot(
   kernel: MutationKernel,
   ctx: KernelContext,

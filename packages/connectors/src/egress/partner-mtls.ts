@@ -7,8 +7,9 @@
 //     SECRETS references (the client certificate and its key) and, optionally, the CA certificates
 //     the partner's server certificate must chain to (otherwise Node's bundled roots).
 //   * A call is `POST` or `PUT` to `https://<one of the hosts>[:443]/<path>`, with a body, a
-//     content type and a required `Idempotency-Key`. Any other method, scheme or port, user-info,
-//     an IP literal or a host off the list is refused before anything leaves the process.
+//     content type and a required `Idempotency-Key`; `get` reads, with neither (PR-LD-68, R1-D-771).
+//     Any other method, scheme or port, user-info, an IP literal or a host off the list is refused
+//     before anything leaves the process.
 //   * DNS once per call: every answer must be public (`./guard.ts`, shared with `governed`), and
 //     the socket is pinned to the checked address; TLS sends SNI and verifies the server's
 //     certificate against the host name (no rebinding, no `rejectUnauthorized: false`). TLS 1.2 at
@@ -146,6 +147,12 @@ export interface PartnerMtlsRequest {
   /** At most the client's `maxResponseBytes`. */
   maxResponseBytes?: number;
 }
+
+/** A read: no body and no `Idempotency-Key`. */
+export type PartnerMtlsRead = Omit<
+  PartnerMtlsRequest,
+  "method" | "body" | "contentType" | "idempotencyKey"
+>;
 
 export interface PartnerMtlsResponse {
   status: number;
@@ -339,8 +346,30 @@ export class PartnerMtlsClient {
     if (!body || body.byteLength === 0 || body.byteLength > this.maxRequestBytes)
       throw refusal("body");
     const contentType = r.contentType ?? "application/json";
+    if (!HEADER_VALUE.test(contentType)) throw refusal("header");
+    return this.exchange(u, method, r, {
+      bytes: body,
+      headers: {
+        "content-type": contentType,
+        "content-length": String(body.byteLength),
+        "idempotency-key": r.idempotencyKey,
+      },
+    });
+  }
+
+  /** `GET` over the same guard, certificate and limits. */
+  async get(r: PartnerMtlsRead): Promise<PartnerMtlsResponse> {
+    return this.exchange(this.checkUrl(r.url), "GET", r);
+  }
+
+  private async exchange(
+    u: URL,
+    method: string,
+    r: PartnerMtlsRead,
+    content?: { bytes: Buffer; headers: Record<string, string> },
+  ): Promise<PartnerMtlsResponse> {
     const accept = r.accept ?? "application/json";
-    if (!HEADER_VALUE.test(contentType) || !HEADER_VALUE.test(accept)) throw refusal("header");
+    if (!HEADER_VALUE.test(accept)) throw refusal("header");
     const extra: Record<string, string> = {};
     for (const [k, v] of Object.entries(r.headers ?? {})) {
       const name = k.toLowerCase();
@@ -368,12 +397,10 @@ export class PartnerMtlsClient {
         "user-agent": PARTNER_MTLS_USER_AGENT,
         accept,
         "accept-encoding": "identity",
-        "content-type": contentType,
-        "content-length": String(body.byteLength),
-        "idempotency-key": r.idempotencyKey,
+        ...content?.headers,
         connection: "close",
       };
-      const res = await this.send(u, method, body, headers, creds, pinned, stop);
+      const res = await this.send(u, method, content?.bytes, headers, creds, pinned, stop);
       return await this.read(res, maxBytes, stop);
     } finally {
       stop.done();
@@ -464,7 +491,7 @@ export class PartnerMtlsClient {
   private send(
     u: URL,
     method: string,
-    body: Buffer,
+    body: Buffer | undefined,
     headers: Record<string, string>,
     creds: Credentials,
     pinned: { address: string; family: 4 | 6 },

@@ -29,3 +29,6 @@ export * from "./reporting-events.js";
 export * from "./bureau-events.js";
 export * from "./request-events.js";
 export * from "./recovery-events.js";
+export * from "./legal-events.js";
+export * from "./delivery-schedule.js";
+export * from "./product-channel.js";
