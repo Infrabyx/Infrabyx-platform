@@ -1,5 +1,24 @@
 # @infrabyx/testing
 
+## 1.88.0
+
+### Minor Changes
+
+- a7119b7: An open payment order can be closed (`cancelOrder`; Cashfree, off; Razorpay has no such call). An erasure can leave the sign-in alone when another account uses it (`signInInUse`). A product's own people may change licences (`productPeople`), and a withdrawal counts from its day. The host of the message schemas is `registry.infrabyx.com` (`SCHEMA_REGISTRY`). Migration `tenancy/0064`. R1-D-778 to R1-D-781; guide §7qd to §7qf.
+
+### Patch Changes
+
+- 669d4c8: `TEST_IMAGES.keycloak` is Keycloak 26.8.4-2. Rebuild your Keycloak image and drop four waivers (guide §7pv; R1-D-767).
+- Updated dependencies [91f05bf]
+- Updated dependencies [a7119b7]
+  - @infrabyx/fakes@1.41.0
+  - @infrabyx/contracts@1.123.0
+  - @infrabyx/tenancy@1.65.0
+  - @infrabyx/audit@1.17.12
+  - @infrabyx/config@1.59.1
+  - @infrabyx/crypto@1.31.2
+  - @infrabyx/seed@1.8.14
+
 ## 1.87.0
 
 ### Minor Changes

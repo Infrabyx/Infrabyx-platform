@@ -1,5 +1,12 @@
 # @infrabyx/a11y
 
+## 1.2.65
+
+### Patch Changes
+
+- Updated dependencies [a7119b7]
+  - @infrabyx/contracts@1.123.0
+
 ## 1.2.64
 
 ### Patch Changes
