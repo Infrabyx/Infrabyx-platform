@@ -12,7 +12,10 @@ const SHA256_HEX = z.string().regex(/^[0-9a-f]{64}$/);
 export const MarketingConsentUpdatedData = z
   .object({
     consent_id: z.string().min(1),
-    /** Ecosystem form: SHA-256 of the normalised address (PR-018 asks for the keyed form). */
+    /**
+     * `addressHash` of `@infrabyx/crypto`: HMAC-SHA-256 of the normalised address with the group
+     * consent key (PR-018; R1-D-702). A receiver makes the same hash of the addresses it holds.
+     */
     principal_hash: SHA256_HEX,
     purpose: z.enum([
       "MARKETING_EMAIL",
@@ -31,7 +34,8 @@ export const MarketingConsentUpdatedData = z
       "CONSENT_MANAGER",
       "SUPPORT",
     ]),
-    brand_pack_id: z.string().min(1),
+    /** Null where the message had no brand of its own. */
+    brand_pack_id: z.string().min(1).nullable(),
     notice_version: z.string().min(1),
     occurred_at: ISO,
     expires_at: ISO.optional(),

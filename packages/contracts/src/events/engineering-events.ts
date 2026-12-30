@@ -151,7 +151,7 @@ export const ENGINEERING_EVENTS = Object.freeze({
     "ops",
     "ControlEvidenceCollected",
     ControlEvidenceCollectedData,
-    ["control_id", "period", "artefact_hash"],
+    ["control_id", "period", "artefact_hash", "status"],
   ),
   ConnectorCertified: domainEventSpec("platform", "ConnectorCertified", ConnectorCertifiedData, [
     "connector_id",

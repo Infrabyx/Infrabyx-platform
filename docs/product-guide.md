@@ -4531,7 +4531,7 @@ No migration, no setting.
 | `ExternalAccessRevoked`    | `ACCESS_EVENTS`      | yes    | `grant_id`                                                       |
 | `ReleasePublished`         | `ENGINEERING_EVENTS` | no     | `product`, `version`                                             |
 | `ChangeApproved`           | `ENGINEERING_EVENTS` | no     | `change_id`, `approval_version`                                  |
-| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`                          |
+| `ControlEvidenceCollected` | `ENGINEERING_EVENTS` | no     | `control_id`, `period`, `artefact_hash`, `status`                |
 | `ConnectorCertified`       | `ENGINEERING_EVENTS` | no     | `connector_id`, `version`, `suite_version`, `result`, `valid_to` |
 
 - `accessIdempotencyKey` and `engineeringIdempotencyKey` make the key.
@@ -5362,6 +5362,25 @@ Minor of `contracts` and `fakes`; `testing` has the contract case. No migration,
 7. **Show it with its reason** before the borrower is asked for the money: the text, the clause, the date and the notice. If `in_kfs` is not `true`, say that the Key Facts Statement did not name it.
 8. **The charge of a returned payment** stays in `PaymentBounced.charges`. A lender that sends both puts the same `charge_id` there, and Udofin shows the charge once.
 9. **Test** with `FakeLender.loanEvent("ChargePosted", loanId)`, and with `{ charge_id, version: 2, status: "REVERSED" }` to take it back.
+
+## 7pw. The consent hash with the group key, and `dunning_stage` (PR-018, PR-078, #381, #393; R1-D-702, R1-D-720)
+
+Minor of `contracts` and `notify`. No migration, no new setting.
+
+**`MarketingConsentUpdated` and `LeadCaptured` name a person by a hash with a key. Every product changes on the same day.** Until now this was a plain SHA-256, and anybody could find a telephone number from it by trying all numbers.
+
+1. **The key.** All products use the same group consent key in one environment, the one that you already give to NOTIFY as `consentKey`. Its place, its loader and how it is changed are in §7ol. It never goes into an environment variable, a ticket or a mail.
+2. **Never make this key at the start of the program.** With a random key after each start, NOTIFY finds neither the opt-outs nor the blocked addresses from before, and writes to people who said no. Check this in your code now.
+3. **Who sends** the message takes the `principal_hash` that NOTIFY gives to `onConsentChanged`, or makes it with `addressHash(consentKey, "email" | "phone", address)` from `@infrabyx/crypto`.
+4. **Who receives** it compares the hash with `consentHashes(keys, "email" | "phone", address)` of the addresses it holds (§7ol), so that a message is understood while the key is being changed too. Delete the old comparison with a plain SHA-256; do not keep both. A receiver with the old way does not fail. It finds nobody, and the withdrawal is lost without a message.
+5. **Compare the keys before you change.** In each product, print the first 8 characters of `addressHash(consentKey, "email", "key-check@example.test")`. They must be the same everywhere in one environment. To check your own code, the key of 32 bytes `0x01` gives:
+   - e-mail `key-check@example.test`: `ffdc5455552098fdc7e8f3fa1082748178bda059ffb8b735495589ef78109e70`
+   - telephone `+919812345678`: `1d871c9b267147dff606c902fafab01d9fa73d85d1bc3cf7fd883d69e480da1a`
+6. **A hash that you stored in the old form** cannot be changed into the new one. Make it again from the address. No product has real data yet, so empty test tables instead.
+7. **A lead has the same hash.** `contact_hash` of `LeadCaptured` is `addressHash(consentKey, "email" | "phone", address)` of the address that the person gave: 64 lower-case hex characters, without `sha256:` before them. The receiver fetches the fields and compares the hash with `consentHashes` of the e-mail address and of the telephone number. Whoever still compares with a plain SHA-256 refuses every new lead. **A job application has it too:** `candidate_hash` of `CareerApplicationReceived` is made and compared in the same way. The platform has no schema for that message yet.
+8. **Two corrections** in what NOTIFY gives to `onConsentChanged`: `consent_id` is a `cns_` id, and `brand_pack_id` is null where there is no brand. Before, the message did not pass its own schema `EcoMarketingConsentUpdated`, which now also asks for 64 lower-case hex characters in `principal_hash`.
+
+**`SubscriptionPaymentFailed` may carry `dunning_stage`,** an open code. Show a stage that you do not know as "open". `NONE` (`DUNNING_OVER`) says that no reminder is open any more: end your notice on it. The stage is part of the message's key where it is given, so such a message is no repeat of the one before it. The same holds for `status` in the key of `ControlEvidenceCollected`: `ACCEPTED` after `COLLECTED` counts. The Operations Hub sends it, and each product may be stricter only after all have this release, because an older `contracts` refuses the field.
 
 ## 7nf. What every erasure shares (R1-D-667). Off: nothing can be erased with it yet
 

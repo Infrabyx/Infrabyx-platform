@@ -8,8 +8,7 @@
 // Every other text is a code or a reference, and is read for personal data.
 //
 // - The tenant is the envelope's `tenantid`; it is the first part of the keys that §6.27 gives with it.
-// - §6.27 names a "dunning stage" for `SubscriptionPaymentFailed` but not its values. It is left out,
-//   and so refused, until the Specification has them (PR-078).
+// - `dunning_stage` of `SubscriptionPaymentFailed` is an open code (PR-078, #381; R1-D-702).
 // - Amounts are integer paise. A quantity is an exact decimal as text (gigabyte-months have parts).
 import { z } from "zod";
 import { LicenceSku } from "../module-lifecycle.js";
@@ -188,6 +187,9 @@ export const SubscriptionPaymentReceivedData = z
   .superRefine(paidForIsClean);
 export type SubscriptionPaymentReceivedData = z.infer<typeof SubscriptionPaymentReceivedData>;
 
+/** The `dunning_stage` that ends a notice. */
+export const DUNNING_OVER = "NONE";
+
 export const SubscriptionPaymentFailedData = z
   .object({
     ...paidFor,
@@ -196,6 +198,13 @@ export const SubscriptionPaymentFailedData = z
     reason_class: code,
     /** When it is tried again, in order; empty: not again. */
     retry_schedule: z.array(at).max(20),
+    /**
+     * Where the reminders for this debt stand. An open code: a consumer shows an unknown one as a
+     * stage that is open. `NONE` (`DUNNING_OVER`) says that no reminder is open any more, and the
+     * consumer ends its notice on it. The stage is in the key, so such a message is no repeat of the
+     * one before it with the same `attempt` (#388; R1-D-704).
+     */
+    dunning_stage: code.optional(),
   })
   .strict()
   .refine(invoiceRef, "an invoice number (rule 46)")
@@ -231,6 +240,8 @@ export const BILLING_EVENTS = Object.freeze({
     "SubscriptionPaymentFailed",
     SubscriptionPaymentFailedData,
     ["ref", "attempt"],
+    // §6.27 as of Specification v1.7: `dunning_stage` where it is given.
+    ["dunning_stage"],
   ),
 });
 export type BillingEventName = keyof typeof BILLING_EVENTS;

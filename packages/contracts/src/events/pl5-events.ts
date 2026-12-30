@@ -334,7 +334,8 @@ export const EcoPolicyEffective = z
 export const EcoMarketingConsentUpdated = z
   .object({
     consent_id: Id("cns"),
-    principal_hash: z.string().min(16),
+    /** `addressHash` of `@infrabyx/crypto`, with the group consent key (PR-018; R1-D-702). */
+    principal_hash: z.string().regex(/^[0-9a-f]{64}$/, "an address hash: 64 lower-case hex"),
     purpose: z.enum([
       "MARKETING_EMAIL",
       "MARKETING_SMS",
@@ -366,7 +367,8 @@ export const EcoLeadCaptured = z
     product: z.string(),
     brand_pack_id: Id("brd").nullable(),
     source: z.enum(LEAD_SOURCES),
-    contact_hash: z.string().min(16),
+    /** `addressHash` of the e-mail address or the telephone number, with the group consent key (#393; R1-D-720). */
+    contact_hash: z.string().regex(/^[0-9a-f]{64}$/, "an address hash: 64 lower-case hex"),
     fields_ref: z.string(),
     utm: z
       .object({

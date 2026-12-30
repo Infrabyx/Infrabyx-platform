@@ -4475,3 +4475,11 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R (who loaded it):** the file has a SHA-256, and `PreparedFiles` records the person. The platform cannot see what TallyPrime did with it.
 - **I (a file with names and amounts on a desk):** it is the product's own export, under its own roles. The function keeps nothing.
 - **E (an agent that writes books):** refused, as for a posting.
+
+### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
+
+- **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
+- **I (one product loses the key):** then its holder can try numbers again, for every product. The key is in SECRETS only. A new key means new hashes in every product on one day.
+- **The same for `contact_hash` of `LeadCaptured` and `candidate_hash` of `CareerApplicationReceived`** (#393, R1-D-720). A lead with another key or the old hash is refused by the receiver, because the hash does not fit the fields that it fetches. Nobody is written to by mistake.
+- **R, D (a withdrawal is lost because one product has another key or the old hash):** nothing fails there, so the guide has every product compare a value before the change. The person's opt-out in the product where it was given always holds.
+- **T (a message of the old form):** it has 64 hex characters too and cannot be told apart. It finds nobody; it never opts out a wrong person.
